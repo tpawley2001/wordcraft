@@ -49,10 +49,23 @@ pub(super) fn manage_styles(app: &mut WordApp, ui: &mut Ui, alphabetical: &mut b
                 }
                 if r.double_clicked() {
                     *selected = id;
-                    if let Some(Dialog::ModifyStyle { id, name, font, size, bold, italic, color, before, after, .. }) =
+                    if let Some(Dialog::ModifyStyle { id, name, font, size, bold, italic, color, before, after, auto_update, .. }) =
                         Dialog::modify_style(app, selected)
                     {
-                        app.dialog = Some(Dialog::ModifyStyle { back: true, resume: None, id, name, font, size, bold, italic, color, before, after });
+                        app.dialog = Some(Dialog::ModifyStyle {
+                            back: true,
+                            resume: None,
+                            id,
+                            name,
+                            font,
+                            size,
+                            bold,
+                            italic,
+                            color,
+                            before,
+                            after,
+                            auto_update,
+                        });
                     }
                 }
             }
@@ -87,9 +100,11 @@ pub(super) fn manage_styles(app: &mut WordApp, ui: &mut Ui, alphabetical: &mut b
     ui.horizontal(|ui| {
         // Table styles are edited from Table Design.
         if ui.add_enabled(ty != "table", egui::Button::new(tl!("Modify…"))).clicked()
-            && let Some(Dialog::ModifyStyle { id, name, font, size, bold, italic, color, before, after, .. }) = Dialog::modify_style(app, selected)
+            && let Some(Dialog::ModifyStyle { id, name, font, size, bold, italic, color, before, after, auto_update, .. }) =
+                Dialog::modify_style(app, selected)
         {
-            app.dialog = Some(Dialog::ModifyStyle { back: true, resume: None, id, name, font, size, bold, italic, color, before, after });
+            app.dialog =
+                Some(Dialog::ModifyStyle { back: true, resume: None, id, name, font, size, bold, italic, color, before, after, auto_update });
         }
         if ui.button(tl!("New Style…")).clicked() {
             app.dialog = Some(Dialog::NewStyle { name: "Style1".into(), based_on: str_of(&cur, "name"), back: true });
@@ -169,4 +184,48 @@ pub(super) fn shortcut_menu(app: &mut WordApp, ui: &mut Ui, style: Option<&str>)
         app.dialog = Some(Dialog::CustomizeKeyboard { form: Box::new(form), resume: None });
     }
     open
+}
+
+/// Applies paragraph style `id` the way a click in the Styles gallery or pane does: with Prompt to
+/// update style on and the selection already in the style with direct formatting, asks first
+/// (Update Style Prompt); otherwise applies it (`para.style`).
+pub fn apply_style_clicked(app: &mut WordApp, id: &str) {
+    let ask = app.run("styles.reapplyPrompt", json!({"style": id})).ok().filter(|r| r.get("prompt").and_then(Value::as_bool) == Some(true));
+    match ask {
+        Some(r) => {
+            let name = app
+                .session
+                .doc
+                .styles
+                .get(id)
+                .map(crate::i18n::style_name)
+                .or_else(|| r.get("name").and_then(Value::as_str).map(str::to_string))
+                .unwrap_or_else(|| id.to_string());
+            app.dialog = Some(Dialog::UpdateStylePrompt { id: id.to_string(), name, update: true, auto_update: false });
+        }
+        None => {
+            let _ = app.run("para.style", json!({"style": id}));
+        }
+    }
+}
+
+/// The Update Style Prompt's body: update the style or reapply it, and optionally turn on its
+/// Automatically update. Cancel changes nothing.
+pub(super) fn update_style_prompt(app: &mut WordApp, ui: &mut Ui, id: &str, name: &str, update: &mut bool, auto_update: &mut bool) -> bool {
+    ui.label(format!("{} {}", tl!("Style:"), name));
+    ui.add_space(6.0);
+    ui.label(tl!("Do you want to:"));
+    ui.radio_value(update, true, tl!("Update the style to reflect recent changes?"));
+    ui.radio_value(update, false, tl!("Reapply the formatting of the style to the selection?"));
+    ui.add_space(4.0);
+    ui.checkbox(auto_update, tl!("Automatically update the style from now on"));
+    let (ok, cancel) = super::chrome::buttons(ui, tl!("OK"));
+    if ok {
+        let _ = if *update { app.run("styles.updateToMatch", json!({"style": id})) } else { app.run("para.style", json!({"style": id})) };
+        if *auto_update {
+            let _ = app.run("styles.modify", json!({"style": id, "autoUpdate": true}));
+        }
+        app.canvas.want_focus = true;
+    }
+    ok || cancel
 }

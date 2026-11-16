@@ -179,7 +179,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Watermark { .. } => "Custom Watermark",
         Dialog::Phonetic { .. } => "Phonetic Guide",
         Dialog::NewStyle { .. } => "Create New Style",
-        Dialog::ModifyStyle { .. } => "Modify Style",
+        Dialog::ModifyStyle { .. } | Dialog::UpdateStylePrompt { .. } => "Modify Style",
         Dialog::ManageStyles { .. } => "Manage Styles",
         Dialog::TableStyle { id: None, .. } => "New Table Style",
         Dialog::TableStyle { .. } => "Modify Table Style",
