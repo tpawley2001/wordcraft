@@ -830,8 +830,8 @@ fn draw_mark(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         if !span.is_finite() || span <= 0.0 || !size.is_finite() || *size <= 0.0 {
             return;
         }
-        let side = f64::from(span).min(200.0);
-        let size = f64::from(*size).clamp(0.0, 200.0);
+        let side = f64::from(span);
+        let size = f64::from(*size);
         let mut path = BezPath::new();
         path.move_to((0.0, -size * 0.82));
         path.line_to((side, -size * 0.82));

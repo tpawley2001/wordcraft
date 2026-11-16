@@ -905,7 +905,7 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             match c.kind {
                 ClKind::Space if marks.spaces => {
                     if para.and_then(|p| p.text.get(c.start..c.end)) == Some("\u{3000}") {
-                        let advance = (nx - cx).abs();
+                        let advance = nx - cx;
                         let style = pl.styles.get(c.style as usize);
                         let scale = style.map_or(1.0, |s| (s.rc.scale / 100.0).max(0.0));
                         let em = size * scale;
