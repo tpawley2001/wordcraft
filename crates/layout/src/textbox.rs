@@ -411,7 +411,7 @@ fn from_y(items: Vec<Placed>, top: f32) -> Vec<Placed> {
 /// What fits in `across` and the `margin` past it (see [`fit_box`]), and where the text left
 /// over starts.
 fn fit_flow(items: Vec<Placed>, across: f32, margin: f32) -> (Vec<Placed>, Option<Cut>) {
-    let limit = across + margin + 0.5;
+    let limit = (across + 0.5).max(across + margin);
     let mut kept_line = false;
     let mut cut: Option<(f32, Cut)> = None;
     for it in &items {

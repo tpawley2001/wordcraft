@@ -326,19 +326,16 @@ impl VisCl {
 pub const PARA_MARK_WIDTH: f32 = 5.0;
 
 impl Line {
-<<<<<<< ours
     /// The height a highlight or character shading fills from the line's top (see [`Line::band`]).
     pub fn band_height(&self) -> f32 {
         self.band.map_or(self.height, |b| if b.is_finite() { b.clamp(0.0, self.height.max(0.0)) } else { self.height })
     }
 
-=======
     /// How far below the line's top its text ends, without the leading spacing puts under it. Tight
     /// spacing can put that below the line's own height.
     pub fn text_depth(&self) -> f32 {
         (self.baseline - self.top + self.text_desc).max(0.0)
     }
->>>>>>> theirs
     /// Left edge of cluster `k` (a paragraph cluster index on this line).
     pub fn cl_left(&self, k: usize) -> Option<f32> {
         let i = k.checked_sub(self.c0)?;
