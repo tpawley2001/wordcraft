@@ -14,6 +14,7 @@ mod page_break_caret;
 mod replace_all_stories;
 mod autonum_fields;
 mod copy_html_list;
+mod copy_picture_across;
 mod autonum_heading_rule;
 mod auto_caption;
 mod autocorrect_symbols_word;

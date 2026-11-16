@@ -550,7 +550,7 @@ pub fn html_fragment(html: &str) -> &str {
 /// Whether an imported document has anything to paste: text, a table, or a picture it carries.
 fn has_content(d: &Document) -> bool {
     d.body.iter().any(|b| match &**b {
-        Block::Para(p) => !p.text.trim().is_empty() || (!p.objects.is_empty() && !d.media.is_empty()),
+        Block::Para(p) => !p.text.trim().is_empty() || !p.objects.is_empty(),
         Block::Table(_) => true,
     })
 }
@@ -589,6 +589,9 @@ pub fn paste_content(s: &mut Session, v: &Value) -> Result<Pasted, CmdError> {
         && let Some(f) = &s.clipboard
         && text.as_ref().is_none_or(|t| f.clipboard_text() == *t)
         && (text.is_some() || (p::str(v, "html").is_none() && p::str(v, "rtf").is_none()))
+        // A copy from another document whose pictures it doesn't carry: the HTML on the system
+        // clipboard has them as data: URIs, so that is pasted instead.
+        && (f.carries_its_media() || !f.has_missing_media(&s.doc))
     {
         return Ok(Pasted::Fragment(f.clone()));
     }
