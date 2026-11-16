@@ -22,8 +22,8 @@ pub use items::{
     format_date_parts_in,
 };
 use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
-pub use links::{MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, selected_link_tip};
-use links::{bookmark, delete_bookmark, link, link_targets};
+pub use links::{MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, selected_link_tip};
+use links::{bookmark, delete_bookmark, link, link_targets, remove_link};
 pub use objects::{base64_decode, base64_encode};
 use objects::{icon, shape, table, text_box};
 pub(crate) use objects::{image_ext, picture};
@@ -46,13 +46,25 @@ fn style_separator(s: &mut Session, _: &Value) -> CmdResult {
     sel_result(s)
 }
 
+/// Insert a page break at the caret. At the end of a paragraph the caret moves on to a new
+/// paragraph, which starts the next page (Word); otherwise it would stay after the break, drawn
+/// on the page the break ends, and a second press would be needed to reach the new one. A table
+/// cell takes no page break (layout leaves it a marker), so there the caret stays in the cell's
+/// paragraph rather than gaining an empty one.
+pub(super) fn page_break(s: &mut Session) -> CmdResult {
+    type_text(s, "\u{000C}")?;
+    let at = s.sel.focus.clone();
+    if at.path.cell().is_none() && s.doc.para_at(&at).is_some_and(|p| at.off >= p.len()) {
+        let at = split_para(s, &at)?;
+        s.sel = Selection::caret(at);
+    }
+    sel_result(s)
+}
+
 /// Command specifications for the Insert ribbon tab and menu.
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("insert.pageBreak", "Page Break", "Insert › Pages", |s, _| {
-            type_text(s, "\u{000C}")?;
-            sel_result(s)
-        }),
+        CommandSpec::new("insert.pageBreak", "Page Break", "Insert › Pages", |s, _| page_break(s)),
         CommandSpec::new("insert.blankPage", "Blank Page", "Insert › Pages", |s, _| {
             type_text(s, "\u{000C}")?;
             let at = s.sel.focus.clone();
@@ -83,13 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"url": string} | {"email": string, "subject"?: string} | {"bookmark": name} | {"heading": block (see link.targets)} | {"top": true}, "text"?: string (Place in This Document: a bookmark, a heading or the top of the document), "screenTip"?: string (shown on hover instead of the address, at most 255 characters; "" clears it; absent keeps the selected link's)"#,
         ),
         CommandSpec::new("link.targets", "Link", "Insert › Links", link_targets).pure(),
-        CommandSpec::new("insert.removeLink", "Remove Hyperlink", "Insert › Links", |s, _| super::format::apply(s, &|c| {
-            c.link = None;
-            c.link_tip = None;
-            if c.style.as_deref() == Some("Hyperlink") {
-                c.style = None;
-            }
-        })),
+        CommandSpec::new("insert.removeLink", "Remove Hyperlink", "Insert › Links", remove_link),
         CommandSpec::new("insert.bookmark", "Bookmark", "Insert › Links", bookmark).params(r#"{"name": string}"#).key("Mod+Shift+F5"),
         CommandSpec::new("insert.deleteBookmark", "Delete Bookmark", "Insert › Links", delete_bookmark).params(r#"{"name": string}"#),
         CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title"}"#),

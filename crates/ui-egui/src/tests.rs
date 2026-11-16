@@ -1093,7 +1093,7 @@ fn find_shortcut_focuses_find_what() {
     for _ in 0..2 {
         frame(&mut a, Vec::new());
     }
-    assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("find_what"))), "Find what has the focus");
+    assert!(ctx.memory(|m| m.has_focus(a.window_id("find_what"))), "Find what has the focus");
     frame(&mut a, vec![egui::Event::Text("abc".into())]);
     let Some(dialogs::Dialog::Find { query, .. }) = &a.dialog else { panic!("no Find dialog") };
     assert!(query.ends_with("abc"), "typing went into Find what: {query:?}");
@@ -2497,7 +2497,7 @@ fn control_keyboard_keeps_the_background_widget_target() {
     for _ in 0..2 {
         control_frame(&mut a, &ctx, true);
     }
-    assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("find_what"))));
+    assert!(ctx.memory(|m| m.has_focus(a.window_id("find_what"))));
     for _ in 0..2 {
         control_frame(&mut a, &ctx, false);
     }
@@ -6954,7 +6954,8 @@ fn a_paste_with_the_find_dialog_open_is_ignored() {
     a.services.pasted = Some(q.clone());
     a.run("ui.dialog", json!({"name": "find"})).unwrap();
     let mut h = paste_harness(a);
-    h.ctx.memory_mut(|m| m.request_focus(egui::Id::unique("find_what")));
+    let find_what = h.state().window_id("find_what");
+    h.ctx.memory_mut(|m| m.request_focus(find_what));
     h.step();
     h.step();
     assert!(!h.state().canvas.focused);
@@ -8956,4 +8957,22 @@ fn screen_tip_settings_survive_a_restart() {
     let junk: UiState = serde_json::from_str(r#"{"tab":"Insert","screenTipStyle":"Sideways","recentCount":3}"#).unwrap();
     assert_eq!(junk.screen_tip_style, crate::widgets::ScreenTipStyle::Descriptions);
     assert_eq!(junk.recent_count, 3, "the rest of the settings still load");
+}
+
+/// Mod+Enter at the end of a paragraph puts the caret on the next page at once, not after a
+/// second press.
+#[test]
+fn mod_enter_moves_the_caret_to_the_next_page() {
+    let mut h = harness(app());
+    for _ in 0..6 {
+        h.step();
+    }
+    let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
+    h.event(egui::Event::Text("Kilns".into()));
+    h.step();
+    h.event(key(egui::Key::Enter, egui::Modifiers::COMMAND));
+    h.run_steps(3);
+    let focus = h.state().session.sel.focus.clone();
+    let caret = h.state_mut().session.layout().caret(&focus).expect("caret");
+    assert_eq!(caret.page, 1, "one press reaches the new page");
 }

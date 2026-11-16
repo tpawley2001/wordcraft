@@ -1399,6 +1399,88 @@ fn selection_bar_of_a_right_to_left_paragraph_is_on_the_right() {
     assert!(h.state().session.sel.is_collapsed(), "a click in the left margin beside it is a caret, not a line");
 }
 
+/// #4114: the pointer is the arrow on the workspace beside the page, on both sides, and the
+/// I-beam over the page itself.
+#[test]
+fn the_pointer_is_an_arrow_beside_the_page_and_an_i_beam_on_it() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "Hello WordCraft"})).unwrap();
+    a.run("view.commentsPane", json!({"value": false})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    let page = h.state().canvas.page_rects[0];
+    let y = page.center().y;
+    let on_page = pos2(page.center().x, y);
+    let (left, right) = (pos2(page.min.x - 24.0, y), pos2(page.max.x + 24.0, y));
+    assert!(left.x > 0.0 && right.x < 1440.0, "room beside the page: {left:?} {right:?}");
+    // Where the I-beam is drawn (Windows, #1746) the system pointer over the page is hidden.
+    let ibeam = if h.state().canvas.drawn_ibeam { egui::CursorIcon::None } else { egui::CursorIcon::Text };
+    let mut pointer = |at: Pos2| {
+        h.event(egui::Event::PointerMoved(at));
+        h.step();
+        h.output().platform_output.cursor_icon
+    };
+    assert_eq!(pointer(on_page), ibeam, "on the page");
+    assert_eq!(pointer(left), egui::CursorIcon::Default, "beside the page on the left");
+    assert_eq!(pointer(on_page), ibeam, "back on the page");
+    assert_eq!(pointer(right), egui::CursorIcon::Default, "beside the page on the right");
+}
+
+/// #4114 review: a drag keeps the I-beam off the page only when it started on the page; one that
+/// starts in the workspace beside it and stays there keeps the arrow.
+#[test]
+fn a_drag_keeps_the_i_beam_only_when_it_started_on_the_page() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "Hello WordCraft"})).unwrap();
+    a.run("view.commentsPane", json!({"value": false})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    let page = h.state().canvas.page_rects[0];
+    let y = page.center().y;
+    let on_page = pos2(page.center().x, y);
+    let (left, further_left) = (pos2(page.min.x - 24.0, y), pos2(page.min.x - 48.0, y));
+    // Where the I-beam is drawn (Windows, #1746) the system pointer over the page is hidden.
+    let ibeam = if h.state().canvas.drawn_ibeam { egui::CursorIcon::None } else { egui::CursorIcon::Text };
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let cursor_after = |h: &mut egui_kittest::Harness<'_, WordApp>, to: Pos2| {
+        h.event(egui::Event::PointerMoved(to));
+        for _ in 0..2 {
+            h.step();
+        }
+        h.output().platform_output.cursor_icon
+    };
+    // Pressed beside the page and dragged along it: still the arrow.
+    cursor_after(&mut h, left);
+    h.event(button(left, true));
+    h.step();
+    assert_eq!(cursor_after(&mut h, further_left), egui::CursorIcon::Default, "a drag that started in the workspace");
+    h.event(button(further_left, false));
+    h.step();
+    // Pressed on the page and dragged off it: the I-beam stays.
+    cursor_after(&mut h, on_page);
+    h.event(button(on_page, true));
+    h.step();
+    assert_eq!(cursor_after(&mut h, further_left), ibeam, "a drag that started on the page");
+}
+
 /// #3453: while the Format Painter is armed the pointer over the text says so, and it goes
 /// back once the painter is off. The selection bar keeps its arrow while it is armed.
 #[test]
@@ -3181,6 +3263,87 @@ fn right_clicking_a_link_hides_the_hover_tooltip() {
     steps(&mut h, 2);
     assert!(h.state().canvas.context_menu_open, "the context menu is open");
     assert_eq!(tips(&h), 0, "the link tooltip is gone, so it can't cover the menu");
+}
+
+/// #4560: a caret in a multiword link can remove it through the actual context menu.
+#[test]
+fn the_link_context_menu_removes_the_whole_hyperlink() {
+    use egui_kittest::kittest::Queryable;
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("See this linked phrase now")), Default::default());
+    a.run("select.text", json!({"text": "this linked phrase"})).unwrap();
+    a.run("insert.link", json!({"url": "https://example.org/"})).unwrap();
+    a.run("caret.set", json!({"pos": {"block": 0, "off": 11}})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 6);
+    let c = h.state_mut().session.layout().caret(&Pos::body(0, 11)).unwrap();
+    let at = screen(&mut h, c.x, c.top + c.height / 2.0);
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(&mut h, 2);
+    h.get_by_label_contains("Remove Hyperlink").click();
+    steps(&mut h, 3);
+    let s = &h.state().session;
+    let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    assert_eq!(p.text, "See this linked phrase now");
+    assert!(p.run_ranges().all(|(_, c)| c.link.is_none()));
+    assert!(s.sel.is_collapsed());
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    assert_eq!(h.state().session.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(5).link.as_deref(), Some("https://example.org/"));
+}
+
+#[test]
+fn the_link_context_menu_follows_column_pieces() {
+    use egui_kittest::kittest::Queryable;
+    // Reverse horizontal corners expose links the linear corner-to-corner range misses.
+    for (row, off, top, bottom, visible) in [(0, 2, 4, 2, true), (2, 3, 4, 2, true), (0, 4, 2, 4, false), (1, 1, 2, 4, false), (1, 2, 2, 2, false)] {
+        let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("abcdef\nabcdef\nabcdef")), Default::default());
+        a.run("select.range", json!({"anchor": Pos::body(row, off), "focus": Pos::body(row, off + 1)})).unwrap();
+        a.run("insert.link", json!({"url": "#column"})).unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        steps(&mut h, 6);
+        h.state_mut().run("select.column", json!({"anchor": Pos::body(0, top), "focus": Pos::body(2, bottom)})).unwrap();
+        let (doc, sel) = (h.state().session.doc.clone(), h.state().session.sel.clone());
+        h.state_mut().run("ui.contextMenu", json!({})).unwrap();
+        steps(&mut h, 3);
+        assert!(h.state().canvas.context_menu_open);
+        assert_eq!(h.query_by_label_contains("Remove Hyperlink").is_some(), visible, "row {row}, offset {off}, corners {top}/{bottom}");
+        if visible {
+            h.get_by_label_contains("Remove Hyperlink").click();
+            steps(&mut h, 3);
+            let mut expected = doc.clone();
+            expected
+                .format_range(&Pos::body(row, off), &Pos::body(row, off + 1), &|c| {
+                    c.link = None;
+                    c.style = None;
+                })
+                .unwrap();
+            assert_eq!(h.state().session.doc, expected);
+            assert_eq!(h.state().session.sel, sel);
+            h.state_mut().run("edit.undo", json!({})).unwrap();
+            assert_eq!(h.state().session.doc, doc);
+            h.state_mut().run("edit.redo", json!({})).unwrap();
+            assert_eq!(h.state().session.doc, expected);
+        } else {
+            assert_eq!(h.state().session.doc, doc);
+        }
+    }
 }
 
 /// #4501 follow-up: a press the canvas handles (here Ctrl+click following a link) is done with
