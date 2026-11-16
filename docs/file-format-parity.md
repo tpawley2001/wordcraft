@@ -1,5 +1,7 @@
 # File-format parity with Microsoft Word
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0622: File › Options › Save › Embed fonts in the file (`document.fontEmbedding`, #6329): `w:embedTrueTypeFonts`, `w:saveSubsetFonts` and `w:embedSystemFonts` read and written; with it on, a .docx/.docm/.dotx save embeds the installed TrueType fonts the document uses, obfuscated (§17.8.1), leaving out fonts shown through a substitute, common system fonts (unless asked), fonts whose licence restricts embedding and CFF/collection files. No subsetting: the whole font is embedded. Readiness estimates unchanged.)
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0623: trendlines on charts from Word are drawn. Readiness estimates unchanged; earlier: P0602: Save as Plain Text asks for the encoding, line ends and character substitution in a File Conversion dialog, as in Word. Readiness estimates unchanged.)
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0603: with Confirm file format conversion on open, opening a .txt file asks for its encoding in File Conversion, with a preview, as in Word. Readiness estimates unchanged.)
@@ -431,6 +433,8 @@ CSL and library import are separate work.
 For field results, the engine parser treats a backslash in quoted arguments as escaping the next character, as Word does. The DOCX HYPERLINK target reader applies the same rule; escaped asterisks remain argument text instead of starting a format switch. Engine parser and DOCX import tests cover these cases.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 
 > 2026-11-15 · trivial · P0622: File › Options › Save › Embed fonts in the file (`document.fontEmbedding`, #6329): `w:embedTrueTypeFonts`, `w:saveSubsetFonts` and `w:embedSystemFonts` read and written; with it on, a .docx/.docm/.dotx save embeds the installed TrueType fonts the document uses, obfuscated (§17.8.1), leaving out fonts shown through a substitute, common system fonts (unless asked), fonts whose licence restricts embedding and CFF/collection files. No subsetting: the whole font is embedded. Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0623: trendlines on charts from Word are fitted and drawn over line, column/bar and scatter series. Readiness estimates unchanged.
