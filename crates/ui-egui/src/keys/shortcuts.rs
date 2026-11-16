@@ -114,15 +114,11 @@ pub fn combo(m: Modifiers, key: &str, with_shift: bool) -> String {
 
 /// Shortcuts for interface commands (`ui.*`), which aren't in the engine's keymap: Alt+Q moves
 /// to "Tell me" command search, as in Word for Windows (#819). Not on macOS, where Option+Q types
-<<<<<<< ours
-/// a character. On macOS ⌘⌥R collapses or expands the ribbon, as in Word for Mac.
+/// a character. On macOS ⌘⌥R collapses or expands the ribbon, as in Word for Mac, and ⌘M
+/// minimizes the window.
 /// Ctrl+F10 toggles maximization and Alt+F5 restores the window on Linux/Windows, per Word's
 /// [function-key table](https://support.microsoft.com/en-us/accessibility/word/keyboard-shortcuts-in-word).
 /// Neither window shortcut applies on macOS.
-=======
-/// a character. On macOS ⌘⌥R collapses or expands the ribbon, as in Word for Mac, and ⌘M
-/// minimizes the window, as in every Mac app.
->>>>>>> theirs
 pub(super) fn ui_shortcut(key: Key, m: Modifiers) -> Option<(&'static str, Value)> {
     let alt_only = m.alt && !m.command && !m.ctrl && !m.mac_cmd && !m.shift;
     let mac_cmd_alt = cfg!(target_os = "macos") && m.mac_cmd && m.alt && !m.ctrl && !m.shift;
@@ -185,7 +181,6 @@ pub(super) fn dispatch(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
         if m.alt && !crate::widgets::enabled(app, spec.id) {
             return false;
         }
-<<<<<<< ours
         // The dead-key accents share one command; the key pressed says which accent it waits for.
         let params = if spec.id == "text.composeAccent" {
             match name.and_then(|n| wordcraft_engine::cmd::text::accent_for_shortcut(&combo(m, n, true))) {
@@ -199,18 +194,15 @@ pub(super) fn dispatch(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
             return true;
         }
         let params = window_edge_params(app, spec.id, params);
-        let _ = app.run(spec.id, params);
+        if spec.id == "file.close" {
+            app.close_from_key();
+        } else {
+            let _ = app.run(spec.id, params);
+        }
         return true;
     }
     if let Some(style) = style {
         let _ = app.run("styles.apply", json!({"style": style}));
-=======
-        if spec.id == "file.close" {
-            app.close_from_key();
-        } else {
-            let _ = app.run(spec.id, json!({}));
-        }
->>>>>>> theirs
         return true;
     }
     let Some(name) = name else { return false };

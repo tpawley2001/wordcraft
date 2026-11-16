@@ -1376,12 +1376,9 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.dialog"
             | "ui.closeDialog"
             | "ui.collapseRibbon"
-<<<<<<< ours
             | "ui.maximizeWindow"
             | "ui.restoreWindow"
-=======
             | "ui.minimize"
->>>>>>> theirs
             | "ui.quickAccessToolbar"
             | "ui.keytips"
             | "ui.dark"
