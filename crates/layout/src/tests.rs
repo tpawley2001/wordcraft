@@ -15297,8 +15297,8 @@ fn an_empty_list_mark_closing_a_continuous_section_takes_the_space_after_above()
     // BBB's top below AAB's, and whether the mark drew a label.
     let gap = |spacing: Spacing, numbered: bool, closes: bool| {
         let mut d = Document::new();
-        d.styles.upsert(wordcraft_doc::Style { id: "ListPara".into(), name: "ListPara".into(), ..Default::default() });
-        let list = d.numbering.add_list(ListKind::Numbered);
+        std::sync::Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style { id: "ListPara".into(), name: "ListPara".into(), ..Default::default() });
+        let list = std::sync::Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
         let plain = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
         let item = ParaProps {
             numbering: Some(NumRef { num: list, level: 0 }),
