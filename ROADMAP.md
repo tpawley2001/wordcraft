@@ -4,7 +4,7 @@
 
 # WordCraft roadmap
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged; earlier: P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged; earlier: P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged; earlier: P0658: a fixed-size text box keeps a line while its text (ascent and descent, not the leading below) ends inside the box: the text may run into the bottom (far-side) margin and only the box's edge clips it, as in Word; objects, table cells and turned cells still stop at the margin (#5059). Readiness estimates unchanged)
 
@@ -217,6 +217,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged.
+- 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
 - 2026-11-16: P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged.
 
 - 2026-11-16: P0677: In Word 2013+ documents (compatibility mode 15) a justified line with a tab now shrinks its spaces to fit more text too, counting and shrinking only the spaces after the line's last tab; the text before the tab keeps its place, so a numbered paragraph's first line ("1.01<tab>text") breaks where Word's does (#4845). Older modes unchanged. Readiness estimates unchanged.
@@ -1184,6 +1186,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153). |
