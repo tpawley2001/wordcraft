@@ -37,18 +37,13 @@ impl Reader<'_> {
                 self.doc.settings.watermark.get_or_insert(wm);
                 continue;
             }
-<<<<<<< ours
-            let o = if e.local() == "group" { self.read_vml_group(sc, pict, e, rels) } else { self.read_vml_shape(sc, pict, e, rels, None) };
-            let link = e.attr("href").map(str::trim).filter(|h| !h.is_empty()).map(|h| (h.to_string(), None));
-            out.extend(o.map(|o| (o, link)));
-=======
             let o = if e.local() == "group" {
                 self.read_vml_group(sc, pict, e, rels)
             } else {
                 self.read_vml_shape(sc, pict, e, rels, None).map(|o| self.vml_picture_filled(e, rels, o))
             };
-            out.extend(o);
->>>>>>> theirs
+            let link = e.attr("href").map(str::trim).filter(|h| !h.is_empty()).map(|h| (h.to_string(), None));
+            out.extend(o.map(|o| (o, link)));
         }
         out
     }

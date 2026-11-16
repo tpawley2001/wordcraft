@@ -1081,6 +1081,7 @@ fn media_of_blocks_collects_graphic_and_group_images() {
         ch_w: 50.0,
         ch_h: 50.0,
         canvas: None,
+        picture_fill: false,
         children: vec![crate::para::GroupChild {
             x: 0.0,
             y: 0.0,

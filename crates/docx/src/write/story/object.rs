@@ -238,11 +238,7 @@ impl Writer<'_> {
             let z = self.z;
             self.graphic_frame(
                 w,
-<<<<<<< ours
-                DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref() },
-=======
-                DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, picture_fill: false },
->>>>>>> theirs
+                DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref(), picture_fill: false },
                 native.unwrap_or(&root),
             );
             if let Some(fallback) = fallback {
@@ -252,11 +248,11 @@ impl Writer<'_> {
                         // Both branches are one object: same id and stacking order.
                         self.z = z;
                         w.open("mc:Fallback", &[]);
-<<<<<<< ours
-                        self.graphic_frame(w, DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref() }, picture);
-=======
-                        self.graphic_frame(w, DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, picture_fill: false }, picture);
->>>>>>> theirs
+                        self.graphic_frame(
+                            w,
+                            DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref(), picture_fill: false },
+                            picture,
+                        );
                         w.close("mc:Fallback");
                     }
                     None => w.raw(&fallback.to_xml()),
@@ -290,13 +286,8 @@ impl Writer<'_> {
         let docpr = self.next_docpr();
         let link = Self::drawing_link(props, rels);
         let name = format!("Picture {docpr}");
-<<<<<<< ours
-        self.drawing_open(w, DrawingInfo { float, size: (*iw, *ih), docpr: &docpr, name: &name, alt, link: link.as_ref() });
+        self.drawing_open(w, DrawingInfo { float, size: (*iw, *ih), docpr: &docpr, name: &name, alt, link: link.as_ref(), picture_fill: false });
         super::drawing::frame_pr(w, float, true);
-=======
-        self.drawing_open(w, DrawingInfo { float, size: (*iw, *ih), docpr: &docpr, name: &name, alt, picture_fill: false });
-        w.empty("wp:cNvGraphicFramePr", &[]);
->>>>>>> theirs
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")]);
         self.pic(w, o, &file, (0.0, 0.0), rels);
@@ -398,13 +389,11 @@ impl Writer<'_> {
                 .map(std::sync::Arc::new);
         }
         let float = &float;
-<<<<<<< ours
-        self.drawing_open(w, DrawingInfo { float, size: (*sw, *sh), docpr: &docpr, name: &name, alt: o.alt_text(), link: link.as_ref() });
+        self.drawing_open(
+            w,
+            DrawingInfo { float, size: (*sw, *sh), docpr: &docpr, name: &name, alt: o.alt_text(), link: link.as_ref(), picture_fill: false },
+        );
         super::drawing::frame_pr(w, float, false);
-=======
-        self.drawing_open(w, DrawingInfo { float, size: (*sw, *sh), docpr: &docpr, name: &name, alt: o.alt_text(), picture_fill: false });
-        w.empty("wp:cNvGraphicFramePr", &[]);
->>>>>>> theirs
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.microsoft.com/office/word/2010/wordprocessingShape")]);
         self.wsp(w, o, None, (0.0, 0.0), rels, depth);
@@ -425,16 +414,19 @@ impl Writer<'_> {
         let docpr = self.next_docpr();
         let link = Self::drawing_link(props, rels);
         let name = format!("{} {docpr}", if canvas.is_some() { "Canvas" } else { "Group" });
-<<<<<<< ours
-        self.drawing_open(w, DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt: o.alt_text(), link: link.as_ref() });
-        super::drawing::frame_pr(w, float, false);
-=======
         self.drawing_open(
             w,
-            DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt: o.alt_text(), picture_fill: *picture_fill && canvas.is_none() },
+            DrawingInfo {
+                float,
+                size: (*gw, *gh),
+                docpr: &docpr,
+                name: &name,
+                alt: o.alt_text(),
+                link: link.as_ref(),
+                picture_fill: *picture_fill && canvas.is_none(),
+            },
         );
-        w.empty("wp:cNvGraphicFramePr", &[]);
->>>>>>> theirs
+        super::drawing::frame_pr(w, float, false);
         w.open("a:graphic", &[]);
         let outer = match canvas {
             Some(c) => {

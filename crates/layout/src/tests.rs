@@ -4241,6 +4241,7 @@ fn a_grouped_text_box_is_text_to_a_click() {
             wordcraft_doc::para::GroupChild { x: 0.0, y: 40.0, obj: shape(wordcraft_doc::para::ShapeKind::TextBox, 200.0, 60.0, Some(id)) },
         ],
         canvas: None,
+        picture_fill: false,
     };
     d.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
     let l = lay(&d);

@@ -1165,6 +1165,7 @@ fn typing_after_a_click_in_a_grouped_text_box_edits_its_text() {
                 wordcraft_doc::para::GroupChild { x: 0.0, y: 40.0, obj: shape(ShapeKind::TextBox, 60.0, Some(id)) },
             ],
             canvas: None,
+            picture_fill: false,
         };
         d.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
         let mut a = WordApp::new(wordcraft_engine::Session::new(d), crate::Services::default());

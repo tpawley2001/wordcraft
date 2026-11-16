@@ -369,6 +369,22 @@ fn framing_text_box(doc: &Document, o: &InlineObject, rect: Rect) -> Option<u32>
     })
 }
 
+/// The text boxes in group `o` (placed at `rect`) laid over a picture member with the same frame,
+/// as a text box filled with a picture is once grouped: the picture and the text box over it are
+/// one drawing, which a click takes whole.
+fn picture_framed_text_boxes(o: &InlineObject, rect: Rect) -> Vec<u32> {
+    let members = group_members(o, rect);
+    let same = |a: Rect, b: Rect| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01 && (a.w - b.w).abs() < 0.01 && (a.h - b.h).abs() < 0.01;
+    members
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (r, c))| {
+            let id = c.text_box()?;
+            members.get(..i)?.iter().any(|(pr, p)| matches!(p, InlineObject::Image { .. }) && same(*pr, *r)).then_some(id)
+        })
+        .collect()
+}
+
 /// Position the floating objects anchored in `p` for a paragraph whose text starts at `y0` in
 /// the current column, add their wrap areas to the page (replacing any from an earlier attempt,
 /// from `excl_mark` on) and lay the paragraph out around them, with its list `label`. `p` is
@@ -936,10 +952,19 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 _ => text_box.map(|id| (id, rect)).into_iter().collect(),
             };
             // A group's text boxes are where a click edits their text (#6027): kept on the
-            // group's area, relative to it so they move with it.
+            // group's area, relative to it so they move with it. A group read from a text box
+            // filled with a picture is that text box (`text_box` above), and a text box laid
+            // over a picture of its own frame (such a text box's layers, grouped) is taken with
+            // its group.
             let group_boxes = match obj {
+                InlineObject::Group { picture_fill: true, .. } if text_box.is_some() => Vec::new(),
                 InlineObject::Group { .. } => {
-                    boxes.iter().map(|&(id, r)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id))).collect()
+                    let framed = picture_framed_text_boxes(obj, rect);
+                    boxes
+                        .iter()
+                        .filter(|(id, _)| !framed.contains(id))
+                        .map(|&(id, r)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id)))
+                        .collect()
                 }
                 _ => Vec::new(),
             };
