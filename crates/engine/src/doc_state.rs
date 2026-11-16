@@ -125,6 +125,7 @@ pub struct FindState {
     /// then ([`crate::cmd::fields::FieldShow::key`]: View › Field Codes changes what Find matches
     /// without changing the document).
     #[serde(skip)]
+<<<<<<< ours
     pub highlights: Option<(u64, u64, Vec<(Pos, Pos)>)>,
     /// What Next and Previous (Ctrl+PageDown / Ctrl+PageUp) browse by: Select Browse Object.
     #[serde(skip)]
@@ -160,6 +161,12 @@ impl FindFormat {
     pub fn is_empty(&self) -> bool {
         *self == FindFormat::default()
     }
+=======
+    pub highlights: Option<(u64, Vec<(Pos, Pos)>)>,
+    /// Stories the last `edit.find` searched: Find Next/Previous keep that scope (#3270).
+    #[serde(skip)]
+    pub scope: Option<Vec<StoryRef>>,
+>>>>>>> theirs
 }
 
 #[derive(Clone)]
