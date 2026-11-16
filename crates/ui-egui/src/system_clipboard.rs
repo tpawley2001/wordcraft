@@ -529,7 +529,7 @@ mod tests {
         let captured = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
         let sink = captured.clone();
         let mut a = app(Services {
-            set_clipboard_html: Some(Box::new(move |h, _t, _m| {
+            set_clipboard_rich: Some(Box::new(move |_t, h, _r, _m| {
                 *sink.borrow_mut() = h.to_string();
                 true
             })),
@@ -548,7 +548,7 @@ mod tests {
         a.run("select.all", serde_json::json!({})).unwrap();
         let ctx = egui::Context::default();
         let r = a.run("edit.copy", serde_json::json!({})).unwrap();
-        put_result(&a, &ctx, &r);
+        put_result(&mut a, &ctx, &r);
         let html = captured.borrow().clone();
         assert!(
             html.contains("data:image") && html.contains("base64,"),

@@ -589,11 +589,9 @@ pub fn paste_content(s: &mut Session, v: &Value) -> Result<Pasted, CmdError> {
         && let Some(f) = &s.clipboard
         && text.as_ref().is_none_or(|t| f.clipboard_text() == *t)
         && (text.is_some() || (p::str(v, "html").is_none() && p::str(v, "rtf").is_none()))
-        // If any Image key in the fragment is absent from this document's media store the
-        // clipboard belongs to a different Session (cross-document paste). Fall through so
-        // rich_fragment() imports via the HTML on the system clipboard, which now carries
-        // proper data: URIs after the fix to copy_result() / to_document_with_media().
-        && !f.has_missing_media(&s.doc)
+        // A copy from another document whose pictures it doesn't carry: the HTML on the system
+        // clipboard has them as data: URIs, so that is pasted instead.
+        && (f.carries_its_media() || !f.has_missing_media(&s.doc))
     {
         return Ok(Pasted::Fragment(f.clone()));
     }
