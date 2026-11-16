@@ -73,9 +73,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (P0675: progress log: an empty list paragraph closing a continuous section takes Word's height, #3976)
-
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (P0649: progress log: floating lines move by their body and resize by their ends, and a level line stays level, #4393; earlier: progress log: Auto interface size capped to the screen, #4030; earlier: progress log: DOCX section line numbering stays off without a positive `w:countBy`, #6209)
+> **Last updated:** 2026-11-16 · **Change:** trivial (progress log: the anchor mark of a selected floating object, #4195, #4214)
 
 >
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
@@ -640,6 +638,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-11-04 | The CLI opens a non-Unicode input filename even after options such as `--page 2` or `--format flatopc`; text option values still require Unicode; `run --file` and `run --script` retain native paths. |
 | 2026-11-06 | Accept All and Reject All no longer restyle the paragraph after an empty one carrying a section break (#5667): a Compare that added a section, then Reject All, left `Body` in the removed paragraph's Normal style and indents. The empty paragraph now goes whole and its section joins the following one, as deleting the break does. |
 | 2026-11-07 | Deleting a preceding empty paragraph keeps the following paragraph's style, outline and mark formatting rather than promoting body text to a heading (Leaf #152). Non-empty merges and section absorption retain their existing rules; synthetic model, command, DOCX and Undo/Redo coverage. |
+| 2026-11-04 | A selected floating picture, shape or text box shows its anchor mark beside its paragraph, as in Word; while it is moved or resized, the mark moves to the paragraph the drop will anchor it to (#4195) |
 | 2026-11-04 | Pictures keep the brightness, contrast and transparency their file gives them (#1711, #1766): a "Washout" picture watermark (VML `gain`/`blacklevel`) and a washed-out letterhead picture behind the text (`a:lum`) are drawn faded on screen and in PDF instead of at full colour, with the pixel curve measured on Word's own PDF export; `a:alphaModFix` transparency too. Saved back as DrawingML (and as VML `gain`/`blacklevel` in Word 2003 XML, without the transparency). Picture Format › Corrections, Transparency and Color › Washout replace the file's values (other Color modes leave them alone), and Reset Picture discards them all, as in Word; the PDF embeds the corrected pixels once per picture |
 |---|---|
 | 2026-11-14 | P0545: DOCX and RTF preserve Form Field Shading on open/save; drawing the shading remains deferred. |
@@ -1342,6 +1341,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-31 | trivial | Progress log: a floating object anchored on a later page of a long paragraph is drawn there (#4250) |
 | 2026-10-28 | trivial | Protected typing boundary lookup counts preceding objects once and indexes editable permission IDs (#3614); caret movement and enforcement policy are unchanged. |
 | 2026-10-31 | trivial | Progress log: the window moves by its title bar behind a modal dialog (#5124) |
+| 2026-11-04 | trivial | Progress log: the anchor mark of a selected floating object (#4195) |
 | 2026-11-04 | trivial | Progress log: OpenDocument display settings removed (gap 19) |
 | 2026-10-31 | trivial | Progress log: dialogs are modal except the five Word keeps modeless; a press beside one shakes it (#3859) |
 | 2026-11-04 | trivial | Progress log: picture brightness, contrast and transparency (#1711, #1766) |
