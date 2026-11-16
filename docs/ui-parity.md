@@ -1,5 +1,7 @@
 # UI parity with Microsoft Word
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0641: the pointer is the arrow over the workspace beside and between the pages, as in Word (#4114). Readiness estimates unchanged; earlier: P0617: File › Options › Advanced › Use Normal style for bulleted or numbered lists (`normalStyleForLists`, off by default): on, Bullets, Numbering, Define New List and AutoFormat As You Type lists keep a Normal paragraph's style instead of List Paragraph. Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged; earlier: P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged; earlier: P0613: File › Options: Show highlighter marks, Show drawings and text boxes on screen, Show background colors and images in Print Layout view (all on, kept between runs; Save as PDF unchanged). Readiness estimates unchanged)
@@ -232,6 +234,8 @@ Chart Design › Data places Switch Row/Column beside Edit Data for editable cha
 File › Options › Advanced › Editing has Use Normal style for bulleted or numbered lists (P0617): new lists keep the Normal style; paragraphs already in a list are not changed when it is switched.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.
 
