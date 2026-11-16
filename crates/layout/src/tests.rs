@@ -87,6 +87,7 @@ mod keep_next_page_break;
 mod keep_next_table_chain;
 mod kept_row_chain;
 mod kept_row_not_split;
+mod language;
 mod legacy_font_effects;
 mod ligature;
 mod line_numbers_rtl_frame;
@@ -174,6 +175,112 @@ mod wrap_trail_spaces;
 
 const WRAP_TEST_FONT: &str = "Source Sans 3";
 
+/// A compact multi-page table with identifiable cells and zero, one or two header rows.
+fn navigation_table_doc(headers: usize) -> Document {
+    let mut doc = Document::from_text("before\nafter");
+    doc.last_section.page_h = 300.0;
+    doc.last_section.margin_top = 30.0;
+    doc.last_section.margin_bottom = 30.0;
+    let mut table = Table::new(48, 3, 468.0);
+    for (r, row) in table.rows.iter_mut().enumerate() {
+        row.props.header = r < headers;
+        for (c, cell) in row.cells.iter_mut().enumerate() {
+            cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Row {r} Col {c}"), Default::default()))];
+        }
+    }
+    doc.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(table)).unwrap();
+    doc
+}
+
+/// Down/Up cross every table page boundary in the same column, past repeated headings.
+#[test]
+fn vertical_table_page_break_skips_repeated_header() {
+    for headers in 0..=2 {
+        let layout = lay(&navigation_table_doc(headers));
+        assert!(layout.pages.len() >= 3);
+        for col in 0..3 {
+            let mut crossings = 0;
+            for page in 0..layout.pages.len() - 1 {
+                let lines = crate::hit::page_lines(&layout.pages[page], StoryRef::Body);
+                let next = crate::hit::page_lines(&layout.pages[page + 1], StoryRef::Body);
+                let body_cell = |line: &&crate::hit::LineHit<'_>| line.path.0.len() == 4 && line.path.0[1] >= headers as u32 && line.path.0[2] == col;
+                let Some(last) = lines.iter().filter(body_cell).max_by(|a, b| a.top.total_cmp(&b.top)) else { continue };
+                let Some(first) = next.iter().filter(body_cell).min_by(|a, b| a.top.total_cmp(&b.top)) else { continue };
+                let from = Pos { story: StoryRef::Body, path: last.path.clone(), off: last.para.lines[last.li].start };
+                let (to, gx) = layout.vertical(&from, None, 1, page).unwrap();
+                assert_eq!(to.path, *first.path, "headers {headers}, column {col}, page {page}: Down must continue in the same column");
+                assert_eq!(layout.caret_on(&to, page + 1).unwrap().page, page + 1);
+                let (back, _) = layout.vertical(&to, Some(gx), -1, page + 1).unwrap();
+                assert_eq!(back, from, "Up must skip the repeated header and return to the previous page");
+                crossings += 1;
+            }
+            assert!(crossings >= 2, "headers {headers}, column {col}: exercise multiple page boundaries");
+        }
+    }
+}
+
+/// #3591: short destination text must not pull a cross-page caret into an adjacent cell.
+#[test]
+fn vertical_table_page_break_keeps_short_destination_column() {
+    for dir in [-1, 1] {
+        for col in 0..3 {
+            let mut doc = navigation_table_doc(1);
+            Arc::make_mut(&mut doc.styles).default_chr.font = Some(WRAP_TEST_FONT.into());
+            Arc::make_mut(&mut doc.styles).default_chr.size = Some(12.0);
+            for row in &mut doc.table_mut(StoryRef::Body, &Path::top(1)).unwrap().rows {
+                for cell in &mut row.cells {
+                    cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("MMMMMMMMMMMM", Default::default()))];
+                }
+            }
+            let original = lay(&doc);
+            let lines = crate::hit::page_lines(&original.pages[0], StoryRef::Body);
+            let row = lines.iter().filter_map(|l| l.path.cell().map(|(_, r, _)| r)).max().unwrap();
+            let (source_row, target_row, source_page, target_page) = if dir > 0 { (row, row + 1, 0, 1) } else { (row + 1, row, 1, 0) };
+            doc.table_mut(StoryRef::Body, &Path::top(1)).unwrap().rows[target_row].cells[col].blocks =
+                vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("x", Default::default()))];
+            let layout = lay(&doc);
+            let from = Pos::new(StoryRef::Body, Path(vec![1, source_row as u32, col as u32, 0]), 12);
+            let expected = Path(vec![1, target_row as u32, col as u32, 0]);
+            assert_eq!(layout.caret_on(&from, source_page).unwrap().page, source_page);
+            let (to, gx) = layout.vertical(&from, None, dir, source_page).unwrap();
+            assert_eq!(to.path, expected, "direction {dir}, column {col}");
+            assert_eq!(to.off, 1);
+            assert_eq!(layout.caret_on(&to, target_page).unwrap().page, target_page);
+            let (back, _) = layout.vertical(&to, Some(gx), -dir, target_page).unwrap();
+            assert_eq!(back, from);
+        }
+    }
+}
+
+/// Continuing lines of one tall cell are not mistaken for copies of its heading.
+#[test]
+fn vertical_table_page_break_keeps_split_cell_lines() {
+    let mut doc = navigation_table_doc(1);
+    let wordcraft_doc::Block::Table(table) = std::sync::Arc::make_mut(&mut doc.body[1]) else { panic!("table") };
+    table.rows.truncate(2);
+    let text = "A long cell continues through the page break without repeating its text. ".repeat(30);
+    for cell in &mut table.rows[1].cells {
+        cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&text, Default::default()))];
+    }
+    let layout = lay(&doc);
+    assert!(layout.pages.len() >= 3);
+    let path = Path(vec![1, 1, 1, 0]);
+    for page in 0..layout.pages.len() - 1 {
+        let lines = crate::hit::page_lines(&layout.pages[page], StoryRef::Body);
+        let next = crate::hit::page_lines(&layout.pages[page + 1], StoryRef::Body);
+        let Some(last) = lines.iter().filter(|l| *l.path == path).max_by(|a, b| a.top.total_cmp(&b.top)) else { continue };
+        let Some(first) = next.iter().filter(|l| *l.path == path).min_by(|a, b| a.top.total_cmp(&b.top)) else { continue };
+        let from = Pos { story: StoryRef::Body, path: path.clone(), off: last.para.lines[last.li].start };
+        let (to, gx) = layout.vertical(&from, None, 1, page).unwrap();
+        assert_eq!(to.path, path);
+        assert_eq!(to.off, first.para.lines[first.li].start);
+        assert!(to.off > from.off);
+        let (back, _) = layout.vertical(&to, Some(gx), -1, page + 1).unwrap();
+        assert_eq!(back, from);
+    }
+}
+
+/// Lay out a synthetic document with a fresh cache and default layout options.
 fn lay(doc: &Document) -> DocLayout {
     let mut c = LayoutCache::new();
     layout(doc, &mut c, &LayoutOptions::default())
@@ -1063,6 +1170,7 @@ fn long_word_beside_a_float(n: usize) -> Document {
 /// A word with no break opportunity in it: measuring the word for every line it takes scanned
 /// the whole paragraph each time, so the layout was quadratic in the word's length.
 #[test]
+#[cfg_attr(coverage, ignore = "coverage instrumentation skews the time ratio")]
 fn a_long_unbreakable_word_lays_out_in_linear_time() {
     let (t1, tk, ratio) = layout_time_ratio(long_word_beside_a_float, 50_000, &LayoutOptions::default());
     eprintln!("t(n) {t1:.4} s, t(8n) {tk:.4} s, ratio {ratio:.1}");
@@ -1283,6 +1391,7 @@ fn long_word_with_alternating_advances_beside_a_float(n: usize) -> Document {
 /// A word whose advances alternate in sign lays out in linear time: the measurement that asks
 /// whether it would fit the full line must not walk the word again for every line it takes.
 #[test]
+#[cfg_attr(coverage, ignore = "coverage instrumentation skews the time ratio")]
 fn a_word_with_alternating_advances_lays_out_in_linear_time() {
     let (t1, tk, ratio) = layout_time_ratio(long_word_with_alternating_advances_beside_a_float, 50_000, &LayoutOptions::default());
     eprintln!("t(n) {t1:.4} s, t(8n) {tk:.4} s, ratio {ratio:.1}");
@@ -3136,6 +3245,32 @@ fn cache_keeps_one_layout_per_table_cell() {
     d.insert_text(&Pos::body(0, 0), "x", &Default::default()).unwrap();
     layout(&d, &mut c, &LayoutOptions::default());
     assert_eq!(c.misses, misses + 1);
+}
+
+/// A selection running past a paragraph's end covers its whole ¶, as drawn, as in Word: in a
+/// paragraph with text, in an empty one (the highlight was 5 pt, narrower than the mark), and in a
+/// left-to-right paragraph ending in Hebrew, whose mark is past the Hebrew rather than at its
+/// logical end.
+#[test]
+fn a_selection_past_a_paragraph_end_covers_its_mark() {
+    for text in ["Hello\n\nNext", "Hello \u{5e9}\u{5dc}\u{5d5}\u{5dd}\n\nNext"] {
+        selection_covers_marks(text);
+    }
+}
+
+fn selection_covers_marks(text: &str) {
+    let d = Document::from_text(text);
+    let l = lay(&d);
+    let sel = l.selection_rects(&d, &Pos::body(0, 0), &Pos::body(2, 0), 0);
+    let marks: Vec<(f32, f32, f32)> = display::page_display(&d, &l.pages[0], &display::DisplayOptions { marks: true, ..Default::default() })
+        .into_iter()
+        .filter_map(|i| if let display::Draw::Mark { ch: '¶', x, baseline, size, .. } = i { Some((x, baseline, size)) } else { None })
+        .collect();
+    // The first two paragraphs' marks are in the selection; each lies inside a highlight.
+    for (x, baseline, size) in marks.iter().take(2) {
+        let covered = sel.iter().any(|(_, r)| r.y < *baseline && *baseline <= r.y + r.h && r.x <= *x && x + size * 0.6 <= r.x + r.w + 0.01);
+        assert!(covered, "{text:?}: ¶ at {x} (size {size}) not covered by {sel:?}");
+    }
 }
 
 #[test]
@@ -8054,6 +8189,7 @@ fn a_no_break_space_before_a_slash_still_holds() {
 }
 
 #[test]
+#[cfg_attr(coverage, ignore = "coverage instrumentation skews the time ratio")]
 fn unequal_formats_lay_out_in_linear_time() {
     crate::test_fonts();
     // Runs whose formats never compare equal (NaN spacing from a hostile file) each get a style;
@@ -15813,4 +15949,89 @@ fn number_forms_spacing_sets_and_alternates_map_to_opentype_features() {
     let defaults = CharProps { num_form: Some(NumForm::Default), num_spacing: Some(NumSpacing::Default), ..Default::default() };
     assert!(para::number_and_set_features(&sheet.resolve_char(None, &defaults), false).as_slice().is_empty());
     assert!(para::number_and_set_features(&sheet.resolve_char(None, &CharProps::default()), false).as_slice().is_empty());
+}
+
+/// A header paragraph beside a Square float on its last lines only: those lines are shorter than
+/// the first. A click on the first line past the short last line's end is still on the header's
+/// text, so a Behind Text picture under it is not grabbed there (#5601 review).
+#[test]
+fn header_text_covers_the_whole_width_of_a_wrapped_first_line() {
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    let text = "Header words that wrap across the whole line and carry on over several lines of the header \
+        paragraph so there are three lines here and the last one is cut short by the float beside it";
+    let mut d = Document::new();
+    let id =
+        d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))]);
+    d.last_section.headers.default = Some(id);
+    let at = |off| Pos::new(wordcraft_doc::StoryRef::Part(id), wordcraft_doc::Path(vec![0]), off);
+    // The Square float narrows the lines below the first two, on the right.
+    let square = Float { wrap: Wrap::Square, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 300.0, y: 30.0, ..Default::default() };
+    d.insert_object(&at(0), rect_shape(160.0, 80.0, square), &Default::default()).unwrap();
+    // The Behind Text picture lies under the first line, past where the last line ends.
+    let behind = Float { wrap: Wrap::BehindText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 340.0, y: 0.0, ..Default::default() };
+    d.insert_object(&at(0), rect_shape(120.0, 20.0, behind), &Default::default()).unwrap();
+    let l = lay(&d);
+    let page = &l.pages[0];
+    let lines: Vec<_> = page
+        .header
+        .iter()
+        .filter_map(|it| match it {
+            Placed::Lines { para, l0, l1, x, y, .. } => {
+                Some((*x, *y, (*l0..*l1).filter_map(|i| para.lines.get(i)).map(|l| (l.top, l.height, l.right)).collect::<Vec<_>>()))
+            }
+            _ => None,
+        })
+        .collect();
+    let (x, y, ls) = lines.first().expect("header lines").clone();
+    let (first, last) = (ls.first().expect("first"), ls.last().expect("last"));
+    assert!(last.2 + 40.0 < first.2 - 20.0, "the last line is shorter than the first: {ls:?}");
+    let (px, py) = (x + first.2 - 15.0, y + first.0 + first.1 / 2.0);
+    assert!(l.object_at_in(0, px, py, 0.0, wordcraft_doc::StoryRef::Part(id)).is_none(), "on the first line's text, not the picture: {lines:?}");
+}
+
+/// `Line::left`/`right` are the edges available to a line, not where its ink sits: a centred or
+/// right-aligned header line covers the Behind Text picture across its whole band, so a click in
+/// the empty space beside its text is still on the header text. Beyond the band (an indent, or
+/// beside a float) and 40pt of slack the picture is hit (#5601 review).
+#[test]
+fn header_text_covers_the_whole_band_of_centred_and_right_lines() {
+    use wordcraft_doc::Align;
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    for align in [Align::Center, Align::Right] {
+        let mut d = Document::new();
+        let mut p = wordcraft_doc::Paragraph::with_text("Header", Default::default());
+        p.props.align = Some(align);
+        p.props.indent_left = Some(150.0);
+        let id = d.add_part(wordcraft_doc::PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+        d.last_section.headers.default = Some(id);
+        let story = wordcraft_doc::StoryRef::Part(id);
+        let at = Pos::new(story, wordcraft_doc::Path(vec![0]), 0);
+        // A Behind Text picture across the whole text width, level with the header line.
+        let behind = Float { wrap: Wrap::BehindText, h_rel: Anchor::Column, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, ..Default::default() };
+        d.insert_object(&at, rect_shape(460.0, 20.0, behind), &Default::default()).unwrap();
+        let l = lay(&d);
+        let (x, y, left, right, height, ink0) = l.pages[0]
+            .header
+            .iter()
+            .find_map(|it| match it {
+                Placed::Lines { para, l0, x, y, .. } => {
+                    para.lines.get(*l0).and_then(|ln| Some((*x, *y, ln.left, ln.right, ln.height, *ln.xs.first()?)))
+                }
+                _ => None,
+            })
+            .expect("header line");
+        // `left`/`right` are the band edges available to the line, not the ink extent.
+        assert!((left - 150.0).abs() < 0.5, "{align:?}: the band's left edge is the indent: {left}");
+        assert!(ink0 > left + 100.0, "{align:?}: the ink starts well inside the band: ink {ink0}, band left {left}");
+        let ym = y + height / 2.0;
+        let hit = |px: f32| l.object_at_in(0, px, ym, 0.0, story).is_some();
+        // Inside the band, wherever the centred or right-aligned ink sits: header text.
+        assert!(!hit(x + left + 5.0), "{align:?}: the band's left end is text");
+        assert!(!hit(x + (left + right) / 2.0), "{align:?}: the band's middle is text");
+        // Between the indent and the ink is still the text band, not the picture.
+        assert!(!hit(x + left + 160.0), "{align:?}: between the indent and the ink is text");
+        // Within 40pt of the band's left end is still text; further left the picture is hit.
+        assert!(!hit(x + left - 30.0), "{align:?}: within 40pt left of the band is text");
+        assert!(hit(x + left - 60.0), "{align:?}: beyond 40pt left of the band the picture is hit");
+    }
 }

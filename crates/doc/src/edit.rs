@@ -37,6 +37,42 @@ impl Fragment {
         d.media = self.media.clone();
         d
     }
+    /// The media keys of the pictures this fragment shows, in its text box stories too.
+    fn image_keys(&self) -> BTreeSet<&str> {
+        let mut keys = BTreeSet::new();
+        for b in self.blocks.iter().chain(self.parts.values().flat_map(|p| p.blocks.iter().map(|b| &**b))) {
+            each_para(b, 0, &mut |p| {
+                for o in &p.objects {
+                    if let InlineObject::Image { media, .. } = o {
+                        keys.insert(media.as_str());
+                    }
+                }
+            });
+        }
+        keys
+    }
+    /// The fragment as the body of a new document that also carries the pictures it shows (in its
+    /// text boxes too) from `src`, the document it was copied from, so an export of it to the
+    /// system clipboard keeps them.
+    pub fn to_document_with_media(&self, src: &Document) -> Document {
+        let mut d = self.to_document();
+        for key in self.image_keys() {
+            if let Some(data) = src.media.get(key) {
+                d.media.insert(key.to_string(), data.clone());
+            }
+        }
+        d
+    }
+    /// Whether a picture this fragment shows has no bytes in `doc`: the copy came from another
+    /// document.
+    pub fn has_missing_media(&self, doc: &Document) -> bool {
+        self.image_keys().into_iter().any(|k| !doc.media.contains_key(k))
+    }
+    /// Whether the fragment carries the bytes of every picture it shows, so it pastes into any
+    /// document with them.
+    pub fn carries_its_media(&self) -> bool {
+        self.image_keys().into_iter().all(|k| self.media.contains_key(k))
+    }
     /// Whether the fragment holds an equation (in tables too), which a copy also puts on the
     /// system clipboard as MathML (#816).
     pub fn has_equation(&self) -> bool {
@@ -1361,7 +1397,7 @@ impl Document {
 
     /// Media items referenced by objects in `blocks`, nested text box stories included.
     pub fn media_of_blocks(&self, blocks: &[Block]) -> BTreeMap<String, Arc<Vec<u8>>> {
-        let mut keys = std::collections::BTreeSet::new();
+        let mut keys = BTreeSet::new();
         /// Collect media keys from an inline object recursively.
         fn collect_object(o: &InlineObject, keys: &mut std::collections::BTreeSet<String>, depth: usize) {
             match o {
