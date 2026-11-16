@@ -153,6 +153,7 @@ fn size_only(app: &WordApp, hit: &ObjectHit) -> bool {
     )
 }
 
+<<<<<<< ours
 /// The object a hit is: the object at its position, or the canvas member it names.
 fn hit_object<'a>(app: &'a WordApp, hit: &ObjectHit) -> Option<&'a InlineObject> {
     let pos = hit.pos();
@@ -227,6 +228,10 @@ fn selected_text_box(app: &WordApp) -> Option<u32> {
     if let Some((_, _, InlineObject::Shape { story: Some(id), .. })) = wordcraft_engine::cmd::canvas::selected_member(&app.session) {
         return app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox).then_some(*id);
     }
+=======
+/// The story of the selected text box.
+pub(crate) fn selected_text_box(app: &WordApp) -> Option<u32> {
+>>>>>>> theirs
     match selected(app)? {
         (_, InlineObject::Shape { story: Some(id), .. }) if app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox) => Some(*id),
         _ => None,
@@ -1067,7 +1072,12 @@ pub fn key(app: &mut WordApp, key: egui::Key, m: egui::Modifiers) -> bool {
 /// With a text box selected, put the caret at the end of its text (typing goes there).
 pub fn enter_text_box(app: &mut WordApp) -> bool {
     let Some(id) = selected_text_box(app) else { return false };
-    // A box linked from another shows (and edits) the first box's story.
+    enter_text_story(app, id)
+}
+
+/// Put the caret at the end of the text of text box `id` (the first box of its link chain, whose
+/// story a linked box shows and edits).
+pub fn enter_text_story(app: &mut WordApp, id: u32) -> bool {
     let id = app.session.doc.text_box_chain(id).and_then(|c| c.first().copied()).unwrap_or(id);
     let end = app.session.doc.end_of(StoryRef::Part(id));
     app.run("caret.set", json!({"pos": end})).is_ok()

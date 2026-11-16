@@ -453,8 +453,13 @@ impl Session {
         // Outline view: collapsed headings follow edits; the caret stays where it shows.
         crate::cmd::outline::after_command(self, sel_before, self.rev != rev_before);
         // Extra selected objects last until something else is edited or selected; formatting
+<<<<<<< ours
         // them, or aligning or distributing them, keeps them selected, as in Word.
         if !matches!(id, "select.addObject" | "arrange.ungroup" | "arrange.align" | "arrange.distribute" | "shape.fill" | "shape.effects")
+=======
+        // them keeps them selected, as in Word.
+        if !matches!(id, "select.addObject" | "arrange.ungroup" | "shape.fill" | "shape.effects" | "shape.style" | "shape.outline")
+>>>>>>> theirs
             && (spec.mutates || self.sel != *sel_before)
         {
             self.also_selected.clear();

@@ -64,8 +64,12 @@ pub mod ribbon_fit;
 pub mod rtl;
 pub mod ruler_tabs;
 pub mod scroll;
+<<<<<<< ours
 pub mod split_view;
 pub use scroll::ScrollSpeed;
+=======
+pub mod shape_bar;
+>>>>>>> theirs
 pub mod system_clipboard;
 pub mod table_mouse;
 pub mod table_pen;
