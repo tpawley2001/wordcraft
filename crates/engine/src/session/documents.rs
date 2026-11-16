@@ -221,6 +221,8 @@ impl Session {
             find: _,
             goal_x: _,
             page_hint: _,
+            // Shared: a switch of documents shows the caret at the start of its line.
+            caret_upstream: _,
             new_header_parts: _,
             hf_return: _,
             history: _,
@@ -387,6 +389,7 @@ impl Session {
         swap(&mut self.find, find);
         swap(&mut self.goal_x, goal_x);
         swap(&mut self.page_hint, page_hint);
+        self.caret_upstream = false;
         swap(&mut self.new_header_parts, new_header_parts);
         swap(&mut self.hf_return, hf_return);
         swap(&mut self.history, history);
