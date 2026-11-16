@@ -4501,7 +4501,6 @@ fn zero_effects_stay_zero_rotated() {
     }
 }
 
-<<<<<<< ours
 /// A turned picture whose file keeps no room for the turn (no or a zero `wp:effectExtent`) is
 /// marked so its line keeps to its frame as in Word, and saves that way; one with the room keeps
 /// its rotated bounds.
@@ -4548,7 +4547,8 @@ fn bare_turns_are_kept_through_a_save() {
     // Only inline ones: a floating one keeps text clear of its rotated bounds as before.
     let anchored = pic("").replace("<wp:inline>", "<wp:anchor>").replace("</wp:inline>", "</wp:anchor>");
     assert!(!bare(&read(&anchored)));
-=======
+}
+
 /// From 45° up to (not including) 135° Word measures a turned picture's overhang against its frame
 /// with width and height exchanged, so a quarter turn records no effect extent; at 135° it uses the
 /// frame as it is again (and the same from 225° up to 315°). Reading must not take the turn for
@@ -4602,7 +4602,6 @@ fn turned_pictures_keep_words_effect_extent() {
     let (near, at) = (pad(44.999_996), pad(45.0));
     assert!((near.0 - at.0).abs() < 0.01 && (near.1 - at.1).abs() < 0.01, "{near:?} against {at:?}");
     assert!((pad(44.99).0 - at.0).abs() > 1.0);
->>>>>>> theirs
 }
 
 /// The math namespace, declared on the math element itself (the fixture root doesn't).
