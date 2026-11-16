@@ -88,22 +88,11 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
     None
 }
 
-<<<<<<< ours
 /// Put a copy on the system clipboard: its HTML and RTF beside the text (the formatting, #1523,
 /// and equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host
 /// can set them, else the text through egui. egui sets its text at the end of the frame, which
 /// would replace the rest, so only one of them runs.
 pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, rtf: &str, mathml: &str) -> bool {
-=======
-/// Put a copy on the system clipboard: its HTML beside the text (the formatting, #1523, and
-/// equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host can
-/// set it, else the text through egui. egui sets its text at the end of the frame, which would
-/// replace the HTML, so only one of them runs.
-pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, mathml: &str) {
-    if !html.is_empty() && app.services.set_clipboard_html.as_ref().is_some_and(|f| f(html, text, mathml)) {
-        return;
-    }
->>>>>>> theirs
     if text.is_empty() {
         // A copied picture or shape has no text, only HTML (#2276): empty the clipboard's text,
         // else Paste would find the text copied before it and paste that instead of our copy.
@@ -115,12 +104,9 @@ pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, ma
         }
         return false;
     }
-<<<<<<< ours
     if !(html.is_empty() && rtf.is_empty()) && app.services.set_clipboard_rich.as_ref().is_some_and(|f| f(text, html, rtf, mathml)) {
         return true;
     }
-=======
->>>>>>> theirs
     ctx.copy_text(text.to_string());
     false
 }
@@ -426,7 +412,6 @@ mod tests {
         assert!(got_now[2].2.starts_with("<math") && got_now[2].2.contains("<msub>") && got_now[2].1 == "y=2x_s", "{got_now:?}");
     }
 
-<<<<<<< ours
     #[test]
     fn copying_an_image_publishes_image_and_html_to_system_clipboard() {
         let got_image = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(usize, usize, String, String)>::new()));
@@ -534,7 +519,8 @@ mod tests {
         let empty_r2 = a2.run("edit.copy", json!({})).unwrap();
         put_result(&mut a2, &ctx, &empty_r2);
         assert!(!a2.clipboard_published, "empty copy must not change published-copy state when false");
-=======
+    }
+
     /// Copying a paragraph with an inline image produces HTML whose `<img>` tag contains a
     /// `data:image/…;base64,` URI so paste into another document can reconstruct the image via
     /// the HTML clipboard path (cross-document paste fix, Bug #1).
@@ -592,6 +578,5 @@ mod tests {
         // No internal clipboard: must fall through to the HTML import path.
         a.run("edit.paste", serde_json::json!({})).unwrap();
         assert_eq!(a.session.doc.media.len(), 1, "pasting cross-document HTML with an image must import the image into doc.media");
->>>>>>> theirs
     }
 }
