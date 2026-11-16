@@ -93,13 +93,6 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
     None
 }
 
-<<<<<<< ours
-/// Put a copy on the system clipboard: its HTML and RTF beside the text (the formatting, #1523,
-/// and equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host
-/// can set them, else the text through egui. egui sets its text at the end of the frame, which
-/// would replace the rest, so only one of them runs.
-pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, rtf: &str, mathml: &str) -> bool {
-=======
 /// Said when the text comes after another document or window was brought forward.
 pub(crate) const CANCELLED: &str = "the paste was cancelled: another document or window is active";
 
@@ -244,12 +237,11 @@ pub(crate) fn tick(app: &mut WordApp, ctx: &egui::Context) {
     }
 }
 
-/// Put a copy on the system clipboard: its HTML beside the text (the formatting, #1523, and
-/// equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host can
-/// set it, else the text through egui. egui sets its text at the end of the frame, which would
-/// replace the HTML, so only one of them runs.
-pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, mathml: &str) {
->>>>>>> theirs
+/// Put a copy on the system clipboard: its HTML and RTF beside the text (the formatting, #1523,
+/// and equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host
+/// can set them, else the text through egui. egui sets its text at the end of the frame, which
+/// would replace the rest, so only one of them runs.
+pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, rtf: &str, mathml: &str) -> bool {
     if text.is_empty() {
         // A copied picture or shape has no text, only HTML (#2276): empty the clipboard's text,
         // else Paste would find the text copied before it and paste that instead of our copy.
@@ -569,7 +561,6 @@ mod tests {
         assert!(got_now[2].2.starts_with("<math") && got_now[2].2.contains("<msub>") && got_now[2].1 == "y=2x_s", "{got_now:?}");
     }
 
-<<<<<<< ours
     #[test]
     fn copying_an_image_publishes_image_and_html_to_system_clipboard() {
         let got_image = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(usize, usize, String, String)>::new()));
@@ -677,7 +668,8 @@ mod tests {
         let empty_r2 = a2.run("edit.copy", json!({})).unwrap();
         put_result(&mut a2, &ctx, &empty_r2);
         assert!(!a2.clipboard_published, "empty copy must not change published-copy state when false");
-=======
+    }
+
     /// A desktop whose system clipboard can't be opened (GNOME's Wayland in a Flatpak without
     /// X11, #1368): the host reads no text, as an empty clipboard would.
     fn unreachable() -> Services {
@@ -883,6 +875,5 @@ mod tests {
         assert!(a.pending_paste.is_none());
         assert_eq!(first_para(&a), "plain strong");
         assert!(bold_at(&a, 7));
->>>>>>> theirs
     }
 }
