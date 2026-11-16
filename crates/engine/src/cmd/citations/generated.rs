@@ -487,6 +487,7 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
     // Collect marks with positions.
     let figures = figures_of(kind);
     let bare = FieldCode::parse(kind).has('a');
+<<<<<<< ours
     let mut marks: Vec<(String, Pos)> = match &figures {
         Some(fig) => figure_marks(&s.doc, fig, bare),
         None => Vec::new(),
@@ -543,6 +544,29 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
             x.1 = pg;
         }
     }
+=======
+    for (story, path) in s.doc.body_para_paths() {
+        let Some(p) = s.doc.para(story, &path) else { continue };
+        if let Some(ident) = &figures {
+            if captioned_as(&s.doc, p, ident) {
+                let text = if bare { caption_body(p, &ident.replace('_', " ")) } else { p.plain_text() };
+                marks.push((text, Pos { story, path: path.clone(), off: 0 }));
+            }
+            continue;
+        }
+        for off in p.object_offsets() {
+            if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
+                let t = instr.trim_start();
+                let want = if kind.starts_with("INDEX") { "XE" } else { "TA" };
+                if t.starts_with(want) {
+                    let e = t.split('"').nth(1).unwrap_or("").to_string();
+                    marks.push((e, Pos { story, path: path.clone(), off }));
+                }
+            }
+        }
+    }
+    let with_pages: Vec<(String, u32)> = marks.into_iter().map(|(e, pos)| (e, page_of(s, &pos))).collect();
+>>>>>>> theirs
     if figures.is_some() {
         // `\n` without page numbers; `\p` the separator before them (a tab by default).
         let sep = f.arg('p').unwrap_or("\t");
