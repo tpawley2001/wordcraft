@@ -1,7 +1,7 @@
 //! Typing and deleting.
 
 use serde_json::Value;
-use wordcraft_doc::para::{COLUMN_BREAK, NB_HYPHEN, NBSP, OBJ, SOFT_HYPHEN};
+use wordcraft_doc::para::{COLUMN_BREAK, NB_HYPHEN, NBSP, OBJ, PAGE_BREAK, SOFT_HYPHEN};
 use wordcraft_doc::props::{Border, BorderStyle, NumRef};
 use wordcraft_doc::{Block, ListKind, Path, Pos, StoryRef, Table};
 
@@ -29,8 +29,8 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("text.insert", "Type Text", "Editing", insert).params(r#"{"text": string, "raw"?: bool, "paragraphs"?: bool} (paragraphs: each line a paragraph, one undo step, at most 10000 lines)"#),
         CommandSpec::new("text.newParagraph", "New Paragraph", "Editing", new_paragraph).key("Enter"),
-        CommandSpec::new("text.lineBreak", "Line Break", "Editing", |s, _| ins_char(s, '\n')).key("Shift+Enter"),
-        CommandSpec::new("text.pageBreak", "Page Break", "Insert › Pages", |s, _| super::insert::page_break(s)).key("Mod+Enter"),
+        CommandSpec::new("text.lineBreak", "Line Break", "Editing", |s, _| insert_break(s, '\n')).key("Shift+Enter"),
+        CommandSpec::new("text.pageBreak", "Page Break", "Insert › Pages", |s, _| insert_break(s, PAGE_BREAK)).key("Mod+Enter"),
         CommandSpec::new("text.columnBreak", "Column Break", "Layout › Breaks", column_break).key("Mod+Shift+Enter"),
         CommandSpec::new("text.tab", "Tab", "Editing", tab).key("Tab"),
         CommandSpec::new("text.backTab", "Shift+Tab", "Editing", back_tab).key("Shift+Tab"),
@@ -81,5 +81,21 @@ fn column_break(s: &mut Session, v: &Value) -> CmdResult {
     if s.sel.focus.path.cell().is_some() {
         return crate::cmd::table::split_table(s, v);
     }
-    ins_char(s, COLUMN_BREAK)
+    insert_break(s, COLUMN_BREAK)
+}
+
+/// Breaks precede a selected drawing instead of replacing it, and keep it selected (#4126).
+fn insert_break(s: &mut Session, c: char) -> CmdResult {
+    // A page break at a paragraph's end also moves the caret to the new page (`insert::page_break`).
+    let ins = |s: &mut Session| if c == PAGE_BREAK { super::insert::page_break(s) } else { ins_char(s, c) };
+    let Some(at) = super::objects::object_selection(s).map(|(p, _)| p) else { return ins(s) };
+    s.sel = Selection::caret(at.clone());
+    ins(s)?;
+    // Content controls can move insertion before their start marker; follow the picture's
+    // original offset so the picture, rather than that marker, stays selected.
+    let at = Pos { off: at.off.saturating_add(c.len_utf8()), ..at };
+    if s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).is_some_and(|o| o.is_drawing()) {
+        s.sel = Selection { anchor: at.clone(), focus: Pos { off: at.off.saturating_add(OBJ.len_utf8()), ..at } };
+    }
+    sel_result(s)
 }
