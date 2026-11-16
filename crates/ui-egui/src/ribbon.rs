@@ -542,8 +542,169 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 if rtl {
                     ui.data_mut(|d| d.insert_temp(row_id, (measured, (overflow - x).max(0.0), overflow.max(0.0))));
                 }
+<<<<<<< ours
                 ui.data_mut(|d| d.insert_temp(pending_id, x));
                 ui.ctx().request_repaint();
+=======
+                return;
+            }
+            for column in ids.chunks(3) {
+                stack(ui, |ui| {
+                    for (id, label) in column {
+                        small(ui, app, crate::widgets::command_icon(id), Some(label), label, id, json!({}), false);
+                    }
+                });
+            }
+        });
+    }
+}
+
+/// A large button's label on two lines when it is long (broken at the space nearest the middle).
+fn two_lines(label: &str) -> String {
+    let n = label.chars().count();
+    if n <= 10 {
+        return label.to_string();
+    }
+    let mid = n / 2;
+    let best = label.char_indices().filter(|(_, c)| *c == ' ').min_by_key(|(i, _)| label[..*i].chars().count().abs_diff(mid)).map(|(i, _)| i);
+    match best {
+        Some(i) => format!("{}\n{}", &label[..i], label[i..].trim_start()),
+        None => label.to_string(),
+    }
+}
+
+/// A chevron over a ribbon edge that is also a button; `true` on the frame it is clicked.
+fn edge_cue(ui: &mut Ui, rect: Rect, glyph: &str, hint: &str, t: &Tokens) -> bool {
+    let resp = ui.interact(rect, ui.id().with(glyph), Sense::click()).on_hover_text(hint);
+    let ink = if resp.hovered() { t.text } else { t.text_dim };
+    ui.painter().rect_filled(rect, 0.0, t.ribbon);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, egui::FontId::proportional(18.0), ink);
+    resp.clicked()
+}
+
+fn stack(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing = vec2(1.0, 0.0);
+        add(ui);
+    });
+}
+
+/// Layout › Size: the named paper sizes, inline custom width and height controls, and More
+/// Paper Sizes… for Page Setup (#1433).
+pub(crate) fn size_menu(ui: &mut Ui, app: &mut WordApp) {
+    // The current paper size is checked; a custom size shows checked above the named presets.
+    let x = wordcraft_engine::cmd::page::sect(&app.session);
+    let current = wordcraft_geom::paper_name(x.page_w, x.page_h);
+    let l = &crate::dialogs::PAPER_LABELS;
+    if current.is_none() {
+        let (width, height) = (crate::options::length(x.page_w), crate::options::length(x.page_h));
+        let label = crate::i18n::fmt(tl!("{paper}   {width} × {height}"), &[("paper", tl!(l.custom)), ("width", &width), ("height", &height)]);
+        mi_check(ui, app, &label, true, "layout.size", json!({"width": x.page_w, "height": x.page_h}));
+    }
+    for (n, w, h) in wordcraft_geom::PAPER_SIZES {
+        // Paper names are the industry's (Letter, A4, B5 (JIS)) and stay as they are; the
+        // envelopes say what they are. Sizes in the measurement unit, written the region's
+        // way (`21 cm × 29,7 cm`, #838).
+        let name = if n.starts_with("Envelope ") { tl!(n) } else { n };
+        let (width, height) = (crate::options::length(*w), crate::options::length(*h));
+        let label = crate::i18n::fmt(tl!("{paper}   {width} × {height}"), &[("paper", name), ("width", &width), ("height", &height)]);
+        mi_check(ui, app, &label, current == Some(*n), "layout.size", json!({"name": n}));
+    }
+    ui.separator();
+    let unit = crate::options::unit();
+    let ppu = unit.pt_per_unit();
+    let mut w = x.page_w / ppu;
+    let mut h = x.page_h / ppu;
+    let range = wordcraft_engine::cmd::page::MIN_PAGE_SIDE / ppu..=wordcraft_engine::cmd::page::MAX_PAGE_SIDE / ppu;
+    ui.label(egui::RichText::new(tl!(l.custom)).small().strong());
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(tl!(l.width)).small());
+        let wr = ui.add(egui::DragValue::new(&mut w).id_source("size_custom_width").speed(3.6 / ppu).range(range.clone()).measure(unit).max_decimals(2));
+        ui.label(egui::RichText::new(tl!(l.height)).small());
+        let hr = ui.add(egui::DragValue::new(&mut h).id_source("size_custom_height").speed(3.6 / ppu).range(range).measure(unit).max_decimals(2));
+        if wr.changed() || hr.changed() {
+            let (w_pt, h_pt) = (w * ppu, h * ppu);
+            let dragged = (wr.dragged() && !wr.drag_started()) || (hr.dragged() && !hr.drag_started());
+            let snapshot = app.session.edit_snapshot();
+            if dragged {
+                app.session.join_next_undo();
+            }
+            let flip = (w_pt - h_pt).abs() >= 0.01 && (w_pt > h_pt) != x.landscape;
+            if flip {
+                let orient = if w_pt > h_pt { "landscape" } else { "portrait" };
+                if let Err(e) = app.run("layout.orientation", json!({"value": orient})) {
+                    app.session.restore(snapshot);
+                    app.status(e);
+                    return;
+                }
+                app.session.join_next_undo();
+            }
+            if let Err(e) = app.run("layout.size", json!({"width": w_pt, "height": h_pt})) {
+                app.session.restore(snapshot);
+                app.status(e);
+            }
+        }
+    });
+    ui.separator();
+    mi(ui, app, l.more, "ui.dialog", json!({"name": "pageSetup", "custom": true}));
+}
+
+pub(crate) fn mi(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: Value) {
+    mi_text(ui, app, tl!(label), id, params);
+}
+
+/// A menu item whose text is already in the interface language.
+fn mi_text(ui: &mut Ui, app: &mut WordApp, text: &str, id: &str, params: Value) {
+    let sc = crate::widgets::shortcut_text(app, id);
+    let enabled = crate::widgets::enabled(app, id);
+    let resp = ui.add_enabled(enabled, egui::Button::new(text).shortcut_text(sc).min_size(vec2(200.0, 0.0)));
+    if resp.clicked() {
+        crate::widgets::run_from_ribbon(app, id, params);
+        ui.close();
+    }
+}
+
+/// The proofing languages the Language menu offers: tag and English name (translated when drawn).
+pub(crate) const PROOFING_LANGUAGES: [(&str, &str); 10] = [
+    ("en-US", "English (United States)"),
+    ("en-GB", "English (United Kingdom)"),
+    ("pl-PL", "Polish"),
+    ("pt-BR", "Portuguese (Brazil)"),
+    ("it-IT", "Italian"),
+    ("hr-HR", "Croatian"),
+    ("tr-TR", "Turkish"),
+    ("ru-RU", "Russian"),
+    ("cs-CZ", "Czech"),
+    ("id-ID", "Indonesian"),
+];
+
+/// The English name of a proofing language tag, as the status bar shows it (no tag: WordCraft's
+/// default, US English): a listed language by its name; another region of one by the language
+/// and the region ("French (Canada)"); a bare language subtag by its usual variant; else the tag.
+pub(crate) fn language_name(tag: Option<&str>) -> String {
+    let tag = tag.unwrap_or("en-US");
+    let named =
+        |t: &str| PROOFING_LANGUAGES.iter().chain(crate::dialogs_layout::LANGUAGES.iter()).find(|(l, _)| l.eq_ignore_ascii_case(t)).map(|(_, n)| *n);
+    // Any language the Language dialog offers (French, German…) by its name, not its tag (#860).
+    if let Some(name) = named(tag) {
+        return name.to_string();
+    }
+    let mut parts = tag.split(['-', '_']);
+    let primary = parts.next().unwrap_or("");
+    // The region: the first two-letter or three-digit subtag after the language (and script).
+    let region =
+        parts.find(|p| (p.len() == 2 && p.chars().all(|c| c.is_ascii_alphabetic())) || (p.len() == 3 && p.chars().all(|c| c.is_ascii_digit())));
+    match region {
+        // A region the list doesn't have: the language's name without its own region or variant.
+        Some(r) => {
+            let language = crate::dialogs_layout::LANGUAGES
+                .iter()
+                .find(|(l, _)| l.split('-').next().is_some_and(|p| p.eq_ignore_ascii_case(primary)))
+                .map(|(_, n)| n.split(" (").next().unwrap_or(n));
+            match language {
+                Some(language) => format!("{language} ({})", region_name(r)),
+                None => tag.to_string(),
+>>>>>>> theirs
             }
         });
     crate::panes::note_f6_area(app, ui.ctx(), crate::panes::F6Stop::Ribbon, body.response.rect);
