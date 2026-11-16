@@ -743,10 +743,7 @@ impl WordApp {
             // ⌘M on macOS: the window goes to the Dock. A key runs it while its window draws, in
             // that window's viewport, which the window list may not have seen focused yet.
             "ui.minimize" => {
-                if let Some(ctx) = &self.ctx {
-                    let viewport = if self.windows.drawing() { ctx.viewport_id() } else { self.active_viewport() };
-                    ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Minimized(true));
-                }
+                self.minimize_window();
                 json!({"minimized": true})
             }
             "ui.collapseRibbon" => {

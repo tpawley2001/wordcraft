@@ -360,6 +360,14 @@ impl WordApp {
         self.window_count() > 1 && !self.quit_requested
     }
 
+    /// Minimize the window receiving keyboard input, or the active window for control calls.
+    pub(crate) fn minimize_window(&self) {
+        if let Some(ctx) = &self.ctx {
+            let viewport = if self.windows.drawing() { ctx.viewport_id() } else { self.active_viewport() };
+            ctx.send_viewport_cmd_to(viewport, egui::ViewportCommand::Minimized(true));
+        }
+    }
+
     /// File › Close from its key (⌘W). On macOS it closes the window, as Word for Mac does; in the
     /// last window, with no menu bar for the app to stay behind in, that quits, asking first about
     /// unsaved changes as the window's close button does. The Start screen's empty window beside
