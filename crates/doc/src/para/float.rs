@@ -195,8 +195,8 @@ pub struct Float {
     /// drawing on its anchor paragraph's page.
     #[serde(skip_serializing_if = "is_zero_u32")]
     pub page: u32,
-    /// Turned, but the file keeps no room for the turn (`wp:effectExtent` missing or zero, as
-    /// files from other tools have): Word then keeps an inline one's line to its frame and lets
+    /// Turned, but the file keeps no room for the turn (`wp:effectExtent` missing, or zero where
+    /// Word's measure records some, as files from other tools have): Word then keeps an inline one's line to its frame and lets
     /// the turned object overhang it (see [`Float::line_pad`]). Cleared by [`Float::set_spin`].
     #[serde(skip_serializing_if = "is_false")]
     pub bare_turn: bool,
@@ -275,7 +275,6 @@ impl Float {
         let (bw, bh) = self.spin().extent(w, h);
         ((bw - w) / 2.0, (bh - h) / 2.0)
     }
-<<<<<<< ours
     /// A [`Float::bare_turn`] still inline and without effects room: made floating, or given room
     /// for a shadow or glow since, it saves, and so lays out, with the turn's room again.
     pub fn is_bare_turn(&self) -> bool {
@@ -292,7 +291,7 @@ impl Float {
         let (w, h) = (wordcraft_geom::finite(w).clamp(0.0, 4000.0), wordcraft_geom::finite(h).clamp(0.0, 4000.0));
         let deg = wordcraft_geom::normalize_degrees(self.rot);
         if modern && ((45.0..135.0).contains(&deg) || (225.0..315.0).contains(&deg)) { ((h - w) / 2.0, (w - h) / 2.0) } else { (0.0, 0.0) }
-=======
+    }
     /// The rotation overhang `wp:effectExtent` records (x, y). From 45° up to 135° and from 225°
     /// up to 315° Word measures the rotated bounds against the frame with width and height
     /// exchanged, so a quarter turn records nothing; elsewhere this is [`Float::spin_pad`]. The
@@ -306,7 +305,26 @@ impl Float {
         let deg = stored as f32 / 60_000.0;
         let (fw, fh) = if (45.0..135.0).contains(&deg) || (225.0..315.0).contains(&deg) { (h, w) } else { (w, h) };
         ((bw - fw) / 2.0, (bh - fh) / 2.0)
->>>>>>> theirs
+    }
+    /// Whether Word's measure of the turn ([`Float::effect_spin_pad`]) leaves a `w` × `h` object's
+    /// `wp:effectExtent` at nothing (under half an EMU each way), as a quarter or half turn does.
+    /// A zero extent there is Word's own, not a file keeping no room for the turn.
+    pub fn turn_records_nothing(&self, w: f32, h: f32) -> bool {
+        let (px, py) = self.effect_spin_pad(w, h);
+        px.abs() < 0.5 / 12_700.0 && py.abs() < 0.5 / 12_700.0
+    }
+    /// The `wp:effectExtent` a `w` × `h` object saves (pt; left, top, right, bottom): its effects
+    /// room plus its turn's room as Word measures it ([`Float::effect_spin_pad`]), or for a
+    /// [`Float::is_bare_turn`] its effects room alone. `None` (write no extent) for a bare turn
+    /// whose zero extent would read back as Word's own measure ([`Float::turn_records_nothing`]),
+    /// so it opens again as a bare turn.
+    pub fn saved_effect_extent(&self, w: f32, h: f32) -> Option<[f32; 4]> {
+        let [l, t, r, b] = self.effect_extent();
+        if self.is_bare_turn() {
+            return if self.turn_records_nothing(w, h) { None } else { Some([l, t, r, b]) };
+        }
+        let (px, py) = self.effect_spin_pad(w, h);
+        Some([l + px, t + py, r + px, b + py])
     }
     /// The effect extents, finite and clamped (left, top, right, bottom).
     pub fn effect_extent(&self) -> [f32; 4] {

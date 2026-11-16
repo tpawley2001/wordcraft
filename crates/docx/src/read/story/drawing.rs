@@ -30,6 +30,7 @@ impl Reader<'_> {
         // Lock aspect ratio (ECMA-376 Part 1 §20.1.2.2.19): absent means unlocked.
         let locks = c.child("wp:cNvGraphicFramePr").and_then(|p| p.child("a:graphicFrameLocks"));
         float.lock_aspect = Some(locks.is_some_and(|l| on_off_attr(l, "noChangeAspect")));
+        let has_extent = c.child("wp:effectExtent").is_some();
         if let Some(e) = c.child("wp:effectExtent") {
             for (slot, n) in float.effect.iter_mut().zip(["l", "t", "r", "b"]) {
                 // Negative for a rotated object narrower than its frame; settled below.
@@ -48,12 +49,8 @@ impl Reader<'_> {
             }
             let source = self.keep_embedded(c.child("a:graphic")?, rels, &[])?;
             float.set_spin(xfrm_spin(content.child("w14:xfrm")));
-<<<<<<< ours
-            float.bare_turn = !anchored && float.rot != 0.0 && float.effect == [0.0; 4];
-            let (px, py) = float.spin_pad(w, h);
-=======
+            float.bare_turn = !anchored && float.rot != 0.0 && float.effect == [0.0; 4] && (!has_extent || !float.turn_records_nothing(w, h));
             let (px, py) = float.effect_spin_pad(w, h);
->>>>>>> theirs
             for (e, p) in float.effect.iter_mut().zip([px, py, px, py]) {
                 if *e != 0.0 {
                     *e = (*e - p).clamp(0.0, 1584.0);
@@ -127,13 +124,10 @@ impl Reader<'_> {
         // Shadow or glow room the file didn't record: saving records it (and the turn's room).
         let fx_room = matches!(&obj, InlineObject::Shape { effects, .. } if effects.extent() != [0.0; 4]);
         if let Some(f) = obj.float_mut() {
-<<<<<<< ours
             // None recorded: Word keeps an inline one's line to the frame (see `Float::bare_turn`).
-            f.bare_turn = !anchored && !fx_room && f.rot != 0.0 && f.effect == [0.0; 4];
-            let (px, py) = f.spin_pad(w, h);
-=======
+            // A zero extent where Word's measure records nothing (a quarter turn) is Word's own.
+            f.bare_turn = !anchored && !fx_room && f.rot != 0.0 && f.effect == [0.0; 4] && (!has_extent || !f.turn_records_nothing(w, h));
             let (px, py) = f.effect_spin_pad(w, h);
->>>>>>> theirs
             for (e, p) in f.effect.iter_mut().zip([px, py, px, py]) {
                 // Zero adds no effects room when rotation contracts this axis.
                 if *e != 0.0 {

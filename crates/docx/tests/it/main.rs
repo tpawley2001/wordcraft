@@ -67,6 +67,7 @@ mod picture_link_tips;
 mod picture_links;
 mod positional_tabs;
 mod privacy;
+mod quarter_turn_extent;
 mod roundtrip;
 mod row_exception_sides;
 mod row_property_exceptions;

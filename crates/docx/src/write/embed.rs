@@ -548,6 +548,10 @@ impl super::Writer<'_> {
                 set_attr(e, "alt", alt);
             }
             "wp:extent" => set_size_attrs(e, w, h),
+            // A bare turn Word's measure leaves at nothing saves none, so it opens again as one.
+            "wp:inline" | "wp:anchor" if float.saved_effect_extent(w, h).is_none() => {
+                e.kids.retain(|k| !matches!(k, xml::Node::El(c) if c.name == "wp:effectExtent"));
+            }
             // A turned object needs an effect extent (filled in below) right after its extent.
             "wp:inline" | "wp:anchor" if !e.els().any(|c| c.name == "wp:effectExtent") && float.spin().deg != 0.0 => {
                 if let Some(at) = e.kids.iter().position(|k| matches!(k, xml::Node::El(c) if c.name == "wp:extent")) {
@@ -555,16 +559,10 @@ impl super::Writer<'_> {
                 }
             }
             "wp:effectExtent" => {
-<<<<<<< ours
-                // Word's effect extent also covers a rotated object's overhang (its rotated bounds),
-                // unless the file it came from kept none.
-                let (px, py) = if float.is_bare_turn() { (0.0, 0.0) } else { float.spin_pad(w, h) };
-=======
-                // Word's effect extent also covers a rotated object's overhang (see `effect_spin_pad`).
-                let (px, py) = float.effect_spin_pad(w, h);
->>>>>>> theirs
-                let [el, et, er, eb] = float.effect_extent();
-                let ext = [el + px, et + py, er + px, eb + py].map(emu);
+                // Word's effect extent also covers a rotated object's overhang as Word measures it,
+                // unless the file it came from kept none (see `Float::saved_effect_extent`).
+                let Some(ext) = float.saved_effect_extent(w, h) else { return };
+                let ext = ext.map(emu);
                 e.attrs.retain(|(k, _)| !matches!(k.as_str(), "l" | "t" | "r" | "b"));
                 for (k, v) in ["l", "t", "r", "b"].into_iter().zip(ext) {
                     e.attrs.push((k.to_string(), v));

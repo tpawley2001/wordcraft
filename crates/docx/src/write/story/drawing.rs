@@ -333,17 +333,12 @@ impl Writer<'_> {
             }
         }
         w.empty("wp:extent", &[("cx", &cx), ("cy", &cy)]);
-<<<<<<< ours
-        // Word's effect extent also covers a rotated object's overhang (its rotated bounds), unless
-        // the file it came from kept none.
-        let (px, py) = if float.is_bare_turn() { (0.0, 0.0) } else { float.spin_pad(iw, ih) };
-=======
-        // Word's effect extent also covers a rotated object's overhang (see `effect_spin_pad`).
-        let (px, py) = float.effect_spin_pad(iw, ih);
->>>>>>> theirs
-        let [el, et, er, eb] = float.effect_extent();
-        let [el, et, er, eb] = [el + px, et + py, er + px, eb + py].map(emu);
-        w.empty("wp:effectExtent", &[("l", &el), ("t", &et), ("r", &er), ("b", &eb)]);
+        // Word's effect extent also covers a rotated object's overhang as Word measures it, unless
+        // the file it came from kept none (see `Float::saved_effect_extent`).
+        if let Some(ext) = float.saved_effect_extent(iw, ih) {
+            let [el, et, er, eb] = ext.map(emu);
+            w.empty("wp:effectExtent", &[("l", &el), ("t", &et), ("r", &er), ("b", &eb)]);
+        }
         match float.wrap {
             Wrap::Inline => {}
             Wrap::Square => w.empty("wp:wrapSquare", &[("wrapText", float.wrap_text.ooxml())]),
