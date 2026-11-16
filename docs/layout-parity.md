@@ -1,5 +1,6 @@
 # Layout and pagination parity with Microsoft Word
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0681: an older-mode table moves out by its default left cell margin (`w:tblCellMar`), not the first cell's own (`w:tcMar`), as in Word (#3407). Readiness estimates unchanged.)
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0614: Draft and Outline wrap each section's lines at its own margins, as on the printed page (one column, as wide as its first); File › Options › Advanced › Show text wrapped within the document window (`file.options` `wrapToWindow`, off, per user) wraps them to the window instead. Print Layout, Web Layout and Read Mode unchanged. Readiness estimates unchanged.)
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0626: Turned text boxes (#6056): a click on a turned box's text lands on the character drawn there (30°, 90°, 180°, flipped across); while the caret is in a turned box it is shown straight on screen, its frame and handles too, and turning it adds to its real angle. PDF, PNG and print always draw it turned (`layout::tests::turned_box_edit`, `ui-egui objects::tests::a_turned_text_box_being_edited_has_its_handles_on_the_straight_frame`). Readiness estimates unchanged.)
 
@@ -291,7 +292,13 @@ default left cell margin (`w:tblCellMar`, else the table style's, else Word's 5.
 first cell's own `w:tcMar` (#3407). A table with `w:tblCellMar` left/right 0 and every cell given
 144 twips keeps its edge on the page margin and its first-column text 7.2 pt in: the reporter's
 file measures x = 63.9 pt in Word's PDF and in WordCraft's (56.7 pt before). Mode 15 doesn't
-outdent and is unchanged. Test: `legacy_table_outdent_ignores_the_first_cells_own_margin`. Per-cell
+outdent and is unchanged. Measured in Word on a fixed two-column Arial table with `w:tblCellMar`
+left/right 0: the first cell's text is 7.2 pt right of the body text in mode 14 and in mode 15 with a
+144-twip `w:tcMar`, and level with it in mode 14 without one. Tests:
+`legacy_table_outdent_ignores_the_first_cells_own_margin`, `legacy_table_outdent_word_measurements`.
+A percentage-width table in the cases `legacy_pct_margins` measured (top-level, start-aligned, up
+to 100%) still counts the first and last cells' own margins in its width and moves out by the first
+cell's own left margin, as those measurements showed. Per-cell
 margins themselves (`w:tcMar`, full and partial) were already read, written and laid out; row
 table exceptions for cell margins (`w:tblPrEx`) remain unsupported.
 
