@@ -1468,6 +1468,25 @@ fn paste_format(s: &mut Session, _: &Value) -> CmdResult {
 #[cfg(test)]
 mod shortcut_tests {
     #[test]
+    fn repeat_or_redo_key_switches_after_redo_is_exhausted() {
+        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        s.run("text.insert", &serde_json::json!({"text": "a"})).unwrap();
+        s.press_key("Mod+Z").unwrap().unwrap();
+        assert!(s.can_redo());
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert!(!s.can_redo());
+        let restored = s.doc.clone();
+
+        // The separate Redo command stays Redo even after its history is exhausted.
+        s.run("edit.redo", &serde_json::json!({})).unwrap();
+        assert!(s.doc.same_content(&restored));
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert!(!s.doc.same_content(&restored));
+        s.press_key("Mod+Z").unwrap().unwrap();
+        assert!(s.doc.same_content(&restored));
+    }
+
+    #[test]
     fn repeat_or_redo_keeps_other_shortcuts() {
         let s = crate::Session::new(wordcraft_doc::Document::new());
         for (key, id) in [("Mod+Y", "edit.repeatOrRedo"), ("Mod+Shift+Z", "edit.redo"), ("F4", "edit.repeat")] {
