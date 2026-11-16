@@ -388,7 +388,11 @@ fn services(file_dialog: file_dialogs::Hook, cancel_file_dialog: file_dialogs::C
         clipboard_is_own: Some(Box::new(clipboard::is_own)),
         clipboard_rtf: Some(Box::new(clipboard::rtf)),
         clipboard_formats: Some(Box::new(clipboard::formats)),
+<<<<<<< ours
         save_prefs: Some(Box::new(try_save_prefs)),
+=======
+        clipboard_unreachable: Some(Box::new(clipboard::unreachable)),
+>>>>>>> theirs
         ..Default::default()
     }
 }
