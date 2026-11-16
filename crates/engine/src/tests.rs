@@ -148,6 +148,7 @@ mod alignment_tab;
 mod cross_ref_missing;
 mod cross_ref_self;
 mod cross_ref_notes;
+mod table_conversion;
 mod typing;
 mod paragraph_mark_selection;
 mod view_split;
@@ -6579,7 +6580,7 @@ fn scratch_dir(name: &str) -> std::path::PathBuf {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn tiny_png() -> Vec<u8> {
+pub(crate) fn tiny_png() -> Vec<u8> {
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 30, 30, 255]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -14064,6 +14065,7 @@ mod formula_plain_decimals;
 mod row_deletion_resolve;
 mod sentence_bounds_word;
 mod apply_style_resets_para;
+mod prompt_update_style;
 mod formatting_lock_settings;
 mod draft_wrap;
 mod chart_axis_titles;
@@ -14237,3 +14239,4 @@ fn a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks() {
     assert!(c.ins.is_some(), "Paste Formatting kept the insertion mark");
     assert_eq!(c.bold, Some(true));
 }
+mod links;

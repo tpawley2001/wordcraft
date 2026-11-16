@@ -67,6 +67,9 @@ pub struct Prefs {
     pub typing_replaces_selection: bool,
     /// Plain Insert pastes through the clipboard command (off by default).
     pub insert_key_paste: bool,
+    /// File › Options › Advanced › Prompt to update style (off by default): reapplying a paragraph
+    /// style to reformatted paragraphs asks whether to update the style or reapply it.
+    pub prompt_update_style: bool,
     /// The Insert key switches overtype on and off.
     pub insert_key_overtype: bool,
     /// File › Options › Advanced › When selecting, automatically select entire word (on, as in
@@ -202,6 +205,7 @@ impl Default for Prefs {
             confirm_conversions: false,
             typing_replaces_selection: true,
             insert_key_paste: false,
+            prompt_update_style: false,
             insert_key_overtype: false,
             auto_word_selection: true,
             smart_paragraph_selection: true,
