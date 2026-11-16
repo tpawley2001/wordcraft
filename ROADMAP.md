@@ -1,5 +1,7 @@
 # WordCraft roadmap
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0642: Showing the Layout or Table Layout tab no longer edits the document: the Layout › Paragraph indent and spacing fields and the Table Layout Cell Size fields show a value outside their range as it is instead of clamping and applying it, as in Word (#3943, from #4337). Typed and dragged values stay range-limited. Readiness estimates unchanged; earlier: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
@@ -210,6 +212,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+
+- 2026-11-16: P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged.
 
 - 2026-11-16: P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged.
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
@@ -1140,6 +1144,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0642: Showing the Layout or Table Layout tab no longer edits the document: the Layout › Paragraph indent and spacing fields and the Table Layout Cell Size fields show a value outside their range as it is instead of clamping and applying it, as in Word (#3943, from #4337). Typed and dragged values stay range-limited. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged. |
