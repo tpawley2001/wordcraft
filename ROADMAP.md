@@ -73,7 +73,9 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (P0676: progress log: an object placed relative to its line starts at the line holding its anchor, #3978; earlier: P0649: progress log: floating lines move by their body and resize by their ends, and a level line stays level, #4393; earlier: progress log: Auto interface size capped to the screen, #4030)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (P0675: progress log: an empty list paragraph closing a continuous section takes Word's height, #3976)
+
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (P0649: progress log: floating lines move by their body and resize by their ends, and a level line stays level, #4393; earlier: progress log: Auto interface size capped to the screen, #4030; earlier: progress log: DOCX section line numbering stays off without a positive `w:countBy`, #6209)
 
 >
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
@@ -217,6 +219,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0675: Layout: an empty list paragraph that closes a section before a continuous one still takes no room, but, as a list item, takes the automatic space after off the item above it (and a same-style one its contextual spacing), so the paragraph after it sits one line below the last item, as in Word (#3976; `layout::tests::an_empty_list_mark_closing_a_continuous_section_takes_the_space_after_above`).
 - 2026-11-16: P0676: Layout: an object placed relative to its line (`wp:positionV relativeFrom="line"`, VML `mso-position-vertical-relative:line`) is placed from the top of the line that holds its anchor, as in Word, not from its paragraph's top: an anchor on the third of three 20 pt lines puts it 40 pt lower. On the first line it starts at the paragraph's top above its space before, now also in headers, footers, cells and text boxes (Word for Mac 16.114, body, header and cell) (#3978, from storytold/wordcraft#5154). Readiness estimates unchanged.
 - 2026-11-16: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.
 
@@ -1267,6 +1270,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0675: progress log: an empty list paragraph closing a continuous section takes Word's height (#3976) |
 | 2026-11-14 | trivial | P0487: Convert Text to Table preserves cell whitespace; only one ordinary space directly after each comma separator is dropped. Readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0480: multiple line spacing multiplies the unshifted text height and adds raised or lowered text growth once; baselines, single spacing, document grids and superscript/subscript sizing are unchanged. Readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0473: at-least line spacing bottom-aligns highlight and run-shading bands at the tallest text's single-spacing height; exact and multiple spacing are unchanged. Readiness estimates unchanged. |
