@@ -1,4 +1,4 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0678: ideographic-space editing outlines, #5153); earlier: trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
 
 # UI parity with Microsoft Word
 
@@ -67,6 +67,8 @@
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-11 · **Change:** trivial (Formula dialog: Number format lists Word's seven formats and adds the `\#` switch to the field. Readiness estimates unchanged; earlier: Formula dialog: Paste bookmark lists the document's bookmarks. Readiness estimates unchanged; earlier: P0192: Page Setup › Margins has a Gutter box, and Layout a Section start list and Header: and Footer: distances from the page edge. Readiness estimates unchanged)
 
 Recovery discovery no longer interrupts an explicitly created or opened document. Older copies remain in File › Recover, whose buttons use the interface palette. See [local recovery](recovery.md).
+
+When space marks are visible, U+3000 ideographic spaces have gray hollow outlines, while ordinary spaces keep their dots. Outline width follows the resolved face and laid-out advance; height follows text size. This does not change spacing, paragraph marks or export. Broader font and rendering parity remains unverified.
 
 How WordCraft looks and feels next to Word: ribbon, dialogs, panes, keyboard, mouse and touch.
 Typing behaviour has its own checklist ([`typing-parity.md`](typing-parity.md)). All assets are our
@@ -320,6 +322,7 @@ Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Ho
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153). |
 | 2026-11-16 | trivial | P0657: Convert Text to Table refuses a selection holding a section break, or one that would split a content control between cells, before any change (document, selection and Undo/Redo kept; #5548, #5585); a selection ending at a paragraph's start leaves that paragraph out. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
 | 2026-11-16 | trivial | P0651: Find and Replace: a right-click in Find what, Replace with or Go To's number box opens Cut, Copy, Paste and Select All; a right-click in the selection keeps it, one elsewhere moves the caret there, and Paste reads the system clipboard into the box, not the document (#4404). Readiness estimates unchanged. |
