@@ -62,7 +62,8 @@ pub(super) fn new_paragraph(s: &mut Session, _: &Value) -> CmdResult {
         return crate::cmd::move_text::place(s, &serde_json::json!({}));
     }
     // Enter in a one-line plain text control (or a check box or list) does nothing, as in Word.
-    if crate::cmd::controls::refuses_paragraph(s) {
+    // Enter leaves a selected picture or shape intact, including its selection (#4126).
+    if crate::cmd::controls::refuses_paragraph(s) || crate::cmd::objects::object_selection(s).is_some() {
         return sel_result(s);
     }
     enter(s, true)?;
