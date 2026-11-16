@@ -14367,7 +14367,6 @@ fn caret_height_ignores_line_spacing() {
 }
 
 #[test]
-<<<<<<< ours
 fn bottom_border_reserves_gap() {
     use wordcraft_doc::props::{BorderStyle, Borders};
     for part in [None, Some(wordcraft_doc::PartKind::Header), Some(wordcraft_doc::PartKind::Footer)] {
@@ -14494,7 +14493,9 @@ fn border_break_keeps_preflight() {
             .collect();
         assert_eq!(pieces, vec![expected], "{text:?}: keep the paragraph whole");
     }
-=======
+}
+
+#[test]
 fn row_margins_keep_cell_floor() {
     use wordcraft_doc::props::TableProps;
 
@@ -14516,7 +14517,6 @@ fn row_margins_keep_cell_floor() {
     table.grid.push(100.0);
     let columns = measure_table_columns(&doc, &table);
     assert_eq!(columns, vec![(12.0, 12.0), (52.0, 52.0)]);
->>>>>>> theirs
 }
 
 enum SpanWidth {
