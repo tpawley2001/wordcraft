@@ -131,7 +131,7 @@ pub(super) fn styles(app: &mut WordApp, ui: &mut Ui) {
                     ui.label(egui::RichText::new(mark).weak());
                 });
                 if r.clicked() {
-                    let _ = app.run("para.style", json!({"style": id}));
+                    crate::dialogs::apply_style_clicked(app, &id);
                     app.canvas.want_focus = true;
                 }
                 crate::rtl::context_menu(&r, |ui| {

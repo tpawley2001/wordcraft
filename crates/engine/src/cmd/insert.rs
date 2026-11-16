@@ -22,8 +22,8 @@ pub use items::{
     format_date_parts_in,
 };
 use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
-pub use links::{MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, selected_link_tip};
-use links::{bookmark, delete_bookmark, link, link_targets};
+pub use links::{MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, selected_link_tip};
+use links::{bookmark, delete_bookmark, link, link_targets, remove_link};
 pub use objects::{base64_decode, base64_encode};
 use objects::{icon, shape, table, text_box};
 pub(crate) use objects::{image_ext, picture};
@@ -95,13 +95,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"url": string} | {"email": string, "subject"?: string} | {"bookmark": name} | {"heading": block (see link.targets)} | {"top": true}, "text"?: string (Place in This Document: a bookmark, a heading or the top of the document), "screenTip"?: string (shown on hover instead of the address, at most 255 characters; "" clears it; absent keeps the selected link's)"#,
         ),
         CommandSpec::new("link.targets", "Link", "Insert › Links", link_targets).pure(),
-        CommandSpec::new("insert.removeLink", "Remove Hyperlink", "Insert › Links", |s, _| super::format::apply(s, &|c| {
-            c.link = None;
-            c.link_tip = None;
-            if c.style.as_deref() == Some("Hyperlink") {
-                c.style = None;
-            }
-        })),
+        CommandSpec::new("insert.removeLink", "Remove Hyperlink", "Insert › Links", remove_link),
         CommandSpec::new("insert.bookmark", "Bookmark", "Insert › Links", bookmark).params(r#"{"name": string}"#).key("Mod+Shift+F5"),
         CommandSpec::new("insert.deleteBookmark", "Delete Bookmark", "Insert › Links", delete_bookmark).params(r#"{"name": string}"#),
         CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title"}"#),
