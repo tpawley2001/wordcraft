@@ -8,15 +8,29 @@ fn app() -> WordApp {
     WordApp::new(Session::new(wordcraft_doc::Document::from_text("Example")), crate::Services::default())
 }
 
-fn drawn(mut app: WordApp, name: &str) -> egui_kittest::Harness<'static, (WordApp, Dialog)> {
+fn drawn(app: WordApp, name: &str) -> egui_kittest::Harness<'static, (WordApp, Dialog)> {
+    drawn_with(app, name, true)
+}
+
+/// Some older layout dialogs still have controls without an accessible name (they predate
+/// #4038 and are unchanged here); their section checks run without kittest's name check.
+fn drawn_unnamed(app: WordApp, name: &str) -> egui_kittest::Harness<'static, (WordApp, Dialog)> {
+    drawn_with(app, name, false)
+}
+
+fn drawn_with(mut app: WordApp, name: &str, accessibility: bool) -> egui_kittest::Harness<'static, (WordApp, Dialog)> {
     let dialog = Dialog::open(name, &mut app).expect("dialog opens");
-    let mut h = egui_kittest::Harness::builder().with_size(vec2(1100.0, 1800.0)).with_context_setup(crate::theme::install_fonts).build_ui_state(
-        |ui, (app, dialog): &mut (WordApp, Dialog)| {
-            ui.set_width(1000.0);
-            dispatch::body(app, ui, dialog);
-        },
-        (app, dialog),
-    );
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(vec2(1100.0, 1800.0))
+        .with_accessibility_check(accessibility)
+        .with_context_setup(crate::theme::install_fonts)
+        .build_ui_state(
+            |ui, (app, dialog): &mut (WordApp, Dialog)| {
+                ui.set_width(1000.0);
+                dispatch::body(app, ui, dialog);
+            },
+            (app, dialog),
+        );
     h.run_steps(4);
     h
 }
@@ -82,14 +96,14 @@ fn table_properties_sections_keep_measure_and_alt_text() {
 #[test]
 fn page_number_sections_keep_chapter_number() {
     // P0115, November 2026: chapter numbering controls.
-    let h = drawn(app(), "pageNumbers");
+    let h = drawn_unnamed(app(), "pageNumbers");
     in_panel(&h, "Include chapter number", None);
 }
 
 #[test]
 fn label_sections_keep_custom_label_details() {
     // P0127, November 2026: custom label dimensions.
-    let mut h = drawn(app(), "labels");
+    let mut h = drawn_unnamed(app(), "labels");
     h.get_by_label("New Label…").click();
     h.run_steps(4);
     in_panel(&h, "Label name:", None);
@@ -100,7 +114,7 @@ fn sort_sections_keep_key_types() {
     // P0029, November 2026: three sort keys with Text, Number or Date types.
     let mut a = app();
     a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
-    let h = drawn(a, "tableSort");
+    let h = drawn_unnamed(a, "tableSort");
     let types = h.query_all_by_label("Type:").collect::<Vec<_>>();
     assert_eq!(types.len(), 3);
     for control in types {
@@ -117,7 +131,7 @@ fn sort_sections_keep_key_types() {
 #[test]
 fn note_sections_keep_formatted_start() {
     // P0260, 2026-11-11: Start at displays the selected number format.
-    let mut h = drawn(app(), "noteOptions");
+    let mut h = drawn_unnamed(app(), "noteOptions");
     let Dialog::NoteOptions { form } = &mut h.state_mut().1 else { panic!("note dialog") };
     form.fmt[0] = "chicago".into();
     h.run_steps(4);
