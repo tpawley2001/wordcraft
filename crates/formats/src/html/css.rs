@@ -222,15 +222,20 @@ pub(super) fn css_unescape(s: &str) -> String {
     o
 }
 
+/// What an element inherits from the element enclosing it, before its own tag or CSS applies.
+#[derive(Clone, Copy)]
+pub(super) struct Parent {
+    /// The visible background a transparent declaration shows through to.
+    pub background: Option<wordcraft_doc::Rgb>,
+    /// The font size in points that em and % font sizes are relative to.
+    pub size: f32,
+}
+
 /// Apply a `style` attribute to formatting / block properties.
 pub(super) fn apply_style(
     css: &str,
     f: &mut Fmt,
-<<<<<<< ours
-    parent_background: Option<wordcraft_doc::Rgb>,
-=======
-    parent_size: f32,
->>>>>>> theirs
+    parent: Parent,
     align: &mut Option<Align>,
     preserve: &mut bool,
     page_break: &mut bool,
@@ -265,14 +270,14 @@ pub(super) fn apply_style(
                 if let Some(c) = background_color(v) {
                     // A transparent element shows its parent's background, rather than an
                     // earlier declaration on this element or the default yellow of <mark>.
-                    f.background = c.or(parent_background);
+                    f.background = c.or(parent.background);
                 }
             }
             "font-size" => {
                 // CSS font-size ems and percentages refer to the enclosing element, not an
                 // earlier declaration on this element. Other lengths keep their existing basis.
                 let relative = lv.ends_with('%') || lv.ends_with("em") && !lv.ends_with("rem");
-                let size = css_len_pt(v).map(|p| if relative { p * (parent_size / 12.0) } else { p });
+                let size = css_len_pt(v).map(|p| if relative { p * (parent.size / 12.0) } else { p });
                 if let Some(p) = size.filter(|p| *p >= 1.0 && *p <= 1638.0) {
                     f.size = Some(p);
                 }
