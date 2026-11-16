@@ -1,11 +1,7 @@
 use super::grid::saved_grid;
 use super::toc::written_toc_span;
-<<<<<<< ours
 use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, Table, W, Writer, tblpr, tcpr, trpr, twips};
 use wordcraft_doc::props::CellProps;
-=======
-use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, RevisionKind, Table, W, Writer, tblpr, tcpr, trpr, twips};
->>>>>>> theirs
 
 impl Writer<'_> {
     fn write_trailing_para(&mut self, w: &mut W, depth: usize) {
@@ -139,10 +135,6 @@ impl Writer<'_> {
             // the file's order.
             let del = r.props.del.filter(|&d| self.doc.revisions.get(d as usize).is_some()).map(|d| self.change_attrs(d));
             let chg = r.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
-<<<<<<< ours
-=======
-            let del = r.props.del.filter(|i| self.rev_kind(Some(*i)) == Some(RevisionKind::Delete)).map(|i| self.change_attrs(i));
->>>>>>> theirs
             trpr(w, &r.props, chg.as_ref(), del.as_ref());
             let mut open_cells = 0u32;
             for (i, c) in r.cells.iter().enumerate() {

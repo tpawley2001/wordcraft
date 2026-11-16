@@ -591,6 +591,8 @@ fn moving_another_authors_insertion_lists_the_move_source_by_its_mover() {
     assert!(has("moveFrom", "Bob"), "Bob's source, inside Alice's insertion, is listed: {list:?}");
     assert!(has("insert", "Alice"), "Alice's insertion is still listed: {list:?}");
     assert!(crate::cmd::review::move_changes(&s).iter().any(|(_, who, from)| who == "Bob" && *from), "a Moved from balloon for Bob");
+}
+
 fn row_del(s: &Session) -> Vec<bool> {
     table(s).map(|t| t.rows.iter().map(|r| r.props.del.is_some()).collect()).unwrap_or_default()
 }

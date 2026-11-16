@@ -209,6 +209,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
 
 - 2026-11-16: P0639: Save As starts in the folder of the open file, as in Word (#4143, from #4209); a document never saved keeps the default folder, and a relatively opened file starts in the working folder. Export and Print to PDF unchanged. Readiness estimates unchanged.
@@ -1137,6 +1138,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0631: Shift+End selects an interior paragraph mark; typing and partial-paragraph deletion preserve it. Home/End collapse selections by line. Existing smart spacing and IME effects retained; readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0632: European keyboard font-size shortcuts: Ctrl+< shrinks and Ctrl+Shift+< (typing >) grows; Customize Keyboard records Mod+< / Mod+Shift+>. Existing US shortcuts are preserved. Readiness estimates unchanged. |

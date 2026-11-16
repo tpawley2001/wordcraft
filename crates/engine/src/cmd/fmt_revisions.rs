@@ -441,25 +441,6 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
                         resolve_containers(&mut c.blocks, accept, depth + 1);
                     }
                 }
-                resolve_deleted_rows(t, accept);
-            }
-        }
-    }
-    // A table whose every row was accepted as deleted goes; a container keeps a paragraph.
-    blocks.retain(|b| !matches!(&**b, Block::Table(t) if t.rows.is_empty()));
-    if blocks.is_empty() {
-        blocks.push(Arc::new(Block::Para(Default::default())));
-    }
-}
-
-/// Accept (remove) or reject (keep) every row marked as a tracked deletion.
-pub fn resolve_deleted_rows(t: &mut Table, accept: bool) {
-    for r in (0..t.rows.len()).rev() {
-        if t.rows.get(r).is_some_and(|row| row.props.del.is_some()) {
-            if accept {
-                t.delete_row(r);
-            } else if let Some(row) = t.rows.get_mut(r) {
-                row.props.del = None;
             }
         }
     }

@@ -95,34 +95,17 @@ fn resolve_para(
 }
 
 /// Accept or reject the changes of the table cell `path` is in: the table's, its row's and the
-<<<<<<< ours
 /// cell's own. With `whole_row`, the row's own deletion too: accepting it removes the row (and
 /// the table when no row is left), rejecting it keeps the row. Returns whether there were any.
 fn resolve_cell(s: &mut Session, story: StoryRef, path: &wordcraft_doc::Path, accept: bool, whole_row: bool) -> Result<bool, CmdError> {
-=======
-/// cell's own. Returns whether there were any.
-fn resolve_cell(
-    s: &mut Session,
-    story: StoryRef,
-    path: &wordcraft_doc::Path,
-    accept: bool,
-    resolve_row_deletion: bool,
-    caret_in_row: bool,
-) -> Result<bool, CmdError> {
->>>>>>> theirs
     let Some((tp, r, c)) = path.cell() else { return Ok(false) };
     let mut row_del = false;
     let has = s.doc.table(story, &tp).is_some_and(|t| {
         let row = t.rows.get(r);
-<<<<<<< ours
         row_del = whole_row && row.is_some_and(|x| x.props.del.is_some());
         row_del
             || t.props.fmt_change.is_some()
             || row.is_some_and(|x| x.props.fmt_change.is_some())
-=======
-        t.props.fmt_change.is_some()
-            || row.is_some_and(|x| x.props.fmt_change.is_some() || (resolve_row_deletion && x.props.del.is_some()))
->>>>>>> theirs
             || row.and_then(|x| x.cells.get(c)).is_some_and(|x| x.props.fmt_change.is_some())
     });
     if !has {
@@ -135,7 +118,6 @@ fn resolve_cell(
         if let Some(cell) = row.cells.get_mut(c) {
             fmt_revisions::resolve_cell(cell, accept);
         }
-<<<<<<< ours
         if row_del {
             row.props.del = None;
             if accept {
@@ -148,28 +130,10 @@ fn resolve_cell(
     }
     if row_del {
         s.clamp_selection();
-=======
-        // Rejecting keeps the row. Accepting removes it below, on its first cell's turn: a range
-        // resolves its cells last to first, so the row's other cells are done by then.
-        if !accept && resolve_row_deletion {
-            row.props.del = None;
-        }
-    }
-    let delete_row = resolve_row_deletion && accept && (c == 0 || caret_in_row) && t.rows.get(r).is_some_and(|x| x.props.del.is_some());
-    let delete_table = delete_row && t.rows.len() == 1;
-    if delete_table {
-        s.doc.remove_block(story, &tp)?;
-        s.sel = Selection::caret(s.doc.clamp(&Pos { story, path: tp, off: 0 }));
-        return Ok(true);
-    }
-    if delete_row {
-        t.delete_row(r);
->>>>>>> theirs
     }
     Ok(true)
 }
 
-<<<<<<< ours
 /// Accept or reject every style-definition change when the whole body is selected. A text range
 /// that merely begins at the document start must not resolve unrelated style revisions.
 fn resolve_styles_sel(s: &mut Session, whole_body: bool, accept: bool) -> Result<bool, CmdError> {
@@ -219,7 +183,8 @@ fn resolve_style_change(s: &mut Session, t: &StyleTarget, accept: bool) -> bool 
 fn select_change(s: &mut Session, c: &Change) {
     s.sel = Selection { anchor: c.a.clone(), focus: c.b.clone() };
     s.review_style = c.style.clone().zip(c.rev).map(|(style, rev)| StyleTarget { document: s.document_id(), sel: s.sel.clone(), style, rev });
-=======
+}
+
 /// Whether a selection covers every paragraph in a row, including both cell boundaries.
 fn range_covers_row(s: &Session, story: StoryRef, path: &wordcraft_doc::Path, a: &Pos, b: &Pos) -> bool {
     let Some((table, row, _)) = path.cell() else { return false };
@@ -234,7 +199,6 @@ fn range_covers_row(s: &Session, story: StoryRef, path: &wordcraft_doc::Path, a:
     let (Some(first), Some(last)) = (first, last) else { return false };
     let end = s.doc.para(story, &last).map(|p| p.len()).unwrap_or(0);
     (&a.path, a.off) <= (&first, 0) && (&b.path, b.off) >= (&last, end)
->>>>>>> theirs
 }
 
 /// A tracked change, for navigation and the Reviewing Pane: its range, kind (`insert`,
@@ -456,11 +420,7 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
                 (a.clone(), a)
             }
             None => {
-<<<<<<< ours
                 if resolve_cell(s, a.story, &a.path, accept, true)? {
-=======
-                if resolve_cell(s, a.story, &a.path, accept, true, true)? {
->>>>>>> theirs
                     return if next { select_next_unresolved(s) } else { sel_result(s) };
                 }
                 return nav_change(s, 1);
@@ -491,17 +451,14 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
         let props = (ranged && (path != b.path || to > from)) || caret_props.as_ref() == Some(&path);
         resolve_para(s, a.story, &path, (from, to), (mark, props, true), accept)?;
         if ranged {
-<<<<<<< ours
             // A row's deletion goes with the row's first paragraph: the last of the row visited
-            // here, so removing the row doesn't move the paths still to come.
-            let first = path.last() == 0 && path.cell().is_some_and(|(_, _, c)| c == 0);
+            // here, so removing the row doesn't move the paths still to come. Only a selection
+            // that covers the whole row resolves it, as in Word.
+            let first = path.last() == 0
+                && path
+                    .cell()
+                    .is_some_and(|(table, row, c)| c == 0 && row_coverage.iter().any(|(t, r, covered)| *covered && *t == table && *r == row));
             resolve_cell(s, a.story, &path, accept, first)?;
-=======
-            let resolve_row_deletion = path.cell().is_some_and(|(table, row, _)| {
-                row_coverage.iter().any(|(covered_table, covered_row, covered)| *covered && *covered_table == table && *covered_row == row)
-            });
-            resolve_cell(s, a.story, &path, accept, resolve_row_deletion, false)?;
->>>>>>> theirs
         }
     }
     crate::cmd::moves::resolve(s, &moves, accept)?;

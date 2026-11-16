@@ -281,7 +281,7 @@ fn delete_cell_left(s: &mut Session) -> CmdResult {
         return fix_caret(s, &tp, r, 0);
     }
     let spans = text_spans(s, story, &[cell_prefix(&tp, r, c)]);
-    if let Some(done) = guard_delete(s, &spans)? {
+    if let Some(done) = guard_delete(s, &spans, &[])? {
         return Ok(done);
     }
     if let Some(row) = s.doc.table_mut(story, &tp)?.rows.get_mut(r)
@@ -309,7 +309,7 @@ fn column_rows(s: &mut Session, tp: &Path, r: usize, c: usize) -> Result<Vec<usi
     let rows: Vec<usize> = (r..t.rows.len()).filter(|&rr| t.rows.get(rr).is_some_and(|x| c < x.cells.len())).collect();
     let prefixes: Vec<Vec<u32>> = rows.iter().map(|&rr| cell_prefix(tp, rr, c)).collect();
     let spans = text_spans(s, story, &prefixes);
-    guard_delete(s, &spans)?;
+    guard_delete(s, &spans, &[])?;
     Ok(rows)
 }
 
@@ -369,7 +369,7 @@ fn shift_right(s: &mut Session) -> CmdResult {
     }
     let prefixes: Vec<Vec<u32>> = (c..len).map(|cc| cell_prefix(&tp, r, cc)).collect();
     let spans = text_spans(s, story, &prefixes);
-    guard_delete(s, &spans)?;
+    guard_delete(s, &spans, &[])?;
     if let Some(row) = s.doc.table_mut(story, &tp)?.rows.get_mut(r)
         && let Some(like) = row.cells.get(c)
     {

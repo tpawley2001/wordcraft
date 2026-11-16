@@ -130,8 +130,10 @@ pub(super) fn text_spans(s: &Session, story: StoryRef, prefixes: &[Vec<u32>]) ->
 /// locked against deletion or edits content locked against editing (#1329). With Track Changes
 /// on, text not yet deleted is marked deleted instead and the structure stays (like Word deleting
 /// a table with tracking on), returning the result; `rows` (a table path and row indices, for
-/// Delete Rows and Delete Table) are marked as deleted rows too (`w:trPr/w:del`). With no text at all (an empty table, or one whose deletion was accepted) there is
-/// nothing for Reject All to restore and the structure goes as without tracking; with only text
+/// Delete Rows and Delete Table) are marked as deleted rows too (`w:trPr/w:del`), under the same
+/// revision as their text. With no text at all (an empty table, or one whose deletion was
+/// accepted) there is nothing for Reject All to restore and the structure goes as without
+/// tracking; with only text
 /// already marked deleted, nothing changes (removing it would lose what Reject All restores).
 pub(super) fn guard_delete(s: &mut Session, spans: &[(Pos, Pos)], rows: &[(wordcraft_doc::Path, usize)]) -> Result<Option<Value>, CmdError> {
     for (a, b) in spans {

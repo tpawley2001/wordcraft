@@ -261,7 +261,6 @@ pub struct RowProps {
     /// Tracked formatting change (`w:trPrChange`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<RowProps>>>,
-<<<<<<< ours
     /// The row itself is a tracked deletion (`w:trPr/w:del`, ECMA-376 §17.13.5.12): an index
     /// into the document's revisions, as a paragraph mark's `del`. When deletions are hidden the
     /// row is left out of the layout.
@@ -272,12 +271,6 @@ pub struct RowProps {
     /// a row whose cell content is all hidden too takes no room.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
-=======
-    /// Tracked deletion of the whole row (`w:del` in `w:trPr`): an index into the document's
-    /// revisions. The row's text carries its own deletions; accepting removes the row.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub del: Option<u32>,
->>>>>>> theirs
 }
 
 fn is_zero(v: &u32) -> bool {
