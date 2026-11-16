@@ -160,6 +160,12 @@ impl Reader<'_> {
         let type_id = shape.attr("type").map(|t| t.trim().trim_start_matches('#'));
         let shapetype = type_id.and_then(|id| pict.els().find(|e| e.name == "v:shapetype" && e.attr("id") == Some(id)));
         let attr = |name: &str| shape.attr(name).or_else(|| shapetype.and_then(|t| t.attr(name)));
+        let on = |name: &str| {
+            attr(name).is_none_or(|v| {
+                let t = v.trim();
+                !t.eq_ignore_ascii_case("f") && !t.eq_ignore_ascii_case("false") && t != "0"
+            })
+        };
         // A `v:stroke` switches the outline on or off (`on`), colours it (`color`) and can make it
         // fully transparent (`opacity`), as Google Docs writes its invisible horizontal rules
         // (ECMA-376 Part 4 §19.1.2.21). Word resolves each of these per property: the shape's own
@@ -692,7 +698,6 @@ fn vml_opacity(v: &str) -> Option<f32> {
     vml_fraction(v).map(|f| f.clamp(0.0, 1.0))
 }
 
-<<<<<<< ours
 /// Word 2007 WordArt's look as text effects (ECMA-376 Part 4: `v:fill` §19.1.2.5, `v:stroke`
 /// §19.1.2.21, `v:shadow` §19.1.2.18): the letters filled `fillcolor` (white by default) unless
 /// `filled` or `v:fill/@on` is off, outlined `strokecolor` at `strokeweight` (black, 0.75pt by
@@ -825,13 +830,13 @@ fn vml_color_expr(v: &str, keyword: impl Fn(&str) -> Option<Rgb>) -> Option<Rgb>
         "add" => map(&|x| x + n),
         _ => c,
     })
-=======
+}
+
 /// One stroke property as Word resolves it: the shape's own `v:stroke` attribute `name`, then the
 /// shape's attribute `shape_attr` (`stroked`, `strokecolor`), then the same two on its shapetype.
 fn vml_stroke_prop<'a>(shape: &'a El, shapetype: Option<&'a El>, name: &str, shape_attr: Option<&str>) -> Option<&'a str> {
     let level = move |e: &'a El| e.child("v:stroke").and_then(|s| s.attr(name)).or_else(move || shape_attr.and_then(|a| e.attr(a)));
     level(shape).or_else(|| shapetype.and_then(level))
->>>>>>> theirs
 }
 
 /// A VML shape's turn: `rotation` in degrees, or 65536ths of one with an `fd` suffix; `flip`: `x`
