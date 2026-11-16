@@ -267,10 +267,12 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
         match &**b {
             Block::Para(p) => {
                 let label = ctx.next_label(p);
-<<<<<<< ours
                 let list = label.as_ref().and_then(|_| ctx.label_num(p));
                 let end_mark = (in_cell && i + 1 == blocks.len()).then(|| cell_end_mark(ctx, p)).flatten();
                 let laid = end_mark.as_ref().unwrap_or(p);
+                // Laid out again below (in a frame, around floats): each time from the same
+                // equation number, so its numbered equations count once.
+                let eq_start = ctx.eq_count;
                 let mut pl = ctx.para_labelled(laid, width, table, &[], label.clone());
                 // The paragraph a cell needs after a table (ECMA-376 Part 1 §17.4.66): when it is
                 // the cell's last block, empty and right after an in-flow nested table, Word gives
@@ -280,13 +282,6 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 if push_collapsed(&mut items, (story, &path), (in_cell, blocks, i, p), &pl, y) {
                     continue;
                 }
-=======
-                let listed = label.is_some();
-                // Laid out again below (in a frame, around floats): each time from the same
-                // equation number, so its numbered equations count once.
-                let eq_start = ctx.eq_count;
-                let mut pl = ctx.para_labelled(p, width, table, &[], label.clone());
->>>>>>> theirs
                 // A text frame (a footer's page number in a frame, say) is placed apart, like a
                 // floating object, and the text after it wraps around it; it takes no room in
                 // the flow. Word before 2013 (compatibility mode below 15) lays a header's or
@@ -295,16 +290,12 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // obstacle for the body text in every mode (`frame_wraps`).
                 if let Some(fr) = pl.rp.frame.clone().filter(|_| frames) {
                     let fw = fr.w.unwrap_or_else(|| natural_width(&pl)).clamp(1.0, 1584.0);
-<<<<<<< ours
-                    let pf = if (fw - width).abs() > 0.01 { ctx.para_labelled(laid, fw, table, &[], label) } else { pl };
-=======
                     let pf = if (fw - width).abs() > 0.01 {
                         ctx.eq_count = eq_start;
-                        ctx.para_labelled(p, fw, table, &[], label)
+                        ctx.para_labelled(laid, fw, table, &[], label)
                     } else {
                         pl
                     };
->>>>>>> theirs
                     let h = match fr.h {
                         Some(h) if fr.h_exact => h,
                         Some(h) => h.max(pf.height),
@@ -347,44 +338,6 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // the body.
                 let text_over = hf_over && ctx.doc.settings.compat_mode < 15;
                 let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
-<<<<<<< ours
-                for (oi, o) in p.objects.iter().enumerate() {
-                    let Some((w, h, float)) = floating(o) else { continue };
-                    if left_out(oi) {
-                        continue;
-                    }
-                    let h = ctx.float_height(o, w, h);
-                    if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float)) {
-                        let page =
-                            PageFrame { sect: &pin.sect, margin_top: pin.margin_top, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
-                        pinned.insert(oi, float_rect(Some(page), (0.0, width), para_top, w, h, float));
-                        continue;
-                    }
-                    // Only paragraph-relative placement excludes space-before. Line anchors
-                    // and frameless page/margin fallbacks retain the text-top origin.
-                    let float_y = if float.v_rel == Anchor::Paragraph { para_top } else { y };
-                    let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
-                    // Only move an offset-positioned float when its box crosses the outer
-                    // cell edge. Cell text margins and wrap distances do not move the object.
-                    if let Some((left, right)) = cell_edges
-                        && !float.outside_cell
-                        && float.h_align.is_none()
-                        && float.wrap != Wrap::InFrontOfText
-                    {
-                        r.x = keep_in_cell(r.x, r.w, left, right);
-                    }
-                    if !(text_over && float.wrap == Wrap::TopAndBottom) {
-                        let outline = ctx.wrap_outline(o);
-                        excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
-                    }
-                    floats.insert(oi, r);
-                }
-                let rel = rel_exclusions(&excl, 0.0, y);
-                if !rel.is_empty() {
-                    pl = ctx.para_labelled(p, width, table, &rel, label);
-                }
-=======
->>>>>>> theirs
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
                 let cell = table.map(|t| &t.para);
                 let (above, below) = (joined(ctx.doc, blocks, i, i.checked_sub(1), cell), joined(ctx.doc, blocks, i, Some(i + 1), cell));
@@ -402,9 +355,11 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         if left_out(oi) {
                             continue;
                         }
+                        let h = ctx.float_height(o, w, h);
                         if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float))
                         {
-                            let page = PageFrame { sect: &pin.sect, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
+                            let page =
+                                PageFrame { sect: &pin.sect, margin_top: pin.margin_top, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
                             pinned.insert(oi, float_rect(Some(page), (0.0, width), para_top, w, h, float));
                             continue;
                         }
@@ -416,9 +371,20 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             Anchor::Line => para_top + drops.get(&oi).copied().unwrap_or(0.0),
                             _ => y,
                         };
-                        let r = float_rect(frame, (0.0, width), float_y, w, h, float);
-                        let outline = ctx.wrap_outline(o);
-                        excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                        let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
+                        // Only move an offset-positioned float when its box crosses the outer
+                        // cell edge. Cell text margins and wrap distances do not move the object.
+                        if let Some((left, right)) = cell_edges
+                            && !float.outside_cell
+                            && float.h_align.is_none()
+                            && float.wrap != Wrap::InFrontOfText
+                        {
+                            r.x = keep_in_cell(r.x, r.w, left, right);
+                        }
+                        if !(text_over && float.wrap == Wrap::TopAndBottom) {
+                            let outline = ctx.wrap_outline(o);
+                            excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                        }
                         floats.insert(oi, r);
                     }
                     let rel = rel_exclusions(&excl, 0.0, y);

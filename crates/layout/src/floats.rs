@@ -566,7 +566,7 @@ fn anchor_floats_but(
     ctx.fields.page_format = pb.page_format;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let placing = !pb.web && place;
-    let mut rects = if placing { place_anchored(ctx, pb, anchor, &HashMap::new()) } else { HashMap::new() };
+    let mut rects = if placing { place_anchored(ctx, pb, anchor, late, &HashMap::new()) } else { HashMap::new() };
     let eq_start = ctx.eq_count;
     let mut rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
     let mut pl = ctx.para_labelled(p, width, None, &rel, label.clone());
@@ -586,7 +586,7 @@ fn anchor_floats_but(
         };
         let first = measure(&pl);
         settle_line_drops(first, |drops| {
-            rects = place_anchored(ctx, pb, anchor, drops);
+            rects = place_anchored(ctx, pb, anchor, late, drops);
             ctx.eq_count = eq_start;
             rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
             pl = ctx.para_labelled(p, width, None, &rel, label.clone());
@@ -625,87 +625,12 @@ fn same_drops(a: &HashMap<usize, f32>, b: &HashMap<usize, f32>) -> bool {
 }
 
 /// Places the floating objects of [`anchor_floats`]'s paragraph on the page and adds their wrap
-/// areas (replacing those from an earlier attempt), objects placed from a later line `drops`
-/// lower ([`line_drops`]). Returns their rectangles by object index.
-fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, drops: &HashMap<usize, f32>) -> HashMap<usize, Rect> {
+/// areas (replacing those from an earlier attempt), leaving out those in `late` (in order), objects
+/// placed from a later line `drops` lower ([`line_drops`]). Returns their rectangles by object index.
+fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, late: &[usize], drops: &HashMap<usize, f32>) -> HashMap<usize, Rect> {
     let FloatAnchor { p, block, y0, before, excl_mark, .. } = anchor;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let mut rects = HashMap::new();
-<<<<<<< ours
-    if !pb.web && place {
-        // (A mark from a page before may be short of the areas this page started with.)
-        pb.excl.truncate(excl_mark.max(pb.seeded));
-        let page = pb.pages.len().saturating_sub(1);
-        let early = pb.early.get(&page);
-        // The paragraph's top, and whether text was placed before it on the page.
-        let top = y0 - before;
-        let text_before = top > pb.top + 0.5 || pb.col > 0;
-        let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
-        // An object left out of the layout (hidden, or deleted in the final text) is not placed, so
-        // it takes no room either.
-        let left_out = left_out_objects(ctx.doc, p, None, ctx.opts.show_hidden, ctx.hide_deleted);
-        for (oi, o) in p.objects.iter().enumerate() {
-            let Some((w, h, float)) = floating(o) else { continue };
-            if left_out(oi) {
-                continue;
-            }
-            if late.binary_search(&oi).is_ok() {
-                ctx.floats_above.remove(&(block, oi));
-                continue;
-            }
-            // Held where the unbalanced layout put it (its wrap area is on the page already).
-            if let Some(r) = pb.pinned(block, oi) {
-                rects.insert(oi, r);
-                ctx.floats_above.insert((block, oi), None);
-                continue;
-            }
-            let h = ctx.float_height(o, w, h);
-            // Positions relative to the paragraph start above its space before (Word for Windows).
-            let mut r = float_rect(Some(frame), (col_x, width), y0 - before, w, h, float);
-            let outline = ctx.wrap_outline(o);
-            let outline = outline.as_deref().map(Vec::as_slice);
-            // Before `compatibilityMode` 15 a `wp:wrapSquare` object that would end below the
-            // paper is moved up onto it ([`onto_paper`]), unless its paragraph keeps it as placed.
-            if pb.unshifted != Some(block)
-                && let Some(up) = onto_paper(ctx.doc.settings.compat_mode, float, r, text_before, (pb.top, pb.sect.page_h))
-            {
-                r = up;
-            }
-            // Positioned from its paragraph to start above the paper, it moves onto the page: to
-            // the paper's top edge before `compatibilityMode` 15, to the top margin from 15 (as in Word).
-            if matches!(float.v_rel, Anchor::Paragraph) && float.v_align.is_none() && r.y < 0.0 {
-                r.y = if ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT { 0.0 } else { pb.sect.margin_top.max(0.0) };
-            }
-            let mut area = wrap_area(r, float, outline);
-            let seed = early.and_then(|v| v.iter().take(pb.seeded).find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
-            // A float the page started with keeps the place found for it when its paragraph moved
-            // (down below it, pushed by the room it was given, or on to the next column): Word
-            // places it once, from where its paragraph was laid out without it, and doesn't move
-            // it again with the text it pushes.
-            if let (true, Some(s), Some(a)) = (text_before, seed, area.as_ref())
-                && (a.0.y > s.0.y + 0.5 || !covers(s, a))
-            {
-                let back = Rect { x: r.x - (a.0.x - s.0.x), y: r.y - (a.0.y - s.0.y), ..r };
-                if let Some(b) = wrap_area(back, float, outline).filter(|b| covers(s, b)) {
-                    (r, area) = (back, Some(b));
-                }
-            }
-            if pb.settle && text_before {
-                let seed = early.and_then(|v| v.iter().find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
-                (r, area) = settle_early(r, area, seed, top, |r| wrap_area(r, float, outline));
-            }
-            rects.insert(oi, r);
-            // Above the paragraph, beside text laid out before it: the page is laid out again
-            // with it known from the start (#2048).
-            let above = area.as_ref().filter(|a| text_before && a.0.y < top - 0.5).map(|a| (page, a.clone()));
-            ctx.floats_above.insert((block, oi), above);
-            if let Some(area) = area {
-                match early.and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, oi))).filter(|k| *k < pb.seeded) {
-                    Some(k) => {
-                        if let Some(slot) = pb.excl.get_mut(k) {
-                            *slot = area;
-                        }
-=======
     // (A mark from a page before may be short of the areas this page started with.)
     pb.excl.truncate(excl_mark.max(pb.seeded));
     let page = pb.pages.len().saturating_sub(1);
@@ -713,7 +638,7 @@ fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, drop
     // The paragraph's top, and whether text was placed before it on the page.
     let top = y0 - before;
     let text_before = top > pb.top + 0.5 || pb.col > 0;
-    let frame = PageFrame { sect: pb.sect, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
+    let frame = PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror };
     // An object left out of the layout (hidden, or deleted in the final text) is not placed, so
     // it takes no room either.
     let left_out = left_out_objects(ctx.doc, p, None, ctx.opts.show_hidden, ctx.hide_deleted);
@@ -722,13 +647,49 @@ fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, drop
         if left_out(oi) {
             continue;
         }
+        if late.binary_search(&oi).is_ok() {
+            ctx.floats_above.remove(&(block, oi));
+            continue;
+        }
+        // Held where the unbalanced layout put it (its wrap area is on the page already).
+        if let Some(r) = pb.pinned(block, oi) {
+            rects.insert(oi, r);
+            ctx.floats_above.insert((block, oi), None);
+            continue;
+        }
+        let h = ctx.float_height(o, w, h);
         // Positions relative to the paragraph start above its space before (Word for Windows),
         // those relative to a later line at that line.
         let drop = drops.get(&oi).copied().unwrap_or(0.0);
         let mut r = float_rect(Some(frame), (col_x, width), top + drop, w, h, float);
         let outline = ctx.wrap_outline(o);
         let outline = outline.as_deref().map(Vec::as_slice);
+        // Before `compatibilityMode` 15 a `wp:wrapSquare` object that would end below the
+        // paper is moved up onto it ([`onto_paper`]), unless its paragraph keeps it as placed.
+        if pb.unshifted != Some(block)
+            && let Some(up) = onto_paper(ctx.doc.settings.compat_mode, float, r, text_before, (pb.top, pb.sect.page_h))
+        {
+            r = up;
+        }
+        // Positioned from its paragraph to start above the paper, it moves onto the page: to
+        // the paper's top edge before `compatibilityMode` 15, to the top margin from 15 (as in Word).
+        if matches!(float.v_rel, Anchor::Paragraph) && float.v_align.is_none() && r.y < 0.0 {
+            r.y = if ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT { 0.0 } else { pb.sect.margin_top.max(0.0) };
+        }
         let mut area = wrap_area(r, float, outline);
+        let seed = early.and_then(|v| v.iter().take(pb.seeded).find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
+        // A float the page started with keeps the place found for it when its paragraph moved
+        // (down below it, pushed by the room it was given, or on to the next column): Word
+        // places it once, from where its paragraph was laid out without it, and doesn't move
+        // it again with the text it pushes.
+        if let (true, Some(s), Some(a)) = (text_before, seed, area.as_ref())
+            && (a.0.y > s.0.y + 0.5 || !covers(s, a))
+        {
+            let back = Rect { x: r.x - (a.0.x - s.0.x), y: r.y - (a.0.y - s.0.y), ..r };
+            if let Some(b) = wrap_area(back, float, outline).filter(|b| covers(s, b)) {
+                (r, area) = (back, Some(b));
+            }
+        }
         if pb.settle && text_before {
             let seed = early.and_then(|v| v.iter().find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
             (r, area) = settle_early(r, area, seed, top, |r| wrap_area(r, float, outline));
@@ -743,7 +704,6 @@ fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, drop
                 Some(k) => {
                     if let Some(slot) = pb.excl.get_mut(k) {
                         *slot = area;
->>>>>>> theirs
                     }
                 }
                 None => pb.excl.push(area),
@@ -1001,22 +961,18 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
             } else if let Some(l) = late_here {
                 l.rect
             } else if floating {
-<<<<<<< ours
                 match floats.get(&oi) {
                     Some(r) => *r,
                     None => {
+                        // Not placed already (web view, outline): one placed from a later line starts there.
+                        let drop = match pl.lines.first() {
+                            Some(first) if li > 0 && float.v_rel == Anchor::Line => (line.top - first.top).max(0.0),
+                            _ => 0.0,
+                        };
                         let h = ctx.float_height(obj, w, h);
-                        float_rect(at.page, at.col, at.para_y, w, h, float)
+                        float_rect(at.page, at.col, at.para_y + drop, w, h, float)
                     }
                 }
-=======
-                // Not placed already (web view, outline): one placed from a later line starts there.
-                let drop = match pl.lines.first() {
-                    Some(first) if li > 0 && float.v_rel == Anchor::Line => (line.top - first.top).max(0.0),
-                    _ => 0.0,
-                };
-                floats.get(&oi).copied().unwrap_or_else(|| float_rect(at.page, at.col, at.para_y + drop, w, h, float))
->>>>>>> theirs
             } else {
                 let cx = x + line.cl_left(k).unwrap_or(0.0);
                 let modern = ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
