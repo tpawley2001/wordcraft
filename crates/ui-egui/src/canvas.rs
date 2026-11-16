@@ -1568,12 +1568,8 @@ fn handle_secondary_selection(app: &mut WordApp, resp: &egui::Response, rects: &
     }
 }
 
-<<<<<<< ours
-/// Finish the canvas frame: update scroll state, handle focus, input, accessibility, and context menus.
-=======
 /// Updates scroll, focus, pointer input, context menu, shape bar, rulers and Read Mode chrome
 /// after the canvas scroll area has been drawn.
->>>>>>> theirs
 fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollAreaOutput<(egui::Response, Vec<Rect>)>) {
     let CanvasFinish {
         app,

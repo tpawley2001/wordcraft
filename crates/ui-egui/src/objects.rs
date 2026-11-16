@@ -153,7 +153,6 @@ fn size_only(app: &WordApp, hit: &ObjectHit) -> bool {
     )
 }
 
-<<<<<<< ours
 /// The object a hit is: the object at its position, or the canvas member it names.
 fn hit_object<'a>(app: &'a WordApp, hit: &ObjectHit) -> Option<&'a InlineObject> {
     let pos = hit.pos();
@@ -224,14 +223,10 @@ fn in_text(m: &ObjectHit, x: f32, y: f32, edge: f32) -> bool {
 }
 
 /// The story of the selected text box (a picked canvas member too).
-fn selected_text_box(app: &WordApp) -> Option<u32> {
+pub(crate) fn selected_text_box(app: &WordApp) -> Option<u32> {
     if let Some((_, _, InlineObject::Shape { story: Some(id), .. })) = wordcraft_engine::cmd::canvas::selected_member(&app.session) {
         return app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox).then_some(*id);
     }
-=======
-/// The story of the selected text box.
-pub(crate) fn selected_text_box(app: &WordApp) -> Option<u32> {
->>>>>>> theirs
     match selected(app)? {
         (_, InlineObject::Shape { story: Some(id), .. }) if app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox) => Some(*id),
         _ => None,

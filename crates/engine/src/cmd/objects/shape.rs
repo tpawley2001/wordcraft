@@ -100,14 +100,16 @@ pub(crate) fn set_text_body(s: &mut Session, f: impl Fn(&mut TextBody)) -> CmdRe
     Ok(json!({"textBox": id, "body": body}))
 }
 
-/// `shape.addText`: attaches a text box story to the selected shape if it doesn't already have one.
+/// `shape.addText` (the shape's right-click Add Text / Edit Text): gives the selected shape a text
+/// box story when it has none, then puts the caret at the end of its text (the first box of a
+/// linked chain, whose story the box shows).
 pub(super) fn add_text(s: &mut Session, _: &Value) -> CmdResult {
-    let (pos, _) = selected(s).ok_or_else(|| CmdError::Disabled("select a shape first".into()))?;
-    let id = match s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)) {
-        Some(InlineObject::Shape { story: Some(id), .. }) if is_text_box(s, *id) => *id,
-        Some(InlineObject::Shape { .. }) => {
-            let empty_para = wordcraft_doc::Paragraph::with_text("", wordcraft_doc::props::CharProps::default());
-            let id = s.doc.try_add_part(wordcraft_doc::PartKind::TextBox, vec![std::sync::Arc::new(wordcraft_doc::Block::Para(empty_para))])?;
+    let (pos, o) = selected(s).ok_or_else(|| CmdError::Disabled("select a shape first".into()))?;
+    let id = match o {
+        InlineObject::Shape { story: Some(id), .. } if is_text_box(s, id) => id,
+        InlineObject::Shape { .. } => {
+            let empty = wordcraft_doc::Paragraph::with_text("", wordcraft_doc::props::CharProps::default());
+            let id = s.doc.try_add_part(wordcraft_doc::PartKind::TextBox, vec![std::sync::Arc::new(wordcraft_doc::Block::Para(empty))])?;
             edit_obj(s, &pos, |o| {
                 if let InlineObject::Shape { story, .. } = o {
                     *story = Some(id);
@@ -117,6 +119,8 @@ pub(super) fn add_text(s: &mut Session, _: &Value) -> CmdResult {
         }
         _ => return Err(CmdError::Disabled("select a shape first".into())),
     };
+    let first = s.doc.text_box_chain(id).and_then(|c| c.first().copied()).unwrap_or(id);
+    s.sel = crate::Selection::caret(s.doc.end_of(StoryRef::Part(first)));
     Ok(json!({"textBox": id}))
 }
 

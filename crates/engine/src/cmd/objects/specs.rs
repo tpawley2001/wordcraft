@@ -2,17 +2,12 @@ use super::arrange::{MAX_OFFSET, bounds, copy_to, move_with_text, unalign};
 use super::group::{add_object, group, ungroup};
 use super::picture::{adjust, adjust_media, clear_lum, crop, original_media, recolor, relook, remove_background, reset, size};
 use super::select::{
-<<<<<<< ours
     all_objects, alt_text, can_group, edit_obj, has_floating, has_group, has_movable, has_object, has_picture, has_placeable, has_shape,
     has_shape_or_canvas, has_sizable, next_floating_shape, obj_size, objects_list, pane_all, pane_rename, pane_select, pane_visible, selected,
-    with_float, with_obj,
-=======
-    all_objects, alt_text, can_group, edit_obj, has_floating, has_group, has_movable, has_object, has_picture, has_shape, has_shape_or_canvas,
-    has_sizable, obj_size, objects_list, selected, styleable_targets, with_float, with_obj,
+    styleable_targets, with_float, with_obj,
 };
 use super::shape::{
     NO_TEXT_BOX, add_text, can_link, color_ids, has_text_box, link_text_box, set_text_body, shape_effects, shape_style, style_ids, text_box_target,
->>>>>>> theirs
 };
 use super::{CmdError, CommandSpec, InlineObject, Pos, Rgb, Selection, Spin, TextVert, VAlign, Wrap, WrapText, json, p, sel_result};
 use wordcraft_doc::picfx::PicFx;
@@ -314,7 +309,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let w = p::f32(v, "width").map(|w| w.clamp(0.0, 72.0));
             let targets = styleable_targets(s);
             if targets.is_empty() {
-                return Err(CmdError::Disabled("no picture or shape selected".into()));
+                return Err(CmdError::Disabled("no shape selected".into()));
             }
             let mut last = serde_json::Value::Null;
             for pos in &targets {
@@ -351,7 +346,7 @@ pub fn specs() -> Vec<CommandSpec> {
             })?;
             let targets = styleable_targets(s);
             if targets.is_empty() {
-                return Err(CmdError::Disabled("no picture or shape selected".into()));
+                return Err(CmdError::Disabled("no shape selected".into()));
             }
             let mut last = serde_json::Value::Null;
             for pos in &targets {
