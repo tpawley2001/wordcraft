@@ -267,7 +267,9 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::FontSubstitution { .. } => "Font Substitution",
         Dialog::Layout(d) => d.title(),
     };
-    let id = egui::Id::unique(("dialog", title));
+    // Keep the save prompt's persistent identity independent of the displayed application title.
+    let identity = if matches!(&d, Dialog::SaveChanges { .. }) { "WordCraft" } else { title };
+    let id = egui::Id::unique(("dialog", identity));
     let window = crate::window_close::window(ctx, egui::Window::new(tl!(title)).id(id).collapsible(false).resizable(false));
     // A file browser or Colors dialog it opened is above it and takes the keys: Escape or Enter
     // there doesn't also cancel or OK this one.
