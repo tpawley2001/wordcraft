@@ -523,5 +523,27 @@ mod form_field_shading_lines_tests;
 mod hyphen_break_compress_tests;
 #[cfg(test)]
 mod tests;
+/// Tests edit a document's shared style sheet and numbering in place, as before they were
+/// shared (`Arc`): these copy them on write.
+#[cfg(test)]
+trait SharedStylesMut {
+    fn upsert(&mut self, st: wordcraft_doc::Style);
+}
+#[cfg(test)]
+impl SharedStylesMut for std::sync::Arc<wordcraft_doc::StyleSheet> {
+    fn upsert(&mut self, st: wordcraft_doc::Style) {
+        std::sync::Arc::make_mut(self).upsert(st);
+    }
+}
+#[cfg(test)]
+trait SharedNumberingMut {
+    fn add_list(&mut self, kind: wordcraft_doc::ListKind) -> u32;
+}
+#[cfg(test)]
+impl SharedNumberingMut for std::sync::Arc<wordcraft_doc::Numbering> {
+    fn add_list(&mut self, kind: wordcraft_doc::ListKind) -> u32 {
+        std::sync::Arc::make_mut(self).add_list(kind)
+    }
+}
 #[cfg(test)]
 mod wp_justification_tests;
