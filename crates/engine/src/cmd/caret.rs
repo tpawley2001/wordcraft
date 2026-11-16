@@ -307,7 +307,6 @@ fn page(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
     let ext = extend(v);
     let l = s.layout();
     let from = s.sel.focus.clone();
-<<<<<<< ours
     // Web Layout, Draft and Outline lay the document out as one long page (#5290).
     if !s.view.read_mode && matches!(s.view.mode, ViewMode::Web | ViewMode::Draft | ViewMode::Outline) {
         // A selection can end in text a collapsed outline heading hides: page from where it shows.
@@ -317,13 +316,11 @@ fn page(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
         let page_h = l.pages.get(c.page).map_or(0.0, |p| p.h);
         let y = (c.top + 1.0 + dir as f32 * page_step(s, &at)).min(page_h).max(0.0);
         let to = l.line_toward(&at, s.page_hint, c.x, y, dir).unwrap_or(from);
+        s.caret_upstream = false;
         apply(s, to, ext);
         return sel_result(s);
     }
-    let Some(c) = l.caret_on(&from, s.page_hint) else { return sel_result(s) };
-=======
     let Some(c) = l.caret_on_affinity(&from, s.page_hint, s.caret_upstream) else { return sel_result(s) };
->>>>>>> theirs
     let np = if dir < 0 { c.page.saturating_sub(1) } else { (c.page + 1).min(l.pages.len().saturating_sub(1)) };
     let (to, up) = l.hit_affinity(np, c.x, c.top + 1.0, from.story).unwrap_or((from, false));
     s.page_hint = np;
@@ -351,6 +348,8 @@ fn window_edge(s: &mut Session, v: &Value, bottom: bool) -> CmdResult {
     let (start, end) = l.line_bounds(&at, hint).unwrap_or_else(|| (at.clone(), at.clone()));
     s.page_hint = hint;
     s.goal_x = None;
+    // Bottom of Window ends after a wrapped line's last character, as End does.
+    s.caret_upstream = bottom && l.at_wrap_end(&end, hint);
     apply(s, if bottom { end } else { start }, ext);
     sel_result(s)
 }
@@ -374,14 +373,9 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     } else if let (Some(pg), Some(x), Some(y)) = (p::u64(v, "page"), p::f32(v, "x"), p::f32(v, "y")) {
         let story = super::story_param(s, v);
         let l = s.layout();
-<<<<<<< ours
         let page = usize::try_from(pg).unwrap_or(usize::MAX);
         s.page_hint = page;
-        l.hit(page, x, y, story).ok_or_else(|| CmdError::Params("no text on that page".into()))?
-=======
-        s.page_hint = pg as usize;
-        l.hit_affinity(pg as usize, x, y, story).ok_or_else(|| CmdError::Params("no text on that page".into()))?
->>>>>>> theirs
+        l.hit_affinity(page, x, y, story).ok_or_else(|| CmdError::Params("no text on that page".into()))?
     } else {
         return Err(CmdError::Params("`pos` or `page`/`x`/`y` required".into()));
     };
@@ -416,11 +410,8 @@ fn select_range(s: &mut Session, v: &Value) -> CmdResult {
     let a = v.get("anchor").and_then(parse_pos).ok_or_else(|| CmdError::Params("bad `anchor`".into()))?;
     let b = v.get("focus").and_then(parse_pos).ok_or_else(|| CmdError::Params("bad `focus`".into()))?;
     s.sel = Selection { anchor: s.doc.clamp(&a), focus: s.doc.clamp(&b) };
-<<<<<<< ours
     s.pending = None;
-=======
     s.caret_upstream = false;
->>>>>>> theirs
     sel_result(s)
 }
 
@@ -618,13 +609,10 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
             if count == n {
                 s.sel =
                     Selection { anchor: Pos { story, path: path.clone(), off: i }, focus: Pos { story, path: path.clone(), off: i + needle.len() } };
-<<<<<<< ours
                 // Formatting picked for the old caret doesn't carry over (as `select.word`): what
                 // replaces the selection takes its formatting.
                 s.pending = None;
-=======
                 s.caret_upstream = false;
->>>>>>> theirs
                 return sel_result(s);
             }
         }

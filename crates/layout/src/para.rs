@@ -333,16 +333,12 @@ impl ParaLayout {
         for k in l.c0..=l.c1 {
             let Some(cx) = l.xs.get(k - l.c0) else { break };
             let off = if k < l.c1 { self.clusters.get(k).map(|c| c.start).unwrap_or(l.stop) } else { l.stop };
-<<<<<<< ours
             if !self.is_edit_boundary(off) {
                 continue;
             }
-            // Don't place the caret after a line-ending break or wrap-trailing space on a wrapped line.
-=======
             // Don't place the caret after a line-ending break on its own line. A wrapped line's
             // end is a stop: the caret shows there (after its last character) and at the start
             // of the next line, the same offset with the other affinity.
->>>>>>> theirs
             if k == l.c1 && k > l.c0 {
                 let lastc = self.clusters.get(k - 1);
                 if lastc.is_some_and(|c| matches!(c.kind, ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak)) {

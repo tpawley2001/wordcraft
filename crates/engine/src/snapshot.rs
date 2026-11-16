@@ -13,6 +13,8 @@ use wordcraft_layout::{DocLayout, NumeralMode, ViewMode};
 pub struct EditSnapshot {
     pub(super) doc: Document,
     pub(super) sel: Selection,
+    /// The caret's affinity at a soft wrap, drawn with the selection.
+    pub(super) caret_upstream: bool,
     pub(super) history_len: usize,
     /// `Session::undo_evicted` when the snapshot was taken.
     pub(super) evicted: u64,

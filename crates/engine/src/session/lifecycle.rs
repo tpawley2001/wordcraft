@@ -115,6 +115,7 @@ impl Session {
             find,
             goal_x,
             page_hint,
+            caret_upstream: false,
             registry,
             author: crate::brand::DEFAULT_AUTHOR.into(),
             initials: String::new(),

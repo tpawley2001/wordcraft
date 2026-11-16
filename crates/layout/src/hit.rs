@@ -442,19 +442,13 @@ impl DocLayout {
     /// line clicked: the same offset, Word's two visual stops at a soft wrap.
     pub fn hit_affinity(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<(Pos, bool)> {
         let p = self.pages.get(page)?;
-<<<<<<< ours
-=======
-        if let Some(pos) = turned_hit(p, story, x, y) {
-            return Some((pos, false));
-        }
->>>>>>> theirs
         // Like Word, a click outside a floating table doesn't land in its cells while there's
         // other text on the page: below one, it goes to the text beside or after it (#2038).
         let floats = if story == StoryRef::Body { float_table_areas(p) } else { Vec::new() };
         let away = |path: &Path| floats.iter().any(|(t, r)| path.0.len() > t.0.len() && path.0.starts_with(&t.0) && !r.contains(Point::new(x, y)));
         // Turned cell text takes a click up to 2pt outside it, so outside a floating table too.
         if let Some(pos) = turned_hit(p, story, x, y, &away) {
-            return Some(pos);
+            return Some((pos, false));
         }
         let lines = page_lines(p, story);
         if lines.is_empty() {
@@ -462,8 +456,11 @@ impl DocLayout {
             return nearest_turned(p, story, x, y, &away).or_else(|| nearest_turned(p, story, x, y, &|_: &Path| false)).map(|pos| (pos, false));
         }
         let nearest = |a: &&LineHit, b: &&LineHit| score(a, x, y).total_cmp(&score(b, x, y));
-<<<<<<< ours
-        let at = |l: &LineHit| Pos { story: l.story, path: l.path.clone(), off: l.para.off_at_x(l.li, x - l.x) };
+        let at = |l: &LineHit| {
+            let off = l.para.off_at_x(l.li, x - l.x);
+            let upstream = l.para.lines.get(l.li).is_some_and(|ln| ln.end == crate::LineEnd::Wrap && ln.stop == off);
+            (Pos { story: l.story, path: l.path.clone(), off }, upstream)
+        };
         if let Some(best) = lines.iter().filter(|l| !away(l.path)).min_by(nearest) {
             return Some(at(best));
         }
@@ -471,13 +468,8 @@ impl DocLayout {
         // text under the point (the table's too), then the nearest of those cells.
         nearest_turned(p, story, x, y, &away)
             .or_else(|| turned_hit(p, story, x, y, &|_: &Path| false))
+            .map(|pos| (pos, false))
             .or_else(|| lines.iter().min_by(nearest).map(at))
-=======
-        let best = lines.iter().filter(|l| !away(l.path)).min_by(nearest).or_else(|| lines.iter().min_by(nearest))?;
-        let off = best.para.off_at_x(best.li, x - best.x);
-        let upstream = best.para.lines.get(best.li).is_some_and(|l| l.end == crate::LineEnd::Wrap && l.stop == off);
-        Some((Pos { story: best.story, path: best.path.clone(), off }, upstream))
->>>>>>> theirs
     }
 
     /// The story whose text is under a point (body, footnotes, endnotes, text boxes; not
