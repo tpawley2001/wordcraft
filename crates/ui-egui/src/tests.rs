@@ -1093,7 +1093,7 @@ fn find_shortcut_focuses_find_what() {
     for _ in 0..2 {
         frame(&mut a, Vec::new());
     }
-    assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("find_what"))), "Find what has the focus");
+    assert!(ctx.memory(|m| m.has_focus(a.window_id("find_what"))), "Find what has the focus");
     frame(&mut a, vec![egui::Event::Text("abc".into())]);
     let Some(dialogs::Dialog::Find { query, .. }) = &a.dialog else { panic!("no Find dialog") };
     assert!(query.ends_with("abc"), "typing went into Find what: {query:?}");
@@ -2497,7 +2497,7 @@ fn control_keyboard_keeps_the_background_widget_target() {
     for _ in 0..2 {
         control_frame(&mut a, &ctx, true);
     }
-    assert!(ctx.memory(|m| m.has_focus(egui::Id::unique("find_what"))));
+    assert!(ctx.memory(|m| m.has_focus(a.window_id("find_what"))));
     for _ in 0..2 {
         control_frame(&mut a, &ctx, false);
     }
@@ -3225,6 +3225,64 @@ fn a_direct_close_keeps_unsaved_changes_unless_forced() {
     assert!(!a.has_document() && !a.quit_requested);
 }
 
+/// #4842: closing a window that is partly off screen asks on the part of it that is on screen,
+/// and a window almost all off screen moves back far enough to show the prompt. A window on
+/// screen (a monitor left of the primary one included) shows it centred as before.
+#[test]
+fn the_close_prompt_opens_on_the_visible_part_of_the_window() {
+    let primary = egui::Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(1920.0, 1080.0));
+    let left = egui::Rect::from_min_size(egui::pos2(-1920.0, 0.0), egui::vec2(1920.0, 1080.0));
+    let size = egui::vec2(1440.0, 900.0);
+    let id = egui::Id::unique(("dialog", "WordCraft"));
+    // Opens the prompt in a window at `at` and returns its rect (in the window) and the window
+    // moves asked for while it opened.
+    let open = |at: egui::Pos2, monitors: Vec<egui::Rect>| {
+        let mut h = harness(typed());
+        let window = egui::Rect::from_min_size(at, size);
+        if let Some(v) = h.input_mut().viewports.get_mut(&egui::ViewportId::ROOT) {
+            v.inner_rect = Some(window);
+            v.outer_rect = Some(window);
+        }
+        crate::window_geometry::set_monitors(&h.ctx, monitors);
+        h.step();
+        assert!(!h.state_mut().close_requested(), "the window's close button asks first");
+        let mut moves = Vec::new();
+        for _ in 0..6 {
+            h.step();
+            let commands = h.output().viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.commands.clone()).unwrap_or_default();
+            moves.extend(commands.into_iter().filter_map(|c| match c {
+                egui::ViewportCommand::OuterPosition(p) => Some(p),
+                _ => None,
+            }));
+        }
+        assert_eq!(prompt(h.state()), Some("saveChanges"));
+        (h.ctx.memory(|m| m.area_rect(id)).expect("the prompt is open"), moves)
+    };
+    let (centred, moves) = open(egui::pos2(200.0, 100.0), vec![primary]);
+    assert!(moves.is_empty());
+    assert!((centred.center().x - size.x / 2.0).abs() < 1.0, "on screen it is centred: {centred:?}");
+    assert_eq!(open(egui::pos2(-1700.0, 100.0), vec![left, primary]), (centred, vec![]), "on the left monitor too");
+    assert_eq!(open(egui::pos2(200.0, 100.0), vec![]).0, centred, "no monitors known: centred");
+
+    // 700 of the window's 1440 points past the left edge: centred on the 740 that show.
+    let at = egui::pos2(-700.0, 100.0);
+    let (r, moves) = open(at, vec![primary]);
+    assert!(moves.is_empty(), "{moves:?}");
+    let on_screen = r.translate(at.to_vec2());
+    assert!(primary.contains_rect(on_screen), "{on_screen:?}");
+    assert!((on_screen.center().x - 370.0).abs() < 1.0, "{on_screen:?}");
+    assert_eq!(r.top(), centred.top(), "only across");
+
+    // Only 40 points on screen: the prompt goes to the window's right edge and the window
+    // comes on screen just far enough to show it.
+    let at = egui::pos2(-1400.0, 100.0);
+    let (r, moves) = open(at, vec![primary]);
+    let [to] = moves[..] else { panic!("one move: {moves:?}") };
+    assert_eq!(to.y, at.y);
+    let after = r.translate(to.to_vec2());
+    assert!(primary.contains_rect(after) && after.left() < 1.0, "{after:?}");
+}
+
 /// The window's close button quit at once; now it asks (the host cancels the close on false).
 #[test]
 fn window_close_asks_first() {
@@ -3787,6 +3845,148 @@ fn the_print_button_shows_only_with_a_print_hook() {
             assert_eq!(printed.get(), 1, "the button printed");
         }
     }
+}
+
+/// A Print page with printers found (so it draws the job message), in English.
+fn print_page_harness(message: Option<crate::printing::Feedback>) -> egui_kittest::Harness<'static, WordApp> {
+    let mut a = app();
+    a.ui.language = "en".into();
+    a.services.printers = Some(Box::new(|| {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _ = sender.send(vec![printing::Printer { name: "Test queue".into(), label: String::new(), default: true }]);
+        receiver
+    }));
+    a.services.print_native = Some(Box::new(|_, _, _, _| std::sync::mpsc::channel().1));
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    // The page's first drawing starts discovery, which replaces the message: draw it once, leave,
+    // and let the printers arrive.
+    let _ = h.state_mut().run("file.print", json!({}));
+    h.run_steps(4);
+    let _ = h.state_mut().run("ui.backstage", json!({"value": false}));
+    h.run_steps(3);
+    set_print_message(&mut h, message);
+    h.state_mut().print_memo = Default::default();
+    h
+}
+
+/// A job message that arrives without the app's own `print_feedback` acting on it (a submitted job
+/// would close the Print page); what the window has said is set by the test.
+fn set_print_message(h: &mut egui_kittest::Harness<'_, WordApp>, message: Option<crate::printing::Feedback>) {
+    h.state_mut().printing.message = message.clone();
+    h.state_mut().print_feedback_seen = message;
+    h.state_mut().print_gen += 1;
+}
+
+fn leave_and_reopen_print(h: &mut egui_kittest::Harness<'_, WordApp>) {
+    let _ = h.state_mut().run("ui.backstage", json!({"value": false}));
+    h.run_steps(2);
+    let _ = h.state_mut().run("file.print", json!({}));
+    h.run_steps(3);
+}
+
+/// Opened again, the Print page doesn't repeat how the last job went when the window already said
+/// it (in its status bar), but a failure that comes in while it is open stays, and what the
+/// printers are doing (none found) shows each time. The shared message is never cleared, so
+/// `ui.printSettings` still reports it.
+#[test]
+fn the_print_page_opens_without_the_last_jobs_message() {
+    use crate::printing::Feedback;
+    use egui_kittest::kittest::Queryable;
+    let mut h = print_page_harness(Some(Feedback::Submitted("job 7".into())));
+    // A job went away earlier: its message was said in this window's status bar, and the page closed.
+    h.state_mut().print_memo.said = Some(h.state().print_gen);
+    let _ = h.state_mut().run("file.print", json!({}));
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("job 7").is_none(), "the last job's message isn't repeated");
+    assert_eq!(h.state().printing.message, Some(Feedback::Submitted("job 7".into())), "but the shared message stays");
+    // A failure arrives while the page is open, said (by the status bar) in the very frame, so
+    // only the page being open keeps it showing: wrong reopen detection would hide it.
+    let failure = Some(Feedback::Failed("no paper".into()));
+    set_print_message(&mut h, failure.clone());
+    h.state_mut().print_memo.said = Some(h.state().print_gen);
+    h.run_steps(3);
+    assert!(h.query_by_label_contains("no paper").is_some(), "a failure on the open page stays");
+    leave_and_reopen_print(&mut h);
+    assert!(h.query_by_label_contains("no paper").is_none(), "reopened, the failure isn't repeated");
+    assert_eq!(h.state().printing.message, failure, "but it is still the shared message");
+    set_print_message(&mut h, Some(Feedback::NoPrinters));
+    leave_and_reopen_print(&mut h);
+    assert!(h.query_by_label_contains("No printers found").is_some(), "no printers still shows");
+}
+
+/// A retry that fails again with the very same text is a new result: it shows, though the window
+/// said the same words for the job before.
+#[test]
+fn a_retry_that_fails_the_same_way_shows_again() {
+    use crate::printing::Feedback;
+    use egui_kittest::kittest::Queryable;
+    let mut h = print_page_harness(None);
+    // Every job is refused at once, with the same words.
+    h.state_mut().services.print_native = Some(Box::new(|_, _, _, _| {
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let _ = sender.send(Err("no paper".to_owned()));
+        receiver
+    }));
+    let _ = h.state_mut().run("file.print", json!({}));
+    h.run_steps(3);
+    h.state_mut().run("ui.print", json!({})).unwrap();
+    h.run_steps(3);
+    assert_eq!(h.state().printing.message, Some(Feedback::Failed("no paper".into())));
+    assert!(h.query_by_label_contains("no paper").is_some(), "the first failure shows");
+    leave_and_reopen_print(&mut h);
+    assert!(h.query_by_label_contains("no paper").is_none(), "reopened, it isn't repeated");
+    h.state_mut().run("ui.print", json!({})).unwrap();
+    h.run_steps(3);
+    assert_eq!(h.state().printing.message, Some(Feedback::Failed("no paper".into())));
+    assert!(h.query_by_label_contains("no paper").is_some(), "the same failure of a new job shows");
+}
+
+/// A result nobody has said yet isn't dropped: a failure that arrived while File showed another
+/// page (so no status bar was drawn) shows when Print opens.
+#[test]
+fn the_print_page_shows_a_result_that_was_never_said() {
+    use crate::printing::Feedback;
+    use egui_kittest::kittest::Queryable;
+    let mut h = print_page_harness(None);
+    h.state_mut().ui.backstage = true;
+    h.state_mut().ui.backstage_page = "home".into();
+    h.run_steps(2);
+    // Through the app's own `print_feedback` (run each frame), which says it in a status bar that isn't drawn.
+    h.state_mut().printing.message = Some(Feedback::Failed("no paper".into()));
+    h.run_steps(3);
+    assert_eq!(h.state().print_memo.said, None, "File's home page doesn't say it");
+    let _ = h.state_mut().run("file.print", json!({}));
+    h.run_steps(4);
+    assert!(h.query_by_label_contains("no paper").is_some());
+}
+
+/// Per window: what one window has said of the last job isn't another window's, and the shared
+/// message is the same in both. (The harness draws one viewport, which re-enters a window of its
+/// own, so the per-window state is checked where windows swap; `the_print_page_opens_without_the_last_jobs_message`
+/// and `the_print_page_shows_a_result_that_was_never_said` show what each state does on the page.)
+#[test]
+fn the_print_pages_of_two_windows_decide_separately() {
+    use crate::printing::Feedback;
+    let failure = Some(Feedback::Failed("no paper".into()));
+    let mut a = app();
+    a.printing.message = failure.clone();
+    let first = a.windows.shown();
+    a.print_gen = 1;
+    a.print_memo.said = Some(a.print_gen);
+    a.new_window();
+    assert_ne!(first, a.windows.shown());
+    assert_eq!(a.print_memo.said, None, "the second window never said it, so its page shows it");
+    assert_eq!(a.printing.message, failure, "the message is shared, and still there");
+    assert!(a.enter_window(first));
+    assert_eq!(a.print_memo.said, Some(1), "the first window said it, so its page doesn't repeat it");
+    assert_eq!(a.printing.message, failure);
 }
 
 /// Return on the Print page prints, as in Word, where ⌘P opens on Print as the default
@@ -4453,7 +4653,8 @@ fn ctrl_shift_c_and_v_copy_and_paste_formatting_not_text() {
         let key = |key, modifiers| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers };
         h.event(key(egui::Key::C, modifiers));
         h.step();
-        assert!(h.state().session.painter.is_some(), "{modifiers:?}: Copy Formatting picked up the selection's formatting");
+        assert!(h.state().session.copied_format.is_some(), "{modifiers:?}: Copy Formatting picked up the selection's formatting");
+        assert!(h.state().session.painter.is_none(), "{modifiers:?}: Copy Formatting doesn't arm the Format Painter brush");
         assert_eq!(h.state().session.clip_history.len(), clipboard_entries, "{modifiers:?}: Copy Formatting preserved clipboard history");
         assert_eq!(h.state().session.clipboard_text, "plain", "{modifiers:?}: the existing clipboard text was preserved");
         assert!(copied(&h).is_empty(), "{modifiers:?}: no text reached the system clipboard: {:?}", copied(&h));
@@ -4464,12 +4665,47 @@ fn ctrl_shift_c_and_v_copy_and_paste_formatting_not_text() {
         h.event(key(egui::Key::V, modifiers));
         h.step();
         assert_eq!(bold(&mut h), Some(true), "{modifiers:?}: Paste Formatting made the target bold");
-        assert!(h.state().session.painter.is_none(), "{modifiers:?}: the non-sticky painter is used up");
-        assert_eq!(body_text(h.state()), "Bold plain", "{modifiers:?}: pasting formatting left the document text alone");
+        assert!(h.state().session.copied_format.is_some(), "{modifiers:?}: copied formatting stays for the next Paste Formatting");
+        // Pasted again, as in Word: formatting again, never the clipboard's text (#5616).
+        h.state_mut().run("caret.docEnd", json!({})).unwrap();
+        h.state_mut().run("text.insert", json!({"text": " more"})).unwrap();
+        h.state_mut().run("select.text", json!({"text": "more"})).unwrap();
+        // It types on in the pasted bold: make it plain first.
+        h.state_mut().run("format.bold", json!({})).unwrap();
+        assert_eq!(bold(&mut h), Some(false));
+        h.event(key(egui::Key::V, modifiers));
+        h.step();
+        assert_eq!(bold(&mut h), Some(true), "{modifiers:?}: a second Paste Formatting made the next target bold");
+        assert_eq!(body_text(h.state()), "Bold plain more", "{modifiers:?}: the second paste left the text alone");
         assert_eq!(h.state().session.clip_history.len(), clipboard_entries, "{modifiers:?}: Paste Formatting preserved clipboard history");
         assert_eq!(h.state().session.clipboard_text, "plain", "{modifiers:?}: Paste Formatting preserved the clipboard text");
         assert!(copied(&h).is_empty(), "{modifiers:?}: pasting formatting put no text on the system clipboard: {:?}", copied(&h));
     }
+}
+
+/// #1537/#4943: with no formatting picked up, Ctrl/Cmd+Shift+V pastes the clipboard as text
+/// only (Word for Windows): the text arrives in the destination's formatting, not the source's.
+#[test]
+fn ctrl_shift_v_without_copied_formatting_pastes_text_only() {
+    let mut a = app();
+    a.run("text.insert", json!({"text": "Bold plain"})).unwrap();
+    a.run("select.text", json!({"text": "Bold"})).unwrap();
+    a.run("format.bold", json!({})).unwrap();
+    a.run("edit.copy", json!({})).unwrap();
+    a.run("select.text", json!({"text": "plain"})).unwrap();
+    // The destination has formatting of its own, so a paste that dropped it would show.
+    a.run("format.italic", json!({})).unwrap();
+    assert!(a.session.painter.is_none());
+    let mut h = harness(a);
+    h.run_steps(6);
+    let modifiers = egui::Modifiers::COMMAND | egui::Modifiers::SHIFT;
+    h.event(egui::Event::Key { key: egui::Key::V, physical_key: None, pressed: true, repeat: false, modifiers });
+    h.step();
+    assert_eq!(body_text(h.state()), "Bold Bold", "the clipboard text replaced the selection");
+    let bold = h.state_mut().run("format.state", json!({})).unwrap().get("bold").and_then(Value::as_bool);
+    assert_ne!(bold, Some(true), "the pasted text took the destination's formatting, not the copied bold");
+    let italic = h.state_mut().run("format.state", json!({})).unwrap().get("italic").and_then(Value::as_bool);
+    assert_eq!(italic, Some(true), "the pasted text kept the destination's italic");
 }
 
 /// #1669: with Shift held, Backspace still erases (#707) and Delete cuts the selection, doing
@@ -6954,7 +7190,8 @@ fn a_paste_with_the_find_dialog_open_is_ignored() {
     a.services.pasted = Some(q.clone());
     a.run("ui.dialog", json!({"name": "find"})).unwrap();
     let mut h = paste_harness(a);
-    h.ctx.memory_mut(|m| m.request_focus(egui::Id::unique("find_what")));
+    let find_what = h.state().window_id("find_what");
+    h.ctx.memory_mut(|m| m.request_focus(find_what));
     h.step();
     h.step();
     assert!(!h.state().canvas.focused);
