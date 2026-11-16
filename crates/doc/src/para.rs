@@ -490,7 +490,6 @@ impl Paragraph {
         Ok(tail)
     }
 
-<<<<<<< ours
     /// Whether this paragraph is a drop cap's letter that merges into `next`, the paragraph it
     /// starts: a short drop cap paragraph with no section break, followed by one that is not a
     /// drop cap itself (how .docx `w:framePr w:dropCap` and .doc sprmPDcs store a drop cap).
@@ -524,10 +523,7 @@ impl Paragraph {
         cap
     }
 
-    /// Append `other`'s content (its paragraph properties are dropped; its section break kept).
-=======
     /// Append `other`'s content (its paragraph properties and id are dropped; its section break kept).
->>>>>>> theirs
     pub fn append(&mut self, other: Paragraph) {
         let Paragraph { text, runs, objects, section, .. } = other;
         self.text.push_str(&text);

@@ -215,6 +215,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0684: DOCX: every paragraph keeps Word's paragraph id (`w14:paraId`) through a save, so review tools that find a paragraph by its id keep their place; new, split-off and copied paragraphs get fresh unique ids, and a file without paragraph ids saves as before (from storytold/wordcraft#5326). Readiness estimates unchanged.
 - 2026-11-16: P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.
 - 2026-11-16: P0659: Text is shaped in its run's language (`w:lang`), so fonts draw their forms for it (OpenType `locl`), as in Word: Serbian and Macedonian italic б, г, д, п, т in Source Serif 4 (#5068, from storytold/wordcraft#5076). Complex-script text keeps the default forms. Readiness estimates unchanged.
 
