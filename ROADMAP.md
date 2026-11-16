@@ -213,6 +213,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0653: a save whose replace removes the document and then fails retries as a move, and if that fails keeps the complete temporary copy and names it in the error (#4931); Find, Find Next and Navigation results select their match without the mini toolbar (#5017). Readiness estimates unchanged.
 - 2026-11-16: P0657: Convert Text to Table refuses a selection holding a section break, or one that would split a content control between cells, before any change (document, selection and Undo/Redo kept; #5548, #5585); a selection ending at a paragraph's start leaves that paragraph out. Readiness estimates unchanged.
 - 2026-11-16: P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829).
 
