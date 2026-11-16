@@ -1,6 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.)
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0678: ideographic-space editing outlines, #5153)
 
 # UI parity with Microsoft Word
 
@@ -261,13 +261,13 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
 
-> 2026-11-16 · trivial · P0669: a click on a list number or bullet picks its level (the caret goes into the item and every number at the level is washed); dragging the number left or right, or the ruler's indent markers while the level is picked, moves the whole level in the list definition (`list.indents`), clearing the items' own indents, in one undo step (#4282, from #4408). Plain ruler drags still change the caret's paragraph. Readiness estimates unchanged.
+> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
+> 2026-11-16 · trivial · P0669: a click on a list number or bullet picks its level (the caret goes into the item and every number at the level is washed); dragging the number left or right, or the ruler's indent markers while the level is picked, moves the whole level in the list definition (`list.indents`), clearing the items' own indents, in one undo step (#4282, from #4408). Plain ruler drags still change the caret's paragraph. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0619: File › Options › Advanced › Editing › Prompt to update style (`promptUpdateStyle`, off by default): on, clicking a paragraph's own style in the Styles gallery or pane when the paragraph carries direct formatting asks whether to update the style to match or reapply it, with Automatically update the style from now on (`styles.reapplyPrompt`); Modify Style has Automatically update for paragraph styles (`styles.modify` `autoUpdate`). Shortcuts and commands never ask. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.
-
 > 2026-11-16 · trivial · Selection: a selection running past a paragraph's end highlights its whole ¶ (the 1 pt gap and the glyph at the mark's size, at least 5 pt), where the ¶ is drawn, including after Hebrew ending a left-to-right paragraph (#4275). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0619: File › Options › Advanced › Editing › Prompt to update style (`promptUpdateStyle`, off by default): on, clicking a paragraph's own style in the Styles gallery or pane when the paragraph carries direct formatting asks whether to update the style to match or reapply it, with Automatically update the style from now on (`styles.reapplyPrompt`); Modify Style has Automatically update for paragraph styles (`styles.modify` `autoUpdate`). Shortcuts and commands never ask. Readiness estimates unchanged.

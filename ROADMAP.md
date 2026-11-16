@@ -1,6 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.)
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0678: ideographic-space editing outlines, #5153)
 
 # WordCraft roadmap
 
@@ -217,11 +217,12 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
+
 - 2026-11-16: P0686: a VML shape whose `v:stroke` is off (`on="f"`) or fully transparent (`opacity="0"`) has no outline, as in Word (ECMA-376 Part 4 §19.1.2.21): Google Docs' horizontal rules no longer get a 0.75 pt black border on screen or after a save. Stroke properties resolve one by one from the shape's `v:stroke`, its `stroked`/`strokecolor`, then its shapetype; freeforms keep their stroke opacity (from storytold/wordcraft#3829). Readiness estimates unchanged.
 - 2026-11-16: P0685: Insert Picture and Change Picture refuse a raster image the renderer cannot draw (over its 512 MiB decode budget or 65,535 px a side) with a message naming its pixel size and asking to resize it, instead of showing a grey box; the document, selection, media and undo/redo are unchanged. Metafiles and pictures already in an opened file are unchanged (#5637, #5639).
 - 2026-11-16: P0684: DOCX: every paragraph keeps Word's paragraph id (`w14:paraId`) through a save, so review tools that find a paragraph by its id keep their place; new, split-off and copied paragraphs get fresh unique ids, and a file without paragraph ids saves as before (from storytold/wordcraft#5326). Readiness estimates unchanged.
 - 2026-11-16: P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). Dock restoration resumes drawing and key input; Mod+W closes an empty Start window beside other windows.
-
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
 - 2026-11-16: P0682: DOCX ActiveX controls survive a save: the control, its relationship, its `activeX` XML and binary parts and content types are kept as opaque data, and a control with no picture shows as a plain box of its VML shape's size (#3597, from storytold/wordcraft#4615). Readiness estimates unchanged.
 - 2026-11-16: P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged.
@@ -230,7 +231,6 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 - 2026-11-16: P0675: Layout: an empty list paragraph that closes a section before a continuous one still takes no room, but, as a list item, takes the automatic space after off the item above it (and a same-style one its contextual spacing), so the paragraph after it sits one line below the last item, as in Word (#3976; `layout::tests::an_empty_list_mark_closing_a_continuous_section_takes_the_space_after_above`).
 - 2026-11-16: P0676: Layout: an object placed relative to its line (`wp:positionV relativeFrom="line"`, VML `mso-position-vertical-relative:line`) is placed from the top of the line that holds its anchor, as in Word, not from its paragraph's top: an anchor on the third of three 20 pt lines puts it 40 pt lower. On the first line it starts at the paragraph's top above its space before, now also in headers, footers, cells and text boxes (Word for Mac 16.114, body, header and cell) (#3978, from storytold/wordcraft#5154). Readiness estimates unchanged.
 - 2026-11-16: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.
-
 - 2026-11-16: P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153).
 - 2026-11-16: P0669: a click on a list number or bullet picks its level (the caret goes into the item and every number at the level is washed); dragging the number left or right, or the ruler's indent markers while the level is picked, moves the whole level in the list definition (`list.indents`), clearing the items' own indents, in one undo step (#4282, from #4408). Plain ruler drags still change the caret's paragraph. Readiness estimates unchanged.
 - 2026-11-16: P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
@@ -1156,8 +1156,9 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
-> 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
+> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
+> 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged.
