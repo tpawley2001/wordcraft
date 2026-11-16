@@ -28,6 +28,16 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        // Ctrl+Y keeps Redo in the source editor; an empty document has no action to repeat.
+        // The engine still reports unavailable Repeat to programmatic callers.
+        if id == "edit.repeatOrRedo" {
+            if self.session.md_source.is_some() {
+                return crate::md_source::undo(self, true);
+            }
+            if !self.session.can_redo() && self.session.last_command.is_none() {
+                return Ok(json!({}));
+            }
+        }
         // While Markdown Source is open, Undo and Redo work on its typing, as Ctrl+Z does there.
         if matches!(id, "edit.undo" | "edit.redo") && self.session.md_source.is_some() {
             return crate::md_source::undo(self, id == "edit.redo");
