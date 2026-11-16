@@ -159,7 +159,7 @@ fn stored_state(app: &WordApp, pane: Pane) -> (PaneState, bool) {
 }
 
 /// The Styles pane's place and size, from `view.stylesPaneDock` and the UI preferences (#1756).
-fn styles_state(app: &WordApp) -> PaneState {
+pub(super) fn styles_state(app: &WordApp) -> PaneState {
     let place = match app.session.view.styles_pane_dock {
         StylesPaneDock::Right => Place::Docked(Edge::End),
         StylesPaneDock::Left => Place::Docked(Edge::Start),
@@ -180,3 +180,7 @@ pub(super) fn labels() -> PaneLabels {
         ..PaneLabels::default()
     }
 }
+
+/// The narrowest and widest a docked task pane may be, points (stub: the worker wires the clamp in).
+pub(crate) const MIN_PANE_WIDTH: f32 = 96.0;
+pub(crate) const MAX_PANE_WIDTH: f32 = 1200.0;
