@@ -168,6 +168,7 @@ fn write_attempt<'a>(
         vectors: HashMap::new(),
         tags: Vec::new(),
         tag_index: HashMap::new(),
+        inline_owner: None,
         links: Vec::new(),
         bookmarks: std::cell::OnceCell::new(),
     };

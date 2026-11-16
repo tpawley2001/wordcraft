@@ -124,13 +124,18 @@ pub fn upright_in_vertical(c: char) -> bool {
 pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
     let mut out = Vec::with_capacity(items.len());
     for d in items {
+<<<<<<< ours
         let Draw::Glyphs { face, size, glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges, text_bg, x_scale, missing_widths } = d
         else {
+=======
+        let Draw::Glyphs { face, size, glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges, text_bg, x_scale, list_label } = d else {
+>>>>>>> theirs
             out.push(d);
             continue;
         };
         let up = |k: usize| ranges.get(k).and_then(|r| text.get(r.clone())).and_then(|t| t.chars().next()).is_some_and(upright_in_vertical);
         if ranges.len() != glyphs.len() || !(0..glyphs.len()).any(up) {
+<<<<<<< ours
             out.push(Draw::Glyphs {
                 face,
                 size,
@@ -146,6 +151,9 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
                 x_scale,
                 missing_widths,
             });
+=======
+            out.push(Draw::Glyphs { face, size, glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges, text_bg, x_scale, list_label });
+>>>>>>> theirs
             continue;
         }
         let piece = |k0: usize, k1: usize| -> Draw {
@@ -167,7 +175,11 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
                 ranges: rs,
                 text_bg,
                 x_scale,
+<<<<<<< ours
                 missing_widths: missing_widths.clone(),
+=======
+                list_label,
+>>>>>>> theirs
             }
         };
         let mut k0 = 0;
