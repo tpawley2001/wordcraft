@@ -10,7 +10,10 @@ use wordcraft_doc::{Pos, StoryRef};
 
 use crate::{Session, cmd};
 
+mod page_break_caret;
+mod replace_all_stories;
 mod autonum_fields;
+mod copy_html_list;
 mod autonum_heading_rule;
 mod auto_caption;
 mod autocorrect_symbols_word;
@@ -20,6 +23,7 @@ mod change_case_word;
 mod change_case_cycle;
 mod convert_text_spaces_word;
 mod table_to_text_word;
+mod txt_insert_line_breaks;
 mod txt_save_encoding;
 mod find_caret_word;
 mod find_objects_word;
@@ -65,6 +69,7 @@ mod font_sizes;
 mod shrink_font_steps;
 mod sort_number_date_word;
 mod grid_settings;
+mod embed_fonts_save;
 mod fonts;
 mod font_substitution;
 mod includetext;
@@ -144,6 +149,7 @@ mod cross_ref_missing;
 mod cross_ref_self;
 mod cross_ref_notes;
 mod typing;
+mod paragraph_mark_selection;
 mod view_split;
 mod word_alternate_keys;
 mod word_window_keys;
@@ -1007,6 +1013,48 @@ fn backspace_after_a_nested_table_stays_in_its_cell() {
     run(&mut s, "text.backspace", json!({}));
     // The nested table's last cell: row 1, cell 1, its first paragraph.
     assert_eq!(s.sel.focus.path.0, vec![1, 1, 1, after - 1, 1, 1, 0]);
+}
+
+#[test]
+fn home_shading_fills_whole_selected_cells() {
+    let mut s = s();
+    run(&mut s, "insert.table", json!({"rows": 2, "cols": 2}));
+    let table = |s: &Session| s.doc.body.iter().find_map(|b| b.as_table()).expect("a table").clone();
+    // The caret in a cell: the paragraph is shaded, as before.
+    run(&mut s, "para.shading", json!({"color": "1F4E79"}));
+    let t = table(&s);
+    assert_eq!(t.rows[0].cells[0].props.shading, None);
+    assert!(t.rows[0].cells[0].blocks[0].as_para().is_some_and(|p| p.props.shading.is_some()));
+    run(&mut s, "para.shading", json!({"color": null}));
+    // A whole row selected: its cells are shaded edge to edge, not their paragraphs.
+    run(&mut s, "table.selectRow", json!({}));
+    run(&mut s, "para.shading", json!({"color": "1F4E79"}));
+    let t = table(&s);
+    for c in &t.rows[0].cells {
+        assert_eq!(c.props.shading, wordcraft_doc::props::Rgb::parse("1F4E79"));
+        assert!(c.blocks[0].as_para().is_some_and(|p| p.props.shading.is_none()));
+    }
+    assert!(t.rows[1].cells.iter().all(|c| c.props.shading.is_none()), "the other row is untouched");
+    run(&mut s, "edit.undo", json!({}));
+    assert!(table(&s).rows[0].cells.iter().all(|c| c.props.shading.is_none()), "one undo step");
+    // One whole cell selected: that cell alone.
+    let ti = s.doc.body.iter().position(|b| b.as_table().is_some()).expect("a table") as u32;
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [ti, 0, 0, 0], "off": 0}}));
+    run(&mut s, "table.selectCell", json!({}));
+    run(&mut s, "para.shading", json!({"color": "1F4E79"}));
+    let t = table(&s);
+    assert_eq!(t.rows[0].cells[0].props.shading, wordcraft_doc::props::Rgb::parse("1F4E79"));
+    assert!(t.rows[0].cells[0].blocks[0].as_para().is_some_and(|p| p.props.shading.is_none()));
+    assert!(t.rows[0].cells[1].props.shading.is_none() && t.rows[1].cells.iter().all(|c| c.props.shading.is_none()), "only that cell");
+    run(&mut s, "edit.undo", json!({}));
+    // Text selected inside a cell: its paragraph, not the cell.
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [ti, 1, 1, 0], "off": 0}}));
+    run(&mut s, "text.insert", json!({"text": "cell"}));
+    run(&mut s, "select.text", json!({"text": "cell"}));
+    run(&mut s, "para.shading", json!({"color": "1F4E79"}));
+    let t = table(&s);
+    assert_eq!(t.rows[1].cells[1].props.shading, None);
+    assert!(t.rows[1].cells[1].blocks[0].as_para().is_some_and(|p| p.props.shading.is_some()));
 }
 
 #[test]
@@ -3648,6 +3696,74 @@ fn layout_size_when_focus_is_in_header_updates_correct_section() {
     // Section 1 remains Letter (612.0 x 792.0)
     let s0 = s.doc.sections()[0].1;
     assert_eq!((s0.page_w, s0.page_h), (612.0, 792.0));
+}
+
+/// #3639: with the caret in section 2's header, the header and footer commands change section 2.
+/// The caret's block index counts the header's paragraphs, and block 0 of the body is in section 1.
+#[test]
+fn header_and_footer_commands_change_the_section_of_the_header_the_caret_is_in() {
+    use wordcraft_doc::{Block, Paragraph, PartKind, StoryRef};
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "section 1"}));
+    run(&mut s, "layout.break", json!({"kind": "nextPage"}));
+    run(&mut s, "text.insert", json!({"text": "section 2"}));
+    assert_eq!(s.doc.sections().len(), 2);
+    let header = |s: &mut Session, text: &str| {
+        s.doc.add_part(PartKind::Header, vec![std::sync::Arc::new(Block::Para(Paragraph::with_text(text, Default::default())))])
+    };
+    let (h1, h2) = (header(&mut s, "H1"), header(&mut s, "H2"));
+    let f1 = s.doc.add_part(PartKind::Footer, vec![std::sync::Arc::new(Block::Para(Paragraph::with_text("F1", Default::default())))]);
+    s.doc.section_mut(0).headers.default = Some(h1);
+    s.doc.section_mut(0).footers.default = Some(f1);
+    s.doc.last_section.headers.default = Some(h2);
+    let first = s.doc.sections()[0].1.clone();
+    let in_h2 = |s: &mut Session| s.sel = crate::Selection::caret(s.doc.start_of(StoryRef::Part(h2)));
+
+    in_h2(&mut s);
+    run(&mut s, "hf.position", json!({"header": 50}));
+    assert_eq!(s.doc.last_section.header, 50.0);
+    in_h2(&mut s);
+    run(&mut s, "design.pageBorders", json!({"kind": "box"}));
+    assert!(s.doc.last_section.page_borders.is_some());
+    // Section 2 has no footer of its own and shows section 1's: Edit Footer opens that one and
+    // keeps the link.
+    in_h2(&mut s);
+    assert_eq!(run(&mut s, "insert.editFooter", json!({}))["story"], f1);
+    assert_eq!(s.doc.last_section.footers.default, None, "section 2 stays linked");
+    in_h2(&mut s);
+    run(&mut s, "insert.footer", json!({"text": "F2"}));
+    let f2 = s.doc.last_section.footers.default.expect("section 2 has the new footer");
+    assert_eq!(s.doc.plain_text(StoryRef::Part(f2)), "F2");
+    in_h2(&mut s);
+    assert_eq!(run(&mut s, "insert.editFooter", json!({}))["story"], f2, "Edit Footer opens section 2's footer");
+    in_h2(&mut s);
+    run(&mut s, "layout.linkToPrevious", json!({}));
+    assert_eq!(s.doc.last_section.headers.default, None, "section 2 is linked to section 1");
+
+    assert_eq!(*s.doc.sections()[0].1, first, "section 1 is untouched");
+    assert_eq!(s.doc.plain_text(StoryRef::Part(h1)), "H1");
+
+    // Section 2 now shows section 1's header and has its own footer. With the caret in that
+    // header on section 2's page, the commands change section 2, not section 1 that owns it.
+    let page2 = s.layout().pages.iter().position(|pg| pg.section == 1).expect("section 2 has a page");
+    assert_eq!(s.layout().pages[page2].header_story, Some(h1));
+    let in_h1 = |s: &mut Session, page: usize| {
+        s.sel = crate::Selection::caret(s.doc.start_of(StoryRef::Part(h1)));
+        s.page_hint = page;
+    };
+    in_h1(&mut s, page2);
+    assert_eq!(run(&mut s, "insert.editFooter", json!({}))["story"], f2, "Edit Footer opens the footer section 2 shows");
+    in_h1(&mut s, page2);
+    run(&mut s, "hf.position", json!({"header": 40}));
+    assert_eq!(s.doc.last_section.header, 40.0);
+    assert_eq!(*s.doc.sections()[0].1, first, "section 1 is untouched");
+    // On section 1's own page the same header is section 1's.
+    in_h1(&mut s, 0);
+    assert_eq!(run(&mut s, "insert.editFooter", json!({}))["story"], f1);
+    in_h1(&mut s, 0);
+    run(&mut s, "hf.position", json!({"header": 30}));
+    assert_eq!(s.doc.sections()[0].1.header, 30.0);
+    assert_eq!(s.doc.last_section.header, 40.0);
 }
 
 /// #1433: the smallest page there can be (0.1" wide, no margins, set straight through Page
@@ -13770,7 +13886,8 @@ fn page_down_and_up_never_stay_on_a_line_in_the_continuous_views() {
     for view in ["view.draft", "view.outline", "view.webLayout"] {
         let mut s = s();
         run(&mut s, "layout.margins", json!({"top": 370, "bottom": 370}));
-        let long = "Lorem ipsum dolor sit amet ".repeat(4);
+        // Two repeats fit one line inside 6.5 in margins (Draft and Outline wrap there, as Word does).
+        let long = "Lorem ipsum dolor sit amet ".repeat(2);
         run(&mut s, "text.insert", json!({"text": long}));
         run(&mut s, "text.newParagraph", json!({}));
         run(&mut s, "para.indents", json!({"right": 700}));
@@ -13947,4 +14064,9 @@ mod formula_plain_decimals;
 mod row_deletion_resolve;
 mod sentence_bounds_word;
 mod apply_style_resets_para;
+mod prompt_update_style;
 mod formatting_lock_settings;
+mod draft_wrap;
+mod chart_axis_titles;
+mod normal_style_lists;
+mod links;

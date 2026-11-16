@@ -12,7 +12,7 @@ use super::page_setup::{
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
 use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number};
-use super::styles::manage_styles;
+use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
 
 /// Returns true to close.
@@ -39,6 +39,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Phonetic { .. } => phonetic_dialog(app, ui, d),
         Dialog::NewStyle { .. } => new_style_dialog(app, ui, d),
         Dialog::ModifyStyle { .. } => modify_style_dialog(app, ui, d),
+        Dialog::UpdateStylePrompt { id, name, update, auto_update } => update_style_prompt(app, ui, id, name, update, auto_update),
         Dialog::ManageStyles { alphabetical, selected } => manage_styles(app, ui, alphabetical, selected),
         Dialog::TableStyle { .. } => table_style_dialog(app, ui, d),
         Dialog::Insert(f) => crate::dialogs_insert::body(app, ui, f),
@@ -1339,7 +1340,7 @@ fn new_style_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 }
 
 fn modify_style_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    let Dialog::ModifyStyle { back, resume, id, name, font, size, bold, italic, color, before, after } = d else {
+    let Dialog::ModifyStyle { back, resume, id, name, font, size, bold, italic, color, before, after, auto_update } = d else {
         return false;
     };
     crate::rtl::Table::new("ms").columns(2).show(ui, |t| {
@@ -1384,6 +1385,10 @@ fn modify_style_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         ui.checkbox(bold, tl!("Bold"));
         ui.checkbox(italic, tl!("Italic"));
     });
+    if let Some(auto) = auto_update.as_mut() {
+        ui.checkbox(auto, tl!("Automatically update"))
+            .on_hover_text(tl!("Formatting a paragraph in this style changes the style, so every paragraph in it changes."));
+    }
     if super::styles::shortcut_menu(app, ui, Some(id)) {
         let saved = d.clone();
         if let Some(Dialog::CustomizeKeyboard { resume, .. }) = app.dialog.as_mut() {
@@ -1397,7 +1402,11 @@ fn modify_style_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         if let Some(c) = wordcraft_doc::Rgb::parse(color) {
             chr["color"] = json!({"Rgb": [c.0, c.1, c.2]});
         }
-        let _ = app.run("styles.modify", json!({"style": id, "name": name, "chr": chr, "para": {"spaceBefore": *before, "spaceAfter": *after}}));
+        let mut params = json!({"style": id, "name": name, "chr": chr, "para": {"spaceBefore": *before, "spaceAfter": *after}});
+        if let Some(auto) = auto_update {
+            params["autoUpdate"] = json!(*auto);
+        }
+        let _ = app.run("styles.modify", params);
     }
     if (ok || cancel) && *back {
         app.dialog = Some(Dialog::ManageStyles { alphabetical: false, selected: id.clone() });

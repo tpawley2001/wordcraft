@@ -112,6 +112,36 @@ pub(super) fn apply_style(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
+/// Prompt to update style: whether applying paragraph style `style` to the selection should ask
+/// first (update the style to match, or reapply it). True when the option is on, the style is a
+/// paragraph style other than Normal, every selected paragraph already has it, and at least one
+/// carries direct paragraph formatting or direct character formatting over all its text. Pure.
+pub(super) fn reapply_prompt(s: &mut Session, v: &Value) -> CmdResult {
+    let id = style_id(s, p::req_str(v, "style")?)?;
+    let style = s.doc.styles.get(&id);
+    let name = style.map(|x| x.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| id.clone());
+    let paragraph = style.is_some_and(|x| x.kind == StyleKind::Paragraph);
+    let prompt = s.prefs.prompt_update_style && paragraph && id != "Normal" && selection_reformatted_in(s, &id);
+    Ok(json!({"prompt": prompt, "style": id, "name": name}))
+}
+
+/// Every paragraph the selection touches has style `id` (none counts as Normal), and one of them
+/// has direct formatting.
+fn selection_reformatted_in(s: &Session, id: &str) -> bool {
+    let (a, b) = s.sel.ordered();
+    let paths = s.doc.paths_between(&a, &b);
+    let paras: Vec<_> = paths.iter().filter_map(|path| s.doc.para(a.story, path)).collect();
+    if paras.is_empty() || paras.iter().any(|p| p.props.style.as_deref().unwrap_or("Normal") != id) {
+        return false;
+    }
+    paras.iter().any(|p| {
+        let direct_para = ParaProps { style: None, numbering: None, ..p.props.formatting() } != ParaProps::default();
+        let mut runs = p.runs.iter().filter(|r| r.len > 0).peekable();
+        let direct_chars = runs.peek().is_some() && runs.all(|r| CharProps { style: None, ..r.props.formatting() } != CharProps::default());
+        direct_para || direct_chars
+    })
+}
+
 pub(super) fn create_style(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::req_str(v, "name")?.trim().to_string();
     if name.is_empty() {
@@ -160,7 +190,19 @@ pub(super) fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
         v.get("para").map(|c| serde_json::from_value(c.clone())).transpose().map_err(|e| CmdError::Params(e.to_string()))?;
     let next = p::str(v, "next").map(str::to_string);
     let name = p::str(v, "name").map(str::to_string);
+    let auto_update = match v.get("autoUpdate") {
+        None | Some(Value::Null) => None,
+        Some(Value::Bool(b)) => Some(*b),
+        Some(_) => return Err(CmdError::Params("`autoUpdate` must be true or false".into())),
+    };
+    // Word offers Automatically update on paragraph styles only.
+    if auto_update.is_some() && s.doc.styles.get(&id).map(|x| x.kind) != Some(StyleKind::Paragraph) {
+        return Err(CmdError::Params("`autoUpdate` applies to paragraph styles only".into()));
+    }
     let st = Arc::make_mut(&mut s.doc.styles).get_mut(&id).ok_or_else(|| CmdError::Params("no such style".into()))?;
+    if let Some(on) = auto_update {
+        st.auto_redefine = on;
+    }
     if let Some(c) = chr {
         st.chr.overlay(&c);
     }

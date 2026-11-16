@@ -62,6 +62,7 @@ pub(crate) use page_setup::paper_entry;
 #[cfg(test)]
 use paragraph::apply_paragraph;
 use paragraph::{para_fields, paragraph_dialog};
+pub use styles::apply_style_clicked;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub enum LinkKind {
@@ -339,6 +340,18 @@ pub enum Dialog {
         color: String,
         before: f32,
         after: f32,
+        /// Automatically update (`w:autoRedefine`): paragraph styles only, `None` for others.
+        auto_update: Option<bool>,
+    },
+    /// Prompt to update style: the paragraphs already have the style and carry direct formatting,
+    /// so applying it again asks whether to update the style to match or reapply it.
+    UpdateStylePrompt {
+        id: String,
+        name: String,
+        /// Update the style (the default) rather than reapply it.
+        update: bool,
+        /// Automatically update the style from now on.
+        auto_update: bool,
     },
     /// Manage Styles: every style with its preview and description; modify, create, delete and
     /// show or hide them.
@@ -704,6 +717,7 @@ impl Dialog {
             Dialog::Phonetic { .. } => "phonetic",
             Dialog::NewStyle { .. } => "newStyle",
             Dialog::ModifyStyle { .. } => "modifyStyle",
+            Dialog::UpdateStylePrompt { .. } => "updateStylePrompt",
             Dialog::ManageStyles { .. } => "manageStyles",
             Dialog::TableStyle { id: None, .. } => "newTableStyle",
             Dialog::TableStyle { .. } => "modifyTableStyle",
@@ -1207,6 +1221,7 @@ impl Dialog {
             },
             before: rp.space_before,
             after: rp.space_after,
+            auto_update: (st.kind == wordcraft_doc::StyleKind::Paragraph).then_some(st.auto_redefine),
         })
     }
 }

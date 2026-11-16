@@ -86,9 +86,11 @@ fn column_break(s: &mut Session, v: &Value) -> CmdResult {
 
 /// Breaks precede a selected drawing instead of replacing it, and keep it selected (#4126).
 fn insert_break(s: &mut Session, c: char) -> CmdResult {
-    let Some(at) = super::objects::object_selection(s).map(|(p, _)| p) else { return ins_char(s, c) };
+    // A page break at a paragraph's end also moves the caret to the new page (`insert::page_break`).
+    let ins = |s: &mut Session| if c == PAGE_BREAK { super::insert::page_break(s) } else { ins_char(s, c) };
+    let Some(at) = super::objects::object_selection(s).map(|(p, _)| p) else { return ins(s) };
     s.sel = Selection::caret(at.clone());
-    ins_char(s, c)?;
+    ins(s)?;
     // Content controls can move insertion before their start marker; follow the picture's
     // original offset so the picture, rather than that marker, stays selected.
     let at = Pos { off: at.off.saturating_add(c.len_utf8()), ..at };
