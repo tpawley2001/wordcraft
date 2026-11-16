@@ -1,5 +1,7 @@
 # UI parity with Microsoft Word
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (Selection: a selection running past a paragraph's end highlights its whole ¶ (the 1 pt gap and the glyph at the mark's size, at least 5 pt), where the ¶ is drawn, including after Hebrew ending a left-to-right paragraph (#4275). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0613: File › Options: Show highlighter marks, Show drawings and text boxes on screen, Show background colors and images in Print Layout view (all on, kept between runs; Save as PDF unchanged). Readiness estimates unchanged; earlier: P0609: File › Options › Advanced › Cut, copy, and paste has Use smart cut and paste and, under it, Adjust sentence and word spacing automatically (both on, `file.options` `smartCutPaste` / `pasteAdjustWordSpacing`). Readiness estimates unchanged; earlier: P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged)
@@ -227,6 +229,8 @@ File › Options › General › ScreenTip style (Show feature descriptions, Don
 
 Chart Design › Data places Switch Row/Column beside Edit Data for editable charts (`chart.switchRowColumn`).
 ## Revision history
+
+> 2026-11-16 · trivial · Selection: a selection running past a paragraph's end highlights its whole ¶ (the 1 pt gap and the glyph at the mark's size, at least 5 pt), where the ¶ is drawn, including after Hebrew ending a left-to-right paragraph (#4275). Readiness estimates unchanged.
 
 > 2026-11-15 · trivial · P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged.
 
