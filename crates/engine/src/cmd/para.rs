@@ -20,7 +20,7 @@ mod tabs_borders;
 mod tools;
 
 use format::{align, asian_typography, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
-pub use format::{cur as selection_para, fmt, indent, outdent};
+pub use format::{cur as selection_para, drop_direct_indents, fmt, indent, outdent};
 pub use lists::{ListButtons, list_buttons, manage_list, style_description, touch_all};
 use lists::{list, restart_numbering};
 pub(crate) use outline::{ensure_heading_style, set_heading};
@@ -154,13 +154,17 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("para.heading3", "Heading 3", "Home › Styles", |s, _| apply_style(s, &json!({"style": "Heading3"}))).key("Mod+Alt+3"),
         CommandSpec::new("para.bullets", "Bullets", "Home › Paragraph", |s, v| list(s, v, ListKind::Bullet)).params(r#"{"kind"?: "bullet" | single char, "off"?: bool}"#).key("Mod+Shift+L"),
         CommandSpec::new("para.numbering", "Numbering", "Home › Paragraph", |s, v| list(s, v, ListKind::Numbered))
-            .params(r#"{"kind"?: "numbered|numberedParen|upperLetter|lowerLetter|lowerRoman|outline", "off"?: bool}"#),
+            .params(r#"{"kind"?: "numbered|numberedParen|outline|upperLetter|lowerLetter|lowerLetterDot|lowerRoman", "off"?: bool}"#),
         CommandSpec::new("para.multilevel", "Multilevel List", "Home › Paragraph", |s, v| list(s, v, ListKind::Legal)).params(r#"{"kind"?: "legal|outline"}"#),
         CommandSpec::new("para.listLevel", "Change List Level", "Home › Paragraph › Bullets", |s, v| {
             let lvl = p::u64(v, "level").unwrap_or(0).min(8) as u8;
             fmt(s, &|p| {
                 if let Some(n) = p.numbering.as_mut() {
+                    let moved = n.level != lvl;
                     n.level = lvl;
+                    if moved {
+                        format::drop_direct_indents(p);
+                    }
                 }
             })
         })
@@ -179,13 +183,20 @@ pub fn specs() -> Vec<CommandSpec> {
             // Text selected within one paragraph is shaded itself, as in Word, so No Color takes
             // off a shading a file gave the text (#4685); a caret or paragraphs shade paragraphs.
             // `paragraph` (Borders and Shading › Apply to: Paragraph) shades the paragraphs anyway.
-            if p::bool(v, "paragraph") != Some(true) && shades_text(s) {
-                return super::format::apply(s, &|x| x.shading = c);
+            if p::bool(v, "paragraph") != Some(true) {
+                // As in Word, whole cells selected take the shading themselves, edge to edge,
+                // rather than each paragraph inside the cell margins.
+                if s.cell_range().is_some() {
+                    return super::table::shade_cells(s, c);
+                }
+                if shades_text(s) {
+                    return super::format::apply(s, &|x| x.shading = c);
+                }
             }
             fmt(s, &|p| p.shading = c)
         })
         .params(
-            r#"{"color": "RRGGBB" | null, "paragraph"?: bool} (text selected inside one paragraph is shaded itself, as in Word; `paragraph: true` shades the paragraphs instead, as Borders and Shading › Apply to: Paragraph)"#,
+            r#"{"color": "RRGGBB" | null, "paragraph"?: bool} (whole table cells selected: the cells are shaded, as table.shading; text selected inside one paragraph is shaded itself, as in Word; `paragraph: true` shades the paragraphs instead, as Borders and Shading › Apply to: Paragraph)"#,
         ),
         CommandSpec::new("para.borders", "Borders", "Home › Paragraph", borders).params(
             r#"{"kind": "bottom|top|left|right|none|all|outside|inside|horizontalLine", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: Sides} where Sides = {"top"|"left"|"bottom"|"right"|"between": {"style"?, "width"?: pt, "color"?: "RRGGBB", "space"?: pt (0-31, distance from text)} | null}: exactly these sides (others off), instead of `kind`"#,

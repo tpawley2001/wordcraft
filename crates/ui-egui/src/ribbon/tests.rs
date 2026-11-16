@@ -643,6 +643,69 @@ fn ribbon_groups_fit_above_their_labels() {
     assert!(tall.is_empty(), "groups taller than the ribbon: {tall:#?}");
 }
 
+/// Collapsing and restoring the ribbon from its tabs, as in Word for Mac: a double-click on a
+/// tab collapses it, a single click on any tab but File brings it back and keeps it open, and a
+/// double-click on a tab of a collapsed ribbon leaves it collapsed (the first click opens it,
+/// the double-click closes it again). File opens the Backstage and leaves the ribbon collapsed.
+#[test]
+fn tab_clicks_collapse_and_restore_the_ribbon() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    // The tab on the strip: the topmost node with its label (a group or command lower down
+    // can share it).
+    fn strip_tab<'t>(h: &'t egui_kittest::Harness<'_, WordApp>, tab: &'t str) -> egui_kittest::Node<'t> {
+        h.query_all_by_label(tl!(tab)).min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+    }
+    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    // 1/60 s frames: a double-click is two clicks within 0.3 s, and the default 0.25 s step
+    // would let a frame or two run the clicks apart.
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(1280.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    // Half a second between gestures, so one never extends the last into a double-click.
+    let settle = |h: &mut egui_kittest::Harness<WordApp>| h.run_steps(30);
+    let click = |h: &mut egui_kittest::Harness<WordApp>, tab: &str, times: usize| {
+        let node = strip_tab(h, tab);
+        for _ in 0..times {
+            node.click();
+        }
+        settle(h);
+    };
+    // egui reports a tab's active state to accessibility as `toggled`.
+    let selected =
+        |h: &egui_kittest::Harness<WordApp>, tab: &str| strip_tab(h, tab).accesskit_node().toggled().map(|t| t == egui::accesskit::Toggled::True);
+    settle(&mut h);
+    assert!(!h.state().ui.ribbon_collapsed);
+    assert_eq!(selected(&h, "Home"), Some(true), "the active tab is selected while the ribbon is shown");
+
+    click(&mut h, "Home", 2);
+    assert!(h.state().ui.ribbon_collapsed, "a double-click on a tab collapses the ribbon");
+    assert_eq!(selected(&h, "Home"), Some(false), "no tab is active while the ribbon is minimized");
+
+    click(&mut h, "Insert", 1);
+    assert_eq!(h.state().ui.tab, "Insert");
+    assert!(!h.state().ui.ribbon_collapsed, "one click on a tab shows the ribbon and keeps it open");
+    assert_eq!(selected(&h, "Insert"), Some(true), "the clicked tab is active again");
+    assert_eq!(selected(&h, "Home"), Some(false));
+
+    click(&mut h, "Layout", 2);
+    assert!(h.state().ui.ribbon_collapsed, "a double-click on an expanded ribbon's tab collapses it");
+    assert_eq!(h.state().ui.tab, "Layout");
+    // Starting collapsed: the first click opens the ribbon and the double-click closes it again.
+    click(&mut h, "Layout", 2);
+    assert!(h.state().ui.ribbon_collapsed, "a double-click on a collapsed ribbon's tab leaves it minimized");
+    assert_eq!(selected(&h, "Layout"), Some(false), "and no tab is active");
+    assert_eq!(h.state().ui.tab, "Layout");
+
+    click(&mut h, "File", 1);
+    assert!(h.state().ui.backstage, "File opens the Backstage");
+    assert!(h.state().ui.ribbon_collapsed, "and leaves the ribbon collapsed");
+}
+
 /// #897: the tabs that didn't fit were drawn under Comments / Editing / Share, so at 1280 pt
 /// in Polish the table tabs were out of reach. They stay on the strip and a click opens them.
 #[test]
@@ -1224,4 +1287,45 @@ fn showing_a_ribbon_tab_leaves_values_outside_a_fields_range_alone() {
     let h = show(a);
     assert_eq!(widths(h.state()), before, "the column keeps its width");
     assert_eq!((h.state().session.undo_depth(), h.state().session.rev()), (undo, rev), "no edit, no undo step");
+}
+
+/// #4281: the Numbering drop-down lists "a. b. c." and applies it, then switching to another
+/// preset changes the list instead of turning it off.
+#[test]
+fn the_numbering_menu_offers_a_dot_b_dot_c_dot() {
+    use egui_kittest::kittest::{By, Queryable};
+    let item = |label: &'static str| By::new().label_contains(label);
+    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    a.run("text.insert", json!({"text": "One"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut crate::WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..4 {
+        h.step();
+    }
+    let label = |h: &mut egui_kittest::Harness<'_, crate::WordApp>| {
+        let l = h.state_mut().session.layout();
+        l.pages.iter().flat_map(|p| &p.items).find_map(|i| match i {
+            wordcraft_layout::Placed::Lines { para, l0: 0, .. } => para.label.as_ref().map(|lb| lb.text.clone()),
+            _ => None,
+        })
+    };
+    h.get_by_label("Numbering options").click();
+    h.run();
+    for want in ["1. 2. 3.", "a) b) c)", "a. b. c.", "i. ii. iii."] {
+        assert!(h.query(item(want)).is_some(), "the menu lists {want}");
+    }
+    h.get(item("a. b. c.")).click();
+    h.run();
+    assert_eq!(label(&mut h).as_deref(), Some("a."));
+    h.get_by_label("Numbering options").click();
+    h.run();
+    h.get(item("A. B. C.")).click();
+    h.run();
+    assert_eq!(label(&mut h).as_deref(), Some("A."), "another preset changes the list");
 }
