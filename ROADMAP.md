@@ -1,6 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.)
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0678: ideographic-space editing outlines, #5153)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged)
 
 # WordCraft roadmap
 
@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.
 - 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
 - 2026-11-16: P0687: DOCX: a turned picture's `wp:effectExtent` is measured as Word does, against the frame with width and height exchanged from 45° up to 135° and from 225° up to 315°, so a quarter turn records nothing; WordCraft had written negative top/bottom extents there, which Word crops the picture by (from storytold/wordcraft#3828). A zero extent at a quarter turn reads as Word's own; a bare turn there saves no extent, so it opens bare again. Readiness estimates unchanged.
 - 2026-11-16: P0689: Track Changes: Replace Document Text (`document.setText`) is tracked when Track Changes is on: the old text is a tracked deletion and the new text a tracked insertion, so Reject All restores it and Undo is one step; a body with a table is refused, unchanged (#4531, from storytold/wordcraft#4532). Off, it replaces the body as before. Readiness estimates unchanged.
@@ -1159,8 +1160,9 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
-> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
+> 2026-11-16 · trivial · P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.
 
+> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
