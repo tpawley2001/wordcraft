@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
 - 2026-11-16: P0686: a VML shape whose `v:stroke` is off (`on="f"`) or fully transparent (`opacity="0"`) has no outline, as in Word (ECMA-376 Part 4 §19.1.2.21): Google Docs' horizontal rules no longer get a 0.75 pt black border on screen or after a save. Stroke properties resolve one by one from the shape's `v:stroke`, its `stroked`/`strokecolor`, then its shapetype; freeforms keep their stroke opacity (from storytold/wordcraft#3829). Readiness estimates unchanged.
@@ -1193,6 +1194,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). |
 | 2026-11-16 | trivial | P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged. |
