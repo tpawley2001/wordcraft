@@ -805,6 +805,8 @@ mod tests {
             assert_eq!(crate::print_page::export_name(typed, "txt"), want);
         }
         a.close_file_browser(Some(path.clone()));
+        // A plain-text copy asks for its encoding first (File Conversion), as in Word.
+        a.run("ui.fileConversion", json!({"answer": "ok"})).unwrap();
         assert!(std::fs::read_to_string(&path).unwrap().contains("Exported in WordCraft"));
         // Word 2003 XML starts on its own type, though Word XML writes .xml too.
         let req = FileDialogRequest::Save { name: "x.xml".into(), dir: None };
