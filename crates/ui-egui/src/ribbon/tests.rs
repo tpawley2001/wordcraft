@@ -1122,7 +1122,6 @@ fn shape_and_chart_formats_leave_out_of_range_sizes_alone() {
     assert_eq!(shown(a), before, "Chart Design shown, the chart untouched");
 }
 
-<<<<<<< ours
 /// #4205: Review › Accept and Reject are split buttons, as in Word: the icon half accepts
 /// (rejects) the change and moves to the next, and the label half opens the menu. Home › Paste
 /// is split the same way.
@@ -1181,7 +1180,8 @@ fn immersive_reader_tab_shows_only_while_immersive_reader_is_open() {
     a.run("view.immersive", json!({})).unwrap();
     a.run("view.readMode", json!({})).unwrap();
     assert!(!super::contextual_tabs(&a.session).contains(&"Immersive Reader"), "Read Mode closes it");
-=======
+}
+
 /// #3943: showing a ribbon tab only shows its fields. A value outside a field's range (a −1000 pt
 /// indent, a column wider than 22 mm) stays as it is: no edit, no undo step, until the person changes it.
 #[test]
@@ -1224,5 +1224,4 @@ fn showing_a_ribbon_tab_leaves_values_outside_a_fields_range_alone() {
     let h = show(a);
     assert_eq!(widths(h.state()), before, "the column keeps its width");
     assert_eq!((h.state().session.undo_depth(), h.state().session.rev()), (undo, rev), "no edit, no undo step");
->>>>>>> theirs
 }
