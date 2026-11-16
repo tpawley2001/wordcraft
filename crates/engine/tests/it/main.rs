@@ -30,11 +30,8 @@ mod savedate_fields;
 mod suppress_endnotes;
 mod symbol_class_font;
 mod three_column_headers;
-<<<<<<< ours
 mod toc_page_numbers_only;
-=======
 mod vml_picture_fill;
->>>>>>> theirs
 
 mod custom_labels;
 mod print_section_ranges;
