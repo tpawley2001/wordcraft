@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.)
+
 # File-format parity with Microsoft Word
 
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0622: File › Options › Save › Embed fonts in the file (`document.fontEmbedding`, #6329): `w:embedTrueTypeFonts`, `w:saveSubsetFonts` and `w:embedSystemFonts` read and written; with it on, a .docx/.docm/.dotx save embeds the installed TrueType fonts the document uses, obfuscated (§17.8.1), leaving out fonts shown through a substitute, common system fonts (unless asked), fonts whose licence restricts embedding and CFF/collection files. No subsetting: the whole font is embedded. Readiness estimates unchanged.)
@@ -1110,3 +1112,5 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | 2026-11-15 | trivial | P0603: Confirm file format conversion on open: opening a .txt file shows File Conversion with the guessed encoding chosen and a preview; OK opens it in the chosen encoding (`txt::detect`/`decode_with`/`import_with`, `file.open` `encoding`, `file.options` `confirmConversions`). Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0602: Save as Plain Text: File Conversion dialog (encoding: Windows windows-1252, MS-DOS IBM437, other code pages, UTF-8/UTF-16 with BOM; line ends; character substitution; red preview of what won't save); `txt::export_with`, `file.save` `encoding`/`lineEnd`/`allowSubstitution`. Readiness estimates unchanged. |
+
+| 2026-11-16 | trivial | P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged. |

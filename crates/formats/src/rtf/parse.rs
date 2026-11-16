@@ -140,7 +140,7 @@ fn document_end(bytes: &[u8], start: usize) -> usize {
 }
 
 /// Where the control symbol or word starting with the `\` at `i` ends, lexed as `parse_full`
-/// lexes it: up to 32 letters, an optional `-`, at most 10 digits (clamped to `i32`) and one
+/// lexes it: up to 32 letters, an optional `-`, the entire digit run (clamped to `i32`) and one
 /// optional space. After `\bin` that is past its data too. An escaped brace or backslash is text.
 fn past_control(bytes: &[u8], i: usize) -> usize {
     if !bytes.get(i + 1).is_some_and(u8::is_ascii_alphabetic) {
@@ -159,10 +159,8 @@ fn past_control(bytes: &[u8], i: usize) -> usize {
     let d0 = k;
     let mut v = 0i64;
     while let Some(d) = bytes.get(k).filter(|d| d.is_ascii_digit()) {
-        if k - d0 >= 10 {
-            break;
-        }
-        v = v * 10 + i64::from(d - b'0');
+        // Keep consuming after saturation so digits cannot become text or shift binary data.
+        v = v.saturating_mul(10).saturating_add(i64::from(d - b'0'));
         k += 1;
     }
     if k == d0 && neg {
@@ -227,10 +225,9 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                         k += 1;
                     }
                     let d0 = k;
-                    // The run may be any length: consume all of it, and parse only the first
-                    // 15 significant digits (leading zeros skipped first: a zero-padded value
-                    // of 16+ digits must not lose the significant ones). Longer runs still
-                    // saturate to `i64::MAX` and clamp through the `i32` clamp below.
+                    // Consume the whole run, skipping leading zeros before parsing at most
+                    // 15 significant digits: zero padding must not hide a nonzero value.
+                    // Longer significant runs saturate to `i64::MAX` and clamp to `i32` below.
                     while bytes.get(k).is_some_and(u8::is_ascii_digit) {
                         k += 1;
                     }
@@ -844,5 +841,42 @@ impl Placer {
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod parameter_tests {
+    use super::{FBlock, document_end, parse, past_control};
+
+    #[test]
+    fn long_parameters_keep_only_the_following_text() {
+        for (rtf, expected) in [(br"{\rtf1\ansi\li-999999999999 z}".as_slice(), "z"), (br"{\rtf1\ansi\fs24000000000000 y}".as_slice(), "y")] {
+            let flow = parse(rtf).unwrap();
+            let FBlock::Para(p) = &flow.blocks[0] else { panic!("expected paragraph") };
+            assert_eq!(p.text(), expected);
+        }
+    }
+
+    #[test]
+    fn padded_binary_count_skips_a_payload_brace_before_finding_document_end() {
+        let rtf = br"{\rtf1\ansi\bin0000000000000001 }Y}ignored";
+        let end = rtf.iter().rposition(|b| *b == b'}').unwrap();
+        assert_eq!(document_end(rtf, 0), end);
+        let flow = parse(rtf).unwrap();
+        let FBlock::Para(p) = &flow.blocks[0] else { panic!("expected paragraph") };
+        assert_eq!(p.text(), "Y");
+    }
+
+    #[test]
+    fn control_prescan_consumes_all_digits_and_saturates_binary_counts() {
+        for control in [
+            br"\li999999999999999999999999999999 x".as_slice(),
+            br"\li-999999999999999999999999999999 x".as_slice(),
+            br"\bin-999999999999999999999999999999 x".as_slice(),
+        ] {
+            assert_eq!(past_control(control, 0), control.len() - 1);
+        }
+        let control = br"\bin999999999999999999999999999999 x";
+        assert_eq!(past_control(control, 0), control.len() - 1 + i32::MAX as usize);
     }
 }
