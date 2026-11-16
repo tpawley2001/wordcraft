@@ -1,5 +1,6 @@
 # WordCraft roadmap
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0642: Showing the Layout or Table Layout tab no longer edits the document: the Layout › Paragraph indent and spacing fields and the Table Layout Cell Size fields show a value outside their range as it is instead of clamping and applying it, as in Word (#3943, from #4337). Typed and dragged values stay range-limited. Readiness estimates unchanged.)
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged.)
@@ -1116,6 +1117,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0642: Showing the Layout or Table Layout tab no longer edits the document: the Layout › Paragraph indent and spacing fields and the Table Layout Cell Size fields show a value outside their range as it is instead of clamping and applying it, as in Word (#3943, from #4337). Typed and dragged values stay range-limited. Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0600: Ctrl+Alt+5 selects a floating shape and Tab / Shift+Tab cycle through the body's floating shapes in document order (`select.nextFloatingShape`; Linux/Windows); Esc puts the caret after the shape. Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0578: lowercase `a` runs in date/time pictures show `a` for 1–3 letters and `aa` for longer runs; a following `/p` makes the whole run an AM/PM item. Readiness estimates unchanged. |
