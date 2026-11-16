@@ -1,5 +1,6 @@
 # WordCraft roadmap
 
+<<<<<<< ours
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged; earlier: P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged; earlier: P0631: Shift+End selects an interior paragraph mark; typing and partial-paragraph deletion preserve it. Home/End collapse selections by line. Existing smart spacing and IME effects retained; readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged; earlier: P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
@@ -59,6 +60,10 @@
 > **Floating anchor row segments:** 2026-11-07 · A floating anchor after a manual page/column break counts visible content on the far side of the same wrapped row. Marker-only cover anchors retain their previous-page rule. Synthetic picture spacing, placement and history controls; no new native Word measurement. Readiness estimates unchanged.
 
 > **Last updated:** 2026-11-07 · **Change:** trivial (P0116: DOCX saves always omit stale package thumbnails, including their relationships and content-type overrides (#3627); other kept parts still round-trip. Readiness estimates unchanged; earlier: P0115: Include chapter number in Page Number Format; numbered headings supply chapter prefixes in footers and generated page references (#3999). Readiness estimates unchanged; earlier: P0113: paragraph and character style shortcuts in Customize Keyboard’s Styles category and Modify Style › Format › Shortcut key; preferences persist the bindings and applying a style uses the existing undo path (#3910). New Style disables the shortcut item until creation. Readiness estimates unchanged)
+=======
+> **Tracked-change lookup update:** 2026-10-28 · Accept and Reject at the caret index comment-anchor positions once per lookup instead of recounting earlier objects for every run. Same-revision joining, Unicode offsets, marker pairing, formatting-only changes, history, protection and saved content retain their behavior. Other revision-resolution costs remain separate. Original synthetic Linux tests cover this change; native desktop and Word were not tested. Readiness estimates unchanged.
+>
+>>>>>>> theirs
 > **Highlight update:** 2026-10-25 · Highlight shortcut toggles the last chosen colour off when the whole selection has it; explicit colour commands remain setters (#4085). Readiness estimates unchanged.
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
@@ -207,6 +212,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+<<<<<<< ours
 - 2026-11-15: P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged.
 - 2026-11-16: Track Changes: a deletion by one author inside another author's insertion or move destination is listed in `review.changes` as its own change, right after the insertion, so the Reviewing Pane and Next/Previous Change reach it (#5228). Accept on it removes the text; Reject brings the text back as the first author's insertion. Readiness estimates unchanged.
 - 2026-11-16: P0641: the pointer is the arrow over the workspace beside and between the pages, as in Word; only the page shows the I-beam, and a selection drag from a page keeps it (#4114, from #4427). Readiness estimates unchanged.
@@ -383,6 +389,9 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 - 2026-10-28: Ink replay, eraser picking, lasso selection and arrow-candidate discovery reuse the paragraph prefixes they have already scanned (#3614). Page item order, stroke geometry and saved data retain their behavior. This narrows the stability work; ink import fidelity, native pen input and broader corpus qualification remain open.
 - 2026-10-29: Page drawing finds text-box warps without rescanning the paragraph for every box (#3614). Only requested offsets are indexed, and each paragraph walk stops after its last requested character. Original Linux discovery, complete display-output and CLI/MCP save/reopen controls; native Word comparison untested. Readiness estimates unchanged.
 - 2026-10-28: Protected typing boundary lookup counts preceding objects once and indexes editable permission IDs (#3614); caret movement and enforcement policy are unchanged. Existing mutation and protection checks retain their costs; this does not close the broader performance gap.
+=======
+- 2026-10-28: Accept and Reject at the caret avoid repeated object-prefix scans while finding a tracked change across comment anchors (#3614). The per-call index is built only when a join reaches an object; the existing span, history, protection and save/reopen behavior is preserved. Broader resolution costs remain separate.
+>>>>>>> theirs
 - 2026-11-04: OpenDocument files have no display settings any more (gap 19): File › Options › Advanced › OpenDocument files, `file.options` `odf`, `WORDCRAFT_ODF`, the LibreOffice style and custom values are gone. WordCraft makes one choice for each case the standard leaves open, the one the default made, and still follows what a file states ([docs/odf-interpretation.md](docs/odf-interpretation.md)).
 - 2026-10-31: Dialogs are modal, as in Word (#3859): while one is open, the ribbon, File, the page and the panes of its document window take no clicks, and typing and shortcuts (Ctrl+O…) do nothing until it closes; WordCraft's own Open/Save As window is modal too. A press beside a modal dialog shakes it a little, so it is clear why nothing behind it reacts (Word beeps); with animation effects off, its border flashes instead. Find and Replace, Symbol, Mark Index Entry, Cross-reference and Insert Merge Field stay modeless, as in Word for Mac 16.114.1 (checked on a newer build than the 16.113.4 the parity target names).
 - 2026-11-04: OpenDocument files are shown in one of two styles (gap 19): Microsoft Word style, the default, or LibreOffice style (File › Options › Advanced › OpenDocument files; `file.options` `{"odf": {"preset": "word"}}` or `"libreoffice"`; `WORDCRAFT_ODF=word` or `WORDCRAFT_ODF=libreoffice`). Custom stays for one's own value per case; `wordcraft`, the earlier id of Word's style, is still taken.
@@ -1211,6 +1220,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+<<<<<<< ours
 | 2026-11-14 | trivial | P0487: Convert Text to Table preserves cell whitespace; only one ordinary space directly after each comma separator is dropped. Readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0480: multiple line spacing multiplies the unshifted text height and adds raised or lowered text growth once; baselines, single spacing, document grids and superscript/subscript sizing are unchanged. Readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0473: at-least line spacing bottom-aligns highlight and run-shading bands at the tallest text's single-spacing height; exact and multiple spacing are unchanged. Readiness estimates unchanged. |
@@ -1280,6 +1290,9 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-31 | trivial | Progress log: a floating object anchored on a later page of a long paragraph is drawn there (#4250) |
 | 2026-10-28 | trivial | Protected typing boundary lookup counts preceding objects once and indexes editable permission IDs (#3614); caret movement and enforcement policy are unchanged. |
 | 2026-10-31 | trivial | Progress log: the window moves by its title bar behind a modal dialog (#5124) |
+=======
+| 2026-10-28 | trivial | Accept/Reject at the caret reuses a lazy comment-anchor offset index across tracked runs (#3614); existing span and saved-content behavior retained, broader resolution costs and readiness estimates unchanged |
+>>>>>>> theirs
 | 2026-11-04 | trivial | Progress log: OpenDocument display settings removed (gap 19) |
 | 2026-10-31 | trivial | Progress log: dialogs are modal except the five Word keeps modeless; a press beside one shakes it (#3859) |
 | 2026-11-04 | trivial | Progress log: picture brightness, contrast and transparency (#1711, #1766) |
