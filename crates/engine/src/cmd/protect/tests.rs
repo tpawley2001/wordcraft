@@ -940,7 +940,6 @@ fn legacy_password_is_verified_and_unknown_forms_refused() {
     assert!(super::enforced(&s.doc));
 }
 
-<<<<<<< ours
 /// Consecutive permission boundaries must not recount the paragraph prefix or search all
 /// editable IDs once per marker. Both ends are used by typing and Enter.
 #[test]
@@ -1095,7 +1094,8 @@ fn typing_boundary_keeps_duplicate_ids_across_stories_and_start_precedence() {
     ];
     // A start to the right wins over an end to the left.
     assert_eq!(typing_pos(&s, &Pos::body(0, 3)), Pos::body(0, 6));
-=======
+}
+
 // ---- #5075: permitted regions (`w:permStart`/`w:permEnd`) in files ----
 
 const W_NS: &str = r#"xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships""#;
@@ -1409,5 +1409,4 @@ fn range_text(doc: &Document, a: &Pos, b: &Pos) -> String {
         return format!("{:?}..{:?}", a.path, b.path);
     }
     doc.para(a.story, &a.path).and_then(|p| p.text.get(a.off..b.off)).unwrap_or_default().replace(OBJ, "")
->>>>>>> theirs
 }
