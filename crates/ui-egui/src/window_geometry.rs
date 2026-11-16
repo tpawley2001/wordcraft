@@ -234,7 +234,6 @@ pub fn requested_size(size: egui::Vec2, max_side: f32) -> Option<egui::Vec2> {
     Some(size.max(MIN_SIZE).min(max))
 }
 
-<<<<<<< ours
 /// Clamps an inner window size so that the window (including decoration `frame`) fits on `monitor_size`
 /// leaving room on each side for system bars ([`SYSTEM_BAR`]), bounded below by [`MIN_SIZE`] (#5871).
 pub fn fit_inner_size(inner: egui::Vec2, monitor_size: egui::Vec2, frame: egui::Vec2) -> egui::Vec2 {
@@ -257,7 +256,8 @@ pub fn fit_builder_to_monitor(builder: egui::ViewportBuilder, monitor_size: egui
         Some(inner) => builder.with_inner_size(fit_inner_size(inner, monitor_size, frame)),
         None => builder,
     }
-=======
+}
+
 /// The monitors the host reported last, in physical pixels of the desktop's coordinate space
 /// (the one winit places windows in). Kept in the context, so a dialog drawn in any window finds them.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -374,7 +374,6 @@ fn place_span(content: egui::Rangef, monitor: egui::Rangef, dialog: egui::Rangef
         0.0
     };
     (start, shift)
->>>>>>> theirs
 }
 
 #[cfg(test)]
@@ -711,7 +710,6 @@ mod tests {
         assert_eq!(system.fit_on_monitor(&RawWindowState { monitor_size: Some(laptop), ..Default::default() }), None);
     }
 
-<<<<<<< ours
     /// On displays with smaller dimensions or high DPI scaling (e.g. 2560x1440 at 200% scale,
     /// yielding a 1280x720 pt screen), the requested inner size shrinks to fit the screen
     /// rather than extending past the boundaries (#5871).
@@ -744,7 +742,8 @@ mod tests {
         let adapted = fit_builder_to_monitor(builder, scaled_1440p, frame);
         assert_eq!(adapted.inner_size, Some(egui::vec2(1168.0, 585.0)));
         assert_eq!(adapted.title, Some("Test".into()));
-=======
+    }
+
     fn r(x: f32, y: f32, w: f32, h: f32) -> egui::Rect {
         egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(w, h))
     }
@@ -863,6 +862,5 @@ mod tests {
         let monitors = monitors_in_points(&ctx);
         ctx.end_pass().drop_without_applying_deltas();
         assert_eq!(monitors, vec![r(-1920.0, 0.0, 1920.0, 1080.0)]);
->>>>>>> theirs
     }
 }
