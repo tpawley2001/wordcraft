@@ -70,7 +70,16 @@ pub fn specs() -> Vec<CommandSpec> {
             s.redo();
             sel_result(s)
         })
-        .key(super::mac_or("Mod+Y / Mod+Shift+Z", "Mod+Y / Mod+Shift+Z / Alt+Shift+Backspace"))
+        .key(super::mac_or("Mod+Shift+Z", "Mod+Shift+Z / Alt+Shift+Backspace"))
+        .pure(),
+        CommandSpec::new("edit.repeatOrRedo", "Repeat or Redo", "Quick Access Toolbar", |s, _| {
+            if s.can_redo() {
+                s.run("edit.redo", &Value::Null)
+            } else {
+                s.run("edit.repeat", &Value::Null)
+            }
+        })
+        .key("Mod+Y")
         .pure(),
         CommandSpec::new("edit.cut", "Cut", "Home › Clipboard", cut).key("Mod+X").when(has_sel),
         CommandSpec::new("edit.copy", "Copy", "Home › Clipboard", copy).key("Mod+C / Mod+Insert").pure(),
@@ -163,7 +172,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"tab"?: "find|replace|goto" (default replace)}"#)
         .pure(),
         CommandSpec::new("edit.replaceAll", "Replace All", "Home › Editing › Replace", replace_all)
-            .params(r#"{"text": string, "with": string (^p ^t ^& ^c …; \\1 with wildcards; with regex also $1 ${n} ${name} $0 $$ \\1 \\n (paragraph mark) \\t), "format"?, "replaceFormat"?: {…} | null (Replace with's formatting; empty `with` keeps the text and only formats it), …options of edit.find}"#),
+            .params(r#"{"text": string, "with": string (^p ^t ^& ^c …; \\1 with wildcards; with regex also $1 ${n} ${name} $0 $$ \\1 \\n (paragraph mark) \\t), "format"?, "replaceFormat"?: {…} | null (Replace with's formatting; empty `with` keeps the text and only formats it), …options of edit.find}; replaces in the main text, headers, footers, footnotes, endnotes and text boxes, wherever the caret is"#),
         // Word for Windows binds Ctrl+G to Go To (Ctrl+G first, so menus and tooltips show it);
         // on the Mac Cmd+G is Find Next, as in Word for Mac.
         CommandSpec::new("edit.goto", "Go To", "Home › Editing › Find", goto)
@@ -180,7 +189,16 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("edit.formatPainter", "Format Painter", "Home › Clipboard", painter).params(r#"{"sticky"?: bool}"#).pure(),
         CommandSpec::new("edit.copyFormat", "Copy Formatting", "Home › Clipboard", |s, _| {
-            painter_pick(s);
+            // One format buffer, as in Word: Copy Formatting replaces an armed Format Painter.
+            // A selected shape's fill, outline and effects, as the Format Painter picks them.
+            if let Some(format) = painter_shape(s).and_then(|(_, o)| ShapeFormat::of(&o)) {
+                s.painter = None;
+                s.shape_painter = Some((format, false));
+                return sel_result(s);
+            }
+            s.painter = None;
+            s.shape_painter = None;
+            s.copied_format = Some(picked_format(s));
             sel_result(s)
         })
         .key(copy_format_shortcut(cfg!(target_arch = "wasm32")))
@@ -300,7 +318,9 @@ pub(crate) fn copy_result(s: &mut Session) -> Value {
             if d.media.is_empty() {
                 d.media = s.doc.media.clone();
             }
-            (wordcraft_formats::html::export_fragment(&d), wordcraft_formats::rtf::export(&d))
+            let rtf = wordcraft_formats::rtf::export(&d);
+            let lists = clipboard_lists(s, &mut d);
+            (wordcraft_formats::html::export_fragment(&d, lists), rtf)
         }
         None => (String::new(), String::new()),
     };
@@ -318,6 +338,27 @@ pub(crate) fn copy_result(s: &mut Session) -> Value {
         r["mathml"] = json!(wordcraft_formats::mathml::linear_to_mathml(linear, display));
     }
     r
+}
+
+/// Gives `d`, the copy as a document, the source's styles and list definitions for the HTML Copy
+/// puts on the system clipboard, so its numbered and bulleted paragraphs stay lists when another
+/// program pastes them (Word turns the HTML list back into numbering); and returns the source's
+/// list counters where the copy starts, so each copied item keeps the number the page shows for
+/// it: a copy of items 3 and 4 reads 3 and 4, as Word's does. The copy's paragraphs are the
+/// source's from its first on, in order (whole tables, or the paragraphs of the cells it spans),
+/// so counting on through them gives each one its number there, in the body, a table cell or any
+/// other story.
+fn clipboard_lists(s: &Session, d: &mut wordcraft_doc::Document) -> wordcraft_doc::numbering::Counters {
+    d.styles = s.doc.styles.clone();
+    d.numbering = s.doc.numbering.clone();
+    let (a, _) = s.sel.ordered();
+    let mut counters = wordcraft_doc::numbering::Counters::default();
+    for path in s.doc.para_paths(a.story).into_iter().take_while(|p| *p != a.path) {
+        if let Some(p) = s.doc.para(a.story, &path) {
+            wordcraft_formats::model::count_list_para(&s.doc, p, &mut counters);
+        }
+    }
+    counters
 }
 
 fn cut(s: &mut Session, _: &Value) -> CmdResult {
@@ -1112,29 +1153,55 @@ fn replace_match(s: &mut Session, a: Pos, b: Pos, with: &str, rf: Option<&crate:
     Ok(())
 }
 
-/// Every match replaced, last first so earlier positions stay valid (one undo step). A `\r` in
-/// the replacement (`^p`) splits the paragraph. Replace with's formatting goes on each
-/// replacement (or each match, when Replace with is empty).
+/// The stories Replace All covers, as in Word: the main text, then headers, footers, footnotes,
+/// endnotes and text boxes. Comments keep their words.
+fn replace_stories(s: &Session) -> Vec<StoryRef> {
+    use wordcraft_doc::PartKind;
+    let parts = s.doc.parts.iter().filter(|(_, p)| !matches!(p.kind, PartKind::Comment)).map(|(id, _)| StoryRef::Part(*id));
+    std::iter::once(StoryRef::Body).chain(parts).collect()
+}
+
+/// Every match in every story replaced (wherever the caret is), last first so earlier positions
+/// stay valid (one undo step). A `\r` in the replacement (`^p`) splits the paragraph. Replace
+/// with's formatting goes on each replacement (or each match, when Replace with is empty).
+/// Locked content in any story stops it before anything changes.
 fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
     need_query(s, v)?;
     read_opts(s, v)?;
-    let story = s.sel.focus.story;
-    // Matches in fields' text are left as they are: replacing one would delete its field (#5552).
-    let (results, in_fields): (Vec<Found>, Vec<Found>) = search_full(s, story, true)?.into_iter().partition(|f| !f.field);
-    let n = results.len();
     let rf = s.find.replace_format.clone();
-    // Only formatting changes when Replace with is empty and has a format: nothing is deleted.
-    let deletes = rf.is_none() || results.iter().any(|f| f.rep.as_deref().is_some_and(|r| !r.is_empty()));
-    if deletes {
-        super::controls::check_deletions(s, story, results.iter().map(|f| (&f.a, &f.b)))?;
+    let mut found = Vec::new();
+    let mut skipped = 0usize;
+    for story in replace_stories(s) {
+        // Matches in fields' text are left as they are: replacing one would delete its field (#5552).
+        let (results, in_fields): (Vec<Found>, Vec<Found>) = search_full(s, story, true)?.into_iter().partition(|f| !f.field);
+        skipped += in_fields.len();
+        if results.is_empty() {
+            continue;
+        }
+        // Only formatting changes when Replace with is empty and has a format: nothing is deleted.
+        let deletes = rf.is_none() || results.iter().any(|f| f.rep.as_deref().is_some_and(|r| !r.is_empty()));
+        if deletes {
+            super::controls::check_deletions(s, story, results.iter().map(|f| (&f.a, &f.b)))?;
+        }
+        found.push(results);
     }
+    let n: usize = found.iter().map(Vec::len).sum();
     let direct = !s.doc.settings.track_changes;
+    // The main text comes last, so under Track Changes the caret ends where it did before.
+    for results in found.into_iter().rev() {
+        replace_found(s, results, rf.as_ref(), direct)?;
+    }
+    s.status = replace_all_message(n, skipped);
+    Ok(json!({"replaced": n, "skippedInFields": skipped}))
+}
+
+/// Replace the matches of one story, last first.
+fn replace_found(s: &mut Session, results: Vec<Found>, rf: Option<&crate::session::FindFormat>, direct: bool) -> Result<(), CmdError> {
     for Found { a, b, rep, .. } in results.into_iter().rev() {
         // Tracked, it takes the same path as a single replace, so the change is a reviewable revision.
-        replace_match(s, a, b, &rep.unwrap_or_default(), rf.as_ref(), direct)?;
+        replace_match(s, a, b, &rep.unwrap_or_default(), rf, direct)?;
     }
-    s.status = replace_all_message(n, in_fields.len());
-    Ok(json!({"replaced": n, "skippedInFields": in_fields.len()}))
+    Ok(())
 }
 
 /// What Replace All reports: how many matches it replaced and, when some were in fields' text,
@@ -1394,11 +1461,21 @@ fn painter_pick(s: &mut Session) {
         return;
     }
     s.shape_painter = None;
+    let (chr, para) = picked_format(s);
+    // One format buffer, as in Word: the pick is also what the next Paste Formatting applies,
+    // and stays after the brush is used up or cancelled.
+    s.copied_format = Some((chr.clone(), para.clone()));
+    s.painter = Some((chr, para, false));
+}
+
+/// The character and paragraph formatting at the start of the selection.
+fn picked_format(s: &Session) -> (wordcraft_doc::props::CharProps, wordcraft_doc::props::ParaProps) {
     let f = s.sel.ordered().0;
     // A symbol's own font isn't formatting to paint onto text.
-    let chr = s.doc.para_at(&f).map(|p| p.props_of_char(f.off).clone().without_symbol()).unwrap_or_default();
-    let para = s.doc.para_at(&f).map(|p| p.props.clone()).unwrap_or_default();
-    s.painter = Some((chr, para, false));
+    // Formatting only: not the source's hyperlink or revision marks (#5616).
+    let chr = s.doc.para_at(&f).map(|p| p.props_of_char(f.off).clone().without_symbol().formatting()).unwrap_or_default();
+    let para = s.doc.para_at(&f).map(|p| p.props.clone().formatting()).unwrap_or_default();
+    (chr, para)
 }
 
 fn painter(s: &mut Session, v: &Value) -> CmdResult {
@@ -1417,7 +1494,8 @@ fn painter(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"active": true}))
 }
 
-/// Apply the format painter's formatting to the selection.
+/// Apply the format painter's formatting to the selection, or else what Copy Formatting picked
+/// up (which stays for the next Paste Formatting).
 fn paste_format(s: &mut Session, _: &Value) -> CmdResult {
     if let Some((format, sticky)) = s.shape_painter.clone() {
         let (pos, _) = painter_shape(s).ok_or_else(|| CmdError::Failed("select a shape to paste its formatting".into()))?;
@@ -1427,7 +1505,11 @@ fn paste_format(s: &mut Session, _: &Value) -> CmdResult {
         }
         return sel_result(s);
     }
-    let Some((chr, para, sticky)) = s.painter.clone() else { return Err(CmdError::Failed("no formatting copied".into())) };
+    let (chr, para, sticky) = match (s.painter.clone(), s.copied_format.clone()) {
+        (Some(brush), _) => brush,
+        (None, Some((chr, para))) => (chr, para, true),
+        (None, None) => return Err(CmdError::Failed("no formatting copied".into())),
+    };
     let (a, b) = s.sel.ordered();
     if a == b {
         // No selection: apply paragraph formatting (and word formatting like Word).
@@ -1437,15 +1519,11 @@ fn paste_format(s: &mut Session, _: &Value) -> CmdResult {
             // Word selection includes trailing spaces; a painter click formats just the word,
             // matching the ordinary collapsed-caret formatting target.
             let word_end = pp.text.get(x..y).map(|word| x + word.trim_end().len()).unwrap_or(y);
-            s.doc.format_range(&Pos { off: x, ..f.clone() }, &Pos { off: word_end, ..f.clone() }, &|c| *c = chr.cleared().overlaid(&chr))?;
+            s.doc.format_range(&Pos { off: x, ..f.clone() }, &Pos { off: word_end, ..f.clone() }, &|c| *c = c.cleared().overlaid(&chr))?;
         }
         s.doc.format_paragraphs(&a, &b, &|p| *p = para.clone())?;
     } else {
-        s.doc.format_range(&a, &b, &|c| {
-            let link = c.link.clone();
-            *c = c.cleared().overlaid(&chr);
-            c.link = link;
-        })?;
+        s.doc.format_range(&a, &b, &|c| *c = c.cleared().overlaid(&chr))?;
         if a.path != b.path || a.off == 0 {
             s.doc.format_paragraphs(&a, &b, &|p| *p = para.clone())?;
         }
@@ -1458,6 +1536,51 @@ fn paste_format(s: &mut Session, _: &Value) -> CmdResult {
 
 #[cfg(test)]
 mod shortcut_tests {
+    #[test]
+    fn repeat_or_redo_key_switches_after_redo_is_exhausted() {
+        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        s.run("text.insert", &serde_json::json!({"text": "a"})).unwrap();
+        s.press_key("Mod+Z").unwrap().unwrap();
+        assert!(s.can_redo());
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert!(!s.can_redo());
+        let restored = s.doc.clone();
+
+        // The separate Redo command stays Redo even after its history is exhausted.
+        s.run("edit.redo", &serde_json::json!({})).unwrap();
+        assert!(s.doc.same_content(&restored));
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert!(!s.doc.same_content(&restored));
+        s.press_key("Mod+Z").unwrap().unwrap();
+        assert!(s.doc.same_content(&restored));
+    }
+
+    #[test]
+    fn repeat_or_redo_keeps_other_shortcuts() {
+        let s = crate::Session::new(wordcraft_doc::Document::new());
+        for (key, id) in [("Mod+Y", "edit.repeatOrRedo"), ("Mod+Shift+Z", "edit.redo"), ("F4", "edit.repeat")] {
+            assert_eq!(s.keymap.resolve(&s.registry, key).map(|c| c.id), Some(id));
+        }
+        if !cfg!(target_os = "macos") {
+            assert_eq!(s.keymap.resolve(&s.registry, "Alt+Shift+Backspace").map(|c| c.id), Some("edit.redo"));
+            assert_eq!(s.keymap.resolve(&s.registry, "Alt+Enter").map(|c| c.id), Some("edit.repeat"));
+        }
+    }
+
+    #[test]
+    fn repeat_or_redo_repeats_bold_on_current_selection() {
+        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        s.run("text.insert", &serde_json::json!({"text": "one two"})).unwrap();
+        s.run("select.text", &serde_json::json!({"text": "one"})).unwrap();
+        s.run("format.bold", &serde_json::json!({})).unwrap();
+        s.run("select.text", &serde_json::json!({"text": "two"})).unwrap();
+        assert!(!s.can_redo());
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert_eq!(s.run("format.state", &serde_json::json!({})).unwrap()["bold"], true);
+        s.run("edit.undo", &serde_json::json!({})).unwrap();
+        assert_ne!(s.run("format.state", &serde_json::json!({})).unwrap()["bold"], true);
+    }
+
     use super::*;
     use crate::{KeyMap, Registry};
 
@@ -1499,5 +1622,68 @@ mod shortcut_tests {
         let restored = KeyMap::from_value(&serde_json::to_value(&keys).unwrap());
         assert_eq!(restored.resolve(&registry, "Mod+Alt+Shift+C").map(|c| c.id), Some("format.bold"));
         assert_eq!(restored.resolve(&registry, "Mod+Shift+C").map(|c| c.id), Some("edit.copyFormat"));
+    }
+}
+
+#[cfg(test)]
+mod copy_list_tests {
+    use serde_json::{Value, json};
+    use wordcraft_doc::{Document, Pos};
+
+    use crate::{Selection, Session};
+
+    fn listed(text: &str, cmd: &str) -> Session {
+        let mut s = Session::new(Document::new());
+        s.run("document.setText", &json!({ "text": text })).unwrap();
+        s.run("select.all", &json!({})).unwrap();
+        if !cmd.is_empty() {
+            s.run(cmd, &json!({})).unwrap();
+        }
+        s
+    }
+
+    fn copied(s: &mut Session, from: (usize, usize), to: (usize, usize)) -> String {
+        s.sel = Selection { anchor: Pos::body(from.0, from.1), focus: Pos::body(to.0, to.1) };
+        let r: Value = s.run("edit.copy", &json!({})).unwrap();
+        r["html"].as_str().unwrap_or_default().replace('\n', "")
+    }
+
+    /// Items 3 and 4 of a decimal list copy as a list that starts at 3.
+    #[test]
+    fn a_copy_of_items_three_and_four_starts_at_three() {
+        let mut s = listed("One\nTwo\nThree\nFour", "para.numbering");
+        let html = copied(&mut s, (2, 0), (3, 4));
+        assert!(html.contains("<ol start=\"3\"><li>Three</li><li>Four</li></ol>"), "{html}");
+        assert_eq!(html.matches("<li>").count(), 2, "{html}");
+    }
+
+    /// Sub-items on a lowerLetter level copy as `<ol type="a">`.
+    #[test]
+    fn a_copy_of_lettered_sub_items_keeps_their_letters() {
+        let mut s = listed("One\nSub A\nSub B", "para.numbering");
+        for k in [1, 2] {
+            s.sel = Selection::caret(Pos::body(k, 0));
+            s.run("para.listLevel", &json!({"level": 1})).unwrap();
+        }
+        let html = copied(&mut s, (1, 0), (2, 5));
+        assert!(html.contains("<ol type=\"a\"><li>Sub A</li><li>Sub B</li></ol>"), "{html}");
+    }
+
+    /// Bulleted items stay an unordered list.
+    #[test]
+    fn a_copy_of_bullets_is_an_unordered_list() {
+        let mut s = listed("One\nTwo", "para.bullets");
+        let html = copied(&mut s, (0, 0), (1, 3));
+        assert!(html.contains("<ul><li>One</li><li>Two</li></ul>"), "{html}");
+        assert!(!html.contains("<ol"), "{html}");
+    }
+
+    /// Plain paragraphs copy as paragraphs, no list.
+    #[test]
+    fn a_copy_of_plain_paragraphs_has_no_list() {
+        let mut s = listed("One\nTwo", "");
+        let html = copied(&mut s, (0, 0), (1, 3));
+        assert!(html.contains("One") && html.contains("Two"), "{html}");
+        assert!(!html.contains("<ol") && !html.contains("<ul"), "{html}");
     }
 }

@@ -110,6 +110,7 @@ impl Session {
             painter: _,
             shape_painter: _,
             pending_text_move: _,
+            copied_format: _,
             status: _,
             // Headers just created to edit: closing checks they still exist and are empty.
             new_header_parts: _,

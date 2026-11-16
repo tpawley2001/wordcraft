@@ -23,6 +23,8 @@ mod eqfield;
 mod grid;
 mod justify;
 #[cfg(test)]
+mod ligature_default_tests;
+#[cfg(test)]
 pub(crate) use justify::compress_space_room;
 mod lines;
 mod model;
@@ -161,6 +163,17 @@ impl ParaLayout {
             advance += next.adv;
         }
         advance
+    }
+
+    /// Size of the paragraph's mark (¶), points: its first run's size, as the mark is drawn.
+    pub fn mark_size(&self) -> f32 {
+        self.styles.first().map(|s| s.size).unwrap_or(11.0)
+    }
+    /// How much room the drawn ¶ takes after the text, points: the 1 pt gap before it and the
+    /// glyph, at least [`PARA_MARK_WIDTH`]. A selection running past the paragraph's end
+    /// highlights this much, so the highlight covers the whole mark, as in Word.
+    pub fn mark_width(&self) -> f32 {
+        (1.0 + self.mark_size() * 0.6).max(PARA_MARK_WIDTH)
     }
 
     /// The automatic space in cluster `k`'s advance ([`auto_space`]), 0 without one.

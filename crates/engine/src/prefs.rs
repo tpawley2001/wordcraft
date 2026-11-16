@@ -46,6 +46,9 @@ pub struct Prefs {
     pub print_duplex_back: bool,
     /// File › Options › Advanced › Save › Always create backup copy (off).
     pub always_create_backup: bool,
+    /// File › Options › Advanced › Show text wrapped within the document window (off): Draft and
+    /// Outline wrap to the window instead of each section's margins.
+    pub wrap_to_window: bool,
     /// File › Options › Advanced › Cut, copy, and paste › Use smart cut and paste (on).
     pub smart_cut_paste: bool,
     /// Its Settings › Adjust sentence and word spacing automatically (on): with both on,
@@ -64,6 +67,9 @@ pub struct Prefs {
     pub typing_replaces_selection: bool,
     /// Plain Insert pastes through the clipboard command (off by default).
     pub insert_key_paste: bool,
+    /// File › Options › Advanced › Prompt to update style (off by default): reapplying a paragraph
+    /// style to reformatted paragraphs asks whether to update the style or reapply it.
+    pub prompt_update_style: bool,
     /// The Insert key switches overtype on and off.
     pub insert_key_overtype: bool,
     /// File › Options › Advanced › When selecting, automatically select entire word (on, as in
@@ -75,6 +81,10 @@ pub struct Prefs {
     /// File › Options › Advanced › Use smart cursoring (on, as in Word): after scrolling the caret
     /// out of view, a plain arrow key puts it on the page in view instead of scrolling back.
     pub smart_cursoring: bool,
+    /// File › Options › Advanced › Use Normal style for bulleted or numbered lists (off, as in
+    /// Word): on, Bullets and Numbering keep a Normal paragraph's style instead of
+    /// switching it to List Paragraph.
+    pub normal_style_for_lists: bool,
     /// Overtype: typed characters replace the ones after the caret.
     pub overtype: bool,
     /// The unit rulers and dialogs show lengths in, when the user chose one (File › Options ›
@@ -189,15 +199,18 @@ impl Default for Prefs {
             print_duplex_front: false,
             print_duplex_back: false,
             always_create_backup: false,
+            wrap_to_window: false,
             smart_cut_paste: true,
             paste_adjust_word_spacing: true,
             confirm_conversions: false,
             typing_replaces_selection: true,
             insert_key_paste: false,
+            prompt_update_style: false,
             insert_key_overtype: false,
             auto_word_selection: true,
             smart_paragraph_selection: true,
             smart_cursoring: true,
+            normal_style_for_lists: false,
             overtype: false,
             units: Default::default(),
             region: None,

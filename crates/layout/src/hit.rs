@@ -7,7 +7,7 @@ use wordcraft_doc::props::TextDirection;
 use wordcraft_doc::{Document, Path, Pos, StoryRef};
 use wordcraft_geom::{Point, Rect};
 
-use crate::para::{PARA_MARK_WIDTH, ParaLayout};
+use crate::para::ParaLayout;
 use crate::{DocLayout, Page, Placed};
 
 /// Caret geometry on a page: a bar from (`x`, `top`) to (`x + width`, `top + height`). It is
@@ -292,9 +292,13 @@ fn hf_text_at(p: &Page, id: u32, x: f32, y: f32) -> bool {
             _ => None,
         })
         .any(|(para, l0, l1, lx, ly)| {
-            let (Some(first), Some(last)) = (para.lines.get(*l0), para.lines.get(l1.checked_sub(1).unwrap_or(0))) else { return false };
-            let bottom = ly + last.top + last.height - first.top;
-            y >= *ly - 2.0 && y <= bottom + 2.0 && x >= *lx - 40.0 && x <= lx + last.right + 40.0
+            let Some(first) = para.lines.get(*l0) else { return false };
+            // Each line has its own band and extent: lines beside a float are shorter than the
+            // ones above them, and a click on a long line past a short one's end is still text.
+            (*l0..*l1).filter_map(|li| para.lines.get(li)).any(|l| {
+                let top = ly + l.top - first.top;
+                y >= top - 2.0 && y <= top + l.height + 2.0 && x >= lx + l.left - 40.0 && x <= lx + l.right + 40.0
+            })
         })
 }
 
@@ -420,6 +424,24 @@ fn float_table_areas(page: &Page) -> Vec<(&Path, Rect)> {
         .collect()
 }
 
+/// The point (x, y) on page `p` taken back into the upright frame of the text box showing story
+/// `id` that it falls in, when that box's text is drawn turned (see [`crate::box_text_spin`]).
+/// Linked boxes show one story in several frames: the one whose turned area holds the point,
+/// else the nearest. Unchanged when no frame of the story is on the page or it is upright.
+fn unturn_in_box(p: &Page, id: u32, x: f32, y: f32) -> (f32, f32) {
+    let frames = p.items.iter().chain(&p.header).chain(&p.footer).filter_map(|it| match it {
+        Placed::Object { rect, spin, text_box: Some(t), .. } if *t == id => {
+            let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+            let (ux, uy) = crate::box_text_spin(*spin).unapply(cx, cy, x, y);
+            let dx = (rect.x - ux).max(ux - rect.right()).max(0.0);
+            let dy = (rect.y - uy).max(uy - rect.bottom()).max(0.0);
+            Some(((ux, uy), dx * dx + dy * dy))
+        }
+        _ => None,
+    });
+    frames.min_by(|a, b| a.1.total_cmp(&b.1)).map_or((x, y), |(pt, _)| pt)
+}
+
 /// How far `v` is outside the band `top..top + h`.
 fn band_dist(v: f32, top: f32, h: f32) -> f32 {
     if v < top {
@@ -432,16 +454,53 @@ fn band_dist(v: f32, top: f32, h: f32) -> f32 {
 }
 
 impl DocLayout {
-    /// The position nearest to (x, y) on `page`, in `story`.
+    /// The position nearest to (x, y) on `page`, in `story`, as the page is drawn for print
+    /// and export: a click on the text of a turned text box lands on the character drawn under
+    /// it (#6056). [`DocLayout::hit_with`] with nothing drawn straight.
     pub fn hit(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<Pos> {
-        self.hit_affinity(page, x, y, story).map(|(pos, _)| pos)
+        self.hit_with(page, x, y, story, None)
+    }
+
+    /// [`DocLayout::hit`] while text box story `straight` is drawn straight for editing
+    /// ([`crate::display::DisplayOptions::straight_text_box`]): a click on it goes by its upright
+    /// text, as it is drawn; one on another turned box is turned back into the box first.
+    pub fn hit_with(&self, page: usize, x: f32, y: f32, story: StoryRef, straight: Option<u32>) -> Option<Pos> {
+        self.hit_with_affinity(page, x, y, story, straight).map(|(pos, _)| pos)
     }
 
     /// The position nearest to (x, y) on `page`, in `story`, and whether the caret there belongs
     /// at the end of the previous line (a wrapped line's end) rather than at the start of the
     /// line clicked: the same offset, Word's two visual stops at a soft wrap.
     pub fn hit_affinity(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<(Pos, bool)> {
+        self.hit_with_affinity(page, x, y, story, None)
+    }
+
+    /// [`DocLayout::hit_affinity`] while text box story `straight` is drawn straight for editing
+    /// (see [`DocLayout::hit_with`]).
+    pub fn hit_with_affinity(&self, page: usize, x: f32, y: f32, story: StoryRef, straight: Option<u32>) -> Option<(Pos, bool)> {
         let p = self.pages.get(page)?;
+        let (x, y) = match story {
+            StoryRef::Part(id) if straight != Some(id) => unturn_in_box(p, id, x, y),
+            _ => (x, y),
+        };
+        self.hit_upright(p, x, y, story)
+    }
+
+    /// Whether `story` is a text box shown turned somewhere (on any page): the story to draw
+    /// straight while the caret is in it ([`crate::display::DisplayOptions::straight_text_box`]).
+    pub fn turned_box_story(&self, story: StoryRef) -> Option<u32> {
+        let StoryRef::Part(id) = story else { return None };
+        let turned = |items: &[Placed]| {
+            items
+                .iter()
+                .any(|it| matches!(it, Placed::Object { text_box: Some(t), spin, .. } if *t == id && !crate::box_text_spin(*spin).is_identity()))
+        };
+        self.pages.iter().any(|p| turned(&p.items) || turned(&p.header) || turned(&p.footer)).then_some(id)
+    }
+
+    /// The position nearest to the upright point (x, y) on page `p`, in `story`: text boxes' text
+    /// as laid out, unturned.
+    fn hit_upright(&self, p: &Page, x: f32, y: f32, story: StoryRef) -> Option<(Pos, bool)> {
         // Like Word, a click outside a floating table doesn't land in its cells while there's
         // other text on the page: below one, it goes to the text beside or after it (#2038).
         let floats = if story == StoryRef::Body { float_table_areas(p) } else { Vec::new() };
@@ -1010,9 +1069,12 @@ impl DocLayout {
                         }
                         // Selection continuing past the paragraph end shows the paragraph mark.
                         if li + 1 == para.lines.len() && path != b.path {
-                            let ex = l.end_x();
-                            let x0 = if l.rtl { ex - PARA_MARK_WIDTH } else { ex };
-                            put(Rect::new(x0, top, PARA_MARK_WIDTH, l.height));
+                            // Where the mark is drawn: the line's visual end, which differs from
+                            // its logical end when the last text runs the other way.
+                            let ex = l.visual_end_x();
+                            let w = para.mark_width();
+                            let x0 = if l.rtl { ex - w } else { ex };
+                            put(Rect::new(x0, top, w, l.height));
                         }
                         continue;
                     }
@@ -1021,7 +1083,7 @@ impl DocLayout {
                     // Selection continuing past the paragraph end shows the paragraph mark.
                     let last_line = li + 1 == para.lines.len();
                     if last_line && path != b.path {
-                        x1 += PARA_MARK_WIDTH;
+                        x1 += para.mark_width();
                     }
                     if path == b.path && to >= l.stop && li + 1 < para.lines.len() && b.off > l.stop {
                         x1 = para.x_of(li, l.stop).unwrap_or(x1);

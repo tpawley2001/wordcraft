@@ -122,6 +122,7 @@ impl Session {
             painter: None,
             shape_painter: None,
             pending_text_move: None,
+            copied_format: None,
             status: String::new(),
             new_header_parts,
             hf_return,

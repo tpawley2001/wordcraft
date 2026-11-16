@@ -1,8 +1,8 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-11-15 · **Change:** trivial (P0607: Use smart cursoring: after scrolling, an arrow key moves the caret on the page in view; earlier: P0517: applying a paragraph style clears direct paragraph formatting and a direct bullet or number.)
-> **Last updated:** 2026-11-15 · **Change:** trivial (P0609: smart cut and paste fixes the spaces around a deleted, cut or pasted word, as in Word.)
-> **Last updated:** 2026-11-15 · **Change:** trivial (P0610: Advanced options adds Use the Insert key for paste (off by default); plain Insert uses `edit.paste` and takes priority over the overtype switch. Shift+Insert and Ctrl+Insert are unchanged. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged.)
+
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287; earlier: P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0517: applying a paragraph style clears direct paragraph formatting and a direct bullet or number.)
 
@@ -16,6 +16,16 @@ WordCraft, results read back paragraph by paragraph) and pinned by tests in
 `crates/engine/src/tests/typing.rs`. When typing behaviour changes, change it here and in the
 tests together. Line breaking and pagination are in [`layout-parity.md`](layout-parity.md); the
 overall picture is in [`target-app-parity.md`](target-app-parity.md).
+
+## Page Break (Ctrl+Enter / Cmd+Enter)
+
+At paragraph end, `text.pageBreak` and `insert.pageBreak` insert a page break and
+start a new empty paragraph, with the caret at its beginning on the next page.
+A selection ending at paragraph end is replaced first. In the middle of a paragraph,
+no paragraph is added; in a table cell, the caret stays in the cell's paragraph.
+Insertion and the paragraph split form one undo step. Repeated presses each start
+another page. Regressions: `tests/page_break_caret.rs`, `tests/typing.rs`, and the
+UI test `mod_enter_moves_the_caret_to_the_next_page`.
 
 ## Additional editing command: Delete Previous Sentence (#3693)
 
@@ -99,6 +109,7 @@ Bullets and Numbering decide whether to toggle off from the selected paragraphs'
 | Enter on an empty **nested** item | moves it up one level; only a top-level empty item leaves the list. The same when the list comes from the paragraph style (List Number 2 in a Word file, #2143) | `enter_on_an_empty_nested_item_moves_it_up_a_level_first`, `enter_on_an_empty_item_numbered_by_its_style_moves_it_up_a_level` |
 | `* ` Enter (nothing typed) | list cancelled, Normal paragraph | `enter_right_after_starting_a_list_cancels_it` |
 | Tab / Shift+Tab at the start of an item | demote / promote | `shift_tab_and_tab_change_list_levels` |
+| Change List Level, Tab or Shift+Tab on an item with a direct indent (ruler drag, pasted block, a Word file's `w:ind`) | the direct left, hanging and first-line indent is dropped and the item takes the new level's indents (#4287) | `changing_a_list_level_drops_a_direct_indent` |
 | Tab with a whole paragraph (or several paragraphs) selected | indents the paragraph(s) by one default tab stop; the text stays. A partial selection inside one paragraph is replaced by a tab character | `tab_with_a_whole_paragraph_selected_indents_it`, `tab_with_a_partial_selection_still_inserts_a_tab` |
 | Backspace at the start of an item | 1st: number removed, indent kept; 2nd: Normal paragraph — **not** joined to the one above | `backspace_at_the_start_of_an_item_removes_the_number_then_the_indent` |
 | Enter mid-item / at item start | splits the item / inserts an empty item above | `enter_in_the_middle_or_at_the_start_of_an_item` |
@@ -137,6 +148,7 @@ audit, which measured WordCraft's own history.
 |---|---|---|
 | Paste (⌘V) of plain text with several lines from another program, in the middle of a right-to-left paragraph | pasted as Keep Text Only pastes it: every line becomes a paragraph formatted like the paragraph it lands in (direction, style, alignment, indents, list), and so does the text after the caret. One ⌘Z takes the whole paste out ² | `plain_text_paste_gives_every_line_the_formatting_of_its_paragraph` |
 | … with empty lines, or a line break at the end | each empty line is an empty paragraph with that formatting too, in a list an empty item. The text takes the formatting before the caret (bold there makes it bold) ² | `plain_text_paste_keeps_empty_lines_as_paragraphs`, `plain_text_paste_keeps_an_empty_paragraph_in_a_list` |
+| Paste Formatting (Ctrl/⌘+Shift+V) | pastes the formatting picked up with Ctrl/⌘+Shift+C (or the Format Painter) onto the selection, again on every press until the next Ctrl/⌘+Shift+C or Format Painter pick replaces it; the target keeps its own hyperlink and tracked-change marks. With no formatting picked up it pastes the clipboard as Keep Text Only, as in Word for Windows, so the text takes the formatting where it lands. Ctrl/⌘+Shift+C does not arm the Format Painter brush. On the web the browser's paired Paste event after the key is dropped; with no formatting copied the text comes from that event, so a browser that sends none leaves no text paste there; with formatting copied the event is dropped only if it arrives within about a second of the key, a later one pastes its text too. On desktop the chord's V release (Shift may go up first) never pastes a second time | ui-egui `mod_shift_v_released_shift_first_pastes_once`, `ctrl_shift_c_and_v_copy_and_paste_formatting_not_text`, `ctrl_shift_v_without_copied_formatting_pastes_text_only`, `a_paste_event_after_mod_shift_v_pasted_formatting_is_ignored`; engine `a_caret_paste_formatting_keeps_the_targets_link_and_tracked_marks`, `a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks` |
 
 ² From Microsoft's description of the paste options: Word offers no options for text without
 formatting, and Keep Text Only gives text the style of the paragraph where it is pasted and the
@@ -169,6 +181,8 @@ Windows/Linux keys are given first, macOS second.
 
 | Keys | Word's result | Test |
 |---|---|---|
+| Enter (Return) on a selected picture or shape, inline or floating | nothing: the object stays, still selected, and no paragraph is added, however many times it is pressed (Word for Mac, observed 2026-10-24; #4126). On a selected text box, Enter puts the caret in its text | `enter_on_a_selected_picture_does_nothing` |
+| Shift+Enter (⇧Return), Insert › Page Break (⌘Return) on a selected picture or shape | the break goes in front of it (in front of a content control around it) and the object stays selected: each Shift+Enter moves an inline picture down a line (with a floating picture, the text after its anchor), and a page break moves it to the next page (Word for Mac, observed 2026-10-24; #4126). A column break does the same (not observed) | `a_break_on_a_selected_picture_goes_in_front_of_it`, `a_break_on_a_picture_in_a_picture_control_keeps_the_picture_selected` |
 | select text right to left (from its end), type | the new text takes the first selected character's formatting (font, size…), as with a selection made left to right; not the text's before it (#2879) | `typing_over_backward_selection_keeps_its_font` |
 | Down / Up (↓ / ↑) from a line beside a table | into the table's nearest row: the cell under the caret, or the nearest one when the caret is left or right of the cells' text (the start of the line above a table is left of the first cell's text); never past the table to the paragraph beyond it | `down_and_up_from_a_line_start_beside_a_table_go_into_it` |
 | Alt+Shift+Up / Down (⌃⇧↑ / ⌃⇧↓) | the paragraphs the selection touches swap with the paragraph above / below, keeping style and list membership; the selection moves with them; one undo step. A selection ending at the start of a paragraph doesn't take it along. Refused at the top or bottom of the story, next to a table and across a section break. In a table the rows the selection touches move instead, from any paragraph of a cell; at the table's first (last) row they leave it as a table of their own above (below) the paragraph next to it; refused with nothing or a table there, and across a vertical merge | `alt_shift_down_then_up_moves_a_paragraph_and_back_and_undoes`, `tests/table_keys.rs` |
@@ -183,6 +197,9 @@ Windows/Linux keys are given first, macOS second.
 | Shift+Backspace / Shift+Delete | Shift+Backspace erases like Backspace (#707). Shift+Delete cuts the selection to the clipboard and does nothing without one (Word for Windows, observed 2026-10-14). Windows delivers Shift+Delete as a Cut; macOS and Linux deliver the key, which did nothing (#1669) | `shift_delete_cuts_the_selection_and_shift_backspace_erases` |
 | Alt+numpad code (Windows and Linux; not macOS) | hold Alt, type a decimal code, release Alt: the character appears at the caret as typed text (one undo step). With a leading 0 the code is the ANSI code page — Windows-1252 by default (`0233` → é, `0128` → €); without one, 1–255 is the OEM code page — 437 by default and in US English (`233` → Θ, `1` → ☺, `7` → •), 850 for Western European locales and English outside the US (`155` → ø; `233` is Ú there, per the CP850 mapping file — é is `130` in both). On Windows the system locale picks both pages (`text.typeCode` `ansi`/`oem`): Central European 1250/852 (Polish `0185` and `165` → ą), Cyrillic 1251/866, Greek 1253/737, Turkish 1254/857, and for codes up to 255 the character Windows composes itself replaces ours (it knows every code page, double-byte ones too); Linux keeps 1252 and 437/850. Above 255, with or without the 0, the Unicode character with that decimal value (`8364` → €). Control characters, 0, unassigned bytes and values past Unicode type nothing; auto-repeat of a held digit adds nothing, and switching windows drops a half-typed code. Word counts only keypad digits; egui reports keypad and top-row digits alike, so top-row digits with Alt alone compose codes too. An Alt code never opens KeyTips. A text box (Find what, a dialog's field, the ribbon's boxes) takes the same codes: its character, not the digits (#4403) | `alt_numpad_codes_map_like_word_on_windows`, `alt_numpad_code_types_one_character`, ui-egui `alt_numpad_code_types_its_character_without_keytips`, `alt_code_types_its_character_in_a_text_box` |
 | AltGr (Right Alt on Polish, German, Czech… layouts) | AltGr+letter types the layout's character (AltGr+S → ś, AltGr+L → ł) and a bare AltGr tap does nothing; neither opens KeyTips. On Linux AltGr is the Right Alt key with Level 3 Shift, not Alt, so its modifiers event no longer reads as Alt let go (#2388); on Windows it is Ctrl+Alt. Right Alt on a layout without AltGr (US) is Alt and opens KeyTips like Left Alt | ui-egui `altgr_types_its_characters_without_keytips` |
+| Shift+End (⇧⌘→) on a paragraph's last line | the selection takes in the paragraph mark too: it ends at the start of the next paragraph, also from just before the mark. A second Shift+End leaves it there. Shift+Home then goes to that line's start, as from any forward selection that ends after a mark (Shift+Down from a line start, for one). On the other lines of a wrapped paragraph it stops at the line's end. In the last paragraph of the document or of a cell, and before a table, it still stops at the end of the text (Word selects the last mark or the cell there). Checked in Word for Windows (Microsoft 365), 2026-10-31, with and without smart paragraph selection | `shift_end_on_a_paragraphs_last_line_selects_its_mark` |
+| Home / End (⌘← / ⌘→) with a selection | the selection collapses: Home to the start of the line where it starts, End to the end of the line where it ends, whichever way it was made. An end after a paragraph mark counts as the end of the line before, so End after Shift+End stays on that line. Checked in Word for Windows (Microsoft 365), 2026-10-31 | `home_and_end_collapse_a_selection_as_in_word` |
+| Typing, Delete or Backspace over a selection that ends with a paragraph mark (it ends at the next paragraph's start) | typing keeps that mark: the text goes in before it and the next paragraph stays a paragraph of its own. Delete and Backspace keep it too when the selection starts after its paragraph's start, so Shift+End then Delete leaves the line's start in a paragraph of its own. Whole paragraphs selected from their start, and the mark alone, still go (the paragraphs join). Enter replaces the whole selection, mark included. With Track Changes on, only the text is marked deleted. Checked in Word for Windows (Microsoft 365), 2026-10-31, with its default options (Word joins on Delete with *smart cut and paste* off; WordCraft now exposes that option; mark preservation here follows the measured default behavior) | `typing_or_deleting_over_a_selection_that_ends_with_a_mark_keeps_the_paragraph` |
 | Shift+Right (⇧→) at the end of a cell's text | the whole cell is selected first (its end-of-cell mark); the next Shift+Right selects the next cell with it. In an empty cell the first press selects the cell | `shift_right_at_the_end_of_a_cell_selects_the_cell_first` |
 
 ## AutoCorrect and AutoFormat as you type
@@ -216,7 +233,12 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
 - Correct TWo INitial CApitals: a finished word of three or more letters with two capitals and
   the rest lowercase loses its second capital (`WOrd`→`Word`, `TEh`→`The`); not the exceptions
   (`IDs`, `CDs`, `PCs`, `TVs`, … plus the user's, `tools.autocorrect {"addInitialCapsException"}`)
-  (`two_initial_capitals_are_corrected`).
+  (`two_initial_capitals_are_corrected`). As in Word, only into a word that the spelling check of
+  the word's language accepts or the replacement list has (`TEh`→`Teh`→`The`): `DMs`, `MBps`,
+  `PDfs` and `HEllox` stay as typed, and a language without a dictionary fixes every word (#4248,
+  checked in Word for Windows, `two_initial_capitals_are_kept_unless_the_fixed_word_is_spelled_right`).
+  The language is the first letter's, not an opening quote's; an entry may include the quotes or
+  brackets (`(Wcraft)`).
 - Reversing an automatic capital makes an exception (Word's "Automatically add words to list",
   observed on the Mac, #1857): Undo of the sentence capital's own step adds the word before it
   to the First Letter list (`there.`; only words ending in a full stop, the one form seen in
@@ -613,6 +635,10 @@ address are checked (`address_after_a_wide_space_is_an_internet_token`, in craft
 - Moving paragraphs with Track Changes on isn't recorded as a tracked move; whole table rows
   don't move yet (a selection across cells is refused). Go Back's places aren't mapped through
   later edits (they are clamped to the document).
+- Delete or Backspace on a selection from the middle of one paragraph to the middle of the next
+  joins them. Word for Windows (2026-10-31) keeps them apart: `Uno| corto.` / `Due| corto.`
+  selected between the bars leaves `Uno` and ` corto.`. Typing over the same selection joins
+  them in both.
 - A no-break space typed after a word (`text.nbsp`, Mod+Shift+Space) does not finish the word for
   AutoCorrect: only a space, punctuation or Enter does, so `teh` stays `teh`. What Word does here
   has not been compared.
@@ -664,6 +690,10 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 ## Revision history
 
+> 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
+> 2026-11-16 · trivial · A list item that changes level (Change List Level, Tab, Shift+Tab) drops its direct indent and takes the new level's indents, as in Word (#4287).
+> 2026-11-16 · trivial · P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged.
+
 > 2026-11-15 · trivial · P0610: Advanced options adds Use the Insert key for paste (off by default); plain Insert uses `edit.paste` and takes priority over the overtype switch. Shift+Insert and Ctrl+Insert are unchanged. Readiness estimates unchanged.
 
 > 2026-11-14 · trivial · P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged.
@@ -672,8 +702,11 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829). |
+| 2026-11-15 | trivial | P0631: Shift+End selects an interior paragraph mark; typing and partial-paragraph deletion preserve it. Home/End collapse selections by line. Existing smart spacing and IME effects retained; readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0516: Ctrl+U, Ctrl+Shift+D and Ctrl+Shift+W toggle underline styles as in Word; All Caps/Small Caps, Strikethrough/Double strikethrough and Emboss/Engrave/Outline/Shadow switch each other off. |
 | 2026-11-14 | trivial | P0513: title and sentence case preserve words in capitals in selections containing lowercase letters and follow Word’s word and sentence boundaries. |
+| 2026-11-15 | trivial | Paste Formatting row: Ctrl/Cmd+Shift+V pastes the picked-up formatting, else text only; Ctrl/Cmd+Shift+C no longer arms the Format Painter (#1537, #4943); the chord's V release never pastes again (Shift up first); web text paste relies on the browser sending its paired Paste event, and the formatting paste drops that event only within about a second |
 | 2026-11-04 | trivial | Ctrl+K on a selection: a changed Text to display replaces the selected text before it is linked |
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
 | 2026-11-06 | trivial | AutoFormat Now (Ctrl+Alt+K): quotes, dashes and typed list labels in existing text, one undo step |
@@ -688,6 +721,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-06 | trivial | P0079: F2 / Shift+F2 relocate or copy selected rich text on Enter; Esc and edits cancel. |
 | 2026-11-01 | minor | English spelling by dialect from SCOWL 2026: typed British, Canadian and Australian text, modern words and ordinals pinned (#40, #520, #1281, #1045; CP2) |
 | 2026-10-31 | minor | #3693: Delete Previous Sentence command and keyboard dispatch, with sentence/paragraph/cell, selection, undo and tracking regressions. Additional WordCraft behavior; Word-parity estimates unchanged. |
+| 2026-10-31 | trivial | Shift+End on a paragraph's last line selects its mark, and Shift+Home after a selection that ends past a mark goes to that line's start. Home and End collapse a selection to the start of the line where it starts and the end of the line where it ends. Typing over a selection that ends with a mark keeps it, and so do Delete and Backspace when the selection starts inside a paragraph. Checked in Word for Windows. Known gap: Delete from mid-paragraph to mid-paragraph |
 | 2026-10-29 | trivial | Relative font-size commands preserve mixed sizes in the selection (#4903); existing button steps and one-point shortcuts are unchanged; readiness estimates unchanged |
 | 2026-10-28 | trivial | Highlighting at a caret leaves the word alone and sets the colour for what is typed next (#4086). |
 | 2026-10-28 | trivial | Arabic Backspace removes one combining mark and keeps its base letter (#4757); stored mark order, caret/forward-Delete and other-script behavior retained; original synthetic command/history/protection/save-reopen checks, no native Word comparison; readiness estimates unchanged |
