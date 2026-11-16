@@ -216,7 +216,7 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
             Some((_, last)) => last.clone(),
             None => app.session.sel_ends().focus.clone(),
         };
-        if let Some(pos) = layout.hit_with(page, x, y, story, app.canvas.straight_box)
+        if let Some((pos, upstream)) = layout.hit_with_affinity(page, x, y, story, app.canvas.straight_box)
             && pos != last
         {
             // Whole words and a whole paragraph's mark (File › Options › Advanced) were added
@@ -228,7 +228,7 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
                 app.session.sel = wordcraft_engine::Selection { anchor: press.clone(), focus: last };
             }
             let pj = serde_json::to_value(&pos).unwrap_or_default();
-            let _ = app.session.run("caret.set", &json!({"pos": pj, "extend": true}));
+            let _ = app.session.run("caret.set", &json!({"pos": pj, "extend": true, "upstream": upstream}));
             if let Some(press) = press {
                 let focus = app.session.sel.focus.clone();
                 // Not when the drag took whole table cells (the command widened it).
@@ -361,7 +361,7 @@ fn handle_primary_press(
         app.canvas.dragging = true;
         return true;
     }
-    let Some(pos) = layout.hit_with(page, x, y, story, app.canvas.straight_box) else { return true };
+    let Some((pos, upstream)) = layout.hit_with_affinity(page, x, y, story, app.canvas.straight_box) else { return true };
     // Ctrl/⌘+click follows a hyperlink. With File › Options › Advanced › Use Ctrl+Click to follow
     // hyperlink off, a plain click does instead, on release, so a drag from a link still selects.
     if app.ui.ctrl_click_follows_links {
@@ -398,7 +398,7 @@ fn handle_primary_press(
         app.canvas.dragging = true;
         return true;
     }
-    let _ = app.run("caret.set", json!({"pos": pj, "extend": mods.shift}));
+    let _ = app.run("caret.set", json!({"pos": pj, "extend": mods.shift, "upstream": upstream}));
     // Double-click selects a word, triple-click a paragraph, Ctrl/⌘+click a sentence; holding
     // the button and dragging then extends by whole units (Word, #549).
     let unit = match clicks {

@@ -2,6 +2,7 @@
 
 # WordCraft roadmap
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0654: the end of a line wrapped short by a long inline object (an equation or picture moved whole to the next line) is a caret stop of its own, as in Word: a click there, Right onto it or End shows the caret after the last character on that line, Left from the next line's start comes back to it, and Right again goes on to the next line's start; Home, End, Up, Down, Page Up/Down and drags keep the stop; bidirectional lines unchanged (from #3567).)
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0658: a fixed-size text box keeps a line while its text (ascent and descent, not the leading below) ends inside the box: the text may run into the bottom (far-side) margin and only the box's edge clips it, as in Word; objects, table cells and turned cells still stop at the margin (#5059). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged.)
@@ -1166,6 +1167,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0654: the end of a line wrapped short by a long inline object (an equation or picture moved whole to the next line) is a caret stop of its own, as in Word: a click there, Right onto it or End shows the caret after the last character on that line, Left from the next line's start comes back to it, and Right again goes on to the next line's start; Home, End, Up, Down, Page Up/Down and drags keep the stop; bidirectional lines unchanged (from #3567). |
 | 2026-11-16 | trivial | P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829). |
 | 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
 | 2026-11-16 | trivial | P0651: progress log: Find and Replace text boxes have a right-click Cut, Copy, Paste and Select All menu (#4404). Readiness estimates unchanged. |

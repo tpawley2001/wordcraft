@@ -1522,8 +1522,9 @@ fn handle_secondary_selection(app: &mut WordApp, resp: &egui::Response, rects: &
         let at = wordcraft_geom::Point::new(x, y);
         let on_cells =
             wordcraft_engine::cmd::table_mouse::cell_rects(layout, &app.session.doc, range).iter().any(|(pi, r)| *pi == page && r.contains(at));
-        if !on_cells && let Some(pos) = layout.hit_with(page, x, y, app.session.sel.focus.story, app.canvas.straight_box) {
+        if !on_cells && let Some((pos, upstream)) = layout.hit_with_affinity(page, x, y, app.session.sel.focus.story, app.canvas.straight_box) {
             app.session.sel = wordcraft_engine::Selection::caret(pos);
+            app.session.caret_upstream = upstream;
         }
     }
     // Right-click: move the caret there (unless inside the selection), then the context menu.
@@ -1552,10 +1553,11 @@ fn handle_secondary_selection(app: &mut WordApp, resp: &egui::Response, rects: &
         if crate::objects::select_at(app, layout, rects, geo.scale, p) {
             app.canvas.context_issue = None;
             app.canvas.context_synonyms = None;
-        } else if let Some(pos) = layout.hit_with(page, x, y, app.session.sel.focus.story, app.canvas.straight_box) {
+        } else if let Some((pos, upstream)) = layout.hit_with_affinity(page, x, y, app.session.sel.focus.story, app.canvas.straight_box) {
             let (a, b) = app.session.sel.ordered();
             if !(a <= pos && pos <= b) || app.session.sel.is_collapsed() {
                 app.session.sel = wordcraft_engine::Selection::caret(pos);
+                app.session.caret_upstream = upstream;
             }
             context_suggestions(app);
         }
@@ -1846,6 +1848,16 @@ fn live_selection_screen_rects(app: &mut WordApp, rects: &[Rect], scale: f32) ->
         .collect()
 }
 
+/// Where the text caret is drawn: a command preview's focus, or the live caret with its wrap
+/// affinity, so a collapsed caret at a short line's end (upstream) stays on that line.
+fn drawn_caret(app: &WordApp, layout: &DocLayout) -> Option<wordcraft_layout::hit::Caret> {
+    if let Some(sel) = preview_sel(app) {
+        return layout.caret_on(&sel.focus, app.session.page_hint);
+    }
+    let upstream = app.session.caret_upstream && app.session.sel.is_collapsed();
+    layout.caret_on_affinity(&app.session.sel.focus, app.session.page_hint, upstream)
+}
+
 /// Render the document canvas, pages, scroll bars, rulers, and interactive controls for the current frame.
 pub fn show(app: &mut WordApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
@@ -2077,7 +2089,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         }
         if !math_caret
             && !passive
-            && let Some(c) = layout.caret_on(&preview_sel(app).unwrap_or(&app.session.sel).focus, app.session.page_hint)
+            && let Some(c) = drawn_caret(app, &layout)
             && let Some(pr) = rects.get(c.page)
         {
             let scale = layout.pages.get(c.page).map_or(geo.scale, |page| page_screen_scale(*pr, page, geo.scale));

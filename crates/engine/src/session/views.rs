@@ -139,6 +139,7 @@ impl Session {
         self.pending = pending;
         self.goal_x = goal_x;
         self.page_hint = page_hint;
+        self.caret_upstream = false;
         self.column_mode = column_mode;
         self.math = math;
         // A picked Drawing Canvas member (#2637) is not part of a view's saved selection.
