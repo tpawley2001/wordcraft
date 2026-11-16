@@ -259,6 +259,7 @@ fn join_chain(chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
         mark: last.mark.clone(),
         objects,
         section: last.section.clone(),
+        para_id: None,
         rev: rev_of(1, chain.iter().map(|(_, p)| p.rev)),
     };
     (joined, sources)
