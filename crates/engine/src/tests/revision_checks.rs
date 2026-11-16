@@ -470,7 +470,6 @@ fn new_tracked_change_does_not_alias_separator_revision() {
     }
 }
 
-<<<<<<< ours
 /// Who changed what, in review.changes order: (kind, author, text).
 fn change_list(s: &mut Session) -> Vec<(String, String, String)> {
     let list = run(s, "review.changes", json!({}));
@@ -592,7 +591,6 @@ fn moving_another_authors_insertion_lists_the_move_source_by_its_mover() {
     assert!(has("moveFrom", "Bob"), "Bob's source, inside Alice's insertion, is listed: {list:?}");
     assert!(has("insert", "Alice"), "Alice's insertion is still listed: {list:?}");
     assert!(crate::cmd::review::move_changes(&s).iter().any(|(_, who, from)| who == "Bob" && *from), "a Moved from balloon for Bob");
-=======
 fn row_del(s: &Session) -> Vec<bool> {
     table(s).map(|t| t.rows.iter().map(|r| r.props.del.is_some()).collect()).unwrap_or_default()
 }
@@ -683,5 +681,4 @@ fn accepting_the_only_deleted_row_removes_its_table_and_keeps_a_valid_selection(
     run(&mut s, "review.accept", json!({}));
     assert!(table(&s).is_none());
     assert!(s.doc.para_at(&s.sel.focus).is_some());
->>>>>>> theirs
 }
