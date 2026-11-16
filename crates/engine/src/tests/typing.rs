@@ -4797,3 +4797,31 @@ fn another_numbering_preset_never_switches_a_list_off_at_any_level() {
         }
     }
 }
+
+/// Up from past the end of a line shortened by an inline object that wrapped to the next line
+/// lands on that short line's end (its own caret stop, upstream), not on the next line's start.
+#[test]
+fn up_onto_a_line_shortened_by_a_wrapped_object_lands_at_its_end() {
+    let text = "This is an inline formula,";
+    let at = text.len();
+    let mut s = typed(text);
+    let pic = wordcraft_doc::para::InlineObject::Image {
+        media: "picture".into(),
+        w: 400.0,
+        h: 20.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        ole: None,
+        fx: Default::default(),
+    };
+    s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().insert_object(at, pic, &Default::default()).unwrap();
+    s.touch();
+    let len = s.doc.para_at(&Pos::body(0, 0)).unwrap().len();
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, len)}));
+    run(&mut s, "caret.up", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream, "the caret is at the short line's end");
+    run(&mut s, "caret.down", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, len));
+}

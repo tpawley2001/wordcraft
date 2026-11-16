@@ -248,6 +248,7 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
 
+> 2026-11-16 · trivial · P0654: the end of a line wrapped short by a long inline object is a caret stop of its own, as in Word: Right from the last character or End shows the caret after it on that line, Right again goes to the next line's start and Left comes back; Home/End, Up/Down, clicks and drags keep the stop, and Up/Down reach a wrapped line's end only from at or past where it is drawn; bidirectional lines unchanged (from #3567). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.
 

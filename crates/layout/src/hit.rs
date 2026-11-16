@@ -869,8 +869,7 @@ impl DocLayout {
             None => in_row(&cands, gx, dir),
         };
         if let Some(l) = target {
-            let off = l.para.off_at_x(l.li, gx - l.x);
-            let up = l.para.lines.get(l.li).is_some_and(|ln| ln.end == crate::LineEnd::Wrap && ln.stop == off);
+            let (off, up) = vertical_off(l, gx);
             return Some((Pos { story: l.story, path: l.path.clone(), off }, gx, up));
         }
         // Next/previous page.
@@ -878,8 +877,7 @@ impl DocLayout {
         let lines = self.navigation_lines(np, pos.story);
         let candidates: Vec<&LineHit> = lines.iter().collect();
         let l = in_row(&candidates, gx, dir)?;
-        let off = l.para.off_at_x(l.li, gx - l.x);
-        let up = l.para.lines.get(l.li).is_some_and(|ln| ln.end == crate::LineEnd::Wrap && ln.stop == off);
+        let (off, up) = vertical_off(l, gx);
         Some((Pos { story: l.story, path: l.path.clone(), off }, gx, up))
     }
 
@@ -1222,6 +1220,25 @@ impl DocLayout {
             }
             _ => None,
         })
+    }
+}
+
+/// Where Up/Down with goal x `gx` (page x) lands on line `l`, and whether that is the line's
+/// wrap end (upstream). The wrap end, after the line's last character and any space hung past
+/// the margin, is only reached from at or past where it is drawn: short of it the caret stays
+/// on the line's text, so a move from the end of a full line above lands before the hung space
+/// rather than on the stop that is also the next line's start.
+fn vertical_off(l: &LineHit, gx: f32) -> (usize, bool) {
+    let off = l.para.off_at_x(l.li, gx - l.x);
+    let Some(ln) = l.para.lines.get(l.li) else { return (off, false) };
+    if ln.end != crate::LineEnd::Wrap || ln.stop != off {
+        return (off, false);
+    }
+    // The line's last cluster is the hung space, and the goal is short of the end drawn after it.
+    let hung = ln.c1.checked_sub(1).filter(|k| *k >= ln.c0).and_then(|k| l.para.clusters.get(k)).filter(|c| c.kind == crate::para::ClKind::Space);
+    match hung {
+        Some(sp) if ln.vis.is_empty() && l.para.x_of(l.li, off).is_some_and(|ex| gx - l.x < ex) => (sp.start, false),
+        _ => (off, true),
     }
 }
 
