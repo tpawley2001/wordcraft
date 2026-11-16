@@ -215,6 +215,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: Track Changes: a paragraph break pasted over tracked text keeps its own insertion, so Accept All gives the pasted paragraphs and Reject All the original ones, also after DOCX save and reopen (#4530). Readiness estimates unchanged.
 - 2026-11-16: P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0662: Up and Down in a table broken across pages keep the caret in its column: on the next page it lands in the continued row, not a repeated header row, and a cell split by the break goes on to its continuation lines; Shift+Down extends the selection the same way (#3591, from #3996). Readiness estimates unchanged.
 - 2026-11-16: P0661: Up/Down with a selection leave it from its start (Up) or end (Down), as in Word; Shift+Tab in a table selects the previous cell's content like Tab (from #1771). Readiness estimates unchanged.

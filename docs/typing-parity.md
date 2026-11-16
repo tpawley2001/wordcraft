@@ -1,6 +1,6 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0662: Up and Down in a table broken across pages keep the caret in its column and skip a repeated header row, #3591, from #3996; earlier: P0661: Up/Down leave a selection from its start or end, and Tab / Shift+Tab select the content of the cell they move to, as in Word (#1771); earlier: P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged)
+> **Last updated:** 2026-11-16 · **Change:** trivial (a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287; earlier: P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287; earlier: P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged)
 
@@ -693,6 +693,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 ## Revision history
 
+> 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 > 2026-11-16 · trivial · A list item that changes level (Change List Level, Tab, Shift+Tab) drops its direct indent and takes the new level's indents, as in Word (#4287).
 > 2026-11-16 · trivial · P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged.
