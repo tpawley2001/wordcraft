@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
@@ -216,6 +218,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+
+- 2026-11-16: P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.
 
 - 2026-11-16: P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
@@ -1149,6 +1153,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-11-15: P0615: print jobs scale A4 pages onto Letter printer paper and Letter pages onto A4 by default, preserving orientation; explicit paper scaling wins and other sizes stay unchanged. Readiness estimates unchanged.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 

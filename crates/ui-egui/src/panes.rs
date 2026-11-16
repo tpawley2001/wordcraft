@@ -26,6 +26,8 @@ mod selection;
 mod side;
 mod state;
 
+pub(crate) use state::lenient_width;
+
 #[cfg(test)]
 pub(crate) use comments::comment_draft;
 use comments::comments;
