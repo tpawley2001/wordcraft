@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
+
 # WordCraft roadmap
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.)
@@ -213,8 +215,9 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
-- 2026-11-16: P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
+- 2026-11-16: P0655: Dialogs, including Save Changes, open on the visible part of the document window; a window too far off screen moves just enough to show the dialog (#5141). Existing window-size limits are retained. Readiness unchanged.
 
+- 2026-11-16: P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 - 2026-11-16: P0651: Find and Replace: a right-click in Find what, Replace with or Go To's number box opens Cut, Copy, Paste and Select All. A right-click in the selection keeps it for Cut and Copy, one elsewhere moves the caret there, and Paste reads the system clipboard into the box, not the document (#4404). Readiness estimates unchanged.
 - 2026-11-16: P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged.
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
@@ -1146,6 +1149,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
 | 2026-11-16 | trivial | P0651: progress log: Find and Replace text boxes have a right-click Cut, Copy, Paste and Select All menu (#4404). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0642: Showing the Layout or Table Layout tab no longer edits the document: the Layout › Paragraph indent and spacing fields and the Table Layout Cell Size fields show a value outside their range as it is instead of clamping and applying it, as in Word (#3943, from #4337). Typed and dragged values stay range-limited. Readiness estimates unchanged. |

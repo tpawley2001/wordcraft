@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
+
 # UI parity with Microsoft Word
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0649: a selected floating line shows and takes handles at its ends only and its body moves it, so a level line stays level, as in Word, #4393)
@@ -136,6 +138,8 @@ Document title opens Rename Document; the account badge opens Options › Genera
 > **Header/footer preset update:** 2026-10-15 · Three columns creates a one-row, three-cell borderless table (#2197). The active header/footer story has screen-only cell guides while editing, even with View Gridlines off. Closing the story removes automatic guides; explicit View Gridlines still outlines every table. No document border is changed by showing these guides. Readiness estimates unchanged.
 
 Save Changes exposes the document-specific question as an alert-dialog name and the loss warning plus any failed-save explanation as its description (#1015). Full-app AccessKit coverage checks the focused choice's dialog ancestry, all three choices and cancellation. This is accessibility-tree evidence; native Windows screen-reader and spoken VoiceOver verification remain pending. Visual layout, wording and save policy are unchanged.
+
+Dialogs open on screen (#4842). A dialog (the Save Changes prompt on close among them) is drawn inside its window, centred. When that centre is off screen because the window is partly past a monitor's edge, the dialog is centred on the part of the window the monitor shows; a window with too little of itself on screen to hold the dialog moves back just far enough, once, as the dialog opens. Word's message boxes are their own windows and stay on the monitor; this gets the same result inside one window. Windows on screen, on any monitor, are unchanged. The desktop app reads the monitors from winit; Wayland and the web report no window position, so nothing changes there. Headless tests cover the placement (monitors left of and above the primary one, windows entirely off screen, insane geometry) and the close prompt; native Windows and Linux X11 checks remain pending.
 
 The Language dialog reads effective character formatting, including document defaults, paragraph styles and character styles. Accepting it unchanged keeps inherited language and no-proof choices (#2717); explicit direct formatting still takes precedence. Other proofing and Windows-specific reports remain separate.
 
@@ -311,6 +315,7 @@ Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Ho
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
 | 2026-11-16 | trivial | P0651: Find and Replace: a right-click in Find what, Replace with or Go To's number box opens Cut, Copy, Paste and Select All; a right-click in the selection keeps it, one elsewhere moves the caret there, and Paste reads the system clipboard into the box, not the document (#4404). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged. |
