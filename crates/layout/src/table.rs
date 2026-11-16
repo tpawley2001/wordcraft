@@ -132,11 +132,19 @@ fn default_margins(t: &Table, style: Option<&TableStyleProps>) -> [f32; 4] {
     t.props.cell_margins.or(style.and_then(|s| s.parts.cell_margins)).unwrap_or(DEFAULT_MARGINS)
 }
 
+/// The default margins for the cells of `row`: each side its exceptions set
+/// (`w:tblPrEx/w:tblCellMar`, an explicit 0 included), else the table's `defaults`.
 fn row_margins(row: &wordcraft_doc::Row, defaults: [f32; 4]) -> [f32; 4] {
     let Some(props) = row.props.exceptions.as_ref() else { return defaults };
-    props
-        .cell_margins
-        .unwrap_or_else(|| props.partial_cell_margins.map_or(defaults, |sides| std::array::from_fn(|i| sides[i].unwrap_or(defaults[i]))))
+    let sides: [Option<f32>; 4] = match (props.cell_margins, props.partial_cell_margins) {
+        (Some(m), _) => {
+            let set = props.cell_margin_sides.unwrap_or([true; 4]);
+            std::array::from_fn(|i| set.get(i).copied().unwrap_or(true).then(|| m.get(i).copied().unwrap_or(0.0)))
+        }
+        (None, Some(sides)) => sides,
+        (None, None) => return defaults,
+    };
+    std::array::from_fn(|i| sides.get(i).copied().flatten().unwrap_or(defaults.get(i).copied().unwrap_or(0.0)))
 }
 
 /// The margins (top, left, bottom, right; points) of cell `cell` of row `row`: its own, else the
@@ -337,9 +345,8 @@ pub(crate) fn first_cell_left_margin(ctx: &Ctx, t: &Table) -> f32 {
 }
 
 fn first_cell_left_margin_in(t: &Table, def: [f32; 4]) -> f32 {
-    let Some(row) = t.rows.first() else { return def[1] };
-    let def = row_margins(row, def);
-    row.cells.first().map_or(def, |cell| cell.props.resolved_margins(def))[1]
+    // The outdent uses the table's default left margin: a row exception does not move the table.
+    t.rows.first().and_then(|r| r.cells.first()).map_or(def, |cell| cell.props.resolved_margins(def))[1]
 }
 
 /// What a table style gives the cells in one set of parts: shading, vertical alignment and each

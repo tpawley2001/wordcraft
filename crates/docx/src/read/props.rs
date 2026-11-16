@@ -627,12 +627,15 @@ fn margin_sides(e: &El) -> [Option<f32>; 4] {
 }
 
 impl PropCtx {
+    /// A row's table property exceptions (`w:tblPrEx`, §17.4.61). Cell margins that set only
+    /// some sides keep which ones (`partial_cell_margins`): the others are the table's.
     pub fn row_tblpr(&self, e: &El) -> TableProps {
         let mut props = self.tblpr(e);
         if let Some(margins) = e.child("w:tblCellMar") {
             let sides = margin_sides(margins);
             if sides.iter().any(Option::is_none) {
                 props.cell_margins = None;
+                props.cell_margin_sides = None;
                 props.partial_cell_margins = Some(sides);
             }
         }

@@ -577,15 +577,7 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-<<<<<<< ours
     table_margins(w, t);
-=======
-    if let Some(m) = &t.cell_margins {
-        margins(w, "w:tblCellMar", m);
-    } else if let Some(m) = &t.partial_cell_margins {
-        margin_sides(w, "w:tblCellMar", m);
-    }
->>>>>>> theirs
     let look = look_attrs(&t.look);
     let refs: Vec<(&str, &str)> = look.iter().map(|(k, v)| (*k, v.as_str())).collect();
     w.empty("w:tblLook", &refs);
@@ -637,6 +629,8 @@ fn table_margins(w: &mut W, t: &TableProps) {
             }
             None => margins(w, "w:tblCellMar", m),
         }
+    } else if let Some(sides) = &t.partial_cell_margins {
+        margin_sides(w, "w:tblCellMar", sides);
     }
 }
 
@@ -664,18 +658,11 @@ fn tblprex(w: &mut W, t: &TableProps) {
     if t.fixed {
         w.empty("w:tblLayout", &[("w:type", "fixed")]);
     }
-<<<<<<< ours
     table_margins(w, t);
     if t.look_set {
         let look = look_attrs(&t.look);
         let refs: Vec<(&str, &str)> = look.iter().map(|(k, v)| (*k, v.as_str())).collect();
         w.empty("w:tblLook", &refs);
-=======
-    if let Some(m) = &t.cell_margins {
-        margins(w, "w:tblCellMar", m);
-    } else if let Some(m) = &t.partial_cell_margins {
-        margin_sides(w, "w:tblCellMar", m);
->>>>>>> theirs
     }
     w.close("w:tblPrEx");
 }
