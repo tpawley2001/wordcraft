@@ -1018,7 +1018,6 @@ fn dragging_a_large_picture_renders_a_preview_within_the_gpu_texture_limit() {
     assert!(width <= max_side && height <= max_side, "preview is {width}×{height}, texture limit is {max_side}");
 }
 
-<<<<<<< ours
 /// #6027: a click, or a double-click, in the text of a text box inside a group puts the caret
 /// there, and typing edits that text; the group stays. Before, the click selected the whole
 /// group and typing replaced it.
@@ -1119,7 +1118,6 @@ fn clicking_and_dragging_inside_a_canvas_works_on_its_members() {
     a.run("select.objects", json!({"index": 0})).unwrap();
     a.run("canvas.member", json!({"index": 1, "x": 200, "y": 100, "width": 150, "height": 80})).unwrap();
     let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
-=======
 /// #4195: a selected floating picture shows its anchor beside its paragraph's first line, also
 /// when its character is further down; dragged with its top edge into a later paragraph, the
 /// anchor moves there, and the drop anchors it there. An In Line with Text picture has none.
@@ -1200,7 +1198,6 @@ fn the_anchor_mark_on_a_page_a_paragraph_continues_onto_is_beside_its_top_line()
     a.run("arrange.bounds", json!({"page": 0, "x": 100, "y": 250, "width": 100, "height": 50})).unwrap();
     assert!(a.session.layout().pages.len() > 2, "a page the paragraph only continues onto");
     let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 1800.0)).with_step_dt(0.25).build_ui_state(
->>>>>>> theirs
         |ui, app: &mut WordApp| {
             let ctx = ui.ctx().clone();
             app.logic(&ctx);
@@ -1208,7 +1205,6 @@ fn the_anchor_mark_on_a_page_a_paragraph_continues_onto_is_beside_its_top_line()
         },
         a,
     );
-<<<<<<< ours
     for _ in 0..6 {
         h.step();
     }
@@ -1343,7 +1339,6 @@ fn a_turned_text_box_being_edited_has_its_handles_on_the_straight_frame() {
     let mut d = Drag::new(Grab::Rotate, 0, o.rect, o.spin.deg, f.center_top()).with_base(straight_turn(&app, &o));
     d.turn_to(egui::pos2(f.center().x + 300.0, f.center().y), &pages, 1.0, false);
     assert_eq!((d.deg, d.real_deg()), (90.0, 120.0));
-=======
     steps(&mut h, 6);
     let (pos, _) = selected(h.state()).expect("the shape is selected");
     let layout = h.state_mut().session.layout();
@@ -1364,5 +1359,4 @@ fn a_turned_text_box_being_edited_has_its_handles_on_the_straight_frame() {
     assert_eq!(anchor_mark(h.state(), &layout), Some((Pos::body(0, top), 1)));
     let (at, _) = h.state().canvas.obj_drag.as_ref().and_then(|d| d.anchor_at.clone()).expect("dragging");
     assert!(at.off > top, "the drop anchors it at the line by the shape, further down");
->>>>>>> theirs
 }
