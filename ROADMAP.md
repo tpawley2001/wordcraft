@@ -211,9 +211,10 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0651: Find and Replace: a right-click in Find what, Replace with or Go To's number box opens Cut, Copy, Paste and Select All. A right-click in the selection keeps it for Cut and Copy, one elsewhere moves the caret there, and Paste reads the system clipboard into the box, not the document (#4404). Readiness estimates unchanged.
+
 - 2026-11-16: P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged.
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
-
 - 2026-11-16: P0639: Save As starts in the folder of the open file, as in Word (#4143, from #4209); a document never saved keeps the default folder, and a relatively opened file starts in the working folder. Export and Print to PDF unchanged. Readiness estimates unchanged.
 - 2026-11-15: P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged.
 - 2026-11-16: Track Changes: a deletion by one author inside another author's insertion or move destination is listed in `review.changes` as its own change, right after the insertion, so the Reviewing Pane and Next/Previous Change reach it (#5228). Accept on it removes the text; Reject brings the text back as the first author's insertion. Readiness estimates unchanged.
@@ -1140,6 +1141,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0651: progress log: Find and Replace text boxes have a right-click Cut, Copy, Paste and Select All menu (#4404). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0642: Showing the Layout or Table Layout tab no longer edits the document: the Layout › Paragraph indent and spacing fields and the Table Layout Cell Size fields show a value outside their range as it is instead of clamping and applying it, as in Word (#3943, from #4337). Typed and dragged values stay range-limited. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged. |
