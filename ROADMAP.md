@@ -1,4 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0678: ideographic-space editing outlines, #5153); earlier: trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
+
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
 
 # WordCraft roadmap
 
@@ -215,8 +217,9 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
-- 2026-11-16: P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153).
+- 2026-11-16: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.
 
+- 2026-11-16: P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153).
 - 2026-11-16: P0669: a click on a list number or bullet picks its level (the caret goes into the item and every number at the level is washed); dragging the number left or right, or the ruler's indent markers while the level is picked, moves the whole level in the list definition (`list.indents`), clearing the items' own indents, in one undo step (#4282, from #4408). Plain ruler drags still change the caret's paragraph. Readiness estimates unchanged.
 - 2026-11-16: P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 - 2026-11-16: P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged.
@@ -1174,6 +1177,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153). |
 | 2026-11-16 | trivial | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829). |

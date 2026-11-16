@@ -1,4 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0678: ideographic-space editing outlines, #5153); earlier: trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
+
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
 
 # UI parity with Microsoft Word
 
@@ -322,6 +324,7 @@ Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Ho
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153). |
 | 2026-11-16 | trivial | P0657: Convert Text to Table refuses a selection holding a section break, or one that would split a content control between cells, before any change (document, selection and Undo/Redo kept; #5548, #5585); a selection ending at a paragraph's start leaves that paragraph out. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
