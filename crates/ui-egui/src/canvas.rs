@@ -1819,6 +1819,16 @@ fn live_selection_screen_rects(app: &mut WordApp, rects: &[Rect], scale: f32) ->
         .collect()
 }
 
+/// Where the text caret is drawn: a command preview's focus, or the live caret with its wrap
+/// affinity, so a collapsed caret at a short line's end (upstream) stays on that line.
+fn drawn_caret(app: &WordApp, layout: &DocLayout) -> Option<wordcraft_layout::hit::Caret> {
+    if let Some(sel) = preview_sel(app) {
+        return layout.caret_on(&sel.focus, app.session.page_hint);
+    }
+    let upstream = app.session.caret_upstream && app.session.sel.is_collapsed();
+    layout.caret_on_affinity(&app.session.sel.focus, app.session.page_hint, upstream)
+}
+
 /// Render the document canvas, pages, scroll bars, rulers, and interactive controls for the current frame.
 pub fn show(app: &mut WordApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
@@ -2048,14 +2058,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         }
         if !math_caret
             && !passive
-            && let Some(c) = match preview_sel(app) {
-                Some(sel) => layout.caret_on(&sel.focus, app.session.page_hint),
-                None => layout.caret_on_affinity(
-                    &app.session.sel.focus,
-                    app.session.page_hint,
-                    app.session.caret_upstream && app.session.sel.is_collapsed(),
-                ),
-            }
+            && let Some(c) = drawn_caret(app, &layout)
             && let Some(pr) = rects.get(c.page)
         {
             let scale = layout.pages.get(c.page).map_or(geo.scale, |page| page_screen_scale(*pr, page, geo.scale));
