@@ -307,19 +307,13 @@ pub(crate) fn headers_footers_refer_to_pages(doc: &Document) -> bool {
     })
 }
 
-<<<<<<< ours
-/// Where each bookmark in the body starts: the number and number format of the page it is placed
-/// on (with two of the same name, the first in the document).
+/// Where each bookmark in the body and its text boxes starts: the number and number format of the
+/// page it is placed on (with two of the same name, the first in the document).
 pub(crate) fn bookmark_pages(
     doc: &Document,
     pages: &[Page],
     sections: &[(usize, &SectionProps)],
 ) -> (fields::BookmarkPages, HashMap<String, String>) {
-=======
-/// Where each bookmark in the body and its text boxes starts: the number and number format of the
-/// page it is placed on (with two of the same name, the first in the document).
-pub(crate) fn bookmark_pages(doc: &Document, pages: &[Page], sections: &[(usize, &SectionProps)]) -> fields::BookmarkPages {
->>>>>>> theirs
     // Each paragraph's bookmarks: name, offset, and its line in the paragraph layout last looked
     // up (the pieces of a paragraph usually share one).
     let mut wanted: HashMap<(StoryRef, Path), Vec<(String, usize, Option<(usize, usize)>)>> = HashMap::new();

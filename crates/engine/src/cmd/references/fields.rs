@@ -159,14 +159,6 @@ pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-<<<<<<< ours
-/// Renumber the body's LISTNUM fields and SEQ fields in document order. SEQ honours
-/// `\* format`, `\s level` (restart after each heading of that level), `\r n` (reset to n),
-/// `\c` (repeat) and `\h` (hide). LISTNUM uses shared level counters and `\l` / `\s`. Also
-/// fill body STYLEREF fields ([`wordcraft_layout::styleref`]): chapter numbers (`STYLEREF n \s`,
-/// the last level-n heading's number, or its count when the heading isn't numbered) and the
-/// text or number of the nearest paragraph of a style.
-=======
 /// The caption of the floating picture or shape `pic`, as Word makes it: in a text box with no
 /// fill, outline or margins that fits its text, as wide as the picture and right under it (over
 /// it with `above`), wrapped like it and anchored in its paragraph.
@@ -221,12 +213,12 @@ fn floating_caption(s: &mut Session, pic: &ObjectHit, float: &Float, para: Parag
     sel_result(s)
 }
 
-/// Renumber the body's SEQ fields in document order, honouring `\* format`, `\s level` (restart
-/// after each heading of that level), `\r n` (reset to n), `\c` (repeat) and `\h` (hide), and
+/// Renumber the body's LISTNUM fields and SEQ fields in document order. SEQ honours
+/// `\* format`, `\s level` (restart after each heading of that level), `\r n` (reset to n),
+/// `\c` (repeat) and `\h` (hide). LISTNUM uses shared level counters and `\l` / `\s`. Also
 /// fill the STYLEREF fields of the body and its text boxes ([`wordcraft_layout::styleref`]):
 /// chapter numbers (`STYLEREF n \s`, the last level-n heading's number, or its count when the
 /// heading isn't numbered) and the text or number of the nearest paragraph of a style.
->>>>>>> theirs
 pub fn update_seq(s: &mut Session) -> Result<(), CmdError> {
     // Numbers first: a STYLEREF to a heading that holds a SEQ field shows its new number.
     let numbers = seq_results(&s.doc);
@@ -535,13 +527,8 @@ fn styleref_results(doc: &wordcraft_doc::Document) -> Vec<FieldResult> {
                 continue;
             }
             let ix = styles.get_or_insert_with(|| wordcraft_layout::styleref::StyleIndex::build(doc));
-<<<<<<< ours
-            if let Some(i) = ix.index_of(&path) {
-                out.push((StoryRef::Body, path.clone(), k, ix.eval(instr, wordcraft_layout::styleref::At::Body(i))));
-=======
             if let Some(i) = ix.index_of(&body) {
-                out.push((story, path.clone(), k, text_result(instr, ix.eval(instr, wordcraft_layout::styleref::At::Body(i)))));
->>>>>>> theirs
+                out.push((story, path.clone(), k, ix.eval(instr, wordcraft_layout::styleref::At::Body(i))));
             }
         }
     }

@@ -38,7 +38,7 @@ pub(crate) use properties::bookmark_text_at;
 pub use properties::{NO_DOC_PROPERTY_NAME, UNKNOWN_DOC_PROPERTY, bookmark_text, date_picture};
 #[cfg(test)]
 use toc::cached_toc_tabs;
-pub(crate) use toc::{bookmark_heading, headings, toc_bookmark};
+pub(crate) use toc::{bookmark_para, headings, toc_bookmark};
 pub use toc::{caret_in_toc, leader, level_range, toc_blocks, toc_instr, update_toc, update_toc_pages};
 use toc::{insert_toc, remove_toc, toc_range};
 

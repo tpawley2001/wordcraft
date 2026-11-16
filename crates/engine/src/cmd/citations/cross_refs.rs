@@ -13,9 +13,10 @@ fn note_kind(to: &str) -> Option<NoteKind> {
     }
 }
 
-/// "above" when `pos` is before the selection, else "below" (Word's `\p` result).
+/// "above" when `pos` reads before the selection ([`reads_before`]), else "below" (Word's `\p`
+/// result).
 fn above_below(s: &Session, pos: &Pos) -> String {
-    if *pos < s.sel.focus { "above".into() } else { "below".into() }
+    if reads_before(&s.doc, pos, &s.sel.focus) { "above".into() } else { "below".into() }
 }
 
 /// The field instruction: `<name> <bookmark>` with its switches, and `\h` unless Insert as
@@ -60,17 +61,7 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
         // shows it.
         "page" => page_label(s, &Pos { off: leading_breaks(&s.doc, &pos), ..pos.clone() }),
         "number" => text.split(':').next().unwrap_or(&text).trim().to_string(),
-<<<<<<< ours
         "aboveBelow" => above_below(s, &pos),
-=======
-        "aboveBelow" => {
-            if reads_before(&s.doc, &pos, &s.sel.focus) {
-                "above".into()
-            } else {
-                "below".into()
-            }
-        }
->>>>>>> theirs
         _ if to == "bookmark" => crate::cmd::references::bookmark_text(&s.doc, &text).unwrap_or_default(),
         _ => text.clone(),
     };
