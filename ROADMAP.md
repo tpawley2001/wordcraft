@@ -208,6 +208,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0659: Text is shaped in its run's language (`w:lang`), so fonts draw their forms for it (OpenType `locl`), as in Word: Serbian and Macedonian italic б, г, д, п, т in Source Serif 4 (#5068, from storytold/wordcraft#5076). Complex-script text keeps the default forms. Readiness estimates unchanged.
+
 - 2026-11-15: P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged.
 
 - 2026-11-15: P0621: Chart Design adds Switch Row/Column for editable charts, exchanging series and categories with gaps preserved in one undo step; scatter charts and more than 255 categories are refused. Readiness estimates unchanged.

@@ -188,7 +188,6 @@ fn direction_runs(text: &str) -> Vec<(std::ops::Range<usize>, bool)> {
 /// order: right-to-left runs are shaped right to left, then their clusters put back in text
 /// order (each cluster's glyphs keep the shaper's order); line layout reorders them visually.
 pub fn shape(face: &FontFace, text: &str, features: &[Feature], map: impl Fn(char) -> char) -> Vec<ShapedGlyph> {
-<<<<<<< ours
     shape_in(face, text, features, map, ShapeContext::default())
 }
 
@@ -210,10 +209,7 @@ impl<'a> ShapeContext<'a> {
 
 /// [`shape`] of a piece of longer text (see [`ShapeContext`]).
 pub fn shape_in(face: &FontFace, text: &str, features: &[Feature], map: impl Fn(char) -> char, around: ShapeContext<'_>) -> Vec<ShapedGlyph> {
-    if !text.chars().any(is_rtl) {
-        return shape_dir(face, text, features, &map, false, around);
-=======
-    shape_lang(face, text, features, map, None)
+    shape_in_lang(face, text, features, map, around, None)
 }
 
 /// [`shape`] for text in the language `lang`, a BCP 47 tag such as `sr-Cyrl-RS` (a run's
@@ -221,19 +217,26 @@ pub fn shape_in(face: &FontFace, text: &str, features: &[Feature], map: impl Fn(
 /// Serbian and Macedonian italic б, г, д, п, т instead of the Russian ones (#5068). `None` or an
 /// empty tag shapes with the font's default forms, as [`shape`] does.
 pub fn shape_lang(face: &FontFace, text: &str, features: &[Feature], map: impl Fn(char) -> char, lang: Option<&str>) -> Vec<ShapedGlyph> {
+    shape_in_lang(face, text, features, map, ShapeContext::default(), lang)
+}
+
+/// [`shape_lang`] of a piece of longer text (see [`ShapeContext`]).
+pub fn shape_in_lang(
+    face: &FontFace,
+    text: &str,
+    features: &[Feature],
+    map: impl Fn(char) -> char,
+    around: ShapeContext<'_>,
+    lang: Option<&str>,
+) -> Vec<ShapedGlyph> {
     let lang = language(lang);
     if !text.chars().any(is_rtl) {
-        return shape_dir(face, text, features, &map, false, lang.as_ref());
->>>>>>> theirs
+        return shape_dir(face, text, features, &map, false, around, lang.as_ref());
     }
     let mut out = Vec::with_capacity(text.len());
     for (r, rtl) in direction_runs(text) {
         let Some(sub) = text.get(r.clone()) else { continue };
-<<<<<<< ours
-        let mut g = shape_run_in(face, sub, features, &map, rtl, around.at_edges_of(text, &r));
-=======
-        let mut g = run_glyphs(face, sub, features, &map, rtl, lang.as_ref());
->>>>>>> theirs
+        let mut g = run_glyphs(face, sub, features, &map, rtl, around.at_edges_of(text, &r), lang.as_ref());
         for x in &mut g {
             x.cluster += r.start;
         }
@@ -247,50 +250,62 @@ pub fn shape_lang(face: &FontFace, text: &str, features: &[Feature], map: impl F
 /// mark positioning. Glyphs come back in logical order like [`shape`]: clusters in text order,
 /// each cluster's glyphs in the shaper's (visual) order.
 pub fn shape_run(face: &FontFace, text: &str, features: &[Feature], map: impl Fn(char) -> char, rtl: bool) -> Vec<ShapedGlyph> {
-<<<<<<< ours
     shape_run_in(face, text, features, map, rtl, ShapeContext::default())
 }
 
 /// [`shape_run`] of a piece of longer text (see [`ShapeContext`]).
 pub fn shape_run_in(
-=======
-    shape_run_lang(face, text, features, map, rtl, None)
-}
-
-/// [`shape_run`] for text in the language `lang` (see [`shape_lang`]).
-pub fn shape_run_lang(
->>>>>>> theirs
     face: &FontFace,
     text: &str,
     features: &[Feature],
     map: impl Fn(char) -> char,
     rtl: bool,
-<<<<<<< ours
     around: ShapeContext<'_>,
 ) -> Vec<ShapedGlyph> {
-    let g = shape_dir(face, text, features, &map, rtl, around);
-=======
-    lang: Option<&str>,
-) -> Vec<ShapedGlyph> {
-    run_glyphs(face, text, features, &map, rtl, language(lang).as_ref())
+    run_glyphs(face, text, features, &map, rtl, around, None)
 }
 
-/// The shaper's language for a BCP 47 tag; `None` for no tag or a blank one.
+/// [`shape_run`] for text in the language `lang` (see [`shape_lang`]).
+pub fn shape_run_lang(
+    face: &FontFace,
+    text: &str,
+    features: &[Feature],
+    map: impl Fn(char) -> char,
+    rtl: bool,
+    lang: Option<&str>,
+) -> Vec<ShapedGlyph> {
+    shape_run_in_lang(face, text, features, map, rtl, ShapeContext::default(), lang)
+}
+
+/// [`shape_run_lang`] of a piece of longer text (see [`ShapeContext`]).
+pub fn shape_run_in_lang(
+    face: &FontFace,
+    text: &str,
+    features: &[Feature],
+    map: impl Fn(char) -> char,
+    rtl: bool,
+    around: ShapeContext<'_>,
+    lang: Option<&str>,
+) -> Vec<ShapedGlyph> {
+    run_glyphs(face, text, features, &map, rtl, around, language(lang).as_ref())
+}
+
+/// The shaper's language for a BCP 47 tag; `None` for no tag, a blank one or one it can't read.
 fn language(tag: Option<&str>) -> Option<Language> {
     tag.map(str::trim).filter(|t| !t.is_empty()).and_then(|t| t.parse().ok())
 }
 
-/// [`shape_run_lang`] with the language already read.
+/// [`shape_run_in_lang`] with the language already read.
 fn run_glyphs(
     face: &FontFace,
     text: &str,
     features: &[Feature],
     map: &impl Fn(char) -> char,
     rtl: bool,
+    around: ShapeContext<'_>,
     lang: Option<&Language>,
 ) -> Vec<ShapedGlyph> {
-    let g = shape_dir(face, text, features, map, rtl, lang);
->>>>>>> theirs
+    let g = shape_dir(face, text, features, map, rtl, around, lang);
     if !rtl {
         return g;
     }
@@ -306,7 +321,9 @@ fn run_glyphs(
     groups.into_iter().flatten().collect()
 }
 
-<<<<<<< ours
+/// Shape `text` in one direction, one script run at a time, with the text's language `lang` (see
+/// [`shape_lang`]). Glyphs come in the shaper's order; a face without shaping tables gets one
+/// glyph per character from its cmap.
 fn shape_dir(
     face: &FontFace,
     text: &str,
@@ -314,13 +331,8 @@ fn shape_dir(
     map: &impl Fn(char) -> char,
     rtl: bool,
     around: ShapeContext<'_>,
+    lang: Option<&Language>,
 ) -> Vec<ShapedGlyph> {
-=======
-/// Shape `text` in one direction, one script run at a time, with the text's language `lang` (see
-/// [`shape_lang`]). Glyphs come in the shaper's order; a face without shaping tables gets one
-/// glyph per character from its cmap.
-fn shape_dir(face: &FontFace, text: &str, features: &[Feature], map: &impl Fn(char) -> char, rtl: bool, lang: Option<&Language>) -> Vec<ShapedGlyph> {
->>>>>>> theirs
     let mut out = Vec::with_capacity(text.len());
     let shaped = face.hb().map(|hb| {
         let shaper = face.shaper.shaper(&hb).instance(face.instance.as_ref()).build();
@@ -493,11 +505,7 @@ mod tests {
             gb.glyph_infos().iter().zip(gb.glyph_positions()).map(|(i, p)| (i.glyph_id, i.cluster, p.x_advance, p.x_offset, p.y_offset)).collect()
         };
         let kept = |face: &FontFace, text: &str, features: &[Feature], rtl: bool| -> Vec<(u32, u32, i32, i32, i32)> {
-<<<<<<< ours
-            shape_dir(face, text, features, &|c| c, rtl, ShapeContext::default())
-=======
-            shape_dir(face, text, features, &|c| c, rtl, None)
->>>>>>> theirs
+            shape_dir(face, text, features, &|c| c, rtl, ShapeContext::default(), None)
                 .iter()
                 .map(|g| (g.gid, g.cluster as u32, g.x_advance, g.x_offset, g.y_offset))
                 .collect()
@@ -535,12 +543,8 @@ mod tests {
         for n in 0..3 * MAX_SHAPE_PLANS as u32 {
             let features = [feature_value(b"kern", n % 2), feature_value(b"liga", n)];
             let rtl = n % 3 == 0;
-<<<<<<< ours
             let kept: Vec<(u32, i32)> =
-                shape_dir(&face, "office", &features, &|c| c, rtl, ShapeContext::default()).iter().map(|g| (g.gid, g.x_advance)).collect();
-=======
-            let kept: Vec<(u32, i32)> = shape_dir(&face, "office", &features, &|c| c, rtl, None).iter().map(|g| (g.gid, g.x_advance)).collect();
->>>>>>> theirs
+                shape_dir(&face, "office", &features, &|c| c, rtl, ShapeContext::default(), None).iter().map(|g| (g.gid, g.x_advance)).collect();
             assert_eq!(kept, fresh(&features, rtl), "{n}");
             assert!(kept_shape_plans() <= MAX_SHAPE_PLANS, "{}", kept_shape_plans());
         }
