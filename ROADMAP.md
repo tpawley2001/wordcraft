@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0687: DOCX: a turned picture's `wp:effectExtent` is measured as Word does, against the frame with width and height exchanged from 45° up to 135° and from 225° up to 315°, so a quarter turn records nothing; WordCraft had written negative top/bottom extents there, which Word crops the picture by (from storytold/wordcraft#3828). A zero extent at a quarter turn reads as Word's own; a bare turn there saves no extent, so it opens bare again. Readiness estimates unchanged.
 - 2026-11-16: P0689: Track Changes: Replace Document Text (`document.setText`) is tracked when Track Changes is on: the old text is a tracked deletion and the new text a tracked insertion, so Reject All restores it and Undo is one step; a body with a table is refused, unchanged (#4531, from storytold/wordcraft#4532). Off, it replaces the body as before. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
