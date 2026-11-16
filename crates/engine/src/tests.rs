@@ -5625,6 +5625,7 @@ fn the_end_of_a_line_shortened_by_a_wrapped_object_is_a_caret_stop() {
         float: Default::default(),
         crop: [0.0; 4],
         ole: None,
+        fx: Default::default(),
     };
     s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().insert_object(at, pic, &Default::default()).unwrap();
     s.touch();

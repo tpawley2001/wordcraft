@@ -832,7 +832,7 @@ fn the_end_of_a_line_shortened_by_a_wrapped_object_is_a_caret_stop() {
     let at = text.len();
     let mut d = Document::from_text(text);
     let pic =
-        InlineObject::Image { media: "picture".into(), w: 400.0, h: 20.0, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole: None };
+        InlineObject::Image { media: "picture".into(), w: 400.0, h: 20.0, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole: None, fx: Default::default() };
     d.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().insert_object(at, pic, &Default::default()).unwrap();
     let l = lay(&d);
     let lines = crate::hit::page_lines(&l.pages[0], StoryRef::Body);
