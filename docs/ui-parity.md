@@ -2,7 +2,7 @@
 
 # UI parity with Microsoft Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0649: a selected floating line shows and takes handles at its ends only and its body moves it, so a level line stays level, as in Word, #4393)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0657: Convert Text to Table refuses section breaks and split content controls, #5548, #5585; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged; earlier: P0649: a selected floating line shows and takes handles at its ends only and its body moves it, so a level line stays level, as in Word, #4393)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0651: Find what, Replace with and Go To's number box have a right-click Cut, Copy, Paste and Select All menu, #4404. Readiness estimates unchanged; earlier: P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
@@ -315,6 +315,7 @@ Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Ho
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0657: Convert Text to Table refuses a selection holding a section break, or one that would split a content control between cells, before any change (document, selection and Undo/Redo kept; #5548, #5585); a selection ending at a paragraph's start leaves that paragraph out. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
 | 2026-11-16 | trivial | P0651: Find and Replace: a right-click in Find what, Replace with or Go To's number box opens Cut, Copy, Paste and Select All; a right-click in the selection keeps it, one elsewhere moves the caret there, and Paste reads the system clipboard into the box, not the document (#4404). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged. |
