@@ -52,7 +52,7 @@
 
 > **2026-11-05:** DOCX paragraph `w:adjustRightInd` keeps its default and explicit values through style resolution and schema-ordered repeated saves.
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-12 · **Change:** trivial (P0338: `DOCPROPERTY` Title, Subject, Author, Keywords and Comments missing from `.docx` core properties show the unknown-name error; counts include field results, taken per field; earlier: P0319: encrypted `.docx` with stale end-of-chain FAT markers past the end of the file asks for its password; earlier: P0302: `DOCPROPERTY` unknown property name error on Update Field)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-16 · **Change:** trivial (picture insertion and replacement refuse sizes the renderer cannot draw, #5639); previously trivial (P0338: `DOCPROPERTY` Title, Subject, Author, Keywords and Comments missing from `.docx` core properties show the unknown-name error; counts include field results, taken per field; earlier: P0319: encrypted `.docx` with stale end-of-chain FAT markers past the end of the file asks for its password; earlier: P0302: `DOCPROPERTY` unknown property name error on Update Field)
 > **CLI path update:** 2026-11-04 · Options before a non-Unicode input filename no longer make the CLI reject that filename; text option values still require Unicode; `run --file` and `run --script` retain native paths. No ranked gap or readiness estimate changes.
 
 
@@ -170,6 +170,22 @@ Weights are the share of a Word user's file traffic (estimate). Read/write: ✅ 
 | Pictures for Insert › Picture, drag-and-drop and paste | — | R | ✅ | — | — | — | `insert_picture_takes_a_windows_metafile` (engine), `paste_picture.rs` | PNG, JPEG, GIF, WebP, BMP, and Windows Metafile `.wmf` / Enhanced Metafile `.emf` at their own frame size (#802), drawn by `crates/metafile`. Not yet: SVG, TIFF, ICO, HEIC |
 | `.png` page images | — | (Save as picture, Mac) | — | ✅ | — | — | `io_ext.rs` | |
 | `.json` document model | — | — | ✅ | ✅ | — | — | engine tests | For agents. A table cell's span is any number in the file; Insert Column and Merge Cells count it as at most 63 columns, as the `.docx` reader does (#3637) |
+
+## Picture insertion limits
+
+`insert.picture` and `picture.change` check the raster header against the renderer's limits
+before adding media or replacing content (#5637): at most 512 MiB at decode peak and 65,535
+pixels on either side. The peak includes the native pixels beside their RGBA8 conversion and
+the premultiplied copy; a 16-bit picture can exceed it at smaller dimensions than an 8-bit one.
+Reducing the picture's page width does not reduce that peak. A refusal names the pixel dimensions
+and asks the user to resize the source image; the document, selection, media, undo/redo and
+saved/modified state are unchanged. Metafile insertion keeps its existing path.
+
+Synthetic engine tests (`cmd::insert::tests`) cover refusal in the body and a header, Change
+Picture preserving its original, redo after refusal, and both sides of the byte and dimension
+limits without allocating large pixel buffers. This is an insertion/replacement guard, not a
+warning for oversized pictures already embedded in opened documents or for other decode
+failures; that part of #5637 remains open. No new native Word comparison or readiness change.
 
 ## DOCX in depth
 
@@ -579,6 +595,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | Picture insertion limits: Insert Picture and Change Picture refuse sizes over the decode budget or 65,535 px a side, with a message (#5639) |
 | 2026-11-14 | trivial | P0495: Update Fields evaluates unlocked literal QUOTE fields in the updated story; a date/time literal with `\@` uses the shared Sort by Date reader and existing picture formatter. Unsupported forms keep their cached result. Readiness estimates unchanged. |
 | 2026-11-13 | trivial | P0465: `w:specVanish` read and written (Word's style separator) |
 | 2026-11-13 | trivial | P0464: DOCX: a note separator run keeps its own `w:rPr` (font, size) on save and reopen; a run without one is still written bare (`note_separator_run_props.rs`) |

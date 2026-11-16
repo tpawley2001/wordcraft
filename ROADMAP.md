@@ -73,7 +73,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (progress log: a floating picture's caption goes in a text box under it, #3129; earlier: progress log: Auto interface size capped to the screen, #4030; earlier: progress log: DOCX section line numbering stays off without a positive `w:countBy`, #6209)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639; earlier: progress log: Save As and Export offer Browse in WordCraft… on Linux/BSD, #3535; earlier: progress log: Review › Language can set the whole document's proofing language, #3518)
 
 >
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0685: Insert Picture and Change Picture refuse a raster image the renderer cannot draw (over its 512 MiB decode budget or 65,535 px a side) with a message naming its pixel size and asking to resize it, instead of showing a grey box; the document, selection, media and undo/redo are unchanged. Metafiles and pictures already in an opened file are unchanged (#5637, #5639).
 - 2026-11-16: P0684: DOCX: every paragraph keeps Word's paragraph id (`w14:paraId`) through a save, so review tools that find a paragraph by its id keep their place; new, split-off and copied paragraphs get fresh unique ids, and a file without paragraph ids saves as before (from storytold/wordcraft#5326). Readiness estimates unchanged.
 - 2026-11-16: P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). Dock restoration resumes drawing and key input; Mod+W closes an empty Start window beside other windows.
 
@@ -1282,6 +1283,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | Progress log: Insert Picture and Change Picture refuse an image too large to draw, with a message (#5639) |
 | 2026-11-16 | trivial | P0675: progress log: an empty list paragraph closing a continuous section takes Word's height (#3976) |
 | 2026-11-14 | trivial | P0487: Convert Text to Table preserves cell whitespace; only one ordinary space directly after each comma separator is dropped. Readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0480: multiple line spacing multiplies the unshifted text height and adds raised or lowered text growth once; baselines, single spacing, document grids and superscript/subscript sizing are unchanged. Readiness estimates unchanged. |
