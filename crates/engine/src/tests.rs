@@ -126,6 +126,7 @@ mod reveal_style_source;
 mod reveal_formatting_pane;
 mod para_tools;
 mod revision_checks;
+<<<<<<< ours
 mod selection_pane;
 mod shape_format_painter;
 mod smart_cut_paste;
@@ -143,6 +144,9 @@ mod alignment_tab;
 mod cross_ref_missing;
 mod cross_ref_self;
 mod cross_ref_notes;
+=======
+mod table_conversion;
+>>>>>>> theirs
 mod typing;
 mod view_split;
 mod word_alternate_keys;
