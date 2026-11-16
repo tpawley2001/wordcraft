@@ -87,6 +87,7 @@ mod keep_next_page_break;
 mod keep_next_table_chain;
 mod kept_row_chain;
 mod kept_row_not_split;
+mod language;
 mod legacy_font_effects;
 mod ligature;
 mod line_numbers_rtl_frame;

@@ -215,9 +215,10 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0659: Text is shaped in its run's language (`w:lang`), so fonts draw their forms for it (OpenType `locl`), as in Word: Serbian and Macedonian italic б, г, д, п, т in Source Serif 4 (#5068, from storytold/wordcraft#5076). Complex-script text keeps the default forms. Readiness estimates unchanged.
+
 - 2026-11-16: P0658: a fixed-size text box keeps a line while its text (ascent and descent, not the leading below) ends inside the box: the text may run into the bottom (far-side) margin and only the box's edge clips it, as in Word; objects, table cells and turned cells still stop at the margin (#5059). Readiness estimates unchanged.
 - 2026-11-16: Selection: a selection running past a paragraph's end highlights its whole ¶ (the 1 pt gap and the glyph at the mark's size, at least 5 pt), where the ¶ is drawn, including after Hebrew ending a left-to-right paragraph (#4275). Readiness estimates unchanged.
-
 - 2026-11-16: P0653: a save whose replace removes the document and then fails retries as a move, and if that fails keeps the complete temporary copy and names it in the error (#4931); Find, Find Next and Navigation results select their match without the mini toolbar (#5017). Readiness estimates unchanged.
 - 2026-11-16: P0657: Convert Text to Table refuses a selection holding a section break, or one that would split a content control between cells, before any change (document, selection and Undo/Redo kept; #5548, #5585); a selection ending at a paragraph's start leaves that paragraph out. Readiness estimates unchanged.
 - 2026-11-16: P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829).
