@@ -469,7 +469,8 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         r.cell(|ui| para_number(ui, after, ParaNumber::Points, "spaceAfter", mixed, &after_label));
                     });
                 });
-                let contextual = tl!("Don't add space between paragraphs of the same style");
+                // The same option text the Style Inspector shows for this property.
+                let contextual = tl!(crate::panes::inspector::prop_label("contextualSpacing"));
                 para_check(ui, &mut opts[1], contextual, "contextualSpacing", mixed);
                 para_check(ui, &mut opts[5], tl!("Snap to grid when document grid is defined"), "snapToGrid", mixed);
             });
