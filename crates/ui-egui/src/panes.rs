@@ -205,6 +205,8 @@ impl PaneContent<Pane> for Content<'_> {
 mod tests;
 #[cfg(test)]
 mod tests_f6_regions;
+#[cfg(test)]
+mod tests_update_style_prompt;
 
 #[cfg(test)]
 mod navigation_tests {

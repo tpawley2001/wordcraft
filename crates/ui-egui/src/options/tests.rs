@@ -448,7 +448,6 @@ fn advanced_always_create_backup_copy_checkbox_sets_the_preference() {
     h.run_steps(4);
     assert!(!h.state().session.prefs.always_create_backup, "off by default");
     // The Save section sits below the Editing options: bring it into view before clicking.
-    // The Save section sits at the foot of the Advanced pane: bring it into view first.
     h.get_by_label("Always create backup copy").scroll_to_me();
     h.run_steps(4);
     h.get_by_label("Always create backup copy").click();
@@ -746,4 +745,30 @@ fn font_substitution_convert_permanently_replaces_the_font() {
         d => panic!("no Font Substitution dialog: {d:?}"),
     }
     assert!(h.state_mut().session.run("font.missing", &json!({})).unwrap()["missing"].as_array().unwrap().is_empty());
+}
+
+/// File › Options › Advanced › Editing: the checkbox is the `promptUpdateStyle` preference.
+#[test]
+fn advanced_prompt_to_update_style_checkbox_sets_the_preference() {
+    let mut a = app();
+    a.run("file.options", json!({"pane": "advanced"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    let label = "Prompt to update style";
+    assert!(!h.state().session.prefs.prompt_update_style, "off by default");
+    h.get_by_label(label).scroll_to_me();
+    h.run_steps(4);
+    h.get_by_label(label).click();
+    h.run_steps(4);
+    assert!(h.state().session.prefs.prompt_update_style, "the checkbox turns it on");
+    h.get_by_label(label).click();
+    h.run_steps(4);
+    assert!(!h.state().session.prefs.prompt_update_style, "and off again");
 }

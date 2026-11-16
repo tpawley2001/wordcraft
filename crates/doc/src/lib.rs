@@ -98,8 +98,8 @@ pub use settings::{
     MAX_DIV_DEPTH, OdfLayout, PANE_ALL_STYLES, PANE_IN_USE, PagePicture, SavedView, Settings, Source, StylePaneOptions, StylePaneSort, SummaryInFile,
     THEME_COLORS, WORD2003_COMPAT_MODE, Watermark, WebDiv, WriteProtection, Zoom, ZoomFit, div_margins, is_symbol_class_font, panose_from_hex,
 };
-pub(crate) use text_walk::{PARA_WALK_DEPTH, walk_between};
-pub use text_walk::{count_chars, count_chars_no_spaces, count_words};
+pub(crate) use text_walk::walk_between;
+pub use text_walk::{PARA_WALK_DEPTH, count_chars, count_chars_no_spaces, count_words};
 
 /// A document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
