@@ -298,6 +298,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     let shown = table::shown(ctx, doc_table);
     let t: &wordcraft_doc::Table = &shown;
     pb.prev = None;
+<<<<<<< ours
     // A page break before the first row's paragraph moves the whole table to a new page, as
     // Word does (and as an ODT table starting a page opens). Before the table is laid out, so
     // its cells' fields (PAGE) are those of the page it lands on.
@@ -306,6 +307,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         pb.new_page(block, body_top);
         ctx.fields.page = pb.number;
     }
+=======
+    pb.after_break_mark = false;
+>>>>>>> theirs
     let width = pb.col_w();
     let mut tl = table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1);
     if let Some(f) = t.props.float.filter(|_| !pb.web) {

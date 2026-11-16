@@ -18,6 +18,9 @@ use crate::WRAP_RELAYS;
 /// A closing mark before a continuous section takes no room after content. An otherwise empty
 /// section starting a new page retains its paragraph line.
 pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize, body_top: f32) {
+    if place_break_mark(ctx, pb, p, block) {
+        return;
+    }
     if !pb.web && ctx.quiet_marks.binary_search(&block).is_ok() {
         let follows_section = block.checked_sub(1).and_then(|i| ctx.doc.body.get(i)).and_then(|b| b.as_para()).is_some_and(|p| p.section.is_some());
         let section = pb.sect_idx;
@@ -93,6 +96,7 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
     place_para_in_flow(ctx, pb, p, block, body_top);
 }
 
+<<<<<<< ours
 /// A paragraph closing a section before a next page, odd page or even page break, with nothing in
 /// it but bookmarks.
 fn bare_section_mark(pb: &PageBuilder, p: &Paragraph) -> bool {
@@ -151,6 +155,42 @@ fn mark_under_break(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
 
 /// Remove the list label and the line numbers from a mark's lines; optionally keep its other
 /// drawing items.
+=======
+fn place_break_mark(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: usize) -> bool {
+    if pb.web || !super::empty_break_page(pb) || !pb.next_starts_page || p.section.is_none() || !super::only_bookmarks(p) || ctx.has_label(p) {
+        return false;
+    }
+    let Some(page) = pb.pages.len().checked_sub(2) else { return false };
+    // The structural section mark stays with the preceding break, without filling its new page.
+    let owner = pb.para_end.filter(|(count, _, _)| *count == page + 1);
+    let (x, width) = owner.and(pb.break_column).unwrap_or_else(|| {
+        let prev = &pb.pages[page];
+        (prev.body.x, prev.body.w)
+    });
+    let pl = ctx.para_labelled(p, width, None, &[], None);
+    let prev = &mut pb.pages[page];
+    let x = x + mirror_shift(&pl.rp, prev.number, pb.web);
+    // Page alignment can move the body after its paragraph end was recorded.
+    let y = owner
+        .filter(|_| ctx.hf.sections.get(prev.section).is_some_and(|(_, sect)| sect.valign == wordcraft_doc::section::PageVAlign::Top))
+        .map(|(_, _, end)| end)
+        .or_else(|| {
+            prev.items.iter().rev().find_map(|item| match item {
+                Placed::Lines { story: StoryRef::Body, path, l1, .. }
+                    if pb.break_line.as_ref().is_some_and(|(owner, end)| path == owner && l1 == end) =>
+                {
+                    Some(super::notes::v_span(item).1)
+                }
+                _ => None,
+            })
+        });
+    let Some(y) = y else { return false };
+    push_para(&mut prev.items, (StoryRef::Body, &[block as u32]), &pl, (0, pl.lines.len()), (x, y), width, Edges::own(&pl, 0, pl.lines.len()));
+    true
+}
+
+/// Remove the list label from a mark's lines; optionally keep its other drawing items.
+>>>>>>> theirs
 fn strip_mark(page: &mut Page, drawn: usize, keep_others: bool) {
     let tail = page.items.split_off(drawn.min(page.items.len()));
     page.items.extend(tail.into_iter().filter_map(|item| match item {
@@ -617,9 +657,11 @@ impl<'a> Flow<'a> {
             };
             let over = bottom + tail > limit + 0.01;
             let split = bottom > limit + 0.01 && notes_split(pb, (&fit.notes, &line_notes), bottom);
-            if over && fit.l1 > l0 && !split {
+            let only_break = self.only_break(l) && (l.end != LineEnd::PageBreak || free);
+            if over && fit.l1 > l0 && !split && !(only_break && l.end == LineEnd::PageBreak) {
                 break;
             }
+<<<<<<< ours
             // A paragraph's first line pushed down by its own top-and-bottom object goes to the
             // next page with it when the two don't fit, even if the line holds only a break: the
             // object is drawn there, above it, instead of past the page's foot. A line pushed down
@@ -628,6 +670,10 @@ impl<'a> Flow<'a> {
                 fit.l1 == 0 && l.top > 0.01 && self.p.objects.iter().any(|o| floating(o).is_some_and(|(_, _, f)| f.wrap == Wrap::TopAndBottom));
             let fresh = pb.fresh() && !pb.pinned_room_ahead();
             if over && fit.l1 == l0 && !fresh && !split && (pushed || !self.stays_at_bottom(pb, l) || self.after_hanging_leading(pb, l)) {
+=======
+            let closing_mark = pb.next_starts_page && self.p.section.is_some() && self.p.text.is_empty();
+            if over && fit.l1 == l0 && !pb.fresh() && !split && !only_break && !closing_mark {
+>>>>>>> theirs
                 break;
             }
             let mine = fit.notes.len();
@@ -644,6 +690,7 @@ impl<'a> Flow<'a> {
         fit
     }
 
+<<<<<<< ours
     /// The line just taken (`fit.l1` is after it) ends the page because its notes overflow
     /// ([`notes_split`]). When only the paragraph's last line is left and widow control would take
     /// this line back to the next page with it, Word keeps the last line here too, if it fits
@@ -688,6 +735,16 @@ impl<'a> Flow<'a> {
         let p = self.p;
         let only_break = matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak) && self.only_breaks(l);
         only_break || (pb.next_starts_page && p.section.is_some() && p.text.is_empty())
+=======
+    /// Whether the line contains only page or column breaks.
+    fn only_break(&self, l: &para::Line) -> bool {
+        matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak)
+            && self
+                .p
+                .text
+                .get(l.start..l.stop)
+                .is_some_and(|t| t.chars().all(|c| matches!(c, wordcraft_doc::para::PAGE_BREAK | wordcraft_doc::para::COLUMN_BREAK)))
+>>>>>>> theirs
     }
 
     /// Whether the paragraph opens with a page break and has more after it (`l` is its first
@@ -891,7 +948,13 @@ impl<'a> Flow<'a> {
         );
         self.late.drew();
         items.extend(front);
+<<<<<<< ours
         items.extend(line_numbers(ctx, pb, (self.p, &self.pl), (l0, l1), y));
+=======
+        // An absorbed terminal mark shares the break's counted line.
+        let numbered_end = if fit.mark_with_break { l1.saturating_sub(1) } else { l1 };
+        items.extend(line_numbers(ctx, pb, &self.pl, (l0, numbered_end), y));
+>>>>>>> theirs
         add_items(pb, behind, items);
         if let (Some(f), Some(l)) = (self.pl.lines.get(l0), self.pl.lines.get(l1 - 1)) {
             pb.y = if !self.takes_no_room(ctx, pb, l) {
@@ -922,6 +985,7 @@ impl<'a> Flow<'a> {
             });
         match forced {
             Some(LineEnd::PageBreak) if mark_with_break => {
+<<<<<<< ours
                 pb.break_spot = pb.pages.len().checked_sub(1).map(|page| BreakSpot {
                     page,
                     col: pb.col,
@@ -931,6 +995,10 @@ impl<'a> Flow<'a> {
                     number: pb.number,
                     line_no: pb.line_no,
                 });
+=======
+                pb.break_column = Some((pb.col_x(), pb.col_w()));
+                pb.break_line = Some((Path::top(block), self.l0));
+>>>>>>> theirs
                 pb.new_page(block, body_top);
                 pb.after_break_mark = true;
             }

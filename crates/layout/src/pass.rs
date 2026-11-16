@@ -265,7 +265,12 @@ fn new_page_builder<'p>(
         orig_bottom: 0.0,
         prev: None,
         after_break_mark: false,
+<<<<<<< ours
         break_spot: None,
+=======
+        break_column: None,
+        break_line: None,
+>>>>>>> theirs
         next_starts_page: false,
         next_breaks_page: false,
         restart_at: None,
