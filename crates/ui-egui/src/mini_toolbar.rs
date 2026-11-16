@@ -303,28 +303,19 @@ fn content(app: &mut WordApp, ui: &mut egui::Ui, t: &Tokens, preview_on_hover: b
                 app.run("format.font", json!({"name": f}))
             };
         }
-<<<<<<< ours
-        let size =
-            st.get("size").and_then(Value::as_f64).map(|s| if s.fract() == 0.0 { format!("{s:.0}") } else { s.to_string() }).unwrap_or_default();
-        let sizes: Vec<String> =
-            wordcraft_engine::cmd::format::SIZES.iter().map(|s| if s.fract() == 0.0 { format!("{s:.0}") } else { s.to_string() }).collect();
+        let lang = crate::i18n::current();
+        let size = st.get("size").and_then(Value::as_f64).map(|s| crate::font_sizes::label(s, lang)).unwrap_or_default();
+        let sizes = crate::font_sizes::items(lang);
         let _ = widgets::take_hover(ui.ctx());
         let picked = widgets::combo_hint(ui, "mini_size", COMBO_SIZE_W, &size, &sizes, None, tl!("Font Size"));
         if preview_on_hover
             && picked.is_none()
-            && let Some(x) = widgets::take_hover(ui.ctx()).and_then(|v| v.trim().parse::<f64>().ok())
+            && let Some(x) = widgets::take_hover(ui.ctx()).and_then(|v| crate::font_sizes::parse(&v, lang))
         {
             app.canvas.command_preview = Some(("format.size".to_string(), json!({"size": x})));
         }
         if let Some(v) = picked
-            && let Ok(x) = v.trim().parse::<f64>()
-=======
-        let lang = crate::i18n::current();
-        let size = st.get("size").and_then(Value::as_f64).map(|s| crate::font_sizes::label(s, lang)).unwrap_or_default();
-        let sizes = crate::font_sizes::items(lang);
-        if let Some(v) = widgets::combo_hint(ui, "mini_size", COMBO_SIZE_W, &size, &sizes, None, tl!("Font Size"))
             && let Some(x) = crate::font_sizes::parse(&v, lang)
->>>>>>> theirs
         {
             let _ = app.run("format.size", json!({"size": x}));
         }
