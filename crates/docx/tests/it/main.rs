@@ -57,10 +57,14 @@ mod nested_txbx;
 mod no_leading;
 mod no_tab_hang_ind;
 mod note_comments;
+<<<<<<< ours
 mod note_mark_format;
 mod note_separator_links;
 mod note_separator_run_props;
 mod opentype_features;
+=======
+mod para_ids;
+>>>>>>> theirs
 mod passthrough;
 mod picture_link_forms;
 mod picture_link_tips;
