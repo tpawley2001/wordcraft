@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
 - 2026-11-16: P0687: DOCX: a turned picture's `wp:effectExtent` is measured as Word does, against the frame with width and height exchanged from 45° up to 135° and from 225° up to 315°, so a quarter turn records nothing; WordCraft had written negative top/bottom extents there, which Word crops the picture by (from storytold/wordcraft#3828). A zero extent at a quarter turn reads as Word's own; a bare turn there saves no extent, so it opens bare again. Readiness estimates unchanged.
 - 2026-11-16: P0689: Track Changes: Replace Document Text (`document.setText`) is tracked when Track Changes is on: the old text is a tracked deletion and the new text a tracked insertion, so Reject All restores it and Undo is one step; a body with a table is refused, unchanged (#4531, from storytold/wordcraft#4532). Off, it replaces the body as before. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
@@ -1195,6 +1196,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). |
 | 2026-11-16 | trivial | P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged. |
