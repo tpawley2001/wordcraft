@@ -2,7 +2,7 @@
 
 # WordCraft roadmap
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0646: Ctrl/⌘+Y redoes while redo is available, otherwise repeats the last action; with neither available the UI does nothing. Other Redo and Repeat keys and toolbar commands stay unchanged (#4286, from storytold/wordcraft#4313). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged; earlier: P0648: the text context menu offers Remove Hyperlink (`insert.removeLink`) on a link; at a caret it removes the whole contiguous same-target link in the paragraph, across spaces and formatting runs, while selections (including column blocks) unlink only their selected characters; one undo step (#4605). Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
@@ -229,6 +229,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 - 2026-11-15: P0632: European keyboard font-size shortcuts: Ctrl+< shrinks and Ctrl+Shift+< (typing >) grows; Customize Keyboard records Mod+< / Mod+Shift+>. Existing US shortcuts are preserved. Readiness estimates unchanged.
 - 2026-11-16: P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.
 - 2026-11-16: P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged.
+- 2026-11-16: P0646: Ctrl/⌘+Y redoes while redo is available, otherwise repeats the last action; with neither available the UI does nothing. Other Redo and Repeat keys and toolbar commands stay unchanged (#4286, from storytold/wordcraft#4313). Readiness estimates unchanged.
+
 - 2026-11-15: P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged.
 
 - 2026-11-15: P0621: Chart Design adds Switch Row/Column for editable charts, exchanging series and categories with gaps preserved in one undo step; scatter charts and more than 255 categories are refused. Readiness estimates unchanged.
@@ -1122,6 +1124,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 > 2026-11-15 · trivial · P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged.
+> 2026-11-16 · trivial · P0646: Ctrl/⌘+Y redoes while redo is available, otherwise repeats the last action; with neither available the UI does nothing. Other Redo and Repeat keys and toolbar commands stay unchanged (#4286, from storytold/wordcraft#4313). Readiness estimates unchanged.
 
 > 2026-11-15 · trivial · P0624: Readability Statistics adds Passive Sentences above Flesch Reading Ease, with a whole-percent share and passiveCount from the existing sentence boundaries. English be/get + participle patterns, Word-measured adjective exceptions and finite-be question exclusions apply to all text; no grammar parser. Readiness estimates unchanged.
 

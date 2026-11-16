@@ -70,7 +70,16 @@ pub fn specs() -> Vec<CommandSpec> {
             s.redo();
             sel_result(s)
         })
-        .key(super::mac_or("Mod+Y / Mod+Shift+Z", "Mod+Y / Mod+Shift+Z / Alt+Shift+Backspace"))
+        .key(super::mac_or("Mod+Shift+Z", "Mod+Shift+Z / Alt+Shift+Backspace"))
+        .pure(),
+        CommandSpec::new("edit.repeatOrRedo", "Repeat or Redo", "Quick Access Toolbar", |s, _| {
+            if s.can_redo() {
+                s.run("edit.redo", &Value::Null)
+            } else {
+                s.run("edit.repeat", &Value::Null)
+            }
+        })
+        .key("Mod+Y")
         .pure(),
         CommandSpec::new("edit.cut", "Cut", "Home › Clipboard", cut).key("Mod+X").when(has_sel),
         CommandSpec::new("edit.copy", "Copy", "Home › Clipboard", copy).key("Mod+C / Mod+Insert").pure(),
@@ -1507,6 +1516,51 @@ fn paste_format(s: &mut Session, _: &Value) -> CmdResult {
 
 #[cfg(test)]
 mod shortcut_tests {
+    #[test]
+    fn repeat_or_redo_key_switches_after_redo_is_exhausted() {
+        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        s.run("text.insert", &serde_json::json!({"text": "a"})).unwrap();
+        s.press_key("Mod+Z").unwrap().unwrap();
+        assert!(s.can_redo());
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert!(!s.can_redo());
+        let restored = s.doc.clone();
+
+        // The separate Redo command stays Redo even after its history is exhausted.
+        s.run("edit.redo", &serde_json::json!({})).unwrap();
+        assert!(s.doc.same_content(&restored));
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert!(!s.doc.same_content(&restored));
+        s.press_key("Mod+Z").unwrap().unwrap();
+        assert!(s.doc.same_content(&restored));
+    }
+
+    #[test]
+    fn repeat_or_redo_keeps_other_shortcuts() {
+        let s = crate::Session::new(wordcraft_doc::Document::new());
+        for (key, id) in [("Mod+Y", "edit.repeatOrRedo"), ("Mod+Shift+Z", "edit.redo"), ("F4", "edit.repeat")] {
+            assert_eq!(s.keymap.resolve(&s.registry, key).map(|c| c.id), Some(id));
+        }
+        if !cfg!(target_os = "macos") {
+            assert_eq!(s.keymap.resolve(&s.registry, "Alt+Shift+Backspace").map(|c| c.id), Some("edit.redo"));
+            assert_eq!(s.keymap.resolve(&s.registry, "Alt+Enter").map(|c| c.id), Some("edit.repeat"));
+        }
+    }
+
+    #[test]
+    fn repeat_or_redo_repeats_bold_on_current_selection() {
+        let mut s = crate::Session::new(wordcraft_doc::Document::new());
+        s.run("text.insert", &serde_json::json!({"text": "one two"})).unwrap();
+        s.run("select.text", &serde_json::json!({"text": "one"})).unwrap();
+        s.run("format.bold", &serde_json::json!({})).unwrap();
+        s.run("select.text", &serde_json::json!({"text": "two"})).unwrap();
+        assert!(!s.can_redo());
+        s.press_key("Mod+Y").unwrap().unwrap();
+        assert_eq!(s.run("format.state", &serde_json::json!({})).unwrap()["bold"], true);
+        s.run("edit.undo", &serde_json::json!({})).unwrap();
+        assert_ne!(s.run("format.state", &serde_json::json!({})).unwrap()["bold"], true);
+    }
+
     use super::*;
     use crate::{KeyMap, Registry};
 

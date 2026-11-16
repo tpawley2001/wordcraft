@@ -1470,6 +1470,17 @@ fn insert_key_paste_defaults_off_in_file_options() {
     assert_eq!(o["insertKeyPaste"], json!(false));
 }
 
+#[test]
+fn ctrl_y_without_history_is_quiet() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let before = a.session.doc.clone();
+    assert!(a.run("edit.repeatOrRedo", json!({})).is_ok());
+    assert!(a.session.doc.same_content(&before));
+    assert!(!a.session.can_undo());
+    assert!(!a.session.dirty);
+    assert!(a.dialog.is_none());
+}
+
 /// The key beside the left Shift on European keyboards, which egui gives as `IntlBackslash`, is
 /// < and, with Shift, >: the registry and Customize Keyboard write it so.
 #[test]
