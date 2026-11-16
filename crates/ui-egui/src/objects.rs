@@ -529,6 +529,7 @@ fn press_member(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f3
         preview: None,
         copy: false,
         drop_at: None,
+        anchor_at: None,
     });
     true
 }

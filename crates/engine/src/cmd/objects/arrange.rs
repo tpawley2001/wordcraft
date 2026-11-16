@@ -155,28 +155,16 @@ fn move_object_once(s: &mut Session, pos: &Pos, page: usize, x: f32, y: f32, (w,
         return Err(CmdError::Disabled("only objects in the body text, headers and footers can be moved".into()));
     }
     let layout = s.layout();
-<<<<<<< ours
-    let pg = layout.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {page}")))?;
-    // Keep a corner of it on the page.
-    let x = x.max(12.0 - w).min(pg.w - 12.0);
-    let y = y.max(12.0 - h).min(pg.h.min(MAX_OFFSET) - 12.0);
-    // The paragraph under the middle of its top edge: in the column it mostly lands in.
-    let (anchor, on_page) = match anchor_paragraph(&s.doc, &layout, page, (x + w / 2.0, y), story) {
-        Some(path) => (Pos { story, path, off: 0 }, false),
-        None => (nearest_line(&layout, page, y, story).ok_or_else(|| CmdError::Params("no text on that page to anchor to".into()))?, true),
-    };
-    // Move its character to the anchor, unless it's already in that paragraph and drawn on this
-    // page (one anchored on a later page of it is drawn there, #4250).
-    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page && layout.object(pos, page).is_some_and(|o| o.page == page) {
-=======
+    let story = pos.story;
     if layout.pages.get(page).is_none() {
         return Err(CmdError::Params(format!("no page {page}")));
     }
+    // Kept with a corner on the page; anchored to the paragraph under the middle of its top edge.
     let ((x, y), anchor, on_page) =
-        drop_anchor(&s.doc, &layout, page, (x, y), (w, h), pos.story).ok_or_else(|| CmdError::Params("no text on that page to anchor to".into()))?;
-    // Move its character to the anchor (unless it's already in that paragraph).
-    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page {
->>>>>>> theirs
+        drop_anchor(&s.doc, &layout, page, (x, y), (w, h), story).ok_or_else(|| CmdError::Params("no text on that page to anchor to".into()))?;
+    // Move its character to the anchor, unless it's already in that paragraph and drawn on this
+    // page (one anchored on a later page of it is drawn there, #4250).
+    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page && layout.object(pos, page).is_some_and(|o| o.page == page) {
         pos.clone()
     } else {
         move_anchor(s, pos, anchor)?
