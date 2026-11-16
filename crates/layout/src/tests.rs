@@ -930,6 +930,49 @@ fn hit_and_caret_agree() {
     assert_eq!(up.path, Path::top(0));
 }
 
+/// #4282: a list's number or bullet is a place of its own on the page. A press on it finds the
+/// paragraph and the list level (so a click can take the level, not the text); a press on the
+/// text right after it does not.
+#[test]
+fn label_at_finds_the_number_and_not_the_text() {
+    use wordcraft_doc::props::NumRef;
+    let mut d = Document::from_text("One\nTwo\nNested\nPlain");
+    let num = d.numbering.add_list(wordcraft_doc::ListKind::Numbered);
+    let mut at = |i: usize, level: u8| {
+        d.format_paragraphs(&Pos::body(i, 0), &Pos::body(i, 0), &|p| p.numbering = Some(NumRef { num, level })).unwrap();
+    };
+    at(0, 0);
+    at(1, 0);
+    at(2, 1);
+    let l = lay(&d);
+    // Where the layout drew a paragraph's label: page x, top and size.
+    let label_box = |path: &Path| {
+        let page = l.pages.first().expect("a page");
+        let it = page.items.iter().find(|it| matches!(it, Placed::Lines { path: p, .. } if p == path)).expect("the paragraph is drawn");
+        let Placed::Lines { para, x, y, l0, .. } = it else { panic!("lines") };
+        let lab = para.label.as_ref().expect("a numbered paragraph's label");
+        let line = para.lines.get(*l0).expect("a first line");
+        (*x + lab.x, *y, lab.width, line.height)
+    };
+    let (x, top, w, h) = label_box(&Path::top(1));
+    let middle = (x + w / 2.0, top + h / 2.0);
+    assert_eq!(l.label_at(0, middle.0, middle.1, StoryRef::Body), Some((Path::top(1), 0)), "the second item's number");
+    assert_eq!(l.label_at(0, x + w, top + h, StoryRef::Body), Some((Path::top(1), 0)), "the label's far corner");
+    // The level the label numbers comes with it.
+    let (nx, ntop, nw, nh) = label_box(&Path::top(2));
+    assert_eq!(l.label_at(0, nx + nw / 2.0, ntop + nh / 2.0, StoryRef::Body), Some((Path::top(2), 1)), "a nested item's level");
+    // The text after the number is the text's, a plain paragraph has no label, and a miss is none.
+    let start = l.caret(&Pos::body(1, 0)).expect("the second item's caret");
+    assert_eq!(l.label_at(0, start.x + 2.0, start.top + 2.0, StoryRef::Body), None, "the item's own text");
+    let plain = l.caret(&Pos::body(3, 0)).expect("the plain paragraph's caret");
+    assert_eq!(l.label_at(0, plain.x, plain.top + 2.0, StoryRef::Body), None, "a paragraph with no list has no label");
+    assert_eq!(l.label_at(0, middle.0, top - 40.0 * h, StoryRef::Body), None, "above the page");
+    assert_eq!(l.label_at(0, middle.0, top + 40.0 * h, StoryRef::Body), None, "below the page's text");
+    assert_eq!(l.label_at(0, x - w, middle.1, StoryRef::Body), None, "left of the number");
+    assert_eq!(l.label_at(0, f32::NAN, middle.1, StoryRef::Body), None, "no point");
+    assert_eq!(l.label_at(9, middle.0, middle.1, StoryRef::Body), None, "no such page");
+}
+
 #[test]
 fn selection_bar_finds_the_line_beside_the_pointer() {
     crate::test_fonts();
@@ -3297,6 +3340,67 @@ fn column_segments_take_the_same_x_range_on_every_line() {
     // Capped, and junk x gives nothing.
     assert_eq!(l.column_segments(&d, hit::ColumnSelection { start: &start, end: &end, left, right, page_hint: 0, max_lines: 2 }).len(), 2);
     assert!(l.column_segments(&d, hit::ColumnSelection { start: &start, end: &end, left: f32::NAN, right, page_hint: 0, max_lines: 100 }).is_empty());
+}
+
+#[test]
+fn line_box_left_is_the_column_edge_before_indents_and_alignment() {
+    // Where a floating object's anchor mark goes (#4195): the same edge for a plain, an indented
+    // and a centred paragraph; nothing for a page the line isn't on.
+    let mut d = Document::from_text("Plain\nIndented\nCentred");
+    d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap().props.indent_left = Some(36.0);
+    d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(2)).unwrap().props.align = Some(Align::Center);
+    let l = lay(&d);
+    let edge = l.caret(&Pos::body(0, 0)).unwrap().x;
+    for i in 0..3 {
+        assert_eq!(l.line_box_left(&Pos::body(i, 0), 0), Some(edge), "paragraph {i}");
+    }
+    assert!(l.caret(&Pos::body(1, 0)).unwrap().x > edge && l.caret(&Pos::body(2, 0)).unwrap().x > edge);
+    assert_eq!(l.line_box_left(&Pos::body(0, 0), 1), None);
+}
+
+#[test]
+fn para_start_on_is_the_paragraphs_first_line_on_that_page() {
+    // Where a floating object's anchor mark goes (#4195): the paragraph's first line, or on a
+    // page it continues onto, its top line there, as Word shows it; nothing for a page it isn't on.
+    let d = Document::from_text(&format!("{}\nShort.", "The quick brown fox jumps over the lazy dog. ".repeat(400)));
+    let l = lay(&d);
+    assert!(l.pages.len() >= 3, "pages {}", l.pages.len());
+    let long = Pos::body(0, 0);
+    assert_eq!(l.para_start_on(&long, 0), Some(0));
+    let top = l.para_start_on(&long, 1).unwrap();
+    assert!(top > 0);
+    assert_eq!(l.caret_on(&Pos::body(0, top), 1).unwrap().page, 1);
+    assert_eq!(l.caret_on(&Pos::body(0, top - 1), 1).unwrap().page, 0, "the line before it ends page 0");
+    assert_eq!(l.para_start_on(&Pos::body(1, 0), 0), None, "the short paragraph is on the last page");
+}
+
+#[test]
+fn ideographic_space_mark_is_centered_without_changing_text_layout() {
+    for size in [5.0, 5.5, 6.5, 7.5, 8.0, 9.0, 10.0, 10.5, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 36.0, 48.0, 72.0] {
+        let mut d = Document::from_text("A \u{3000}B");
+        Arc::make_mut(&mut d.styles).default_chr.size = Some(size);
+        let l = lay(&d);
+        let left = l.caret(&Pos::body(0, 2)).unwrap().x;
+        let right = l.caret(&Pos::body(0, 5)).unwrap().x;
+        let plain = display::page_display(&d, &l.pages[0], &Default::default());
+        let marked = display::page_display(&d, &l.pages[0], &display::DisplayOptions { marks: true, ..Default::default() });
+        let marks: Vec<_> = marked
+            .iter()
+            .filter_map(|item| match item {
+                display::Draw::Mark { x, size, width, ch, .. } if *ch == '□' || *ch == '·' => Some((*ch, *x, *size, *width)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(marks.iter().map(|m| m.0).collect::<Vec<_>>(), ['·', '□'], "size {size}");
+        let (_, x, square_size, width) = marks[1];
+        let width = width.expect("ideographic space has an explicit width");
+        assert!((x + width / 2.0 - (left + right) / 2.0).abs() < 0.01, "size {size}");
+        assert!(width <= right - left + 0.01 && (square_size - size).abs() < 0.01, "size {size}");
+        assert!(!plain.iter().any(|item| matches!(item, display::Draw::Mark { ch: '□' | '·', .. })));
+        let content =
+            |items: &[display::Draw]| format!("{:?}", items.iter().filter(|i| !matches!(i, display::Draw::Mark { .. })).collect::<Vec<_>>());
+        assert_eq!(content(&plain), content(&marked), "showing marks must not move or alter content at size {size}");
+    }
 }
 
 #[test]
@@ -5790,6 +5894,14 @@ fn presses_grab_pictures_anywhere_and_text_boxes_by_their_border() {
     // Plain text: nothing.
     let c = l.caret(&Pos::body(0, 10)).unwrap();
     assert!(l.object_at(0, c.x, c.top + 2.0, 4.0).is_none());
+    // A one-line box (#3129): all of its inside is its text; just outside its border grabs it.
+    let mut d = Document::from_text("Words before the caption.");
+    let id = text_box(&mut d, 0, "Figure 1", 144.0, 12.0, Default::default());
+    let l = lay(&d);
+    let b = box_rect(&l, id);
+    assert!(l.object_at(0, b.x + 1.0, b.y + 1.0, 5.0).is_none(), "{b:?}");
+    assert!(l.object_at(0, b.x + b.w / 2.0, b.bottom() - 1.0, 5.0).is_none());
+    assert_eq!(l.object_at(0, b.x + b.w / 2.0, b.y - 2.0, 5.0).and_then(|o| o.text_box), Some(id));
 }
 
 #[test]
@@ -6732,6 +6844,55 @@ fn justified_spaces_shrink_a_quarter_at_most_and_by_the_word() {
     }
 }
 
+/// Measured in Word for Mac (compatibility mode 15, synthetic justified paragraphs that start
+/// with a label and a tab, or with words and then a left tab): a line with a tab shrinks its
+/// spaces too, but only those after its last tab. WordCraft never shrank a line with a tab, so a
+/// numbered paragraph's first line wrapped a word earlier than Word's.
+#[test]
+fn justified_line_with_a_tab_shrinks_only_the_spaces_after_it() {
+    use wordcraft_doc::props::{TabAlign, TabStop};
+    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let word = "nnnn";
+    let (lead, n) = ("n n n n n n n n n n n n", 12);
+    let tab_at = 200.0;
+    let para = |text: &str, right: f32| {
+        let mut d = Document::new();
+        d.settings.compat_mode = 15;
+        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        p.props = ParaProps {
+            align: Some(Align::Justify),
+            indent_right: Some(right),
+            tabs: Some(vec![TabStop { pos: tab_at, align: TabAlign::Left, leader: Default::default() }]),
+            ..Default::default()
+        };
+        d.body = vec![wordcraft_doc::para_block(p)];
+        d
+    };
+    // Words after the tab on the first line.
+    let after_tab = |d: &Document| {
+        let l = lay(d);
+        let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+        let line = &pl.lines[0];
+        let text = &d.para(StoryRef::Body, &Path::top(0)).unwrap().text[line.start..line.stop];
+        text.split('\t').nth(1).unwrap_or("").split_whitespace().count()
+    };
+    let probe = para(&format!("{word} {word}"), 0.0);
+    let l = lay(&probe);
+    let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    let w = pl.x_of(0, word.len()).unwrap() - pl.x_of(0, 0).unwrap();
+    let sw = pl.x_of(0, word.len() + 1).unwrap() - pl.x_of(0, word.len()).unwrap();
+    // Room from the n spaces after the tab alone; the eleven before it would allow more.
+    let room = (0.25 * n as f32 * sw).min(0.355 * (w + sw));
+    let all_room = (0.25 * (n + 11) as f32 * sw).min(0.355 * (w + sw));
+    assert!(all_room > room + 0.5, "the test needs the spaces before the tab to matter: {room} vs {all_room}");
+    let text = format!("{lead}\t{}", vec![word; 3 * n].join(" "));
+    let full = probe.last_section.text_width();
+    let width = |overrun: f32| tab_at + (n + 1) as f32 * w + n as f32 * sw - overrun;
+    for (overrun, words) in [(room - 0.1, n + 1), (room + 0.1, n)] {
+        assert_eq!(after_tab(&para(&text, full - width(overrun))), words, "overrun {overrun:.2} of {room:.2} allowed");
+    }
+}
+
 #[test]
 fn space_shrinking_is_only_for_justified_text() {
     crate::test_fonts();
@@ -7488,9 +7649,286 @@ fn box_float_origins_respect_vertical_anchor_with_space_before() {
                 let r = shapes(items).into_iter().find(|r| (r.w - 37.0).abs() < 0.01).unwrap();
                 r.y - y
             };
-            let expected = if anchor == Anchor::Paragraph { -24.0 } else { 0.0 };
+            // From the paragraph or from its first line: above the space before (#3978).
+            let expected = if matches!(anchor, Anchor::Paragraph | Anchor::Line) { -24.0 } else { 0.0 };
             assert!((gap(24.0) - gap(0.0) - expected).abs() < 0.01, "{context} {anchor:?}: float/text gap must change by {expected}");
         }
+    }
+}
+
+/// Issue #3978: an object placed relative to its line (`wp:positionV relativeFrom="line"`,
+/// ECMA-376 Part 1 §20.4.2.11) starts from the top of the line that holds its anchor, not from
+/// its paragraph's top. On the first line that top is the paragraph's, above its space before.
+/// Word for Mac 16.114, a three-line paragraph (line breaks, exact 20 pt lines, 12 pt before),
+/// 10 pt squares anchored on each line 0 and 6 pt (and -6 pt) from it: their tops from the
+/// paragraph's top above its space before are 0, 32 and 52 pt (+6 / -6) in the body, a header
+/// and a table cell; with no space before, 0, 20 and 40. Placed from the paragraph instead, all
+/// three are at 0, as before.
+#[test]
+fn objects_placed_from_their_line_start_at_the_line_holding_their_anchor() {
+    use wordcraft_doc::{
+        PartKind,
+        para::{Anchor, Float, Wrap},
+        props::LineSpacing,
+    };
+    // Squares told apart by width: 10 + line + offset index / 10.
+    let offsets = [0.0f32, 6.0, -6.0];
+    let para = |before: f32, anchor: Anchor| {
+        let mut p = wordcraft_doc::Paragraph::with_text("L1x\nL2x\nL3x", Default::default());
+        p.props.space_before = Some(before);
+        p.props.space_after = Some(0.0);
+        p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
+        // From the end, so the earlier offsets stay where they are.
+        for (line, off) in [(2usize, 11usize), (1, 7), (0, 3)] {
+            for (k, y) in offsets.iter().enumerate().rev() {
+                let float = Float { wrap: Wrap::InFrontOfText, v_rel: anchor, y: *y, x: 200.0 + 20.0 * k as f32, ..Default::default() };
+                p.insert_object(off, rect_shape(10.0 + line as f32 + k as f32 / 10.0, 10.0, float), &Default::default()).unwrap();
+            }
+        }
+        p
+    };
+    for context in ["body", "header", "cell"] {
+        for before in [0.0f32, 12.0] {
+            for anchor in [Anchor::Line, Anchor::Paragraph] {
+                let mut d = Document::from_text("Body");
+                // No space after above it, so the paragraph keeps all its space before.
+                d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.space_after = Some(0.0);
+                let p = para(before, anchor);
+                let story = match context {
+                    "header" => {
+                        let id = d.add_part(PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+                        d.last_section.headers.default = Some(id);
+                        StoryRef::Part(id)
+                    }
+                    "cell" => {
+                        let mut t = Table::new(1, 1, 468.0);
+                        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+                        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+                        StoryRef::Body
+                    }
+                    _ => {
+                        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Para(p)).unwrap();
+                        StoryRef::Body
+                    }
+                };
+                let l = lay(&d);
+                let page = &l.pages[0];
+                let items = if context == "header" { &page.header } else { &page.items };
+                // The paragraph's first line, then its top above the space before.
+                let text_top = items
+                    .iter()
+                    .find_map(|i| match i {
+                        Placed::Lines { story: s, y, path, .. } if *s == story && (context == "header" || path.0.first() == Some(&1)) => Some(*y),
+                        _ => None,
+                    })
+                    .unwrap();
+                let top = text_top - before;
+                let squares = shapes(items);
+                for line in 0..3usize {
+                    for (k, off) in offsets.iter().enumerate() {
+                        let w = 10.0 + line as f32 + k as f32 / 10.0;
+                        let r = squares.iter().find(|r| (r.w - w).abs() < 0.01).unwrap();
+                        let word = match (anchor, line) {
+                            (Anchor::Line, 0) | (Anchor::Paragraph, _) => *off,
+                            _ => before + 20.0 * line as f32 + off,
+                        };
+                        assert!(
+                            (r.y - top - word).abs() < 0.5,
+                            "{context}, {before} pt before, {anchor:?}, line {}, {off} pt: {} (Word {word})",
+                            line + 1,
+                            r.y - top
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// #3978: an object placed from a line of its paragraph that falls on a later page is not
+/// dropped past the bottom of the page its paragraph starts on (it keeps the paragraph's top).
+#[test]
+fn an_object_placed_from_a_line_on_a_later_page_stays_on_the_page() {
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    let text = "Line of text.\n".repeat(80);
+    let mut p = wordcraft_doc::Paragraph::with_text(&text, Default::default());
+    let float = Float { wrap: Wrap::Square, v_rel: Anchor::Line, y: 0.0, ..Default::default() };
+    p.insert_object(text.len() - 1, rect_shape(30.0, 30.0, float), &Default::default()).unwrap();
+    let mut d = Document::from_text("Body");
+    d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Para(p)).unwrap();
+    let l = lay(&d);
+    let page_h = d.last_section.page_h;
+    let all: Vec<Rect> = l.pages.iter().flat_map(|pg| shapes(&pg.items)).collect();
+    assert_eq!(all.len(), 1, "{all:?}");
+    assert!(all.iter().all(|r| r.y >= 0.0 && r.bottom() <= page_h), "{all:?}");
+}
+
+/// #3978: a table cell's paragraph laid out again to place an object from its second line keeps
+/// its equation numbers: its numbered equation reads (1) and the next one (2), as without the
+/// object.
+#[test]
+fn a_cell_paragraph_relaid_for_an_object_on_a_later_line_keeps_its_equation_numbers() {
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    let eq = |s: &str| InlineObject::Equation {
+        linear: s.into(),
+        display: true,
+        math: wordcraft_doc::math::Math { nodes: wordcraft_doc::math::parse_linear(s), ..Default::default() },
+    };
+    let numbers = |wrap: Option<Wrap>| {
+        let mut p = wordcraft_doc::Paragraph::with_text("L1x\nL2x", Default::default());
+        if let Some(wrap) = wrap {
+            let float = Float { wrap, v_rel: Anchor::Line, y: 0.0, x: 300.0, ..Default::default() };
+            p.insert_object(5, rect_shape(20.0, 10.0, float), &Default::default()).unwrap();
+        }
+        p.insert_object(0, eq("a=b#"), &Default::default()).unwrap();
+        let mut t = Table::new(1, 1, 468.0);
+        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+        let mut d = Document::from_text("Body");
+        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        let mut after = wordcraft_doc::Paragraph::new();
+        after.insert_object(0, eq("c=d#"), &Default::default()).unwrap();
+        d.insert_block(StoryRef::Body, &Path::top(2), wordcraft_doc::Block::Para(after)).unwrap();
+        let l = lay(&d);
+        let mut out = Vec::new();
+        for it in &l.pages[0].items {
+            if let Placed::Lines { para, .. } = it {
+                for (_, m) in &para.maths {
+                    let all: String = m
+                        .items
+                        .iter()
+                        .filter_map(|it| if let crate::math::MItem::Glyphs { text, .. } = it { Some(text.as_str()) } else { None })
+                        .collect();
+                    if let Some(at) = all.rfind('(') {
+                        out.push(all[at..].to_string());
+                    }
+                }
+            }
+        }
+        out
+    };
+    assert_eq!(numbers(None), ["(1)", "(2)"]);
+    for wrap in [Wrap::InFrontOfText, Wrap::Square] {
+        assert_eq!(numbers(Some(wrap)), ["(1)", "(2)"], "{wrap:?}");
+    }
+}
+
+/// #3978: a square-wrapped object placed from its line moves, and the text rewraps around it:
+/// its anchor can land on another line. It is placed again until it sits on the line holding its
+/// anchor. Here, at the paragraph's top it pushes the first sentence onto two lines, the anchor
+/// onto the third; moved there, the sentence fits on the first line and the anchor is on the
+/// second, where the object ends up (in a header and in the body).
+#[test]
+fn a_wrapped_object_placed_from_its_line_settles_on_its_anchors_line_after_rewrap() {
+    use wordcraft_doc::{
+        PartKind,
+        para::{Anchor, Float, Wrap},
+        props::LineSpacing,
+    };
+    let sentence = "Words beside the wide square push the anchor down.";
+    let text = format!("{sentence}\nAnchor here");
+    let at = sentence.len() + 1;
+    for context in ["header", "body"] {
+        // The anchor's line index and the object's top less that line's top.
+        let place = |anchor: Anchor| {
+            let mut p = wordcraft_doc::Paragraph::with_text(&text, Default::default());
+            p.props.space_before = Some(0.0);
+            p.props.space_after = Some(0.0);
+            p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
+            let float = Float { wrap: Wrap::Square, v_rel: anchor, y: 2.0, x: 0.0, dist: 0.0, dist_top: 0.0, dist_bottom: 0.0, ..Default::default() };
+            p.insert_object(at, rect_shape(300.0, 12.0, float), &Default::default()).unwrap();
+            let mut d = Document::from_text("Body");
+            d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.space_after = Some(0.0);
+            let story = if context == "header" {
+                let id = d.add_part(PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+                d.last_section.headers.default = Some(id);
+                StoryRef::Part(id)
+            } else {
+                d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Para(p)).unwrap();
+                StoryRef::Body
+            };
+            let l = lay(&d);
+            let page = &l.pages[0];
+            let items = if context == "header" { &page.header } else { &page.items };
+            let (y, pl) = items
+                .iter()
+                .find_map(|i| match i {
+                    Placed::Lines { story: s, y, path, para, .. } if *s == story && (context == "header" || path.0.first() == Some(&1)) => {
+                        Some((*y, para.clone()))
+                    }
+                    _ => None,
+                })
+                .unwrap();
+            let line = pl
+                .lines
+                .iter()
+                .position(|ln| (ln.c0..ln.c1).any(|k| pl.clusters.get(k).is_some_and(|c| matches!(c.kind, para::ClKind::Object(0)))))
+                .unwrap();
+            let first = pl.lines[0].top;
+            let r = shapes(items).into_iter().find(|r| (r.w - 300.0).abs() < 0.01).unwrap();
+            (line, r.y - (y + pl.lines[line].top - first))
+        };
+        // At the paragraph's top the object pushes the anchor to the third line.
+        assert_eq!(place(Anchor::Paragraph).0, 2, "{context}: the object at the top rewraps the sentence");
+        let (line, gap) = place(Anchor::Line);
+        assert_eq!(line, 1, "{context}: moved down, the sentence fits on the first line");
+        assert!((gap - 2.0).abs() < 0.5, "{context}: the object is 2 pt below its anchor's line, not {gap}");
+    }
+}
+
+/// #3978: placing objects from their lines again stops: when the drops a layout gives match those
+/// it was made with, or after `LINE_DROP_PASSES` layouts when the anchor keeps moving between two
+/// lines. A paragraph with every anchor on its first line is not laid out again.
+#[test]
+fn placing_objects_from_their_lines_again_terminates() {
+    use crate::floats::{LINE_DROP_PASSES, settle_line_drops};
+    let drops = |d: f32| HashMap::from([(0usize, d)]);
+    let mut laid = 0;
+    let n = settle_line_drops(HashMap::new(), |_| {
+        laid += 1;
+        HashMap::new()
+    });
+    assert_eq!((n, laid), (0, 0), "no drops, no layout");
+    // Settles: the second layout gives what it was made with.
+    let mut made = Vec::new();
+    let n = settle_line_drops(drops(40.0), |d| {
+        made.push(d.clone());
+        drops(20.0)
+    });
+    assert_eq!((n, made), (2, vec![drops(40.0), drops(20.0)]));
+    // Back on the first line: placed at the paragraph's top once more.
+    let mut last = None;
+    let n = settle_line_drops(drops(20.0), |d| {
+        last = Some(d.clone());
+        HashMap::new()
+    });
+    assert_eq!((n, last), (2, Some(HashMap::new())));
+    // Oscillates between two lines: bounded.
+    let n = settle_line_drops(drops(20.0), |d| if d.get(&0) == Some(&20.0) { drops(40.0) } else { drops(20.0) });
+    assert_eq!(n, LINE_DROP_PASSES);
+}
+
+/// #3978: a square-wrapped object placed from its line, anchored at every word of a wrapping
+/// paragraph in a header (some anchors pushed down a line by the object, and back once it moves):
+/// the layout finishes and the object stays on the page.
+#[test]
+fn a_wrapped_object_placed_from_its_line_anywhere_in_a_header_paragraph_stays_on_the_page() {
+    use wordcraft_doc::{
+        PartKind,
+        para::{Anchor, Float, Wrap},
+    };
+    let text = "Some words that wrap over a few lines of the header, beside a square that is placed from the line of its anchor. ".repeat(3);
+    let offsets: Vec<usize> = text.match_indices(' ').map(|(i, _)| i + 1).filter(|i| *i < text.len()).collect();
+    for at in offsets {
+        let mut p = wordcraft_doc::Paragraph::with_text(&text, Default::default());
+        let float = Float { wrap: Wrap::Square, v_rel: Anchor::Line, ..Default::default() };
+        p.insert_object(at, rect_shape(250.0, 30.0, float), &Default::default()).unwrap();
+        let mut d = Document::from_text("Body");
+        let id = d.add_part(PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+        d.last_section.headers.default = Some(id);
+        let l = lay(&d);
+        let page_h = d.last_section.page_h;
+        let r = shapes(&l.pages[0].header).into_iter().find(|r| (r.w - 250.0).abs() < 0.01).unwrap();
+        assert!(r.y.is_finite() && r.y >= 0.0 && r.bottom() <= page_h, "anchor at {at}: {r:?}");
     }
 }
 
@@ -15407,6 +15845,100 @@ fn an_empty_mark_after_a_text_section_mark_stays_quiet() {
         l.caret(&Pos::body(2, 0)).unwrap().top - l.caret(&Pos::body(0, 0)).unwrap().top
     };
     assert!((gap(true) - gap(false)).abs() < 0.01, "text closing a section: {}, plain text: {}", gap(true), gap(false));
+}
+
+/// An empty list paragraph closing a continuous section takes no room, but as a list item it still
+/// takes the automatic space after off the item above, and as a same-style paragraph its
+/// contextual spacing: the next paragraph sits a line below the last item (#3976). Measured in
+/// Word for Mac (16.114, compatibility mode 15): "Intro", items "AAA" and "AAB", the empty
+/// paragraph (numbered or plain, closing a continuous section or not), "BBB". BBB below AAB:
+/// automatic spacing 13.05 (numbered mark) / 26.8 (plain), the mark's line kept without the
+/// break 13.05 + 26.8 / 26.8 + 13.05; List Paragraph with contextual spacing and 8 pt after 13.0 /
+/// 20.65, 13.0 + 19.9 / 20.65 + 12.25; without contextual spacing 20.65 / 20.65, 20.65 + 20.65 /
+/// 20.65 + 13.05; no space after a line each. The mark draws no label.
+#[test]
+fn an_empty_list_mark_closing_a_continuous_section_takes_the_space_after_above() {
+    use wordcraft_doc::ListKind;
+    use wordcraft_doc::props::NumRef;
+    use wordcraft_doc::section::{SectionProps, SectionStart};
+    #[derive(Clone, Copy, PartialEq, Debug)]
+    enum Spacing {
+        Auto,
+        Contextual8,
+        After8,
+        After0,
+    }
+    // BBB's top below AAB's, and whether the mark drew a label.
+    let gap = |spacing: Spacing, numbered: bool, closes: bool| {
+        let mut d = Document::new();
+        std::sync::Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style { id: "ListPara".into(), name: "ListPara".into(), ..Default::default() });
+        let list = std::sync::Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
+        let plain = ParaProps { space_before: Some(0.0), space_after: Some(0.0), ..Default::default() };
+        let item = ParaProps {
+            numbering: Some(NumRef { num: list, level: 0 }),
+            ..match spacing {
+                Spacing::Auto => ParaProps {
+                    space_before: Some(5.0),
+                    space_after: Some(5.0),
+                    space_before_auto: Some(true),
+                    space_after_auto: Some(true),
+                    ..Default::default()
+                },
+                _ => ParaProps {
+                    style: Some("ListPara".into()),
+                    space_before: Some(0.0),
+                    space_after: Some(if spacing == Spacing::After0 { 0.0 } else { 8.0 }),
+                    contextual_spacing: Some(spacing == Spacing::Contextual8),
+                    ..Default::default()
+                },
+            }
+        };
+        let para = |text: &str, props: &ParaProps| {
+            let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+            p.props = props.clone();
+            p
+        };
+        let mut mark = para("", if numbered { &item } else { &plain });
+        if closes {
+            mark.section = Some(Box::new(SectionProps { start: SectionStart::Continuous, ..Default::default() }));
+            d.last_section.start = SectionStart::Continuous;
+        }
+        d.body = [para("Intro", &plain), para("AAA", &item), para("AAB", &item), mark, para("BBB", &plain)]
+            .into_iter()
+            .map(wordcraft_doc::para_block)
+            .collect();
+        let l = lay(&d);
+        let top = |i: usize| l.caret(&Pos::body(i, 0)).unwrap().top;
+        let labelled =
+            l.pages[0].items.iter().any(|it| matches!(it, Placed::Lines { path, para, .. } if *path == Path::top(3) && para.label.is_some()));
+        (top(4) - top(2), labelled)
+    };
+    let (line, _) = gap(Spacing::After0, false, false);
+    let line = line / 2.0;
+    // (spacing, numbered mark, closes the section) → lines and space between AAB and BBB.
+    let cases = [
+        (Spacing::Auto, true, true, 1.0, 0.0),
+        (Spacing::Auto, false, true, 1.0, 14.0),
+        (Spacing::Auto, true, false, 2.0, 14.0),
+        (Spacing::Auto, false, false, 2.0, 14.0),
+        (Spacing::Contextual8, true, true, 1.0, 0.0),
+        (Spacing::Contextual8, false, true, 1.0, 8.0),
+        (Spacing::Contextual8, true, false, 2.0, 8.0),
+        (Spacing::Contextual8, false, false, 2.0, 8.0),
+        (Spacing::After8, true, true, 1.0, 8.0),
+        (Spacing::After8, false, true, 1.0, 8.0),
+        (Spacing::After8, true, false, 2.0, 16.0),
+        (Spacing::After8, false, false, 2.0, 8.0),
+        (Spacing::After0, true, true, 1.0, 0.0),
+        (Spacing::After0, false, true, 1.0, 0.0),
+        (Spacing::After0, true, false, 2.0, 0.0),
+    ];
+    for (spacing, numbered, closes, lines, space) in cases {
+        let (got, labelled) = gap(spacing, numbered, closes);
+        let want = lines * line + space;
+        assert!((got - want).abs() < 0.5, "{spacing:?}, numbered {numbered}, closes {closes}: BBB {got} below AAB, want {want} as in Word");
+        assert_eq!(labelled, numbered && !closes, "{spacing:?}, numbered {numbered}, closes {closes}: the mark's label");
+    }
 }
 
 /// dpkruse's Genuine Steps Certificate (#3907 review): a bulleted text paragraph closes a

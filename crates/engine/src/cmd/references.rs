@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use wordcraft_doc::numbering::{Counters, LevelSuffix};
-use wordcraft_doc::para::{InlineObject, NoteKind, OBJ};
+use wordcraft_doc::para::{Anchor, Float, InlineObject, NoteKind, OBJ, ShapeKind, Wrap};
 use wordcraft_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
 use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, para_block};
@@ -38,7 +38,7 @@ pub(crate) use properties::bookmark_text_at;
 pub use properties::{NO_DOC_PROPERTY_NAME, UNKNOWN_DOC_PROPERTY, bookmark_text, date_picture};
 #[cfg(test)]
 use toc::cached_toc_tabs;
-pub(crate) use toc::{bookmark_heading, headings, toc_bookmark};
+pub(crate) use toc::{bookmark_para, headings, toc_bookmark};
 pub use toc::{caret_in_toc, leader, level_range, toc_blocks, toc_instr, update_toc, update_toc_pages};
 use toc::{insert_toc, remove_toc, toc_range};
 

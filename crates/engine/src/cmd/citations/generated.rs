@@ -6,7 +6,7 @@ use super::{
     Block, CharProps, CmdError, CmdResult, Document, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, TabAlign, TabLeader,
     TabStop, Value, delete_selection, heading_letter, p, sel_result, sort_key,
 };
-use crate::cmd::references::{bookmark_heading, page_at, page_formats, page_text};
+use crate::cmd::references::{bookmark_para, page_at, page_formats, page_text};
 use std::sync::Arc;
 use wordcraft_doc::section::NumFormat;
 
@@ -235,13 +235,13 @@ fn styled_as(doc: &Document, p: &Paragraph, styles: &[String]) -> bool {
 /// The entries a table of figures lists, in document order: (text, position).
 fn figure_marks(doc: &Document, figures: &Figures, bare: bool) -> Vec<(String, Pos)> {
     let mut marks = Vec::new();
-    for path in doc.para_paths(StoryRef::Body) {
-        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
+    for (story, path) in doc.body_para_paths() {
+        let Some(p) = doc.para(story, &path) else { continue };
         match figures {
             Figures::Captions(ident) => {
                 if captioned_as(doc, p, ident) {
                     let text = if bare { caption_body(p, &ident.replace('_', " ")) } else { p.plain_text() };
-                    marks.push((text, Pos { story: StoryRef::Body, path: path.clone(), off: 0 }));
+                    marks.push((text, Pos { story, path: path.clone(), off: 0 }));
                 }
             }
             Figures::Marked { styles, entries } => {
@@ -250,7 +250,7 @@ fn figure_marks(doc: &Document, figures: &Figures, bare: bool) -> Vec<(String, P
                     continue;
                 }
                 if styled_as(doc, p, styles) {
-                    marks.push((p.plain_text(), Pos { story: StoryRef::Body, path: path.clone(), off: 0 }));
+                    marks.push((p.plain_text(), Pos { story, path: path.clone(), off: 0 }));
                 }
                 let Some(want) = entries else { continue };
                 for off in p.object_offsets() {
@@ -263,7 +263,7 @@ fn figure_marks(doc: &Document, figures: &Figures, bare: bool) -> Vec<(String, P
                         continue;
                     }
                     let text = tc.args.first().cloned().unwrap_or_default();
-                    marks.push((text, Pos { story: StoryRef::Body, path: path.clone(), off }));
+                    marks.push((text, Pos { story, path: path.clone(), off }));
                 }
             }
         }
@@ -492,15 +492,15 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
         None => Vec::new(),
     };
     if figures.is_none() {
-        for path in s.doc.para_paths(StoryRef::Body) {
-            let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+        for (story, path) in s.doc.body_para_paths() {
+            let Some(p) = s.doc.para(story, &path) else { continue };
             for off in p.object_offsets() {
                 if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
                     let t = instr.trim_start();
                     let want = if kind.starts_with("INDEX") { "XE" } else { "TA" };
                     if t.starts_with(want) {
                         let e = t.split('"').nth(1).unwrap_or("").to_string();
-                        marks.push((e, Pos { story: StoryRef::Body, path: path.clone(), off }));
+                        marks.push((e, Pos { story, path: path.clone(), off }));
                     }
                 }
             }
@@ -511,8 +511,8 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
     let mut links = Vec::new();
     if figures.is_some() && f.has('h') {
         for (_, pos) in &marks {
-            let lead = s.doc.para(StoryRef::Body, &pos.path).map_or(0, |p| p.text.bytes().take_while(|b| *b == 0x0C).count());
-            links.push(bookmark_heading(s, &pos.path, lead)?);
+            let lead = s.doc.para(pos.story, &pos.path).map_or(0, |p| p.text.bytes().take_while(|b| *b == 0x0C).count());
+            links.push(bookmark_para(s, pos.story, &pos.path, lead)?);
         }
         s.touch();
     }
@@ -522,13 +522,13 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
         Some(fig) => figure_marks(&s.doc, fig, bare).into_iter().map(|(_, pos)| pos).collect(),
         None => {
             let mut v = Vec::new();
-            for path in s.doc.para_paths(StoryRef::Body) {
-                let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+            for (story, path) in s.doc.body_para_paths() {
+                let Some(p) = s.doc.para(story, &path) else { continue };
                 for off in p.object_offsets() {
                     if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
                         let want = if kind.starts_with("INDEX") { "XE" } else { "TA" };
                         if instr.trim_start().starts_with(want) {
-                            v.push(Pos { story: StoryRef::Body, path: path.clone(), off });
+                            v.push(Pos { story, path: path.clone(), off });
                         }
                     }
                 }
