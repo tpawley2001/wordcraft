@@ -213,7 +213,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
-<<<<<<< ours
+- 2026-11-16: P0677: In Word 2013+ documents (compatibility mode 15) a justified line with a tab now shrinks its spaces to fit more text too, counting and shrinking only the spaces after the line's last tab; the text before the tab keeps its place, so a numbered paragraph's first line ("1.01<tab>text") breaks where Word's does (#4845). Older modes unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0657: Convert Text to Table refuses a selection holding a section break, or one that would split a content control between cells, before any change (document, selection and Undo/Redo kept; #5548, #5585); a selection ending at a paragraph's start leaves that paragraph out. Readiness estimates unchanged.
 - 2026-11-16: P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829).
 
@@ -540,9 +540,6 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 - 2026-10-25: Select Recipients detects comma, semicolon and tab separators across quoted multiline headers. Quoted punctuation and doubled quotes stay in their cells; detection stops at the first unquoted record boundary. Existing tie preferences and parsing behavior remain unchanged.
 
 - 2026-10-27: Copy and Cut of numbered paragraphs reach other programs as HTML lists, as Word's copy does: each list keeps its number format and starts at the number its first copied item shows, so a copy of items 3 and 4 pastes into Word as 3 and 4, from the body, a table cell or any other story.
-=======
-- 2026-10-28: Justified paragraphs that start with a number or letter and a tab ("1.01<tab>text", "(a)<tab>text") now break their first line where Word does. Word fits more on a justified line by shrinking its spaces, also on a line with a tab, counting the spaces after the last tab; WordCraft didn't shrink such lines at all, so the paragraph and the pages after it could run a line behind.
->>>>>>> theirs
 - 2026-10-22: View › Window › New Window opens a second window on the document (desktop). The windows are titled `Name:1` and `Name:2` and each keeps its own caret, scroll position, zoom and view; edits and Undo are the document's and show in both. Closing one of them asks nothing; the last one asks about unsaved changes, and quitting asks once per document.
 - 2026-10-22: One native window per open document on the desktop. File › New and Open (from the ribbon, File, shortcuts, the file manager, the command line or the control channel) open the document in a window of its own, focused and placed a step below and right of the last one; opening a file replaces a blank document nobody has used in its own window, and a file that is already open brings its window to the front. Each window keeps its own ribbon tab, File page, dialogs, panes, scroll position and composition. View › Window › Switch Windows lists the windows and brings the chosen one forward. File › Close and a window's close button close that window, asking about unsaved changes first; the last window stays open with no document. Quitting asks about each document with unsaved changes in its own window, and Cancel keeps everything open. The control channel's input and screenshots go to the window focused last. The web app keeps one window.
 - 2026-10-22: Recovery covers every open document. Each dirty document keeps its own copy, written on the same ten-second cadence whether it is shown or not; closing a document without saving deletes its copy, as saving does, and a clean exit deletes the copies of every document saved or closed since its last copy. File › Recover lists only copies no open document keeps, and Restore opens a copy as another document (or in place of an untouched blank one), so it never replaces work. After a crash with several unsaved documents, the next start lists all of them.
@@ -1778,7 +1775,6 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-23 | trivial | Progress log: justified lines ending in a manual line break reach the margin (#3924) |
 | 2026-10-23 | trivial | Progress log: "NaN" in the Font dialog's Size box no longer closes the app (#3663) |
 | 2026-10-23 | trivial | Progress log: a table cell span from a `.json` file no longer overflows (#3637) |
-<<<<<<< ours
 | 2026-10-28 | trivial | Progress log: chart and SmartArt text the font lacks is drawn in a fallback face (#4720) |
 | 2026-11-02 | trivial | Progress log: ODT controls, custom shapes, in-line placement (gap 19) |
 | 2026-11-02 | trivial | Progress log: ODT charts kept, frame outlines, header height (gap 19) |
@@ -1804,10 +1800,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 > 2026-10-29 · Port #2437 to split layout modules: finite border extents and terminal-break keep preflight. Recursive keep lookahead remains outside scope. Source port only; no test execution or new native measurements.
 | 2026-11-03 | trivial | Progress log: a line breaks after a hyphen before a slash (#3408) |
 | 2026-11-12 | minor | Progress log: layout.fitOnePage condenses a multi-page document by one page while preserving typography hierarchy (#6433) |
+| 2026-11-16 | trivial | Progress log: a justified line with a tab shrinks only the spaces after its last tab (#4845) |
 
 ### Format Painter integration refresh, 2026-10-30
 
 Single-click release applies the armed painter to the target word without trailing spaces and disarms it. Explicit selections retain their scope (#1455, partial). Source and UI regressions are retained after the canvas/input module split. Earlier Windows pointer and browser qualification are historical; current-head hosted validation is pending, and native shortcut/Mint qualification is not newly claimed.
-=======
-| 2026-10-28 | trivial | Progress log: a justified line with a tab shrinks the spaces after it |
->>>>>>> theirs
