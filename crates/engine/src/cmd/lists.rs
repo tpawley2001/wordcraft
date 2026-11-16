@@ -552,7 +552,7 @@ mod tests {
     fn oversized_list_ids_do_not_alias_the_maximum_list() {
         let mut s = Session::new(Document::from_text("Keep this list"));
         let num = s.run("list.define", &json!({"levels": [{"text": "Keep %1."}]})).unwrap()["num"].as_u64().unwrap() as u32;
-        s.doc.numbering.nums.iter_mut().find(|n| n.id == num).unwrap().id = u32::MAX;
+        std::sync::Arc::make_mut(&mut s.doc.numbering).nums.iter_mut().find(|n| n.id == num).unwrap().id = u32::MAX;
         let p = s.doc.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
         p.props.numbering.as_mut().unwrap().num = u32::MAX;
         p.touch();
