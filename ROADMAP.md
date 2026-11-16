@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0684: DOCX: every paragraph keeps Word's paragraph id (`w14:paraId`) through a save, so review tools that find a paragraph by its id keep their place; new, split-off and copied paragraphs get fresh unique ids, and a file without paragraph ids saves as before (from storytold/wordcraft#5326). Readiness estimates unchanged.
 - 2026-11-16: P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). Dock restoration resumes drawing and key input; Mod+W closes an empty Start window beside other windows.
 
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
