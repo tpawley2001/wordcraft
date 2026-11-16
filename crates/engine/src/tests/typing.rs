@@ -364,7 +364,10 @@ fn up_and_down_leave_a_selection_from_its_start_and_its_end() {
     assert_eq!(line(&mut s, &second).map(|l| l.0), Some(second.clone()), "Shift+Down ends at the second line's start");
     let selected = s.sel.clone();
     let down = press(&mut s, selected, "caret.down");
-    assert_eq!(line(&mut s, &down.focus), line(&mut s, &second), "Down goes to the second line: {down:?}");
+    // Down may land at the second line's wrap end, a caret stop drawn after its last character.
+    let upstream = s.caret_upstream;
+    let landed = s.layout().line_bounds_affinity(&down.focus, s.page_hint, upstream);
+    assert_eq!(landed, line(&mut s, &second), "Down goes to the second line: {down:?}");
 }
 
 #[test]
