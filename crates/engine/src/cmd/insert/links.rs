@@ -163,7 +163,6 @@ pub(super) fn link(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-<<<<<<< ours
 /// Word's ScreenTip box holds at most this many characters.
 pub const MAX_SCREEN_TIP: usize = 255;
 
@@ -220,7 +219,8 @@ fn retyped_text(s: &Session, v: &Value) -> Option<String> {
         return None;
     }
     Some(text.to_string())
-=======
+}
+
 /// The contiguous same-target link at the caret, within its paragraph. At a boundary the
 /// character to the right wins; the preceding character supplies a link when the right isn't
 /// linked (including the end of the paragraph). Character formatting does not split a link.
@@ -276,6 +276,7 @@ pub fn has_link(s: &Session) -> bool {
 pub(super) fn remove_link(s: &mut Session, _: &Value) -> CmdResult {
     let unlink = |c: &mut CharProps| {
         c.link = None;
+        c.link_tip = None;
         if c.style.as_deref() == Some("Hyperlink") {
             c.style = None;
         }
@@ -295,7 +296,6 @@ pub(super) fn remove_link(s: &mut Session, _: &Value) -> CmdResult {
         super::super::controls::check_edit(s, &a, &b)?;
     }
     super::super::format::apply(s, &unlink)
->>>>>>> theirs
 }
 
 /// Whether `name` can name a bookmark: starts with a letter or underscore, contains only alphanumeric characters
