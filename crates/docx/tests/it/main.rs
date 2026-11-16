@@ -97,6 +97,7 @@ mod thumbnail;
 mod toc_ranges;
 mod twips_wrap;
 mod undefined_style;
+mod vml_picture_fills;
 mod vml_shapes;
 mod vml_wordart_effects;
 mod vml_wordart_shadow_extras;
