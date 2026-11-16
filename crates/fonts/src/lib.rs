@@ -588,7 +588,6 @@ mod tests {
         assert_eq!(off.len(), 6);
     }
 
-<<<<<<< ours
     /// The text's language reaches the shaper, which then uses the font's forms for it (`locl`,
     /// #5068). Source Serif 4 has Serbian and Macedonian forms: in italic for б, г, д, п, т, upright
     /// for б. Russian, a blank tag and no language get the default forms. Shaping alternates
@@ -622,7 +621,8 @@ mod tests {
         let (d, s) = (gids(&regular, None), gids(&regular, Some("sr-Cyrl-RS")));
         assert_ne!(s.first(), d.first());
         assert_eq!(s.get(1..), d.get(1..));
-=======
+    }
+
     /// The character map sees each character once, also the one read ahead of a Khmer triisap.
     #[test]
     fn each_character_is_mapped_once() {
@@ -634,7 +634,6 @@ mod tests {
             c
         });
         assert_eq!(calls.get(), text.chars().count());
->>>>>>> theirs
     }
 
     #[test]
