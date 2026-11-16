@@ -73,7 +73,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (progress log: the anchor mark of a selected floating object, #4195, #4214)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (progress log: a floating picture's caption goes in a text box under it, #3129; earlier: progress log: Auto interface size capped to the screen, #4030; earlier: progress log: DOCX section line numbering stays off without a positive `w:countBy`, #6209)
 
 >
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
@@ -634,6 +634,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 - 2026-10-15: Find opens Navigation on Results; editing the query restores Results after manual Headings/Pages navigation. Typed and selected-text searches retain document contents (#2096).
 
 | Date | What landed |
+| 2026-11-16 | Insert Caption on a floating picture puts the caption in a text box under it (over it with Above), as Word does, instead of a paragraph in the text. Cross-references, the Table of Figures, bookmarks and page references find captions and bookmarks in text boxes, and the text of a one-line box can be clicked into (#3129). |
 | 2026-11-05 | trivial | Progress log: ODT documents keep their language (gap 19) |
 | 2026-11-04 | The CLI opens a non-Unicode input filename even after options such as `--page 2` or `--format flatopc`; text option values still require Unicode; `run --file` and `run --script` retain native paths. |
 | 2026-11-06 | Accept All and Reject All no longer restyle the paragraph after an empty one carrying a section break (#5667): a Compare that added a section, then Reject All, left `Body` in the removed paragraph's Normal style and indents. The empty paragraph now goes whole and its section joins the following one, as deleting the break does. |
@@ -1324,6 +1325,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-11-05 | trivial | DOCX paragraph `w:adjustRightInd` is preserved with true, false and absent values; OOXML properties follow schema order. Grid layout remains open. |
 | 2026-11-04 | trivial | Progress log: RTF Unicode fallback counts; readiness estimates unchanged |
 | 2026-10-28 | trivial | Per-page ink object lookups, #3614. Drawing order, geometry and saved data retain their behavior; no readiness estimate change |
+| 2026-11-16 | trivial | Progress log: a floating picture's caption goes in a text box under it (#3129) |
 | 2026-11-05 | trivial | Progress log: ODT columns stating only their shares (gap 19) |
 | 2026-11-05 | trivial | Progress log: ODT font size for every script (gap 19) |
 | 2026-11-05 | trivial | Progress log: ODT text turning off what its style turns on (gap 19) |
