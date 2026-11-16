@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
 
 # WordCraft roadmap
@@ -214,6 +216,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+
+> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
 - 2026-11-16: P0658: a fixed-size text box keeps a line while its text (ascent and descent, not the leading below) ends inside the box: the text may run into the bottom (far-side) margin and only the box's edge clips it, as in Word; objects, table cells and turned cells still stop at the margin (#5059). Readiness estimates unchanged.
 - 2026-11-16: Selection: a selection running past a paragraph's end highlights its whole ¶ (the 1 pt gap and the glyph at the mark's size, at least 5 pt), where the ¶ is drawn, including after Hebrew ending a left-to-right paragraph (#4275). Readiness estimates unchanged.
@@ -1126,6 +1130,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-11-15: P0615: print jobs scale A4 pages onto Letter printer paper and Letter pages onto A4 by default, preserving orientation; explicit paper scaling wins and other sizes stay unchanged. Readiness estimates unchanged.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged.
