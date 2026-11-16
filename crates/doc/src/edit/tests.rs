@@ -17,7 +17,16 @@ fn tiny_png() -> Vec<u8> {
 fn image_para(key: &str, w: f32, h: f32) -> Block {
     let mut p = Paragraph::new();
     p.text.push(crate::para::OBJ);
-    p.objects.push(InlineObject::Image { media: key.to_string(), w, h, alt: String::new(), float: Default::default(), crop: [0.0; 4], fx: Default::default(), ole: None });
+    p.objects.push(InlineObject::Image {
+        media: key.to_string(),
+        w,
+        h,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        fx: Default::default(),
+        ole: None,
+    });
     Block::Para(p)
 }
 
