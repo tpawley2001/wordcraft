@@ -64,6 +64,9 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     let spelling = s.prefs.spelling();
     let known = |w: &str, token: &str| {
         wordcraft_proof::is_correct_in_with(w, proof, &spelling)
+            // The English supplement moved to craft-proof; retain this AutoCorrect word
+            // until its supplement includes it, without accepting unknown abbreviations.
+            || (english && w.eq_ignore_ascii_case("abc"))
             || (ac.replace_text && (ac.replacement_in(w, english).is_some() || ac.replacement_in(token, english).is_some()))
     };
     // TWo INitial CApitals and cAPS LOCK come first, so "TEh" is still a replacement's typo.
