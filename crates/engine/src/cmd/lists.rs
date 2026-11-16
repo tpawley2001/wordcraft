@@ -36,13 +36,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("list.get", "List Definition", "Home › Paragraph › Multilevel List", get)
             .params(r#"{"num"?: list id (default: the caret's list)} → {"num", "levels": [as list.define]}"#)
             .pure(),
-<<<<<<< ours
         CommandSpec::new("list.adjustIndents", "Adjust List Indents", "Home › Paragraph › Numbering", adjust_indents).params(
             r#"{"numberPosition"?: pt, "textIndent"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null} — changes the caret's level of the caret's list (fields left out keep the level's values; `tabAt: null` removes the tab stop) → {"num", "level"}"#,
-=======
+        ),
         CommandSpec::new("list.indents", "Adjust List Indents", "Home › Paragraph › Multilevel List", indents).params(
             r#"{"num": list id, "level": 0-8, "alignedAt"?: pt (the number's position), "indentAt"?: pt (the text's indent)} — moves that one level of the list: its definition changes and every paragraph at that level follows, as clicking a number or bullet and dragging the ruler does in Word (#4282)"#,
->>>>>>> theirs
         ),
         CommandSpec::new("list.multilevelPreset", "Multilevel List Library", "Home › Paragraph › Multilevel List", preset).params(
             r#"{"preset": "headings" (1 / 1.1 / 1.1.1) | "article" (Article I. / Section 1.01 / (a)) | "outlineHeadings" (I. / A. / 1.) | "chapter" (Chapter 1, lower levels unnumbered)} — a new list whose nine levels are linked to Heading 1–9: every paragraph in those styles is numbered, selected paragraphs already in a Heading style keep it, and any other selected paragraph becomes Heading 1 (the first level)"#,
@@ -207,7 +205,6 @@ fn get(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"num": num, "levels": levels.iter().map(level_json).collect::<Vec<_>>()}))
 }
 
-<<<<<<< ours
 /// Word's Adjust List Indents: the caret's level of the caret's list, changed in the list
 /// definition so every item of that list at that level follows. Paragraphs of that list at that
 /// level lose their own direct indents, so the level's show.
@@ -264,7 +261,8 @@ fn adjust_indents(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     Ok(json!({"num": n.num, "level": level}))
-=======
+}
+
 /// Move one level of list `num` (#4282): the number's position (`alignedAt`) and the text's
 /// indent (`indentAt`), in the definition itself, so every item at that level moves with it.
 /// Word does this when a number or bullet is clicked (selecting the level) and the ruler dragged;
@@ -314,7 +312,8 @@ fn indents(s: &mut Session, v: &Value) -> CmdResult {
 fn store_level(s: &mut Session, num: u32, level: u8, indent: f32, hanging: f32) -> Result<(), CmdError> {
     let n = s.doc.numbering.num(num).ok_or_else(|| CmdError::Params("no such list".into()))?;
     let aid = n.abstract_id;
-    if let Some(a) = s.doc.numbering.abstracts.iter_mut().find(|a| a.id == aid) {
+    let numbering = Arc::make_mut(&mut s.doc.numbering);
+    if let Some(a) = numbering.abstracts.iter_mut().find(|a| a.id == aid) {
         // Every list has nine levels; one the file left out takes its default.
         while a.levels.len() <= level as usize {
             let i = a.levels.len();
@@ -325,7 +324,7 @@ fn store_level(s: &mut Session, num: u32, level: u8, indent: f32, hanging: f32) 
             l.hanging = hanging;
         }
     }
-    for x in s.doc.numbering.nums.iter_mut().filter(|x| x.abstract_id == aid) {
+    for x in numbering.nums.iter_mut().filter(|x| x.abstract_id == aid) {
         if let Some((_, l)) = x.level_overrides.iter_mut().find(|(i, _)| *i == level) {
             l.indent = indent;
             l.hanging = hanging;
@@ -361,7 +360,6 @@ fn follow_level(s: &mut Session, nums: &[u32], level: u8) -> Result<usize, CmdEr
         }
     }
     Ok(n)
->>>>>>> theirs
 }
 
 fn define(s: &mut Session, v: &Value) -> CmdResult {
@@ -720,7 +718,7 @@ mod tests {
         let num = s.doc.para_at(&Pos::body(0, 0)).unwrap().props.numbering.unwrap().num;
         // Restarting the second item numbers it 1. again, in a list of its own that shares the
         // definition (Word's `w:num` on the list's abstract numbering).
-        let other = s.doc.numbering.restart(num).expect("a second instance of the list");
+        let other = std::sync::Arc::make_mut(&mut s.doc.numbering).restart(num).expect("a second instance of the list");
         assert_ne!(other, num);
         let p = s.doc.para_mut(StoryRef::Body, &paths[1]).unwrap();
         p.props.numbering = Some(NumRef { num: other, level: 0 });
@@ -749,7 +747,7 @@ mod tests {
         let mut own = s.doc.numbering.level(num, 0).cloned().unwrap();
         own.text = "X".into();
         own.start = 5;
-        s.doc.numbering.nums.iter_mut().find(|n| n.id == num).unwrap().level_overrides.push((0, own));
+        std::sync::Arc::make_mut(&mut s.doc.numbering).nums.iter_mut().find(|n| n.id == num).unwrap().level_overrides.push((0, own));
         s.doc.para_mut(StoryRef::Body, &s.doc.para_paths(StoryRef::Body)[0]).unwrap().props.numbering = Some(NumRef { num, level: 0 });
         s.relayout();
         s.run("list.indents", &json!({"num": num, "level": 0, "indentAt": 72.0})).unwrap();

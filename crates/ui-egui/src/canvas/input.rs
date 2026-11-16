@@ -392,17 +392,6 @@ fn handle_primary_press(
         app.canvas.dragging = true;
         return true;
     }
-<<<<<<< ours
-    let Some(pos) = layout.hit_with(page, x, y, story, app.canvas.straight_box) else { return true };
-    // Ctrl/⌘+click follows a hyperlink. With File › Options › Advanced › Use Ctrl+Click to follow
-    // hyperlink off, a plain click does instead, on release, so a drag from a link still selects.
-    if app.ui.ctrl_click_follows_links {
-        if mods.command
-            && let Some(link) = link_under(app, layout, page, x, y, &pos)
-        {
-            follow_link(app, link);
-            return true;
-=======
     // Clicking a number or bullet picks its list level (#4282): the caret goes into the item,
     // and the ruler then moves every item at that level, as clicking the number does in Word.
     app.canvas.list_level = None;
@@ -439,23 +428,17 @@ fn handle_primary_press(
             );
             app.status(hint);
         }
-        return;
+        return true;
     }
-    let Some(pos) = layout.hit(page, x, y, story) else { return };
-    // Ctrl/⌘+click follows a hyperlink.
-    if mods.command
-        && let Some(link) = link_under(app, layout, page, x, y, &pos)
-    {
-        if let Some(name) = link.strip_prefix('#') {
-            // The caret goes to the bookmark's start, as in Word (Go To selects its text).
-            if app.run("edit.goto", json!({"bookmark": name})).is_ok() {
-                let _ = app.run("select.collapse", json!({}));
-            }
-        } else if is_followable_link(&link) {
-            app.canvas.open_url = Some(link);
-        } else {
-            app.status(tl!("Only web (http, https) and email (mailto) links can be followed"));
->>>>>>> theirs
+    let Some(pos) = layout.hit_with(page, x, y, story, app.canvas.straight_box) else { return true };
+    // Ctrl/⌘+click follows a hyperlink. With File › Options › Advanced › Use Ctrl+Click to follow
+    // hyperlink off, a plain click does instead, on release, so a drag from a link still selects.
+    if app.ui.ctrl_click_follows_links {
+        if mods.command
+            && let Some(link) = link_under(app, layout, page, x, y, &pos)
+        {
+            follow_link(app, link);
+            return true;
         }
     } else if clicks == 1 && !mods.shift && !mods.command && !mods.alt {
         app.canvas.link_press = link_under(app, layout, page, x, y, &pos);

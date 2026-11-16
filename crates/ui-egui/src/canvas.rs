@@ -97,7 +97,6 @@ const TILE_HEIGHT_PX: usize = 1024;
 /// are rendered again when they come back.
 const TEXTURE_KEEP_SCREENS: f32 = 3.0;
 
-<<<<<<< ours
 /// The document's scroll bars (#5746): solid, so they show wherever the pointer is (egui's
 /// floating ones are invisible until the pointer nears them), and with their margin exactly as
 /// wide as the [`SCROLLBAR`] room the pages leave, so they neither cover nor move the pages.
@@ -114,7 +113,8 @@ fn canvas_scroll_thumb(visuals: &mut egui::Visuals, t: &Tokens) {
     visuals.widgets.inactive.bg_fill = t.border_strong;
     visuals.widgets.hovered.bg_fill = t.input_border;
     visuals.widgets.active.bg_fill = t.text_dim;
-=======
+}
+
 /// A list level picked by clicking its number or bullet (#4282): the list, the level, and the
 /// caret position it was picked at — the caret moving elsewhere lets it go.
 #[derive(Clone, Debug, PartialEq)]
@@ -138,7 +138,6 @@ pub(crate) struct LabelDrag {
     pub(crate) last_aligned: f32,
     pub(crate) last_indent: f32,
     pub(crate) moved: bool,
->>>>>>> theirs
 }
 
 pub struct CanvasState {
@@ -196,17 +195,14 @@ pub struct CanvasState {
     /// A drag after a double-click, triple-click or Ctrl/⌘+click: the unit it extends by, the
     /// unit first selected, and the last position the pointer hit.
     unit_drag: Option<UnitDrag>,
-<<<<<<< ours
     /// A plain single-click drag: where the press put the caret and the last position the
     /// pointer hit (character-precise), for automatic word and smart paragraph selection.
     plain_drag: Option<(Pos, Pos)>,
-=======
     /// The list level clicked on its number or bullet (#4282): a ruler drag then moves the whole
     /// level (`list.indents`) instead of the caret paragraph's indents.
     pub(crate) list_level: Option<ListLevel>,
     /// A drag that started on a number or bullet: it moves the picked level's indents directly.
     pub(super) label_drag: Option<LabelDrag>,
->>>>>>> theirs
     pub last_highlight: String,
     pub last_font_color: String,
     pub last_shading: String,
@@ -466,12 +462,9 @@ impl Default for CanvasState {
             link_press: None,
             hf_press_switched: false,
             unit_drag: None,
-<<<<<<< ours
             plain_drag: None,
-=======
             list_level: None,
             label_drag: None,
->>>>>>> theirs
             last_highlight: "yellow".into(),
             last_font_color: "C00000".into(),
             last_shading: "FFF2CC".into(),
