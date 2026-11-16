@@ -61,6 +61,7 @@ mod footnotes_in_columns;
 mod form_field_shading;
 mod frame_page_break;
 mod grid;
+<<<<<<< ours
 mod header_extent;
 mod header_extent_fixtures;
 mod header_half_page;
@@ -88,6 +89,9 @@ mod keep_next_table_chain;
 mod kept_row_chain;
 mod kept_row_not_split;
 mod legacy_font_effects;
+=======
+mod language;
+>>>>>>> theirs
 mod ligature;
 mod line_numbers_rtl_frame;
 mod line_numbers_section_mark;
