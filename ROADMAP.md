@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0682: DOCX ActiveX controls survive a save: the control, its relationship, its `activeX` XML and binary parts and content types are kept as opaque data, and a control with no picture shows as a plain box of its VML shape's size (#3597, from storytold/wordcraft#4615). Readiness estimates unchanged.
 - 2026-11-16: P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged.
 - 2026-11-16: P0674: `list.get` and `list.define` reject an explicit `num` unless it is a non-negative JSON integer fitting in u32, before list lookup or edits; invalid ids leave the document and undo history unchanged. Omitted and valid ids retain their behavior (#5521). Readiness estimates unchanged.
