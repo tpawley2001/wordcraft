@@ -616,123 +616,130 @@ pub(super) fn table_properties(ui: &mut Ui, f: &mut TableForm) {
     fn len(v: &mut f32, lo: f32, unit: wordcraft_geom::Unit) -> egui::DragValue<'_> {
         egui::DragValue::new(v).speed(0.01).range(lo..=22.0).measure(unit).max_decimals(2)
     }
-    let heading = |ui: &mut Ui, s: &str| {
-        ui.add_space(4.0);
-        ui.label(egui::RichText::new(tl!(s)).font(semibold(12.5)));
-    };
-    heading(ui, "Table");
-    crate::rtl::Table::new("tp_table").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            let preferred = r.cell(|ui| ui.checkbox(&mut f.width_on, tl!("Preferred width:")));
-            r.cell(|ui| {
-                ui.horizontal(|ui| {
-                    if f.width_percent {
-                        let pct = egui::DragValue::new(&mut f.width).speed(0.5).range(1.0..=100.0).suffix("%").max_decimals(1);
-                        ui.add_enabled(f.width_on, pct).labelled_by(preferred.id);
-                    } else {
-                        ui.add_enabled(f.width_on, len(&mut f.width, 0.1, unit)).labelled_by(preferred.id);
-                    }
-                    let measure = ui.label(tl!("Measure in:"));
-                    let was_percent = f.width_percent;
-                    let unit_name = crate::options::UNITS.iter().find(|(u, _)| *u == unit).map_or("Inches", |(_, n)| n);
-                    ui.add_enabled_ui(f.width_on, |ui| {
-                        let combo = craft_ui::ComboBox::from_id_salt("tp_measure")
-                            .selected_text(tl!(if f.width_percent { "Percent" } else { unit_name }))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut f.width_percent, false, tl!(unit_name));
-                                ui.selectable_value(&mut f.width_percent, true, tl!("Percent"));
-                            });
-                        combo.response.labelled_by(measure.id);
+    crate::widgets::section(ui, tl!("Table"), |ui| {
+        crate::rtl::Table::new("tp_table").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                let preferred = r.cell(|ui| ui.checkbox(&mut f.width_on, tl!("Preferred width:")));
+                r.cell(|ui| {
+                    ui.horizontal(|ui| {
+                        if f.width_percent {
+                            let pct = egui::DragValue::new(&mut f.width).speed(0.5).range(1.0..=100.0).suffix("%").max_decimals(1);
+                            ui.add_enabled(f.width_on, pct).labelled_by(preferred.id);
+                        } else {
+                            ui.add_enabled(f.width_on, len(&mut f.width, 0.1, unit)).labelled_by(preferred.id);
+                        }
+                        let measure = ui.label(tl!("Measure in:"));
+                        let was_percent = f.width_percent;
+                        let unit_name = crate::options::UNITS.iter().find(|(u, _)| *u == unit).map_or("Inches", |(_, n)| n);
+                        ui.add_enabled_ui(f.width_on, |ui| {
+                            let combo = craft_ui::ComboBox::from_id_salt("tp_measure")
+                                .selected_text(tl!(if f.width_percent { "Percent" } else { unit_name }))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut f.width_percent, false, tl!(unit_name));
+                                    ui.selectable_value(&mut f.width_percent, true, tl!("Percent"));
+                                });
+                            combo.response.labelled_by(measure.id);
+                        });
+                        if f.width_percent != was_percent {
+                            f.width = convert_measure(f.width, f.width_percent, f.text_width, unit.pt_per_unit());
+                        }
                     });
-                    if f.width_percent != was_percent {
-                        f.width = convert_measure(f.width, f.width_percent, f.text_width, unit.pt_per_unit());
-                    }
                 });
             });
-        });
-        t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Alignment:")));
-            r.cell(|ui| {
-                ui.horizontal(|ui| {
-                    for (v, l) in [("left", "Left"), ("center", "Center"), ("right", "Right")] {
-                        ui.radio_value(&mut f.align, v.to_string(), tl!(l));
-                    }
+            t.row(|r| {
+                r.cell(|ui| ui.label(tl!("Alignment:")));
+                r.cell(|ui| {
+                    ui.horizontal(|ui| {
+                        for (v, l) in [("left", "Left"), ("center", "Center"), ("right", "Right")] {
+                            ui.radio_value(&mut f.align, v.to_string(), tl!(l));
+                        }
+                    });
                 });
             });
-        });
-        t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Indent from left:")));
-            r.cell(|ui| {
-                ui.add_enabled(f.align == "left", egui::DragValue::new(&mut f.indent).speed(0.01).range(-11.0..=22.0).measure(unit).max_decimals(2))
-            });
-        });
-        t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Table direction:")));
-            r.cell(|ui| {
-                ui.horizontal(|ui| {
-                    ui.radio_value(&mut f.rtl, false, tl!("Left-to-right"));
-                    ui.radio_value(&mut f.rtl, true, tl!("Right-to-left"));
+            t.row(|r| {
+                r.cell(|ui| ui.label(tl!("Indent from left:")));
+                r.cell(|ui| {
+                    ui.add_enabled(
+                        f.align == "left",
+                        egui::DragValue::new(&mut f.indent).speed(0.01).range(-11.0..=22.0).measure(unit).max_decimals(2),
+                    )
                 });
             });
-        });
-    });
-    heading(ui, "Row");
-    crate::rtl::Table::new("tp_row").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            let specify = r.cell(|ui| ui.checkbox(&mut f.row_height_on, tl!("Specify height:")));
-            r.cell(|ui| {
-                ui.horizontal(|ui| {
-                    ui.add_enabled(f.row_height_on, len(&mut f.row_height, 0.02, unit));
-                    ui.add_enabled_ui(f.row_height_on, |ui| {
-                        let rule = craft_ui::ComboBox::from_id_salt("tp_rule")
-                            .selected_text(tl!(if f.row_exact { "Exactly" } else { "At least" }))
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut f.row_exact, false, tl!("At least"));
-                                ui.selectable_value(&mut f.row_exact, true, tl!("Exactly"));
-                            });
-                        // A screen reader names the rule by the box it belongs to.
-                        rule.response.labelled_by(specify.id);
+            t.row(|r| {
+                r.cell(|ui| ui.label(tl!("Table direction:")));
+                r.cell(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.radio_value(&mut f.rtl, false, tl!("Left-to-right"));
+                        ui.radio_value(&mut f.rtl, true, tl!("Right-to-left"));
                     });
                 });
             });
         });
     });
-    super::paragraph::para_check(ui, &mut f.allow_break, tl!("Allow row to break across pages"), "allowBreak", &mut f.mixed);
-    super::paragraph::para_check(ui, &mut f.header_row, tl!("Repeat as header row on each page"), "headerRow", &mut f.mixed);
-    heading(ui, "Column");
-    crate::rtl::Table::new("tp_col").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Preferred width:")));
-            r.cell(|ui| ui.add(len(&mut f.column_width, 0.1, unit)));
-        });
-    });
-    heading(ui, "Cell");
-    crate::rtl::Table::new("tp_cell").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            r.cell(|ui| ui.checkbox(&mut f.cell_width_on, tl!("Preferred width:")));
-            r.cell(|ui| ui.add_enabled(f.cell_width_on, len(&mut f.cell_width, 0.1, unit)));
-        });
-        t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Vertical alignment:")));
-            r.cell(|ui| {
-                ui.horizontal(|ui| {
-                    for (v, l) in [("top", "Top"), ("center", "Center"), ("bottom", "Bottom")] {
-                        ui.radio_value(&mut f.valign, v.to_string(), tl!(l));
-                    }
+    crate::widgets::section(ui, tl!("Row"), |ui| {
+        crate::rtl::Table::new("tp_row").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                let specify = r.cell(|ui| ui.checkbox(&mut f.row_height_on, tl!("Specify height:")));
+                r.cell(|ui| {
+                    ui.horizontal(|ui| {
+                        ui.add_enabled(f.row_height_on, len(&mut f.row_height, 0.02, unit));
+                        ui.add_enabled_ui(f.row_height_on, |ui| {
+                            let rule = craft_ui::ComboBox::from_id_salt("tp_rule")
+                                .selected_text(tl!(if f.row_exact { "Exactly" } else { "At least" }))
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut f.row_exact, false, tl!("At least"));
+                                    ui.selectable_value(&mut f.row_exact, true, tl!("Exactly"));
+                                });
+                            // A screen reader names the rule by the box it belongs to.
+                            rule.response.labelled_by(specify.id);
+                        });
+                    });
                 });
             });
         });
+        super::paragraph::para_check(ui, &mut f.allow_break, tl!("Allow row to break across pages"), "allowBreak", &mut f.mixed);
+        super::paragraph::para_check(ui, &mut f.header_row, tl!("Repeat as header row on each page"), "headerRow", &mut f.mixed);
     });
-    cell_options(ui, f);
-    heading(ui, "Alt Text");
-    crate::rtl::Table::new("tp_alt").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            let title = r.cell(|ui| ui.label(tl!("Title")));
-            r.cell(|ui| ui.add(egui::TextEdit::singleline(&mut f.alt_title).desired_width(260.0)).labelled_by(title.id));
+    crate::widgets::section(ui, tl!("Column"), |ui| {
+        crate::rtl::Table::new("tp_col").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                r.cell(|ui| ui.label(tl!("Preferred width:")));
+                r.cell(|ui| ui.add(len(&mut f.column_width, 0.1, unit)));
+            });
         });
-        t.row(|r| {
-            let description = r.cell(|ui| ui.label(tl!("Description")));
-            r.cell(|ui| ui.add(egui::TextEdit::multiline(&mut f.alt_description).desired_rows(3).desired_width(260.0)).labelled_by(description.id));
+    });
+    crate::widgets::section(ui, tl!("Cell"), |ui| {
+        crate::rtl::Table::new("tp_cell").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                r.cell(|ui| ui.checkbox(&mut f.cell_width_on, tl!("Preferred width:")));
+                r.cell(|ui| ui.add_enabled(f.cell_width_on, len(&mut f.cell_width, 0.1, unit)));
+            });
+            t.row(|r| {
+                r.cell(|ui| ui.label(tl!("Vertical alignment:")));
+                r.cell(|ui| {
+                    ui.horizontal(|ui| {
+                        for (v, l) in [("top", "Top"), ("center", "Center"), ("bottom", "Bottom")] {
+                            ui.radio_value(&mut f.valign, v.to_string(), tl!(l));
+                        }
+                    });
+                });
+            });
+        });
+        cell_options(ui, f);
+    });
+    crate::widgets::section(ui, "", |ui| {
+        ui.label(egui::RichText::new(tl!("Alt Text")).font(semibold(12.5)));
+        crate::rtl::Table::new("tp_alt").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                let title = r.cell(|ui| ui.label(tl!("Title")));
+                r.cell(|ui| ui.add(egui::TextEdit::singleline(&mut f.alt_title).desired_width(260.0)).labelled_by(title.id));
+            });
+            t.row(|r| {
+                let description = r.cell(|ui| ui.label(tl!("Description")));
+                r.cell(|ui| {
+                    ui.add(egui::TextEdit::multiline(&mut f.alt_description).desired_rows(3).desired_width(260.0)).labelled_by(description.id)
+                });
+            });
         });
     });
 }

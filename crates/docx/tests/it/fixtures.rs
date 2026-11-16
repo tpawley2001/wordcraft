@@ -2055,6 +2055,83 @@ fn ole_object_round_trips() {
     assert!(matches!(paras(&back)[0].objects.first(), Some(InlineObject::Image { w: 144.0, ole: Some(_), .. })));
 }
 
+/// #3597: an ActiveX control has no picture; it is drawn as a box and written back with its parts.
+#[test]
+fn activex_control_round_trips() {
+    activex_round_trip(r##"<v:shape id="control_shape_1" o:allowincell="t" style="width:11.05pt;height:7.3pt" type="#_x0000_t75"></v:shape>"##);
+}
+
+/// The same when the control's VML shape is a recognised preset (a rectangle, type 1), which
+/// the VML reader would otherwise turn into a plain shape and drop the control.
+#[test]
+fn activex_control_with_a_preset_shape_round_trips() {
+    activex_round_trip(
+        r##"<v:shape id="control_shape_1" o:allowincell="t" style="width:11.05pt;height:7.3pt" type="#_x0000_t1" stroked="t" strokecolor="black"></v:shape>"##,
+    );
+}
+
+/// A control takes the VML shape it names (`w:shapeid`), not the first shape in its object, and
+/// saving resizes that shape only: the other keeps its geometry.
+#[test]
+fn activex_control_takes_the_shape_it_names() {
+    let body = activex_round_trip(
+        r##"<v:shape id="other_shape" style="width:50pt;height:20pt"></v:shape><v:shape id="control_shape_1" o:allowincell="t" style="width:11.05pt;height:7.3pt" type="#_x0000_t75"></v:shape>"##,
+    );
+    assert_eq!(attr_values(&body, "v:shape", "style")[0], "width:50pt;height:20pt", "{body}");
+}
+
+/// The control's alt text, from its VML shape, survives a save.
+#[test]
+fn activex_control_keeps_its_alt_text() {
+    let body =
+        activex_round_trip(r##"<v:shape id="control_shape_1" alt="Accept terms" style="width:11.05pt;height:7.3pt" type="#_x0000_t75"></v:shape>"##);
+    assert_eq!(attr_values(&body, "v:shape", "alt"), ["Accept terms"], "{body}");
+}
+
+/// Reads the control in `shapes` and writes it back; returns the written document body.
+fn activex_round_trip(shapes: &str) -> String {
+    let body =
+        format!(r##"<w:p><w:r><w:object>{shapes}<w:control r:id="rId3" w:name="CheckBox1" w:shapeid="control_shape_1"/></w:object></w:r></w:p>"##);
+    let ax = r#"<ax:ocx xmlns:ax="http://schemas.microsoft.com/office/2006/activeX" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" ax:classid="{8BD21D40-EC42-11CE-9E0D-00AA006002F3}" ax:persistence="persistStorage" r:id="rId1"/>"#;
+    let ax_rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary" Target="activeX1.bin"/></Relationships>"#;
+    let types = r#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="bin" ContentType="application/vnd.ms-office.activeX"/><Override PartName="/word/activeX/activeX1.xml" ContentType="application/vnd.ms-office.activeX+xml"/></Types>"#;
+    let bytes = docx(
+        &body,
+        &[("rId3", "control", "activeX/activeX1.xml")],
+        &[
+            ("[Content_Types].xml", types),
+            ("word/activeX/activeX1.xml", ax),
+            ("word/activeX/_rels/activeX1.xml.rels", ax_rels),
+            ("word/activeX/activeX1.bin", "opaque control state"),
+        ],
+    );
+    let d = wordcraft_docx::read(&bytes).unwrap();
+    let Some(InlineObject::Shape { w, h, extra, .. }) = paras(&d)[0].objects.first() else { panic!("{:?}", paras(&d)[0].objects) };
+    assert_eq!((*w, *h), (11.05, 7.3), "drawn at the shape's size");
+    assert!(extra.ole.is_some());
+
+    let out = wordcraft_docx::write(&d).unwrap();
+    let files = unzip(&out);
+    let body = text(&files, "word/document.xml");
+    assert_eq!(body.matches("<w:control ").count(), 1, "{body}");
+    let [id] = attr_values(&body, "w:control", "r:id").try_into().unwrap();
+    let (kind, target) = rel(&text(&files, "word/_rels/document.xml.rels"), &id);
+    assert!(kind.ends_with("/control"), "{kind}");
+    let part = part_at("word", &target);
+    assert_eq!(files.get(&part).map(Vec::as_slice), Some(ax.as_bytes()));
+    // The control's binary is the target of its own `r:id`, in the part's relationships.
+    let (dir, file) = part.rsplit_once('/').expect("a part in a folder");
+    let [bin_id] = attr_values(ax, "ax:ocx", "r:id").try_into().unwrap();
+    let (kind, bin_target) = rel(&text(&files, &format!("{dir}/_rels/{file}.rels")), &bin_id);
+    assert!(kind.ends_with("/activeXControlBinary"), "{kind}");
+    assert_eq!(files.get(&part_at(dir, &bin_target)).map(Vec::as_slice), Some(b"opaque control state".as_slice()));
+    assert!(text(&files, "[Content_Types].xml").contains("application/vnd.ms-office.activeX+xml"));
+
+    let back = wordcraft_docx::read(&out).unwrap();
+    assert!(matches!(paras(&back)[0].objects.first(), Some(InlineObject::Shape { extra, .. }) if extra.ole.is_some()));
+    body
+}
+
 #[test]
 fn an_unqualified_relationship_attribute_round_trips() {
     // A producer that left the relationship prefix out: the VML picture names its image with an
@@ -2861,6 +2938,83 @@ fn arrowheads_keep_their_kind_and_size() {
     assert!(xml.contains(r#"<a:headEnd type="stealth" w="sm" len="lg"/>"#), "{xml}");
     assert!(xml.contains(r#"<a:tailEnd type="diamond" w="lg" len="sm"/>"#), "{xml}");
     assert_eq!(ends(&wordcraft_docx::read(&bytes).unwrap()), expected);
+}
+
+/// A `v:stroke` that is switched off or fully transparent leaves the shape without an outline:
+/// Google Docs writes its horizontal rules as such rectangles, which Word doesn't show. Its `on`
+/// wins over the shape's `stroked`, in both directions, as in Word.
+#[test]
+fn vml_invisible_strokes_draw_no_outline() {
+    let red = Some(Rgb(0xC0, 0, 0));
+    for (attrs, stroke, want) in [
+        ("", r##"<v:stroke color="#000000" filltype="solid" opacity="0" weight="1.0pt"/>"##, None),
+        ("", r#"<v:stroke on="f"/>"#, None),
+        // A VML opacity can also be a percentage or 65536ths with an `f` suffix.
+        ("", r#"<v:stroke opacity="0%"/>"#, None),
+        ("", r#"<v:stroke opacity="0f"/>"#, None),
+        ("", r#"<v:stroke opacity="50%"/>"#, Some(Rgb::BLACK)),
+        ("", "", Some(Rgb::BLACK)),
+        (r##" stroked="t" strokecolor="#c00000""##, r#"<v:stroke on="f"/>"#, None),
+        (r##" stroked="f" strokecolor="#c00000""##, r#"<v:stroke on="t"/>"#, red),
+        // The stroke's own colour wins over the shape's `strokecolor`, as in Word.
+        (r##" strokecolor="#0000ff""##, r##"<v:stroke color="#c00000"/>"##, red),
+        (r##" stroked="f" strokecolor="#0000ff""##, r##"<v:stroke on="t" color="#c00000"/>"##, red),
+    ] {
+        let body = format!(
+            r#"<w:p><w:r><w:pict><v:rect style="width:475.5pt;height:.05pt" alt="" o:hr="f" o:hrstd="t" o:hralign="center"{attrs}>{stroke}</v:rect></w:pict></w:r></w:p>"#
+        );
+        let d = read_body(&body);
+        let InlineObject::Shape { kind: ShapeKind::Rectangle, stroke: got, .. } = &paras(&d)[0].objects[0] else { panic!("{body}") };
+        assert_eq!(*got, want, "{body}");
+        let again = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+        let InlineObject::Shape { stroke: saved, .. } = &paras(&again)[0].objects[0] else { panic!("{body}") };
+        assert_eq!(saved, got, "{body}");
+    }
+    // A freeform's outline is switched off the same way.
+    let freeform = r##"<w:p><w:r><w:pict><v:shape style="width:200pt;height:40pt" coordsize="200,40" path="m0,0l200,0,200,40,0,40xe" fillcolor="#ffffcc" strokecolor="#c00000"><v:stroke on="f"/></v:shape></w:pict></w:r></w:p>"##;
+    let d = read_body(freeform);
+    let InlineObject::Shape { kind: ShapeKind::Freeform, stroke, .. } = &paras(&d)[0].objects[0] else { panic!("{freeform}") };
+    assert_eq!(*stroke, None);
+}
+
+/// Word resolves each stroke property separately: the shape's own `v:stroke`, then the shape's
+/// attribute, then the same two on its shapetype, so a shapetype's stroke switched off or made
+/// transparent still applies to a shape whose own `v:stroke` only sets a dash (checked in Word).
+#[test]
+fn vml_stroke_properties_inherit_one_by_one() {
+    let green = Some(Rgb(0, 0x80, 0));
+    let blue = Some(Rgb(0, 0, 0xFF));
+    for (shapetype, shape, want) in [
+        (r#"<v:stroke on="f"/>"#, r##"strokecolor="#008000"><v:stroke dashstyle="dash"/>"##, None),
+        (r#"<v:stroke opacity="0"/>"#, r##"strokecolor="#008000"><v:stroke dashstyle="dash"/>"##, None),
+        (r#"<v:stroke on="f"/>"#, r##"stroked="t" strokecolor="#008000">"##, green),
+        (r##"<v:stroke color="#c00000"/>"##, r##"strokecolor="#0000ff">"##, blue),
+    ] {
+        let body = format!(
+            r##"<w:p><w:r><w:pict><v:shapetype id="st" coordsize="21600,21600" o:spt="1" path="m,l,21600r21600,l21600,xe">{shapetype}</v:shapetype><v:shape type="#st" style="width:100pt;height:30pt" {shape}</v:shape></w:pict></w:r></w:p>"##
+        );
+        let d = read_body(&body);
+        let InlineObject::Shape { stroke, .. } = &paras(&d)[0].objects[0] else { panic!("{body}") };
+        assert_eq!(*stroke, want, "{body}");
+    }
+    // An inherited transparent stroke also clears a freeform's outline alpha.
+    let freeform = r##"<w:p><w:r><w:pict><v:shapetype id="st"><v:stroke opacity="0"/></v:shapetype><v:shape type="#st" style="width:200pt;height:40pt" coordsize="200,40" path="m0,0l200,0,200,40,0,40xe" fillcolor="#ffffcc"/></w:pict></w:r></w:p>"##;
+    let d = read_body(freeform);
+    let InlineObject::Shape { kind: ShapeKind::Freeform, freeform: Some(f), .. } = &paras(&d)[0].objects[0] else { panic!("{freeform}") };
+    assert_eq!(f.alpha, 0.0);
+}
+
+/// A line whose stroke is fully transparent stays in the document without an outline, as Word
+/// keeps it, and is saved that way instead of being dropped.
+#[test]
+fn vml_transparent_line_is_kept() {
+    let body = r##"<w:p><w:r><w:pict><v:line from="0,0" to="200pt,0" strokecolor="#000000"><v:stroke opacity="0"/></v:line></w:pict></w:r></w:p>"##;
+    let d = read_body(body);
+    let InlineObject::Shape { kind: ShapeKind::Line, stroke: None, .. } = &paras(&d)[0].objects[0] else { panic!("{:?}", paras(&d)[0].objects) };
+    let again = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+    let InlineObject::Shape { kind: ShapeKind::Line, stroke: None, .. } = &paras(&again)[0].objects[0] else {
+        panic!("{:?}", paras(&again)[0].objects)
+    };
 }
 
 /// The right arrow's shapetype as Word writes it (ECMA-376 Part 4 `v:shapetype`, `o:spt` 13).
