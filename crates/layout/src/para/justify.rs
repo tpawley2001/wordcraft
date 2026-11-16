@@ -65,6 +65,7 @@ pub(super) fn space_room(spaces: f32, word: f32) -> f32 {
     (spaces * MAX_SPACE_SHRINK).min(word.max(0.0) * MAX_WORD_OVERRUN)
 }
 
+<<<<<<< ours
 /// How far a line of a document opened from RTF (or below compatibility mode 15 with Compress
 /// punctuation) may run past its right edge, its inner single spaces (up to and including the one
 /// before the word) shrinking to make room, when the word ending the line ends `overrun` past the
@@ -202,6 +203,13 @@ pub(super) fn shrink_line_spaces(
         c0
     };
     let spaces: Vec<(usize, f32)> = (first..c1)
+=======
+/// Take `-slack` (an overflow) out of the line's inner spaces from `from` on (after the line's last
+/// tab), in proportion to their widths and never more than [`MAX_SPACE_SHRINK`] of them. Trailing
+/// spaces hang and are left alone.
+pub(super) fn shrink_line_spaces(pl: &ParaLayout, xs: &mut [f32], (c0, from): (usize, usize), c1: usize, content_end: f32, slack: f32) {
+    let spaces: Vec<(usize, f32)> = (from..c1)
+>>>>>>> theirs
         .filter_map(|k| {
             let c = pl.clusters.get(k).filter(|c| c.kind == ClKind::Space)?;
             if singles_only && !single_space(pl, k) {

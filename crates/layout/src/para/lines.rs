@@ -34,7 +34,7 @@ struct Breaker<'e> {
     /// Where default tab stops are counted from (see [`next_tab`]).
     tab_origin: f32,
     /// Word 2013+ (compatibility mode 15) fits more text on a justified line by shrinking its
-    /// spaces (`space_room`); never on lines with tabs.
+    /// spaces (`space_room`); on a line with tabs, only the spaces after the last one.
     shrink_spaces: bool,
     /// A left, right, centred or justified paragraph of a document opened from RTF fits the word
     /// that overruns the line by shrinking its single spaces (`rtf_space_room`) instead, as far as
@@ -126,6 +126,7 @@ struct Scan {
     j: usize,
     /// Tab cluster, stop, and x where the tab started.
     pending_tab: Option<(usize, TabStop, f32)>,
+<<<<<<< ours
     /// The text after a pending decimal tab looked at so far for its '.'.
     decimal: Option<DecimalScan>,
     /// The width of the spaces so far on this line.
@@ -149,6 +150,10 @@ struct Scan {
     rtf_after_tab: bool,
     /// A tab went past the right edge from a custom stop at it: nothing more wraps on this line.
     overflow: bool,
+=======
+    /// The width of the spaces so far on this line, after its last tab.
+    space_w: f32,
+>>>>>>> theirs
     /// The first word doesn't fit a span narrowed by a floating object: it moves on whole.
     skip: bool,
 }
@@ -470,6 +475,7 @@ impl<'e> Breaker<'e> {
             pending_tab: None,
             decimal: None,
             space_w: 0.0,
+<<<<<<< ours
             lead_space_w: 0.0,
             single_space_room: 0.0,
             blocking_spaces: 0,
@@ -479,6 +485,8 @@ impl<'e> Breaker<'e> {
             last_tab_set: false,
             rtf_after_tab: true,
             overflow: false,
+=======
+>>>>>>> theirs
             skip: false,
         }
     }
@@ -893,6 +901,7 @@ impl<'e> Breaker<'e> {
         let stretch_end = sc.end == LineEnd::Wrap || (sc.end == LineEnd::LineBreak && self.expand_break);
         let justify = display.is_none() && ((rp.align == Align::Justify && stretch_end) || rp.align == Align::Distribute);
         // A line that only fits with shrunk spaces is shrunk, the last line of the paragraph too.
+<<<<<<< ours
         // The RTF squeeze takes only the spaces after the line's last tab (counted from there).
         let rtf_squeeze = self.rtf_squeeze && sc.blocking_spaces == 0 && sc.rtf_after_tab && sc.pending_tab.is_none();
         let shrink = display.is_none() && ((self.shrink_spaces && last_tab.is_none()) || rtf_squeeze) && slack < 0.0;
@@ -906,6 +915,11 @@ impl<'e> Breaker<'e> {
                 let rooms = rtf_squeeze.then_some(self.space_rooms.as_slice());
                 shrink_line_spaces(pl, xs, (from, c1), (content_end, slack), cap, (rtf_squeeze, rtf_squeeze), rooms);
             }
+=======
+        let shrink = display.is_none() && self.shrink_spaces && slack < 0.0;
+        if shrink {
+            shrink_line_spaces(pl, &mut sc.xs, (c0, align_from), c1, content_end, slack);
+>>>>>>> theirs
         } else if justify && slack > 0.0 {
             justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), rp.align == Align::Distribute);
         }
@@ -1170,7 +1184,8 @@ impl Scan {
     /// A tab: its stop, and the room to it. True when the line ends before it.
     fn tab(&mut self, bk: &mut Breaker, pl: &mut ParaLayout) -> bool {
         let j = self.j;
-        self.has_tab = true;
+        // Only the spaces after a line's last tab shrink (measured in Word for Mac).
+        self.space_w = 0.0;
         resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x);
         let rp = &bk.rp;
         let ptab = pl.ptabs.iter().find(|t| t.0 == j).map(|&(_, a, b, l)| ptab_stop(a, b, l, bk.width, (rp.indent_left, rp.indent_right)));
@@ -1300,6 +1315,7 @@ impl Scan {
         // each segment's font, glyphs and position for painting.
         let advance = pl.atomic_advance(j);
         let absorbs = self.absorbs(pl, advance);
+<<<<<<< ours
         let shrink = if bk.rtf_squeeze && self.rtf_after_tab && self.pending_tab.is_none() && self.blocking_spaces == 0 {
             // The whole word decides, from the character that first crosses the edge on.
             let word_end = self.x + bk.widths.get(j).copied().unwrap_or(advance) - pl.auto_space_after(j);
@@ -1317,6 +1333,9 @@ impl Scan {
         } else {
             0.0
         };
+=======
+        let shrink = if bk.shrink_spaces { space_room(self.space_w, self.x + advance - pl.auto_space_after(j) - self.word_from) } else { 0.0 };
+>>>>>>> theirs
         let fits = absorbs
             || self.overflow
             || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + 0.01
