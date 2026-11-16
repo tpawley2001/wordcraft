@@ -1808,7 +1808,6 @@ fn rtf_backslash_space_and_special_breaks() {
 }
 
 #[test]
-<<<<<<< ours
 fn compound_borders_round_trip() {
     use wordcraft_doc::props::BorderStyle;
     let lines = [
@@ -1949,7 +1948,9 @@ fn panose_and_charset_mark_symbol_class_fonts() {
     // The next entry starts afresh: f2 has no PANOSE of its own.
     let rtf = br"{\rtf1\ansi{\fonttbl{\f1\fcharset2{\*\panose 05010101010101010101}Zzyx One;}{\f2\fcharset2 Zzyx Two;}}x\par}";
     assert_eq!(import(rtf).unwrap().settings.symbol_class_fonts, ["zzyx one"]);
-=======
+}
+
+#[test]
 fn long_numeric_parameters_dont_leak_digits_into_text() {
     // A parameter of 11+ digits used to split into a 10-digit value and
     // leftover digits imported as literal text (e.g. `99` from \li999999999999).
@@ -1985,5 +1986,14 @@ fn bin_count_padded_past_fifteen_digits() {
     let all = texts(&f).join("|");
     assert!(all.contains("Y"), "{all}");
     assert!(!all.contains('X'), "the payload byte leaked as text: {all}");
->>>>>>> theirs
+}
+
+/// Microsoft 365 Word, measured 2026-11-16: a huge parameter on a toggle still turns it on,
+/// and the digits never reach the text.
+#[test]
+fn long_toggle_parameter_turns_bold_on_like_word() {
+    let f = parse(br"{\rtf1\ansi\b1234567890123 w}").unwrap();
+    let FBlock::Para(p) = &f.blocks[0] else { panic!("{:?}", f.blocks) };
+    assert_eq!(p.text(), "w");
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
