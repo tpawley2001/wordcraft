@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0689: Track Changes: Replace Document Text (`document.setText`) is tracked when Track Changes is on: the old text is a tracked deletion and the new text a tracked insertion, so Reject All restores it and Undo is one step; a body with a table is refused, unchanged (#4531, from storytold/wordcraft#4532). Off, it replaces the body as before. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
 - 2026-11-16: P0686: a VML shape whose `v:stroke` is off (`on="f"`) or fully transparent (`opacity="0"`) has no outline, as in Word (ECMA-376 Part 4 §19.1.2.21): Google Docs' horizontal rules no longer get a 0.75 pt black border on screen or after a save. Stroke properties resolve one by one from the shape's `v:stroke`, its `stroked`/`strokecolor`, then its shapetype; freeforms keep their stroke opacity (from storytold/wordcraft#3829). Readiness estimates unchanged.
