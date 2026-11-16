@@ -16,7 +16,7 @@ const ROWS: &[(&str, &str, &str)] = &[
     ("Mod+4", "fields.unlock", "Mod+Shift+F11"),
     ("Mod+6", "fields.unlink", "Mod+Shift+F9"),
     ("Alt+Shift+U", "references.updateFields", "F9"),
-    ("Alt+Shift+Backspace", "edit.redo", "Mod+Y"),
+    ("Alt+Shift+Backspace", "edit.redo", "Mod+Shift+Z"),
 ];
 
 fn id(k: &str) -> Option<&'static str> {

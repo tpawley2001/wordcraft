@@ -7,7 +7,7 @@ use wordcraft_doc::props::TextDirection;
 use wordcraft_doc::{Document, Path, Pos, StoryRef};
 use wordcraft_geom::{Point, Rect};
 
-use crate::para::{PARA_MARK_WIDTH, ParaLayout};
+use crate::para::ParaLayout;
 use crate::{DocLayout, Page, Placed};
 
 /// Caret geometry on a page: a bar from (`x`, `top`) to (`x + width`, `top + height`). It is
@@ -292,9 +292,13 @@ fn hf_text_at(p: &Page, id: u32, x: f32, y: f32) -> bool {
             _ => None,
         })
         .any(|(para, l0, l1, lx, ly)| {
-            let (Some(first), Some(last)) = (para.lines.get(*l0), para.lines.get(l1.checked_sub(1).unwrap_or(0))) else { return false };
-            let bottom = ly + last.top + last.height - first.top;
-            y >= *ly - 2.0 && y <= bottom + 2.0 && x >= *lx - 40.0 && x <= lx + last.right + 40.0
+            let Some(first) = para.lines.get(*l0) else { return false };
+            // Each line has its own band and extent: lines beside a float are shorter than the
+            // ones above them, and a click on a long line past a short one's end is still text.
+            (*l0..*l1).filter_map(|li| para.lines.get(li)).any(|l| {
+                let top = ly + l.top - first.top;
+                y >= top - 2.0 && y <= top + l.height + 2.0 && x >= lx + l.left - 40.0 && x <= lx + l.right + 40.0
+            })
         })
 }
 
@@ -749,6 +753,7 @@ impl DocLayout {
         self.caret_on(pos, 0)
     }
 
+    /// Caret geometry on the hinted occurrence of a repeating or continued story.
     pub fn caret_on(&self, pos: &Pos, page_hint: usize) -> Option<Caret> {
         for (pi, it) in self.pieces(pos.story, &pos.path, page_hint) {
             let Placed::Lines { para, l0, l1, x, y, turn, .. } = it else { continue };
@@ -772,12 +777,33 @@ impl DocLayout {
         None
     }
 
+    /// Lines available to arrow navigation. A repeated table heading is drawn on later pages,
+    /// but its original line is the editable position; a split paragraph's new lines remain.
+    fn navigation_lines(&self, page: usize, story: StoryRef) -> Vec<LineHit<'_>> {
+        let Some(p) = self.pages.get(page) else { return Vec::new() };
+        page_lines(p, story)
+            .into_iter()
+            .filter(|line| {
+                if story != StoryRef::Body || line.path.cell().is_none() {
+                    return true;
+                }
+                if let Some(&(original_page, item)) = self.index.get(&(story, line.path.clone())).and_then(|pieces| pieces.first())
+                    && original_page < page
+                    && let Some(Placed::Lines { l0, l1, .. }) = self.pages.get(original_page).and_then(|p| p.items.get(item))
+                {
+                    return !(*l0..*l1).contains(&line.li);
+                }
+                true
+            })
+            .collect()
+    }
+
     /// The position one line up (`dir < 0`) or down from `pos`, keeping `goal_x` (page x).
     pub fn vertical(&self, pos: &Pos, goal_x: Option<f32>, dir: i32, page_hint: usize) -> Option<(Pos, f32)> {
         let c = self.caret_on(pos, page_hint)?;
         let gx = goal_x.unwrap_or(c.x);
-        let page = self.pages.get(c.page)?;
-        let lines = page_lines(page, pos.story);
+        self.pages.get(c.page)?;
+        let lines = self.navigation_lines(c.page, pos.story);
         let cands: Vec<&LineHit> = lines.iter().filter(|l| beyond(l, &c, dir)).collect();
         let across: Vec<&LineHit> = cands.iter().copied().filter(|l| gx >= l.left - 2.0 && gx <= l.right + 2.0).collect();
         let target = match nearest(&across, dir) {
@@ -801,9 +827,9 @@ impl DocLayout {
         }
         // Next/previous page.
         let np = if dir < 0 { c.page.checked_sub(1)? } else { c.page + 1 };
-        let p = self.pages.get(np)?;
-        let lines = page_lines(p, pos.story);
-        let l = if dir < 0 { lines.iter().max_by(|a, b| a.top.total_cmp(&b.top))? } else { lines.iter().min_by(|a, b| a.top.total_cmp(&b.top))? };
+        let lines = self.navigation_lines(np, pos.story);
+        let candidates: Vec<&LineHit> = lines.iter().collect();
+        let l = in_row(&candidates, gx, dir)?;
         let off = l.para.off_at_x(l.li, gx - l.x);
         Some((Pos { story: l.story, path: l.path.clone(), off }, gx))
     }
@@ -1007,9 +1033,12 @@ impl DocLayout {
                         }
                         // Selection continuing past the paragraph end shows the paragraph mark.
                         if li + 1 == para.lines.len() && path != b.path {
-                            let ex = l.end_x();
-                            let x0 = if l.rtl { ex - PARA_MARK_WIDTH } else { ex };
-                            put(Rect::new(x0, top, PARA_MARK_WIDTH, l.height));
+                            // Where the mark is drawn: the line's visual end, which differs from
+                            // its logical end when the last text runs the other way.
+                            let ex = l.visual_end_x();
+                            let w = para.mark_width();
+                            let x0 = if l.rtl { ex - w } else { ex };
+                            put(Rect::new(x0, top, w, l.height));
                         }
                         continue;
                     }
@@ -1018,7 +1047,7 @@ impl DocLayout {
                     // Selection continuing past the paragraph end shows the paragraph mark.
                     let last_line = li + 1 == para.lines.len();
                     if last_line && path != b.path {
-                        x1 += PARA_MARK_WIDTH;
+                        x1 += para.mark_width();
                     }
                     if path == b.path && to >= l.stop && li + 1 < para.lines.len() && b.off > l.stop {
                         x1 = para.x_of(li, l.stop).unwrap_or(x1);
@@ -1138,6 +1167,7 @@ impl DocLayout {
     }
 }
 
+/// Distance from a page point to a line, preferring a nearby line whose horizontal span contains it.
 fn score(l: &LineHit, x: f32, y: f32) -> f32 {
     let dy = if y < l.top {
         l.top - y
