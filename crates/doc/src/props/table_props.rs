@@ -136,11 +136,17 @@ pub struct TableProps {
     pub borders: Option<Borders>,
     /// Default cell margins (top, left, bottom, right), points.
     pub cell_margins: Option<[f32; 4]>,
+<<<<<<< ours
     /// Which sides of `cell_margins` the file set (top, left, bottom, right); `None` when all four
     /// are set. A side left out is not overridden (`w:tblCellMar`, ECMA-376 §17.4.42), so it is
     /// not written back; `cell_margins` holds 0 for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_margin_sides: Option<[bool; 4]>,
+=======
+    /// Per-side row exception margins; omitted sides inherit the table defaults.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub partial_cell_margins: Option<[Option<f32>; 4]>,
+>>>>>>> theirs
     /// Fixed column widths (no auto-fit).
     pub fixed: bool,
     /// Table style options ("look"): header row, total row, banded rows, first column, last
