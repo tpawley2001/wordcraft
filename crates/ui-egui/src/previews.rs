@@ -662,7 +662,7 @@ pub fn style_gallery(app: &mut WordApp, ui: &mut Ui, state: &Value) {
             }
         });
         if resp.on_hover_text(name).clicked() {
-            let _ = app.run("para.style", json!({"style": id}));
+            crate::dialogs::apply_style_clicked(app, id);
         }
     }
     // Scroll arrows and "more".

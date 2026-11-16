@@ -23,6 +23,7 @@ pub fn key_name(k: Key) -> Option<&'static str> {
         Key::Minus => "-",
         Key::Period => ".",
         Key::Comma => ",",
+        Key::IntlBackslash => "<",
         Key::OpenBracket => "[",
         Key::CloseBracket => "]",
         Key::Quote => "'",
@@ -81,6 +82,14 @@ pub fn key_name(k: Key) -> Option<&'static str> {
     })
 }
 
+/// [`key_name`] for a key pressed with `m`. The key beside the left Shift on European keyboards
+/// types < and, with Shift, > (Italian, German, French, Spanish, Nordic layouts); egui has no key
+/// for either character, so it gives that key's place. There, Word's Ctrl+< shrinks the font and
+/// Ctrl+Shift+< (which types >) grows it.
+pub fn key_name_with(k: Key, m: Modifiers) -> Option<&'static str> {
+    if k == Key::IntlBackslash && m.shift { Some(">") } else { key_name(k) }
+}
+
 /// A key with its modifiers as the registry writes shortcuts (`Mod+Shift+K`).
 pub fn combo(m: Modifiers, key: &str, with_shift: bool) -> String {
     let mut s = String::new();
@@ -127,7 +136,7 @@ pub(super) fn ui_shortcut(key: Key, m: Modifiers) -> Option<(&'static str, Value
 /// Find and run the command bound to this key. Returns true if handled.
 pub(super) fn dispatch(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
     let reg = app.session.registry.clone();
-    let name = key_name(key);
+    let name = key_name_with(key, m);
     let bound = name.and_then(|n| app.session.keymap.resolve(&reg, &combo(m, n, true)));
     let style = name.and_then(|n| match app.session.keymap.resolve_target(&reg, &combo(m, n, true)) {
         Some(wordcraft_engine::KeyTarget::Style(style)) => Some(style),
@@ -160,7 +169,32 @@ pub(super) fn dispatch(app: &mut WordApp, key: Key, m: Modifiers) -> bool {
             return true;
         }
         let params = window_edge_params(app, spec.id, params);
-        let _ = app.run(spec.id, params);
+        // Mod+Shift+V pastes the formatting Mod+Shift+C (or the Format Painter) picked up; with
+        // none picked up it pastes the clipboard as text only, as Word for Windows does (#1537,
+        // #4943). Another key bound to Paste Formatting only pastes formatting.
+        let id = if spec.id == "edit.pasteFormat" {
+            let formatting = app.session.painter.is_some() || app.session.shape_painter.is_some() || app.session.copied_format.is_some();
+            let chord = key == Key::V && m.command && m.shift && !m.alt;
+            // A browser sends a paste event after that chord (the desktop doesn't): after
+            // pasting formatting it's ignored; with none, it pastes the text there, once. A
+            // rebinding to another key makes no paste event.
+            let paste_follows = chord && app.canvas.paste_event_follows_chord;
+            app.canvas.ignore_next_paste = formatting && paste_follows;
+            // Handled from the canvas's key events: its V release (Shift may go up first, so the
+            // release reads as plain Mod+V) mustn't paste again through the picture hook. Not
+            // from `global_shortcuts` (canvas unfocused), where no release is ever seen.
+            if chord && app.canvas.focused {
+                app.canvas.pasted = true;
+            }
+            app.canvas.paste_wait_since = None;
+            if !formatting && paste_follows {
+                return true;
+            }
+            if !formatting && chord { "edit.pasteText" } else { spec.id }
+        } else {
+            spec.id
+        };
+        let _ = app.run(id, params);
         return true;
     }
     if let Some(style) = style {

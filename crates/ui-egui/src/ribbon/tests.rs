@@ -643,6 +643,69 @@ fn ribbon_groups_fit_above_their_labels() {
     assert!(tall.is_empty(), "groups taller than the ribbon: {tall:#?}");
 }
 
+/// Collapsing and restoring the ribbon from its tabs, as in Word for Mac: a double-click on a
+/// tab collapses it, a single click on any tab but File brings it back and keeps it open, and a
+/// double-click on a tab of a collapsed ribbon leaves it collapsed (the first click opens it,
+/// the double-click closes it again). File opens the Backstage and leaves the ribbon collapsed.
+#[test]
+fn tab_clicks_collapse_and_restore_the_ribbon() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    // The tab on the strip: the topmost node with its label (a group or command lower down
+    // can share it).
+    fn strip_tab<'t>(h: &'t egui_kittest::Harness<'_, WordApp>, tab: &'t str) -> egui_kittest::Node<'t> {
+        h.query_all_by_label(tl!(tab)).min_by(|a, b| a.rect().top().total_cmp(&b.rect().top())).unwrap()
+    }
+    let app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Text")), crate::Services::default());
+    // 1/60 s frames: a double-click is two clicks within 0.3 s, and the default 0.25 s step
+    // would let a frame or two run the clicks apart.
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(1280.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    // Half a second between gestures, so one never extends the last into a double-click.
+    let settle = |h: &mut egui_kittest::Harness<WordApp>| h.run_steps(30);
+    let click = |h: &mut egui_kittest::Harness<WordApp>, tab: &str, times: usize| {
+        let node = strip_tab(h, tab);
+        for _ in 0..times {
+            node.click();
+        }
+        settle(h);
+    };
+    // egui reports a tab's active state to accessibility as `toggled`.
+    let selected =
+        |h: &egui_kittest::Harness<WordApp>, tab: &str| strip_tab(h, tab).accesskit_node().toggled().map(|t| t == egui::accesskit::Toggled::True);
+    settle(&mut h);
+    assert!(!h.state().ui.ribbon_collapsed);
+    assert_eq!(selected(&h, "Home"), Some(true), "the active tab is selected while the ribbon is shown");
+
+    click(&mut h, "Home", 2);
+    assert!(h.state().ui.ribbon_collapsed, "a double-click on a tab collapses the ribbon");
+    assert_eq!(selected(&h, "Home"), Some(false), "no tab is active while the ribbon is minimized");
+
+    click(&mut h, "Insert", 1);
+    assert_eq!(h.state().ui.tab, "Insert");
+    assert!(!h.state().ui.ribbon_collapsed, "one click on a tab shows the ribbon and keeps it open");
+    assert_eq!(selected(&h, "Insert"), Some(true), "the clicked tab is active again");
+    assert_eq!(selected(&h, "Home"), Some(false));
+
+    click(&mut h, "Layout", 2);
+    assert!(h.state().ui.ribbon_collapsed, "a double-click on an expanded ribbon's tab collapses it");
+    assert_eq!(h.state().ui.tab, "Layout");
+    // Starting collapsed: the first click opens the ribbon and the double-click closes it again.
+    click(&mut h, "Layout", 2);
+    assert!(h.state().ui.ribbon_collapsed, "a double-click on a collapsed ribbon's tab leaves it minimized");
+    assert_eq!(selected(&h, "Layout"), Some(false), "and no tab is active");
+    assert_eq!(h.state().ui.tab, "Layout");
+
+    click(&mut h, "File", 1);
+    assert!(h.state().ui.backstage, "File opens the Backstage");
+    assert!(h.state().ui.ribbon_collapsed, "and leaves the ribbon collapsed");
+}
+
 /// #897: the tabs that didn't fit were drawn under Comments / Editing / Share, so at 1280 pt
 /// in Polish the table tabs were out of reach. They stay on the strip and a click opens them.
 #[test]
@@ -1180,6 +1243,50 @@ fn immersive_reader_tab_shows_only_while_immersive_reader_is_open() {
     a.run("view.immersive", json!({})).unwrap();
     a.run("view.readMode", json!({})).unwrap();
     assert!(!super::contextual_tabs(&a.session).contains(&"Immersive Reader"), "Read Mode closes it");
+}
+
+/// #3943: showing a ribbon tab only shows its fields. A value outside a field's range (a −1000 pt
+/// indent, a column wider than 22 mm) stays as it is: no edit, no undo step, until the person changes it.
+#[test]
+fn showing_a_ribbon_tab_leaves_values_outside_a_fields_range_alone() {
+    let show = |a: crate::WordApp| {
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(2560.0, 900.0)).build_ui_state(
+            |ui, app: &mut crate::WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(6);
+        h
+    };
+    // Layout › Paragraph: a −1000 pt left indent (the field's range starts at −792 pt).
+    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    a.run("text.insert", json!({"text": "Indented"})).unwrap();
+    a.run("para.indents", json!({"left": -1000.0, "right": -900.0})).unwrap();
+    a.run("ui.tab", json!({"tab": "Layout"})).unwrap();
+    let (undo, rev) = (a.session.undo_depth(), a.session.rev());
+    let h = show(a);
+    let para = h.state().session.doc.para_at(&h.state().session.sel.focus).map(|p| (p.props.indent_left, p.props.indent_right));
+    assert_eq!(para, Some((Some(-1000.0), Some(-900.0))), "the indents are as they were");
+    assert_eq!((h.state().session.undo_depth(), h.state().session.rev()), (undo, rev), "no edit, no undo step");
+
+    // Table Layout › Cell Size: a column wider than 22 mm, with millimetres as the unit.
+    let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    a.run("file.options", json!({"units": "millimeters"})).unwrap();
+    a.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+    a.run("table.columnWidth", json!({"width": 100.0})).unwrap();
+    a.run("ui.tab", json!({"tab": "Table Layout"})).unwrap();
+    let widths = |a: &crate::WordApp| {
+        let story = a.session.sel.focus.story;
+        a.session.sel.focus.path.cell().and_then(|(tp, _, _)| a.session.doc.table(story, &tp).map(|t| t.grid.clone()))
+    };
+    let (before, undo, rev) = (widths(&a), a.session.undo_depth(), a.session.rev());
+    assert!(before.as_ref().is_some_and(|g| g.iter().any(|w| *w > 70.0)), "a column wider than 22 mm: {before:?}");
+    let h = show(a);
+    assert_eq!(widths(h.state()), before, "the column keeps its width");
+    assert_eq!((h.state().session.undo_depth(), h.state().session.rev()), (undo, rev), "no edit, no undo step");
 }
 
 /// #4281: the Numbering drop-down lists "a. b. c." and applies it, then switching to another

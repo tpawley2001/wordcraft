@@ -75,15 +75,21 @@ pub struct ObjectDrag {
 /// How near (screen points) a press must be to a connector's end to grab it.
 const END_GRAB: f32 = 7.0;
 
-/// The selected connector's start and end on its page (points), and its layout.
+/// The selected floating connector's start and end on its page (points), and its layout; or a
+/// floating line's, whose ends move the same way (they just don't glue); both in the body text,
+/// where `shape.connect` moves them. Such a line shows
+/// and takes handles at its ends only, as Word's do: the frame's handles would sit on a level
+/// line, so pressing it there would resize it into a slant rather than move it.
 fn connector_ends(app: &WordApp, layout: &DocLayout) -> Option<(ObjectHit, (f32, f32), (f32, f32))> {
     let (pos, InlineObject::Shape { kind, float, .. }) = selected(app)? else { return None };
-    if !kind.is_connector() {
+    // Where `shape.connect` can't move its ends (In Line with Text, a header or footer), a line or
+    // connector keeps its frame's handles instead.
+    if !kind.is_open() || pos.story != StoryRef::Body || float.wrap == Wrap::Inline {
         return None;
     }
     let (flip_h, flip_v) = (float.flip_h, float.flip_v);
     let o = layout.object(&pos, app.session.page_hint)?;
-    let (a, b) = wordcraft_doc::connector::ends(o.rect.x, o.rect.y, o.rect.w, o.rect.h, flip_h, flip_v);
+    let (a, b) = wordcraft_engine::cmd::connectors::page_ends(o.rect, flip_h, flip_v, o.spin.deg);
     Some((o, a, b))
 }
 
@@ -238,9 +244,22 @@ pub fn active(app: &WordApp, layout: &DocLayout) -> Option<(ObjectHit, bool)> {
         return Some((canvas, false));
     }
     match app.session.sel.focus.story {
-        StoryRef::Part(id) if crate::canvas::in_text_box(app) => layout.text_box(id, hint).map(|o| (o, true)),
+        // A turned box being edited is shown straight (#6056): its frame and handles too.
+        StoryRef::Part(id) if crate::canvas::in_text_box(app) => layout.text_box(id, hint).map(|o| {
+            let o = if app.canvas.straight_box == Some(id) { ObjectHit { spin: Default::default(), ..o } } else { o };
+            (o, true)
+        }),
         _ => None,
     }
+}
+
+/// How far `o` is really turned beyond the way it is shown: a turned text box shown straight
+/// while it is edited (see [`active`]) is its own angle; anything else 0.
+fn straight_turn(app: &WordApp, o: &ObjectHit) -> f32 {
+    if o.text_box.is_none() || o.text_box != app.canvas.straight_box || !o.spin.is_identity() {
+        return 0.0;
+    }
+    hit_object(app, o).and_then(InlineObject::frame).map_or(0.0, |(_, _, f)| f.spin().deg)
 }
 
 fn screen(pages: &[Rect], scale: f32, page: usize, r: wordcraft_geom::Rect) -> Option<Rect> {
@@ -419,13 +438,21 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
         let _ = app.run("edit.pasteFormat", json!({}));
         return true;
     }
-    if pressed && grab == Grab::Move && object.behind() && behind_draggable(app, &object) {
+    // While editing a header/footer, a click on its Behind Text picture where no header/footer
+    // text covers it (the plain hit test picked it: down over the body, or clear of the text in
+    // the band) selects it, as in Word; only over text does the click defer to that text.
+    // ponytail: headers/footers only; body Behind Text pictures clear of text could do the same.
+    let clear_of_text = matches!(object.story, StoryRef::Part(_))
+        && crate::canvas::page_at(pages, layout, scale, at)
+            .and_then(|(page, x, y)| layout.object_at_in(page, x, y, EDGE / scale.max(0.01), object.story))
+            .is_some_and(|o| o.pos() == object.pos());
+    if pressed && grab == Grab::Move && object.behind() && !clear_of_text && behind_draggable(app, &object) {
         let (min, picture, locked) = match app.session.doc.para_at(&object.pos()).and_then(|p| p.object_at(object.pos().off)) {
             Some(o) => (wordcraft_engine::cmd::objects::min_size(o), matches!(o, InlineObject::Image { .. }), locks_aspect(o)),
             None => return false,
         };
         app.canvas.obj_drag = Some(ObjectDrag {
-            drag: Drag::new(grab, object.page, object.rect, object.spin.deg, at),
+            drag: Drag::new(grab, object.page, object.rect, object.spin.deg, at).with_base(straight_turn(app, &object)),
             press_origin: pages.get(object.page).map_or(at, |p| p.min),
             object,
             min,
@@ -444,6 +471,8 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
         let pos = object.pos();
         let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
         let _ = app.run("select.range", json!({"anchor": pos, "focus": end}));
+        // A header/footer picture repeats on every page: select the copy clicked, as `select_at` does.
+        app.session.page_hint = object.page;
         let (min, picture, locked) = match selected(app) {
             Some((_, o)) => (wordcraft_engine::cmd::objects::min_size(o), matches!(o, InlineObject::Image { .. }), locks_aspect(o)),
             None => return true,
@@ -453,7 +482,7 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
         if !fixed(app, &object) && (grab != Grab::Move || (movable(app, &object) && !size_only)) {
             let copy = grab == Grab::Move && ui.input(|i| i.modifiers.command);
             app.canvas.obj_drag = Some(ObjectDrag {
-                drag: Drag::new(grab, object.page, object.rect, object.spin.deg, at),
+                drag: Drag::new(grab, object.page, object.rect, object.spin.deg, at).with_base(straight_turn(app, &object)),
                 press_origin: pages.get(object.page).map_or(at, |p| p.min),
                 object,
                 min,
@@ -483,7 +512,7 @@ fn press_member(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f3
     {
         // A box linked from another shows (and edits) that box's story.
         let id = app.session.doc.text_box_chain(id).and_then(|c| c.first().copied()).unwrap_or(id);
-        if let Some(pos) = layout.hit(page, x, y, StoryRef::Part(id)) {
+        if let Some(pos) = layout.hit_with(page, x, y, StoryRef::Part(id), app.canvas.straight_box) {
             let _ = app.run("caret.set", json!({"pos": pos}));
         }
         return true;
@@ -497,7 +526,7 @@ fn press_member(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f3
     let Some(o) = hit_object(app, &object) else { return true };
     let (min, picture, locked) = (wordcraft_engine::cmd::objects::min_size(o), matches!(o, InlineObject::Image { .. }), locks_aspect(o));
     app.canvas.obj_drag = Some(ObjectDrag {
-        drag: Drag::new(grab, object.page, object.rect, object.spin.deg, at),
+        drag: Drag::new(grab, object.page, object.rect, object.spin.deg, at).with_base(straight_turn(app, &object)),
         press_origin: pages.get(object.page).map_or(at, |p| p.min),
         object,
         min,
@@ -530,7 +559,7 @@ pub(crate) fn dragged_off_page(drag: Option<&ObjectDrag>) -> Option<(usize, Pos)
 /// own story's text there, with the insertion cursor's colour (the same contrast as the caret's).
 fn drop_point(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2, d: &ObjectDrag) -> Option<(Pos, Color32)> {
     let (page, x, y) = crate::canvas::page_at(pages, layout, scale, at)?;
-    let pos = layout.hit(page, x, y, d.object.story)?;
+    let pos = layout.hit_with(page, x, y, d.object.story, app.canvas.straight_box)?;
     if let Some((was, color)) = &d.drop_at
         && *was == pos
     {
@@ -616,9 +645,8 @@ fn link_click(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f32,
 /// Right-click at `at`: the picture, shape or text box under it becomes the selection (as a click
 /// would, without a drag), so the context menu acts on it. Returns whether there was one.
 pub fn select_at(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2) -> bool {
-    if crate::canvas::editing_header_footer(app, layout) {
-        return false;
-    }
+    // While editing a header/footer, `grab_at` looks at its own objects, so its picture is picked
+    // too and the menu's Reset Picture or Wrap Text acts on it.
     let Some((object, _)) = grab_at(app, layout, pages, scale, at) else { return false };
     let pos = object.pos();
     // Already selected (alone or among several picked for Group): keep the selection.
@@ -626,6 +654,9 @@ pub fn select_at(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f
         let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
         let _ = app.run("select.range", json!({"anchor": pos, "focus": end}));
     }
+    // A header/footer picture repeats on every page: its frame belongs on the page clicked, not
+    // the one last edited.
+    app.session.page_hint = object.page;
     true
 }
 
@@ -659,13 +690,20 @@ fn object_link(app: &WordApp, object: &ObjectHit) -> Option<String> {
 /// being edited (body, or the header/footer).
 fn grab_at(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2) -> Option<(ObjectHit, Grab)> {
     let story = active_story(app, layout);
-    let handle = active(app, layout).filter(|(o, _)| o.story == story && !fixed(app, o)).and_then(|(o, _)| {
+    // A connector or line is resized by its ends (`connector_end_at`), not by a frame.
+    let framed = connector_ends(app, layout).is_none();
+    let handle = active(app, layout).filter(|(o, _)| framed && o.story == story && !fixed(app, o)).and_then(|(o, _)| {
         let f = screen(pages, scale, o.page, o.rect)?;
         if !size_only(app, &o) && frame::rotate_handle_at(f, o.spin.deg, at) {
             return Some((o, Grab::Rotate));
         }
         frame::handle_at(f, o.spin.deg, at).map(|h| (o, Grab::Resize(h)))
     });
+    if handle.is_none()
+        && let Some(grab) = straight_grab(app, layout, pages, scale, at)
+    {
+        return grab;
+    }
     handle.or_else(|| {
         let (page, x, y) = crate::canvas::page_at(pages, layout, scale, at)?;
         // A Behind Text picture is normally hit only where no body text is present, so text above
@@ -686,6 +724,23 @@ fn grab_at(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Po
         let o = layout.object_at_in(page, x, y, edge, story)?;
         Some((member_at(app, &o, x, y, edge).unwrap_or(o), Grab::Move))
     })
+}
+
+/// A press on the turned text box being edited, which is shown straight (#6056): on its straight
+/// border it grabs the box, inside it is the text (nothing to grab, whatever is drawn under it
+/// turned); `None` off it.
+fn straight_grab(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2) -> Option<Option<(ObjectHit, Grab)>> {
+    let (o, editing) = active(app, layout)?;
+    if !editing || app.canvas.straight_box.is_none() || o.text_box != app.canvas.straight_box {
+        return None;
+    }
+    let (page, x, y) = crate::canvas::page_at(pages, layout, scale, at)?;
+    let edge = EDGE / scale.max(0.01);
+    if page != o.page || !o.rect.expand(edge).contains(o.unspin(x, y)) {
+        return None;
+    }
+    let grabs = !in_text(&o, x, y, edge) && movable(app, &o) && !fixed(app, &o);
+    Some(grabs.then_some((o, Grab::Move)))
 }
 
 /// Objects that can be dragged to a new place: those in the own paragraphs of the body or of a
@@ -780,7 +835,7 @@ fn drop(app: &mut WordApp, d: &ObjectDrag) {
     }
     let params = match d.drag.grab {
         Grab::Rotate => {
-            let _ = app.run("arrange.rotation", json!({"degrees": d.drag.deg}));
+            let _ = app.run("arrange.rotation", json!({"degrees": d.drag.real_deg()}));
             return;
         }
         // An In Line with Text object stays in the text, at the insertion cursor; dropped on
@@ -819,8 +874,10 @@ pub fn paint(app: &WordApp, painter: &Painter, t: &Tokens, layout: &DocLayout, p
         paint_end_drag(app, d, painter, t, layout, pages, scale);
         return;
     }
-    if let Some((o, a, b)) = connector_ends(app, layout) {
-        // A connector: a handle at each end (filled when glued).
+    // A connector or line: a handle at each end (filled when glued). While it is dragged by its
+    // body, the drag preview below shows instead (the page leaves it out meanwhile).
+    let body_drag = app.canvas.obj_drag.as_ref().is_some_and(|d| d.drag.moved);
+    if !body_drag && let Some((o, a, b)) = connector_ends(app, layout) {
         let glued = match selected(app) {
             Some((_, InlineObject::Shape { extra, .. })) => (extra.start.is_some(), extra.end.is_some()),
             _ => (false, false),
@@ -901,14 +958,16 @@ fn paint_drop_caret(d: &ObjectDrag, painter: &Painter, layout: &DocLayout, pages
 }
 
 /// A connector's end being dragged: a line from its other end to the pointer, and the connection
-/// sites of the shapes near the pointer (the one it would glue to, filled).
+/// sites of the shapes near the pointer (the one it would glue to, filled). A line's end doesn't
+/// glue, so it shows no sites.
 fn paint_end_drag(app: &WordApp, d: &ObjectDrag, painter: &Painter, t: &Tokens, layout: &DocLayout, pages: &[Rect], scale: f32) {
     let Some((which, at)) = d.end.filter(|_| d.drag.moved) else { return };
     let Some((_, a, b)) = connector_ends(app, layout) else { return };
     let fixed = if which { a } else { b };
     let snap = wordcraft_engine::cmd::connectors::SNAP;
+    let glues = matches!(selected(app), Some((_, InlineObject::Shape { kind, .. })) if kind.is_connector());
     let mut best: Option<((f32, f32), f32)> = None;
-    if let Some(pg) = layout.pages.get(d.object.page) {
+    if glues && let Some(pg) = layout.pages.get(d.object.page) {
         for it in &pg.items {
             let wordcraft_layout::Placed::Object { rect, spin, story: StoryRef::Body, path, off, .. } = it else { continue };
             let pos = Pos { story: StoryRef::Body, path: path.clone(), off: *off };
