@@ -225,17 +225,14 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                         k += 1;
                     }
                     let d0 = k;
-                    // Consume the whole run, skipping leading zeros before parsing at most
-                    // 15 significant digits: zero padding must not hide a nonzero value.
-                    // Longer significant runs saturate to `i64::MAX` and clamp to `i32` below.
+                    // Consume the entire parameter so excess digits cannot leak into text.
+                    // Saturating arithmetic below keeps zero-padded counts and bounds huge values.
                     while bytes.get(k).is_some_and(u8::is_ascii_digit) {
                         k += 1;
                     }
                     let param = if k > d0 {
                         let digits = bytes.get(d0..k).unwrap_or_default();
-                        let sig = digits.get(digits.iter().take_while(|b| **b == b'0').count()..).unwrap_or_default();
-                        let v =
-                            if sig.len() > 15 { i64::MAX } else { std::str::from_utf8(sig).ok().and_then(|s| s.parse::<i64>().ok()).unwrap_or(0) };
+                        let v = digits.iter().fold(0i64, |v, d| v.saturating_mul(10).saturating_add(i64::from(d - b'0')));
                         let v = if neg { -v } else { v };
                         // A date (DTTM) is a 32-bit pattern some writers put unsigned.
                         let v = if matches!(word, "revdttm" | "revdttmdel" | "crdate" | "prdate")
