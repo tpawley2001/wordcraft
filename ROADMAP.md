@@ -2,9 +2,9 @@
 
 # WordCraft roadmap
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0658: a fixed-size text box keeps a line while its text (ascent and descent, not the leading below) ends inside the box: the text may run into the bottom (far-side) margin and only the box's edge clips it, as in Word; objects, table cells and turned cells still stop at the margin (#5059). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged.)
 
-> **Last updated:** 2026-11-15 · **Change:** trivial (P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0647: header/footer commands resolve the caret’s section from its story and displayed page, including linked headers; insertion, position, Link to Previous and Edit Header/Footer preserve other sections (#3639, #3925). Readiness estimates unchanged; earlier: P0658: a fixed-size text box keeps a line while its text (ascent and descent, not the leading below) ends inside the box: the text may run into the bottom (far-side) margin and only the box's edge clips it, as in Word; objects, table cells and turned cells still stop at the margin (#5059). Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (Selection: a selection running past a paragraph's end highlights its whole ¶ (the 1 pt gap and the glyph at the mark's size, at least 5 pt), where the ¶ is drawn, including after Hebrew ending a left-to-right paragraph (#4275). Readiness estimates unchanged.)
 
@@ -215,6 +215,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged.
 - 2026-11-16: Track Changes: a paragraph break pasted over tracked text keeps its own insertion, so Accept All gives the pasted paragraphs and Reject All the original ones, also after DOCX save and reopen (#4530). Readiness estimates unchanged.
 - 2026-11-16: P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0662: Up and Down in a table broken across pages keep the caret in its column: on the next page it lands in the continued row, not a repeated header row, and a cell split by the break goes on to its continuation lines; Shift+Down extends the selection the same way (#3591, from #3996). Readiness estimates unchanged.
@@ -1168,6 +1169,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829). |
 | 2026-11-16 | trivial | P0655: Dialogs and Save Changes open on the visible part of the window, moving the window only when needed to show the dialog (#5141); existing size limits retained. |
 | 2026-11-16 | trivial | P0651: progress log: Find and Replace text boxes have a right-click Cut, Copy, Paste and Select All menu (#4404). Readiness estimates unchanged. |
