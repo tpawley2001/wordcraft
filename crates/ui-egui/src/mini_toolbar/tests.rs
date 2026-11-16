@@ -546,6 +546,40 @@ fn context_menu_panel_keeps_its_own_width_under_the_toolbar() {
     assert!(copy.max.x + 20.0 < justify.max.x, "the panel ({copy:?}) is narrower than the toolbar ({justify:?})");
 }
 
+/// #4424: the command panel is painted below the formatting toolbar, and its pointer hit
+/// regions must move with it. Clicking the painted Copy row must not activate Cut above it.
+#[test]
+fn context_menu_command_rows_hit_where_they_are_painted() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = bar_over("brown fox");
+    let before = h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body);
+    let caret = h.state_mut().session.layout().caret(&wordcraft_doc::Pos::body(0, 12)).unwrap();
+    let at = crate::canvas::page_to_screen(h.state_mut(), caret.page, caret.x, caret.top + caret.height / 2.0).unwrap();
+    h.event(egui::Event::PointerMoved(at));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(&mut h);
+    let viewport = h.state().canvas.viewport.unwrap();
+    let copy = h.query_all_by_label_contains("Copy").map(|n| n.rect()).find(|r| viewport.contains_rect(*r)).expect("the context menu has Copy");
+    let painted = h
+        .output()
+        .shapes
+        .iter()
+        .filter_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == "Copy" => Some(t.visual_bounding_rect()),
+            _ => None,
+        })
+        .find(|r| r.intersects(copy))
+        .expect("the Copy label is painted in its response");
+    h.state_mut().session.clipboard_text = "sentinel".into();
+    click_at(&mut h, egui::pos2(painted.center().x, painted.bottom() - 0.5));
+    assert_eq!(h.state().session.clipboard_text, "brown fox", "the painted Copy row copies the selection");
+    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), before, "Copy must not activate Cut");
+    assert!(!h.state().canvas.context_menu_open, "the painted Copy row executes and closes the menu");
+}
+
 #[test]
 fn escape_in_a_ribbon_list_does_not_open_the_context_menu() {
     use egui::accesskit::Role;
@@ -603,6 +637,106 @@ fn a_click_on_the_ribbon_puts_the_bar_away_until_the_selection_changes() {
     h.state_mut().run("select.text", json!({"text": "lazy"})).unwrap();
     steps(&mut h);
     assert!(bar_layer(&h).is_some(), "selecting the same text again brings the bar back");
+}
+
+/// A Navigation result selects its match to show it, so no bar covers it (#5017); the next
+/// selection gets the bar as usual.
+#[test]
+fn a_navigation_result_selects_its_match_without_the_bar() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = bar_over("brown fox");
+    let a = h.state_mut();
+    a.session.view.nav_pane = true;
+    a.ui.nav_tab = "results".into();
+    a.session.run("edit.find", &json!({"text": "lazy"})).unwrap();
+    // Find selects the match itself; the result has to move the selection for the bar to show.
+    a.run("select.text", json!({"text": "brown fox"})).unwrap();
+    steps(&mut h);
+    let at = h.get_by_label_contains("lazy dog").rect().center();
+    h.event(egui::Event::PointerMoved(at));
+    // A hand's press and release land on different frames, as `click_at`'s don't.
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(&mut h);
+    assert_eq!(h.state().session.selected_text(), "lazy", "the click went to the result");
+    assert!(!visible(h.state()) && bar_layer(&h).is_none(), "no bar over the match");
+    h.state_mut().run("select.text", json!({"text": "quick"})).unwrap();
+    steps(&mut h);
+    assert!(visible(h.state()) && bar_layer(&h).is_some(), "the next selection gets it");
+}
+
+/// Typing in the Navigation search box selects the first match as it goes: no bar there either.
+#[test]
+fn searching_in_the_navigation_pane_brings_up_no_bar() {
+    let mut h = bar_over("brown fox");
+    h.state_mut().session.view.nav_pane = true;
+    h.state_mut().nav_search_focus = true;
+    steps(&mut h);
+    h.event(egui::Event::Text("lazy".into()));
+    steps(&mut h);
+    assert_eq!(h.state().session.selected_text(), "lazy", "the search went to the match");
+    assert!(!visible(h.state()) && bar_layer(&h).is_none(), "no bar over the match");
+}
+
+/// Find Next by key (Shift+F4 here: F3 is Insert AutoText, as in Word for Windows) goes to the
+/// next match with no dialog or pane involved (review of #5034).
+#[test]
+fn the_find_next_shortcut_brings_up_no_bar() {
+    let mut h = bar_over("brown fox");
+    h.state_mut().run("edit.findNext", json!({"text": "the"})).unwrap();
+    h.state_mut().run("select.text", json!({"text": "brown fox"})).unwrap();
+    steps(&mut h);
+    assert!(visible(h.state()), "a selection in the text gets the bar");
+    h.key_press_modifiers(egui::Modifiers::SHIFT, egui::Key::F4);
+    steps(&mut h);
+    assert_eq!(h.state().session.selected_text(), "the", "Shift+F4 (Find Next on this tree, as in Word for Windows) went to the match");
+    assert!(!visible(h.state()) && bar_layer(&h).is_none(), "no bar over the match");
+}
+
+/// A Find that selects nothing leaves the selection the user made its bar (review of #5034).
+#[test]
+fn a_find_that_selects_nothing_leaves_the_bar() {
+    let mut h = bar_over("brown fox");
+    for params in [json!({"text": "nowhere"}), json!({})] {
+        h.state_mut().run("edit.find", params).unwrap();
+        steps(&mut h);
+        assert_eq!(h.state().session.selected_text(), "brown fox", "Find moved nothing");
+        assert!(visible(h.state()) && bar_layer(&h).is_some(), "the bar stays");
+    }
+}
+
+/// The same for a search in the Navigation pane that finds nothing.
+#[test]
+fn a_navigation_search_with_no_match_leaves_the_bar() {
+    let mut h = bar_over("brown fox");
+    h.state_mut().session.view.nav_pane = true;
+    h.state_mut().nav_search_focus = true;
+    steps(&mut h);
+    h.event(egui::Event::Text("nowhere".into()));
+    steps(&mut h);
+    assert_eq!(h.state().session.selected_text(), "brown fox", "the search moved nothing");
+    assert!(visible(h.state()) && bar_layer(&h).is_some(), "the bar stays");
+}
+
+/// Find Next selects its match to show it too, so closing the dialog brings up no bar over it.
+#[test]
+fn a_find_next_match_gets_no_bar_when_the_dialog_closes() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = bar_over("brown fox");
+    h.state_mut().run("ui.dialog", json!({"name": "find"})).unwrap();
+    if let Some(crate::dialogs::Dialog::Find { query, .. }) = &mut h.state_mut().dialog {
+        *query = "lazy".into();
+    }
+    steps(&mut h);
+    let at = h.get_by_label("Find Next").rect().center();
+    click_at(&mut h, at);
+    assert_eq!(h.state().session.selected_text(), "lazy", "Find Next went to the match");
+    let at = h.get_all_by_label("Close").map(|n| n.rect().center()).max_by(|a, b| a.y.total_cmp(&b.y)).expect("the dialog's Close");
+    click_at(&mut h, at);
+    assert!(h.state().dialog.is_none(), "the dialog closed");
+    assert!(!visible(h.state()) && bar_layer(&h).is_none(), "no bar over the match");
 }
 
 /// The ribbon's size list hangs over the page: picking from it is no press in the document, so

@@ -281,6 +281,7 @@ impl Session {
             painter: _,
             shape_painter: _,
             pending_text_move: _,
+            copied_format: _,
             // What the drawn window knows of the others: its front end sets it as it draws.
             windows: _,
             status: _,
