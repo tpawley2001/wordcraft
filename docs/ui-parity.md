@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0692: Find and Select Text reach the main text from a footnote or endnote; Find Next and Previous retain the last search scope, while Replace stays in its own story (from #3388). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
 
 # UI parity with Microsoft Word
@@ -247,6 +249,8 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
+
+> 2026-11-16 · trivial · P0692: Find and Select Text reach the main text from a footnote or endnote; Find Next and Previous retain the last search scope, while Replace stays in its own story (from #3388). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.

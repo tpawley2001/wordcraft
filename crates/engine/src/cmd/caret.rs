@@ -619,7 +619,6 @@ fn drag_unit(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-<<<<<<< ours
 /// The selection a plain (single-click) mouse drag from `press` to `at` makes, with File ›
 /// Options › Advanced's two selection switches applied as in Word:
 /// - "When selecting, automatically select entire word" (`auto_word_selection`): once the pointer
@@ -660,12 +659,9 @@ pub fn plain_drag_selection(s: &mut Session, press: &Pos, at: &Pos) -> Selection
     sel
 }
 
-/// Select the n-th occurrence of `text` in the body (agents: "select the word X").
-=======
 /// Select the n-th occurrence of `text` (agents: "select the word X") in the searched stories'
 /// document order - the order `edit.find` reports with no `story` selector (#3270), so an
 /// occurrence number is the same on either side. A `story` parameter searches only that story.
->>>>>>> theirs
 fn select_text(s: &mut Session, v: &Value) -> CmdResult {
     let needle = p::req_str(v, "text")?;
     let n = p::u64(v, "occurrence").unwrap_or(1).max(1) as usize;
@@ -681,6 +677,9 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
         let (sel, count) = select_nth_in_story(s, needle, rank, story)?;
         if let Some(sel) = sel {
             s.sel = sel;
+            // Formatting picked for the old caret must not carry over to this selection.
+            s.pending = None;
+            s.caret_upstream = false;
             return sel_result(s);
         }
         rank -= count;
@@ -698,19 +697,9 @@ fn select_nth_in_story(s: &Session, needle: &str, n: usize, story: StoryRef) -> 
         for (i, _) in p.text.match_indices(needle) {
             count += 1;
             if count == n {
-<<<<<<< ours
-                s.sel =
-                    Selection { anchor: Pos { story, path: path.clone(), off: i }, focus: Pos { story, path: path.clone(), off: i + needle.len() } };
-                // Formatting picked for the old caret doesn't carry over (as `select.word`): what
-                // replaces the selection takes its formatting.
-                s.pending = None;
-                s.caret_upstream = false;
-                return sel_result(s);
-=======
                 let anchor = Pos { story, path: path.clone(), off: i };
                 let focus = Pos { story, path, off: i + needle.len() };
                 return Ok((Some(Selection { anchor, focus }), count));
->>>>>>> theirs
             }
         }
     }

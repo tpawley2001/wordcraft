@@ -630,9 +630,6 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
     Ok(search_full(s, story, false)?.into_iter().map(|f| (f.a, f.b)).collect())
 }
 
-<<<<<<< ours
-fn find_opts(f: &crate::session::FindState, field_codes: bool) -> find_pattern::Opts {
-=======
 /// What find-style commands address from the caret search with no `story` selector: the
 /// caret's story, and the main text too when the caret is elsewhere — from a footnote the
 /// body is searched as well, the way Word's Find reaches it (#3270). A `story` parameter
@@ -668,8 +665,7 @@ fn search_stories(s: &Session, stories: &[StoryRef]) -> Result<Vec<(Pos, Pos)>, 
     Ok(out)
 }
 
-fn find_opts(f: &crate::session::FindState) -> find_pattern::Opts {
->>>>>>> theirs
+fn find_opts(f: &crate::session::FindState, field_codes: bool) -> find_pattern::Opts {
     find_pattern::Opts {
         match_case: f.match_case,
         whole_word: f.whole_word,

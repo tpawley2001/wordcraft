@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0692: Find and Select Text reach the main text from a footnote or endnote; Find Next and Previous retain the last search scope, while Replace stays in its own story (from #3388). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141).
 
 # WordCraft roadmap
@@ -215,6 +217,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+
+- 2026-11-16: P0692: Find and Select Text reach the main text from a footnote or endnote; Find Next and Previous retain the last search scope, while Replace stays in its own story (from #3388). Readiness estimates unchanged.
 
 - 2026-11-16: P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0662: Up and Down in a table broken across pages keep the caret in its column: on the next page it lands in the continued row, not a repeated header row, and a cell split by the break goes on to its continuation lines; Shift+Down extends the selection the same way (#3591, from #3996). Readiness estimates unchanged.
@@ -1132,6 +1136,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-11-15: P0615: print jobs scale A4 pages onto Letter printer paper and Letter pages onto A4 by default, preserving orientation; explicit paper scaling wins and other sizes stay unchanged. Readiness estimates unchanged.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0692: Find and Select Text reach the main text from a footnote or endnote; Find Next and Previous retain the last search scope, while Replace stays in its own story (from #3388). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
