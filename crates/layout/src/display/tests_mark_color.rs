@@ -8,7 +8,10 @@ fn mark_colors(doc: &Document) -> Vec<Option<Rgb>> {
     crate::test_fonts();
     let mut cache = LayoutCache::new();
     let layout = crate::layout(doc, &mut cache, &LayoutOptions::default());
-    layout.pages.iter().flat_map(|page| page_display(doc, page, &DisplayOptions { marks: true, ..Default::default() }))
+    layout
+        .pages
+        .iter()
+        .flat_map(|page| page_display(doc, page, &DisplayOptions { marks: true, ..Default::default() }))
         .filter_map(|draw| match draw {
             Draw::Mark { ch: '¶', color, .. } => Some(color),
             _ => None,
@@ -34,7 +37,7 @@ fn paragraph_mark_inherits_the_document_style_color() {
     let mut doc = Document::from_text("Inherited\nOverride");
     let blue = Rgb(10, 45, 200);
     let red = Rgb(235, 22, 38);
-    doc.styles.default_chr.color = Some(TextColor::Rgb(blue));
+    std::sync::Arc::make_mut(&mut doc.styles).default_chr.color = Some(TextColor::Rgb(blue));
     doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap().mark.color = Some(TextColor::Rgb(red));
     assert_eq!(mark_colors(&doc), [Some(blue), Some(red)]);
 }

@@ -78,6 +78,7 @@ impl ParaLayout {
             rp: self.rp.clone(),
             substituted: if share.first { self.substituted.clone() } else { Vec::new() },
             styles: self.styles.clone(),
+            mark_style: self.mark_style,
             glyphs: self.glyphs.get(g0 as usize..g1 as usize).map(<[_]>::to_vec).unwrap_or_default(),
             clusters,
             lines,
