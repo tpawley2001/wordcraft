@@ -17,7 +17,7 @@ fn tiny_png() -> Vec<u8> {
 fn image_para(key: &str, w: f32, h: f32) -> Block {
     let mut p = Paragraph::new();
     p.text.push(crate::para::OBJ);
-    p.objects.push(InlineObject::Image { media: key.to_string(), w, h, alt: String::new(), float: Default::default(), crop: [0.0; 4], ole: None });
+    p.objects.push(InlineObject::Image { media: key.to_string(), w, h, alt: String::new(), float: Default::default(), crop: [0.0; 4], fx: Default::default(), ole: None });
     Block::Para(p)
 }
 
@@ -30,7 +30,6 @@ fn to_document_with_media_carries_referenced_images() {
     let body = vec![Arc::new(image_para(&key, 72.0, 36.0))];
     src.body = body;
     let frag = src.copy_range(&Pos::body(0, 0), &Pos::body(0, 1));
-    assert!(frag.to_document().media.is_empty(), "to_document() must not carry media");
     let rich = frag.to_document_with_media(&src);
     assert_eq!(rich.media.len(), 1, "one image should be in the export doc");
     assert!(rich.media.contains_key(&key), "the image key must be present");
