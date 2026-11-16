@@ -818,7 +818,6 @@ fn gost_numbers_follow_its_name_or_title_sort() {
     assert!(find_style("").is_none() && find_style("Vancouver").is_none());
 }
 
-<<<<<<< ours
 fn lookup_session(tags: &[&str]) -> Session {
     let mut p = Paragraph::new();
     for tag in tags {
@@ -973,7 +972,8 @@ fn a_ref_bookmark_before_a_page_break_reads_the_heading_page() {
     assert_eq!(pageref(&s), ("PAGEREF _Ref000000003 \\h".to_string(), "2".to_string()));
     crate::cmd::references::update_fields_in(&mut s, true, false).unwrap();
     assert_eq!(pageref(&s).1, "2");
-=======
+}
+
 /// #3129: a floating picture's caption is in a text box; cross-references, the Table of
 /// Figures and bookmarks find it there like a caption paragraph in the body.
 #[test]
@@ -1030,5 +1030,4 @@ fn above_or_below_a_caption_in_a_text_box_goes_by_its_anchor() {
     s.sel = Selection::caret(Pos::body(0, 0));
     s.run("insert.crossReference", &above_below).unwrap();
     assert!(s.doc.plain_text(StoryRef::Body).starts_with("belowIntro"), "{}", s.doc.plain_text(StoryRef::Body));
->>>>>>> theirs
 }

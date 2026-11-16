@@ -1116,7 +1116,6 @@ fn output_gives_every_reference_its_bookmarks_text() {
     assert_eq!(results, ["First target", "Second target", "First target", REFERENCE_NOT_FOUND, "First target"]);
 }
 
-<<<<<<< ours
 /// A second Word probe of LISTNUM: every field after one Heading 2 (so the default level is 3), with
 /// start-at (`\s`), two fields in one paragraph, and the Legal and Outline formats sharing the counters.
 #[test]
@@ -1351,7 +1350,8 @@ fn empty_bookmark_refs_follow_set_order_and_format_the_value() {
     let mut s = Session::new(doc);
     s.run("references.updateFields", &json!({})).unwrap();
     assert_eq!(refs(&s), ["second", "FIRST", "second", fields::REFERENCE_NOT_FOUND, ""]);
-=======
+}
+
 /// #3129: a floating picture's caption goes in a text box right under it (over it with
 /// Above), as wide as it and wrapped like it, not in a paragraph of the body. Captions in text
 /// boxes count where they are anchored.
@@ -1431,5 +1431,4 @@ fn caption_for_a_floating_picture_shows_its_chapter_number() {
     s.run("arrange.wrap", &json!({"wrap": "square"})).unwrap();
     s.run("references.caption", &json!({"label": "Figure", "text": "Lid", "chapter": 1})).unwrap();
     assert_eq!(s.doc.plain_text(s.sel.focus.story), "Figure 2-1: Lid");
->>>>>>> theirs
 }

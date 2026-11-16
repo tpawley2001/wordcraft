@@ -384,7 +384,6 @@ fn floating_box_that_resizes_to_fit_takes_its_texts_height() {
     assert!((shrunk.h - grown.h).abs() < 0.5, "{shrunk:?} {grown:?}");
 }
 
-<<<<<<< ours
 /// #4250: on a later page of its paragraph, a floating box that resizes to fit its text takes its
 /// text's height too.
 #[test]
@@ -397,7 +396,8 @@ fn a_floating_box_on_a_later_page_of_its_paragraph_fits_its_text() {
     let hit = l.find_object(0, |o| o.text_box == Some(id)).unwrap();
     assert!(hit.page > 0, "drawn on the page of its anchor");
     assert!(hit.rect.h > 15.0 && hit.rect.h < 30.0, "one line and the margins: {:?}", hit.rect);
-=======
+}
+
 /// #3129: Word saves a floating caption's box 0.05 pt tall, with no margins, and fits it to its
 /// line when it lays the document out, in Web Layout too.
 #[test]
@@ -414,7 +414,6 @@ fn a_caption_box_saved_almost_flat_fits_its_line_in_print_and_web_layout() {
         let h = height(view);
         assert!(h > 8.0 && h < 30.0, "{view:?}: {h}");
     }
->>>>>>> theirs
 }
 
 #[test]
