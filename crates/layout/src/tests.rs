@@ -3168,7 +3168,7 @@ fn column_segments_take_the_same_x_range_on_every_line() {
 fn ideographic_space_mark_is_centered_without_changing_text_layout() {
     for size in [5.0, 5.5, 6.5, 7.5, 8.0, 9.0, 10.0, 10.5, 11.0, 12.0, 14.0, 16.0, 18.0, 20.0, 22.0, 24.0, 26.0, 28.0, 36.0, 48.0, 72.0] {
         let mut d = Document::from_text("A \u{3000}B");
-        d.styles.default_chr.size = Some(size);
+        Arc::make_mut(&mut d.styles).default_chr.size = Some(size);
         let l = lay(&d);
         let left = l.caret(&Pos::body(0, 2)).unwrap().x;
         let right = l.caret(&Pos::body(0, 5)).unwrap().x;
