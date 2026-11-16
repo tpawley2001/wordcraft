@@ -216,6 +216,9 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
+- 2026-11-16: P0662: Up and Down in a table broken across pages keep the caret in its column: on the next page it lands in the continued row, not a repeated header row, and a cell split by the break goes on to its continuation lines; Shift+Down extends the selection the same way (#3591, from #3996). Readiness estimates unchanged.
+- 2026-11-16: P0661: Up/Down with a selection leave it from its start (Up) or end (Down), as in Word; Shift+Tab in a table selects the previous cell's content like Tab (from #1771). Readiness estimates unchanged.
 - 2026-11-16: P0660: screen readers get headings and list items at their own level: a Heading 1 reaches UI Automation as level 1 and a first-level list item as level 1, as in Word, instead of one level deeper (AccessKit levels are zero-based) (#3173, from #4768). Readiness estimates unchanged.
 - 2026-11-16: P0659: Text is shaped in its run's language (`w:lang`), so fonts draw their forms for it (OpenType `locl`), as in Word: Serbian and Macedonian italic б, г, д, п, т in Source Serif 4 (#5068, from storytold/wordcraft#5076). Complex-script text keeps the default forms. Readiness estimates unchanged.
 
@@ -1130,6 +1133,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
+> 2026-11-16 · trivial · P0664: Accept and Reject at the caret find a tracked change across many comment anchors without rescanning earlier objects for each run (from #4748); span, revision identities and saved content are unchanged. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0627: Plain Text File Conversion adds Insert line breaks, saving each body layout line with the chosen line end and previewing the wraps. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.

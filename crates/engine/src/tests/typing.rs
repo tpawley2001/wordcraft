@@ -7,7 +7,7 @@ use std::sync::Arc;
 use wordcraft_doc::props::{BorderStyle, VertAlign};
 use wordcraft_doc::{Pos, StoryRef};
 
-use crate::Session;
+use crate::{Selection, Session};
 
 /// Leaf #152: deleting the empty heading above body text must not promote that text to a heading.
 /// Deleting the empty heading mark keeps the next paragraph as body text.
@@ -272,6 +272,99 @@ fn shift_tab_and_tab_change_list_levels() {
         paras(&s),
         vec![para("One", Some(0)), para("Two", Some(0)), para("Sub a", Some(1)), para("Sub b", Some(1)), para("Three", Some(0)), para("Done", None)]
     );
+}
+
+#[test]
+fn tab_and_shift_tab_select_the_next_and_previous_cell() {
+    let mut s = s();
+    run(&mut s, "insert.table", json!({"rows": 2, "cols": 2}));
+    typ(&mut s, "Name\tValue\tAlpha\t1");
+    let back = |s: &mut Session| {
+        run(s, "text.backTab", json!({}));
+        s.selected_text()
+    };
+    assert_eq!(back(&mut s), "Alpha");
+    assert_eq!(back(&mut s), "Value", "from the first column to the end of the row above");
+    assert_eq!(back(&mut s), "Name");
+    assert_eq!(back(&mut s), "Name", "the first cell stays");
+    run(&mut s, "text.tab", json!({}));
+    assert_eq!(s.selected_text(), "Value");
+}
+
+#[test]
+fn tab_and_shift_tab_into_a_cell_that_starts_with_a_nested_table_stay_in_it() {
+    for (from, key) in [(2, "text.backTab"), (0, "text.tab")] {
+        let mut s = table_between(1, 1);
+        run(&mut s, "insert.table", json!({"rows": 2, "cols": 2}));
+        let outer = s.doc.body.get(1).and_then(|b| b.as_table()).expect("the outer table");
+        assert!(outer.rows[1].cells[1].blocks.first().is_some_and(|b| b.as_table().is_some()), "setup: b2 starts with a table");
+        run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [1, 1, from, 0], "off": 0}}));
+        run(&mut s, key, json!({}));
+        for end in [&s.sel.anchor, &s.sel.focus] {
+            assert!(end.path.0.starts_with(&[1, 1, 1]), "{key} selects only b2: {:?}", s.sel);
+        }
+        typ(&mut s, "Z");
+        assert_eq!(table_cells(&s)[1][0], "a2", "{key}: typing leaves a2 alone");
+    }
+}
+
+/// In a table nested in a cell, Shift+Tab goes back through the nested table's cells, selecting
+/// their content, and its first cell stays, as in Word (observed with `PrevCell`): it doesn't go
+/// out to the cell around it.
+#[test]
+fn shift_tab_in_a_nested_table_stays_in_it() {
+    let mut s = table_between(1, 1);
+    run(&mut s, "insert.table", json!({"rows": 2, "cols": 2}));
+    typ(&mut s, "n11\tn12\tn21");
+    let back = |s: &mut Session| {
+        run(s, "text.backTab", json!({}));
+        (s.selected_text(), s.sel.focus.path.0.len())
+    };
+    assert_eq!(back(&mut s), ("n12".to_string(), 7), "the end of the row above, in the nested table's cell");
+    assert_eq!(back(&mut s).0, "n11");
+    assert_eq!(back(&mut s).0, "n11", "the nested table's first cell stays");
+    for end in [&s.sel.anchor, &s.sel.focus] {
+        assert!(end.path.0.starts_with(&[1, 1, 1, 0, 0, 0]), "still in the nested table's first cell: {:?}", s.sel);
+    }
+}
+
+#[test]
+fn up_and_down_leave_a_selection_from_its_start_and_its_end() {
+    let mut s = typed("One\nTwo words here\nThree is a longer line\nFour");
+    let press = |s: &mut Session, sel: Selection, id: &str| {
+        s.sel = sel;
+        s.goal_x = None;
+        run(s, id, json!({}));
+        s.sel.clone()
+    };
+    let caret = Selection::caret;
+    // Shift+Down from the start of "Two…" selects that line, up to the start of "Three…".
+    let line = Selection { anchor: Pos::body(1, 0), focus: Pos::body(2, 0) };
+    assert_eq!(press(&mut s, line.clone(), "caret.up"), caret(Pos::body(0, 0)));
+    let down = press(&mut s, line, "caret.down");
+    assert_eq!(down.focus.path.last(), 2, "Down goes to the line the selection ends at: {down:?}");
+    assert_eq!(down, press(&mut s, caret(Pos::body(1, 14)), "caret.down"));
+    // "words" selected right to left: Down goes from its end.
+    let words = Selection { anchor: Pos::body(1, 9), focus: Pos::body(1, 4) };
+    assert_eq!(press(&mut s, words, "caret.down"), press(&mut s, caret(Pos::body(1, 9)), "caret.down"));
+    // "is a" selected left to right: Up goes from its start.
+    let is_a = Selection { anchor: Pos::body(2, 6), focus: Pos::body(2, 10) };
+    assert_eq!(press(&mut s, is_a, "caret.up"), press(&mut s, caret(Pos::body(2, 6)), "caret.up"));
+    // And right to left: Up still goes from its start.
+    let is_a = Selection { anchor: Pos::body(2, 10), focus: Pos::body(2, 6) };
+    assert_eq!(press(&mut s, is_a, "caret.up"), press(&mut s, caret(Pos::body(2, 6)), "caret.up"));
+    // The same at a line that a paragraph wraps to: Shift+Down from the first line's start ends
+    // at the second line's start, and Down goes to that line, not to the third.
+    let mut s = typed(&"wrapping words ".repeat(40));
+    s.sel = caret(Pos::body(0, 0));
+    s.goal_x = None;
+    run(&mut s, "caret.down", json!({"extend": true}));
+    let second = s.sel.focus.clone();
+    let line = |s: &mut Session, p: &Pos| s.layout().line_bounds(p, s.page_hint);
+    assert_eq!(line(&mut s, &second).map(|l| l.0), Some(second.clone()), "Shift+Down ends at the second line's start");
+    let selected = s.sel.clone();
+    let down = press(&mut s, selected, "caret.down");
+    assert_eq!(line(&mut s, &down.focus), line(&mut s, &second), "Down goes to the second line: {down:?}");
 }
 
 #[test]
@@ -1916,6 +2009,7 @@ fn alt_shift_left_and_right_promote_and_demote_headings_and_list_items() {
     assert_eq!(paras(&s), vec![para("One", Some(0)), para("Two", Some(0))]);
 }
 
+/// Vertical arrows enter the adjacent table from the line beside it.
 #[test]
 fn down_and_up_from_a_line_start_beside_a_table_go_into_it() {
     let mut s = typed("Intro line\n");
@@ -1944,6 +2038,56 @@ fn down_and_up_from_a_line_start_beside_a_table_go_into_it() {
     assert_eq!(s.sel.focus.path, cell(0, 1));
 }
 
+/// #3591: arrows cross a repeated table header without returning to the first row.
+#[test]
+fn table_page_arrows_keep_the_column_and_document_unchanged() {
+    let mut doc = wordcraft_doc::Document::from_text("before\nafter");
+    doc.last_section.page_h = 300.0;
+    doc.last_section.margin_top = 30.0;
+    doc.last_section.margin_bottom = 30.0;
+    let mut table = wordcraft_doc::Table::new(24, 3, 468.0);
+    table.rows[0].props.header = true;
+    for (r, row) in table.rows.iter_mut().enumerate() {
+        for (c, cell) in row.cells.iter_mut().enumerate() {
+            cell.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(&format!("Row {r} Col {c}"), Default::default()))];
+        }
+    }
+    doc.insert_block(StoryRef::Body, &wordcraft_doc::Path::top(1), wordcraft_doc::Block::Table(table)).unwrap();
+    let mut session = Session::new(doc);
+    let layout = session.layout();
+    assert!(layout.pages.len() >= 2, "pages: {}", layout.pages.len());
+    let (_, path) = layout.pages[0]
+        .items
+        .iter()
+        .filter_map(|it| {
+            if let wordcraft_layout::Placed::Lines { path, y, .. } = it { (path.0.len() == 4 && path.0[2] == 1).then_some((*y, path)) } else { None }
+        })
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap();
+    let from = Pos { story: StoryRef::Body, path: path.clone(), off: 0 };
+    let expected = wordcraft_doc::Path(vec![1, path.0[1] + 1, 1, 0]);
+    let before = serde_json::to_value(&session.doc).unwrap();
+    let rev = session.rev();
+    let dirty = session.dirty;
+    run(&mut session, "caret.set", json!({"pos": from}));
+    press(&mut session, "Down").unwrap();
+    assert_eq!(session.sel.focus.path, expected);
+    assert_eq!(session.page_hint, 1);
+    assert!(session.sel.is_collapsed());
+    press(&mut session, "Up").unwrap();
+    assert_eq!(session.sel.focus.path, from.path);
+    assert_eq!(session.page_hint, 0);
+    run(&mut session, "caret.set", json!({"pos": from}));
+    run(&mut session, "caret.down", json!({"extend": true}));
+    assert_eq!(session.sel.anchor.path, from.path);
+    assert_eq!(session.sel.focus.path, expected);
+    assert_eq!(session.page_hint, 1);
+    assert_eq!(serde_json::to_value(&session.doc).unwrap(), before);
+    assert_eq!(session.rev(), rev);
+    assert_eq!(session.dirty, dirty);
+}
+
+/// Alt+X converts a Unicode character to its hexadecimal code and back.
 #[test]
 fn alt_x_toggles_between_a_character_and_its_code() {
     if !cfg!(target_os = "macos") {
