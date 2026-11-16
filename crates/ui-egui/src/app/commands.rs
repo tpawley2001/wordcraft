@@ -28,6 +28,16 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        // Ctrl+Y keeps Redo in the source editor; an empty document has no action to repeat.
+        // The engine still reports unavailable Repeat to programmatic callers.
+        if id == "edit.repeatOrRedo" {
+            if self.session.md_source.is_some() {
+                return crate::md_source::undo(self, true);
+            }
+            if !self.session.can_redo() && self.session.last_command.is_none() {
+                return Ok(json!({}));
+            }
+        }
         // While Markdown Source is open, Undo and Redo work on its typing, as Ctrl+Z does there.
         if matches!(id, "edit.undo" | "edit.redo") && self.session.md_source.is_some() {
             return crate::md_source::undo(self, id == "edit.redo");
@@ -92,7 +102,12 @@ impl WordApp {
             return r;
         }
         let applied = applied_font(id, &params);
+        let before = self.session.sel.clone();
         let r = self.execute_user(id, params);
+        // Find goes to a match to show it, by button or shortcut alike (#5017).
+        if matches!(id, "edit.find" | "edit.findNext" | "edit.findPrevious") && self.session.sel != before {
+            crate::mini_toolbar::put_away(self);
+        }
         // A save error already on the status line is the reason to see; the refusal shows otherwise.
         if let (Some(e), true) = (refused, r.is_ok()) {
             self.status(e);
@@ -952,7 +967,7 @@ impl WordApp {
                 json!({"dir": dir})
             }
             // The built-in file browser (#576), for when the system's file dialog doesn't show up
-            // (desktop only): `purpose` is document (default), picture, recipients or save. A system
+            // (desktop only): `purpose` is document (default), picture, recipients, save or export. A system
             // dialog still waiting for an answer is given up as cancelled.
             #[cfg(not(target_arch = "wasm32"))]
             "ui.fileBrowser" => {

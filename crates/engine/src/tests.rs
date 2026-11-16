@@ -14,6 +14,7 @@ mod page_break_caret;
 mod replace_all_stories;
 mod autonum_fields;
 mod copy_html_list;
+mod copy_picture_across;
 mod autonum_heading_rule;
 mod auto_caption;
 mod autocorrect_symbols_word;
@@ -148,6 +149,7 @@ mod alignment_tab;
 mod cross_ref_missing;
 mod cross_ref_self;
 mod cross_ref_notes;
+mod table_conversion;
 mod typing;
 mod paragraph_mark_selection;
 mod view_split;
@@ -439,6 +441,9 @@ fn word_default_shortcuts_resolve_function_keys() {
     }
     assert_eq!(id("Mod+Shift+M"), Some("para.outdent"));
     assert_eq!(id("Mod+H"), Some("edit.findReplace"));
+    // #4286: Mod+Y is Repeat or Redo; pure Redo is Mod+Shift+Z.
+    assert_eq!(id("Mod+Y"), Some("edit.repeatOrRedo"));
+    assert_eq!(id("Mod+Shift+Z"), Some("edit.redo"));
 }
 
 #[test]
@@ -6587,7 +6592,7 @@ fn scratch_dir(name: &str) -> std::path::PathBuf {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn tiny_png() -> Vec<u8> {
+pub(crate) fn tiny_png() -> Vec<u8> {
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(2, 2, image::Rgba([200, 30, 30, 255]))
         .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
@@ -14074,6 +14079,248 @@ mod sentence_bounds_word;
 mod apply_style_resets_para;
 mod prompt_update_style;
 mod formatting_lock_settings;
+
+
+/// #4286: Ctrl+Y repeats the last action when there is nothing to redo.
+#[test]
+fn ctrl_y_repeats_when_redo_is_empty() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Hello"}));
+    assert_eq!(text(&s), "Hello");
+    assert!(!s.can_redo());
+    run(&mut s, "edit.repeatOrRedo", json!({}));
+    assert_eq!(text(&s), "HelloHello");
+}
+
+/// #4286: Ctrl+Y redoes when the redo stack has actions.
+#[test]
+fn ctrl_y_redoes_when_redo_is_available() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "First"}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "text.insert", json!({"text": "Second"}));
+    assert_eq!(text(&s), "First\nSecond");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(text(&s), "First\n");
+    assert!(s.can_redo());
+
+    // Redoes to "First\nSecond"
+    run(&mut s, "edit.repeatOrRedo", json!({}));
+    assert_eq!(text(&s), "First\nSecond");
+    assert!(!s.can_redo());
+
+    // Now that redo is empty, repeating runs the last command again
+    run(&mut s, "edit.repeatOrRedo", json!({}));
+    assert_eq!(text(&s), "First\nSecondSecond");
+}
+
+/// #4286: Ctrl+Y is refused under document protection.
+#[test]
+fn ctrl_y_refused_on_protected_document() {
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "hi"}));
+    run(&mut s, "review.restrict", json!({"mode": "readOnly"}));
+    s.last_command = Some(("text.insert".into(), json!({"text": "hi"})));
+    let before = text(&s);
+    assert!(!s.can_redo());
+    assert!(s.run("edit.repeatOrRedo", &json!({})).is_err());
+    assert_eq!(text(&s), before);
+}
+
+/// #4286: Ctrl+Y returns an error when there is nothing to redo and nothing to repeat.
+#[test]
+fn ctrl_y_nothing_to_repeat_returns_error() {
+    let mut s = s();
+    assert!(!s.can_redo());
+    assert!(matches!(s.run("edit.repeatOrRedo", &json!({})), Err(crate::CmdError::Failed(_))));
+}
+
+/// #4286: A user's remapped Mod+Y is kept, and customizing Mod+Y tracks conflicts.
+#[test]
+fn ctrl_y_custom_keymap_and_conflict_kept() {
+    let mut s = s();
+    assert_eq!(s.keymap.resolve(&s.registry, "Mod+Y").map(|c| c.id), Some("edit.repeatOrRedo"));
+    assert_eq!(s.keymap.resolve(&s.registry, "Mod+Shift+Z").map(|c| c.id), Some("edit.redo"));
+
+    let r = s.run("tools.customizeKeyboard", &json!({"assign": {"command": "format.bold", "key": "Mod+Y"}, "key": "Mod+Y"})).unwrap();
+    assert_eq!(r["replaced"].as_str(), Some("edit.repeatOrRedo"));
+    assert_eq!(s.keymap.resolve(&s.registry, "Mod+Y").map(|c| c.id), Some("format.bold"));
+
+    let r2 = s.run("tools.customizeKeyboard", &json!({"assign": {"command": "edit.redo", "key": "Mod+Y"}, "key": "Mod+Y"})).unwrap();
+    assert_eq!(r2["replaced"].as_str(), Some("format.bold"));
+    assert_eq!(s.keymap.resolve(&s.registry, "Mod+Y").map(|c| c.id), Some("edit.redo"));
+}
+
 mod draft_wrap;
 mod chart_axis_titles;
 mod normal_style_lists;
+/// #5616: Copy Formatting's formatting stays for every Paste Formatting, as in Word; it doesn't
+/// arm the one-shot Format Painter brush.
+#[test]
+fn copied_formatting_pastes_again_and_again() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "Bold one two"}));
+    run(&mut s, "select.text", json!({"text": "Bold"}));
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.copyFormat", json!({}));
+    assert!(s.painter.is_none());
+    for word in ["one", "two"] {
+        run(&mut s, "select.text", json!({"text": word}));
+        run(&mut s, "edit.pasteFormat", json!({}));
+        assert_eq!(s.run("format.state", &json!({})).unwrap()["bold"], json!(true), "{word}");
+    }
+    assert_eq!(s.doc.plain_text(wordcraft_doc::StoryRef::Body), "Bold one two");
+}
+
+/// #5616: Copy Formatting and the Format Painter share one format buffer: each replaces the other,
+/// so a used-up brush never hands over to older copied formatting.
+#[test]
+fn copy_formatting_and_the_format_painter_replace_each_other() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "Bold one two"}));
+    run(&mut s, "select.text", json!({"text": "Bold"}));
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.formatPainter", json!({}));
+    assert!(s.painter.is_some());
+    run(&mut s, "edit.copyFormat", json!({}));
+    assert!(s.painter.is_none(), "Copy Formatting clears an armed brush");
+    assert!(s.copied_format.is_some());
+    run(&mut s, "edit.formatPainter", json!({}));
+    assert!(s.painter.is_some());
+    run(&mut s, "select.text", json!({"text": "one"}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    assert!(s.painter.is_none(), "a used-up brush is gone");
+    assert!(s.copied_format.is_some(), "its pick stays for Paste Formatting");
+}
+
+/// #5616: arming and cancelling the Format Painter leaves Copy Formatting's pick; a brush's pick
+/// is what Paste Formatting applies next.
+#[test]
+fn cancelling_the_format_painter_keeps_the_copied_formatting() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "Bold one two"}));
+    run(&mut s, "select.text", json!({"text": "Bold"}));
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.copyFormat", json!({}));
+    run(&mut s, "edit.formatPainter", json!({}));
+    run(&mut s, "edit.formatPainter", json!({}));
+    assert!(s.painter.is_none());
+    run(&mut s, "select.text", json!({"text": "one"}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    assert_eq!(s.run("format.state", &json!({})).unwrap()["bold"], json!(true));
+    // A brush picked from plain text replaces the bold pick.
+    run(&mut s, "select.text", json!({"text": "two"}));
+    run(&mut s, "edit.formatPainter", json!({}));
+    run(&mut s, "select.text", json!({"text": "Bold"}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    assert_ne!(s.run("format.state", &json!({})).unwrap()["bold"], json!(true));
+}
+
+/// #5616: copied formatting carries no tracked paragraph formatting or numbering change.
+#[test]
+fn copied_paragraph_formatting_carries_no_tracked_changes() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "one\ntwo"}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "select.text", json!({"text": "one"}));
+    run(&mut s, "para.alignCenter", json!({}));
+    run(&mut s, "review.trackChanges", json!({"value": false}));
+    run(&mut s, "select.text", json!({"text": "one"}));
+    let f = s.sel.focus.clone();
+    assert!(s.doc.para_at(&f).unwrap().props.fmt_change.is_some(), "the source paragraph has a tracked formatting change");
+    run(&mut s, "edit.copyFormat", json!({}));
+    let (_, para) = s.copied_format.clone().unwrap();
+    assert!(para.fmt_change.is_none() && para.num_change.is_none());
+    run(&mut s, "select.text", json!({"text": "two"}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    let f = s.sel.focus.clone();
+    let p = s.doc.para_at(&f).unwrap().props.clone();
+    assert!(p.fmt_change.is_none() && p.num_change.is_none());
+}
+
+/// #5616: copied formatting carries no hyperlink or revision marks, even into a collapsed caret.
+#[test]
+fn copied_formatting_carries_no_hyperlink() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "source target"}));
+    run(&mut s, "select.text", json!({"text": "source"}));
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "insert.link", json!({"url": "https://example.com/"}));
+    run(&mut s, "select.text", json!({"text": "so"}));
+    run(&mut s, "edit.copyFormat", json!({}));
+    let (chr, _) = s.copied_format.clone().unwrap();
+    assert_eq!(chr.bold, Some(true));
+    assert!(chr.link.is_none() && chr.ins.is_none() && chr.del.is_none() && chr.fmt_change.is_none());
+    run(&mut s, "select.text", json!({"text": "target"}));
+    run(&mut s, "select.collapse", json!({}));
+    run(&mut s, "caret.left", json!({}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    let f = s.sel.focus.clone();
+    let link = s.doc.para_at(&f).map(|p| p.props_of_char(f.off).link.clone());
+    assert_eq!(link, Some(None), "the target didn't become a link");
+}
+
+/// #5616: Paste Formatting at a bare caret keeps the word's own hyperlink and tracked insertion.
+#[test]
+fn a_caret_paste_formatting_keeps_the_targets_link_and_tracked_marks() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "source target"}));
+    run(&mut s, "select.text", json!({"text": "source"}));
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.copyFormat", json!({}));
+    run(&mut s, "select.text", json!({"text": "target"}));
+    run(&mut s, "insert.link", json!({"url": "https://example.com/"}));
+    run(&mut s, "select.collapse", json!({}));
+    run(&mut s, "caret.right", json!({}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    let at_caret = |s: &Session| {
+        let f = s.sel.focus.clone();
+        s.doc.para_at(&f).map(|p| p.props_of_char(f.off).clone()).unwrap_or_default()
+    };
+    let c = at_caret(&s);
+    assert!(c.link.is_some(), "the target kept its hyperlink");
+    assert_eq!(c.bold, Some(true));
+    // A tracked insertion stays tracked.
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "text.insert", json!({"text": " added"}));
+    run(&mut s, "review.trackChanges", json!({"value": false}));
+    run(&mut s, "caret.left", json!({}));
+    assert!(at_caret(&s).ins.is_some(), "the insertion is tracked before");
+    run(&mut s, "edit.pasteFormat", json!({}));
+    assert!(at_caret(&s).ins.is_some(), "Paste Formatting kept the insertion mark");
+}
+
+/// #5616: Paste Formatting over a selection keeps the target's hyperlink and tracked marks too.
+#[test]
+fn a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "source target"}));
+    run(&mut s, "select.text", json!({"text": "source"}));
+    run(&mut s, "format.bold", json!({}));
+    run(&mut s, "edit.copyFormat", json!({}));
+    run(&mut s, "select.text", json!({"text": "target"}));
+    run(&mut s, "insert.link", json!({"url": "https://example.com/"}));
+    run(&mut s, "select.text", json!({"text": "target"}));
+    run(&mut s, "edit.pasteFormat", json!({}));
+    let (a, _) = s.sel.ordered();
+    let c = s.doc.para_at(&a).map(|p| p.props_of_char(a.off).clone()).unwrap_or_default();
+    assert!(c.link.is_some(), "the target kept its hyperlink");
+    assert_eq!(c.bold, Some(true));
+    // A tracked insertion selected as a range stays tracked.
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "text.insert", json!({"text": " added"}));
+    run(&mut s, "review.trackChanges", json!({"value": false}));
+    run(&mut s, "select.text", json!({"text": "added"}));
+    let at_start = |s: &Session| {
+        let (a, _) = s.sel.ordered();
+        s.doc.para_at(&a).map(|p| p.props_of_char(a.off).clone()).unwrap_or_default()
+    };
+    assert!(at_start(&s).ins.is_some(), "the insertion is tracked before");
+    run(&mut s, "edit.pasteFormat", json!({}));
+    let c = at_start(&s);
+    assert!(c.ins.is_some(), "Paste Formatting kept the insertion mark");
+    assert_eq!(c.bold, Some(true));
+}
+mod links;
