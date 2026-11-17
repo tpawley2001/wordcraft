@@ -402,18 +402,10 @@ pub(super) fn text_field_keeps(key: Key, m: Modifiers) -> bool {
 /// focused widget in an open dialog or popup keeps the keys, so Ctrl+Z on a dialog button can't
 /// undo the document behind it.
 pub fn global_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
-<<<<<<< ours
+    let field = ctx.text_edit_focused();
     // No shortcuts run while a modal dialog is open (#3859); Customize Keyboard records the keys
     // pressed meanwhile.
-    if app.canvas.focused || ctx.text_edit_focused() || (ctx.egui_wants_keyboard_input() && crate::panes::overlay_open(app, ctx)) || app.modal_open()
-=======
-    let field = ctx.text_edit_focused();
-    // Customize Keyboard records the keys pressed; they never run commands meanwhile.
-    if app.canvas.focused
-        || (ctx.egui_wants_keyboard_input() && crate::panes::overlay_open(app, ctx))
-        || matches!(app.dialog, Some(crate::dialogs::Dialog::CustomizeKeyboard { .. }))
->>>>>>> theirs
-    {
+    if app.canvas.focused || (ctx.egui_wants_keyboard_input() && crate::panes::overlay_open(app, ctx)) || app.modal_open() {
         return;
     }
     let events = ctx.input(|i| i.events.clone());
@@ -424,17 +416,16 @@ pub fn global_shortcuts(app: &mut WordApp, ctx: &egui::Context) {
             break;
         }
         if let egui::Event::Key { key, pressed: true, modifiers, .. } = e {
-<<<<<<< ours
-            if key == Key::Escape && app.session.pending_text_move.is_some() {
-                let _ = app.run("edit.moveTextCancel", json!({}));
-=======
             if field {
                 // Alt stays with the field: Option types characters on macOS, AltGr is Ctrl+Alt
                 // on Windows, and Mod+Alt+1 or Mod+Alt+- would change the document behind it.
                 if (modifiers.command || is_function_key(key)) && !modifiers.alt && !text_field_keeps(key, modifiers) {
                     dispatch(app, key, modifiers);
                 }
->>>>>>> theirs
+                continue;
+            }
+            if key == Key::Escape && app.session.pending_text_move.is_some() {
+                let _ = app.run("edit.moveTextCancel", json!({}));
                 continue;
             }
             if leave_full_screen(app, ctx, key, modifiers, false) {
