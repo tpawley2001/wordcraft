@@ -604,6 +604,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0709: DOCX keeps a text box's keep-text-upright setting (`a:bodyPr upright`, ECMA-376 Part 1 §21.1.2.1.1) through open and save (from storytold/wordcraft#1838) |
 | 2026-11-16 | trivial | Picture insertion limits: Insert Picture and Change Picture refuse sizes over the decode budget or 65,535 px a side, with a message (#5639) |
 | 2026-11-14 | trivial | P0495: Update Fields evaluates unlocked literal QUOTE fields in the updated story; a date/time literal with `\@` uses the shared Sort by Date reader and existing picture formatter. Unsupported forms keep their cached result. Readiness estimates unchanged. |
 | 2026-11-13 | trivial | P0465: `w:specVanish` read and written (Word's style separator) |
