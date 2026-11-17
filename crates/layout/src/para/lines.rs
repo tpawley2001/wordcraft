@@ -34,7 +34,7 @@ struct Breaker<'e> {
     /// Where default tab stops are counted from (see [`next_tab`]).
     tab_origin: f32,
     /// Word 2013+ (compatibility mode 15) fits more text on a justified line by shrinking its
-    /// spaces (`space_room`); never on lines with tabs.
+    /// spaces (`space_room`); on a line with tabs, only the spaces after the last one.
     shrink_spaces: bool,
     /// A left, right, centred or justified paragraph of a document opened from RTF fits the word
     /// that overruns the line by shrinking its single spaces (`rtf_space_room`) instead, as far as
@@ -128,7 +128,7 @@ struct Scan {
     pending_tab: Option<(usize, TabStop, f32)>,
     /// The text after a pending decimal tab looked at so far for its '.'.
     decimal: Option<DecimalScan>,
-    /// The width of the spaces so far on this line.
+    /// The width of the spaces so far on this line, after its last tab.
     space_w: f32,
     /// The width of the spaces before the line's first character.
     lead_space_w: f32,
@@ -141,7 +141,6 @@ struct Scan {
     space_run: (usize, f32, bool),
     /// Whether anything but spaces and markers is on the line yet.
     text_seen: bool,
-    has_tab: bool,
     /// The last tab on the line went to a custom stop (or the hanging indent's stop).
     last_tab_set: bool,
     /// The RTF space squeeze may apply to the text after the line's last tab: true until a tab
@@ -475,7 +474,6 @@ impl<'e> Breaker<'e> {
             blocking_spaces: 0,
             space_run: (0, 0.0, false),
             text_seen: false,
-            has_tab: false,
             last_tab_set: false,
             rtf_after_tab: true,
             overflow: false,
@@ -895,16 +893,16 @@ impl<'e> Breaker<'e> {
         // A line that only fits with shrunk spaces is shrunk, the last line of the paragraph too.
         // The RTF squeeze takes only the spaces after the line's last tab (counted from there).
         let rtf_squeeze = self.rtf_squeeze && sc.blocking_spaces == 0 && sc.rtf_after_tab && sc.pending_tab.is_none();
-        let shrink = display.is_none() && ((self.shrink_spaces && last_tab.is_none()) || rtf_squeeze) && slack < 0.0;
+        // Word 2013+ shrinks only the spaces after the line's last tab too: the text before it stays put.
+        let shrink = display.is_none() && (self.shrink_spaces || rtf_squeeze) && slack < 0.0;
         if display.is_none() && self.wp_squeeze && slack < 0.0 {
             let room = wp_line_room(sc.left, sc.right_edge);
             wp_squeeze_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), room);
         } else if shrink {
             let cap = if rtf_squeeze { RTF_MAX_SPACE_SHRINK } else { MAX_SPACE_SHRINK };
-            let from = if rtf_squeeze { align_from } else { c0 };
-            if let Some(xs) = sc.xs.get_mut(from - c0..) {
+            if let Some(xs) = sc.xs.get_mut(align_from - c0..) {
                 let rooms = rtf_squeeze.then_some(self.space_rooms.as_slice());
-                shrink_line_spaces(pl, xs, (from, c1), (content_end, slack), cap, (rtf_squeeze, rtf_squeeze), rooms);
+                shrink_line_spaces(pl, xs, (align_from, c1), (content_end, slack), cap, (rtf_squeeze, rtf_squeeze), rooms);
             }
         } else if justify && slack > 0.0 {
             justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), rp.align == Align::Distribute);
@@ -1170,7 +1168,8 @@ impl Scan {
     /// A tab: its stop, and the room to it. True when the line ends before it.
     fn tab(&mut self, bk: &mut Breaker, pl: &mut ParaLayout) -> bool {
         let j = self.j;
-        self.has_tab = true;
+        // Only the spaces after a line's last tab shrink (measured in Word for Mac).
+        self.space_w = 0.0;
         resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x);
         let rp = &bk.rp;
         let ptab = pl.ptabs.iter().find(|t| t.0 == j).map(|&(_, a, b, l)| ptab_stop(a, b, l, bk.width, (rp.indent_left, rp.indent_right)));
@@ -1312,7 +1311,7 @@ impl Scan {
             rtf_space_room(self.single_space_room, word_end - self.right_edge, self.word_from, self.right_edge, first)
         } else if bk.wp_squeeze {
             wp_line_room(self.left, self.right_edge)
-        } else if bk.shrink_spaces && !self.has_tab {
+        } else if bk.shrink_spaces {
             space_room(self.space_w, self.x + advance - pl.auto_space_after(j) - self.word_from)
         } else {
             0.0

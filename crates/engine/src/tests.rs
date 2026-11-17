@@ -14,6 +14,7 @@ mod page_break_caret;
 mod replace_all_stories;
 mod autonum_fields;
 mod copy_html_list;
+mod copy_picture_across;
 mod autonum_heading_rule;
 mod auto_caption;
 mod autocorrect_symbols_word;
@@ -431,6 +432,14 @@ fn word_default_shortcuts_resolve_function_keys() {
     assert_eq!(id("Shift+F3"), Some("format.changeCase"));
     assert_eq!(id("F12"), Some("file.saveAs"));
     assert_eq!(id("Mod+Alt+M"), Some("review.newComment"));
+    // Word for Mac indents with Control+Shift+M; ⌘M is the system's Minimize.
+    if cfg!(target_os = "macos") {
+        assert_eq!(id("Ctrl+Shift+M"), Some("para.indent"));
+        assert_eq!(id("Mod+M"), None);
+    } else {
+        assert_eq!(id("Mod+M"), Some("para.indent"));
+    }
+    assert_eq!(id("Mod+Shift+M"), Some("para.outdent"));
     assert_eq!(id("Mod+H"), Some("edit.findReplace"));
     // #4286: Mod+Y is Repeat or Redo; pure Redo is Mod+Shift+Z.
     assert_eq!(id("Mod+Y"), Some("edit.repeatOrRedo"));
@@ -4515,6 +4524,61 @@ fn replace_all_is_tracked() {
     assert_eq!(text(&s), original);
 }
 
+/// Replace Document Text (agents) with Track Changes on records the old text as deleted and the
+/// new text as inserted, as Replace All does (#88): Reject All brings the old text back, Accept
+/// All keeps the new. Undo takes it back in one step. Off, it replaces the text untracked.
+#[test]
+fn set_text_is_tracked() {
+    let mut s = s();
+    let original = "The harbour opens at dawn.\n港口在清晨开放。";
+    let new = "The harbour opens at noon.\n港口在中午开放。\nBoats leave at six.";
+    run(&mut s, "document.setText", json!({"text": original}));
+    assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty(), "untracked when off");
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "document.setText", json!({"text": new}));
+    let ch = run(&mut s, "review.changes", json!({}));
+    assert!(!ch.as_array().unwrap().is_empty(), "set text must leave tracked revisions");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(text(&s), original, "undone in one step");
+    assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty());
+    run(&mut s, "document.setText", json!({"text": new}));
+    run(&mut s, "review.rejectAll", json!({}));
+    assert_eq!(text(&s), original);
+    // Accept All from a one-paragraph text. Over several paragraphs it also joins the inserted
+    // ones, a separate bug that any tracked paste over several paragraphs shows.
+    run(&mut s, "review.trackChanges", json!({"value": false}));
+    run(&mut s, "document.setText", json!({"text": "The harbour opens at dawn. 港口在清晨开放。"}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "document.setText", json!({"text": new}));
+    run(&mut s, "review.acceptAll", json!({}));
+    assert_eq!(text(&s), new);
+    assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty());
+}
+
+/// With Track Changes on, Replace Document Text refuses a body with a table, changing nothing:
+/// a tracked deletion leaves the table in place (there is no tracked table removal), so the new
+/// text would land in its first cell, or after it, and the table would survive Accept All.
+/// Off, the table goes with the rest of the body.
+#[test]
+fn tracked_set_text_refuses_a_body_with_a_table() {
+    for first in [false, true] {
+        let mut s = s();
+        run(&mut s, "document.setText", json!({"text": "Intro line."}));
+        run(&mut s, if first { "caret.docStart" } else { "caret.docEnd" }, json!({}));
+        run(&mut s, "insert.table", json!({"rows": 1, "cols": 2}));
+        run(&mut s, "text.insert", json!({"text": "cell"}));
+        let before = text(&s);
+        run(&mut s, "review.trackChanges", json!({"value": true}));
+        let r = s.run("document.setText", &json!({"text": "New text."}));
+        assert!(r.is_err(), "table first {first}: refused, got {r:?}");
+        assert_eq!(text(&s), before, "table first {first}: nothing changed");
+        assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty());
+        run(&mut s, "review.trackChanges", json!({"value": false}));
+        run(&mut s, "document.setText", json!({"text": "New text."}));
+        assert_eq!(text(&s), "New text.", "table first {first}: untracked replaces the table too");
+    }
+}
+
 #[test]
 fn comments() {
     let mut s = s();
@@ -5724,6 +5788,71 @@ fn caret_navigation() {
     assert_eq!(s.sel.focus, Pos::body(1, 11));
     run(&mut s, "caret.left", json!({}));
     assert_eq!(s.sel.focus.off, 10);
+}
+
+/// A long inline object that wraps whole to the next line leaves the line above short. Its end
+/// is a caret stop of its own: Right from the last character shows the caret after it, on that
+/// line (not before the character, and not at the start of the next line, which skipped it);
+/// Left from the next line's start comes back to it, Home/End work on that line, and a click
+/// there carries the same affinity.
+#[test]
+fn the_end_of_a_line_shortened_by_a_wrapped_object_is_a_caret_stop() {
+    let mut s = s();
+    let text = "This is an inline formula,";
+    let at = text.len();
+    run(&mut s, "text.insert", json!({"text": text}));
+    let pic = wordcraft_doc::para::InlineObject::Image {
+        media: "picture".into(),
+        w: 400.0,
+        h: 20.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        ole: None,
+        fx: Default::default(),
+    };
+    s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().insert_object(at, pic, &Default::default()).unwrap();
+    s.touch();
+    // Before the last character, on line 1.
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, at - 1)}));
+    let before = run(&mut s, "document.layout", json!({}));
+    assert_eq!(before["pages"][0]["lines"], 2, "the picture wraps to a line of its own");
+    let line1 = before["caret"]["y"].as_f64().unwrap();
+    // Right: the same offset, drawn after the last character at the end of line 1.
+    run(&mut s, "caret.right", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
+    let end = run(&mut s, "document.layout", json!({}));
+    assert_eq!(end["caret"]["upstream"], json!(true));
+    assert_eq!(end["caret"]["y"].as_f64(), Some(line1));
+    assert!(end["caret"]["x"].as_f64() > before["caret"]["x"].as_f64());
+    // Right again: the same offset at the start of line 2.
+    run(&mut s, "caret.right", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(!s.caret_upstream);
+    let down = run(&mut s, "document.layout", json!({}));
+    assert_eq!(down["caret"]["upstream"], json!(false));
+    assert!(down["caret"]["y"].as_f64() > Some(line1 + 5.0));
+    // Left comes back to the end of line 1, then before its last character.
+    run(&mut s, "caret.left", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
+    run(&mut s, "caret.left", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at - 1));
+    assert!(!s.caret_upstream);
+    // End goes after the last character; Home from there goes to the start of that line.
+    run(&mut s, "caret.end", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
+    run(&mut s, "caret.home", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, 0));
+    assert!(!s.caret_upstream);
+    // A click where the end-of-line caret is drawn lands after the character (the UI's path).
+    let x = end["caret"]["x"].as_f64().unwrap() + 1.0;
+    let y = end["caret"]["y"].as_f64().unwrap() + end["caret"]["h"].as_f64().unwrap() / 2.0;
+    run(&mut s, "caret.set", json!({"page": 0, "x": x, "y": y}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
 }
 
 #[test]

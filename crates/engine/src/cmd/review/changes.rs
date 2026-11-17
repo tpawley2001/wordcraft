@@ -185,6 +185,22 @@ fn select_change(s: &mut Session, c: &Change) {
     s.review_style = c.style.clone().zip(c.rev).map(|(style, rev)| StyleTarget { document: s.document_id(), sel: s.sel.clone(), style, rev });
 }
 
+/// Whether a selection covers every paragraph in a row, including both cell boundaries.
+fn range_covers_row(s: &Session, story: StoryRef, path: &wordcraft_doc::Path, a: &Pos, b: &Pos) -> bool {
+    let Some((table, row, _)) = path.cell() else { return false };
+    let mut first = None;
+    let mut last = None;
+    for p in s.doc.para_paths(story) {
+        if p.cell().is_some_and(|(t, r, _)| t == table && r == row) {
+            first.get_or_insert_with(|| p.clone());
+            last = Some(p);
+        }
+    }
+    let (Some(first), Some(last)) = (first, last) else { return false };
+    let end = s.doc.para(story, &last).map(|p| p.len()).unwrap_or(0);
+    (&a.path, a.off) <= (&first, 0) && (&b.path, b.off) >= (&last, end)
+}
+
 /// A tracked change, for navigation and the Reviewing Pane: its range, kind (`insert`,
 /// `delete`, `format`), revision, and for a formatting change the properties it set; for a
 /// style-definition change, the style's id.
@@ -515,6 +531,17 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
     };
     // Moves with an end in the range: their other ends go with them.
     let moves = crate::cmd::moves::names_in(s, &a, &b, caret_mark.as_ref());
+    let mut row_coverage = Vec::new();
+    if ranged {
+        for path in s.doc.paths_between(&a, &b) {
+            let Some((table, row, _)) = path.cell() else { continue };
+            if row_coverage.iter().any(|(seen_table, seen_row, _)| *seen_table == table && *seen_row == row) {
+                continue;
+            }
+            let covered = range_covers_row(s, a.story, &path, &a, &b);
+            row_coverage.push((table, row, covered));
+        }
+    }
     for path in s.doc.paths_between(&a, &b).into_iter().rev() {
         let len = s.doc.para(a.story, &path).map(|p| p.len()).unwrap_or(0);
         let from = if path == a.path { a.off } else { 0 };
@@ -525,8 +552,12 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
         resolve_para(s, a.story, &path, (from, to), (mark, props, true), accept)?;
         if ranged {
             // A row's deletion goes with the row's first paragraph: the last of the row visited
-            // here, so removing the row doesn't move the paths still to come.
-            let first = path.last() == 0 && path.cell().is_some_and(|(_, _, c)| c == 0);
+            // here, so removing the row doesn't move the paths still to come. Only a selection
+            // that covers the whole row resolves it, as in Word.
+            let first = path.last() == 0
+                && path
+                    .cell()
+                    .is_some_and(|(table, row, c)| c == 0 && row_coverage.iter().any(|(t, r, covered)| *covered && *t == table && *r == row));
             resolve_cell(s, a.story, &path, accept, first)?;
         }
     }
