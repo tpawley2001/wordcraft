@@ -126,10 +126,13 @@ fn touches_locked(locked: &Locked, path: &Path, start: usize, end: usize) -> boo
     locked.iter().any(|(cs, ce)| (path, start) < (&ce.path, ce.off) && (path, end) > (&cs.path, cs.off))
 }
 
-/// Whether the character at `i` was inserted, tracked, by the current author: such text is
-/// rewritten in place even under Track Changes, so it stays one insertion.
-fn own_insertion(s: &Session, para: &wordcraft_doc::Paragraph, i: usize) -> bool {
-    para.props_of_char(i).ins.and_then(|r| s.doc.revisions.get(r as usize)).is_some_and(|r| r.author == s.author)
+/// Whether every character in bytes `start..end` was inserted, tracked, by the current author:
+/// such text is rewritten in place even under Track Changes, so it stays one insertion. A range
+/// that is only partly the author's own keeps the tracked path, so the original characters in it
+/// stay as a tracked deletion.
+fn own_insertion(s: &Session, para: &wordcraft_doc::Paragraph, start: usize, end: usize) -> bool {
+    let own = |i: usize| para.props_of_char(i).ins.and_then(|r| s.doc.revisions.get(r as usize)).is_some_and(|r| r.author == s.author);
+    para.text.get(start..end).is_some_and(|t| !t.is_empty() && t.char_indices().all(|(k, _)| own(start + k)))
 }
 
 /// The quote and dash replacements for `para` (at `path`), which starts `depth` fields deep,
@@ -186,7 +189,7 @@ fn text_edits(s: &Session, para: &wordcraft_doc::Paragraph, path: &Path, mut dep
         }
     }
     let tracking = s.doc.settings.track_changes;
-    let edit = |start: usize, end: usize, with: &'static str| Edit { start, end, with, tracked: tracking && !own_insertion(s, para, start) };
+    let edit = |start: usize, end: usize, with: &'static str| Edit { start, end, with, tracked: tracking && !own_insertion(s, para, start, end) };
     let ch = |k: usize| chars.get(k).map(|x| x.1);
     let ok = |k: usize| free.get(k).copied().unwrap_or(false);
     let word = |k: Option<usize>| k.and_then(ch).is_some_and(|c| !c.is_whitespace() && c != '-' && c != OBJ);
@@ -253,7 +256,7 @@ fn list_label(s: &Session, path: &Path, depth: usize, locked: &Locked) -> Option
     if rest.trim().is_empty() || (0..label.len()).any(|i| para.props_of_char(i).del.is_some()) || touches_locked(locked, path, 0, label.len()) {
         return None;
     }
-    let tracked = s.doc.settings.track_changes && !own_insertion(s, para, 0);
+    let tracked = s.doc.settings.track_changes && !own_insertion(s, para, 0, label.len());
     Some((label.len(), list_kind(label)?, tracked))
 }
 
