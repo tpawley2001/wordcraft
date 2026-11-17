@@ -490,8 +490,13 @@ pub(crate) fn toc_bookmark(s: &mut Session, i: usize, lead: usize) -> Result<Str
 }
 
 pub(crate) fn bookmark_heading(s: &mut Session, path: &Path, lead: usize) -> Result<String, CmdError> {
+    bookmark_para(s, StoryRef::Body, path, lead)
+}
+
+/// [`bookmark_heading`] for a paragraph of `story`: the body, or a text box anchored there.
+pub(crate) fn bookmark_para(s: &mut Session, story: StoryRef, path: &Path, lead: usize) -> Result<String, CmdError> {
     const MARK: usize = wordcraft_doc::para::OBJ.len_utf8();
-    let para = s.doc.para(StoryRef::Body, path).ok_or_else(|| CmdError::Failed("heading is gone".into()))?;
+    let para = s.doc.para(story, path).ok_or_else(|| CmdError::Failed("heading is gone".into()))?;
     if let Some(InlineObject::BookmarkStart { name }) = para.object_at(lead)
         && name.starts_with("_Toc")
     {
@@ -502,12 +507,12 @@ pub(crate) fn bookmark_heading(s: &mut Session, path: &Path, lead: usize) -> Res
     let name = format!("_Toc{next:09}");
     let end = para.len();
     let props = CharProps::default();
-    let pos = |off| Pos { story: StoryRef::Body, path: path.clone(), off };
+    let pos = |off| Pos { story, path: path.clone(), off };
     s.doc.insert_object(&pos(end), InlineObject::BookmarkEnd { name: name.clone() }, &props)?;
     s.doc.insert_object(&pos(lead), InlineObject::BookmarkStart { name: name.clone() }, &props)?;
     // The caret in that paragraph stays on the same text.
     let shift = |p: &mut Pos| {
-        if p.story == StoryRef::Body && &p.path == path {
+        if p.story == story && &p.path == path {
             if p.off > end {
                 p.off = p.off.saturating_add(2 * MARK);
             } else if p.off >= lead && p.off > 0 {

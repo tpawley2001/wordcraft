@@ -314,10 +314,9 @@ pub(crate) fn selection_fragment_in(s: &Session, doc: &wordcraft_doc::Document) 
 pub(crate) fn copy_result(s: &mut Session) -> Value {
     (s.clipboard_html, s.clipboard_rtf) = match &s.clipboard {
         Some(f) => {
-            let mut d = f.to_document();
-            if d.media.is_empty() {
-                d.media = s.doc.media.clone();
-            }
+            // The source document's pictures go along as data: URIs, so a paste into another
+            // document (or another program) keeps them.
+            let mut d = f.to_document_with_media(&s.doc);
             let rtf = wordcraft_formats::rtf::export(&d);
             let lists = clipboard_lists(s, &mut d);
             (wordcraft_formats::html::export_fragment(&d, lists), rtf)

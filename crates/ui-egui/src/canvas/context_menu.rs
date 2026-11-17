@@ -59,19 +59,25 @@ pub(crate) fn issue_heading(issue: &serde_json::Value) -> String {
     tl!(issue.get("message").and_then(|m| m.as_str()).unwrap_or("")).to_string()
 }
 
+/// Adds a context menu button for command `id` with its shortcut and enabled state, running it and
+/// closing the menu when clicked.
+fn menu_item(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: serde_json::Value) {
+    let sc = crate::widgets::shortcut_text(app, id);
+    let on = crate::widgets::enabled(app, id);
+    if ui.add_enabled(on, crate::rtl::menu_item(ui, tl!(label), &sc, 0.0)).clicked() {
+        let _ = app.run(id, params);
+        ui.close();
+    }
+}
+
+/// Draws the right-click context menu for the current canvas selection (equation, shape, picture,
+/// table or text).
 pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     if app.session.math.is_some() {
         return equation_menu(app, ui);
     }
     ui.set_min_width(220.0);
-    let item = |ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: serde_json::Value| {
-        let sc = crate::widgets::shortcut_text(app, id);
-        let on = crate::widgets::enabled(app, id);
-        if ui.add_enabled(on, crate::rtl::menu_item(ui, tl!(label), &sc, 0.0)).clicked() {
-            let _ = app.run(id, params);
-            ui.close();
-        }
-    };
+    let item = |ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: serde_json::Value| menu_item(ui, app, label, id, params);
     if let Some(issue) = app.canvas.context_issue.clone() {
         let sugg: Vec<String> = issue
             .get("suggestions")
@@ -156,6 +162,14 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
         item(ui, app, "Reset Picture", "picture.reset", json!({}));
         item(ui, app, "Size and Crop…", "ui.tab", json!({"tab": "Picture Format"}));
         item(ui, app, "Crop", "ui.crop", json!({}));
+    }
+    if wordcraft_engine::cmd::objects::object_selection(&app.session)
+        .is_some_and(|(_, o)| matches!(o, wordcraft_doc::para::InlineObject::Shape { .. }))
+    {
+        // Add Text puts the caret in the shape, giving it a text box first; Edit Text when it
+        // already has one, as in Word.
+        let label = if crate::objects::selected_text_box(app).is_some() { "Edit Text" } else { "Add Text" };
+        item(ui, app, label, "shape.addText", json!({}));
     }
     if picture || object {
         // A numbered caption under (or over) the picture, shape, text box or chart (#1230).

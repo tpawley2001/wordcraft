@@ -37,6 +37,42 @@ impl Fragment {
         d.media = self.media.clone();
         d
     }
+    /// The media keys of the pictures this fragment shows, in its text box stories too.
+    fn image_keys(&self) -> BTreeSet<&str> {
+        let mut keys = BTreeSet::new();
+        for b in self.blocks.iter().chain(self.parts.values().flat_map(|p| p.blocks.iter().map(|b| &**b))) {
+            each_para(b, 0, &mut |p| {
+                for o in &p.objects {
+                    if let InlineObject::Image { media, .. } = o {
+                        keys.insert(media.as_str());
+                    }
+                }
+            });
+        }
+        keys
+    }
+    /// The fragment as the body of a new document that also carries the pictures it shows (in its
+    /// text boxes too) from `src`, the document it was copied from, so an export of it to the
+    /// system clipboard keeps them.
+    pub fn to_document_with_media(&self, src: &Document) -> Document {
+        let mut d = self.to_document();
+        for key in self.image_keys() {
+            if let Some(data) = src.media.get(key) {
+                d.media.insert(key.to_string(), data.clone());
+            }
+        }
+        d
+    }
+    /// Whether a picture this fragment shows has no bytes in `doc`: the copy came from another
+    /// document.
+    pub fn has_missing_media(&self, doc: &Document) -> bool {
+        self.image_keys().into_iter().any(|k| !doc.media.contains_key(k))
+    }
+    /// Whether the fragment carries the bytes of every picture it shows, so it pastes into any
+    /// document with them.
+    pub fn carries_its_media(&self) -> bool {
+        self.image_keys().into_iter().all(|k| self.media.contains_key(k))
+    }
     /// Whether the fragment holds an equation (in tables too), which a copy also puts on the
     /// system clipboard as MathML (#816).
     pub fn has_equation(&self) -> bool {
@@ -222,7 +258,8 @@ impl BoxBudget {
     }
 }
 
-/// Rough size of a block's content, and whether it holds text boxes (and so must be copied).
+/// Rough size of a block's content, and whether it holds text boxes or paragraph ids (and so
+/// must be copied).
 fn block_cost(b: &Block) -> (usize, bool) {
     let (mut cost, mut boxes) = (std::mem::size_of::<Block>(), false);
     each_para(b, 0, &mut |p| {
@@ -238,7 +275,7 @@ fn block_cost(b: &Block) -> (usize, bool) {
         let runs = p.runs.iter().filter(|r| !r.props.is_empty()).fold(0usize, |n, r| n.saturating_add(serialized_len(&r.props)));
         let props = serialized_len(&p.props).saturating_add(serialized_len(&p.mark)).saturating_add(p.section.as_ref().map_or(0, serialized_len));
         cost = cost.saturating_add(runs).saturating_add(props);
-        boxes |= box_ids(p).next().is_some();
+        boxes |= box_ids(p).next().is_some() || p.para_id.is_some();
     });
     (cost, boxes)
 }
@@ -1361,7 +1398,7 @@ impl Document {
 
     /// Media items referenced by objects in `blocks`, nested text box stories included.
     pub fn media_of_blocks(&self, blocks: &[Block]) -> BTreeMap<String, Arc<Vec<u8>>> {
-        let mut keys = std::collections::BTreeSet::new();
+        let mut keys = BTreeSet::new();
         /// Collect media keys from an inline object recursively.
         fn collect_object(o: &InlineObject, keys: &mut std::collections::BTreeSet<String>, depth: usize) {
             match o {
@@ -1517,11 +1554,18 @@ impl Document {
         budget.active.push(old);
         let mut blocks: Blocks = Vec::with_capacity(src_blocks.len());
         for b in src_blocks {
-            let mut boxes = false;
-            each_para(&b, 0, &mut |p| boxes |= box_ids(p).next().is_some());
-            if boxes {
+            let (mut boxes, mut ids) = (false, false);
+            each_para(&b, 0, &mut |p| {
+                boxes |= box_ids(p).next().is_some();
+                ids |= p.para_id.is_some();
+            });
+            if boxes || ids {
                 let mut copy = (*b).clone();
-                self.adopt_text_boxes(std::slice::from_mut(&mut copy), parts, depth + 1, budget);
+                // The copy's paragraphs are new ones: the ids stay with the source's.
+                each_para_mut(&mut copy, 0, &mut |p| p.para_id = None);
+                if boxes {
+                    self.adopt_text_boxes(std::slice::from_mut(&mut copy), parts, depth + 1, budget);
+                }
                 blocks.push(Arc::new(copy));
             } else {
                 blocks.push(b);
@@ -1571,6 +1615,14 @@ impl Document {
         for b in frag.blocks.iter().cloned() {
             fit_tables(b, room, &mut blocks);
         }
+        // Pasted paragraphs are new ones: the copies' ids stay with their sources.
+        for b in &mut blocks {
+            let mut ids = false;
+            each_para(b, 0, &mut |p| ids |= p.para_id.is_some());
+            if ids {
+                each_para_mut(b, 0, &mut |p| p.para_id = None);
+            }
+        }
         if blocks.is_empty() {
             return Ok(pos.clone());
         }
@@ -1605,6 +1657,7 @@ impl Document {
             let src = src.clone();
             let target = self.para_mut(pos.story, &pos.path)?;
             let tail = target.split_off(pos.off)?;
+            let para_id = target.para_id.or(tail.para_id);
             let added = src.len();
             let keep = target.props.clone();
             let sect = tail.section.clone();
@@ -1614,6 +1667,7 @@ impl Document {
             target.append(tail);
             target.props = keep;
             target.section = sect;
+            target.para_id = para_id;
             return Ok(Pos { off: pos.off + added, ..pos.clone() });
         }
         // Multi-block: split, merge first into left part, last into right part.
@@ -1648,8 +1702,11 @@ impl Document {
                 let tail = std::mem::replace(r, p.clone());
                 let off = r.len();
                 let sect = tail.section.clone();
+                let para_id = tail.para_id;
                 r.append(tail);
                 r.section = sect;
+                // The paragraph pasted into keeps its id (the pasted one has none).
+                r.para_id = para_id;
                 Ok(Pos { story: pos.story, path: right, off })
             }
             Some(t @ Block::Table(_)) => {
