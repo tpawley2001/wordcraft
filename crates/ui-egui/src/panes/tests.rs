@@ -188,13 +188,13 @@ fn copy_and_paste_formatting_run_from_the_navigation_search_box() {
     assert!(h.ctx.text_edit_focused() && !h.state().canvas.focused, "the search box has the keyboard");
     let mod_shift = egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND };
     press(&mut h, egui::Key::C, egui::Modifiers::COMMAND);
-    assert!(h.state().session.painter.is_none(), "Mod+C stays with the field");
+    assert!(h.state().session.copied_format.is_none(), "Mod+C stays with the field");
     press(&mut h, egui::Key::C, mod_shift);
-    assert!(h.state().session.painter.is_some(), "Mod+Shift+C copied the formatting");
+    assert!(h.state().session.copied_format.is_some(), "Mod+Shift+C copied the formatting");
+    // Copied formatting stays for further pastes (#5616); the paste's effect on the text is
+    // checked in tests_search_shortcuts.rs.
     press(&mut h, egui::Key::V, egui::Modifiers::COMMAND);
-    assert!(h.state().session.painter.is_some(), "Mod+V stays with the field");
     press(&mut h, egui::Key::V, mod_shift);
-    assert!(h.state().session.painter.is_none(), "Mod+Shift+V pasted the formatting");
     assert!(h.ctx.text_edit_focused(), "the search box keeps the keyboard");
 }
 
