@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
@@ -217,6 +219,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.
 - 2026-11-16: P0686: a VML shape whose `v:stroke` is off (`on="f"`) or fully transparent (`opacity="0"`) has no outline, as in Word (ECMA-376 Part 4 §19.1.2.21): Google Docs' horizontal rules no longer get a 0.75 pt black border on screen or after a save. Stroke properties resolve one by one from the shape's `v:stroke`, its `stroked`/`strokecolor`, then its shapetype; freeforms keep their stroke opacity (from storytold/wordcraft#3829). Readiness estimates unchanged.
 - 2026-11-16: P0685: Insert Picture and Change Picture refuse a raster image the renderer cannot draw (over its 512 MiB decode budget or 65,535 px a side) with a message naming its pixel size and asking to resize it, instead of showing a grey box; the document, selection, media and undo/redo are unchanged. Metafiles and pictures already in an opened file are unchanged (#5637, #5639).
 - 2026-11-16: P0684: DOCX: every paragraph keeps Word's paragraph id (`w14:paraId`) through a save, so review tools that find a paragraph by its id keep their place; new, split-off and copied paragraphs get fresh unique ids, and a file without paragraph ids saves as before (from storytold/wordcraft#5326). Readiness estimates unchanged.
@@ -1155,6 +1158,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-11-15: P0615: print jobs scale A4 pages onto Letter printer paper and Letter pages onto A4 by default, preserving orientation; explicit paper scaling wins and other sizes stay unchanged. Readiness estimates unchanged.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 
