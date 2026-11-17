@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0714: Layout › Size shows a custom page size as a checked Custom size item above the named sizes, with Width and Height fields in the menu (a drag is one undo step; the orientation turns when width and height cross), and More Paper Sizes… opens Page Setup on Custom size; F4 (Folio), 8.5" × 13", joins the paper sizes (`layout.size` `{"name": "F4"}` or `"Folio"` too) (from storytold/wordcraft#2455). Readiness estimates unchanged)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0678: ideographic-space editing outlines, #5153)
@@ -260,6 +262,8 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
+
+> 2026-11-16 · trivial · P0714: Layout › Size shows a custom page size as a checked Custom size item above the named sizes, with Width and Height fields in the menu (a drag is one undo step; the orientation turns when width and height cross), and More Paper Sizes… opens Page Setup on Custom size; F4 (Folio), 8.5" × 13", joins the paper sizes (`layout.size` `{"name": "F4"}` or `"Folio"` too) (from storytold/wordcraft#2455). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
