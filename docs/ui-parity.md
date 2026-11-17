@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0706: with formatting marks shown, the ¶ is drawn in its paragraph mark's font colour; automatic keeps the normal mark colour and a tracked mark keeps its reviser's colour (from storytold/wordcraft#4265). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
@@ -260,6 +262,8 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
+
+> 2026-11-16 · trivial · P0706: with formatting marks shown, the paragraph mark (¶) is drawn in its own font colour (the mark's run properties, else the paragraph and character styles, else the document defaults), as in Word; an automatic colour keeps the normal mark colour, and with markup shown a tracked ¶ keeps its reviser's colour (from storytold/wordcraft#4265). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0669: a click on a list number or bullet picks its level (the caret goes into the item and every number at the level is washed); dragging the number left or right, or the ruler's indent markers while the level is picked, moves the whole level in the list definition (`list.indents`), clearing the items' own indents, in one undo step (#4282, from #4408). Plain ruler drags still change the caret's paragraph. Readiness estimates unchanged.
 
