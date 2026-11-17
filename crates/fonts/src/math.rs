@@ -638,7 +638,7 @@ mod tests {
             variants.extend_from_slice(&500u16.to_be_bytes());
         }
         variants.extend_from_slice(&cov);
-        let variants = constructions(&variants, 0, 0, 5, 2);
+        let variants = constructions(&variants, 0, 0, 5, 2, &mut HashMap::new());
         assert_eq!(variants.len(), 5);
         for (glyph, variant) in [(4, 20), (5, 21), (6, 22), (10, 23), (11, 24)] {
             assert_eq!(variants.get(&glyph).unwrap().variants, [(variant, 500.0)]);
