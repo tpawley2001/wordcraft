@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0700: View › Show settings survive a restart, as in Word: the ruler, the drawing grid, table gridlines and formatting marks (¶) are kept in `ui.json` and restored at the next launch; a `ui.json` without them keeps the defaults (#4027, from #4425). Readiness estimates unchanged.
 - 2026-11-16: P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.
 - 2026-11-16: P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 - 2026-11-16: P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.

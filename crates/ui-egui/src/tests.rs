@@ -6113,6 +6113,30 @@ fn dark_page_survives_restart() {
     assert!(second.session.view.dark_mode);
 }
 
+/// #4027: View › Show preferences (ruler, drawing grid, table gridlines, formatting marks)
+/// are saved with the app's other preferences and restored at the next launch.
+#[test]
+fn view_preferences_survive_a_restart() {
+    let mut first = app();
+    first.session.view.ruler = false;
+    first.session.view.gridlines = true;
+    first.session.view.marks = true;
+    first.session.view.table_gridlines = false;
+    let saved = serde_json::to_vec(&first.prefs()).unwrap();
+
+    let mut second = app();
+    second.apply_prefs(UiState::from_json(&saved).unwrap());
+    assert!(!second.session.view.ruler, "the ruler stays hidden");
+    assert!(second.session.view.gridlines, "the drawing grid stays shown");
+    assert!(second.session.view.marks, "formatting marks stay shown");
+    assert!(!second.session.view.table_gridlines, "table gridlines stay hidden");
+
+    // A `ui.json` from before the settings keeps the app's defaults.
+    let mut old = app();
+    old.apply_prefs(UiState::from_json(br#"{"navPane": true}"#).unwrap());
+    assert!(old.session.view.ruler && !old.session.view.gridlines && old.session.view.table_gridlines && !old.session.view.marks);
+}
+
 /// #2526: the Navigation pane stays as the person left it at the next launch, and a
 /// `ui.json` from before the setting leaves it closed.
 #[test]

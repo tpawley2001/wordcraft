@@ -1,6 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0697: shape right-click Style / Fill / Outline bar and Add Text, from #1953; earlier: P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0700: View › Show settings survive a restart, as in Word: the ruler, the drawing grid, table gridlines and formatting marks (¶) are kept in `ui.json` and restored at the next launch; a `ui.json` without them keeps the defaults (#4027, from #4425). Readiness estimates unchanged.)
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0678: ideographic-space editing outlines, #5153)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0697: shape right-click Style / Fill / Outline bar and Add Text, from #1953; earlier: P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged)
 
 # UI parity with Microsoft Word
 
@@ -261,6 +261,7 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
 
+> 2026-11-16 · trivial · P0700: View › Show settings survive a restart, as in Word: the ruler, the drawing grid, table gridlines and formatting marks (¶) are kept in `ui.json` and restored at the next launch; a `ui.json` without them keeps the defaults (#4027, from #4425). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0654: the end of a line wrapped short by a long inline object is a caret stop of its own, as in Word: Right from the last character or End shows the caret after it on that line, Right again goes to the next line's start and Left comes back; Home/End, Up/Down, clicks and drags keep the stop, and Up/Down reach a wrapped line's end only from at or past where it is drawn; bidirectional lines unchanged (from #3567). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
