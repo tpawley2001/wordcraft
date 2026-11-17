@@ -1,4 +1,4 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0702: content controls nest at most 64 deep: inserting one deeper is refused (document and Undo unchanged), and pasted controls past the limit keep their text without their markers, so a saved .docx always reopens (#3618, from storytold/wordcraft#4697). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0678: ideographic-space editing outlines, #5153)
 
@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0702: content controls nest at most 64 deep: inserting one deeper is refused (document and Undo unchanged), and pasted controls past the limit keep their text without their markers, so a saved .docx always reopens (#3618, from storytold/wordcraft#4697). Readiness estimates unchanged.
 - 2026-11-16: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.
 
 - 2026-11-16: P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153).
@@ -1177,6 +1178,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0702: content controls nest at most 64 deep: inserting one deeper is refused (document and Undo unchanged), and pasted controls past the limit keep their text without their markers, so a saved .docx always reopens (#3618, from storytold/wordcraft#4697). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0678: Ideographic spaces show hollow gray editing outlines sized from the laid-out advance and resolved face metrics; ordinary spaces keep dots. Layout and exports unchanged (#5153). |
 | 2026-11-16 | trivial | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |

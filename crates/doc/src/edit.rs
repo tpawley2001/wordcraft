@@ -1618,7 +1618,6 @@ impl Document {
         if self.para_at(pos).is_none() {
             return Err(DocError::BadPath(pos.path.to_string()));
         }
-<<<<<<< ours
         let mut parts = frag.parts.clone();
         if !media_remap.is_empty() {
             for b in &mut blocks {
@@ -1630,17 +1629,15 @@ impl Document {
                 }
             }
         }
-=======
         // Controls that would nest deeper than the limit here lose their markers, keeping their
         // content (#3618). A story the fragment lacks is copied from this document, so it counts.
         let room = MAX_CONTROL_NESTING.saturating_sub(self.control_nesting(pos, pos));
-        let mut parts = self.with_text_box_parts(&blocks, frag.parts.clone());
+        let mut parts = self.with_text_box_parts(&blocks, parts);
         let mut bl: Blocks = blocks.into_iter().map(Arc::new).collect();
         if control::nesting_peak(&bl, &parts) > room {
             control::trim_nesting(&mut bl, &mut parts, room);
         }
         let mut blocks: Vec<Block> = bl.into_iter().map(|b| Arc::try_unwrap(b).unwrap_or_else(|a| (*a).clone())).collect();
->>>>>>> theirs
         // Pasted text boxes get stories of their own (never shared with the copy's source).
         let mut budget = BoxBudget::new();
         self.adopt_text_boxes(&mut blocks, &parts, 0, &mut budget);

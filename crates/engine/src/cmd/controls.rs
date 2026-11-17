@@ -7,14 +7,10 @@
 //! typing and deleting commands.
 
 use serde_json::{Value, json};
-<<<<<<< ours
 use std::sync::Arc;
-use wordcraft_doc::control::{ContentControl, ControlKind, ControlLock, ControlRange, ListItem, MAX_CONTROL_TEXT, MAX_LIST_ITEMS};
-=======
 use wordcraft_doc::control::{
     ContentControl, ControlKind, ControlLock, ControlRange, ListItem, MAX_CONTROL_NESTING, MAX_CONTROL_TEXT, MAX_LIST_ITEMS,
 };
->>>>>>> theirs
 use wordcraft_doc::para::OBJ;
 use wordcraft_doc::props::{CharProps, Rgb, TextColor};
 use wordcraft_doc::styles::{Style, StyleKind};
@@ -1134,12 +1130,13 @@ mod editing_tests {
         assert_eq!(text(&s).replace(wordcraft_doc::para::OBJ, ""), "Deeeep");
     }
 
-    /// Tables and the text box around a control count too: 24 nested tables leave room for 88
-    /// controls in a .docx, and a text box's content is written inside the controls around it.
+    /// Tables and the text box around a control count too: the deepest tables Insert Table makes
+    /// (`MAX_TABLE_DEPTH`) leave room for more than 64 controls in a .docx, and a text box's content
+    /// is written inside the controls around it.
     #[test]
     fn nesting_counts_controls_around_tables_and_text_boxes() {
         let mut s = Session::new(wordcraft_doc::Document::new());
-        for _ in 0..24 {
+        for _ in 0..wordcraft_doc::table::MAX_TABLE_DEPTH {
             run(&mut s, "insert.table", json!({"rows": 1, "cols": 1}));
         }
         for _ in 0..MAX_CONTROL_NESTING {

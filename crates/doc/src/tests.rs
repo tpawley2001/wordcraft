@@ -831,7 +831,8 @@ fn pasted_box_counts_the_story_it_copies_from_this_document() {
     let story = d.add_part(PartKind::TextBox, vec![Arc::new(Block::Para(nested(20, vec![shape(inner)])))]);
     d.body = vec![Arc::new(Block::Para(nested(50, Vec::new())))];
     let at = Pos { story: StoryRef::Body, path: Path::top(0), off: 50 * para::OBJ.len_utf8() };
-    let frag = edit::Fragment { blocks: vec![Block::Para(para_of_objects(vec![shape(story)]))], parts: Default::default() };
+    let frag =
+        edit::Fragment { blocks: vec![Block::Para(para_of_objects(vec![shape(story)]))], parts: Default::default(), media: Default::default() };
     d.insert_fragment(&at, &frag).unwrap();
     // 50 around the box leave its two stories 14 of their 30 (80 before).
     assert_eq!(control::nesting_peak(&d.body, &d.parts), control::MAX_CONTROL_NESTING);
