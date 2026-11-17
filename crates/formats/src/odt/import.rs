@@ -60,7 +60,6 @@ impl Pictures {
     }
 }
 
-<<<<<<< ours
 /// What `meta.xml` says of the document's changes: who changed it last (`dc:creator`), when
 /// (`dc:date`, kept as written, with `Z` when it gives no zone) and how often it was saved
 /// (`meta:editing-cycles`).
@@ -84,9 +83,7 @@ pub(super) fn read_changes(xml: &[u8]) -> (String, String, u32) {
     (by.trim().to_string(), date, cycles.trim().parse::<u32>().unwrap_or(0))
 }
 
-=======
 /// Read metadata, joining text events within each keyword directly into the result.
->>>>>>> theirs
 pub(super) fn read_meta(xml: &[u8]) -> Meta {
     let mut m = Meta::default();
     let mut cur: Option<String> = None;
