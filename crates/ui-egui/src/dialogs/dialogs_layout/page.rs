@@ -1,4 +1,4 @@
-use super::{MeasureExt, Serialize, Ui, Value, WordApp, buttons, fit_size, heading, json, run, unit, vec2};
+use super::{MeasureExt, Serialize, Ui, Value, WordApp, buttons, fit_size, json, run, unit, vec2};
 
 // ---------------------------------------------------------------------------------------------
 // Size
@@ -164,46 +164,49 @@ pub(super) fn size_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SizeForm) -> bool 
         let changed = r.cell(|ui| ui.add(field.update_while_editing(false)).labelled_by(name.id).changed());
         (changed && v != was).then_some(v)
     };
-    heading(ui, "Size");
-    crate::rtl::Table::new("size_lengths").columns(4).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            if let Some(h) = length(r, "Height:", f.height) {
-                f.set_height(h);
-            }
-            if let Some(w) = length(r, "Width:", f.width) {
-                f.set_width(w);
-            }
+    crate::widgets::section(ui, tl!("Size"), |ui| {
+        crate::rtl::Table::new("size_lengths").columns(4).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                if let Some(h) = length(r, "Height:", f.height) {
+                    f.set_height(h);
+                }
+                if let Some(w) = length(r, "Width:", f.width) {
+                    f.set_width(w);
+                }
+            });
         });
     });
-    heading(ui, "Scale");
-    let (sw, sh) = f.scale();
-    crate::rtl::Table::new("size_scale").columns(4).spacing(vec2(10.0, 6.0)).show(ui, |t| {
-        t.row(|r| {
-            if let Some(p) = percent(r, "Height:", sh) {
-                f.set_scale_height(p);
-            }
-            if let Some(w) = percent(r, "Width:", sw) {
-                f.set_scale_width(w);
-            }
+    crate::widgets::section(ui, tl!("Scale"), |ui| {
+        let (sw, sh) = f.scale();
+        crate::rtl::Table::new("size_scale").columns(4).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            t.row(|r| {
+                if let Some(p) = percent(r, "Height:", sh) {
+                    f.set_scale_height(p);
+                }
+                if let Some(w) = percent(r, "Width:", sw) {
+                    f.set_scale_width(w);
+                }
+            });
         });
+        ui.checkbox(&mut f.lock, tl!("Lock aspect ratio"));
+        ui.add_enabled_ui(f.original.is_some(), |ui| ui.checkbox(&mut f.relative, tl!("Relative to original picture size")));
     });
-    ui.checkbox(&mut f.lock, tl!("Lock aspect ratio"));
-    ui.add_enabled_ui(f.original.is_some(), |ui| ui.checkbox(&mut f.relative, tl!("Relative to original picture size")));
     if let Some((w, h)) = f.uncropped {
-        heading(ui, "Original size");
-        ui.horizontal(|ui| {
-            ui.label(format!("{} {}", tl!("Height:"), crate::options::length(h)));
-            ui.add_space(12.0);
-            ui.label(format!("{} {}", tl!("Width:"), crate::options::length(w)));
-            if let Some((pw, ph)) = f.pixels {
+        crate::widgets::section(ui, tl!("Original size"), |ui| {
+            ui.horizontal(|ui| {
+                ui.label(format!("{} {}", tl!("Height:"), crate::options::length(h)));
                 ui.add_space(12.0);
-                let (pw, ph) = (pw.to_string(), ph.to_string());
-                ui.weak(crate::i18n::fmt(tl!("{width} × {height} pixels"), &[("width", &pw), ("height", &ph)]));
-            }
-            ui.add_space(12.0);
-            if ui.button(tl!("Reset")).clicked() {
-                f.reset();
-            }
+                ui.label(format!("{} {}", tl!("Width:"), crate::options::length(w)));
+                if let Some((pw, ph)) = f.pixels {
+                    ui.add_space(12.0);
+                    let (pw, ph) = (pw.to_string(), ph.to_string());
+                    ui.weak(crate::i18n::fmt(tl!("{width} × {height} pixels"), &[("width", &pw), ("height", &ph)]));
+                }
+                ui.add_space(12.0);
+                if ui.button(tl!("Reset")).clicked() {
+                    f.reset();
+                }
+            });
         });
     }
     let (ok, cancel) = buttons(ui, "OK", true);
@@ -286,36 +289,39 @@ pub(super) fn page_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut PageNumber
             ui.selectable_value(&mut f.format, v.to_string(), l);
         }
     });
-    ui.checkbox(&mut f.chapter, tl!("Include chapter number"));
-    ui.add_enabled_ui(f.chapter, |ui| {
-        ui.label(tl!("Chapter starts with style"));
-        craft_ui::ComboBox::from_id_salt("pnum_chapter_style")
-            .selected_text(crate::i18n::fmt(tl!("Heading {n}"), &[("n", &f.chapter_style.to_string())]))
-            .show_ui(ui, |ui| {
-                for level in 1..=9u8 {
-                    ui.selectable_value(&mut f.chapter_style, level, crate::i18n::fmt(tl!("Heading {n}"), &[("n", &level.to_string())]));
+    crate::widgets::section(ui, "", |ui| {
+        ui.checkbox(&mut f.chapter, tl!("Include chapter number"));
+        ui.add_enabled_ui(f.chapter, |ui| {
+            ui.label(tl!("Chapter starts with style"));
+            craft_ui::ComboBox::from_id_salt("pnum_chapter_style")
+                .selected_text(crate::i18n::fmt(tl!("Heading {n}"), &[("n", &f.chapter_style.to_string())]))
+                .show_ui(ui, |ui| {
+                    for level in 1..=9u8 {
+                        ui.selectable_value(&mut f.chapter_style, level, crate::i18n::fmt(tl!("Heading {n}"), &[("n", &level.to_string())]));
+                    }
+                });
+            ui.label(tl!("Use separator"));
+            let separators = [
+                ("hyphen", tl!("- (hyphen)")),
+                ("period", tl!(". (period)")),
+                ("colon", tl!(": (colon)")),
+                ("emDash", tl!("— (em dash)")),
+                ("enDash", tl!("– (en dash)")),
+            ];
+            let shown = separators.iter().find(|(v, _)| *v == f.chapter_separator).map(|(_, label)| *label).unwrap_or_default();
+            craft_ui::ComboBox::from_id_salt("pnum_chapter_separator").selected_text(shown).show_ui(ui, |ui| {
+                for (value, label) in separators {
+                    ui.selectable_value(&mut f.chapter_separator, value.to_string(), label);
                 }
             });
-        ui.label(tl!("Use separator"));
-        let separators = [
-            ("hyphen", tl!("- (hyphen)")),
-            ("period", tl!(". (period)")),
-            ("colon", tl!(": (colon)")),
-            ("emDash", tl!("— (em dash)")),
-            ("enDash", tl!("– (en dash)")),
-        ];
-        let shown = separators.iter().find(|(v, _)| *v == f.chapter_separator).map(|(_, label)| *label).unwrap_or_default();
-        craft_ui::ComboBox::from_id_salt("pnum_chapter_separator").selected_text(shown).show_ui(ui, |ui| {
-            for (value, label) in separators {
-                ui.selectable_value(&mut f.chapter_separator, value.to_string(), label);
-            }
         });
     });
-    heading(ui, "Page numbering");
-    ui.radio_value(&mut f.cont, true, tl!("Continue from previous section"));
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut f.cont, false, tl!("Start at:"));
-        ui.add_enabled(!f.cont, egui::DragValue::new(&mut f.start).range(1..=100_000));
+    crate::widgets::section(ui, tl!("Page numbering"), |ui| {
+        ui.radio_value(&mut f.cont, true, tl!("Continue from previous section"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut f.cont, false, tl!("Start at:"));
+            ui.add_enabled(!f.cont, egui::DragValue::new(&mut f.start).range(1..=100_000));
+        });
     });
     let (ok, cancel) = buttons(ui, "OK", true);
     if ok {

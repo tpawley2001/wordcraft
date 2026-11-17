@@ -728,6 +728,25 @@ impl Document {
         max.saturating_add(1).max(1)
     }
 
+    /// The paragraph ids (`w14:paraId`) the paragraphs of every story carry, and whether any is
+    /// outside the comments (whose last paragraphs are always written with one).
+    pub fn para_ids(&self) -> (std::collections::HashSet<u32>, bool) {
+        let mut ids = std::collections::HashSet::new();
+        let mut outside = false;
+        let parts = self.parts.values().map(|p| (&p.blocks, p.kind == PartKind::Comment));
+        for (blocks, comment) in std::iter::once((&self.body, false)).chain(parts) {
+            for b in blocks {
+                edit::each_para(b, 0, &mut |p| {
+                    if let Some(id) = p.para_id {
+                        ids.insert(id);
+                        outside |= !comment;
+                    }
+                });
+            }
+        }
+        (ids, outside)
+    }
+
     /// Change every inline object in every story (paragraphs inside tables too), copying only
     /// the blocks whose paragraphs `wants` says have objects to change.
     pub fn objects_mut(&mut self, wants: &dyn Fn(&InlineObject) -> bool, f: &mut dyn FnMut(&mut InlineObject)) {
@@ -930,14 +949,32 @@ impl Document {
         out
     }
 
-    /// Bookmark names in the body, in order.
+    /// Paths of the body's paragraphs in document order, each followed by those of the text boxes
+    /// anchored in it. A box shown twice, or inside itself, comes once.
+    pub fn body_para_paths(&self) -> Vec<(StoryRef, Path)> {
+        let mut out = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut todo: Vec<(StoryRef, Path)> = self.para_paths(StoryRef::Body).into_iter().rev().map(|p| (StoryRef::Body, p)).collect();
+        while let Some((story, path)) = todo.pop() {
+            let boxes: Vec<u32> = self.para(story, &path).map(|p| p.objects.iter().flat_map(InlineObject::text_boxes).collect()).unwrap_or_default();
+            out.push((story, path));
+            let new: Vec<u32> =
+                boxes.into_iter().filter(|id| self.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox) && seen.insert(*id)).collect();
+            for id in new.into_iter().rev() {
+                todo.extend(self.para_paths(StoryRef::Part(id)).into_iter().rev().map(|p| (StoryRef::Part(id), p)));
+            }
+        }
+        out
+    }
+
+    /// Bookmark names in the body and its text boxes, in order.
     pub fn bookmarks(&self) -> Vec<(String, Pos)> {
         let mut out = Vec::new();
-        for path in self.para_paths(StoryRef::Body) {
-            if let Some(p) = self.para(StoryRef::Body, &path) {
+        for (story, path) in self.body_para_paths() {
+            if let Some(p) = self.para(story, &path) {
                 for (off, o) in p.objects_with_offsets() {
                     if let InlineObject::BookmarkStart { name } = o {
-                        out.push((name.clone(), Pos { story: StoryRef::Body, path: path.clone(), off }));
+                        out.push((name.clone(), Pos { story, path: path.clone(), off }));
                     }
                 }
             }

@@ -536,6 +536,8 @@ mod form_field_shading_lines_tests;
 #[cfg(test)]
 mod hyphen_break_compress_tests;
 #[cfg(test)]
+mod legacy_outdent_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod wp_justification_tests;
