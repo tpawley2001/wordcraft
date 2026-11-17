@@ -322,10 +322,10 @@ fn transparent_background_functions_do_not_become_opaque() {
             assert_eq!(t.rows[0][0].shading, None, "{property}:{value}");
         }
     }
-    // Positive alpha keeps the existing opaque approximation; foreground parsing is separate.
-    let f = parse("<p style='background:rgba(30, 40, 50, 0.2);color:rgba(0, 0, 0, 0)'>Control</p>");
+    // Positive alpha is composited over the white page (#6164): 0.2 of (30, 40, 50) over white.
+    let f = parse("<p style='background:rgba(30, 40, 50, 0.2)'>Control</p>");
     let FBlock::Para(p) = &f.blocks[0] else { panic!("paragraph") };
-    assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background == Some(Rgb(30, 40, 50)) && f.color == Some(Rgb(0, 0, 0))));
+    assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background == Some(Rgb(210, 212, 214))), "{p:?}");
 }
 
 /// Transparent is a parsed colour that clears an earlier declaration, unlike an invalid value.
