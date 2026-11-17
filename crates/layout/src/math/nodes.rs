@@ -1,7 +1,7 @@
 use super::bx::{Bx, Cls, RunPart, St, compose, finalize, hcat};
 use super::glyphs::TextAtom;
 use super::state::{MAX_NODES, class_of};
-use super::{C, Ctx, FaceRef, FontDb, LimLoc, MAX_DEPTH, MItem, MNode, MRun, MScr, MSty, Rgb, ScriptKind, is_integral, math_alnum};
+use super::{Arg, C, Ctx, FaceRef, FontDb, LimLoc, MAX_DEPTH, MItem, MNode, MRun, MScr, MSty, Rgb, ScriptKind, is_integral, math_alnum};
 
 /// Whether any visible delimiter or separator is directly inside these arguments, looking through
 /// wrappers that draw no boundary of their own: invisible groups (`〖…〗`), boxed content and shown
