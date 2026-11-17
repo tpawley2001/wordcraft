@@ -19,7 +19,7 @@ use crate::theme::{Tokens, regular, semibold};
 
 mod comments;
 mod host;
-mod inspector;
+pub(crate) mod inspector;
 mod nav;
 mod reveal;
 mod selection;

@@ -1,6 +1,7 @@
 use super::ctx::{Ctx, page_anchored};
 use super::floats::{
-    ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, left_out_objects, place_objects, rel_exclusions, wrap_area,
+    ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, left_out_objects, line_drops, place_objects, rel_exclusions,
+    settle_line_drops, wrap_area,
 };
 use super::page::PageFrame;
 use super::placed::Placed;
@@ -269,6 +270,9 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 let list = label.as_ref().and_then(|_| ctx.label_num(p));
                 let end_mark = (in_cell && i + 1 == blocks.len()).then(|| cell_end_mark(ctx, p)).flatten();
                 let laid = end_mark.as_ref().unwrap_or(p);
+                // Laid out again below (in a frame, around floats): each time from the same
+                // equation number, so its numbered equations count once.
+                let eq_start = ctx.eq_count;
                 let mut pl = ctx.para_labelled(laid, width, table, &[], label.clone());
                 // The paragraph a cell needs after a table (ECMA-376 Part 1 §17.4.66): when it is
                 // the cell's last block, empty and right after an in-flow nested table, Word gives
@@ -286,7 +290,12 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // obstacle for the body text in every mode (`frame_wraps`).
                 if let Some(fr) = pl.rp.frame.clone().filter(|_| frames) {
                     let fw = fr.w.unwrap_or_else(|| natural_width(&pl)).clamp(1.0, 1584.0);
-                    let pf = if (fw - width).abs() > 0.01 { ctx.para_labelled(laid, fw, table, &[], label) } else { pl };
+                    let pf = if (fw - width).abs() > 0.01 {
+                        ctx.eq_count = eq_start;
+                        ctx.para_labelled(laid, fw, table, &[], label)
+                    } else {
+                        pl
+                    };
                     let h = match fr.h {
                         Some(h) if fr.h_exact => h,
                         Some(h) => h.max(pf.height),
@@ -329,44 +338,67 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // the body.
                 let text_over = hf_over && ctx.doc.settings.compat_mode < 15;
                 let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
-                for (oi, o) in p.objects.iter().enumerate() {
-                    let Some((w, h, float)) = floating(o) else { continue };
-                    if left_out(oi) {
-                        continue;
-                    }
-                    let h = ctx.float_height(o, w, h);
-                    if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float)) {
-                        let page =
-                            PageFrame { sect: &pin.sect, margin_top: pin.margin_top, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
-                        pinned.insert(oi, float_rect(Some(page), (0.0, width), para_top, w, h, float));
-                        continue;
-                    }
-                    // Only paragraph-relative placement excludes space-before. Line anchors
-                    // and frameless page/margin fallbacks retain the text-top origin.
-                    let float_y = if float.v_rel == Anchor::Paragraph { para_top } else { y };
-                    let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
-                    // Only move an offset-positioned float when its box crosses the outer
-                    // cell edge. Cell text margins and wrap distances do not move the object.
-                    if let Some((left, right)) = cell_edges
-                        && !float.outside_cell
-                        && float.h_align.is_none()
-                        && float.wrap != Wrap::InFrontOfText
-                    {
-                        r.x = keep_in_cell(r.x, r.w, left, right);
-                    }
-                    if !(text_over && float.wrap == Wrap::TopAndBottom) {
-                        let outline = ctx.wrap_outline(o);
-                        excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
-                    }
-                    floats.insert(oi, r);
-                }
-                let rel = rel_exclusions(&excl, 0.0, y);
-                if !rel.is_empty() {
-                    pl = ctx.para_labelled(p, width, table, &rel, label);
-                }
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
                 let cell = table.map(|t| &t.para);
                 let (above, below) = (joined(ctx.doc, blocks, i, i.checked_sub(1), cell), joined(ctx.doc, blocks, i, Some(i + 1), cell));
+                let excl_mark = excl.len();
+                // Objects placed from a line after the first start at that line (#3978): placed
+                // again once the lines are known, and the text laid out around them there, until
+                // the lines stop moving them (`settle_line_drops`).
+                let mut relaid = false;
+                let mut place = |drops: &HashMap<usize, f32>| {
+                    excl.truncate(excl_mark);
+                    floats.clear();
+                    pinned.clear();
+                    for (oi, o) in p.objects.iter().enumerate() {
+                        let Some((w, h, float)) = floating(o) else { continue };
+                        if left_out(oi) {
+                            continue;
+                        }
+                        let h = ctx.float_height(o, w, h);
+                        if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float))
+                        {
+                            let page =
+                                PageFrame { sect: &pin.sect, margin_top: pin.margin_top, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
+                            pinned.insert(oi, float_rect(Some(page), (0.0, width), para_top, w, h, float));
+                            continue;
+                        }
+                        // Placed from the paragraph or its line: from the paragraph's top above its
+                        // space before, or the top of the later line holding the anchor. Frameless
+                        // page/margin fallbacks keep the text's top.
+                        let float_y = match float.v_rel {
+                            Anchor::Paragraph => para_top,
+                            Anchor::Line => para_top + drops.get(&oi).copied().unwrap_or(0.0),
+                            _ => y,
+                        };
+                        let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
+                        // Only move an offset-positioned float when its box crosses the outer
+                        // cell edge. Cell text margins and wrap distances do not move the object.
+                        if let Some((left, right)) = cell_edges
+                            && !float.outside_cell
+                            && float.h_align.is_none()
+                            && float.wrap != Wrap::InFrontOfText
+                        {
+                            r.x = keep_in_cell(r.x, r.w, left, right);
+                        }
+                        if !(text_over && float.wrap == Wrap::TopAndBottom) {
+                            let outline = ctx.wrap_outline(o);
+                            excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                        }
+                        floats.insert(oi, r);
+                    }
+                    let rel = rel_exclusions(&excl, 0.0, y);
+                    // Laid out again when there is anything to wrap around, or was before.
+                    if !rel.is_empty() || relaid {
+                        ctx.eq_count = eq_start;
+                        pl = ctx.para_labelled(p, width, table, &rel, label.clone());
+                        relaid = true;
+                    }
+                    let room = if above { 0.0 } else { Edges::own(&pl, 0, pl.lines.len()).top };
+                    line_drops(p, &pl, y - para_top, room)
+                };
+                let first = place(&HashMap::new());
+                settle_line_drops(first, place);
                 let mut edges = Edges::own(&pl, 0, pl.lines.len());
                 if above {
                     edges.top = 0.0;

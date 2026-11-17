@@ -1,6 +1,8 @@
 # Localization parity with Microsoft Word
 
-> **Last updated:** 2026-11-16 · **Change:** minor (text is shaped in its run's language, so fonts draw their forms for it: Serbian and Macedonian italic б, г, д, п, т, #5068); previously trivial (P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** minor (P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged.)
+
+> **Last updated:** 2026-11-16 · **Change:** minor (text is shaped in its run's language, so fonts draw their forms for it: Serbian and Macedonian italic б, г, д, п, т, #5068; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-06 · **Change:** minor (Bosnian interface: `bs` in the language list, `bs-BA` system locales, catalog in storytold/craft-i18n); previously trivial (Arabic: the Home tab's Styles gallery reads from the right, its arrows at the left (#5566); readiness unchanged); previously trivial (table sort and formulas read the Panamanian balboa's `B/.` around a number (`B/. 1,250.50`, `1,250.50 B/.`), as Word does, matched only at the ends of the text so `1/.5` stays a fraction); previously trivial (Arabic: the dialogs of the mirrored Arabic interface read right to left: label-and-field rows, tables (list columns, the Models table), tile galleries and the Add/Remove arrows follow the reading direction, through one `rtl::Table` helper that draws exactly as before in English; no ranked gap closed, readiness estimates unchanged); previously minor (Options › Language redesign: Your languages, Add a language…, Set as default; the Dictionaries folder moved from Proofing); previously trivial (Language packs: the missing-pack bar works on a fresh install and counts the caret's language); previously trivial (Language lists: every installed and available Language pack's language can be chosen in Set Proofing Language, installed ones in Review › Language and the status bar; craft-i18n.rev at 9d6d54d: region names and the Language (Region) template in 35 locales, craft-i18n#145); previously trivial (craft-i18n.rev at cde4900: rows for Options › Language, the missing-pack bar and 28 Language pack language names in 35 locales, craft-i18n#136); previously trivial (craft-proof pin: French elision suggestions first, ca-ES-valencia reads the ca-valencia pack); previously minor (Arabic `ar` interface: craft-i18n catalog, mirrored shell, font fallback, #1195; 28 languages); previously trivial (Language packs: language-packs-2 is published and pinned: 75 packs, adding Danish, German (Germany, Austria, Switzerland), Esperanto, Estonian, Persian, Croatian, Hungarian, Norwegian (Bokmål, Nynorsk), Dutch and Swedish (Sweden, Finland)); previously trivial (Language packs: language-packs-1 is published and pinned, 61 packs; the language requests it covers); previously minor (Language packs: languages beyond English install their spelling dictionary and hyphenation as a pack from File › Options › Language or the missing-pack bar; the default build embeds English Language data only) · **Target:** Microsoft Word (Microsoft 365) for Mac 16.113.4
 
@@ -218,7 +220,7 @@ Authorities. Letters with diacritics sort with their base letter (`é` with `e`)
 language makes them letters of their own: Polish `ą ć ę ł ń ó ś ź ż`, Czech/Slovak `č ch ř š ž`
 (and Slovak `ä ô`), Hungarian `cs dz dzs gy ly ny sz ty zs ö ü`, Swedish/Finnish `å ä ö` and
 Danish/Norwegian `æ ø å` after `z`, Spanish `ñ`, Turkish, Croatian/Bosnian/Serbian Latin,
-Romanian, Estonian, Latvian, Lithuanian, Slovenian and Icelandic (`crates/doc/src/collate.rs`,
+Romanian, Estonian, Latvian, Lithuanian, Slovenian, Icelandic and Vietnamese (`crates/doc/src/collate.rs`,
 a hand-written per-language alphabet table; full CLDR collation is not used). Table sort and
 table formulas read numbers with the language's decimal and group separators (`1 250,50` in
 Polish, `1.250,50` in German, `1,250.50` in English) and write formula results with its decimal
@@ -233,6 +235,20 @@ and a full stop, it is matched only at the ends of the text, so `1/.5` and `1,25
 read as balboa amounts. Interface lists (styles, fonts) still sort by code point.
 
 Russian (`ru`) sorting keeps ё with е (a secondary diaeresis difference), before ж. Composed and decomposed ё and й have the same keys and index headings; the stored text is unchanged. Tests cover Russian locale aliases, case, representative words and these two canonical pairs. This is a narrow Cyrillic correction, not full Unicode normalization or CLDR collation. Ordering reference: [Unicode CLDR Russian collation chart](https://unicode.org/cldr/charts/42/collation/ru.html).
+
+Vietnamese (`vi`) sorting follows its alphabet, `a ă â b c d đ e ê g h i k l m n o ô ơ p q r s t u ư v x y`
+(#4317): `Ăn` and `Ẩn` follow `An`, `Đang` follows `Dung`. As in Word's Vietnamese sort, the
+digraphs `ch gi kh ng nh ph th tr` are letters of their own after their first letter (`ta to tu tha
+tra`, `na no nga nha`, `Kim` before `Khoa`, index heading `Kh`); `gh` is not (`ga gha go`). A tone
+on the `i` of `gi` is a tone of that letter: `gi < gì < gí < gia`, heading `Gi`, as dictionaries file
+`gì`. CLDR's
+`vi` chart sorts the digraphs letter by letter; WordCraft follows Word. Tones are accents, compared only after
+the letters, in dictionary order: none, grave (huyền), hook above (hỏi), tilde (ngã), acute (sắc),
+dot below (nặng), so `ma < mà < mả < mã < má < mạ < mai`. Index headings drop the tone (`ấm` files
+under `Â`). Composed and decomposed text (a toneless letter + combining tone, as Windows' "Unicode
+tổ hợp" input writes, or full NFD) have the same keys. Other languages sort Vietnamese vowels
+with their Latin letter (`Ẩn` under `A` before `B`) instead of after `z`. Ordering reference:
+[Unicode CLDR Vietnamese collation chart](https://unicode.org/cldr/charts/42/collation/vi.html).
 
 ## Searching text with diacritics (#4800)
 
@@ -285,6 +301,7 @@ WordCraft keeps 2,54 cm).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | minor | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |
 | 2026-11-16 | minor | Text is shaped in its run's language (`w:lang`): fonts' forms for the language (OpenType `locl`) are drawn, e.g. Serbian italic б, г, д, п, т instead of the Russian ones, also in the bundled Source Serif 4 (#5068) |
 | 2026-11-15 | trivial | P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged. |
 | 2026-10-29 | minor | Bosnian interface (`bs`, Latin script): listed in `LANGUAGES`, `bs-BA` system locales, saved preference and bundled-font tests; catalog in storytold/craft-i18n (`locales/bs/wordcraft.tsv`); no Bosnian proofing |

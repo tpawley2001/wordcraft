@@ -1280,3 +1280,7 @@ mod tests_paste_special_link;
 mod tests_table_props;
 #[cfg(test)]
 mod tests_zoom;
+
+#[cfg(test)]
+#[path = "dialogs/tests_sections.rs"]
+mod tests_sections;
