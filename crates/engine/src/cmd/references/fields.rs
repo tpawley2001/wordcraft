@@ -220,10 +220,19 @@ fn floating_caption(s: &mut Session, pic: &ObjectHit, float: &Float, para: Parag
 /// chapter numbers (`STYLEREF n \s`, the last level-n heading's number, or its count when the
 /// heading isn't numbered) and the text or number of the nearest paragraph of a style.
 pub fn update_seq(s: &mut Session) -> Result<(), CmdError> {
+    update_seq_of(s, None)
+}
+
+/// [`update_seq`], storing only the results of the fields in `only` when it is given (a text box
+/// anchored in the body): they are numbered with the whole body, the body's own fields keep theirs.
+fn update_seq_of(s: &mut Session, only: Option<StoryRef>) -> Result<(), CmdError> {
+    let keep = |r: &FieldResult| only.is_none_or(|story| r.0 == story);
     // Numbers first: a STYLEREF to a heading that holds a SEQ field shows its new number.
-    let numbers = seq_results(&s.doc);
+    let mut numbers = seq_results(&s.doc);
+    numbers.retain(keep);
     apply_results(&mut s.doc, numbers)?;
-    let refs = styleref_results(&s.doc);
+    let mut refs = styleref_results(&s.doc);
+    refs.retain(keep);
     apply_results(&mut s.doc, refs)
 }
 
@@ -234,6 +243,10 @@ type FieldResult = (StoryRef, Path, usize, String);
 #[derive(Default)]
 struct ListNumCount {
     levels: [u32; 9],
+    /// Whether each level's counter was set (by a field at that level, `\s` included) since it
+    /// was last reset by a shallower field: a deeper field shows a level not set as 1 and keeps a
+    /// set one as it is, 0 from `\s 0` included (measured in Word 365).
+    started: [bool; 9],
     last_heading: u8,
 }
 
@@ -246,15 +259,18 @@ impl ListNumCount {
             .unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
         let index = usize::from(level.saturating_sub(1));
         let start = field.arg('s').and_then(|v| v.parse::<u32>().ok());
-        for (i, n) in self.levels.iter_mut().enumerate() {
+        for (i, (n, started)) in self.levels.iter_mut().zip(self.started.iter_mut()).enumerate() {
             if i < index {
-                if *n == 0 {
+                if !*started {
                     *n = 1;
+                    *started = true;
                 }
             } else if i == index {
                 *n = start.unwrap_or_else(|| n.saturating_add(1));
+                *started = true;
             } else {
                 *n = 0;
+                *started = false;
             }
         }
         let name = field.args.first().map(String::as_str).unwrap_or("NumberDefault");
@@ -1021,8 +1037,9 @@ pub(super) fn has_switch(instr: &str, sw: char) -> bool {
 /// Update fields of the story being edited, as Word's F9 does: dates, REF/PAGEREF, the document
 /// information fields (TITLE, SUBJECT, AUTHOR, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, NUMWORDS,
 /// NUMCHARS, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
-/// caret is in (the body's fields stay as they are then). SEQ numbering, citations and TOC are
-/// body-only, so they run only when the caret is in the body.
+/// caret is in (the body's fields stay as they are then). Citations and TOC are body-only, so they
+/// run only when the caret is in the body; SEQ and LISTNUM numbering runs in the body and, for its
+/// own fields, in a text box anchored there (not in headers, footers or notes).
 pub fn update_fields(s: &mut Session) -> Result<(), CmdError> {
     update_fields_in(s, false, false)
 }
@@ -1277,6 +1294,12 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     let in_body = all || caret_story == StoryRef::Body;
     if in_body {
         update_seq(s)?;
+    } else if let StoryRef::Part(id) = caret_story
+        && s.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)
+    {
+        // A text box anchored in the body numbers its SEQ and LISTNUM fields with the body's
+        // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
+        update_seq_of(s, Some(caret_story))?;
     }
     let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
     let formats = page_formats(s);
