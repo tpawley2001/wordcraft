@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0738: Font dialog Double wave applies, Underline color applies to text mixing underline styles, and Strikethrough with Double strikethrough is kept until one is ticked. Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0706: with formatting marks shown, the ¶ is drawn in its paragraph mark's font colour; automatic keeps the normal mark colour and a tracked mark keeps its reviser's colour (from storytold/wordcraft#4265). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0700: View › Show settings survive a restart, as in Word: the ruler, the drawing grid, table gridlines and formatting marks (¶) are kept in `ui.json` and restored at the next launch; a `ui.json` without them keeps the defaults (#4027, from #4425). Readiness estimates unchanged)
@@ -748,6 +750,7 @@ labels unambiguous. Those extra-number assignments have not been compared with W
 | 2026-11-16 | trivial | P0641: the pointer is the arrow over the workspace beside and between the pages, as in Word; the page keeps the I-beam, and a text-selection drag that started on a page keeps it wherever it goes (#4114, from #4427). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0663: pictures copied from one document paste into another with the pictures, as in Word: Copy puts them in its HTML as data: URIs (a picture-only copy too), and a copy whose pictures' bytes neither it nor the target document has pastes from that HTML (from #5351). Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0634: Replace All replaces in every story, wherever the caret is: the main text, headers, footers, footnotes, endnotes and text boxes (comments keep their words); the count is the total and one Undo takes it all back (from storytold/wordcraft#3309). Readiness estimates unchanged. |
+| 2026-11-16 | trivial | P0738: Font dialog Double wave applies (`format.set` also reads the `w:u` name `wavyDouble` that `format.state` reports), an Underline color picked while the selected text mixes underline styles applies to every run, and text that already has both Strikethrough and Double strikethrough keeps them until one is ticked. Readiness estimates unchanged. |
 
 ### Format Painter integration refresh, 2026-10-30
 
