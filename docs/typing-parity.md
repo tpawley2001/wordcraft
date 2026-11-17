@@ -11,7 +11,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-16 · **Change:** trivial (committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-16 · **Change:** trivial (AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -422,8 +422,12 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
   content of controls locked against editing stay as they are. With Track Changes on (or under
   Tracked changes protection) the old characters stay as a tracked deletion before the new ones,
   and a list label's removal and numbering are tracked, so Reject All gives back the original;
-  this author's own tracked insertion is rewritten in place. One undo step
-  (`tests::autoformat_now`). Not yet compared with Word.
+  text that is wholly this author's own tracked insertion is rewritten in place, and a dash or
+  label only partly typed by them is tracked like any other. One undo step
+  (`tests::autoformat_now`). Under Read only or Comments protection with an editable exception,
+  a collapsed caret still means the whole body, so the command is refused when it would change
+  text outside the exception: select the exception's text first. Formatting restrictions refuse
+  it outright, as it applies numbering. Not yet compared with Word.
 
 ¹ From Word's documented AutoFormat and AutoCorrect options; not yet keystroke-compared with
 Word.
@@ -726,6 +730,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
 | 2026-11-06 | trivial | AutoFormat Now (Ctrl+Alt+K): quotes, dashes and typed list labels in existing text, one undo step |
 | 2026-11-08 | trivial | AutoFormat Now: tracked under Track Changes and Tracked changes protection (Reject All restores, own insertions rewritten in place), skips locked content controls, keeps labels inside field results and labels with a deleted character, linear in the body size |
+| 2026-11-16 | trivial | AutoFormat Now: a dash or list label only partly typed by the author under Track Changes is tracked, not rewritten in place, so Reject All restores the original; the doc says how protection exceptions and formatting restrictions treat the command |
 | 2026-11-07 | trivial | P0087: Word's accent-composition shortcuts and direct inverted question/exclamation marks on Windows/Linux; composed characters use ordinary typing, formatting and undo, and AutoCorrect leaves the first letter of a word containing one as typed |
 | 2026-10-30 | trivial | Equations: `\int` + Space waits for its limits; `_x^y` then Space builds them, Space alone builds the operator without, typing goes into its operand, and Enter or an arrow key builds it without going into the operand (#4917). Review: any character that can't continue `\name` corrects it (`\int_0^1`, `\alpha+`), and `∫∫` takes the operand into the inner operator; the Word rows are now observed in Word for Windows on #4938, Enter, arrows and `∫∫` are not |
 | 2026-11-06 | trivial | Track Changes: resolving away an empty paragraph with a section break removes it whole; the next paragraph keeps its style (#5667) |
