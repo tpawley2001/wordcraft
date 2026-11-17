@@ -9,6 +9,23 @@ use super::{
     Rect, Spin, StoryRef, TextDirection, Wrap, WrapText, contour, display, para, textbox,
 };
 
+/// Turn a text box's laid-out text about the box's centre when the box (with its group) is
+/// turned a quarter turn: 90° runs the text down, 270° up. Other angles leave it upright.
+fn turn_box_text(items: &mut [Placed], rect: Rect, spin: Spin) {
+    let turn = if (spin.deg - 90.0).abs() < 0.01 {
+        TextDirection::Down
+    } else if (spin.deg - 270.0).abs() < 0.01 {
+        TextDirection::Up
+    } else {
+        return;
+    };
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let (ox, oy) = if turn == TextDirection::Down { (cx + cy, cy - cx) } else { (cx - cy, cy + cx) };
+    for item in items {
+        item.turn(turn, ox, oy);
+    }
+}
+
 /// Which of `p`'s objects (by index) the layout leaves out ([`para::left_out`]): anchored in hidden
 /// text unless `show_hidden`, in a tracked deletion with `hide_deleted`, or a hidden drawing
 /// (`Float::hidden`, whatever is shown). `table_chr` is the
@@ -1037,19 +1054,8 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 let mut items = textbox::box_items(ctx, id, rect, depth);
                 let layer = if float.wrap == Wrap::BehindText { &mut behind } else { &mut front };
                 let upright = ctx.doc.parts.get(&id).is_some_and(|part| part.body.upright);
-                let turn = if (spin.deg - 90.0).abs() < 0.01 {
-                    TextDirection::Down
-                } else if (spin.deg - 270.0).abs() < 0.01 {
-                    TextDirection::Up
-                } else {
-                    TextDirection::Horizontal
-                };
-                if !upright && turn.is_turned() {
-                    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-                    let (ox, oy) = if turn == TextDirection::Down { (cx + cy, cy - cx) } else { (cx - cy, cy + cx) };
-                    for item in &mut items {
-                        item.turn(turn, ox, oy);
-                    }
+                if !upright {
+                    turn_box_text(&mut items, rect, spin);
                 }
                 layer.extend(items);
             }

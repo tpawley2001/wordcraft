@@ -235,16 +235,7 @@ impl Writer<'_> {
         }
         // Text direction and alignment, when not the defaults.
         let body = part.map(|(_, p)| p.body).unwrap_or_default();
-        let mut attrs: Vec<(&str, &str)> = Vec::new();
-        if body.vert != wordcraft_doc::props::TextVert::Horz {
-            attrs.push(("vert", body.vert.ooxml()));
-        }
-        if body.anchor != wordcraft_doc::props::VAlign::Top {
-            attrs.push(("anchor", wordcraft_doc::props::anchor_ooxml(body.anchor)));
-        }
-        if body.upright {
-            attrs.push(("upright", "1"));
-        }
+        let mut attrs: Vec<(&str, &str)> = body_flags(&body);
         // Internal margins, when the box has its own.
         let inset = body.inset.map(|i| i.map(|v| v.min(wordcraft_doc::MAX_TEXT_BOX_INSET).to_string()));
         if let Some(inset) = &inset {
@@ -676,4 +667,19 @@ pub(super) fn frame_pr(w: &mut W, float: &Float, picture: bool) {
     } else {
         w.empty("wp:cNvGraphicFramePr", &[]);
     }
+}
+
+/// `wps:bodyPr`'s text direction, alignment and keep-text-upright attributes, when not the defaults.
+fn body_flags(body: &wordcraft_doc::TextBody) -> Vec<(&'static str, &'static str)> {
+    let mut attrs = Vec::new();
+    if body.vert != wordcraft_doc::props::TextVert::Horz {
+        attrs.push(("vert", body.vert.ooxml()));
+    }
+    if body.anchor != wordcraft_doc::props::VAlign::Top {
+        attrs.push(("anchor", wordcraft_doc::props::anchor_ooxml(body.anchor)));
+    }
+    if body.upright {
+        attrs.push(("upright", "1"));
+    }
+    attrs
 }
