@@ -156,6 +156,7 @@ mod styleref_case;
 mod styleref_errors;
 mod symbol_advance;
 mod symbol_field;
+mod symbol_field_codes;
 mod symbol_font_lines;
 mod symbol_missing_box;
 mod tab_past_margin;
