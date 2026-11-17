@@ -1,6 +1,6 @@
 # File-format parity with Microsoft Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0584: AUTONUM-family fields: a heading without one of these fields no longer restarts the numbering, as in Word. Readiness estimates unchanged; earlier: P0578: lowercase `a` runs in date/time pictures show `a` for 1–3 letters and `aa` for longer runs; a following `/p` makes the whole run an AM/PM item. Readiness estimates unchanged; earlier: P0583: at PDF/print/page-image output the IF refresh also starts when SEQ, REF, DATE, PRINTDATE, SAVEDATE, PAGE, NUMPAGES, SECTION or SECTIONPAGES is nested in another field's code, as Microsoft 365 Word's PDF export does (an IF whose only REF sat in its condition printed the stale branch). Readiness estimates unchanged)
 
@@ -436,11 +436,11 @@ CSL and library import are separate work.
 
 For field results, the engine parser treats a backslash in quoted arguments as escaping the next character, as Word does. The DOCX HYPERLINK target reader applies the same rule; escaped asterisks remain argument text instead of starting a format switch. Engine parser and DOCX import tests cover these cases.
 
-2026-11-16 · P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged. The per-part budgets supplement the existing per-element cap; synthetic tests cover cumulative rejection and a large writer round trip.
+2026-11-16 · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged. The budgets supplement the per-element cap of 1,024 attributes; a long report Word opens (about one attribute per element) stays inside them.
 
 ## Revision history
 
-> 2026-11-16 · trivial · P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
+> 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0684: DOCX paragraph ids (`w14:paraId`, [MS-DOCX] 2.6.2.3): every body, header, footer and note paragraph keeps the id it was read with through a save; a new, split-off or copied paragraph gets a fresh unique one, and only when paragraphs outside the comments carry ids (a file without them saves as before). Comment ids and their commentsExtended/commentsIds threading are unchanged; pasted paragraphs drop their ids (`para_ids.rs`, from storytold/wordcraft#5326). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0622: File › Options › Save › Embed fonts in the file (`document.fontEmbedding`, #6329): `w:embedTrueTypeFonts`, `w:saveSubsetFonts` and `w:embedSystemFonts` read and written; with it on, a .docx/.docm/.dotx save embeds the installed TrueType fonts the document uses, obfuscated (§17.8.1), leaving out fonts shown through a substitute, common system fonts (unless asked), fonts whose licence restricts embedding and CFF/collection files. No subsetting: the whole font is embedded. Readiness estimates unchanged.

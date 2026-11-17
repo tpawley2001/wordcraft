@@ -169,9 +169,10 @@ fn millions_of_attributes_on_one_paragraph_are_capped() {
 /// writer output (65,537 alternating formatted runs) saves and reopens within the limit (#4299).
 #[test]
 fn cumulative_attributes_across_many_paragraphs_are_capped() {
-    let attrs = " a=\"\"".repeat(1024);
-    let elem = format!("<w:p{attrs}><w:r><w:t>x</w:t></w:r></w:p>");
-    let body = elem.repeat(1025);
+    // 65 paragraphs each carrying a 1 MiB attribute value exceed the 64 MiB attribute byte budget.
+    let big = "x".repeat(1024 * 1024);
+    let elem = format!("<w:p a=\"{big}\"><w:r><w:t>x</w:t></w:r></w:p>");
+    let body = elem.repeat(65);
     let x = format!("<w:document {W_NS}><w:body>{body}</w:body></w:document>");
     match read(&doc_zip(x.as_bytes())) {
         Err(DocxError::Limit(_)) => {}
