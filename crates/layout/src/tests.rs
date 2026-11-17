@@ -163,6 +163,9 @@ mod tab_to_right_indent;
 mod table_contact;
 mod table_no_wrap;
 mod tall_footer_leading;
+// Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
+// once the file is formatted.
+#[rustfmt::skip]
 mod textbox;
 mod trailing_page_break;
 mod turned_box_edit;
