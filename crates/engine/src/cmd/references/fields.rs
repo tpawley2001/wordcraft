@@ -1350,7 +1350,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         let mut updates: Vec<(usize, String)> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
-            let InlineObject::Field { instr, locked: false, .. } = o else { continue };
+            let InlineObject::Field { instr, result, locked: false, .. } = o else { continue };
             // A table formula reads the cells around its own cell again; a formula anywhere
             // else reads numbers and bookmarks only.
             if instr.trim_start().starts_with('=') {
@@ -1365,7 +1365,8 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
-                "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_text(instr))),
+                // A font with no symbol table here keeps a stored result its code gives no character for.
+                "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_field_text(instr, result))),
                 "DATE" | "TIME" => {
                     let lang = field_lang(&s.doc, p, k);
                     let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));

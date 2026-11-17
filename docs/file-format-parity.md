@@ -197,7 +197,7 @@ failures; that part of #5637 remains open. No new native Word comparison or read
 
 In margin drop caps keep the frame paragraph's first-line or hanging indent separately from the text paragraph, through save and reopen (#4173). Left indent and alignment are copied to the cap paragraph. Dropped is unchanged.
 
-SYMBOL fields evaluate their character even with a stale stored result; F9 stores that character. Missing, nonnumeric or above-255 codes without `\u` show `###`; locked fields retain stored text. Symbol-font mapping, ANSI decoding and drawing remain unchanged (P0078).
+SYMBOL fields: an unlocked field shows the character its code gives even over a stale stored result, and F9 stores that character; a locked field keeps its stored result, and unlinking it writes that result. Missing, nonnumeric or above-255 codes without `\u` show `###`, unless the field names a font with no symbol table here and has a stored result, which it keeps. Symbol 0xD2–0xD4 and 0xE2–0xE4 map to ®, ©, ™, also for `w:sym`.
 
 Measured by grepping `crates/docx/src/read` and `src/write` for the OOXML elements (2026-10-10).
 
@@ -473,6 +473,8 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | SYMBOL fields: unlinking a locked field writes its stored result; negative codes read as signed 16-bit; a field naming a font with no symbol table keeps a stored result its code gives no character for, and F9 keeps it. Readiness estimates unchanged. |
+| 2026-11-06 | trivial | Unlocked SYMBOL fields show their evaluated character despite stale stored results; F9 refreshes the result; missing, nonnumeric and non-Unicode codes above 255 show `###`. Locked fields keep their stored result; readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0583: at PDF/print/page-image output the IF refresh also starts when SEQ, REF, DATE, PRINTDATE, SAVEDATE, PAGE, NUMPAGES, SECTION or SECTIONPAGES is nested in another field's code, as Microsoft 365 Word's PDF export does (an IF whose only REF sat in its condition printed the stale branch). Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0578: lowercase `a` runs in date/time pictures show `a` for 1–3 letters and `aa` for longer runs; a following `/p` makes the whole run an AM/PM item. Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0572: date/time pictures show the Japanese era items (`g`/`gg`/`ggg` era initial, kanji and name; `e`/`n` era year, `元` before `年` in an era's first year) and Japanese numerals (`A` day, `O` month, `I` minutes, `C` seconds; zero is `○`), from storytold/wordcraft#2643; a bare `A` is the day numeral, not AM/PM, as in Word. Readiness estimates unchanged. |
@@ -573,7 +575,6 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 | 2026-11-06 | trivial | P0081: `.doc` paragraph properties too big for a PAPX (`sprmPHugePapx`) are read from the Data stream, so a table row whose end mark stores them there closes instead of running into the next row. |
 | 2026-11-06 | trivial | P0082: `.doc` tables whose paragraphs or TAP carry positioning sprms open as floating tables (`TableProps.float`, saved as `w:tblpPr`) instead of a frame per cell paragraph, so positioned forms keep Word's page count. Readiness estimates unchanged |
 | 2026-11-07 | trivial | P0090: `.doc` nested tables (`sprmPItap` above 1, cells and rows ended by `sprmPFInnerTableCell` / `sprmPFInnerTtp`) open as tables inside their cells instead of every cell's text as loose paragraphs; an inner row that never ends keeps its text in the outer cell. Readiness estimates unchanged |
-| 2026-11-06 | trivial | P0078: unlocked SYMBOL fields show their evaluated character despite stale stored results; F9 refreshes the result; missing, nonnumeric and non-Unicode codes above 255 show `###`. Locked fields keep their stored result; readiness estimates unchanged. |
 | 2026-11-06 | trivial | P0074: unthemed DOCX packages without `w:docDefaults` and without an explicit compatibility mode below 15 use Aptos 12 pt, 278/240 line spacing and 8 pt after; explicit defaults and formatting overrides remain intact; application-defined defaults stay implicit across repeated saves. |
 
 > 2026-11-05 · P0066: RTF shape text imports into separate text-box stories, including fields and tabs, in body text and headers/footers. Placement, wrapping, fill/outline visibility and internal margins survive RTF export/import. Picture fallback behavior is unchanged; gap 19 narrowed, readiness estimates unchanged.

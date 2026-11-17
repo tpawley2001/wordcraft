@@ -221,6 +221,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: SYMBOL fields: a run set in a symbol font no longer maps the field's character again (© was drawn as ♥); unlinking a locked field writes its stored result; negative codes from older converted files read as signed 16-bit; `\u` stays in the Basic Multilingual Plane; a field naming a font with no symbol table keeps a stored result its code gives no character for. Readiness estimates unchanged.
 - 2026-11-16: PDF export draws warped WordArt (Text Effects › Transform) and legacy WordArt stretched to its box bent and stretched as on screen, not flat; text after a clipped table cell in such a box is drawn too (#5302). Readiness estimates unchanged.
 - 2026-11-16: P0709: a text box turned a quarter turn (90° or 270°, by its own rotation or its group's) turns its text with it, unless its body keeps text upright (`a:bodyPr upright="1"`, ECMA-376 Part 1 §21.1.2.1.1, read and written); shape flips don't mirror the lettering, and pictures in the box turn with the text (from storytold/wordcraft#1838). Other angles unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0710: a paragraph holding only a page break that comes after lines on the page stays on that page when it does not fit, as in Word, instead of moving to the next page and shifting the break by a page; only when no footnotes need the room. A page break kept with its paragraph mark at the foot of a full page takes no room from the page's footnotes, and the kept mark shares the break's line number. Column breaks unchanged (from storytold/wordcraft#3795). Readiness estimates unchanged.
@@ -409,7 +410,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 - 2026-11-07: P0098: Options persists Print hidden text, Print field codes instead of their values and Print pages in reverse order; print jobs accept overrides independent of screen display. Reverse order precedes copies and is ignored for N-up/booklet. Readiness estimates unchanged.
 
 - 2026-11-06: P0085: AUTONUM, AUTONUMLGL and AUTONUMOUT fields share nine level counters on F9 and output, with heading-derived levels, `\s`, `\e` and the outline style; locked fields do not count. Readiness estimates unchanged.
-- 2026-11-06: P0078: unlocked SYMBOL fields show their evaluated character despite stale stored results; F9 refreshes the result; missing, nonnumeric and non-Unicode codes above 255 show `###`. Locked fields keep their stored result; readiness estimates unchanged.
+- 2026-11-06: Unlocked SYMBOL fields show their evaluated character despite stale stored results; F9 refreshes the result; missing, nonnumeric and non-Unicode codes above 255 show `###`. Locked fields keep their stored result; readiness estimates unchanged.
 - 2026-11-06: P0079: F2 / Shift+F2 move or copy selected rich text to the caret on Enter (Windows/Linux), with persistent status prompts, Esc cancellation and one undo step; clipboard unchanged.
 
 - 2026-11-07: P0087: Word's accent-composition shortcuts (Ctrl+' then e types é) and Ctrl+Alt+Shift+? / ! for ¿ / ¡ on Windows/Linux; pending accents are transient session state. Readiness unchanged.
@@ -431,7 +432,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 - 2026-11-04: P0051: a missing Arial Narrow is drawn in its metric clone Liberation Sans Narrow (then Nimbus Sans Narrow), not Carlito, so its lines break as in Word.
 - 2026-11-03: P0044: the blank page inserted for an odd- or even-page section break shows no header or footer, as in Word; page numbering is unchanged.
-- 2026-11-03: P0045: a SYMBOL field stored without a result shows its character, as in Word (`{ SYMBOL 211 \f "Symbol" }` → ©); Symbol's serif and sans-serif ®, ©, ™ codes map to the unified signs.
+- 2026-11-03: A SYMBOL field stored without a result shows its character, as in Word (`{ SYMBOL 211 \f "Symbol" }` → ©); Symbol's serif and sans-serif ®, ©, ™ codes map to the unified signs.
 > 2026-11-03 · Missing Palatino Linotype and Franklin Gothic Book use Word’s single-line heights, 1.35 and 1.13 em (16.20 and 13.56 pt at 12 pt), when substituted (`fonts/tests/missing_font_line_more.rs`, `layout::tests::missing_font_line_more`).
 
 - 2026-11-02: P0037: `.doc` horizontal-line pictures import as horizontal rules with width, height, alignment and fill; existing rule layout and DOCX output apply.
@@ -1293,7 +1294,6 @@ MATH glyphs that reference the same construction now share its immutable variant
 > 2026-11-06 · P0085: AUTONUM, AUTONUMLGL and AUTONUMOUT fields share nine level counters on F9 and output, with heading-derived levels, `\s`, `\e` and the outline style; locked fields do not count. Readiness estimates unchanged.
 
 > 2026-11-06 · P0077: body LISTNUM fields share nine level counters on F9 and output, with heading-derived levels, start-at and NumberDefault/LegalDefault/OutlineDefault formats; locked fields do not count. Insert LISTNUM and Repeat Find use Ctrl+Alt+L/Y on Windows/Linux. Readiness estimates unchanged.
-| 2026-11-06 | trivial | P0078: unlocked SYMBOL fields show their evaluated character despite stale stored results; F9 refreshes the result; missing, nonnumeric and non-Unicode codes above 255 show `###`. Locked fields keep their stored result; readiness estimates unchanged. |
 
 > 2026-11-06 · P0073: EQ radical indices use the field size with their baseline 0.67 em above the radicand; unindexed radicals unchanged; readiness estimates unchanged.
 | 2026-11-06 | trivial | P0074: unthemed DOCX packages without `w:docDefaults` and without an explicit compatibility mode below 15 use Aptos 12 pt, 278/240 line spacing and 8 pt after; explicit defaults and formatting overrides remain intact; application-defined defaults stay implicit across repeated saves. |
