@@ -317,14 +317,15 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             });
             t.row(|r| {
                 // Strikethrough and Double strikethrough exclude each other: the one just ticked wins.
-                let was_strike = *strike;
+                // Text that already has both (from a file) keeps both until one is ticked.
+                let was = (*strike, *double_strike);
                 r.cell(|ui| ui.checkbox(strike, tl!("Strikethrough")));
                 r.cell(|ui| ui.checkbox(double_strike, tl!("Double strikethrough")));
                 if *strike && *double_strike {
-                    if was_strike {
-                        *strike = false;
-                    } else {
+                    if !was.0 {
                         *double_strike = false;
+                    } else if !was.1 {
+                        *strike = false;
                     }
                 }
             });
