@@ -1204,13 +1204,13 @@ fn find_and_select_reach_the_body_from_a_note() {
     assert_eq!(s.sel.focus.story, StoryRef::Body);
     assert!(s.run("select.text", &json!({"text": "Third note.", "story": "body"})).is_err(), "an explicit story searches only that story");
 
-    // Replace replaces in the caret's story only: from a fresh note the body stays untouched.
+    // Replace All from a note covers the main text too, as in Word (#3300;
+    // `tests::replace_all_stories::replace_all_replaces_in_every_story`).
     run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 0}}));
     run(&mut s, "references.footnote", json!({"text": "Fourth note."}));
-    let before = s.doc.plain_text(StoryRef::Body);
     let r = run(&mut s, "edit.replaceAll", json!({"text": "Main sentence", "with": "Replaced"}));
-    assert_eq!(r["replaced"], 0, "replace stays on the caret's story");
-    assert_eq!(s.doc.plain_text(StoryRef::Body), before);
+    assert_eq!(r["replaced"], 1, "Replace All covers the body from a note: {r}");
+    assert!(s.doc.plain_text(StoryRef::Body).contains("Replaced"));
 }
 
 #[test]
