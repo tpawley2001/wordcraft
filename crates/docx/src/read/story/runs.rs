@@ -124,7 +124,11 @@ impl Reader<'_> {
                 }
             }
             "mc:AlternateContent" => {
+<<<<<<< ours
                 if let Some((o, link)) = self.read_alternate(sc, k, rels) {
+=======
+                if let Some(o) = self.read_ink_alternate(sc, k, rels).or_else(|| self.read_kept_alternate(sc, k, rels)) {
+>>>>>>> theirs
                     let props = self.run_props_none(ctx);
                     self.emit_linked_obj(sc, pb, o, &props, link);
                 } else if let Some(c) = children_of_choice(k) {
@@ -414,8 +418,13 @@ impl Reader<'_> {
             ),
             "w:ruby" => self.read_ruby(sc, pb, k, props),
             "mc:AlternateContent" => {
+<<<<<<< ours
                 if let Some((o, link)) = self.read_alternate(sc, k, rels) {
                     self.emit_linked_obj(sc, pb, o, props, link);
+=======
+                if let Some(o) = self.read_ink_alternate(sc, k, rels).or_else(|| self.read_kept_alternate(sc, k, rels)) {
+                    self.emit_obj(sc, pb, o, props);
+>>>>>>> theirs
                 } else if let Some(c) = children_of_choice(k) {
                     for x in c.els() {
                         self.read_run_child(sc, pb, x, (props, rels), note, depth + 1);
