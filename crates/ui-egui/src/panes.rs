@@ -206,6 +206,8 @@ mod tests;
 #[cfg(test)]
 mod tests_f6_regions;
 #[cfg(test)]
+mod tests_search_shortcuts;
+#[cfg(test)]
 mod tests_update_style_prompt;
 
 #[cfg(test)]
