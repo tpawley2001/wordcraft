@@ -219,6 +219,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 - 2026-11-16: P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 
 - 2026-11-16: P0694: Khmer: a triisap over អ ស ហ before an upper vowel is drawn below the base (the U-form) in fonts that leave it above; fonts that already do so, and the document text, clusters and saved file, are unchanged (from #4521). Readiness estimates unchanged.
@@ -1166,6 +1167,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
+> 2026-11-16 · trivial · P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0694: Khmer: a triisap over អ ស ហ before an upper vowel is drawn below the base (the U-form) in fonts that leave it above; fonts that already do so, and the document text, clusters and saved file, are unchanged (from #4521). Readiness estimates unchanged.

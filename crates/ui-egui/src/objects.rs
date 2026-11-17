@@ -226,7 +226,7 @@ fn in_text(m: &ObjectHit, x: f32, y: f32, edge: f32) -> bool {
 }
 
 /// The story of the selected text box (a picked canvas member too).
-fn selected_text_box(app: &WordApp) -> Option<u32> {
+pub(crate) fn selected_text_box(app: &WordApp) -> Option<u32> {
     if let Some((_, _, InlineObject::Shape { story: Some(id), .. })) = wordcraft_engine::cmd::canvas::selected_member(&app.session) {
         return app.session.doc.parts.get(id).is_some_and(|p| p.kind == PartKind::TextBox).then_some(*id);
     }
@@ -1126,7 +1126,12 @@ pub fn key(app: &mut WordApp, key: egui::Key, m: egui::Modifiers) -> bool {
 /// With a text box selected, put the caret at the end of its text (typing goes there).
 pub fn enter_text_box(app: &mut WordApp) -> bool {
     let Some(id) = selected_text_box(app) else { return false };
-    // A box linked from another shows (and edits) the first box's story.
+    enter_text_story(app, id)
+}
+
+/// Put the caret at the end of the text of text box `id` (the first box of its link chain, whose
+/// story a linked box shows and edits).
+pub fn enter_text_story(app: &mut WordApp, id: u32) -> bool {
     let id = app.session.doc.text_box_chain(id).and_then(|c| c.first().copied()).unwrap_or(id);
     let end = app.session.doc.end_of(StoryRef::Part(id));
     app.run("caret.set", json!({"pos": end})).is_ok()
