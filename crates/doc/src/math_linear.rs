@@ -28,7 +28,6 @@ pub const PLACEHOLDER: char = '⬚';
 
 /// Parse linear-format text. Never fails: what isn't understood stays as text.
 pub fn parse(s: &str) -> Arg {
-<<<<<<< ours
     parse_with_functions(s, FUNCTION_NAMES)
 }
 
@@ -37,10 +36,7 @@ pub fn parse(s: &str) -> Arg {
 pub fn parse_with_functions(s: &str, functions: &[&str]) -> Arg {
     // Look no further than the longest name in `word`.
     let max_name = functions.iter().map(|f| f.len()).max().unwrap_or(0);
-    let mut p = P { c: s.chars().take(20_000).collect(), i: 0, depth: 0, no_limits: 0, steps: 0, functions, max_name };
-=======
-    let mut p = P { c: s.chars().take(MAX_PARSE_CHARS).collect(), i: 0, depth: 0, no_limits: 0, steps: 0 };
->>>>>>> theirs
+    let mut p = P { c: s.chars().take(MAX_PARSE_CHARS).collect(), i: 0, depth: 0, no_limits: 0, steps: 0, functions, max_name };
     let mut out = Vec::new();
     // Stray closers at the top level are text.
     while p.i < p.c.len() {

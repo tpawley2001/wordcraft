@@ -8,12 +8,8 @@
 
 use serde::{Deserialize, Serialize};
 
-<<<<<<< ours
-use crate::math::{Arg, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, ScriptKind, has_number_mark, merge_runs, to_linear};
-use crate::math_autocorrect::MathAutoCorrect;
-=======
 use crate::math::{Arg, LimLoc, MAX_DEPTH, MAX_PARSE_CHARS, MNode, MRun, MScr, MSty, ScriptKind, has_number_mark, merge_runs, to_linear};
->>>>>>> theirs
+use crate::math_autocorrect::MathAutoCorrect;
 
 /// A caret position inside an equation.
 #[derive(Clone, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -906,11 +902,6 @@ pub fn build_up_with(root: &mut Arg, pos: &MathPos, latex: bool, functions: &[&s
     if region.is_empty() {
         return None;
     }
-<<<<<<< ours
-    let text = to_linear(&region);
-    if !latex && !builds(&text, functions) {
-        tidy(root);
-=======
     let text = if latex {
         let mut text = String::new();
         for node in &region {
@@ -936,8 +927,7 @@ pub fn build_up_with(root: &mut Arg, pos: &MathPos, latex: bool, functions: &[&s
     if text.chars().nth(MAX_PARSE_CHARS).is_some() {
         return None;
     }
-    if !latex && !builds(&text) {
->>>>>>> theirs
+    if !latex && !builds(&text, functions) {
         return None;
     }
     let mut built = if latex { crate::math_latex::parse_latex(&text) } else { crate::math_linear::parse_with_functions(&text, functions) };
