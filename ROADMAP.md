@@ -219,6 +219,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0706: with formatting marks shown, the paragraph mark (¶) is drawn in its own font colour (its run properties, else the styles, else the document defaults), as in Word; automatic keeps the normal mark colour and a tracked ¶ with markup shown keeps its reviser's colour (from storytold/wordcraft#4265). Readiness estimates unchanged.
 - 2026-11-16: P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.
 - 2026-11-16: P0700: View › Show settings survive a restart, as in Word: the ruler, the drawing grid, table gridlines and formatting marks (¶) are kept in `ui.json` and restored at the next launch; a `ui.json` without them keeps the defaults (#4027, from #4425). Readiness estimates unchanged.
 - 2026-11-16: P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.
