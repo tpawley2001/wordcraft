@@ -952,7 +952,7 @@ fn typing_boundary_many_permission_markers_is_not_quadratic() {
         let start = p.text.len();
         for i in 0..n {
             p.text.push(OBJ);
-            p.objects.push(InlineObject::PermStart { id: i as u32, group: "everyone".into(), editor: String::new() });
+            p.objects.push(InlineObject::PermStart { id: i as u32, group: "everyone".into(), editor: String::new(), cols: None });
         }
         p.text.push_str("body");
         let end = p.text.len();
@@ -1017,14 +1017,14 @@ fn typing_boundary_keeps_author_precedence_and_malformed_pairing() {
         Pos { off, ..p.clone() }
     };
     let objects = [
-        InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() },
-        InlineObject::PermStart { id: 2, group: String::new(), editor: "  ALICE  ".into() },
-        InlineObject::PermStart { id: 3, group: String::new(), editor: "alice".into() },
+        InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new(), cols: None },
+        InlineObject::PermStart { id: 2, group: String::new(), editor: "  ALICE  ".into(), cols: None },
+        InlineObject::PermStart { id: 3, group: String::new(), editor: "alice".into(), cols: None },
         InlineObject::PermEnd { id: 1 },
         InlineObject::PermEnd { id: 3 },
         InlineObject::BookmarkStart { name: "Original".into() },
         InlineObject::PermEnd { id: 7 },
-        InlineObject::PermStart { id: 7, group: String::new(), editor: "Bob".into() },
+        InlineObject::PermStart { id: 7, group: String::new(), editor: "Bob".into(), cols: None },
     ];
     for text in
         [format!("λ{}x{}終", OBJ.to_string().repeat(4), OBJ.to_string().repeat(4)), OBJ.to_string().repeat(9), format!("λ{OBJ}{OBJ}x{OBJ}{OBJ}{OBJ}")]
@@ -1065,7 +1065,7 @@ fn typing_boundary_keeps_duplicate_ids_across_stories_and_start_precedence() {
     doc.body = vec![
         Block::Para(paragraph(
             format!("{OBJ}x{OBJ}"),
-            vec![InlineObject::PermStart { id: 1, group: String::new(), editor: "Bob".into() }, InlineObject::PermEnd { id: 1 }],
+            vec![InlineObject::PermStart { id: 1, group: String::new(), editor: "Bob".into(), cols: None }, InlineObject::PermEnd { id: 1 }],
         ))
         .into(),
     ];
@@ -1074,7 +1074,7 @@ fn typing_boundary_keeps_duplicate_ids_across_stories_and_start_precedence() {
         vec![
             Block::Para(paragraph(
                 format!("{OBJ}y{OBJ}"),
-                vec![InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() }, InlineObject::PermEnd { id: 1 }],
+                vec![InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new(), cols: None }, InlineObject::PermEnd { id: 1 }],
             ))
             .into(),
         ],
@@ -1088,7 +1088,7 @@ fn typing_boundary_keeps_duplicate_ids_across_stories_and_start_precedence() {
     s.doc.body = vec![
         Block::Para(paragraph(
             format!("{OBJ}{OBJ}x"),
-            vec![InlineObject::PermEnd { id: 1 }, InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() }],
+            vec![InlineObject::PermEnd { id: 1 }, InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new(), cols: None }],
         ))
         .into(),
     ];

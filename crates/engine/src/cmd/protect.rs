@@ -8,12 +8,8 @@
 //! command that nothing outside them changed (the command is rolled back otherwise).
 
 use serde_json::{Value, json};
-<<<<<<< ours
-use std::collections::HashSet;
-use std::sync::Arc;
-=======
 use std::collections::{HashMap, HashSet};
->>>>>>> theirs
+use std::sync::Arc;
 use wordcraft_doc::para::{InlineObject, OBJ};
 use wordcraft_doc::props::{CellProps, CharProps, RowProps, TableProps};
 use wordcraft_doc::{Block, Blocks, Document, Path, PermRange, Pos, StoryRef};
@@ -783,28 +779,25 @@ pub(crate) fn typing_pos(s: &Session, p: &Pos) -> Pos {
     if para.objects.is_empty() {
         return p.clone();
     }
-<<<<<<< ours
     let Some(before) = para.text.get(..p.off) else { return p.clone() };
     let Some(after) = para.text.get(p.off..) else { return p.clone() };
     if !before.ends_with(OBJ) && !after.starts_with(OBJ) {
         return p.clone();
     }
-    let editable: HashSet<u32> = s.doc.perm_ranges().iter().filter(|r| editable_by(r, &s.author)).map(|r| r.id).collect();
+    // The ids of the matched ranges this author may edit; a marker with one of them moves the
+    // caret unless its own range is a column range that doesn't cover this paragraph's cell.
+    // What may actually change is checked after the command ([`outside_unchanged`]).
+    let marks = EditableMarks::of(&s.doc, &s.author);
+    let editable: HashSet<u32> = marks.ranges.iter().map(|r| r.id).collect();
+    let covers = |i: usize| marks.ranges.get(i).is_some_and(|r| s.doc.perm_covers(r, &p.path));
+    let w = OBJ.len_utf8();
     // Count the preceding objects once. Each adjacent marker can then use the matching
     // object directly, forwards for starts and backwards for ends, even with short storage.
     let index = before.chars().filter(|c| *c == OBJ).count();
-=======
-    // Only the markers of matched ranges this author may edit that cover this paragraph: an
-    // unmatched start, or a column range's start outside its columns, edits nothing.
-    let marks = EditableMarks::of(&s.doc, &s.author);
-    let covers = |i: usize| marks.ranges.get(i).is_some_and(|r| s.doc.perm_covers(r, &p.path));
-    let is_start = |off: usize| marks.start_at(p.story, &p.path, off).is_some_and(covers);
-    let is_end = |off: usize| marks.end_at(p.story, &p.path, off).is_some_and(covers);
->>>>>>> theirs
-    let w = OBJ.len_utf8();
     let mut off = p.off;
     for (ch, object) in after.chars().zip(para.objects.iter().skip(index)) {
-        if ch != OBJ || !matches!(object, InlineObject::PermStart { id, .. } if editable.contains(id)) {
+        let opens = matches!(object, InlineObject::PermStart { id, .. } if editable.contains(id));
+        if ch != OBJ || !opens || !marks.start_at(p.story, &p.path, off).is_none_or(covers) {
             break;
         }
         off += w;
@@ -814,10 +807,11 @@ pub(crate) fn typing_pos(s: &Session, p: &Pos) -> Pos {
     }
     if let Some(objects) = para.objects.get(..index) {
         for (ch, object) in before.chars().rev().zip(objects.iter().rev()) {
-            if ch != OBJ || !matches!(object, InlineObject::PermEnd { id } if editable.contains(id)) {
+            let closes = matches!(object, InlineObject::PermEnd { id } if editable.contains(id));
+            if ch != OBJ || !closes || !marks.end_at(p.story, &p.path, off.saturating_sub(w)).is_none_or(covers) {
                 break;
             }
-            off -= w;
+            off = off.saturating_sub(w);
         }
     }
     Pos { off, ..p.clone() }

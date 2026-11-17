@@ -146,7 +146,6 @@ impl Reader<'_> {
         sc.pending.clear();
     }
 
-<<<<<<< ours
     /// Markers read before content placed whole (a chunk's `next`) stay before it: at the end of
     /// the paragraph before, or after a table or with none, at the start of the content's first
     /// paragraph, as a paragraph read there would take them (with a table first, the next
@@ -160,7 +159,8 @@ impl Reader<'_> {
                 let _ = p.insert_object(0, o, &CharProps::default());
             }
         }
-=======
+    }
+
     /// The model id for an editing exception's file id `w:id`: the one it already has, or the
     /// next free one. Bounded: a hostile file can't grow the map without end.
     fn perm_id(&mut self, id: String) -> Option<u32> {
@@ -170,10 +170,10 @@ impl Reader<'_> {
         if self.perms.len() >= 100_000 {
             return None;
         }
-        let n = self.perms.len() as u32;
+        let n = self.next_perm;
+        self.next_perm = n.saturating_add(1);
         self.perms.insert(id, n);
         Some(n)
->>>>>>> theirs
     }
 
     pub(super) fn marker(&mut self, e: &El) -> Option<InlineObject> {
@@ -198,23 +198,7 @@ impl Reader<'_> {
                 .map(|name| InlineObject::BookmarkEnd { name }),
             "w:commentRangeStart" => e.attr("::comment").and_then(|s| s.parse().ok()).map(|id| InlineObject::CommentStart { id }),
             "w:permStart" => {
-<<<<<<< ours
-                // Bounded: a hostile file can't grow the map without end.
-                if self.perms.len() >= 100_000 {
-                    return None;
-                }
-                let id = match self.perms.get(&id) {
-                    Some(n) => *n,
-                    None => {
-                        let n = self.next_perm;
-                        self.next_perm = n.saturating_add(1);
-                        self.perms.insert(id, n);
-                        n
-                    }
-                };
-=======
                 let id = self.perm_id(id)?;
->>>>>>> theirs
                 let text = |a: &str| e.attr(a).filter(|v| v.len() <= 256).unwrap_or("").to_string();
                 let (group, editor) = (text("w:edGrp"), text("w:ed"));
                 if group.is_empty() && editor.is_empty() {
