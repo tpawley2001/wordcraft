@@ -1,13 +1,15 @@
 //! A warped text box whose lines are cut off by a clipped table cell: [`ItemDisplay`] draws them
-//! flat in the clip, as [`page_display`] does (the clipped-cell branch of `ItemDisplay::warp_of`).
+//! flat in the clip, as [`page_display`] does (the clipped-cell branch of `ItemDisplay::warp_of`),
+//! and the box's text after the cell bent, where its first line outside the cell is.
 use crate::display::{Draw, ItemDisplay, page_display};
 use crate::*;
 use wordcraft_doc::props::{HeightRule, VAlign};
 use wordcraft_doc::{Block, PartKind, Pos, StoryRef, Table, TextBody, para_block};
 
 /// A body paragraph holding an arched WordArt box whose text sits in a one-cell table with an
-/// exact-height row too short for it; the document and the box's story.
-fn clipped_wordart() -> (Document, u32) {
+/// exact-height row too short for it, followed by paragraphs `after`; the document and the box's
+/// story.
+fn clipped_wordart(after: &[&str]) -> (Document, u32) {
     let mut d = Document::from_text("q");
     let props = CharProps {
         font: Some("Source Sans 3".into()),
@@ -21,15 +23,17 @@ fn clipped_wordart() -> (Document, u32) {
     let mut t = Table::new(1, 1, 242.25);
     t.rows[0].props.height = Some(10.0);
     t.rows[0].props.height_rule = HeightRule::Exact;
-    t.rows[0].cells[0].blocks = vec![para_block(Paragraph::with_text("Your Text Here", props))];
-    let id = d.add_part(PartKind::TextBox, vec![std::sync::Arc::new(Block::Table(t))]);
+    t.rows[0].cells[0].blocks = vec![para_block(Paragraph::with_text("Your Text Here", props.clone()))];
+    let mut blocks = vec![std::sync::Arc::new(Block::Table(t))];
+    blocks.extend(after.iter().map(|text| para_block(Paragraph::with_text(text, props.clone()))));
+    let id = d.add_part(PartKind::TextBox, blocks);
     if let Some(p) = d.parts.get_mut(&id) {
         p.body = TextBody { anchor: VAlign::Center, inset: Some([0; 4]), ..Default::default() };
     }
     let shape = InlineObject::Shape {
         kind: wordcraft_doc::para::ShapeKind::TextBox,
         w: 242.25,
-        h: 41.25,
+        h: if after.is_empty() { 41.25 } else { 120.0 },
         fill: None,
         stroke: None,
         stroke_width: 0.75,
@@ -63,7 +67,7 @@ fn box_glyphs(draws: &[Draw]) -> Vec<String> {
 
 #[test]
 fn a_warped_box_in_a_clipped_cell_draws_flat_in_the_clip_as_page_display() {
-    let (d, id) = clipped_wordart();
+    let (d, id) = clipped_wordart(&[]);
     let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
     let page = &l.pages[0];
     let ours = |s: &StoryRef| *s == StoryRef::Part(id);
@@ -77,5 +81,24 @@ fn a_warped_box_in_a_clipped_cell_draws_flat_in_the_clip_as_page_display() {
     assert!(!draws.iter().any(|dr| matches!(dr, Draw::Art { .. })), "so does the item-by-item path");
     let mine = box_glyphs(&draws);
     assert!(!mine.is_empty() && mine.iter().all(|g| g.starts_with("true")), "drawn in the cell's clip: {mine:?}");
+    assert_eq!(mine, box_glyphs(&whole));
+}
+
+#[test]
+fn text_after_a_clipped_cell_in_a_warped_box_is_drawn_bent_as_page_display() {
+    let (d, id) = clipped_wordart(&["Below"]);
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let page = &l.pages[0];
+    let ours = |s: &StoryRef| *s == StoryRef::Part(id);
+    let lines: Vec<&Placed> = page.items.iter().filter(|it| matches!(it, Placed::Lines { story, .. } if ours(story))).collect();
+    assert!(lines.len() >= 2, "the cell's line and the paragraph after the table are laid out: {}", lines.len());
+    let opts = Default::default();
+    let whole = page_display(&d, page, &opts);
+    let shown = ItemDisplay::new(&d, page);
+    let draws: Vec<Draw> = page.header.iter().chain(&page.footer).chain(&page.items).flat_map(|it| shown.draws(it, &opts)).collect();
+    assert!(whole.iter().any(|dr| matches!(dr, Draw::Art { .. })), "the page draws the box's text bent after the clipped cell");
+    super::item_display_warp::same_art(&draws, &whole).unwrap();
+    let mine = box_glyphs(&draws);
+    assert!(mine.iter().any(|g| g.starts_with("true")), "the cell's line is drawn flat in its clip: {mine:?}");
     assert_eq!(mine, box_glyphs(&whole));
 }
