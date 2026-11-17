@@ -1,5 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.)
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.)
 # File-format parity with Microsoft Word
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.)
@@ -442,8 +443,9 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
-> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
+> 2026-11-16 · trivial · P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.
 
+> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 > 2026-11-16 · trivial · P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0684: DOCX paragraph ids (`w14:paraId`, [MS-DOCX] 2.6.2.3): every body, header, footer and note paragraph keeps the id it was read with through a save; a new, split-off or copied paragraph gets a fresh unique one, and only when paragraphs outside the comments carry ids (a file without them saves as before). Comment ids and their commentsExtended/commentsIds threading are unchanged; pasted paragraphs drop their ids (`para_ids.rs`, from storytold/wordcraft#5326). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0622: File › Options › Save › Embed fonts in the file (`document.fontEmbedding`, #6329): `w:embedTrueTypeFonts`, `w:saveSubsetFonts` and `w:embedSystemFonts` read and written; with it on, a .docx/.docm/.dotx save embeds the installed TrueType fonts the document uses, obfuscated (§17.8.1), leaving out fonts shown through a substitute, common system fonts (unless asked), fonts whose licence restricts embedding and CFF/collection files. No subsetting: the whole font is embedded. Readiness estimates unchanged.

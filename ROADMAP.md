@@ -1,4 +1,6 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.)
+
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged; earlier: P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged)
 
@@ -217,6 +219,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.
 - 2026-11-16: P0700: View › Show settings survive a restart, as in Word: the ruler, the drawing grid, table gridlines and formatting marks (¶) are kept in `ui.json` and restored at the next launch; a `ui.json` without them keeps the defaults (#4027, from #4425). Readiness estimates unchanged.
 - 2026-11-16: P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.
 - 2026-11-16: P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
@@ -1167,6 +1170,9 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
+> 2026-11-16 · trivial · P0705: DOCX text watermarks use the full VML plain-text shape type, with its formulas, handle, connection points and lock, plus a shape id and margin wrap, so Word for Mac draws the text (from storytold/wordcraft#3200). Older watermarks and font, colour, size, rotation and transparency round trips are preserved. Readiness estimates unchanged.
+
+> 2026-11-16 · trivial · P0672: KeyTips badges are prefix-free: name-derived single letters are reclaimed for two-letter badges while commands keep their own Alt+letter shortcuts; the first letter waits and filters badges, and the second completes the command (#4498, from storytold/wordcraft#4499). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
