@@ -276,6 +276,7 @@ fn tokenize(s: &str, base: &Fmt, depth: usize, refs: &Refs) -> Vec<Node> {
     // text. A scan pays for what it reads; earlier bracket matches are looked up in `known`.
     let ticks = Backticks::new(s);
     let mut links = LinkScan { text: s, refs, ticks: &ticks, known: HashMap::new(), budget: s.len().saturating_mul(8).saturating_add(8192) };
+    let mut closers = Closers::default();
     let b = s.as_bytes();
     let mut i = 0usize;
     let mut text_start = 0usize;
@@ -366,7 +367,7 @@ fn tokenize(s: &str, base: &Fmt, depth: usize, refs: &Refs) -> Vec<Node> {
                 }
             }
             b'<' => {
-                if let Some((end, parsed)) = angle_inlines(s, i, base) {
+                if let Some((end, parsed)) = angle_inlines(s, i, base, depth, refs, &mut closers) {
                     flush!();
                     nodes.extend(parsed);
                     i = end;
@@ -394,7 +395,33 @@ fn tokenize(s: &str, base: &Fmt, depth: usize, refs: &Refs) -> Vec<Node> {
     nodes
 }
 
-fn angle_inlines(s: &str, start: usize, base: &Fmt) -> Option<(usize, Vec<Node>)> {
+/// Inline HTML tags read as formatting, with their closing tags.
+const FORMAT_TAGS: [(&str, &str); 7] =
+    [("sub", "</sub>"), ("sup", "</sup>"), ("u", "</u>"), ("ins", "</ins>"), ("del", "</del>"), ("s", "</s>"), ("strike", "</strike>")];
+
+/// The last closing-tag search per [`FORMAT_TAGS`] entry: `Some(None)` when none follows, so a
+/// text of many unclosed `<sub>` tags is searched once rather than once per tag (quadratic).
+#[derive(Default)]
+struct Closers([Option<Option<usize>>; FORMAT_TAGS.len()]);
+
+impl Closers {
+    /// Byte offset in `s` of the first `close` (ASCII, any case) at or after `from`.
+    fn find(&mut self, k: usize, s: &str, from: usize, close: &str) -> Option<usize> {
+        match self.0.get(k).copied().flatten() {
+            Some(None) => return None,
+            Some(Some(at)) if at >= from => return Some(at),
+            _ => {}
+        }
+        let hay = s.as_bytes().get(from..).unwrap_or_default();
+        let found = hay.windows(close.len()).position(|w| w.eq_ignore_ascii_case(close.as_bytes())).map(|p| from + p);
+        if let Some(slot) = self.0.get_mut(k) {
+            *slot = Some(found);
+        }
+        found
+    }
+}
+
+fn angle_inlines(s: &str, start: usize, base: &Fmt, depth: usize, refs: &Refs, closers: &mut Closers) -> Option<(usize, Vec<Node>)> {
     if let Some(pos) = s.get(start..).and_then(|rest| rest.strip_prefix("<!--")).and_then(|rest| rest.find("-->")) {
         return Some((start + 4 + pos + 3, Vec::new()));
     }
@@ -415,6 +442,25 @@ fn angle_inlines(s: &str, start: usize, base: &Fmt) -> Option<(usize, Vec<Node>)
     } else if matches!(lower.trim_end_matches('/').trim(), "br") {
         push_text(&mut nodes, "\n", base);
         Some((end, nodes))
+    } else if matches!(lower.trim_end_matches('/').trim(), "wbr") {
+        // An optional break: a zero-width space.
+        push_text(&mut nodes, "\u{200B}", base);
+        Some((end, nodes))
+    } else if let Some((k, (tag, close))) = FORMAT_TAGS.iter().enumerate().find(|(_, (tag, _))| lower == *tag)
+        && depth < MAX_NEST
+    {
+        let at = closers.find(k, s, end, close)?;
+        let mut fmt = base.clone();
+        match *tag {
+            "sub" => fmt.sub = true,
+            "sup" => fmt.sup = true,
+            "u" | "ins" => fmt.underline = true,
+            _ => fmt.strike = true,
+        }
+        for x in parse_inlines(s.get(end..at).unwrap_or(""), &fmt, depth + 1, refs) {
+            nodes.push(Node::Inl(x));
+        }
+        Some((at + close.len(), nodes))
     } else if lower.starts_with("a ") && rest.get(inner.len() + 1..).is_some_and(|tail| tail.to_ascii_lowercase().starts_with("</a>")) {
         if let Some(name) = tag_attr(inner, "id").or_else(|| tag_attr(inner, "name")) {
             nodes.push(Node::Inl(Inline::Anchor(name)));
