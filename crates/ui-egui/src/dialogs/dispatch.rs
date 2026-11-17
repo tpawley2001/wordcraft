@@ -828,6 +828,7 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         gutter_top,
         header,
         footer,
+        gutter_header_footer_was,
         start,
         suppress_endnotes,
     } = d
@@ -917,7 +918,11 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let (mut ok, cancel) = buttons(ui, tl!("OK"));
     if ok {
         // Everything OK changes is one undo step; a refused command applies nothing.
-        let result = page_layout_commands(app, (*paper, *paper_was), *landscape, (*top, *bottom, *left, *right), (*gutter, *header, *footer))
+        // Only a gutter or a header or footer distance that was changed is sent.
+        let changed = |v: f32, was: f32| (v != was).then_some(v);
+        let (gutter_was, header_was, footer_was) = *gutter_header_footer_was;
+        let gutter_header_footer = (changed(*gutter, gutter_was), changed(*header, header_was), changed(*footer, footer_was));
+        let result = page_layout_commands(app, (*paper, *paper_was), *landscape, (*top, *bottom, *left, *right), gutter_header_footer)
             .map_err(|e| tl!(e).to_string())
             .and_then(|mut commands| {
                 // Mirror margins go with the margins (#1181).
