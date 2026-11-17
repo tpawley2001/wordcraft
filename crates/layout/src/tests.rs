@@ -219,6 +219,20 @@ fn vertical_table_page_break_skips_repeated_header() {
     }
 }
 
+#[test]
+fn section_mark_after_break() {
+    use wordcraft_doc::section::SectionProps;
+    for text in ["", "Section boundary"] {
+        let mut d = Document::from_text(&format!("Before\n\u{000C}\n{text}\nAfter"));
+        d.para_mut(StoryRef::Body, &Path::top(2)).unwrap().section = Some(Box::new(SectionProps::default()));
+        let l = lay(&d);
+        let empty = text.is_empty();
+        assert_eq!(l.pages.len(), if empty { 2 } else { 3 }, "section text: {text:?}");
+        assert_eq!(l.caret(&Pos::body(3, 0)).unwrap().page, if empty { 1 } else { 2 });
+        assert_eq!(l.caret(&Pos::body(2, 0)).unwrap().page, if empty { 0 } else { 1 });
+    }
+}
+
 /// #3591: short destination text must not pull a cross-page caret into an adjacent cell.
 #[test]
 fn vertical_table_page_break_keeps_short_destination_column() {
