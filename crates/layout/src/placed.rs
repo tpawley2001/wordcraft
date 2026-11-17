@@ -207,17 +207,12 @@ impl Placed {
             Placed::Fill { rect, .. } | Placed::Cell { rect, .. } => {
                 *rect = turn_rect(turn, x, y, *rect);
             }
-<<<<<<< ours
-            Placed::Object { rect, origin, group_boxes, .. } => {
-                let old = *rect;
-                *rect = turn_rect(turn, x, y, old);
-=======
             Placed::Image { rect, spin, .. } | Placed::Shape { rect, spin, .. } | Placed::Graphic { rect, spin, .. } => {
                 turn_drawing(rect, spin, turn, x, y);
             }
-            Placed::Object { rect, spin, origin, .. } => {
+            Placed::Object { rect, spin, origin, group_boxes, .. } => {
+                let old = *rect;
                 turn_drawing(rect, spin, turn, x, y);
->>>>>>> theirs
                 (origin.x, origin.y) = turn_point(turn, x, y, origin.x, origin.y);
                 // A group's text boxes turn with it, kept relative to its new frame.
                 for (r, _) in group_boxes.iter_mut() {

@@ -683,7 +683,6 @@ fn a_clipped_line_in_a_turned_box_is_drawn_once_turned_and_clipped() {
     assert_eq!((upright_clips, turned_clips), (0, 1));
 }
 
-
 const SPIN_GROUP_SIZE: f32 = 100.0;
 
 fn group_story(group: Spin, member: Spin, body: TextBody) -> (DocLayout, u32, Spin) {

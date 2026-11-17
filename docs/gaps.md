@@ -847,8 +847,4 @@ Use Normal style for bulleted or numbered lists (File › Options › Advanced) 
 
 Four geometry-dependent regression controls request Source Sans 3 explicitly. Platform-installed substitutes otherwise change their expected line counts. Assertions remain unchanged; renderer font metrics and substitution gaps remain open.
 
-<<<<<<< ours
 > 2026-10-29 · Port #2437 to split layout modules: finite border extents and terminal-break keep preflight. Recursive keep lookahead remains outside scope. Source port only; no test execution or new native measurements.
-=======
-Text-box quarter turns: anchored 90/270-degree captions follow the shape; arbitrary-angle text rotation remains outside this fix.
->>>>>>> theirs

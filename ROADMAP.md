@@ -93,8 +93,6 @@ agent control. This page is the summary; the assessment is
 
 > **Comment command update:** 2026-10-14 · malformed explicit IDs rejected; synthetic refusal, undo/redo and DOCX save/reopen checks (#1690 finding 3). Readiness estimates unchanged.
 
-Text-box quarter-turn repair refreshed against current main on 1 November 2026.
-
 ## Headline numbers (2026-10-10)
 
 | Number | Value | Kind |
@@ -219,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0709: a text box turned a quarter turn (90° or 270°, by its own rotation or its group's) turns its text with it, unless its body keeps text upright (`a:bodyPr upright="1"`, ECMA-376 Part 1 §21.1.2.1.1, read and written); shape flips don't mirror the lettering, and pictures in the box turn with the text (from storytold/wordcraft#1838). Other angles unchanged. Readiness estimates unchanged.
 - 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 
@@ -1196,6 +1195,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | P0709: a text box turned a quarter turn (90° or 270°, by its own rotation or its group's) turns its text with it, unless its body keeps text upright (`a:bodyPr upright="1"`, ECMA-376 Part 1 §21.1.2.1.1, read and written); shape flips don't mirror the lettering, and pictures in the box turn with the text (from storytold/wordcraft#1838). Other angles unchanged. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). |
 | 2026-11-16 | trivial | P0667: with the system clipboard out of reach (GNOME Wayland in the Flatpak), right-click Paste and the ribbon's Paste, Keep Text Only and Merge Formatting read the text through the window as Ctrl+V does, instead of pasting nothing (#5217, part of #1368). Other hosts unchanged. Readiness estimates unchanged. |
