@@ -1,3 +1,4 @@
+use super::flow::only_bookmarks;
 use super::headers::bookmark_pages;
 use super::notes::v_span;
 use super::*;
@@ -59,7 +60,7 @@ fn numbered_document(mode: LineNumberRestart) -> Document {
     doc.body.clear();
     doc.settings.compat_mode = COMPAT_MODE;
     let char_props = CharProps { font: Some(FONT_NAME.into()), size: Some(FONT_SIZE), ..Default::default() };
-    doc.styles.default_chr = char_props.clone();
+    Arc::make_mut(&mut doc.styles).default_chr = char_props.clone();
     doc.last_section = section.clone();
     for (index, text) in texts.into_iter().enumerate() {
         let mut p = Paragraph::with_text(text, char_props.clone());
@@ -247,7 +248,15 @@ fn nonbookmark_targets_stay() {
         vec![InlineObject::ControlStart { control: Box::default() }, InlineObject::ControlEnd],
         vec![InlineObject::CommentStart { id: 1 }, InlineObject::CommentEnd { id: 1 }],
         vec![InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() }, InlineObject::PermEnd { id: 1 }],
-        vec![InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new() }],
+        vec![InlineObject::Field {
+            instr: "PAGE".into(),
+            result: "1".into(),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+            code_paras: None,
+        }],
         vec![InlineObject::Image {
             media: "original-layout-only-image".into(),
             w: 10.0,
@@ -256,6 +265,7 @@ fn nonbookmark_targets_stay() {
             float: Default::default(),
             crop: [0.0; 4],
             ole: None,
+            fx: Default::default(),
         }],
     ];
     for mode in [LineNumberRestart::Page, LineNumberRestart::Section, LineNumberRestart::Continuous] {
@@ -283,7 +293,15 @@ fn relocated_bookmark_page_refs() {
     footer
         .insert_object(
             0,
-            InlineObject::Field { instr: "PAGEREF p3".into(), result: "99".into(), locked: false, dirty: false, code: false, form: String::new() },
+            InlineObject::Field {
+                instr: "PAGEREF p3".into(),
+                result: "99".into(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
             &Default::default(),
         )
         .unwrap();
@@ -301,7 +319,7 @@ fn relocated_bookmark_page_refs() {
         assert_eq!(p.objects.len(), 2);
         assert!(matches!(p.objects[0], InlineObject::BookmarkStart { .. }));
         assert!(matches!(p.objects[1], InlineObject::BookmarkEnd { .. }));
-        assert_eq!(marks.get(&format!("p{block}")).map(|(n, _)| *n), Some(page));
+        assert_eq!(marks.0.get(&format!("p{block}")).map(|(n, _)| *n), Some(page));
     }
     for page in &laid.pages {
         let shown: Vec<_> = page

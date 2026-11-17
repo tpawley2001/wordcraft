@@ -4,12 +4,8 @@ use super::floats::{EarlyFloats, WrapArea};
 use super::notes::{NOTE_SEP_W, NoteBox, NoteSeps, sep_rise, sep_weight, v_span};
 use super::para::ClKind;
 use super::placed::Placed;
-<<<<<<< ours
 use super::{Block, Border, FloatAlign, Page, ParaLayout, Rect, SectionProps, StoryRef};
 use wordcraft_doc::para::Wrap;
-=======
-use super::{Block, Border, FloatAlign, Page, ParaLayout, Path, Rect, SectionProps, StoryRef};
->>>>>>> theirs
 
 #[derive(Clone)]
 pub(crate) struct PageBuilder<'a> {
@@ -41,16 +37,9 @@ pub(crate) struct PageBuilder<'a> {
     /// The previous paragraph ended with a page break (its mark stayed with the break): the next
     /// paragraph, first on the new page, gets no space before (Word).
     pub(crate) after_break_mark: bool,
-<<<<<<< ours
     /// Where the page break that set `after_break_mark` was: an empty closing mark of a section
     /// starting a new page goes under it there ([`crate::flow`]'s bare section marks).
     pub(crate) break_spot: Option<BreakSpot>,
-=======
-    /// Column geometry of the preceding explicit page break.
-    pub(super) break_column: Option<(f32, f32)>,
-    /// Paragraph path and terminal line of the break's placed fragment.
-    pub(super) break_line: Option<(Path, usize)>,
->>>>>>> theirs
     /// The next section starts on a new page: this section's closing mark, when empty, needs no
     /// room (Word leaves it on a full page rather than starting a page for it).
     pub(crate) next_starts_page: bool,
@@ -434,7 +423,12 @@ impl PageBuilder<'_> {
     /// that follows (a next-page section) doesn't leave it blank: Word keeps the break's mark on
     /// the page before, and starts one page.
     pub(crate) fn take_back_break_page(&mut self) -> bool {
-        if !super::empty_break_page(self) {
+        let empty = self.after_break_mark
+            && self.at_top()
+            && self.notes.is_empty()
+            && self.pages.len() > 1
+            && self.pages.last().is_some_and(|p| p.items.len() == self.page_items_start);
+        if !empty {
             return false;
         }
         self.pages.pop();
