@@ -1,4 +1,4 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged; earlier: P0678: ideographic-space editing outlines, #5153)
 
@@ -216,6 +216,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
    (20–30 h).
 
 ## Progress log
+
+- 2026-11-16: P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 - 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
 - 2026-11-16: P0687: DOCX: a turned picture's `wp:effectExtent` is measured as Word does, against the frame with width and height exchanged from 45° up to 135° and from 225° up to 315°, so a quarter turn records nothing; WordCraft had written negative top/bottom extents there, which Word crops the picture by (from storytold/wordcraft#3828). A zero extent at a quarter turn reads as Word's own; a bare turn there saves no extent, so it opens bare again. Readiness estimates unchanged.
@@ -1158,6 +1160,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-11-15: P0615: print jobs scale A4 pages onto Letter printer paper and Letter pages onto A4 by default, preserving orientation; explicit paper scaling wins and other sizes stay unchanged. Readiness estimates unchanged.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 

@@ -1,6 +1,6 @@
 # Where WordCraft falls short of Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged; earlier: P0625: Chart Design › Add Chart Element › Axis Titles and Gridlines for WordCraft's charts (`chart.axisTitle`, `chart.gridlines`), saved to .docx; Word charts draw their axis titles and minor gridlines; duplicate rows 6, 7 and 10 merged. Readiness estimates unchanged; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
@@ -304,6 +304,8 @@ File › Options has ScreenTip style (feature descriptions, none, or no ScreenTi
 Use Normal style for bulleted or numbered lists (File › Options › Advanced) keeps new list items in the Normal style instead of List Paragraph (P0617); gap #7 dialog depth otherwise unchanged.
 
 ## Revision history
+
+> 2026-11-16 · trivial · P0713: DOCX parts exceeding 1,048,576 retained XML attributes or 64 MiB of attribute names and values are refused with a limit error (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0625: Chart Design › Add Chart Element › Axis Titles and Gridlines for WordCraft's charts (`chart.axisTitle`, `chart.gridlines`), saved to .docx; Word charts draw their axis titles and minor gridlines; duplicate rows 6, 7 and 10 merged. Readiness estimates unchanged.

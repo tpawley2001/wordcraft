@@ -447,6 +447,8 @@ fn parse_with(bytes: &[u8], extra: &[(&'static str, &str)], strict: bool) -> Res
                     if raw_key == b"xmlns" || raw_key.starts_with(b"xmlns:") {
                         continue;
                     }
+                    // Per-element limits alone still allow millions of retained attributes in
+                    // a part; reject the cumulative excess before allocating names and values.
                     let attr_bytes = raw_key.len().saturating_add(a.value.len());
                     if total_attrs >= MAX_TOTAL_ATTRS || total_attr_bytes.saturating_add(attr_bytes) > MAX_TOTAL_ATTR_BYTES {
                         return Err(DocxError::Limit("too many XML attributes".into()));
@@ -965,6 +967,20 @@ mod tests {
         let p = parse(format!("<p{many}/>").as_bytes()).unwrap();
         assert_eq!(p.attrs.len(), 256);
         assert_eq!(p.attr("a255"), Some("255"));
+    }
+
+    #[test]
+    fn cumulative_attribute_count_boundary_and_part_reset() {
+        let attrs = " a=\"\"".repeat(MAX_ATTRS);
+        let elem = format!("<c{attrs}/>");
+        let xml = format!("<root>{}</root>", elem.repeat(MAX_TOTAL_ATTRS / MAX_ATTRS));
+        // Both parser modes accept exactly the budget, independently for each part.
+        for parse_part in [parse, parse_strict] {
+            let root = parse_part(xml.as_bytes()).unwrap();
+            assert_eq!(root.children("c").map(|el| el.attrs.len()).sum::<usize>(), MAX_TOTAL_ATTRS);
+        }
+        let over = xml.replacen("</root>", "<c a=\"\"/></root>", 1);
+        assert!(matches!(parse_strict(over.as_bytes()), Err(DocxError::Limit(message)) if message == "too many XML attributes"));
     }
 
     #[test]
