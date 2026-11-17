@@ -334,11 +334,8 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
             ranges,
             text_bg: None,
             x_scale: 1.0,
-<<<<<<< ours
             missing_widths: None,
-=======
             list_label: false,
->>>>>>> theirs
         });
     }
     out

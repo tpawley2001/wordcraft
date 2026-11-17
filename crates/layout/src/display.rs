@@ -81,14 +81,11 @@ pub enum Draw {
         /// Horizontal scale of the letters (`w:w`, 1 = 100 %): each glyph is stretched across
         /// from its pen position. The positions already have the scaled advances.
         x_scale: f32,
-<<<<<<< ours
         /// The missing font whose widths (Word's, see [`MissingWidths`]) the glyphs are spaced
         /// by, when `face` stands in for it. The PDF writer gives the glyphs those widths too.
         missing_widths: Option<MissingWidths>,
-=======
         /// A list item's number or bullet, not its text (tagged `Lbl` in PDF).
         list_label: bool,
->>>>>>> theirs
     },
     Fill {
         rect: Rect,

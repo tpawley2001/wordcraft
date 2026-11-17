@@ -3197,7 +3197,6 @@ fn underline_patterns_export_in_points() {
     assert!(raw.contains("0.24 w"), "the wave's pen");
 }
 
-
 /// The structure tree of a tagged PDF, as nested element types: `Document(P L(LI(Lbl LBody)))`.
 /// Marked content and object references are left out.
 fn structure(bytes: &[u8]) -> String {
@@ -3250,8 +3249,8 @@ fn structure(bytes: &[u8]) -> String {
 #[test]
 fn lists_are_tagged_as_lists_with_labels_and_nesting() {
     let mut d = Document::new();
-    let list = d.numbering.add_list(ListKind::Numbered);
-    let numbers = d.numbering.add_list(ListKind::Numbered);
+    let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
+    let numbers = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
     let item = |text: &str, num: u32, level: u8| {
         let mut p = Paragraph::with_text(text, CharProps::default()).styled("ListParagraph");
         p.props.numbering = Some(NumRef { num, level });
@@ -3287,8 +3286,8 @@ fn lists_are_tagged_as_lists_with_labels_and_nesting() {
 #[test]
 fn adjacent_lists_stay_apart_and_empty_items_stay_in() {
     let mut d = Document::new();
-    let first = d.numbering.add_list(ListKind::Numbered);
-    let second = d.numbering.add_list(ListKind::Numbered);
+    let first = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
+    let second = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
     let item = |text: &str, num: u32| {
         let mut p = Paragraph::with_text(text, CharProps::default()).styled("ListParagraph");
         p.props.numbering = Some(NumRef { num, level: 0 });
@@ -3305,7 +3304,7 @@ fn adjacent_lists_stay_apart_and_empty_items_stay_in() {
 #[test]
 fn a_picture_in_a_list_item_stays_inside_the_list() {
     let mut d = Document::new();
-    let list = d.numbering.add_list(ListKind::Numbered);
+    let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
     let media = d.add_media(red_right_half_emf(), "emf");
     let item = |text: &str| {
         let mut p = Paragraph::with_text(text, CharProps::default()).styled("ListParagraph");
@@ -3314,7 +3313,16 @@ fn a_picture_in_a_list_item_stays_inside_the_list() {
     };
     let mut pictured = item("A red square: ");
     let n = pictured.len();
-    let obj = InlineObject::Image { media, w: 40.0, h: 40.0, alt: "A red square".into(), float: Default::default(), crop: [0.0; 4], ole: None };
+    let obj = InlineObject::Image {
+        media,
+        w: 40.0,
+        h: 40.0,
+        alt: "A red square".into(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        fx: Default::default(),
+        ole: None,
+    };
     pictured.insert_object(n, obj, &CharProps::default()).unwrap();
     d.body = vec![para_block(item("First")), para_block(pictured), para_block(item("Last"))];
     let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
@@ -3331,7 +3339,7 @@ fn turned_cell_text_tags_list_labels_and_pictures() {
     use wordcraft_doc::para::AltText;
     for dir in [wordcraft_doc::props::TextDirection::Down, wordcraft_doc::props::TextDirection::Up] {
         let mut d = Document::new();
-        let list = d.numbering.add_list(ListKind::Numbered);
+        let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
         let media = d.add_media(red_right_half_emf(), "emf");
         let item = |text: &str| {
             let mut p = Paragraph::with_text(text, CharProps::default()).styled("ListParagraph");
@@ -3342,7 +3350,16 @@ fn turned_cell_text_tags_list_labels_and_pictures() {
             let mut p = Paragraph::with_text("Pic ", CharProps::default());
             let n = p.len();
             let float = wordcraft_doc::para::Float { alt: AltText { decorative, ..Default::default() }, ..Default::default() };
-            let obj = InlineObject::Image { media: media.clone(), w: 30.0, h: 30.0, alt: alt.into(), float, crop: [0.0; 4], ole: None };
+            let obj = InlineObject::Image {
+                media: media.clone(),
+                w: 30.0,
+                h: 30.0,
+                alt: alt.into(),
+                float,
+                crop: [0.0; 4],
+                fx: Default::default(),
+                ole: None,
+            };
             p.insert_object(n, obj, &CharProps::default()).unwrap();
             para_block(p)
         };
@@ -3385,7 +3402,7 @@ fn list_numbering_follows_the_number_format() {
 #[test]
 fn a_numbered_headings_number_stays_in_the_heading() {
     let mut d = Document::new();
-    let list = d.numbering.add_list(ListKind::Numbered);
+    let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
     let mut h = Paragraph::with_text("Introduction", CharProps::default()).styled("Heading1");
     h.props.numbering = Some(NumRef { num: list, level: 0 });
     d.body = vec![para_block(h), para_block(Paragraph::with_text("Body text", CharProps::default()))];
@@ -3402,14 +3419,14 @@ fn a_numbered_headings_number_stays_in_the_heading() {
 #[test]
 fn a_heading_by_table_style_is_a_heading() {
     let mut d = Document::new();
-    d.styles.upsert(wordcraft_doc::Style {
+    Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
         id: "HeadingCells".into(),
         name: "Heading Cells".into(),
         kind: wordcraft_doc::StyleKind::Table,
         para: wordcraft_doc::ParaProps { outline_level: Some(0), ..Default::default() },
         ..Default::default()
     });
-    let list = d.numbering.add_list(ListKind::Numbered);
+    let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
     let mut t = Table::new(1, 2, 400.0);
     t.props.style = Some("HeadingCells".into());
     t.rows[0].cells[0].blocks = vec![para_block(Paragraph::with_text("Plain cell heading", CharProps::default()))];
