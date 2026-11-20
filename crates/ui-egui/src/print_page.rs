@@ -847,6 +847,7 @@ mod tests {
             dirty: false,
             code: false,
             form: String::new(),
+            code_paras: None,
         };
         p.insert_object(0, field, &Default::default()).unwrap();
         doc.body = vec![wordcraft_doc::para_block(p)];
@@ -866,13 +867,13 @@ mod tests {
                 .collect()
         };
         let before = layout_of(&app, &ctx);
-        assert_eq!(shown(&before), app.session.resolved_filenames().0, "the untitled document's name");
+        assert_eq!(shown(&before.lay), app.session.resolved_filenames().0, "the untitled document's name");
         let texture = page_texture(&app, &ctx, &before, 0, 0, 300.0).unwrap().id();
         let rev = app.session.rev();
         app.session.run("file.rename", &json!({"name": "Quarterly report"})).unwrap();
         assert_eq!(app.session.rev(), rev, "renaming is no edit");
         let after = layout_of(&app, &ctx);
-        assert_eq!(shown(&after), "Quarterly report");
+        assert_eq!(shown(&after.lay), "Quarterly report");
         assert_ne!(page_texture(&app, &ctx, &after, 0, 0, 300.0).unwrap().id(), texture);
     }
 

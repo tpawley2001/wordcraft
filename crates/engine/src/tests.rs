@@ -13859,7 +13859,7 @@ fn inspect_marks_page_fields_in_headers_and_footers() {
 fn inspect_lists_cell_fields_and_marks_a_cut_list() {
     use wordcraft_doc::{Block, CharProps, InlineObject, Paragraph, Table, para_block};
     let field =
-        |instr: &str| InlineObject::Field { instr: instr.into(), result: "x".into(), locked: false, dirty: false, code: false, form: String::new() };
+        |instr: &str| InlineObject::Field { instr: instr.into(), result: "x".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
     let mut s = s();
     let id = run(&mut s, "insert.pageNumber", json!({}))["story"].as_u64().unwrap();
     let key = u32::try_from(id).unwrap();
@@ -13930,7 +13930,7 @@ fn inspect_lists_range_fields() {
 fn inspect_reads_field_names_in_any_case_and_bounds_nested_tables() {
     use wordcraft_doc::{Block, CharProps, InlineObject, Paragraph, Table, para_block};
     let field =
-        |instr: &str| InlineObject::Field { instr: instr.into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new() };
+        |instr: &str| InlineObject::Field { instr: instr.into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
     // A field `depth` tables deep.
     let nested = |depth: usize| {
         let mut p = Paragraph::new();
