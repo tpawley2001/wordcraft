@@ -825,6 +825,27 @@ fn page_number_from_third_section_footer_preserves_earlier_sections() {
 }
 
 mod blank_page_header;
+
+/// #3486: uppercase D and Y in date pictures are days and years, grouped regardless of case.
+#[test]
+fn date_pictures_take_uppercase_d_and_y() {
+    assert_eq!(format_date_parts("YYYY-MM-DD", 2026, 10, 21, (0, 0, 0), 0), "2026-10-21");
+    assert_eq!(format_date_parts("D MMMM YYYY", 2026, 10, 21, (0, 0, 0), 0), "21 October 2026");
+    assert_eq!(format_date_parts("DD/MM/YY", 2026, 10, 21, (0, 0, 0), 0), "21/10/26");
+    assert_eq!(format_date_parts("Yyyy-MM-Dd", 2026, 10, 7, (0, 0, 0), 0), "2026-10-07");
+    assert_eq!(format_date_parts("DDDD", 2026, 10, 22, (0, 0, 0), 0), "Thursday");
+    assert_eq!(format_date_parts("DDD", 2026, 10, 22, (0, 0, 0), 0), "Thu");
+}
+
+#[test]
+fn insert_date_time_uppercase_d_and_y() {
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("insert.dateTime", &json!({"format": "MM/DD/YYYY"})).unwrap();
+    let p = s.doc.para(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
+    assert!(!p.text.contains("DD"), "text should format day: {}", p.text);
+    assert!(!p.text.contains("YYYY"), "text should format year: {}", p.text);
+    assert_eq!(p.text.matches('/').count(), 2);
+}
 /// Each paragraph of `lines` bookmarked whole, as Word keys them (`K0`, `K1`...).
 fn keyed(lines: &[&str]) -> Session {
     let mut s = Session::new(wordcraft_doc::Document::from_text(&lines.join("\n")));

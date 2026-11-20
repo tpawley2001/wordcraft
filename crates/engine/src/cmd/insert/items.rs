@@ -353,8 +353,11 @@ fn format_date_parts_checked(
             i += 5;
             continue;
         }
+        // Day and year letters group in either case (`Yyyy`, `Dd`); other letters only with
+        // the same letter (`M` months, `m` minutes).
+        let same = |x: char| x == c || (matches!(c, 'd' | 'D' | 'y' | 'Y') && x.eq_ignore_ascii_case(&c));
         let mut n = 1;
-        while chars.get(i + n) == Some(&c) {
+        while chars.get(i + n).copied().is_some_and(same) {
             n += 1;
         }
         if c == 'a' {
