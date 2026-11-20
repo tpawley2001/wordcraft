@@ -37,16 +37,13 @@ pub(crate) struct PageBuilder<'a> {
     /// The previous paragraph ended with a page break (its mark stayed with the break): the next
     /// paragraph, first on the new page, gets no space before (Word).
     pub(crate) after_break_mark: bool,
-<<<<<<< ours
     /// Where the page break that set `after_break_mark` was: an empty closing mark of a section
     /// starting a new page goes under it there ([`crate::flow`]'s bare section marks).
     pub(crate) break_spot: Option<BreakSpot>,
-=======
     /// A page break left its page for the next section to start: only the empty mark closing the
     /// section before a continuous one followed it, and that mark stays on the break's page
     /// (Word), so the new page is the next section's first (#2109).
     pub(crate) break_pending: bool,
->>>>>>> theirs
     /// The next section starts on a new page: this section's closing mark, when empty, needs no
     /// room (Word leaves it on a full page rather than starting a page for it).
     pub(crate) next_starts_page: bool,

@@ -275,11 +275,8 @@ fn new_page_builder<'p>(
         orig_bottom: 0.0,
         prev: None,
         after_break_mark: false,
-<<<<<<< ours
         break_spot: None,
-=======
         break_pending: false,
->>>>>>> theirs
         next_starts_page: false,
         next_breaks_page: false,
         restart_at: None,
@@ -562,29 +559,20 @@ fn place_section_blocks<'p>(
     (block, discarded)
 }
 
-<<<<<<< ours
 /// Endnotes at the end of the section: those referenced so far.
 /// A section with Suppress endnotes (`no_endnote`) that isn't the last places none: they stay
 /// queued for the next section that includes them (the last section prints whatever is left).
-=======
-/// Endnotes at the end of the section: those referenced so far. A page break left for the next
-/// section (#2109) is taken before them, so they start the new page and the next section
-/// continues below them; no Word sample yet shows a section's endnotes after such a break.
->>>>>>> theirs
+/// A page break left for the next section (#2109) is taken before them, so they start the new
+/// page and the next section continues below them; no Word sample yet shows a section's
+/// endnotes after such a break.
 fn section_endnotes(
     ctx: &mut Ctx,
     pb: &mut PageBuilder,
     endnotes: &mut VecDeque<(u32, usize)>,
-<<<<<<< ours
-    (sect, si, block): (&SectionProps, usize, usize),
+    (sect, si, block, body_top): (&SectionProps, usize, usize, f32),
     suppressed: bool,
 ) {
     if ctx.doc.note_options(sect, true).pos != wordcraft_doc::section::NotePos::SectEnd || pb.pages.is_empty() || suppressed {
-=======
-    (sect, si, block, body_top): (&SectionProps, usize, usize, f32),
-) {
-    if ctx.doc.note_options(sect, true).pos != wordcraft_doc::section::NotePos::SectEnd || pb.pages.is_empty() {
->>>>>>> theirs
         return;
     }
     let mut here = Vec::new();
@@ -769,26 +757,14 @@ pub(crate) fn layout_pass(
             _ if mode.reflow => sect_ref,
             _ => sect,
         };
-<<<<<<< ours
         let start = if si == 0 { SectionStart::NextPage } else { effective_start(sections, si, !mode.reflow).unwrap_or(sect.start) };
         let start = if !mode.reflow && starts_after_notes(doc, &pb, start) { SectionStart::NextPage } else { start };
-        let next_col = !mode.web && turn == prev_turn && starts_next_column(&pb, sect, start);
-        if !mode.web && !pb.pages.is_empty() && !next_col && (start != SectionStart::Continuous || turn != prev_turn) {
-            // The page the section before ends on is finished with its own margins and footnote
-            // separators, before this section's replace them: the footnotes pending on it
-            // belong to the section whose page it is (#5289).
-=======
-        ctx.fields.page_format = page_format;
-        let tops = section_tops(&mut ctx, &hf, (si, sect), mode.reflow || turn.is_turned());
-        let start = if si == 0 { SectionStart::NextPage } else { sect.start };
-        let sec = Sec { si, sect, page_format, start, tops };
-        let starts_page = !mode.web && !pb.pages.is_empty() && (start != SectionStart::Continuous || turn != prev_turn);
-        if starts_page || pb.break_pending {
+        let next_col = !mode.web && !pb.break_pending && turn == prev_turn && starts_next_column(&pb, sect, start);
+        if !mode.web && !pb.pages.is_empty() && !next_col && (start != SectionStart::Continuous || turn != prev_turn || pb.break_pending) {
             // The page the section before ends on (or the page its break ended) is finished with
             // that section's margins and footnote separators, before this section's replace
             // them: the footnotes pending on it belong to the section whose page it is (#5289,
             // #2109). Finishing it again in `new_page` finds nothing left to do.
->>>>>>> theirs
             pb.finish_page();
         } else if !mode.web && !pb.pages.is_empty() {
             // Notes under the columns of the section before go at the foot of the column it
@@ -805,7 +781,6 @@ pub(crate) fn layout_pass(
         apply_section_grid(&mut ctx, &mut pb, sect);
         let sec = Sec { si, sect, page_format, start, tops };
         if mode.web && si > 0 {
-<<<<<<< ours
             // one long page; Draft and Outline at the margins take this section's text width
             if by_margins {
                 pb.cols = sect.column_boxes();
@@ -813,11 +788,7 @@ pub(crate) fn layout_pass(
             }
         } else if next_col {
             next_column(&mut pb, sect, block);
-        } else if pb.pages.is_empty() || start != SectionStart::Continuous || turn != prev_turn {
-=======
-            // one long page
         } else if pb.pages.is_empty() || start != SectionStart::Continuous || turn != prev_turn || pb.break_pending {
->>>>>>> theirs
             start_section_page(&mut ctx, &mut pb, &hf, &sec, (mode, block));
         } else {
             continue_page(&mut pb, sect, block);
@@ -828,18 +799,14 @@ pub(crate) fn layout_pass(
         let balance = prepare_section_end(&mut pb, sections, (si, mode.web, !mode.reflow));
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));
         (block, boxes_discarded) = (next, boxes_discarded + discarded);
-<<<<<<< ours
         let suppressed = si + 1 < sections.len() && sections.get(si).is_some_and(|(_, s)| s.no_endnote == Some(true));
-        section_endnotes(&mut ctx, &mut pb, &mut endnotes, (sect, si, block), suppressed);
+        section_endnotes(&mut ctx, &mut pb, &mut endnotes, (sect, si, block, sec.tops.body), suppressed);
     }
     // A page break that ends the document starts no page: Word ends on the page holding it.
     // Not when the paragraph mark after a break moves to the new page (`w:splitPgBreakAndParaMark`
     // below compatibility mode 15): the last paragraph mark then sits on that page.
     if !mode.web && !crate::floats::split_mark(&ctx.doc.settings) {
         pb.take_back_break_page();
-=======
-        section_endnotes(&mut ctx, &mut pb, &mut endnotes, (sect, si, block, sec.tops.body));
->>>>>>> theirs
     }
     if pb.pages.is_empty() {
         pb.new_page(0, sect_ref.margin_top);
