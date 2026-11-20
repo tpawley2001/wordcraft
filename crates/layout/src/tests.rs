@@ -1989,10 +1989,10 @@ fn section_mark_note_doc(before: f32, items: &[&str], listed: bool, mark: bool) 
     let s = &mut d.last_section;
     (s.page_w, s.page_h) = (595.3, 841.9);
     (s.margin_top, s.margin_bottom, s.margin_left, s.margin_right) = (56.7, 56.7, 56.7, 56.7);
-    d.styles.default_chr.font = Some("Arial".into());
-    d.styles.default_chr.size = Some(11.0);
-    d.styles.default_para.space_after = Some(8.0);
-    d.styles.default_para.line_spacing = Some(LineSpacing::Multiple(259.0 / 240.0));
+    Arc::make_mut(&mut d.styles).default_chr.font = Some("Arial".into());
+    Arc::make_mut(&mut d.styles).default_chr.size = Some(11.0);
+    Arc::make_mut(&mut d.styles).default_para.space_after = Some(8.0);
+    Arc::make_mut(&mut d.styles).default_para.line_spacing = Some(LineSpacing::Multiple(259.0 / 240.0));
     let fill = para_props(&mut d, 1);
     (fill.space_before, fill.space_after) = (Some(before), Some(0.0));
     if listed {

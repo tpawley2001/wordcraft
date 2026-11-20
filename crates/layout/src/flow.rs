@@ -786,7 +786,6 @@ impl<'a> Flow<'a> {
             if over && fit.l1 > l0 && !split && !late_break {
                 break;
             }
-<<<<<<< ours
             // A paragraph's first line pushed down by its own top-and-bottom object goes to the
             // next page with it when the two don't fit, even if the line holds only a break: the
             // object is drawn there, above it, instead of past the page's foot. A line pushed down
@@ -797,16 +796,11 @@ impl<'a> Flow<'a> {
             if over && fit.l1 == l0 && !fresh && !split && (pushed || !self.stays_at_bottom(pb, l) || self.after_hanging_leading(pb, l)) {
                 break;
             }
-            let mine = fit.notes.len();
-=======
-            let kept_over = over && fit.l1 == l0 && !pb.fresh() && !split;
-            if kept_over && !self.stays_at_bottom(pb, l) {
-                break;
-            }
             // Kept without room and not a break: the empty mark closing the section (#3974). A
             // mark showing a list label draws something, so it keeps the room it takes.
-            fit.mark_over |= kept_over && self.label.is_none() && !matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak);
->>>>>>> theirs
+            fit.mark_over |=
+                over && fit.l1 == l0 && !fresh && !split && self.label.is_none() && !matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak);
+            let mine = fit.notes.len();
             fit.notes.extend(line_notes);
             fit.l1 += 1;
             if self.ends_page(pb, l, &ctx.doc.settings, &mut fit) {
@@ -1002,7 +996,7 @@ impl<'a> Flow<'a> {
     fn emit(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms, (lead, fit, notes): (f32, Fit, &[(usize, u32)])) {
         let (l0, l1, n) = (self.l0, fit.l1, self.n());
         if fit.mark_over && !pb.web {
-            pb.mark_floor = Some(pb.body_floor());
+            pb.mark_floor = Some(pb.note_floor());
         }
         add_notes(pb, fit.notes, notes, self.pl.lines.get(l1.saturating_sub(1)).map_or(0, |l| l.c1));
         // Mirror indents: on an even (left-hand) page the inside indent is on the right, so the
