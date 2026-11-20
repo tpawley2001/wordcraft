@@ -949,6 +949,10 @@ pub(crate) struct ObjectPlacement<'a> {
     pub origin: (f32, f32),
     pub at: &'a ObjFrame<'a>,
     pub floats: &'a HashMap<usize, Rect>,
+    /// These lines hold the paragraph's own start: a later piece, even one holding line 0 after
+    /// the rest of the paragraph was laid out again for another column (#2382), places no
+    /// floating objects but its late ones.
+    pub first_piece: bool,
     pub depth: usize,
 }
 
@@ -957,7 +961,7 @@ pub(crate) struct ObjectPlacement<'a> {
 /// selection) and text boxes' text. Floating rects come from `floats` (by object index) or are
 /// worked out from `at`. Returns what goes behind the text, and what goes in front.
 pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed>, Vec<Placed>) {
-    let ObjectPlacement { story, path, p, pl, lines: (l0, l1), origin: (x, y), at, floats, depth } = *req;
+    let ObjectPlacement { story, path, p, pl, lines: (l0, l1), origin: (x, y), at, floats, first_piece, depth } = *req;
     // Each object's items (behind the text, in front), with its stacking order: drawn lowest
     // first once all are placed, as Word stacks floating objects by `relativeHeight`, not by
     // their order in the paragraph. Inline objects and objects without one keep their order.
@@ -975,7 +979,7 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
     // The paragraph's first piece draws its floating objects, whichever of its lines holds the
     // anchor, except those anchored on a later page (`at.late`): the piece there draws them
     // (#4250). Inline objects go with their own line.
-    let first = l0 == 0;
+    let first = first_piece && l0 == 0;
     let late = at.late.filter(|l| !l.placed.is_empty());
     // A later piece looks only at its own lines and those holding the anchors of the late floats
     // it draws, in order: walking every line of the paragraph for each piece made a paragraph of
@@ -1137,13 +1141,28 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
 /// around end at `t`; the column's start there (one reaching above `t` with an outline keeps its
 /// whole outline, so it may change a line before, and the paragraph is then not broken again).
 /// Areas well clear of the column (outside `-width..2 * width`, room for negative indents) can't
-/// touch its lines and are left out.
-pub(crate) fn continued_exclusions(rel: &[para::Exclusion], excl: &[WrapArea], x0: f32, y: f32, t: f32, width: f32) -> Vec<para::Exclusion> {
-    let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
+/// touch its lines and are left out. With `start`, the areas the paragraph started with, above
+/// `t`, are kept in the paragraph's first column and its own x: the wrap relay lays the lines
+/// before the resume out for the same column they are in again, while a width relay lays them out
+/// for the new column and places only the resume on, so those areas would only wrap the resumed
+/// lines around objects that are not in their column (#2382).
+pub(crate) fn continued_exclusions(
+    rel: &[para::Exclusion],
+    excl: &[WrapArea],
+    x0: f32,
+    y: f32,
+    t: f32,
+    width: f32,
+    start: bool,
+) -> Vec<para::Exclusion> {
     let here = rel_exclusions(excl, x0, y - t)
         .into_iter()
         .filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width)
         .map(|e| if e.top < t && e.contour.is_none() { para::Exclusion { top: t, ..e } } else { e });
+    if !start {
+        return here.collect();
+    }
+    let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
     before.chain(here).collect()
 }
 
