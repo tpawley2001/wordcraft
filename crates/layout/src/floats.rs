@@ -966,25 +966,15 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
     // before it, as the writer gives it the next order up on save.
     let mut z_top = 0u32;
     let Some(fl) = pl.lines.get(l0) else { return (Vec::new(), Vec::new()) };
-<<<<<<< ours
-    // Objects left out of the layout (hidden, or deleted in the final text) aren't placed.
-    let left_out = left_out_objects(ctx.doc, p, at.table_chr, ctx.opts.show_hidden, ctx.hide_deleted);
-    // The paragraph's first piece draws its floating objects, whichever of its lines holds the
-    // anchor, except those anchored on a later page (`at.late`): the piece there draws them
-    // (#4250). Inline objects go with their own line.
-=======
     // Objects left out of the layout (hidden, or deleted in the final text) aren't placed. Worked
     // out for the first object this piece would draw, not up front: it walks the whole paragraph,
     // and each later piece of a long paragraph (one per page) paid that walk, with nothing of its
     // own to draw, so laying out a long paragraph holding a float was quadratic.
     let (doc, show_hidden, hide_deleted) = (ctx.doc, ctx.opts.show_hidden, ctx.hide_deleted);
     let mut left_out = None;
-    // A floating object belongs to its paragraph, not to its line: Word puts it on the page the
-    // paragraph starts on (a cover page is a paragraph holding a page break and then the text
-    // box with the title; the box stays on the cover). So the paragraph's first piece places
-    // every floating object, whichever of its lines holds the anchor, and later pieces none;
-    // inline objects go with their own line.
->>>>>>> theirs
+    // The paragraph's first piece draws its floating objects, whichever of its lines holds the
+    // anchor, except those anchored on a later page (`at.late`): the piece there draws them
+    // (#4250). Inline objects go with their own line.
     let first = l0 == 0;
     let late = at.late.filter(|l| !l.placed.is_empty());
     // A later piece looks only at its own lines and those holding the anchors of the late floats

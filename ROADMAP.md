@@ -225,6 +225,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0757: a very long paragraph holding a floating object lays out in linear time: each later piece of the paragraph (one per page) no longer walks the whole paragraph to find which objects are left out when it has none to draw; placement is unchanged (from storytold/wordcraft#5730). Readiness estimates unchanged.
 - 2026-11-19: P0723: a floating table in a header or footer that an offset from its paragraph or column places past the page edge stays on the page, as in Word; footer tables that may not overlap sit side by side at the edge, header tables lie over each other; page- and margin-anchored tables are unchanged (from #5599). Readiness estimates unchanged.
 - 2026-11-19: P0720: Insert WordArt with text selected turns that text into the WordArt instead of deleting it, as in Word: the box holds the selected paragraphs, the text leaves the body, and one Undo restores it. Readiness estimates unchanged.
 - 2026-11-16: P0717: DOCX: a chart or SmartArt drawing reused at many sizes charges its part's bytes (and a SmartArt drawing's relationships) against the file's graphic budget before each uncached build, shared with nested DOCX chunks, so hostile files open quickly; exact-size cache hits and the source parts are kept for saving (part of #3728, from storytold/wordcraft#4655). Readiness estimates unchanged.
