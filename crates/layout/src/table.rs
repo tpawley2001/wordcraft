@@ -887,14 +887,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             let turn = cell.props.text_direction;
             let mut turned = None;
             let (items, h) = if cell.props.vmerge == VMerge::Continue {
-                // A hidden cell isn't drawn, but its numbered paragraphs with text still use up
-                // their numbers, as in Word (`hidden_cell_counts`). A table nested in it counts
-                // nothing (not measured).
-                for p in cell.blocks.iter().filter_map(|b| b.as_para()) {
-                    if crate::list_stories::hidden_cell_counts(p) {
-                        let _ = ctx.next_label(p);
-                    }
-                }
+                count_hidden_cell_labels(ctx, &cell.blocks);
                 (Vec::new(), 0.0)
             } else if turn.is_turned() {
                 collapsed = false;
@@ -1057,6 +1050,17 @@ fn hide_end_mark_below_float(blocks: &Blocks, items: &mut [Placed], at: EndMark<
     };
     *y = last_top;
     true
+}
+
+/// A hidden cell isn't drawn, but its numbered paragraphs with text still use up their
+/// numbers, as in Word (`hidden_cell_counts`). A table nested in it counts nothing (not
+/// measured).
+fn count_hidden_cell_labels(ctx: &mut Ctx, blocks: &Blocks) {
+    for p in blocks.iter().filter_map(|b| b.as_para()) {
+        if crate::list_stories::hidden_cell_counts(p) {
+            let _ = ctx.next_label(p);
+        }
+    }
 }
 
 fn grow_vertical_merges(rows: &[Vec<CellBox>], heights: &mut [f32]) {
