@@ -164,8 +164,9 @@ Document model hangs (#3614, #3692): paragraph object walks, image deduplication
 
 Print Markup text-copy exports also walk paragraph objects once when collecting comment quotes (#3614). Body/table traversal, quote limits, reply order and exported text remain unchanged. Other engine, reader and UI scans remain separate.
 
-Next/Previous Footnote and Endnote and the Document Inspector walk each paragraph's objects once (#3614, from #4714 and #4682), so files with many bookmarks or comment anchors no longer stall them. Note order, wrap-around, inspector findings and what Remove All removes are unchanged. Other engine, reader and UI scans remain separate.
+Comment commands (listing, caret targeting, anchor removal) and Equation Convert All also walk paragraph objects once (#3614); listed comments keep every duplicate anchor and their order, and the same equations are converted. Other engine, reader and UI scans remain separate.
 
+Next/Previous Footnote and Endnote and the Document Inspector walk each paragraph's objects once (#3614, from #4714 and #4682), so files with many bookmarks or comment anchors no longer stall them. Note order, wrap-around, inspector findings and what Remove All removes are unchanged. Other engine, reader and UI scans remain separate.
 Active footnote and endnote text stays readable while editing (#2545). This fixes a display-context defect; the broader fidelity, accessibility and readiness gates below are unchanged.
 
 Russian language-aware sorting now keeps ё with е instead of after я, with the diaeresis as a secondary difference. Composed and decomposed ё and й compare equally. Fixed synthetic collation tests cover order, case and index headings; this does not establish full Cyrillic or CLDR collation parity.
@@ -575,6 +576,7 @@ Manage Styles automation (#4835) can inspect each listed style's own `CharProps`
 | 2026-10-31 | trivial | PDFs, prints and page images show body PAGEREF fields' pages, so a table of contents prints its headings' pages, as Word does; not a ranked gap; readiness estimates unchanged |
 | 2026-10-29 | trivial | Print Markup balloon anchor discovery no longer repeats paragraph-prefix scans (#3614); readiness estimates unchanged |
 | 2026-10-28 | trivial | Print Markup text-copy comment discovery walks paragraph objects once (#3614); quotes, order, limits and readiness estimates unchanged |
+| 2026-11-20 | trivial | Comment commands and Equation Convert All walk paragraph objects once (#3614, from storytold/wordcraft#4704, #4716); results, order and readiness estimates unchanged |
 | 2026-11-04 | trivial | Table Sort rejects malformed or nonexistent explicit columns before mutation; valid columns, the omitted-column default and history are retained (#5531). Readiness estimates unchanged. |
 | 2026-10-30 | trivial | #20 narrowed: layout resource caps and linear-time passes (#3867, #3866) |
 | 2026-10-17 | trivial | UI/UX gaps: copies put RTF on the clipboard (Windows, macOS, Wayland; not X11), and paste reads RTF on macOS and X11 too |
