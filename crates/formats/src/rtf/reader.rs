@@ -23,6 +23,11 @@ pub(super) struct Reader {
     /// [`super::state::MAX_PANOSE_TEXT`] characters kept).
     pub(super) font_charset_cur: u8,
     pub(super) font_panose: String,
+    /// The current font-table entry's alternate name (`{\*\falt …}`); at most one byte past
+    /// [`model::MAX_FONT_NAME`] is kept, enough to drop it.
+    pub(super) font_alt: String,
+    /// The fonts given an alternate so far: a later entry for one adds no second pair.
+    pub(super) font_alt_seen: std::collections::HashSet<String>,
     /// The document's code page (`\ansicpg`); 0 until it names one (Windows-1252 then).
     pub(super) ansicpg: u16,
     /// The default font (`\deff`), whose charset applies before any `\f`.
@@ -1379,6 +1384,8 @@ pub(super) struct DocSettingWords {
     /// The fonts (lowercase) the font table marks as symbol fonts by `\fcharset` and
     /// `\panose` ([`wordcraft_doc::is_symbol_class_font`]); at most one per kept font.
     pub(super) symbol_class_fonts: Vec<String>,
+    /// The font table's (font, alternate) pairs (`{\*\falt …}`), in table order.
+    pub(super) font_alt_names: Vec<(String, String)>,
 }
 
 impl DocSettingWords {
@@ -1390,6 +1397,7 @@ impl DocSettingWords {
         s.do_not_shade_form_data = !self.form_shade;
         s.sum_paragraph_spacing = !self.html_auto_spacing;
         s.symbol_class_fonts.clone_from(&self.symbol_class_fonts);
+        s.font_alt_names.clone_from(&self.font_alt_names);
         if let Some(v) = self.view {
             s.view = v;
         }

@@ -141,6 +141,7 @@ impl Writer<'_> {
             ShapeKind::ArrowDown => "downArrow",
             ShapeKind::Star => "star5",
             ShapeKind::Heart => "heart",
+            ShapeKind::Frame => "frame",
         };
         match geom {
             Some(f) => cust_geom(w, f, *sw, *sh),

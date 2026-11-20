@@ -429,7 +429,12 @@ fn insert_spike(s: &mut Session, _: &Value) -> CmdResult {
 fn paste(s: &mut Session, v: &Value) -> CmdResult {
     let start = s.sel.ordered().0;
     match super::paste::paste_content(s, v)? {
-        super::paste::Pasted::Fragment(frag) => super::paste::insert(s, frag)?,
+        super::paste::Pasted::Fragment(frag) => {
+            if super::paste::overwrite_cells(s, &frag)? {
+                return sel_result(s);
+            }
+            super::paste::insert(s, frag)?;
+        }
         super::paste::Pasted::Text(text) => super::paste::insert_text(s, &text)?,
     }
     super::smart_space::after_paste(s, &start)?;
@@ -440,7 +445,9 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
 fn paste_merge(s: &mut Session, v: &Value) -> CmdResult {
     let mut frag = super::paste::paste_fragment(s, v)?;
     super::paste::merge_formatting(s, &mut frag);
-    super::paste::insert(s, frag)?;
+    if !super::paste::overwrite_cells(s, &frag)? {
+        super::paste::insert(s, frag)?;
+    }
     sel_result(s)
 }
 

@@ -14,7 +14,8 @@ use super::{
 /// `w:titlePg`, go on): the section at the top of the page starts on it, its first block being the
 /// first body content there and not continued from the page before. A section that starts part-way
 /// down a page (a Continuous break) has no first page of its own: the next page is an ordinary
-/// one, as Word prints it.
+/// one, as Word prints it. A section starting at the top of a page still the previous section's
+/// (a page break, then that section's empty closing mark) has its first page on its first own page.
 pub(crate) fn starts_section(pages: &[Page], i: usize, sections: &[(usize, &SectionProps)]) -> bool {
     let Some(page) = pages.get(i) else { return false };
     let start = match page.section.checked_sub(1) {
@@ -24,17 +25,30 @@ pub(crate) fn starts_section(pages: &[Page], i: usize, sections: &[(usize, &Sect
             None => return false,
         },
     };
+    let prev = i.checked_sub(1).and_then(|k| pages.get(k));
+    // The body lines and pictures on a page: their block and top.
+    let body = |p: &'_ Page| -> Vec<(usize, f32)> {
+        p.items
+            .iter()
+            .filter_map(|it| match it {
+                Placed::Lines { story: StoryRef::Body, path, y, .. } => path.0.first().map(|&b| (b as usize, *y)),
+                Placed::Image { story: StoryRef::Body, path, rect, .. } => path.0.first().map(|&b| (b as usize, rect.y)),
+                _ => None,
+            })
+            .collect()
+    };
     if page.first_block != start {
-        return false;
+        // The section started at the top of the page before, which is still an earlier
+        // section's: nothing is drawn above its first line there (only empty closing marks,
+        // taking no room), so this, its first own page, is its first page.
+        return prev.is_some_and(|prev| {
+            let items = body(prev);
+            let Some(top) = items.iter().filter(|(b, _)| *b == start).map(|(_, y)| *y).reduce(f32::min) else { return false };
+            prev.section < page.section && items.iter().all(|&(b, y)| b >= start || y >= top - 0.01)
+        });
     }
-    let Some(prev) = i.checked_sub(1).and_then(|k| pages.get(k)) else { return true };
-    let continued = prev.items.iter().any(|it| match it {
-        Placed::Lines { story: StoryRef::Body, path, .. } | Placed::Image { story: StoryRef::Body, path, .. } => {
-            path.0.first().is_some_and(|&b| b as usize == start)
-        }
-        _ => false,
-    });
-    !continued
+    let Some(prev) = prev else { return true };
+    !body(prev).iter().any(|(b, _)| *b == start)
 }
 
 /// Whether a section that starts on a new page needs a blank page first so it lands on the right
