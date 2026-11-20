@@ -7076,6 +7076,75 @@ fn justified_line_with_a_tab_shrinks_only_the_spaces_after_it() {
     }
 }
 
+/// Words after the last tab on the first line of a justified "nnnn nnnn …" paragraph that starts
+/// with `lead` (its tabs going to left stops at `tabs`), in compatibility mode `compat`, when the
+/// line's words up to the `n + 1`th after the last tab overrun the right edge by `overrun`. Also
+/// returns the room the `n` spaces after the last tab give, and the room all the line's spaces
+/// would give if those in `lead` counted too.
+fn tab_line_words_after_last_tab(compat: u32, tabs: &[f32], lead: &str, overrun: impl Fn(f32, f32) -> f32) -> (usize, f32, f32) {
+    use wordcraft_doc::props::{TabAlign, TabStop};
+    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let word = "nnnn";
+    let n = 12;
+    let para = |text: &str, right: f32| {
+        let mut d = Document::new();
+        d.settings.compat_mode = compat;
+        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        p.props = ParaProps {
+            align: Some(Align::Justify),
+            indent_right: Some(right),
+            tabs: Some(tabs.iter().map(|&pos| TabStop { pos, align: TabAlign::Left, leader: Default::default() }).collect()),
+            ..Default::default()
+        };
+        d.body = vec![wordcraft_doc::para_block(p)];
+        d
+    };
+    let probe = para(&format!("{word} {word}"), 0.0);
+    let l = lay(&probe);
+    let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    let w = pl.x_of(0, word.len()).unwrap() - pl.x_of(0, 0).unwrap();
+    let sw = pl.x_of(0, word.len() + 1).unwrap() - pl.x_of(0, word.len()).unwrap();
+    let lead_spaces = lead.matches(' ').count();
+    let room = (0.25 * n as f32 * sw).min(0.355 * (w + sw));
+    let all_room = (0.25 * (n + lead_spaces) as f32 * sw).min(0.355 * (w + sw));
+    let text = format!("{lead}\t{}", vec![word; 3 * n].join(" "));
+    let full = probe.last_section.text_width();
+    let last_tab = tabs.last().copied().unwrap_or(0.0);
+    let width = last_tab + (n + 1) as f32 * w + n as f32 * sw - overrun(room, all_room);
+    let d = para(&text, full - width);
+    let l = lay(&d);
+    let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    let line = &pl.lines[0];
+    let first = &d.para(StoryRef::Body, &Path::top(0)).unwrap().text[line.start..line.stop];
+    (first.rsplit('\t').next().unwrap_or("").split_whitespace().count(), room, all_room)
+}
+
+/// Before Word 2013 (compatibility mode 14) a justified line never shrinks its spaces, with a tab
+/// or without: the line that fits with shrunk spaces in mode 15 wraps a word earlier.
+#[test]
+fn justified_line_with_a_tab_does_not_shrink_below_compat_15() {
+    let lead = "n n n n n n n n n n n n";
+    let (words, room, _) = tab_line_words_after_last_tab(15, &[200.0], lead, |room, _| room - 0.1);
+    assert_eq!(words, 13, "mode 15 fits the word with {room:.2} of room");
+    let (words, ..) = tab_line_words_after_last_tab(14, &[200.0], lead, |room, _| room - 0.1);
+    assert_eq!(words, 12, "mode 14 doesn't shrink");
+}
+
+/// A justified line with two tabs shrinks only the spaces after the second: those between the tabs
+/// keep their widths, as the text before a single tab does.
+#[test]
+fn justified_line_with_two_tabs_shrinks_only_the_spaces_after_the_last() {
+    let lead = "n n n n n\tn n n n n n";
+    let (words, room, all_room) = tab_line_words_after_last_tab(15, &[100.0, 200.0], lead, |room, _| room - 0.1);
+    assert!(all_room > room + 0.5, "the test needs the spaces before the tabs to matter: {room} vs {all_room}");
+    assert_eq!(words, 13, "overrun {:.2} of {room:.2} allowed", room - 0.1);
+    let (words, ..) = tab_line_words_after_last_tab(15, &[100.0, 200.0], lead, |room, _| room + 0.1);
+    assert_eq!(words, 12, "overrun {:.2} past {room:.2}", room + 0.1);
+    // Room the spaces between the tabs would add isn't used either.
+    let (words, ..) = tab_line_words_after_last_tab(15, &[100.0, 200.0], lead, |room, all| (room + all) / 2.0);
+    assert_eq!(words, 12, "the spaces between the tabs don't shrink");
+}
+
 #[test]
 fn space_shrinking_is_only_for_justified_text() {
     crate::test_fonts();
