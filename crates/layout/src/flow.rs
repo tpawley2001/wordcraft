@@ -1751,7 +1751,6 @@ fn space_after_over_next(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::R
 /// of a three-line one under that control (two would leave a widow), or all
 /// of it under keep lines together — or all of it and what it keeps with in turn when it is
 /// kept with the next too (a chain moves together in Word). Word carries a kept heading over
-<<<<<<< ours
 /// when the paragraph after it cannot start on the page (#966). A table needs a fixed start, or
 /// with `page` (the height of an empty column) the rows the table flow moves on together with
 /// its first row: a paragraph kept with the table goes with them (Word).
@@ -1777,39 +1776,6 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
                     room += pl.rp.space_before + top + pl.height + bottom + pl.rp.space_after;
                     at += 1;
                     continue;
-=======
-/// when the paragraph after it cannot start on the page (#966).
-fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, depth: usize, counters: &mut Counters) -> f32 {
-    match ctx.doc.body.get(block + 1).map(|b| &**b) {
-        Some(Block::Para(p)) => {
-            // Keep list indents and label metrics without consuming the document counters.
-            let rp = ctx.doc.styles.resolve_para(&p.props);
-            let label =
-                p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
-            let pl = match ctx.para_ahead(p, width, label.clone()) {
-                Some(pl) => pl,
-                None => {
-                    let env = para::ParaEnv {
-                        doc: ctx.doc,
-                        width,
-                        label,
-                        fields: &ctx.fields,
-                        show_hidden: ctx.opts.show_hidden,
-                        field_codes: ctx.opts.field_codes,
-                        hide_deleted: ctx.opts.hides_deleted(StoryRef::Body),
-                        table: None,
-                        proofing: None,
-                        typing_word: None,
-                        numeral: ctx.opts.numeral,
-                        exclusions: &[],
-                        eq_number: ctx.eq_count,
-                        read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
-                        grid: ctx.grid,
-                        fit_objects: false,
-                        fitted: &[],
-                    };
-                    Arc::new(para::layout_para(p, &env))
->>>>>>> theirs
                 }
                 // The room this one needs to start on the page with the kept paragraph before
                 // it (#966).
@@ -1872,7 +1838,7 @@ fn chain_link(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Counters, 
 fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters) -> Arc<ParaLayout> {
     // Keep list indents and label metrics without consuming the document counters.
     let rp = ctx.doc.styles.resolve_para(&p.props);
-    let label = p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label(&ctx.doc.numbering, n.num, n.level));
+    let label = p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
     match ctx.para_ahead(p, width, label.clone()) {
         Some(pl) => pl,
         None => {

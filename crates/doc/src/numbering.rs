@@ -172,7 +172,7 @@ impl<'a> NumberingIndex<'a> {
 
     /// Whether a paragraph has a visible label, without advancing the counters.
     pub fn shows_label(&self, num: u32, level: u8) -> bool {
-        self.abstract_of(num).is_some() && self.level(num, level.min(8)).is_some_and(|d| d.format != NumFormat::None)
+        self.abstract_of(num).is_some() && self.level(num, level.min(8)).is_some()
     }
 }
 
@@ -415,13 +415,9 @@ impl Counters {
         let num = n.id;
         let lv = (level as usize).min(8);
         // This list's own definition of a level wins over its abstract list's.
-<<<<<<< ours
-        let level_def = |k: usize| numbering.level(num, k as u8);
+        let level_def = |k: usize| n.level(Some(abs), k as u8);
         // A "none" level (Word's numFmt none) still counts and restarts the levels below it; only
         // its number reads as nothing, so its literal text ("RESPONSE:") shows (#4985).
-=======
-        let level_def = |k: usize| n.level(Some(abs), k as u8);
->>>>>>> theirs
         let def = level_def(lv)?.clone();
         let st = self.state.entry(abs.id).or_insert([0; 9]);
         let fl = self.flags.entry(abs.id).or_default();
@@ -473,7 +469,7 @@ impl Counters {
         let vals = *st;
         let started = *fl;
         let numeric = def.format != NumFormat::Bullet;
-        let label = if numeric { render_label(numbering, num, &def, &vals, &started) } else { def.text.clone() };
+        let label = if numeric { render_label(level_def, &def, &vals, &started) } else { def.text.clone() };
         // A "none" level shows its literal text, but has no number of its own for a reference to
         // show (#4985): it is kept as one that shows none.
         let counted = if def.format == NumFormat::None {
@@ -506,7 +502,7 @@ impl Counters {
         }
         let vals = self.state.get(&abs.id).copied().unwrap_or([0; 9]);
         let started = self.flags.get(&abs.id).copied().unwrap_or_default();
-        Some(render_label(numbering, num, def, &vals, &started))
+        Some(render_label(|k| numbering.level(num, k as u8), def, &vals, &started))
     }
 
     /// Levels shown by the last rendered label, or the current definition for an implicit level.
@@ -539,8 +535,7 @@ pub fn template_levels(text: &str) -> Vec<usize> {
 }
 
 /// Render a list label without advancing counters, retaining the existing hostile-input caps.
-fn render_label(numbering: &Numbering, num: u32, def: &Level, vals: &[u32; 9], started: &[LevelFlags; 9]) -> String {
-    let level_def = |k: usize| numbering.level(num, k as u8);
+fn render_label<'a>(level_def: impl Fn(usize) -> Option<&'a Level>, def: &Level, vals: &[u32; 9], started: &[LevelFlags; 9]) -> String {
     let mut label = String::new();
     // Word's level text is short; .docx and the lists command already cap it at 64.
     let mut chars = def.text.chars().take(MAX_LEVEL_TEXT).peekable();
@@ -885,6 +880,7 @@ mod tests {
                 Num { id: 2, abstract_id: 99, level_overrides: vec![(0, override_level.clone())], ..Default::default() },
                 Num { id: 3, abstract_id: 8, level_overrides: vec![(0, override_level), (0, Level::default())], ..Default::default() },
             ],
+            ..Default::default()
         };
         let index = NumberingIndex::new(&n);
         for id in [0, 1, 2, 3, 7, 99, u32::MAX] {

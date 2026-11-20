@@ -269,7 +269,7 @@ impl Ctx<'_> {
         p.props
             .numbering
             .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
-            .filter(|n| n.num != 0 && self.doc.numbering.shows_label(n.num, n.level))
+            .filter(|n| n.num != 0 && self.numbering.shows_label(n.num, n.level))
             .map(|n| n.num)
     }
 
@@ -563,6 +563,7 @@ mod tests {
         let mut cache = LayoutCache::new();
         let mut ctx = Ctx {
             doc: &doc,
+            numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
             cache: &mut cache,
             opts: &opts,
             counters: Default::default(),
