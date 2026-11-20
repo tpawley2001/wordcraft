@@ -251,6 +251,10 @@ pub enum Dialog {
         gutter_top: bool,
         header: f32,
         footer: f32,
+        /// The gutter, header and footer as opened. OK sends only the ones that differ, so the
+        /// other sections of a selection keep their own values and an unchanged distance isn't
+        /// rounded through the measurement unit.
+        gutter_header_footer_was: (f32, f32, f32),
         start: wordcraft_doc::section::SectionStart,
         /// The section's Suppress endnotes (`layout.suppressEndnotes`, `w:noEndnote`), changeable
         /// only while its endnotes go at the end of each section, applied only if changed.
@@ -840,7 +844,7 @@ impl Dialog {
                     font_ea_was: font_ea.clone(),
                     font_ea,
                     asian,
-                    size: st.get("size").and_then(Value::as_f64).map(|v| v.to_string()).unwrap_or_default(),
+                    size: st.get("size").and_then(Value::as_f64).map(|v| crate::font_sizes::label(v, crate::i18n::current())).unwrap_or_default(),
                     bold: b("bold"),
                     italic: b("italic"),
                     underline: s("underlineStyle"),
@@ -985,6 +989,11 @@ impl Dialog {
                     gutter_top: app.session.doc.settings.gutter_at_top,
                     header: sp.header / crate::options::unit().pt_per_unit(),
                     footer: sp.footer / crate::options::unit().pt_per_unit(),
+                    gutter_header_footer_was: (
+                        sp.gutter / crate::options::unit().pt_per_unit(),
+                        sp.header / crate::options::unit().pt_per_unit(),
+                        sp.footer / crate::options::unit().pt_per_unit(),
+                    ),
                     start: sp.start,
                     suppress_endnotes: sp.no_endnote == Some(true),
                 }

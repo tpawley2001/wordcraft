@@ -156,6 +156,7 @@ mod styleref_case;
 mod styleref_errors;
 mod symbol_advance;
 mod symbol_field;
+mod symbol_field_codes;
 mod symbol_font_lines;
 mod symbol_missing_box;
 mod tab_past_margin;
@@ -163,6 +164,9 @@ mod tab_to_right_indent;
 mod table_contact;
 mod table_no_wrap;
 mod tall_footer_leading;
+// Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
+// once the file is formatted.
+#[rustfmt::skip]
 mod textbox;
 mod trailing_page_break;
 mod turned_box_edit;
@@ -216,6 +220,20 @@ fn vertical_table_page_break_skips_repeated_header() {
             }
             assert!(crossings >= 2, "headers {headers}, column {col}: exercise multiple page boundaries");
         }
+    }
+}
+
+#[test]
+fn section_mark_after_break() {
+    use wordcraft_doc::section::SectionProps;
+    for text in ["", "Section boundary"] {
+        let mut d = Document::from_text(&format!("Before\n\u{000C}\n{text}\nAfter"));
+        d.para_mut(StoryRef::Body, &Path::top(2)).unwrap().section = Some(Box::new(SectionProps::default()));
+        let l = lay(&d);
+        let empty = text.is_empty();
+        assert_eq!(l.pages.len(), if empty { 2 } else { 3 }, "section text: {text:?}");
+        assert_eq!(l.caret(&Pos::body(3, 0)).unwrap().page, if empty { 1 } else { 2 });
+        assert_eq!(l.caret(&Pos::body(2, 0)).unwrap().page, if empty { 0 } else { 1 });
     }
 }
 
@@ -958,6 +976,52 @@ fn hit_and_caret_agree() {
     assert!(c1.top > l.caret(&Pos::body(0, 0)).unwrap().top);
     let (up, _) = l.vertical(&Pos::body(1, 3), None, -1, 0).unwrap();
     assert_eq!(up.path, Path::top(0));
+}
+
+/// A long inline object that doesn't fit the room left on its line wraps whole to the next
+/// line, so the line above ends short. Its end is still a caret stop of its own, after the last
+/// character: a click there is that offset with the upstream affinity, drawn on the short line,
+/// not before the last character nor at the start of the next line (which skips it).
+#[test]
+fn the_end_of_a_line_shortened_by_a_wrapped_object_is_a_caret_stop() {
+    let text = "This is an inline formula,";
+    let at = text.len();
+    let mut d = Document::from_text(text);
+    let pic = InlineObject::Image {
+        media: "picture".into(),
+        w: 400.0,
+        h: 20.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        ole: None,
+        fx: Default::default(),
+    };
+    d.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().insert_object(at, pic, &Default::default()).unwrap();
+    let l = lay(&d);
+    let lines = crate::hit::page_lines(&l.pages[0], StoryRef::Body);
+    let first = &lines[0];
+    assert_eq!(first.para.lines[first.li].end, para::LineEnd::Wrap);
+    assert_eq!(first.para.lines[first.li].stop, at, "line 1 ends after the comma; the picture starts line 2");
+    assert!(lines.iter().any(|l| l.li == 1), "the picture has a line of its own");
+    // Line 1 ends well short of the right margin: the space the picture couldn't use.
+    let end_x = first.x + first.para.x_of(first.li, at).unwrap();
+    assert!(end_x < l.pages[0].body.right() - 100.0, "line 1 ends at {end_x}");
+    // A click after the comma, on that short line, is the wrap end upstream.
+    let y = (first.top + first.bottom) / 2.0;
+    let (pos, upstream) = l.hit_affinity(0, end_x + 1.0, y, StoryRef::Body).unwrap();
+    assert_eq!(pos, Pos::body(0, at));
+    assert!(upstream, "the click is line 1's end, not line 2's start");
+    // Drawn after the comma, on line 1; the same offset downstream is line 2's start.
+    let up = l.caret_on_affinity(&pos, 0, true).unwrap();
+    assert!((up.x - end_x).abs() < 0.5 && (up.top - first.top).abs() < 0.5, "upstream caret {up:?} vs line end {end_x}");
+    let down = l.caret_on_affinity(&pos, 0, false).unwrap();
+    assert!(down.top > up.top + 5.0 && down.x < up.x, "downstream caret {down:?} vs {up:?}");
+    // The offset is reachable at its exact place, and a click on the comma lands before it.
+    assert_eq!(first.para.off_at_x(first.li, end_x - first.x), at);
+    let before_x = first.x + first.para.x_of(first.li, at - 1).unwrap();
+    assert_eq!(l.hit(0, before_x + (end_x - before_x) * 0.25, y, StoryRef::Body), Some(Pos::body(0, at - 1)));
+    assert_eq!(l.hit(0, end_x + 1.0, y, StoryRef::Body), Some(pos));
 }
 
 /// #4282: a list's number or bullet is a place of its own on the page. A press on it finds the
@@ -4324,6 +4388,7 @@ fn hidden_drawings_are_neither_drawn_nor_take_room() {
         ch_h: 50.0,
         children: vec![member(true, 0.0), member(false, 50.0)],
         canvas: None,
+        picture_fill: false,
     };
     d.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
     let l = lay(&d);
@@ -4374,6 +4439,7 @@ fn a_grouped_text_box_is_text_to_a_click() {
             wordcraft_doc::para::GroupChild { x: 0.0, y: 40.0, obj: shape(wordcraft_doc::para::ShapeKind::TextBox, 200.0, 60.0, Some(id)) },
         ],
         canvas: None,
+        picture_fill: false,
     };
     d.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
     let l = lay(&d);
@@ -6733,6 +6799,93 @@ fn cell_margins_are_where_cell_text_starts() {
         let (boxed, text_x) = (boxed.unwrap(), text_x.unwrap());
         assert!((text_x - boxed.x - cell_margins(&d, &t, 0, c)[1]).abs() < 0.01, "cell {c}: text at {text_x}, cell at {}", boxed.x);
     }
+}
+
+#[test]
+fn row_margin_exceptions_layout() {
+    let mut doc = Document::new();
+    let mut table = Table::new(3, 2, 300.0);
+    table.props.fixed = true;
+    table.props.style = None;
+    table.props.cell_margins = Some([12.0, 10.0, 8.0, 10.0]);
+    for (ri, row) in table.rows.iter_mut().enumerate() {
+        if ri > 0 {
+            row.props.exceptions =
+                Some(Box::new(wordcraft_doc::props::TableProps { cell_margins: Some([3.0, 2.0, 1.0, 2.0]), ..Default::default() }));
+        }
+        for cell in &mut row.cells {
+            let mut para = Paragraph::with_text("Margin probe", Default::default());
+            para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(12.0));
+            para.props.space_before = Some(0.0);
+            para.props.space_after = Some(0.0);
+            cell.blocks = vec![wordcraft_doc::para_block(para)];
+            if ri == 2 {
+                cell.props.margins = Some([6.0, 5.0, 2.0, 2.0]);
+            }
+        }
+    }
+    assert_eq!(cell_margins(&doc, &table, 1, 0), [3.0, 2.0, 1.0, 2.0]);
+    assert_eq!(cell_margins(&doc, &table, 2, 0), [6.0, 5.0, 2.0, 2.0]);
+    doc.body = vec![Arc::new(Block::Table(table))];
+    let laid = lay(&doc);
+    let cells: Vec<_> = laid.pages[0]
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            Placed::Cell { cell: 0, rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect();
+    for (rect, expected) in cells.iter().zip([32.0, 16.0, 20.0]) {
+        assert!((rect.h - expected).abs() < 0.01, "{rect:?} expected height {expected}");
+    }
+    assert_eq!(cells.len(), 3);
+}
+
+#[test]
+fn row_margin_exceptions_measure() {
+    let doc = Document::new();
+    let mut table = Table::new(1, 1, 100.0);
+    table.props.style = None;
+    table.props.cell_margins = Some([0.0, 20.0, 0.0, 20.0]);
+    table.rows[0].props.exceptions =
+        Some(Box::new(wordcraft_doc::props::TableProps { cell_margins: Some([0.0, 2.0, 0.0, 3.0]), ..Default::default() }));
+    table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("Probe", Default::default()))];
+    let actual = measure_table_columns(&doc, &table);
+    table.rows[0].props.exceptions = None;
+    table.rows[0].cells[0].props.margins = Some([0.0, 2.0, 0.0, 3.0]);
+    assert_eq!(actual, measure_table_columns(&doc, &table));
+}
+
+#[test]
+fn row_margin_sides_inherit() {
+    let mut doc = Document::new();
+    let mut table = Table::new(1, 1, 300.0);
+    table.props.fixed = true;
+    table.props.style = None;
+    table.props.cell_margins = Some([12.0, 10.0, 8.0, 10.0]);
+    table.rows[0].props.exceptions =
+        Some(Box::new(wordcraft_doc::props::TableProps { partial_cell_margins: Some([Some(3.0), Some(0.0), None, None]), ..Default::default() }));
+    let cell = &mut table.rows[0].cells[0];
+    let mut para = Paragraph::with_text("Original inherited margin control", Default::default());
+    para.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Exactly(12.0));
+    para.props.space_before = Some(0.0);
+    para.props.space_after = Some(0.0);
+    cell.blocks = vec![wordcraft_doc::para_block(para)];
+    assert_eq!(cell_margins(&doc, &table, 0, 0), [3.0, 0.0, 8.0, 10.0]);
+    table.props.cell_margins = Some([12.0, 10.0, 9.0, 10.0]);
+    assert_eq!(cell_margins(&doc, &table, 0, 0), [3.0, 0.0, 9.0, 10.0]);
+    doc.body = vec![Arc::new(Block::Table(table))];
+    let laid = lay(&doc);
+    let height = laid.pages[0]
+        .items
+        .iter()
+        .find_map(|item| match item {
+            Placed::Cell { rect, .. } => Some(rect.h),
+            _ => None,
+        })
+        .unwrap();
+    assert!((height - 24.0).abs() < 0.01, "row height {height}");
 }
 
 /// Line count and, per line, how far the text (trailing spaces excluded) reaches.
@@ -9882,6 +10035,7 @@ fn rotated_group_turns_its_members_and_their_shadows() {
         ch_h: 40.0,
         children: vec![GroupChild { x: 0.0, y: 0.0, obj: member(false, 0.0) }, GroupChild { x: 60.0, y: 0.0, obj: member(true, 10.0) }],
         canvas: None,
+        picture_fill: false,
     };
     let mut d = Document::from_text("Text under the group.");
     d.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
@@ -10512,6 +10666,7 @@ fn rotated_canvas_draws_its_clipped_members_inside_the_turn() {
         ch_h: 100.0,
         children: vec![GroupChild { x: 20.0, y: 30.0, obj: member.clone() }],
         canvas: Some(CanvasStyle { fill: Some(Fill::solid(wordcraft_doc::props::Rgb(0xF0, 0xF4, 0xFF))), stroke: None, stroke_width: 0.0 }),
+        picture_fill: false,
     };
     // Turned draws: (turn, background rect, clip rect, member rect and its own turn).
     let turned = |draws: &[Draw]| -> (Vec<f32>, Vec<Rect>, Vec<(Rect, Vec<(Rect, f32)>)>) {
@@ -14033,6 +14188,7 @@ fn ink_member_of_a_group_draws_its_fallback_picture() {
         ch_h: 100.0,
         children: vec![GroupChild { x: 20.0, y: 30.0, obj: ink }],
         canvas: None,
+        picture_fill: false,
     };
     let mut d = Document::from_text("Text by the group.");
     d.insert_object(&Pos::body(0, 0), group, &Default::default()).unwrap();
@@ -14802,6 +14958,30 @@ fn border_break_keeps_preflight() {
             .collect();
         assert_eq!(pieces, vec![expected], "{text:?}: keep the paragraph whole");
     }
+}
+
+#[test]
+fn row_margins_keep_cell_floor() {
+    use wordcraft_doc::props::TableProps;
+
+    let doc = Document::new();
+    let mut table = Table::new(1, 1, 100.0);
+    table.props.style = None;
+    table.props.cell_margins = Some([0.0, 20.0, 0.0, 20.0]);
+    table.rows[0].cells[0].blocks.clear();
+    table.rows[0].props.exceptions = Some(Box::new(TableProps { cell_margins: Some([0.0; 4]), ..Default::default() }));
+    assert_eq!(measure_table_columns(&doc, &table), vec![(12.0, 12.0)]);
+    table.rows[0].props.exceptions = Some(Box::new(TableProps { partial_cell_margins: Some([None, Some(0.0), None, None]), ..Default::default() }));
+    assert_eq!(measure_table_columns(&doc, &table), vec![(32.0, 32.0)]);
+    table.rows[0].props.exceptions = None;
+    table.rows[0].cells[0].props.margins = Some([0.0; 4]);
+    assert_eq!(measure_table_columns(&doc, &table), vec![(12.0, 12.0)]);
+    table.rows[0].cells[0].props.margins = None;
+    assert_eq!(measure_table_columns(&doc, &table), vec![(52.0, 52.0)]);
+    table.rows[0].props.exceptions = Some(Box::new(TableProps { cell_margins: Some([0.0; 4]), ..Default::default() }));
+    table.grid.push(100.0);
+    let columns = measure_table_columns(&doc, &table);
+    assert_eq!(columns, vec![(12.0, 12.0), (52.0, 52.0)]);
 }
 
 enum SpanWidth {

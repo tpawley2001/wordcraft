@@ -454,8 +454,17 @@ impl Session {
         crate::cmd::outline::after_command(self, sel_before, self.rev != rev_before);
         // Extra selected objects last until something else is edited or selected; formatting
         // them, or aligning or distributing them, keeps them selected, as in Word.
-        if !matches!(id, "select.addObject" | "arrange.ungroup" | "arrange.align" | "arrange.distribute" | "shape.fill" | "shape.effects")
-            && (spec.mutates || self.sel != *sel_before)
+        if !matches!(
+            id,
+            "select.addObject"
+                | "arrange.ungroup"
+                | "arrange.align"
+                | "arrange.distribute"
+                | "shape.fill"
+                | "shape.effects"
+                | "shape.style"
+                | "shape.outline"
+        ) && (spec.mutates || self.sel != *sel_before)
         {
             self.also_selected.clear();
         }

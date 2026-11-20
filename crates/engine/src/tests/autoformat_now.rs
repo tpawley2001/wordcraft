@@ -139,6 +139,65 @@ fn own_tracked_insertion_is_rewritten_in_place() {
     assert_eq!(deleted(&s, 0), "", "the author's own insertion stays one insertion");
 }
 
+#[test]
+fn a_dash_only_partly_typed_by_the_author_is_tracked() {
+    // `a-b` was there; the author types a second hyphen before the first under Track Changes.
+    let mut s = Session::new(wordcraft_doc::Document::from_text("a-b"));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    s.sel = Selection::caret(Pos::new(StoryRef::Body, Path::top(0), 1));
+    run(&mut s, "text.insert", json!({"text": "-", "raw": true}));
+    assert_eq!(texts(&s), ["a--b"]);
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "format.autoFormatNow", json!({}));
+    assert_eq!(visible(&s), ["a\u{2014}b"]);
+    assert_eq!(deleted(&s, 0), "--", "the original hyphen stays as a tracked deletion");
+    run(&mut s, "review.rejectAll", json!({}));
+    assert_eq!(texts(&s), ["a-b"], "Reject All gives the original text back");
+    assert!(s.doc.revisions.is_empty());
+}
+
+#[test]
+fn a_dash_partly_typed_by_the_author_accepts_to_the_dash() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("a-b"));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    s.sel = Selection::caret(Pos::new(StoryRef::Body, Path::top(0), 1));
+    run(&mut s, "text.insert", json!({"text": "-", "raw": true}));
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "format.autoFormatNow", json!({}));
+    run(&mut s, "review.acceptAll", json!({}));
+    assert_eq!(texts(&s), ["a\u{2014}b"]);
+}
+
+#[test]
+fn a_label_only_partly_typed_by_the_author_is_tracked() {
+    // `. apples` was there; the author types `1` before it under Track Changes.
+    let mut s = Session::new(wordcraft_doc::Document::from_text(". apples"));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "text.insert", json!({"text": "1", "raw": true}));
+    assert_eq!(texts(&s), ["1. apples"]);
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "format.autoFormatNow", json!({}));
+    assert_eq!(visible(&s), ["apples"]);
+    assert_eq!(deleted(&s, 0), "1. ", "the original `. ` stays as a tracked deletion");
+    assert!(numbered(&s, 0).is_some());
+    run(&mut s, "review.rejectAll", json!({}));
+    assert_eq!(texts(&s), [". apples"], "Reject All gives the original text back");
+    assert!(numbered(&s, 0).is_none());
+    assert!(s.doc.revisions.is_empty());
+}
+
+#[test]
+fn a_label_wholly_typed_by_the_author_is_removed_in_place() {
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "text.insert", json!({"text": "1. apples", "raw": true}));
+    run(&mut s, "format.autoFormatNow", json!({}));
+    assert_eq!(texts(&s), ["apples"]);
+    assert_eq!(deleted(&s, 0), "", "the author's own label goes, not marked deleted");
+    assert!(numbered(&s, 0).is_some());
+}
+
 /// `"a" "b"` with `"b"` in a rich text control tagged `ctl`, locked with `lock`.
 fn quotes_with_control(lock: &str) -> Session {
     let mut s = Session::new(wordcraft_doc::Document::new());

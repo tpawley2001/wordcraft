@@ -1186,6 +1186,108 @@ fn find_replace() {
 }
 
 #[test]
+fn find_and_select_reach_the_body_from_a_note() {
+    // #3270: `references.footnote` leaves the caret in the note; a search for text that exists
+    // only in the body must still find it, the way Word's Find covers the main text. Replace
+    // keeps the caret's story (its scope is a separate, already-tracked matter).
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Main sentence. Catalogue here."}));
+    run(&mut s, "references.footnote", json!({"text": "Footnote text."}));
+    assert_ne!(s.sel.focus.story, StoryRef::Body, "the footnote leaves the caret in the note");
+
+    // `edit.find` finds the body text and moves the selection into the body.
+    let r = run(&mut s, "edit.find", json!({"text": "Main sentence"}));
+    assert!(r["count"].as_u64().unwrap() >= 1, "the body is searched from a note: {r}");
+    assert_eq!(s.sel.focus.story, StoryRef::Body, "the first body match becomes the selection");
+
+    // `select.text` finds it too, from the other note.
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 0}}));
+    run(&mut s, "references.footnote", json!({"text": "Second note."}));
+    let r = run(&mut s, "select.text", json!({"text": "Main sentence"}));
+    assert_eq!(s.sel.focus.story, StoryRef::Body, "select.text: {r}");
+
+    // An explicit `story` searches only that story.
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 0}}));
+    run(&mut s, "references.footnote", json!({"text": "Third note."}));
+    run(&mut s, "select.text", json!({"text": "Main sentence", "story": "body"}));
+    assert_eq!(s.sel.focus.story, StoryRef::Body);
+    assert!(s.run("select.text", &json!({"text": "Third note.", "story": "body"})).is_err(), "an explicit story searches only that story");
+
+    // Replace All from a note covers the main text too, as in Word (#3300;
+    // `tests::replace_all_stories::replace_all_replaces_in_every_story`).
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 0}}));
+    run(&mut s, "references.footnote", json!({"text": "Fourth note."}));
+    let r = run(&mut s, "edit.replaceAll", json!({"text": "Main sentence", "with": "Replaced"}));
+    assert_eq!(r["replaced"], 1, "Replace All covers the body from a note: {r}");
+    assert!(s.doc.plain_text(StoryRef::Body).contains("Replaced"));
+}
+
+#[test]
+fn find_next_keeps_the_scope_of_the_last_search() {
+    // #3270: Find Next/Previous keep the scope of the last `edit.find` - an explicit `story`
+    // stays in that story, a reach search from the note also covers the body - while Replace
+    // keeps stepping inside its own story however wide Find's scope was (#3300).
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "Main needle."}));
+    run(&mut s, "references.footnote", json!({"text": "Note needle."}));
+
+    // An explicit `story` search keeps Find Next in that story, wherever the caret moved.
+    run(&mut s, "edit.find", json!({"text": "needle", "story": {"part": 1}}));
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 0}}));
+    run(&mut s, "edit.findNext", json!({}));
+    assert_eq!(s.sel.focus.story, StoryRef::Part(1), "Find Next stays in the story of the last search");
+
+    // A reach search from the note counts the body and the note together, in document order.
+    run(&mut s, "caret.set", json!({"pos": {"story": {"part": 1}, "path": [0], "off": 5}}));
+    let r = run(&mut s, "edit.find", json!({"text": "needle"}));
+    assert_eq!(r["count"], 2, "from the note the body is searched too: {r}");
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [0], "off": 12}}));
+    let r = run(&mut s, "edit.findNext", json!({}));
+    assert_eq!(r["count"], 2, "the stored scope covers the note too: {r}");
+    assert_eq!(s.sel.focus.story, StoryRef::Part(1), "the next scope match wraps into the note");
+
+    // Occurrence numbers count in document order, the way Find reports matches: behind the
+    // caret the body's own match comes first, the note's own second, wherever the caret sat.
+    run(&mut s, "select.text", json!({"text": "needle"}));
+    assert_eq!(s.sel.focus.story, StoryRef::Body, "occurrence 1 is the body match in document order");
+    run(&mut s, "caret.set", json!({"pos": {"story": {"part": 1}, "path": [0], "off": 5}}));
+    run(&mut s, "select.text", json!({"text": "needle", "occurrence": 2}));
+    assert_eq!(s.sel.focus.story, StoryRef::Part(1), "occurrence 2 is the note's own match");
+
+    // Replace replaces in its own story and only steps there, so pressing it past the note's
+    // last match cannot drift into the body just because Find last searched a wider scope.
+    run(&mut s, "select.text", json!({"text": "needle", "story": {"part": 1}}));
+    for _ in 0..4 {
+        let r = run(&mut s, "edit.replace", json!({"text": "needle", "with": "FOUND"}));
+        assert_eq!(s.sel.focus.story, StoryRef::Part(1), "Replace steps within its own story: {r}");
+    }
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "Main needle.", "the body is untouched by Replace");
+
+    // From a header nothing reaches the body: a header, footer, comment or text box is
+    // searched alone, only the explicit `story` value widens to it.
+    let hdr = s.doc.add_part(
+        wordcraft_doc::PartKind::Header,
+        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Header needle.", Default::default()))],
+    );
+    run(&mut s, "caret.set", json!({"pos": {"story": {"part": hdr}, "path": [0], "off": 0}}));
+    let r = run(&mut s, "edit.find", json!({"text": "Main needle"}));
+    assert_eq!(r["count"], 0, "no body reach from a header: {r}");
+    run(&mut s, "caret.set", json!({"pos": {"story": {"part": 1}, "path": [0], "off": 5}}));
+    let r = run(&mut s, "edit.find", json!({"text": "Main needle"}));
+    assert_eq!(r["count"], 1, "from the footnote the body is still reached: {r}");
+
+    // Advanced Find owns the scope of its own query: after it rewrites the results with a
+    // selection-scoped search, Find Next follows it, not the stale body-only one.
+    run(&mut s, "edit.find", json!({"text": "Main", "story": "body"}));
+    run(&mut s, "select.text", json!({"text": "FOUND", "story": {"part": 1}}));
+    let r = run(&mut s, "edit.advancedFind", json!({"text": "FOUND", "in": "selection"}));
+    assert_eq!(r["count"], 1, "advanced find: {r}");
+    let r = run(&mut s, "edit.findNext", json!({}));
+    assert_eq!(r["count"], 1, "Find Next follows Advanced Find's scope: {r}");
+    assert_eq!(s.sel.focus.story, StoryRef::Part(1));
+}
+
+#[test]
 fn find_replace_special_codes() {
     // ^p finds paragraph marks across paragraphs; Replace All with ^p splits paragraphs and is one undo step.
     // Word also finds the last paragraph mark (measured in Microsoft 365 Word), so three paragraphs give three.
@@ -4524,6 +4626,61 @@ fn replace_all_is_tracked() {
     assert_eq!(text(&s), original);
 }
 
+/// Replace Document Text (agents) with Track Changes on records the old text as deleted and the
+/// new text as inserted, as Replace All does (#88): Reject All brings the old text back, Accept
+/// All keeps the new. Undo takes it back in one step. Off, it replaces the text untracked.
+#[test]
+fn set_text_is_tracked() {
+    let mut s = s();
+    let original = "The harbour opens at dawn.\n港口在清晨开放。";
+    let new = "The harbour opens at noon.\n港口在中午开放。\nBoats leave at six.";
+    run(&mut s, "document.setText", json!({"text": original}));
+    assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty(), "untracked when off");
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "document.setText", json!({"text": new}));
+    let ch = run(&mut s, "review.changes", json!({}));
+    assert!(!ch.as_array().unwrap().is_empty(), "set text must leave tracked revisions");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(text(&s), original, "undone in one step");
+    assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty());
+    run(&mut s, "document.setText", json!({"text": new}));
+    run(&mut s, "review.rejectAll", json!({}));
+    assert_eq!(text(&s), original);
+    // Accept All from a one-paragraph text. Over several paragraphs it also joins the inserted
+    // ones, a separate bug that any tracked paste over several paragraphs shows.
+    run(&mut s, "review.trackChanges", json!({"value": false}));
+    run(&mut s, "document.setText", json!({"text": "The harbour opens at dawn. 港口在清晨开放。"}));
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "document.setText", json!({"text": new}));
+    run(&mut s, "review.acceptAll", json!({}));
+    assert_eq!(text(&s), new);
+    assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty());
+}
+
+/// With Track Changes on, Replace Document Text refuses a body with a table, changing nothing:
+/// a tracked deletion leaves the table in place (there is no tracked table removal), so the new
+/// text would land in its first cell, or after it, and the table would survive Accept All.
+/// Off, the table goes with the rest of the body.
+#[test]
+fn tracked_set_text_refuses_a_body_with_a_table() {
+    for first in [false, true] {
+        let mut s = s();
+        run(&mut s, "document.setText", json!({"text": "Intro line."}));
+        run(&mut s, if first { "caret.docStart" } else { "caret.docEnd" }, json!({}));
+        run(&mut s, "insert.table", json!({"rows": 1, "cols": 2}));
+        run(&mut s, "text.insert", json!({"text": "cell"}));
+        let before = text(&s);
+        run(&mut s, "review.trackChanges", json!({"value": true}));
+        let r = s.run("document.setText", &json!({"text": "New text."}));
+        assert!(r.is_err(), "table first {first}: refused, got {r:?}");
+        assert_eq!(text(&s), before, "table first {first}: nothing changed");
+        assert!(run(&mut s, "review.changes", json!({})).as_array().unwrap().is_empty());
+        run(&mut s, "review.trackChanges", json!({"value": false}));
+        run(&mut s, "document.setText", json!({"text": "New text."}));
+        assert_eq!(text(&s), "New text.", "table first {first}: untracked replaces the table too");
+    }
+}
+
 #[test]
 fn comments() {
     let mut s = s();
@@ -5733,6 +5890,71 @@ fn caret_navigation() {
     assert_eq!(s.sel.focus, Pos::body(1, 11));
     run(&mut s, "caret.left", json!({}));
     assert_eq!(s.sel.focus.off, 10);
+}
+
+/// A long inline object that wraps whole to the next line leaves the line above short. Its end
+/// is a caret stop of its own: Right from the last character shows the caret after it, on that
+/// line (not before the character, and not at the start of the next line, which skipped it);
+/// Left from the next line's start comes back to it, Home/End work on that line, and a click
+/// there carries the same affinity.
+#[test]
+fn the_end_of_a_line_shortened_by_a_wrapped_object_is_a_caret_stop() {
+    let mut s = s();
+    let text = "This is an inline formula,";
+    let at = text.len();
+    run(&mut s, "text.insert", json!({"text": text}));
+    let pic = wordcraft_doc::para::InlineObject::Image {
+        media: "picture".into(),
+        w: 400.0,
+        h: 20.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        ole: None,
+        fx: Default::default(),
+    };
+    s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().insert_object(at, pic, &Default::default()).unwrap();
+    s.touch();
+    // Before the last character, on line 1.
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, at - 1)}));
+    let before = run(&mut s, "document.layout", json!({}));
+    assert_eq!(before["pages"][0]["lines"], 2, "the picture wraps to a line of its own");
+    let line1 = before["caret"]["y"].as_f64().unwrap();
+    // Right: the same offset, drawn after the last character at the end of line 1.
+    run(&mut s, "caret.right", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
+    let end = run(&mut s, "document.layout", json!({}));
+    assert_eq!(end["caret"]["upstream"], json!(true));
+    assert_eq!(end["caret"]["y"].as_f64(), Some(line1));
+    assert!(end["caret"]["x"].as_f64() > before["caret"]["x"].as_f64());
+    // Right again: the same offset at the start of line 2.
+    run(&mut s, "caret.right", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(!s.caret_upstream);
+    let down = run(&mut s, "document.layout", json!({}));
+    assert_eq!(down["caret"]["upstream"], json!(false));
+    assert!(down["caret"]["y"].as_f64() > Some(line1 + 5.0));
+    // Left comes back to the end of line 1, then before its last character.
+    run(&mut s, "caret.left", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
+    run(&mut s, "caret.left", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at - 1));
+    assert!(!s.caret_upstream);
+    // End goes after the last character; Home from there goes to the start of that line.
+    run(&mut s, "caret.end", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
+    run(&mut s, "caret.home", json!({}));
+    assert_eq!(s.sel.focus, Pos::body(0, 0));
+    assert!(!s.caret_upstream);
+    // A click where the end-of-line caret is drawn lands after the character (the UI's path).
+    let x = end["caret"]["x"].as_f64().unwrap() + 1.0;
+    let y = end["caret"]["y"].as_f64().unwrap() + end["caret"]["h"].as_f64().unwrap() / 2.0;
+    run(&mut s, "caret.set", json!({"page": 0, "x": x, "y": y}));
+    assert_eq!(s.sel.focus, Pos::body(0, at));
+    assert!(s.caret_upstream);
 }
 
 #[test]

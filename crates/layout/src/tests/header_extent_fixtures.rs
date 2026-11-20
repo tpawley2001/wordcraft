@@ -146,7 +146,16 @@ pub(super) fn header_text_box_and_canvas_doc() -> Document {
         extra: Default::default(),
     };
     let (w, h) = (emu(508_635.0), emu(494_665.0));
-    let canvas = InlineObject::Group { w, h, float: Float::default(), ch_w: w, ch_h: h, children: Vec::new(), canvas: Some(CanvasStyle::default()) };
+    let canvas = InlineObject::Group {
+        w,
+        h,
+        float: Float::default(),
+        ch_w: w,
+        ch_h: h,
+        children: Vec::new(),
+        canvas: Some(CanvasStyle::default()),
+        picture_fill: false,
+    };
     let at = |off| Pos { story: StoryRef::Part(id), path: Path::top(0), off };
     let _ = d.insert_object(&at(0), text_box, &CharProps::default());
     let off = d.para(StoryRef::Part(id), &Path::top(0)).map_or(0, |p| p.len());

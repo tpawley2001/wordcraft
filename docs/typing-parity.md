@@ -1,7 +1,8 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.)
-> **Last updated:** 2026-11-16 · **Change:** trivial (a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287; earlier: P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
+
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287; earlier: P0638: Ctrl+Enter (Cmd+Enter on macOS) at paragraph end adds an empty paragraph after the page break and moves the caret there; ribbon Page Break uses the same command behavior. Mid-paragraph and table-cell insertion stay unchanged. Readiness estimates unchanged)
 
@@ -10,7 +11,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-14 · **Change:** trivial (in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-16 · **Change:** trivial (AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -160,6 +161,7 @@ formatting of the text before the cursor. Not yet compared side by side in Word.
 | Keys | Word's result | Test |
 |---|---|---|
 | Enter (tracking on) | the new paragraph mark is a tracked insertion; Reject All joins the paragraphs again, Accept All keeps them | `tracked_enter_and_backspace_track_the_paragraph_mark`, `tests::reject_all_removes_a_tracked_paragraph_break` |
+| Replace Document Text (`document.setText`, agents; tracking on) | the old text is a tracked deletion and the new text a tracked insertion, as Replace All makes (#88); Reject All restores the old text; one Undo step. Accept All keeps the new text when the old text was one paragraph; over several paragraphs it also joins the inserted ones (#4530). A body with a table is refused, unchanged: a tracked deletion can't remove a table. Off, the whole body is replaced untracked | `tests::set_text_is_tracked`, `tests::tracked_set_text_refuses_a_body_with_a_table` |
 | Paste of several paragraphs (tracking on) | every paragraph mark the paste adds is a tracked insertion; Reject All restores the one paragraph, Accept All keeps the pasted ones | `reject_all_takes_out_the_paragraph_breaks_a_tracked_paste_inserted` |
 | Backspace at a paragraph start / Delete at a paragraph end (tracking on) | the paragraph mark is marked deleted (still shown); the caret moves before it (Backspace) or past it (Delete). Accept joins the paragraphs, Reject keeps them. A mark you inserted yourself is just removed | `tracked_enter_and_backspace_track_the_paragraph_mark`, `tests::tracked_backspace_and_delete_mark_a_paragraph_break_deleted` |
 | Delete a range from the end of one paragraph into a later one (tracking on) | the paragraph marks and text in the range are tracked deletions. Accept All removes exactly those, so the paragraph after the range stays a paragraph of its own; Reject All restores everything. Typing into an empty paragraph and rejecting leaves that paragraph | `tests::accept_all_after_a_tracked_delete_from_a_paragraph_end_keeps_the_next_paragraph`, `tests::reject_all_after_typing_into_an_empty_paragraph_keeps_the_paragraph` |
@@ -420,8 +422,12 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
   content of controls locked against editing stay as they are. With Track Changes on (or under
   Tracked changes protection) the old characters stay as a tracked deletion before the new ones,
   and a list label's removal and numbering are tracked, so Reject All gives back the original;
-  this author's own tracked insertion is rewritten in place. One undo step
-  (`tests::autoformat_now`). Not yet compared with Word.
+  text that is wholly this author's own tracked insertion is rewritten in place, and a dash or
+  label only partly typed by them is tracked like any other. One undo step
+  (`tests::autoformat_now`). Under Read only or Comments protection with an editable exception,
+  a collapsed caret still means the whole body, so the command is refused when it would change
+  text outside the exception: select the exception's text first. Formatting restrictions refuse
+  it outright, as it applies numbering. Not yet compared with Word.
 
 ¹ From Word's documented AutoFormat and AutoCorrect options; not yet keystroke-compared with
 Word.
@@ -559,6 +565,10 @@ address are checked (`address_after_a_wide_space_is_an_internet_token`, in craft
   and the caret and the candidate window sit at the input method's cursor inside it: the end of
   the range it reports, or the end of the marked text when it reports none. The range is clamped
   to the text (`canvas::tests::the_caret_follows_the_input_method_cursor_in_the_composition`).
+  When the composition is committed the caret is at once after the committed text: it doesn't
+  glide there from its place in the marked text, which is drawn over the page and is often much
+  wider than what it turns into (`zhongguo` for 中国), so the glide went back over the new text
+  (`caret_glide::tests::an_input_method_commit_does_not_glide_from_the_composition`).
 - A composition belongs to the text it was started on. When a command replaces the body under
   the same document id — Replace Document Text, a version restore, Compare, Undo/Redo — or opens
   a new document, the body's replacement epoch advances, the platform clears the composition, and
@@ -707,7 +717,9 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
+| 2026-11-16 | trivial | P0689: Track Changes: Replace Document Text (`document.setText`) records the old text as deleted and the new as inserted when tracking is on; before, it replaced the text with no revisions, so Reject All couldn't restore it. With tracking on, a body with a table is refused (#4531, from storytold/wordcraft#4532). |
 | 2026-11-16 | trivial | P0661: Up/Down leave a selection from its start or end, and Tab / Shift+Tab select the content of the cell they move to, as in Word (#1771). |
 | 2026-11-16 | trivial | P0656: Correct TWo INitial CApitals keeps unknown corrected words such as DMs as typed; spelling-language and active replacement lookups allow THe, TWo and replacement typos (#4248, #4829). |
 | 2026-11-15 | trivial | P0631: Shift+End selects an interior paragraph mark; typing and partial-paragraph deletion preserve it. Home/End collapse selections by line. Existing smart spacing and IME effects retained; readiness estimates unchanged. |
@@ -718,6 +730,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
 | 2026-11-06 | trivial | AutoFormat Now (Ctrl+Alt+K): quotes, dashes and typed list labels in existing text, one undo step |
 | 2026-11-08 | trivial | AutoFormat Now: tracked under Track Changes and Tracked changes protection (Reject All restores, own insertions rewritten in place), skips locked content controls, keeps labels inside field results and labels with a deleted character, linear in the body size |
+| 2026-11-16 | trivial | AutoFormat Now: a dash or list label only partly typed by the author under Track Changes is tracked, not rewritten in place, so Reject All restores the original; the doc says how protection exceptions and formatting restrictions treat the command |
 | 2026-11-07 | trivial | P0087: Word's accent-composition shortcuts and direct inverted question/exclamation marks on Windows/Linux; composed characters use ordinary typing, formatting and undo, and AutoCorrect leaves the first letter of a word containing one as typed |
 | 2026-10-30 | trivial | Equations: `\int` + Space waits for its limits; `_x^y` then Space builds them, Space alone builds the operator without, typing goes into its operand, and Enter or an arrow key builds it without going into the operand (#4917). Review: any character that can't continue `\name` corrects it (`\int_0^1`, `\alpha+`), and `∫∫` takes the operand into the inner operator; the Word rows are now observed in Word for Windows on #4938, Enter, arrows and `∫∫` are not |
 | 2026-11-06 | trivial | Track Changes: resolving away an empty paragraph with a section break removes it whole; the next paragraph keeps its style (#5667) |

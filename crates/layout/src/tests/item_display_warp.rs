@@ -154,7 +154,7 @@ fn path_points(path: &kurbo::BezPath) -> Vec<Vec<kurbo::Point>> {
 }
 
 /// Every `Draw::Art` of `a` and `b`, in order: same count, colour, alpha and path points (0.01 pt).
-fn same_art(a: &[Draw], b: &[Draw]) -> Result<(), String> {
+pub(super) fn same_art(a: &[Draw], b: &[Draw]) -> Result<(), String> {
     let arts = |d: &[Draw]| -> Vec<(Vec<Vec<kurbo::Point>>, wordcraft_doc::Rgb, f32)> {
         d.iter()
             .filter_map(|dr| match dr {
@@ -289,4 +289,40 @@ fn a_hidden_warped_box_draws_nothing() {
     assert!(!draws.iter().any(|dr| matches!(dr, Draw::Art { .. })), "no art for a hidden box");
     assert_eq!(visible_box_glyphs(&draws, "Your Text Here"), 0, "no flat text either");
     same_art(&draws, &whole).unwrap();
+}
+
+/// A turned WordArt box: item by item its bent text is turned with the box about the frame's
+/// centre (as Word turns a text box's text, see `text_frames`). The page display draws the same
+/// bent letters, but not turned.
+#[test]
+fn a_turned_warped_box_turns_its_bent_text_with_it() {
+    let (mut d, id) = wordart("textArchUp", &["Your Text Here"]);
+    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    for o in &mut p.objects {
+        if let InlineObject::Shape { story: Some(s), float, .. } = o
+            && *s == id
+        {
+            *float = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, x: 20.0, y: 20.0, rot: 30.0, ..Default::default() };
+        }
+    }
+    let l = lay(&d);
+    let page = &l.pages[0];
+    let frame = page
+        .items
+        .iter()
+        .find_map(|it| match it {
+            Placed::Object { rect, text_box: Some(t), .. } if *t == id => Some(*rect),
+            _ => None,
+        })
+        .expect("the box's frame");
+    let whole = page_display(&d, page, &Default::default());
+    let draws = one_by_one(&d, page);
+    assert!(!draws.iter().any(|dr| matches!(dr, Draw::Art { .. })), "no unturned art item by item");
+    let turned: Vec<&Draw> =
+        draws.iter().filter(|dr| matches!(dr, Draw::Rotated { items, .. } if items.iter().any(|i| matches!(i, Draw::Art { .. })))).collect();
+    let [Draw::Rotated { cx, cy, spin, items }] = turned[..] else { panic!("the bent text is drawn turned once: {}", turned.len()) };
+    assert!((spin.deg - 30.0).abs() < 1e-3, "turned with its box: {spin:?}");
+    assert!((cx - (frame.x + frame.w / 2.0)).abs() < 0.01 && (cy - (frame.y + frame.h / 2.0)).abs() < 0.01, "about the frame's centre");
+    same_art(items, &whole).unwrap();
+    assert_eq!(visible_box_glyphs(items, "Your Text Here"), 0, "the bent text isn't also drawn flat");
 }

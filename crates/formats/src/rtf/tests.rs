@@ -1,5 +1,44 @@
 use super::*;
 
+#[test]
+fn binary_unicode_fallback_keeps_following_text() {
+    for rtf in [
+        br"{\rtf1 Before \u915\bin3 abcTail.\par}".as_slice(),
+        br"{\rtf1 Before \u915\bin3 }{\Tail.\par}",
+        br"{\rtf1\uc2 Before \u915\bin3 abc?Tail.\par}",
+        br"{\rtf1 Before \u915\bin0 Tail.\par}",
+    ] {
+        assert_eq!(texts(&parse(rtf).unwrap()), ["Normal:Before ΓTail."], "{rtf:?}");
+    }
+}
+
+#[test]
+fn binary_unicode_fallback_keeps_destination_suffixes() {
+    let rtf = br#"{\rtf1{\info{\title A\u233\bin1 ?Z}}{\*\bkmkstart mark\u915\bin1 ?Z}{\field{\*\fldinst{HYPERLINK "https://example.test/caf\u233\bin1 ?Z"}}{\fldrslt{Link}}}\par}"#;
+    let d = import(rtf).unwrap();
+    assert_eq!(d.core.title, "AéZ");
+    assert_eq!(d.bookmarks().iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(), ["markΓZ"]);
+    let f = parse(rtf).unwrap();
+    let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(_, fmt) if fmt.link.as_deref() == Some("https://example.test/caféZ"))));
+}
+
+#[test]
+fn binary_unicode_fallback_preserves_other_binary_processing() {
+    for rtf in [
+        br"{\rtf1\uc2 Before \u915\bin3 abc\bin2 deTail.\par}".as_slice(),
+        br"{\rtf1 Before \bin3 }{\\u915?Tail.\par}",
+        br"{\rtf1\uc0 Before \u915\bin3 abcTail.\par}",
+        br"{\rtf1 Before {\u915\bin3 abc}Tail.\par}",
+    ] {
+        assert_eq!(texts(&parse(rtf).unwrap()), ["Normal:Before ΓTail."], "{rtf:?}");
+    }
+    assert_eq!(texts(&parse(br"{\rtf1 Before \u915\bin999 abc").unwrap()), ["Normal:Before Γ"]);
+    let f = parse(br"{\rtf1{\fonttbl{\f0\fnil Caf\u233\bin1 ? Sans;}}\f0 Text.\par}").unwrap();
+    let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(_, fmt) if fmt.font.as_deref() == Some("Café Sans"))));
+}
+
 fn texts(f: &Flow) -> Vec<String> {
     f.blocks
         .iter()
@@ -1948,4 +1987,52 @@ fn panose_and_charset_mark_symbol_class_fonts() {
     // The next entry starts afresh: f2 has no PANOSE of its own.
     let rtf = br"{\rtf1\ansi{\fonttbl{\f1\fcharset2{\*\panose 05010101010101010101}Zzyx One;}{\f2\fcharset2 Zzyx Two;}}x\par}";
     assert_eq!(import(rtf).unwrap().settings.symbol_class_fonts, ["zzyx one"]);
+}
+
+#[test]
+fn long_numeric_parameters_dont_leak_digits_into_text() {
+    // A parameter of 11+ digits used to split into a 10-digit value and
+    // leftover digits imported as literal text (e.g. `99` from \li999999999999).
+    for (rtf, expect) in [
+        (r"{\rtf1\ansi\li999999999999 x}", "x"),
+        (r"{\rtf1\ansi\sb9999999999999999 y}", "y"),
+        (r"{\rtf1\ansi\li-999999999999 z}", "z"),
+        (r"{\rtf1\ansi\li2147483647 w}", "w"),
+        (r"{\rtf1\ansi\li9999999999 v}", "v"),
+    ] {
+        let f = parse(rtf.as_bytes()).unwrap();
+        let all = texts(&f).join("|");
+        assert!(all.contains(expect), "{all}");
+        assert!(!all.contains('9'), "{all}");
+    }
+}
+
+#[test]
+fn bin_counts_of_any_length_consume_the_data() {
+    // A zero-padded binary count (12 digits) used to parse the first 10
+    // digits as 0, so the tail digits and the payload were imported as text.
+    let f = parse(br"{\rtf1\ansi\bin000000000001 X\par Y}").unwrap();
+    let all = texts(&f).join("|");
+    assert!(all.contains("Y"), "{all}");
+    assert!(!all.contains('0') && !all.contains('1') && !all.contains('X'), "{all}");
+}
+
+#[test]
+fn bin_count_padded_past_fifteen_digits() {
+    // With 16 digits the first 15 can all be zeros; parsing only the first
+    // 15 turned the count into 0 and the payload byte leaked as text.
+    let f = parse(br"{\rtf1\ansi\bin0000000000000001 X\par Y}").unwrap();
+    let all = texts(&f).join("|");
+    assert!(all.contains("Y"), "{all}");
+    assert!(!all.contains('X'), "the payload byte leaked as text: {all}");
+}
+
+/// Microsoft 365 Word, measured 2026-11-16: a huge parameter on a toggle still turns it on,
+/// and the digits never reach the text.
+#[test]
+fn long_toggle_parameter_turns_bold_on_like_word() {
+    let f = parse(br"{\rtf1\ansi\b1234567890123 w}").unwrap();
+    let FBlock::Para(p) = &f.blocks[0] else { panic!("{:?}", f.blocks) };
+    assert_eq!(p.text(), "w");
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
