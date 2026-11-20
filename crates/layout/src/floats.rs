@@ -140,8 +140,8 @@ pub(crate) fn align_in((start, extent): (f32, f32), offset: f32, size: f32, alig
 pub(crate) type WrapArea = (Rect, bool, Option<Arc<contour::Contour>>, WrapText, bool);
 
 /// Wrap areas a page starts with (#2048): by page index, the floating objects (block, object
-/// index) placed above the top of their anchor paragraph, with text before it on the page, and
-/// their areas. Layout places a float only when it reaches its anchor, so the text above that
+/// index; a table uses `usize::MAX`) placed above their anchor, with text before it on the page,
+/// and their areas. Layout places a float only when it reaches its anchor, so the text above that
 /// was laid out without it: the pass is done again with these known from the page's start.
 #[derive(Clone, Default)]
 pub(crate) struct EarlyFloats {
@@ -1141,6 +1141,7 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
 /// around end at `t`; the column's start there (one reaching above `t` with an outline keeps its
 /// whole outline, so it may change a line before, and the paragraph is then not broken again).
 /// Areas well clear of the column (outside `-width..2 * width`, room for negative indents) can't
+<<<<<<< ours
 /// touch its lines and are left out. With `start`, the areas the paragraph started with, above
 /// `t`, are kept in the paragraph's first column and its own x: the wrap relay lays the lines
 /// before the resume out for the same column they are in again, while a width relay lays them out
@@ -1163,6 +1164,20 @@ pub(crate) fn continued_exclusions(
         return here.collect();
     }
     let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
+=======
+/// touch its lines and are left out.
+pub(crate) fn continued_exclusions(rel: &[para::Exclusion], excl: &[WrapArea], x0: f32, y: f32, t: f32, width: f32) -> Vec<para::Exclusion> {
+    let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
+    let here = rel_exclusions(excl, x0, y - t).into_iter().filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width).map(|e| {
+        if e.top <= t && e.contour.is_none() {
+            // The line ending at `t` was placed on the previous page. A table's inclusive
+            // top-contact rule must not move that line while reflowing this page's tail.
+            para::Exclusion { top: t + if e.table { 0.02 } else { 0.0 }, ..e }
+        } else {
+            e
+        }
+    });
+>>>>>>> theirs
     before.chain(here).collect()
 }
 
