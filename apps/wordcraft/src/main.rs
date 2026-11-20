@@ -23,13 +23,10 @@ mod graphics;
 #[cfg(any(target_os = "linux", test))]
 mod linux_gpu;
 mod logging;
-<<<<<<< ours
 #[cfg(all(unix, not(target_os = "macos")))]
 mod portal_save;
 mod prefs_merge;
-=======
 mod prefs_saver;
->>>>>>> theirs
 mod print;
 mod region;
 #[cfg(target_os = "macos")]
@@ -64,8 +61,7 @@ impl eframe::App for App {
     /// on unsaved changes and active printing.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         #[cfg(target_os = "macos")]
-<<<<<<< ours
-        apple_events::poll(&self.5, &mut self.0, ctx);
+        apple_events::poll(&self.6, &mut self.0, ctx);
         // The monitors, so a dialog of a window partly off screen opens on the part that is on
         // screen (#4842). In the window's pixels, like the window positions egui reports in
         // points: macOS scales each monitor by its own factor, so it is brought to the window's.
@@ -78,9 +74,6 @@ impl eframe::App for App {
             });
             wordcraft_ui_egui::window_geometry::set_monitors(ctx, monitors.collect());
         }
-=======
-        apple_events::poll(&self.6, &mut self.0, ctx);
->>>>>>> theirs
         self.0.logic(ctx);
         // A changed setting is saved now, not only on a clean exit (#5740).
         if let Some(saver) = &mut self.5 {
@@ -392,11 +385,7 @@ fn try_save_prefs(app: &WordApp) -> Result<bool, String> {
     if !prefs_enabled() {
         return Ok(false);
     }
-<<<<<<< ours
     let Some(p) = prefs_path() else { return Ok(false) };
-    if let Some(dir) = p.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    }
     let ours = serde_json::to_value(app.prefs()).map_err(|e| format!("cannot serialize: {e}"))?;
     let mut base = LOADED_PREFS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     save_merged(&p, &mut base, ours)?;
@@ -408,6 +397,9 @@ fn try_save_prefs(app: &WordApp) -> Result<bool, String> {
 /// before this save and by another process after it then takes the other's value at the next save.
 /// Holds `lock_prefs` from the read to the rename.
 fn save_merged(path: &std::path::Path, base: &mut Option<serde_json::Value>, ours: serde_json::Value) -> Result<(), String> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    }
     let _lock = lock_prefs(path);
     let merged = merged_prefs(path, base.as_ref(), ours.clone());
     let bytes = serde_json::to_vec_pretty(&merged).map_err(|e| format!("cannot serialize: {e}"))?;
@@ -467,11 +459,6 @@ fn lock_prefs(path: &std::path::Path) -> Option<std::fs::File> {
                 return None;
             }
         }
-=======
-    let Some(p) = prefs_path() else { return };
-    match serde_json::to_vec_pretty(&app.prefs()).map_err(|e| format!("cannot serialize: {e}")).and_then(|bytes| store_prefs(&p, &bytes)) {
-        Ok(()) => {}
-        Err(e) => log::warn!("preferences: {e}"),
     }
 }
 
@@ -492,14 +479,20 @@ impl prefs_saver::Store for AppPrefs<'_> {
         let path = self.path.as_deref().ok_or("no settings folder")?;
         store_prefs(path, bytes)
     }
+    /// Saved as every other save of the preferences is (`save_merged`): merged setting by setting
+    /// with what other processes saved since this one last loaded or saved them, under the lock.
+    fn save(&mut self, _base: &serde_json::Value, current: &serde_json::Value) -> Result<(), String> {
+        let path = self.path.as_deref().ok_or("no settings folder")?;
+        let mut base = LOADED_PREFS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        save_merged(path, &mut base, current.clone())
+    }
 }
 
 /// `ui.json` at `path` as this WordCraft reads it and would write it back: settings it only reads
 /// to migrate them (the old dark-mode switch) or doesn't know (a newer version's) are left out,
 /// so a save never brings them back.
 fn read_prefs_as_saved(path: &std::path::Path) -> Option<serde_json::Value> {
-    let ui = UiState::from_json(&std::fs::read(path).ok()?)?;
-    serde_json::to_value(ui).ok()
+    prefs_merge::as_read(&std::fs::read(path).ok()?)
 }
 
 /// One frame's part in saving the preferences as they change (#5740): the check, when due, and
@@ -518,7 +511,6 @@ fn save_changed_prefs(saver: &mut prefs_saver::PrefsSaver, store: &mut impl pref
 fn store_prefs(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
->>>>>>> theirs
     }
     write_prefs(path, bytes).map_err(|e| format!("cannot save {}: {e}", path.display()))
 }
@@ -1024,11 +1016,14 @@ mod launch_arg_tests {
 
 #[cfg(test)]
 mod prefs_tests {
-<<<<<<< ours
+    use prefs_saver::Store;
     use serde_json::{Value, json};
-    use wordcraft_ui_egui::{UiState, theme::Appearance};
+    use wordcraft_ui_egui::theme::Appearance;
 
-    use super::{load_prefs_from, lock_prefs, prefs_merge, save_merged, write_prefs};
+    use super::{
+        AppPrefs, Services, Session, UiState, WordApp, load_prefs_from, lock_prefs, prefs_merge, prefs_saver, read_prefs_as_saved,
+        save_changed_prefs, save_merged, write_prefs,
+    };
 
     /// The preferences saved with `theme` (every other setting at its default).
     fn with_theme(theme: &str) -> Value {
@@ -1090,9 +1085,7 @@ mod prefs_tests {
         drop(held);
         saver.join().unwrap().unwrap();
         assert_eq!(saved_theme(&path), Appearance::Dark);
-=======
-    use super::{AppPrefs, Services, Session, UiState, WordApp, prefs_saver, read_prefs_as_saved, save_changed_prefs, write_prefs};
-    use prefs_saver::Store;
+    }
 
     /// One frame as the desktop app runs its saver part (`App::logic` → [`save_changed_prefs`]),
     /// at `now`, with `events` as its input; the wake-up it asked for, if any.
@@ -1174,7 +1167,6 @@ mod prefs_tests {
         assert_eq!(saved["theme"], serde_json::json!(app.ui.theme), "{saved}");
         assert!(saved.get("dark").is_none(), "{saved}");
         let _ = std::fs::remove_dir_all(&dir);
->>>>>>> theirs
     }
 
     #[test]

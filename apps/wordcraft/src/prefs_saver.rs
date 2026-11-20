@@ -7,10 +7,11 @@
 //! they change, and on exit only if they changed since.
 //!
 //! Several WordCraft processes can run at once, each with its own copy of the preferences. A
-//! save writes only the settings this process changed: each top-level setting it left alone is
-//! kept as the file has it, so one process doesn't put back what another changed meanwhile. When
-//! two change the same setting, the last to save wins. A process doesn't take in what another
-//! saved until it starts again.
+//! save writes only the settings this process changed: each setting it left alone is kept as the
+//! file has it, so one process doesn't put back what another changed meanwhile. When two change
+//! the same setting, the last to save wins. A process doesn't take in what another saved until it
+//! starts again. The app's [`Store`] merges as its other saves do (`prefs_merge`, entry by entry
+//! where a setting is a group or a list); [`Store::save`]'s default merges top-level settings.
 
 use serde_json::{Map, Value};
 use std::time::{Duration, Instant};
@@ -40,6 +41,14 @@ pub trait Store {
     fn disk(&mut self) -> Option<Value>;
     /// Write `bytes` to `ui.json`.
     fn write(&mut self, bytes: &[u8]) -> Result<(), String>;
+    /// Save `current`, this process's preferences now, keeping what [`disk`](Store::disk) holds
+    /// for the settings unchanged since `base` (what this process last read or saved). By
+    /// default the top-level settings merge ([`merge`]) and the result is written.
+    fn save(&mut self, base: &Value, current: &Value) -> Result<(), String> {
+        let merged = merge(base, current, self.disk());
+        let bytes = serde_json::to_vec_pretty(&merged).map_err(|e| format!("cannot serialize: {e}"))?;
+        self.write(&bytes)
+    }
 }
 
 impl PrefsSaver {
@@ -75,9 +84,7 @@ impl PrefsSaver {
     }
 
     fn save(&mut self, now: Instant, current: Value, store: &mut impl Store) {
-        let merged = merge(&self.base, &current, store.disk());
-        let written = serde_json::to_vec_pretty(&merged).map_err(|e| format!("cannot serialize: {e}")).and_then(|bytes| store.write(&bytes));
-        match written {
+        match store.save(&self.base, &current) {
             Ok(()) => {
                 self.base = current;
                 self.failing = false;
