@@ -87,7 +87,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: preferences are saved as they change, not only on a clean exit, #5740; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: a raised or lowered run moves its line's box instead of growing it, #5439; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639)
 
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
 > **Headered CSV prefix update:** 2026-10-31 · Unquoted whitespace-only prefix lines are skipped before choosing recipient headers (#4249); quoted whitespace headers, headerless records, the shared CSV reader and recipient limits remain unchanged.
@@ -433,6 +433,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 - 2026-11-05: ODT frames keep the page they are anchored to (gap 19): written without its number, a frame on page 3 came back on page 1 in LibreOffice after a save.
 - 2026-11-05: ODT documents keep their language (gap 19). It was lost on save after numbering or a new style, and LibreOffice then showed the document in its own default language; a document in another language was also proofed as English.
 - 2026-11-05: ODT table and row backgrounds are kept (gap 19): they were dropped, and gone in LibreOffice after a save.
+- 2026-11-20: Layout: a `w:position` raise or lowering moves both edges of its run's line box: a line of only lowered or raised text keeps the plain height while the shift stays within the text's descent (raised) or ascent (lowered), and grows by the rest beyond that (a lowering raises the baseline by the drop), and a raised or lowered paragraph mark moves the box of an empty paragraph, or of the empty line after a line break, the same way, as in Word (docxide-pdf `shifted-text-position` and `raised-empty` cases). Readiness unchanged.
 - 2026-11-08: Layout: a turned inline picture whose file keeps no room for the turn (no or a zero `wp:effectExtent`, as other tools write) keeps its line to its frame and overhangs it, cut at the line's top and bottom, as Word does: the frame as it is in Word 2007 layout, with width and height exchanged from 45° to 135° and 225° to 315° in Word 2013+ layout. Such a file saves the same way. Pictures with the room recorded (Word's own files) still take their rotated bounds. Readiness unchanged.
 - 2026-11-08: XML text and CDATA read with their line ends normalised (XML 1.0 §2.11): CR LF and a lone CR are one line feed, `&#13;` stays a CR, so a line break inside `w:t` in a file saved with Windows line ends is one space, not two (#5897); readiness estimates unchanged.
 - 2026-11-08: Layout: contextual spacing drops the space after a table cell's last paragraph when that paragraph is in the Normal style, the end-of-cell mark counting as a Normal paragraph next to it; a last paragraph in another style keeps its space after. The rule is inferred from docxide-pdf's notes and its `cell-end-*` fixtures (`cell-end-text-context`, `cell-end-empty-context`); a Word comparison that tells it apart from the neighbouring paragraph's style is still open. Readiness unchanged.
@@ -1426,6 +1427,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-11-20 | trivial | Progress log: a shape inserted from Insert › Shapes brings up Shape Format (#6135) |
 | 2026-11-06 | trivial | Progress log: edited ODT paragraphs keep custom styles with an outline level (gap 19) |
 | 2026-10-31 | trivial | Control/MCP #2596 review fixes; readiness estimates unchanged |
+| 2026-11-20 | trivial | Progress log: a raised or lowered run moves its line's box instead of growing it (#5439) |
 | 2026-11-08 | trivial | Progress log: XML line ends in text normalised (#5897) |
 | 2026-11-08 | trivial | Progress log: contextual spacing drops the space after a cell's last Normal paragraph (#5450) |
 | 2026-10-26 | trivial | Progress log: dialog sections across 13 dialogs; conditional scrolling for tall dialogs (#4035, #4038) |

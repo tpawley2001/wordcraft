@@ -672,15 +672,16 @@ impl<'e> Breaker<'e> {
             // A picture sits on the baseline of its run (raised or lowered by its position):
             // the line keeps that font's ascent and descent, and grows to fit it.
             let (mut fa, mut fd) = (None, None);
-            let mut position = 0.0;
+            let mut plain = None;
             let mut unmarked = None;
             let mut unroomed = None;
             let (a, d) = if check_box {
                 // Word sizes a line by a legacy check box as by text of the box's size (measured
                 // with Arial at 10 and 20 pt: a 20 pt box's line is 23 pt, times the spacing).
+                // The box is drawn on the unshifted baseline, so the line still holds all of it.
                 let (a, d) = st.line_extent();
                 let k = if st.ascent > 0.0 { c.obj_h / st.ascent } else { 1.0 };
-                (a * k, d * k)
+                ((a * k).max(c.obj_h), (d * k).max(c.obj_d))
             } else if object.is_some() && c.obj_h + c.obj_d > 0.0 {
                 if math {
                     // Exact spacing keeps the run's baseline; tall math may overflow the
@@ -700,11 +701,13 @@ impl<'e> Breaker<'e> {
                 // `obj_h` is set on text clusters only under ruby text and for EQ fields (with
                 // `obj_d`), which the line grows to fit.
                 let (a, d) = st.line_extent();
-                position = st.rc.position;
                 let below = |d: f32| if c.obj_d > 0.0 { d.max(c.obj_d - st.shift) } else { d };
                 let room = st.border_room();
                 unmarked = Some(below(d - st.mark_room_below() - room));
                 unroomed = Some(a - room);
+                // The multiple-spacing extra is the text's share without its raise or lowering.
+                let (ua, ud) = st.unshifted_line_extent();
+                plain = Some((ua.max(c.obj_h + st.shift), below(ud)));
                 (a.max(c.obj_h + st.shift), below(d))
             };
             ex.asc = ex.asc.max(a);
@@ -713,8 +716,9 @@ impl<'e> Breaker<'e> {
             ex.unroomed_asc = ex.unroomed_asc.max(unroomed.unwrap_or(a));
             ex.font_asc = ex.font_asc.max(fa.unwrap_or(a));
             ex.font_desc = ex.font_desc.max(fd.unwrap_or(d));
-            ex.unshifted_asc = ex.unshifted_asc.max(fa.unwrap_or(a) - position.max(0.0));
-            ex.unshifted_desc = ex.unshifted_desc.max(fd.unwrap_or(d) - (-position).max(0.0));
+            let (ua, ud) = plain.unwrap_or((fa.unwrap_or(a), fd.unwrap_or(d)));
+            ex.unshifted_asc = ex.unshifted_asc.max(ua);
+            ex.unshifted_desc = ex.unshifted_desc.max(ud);
             any = true;
             // Text needs its descent below the line; so do inline math (an object with its own
             // descent) and a check box. A line break ending the line is no text.
@@ -735,17 +739,19 @@ impl<'e> Breaker<'e> {
             ex.unshifted_desc = ex.unshifted_desc.max(st.descent);
             any = true;
         }
+        let mut mark_unshifted = None;
         if (!any || (ex.asc == 0.0 && ex.desc == 0.0))
             && let Some(st) = pl.styles.get(self.mark_style as usize)
         {
-            ex.asc = st.ascent;
-            ex.desc = st.descent;
-            ex.unmarked_desc = st.descent;
-            ex.unroomed_asc = st.ascent;
+            // A raised or lowered mark moves its line's box like raised text.
+            (ex.asc, ex.desc) = st.shifted(st.ascent, st.descent);
+            ex.unmarked_desc = ex.desc;
+            ex.unroomed_asc = ex.asc;
+            mark_unshifted = Some((st.ascent, st.descent));
         }
         if !any || (ex.font_asc == 0.0 && ex.font_desc == 0.0) {
             (ex.font_asc, ex.font_desc) = (ex.asc, ex.desc);
-            (ex.unshifted_asc, ex.unshifted_desc) = (ex.asc, ex.desc);
+            (ex.unshifted_asc, ex.unshifted_desc) = mark_unshifted.unwrap_or((ex.asc, ex.desc));
         }
         ex
     }
@@ -967,7 +973,7 @@ impl<'e> Breaker<'e> {
     fn empty_last_line(&mut self, pl: &ParaLayout) {
         let rp = &self.rp;
         let grid = self.grid.as_ref();
-        let (asc, desc) = pl.styles.get(self.mark_style as usize).map(|s| (s.ascent, s.descent)).unwrap_or((10.0, 3.0));
+        let (asc, desc) = pl.styles.get(self.mark_style as usize).map(|s| s.shifted(s.ascent, s.descent)).unwrap_or((10.0, 3.0));
         let natural = asc + desc;
         let h = match (rp.line_spacing, grid) {
             (LineSpacing::Multiple(m), Some(g)) => g.multiple_height(natural, m),
