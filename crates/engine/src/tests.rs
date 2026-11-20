@@ -67,6 +67,7 @@ mod find_apostrophes;
 mod find_format;
 mod fit_one_page;
 mod font_grow_steps_word;
+mod find_refresh;
 mod font_sizes;
 mod shrink_font_steps;
 mod sort_number_date_word;
@@ -2221,6 +2222,25 @@ fn text_from_file_unlinks_inserted_sections_headers() {
         assert!(secs[0].1.landscape, "{path:?}: with its page settings");
         assert_unlinked(&s);
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #4843: `insert.object` inserts a file's text, as Text from File does, in one undo step. Its
+/// path is required: the app's button asks for the file before the command runs.
+#[test]
+fn insert_object_inserts_a_files_text() {
+    let dir = std::env::temp_dir().join(format!("wordcraft-insert-object-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("object.txt");
+    std::fs::write(&path, "From the object").unwrap();
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "Start "}));
+    run(&mut s, "caret.docEnd", json!({}));
+    assert!(matches!(s.run("insert.object", &json!({})), Err(crate::CmdError::Params(_))), "no path: a parameter error");
+    assert!(matches!(s.run("insert.object", &json!({"path": 42})), Err(crate::CmdError::Params(_))), "a path that isn't text");
+    run(&mut s, "insert.object", json!({"path": path.to_str().unwrap()}));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "Start From the object");
+    assert!(s.run("insert.object", &json!({"path": dir.join("missing.txt").to_str().unwrap()})).is_err(), "a missing file is an error");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -15064,3 +15084,58 @@ fn a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks() {
     assert_eq!(c.bold, Some(true));
 }
 mod links;
+#[test]
+fn file_options_sets_the_space_between_sentences_the_grammar_check_expects() {
+    // #5648: two spaces after a sentence are an extra space by default, and right once the
+    // option says two; `review.issues` (F7 and the Spelling pane) follows it like the squiggles.
+    let mut s = Session::new(wordcraft_doc::Document::from_text("One sentence.  Two  spaces."));
+    let extra_spaces = |s: &mut Session| -> Vec<String> {
+        let issues = s.run("review.issues", &json!({})).unwrap();
+        let texts = issues.as_array().unwrap().iter().filter(|i| i["kind"] == "grammar").map(|i| i["text"].as_str().unwrap_or("").to_string());
+        texts.filter(|t| !t.is_empty() && t.bytes().all(|b| b == b' ')).collect()
+    };
+    assert_eq!(run(&mut s, "file.options", json!({}))["spacesBetweenSentences"], "one");
+    assert_eq!(extra_spaces(&mut s), ["  ", "  "]);
+    let r = run(&mut s, "file.options", json!({"spacesBetweenSentences": "two"}));
+    assert_eq!(r["spacesBetweenSentences"], "two");
+    assert_eq!(r["opened"], false, "a setting opens nothing");
+    assert_eq!(extra_spaces(&mut s), ["  "], "only the doubled space inside the sentence is left");
+    assert!(s.run("file.options", &json!({"spacesBetweenSentences": "three"})).is_err());
+    assert!(s.run("file.options", &json!({"spacesBetweenSentences": 2, "markGrammar": false})).is_err());
+    assert!(s.prefs.mark_grammar, "a bad value changes nothing");
+    assert_eq!(s.prefs.sentence_spaces, wordcraft_layout::SentenceSpaces::Two);
+    // Saved and read back with the other settings; a damaged value reads as one space.
+    let saved = serde_json::to_value(&s.prefs).unwrap();
+    assert_eq!(saved["sentenceSpaces"], "two");
+    let back: crate::Prefs = serde_json::from_value(saved).unwrap();
+    assert_eq!(back.sentence_spaces, wordcraft_layout::SentenceSpaces::Two);
+    let damaged: crate::Prefs = serde_json::from_value(json!({"sentenceSpaces": 7, "ignoreNumbers": false})).unwrap();
+    assert_eq!((damaged.sentence_spaces, damaged.ignore_numbers), (wordcraft_layout::SentenceSpaces::One, false));
+}
+
+/// Cells copied in a spreadsheet, pasted over a matching selection of table cells, fill those
+/// cells (Word's Overwrite Cells) instead of nesting a small table in the first one.
+#[test]
+fn a_pasted_table_overwrites_the_selected_cells() {
+    let mut s = s();
+    run(&mut s, "insert.table", json!({"rows": 3, "cols": 3}));
+    let ti = s.doc.body.iter().position(|b| b.as_table().is_some()).expect("a table") as u32;
+    let at = |r: u32, c: u32| json!({"story": "body", "path": [ti, r, c, 0], "off": 0});
+    run(&mut s, "select.range", json!({"anchor": at(1, 1), "focus": at(2, 2)}));
+    let html = "<table><tr><td>Tiền</td><td>1.000</td></tr><tr><td>Thuế</td><td>100</td></tr><tr><td>Còn</td><td>900</td></tr></table>";
+    run(&mut s, "edit.paste", json!({"text": "Tiền\t1.000\nThuế\t100\nCòn\t900", "html": html}));
+    assert_eq!(s.doc.body.iter().filter(|b| b.as_table().is_some()).count(), 1, "still one table");
+    let t = s.doc.body[ti as usize].as_table().unwrap();
+    let text = |r: usize, c: usize| crate::cmd::table::cell_text(&t.rows[r].cells[c]);
+    assert!(t.rows.iter().flat_map(|r| &r.cells).all(|c| c.blocks.iter().all(|b| b.as_table().is_none())), "no nested table");
+    assert_eq!((text(1, 1), text(1, 2), text(2, 1), text(2, 2)), ("Tiền".into(), "1.000".into(), "Thuế".into(), "100".into()));
+    // The third pasted row needs a row the table didn't have: one is added below.
+    assert_eq!(t.rows.len(), 4);
+    assert_eq!((text(3, 1), text(3, 2), text(3, 0)), ("Còn".into(), "900".into(), String::new()));
+    assert_eq!(text(0, 0), "");
+    // A caret in one cell still nests the table, as Word does.
+    run(&mut s, "caret.set", json!({"pos": at(0, 0)}));
+    run(&mut s, "edit.paste", json!({"text": "a\tb", "html": "<table><tr><td>a</td><td>b</td></tr></table>"}));
+    let t = s.doc.body[ti as usize].as_table().unwrap();
+    assert!(t.rows[0].cells[0].blocks.iter().any(|b| b.as_table().is_some()));
+}

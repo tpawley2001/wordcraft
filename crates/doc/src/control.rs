@@ -894,17 +894,20 @@ impl Document {
         removed
     }
 
-    /// The control markers in `a..b` whose partner is outside it (a deletion keeps them).
-    pub(crate) fn kept_control_markers(&self, a: &Pos, b: &Pos) -> Vec<(Path, usize)> {
-        let mut out = Vec::new();
+    /// The range markers (content controls, comments, bookmarks) in `a..b` whose partner is
+    /// outside it: a deletion keeps them, so the range is emptied or shrunk, not broken.
+    pub(crate) fn kept_markers(&self, a: &Pos, b: &Pos) -> Vec<(Path, usize)> {
         let paths = self.paths_between(a, b);
+        let inside = |p: &Path, off: usize| (p, off) >= (&a.path, a.off) && (p, off + OBJ.len_utf8()) <= (&b.path, b.off);
+        let mut out = self.kept_anchor_markers(a.story, &paths, &inside);
         let any = paths.iter().any(|p| {
             self.para(a.story, p).is_some_and(|q| q.objects.iter().any(|o| matches!(o, InlineObject::ControlStart { .. } | InlineObject::ControlEnd)))
         });
         if !any {
+            out.sort();
+            out.dedup();
             return out;
         }
-        let inside = |p: &Path, off: usize| (p, off) >= (&a.path, a.off) && (p, off + OBJ.len_utf8()) <= (&b.path, b.off);
         // Ranges whose markers are in paragraphs.
         let ranges = self.control_ranges(a.story);
         for r in &ranges {
@@ -939,6 +942,58 @@ impl Document {
         // each group (`control_markers_kept_are_sorted` pins it).
         out.sort();
         out.dedup();
+        out
+    }
+
+    /// The comment and bookmark markers among `paths` that `inside` covers while their partner
+    /// is elsewhere in the story. Deleting the start of a commented passage keeps the comment on
+    /// the rest, as in Word (#3504); a marker with no partner at all goes with the text.
+    fn kept_anchor_markers(&self, s: StoryRef, paths: &[Path], inside: &dyn Fn(&Path, usize) -> bool) -> Vec<(Path, usize)> {
+        #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+        enum Key<'a> {
+            Comment(u32),
+            Bookmark(&'a str),
+        }
+        // (key, is_start) of a comment or bookmark marker.
+        fn key(o: &InlineObject) -> Option<(Key<'_>, bool)> {
+            match o {
+                InlineObject::CommentStart { id } => Some((Key::Comment(*id), true)),
+                InlineObject::CommentEnd { id } => Some((Key::Comment(*id), false)),
+                InlineObject::BookmarkStart { name } => Some((Key::Bookmark(name), true)),
+                InlineObject::BookmarkEnd { name } => Some((Key::Bookmark(name), false)),
+                _ => None,
+            }
+        }
+        // The markers the range covers, by key and side.
+        let mut covered: BTreeMap<(Key<'_>, bool), Vec<(Path, usize)>> = BTreeMap::new();
+        for path in paths {
+            let Some(p) = self.para(s, path) else { continue };
+            for (off, o) in p.objects_with_offsets() {
+                if let Some(k) = key(o)
+                    && inside(path, off)
+                {
+                    covered.entry(k).or_default().push((path.clone(), off));
+                }
+            }
+        }
+        // A covered marker whose partner is not covered too.
+        let lone: Vec<(&(Key<'_>, bool), &Vec<(Path, usize)>)> =
+            covered.iter().filter(|((k, side), _)| !covered.contains_key(&(k.clone(), !side))).collect();
+        if lone.is_empty() {
+            return Vec::new();
+        }
+        // Their partners, looked for once in the whole story (they are outside the range).
+        let mut present: BTreeSet<(Key<'_>, bool)> = BTreeSet::new();
+        for path in self.para_paths(s) {
+            let Some(p) = self.para(s, &path) else { continue };
+            present.extend(p.objects.iter().filter_map(key));
+        }
+        let mut out = Vec::new();
+        for ((k, side), at) in lone {
+            if present.contains(&(k.clone(), !side)) {
+                out.extend(at.iter().cloned());
+            }
+        }
         out
     }
 

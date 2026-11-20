@@ -24,6 +24,7 @@ pub use media::{decode_pixmap, decode_pixmap_fx, image_size, metafile_size};
 use media::{draw_page_picture, draw_vector, lock, pixmap_for, premul_pixmap, vector_for};
 
 mod color_glyph;
+mod emoji;
 pub mod icon_lib;
 
 /// Worker threads for rasterising (0 on the web, where there are no threads).
@@ -177,6 +178,8 @@ pub struct RenderOptions {
     /// picture. `None` shows the document's page background. Screen only.
     pub read_paper: Option<Rgb>,
 }
+
+pub use emoji::{EmojiImage, emoji_image};
 
 /// Default grey for a dark page's paper.
 pub const DARK_PAPER: u8 = 0x33;
@@ -1303,6 +1306,21 @@ pub fn shape_path(kind: ShapeKind, r: kurbo::Rect, corner: Option<u32>) -> BezPa
             p.curve_to((cx + w * 0.1, r.y0 + h * 0.75), (r.x1, r.y0 + h * 0.6), (r.x1, r.y0 + h * 0.3));
             p.curve_to((r.x1, r.y0), (cx, r.y0), (cx, r.y0 + h * 0.3));
             p.close_path();
+            p
+        }
+        // The outer rectangle clockwise and the hole counter-clockwise: a hole under either
+        // fill rule.
+        ShapeKind::Frame => {
+            let mut p = r.to_path(0.1);
+            let t = f64::from(wordcraft_doc::connector::frame_width(corner, r.width() as f32, r.height() as f32));
+            let i = r.inset(-t);
+            if i.width() > 0.0 && i.height() > 0.0 {
+                p.move_to((i.x0, i.y0));
+                p.line_to((i.x0, i.y1));
+                p.line_to((i.x1, i.y1));
+                p.line_to((i.x1, i.y0));
+                p.close_path();
+            }
             p
         }
     }

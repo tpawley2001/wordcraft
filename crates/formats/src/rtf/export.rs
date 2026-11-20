@@ -2527,7 +2527,10 @@ fn export_with(m: &Meta, doc: &Document, w: &Writer, own_styles: &str, body: &st
     let mut out = format!("{{\\rtf1\\ansi\\ansicpg1252\\deff0{}\\uc1\n{{\\fonttbl", default_lang_words(&doc.styles.default_chr));
     for (i, f) in w.t.fonts.iter().enumerate() {
         let fam = if model::is_mono(f) { "\\fmodern" } else { "\\fswiss" };
-        out.push_str(&format!("{{\\f{i}{fam}\\fcharset0 {};}}", esc_font(f)));
+        // The font's alternate (`{\*\falt …}`), which Word draws when the font is missing.
+        let alt = settings.font_alt_names.iter().find(|(name, _)| name.eq_ignore_ascii_case(f));
+        let alt = alt.map(|(_, a)| format!("{{\\*\\falt {}}}", esc_font(a))).unwrap_or_default();
+        out.push_str(&format!("{{\\f{i}{fam}\\fcharset0 {}{alt};}}", esc_font(f)));
     }
     out.push_str("}\n{\\colortbl;");
     for c in &w.t.colors {

@@ -285,6 +285,10 @@ pub enum Dialog {
         tip_opened: String,
         /// The ScreenTip being edited while Set Hyperlink ScreenTip is open.
         tip_edit: Option<String>,
+        /// The link at the caret is being edited, not a new one added.
+        edit: bool,
+        /// That link holds a picture or field, so its text stays as it is.
+        fixed_text: bool,
     },
     Bookmark {
         name: String,
@@ -1025,19 +1029,27 @@ impl Dialog {
                     suppress_endnotes: sp.no_endnote == Some(true),
                 }
             }
-            "link" => Dialog::Link {
-                url: "https://".into(),
-                text: app.session.selected_text(),
-                kind: LinkKind::Web,
-                email: String::new(),
-                subject: String::new(),
-                targets: None,
-                pick: None,
-                tip: wordcraft_engine::cmd::insert::selected_link_tip(&app.session),
-                tip_opened: wordcraft_engine::cmd::insert::selected_link_tip(&app.session),
-                tip_edit: None,
-                focus: true,
-            },
+            "link" => {
+                let found = wordcraft_engine::cmd::insert::link_at_selection(&app.session);
+                let (edit, fixed_text) = (found.is_some(), found.as_ref().is_some_and(|l| l.has_objects));
+                let (url, text) = found.map_or_else(|| ("https://".to_string(), app.session.selected_text()), |l| (l.url, l.text));
+                let tip = wordcraft_engine::cmd::insert::selected_link_tip(&app.session);
+                Dialog::Link {
+                    url,
+                    text,
+                    kind: LinkKind::Web,
+                    email: String::new(),
+                    subject: String::new(),
+                    targets: None,
+                    pick: None,
+                    tip_opened: tip.clone(),
+                    tip,
+                    tip_edit: None,
+                    edit,
+                    fixed_text,
+                    focus: true,
+                }
+            }
             "bookmark" => Dialog::Bookmark { name: bookmark_at_caret(&app.session), by_location: false, hidden: false, deleted: false },
             "wordCount" => Dialog::WordCount { stats: app.session.run("review.wordCount", &json!({})).unwrap_or_default() },
             "browseObject" => {
