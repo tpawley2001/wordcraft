@@ -87,7 +87,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, #5648; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639; earlier: progress log: Save As and Export offer Browse in WordCraft… on Linux/BSD, #3535)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: preferences are saved as they change, not only on a clean exit, #5740; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639)
 
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
 > **Headered CSV prefix update:** 2026-10-31 · Unquoted whitespace-only prefix lines are skipped before choosing recipient headers (#4249); quoted whitespace headers, headerless records, the shared CSV reader and recipient limits remain unchanged.
@@ -229,6 +229,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0779: Desktop: preferences (`ui.json`) are saved within a second of changing, not only when the app quits cleanly, so a document opened from the file manager (a new WordCraft) or a relaunch after a crash keeps the settings changed in it, as in Word; each save merges with what other WordCraft processes saved, so two running at once don't put back each other's changes (#5740, from storytold/wordcraft#5821). Readiness estimates unchanged.
 - 2026-11-20: P0777: View Gridlines draws a cell edge that neighbouring cells share once, and only where no visible border is: a styled table such as Grid Table 4 shows no blue outline over its light borders, as in Word (#3432, from storytold/wordcraft#3533). Readiness estimates unchanged.
 - 2026-11-20: P0772: Multiple line spacing on a document grid is applied before the line snaps to whole pitches, as in Word: from 1× up a line is the larger of its natural height snapped to the grid and the multiple of one pitch, so 18 pt text on an 18 pt pitch is 36 pt at 1×, 1.5× and 2× and 54 pt at 3× (was 36, 54, 72 and 108); 11 pt and 14 pt text is unchanged (from storytold/wordcraft#4867). Readiness estimates unchanged.
 - 2026-11-20: P0766: a paragraph's top and bottom borders beside a floating table stop where its text stops (the table's distance from text) instead of running under it, as in Word; boxes no float narrows keep their square corners (from storytold/wordcraft#5362).
