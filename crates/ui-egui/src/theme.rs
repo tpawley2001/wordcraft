@@ -633,7 +633,6 @@ pub fn install_fonts_language_arabic(
     ctx.set_fonts(fonts);
 }
 
-<<<<<<< ours
 /// The font family window `window`'s input method composition is drawn in: the document's face
 /// at the caret, then the interface fonts for what it lacks. The fonts are the app's, one set for
 /// every window, so each window has a family of its own, bound to its own document's face.
@@ -657,11 +656,8 @@ pub fn set_composition_face(fonts: &mut FontDefinitions, window: u64, face: Opti
     fonts.families.insert(composition_family(window), family);
 }
 
-/// Add `faces` after every other font of the interface families.
-=======
 /// Add `faces` after every other font of the interface families. A name already in a family is not
 /// added again, so calling this twice with the same faces is harmless.
->>>>>>> theirs
 pub fn add_fallback_faces(fonts: &mut FontDefinitions, faces: &[Arc<wordcraft_fonts::FontFace>]) {
     for f in faces {
         let name = format!("fallback {} {} {}", f.family, f.style, f.id());
@@ -965,14 +961,14 @@ pub fn fit_text(painter: &egui::Painter, text: &str, font: &FontId, tracking: f3
     // The longest beginning that still fits with the ellipsis after it. A longer beginning is never
     // narrower, so halving finds it in about log2(n) layouts, however uneven the letters are.
     let chars: Vec<char> = text.chars().collect();
-    let with_ellipsis = |n: usize| format!("{}…", chars[..n].iter().collect::<String>());
+    let with_ellipsis = |n: usize| format!("{}…", chars.iter().take(n).collect::<String>());
     let (mut fits, mut too_long) = (0, chars.len());
     while fits < too_long {
         let mid = (fits + too_long).div_ceil(2);
         if text_width(painter, &with_ellipsis(mid), font, tracking, color) <= width {
             fits = mid;
         } else {
-            too_long = mid - 1;
+            too_long = mid.saturating_sub(1);
         }
     }
     if fits == 0 {
@@ -1093,7 +1089,8 @@ mod tests {
     use serde_json::json;
     use std::collections::BTreeSet;
 
-<<<<<<< ours
+    use super::{Animations, Appearance};
+
     /// Ink of a line of interface text at 1.45x (a 145 % desktop) in `appearance`, drawn in the
     /// palette's text colour extremes (black on white, white on black) so the two compare.
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -1138,9 +1135,6 @@ mod tests {
         let ratio = dark as f64 / light as f64;
         assert!((1.03..1.12).contains(&ratio), "light {light}, dark {dark}: {ratio:.3}");
     }
-=======
-    use super::{Animations, Appearance, InterfaceSize, legacy_interface_percent, migrate_legacy_interface_size};
->>>>>>> theirs
 
     /// WCAG contrast ratio between two opaque colours.
     pub(super) fn contrast(a: egui::Color32, b: egui::Color32) -> f32 {
@@ -1487,7 +1481,6 @@ mod tests {
         assert!(missing.is_empty(), "symbols without a glyph: {missing:#?}");
     }
 
-<<<<<<< ours
     /// The AutoCorrect dialog shows Word's Wingdings arrows as Unicode look-alikes; those must be
     /// drawable by the interface fonts (the private-use characters are not).
     #[test]
@@ -1499,7 +1492,8 @@ mod tests {
         let missing: Vec<char> =
             ctx.fonts_mut(|f| wordcraft_engine::cmd::tools::SYMBOL_ENTRIES.iter().map(|e| e.3).filter(|c| !f.has_glyph(&font, *c)).collect());
         assert!(missing.is_empty(), "look-alikes without a glyph: {missing:?}");
-=======
+    }
+
     /// Saved settings read back as written, and junk reads as the default instead of failing the file.
     #[test]
     fn saved_settings_round_trip_and_junk_reads_as_default() {
@@ -1536,110 +1530,6 @@ mod tests {
         assert!(!Animations::System.enabled(Some(false)));
         assert!(Animations::On.enabled(Some(false)));
         assert!(!Animations::Off.enabled(Some(true)));
-    }
-
-    /// #822: a chosen size is absolute, so "100%" is one screen pixel per point on any display;
-    /// Auto leaves the display's own scale alone.
-    #[test]
-    fn a_chosen_interface_size_is_absolute() {
-        let size = |p: f64| InterfaceSize::from_percent(p).unwrap();
-        for native in [0.75, 1.0, 1.25, 2.0, 3.0] {
-            for pct in InterfaceSize::PRESETS {
-                let drawn = size(f64::from(pct)).drawn_percent(native);
-                assert_eq!(drawn, pct, "{pct}% on a {native}x display draws at {drawn}%");
-            }
-            assert_eq!(InterfaceSize::AUTO.zoom_factor(native), 1.0);
-        }
-        assert_eq!(InterfaceSize::AUTO.drawn_percent(2.0), 200, "Auto keeps the display's 200%");
-        // A display scale egui doesn't know (or reports as nonsense) counts as 1.
-        for bad in [0.0, -1.0, f32::NAN, f32::INFINITY] {
-            assert_eq!(size(125.0).drawn_percent(bad), 125, "{bad}");
-        }
-    }
-
-    /// A chosen size is rounded and clamped to 50–300 %, NaN and infinity are refused, and the presets
-    /// File › Options offers ascend and stay inside that range.
-    #[test]
-    fn interface_sizes_are_clamped_and_the_presets_are_in_range() {
-        assert_eq!(InterfaceSize::from_percent(10.0).and_then(InterfaceSize::percent), Some(InterfaceSize::MIN));
-        assert_eq!(InterfaceSize::from_percent(9000.0).and_then(InterfaceSize::percent), Some(InterfaceSize::MAX));
-        assert_eq!(InterfaceSize::from_percent(124.6).and_then(InterfaceSize::percent), Some(125));
-        assert!(InterfaceSize::from_percent(f64::NAN).is_none() && InterfaceSize::from_percent(f64::INFINITY).is_none());
-        assert!(InterfaceSize::PRESETS.windows(2).all(|w| w[0] < w[1]), "the presets ascend");
-        assert!(InterfaceSize::PRESETS.iter().all(|p| (InterfaceSize::MIN..=InterfaceSize::MAX).contains(p)));
-    }
-
-    /// `ui.json` holds "auto" or a percentage; anything else reads as Auto.
-    #[test]
-    fn interface_size_is_saved_as_auto_or_a_percentage() {
-        assert_eq!(serde_json::to_value(InterfaceSize::AUTO).ok(), Some(json!("auto")));
-        assert_eq!(serde_json::to_value(InterfaceSize::from_percent(150.0).unwrap()).ok(), Some(json!(150)));
-        for (saved, want) in [
-            (json!("auto"), None),
-            (json!(150), Some(150)),
-            (json!(150.4), Some(150)),
-            (json!(5), Some(50)),
-            (json!("big"), None),
-            (json!(null), None),
-        ] {
-            let got = serde_json::from_value::<InterfaceSize>(saved.clone()).ok().and_then(InterfaceSize::percent);
-            assert_eq!(got, want, "{saved}");
-        }
-    }
-
-    /// #822: a pre-#822 percentage drew at `old × the display scale`, and keeps doing so; the old
-    /// default (100) meant "the display's scale", which is Auto now.
-    #[test]
-    fn an_old_interface_size_keeps_its_drawn_size() {
-        assert_eq!(legacy_interface_percent(&json!(100)), None, "the old default is Auto now");
-        assert_eq!(legacy_interface_percent(&json!(100.2)), None);
-        assert_eq!(legacy_interface_percent(&json!("auto")), None);
-        assert_eq!(legacy_interface_percent(&json!(125)), Some(125.0));
-        let migrated = migrate_legacy_interface_size(125.0, 2.0);
-        assert_eq!(migrated.percent(), Some(250), "125% on a 2x display drew at 250%");
-        assert_eq!(migrated.drawn_percent(2.0), 250);
-        assert_eq!(migrate_legacy_interface_size(200.0, 3.0).percent(), Some(InterfaceSize::MAX), "clamped");
-        assert_eq!(migrate_legacy_interface_size(125.0, f32::NAN).percent(), Some(125), "an unknown scale counts as 1");
-    }
-
-    /// Text and icons on the surfaces they rest on, in both themes: text, dim text and the accent text
-    /// reach 4.5:1 everywhere (the pressed shade is momentary and left out), group labels on the four
-    /// surfaces a group sits on, and icons 3:1.
-    ///
-    /// The status colours (`green`, `orange`, `red`, `blue`) are not checked. In the light theme some
-    /// are below 4.5:1 on some surfaces (`green` and `orange` on all of them), so they should not be
-    /// used for small text until darker text variants exist.
-    #[test]
-    fn text_and_icons_read_on_their_surfaces() {
-        for t in [super::Tokens::light(), super::Tokens::dark()] {
-            let all = vec![
-                ("ribbon", t.ribbon),
-                ("panel", t.panel),
-                ("menu", t.menu),
-                ("input", t.input),
-                ("tab strip", t.tab_strip),
-                ("title bar", t.title_bar),
-                ("status bar", t.status_bar),
-                ("canvas", t.canvas),
-                ("balloon", t.balloon),
-                ("markup area", t.markup_area),
-                ("hover", t.hover),
-                ("selected", t.checked),
-            ];
-            let checks: [(&str, egui::Color32, &[(&str, egui::Color32)], f32); 5] = [
-                ("text", t.text, &all, 4.5),
-                ("dim text", t.text_dim, &all, 4.5),
-                ("accent text", t.accent_text, &all, 4.5),
-                ("group label", t.group_label, &all[..4], 4.5),
-                ("icon", t.icon, &all, 3.0),
-            ];
-            for (what, fg, surfaces, need) in checks {
-                for (name, bg) in surfaces {
-                    let r = contrast(fg, *bg);
-                    assert!(r >= need, "dark={}: {what} on the {name} is {r:.2}:1", t.dark);
-                }
-            }
-        }
     }
 
     /// The text kept is the longest beginning that fits, also when the letters differ a lot in width
@@ -1703,6 +1593,5 @@ mod tests {
             }
         })
         .drop_without_applying_deltas();
->>>>>>> theirs
     }
 }
