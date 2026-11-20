@@ -190,6 +190,7 @@ fn existing_page_field_in_grouped_text_boxes_is_preserved() {
             ch_h: 72.0,
             children: vec![GroupChild { x: 0.0, y: 0.0, obj: anchor.clone() }],
             canvas: None,
+            picture_fill: false,
         };
         let before = s.doc.clone();
         let selection = s.sel.clone();
