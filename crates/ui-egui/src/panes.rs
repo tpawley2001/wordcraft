@@ -26,6 +26,8 @@ mod selection;
 mod side;
 mod state;
 
+pub(crate) use state::lenient_width;
+
 #[cfg(test)]
 pub(crate) use comments::comment_draft;
 use comments::comments;
@@ -207,6 +209,8 @@ mod tests;
 mod tests_f6_regions;
 #[cfg(test)]
 mod tests_update_style_prompt;
+#[cfg(test)]
+mod tests_widths;
 
 #[cfg(test)]
 mod navigation_tests {
