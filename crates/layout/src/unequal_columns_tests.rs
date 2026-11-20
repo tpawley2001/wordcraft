@@ -65,3 +65,140 @@ fn a_paragraph_through_three_unequal_columns_keeps_each_columns_width() {
         .fold(0.0, f32::max);
     assert!(widest > 200.0, "the wide column's lines are broken for 250 pt: {widest}");
 }
+
+/// A newsletter-like page (#2382): a one-column heading, then a continuous section of three
+/// unequal columns (99.2, 207 and 201.6 pt, as Word's Left preset with a third column) whose text
+/// fills the first page to the bottom margin, then goes on on the second page, and a continuous
+/// two-column section after it. A paragraph running from the 207 pt column into the 201.6 pt one
+/// goes on there from where the column before stopped: its lines there are the ones it had, as
+/// they fit the narrower column too. Laying the whole paragraph out at 201.6 pt instead and
+/// cutting the line the overflow falls in opened the third column with a short line, so the
+/// column's last paragraph lost its last line, widow control took two lines to the next page, and
+/// the document grew a page.
+#[test]
+fn a_paragraph_running_into_a_narrower_column_goes_on_from_where_it_stopped() {
+    use wordcraft_doc::section::{Columns, SectionProps, SectionStart};
+    // In the default font a line holds 16 `xx` at 207 pt but 15 at 201.6 pt, and three
+    // `abcdefghij` at either width (one at 99.2 pt).
+    let words = |w: &str, n: usize| vec![w; n].join(" ");
+    let doc = |m: usize| {
+        let (r, p) = (2, 4);
+        let paras = [
+            "Newsletter".to_string(),
+            // The first column: one word a line, `m` lines.
+            words("abcdefghij", m),
+            // Fills the second column with `m` lines of `xx` and runs `r` lines into the third.
+            format!("{} {}", words("xx", 16 * m), words("abcdefghij", 3 * r)),
+            words("abcdefghij", 3 * (m - r - p)),
+            // The third column's last paragraph, ending at the bottom margin.
+            words("abcdefghij", 3 * p),
+            words("abcdefghij", 12),
+            words("abcdefghij", 9),
+            words("abcdefghij", 8),
+            words("abcdefghij", 6),
+        ];
+        let mut d = Document::from_text(&paras.join("\n"));
+        // No space between paragraphs: the columns are whole lines.
+        for i in 0..paras.len() {
+            let props = &mut d.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props;
+            (props.space_before, props.space_after) = (Some(0.0), Some(0.0));
+        }
+        let geometry = |s: &mut SectionProps| {
+            (s.page_w, s.page_h) = (612.0, 792.0);
+            (s.margin_left, s.margin_right, s.margin_top, s.margin_bottom) = (40.3, 31.5, 40.3, 40.5);
+        };
+        let mut a = SectionProps::default();
+        geometry(&mut a);
+        let mut b = SectionProps { start: SectionStart::Continuous, ..Default::default() };
+        geometry(&mut b);
+        b.columns = Columns { count: 3, space: 13.5, separator: false, widths: vec![(99.2, 13.5), (207.0, 18.9), (201.6, 0.0)] };
+        let mut c = SectionProps { start: SectionStart::Continuous, ..Default::default() };
+        geometry(&mut c);
+        c.columns = Columns { count: 2, space: 47.5, separator: false, widths: vec![(245.5, 47.5), (247.2, 0.0)] };
+        d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().section = Some(Box::new(a));
+        d.para_mut(StoryRef::Body, &Path::top(6)).unwrap().section = Some(Box::new(b));
+        d.last_section = c;
+        d
+    };
+    // Where the three columns start, and the line height (every line of the section is alike).
+    let pieces = |l: &DocLayout, block: u32| -> Vec<(usize, f32, f32, f32, usize, usize)> {
+        l.pages
+            .iter()
+            .enumerate()
+            .flat_map(|(pi, pg)| pg.items.iter().map(move |it| (pi, it)))
+            .filter_map(|(pi, it)| match it {
+                Placed::Lines { story: StoryRef::Body, path, para, l0, l1, x, y, .. } if path.0 == [block] => {
+                    Some((pi, *x, *y, para.lines.first()?.height, *l0, *l1))
+                }
+                _ => None,
+            })
+            .collect()
+    };
+    let probe = lay(&doc(20));
+    let &(_, _, top, h, _, _) = pieces(&probe, 1).first().expect("the first column's paragraph");
+    let bottom = 792.0 - 40.5;
+    let m = ((bottom - top) / h + 0.001).floor() as usize;
+    assert!(m > 8, "room for the fixture's paragraphs: {m} lines from {top}, {h} apart");
+
+    let l = lay(&doc(m));
+    let body_x = l.pages[0].body.x;
+    let col3 = body_x + 99.2 + 13.5 + 207.0 + 18.9;
+    let col2 = body_x + 99.2 + 13.5;
+    let first = pieces(&l, 1);
+    assert!(first.len() == 1 && (first[0].1 - body_x).abs() < 0.5, "the first column holds its paragraph whole: {first:?}");
+    let running = pieces(&l, 2);
+    assert!(
+        running.iter().any(|e| e.0 == 0 && (e.1 - col2).abs() < 0.5) && running.iter().any(|e| e.0 == 0 && (e.1 - col3).abs() < 0.5),
+        "a paragraph runs from the second column into the third: {running:?}"
+    );
+    // The third column's last paragraph ends on the bottom line, `m` lines down the column,
+    // whole on the first page.
+    let last = pieces(&l, 4);
+    let [(0, x, y, _, l0, l1)] = last[..] else { panic!("the third column's last paragraph is one piece on page 1: {last:?}") };
+    assert!((x - col3).abs() < 0.5, "in the third column: {last:?}");
+    let last_line = y + (l1 - l0 - 1) as f32 * h;
+    let expected = top + (m - 1) as f32 * h;
+    assert!((last_line - expected).abs() < 0.05, "the third column's last line is at {last_line}, not on its bottom line {expected}");
+    assert_eq!(l.pages.len(), 2, "the section's rest and the two-column section fit the second page");
+}
+
+/// Unequal columns (#2382): a hostile section of the most (45) tiny columns of alternating widths,
+/// over many pages (thousands of column changes), lays its one paragraph out again a bounded
+/// number of times, not once per column.
+#[test]
+fn width_relays_are_bounded_over_thousands_of_unequal_columns() {
+    let text: String = (0..15000).map(|i| format!("w{i} ")).collect();
+    let mut d = Document::from_text(text.trim_end());
+    let widths: Vec<(f32, f32)> = (0..45).map(|i| (if i % 2 == 0 { 18.0 } else { 20.0 }, 0.1)).collect();
+    d.last_section.columns = wordcraft_doc::section::Columns { count: 45, space: 0.1, separator: false, widths };
+    WIDTH_RELAYS.with(|c| c.set(0));
+    let l = lay(&d);
+    let columns = l.pages.len() * 45;
+    assert!(columns > 1000, "the paragraph runs through thousands of columns: {} pages", l.pages.len());
+    let relays = WIDTH_RELAYS.with(|c| c.get());
+    assert!(relays <= 64, "at most 64 width relays for the paragraph: {relays}");
+}
+
+/// Unequal columns (#2382): a word wider than the narrow column it overflows into still goes on
+/// at the column's top (broken there, as in any column), not far down the page below the area
+/// that keeps the lines narrow.
+#[test]
+fn a_word_wider_than_the_narrower_column_stays_at_its_top() {
+    let long = "x".repeat(60);
+    let text: String = (0..400).map(|i| if i % 7 == 3 { format!("{long} ") } else { format!("word{} ", i % 37) }).collect();
+    let mut d = Document::from_text(text.trim_end());
+    d.last_section.columns =
+        wordcraft_doc::section::Columns { count: 3, space: 18.0, separator: false, widths: vec![(100.0, 18.0), (250.0, 18.0), (100.0, 0.0)] };
+    let l = lay(&d);
+    let page_h = d.last_section.page_h;
+    for (pi, pg) in l.pages.iter().enumerate() {
+        for it in &pg.items {
+            let Placed::Lines { story: StoryRef::Body, para, l0, l1, y, .. } = it else { continue };
+            let first = para.lines.get(*l0).map_or(0.0, |ln| ln.top);
+            for ln in (*l0..*l1).filter_map(|li| para.lines.get(li)) {
+                let top = y + ln.top - first;
+                assert!(top.is_finite() && top < page_h, "page {pi}: a line at {top}, off the page");
+            }
+        }
+    }
+}

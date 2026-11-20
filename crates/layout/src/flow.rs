@@ -2,7 +2,7 @@ use super::boxes::{Edges, joined, push_para};
 use super::cache::has_page_number_fields;
 use super::ctx::Ctx;
 use super::floats::{
-    FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, anchor_floats, body_wraps, continued_exclusions, fitting, floating, goes_with_mark,
+    FloatAnchor, LateFloats, ObjFrame, ObjectPlacement, WrapArea, anchor_floats, body_wraps, continued_exclusions, fitting, floating, goes_with_mark,
     late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
@@ -10,7 +10,7 @@ use super::page::{BreakSpot, PageBuilder, PageFrame, item_bottom};
 use super::placed::Placed;
 use super::{
     Arc, Block, Counters, Document, HashMap, InlineObject, Level, LineEnd, Page, ParaLayout, Paragraph, Path, Rect, StoryRef, TextDirection,
-    ViewMode, Wrap, outline, para,
+    ViewMode, Wrap, WrapText, outline, para,
 };
 #[cfg(test)]
 use crate::{WIDTH_RELAYS, WRAP_RELAYS};
@@ -193,6 +193,10 @@ const MAX_WRAP_RELAYS: usize = 64;
 /// paragraph out at most this many more times.
 const MAX_WIDTH_RELAYS: usize = 64;
 
+/// How far down and right a strip keeping a paragraph's lines inside a narrower column reaches
+/// (paragraph coordinates): past any line.
+const STRIP_END: f32 = 1.0e9;
+
 /// The most paragraphs of a keep-with-next chain measured ahead of its first one (a chain that
 /// fits on a page has far fewer; the bound keeps the cost of measuring it linear).
 const MAX_CHAIN_AHEAD: usize = 256;
@@ -255,9 +259,16 @@ struct Flow<'a> {
     float_rects: HashMap<usize, Rect>,
     pl: Arc<ParaLayout>,
     rel: Vec<para::Exclusion>,
-    /// The page its fields were laid out for, and the width.
+    /// The page its fields were laid out for, and the width (of the column its lines from `l0` are
+    /// broken for).
     laid_page: u32,
     laid_width: f32,
+    /// The width `pl` was laid out at: wider than `laid_width` when its lines from some point on
+    /// were broken for a narrower column it overflowed into, kept inside it by `strips` (#2382).
+    lay_w: f32,
+    /// Areas on the right of the lines from where the paragraph went on in a narrower column:
+    /// each keeps the lines below its top as narrow as that column (#2382).
+    strips: Vec<para::Exclusion>,
     /// The anchor paragraph's top (above its space before) the floats were placed from.
     anchor_y: f32,
     /// The pages this paragraph's fields are on after its first (`FieldCtx::page_from`), kept here
@@ -322,6 +333,8 @@ impl<'a> Flow<'a> {
             rel,
             laid_page: pb.number,
             laid_width: pb.col_w(),
+            lay_w: pb.col_w(),
+            strips: Vec::new(),
             anchor_y: pb.y,
             page_map: Vec::new(),
             page_relays: 0,
@@ -355,13 +368,19 @@ impl<'a> Flow<'a> {
         });
         (self.float_rects, self.pl, self.rel) = (rects, pl, rel);
         self.late = LateFloats::new(&late, split_mark(&ctx.doc.settings));
-        (self.laid_page, self.laid_width) = (pb.number, pb.col_w());
+        (self.laid_page, self.laid_width, self.lay_w) = (pb.number, pb.col_w(), pb.col_w());
+        self.strips.clear();
     }
 
-    /// Lay the paragraph out again around the wrap areas `rel`, with its fields on their pages.
+    /// Lay the paragraph out again around the wrap areas `rel` (and its lines' strips for a
+    /// narrower column), with its fields on their pages.
     fn relay(&mut self, ctx: &mut Ctx, rel: &[para::Exclusion]) -> Arc<ParaLayout> {
-        let width = self.laid_width;
-        self.relay_at(ctx, width, rel)
+        let width = self.lay_w;
+        if self.strips.is_empty() {
+            return self.relay_at(ctx, width, rel);
+        }
+        let areas = [rel, self.strips.as_slice()].concat();
+        self.relay_at(ctx, width, &areas)
     }
 
     /// The space before the paragraph, after the one between it and the previous paragraph is
@@ -603,12 +622,15 @@ impl<'a> Flow<'a> {
         #[cfg(test)]
         WIDTH_RELAYS.with(|c| c.set(c.get() + 1));
         let width_now = pb.col_w();
+        let wraps = body_wraps(ctx, pb);
+        if self.relay_narrower(ctx, pb, &wraps, (resume, t), width_now) {
+            return;
+        }
         // The areas of the column the text is laid out again for are read as paragraph heights
         // from the top of the line the relay resumes at. The new width usually moves that line
         // (fewer lines come before it), so, when there are areas to place and the relaid line's
         // top says they sit elsewhere, they are read from the top it got and the lines laid out
         // again for them; a top that still moves keeps the lines as they are.
-        let wraps = body_wraps(ctx, pb);
         let mut offset = t;
         let mut here = continued_exclusions(&self.rel, &wraps, pb.col_x(), pb.y, offset, width_now, false);
         let mut relayed = resume_relaid(&self.relay_at(ctx, width_now, &here), resume);
@@ -626,9 +648,64 @@ impl<'a> Flow<'a> {
         }
         if let Some((k, relaid)) = relayed {
             (self.pl, self.rel, self.l0) = (relaid, here, k);
-            self.laid_width = width_now;
+            (self.laid_width, self.lay_w) = (width_now, width_now);
+            self.strips.clear();
             self.first_piece = false;
         }
+    }
+
+    /// The width relay into a column no wider than the one the paragraph was laid out at: the
+    /// lines before the resume stay as they are, and the text from the resume on is broken for
+    /// the new column from there, as Word goes on with the paragraph in it: a strip on the right
+    /// of the lines from the resume's top down keeps them as narrow as the column. (Laying the
+    /// whole paragraph out at the new width cuts the line the resume falls in, and its tail
+    /// opens the column as a short line: the column holds a line less than in Word, which can
+    /// push the text after it onto another page.) False when this doesn't apply or the lines
+    /// don't come out so (a right-to-left paragraph, Keep lines together's restart around areas
+    /// below compatibility mode 15, a word too wide for the column); the paragraph is then laid
+    /// out at the new width.
+    fn relay_narrower(&mut self, ctx: &mut Ctx, pb: &PageBuilder, wraps: &[WrapArea], (resume, t): (usize, f32), width_now: f32) -> bool {
+        let rp = &self.pl.rp;
+        let keep_restart = rp.keep_lines && ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT;
+        if width_now > self.lay_w + 0.5 || rp.bidi || keep_restart || !t.is_finite() {
+            return false;
+        }
+        // The strips of the columns the lines before the resume are in end at it.
+        let mut strips: Vec<para::Exclusion> =
+            self.strips.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() }).collect();
+        if width_now < self.lay_w - 0.5 {
+            strips.push(para::Exclusion {
+                top: t,
+                bottom: STRIP_END,
+                left: width_now - rp.indent_right,
+                right: STRIP_END,
+                top_bottom: false,
+                contour: None,
+                side: WrapText::Left,
+                table: false,
+            });
+        }
+        let here = continued_exclusions(&self.rel, wraps, pb.col_x(), pb.y, t, width_now, true);
+        let areas = [here.as_slice(), strips.as_slice()].concat();
+        let width = self.lay_w;
+        let relaid = self.relay_at(ctx, width, &areas);
+        let k = self.l0;
+        // The lines before the resume as placed, and the rest from it on one under another (a
+        // word too wide for the strip's side would send its line below the strip, far down).
+        let rest = relaid.lines.get(k..).unwrap_or_default();
+        let unbroken = rest.first().is_some_and(|l| l.start == resume && (l.top - t).abs() < 0.01)
+            && rest.iter().all(|l| l.top.is_finite() && l.top < STRIP_END / 2.0)
+            && rest.windows(2).all(|w| match w {
+                [a, b] => b.top >= a.top - 0.01,
+                _ => true,
+            });
+        if !unbroken || !same_lines(&self.pl, &relaid, k) {
+            return false;
+        }
+        (self.pl, self.rel, self.strips) = (relaid, here, strips);
+        self.laid_width = width_now;
+        self.first_piece = false;
+        true
     }
 
     /// Lay the paragraph out again for `width` around the wrap areas `rel`, with its fields on
@@ -1050,7 +1127,8 @@ impl<'a> Flow<'a> {
         });
         if let Some(k) = relaid.lines.iter().position(|l| l.start == resume) {
             (self.float_rects, self.pl, self.rel) = (rects, relaid, relaid_rel);
-            (self.laid_page, self.laid_width) = (pb.number, pb.col_w());
+            (self.laid_page, self.laid_width, self.lay_w) = (pb.number, pb.col_w(), pb.col_w());
+            self.strips.clear();
             self.anchor_y = y0;
             self.l0 = k;
         }
