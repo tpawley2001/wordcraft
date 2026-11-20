@@ -220,7 +220,6 @@ fn delete_inner(s: &mut Session, _: &Value, smart: bool) -> CmdResult {
     sel_result(s)
 }
 
-<<<<<<< ours
 /// Backspace without the smart cut and paste spacing fix (the word deletes keep their own).
 fn backspace_plain(s: &mut Session, v: &Value) -> CmdResult {
     let r = backspace_inner(s, v, false)?;
@@ -233,7 +232,8 @@ fn delete_plain(s: &mut Session, v: &Value) -> CmdResult {
     let r = delete_inner(s, v, false)?;
     crate::cmd::controls::restore_placeholder(s)?;
     Ok(r)
-=======
+}
+
 /// A word command can cross a range marker inside the word or before trailing spaces.
 /// Delete the visible pieces last first, keeping markers without changing range deletion.
 fn delete_word_selection(s: &mut Session) -> Result<(), crate::CmdError> {
@@ -261,7 +261,6 @@ fn delete_word_selection(s: &mut Session) -> Result<(), crate::CmdError> {
     s.sel = Selection { anchor: a.clone(), focus: Pos { off: end, ..a } };
     delete_selection(s)?;
     Ok(())
->>>>>>> theirs
 }
 
 pub(super) fn delete_word_back(s: &mut Session, v: &Value) -> CmdResult {
