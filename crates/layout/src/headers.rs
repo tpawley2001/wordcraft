@@ -231,12 +231,18 @@ pub(crate) fn header_table_areas(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<Rect> {
     header_obstacles(ctx, pb).0
 }
 
-/// The wrap areas of the text frames of the page's header (page coordinates), the part below
-/// the body's top: body text wraps around them like around a floating object with the frame's
-/// wrap (Word's PDF export, every compatibility mode). A footer's frames are left alone.
+/// The wrap areas of the page's header (page coordinates) that reach below the body's top: its
+/// text frames (Word's PDF export, every compatibility mode) and its floating pictures, shapes
+/// and tables that wrap text (`wp:anchor` in the header part, ECMA-376 Part 1 §20.4.2.3). Body
+/// text and tables keep clear of them like of a body float with the same wrap. A footer's
+/// frames are left alone. At most [`MAX_HEADER_WRAPS`] (hostile files).
 pub(crate) fn header_frame_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea> {
     header_obstacles(ctx, pb).1
 }
+
+/// Most wrap areas of one header handed to the body: each body paragraph and table row checks
+/// them, so a header with thousands of objects must not make layout quadratic.
+const MAX_HEADER_WRAPS: usize = 64;
 
 /// [`header_table_areas`] and [`header_frame_wraps`], from one layout of the page's header
 /// (with that page's fields), cached by section, page number and whether it is the section's
@@ -276,13 +282,30 @@ fn header_obstacles(ctx: &mut Ctx, pb: &PageBuilder) -> (Vec<Rect>, Vec<WrapArea
     let chains = std::mem::take(&mut ctx.chains);
     let fields = ctx.fields.clone();
     let grid = std::mem::take(&mut ctx.grid);
-    let track = std::mem::replace(&mut ctx.track_totals, false);
+    // Noted while the header is laid out: a header whose wrap areas depend on NUMPAGES or
+    // SECTIONPAGES (an object placed after their text) asks for the body to be laid out again
+    // once the totals are known, as the body's own fields do (bounded by the pass count).
+    let used_totals = ctx.uses_totals;
     ctx.fields.page_format = sect.page_num_format;
     ctx.fields.page = page.number;
     let laid = again(ctx, 0, |ctx| {
         with_pct_base(ctx, base, |ctx| layout_box(ctx, BoxInput::other(StoryRef::Part(id), &blocks, sect.text_width(), 0, Some(frame))))
     });
     let (mut areas, mut frames) = (laid.table_areas, laid.frame_wraps);
+    // Text frames count from the body's top down. Pictures, shapes and tables count whole: a
+    // floating table placed on the page may sit above the body's top. A text frame outside
+    // legacy mode is among the box's own wrap areas too.
+    let frame_rects: Vec<Rect> = frames.iter().map(|(r, ..)| *r).collect();
+    frames.retain(|(r, ..)| r.bottom() + sect.header > body_top);
+    for area in laid.exclusions {
+        if frames.len() >= MAX_HEADER_WRAPS {
+            break;
+        }
+        let finite = [area.0.x, area.0.y, area.0.w, area.0.h].iter().all(|v| v.is_finite());
+        if finite && !frame_rects.contains(&area.0) {
+            frames.push(area);
+        }
+    }
     if !sect.top_fixed
         && let Some(cut) = half_page_cut(&laid.items, StoryRef::Part(id), &blocks, sect.page_h)
     {
@@ -293,7 +316,10 @@ fn header_obstacles(ctx: &mut Ctx, pb: &PageBuilder) -> (Vec<Rect>, Vec<WrapArea
     ctx.chains = chains;
     ctx.fields = fields;
     ctx.grid = grid;
-    ctx.track_totals = track;
+    // Only obstacles for the body make its layout depend on the header's totals.
+    if areas.is_empty() && frames.is_empty() {
+        ctx.uses_totals = used_totals;
+    }
     for r in &mut areas {
         r.x += x;
         r.y += sect.header;
@@ -302,7 +328,6 @@ fn header_obstacles(ctx: &mut Ctx, pb: &PageBuilder) -> (Vec<Rect>, Vec<WrapArea
         r.x += x;
         r.y += sect.header;
     }
-    frames.retain(|(r, ..)| r.bottom() > body_top);
     let out = (areas, frames);
     ctx.header_tables.insert(key, out.clone());
     out
