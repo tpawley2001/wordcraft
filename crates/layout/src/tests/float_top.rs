@@ -80,7 +80,7 @@ fn a_paragraph_of_markers_only_after_the_leading_float_takes_no_space_before() {
     let markers = [
         InlineObject::BookmarkStart { name: "_GoBack".into() },
         InlineObject::CommentStart { id: 1 },
-        InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() },
+        InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new(), cols: None },
     ];
     for m in markers {
         let y = line_y(&document(Some(200.0), &Content::Marker(&m), 12.0), 2);
