@@ -454,10 +454,10 @@ fn a_nary_operator_without_a_cataloged_size_variant_still_grows_in_display_mode(
         sup: vec![],
         e: vec![MNode::Run(MRun::new("x"))],
     };
-    let display_st = St { level: 0, display: true, cramped: false, upright: false };
+    let display_st = St { level: 0, display: true, fraction_size: FracSize::Text, cramped: false, upright: false };
     let display_op = &cx.op_atoms(&n, display_st, 0)[0];
     let display_h = display_op.a + display_op.d;
-    let inline_st = St { display: false, ..display_st };
+    let inline_st = St { display: false, fraction_size: FracSize::Script, ..display_st };
     let inline_op = &cx.op_atoms(&n, inline_st, 0)[0];
     let inline_h = inline_op.a + inline_op.d;
     // `want` is itself capped around 1.2em (real variants are picked to be "about 1.2 em
@@ -497,7 +497,7 @@ fn a_display_operator_grows_to_match_a_tall_operand_without_an_explicit_grow() {
             node_stack: Vec::new(),
         };
         let n = MNode::Nary { chr: '∫', lim_loc: None, grow: None, sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e };
-        let st = St { level: 0, display: true, cramped: false, upright: false };
+        let st = St { level: 0, display: true, fraction_size: FracSize::Text, cramped: false, upright: false };
         let op = &cx.op_atoms(&n, st, 0)[0];
         op.a + op.d
     };
@@ -529,7 +529,7 @@ fn an_explicit_no_grow_keeps_a_display_operator_small_beside_a_tall_operand() {
         };
         let e = vec![MNode::Frac { kind: FracKind::Bar, num: vec![MNode::Run(MRun::new("a"))], den: vec![MNode::Run(MRun::new("b"))] }];
         let n = MNode::Nary { chr: '∫', lim_loc: None, grow, sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e };
-        let st = St { level: 0, display: true, cramped: false, upright: false };
+        let st = St { level: 0, display: true, fraction_size: FracSize::Text, cramped: false, upright: false };
         let op = &cx.op_atoms(&n, st, 0)[0];
         op.a + op.d
     };
