@@ -930,7 +930,15 @@ mod discovery_tests {
     use wordcraft_doc::{Document, para::Run, para_block};
 
     fn field(instr: &str) -> InlineObject {
-        InlineObject::Field { instr: instr.into(), result: String::new(), locked: false, dirty: false, code: false, form: String::new() }
+        InlineObject::Field {
+            instr: instr.into(),
+            result: String::new(),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+            code_paras: None,
+        }
     }
 
     fn paragraph(objects: Vec<InlineObject>) -> Paragraph {
