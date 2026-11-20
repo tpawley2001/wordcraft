@@ -281,6 +281,8 @@ fn new_page_builder<'p>(
         next_breaks_page: false,
         restart_at: None,
         excl: Vec::new(),
+        seed: None,
+        cleared_wraps: Vec::new(),
         float_tables: Vec::new(),
         line_no: 0,
         page_items_start: 0,
@@ -534,8 +536,103 @@ fn place_block(ctx: &mut Ctx, pb: &mut PageBuilder, outline: &Option<OutlinePass
     }
 }
 
+/// Replays of one page for wrap zones that land on earlier lines (#1158): the first replay
+/// almost always converges (the zones are known from the start); the cap is a backstop.
+const MAX_WRAP_REDOS: u8 = 3;
+
+/// A page to lay out again for wrap zones that landed on lines placed before them (#1158): its
+/// index, the state at its start and the block there, and the zones.
+struct WrapRedo<'s, 'p> {
+    page: usize,
+    snap: &'s Snap<'p>,
+    start: usize,
+    zones: Vec<WrapArea>,
+}
+
+/// The replay state of [`place_section_blocks`] (#1158).
+struct Replay<'p> {
+    /// The state at the current page's start (its first block in this section).
+    page_start: Option<(Snap<'p>, usize)>,
+    /// The page being redone: the seeds below are for it.
+    redo_page: usize,
+    /// Replays used per page: a replay converges, but never loop forever, even when replays of
+    /// two pages alternate.
+    used: HashMap<usize, u8>,
+    /// Zones that triggered replays on the page being redone, by triggering block, so a replay
+    /// that moves an anchor replaces that block's zone instead of keeping both. Cleared when the
+    /// redo moves to another page, so a page never wraps around the last one's shapes.
+    seed: Vec<(usize, Vec<WrapArea>)>,
+    /// Boxes counted in `ctx.boxes` up to the last replay: everything laid out since then is
+    /// thrown away, so it is discounted from the text-box count like a balance pass.
+    boxes_mark: usize,
+    /// Text boxes laid out in replays thrown away.
+    discarded: usize,
+    /// A page was laid out again in this section.
+    fired: bool,
+}
+
+/// The page to lay out again after block `block` (#1158): its wrap zones overlap body lines
+/// placed earlier on that page, either the page it ends on or, when it crossed a page, the one
+/// it started on (if its floats stayed there: a paragraph that moved on whole leaves only the
+/// zones of an abandoned placement in `cleared_wraps`).
+fn wrap_redo<'s, 'p>(
+    pb: &PageBuilder,
+    block: usize,
+    (excl_before, pages_before): (usize, usize),
+    page_start: Option<&'s (Snap<'p>, usize)>,
+) -> Option<WrapRedo<'s, 'p>> {
+    let (snap, start) = page_start?;
+    if pb.pages.len() != pages_before {
+        let page = pages_before.checked_sub(1)?;
+        let anchored_here = pb
+            .pages
+            .get(page)?
+            .items
+            .iter()
+            .any(|it| matches!(it, Placed::Object { story: StoryRef::Body, path, .. } if path.0.first() == Some(&(block as u32))));
+        if !anchored_here {
+            return None;
+        }
+        let zones = pb.cleared_wraps.iter().find_map(|(p, z)| (*p == page).then(|| z.get(excl_before..)).flatten())?;
+        let hit = !zones.is_empty() && zone_hits_earlier(pb.pages.get(page)?, zones, *start, block);
+        return hit.then(|| WrapRedo { page, snap, start: *start, zones: zones.to_vec() });
+    }
+    let zones = pb.excl.get(excl_before..).filter(|z| !z.is_empty())?;
+    let page = pb.pages.len().checked_sub(1)?;
+    zone_hits_earlier(pb.pages.get(page)?, zones, *start, block).then(|| WrapRedo { page, snap, start: *start, zones: zones.to_vec() })
+}
+
+/// Whether any of `zones` (wrap areas just added by block `block`) overlaps body lines placed on
+/// `page` by the blocks the replay starts at or after and before `block`: earlier content laid
+/// out before the zones existed, so it runs through them (#1158). Lines of another story (a text
+/// box, a note), of a block the replay cannot move (one before `first`, in an earlier section or
+/// the page before), and turned lines are left out; touching edges don't count.
+fn zone_hits_earlier(page: &Page, zones: &[WrapArea], first: usize, block: usize) -> bool {
+    let fresh: Vec<super::Rect> = zones.iter().map(|z| z.0.expand(-0.5)).collect();
+    if fresh.is_empty() {
+        return false;
+    }
+    page.items.iter().any(|it| {
+        let Placed::Lines { story: StoryRef::Body, path, x, y, para, l0, l1, turn: TextDirection::Horizontal } = it else {
+            return false;
+        };
+        let Some(top) = path.0.first().map(|t| *t as usize) else { return false };
+        if top < first || top >= block {
+            return false;
+        }
+        let Some(head) = para.lines.get(*l0) else { return false };
+        para.lines.get(*l0..*l1).unwrap_or_default().iter().any(|ln| {
+            let band = super::Rect::new(x + ln.left, y + (ln.top - head.top), (ln.right - ln.left).max(0.0), ln.height);
+            fresh.iter().any(|z| z.intersects(&band))
+        })
+    })
+}
+
 /// Place the blocks from `block` to `last`, balancing the columns of the last page if asked.
 /// Returns the block after them and the text boxes laid out in the balancing attempts thrown away.
+/// In several columns, a block whose floats' wrap areas land on lines placed earlier on the page
+/// (an object anchored in a later column over an earlier one) lays that page out again with the
+/// areas known from its start (#1158).
 fn place_section_blocks<'p>(
     ctx: &mut Ctx,
     pb: &mut PageBuilder<'p>,
@@ -544,10 +641,69 @@ fn place_section_blocks<'p>(
     (balance, body_top): (bool, f32),
 ) -> (usize, usize) {
     let mut from = balance.then(|| (block, Snap::take(pb, ctx)));
+    let multicol_section = pb.cols.len() > 1;
+    let mut r = Replay {
+        page_start: multicol_section.then(|| (Snap::take(pb, ctx), block)),
+        redo_page: usize::MAX,
+        used: HashMap::new(),
+        seed: Vec::new(),
+        boxes_mark: 0,
+        discarded: 0,
+        fired: false,
+    };
     while block <= last && ctx.doc.body.get(block).is_some() {
         let before = balance.then(|| (pb.pages.len(), Snap::take(pb, ctx)));
+        // Snaps cost a builder clone, so only multi-column flow (the replay's domain) pays.
+        let multicol = pb.cols.len() > 1;
+        let pre = multicol.then(|| Snap::take(pb, ctx));
+        let (excl_before, pages_before) = (pb.excl.len(), pb.pages.len());
+        pb.cleared_wraps.clear();
         pb.mark_block();
         place_block(ctx, pb, outline, block, body_top);
+        let crossed = pb.pages.len() != pages_before;
+        // Floats above their paragraph beside text laid out before it are left to the pass that
+        // starts the page with them known (#2048).
+        let early_owned = ctx.floats_above.iter().any(|((b, _), v)| *b == block && v.is_some());
+        let redo = if multicol && !early_owned { wrap_redo(pb, block, (excl_before, pages_before), r.page_start.as_ref()) } else { None };
+        if let Some(WrapRedo { page, snap, start, zones }) = redo
+            && let used = r.used.entry(page).or_insert(0)
+            && *used < MAX_WRAP_REDOS
+        {
+            *used += 1;
+            #[cfg(test)]
+            crate::WRAP_REPLAYS.with(|c| c.set(c.get() + 1));
+            if r.redo_page != page {
+                r.redo_page = page;
+                r.seed.clear();
+            }
+            r.fired = true;
+            if let Some(e) = r.seed.iter_mut().find(|(b, _)| *b == block) {
+                e.1 = zones;
+            } else {
+                r.seed.push((block, zones));
+            }
+            let seed: Vec<WrapArea> = r.seed.iter().flat_map(|(_, z)| z.iter().cloned()).collect();
+            // Boxes laid out since the snapshot are thrown away with the pages after it; boxes a
+            // later snapshot keeps (laid out since the last replay) are not counted twice.
+            let since = ctx.boxes.total().saturating_sub(snap.boxes.max(r.boxes_mark));
+            r.discarded += since;
+            r.boxes_mark = ctx.boxes.total();
+            snap.restore(pb, ctx);
+            // The snapshot may already be on the target page (the section or a column break
+            // started it): seed it now. Else it is laid out later, when `new_page` reaches it.
+            if pb.pages.len() == page + 1 {
+                pb.excl.extend(seed);
+                pb.seeded = pb.excl.len();
+            } else {
+                pb.seed = Some((page, seed));
+            }
+            block = start;
+            continue;
+        }
+        if crossed {
+            // A fresh page began during this block: replaying starts here.
+            r.page_start = pre.map(|s| (s, block));
+        }
         if let Some((pages, snap)) = before
             && pb.pages.len() != pages
         {
@@ -555,8 +711,13 @@ fn place_section_blocks<'p>(
         }
         block += 1;
     }
-    let discarded = from.map_or(0, |(first, snap)| balance_columns(ctx, pb, (first, block), &snap, body_top));
-    (block, discarded)
+    // A replay restarts the flow, so column balancing (which replays too) sits this section out
+    // rather than replaying a stale state.
+    let discarded = match from {
+        Some((first, snap)) if !r.fired => balance_columns(ctx, pb, (first, block), &snap, body_top),
+        _ => 0,
+    };
+    (block, discarded + r.discarded)
 }
 
 /// Endnotes at the end of the section: those referenced so far.
