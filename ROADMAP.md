@@ -85,7 +85,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
-> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: an installed font whose character map is a symbol one draws its 8-bit codes, #5965; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: a shape inserted from Insert › Shapes brings up Shape Format, #6135; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639)
 
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
 > **Headered CSV prefix update:** 2026-10-31 · Unquoted whitespace-only prefix lines are skipped before choosing recipient headers (#4249); quoted whitespace headers, headerless records, the shared CSV reader and recipient limits remain unchanged.
@@ -415,6 +415,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
  main
 - 2026-11-04: Three behaviours lost in the #4501 refactor are back (#4683). From the second section on, headers, footers and note separators are measured with their own section's document grid and SECTION/SECTIONPAGES values, not the previous section's. An ODT paragraph default style that names no font no longer clears the document's default font. A press the canvas handles itself (Ctrl+click on a link, switching into a header or footer, equation entry) no longer also shows the link tooltip in that frame. Readiness unchanged.
 - 2026-11-08: `wordcraft-cli convert --strict` (#6005) and `render --strict` (#6008): a PDF or PNG export (render: the page it writes) refuses, exit 3 and nothing written, when it would draw a character no font has or leave out a picture (missing part, external target, link only, undecodable or unsupported format); the report is on stderr with one JSON line. Engine: `strict: true` on `file.save`, `file.saveAs`, `file.exportPdf` and `file.exportPng`, and the pure `file.strictReport`. External picture targets are never fetched. The result depends on the host's installed fonts (#5624); readiness estimates unchanged.
+- 2026-11-20: A shape inserted from Insert › Shapes brings up Shape Format, as in Word, so its Shape Fill and Shape Outline colours are one click away; before, the ribbon stayed on Insert and the colours were easy to miss.
 - 2026-11-05: ODT tables with a usable width keep their column proportions when the file gives only shares (gap 19): LibreOffice's CV template opened and saved with equal columns.
 - 2026-11-05: ODT font sizes reach Asian and complex-script text (gap 19): Chinese text set to 24 pt stayed at the default size in LibreOffice.
 - 2026-11-05: ODT text can turn off what its style turns on (gap 19): a word not bold in a bold heading showed bold, and came back bold in LibreOffice after a save.
@@ -1412,6 +1413,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-30 | trivial | Progress log: under Track Changes a list item deleted whole shows its number as deleted text, in the deletion's colour and mark (#4828); readiness unchanged |
 | 2026-11-10 | trivial | Save As on Linux: the desktop portal's Save dialog reports the file type picked, updating the extension so saving as PDF writes a .pdf (#6180) |
 | 2026-11-04 | trivial | Progress log: #4501 refactor regressions restored (#4683) |
+| 2026-11-20 | trivial | Progress log: a shape inserted from Insert › Shapes brings up Shape Format (#6135) |
 | 2026-11-06 | trivial | Progress log: edited ODT paragraphs keep custom styles with an outline level (gap 19) |
 | 2026-10-31 | trivial | Control/MCP #2596 review fixes; readiness estimates unchanged |
 | 2026-11-08 | trivial | Progress log: XML line ends in text normalised (#5897) |
