@@ -772,6 +772,7 @@ labels unambiguous. Those extra-number assignments have not been compared with W
 | 2026-11-16 | trivial | P0663: pictures copied from one document paste into another with the pictures, as in Word: Copy puts them in its HTML as data: URIs (a picture-only copy too), and a copy whose pictures' bytes neither it nor the target document has pastes from that HTML (from #5351). Readiness estimates unchanged. |
 | 2026-11-15 | trivial | P0634: Replace All replaces in every story, wherever the caret is: the main text, headers, footers, footnotes, endnotes and text boxes (comments keep their words); the count is the total and one Undo takes it all back (from storytold/wordcraft#3309). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0738: Font dialog Double wave applies (`format.set` also reads the `w:u` name `wavyDouble` that `format.state` reports), an Underline color picked while the selected text mixes underline styles applies to every run, and text that already has both Strikethrough and Double strikethrough keeps them until one is ticked. Readiness estimates unchanged. |
+| 2026-11-20 | trivial | P0791: Next/Previous Footnote and Endnote and the Document Inspector no longer stall on paragraphs with many bookmarks or comment anchors: each walks a paragraph's objects once (#3614, from storytold/wordcraft#4714 and #4682). What they find, report and remove is unchanged. Readiness estimates unchanged |
 
 ### Format Painter integration refresh, 2026-10-30
 

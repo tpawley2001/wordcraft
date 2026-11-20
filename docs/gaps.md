@@ -163,6 +163,8 @@ Document model hangs (#3614, #3692): paragraph object walks, image deduplication
 
 Print Markup text-copy exports also walk paragraph objects once when collecting comment quotes (#3614). Body/table traversal, quote limits, reply order and exported text remain unchanged. Other engine, reader and UI scans remain separate.
 
+Next/Previous Footnote and Endnote and the Document Inspector walk each paragraph's objects once (#3614, from #4714 and #4682), so files with many bookmarks or comment anchors no longer stall them. Note order, wrap-around, inspector findings and what Remove All removes are unchanged. Other engine, reader and UI scans remain separate.
+
 Active footnote and endnote text stays readable while editing (#2545). This fixes a display-context defect; the broader fidelity, accessibility and readiness gates below are unchanged.
 
 Russian language-aware sorting now keeps ё with е instead of after я, with the diaeresis as a secondary difference. Composed and decomposed ё and й compare equally. Fixed synthetic collation tests cover order, case and index headings; this does not establish full Cyrillic or CLDR collation parity.
@@ -875,6 +877,7 @@ Manage Styles automation (#4835) can inspect each listed style's own `CharProps`
 | 2026-11-15 | trivial | P0559: #7: Edit Links to Files (Links dialog; `fields.links`, `fields.editLink`): list the body's LINK fields, set Automatic / Manual update, Locked and Preserve formatting, Update Now, Open Source, Change Source…, Break Link; dialog count +1 |
 | 2026-11-15 | trivial | P0611: File › Options › Advanced › Editing › Use Ctrl+Click to follow hyperlink (`ui.ctrlClickFollowsLinks`, on by default): cleared, a plain click on a link in the text follows it and the hover tip says "Click to follow link"; a drag or Shift+click still selects; linked pictures and shapes keep Ctrl/⌘+click. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | #24: Ctrl+Alt+K runs AutoFormat Now (Linux/Windows; no default key on macOS), #5893. Readiness unchanged |
+| 2026-11-20 | trivial | P0791: Next/Previous Footnote and Endnote and the Document Inspector walk a paragraph's objects once (#3614, from #4714, #4682); reports and removals unchanged; readiness estimates unchanged |
 
 ## Layout validation fonts
 
