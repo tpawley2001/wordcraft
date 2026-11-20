@@ -641,12 +641,13 @@ fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &Resol
     glue_objects(clusters);
 }
 
-/// An inline picture that takes room on the line is a character of the word it touches: Word
-/// keeps it and the text right after it (no space between) on one line. Zero-size objects
-/// (float anchors, empty separators) keep their break.
+/// An inline object that takes room on the line (an inline picture, equation, legacy form check
+/// box or inline shape) is a character of the word it touches: Word keeps it and the text right
+/// after it (no space between) on one line. Zero-size objects (float anchors, empty separators)
+/// keep their break.
 ///
-/// Touching pictures (only markers between them) go with that word as one unit, as in Word:
-/// `glue` is where the run of sized pictures starts while only pictures and markers follow it;
+/// Touching sized objects (only markers between them) go with that word as one unit, as in Word:
+/// `glue` is where the run of sized objects starts while only objects and markers follow it;
 /// markers between them and the text keep no break either.
 pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
     let mut glue: Option<usize> = None;
