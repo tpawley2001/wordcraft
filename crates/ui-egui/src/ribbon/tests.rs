@@ -1540,3 +1540,20 @@ fn a_labelled_split_button_shows_only_its_icon_when_compact() {
         }
     }
 }
+
+/// As in Word, a shape inserted from the ribbon brings up Shape Format, where its Shape Fill and
+/// Shape Outline colours are; a failed insert leaves the tab alone.
+#[test]
+fn inserting_a_shape_from_the_ribbon_opens_shape_format() {
+    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    a.run("ui.tab", json!({"tab": "Insert"})).unwrap();
+    crate::widgets::run_from_ribbon(&mut a, "insert.shape", json!({"kind": "nonsense"}));
+    assert_eq!(a.ui.tab, "Insert", "nothing inserted");
+    crate::widgets::run_from_ribbon(&mut a, "insert.shape", json!({"kind": "rectangle"}));
+    assert_eq!(a.ui.tab, "Shape Format");
+    a.run("shape.fill", json!({"color": "FF0000"})).unwrap();
+    assert!(
+        matches!(wordcraft_engine::cmd::objects::selected(&a.session), Some((_, wordcraft_doc::para::InlineObject::Shape { fill: Some(_), .. }))),
+        "Shape Fill colours the shape just inserted"
+    );
+}

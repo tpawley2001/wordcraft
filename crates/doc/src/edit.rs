@@ -710,6 +710,19 @@ fn remap_media_block(b: &mut Block, map: &BTreeMap<String, String>) {
     });
 }
 
+/// Where whole pasted paragraphs go in `p` for a caret at `off`: at the start when nothing but
+/// bookmark starts come before the caret, so those bookmarks stay with the paragraph's text.
+fn paste_off(p: &Paragraph, off: usize) -> usize {
+    let mut starts = 0;
+    for (at, o) in p.objects_with_offsets() {
+        if at != starts || at >= off || !matches!(o, InlineObject::BookmarkStart { .. }) {
+            break;
+        }
+        starts = at + crate::para::OBJ.len_utf8();
+    }
+    if starts == off { 0 } else { off }
+}
+
 impl Document {
     /// Convert notes between footnotes and endnotes: footnotes (`foot`) become endnotes and
     /// endnotes (`end`) footnotes, both at once to swap them. Each note's kind changes, as do its
@@ -912,11 +925,11 @@ impl Document {
                 None => return Err(DocError::BadPath(p.path.to_string())),
             }
         }
-        // Content control markers whose partner is outside the range stay (the control is
-        // emptied, not broken).
-        let mut kept = self.kept_control_markers(&a, &b);
+        // Range markers (controls, comments, bookmarks) whose partner is outside the range stay
+        // (the range is emptied or shrunk, not broken).
+        let mut kept = self.kept_markers(&a, &b);
         // The walk below groups `kept` by paragraph (`chunk_by`) and looks offsets up
-        // (`binary_search`), so it must be sorted; `kept_control_markers` returns it so, and this
+        // (`binary_search`), so it must be sorted; `kept_markers` returns it so, and this
         // keeps a change there from quietly losing markers.
         if !kept.is_sorted() {
             kept.sort();
@@ -1691,7 +1704,9 @@ impl Document {
             target.para_id = para_id;
             return Ok(Pos { off: pos.off + added, ..pos.clone() });
         }
-        // Multi-block: split, merge first into left part, last into right part.
+        // Multi-block: split, merge first into left part, last into right part. Bookmarks that
+        // start the paragraph stay with its text, as in Word: the paste goes in front of them.
+        let pos = &Pos { off: self.para_at(pos).map_or(pos.off, |p| paste_off(p, pos.off)), ..pos.clone() };
         let after = self.split_paragraph(pos)?;
         let left = pos.path.clone();
         let first = blocks.remove(0);

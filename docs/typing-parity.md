@@ -1,8 +1,8 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged)
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0788: deleting a selection that holds the start of a comment or bookmark but not its end keeps it on the text left, and a comment end with no start is not shaded (#3504, from storytold/wordcraft#3529). Readiness estimates unchanged; earlier: Decrease Font Size: the revision row moves to the top of its table and the font-size section says a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674)
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530)
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
 
@@ -13,7 +13,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-16 · **Change:** trivial (AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** trivial (File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -153,6 +153,7 @@ audit, which measured WordCraft's own history.
 | Paste (⌘V) of plain text with several lines from another program, in the middle of a right-to-left paragraph | pasted as Keep Text Only pastes it: every line becomes a paragraph formatted like the paragraph it lands in (direction, style, alignment, indents, list), and so does the text after the caret. One ⌘Z takes the whole paste out ² | `plain_text_paste_gives_every_line_the_formatting_of_its_paragraph` |
 | … with empty lines, or a line break at the end | each empty line is an empty paragraph with that formatting too, in a list an empty item. The text takes the formatting before the caret (bold there makes it bold) ² | `plain_text_paste_keeps_empty_lines_as_paragraphs`, `plain_text_paste_keeps_an_empty_paragraph_in_a_list` |
 | Paste Formatting (Ctrl/⌘+Shift+V) | pastes the formatting picked up with Ctrl/⌘+Shift+C (or the Format Painter) onto the selection, again on every press until the next Ctrl/⌘+Shift+C or Format Painter pick replaces it; the target keeps its own hyperlink and tracked-change marks. With no formatting picked up it pastes the clipboard as Keep Text Only, as in Word for Windows, so the text takes the formatting where it lands. Ctrl/⌘+Shift+C does not arm the Format Painter brush. On the web the browser's paired Paste event after the key is dropped; with no formatting copied the text comes from that event, so a browser that sends none leaves no text paste there; with formatting copied the event is dropped only if it arrives within about a second of the key, a later one pastes its text too. On desktop the chord's V release (Shift may go up first) never pastes a second time | ui-egui `mod_shift_v_released_shift_first_pastes_once`, `ctrl_shift_c_and_v_copy_and_paste_formatting_not_text`, `ctrl_shift_v_without_copied_formatting_pastes_text_only`, `a_paste_event_after_mod_shift_v_pasted_formatting_is_ignored`; engine `a_caret_paste_formatting_keeps_the_targets_link_and_tracked_marks`, `a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks` |
+| Paste (⌘V) of whole paragraphs with the caret in front of the first word of a paragraph bookmarked whole (a heading's hidden _Toc/_Ref bookmark) | the pasted paragraphs go in front of the bookmarks: the paragraph keeps them and the pasted paragraphs take none. Pasting inside one paragraph is unchanged | doc `pasted_paragraphs_leave_the_bookmarks_that_start_a_paragraph`; engine `pasting_in_front_of_a_bookmarked_paragraph_leaves_its_bookmark` |
 
 ² From Microsoft's description of the paste options: Word offers no options for text without
 formatting, and Keep Text Only gives text the style of the paragraph where it is pasted and the
@@ -186,6 +187,7 @@ Windows/Linux keys are given first, macOS second.
 
 | Keys | Word's result | Test |
 |---|---|---|
+| Delete or Backspace over a selection holding the start of a comment (or bookmark) but not its end | the comment stays on the text left: its range now starts where the deletion was. A selection holding both ends removes the anchor; a comment end left with no start shades nothing (#3504, from storytold/wordcraft#3529) | `deleting_first_line_of_commented_paragraph_keeps_comment_on_remainder` |
 | Enter (Return) on a selected picture or shape, inline or floating | nothing: the object stays, still selected, and no paragraph is added, however many times it is pressed (Word for Mac, observed 2026-10-24; #4126). On a selected text box, Enter puts the caret in its text | `enter_on_a_selected_picture_does_nothing` |
 | Shift+Enter (⇧Return), Insert › Page Break (⌘Return) on a selected picture or shape | the break goes in front of it (in front of a content control around it) and the object stays selected: each Shift+Enter moves an inline picture down a line (with a floating picture, the text after its anchor), and a page break moves it to the next page (Word for Mac, observed 2026-10-24; #4126). A column break does the same (not observed) | `a_break_on_a_selected_picture_goes_in_front_of_it`, `a_break_on_a_picture_in_a_picture_control_keeps_the_picture_selected` |
 | select text right to left (from its end), type | the new text takes the first selected character's formatting (font, size…), as with a selection made left to right; not the text's before it (#2879) | `typing_over_backward_selection_keeps_its_font` |
@@ -484,6 +486,16 @@ address is not marked, also when the space before it is a no-break space, a narr
 address are checked (`address_after_a_wide_space_is_an_internet_token`, in craft-libs'
 `crates/proof/src/lib.rs`).
 
+File › Options › Proofing › Space between sentences (`file.options` `spacesBetweenSentences`, saved
+with the settings, #5648) says how many spaces may follow a sentence's end (`.`, `!`, `?` or `…`,
+then any closing quotes or brackets): **One space** (the default) marks two or more there as an
+extra space, as before; **Two spaces** leaves two alone and still marks three; **Don't check**
+leaves any number alone. Doubled spaces inside a sentence are marked whatever the choice, in every
+proofing language. Word's Two spaces also marks a single space after a sentence; WordCraft
+doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would mark correct text
+(`sentence_spacing_choice_decides_which_runs_of_spaces_are_squiggled`,
+`file_options_sets_the_space_between_sentences_the_grammar_check_expects`).
+
 ## Editing options (File › Options › Advanced)
 
 | Keys / setting | Result | Test |
@@ -684,6 +696,8 @@ run from its own resolved size, including paragraph and character style inherita
 10.5 pt with Increase Font Size; Grow Font 1 Point makes them 21 pt and 11 pt.
 Decrease Font Size steps one point at a time below 8 pt (8, 7 … 1) and, mirroring
 Increase Font Size, by 10 pt above 72 pt (100, 90, 80, 72), as in Word.
+A fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring
+Increase Font Size (7.5 to 8), so both directions land on whole points.
 Both commands continue to set normal and complex-script sizes explicitly. Whole-body
 selections visit the selected paragraph paths once, without repeated prefix scans.
 
@@ -716,6 +730,8 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 ## Revision history
 
+> 2026-11-20 · trivial · P0788: deleting a selection that holds the start of a comment or bookmark but not its end keeps it on the text left, and a comment end with no start is not shaded (#3504, from storytold/wordcraft#3529). Readiness estimates unchanged.
+> 2026-11-20 · trivial · P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged.
 > 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
@@ -730,6 +746,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. |
 | 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0689: Track Changes: Replace Document Text (`document.setText`) records the old text as deleted and the new as inserted when tracking is on; before, it replaced the text with no revisions, so Reject All couldn't restore it. With tracking on, a body with a table is refused (#4531, from storytold/wordcraft#4532). |
@@ -748,10 +765,10 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-07 | trivial | P0087: Word's accent-composition shortcuts and direct inverted question/exclamation marks on Windows/Linux; composed characters use ordinary typing, formatting and undo, and AutoCorrect leaves the first letter of a word containing one as typed |
 | 2026-10-30 | trivial | Equations: `\int` + Space waits for its limits; `_x^y` then Space builds them, Space alone builds the operator without, typing goes into its operand, and Enter or an arrow key builds it without going into the operand (#4917). Review: any character that can't continue `\name` corrects it (`\int_0^1`, `\alpha+`), and `∫∫` takes the operand into the inner operator; the Word rows are now observed in Word for Windows on #4938, Enter, arrows and `∫∫` are not |
 | 2026-11-06 | trivial | Track Changes: resolving away an empty paragraph with a section break removes it whole; the next paragraph keeps its style (#5667) |
+| 2026-11-20 | trivial | File › Options › Proofing › Space between sentences: two spaces after a sentence can be right, or not checked (#5648) |
 | 2026-11-03 | trivial | Alt+numpad codes type their character in text boxes too (Find what, dialog fields), not the digits or nothing (#4403) |
 | 2026-11-03 | trivial | Find smart-quoted text with a keyboard apostrophe (#5388); exact search modes and replacement spelling preserved. |
 | 2026-11-14 | trivial | P0476: Ctrl+Shift+Enter in a table splits it; Alt+Shift+Up/Down in a table move whole rows, as measured in Word |
-| 2026-11-11 | trivial | P0236: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word. |
 | 2026-11-06 | trivial | P0079: F2 / Shift+F2 relocate or copy selected rich text on Enter; Esc and edits cancel. |
 | 2026-11-01 | minor | English spelling by dialect from SCOWL 2026: typed British, Canadian and Australian text, modern words and ordinals pinned (#40, #520, #1281, #1045; CP2) |
 | 2026-10-31 | minor | #3693: Delete Previous Sentence command and keyboard dispatch, with sentence/paragraph/cell, selection, undo and tracking regressions. Additional WordCraft behavior; Word-parity estimates unchanged. |
@@ -834,3 +851,4 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-15 | trivial | Smart cut and paste: deleting, cutting or pasting a word fixes the spaces around it, as measured in Word (`smartCutPaste`, `pasteAdjustWordSpacing`) |
 | 2026-11-16 | trivial | Equations: a named function keeps its argument's visible parentheses through build-up, conversion and save; compound arguments are grouped invisibly (#4674) |
 | 2026-11-16 | trivial | Up and Down in a table broken across pages keep the caret in its column, skip a repeated header row and follow a split cell's continuation lines (#3591, from #3996) |
+| 2026-11-20 | trivial | Paste: a table pasted over selected table cells overwrites them from the top-left cell, adding rows below as needed (Word's Overwrite Cells); a caret in one cell still nests the table (from #5738) |
