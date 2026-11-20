@@ -257,8 +257,12 @@ fn special(query: &str, o: &Opts) -> (String, bool) {
     // Literal characters since the last code, folded together (a mark folds with its letter).
     let mut text = String::new();
     let flush = |text: &mut String, atoms: &mut Vec<String>| {
-        // Preserve smart-apostrophe matching for typed text; explicit codes stay exact.
-        atoms.extend(super::find_fold::fold_str(text, fold).chars().map(|c| if c == '\'' { "['‘’]".into() } else { lit(c) }));
+        // A typed apostrophe or double quote also finds smart quotes; explicit codes stay exact.
+        atoms.extend(super::find_fold::fold_str(text, fold).chars().map(|c| match c {
+            '\'' => "['‘’]".into(),
+            '"' => "[\"“”]".into(),
+            _ => lit(c),
+        }));
         text.clear();
     };
     let mut i = 0;
