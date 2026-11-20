@@ -19,6 +19,18 @@ fn caret_in_heading(app: &WordApp) -> bool {
         && s.doc.para_at(at).is_some_and(|p| s.doc.styles.resolve_para(&p.props).outline_level.filter(|l| *l < 9).is_some())
 }
 
+/// On a heading: fold it, or every heading (#1745; Word for Windows has this submenu).
+fn heading_fold_menu(app: &mut WordApp, ui: &mut Ui) {
+    if caret_in_heading(app) {
+        ui.menu_button(tl!("Expand or Collapse Heading"), |ui| {
+            menu_item(ui, app, "Expand Heading", "outline.expandHeading", json!({}));
+            menu_item(ui, app, "Collapse Heading", "outline.collapseHeading", json!({}));
+            menu_item(ui, app, "Expand All Headings", "outline.expandAllHeadings", json!({}));
+            menu_item(ui, app, "Collapse All Headings", "outline.collapseAllHeadings", json!({}));
+        });
+    }
+}
+
 /// Right-click inside an equation: its structures' actions, display and conversion.
 fn equation_menu(app: &mut WordApp, ui: &mut Ui) {
     ui.set_min_width(260.0);
@@ -143,15 +155,7 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     if wordcraft_engine::cmd::lists::caret_list(&app.session).is_some() {
         item(ui, app, "Adjust List Indents…", "list.adjustIndents", json!({}));
     }
-    // On a heading: fold it, or every heading (#1745; Word for Windows has this submenu).
-    if caret_in_heading(app) {
-        ui.menu_button(tl!("Expand or Collapse Heading"), |ui| {
-            item(ui, app, "Expand Heading", "outline.expandHeading", json!({}));
-            item(ui, app, "Collapse Heading", "outline.collapseHeading", json!({}));
-            item(ui, app, "Expand All Headings", "outline.expandAllHeadings", json!({}));
-            item(ui, app, "Collapse All Headings", "outline.collapseAllHeadings", json!({}));
-        });
-    }
+    heading_fold_menu(app, ui);
     // A numbered paragraph offers its list's numbering, as Word's menu does (#5361).
     if in_numbered_list(&app.session) {
         item(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
