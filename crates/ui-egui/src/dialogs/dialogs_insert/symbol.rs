@@ -210,7 +210,8 @@ pub fn char_from_code(code: &str, from: SymbolFrom) -> Option<char> {
 
 /// The Shortcut key line: `bound` (a command's shortcut) wins; else the mode's typing method
 /// (`2665, Alt+X` or `Alt+0189`); "" if none.
-pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>) -> String {
+pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>, toggle_key: Option<&str>) -> String {
+    let _ = toggle_key;
     if let Some(k) = bound.filter(|k| !k.is_empty()) {
         return k.to_string();
     }
@@ -218,6 +219,12 @@ pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>) -> String
         SymbolFrom::UnicodeHex => code_text(c, from).map(|code| format!("{code}, Alt+X")).unwrap_or_default(),
         SymbolFrom::AsciiDecimal | SymbolFrom::AsciiHex => cp1252_byte(c).map(|b| format!("Alt+0{b:03}")).unwrap_or_default(),
     }
+}
+
+/// The from: mode that shows `c`: `from` when `c` has a code there, else Unicode (hex).
+pub fn from_showing(c: char, from: SymbolFrom) -> SymbolFrom {
+    let _ = c;
+    from
 }
 
 /// The characters the grid shows in mode `from`, from the font's sorted `chars`: all of them in
@@ -583,7 +590,7 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
             .selected
             .map(|c| {
                 let bound = special_command(c).map(|id| crate::widgets::shortcut_text(app, id)).filter(|k| !k.is_empty());
-                symbol_shortcut(c, f.from, bound.as_deref())
+                symbol_shortcut(c, f.from, bound.as_deref(), Some("Alt+X"))
             })
             .unwrap_or_default();
         ui.horizontal(|ui| {

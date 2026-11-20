@@ -1,7 +1,7 @@
 //! Symbol dialog, Symbols tab: Word's "from:" list (Unicode (hex), ASCII (decimal), ASCII (hex)),
 //! the Shortcut key line and the AutoCorrect… button.
 
-use super::symbol::{SymbolFrom, char_from_code, code_text, grid_chars, symbol_autocorrect, symbol_shortcut};
+use super::symbol::{SymbolFrom, char_from_code, code_text, from_showing, grid_chars, symbol_autocorrect, symbol_shortcut};
 use super::*;
 
 use SymbolFrom::{AsciiDecimal, AsciiHex, UnicodeHex};
@@ -46,13 +46,13 @@ fn typed_codes_select_by_mode() {
 
 #[test]
 fn the_shortcut_key_line() {
-    assert_eq!(symbol_shortcut('♥', UnicodeHex, None), "2665, Alt+X");
-    assert_eq!(symbol_shortcut('½', UnicodeHex, None), "00BD, Alt+X");
-    assert_eq!(symbol_shortcut('½', AsciiDecimal, None), "Alt+0189");
-    assert_eq!(symbol_shortcut('½', AsciiHex, None), "Alt+0189");
-    assert_eq!(symbol_shortcut('€', AsciiHex, None), "Alt+0128");
-    assert_eq!(symbol_shortcut('©', UnicodeHex, Some("Ctrl+Alt+C")), "Ctrl+Alt+C", "a command's own key wins");
-    assert_eq!(symbol_shortcut('♥', AsciiDecimal, None), "");
+    assert_eq!(symbol_shortcut('♥', UnicodeHex, None, Some("Alt+X")), "2665, Alt+X");
+    assert_eq!(symbol_shortcut('½', UnicodeHex, None, Some("Alt+X")), "00BD, Alt+X");
+    assert_eq!(symbol_shortcut('½', AsciiDecimal, None, Some("Alt+X")), "Alt+0189");
+    assert_eq!(symbol_shortcut('½', AsciiHex, None, Some("Alt+X")), "Alt+0189");
+    assert_eq!(symbol_shortcut('€', AsciiHex, None, Some("Alt+X")), "Alt+0128");
+    assert_eq!(symbol_shortcut('©', UnicodeHex, Some("Ctrl+Alt+C"), Some("Alt+X")), "Ctrl+Alt+C", "a command's own key wins");
+    assert_eq!(symbol_shortcut('♥', AsciiDecimal, None, Some("Alt+X")), "");
 }
 
 #[test]
@@ -76,4 +76,22 @@ fn autocorrect_opens_with_the_symbol_in_with() {
         },
         d => panic!("no AutoCorrect dialog: {d:?}"),
     }
+}
+
+#[test]
+fn a_recent_symbol_with_no_ascii_code_switches_to_unicode() {
+    assert_eq!(from_showing('♥', AsciiDecimal), UnicodeHex);
+    assert_eq!(from_showing('♥', AsciiHex), UnicodeHex);
+    assert_eq!(from_showing('½', AsciiDecimal), AsciiDecimal);
+    assert_eq!(from_showing('€', AsciiHex), AsciiHex);
+    assert_eq!(from_showing('♥', UnicodeHex), UnicodeHex);
+}
+
+#[test]
+fn the_unicode_line_names_the_toggle_unicode_key() {
+    assert_eq!(symbol_shortcut('♥', UnicodeHex, None, Some("Alt+X")), "2665, Alt+X");
+    assert_eq!(symbol_shortcut('♥', UnicodeHex, None, Some("Ctrl+Shift+U")), "2665, Ctrl+Shift+U");
+    assert_eq!(symbol_shortcut('♥', UnicodeHex, None, None), "");
+    assert_eq!(symbol_shortcut('½', AsciiDecimal, None, None), "Alt+0189");
+    assert_eq!(symbol_shortcut('♥', UnicodeHex, Some("Ctrl+Alt+H"), None), "Ctrl+Alt+H");
 }
