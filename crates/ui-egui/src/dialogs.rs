@@ -168,6 +168,8 @@ pub enum Dialog {
         /// numbers, don't hyphenate (#512), automatically adjust right indent and snap to grid
         /// when a document grid is defined.
         opts: [bool; 6],
+        /// Collapsed by default (#1745): only for an outline level other than body text.
+        collapsed: bool,
         /// The fields every selected paragraph shares, as `para_fields` names them, from when
         /// the dialog opened: OK sends only the fields that differ from these, so an untouched
         /// tab adds no direct formatting (#1346).

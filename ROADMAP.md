@@ -744,6 +744,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 
 | Date | What landed |
 | 2026-11-20 | Narrow windows (#5886): the window can be made 600 pt wide (was 760 pt), enabling split-window layout and edge tiling on Wayland/GNOME and 1280 pt screens; the title bar's search box narrows, then shows its magnifier alone, and status-bar texts (page, word count, language, Track Changes, Overtype and the items chosen in Customize Status Bar) stop before Focus, the views and the zoom, left out or shortened ("…" for the language) instead of drawn over them |
+| 2026-11-19 | Collapsible headings (#1745): a heading marked "Collapsed by default" (Paragraph dialog, a fold arrow beside it in the margin, or right-click › Expand or Collapse Heading) hides what is under it up to the next heading of its level or higher, on screen, in PDF and in print; the arrow keys skip the hidden text; saved as Word's `w15:collapsed` |
 | 2026-11-16 | Insert Caption on a floating picture puts the caption in a text box under it (over it with Above), as Word does, instead of a paragraph in the text. Cross-references, the Table of Figures, bookmarks and page references find captions and bookmarks in text boxes, and the text of a one-line box can be clicked into (#3129). |
 | 2026-11-15 | trivial | Progress log: Get the Missing Fonts (download pages for missing fonts their publisher gives away) |
 | 2026-11-05 | trivial | Progress log: ODT documents keep their language (gap 19) |
@@ -1778,6 +1779,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-15 | trivial | Progress log: selected table rows and cells copy as a table; Cut clears their text (#1744) |
 | 2026-10-14 | trivial | Progress log: Select Table copies and cuts the whole table (#1744) |
 | 2026-10-17 | trivial | Progress log: Scale Font Sizes command (#1475) |
+| 2026-11-19 | minor | Progress log: collapsible headings (#1745) |
 | 2026-10-14 | trivial | Progress log: row table border exceptions |
 | 2026-10-12 | minor | Czech proofing review: short-word splits rank after deletion, NOSUGGEST excludes suggestions while accepting typed forms, affix comments apply only to headers, ratios keep spaces and repeated-word messages use Czech quotes; synthetic engine end-to-end and latency checks |
 | 2026-10-15 | trivial | Three-column header/footer presets use editable table cells and screen-only editing guides (#2197); readiness unchanged |

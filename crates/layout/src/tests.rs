@@ -56,6 +56,7 @@ mod float_row_step;
 mod float_table_bottom;
 mod float_table_notes;
 mod float_top;
+mod fold;
 mod footnote_notice_room;
 mod footnotes_in_columns;
 mod form_field_shading;

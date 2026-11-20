@@ -1732,7 +1732,7 @@ fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::Resolv
     if after <= 0.0 {
         return 0.0;
     }
-    if let Some(Block::Para(next)) = ctx.doc.body.get(block + 1).map(|b| &**b) {
+    if let Some(Block::Para(next)) = ctx.next_shown(block).and_then(|b| ctx.doc.body.get(b)).map(|b| &**b) {
         let nrp = ctx.doc.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
         if nrp.style == rp.style && rp.contextual_spacing {
             return 0.0;
@@ -1771,21 +1771,23 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
     let mut room = 0.0;
     let mut at = block;
     for links in 0..MAX_CHAIN_AHEAD {
-        match ctx.doc.body.get(at + 1).map(|b| &**b) {
+        // What collapsed headings hide is skipped (#1745).
+        let Some(next) = ctx.next_shown(at) else { return room };
+        match ctx.doc.body.get(next).map(|b| &**b) {
             Some(Block::Para(p)) => {
                 let pl = para_ahead(ctx, p, width, counters);
                 // Its border room, unless it joins the paragraph before (or after) in one box.
                 let own = Edges::own(&pl, 0, pl.lines.len());
-                let top = if joined(ctx.doc, &ctx.doc.body, at + 1, Some(at), None) { 0.0 } else { own.top };
+                let top = if joined(ctx.doc, &ctx.doc.body, next, Some(at), None) { 0.0 } else { own.top };
                 // A link holding a page or column break ends the chain at its break line: what
                 // follows starts a new page or column anyway (Word).
                 if let Some(h) = up_to_break(&pl) {
                     return room + pl.rp.space_before + top + h;
                 }
                 if pl.rp.keep_next && links + 1 < MAX_CHAIN_AHEAD {
-                    let bottom = if joined(ctx.doc, &ctx.doc.body, at + 1, Some(at + 2), None) { 0.0 } else { own.bottom };
+                    let bottom = if joined(ctx.doc, &ctx.doc.body, next, ctx.next_shown(next), None) { 0.0 } else { own.bottom };
                     room += pl.rp.space_before + top + pl.height + bottom + pl.rp.space_after;
-                    at += 1;
+                    at = next;
                     continue;
                 }
                 // The room this one needs to start on the page with the kept paragraph before
@@ -1807,7 +1809,7 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
                     };
             }
             Some(Block::Table(t)) => {
-                return room + page.and_then(|page| super::table_flow::kept_rows_room(ctx, t, at + 1, width, page, counters)).unwrap_or(24.0);
+                return room + page.and_then(|page| super::table_flow::kept_rows_room(ctx, t, next, width, page, counters)).unwrap_or(24.0);
             }
             None => return room,
         }
