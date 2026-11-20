@@ -359,3 +359,33 @@ fn arabic_table_header_row_and_modified_styles_carry_complex_script_bold_and_ita
     let normal = s.doc.styles.get("Normal").unwrap();
     assert_eq!(normal.chr.italic_cs, None, "style keeps inheriting document default's distinct complex-script override");
 }
+
+#[test]
+fn arrow_keys_step_over_invisible_markers_in_bidirectional_text() {
+    let mut boundary = session("ab\nدو سه", true);
+    run(&mut boundary, "select.text", json!({"text": "دو"}));
+    run(&mut boundary, "insert.bookmark", json!({"name": "Edge"}));
+    boundary.sel = crate::Selection::caret(Pos::body(1, 3));
+    run(&mut boundary, "caret.wordRight", json!({}));
+    assert_eq!(boundary.sel.focus, Pos::body(0, 2));
+
+    for (text, selected, right_to_left, command) in [("ab سلام cd", "سلام", false, "caret.right"), ("یک دو سه", "دو", true, "caret.left")]
+    {
+        let mut session = session(text, right_to_left);
+        run(&mut session, "select.text", json!({"text": selected}));
+        run(&mut session, "insert.bookmark", json!({"name": "Mark"}));
+        run(&mut session, "caret.docStart", json!({}));
+        let mut previous = caret_x(&mut session);
+        for _ in 0..30 {
+            let before = session.sel.focus.clone();
+            run(&mut session, command, json!({}));
+            if session.sel.focus == before {
+                break;
+            }
+            let current = caret_x(&mut session);
+            assert!(if right_to_left { current < previous } else { current > previous });
+            previous = current;
+        }
+        assert_eq!(session.sel.focus.off, text.len() + 6);
+    }
+}

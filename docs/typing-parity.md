@@ -1,5 +1,7 @@
 # Typing parity with Word
 
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
@@ -714,6 +716,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 ## Revision history
 
+> 2026-11-20 · trivial · P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged.
 > 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 > 2026-11-16 · trivial · A list item that changes level (Change List Level, Tab, Shift+Tab) drops its direct indent and takes the new level's indents, as in Word (#4287).
