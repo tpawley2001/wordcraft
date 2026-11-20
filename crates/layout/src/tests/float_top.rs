@@ -6,6 +6,7 @@ use super::lay;
 use crate::{Arc, DocLayout, LayoutCache, LayoutOptions, Placed, StoryRef, ViewMode, layout};
 use wordcraft_doc::para::{Anchor, InlineObject};
 use wordcraft_doc::props::TableFloat;
+use wordcraft_doc::section::{SectionProps, SectionStart};
 use wordcraft_doc::{Block, Document, Paragraph, Table, para_block};
 
 /// Positions are compared to a hundredth of a point; a kept 12 pt space before shows as at least
@@ -103,16 +104,18 @@ fn web_view_and_a_floating_table_on_a_later_page_keep_the_space_before() {
         line_at(&layout(&document(Some(200.0), &Content::Empty, before), &mut LayoutCache::new(), &opts), 2).1
     };
     assert!(web(12.0) > web(0.0) + KEPT, "web view: after it with 12 pt before at {}, with none at {}", web(12.0), web(0.0));
-    // A filler paragraph whose space after leaves less room than the table needs: the table goes to
-    // the top of page two with its empty anchor, which isn't the document's leading float.
-    let body_h = lay(&Document::new()).pages[0].body.h;
+    // A filler paragraph that ends a section starting the next page: the table goes to the top of
+    // page two with its empty anchor, which isn't the document's leading float. (A section break,
+    // not filler space: a floating table that overruns the page stays on its anchor's first page,
+    // and only a section break keeps the space before at the next page's top.)
     let later = |before| {
         let mut d = document(Some(200.0), &Content::Empty, before);
         let mut filler = Paragraph::with_text("Filler", Default::default());
-        filler.props.space_after = Some(body_h - 20.0);
+        filler.section = Some(Box::new(SectionProps { start: SectionStart::NextPage, ..Default::default() }));
         d.body.insert(0, para_block(filler));
         let l = lay(&d);
         assert_eq!(line_at(&l, 2).0, 1, "the empty anchor is on page two");
+        assert!(l.pages[1].float_tables.contains(&wordcraft_doc::Path::top(1)), "the table is on page two");
         line_at(&l, 3).1
     };
     assert!(later(12.0) > later(0.0) + KEPT, "later page: after it with 12 pt before at {}, with none at {}", later(12.0), later(0.0));
