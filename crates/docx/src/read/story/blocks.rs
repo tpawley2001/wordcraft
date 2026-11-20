@@ -45,8 +45,15 @@ impl Reader<'_> {
                     // A framed drop-cap paragraph merges into the paragraph it starts.
                     if let Some(Block::Para(prev)) = out.last().map(|b| &**b)
                         && prev.merges_drop_cap_into(&p)
-                        && let Some(Block::Para(first)) = out.pop().map(|b| (*b).clone())
+                        && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
                     {
+                        // Word stores the letter at the size it draws it (50 pt for three lines of
+                        // 11 pt text), as .doc does. A letter with a size of its own is drawn at that
+                        // size instead of being scaled up a second time from the text's (#5294), and
+                        // a save writes that size back.
+                        if first.runs.first().is_some_and(|r| r.props.size.is_some()) {
+                            first.props.drop_cap_sized = Some(true);
+                        }
                         out.push(para_block(Paragraph::merge_drop_cap(first, p)));
                         continue;
                     }

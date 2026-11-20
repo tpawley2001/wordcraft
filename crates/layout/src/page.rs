@@ -40,6 +40,10 @@ pub(crate) struct PageBuilder<'a> {
     /// Where the page break that set `after_break_mark` was: an empty closing mark of a section
     /// starting a new page goes under it there ([`crate::flow`]'s bare section marks).
     pub(crate) break_spot: Option<BreakSpot>,
+    /// A page break left its page for the next section to start: only the empty mark closing the
+    /// section before a continuous one followed it, and that mark stays on the break's page
+    /// (Word), so the new page is the next section's first (#2109).
+    pub(crate) break_pending: bool,
     /// The next section starts on a new page: this section's closing mark, when empty, needs no
     /// room (Word leaves it on a full page rather than starting a page for it).
     pub(crate) next_starts_page: bool,
@@ -446,6 +450,7 @@ impl PageBuilder<'_> {
         self.flush_notes();
     }
     pub(crate) fn new_page(&mut self, first_block: usize, body_top: f32) {
+        self.break_pending = false;
         self.finish_page();
         self.beneath = self.sect_beneath;
         self.excl.clear();

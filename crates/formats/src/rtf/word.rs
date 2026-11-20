@@ -460,6 +460,7 @@ impl Reader {
         match w {
             "fonttbl" => Some(Dest::FontTbl),
             "panose" => Some(self.panose_destination()),
+            "falt" => Some(self.font_alt_destination()),
             "colortbl" => Some(Dest::ColorTbl),
             "stylesheet" => Some(Dest::StyleSheet),
             "generator" => {
@@ -547,7 +548,7 @@ impl Reader {
             | "operator" | "company" | "manager" | "category" | "hlinkbase" | "revtime" | "printim" | "buptim" | "version" | "nofpages"
             | "nofwords" | "nofchars" | "edmins" | "vern" | "themedata" | "colorschememapping" | "latentstyles" | "datastore" | "xmlnstbl"
             | "rsidtbl" | "mmathPr" | "pgdsctbl" | "filetbl" | "listpicture" | "userprops" | "objdata" | "fontemb" | "fontfile"
-            | "falt" | "mhtmltag" | "htmltag" | "pnseclvl" | "background" | "sp" | "pgptbl"
+            | "mhtmltag" | "htmltag" | "pnseclvl" | "background" | "sp" | "pgptbl"
             // The flat copy of nested tables, for readers without them.
             | "nonesttables" => Some(Dest::Skip),
             // Word 6.0/95 paragraph numbering: read, so the paragraph imports as a list.
@@ -775,12 +776,14 @@ impl Reader {
                 }
                 true
             }
-            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose
+            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose | Dest::FontAlt
                 if !matches!(word, "u" | "uc") =>
             {
                 true
             }
-            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose => false,
+            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose | Dest::FontAlt => {
+                false
+            }
             Dest::OldProps(false) if matches!(word, "crauth" | "crdate") => {
                 if word == "crauth" {
                     self.st.old_rev.0 = Some(value);
@@ -829,6 +832,15 @@ impl Reader {
         Dest::Panose
     }
 
+    /// `{\*\falt …}`: a font entry's alternate name; skipped anywhere else.
+    fn font_alt_destination(&mut self) -> Dest {
+        if self.st.dest != Dest::FontTbl {
+            return Dest::Skip;
+        }
+        self.font_alt.clear();
+        Dest::FontAlt
+    }
+
     fn font_table_word(&mut self, word: &str, value: i32) {
         match word {
             "f" => {
@@ -837,6 +849,7 @@ impl Reader {
                 self.font_cp_cur = None;
                 self.font_charset_cur = 0;
                 self.font_panose.clear();
+                self.font_alt.clear();
             }
             "fcharset" => {
                 self.font_cp_cur = wordcraft_doc::encoding::charset_code_page(value);
