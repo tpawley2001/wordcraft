@@ -1612,6 +1612,7 @@ fn undecodable_pictures_keep_their_grey_box_pixels() {
     let h = img.pixels.iter().fold(0xcbf29ce484222325u64, |h, b| (h ^ u64::from(*b)).wrapping_mul(0x100000001b3));
     assert_eq!(h, 0x79f9f1d3602a9925, "{h:#x}");
 }
+
 /// The placeholder for a picture `bytes` shown 200 × 150 pt, one row per pixel row: `Some(true)`
 /// for dark (text) pixels, `Some(false)` for the grey fill, `None` for anything else.
 fn placeholder_pixels(bytes: Vec<u8>) -> Vec<Vec<Option<bool>>> {
