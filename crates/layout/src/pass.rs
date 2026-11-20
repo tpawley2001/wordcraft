@@ -272,6 +272,7 @@ fn new_page_builder<'p>(
         web,
         notes: Vec::new(),
         carry: Vec::new(),
+        mark_floor: None,
         orig_bottom: 0.0,
         prev: None,
         after_break_mark: false,

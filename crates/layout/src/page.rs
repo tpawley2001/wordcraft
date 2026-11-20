@@ -29,6 +29,10 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) notes: Vec<NoteBox>,
     /// The parts of footnotes that didn't fit on their page, continued on the next one.
     pub(crate) carry: Vec<NoteBox>,
+    /// The bottom of the text above an empty mark closing the section that stayed on this full
+    /// page without room for it: the footnotes are placed as if the mark weren't there, as in
+    /// Word (#3974).
+    pub(crate) mark_floor: Option<f32>,
     /// Page bottom before footnotes took space.
     pub(crate) orig_bottom: f32,
     /// The paragraph above: its style, contextual spacing, space after, whether that is automatic
@@ -286,16 +290,27 @@ impl PageBuilder<'_> {
         }
         let floor = mark_floor.unwrap_or_else(|| self.note_floor());
         let total = self.notes_h();
+<<<<<<< ours
         let in_col = self.col_notes();
         let (x, width) = if in_col { (self.col_x(), self.col_w()) } else { (self.sect.text_left(self.mirror), self.sect.text_width()) };
         let seps = self.seps().clone();
         // The note area starts below the text (a page of continued notes alone: at its top).
+=======
+        let x = self.sect.margin_left + self.sect.gutter;
+        // The note area starts below the text (a page of continued notes alone: at its top). An
+        // empty section mark kept without room doesn't count as text here (#3974).
+        let floor = mark_floor.unwrap_or_else(|| self.body_floor());
+>>>>>>> theirs
         let area = self.bottom.max(floor);
         let fits = total <= self.orig_bottom - area + 0.01;
         let top = match (fits, self.beneath) {
             (false, _) => area,
             // Below the page's last line of text.
+<<<<<<< ours
             (true, true) => mark_floor.unwrap_or_else(|| self.body_floor()).min(self.orig_bottom - total),
+=======
+            (true, true) => floor.min(self.orig_bottom - total),
+>>>>>>> theirs
             (true, false) => self.orig_bottom - total,
         };
         let notes = std::mem::take(&mut self.notes);
