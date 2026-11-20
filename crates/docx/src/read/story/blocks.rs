@@ -47,7 +47,37 @@ impl Reader<'_> {
                         && prev.merges_drop_cap_into(&p)
                         && let Some(Block::Para(first)) = out.pop().map(|b| (*b).clone())
                     {
+<<<<<<< ours
                         out.push(para_block(Paragraph::merge_drop_cap(first, p)));
+=======
+                        let mut props = p.props.clone();
+                        props.drop_cap = first.props.drop_cap;
+                        props.drop_cap_margin = first.props.drop_cap_margin;
+                        props.drop_cap_distance = first.props.drop_cap_distance;
+                        // A letter in a font of its own: the drop cap's font, the letter itself
+                        // in the text's (so taking the drop cap away gives the letter its font back).
+                        let cap_font = first.runs.first().and_then(|r| r.props.font.clone());
+                        let text_font = p.runs.first().and_then(|r| r.props.font.clone());
+                        if cap_font.is_some() && cap_font != text_font {
+                            for r in first.runs.iter_mut().filter(|r| r.props.font == cap_font) {
+                                r.props.font = text_font.clone();
+                            }
+                            props.drop_cap_font = cap_font;
+                        }
+                        // Word stores the letter at the size it draws it (50 pt for three lines of
+                        // 11 pt text) and lowered to sit on the last line. The layout sizes the
+                        // letter itself from the text's size, so a letter that keeps its own would
+                        // be scaled up a second time (#5294).
+                        let text_size = p.runs.first().and_then(|r| r.props.size);
+                        let text_position = p.runs.first().and_then(|r| r.props.position);
+                        for r in &mut first.runs {
+                            r.props.size = text_size;
+                            r.props.position = text_position;
+                        }
+                        first.append(p);
+                        first.props = props;
+                        out.push(para_block(first));
+>>>>>>> theirs
                         continue;
                     }
                     out.push(para_block(p));
