@@ -1249,45 +1249,6 @@ fn noteref_mark(doc: &wordcraft_doc::Document, at: &Pos, marks: &std::collection
     None
 }
 
-/// Each section's page number format (`w:pgNumType w:fmt`), by section index.
-pub(crate) fn page_formats(s: &Session) -> Vec<NumFormat> {
-    s.doc.sections().into_iter().map(|(_, sec)| sec.page_num_format).collect()
-}
-
-/// The page holding `pos` in `l`: its index in the layout, its number, and its section's page
-/// number format (`formats` from [`page_formats`]). `None` when no page holds it.
-pub(crate) fn page_at(l: &wordcraft_layout::DocLayout, formats: &[NumFormat], pos: &Pos) -> Option<(usize, u32, NumFormat)> {
-    let c = l.caret(pos)?;
-    let page = l.pages.get(c.page)?;
-    Some((c.page, page.number, formats.get(page.section).copied().unwrap_or_default()))
-}
-
-/// A page number as the page's footer shows it (`ii` in a lowerRoman section), as the `PAGE`
-/// and `PAGEREF` fields write it without a `\*` switch.
-pub(crate) fn page_text(number: u32, fmt: NumFormat) -> String {
-    wordcraft_layout::fields::field_number("", fmt, number)
-}
-
-/// The page number of the page holding `pos`, in its section's number format: what generated
-/// lists (TOC, index, tables of figures and authorities) and page cross-references write. Page
-/// "1" when no page holds it.
-pub(crate) fn page_label(s: &mut Session, pos: &Pos) -> String {
-    let formats = page_formats(s);
-    let l = s.layout();
-    page_at(&l, &formats, pos).map_or_else(|| "1".into(), |(_, n, fmt)| page_text(n, fmt))
-}
-
-/// Where `PAGEREF` reads bookmark `name` (starting at `pos`): a hidden `_Ref` bookmark from the
-/// start of a heading that starts with page breaks reads the page its text is on, as when its
-/// cross-reference was inserted.
-fn bookmark_page_pos(doc: &wordcraft_doc::Document, name: &str, pos: Pos) -> Pos {
-    if pos.off == 0 && name.starts_with("_Ref") {
-        let off = crate::cmd::citations::leading_breaks(doc, &pos);
-        return Pos { off, ..pos };
-    }
-    pos
-}
-
 /// [`update_fields`], or with `all` the whole document: the body (with SEQ, citations and TOC) and
 /// every part story, wherever the caret is (what printing needs). With `toc_pages_only` the table
 /// of contents keeps its entries and only its page numbers are updated ([`update_toc_pages`]).
