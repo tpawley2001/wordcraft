@@ -223,6 +223,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-16: P0712: Equations: a named function keeps the visible parentheses around its argument through build-up, Linear/Professional conversion, LaTeX and DOCX save/reopen (`ln(3x-2)` no longer becomes `ln 3x-2`), as in Word; a compound argument without brackets is grouped invisibly (`〖〗`) in linear text. Converting an equation over the parsers' 20,000-character limit to Professional is refused without changing it (Convert All rolls back), and a refused Space build-up leaves the tree and caret as they were (#4667, from #4674).
 - 2026-11-16: P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.
 - 2026-11-16: P0702: content controls nest at most 64 deep: inserting one deeper is refused (document and Undo unchanged), and pasted controls past the limit keep their text without their markers, so a saved .docx always reopens (#3618, from storytold/wordcraft#4697). Readiness estimates unchanged.
 - 2026-11-16: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.
