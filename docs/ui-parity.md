@@ -776,3 +776,4 @@ labels unambiguous. Those extra-number assignments have not been compared with W
 ### Format Painter integration refresh, 2026-10-30
 
 Single-click release applies the armed painter to the target word without trailing spaces and disarms it. Explicit selections retain their scope (#1455, partial). Source and UI regressions are retained after the canvas/input module split. Earlier Windows pointer and browser qualification are historical; current-head hosted validation is pending, and native shortcut/Mint qualification is not newly claimed.
+| 2026-11-08 | trivial | Desktop: File › Options and other preferences are written to `ui.json` within a second of changing, and on exit only if they changed since, so a second WordCraft (a document opened from the file manager) or a relaunch after a crash starts with them; a save writes only the settings that WordCraft changed, so two running at once don't put back each other's changes (#5740) |
