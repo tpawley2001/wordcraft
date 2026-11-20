@@ -159,8 +159,18 @@ impl StyleRun {
     pub fn line_extent(&self) -> (f32, f32) {
         let draw = self.rc.draw_size();
         let k = if draw > 0.0 { self.rc.size / draw } else { 1.0 };
-        let raise = self.rc.position;
-        let (mut a, mut d) = self.shifted(self.ascent * k, self.descent * k);
+        self.boxed(self.shifted(self.ascent * k, self.descent * k))
+    }
+
+    /// [`Self::line_extent`] without the run's `w:position` raise or lowering.
+    pub fn unshifted_line_extent(&self) -> (f32, f32) {
+        let draw = self.rc.draw_size();
+        let k = if draw > 0.0 { self.rc.size / draw } else { 1.0 };
+        self.boxed((self.ascent * k, self.descent * k))
+    }
+
+    /// The text box `(a, d)` with the room emphasis marks and a run border add around it.
+    fn boxed(&self, (mut a, mut d): (f32, f32)) -> (f32, f32) {
         // Emphasis marks sit above the characters (or below), and the line makes room for them
         // (see `display::lines::emphasis_mark`).
         let size = if self.rc.size.is_finite() { self.rc.size.clamp(0.0, 1638.0) } else { 0.0 };
