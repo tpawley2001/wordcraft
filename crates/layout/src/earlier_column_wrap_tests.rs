@@ -203,3 +203,74 @@ fn page_objects(p: &Page) -> Vec<Rect> {
         })
         .collect()
 }
+
+/// A square-wrapped text box placed from the page at the top-left of the text area, one column
+/// wide and `h` tall.
+fn page_box(d: &mut Document, h: f32) -> InlineObject {
+    let id = d.add_part(
+        wordcraft_doc::PartKind::TextBox,
+        vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Box\ttext", Default::default()))],
+    );
+    InlineObject::Shape {
+        kind: ShapeKind::TextBox,
+        w: 216.0,
+        h,
+        fill: None,
+        stroke: None,
+        stroke_width: 0.75,
+        float: Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 72.0, y: 72.0, dist: 9.0, ..Default::default() },
+        story: Some(id),
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    }
+}
+
+/// Two columns: one-line paragraphs, one carrying a tall page-placed text box (laid out again
+/// from its page's start by the pass for floats above their paragraph, #2048, which moves the
+/// text after it on), a paragraph running on from one column to the next, a heading and a few
+/// paragraphs, then the anchor paragraph (returned) of a second page-placed text box over
+/// column 1, at the top of column 2 in the first pass, then 60 more lines.
+fn two_page_boxes() -> (Document, usize) {
+    let (f1, f2, n) = (44, 10, 8);
+    let text = "Filler line.\n".repeat(f1)
+        + "The first anchor.\n"
+        + &"Middle line.\n".repeat(f2)
+        + &("Words of a long paragraph that runs on. ".repeat(20) + "\n")
+        + "Heading\n"
+        + &"A paragraph after the heading.\n".repeat(n)
+        + "The anchor paragraph.\n"
+        + &"Closing line.\n".repeat(60);
+    let mut d = Document::from_text(&text);
+    d.last_section.columns.count = 2;
+    let first = page_box(&mut d, 480.0);
+    d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(f1), off: 0 }, first, &Default::default()).unwrap();
+    let anchor = f1 + 1 + f2 + 2 + n;
+    let second = page_box(&mut d, 300.0);
+    d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(anchor), off: 0 }, second, &Default::default()).unwrap();
+    (d, anchor)
+}
+
+/// A page-placed text box over column 1 anchored in column 2 that the replay wrapped column 1
+/// around is not also handed to the pass for floats above their paragraph with the page of a
+/// pass the text then moves on from: that would force a page break before its paragraph
+/// (column 2 left empty, an extra page). The layout is the one without the replay.
+#[test]
+fn a_replayed_page_box_forces_no_page_break_in_the_next_pass() {
+    let (d, anchor) = two_page_boxes();
+    NO_WRAP_REPLAY.with(|c| c.set(true));
+    let plain = lay(&d);
+    NO_WRAP_REPLAY.with(|c| c.set(false));
+    let l = lay(&d);
+    assert_eq!(l.pages.len(), plain.pages.len(), "page count");
+    assert_eq!(block_pages(&l), block_pages(&plain), "the page each block starts on");
+    let on = |l: &DocLayout| {
+        l.pages.iter().position(|p| {
+            p.items.iter().any(|it| matches!(it, Placed::Object { story: StoryRef::Body, path, .. } if path.0.first() == Some(&(anchor as u32))))
+        })
+    };
+    let page = on(&l).expect("the box is placed");
+    assert_eq!(Some(page), on(&plain), "the box is on the same page");
+    let mid = l.pages.get(page).map_or(0.0, |p| p.w / 2.0);
+    assert!(lines_before(&l, u32::MAX).iter().any(|(_, pi, left, ..)| *pi == page && *left > mid), "the box's page has text in column 2");
+}

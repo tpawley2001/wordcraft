@@ -731,6 +731,17 @@ fn place_section_blocks<'p>(
             block = start;
             continue;
         }
+        // A seeded block whose objects stayed on the seeded page: that page already started with
+        // their wrap areas, so they are not floats above their paragraph for the #2048 pass. A
+        // page found for them there could be stale in its next pass (an earlier float moves the
+        // text on) and would force a page break before their paragraph.
+        if multicol && r.seed.iter().any(|(b, _)| *b == block) && objects_on(pb, r.redo_page, block) {
+            for ((b, _), v) in ctx.floats_above.iter_mut() {
+                if *b == block && v.as_ref().is_some_and(|(page, _)| *page == r.redo_page) {
+                    *v = None;
+                }
+            }
+        }
         let redo = if multicol && !early_owned && !is_floating_table(ctx, block) {
             wrap_redo(pb, block, (excl_before, pages_before), r.page_start.as_ref()).filter(|w| !r.dropped.contains(&(w.page, block)))
         } else {
