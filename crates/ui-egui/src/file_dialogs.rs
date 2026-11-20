@@ -268,7 +268,7 @@ impl WordApp {
             }
             AfterPick::Object => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
-                // The command `insert.object` runs, directly: one undo step for the insertion.
+                // Insert › Object inserts the picked document's text: one command, one undo step.
                 self.run("insert.textFromFile", json!({"path": path}))
             }
             AfterPick::Font => {
