@@ -111,6 +111,7 @@ mod missing_glyphs;
 mod nb_hyphen_glyph;
 mod nbsp;
 mod nested_cant_split;
+mod nested_table;
 mod nested_tail_paragraph;
 mod next_column_section;
 mod next_page_restart_side;
