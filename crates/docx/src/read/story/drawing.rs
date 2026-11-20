@@ -1,14 +1,8 @@
 use super::{
-<<<<<<< ours
     AltText, Anchor, Arc, Blocks, CHARTEX_REL, CHARTEX_URI, ConnEnd, ContentTypes, El, Embedded, Float, FloatAlign, Glow, Graphic, GraphicItem,
     GraphicKind, INK_REL, INK_URI, InlineObject, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra, ShapeKind,
-    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, int, measure, on_off_attr, own_fill, preset_kind, rt, shape_paint, u32_of,
-=======
-    AltText, Anchor, Arc, Blocks, CHARTEX_URI, ConnEnd, ContentTypes, El, Embedded, Float, FloatAlign, Glow, Graphic, GraphicItem, GraphicKind,
-    INK_REL, INK_URI, InlineObject, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra, ShapeKind, StoryCtx,
-    TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt, shape_paint,
-    u32_of,
->>>>>>> theirs
+    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
+    shape_paint, u32_of,
 };
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
@@ -182,13 +176,13 @@ impl Reader<'_> {
         Some((url, click.attr("tooltip").filter(|t| !t.is_empty()).map(Box::from)))
     }
 
-    /// Native ink or an Office 2016 chart kept with its fallback (`mc:AlternateContent`), and the
+    /// Native ink, an Office 2016 chart or a 3D model kept with its fallback (`mc:AlternateContent`), and the
     /// [`Self::drawing_link`] of the choice it was read from, else of its fallback: another
     /// choice's link is not this object's.
     pub(super) fn read_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
         let (object, choice) = match self.read_ink_alternate(sc, ac, rels) {
             Some(o) => (o, children_of_choice(ac).filter(|e| e.name == "mc:Choice")),
-            None => (self.read_chartex_alternate(sc, ac, rels)?, chartex_choice(ac)),
+            None => (self.read_kept_alternate(sc, ac, rels)?, kept_choice(ac)),
         };
         let link =
             [choice, ac.child("mc:Fallback")].into_iter().flatten().filter_map(|e| e.child("w:drawing")).find_map(|d| Self::drawing_link(d, rels));
@@ -223,28 +217,19 @@ impl Reader<'_> {
         Some(object)
     }
 
-<<<<<<< ours
-    /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) drawn from its
-    /// fallback picture, keeping both branches so saving writes the chart back rather than only
-    /// the picture. `None` (read the fallback alone) when it can't be kept whole.
-    fn read_chartex_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
-        let choice = chartex_choice(ac)?;
-=======
     /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) or a 3D model
-    /// (`am3d:model3d`) drawn from its fallback picture, keeping both branches so saving writes
-    /// the chart or model back rather than only the picture. With no fallback to draw from it
-    /// shows the missing-picture box. `None` (read the fallback alone) when it can't be kept whole.
-    pub(super) fn read_kept_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
->>>>>>> theirs
+    /// (`am3d:model3d`) drawn from its fallback picture (a chart from its data when its layout is
+    /// drawn), keeping both branches so saving writes the chart or model back rather than only
+    /// the picture. With no fallback to draw from it shows the missing-picture box. `None` (read
+    /// the fallback alone) when it can't be kept whole.
+    fn read_kept_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
         // A requirement in a namespace we can't name couldn't be written back.
         let keepable = |c: &El| {
             let requires = c.attr("Requires").unwrap_or("");
             requires.split_whitespace().next().is_some() && requires.split_whitespace().all(|p| p != "?")
         };
-        let kind_of = |c: &El| kept_kind(c.child("w:drawing").and_then(|d| d.find("a:graphicData"))?);
-        // The first Choice a reader would take; `children_of_choice` reads it unless it's kept.
-        let choice = ac.children("mc:Choice").find(|c| choice_understood(c) || (keepable(c) && kind_of(c).is_some()))?;
-        let kind = kind_of(choice).filter(|_| keepable(choice))?;
+        let choice = kept_choice(ac)?;
+        let kind = kept_choice_kind(choice).filter(|_| keepable(choice))?;
         // An empty fallback offers no picture, the same as none (it's optional, ECMA-376 Part 3).
         let fallback = ac.child("mc:Fallback").filter(|f| !f.kids.is_empty());
         let kids = [Some(choice), fallback].into_iter().flatten().map(|e| Node::El(e.clone())).collect();
@@ -260,13 +245,9 @@ impl Reader<'_> {
         let Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) = self.read_drawing(sc, fallback.child("w:drawing")?, rels) else {
             return None;
         };
-<<<<<<< ours
-        let items = self.chartex_drawn(choice, rels, w, h).unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media }]);
-        let graphic = Arc::new(Graphic { kind: GraphicKind::Chart, items, w, h, source: Some(source), ..Default::default() });
-=======
-        let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media, crop }];
+        let drawn = if kind == GraphicKind::Chart { self.chartex_drawn(choice, rels, w, h) } else { None };
+        let items = drawn.unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media, crop }]);
         let graphic = Arc::new(Graphic { kind, items, w, h, source: Some(source), ..Default::default() });
->>>>>>> theirs
         Some(InlineObject::Graphic { w, h, alt, float, graphic })
     }
 
@@ -688,11 +669,19 @@ impl Reader<'_> {
     }
 }
 
-<<<<<<< ours
-/// The `mc:Choice` holding an Office 2016 chart (`cx:chart`) in an `mc:AlternateContent`.
-fn chartex_choice(ac: &El) -> Option<&El> {
-    ac.children("mc:Choice").find(|c| c.child("w:drawing").and_then(|d| d.find("a:graphicData")).and_then(|g| g.attr("uri")) == Some(CHARTEX_URI))
-=======
+/// The first `mc:Choice` of an `mc:AlternateContent` a reader would take, when it is one or comes
+/// before it: one the reader understands (`children_of_choice` reads it unless it's kept) or one
+/// holding an Office 2016 chart or a 3D model.
+fn kept_choice(ac: &El) -> Option<&El> {
+    let keepable = |c: &El| c.attr("Requires").unwrap_or("").split_whitespace().all(|p| p != "?");
+    ac.children("mc:Choice").find(|c| choice_understood(c) || (keepable(c) && kept_choice_kind(c).is_some()))
+}
+
+/// What a `mc:Choice` kept opaque holds: an Office 2016 chart or a 3D model.
+fn kept_choice_kind(c: &El) -> Option<GraphicKind> {
+    kept_kind(c.child("w:drawing").and_then(|d| d.find("a:graphicData"))?)
+}
+
 /// What an `a:graphicData` kept opaque holds: an Office 2016 chart or a 3D model.
 fn kept_kind(gd: &El) -> Option<GraphicKind> {
     if gd.attr("uri") == Some(CHARTEX_URI) {
@@ -702,7 +691,6 @@ fn kept_kind(gd: &El) -> Option<GraphicKind> {
     } else {
         None
     }
->>>>>>> theirs
 }
 
 /// The alternative text of a `wp:docPr`, `pic:cNvPr` or `wps:cNvPr` (ECMA-376

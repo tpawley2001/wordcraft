@@ -237,17 +237,12 @@ impl Writer<'_> {
                 wordcraft_doc::graphic::GraphicKind::Model3d => format!("3D Model {docpr}"),
             };
             let z = self.z;
-<<<<<<< ours
             self.graphic_frame(
                 w,
                 DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref() },
                 native.unwrap_or(&root),
             );
-            if let Some(fallback) = fallback {
-=======
-            self.graphic_frame(w, DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt }, native.unwrap_or(&root));
             if alternate.is_some() {
->>>>>>> theirs
                 w.close("mc:Choice");
                 match (picture, fallback) {
                     (Some(picture), _) => {

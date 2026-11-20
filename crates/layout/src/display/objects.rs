@@ -35,23 +35,17 @@ pub(super) fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32)
                     cap: Default::default(),
                 })
             }
-<<<<<<< ours
             GraphicItem::Text { rect: r, rotation, .. } => {
                 let r = inside(r);
                 let glyphs = text_glyphs(doc, r, it, alpha, k);
                 // A turned line (a vertical axis title) turns about its rectangle's centre.
                 let spin = if rotation.is_finite() { Spin::new(*rotation, false, false) } else { Spin::default() };
                 spun(spin, r, glyphs, &mut out);
-=======
-            GraphicItem::Text { rect: r, .. } => out.extend(text_glyphs(doc, inside(r), it, alpha, k)),
-            GraphicItem::Image { rect: r, media, crop } => {
-                out.push(Draw::Image { rect: inside(r), media: media.clone(), crop: *crop, alpha, alt: String::new(), decorative: false })
->>>>>>> theirs
             }
-            GraphicItem::Image { rect: r, media } => out.push(Draw::Image {
+            GraphicItem::Image { rect: r, media, crop } => out.push(Draw::Image {
                 rect: inside(r),
                 media: media.clone(),
-                crop: [0.0; 4],
+                crop: *crop,
                 alpha,
                 alt: String::new(),
                 fx: Default::default(),

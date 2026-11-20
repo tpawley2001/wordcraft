@@ -1105,7 +1105,7 @@ fn media_of_blocks_collects_graphic_and_group_images() {
 
     let graphic = crate::graphic::Graphic {
         kind: crate::graphic::GraphicKind::Diagram,
-        items: vec![crate::graphic::GraphicItem::Image { rect: [0.0, 0.0, 10.0, 10.0], media: "graphic_img.png".into() }],
+        items: vec![crate::graphic::GraphicItem::Image { rect: [0.0, 0.0, 10.0, 10.0], media: "graphic_img.png".into(), crop: [0.0; 4] }],
         ..Default::default()
     };
     let group = InlineObject::Group {

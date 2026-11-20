@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-19 · **Change:** trivial (P0728: DOCX: a 3D model (`am3d:model3d`, [MS-ODRAWXML]) shows as its fallback picture, keeping its crop, and keeps its model part, camera, lights and animation through a save, written back at the object's current size (a resized model resizes its picture too); a model or Office 2016 chart with no fallback picture is kept and drawn as the missing-picture box; one whose model part or relationship is missing opens as its picture (from storytold/wordcraft#4713). Readiness estimates unchanged)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged)
@@ -219,6 +221,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-19: P0728: DOCX: a 3D model (`am3d:model3d`, [MS-ODRAWXML]) shows as its fallback picture, keeping its crop, and keeps its model part, camera, lights and animation through a save, written back at the object's current size (a resized model resizes its picture too); a model or Office 2016 chart with no fallback picture is kept and drawn as the missing-picture box; one whose model part or relationship is missing opens as its picture (from storytold/wordcraft#4713). Readiness estimates unchanged.
 - 2026-11-16: P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 - 2026-11-16: P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 
