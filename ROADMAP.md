@@ -229,6 +229,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0772: Multiple line spacing on a document grid is applied before the line snaps to whole pitches, as in Word: from 1× up a line is the larger of its natural height snapped to the grid and the multiple of one pitch, so 18 pt text on an 18 pt pitch is 36 pt at 1×, 1.5× and 2× and 54 pt at 3× (was 36, 54, 72 and 108); 11 pt and 14 pt text is unchanged (from storytold/wordcraft#4867). Readiness estimates unchanged.
 - 2026-11-20: P0766: a paragraph's top and bottom borders beside a floating table stop where its text stops (the table's distance from text) instead of running under it, as in Word; boxes no float narrows keep their square corners (from storytold/wordcraft#5362).
 - 2026-11-20: P0769: in crop mode a drag inside the picture moves it under its frame, as in Word: the frame keeps its place and size, the source slides (flips respected) and never past its edges, the pointer shows Move, and the drop is one `picture.crop` (one undo step) (from storytold/wordcraft#5739). Readiness estimates unchanged.
 - 2026-11-20: P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged.
