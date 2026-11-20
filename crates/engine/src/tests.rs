@@ -3836,8 +3836,7 @@ fn layout_size_when_focus_is_in_header_updates_correct_section() {
     assert_eq!((s0.page_w, s0.page_h), (612.0, 792.0));
 }
 
-/// #3639: with the caret in section 2's header, the header and footer commands change section 2.
-/// The caret's block index counts the header's paragraphs, and block 0 of the body is in section 1.
+/// With the caret in section 2's header, Page Borders changes section 2's borders, as in Word.
 #[test]
 fn page_borders_with_caret_in_header_changes_that_section() {
     let mut s = s();
@@ -3855,8 +3854,8 @@ fn page_borders_with_caret_in_header_changes_that_section() {
     assert_eq!(has, [false, true]);
 }
 
-/// #1433: the smallest page there can be (0.1" wide, no margins, set straight through Page
-/// Setup's section) still lays out and exports text, a table and two columns.
+/// #3639: with the caret in section 2's header, the header and footer commands change section 2.
+/// The caret's block index counts the header's paragraphs, and block 0 of the body is in section 1.
 #[test]
 fn header_and_footer_commands_change_the_section_of_the_header_the_caret_is_in() {
     use wordcraft_doc::{Block, Paragraph, PartKind, StoryRef};
