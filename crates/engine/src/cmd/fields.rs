@@ -484,6 +484,7 @@ mod tests {
                 code: false,
                 dirty: false,
                 form: String::new(),
+                code_paras: None,
             });
             let mut doc = Document::new();
             doc.body = vec![para_block(marker_paragraph(objects))];
@@ -522,6 +523,7 @@ mod tests {
             code: true,
             dirty: false,
             form: String::new(),
+            code_paras: None,
         };
         let mut p = marker_paragraph(vec![
             InlineObject::BookmarkStart { name: "Mark".into() },
@@ -569,8 +571,15 @@ mod tests {
     #[test]
     fn field_enumeration_ignores_unmatched_object_storage() {
         use wordcraft_doc::{Document, StoryRef, para_block};
-        let field =
-            InlineObject::Field { instr: "AUTHOR".into(), result: "Ada".into(), locked: false, code: false, dirty: false, form: String::new() };
+        let field = InlineObject::Field {
+            instr: "AUTHOR".into(),
+            result: "Ada".into(),
+            locked: false,
+            code: false,
+            dirty: false,
+            form: String::new(),
+            code_paras: None,
+        };
         for extra_objects in [false, true] {
             let mut p = marker_paragraph(vec![field.clone()]);
             if extra_objects {
@@ -596,6 +605,7 @@ mod tests {
                 dirty: false,
                 code: false,
                 form: String::new(),
+                code_paras: None,
             }])
         };
         let mut table = Table::new(1, 2, 400.0);
