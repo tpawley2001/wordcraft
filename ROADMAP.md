@@ -223,6 +223,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-10-29: Manage Styles reports each style's own typed character and paragraph properties for automation (#4835); the short description and style-editing semantics are unchanged. Returned `props.chr` and `props.para` use the existing property schema, including absent inherited values, explicit false/zero and tagged line-spacing rules. They can be reused as ordinary `styles.modify` patches, which keep unspecified destination properties. No new UI description or readiness claim.
 - 2026-11-16: P0712: Equations: a named function keeps the visible parentheses around its argument through build-up, Linear/Professional conversion, LaTeX and DOCX save/reopen (`ln(3x-2)` no longer becomes `ln 3x-2`), as in Word; a compound argument without brackets is grouped invisibly (`〖〗`) in linear text. Converting an equation over the parsers' 20,000-character limit to Professional is refused without changing it (Convert All rolls back), and a refused Space build-up leaves the tree and caret as they were (#4667, from #4674).
 - 2026-11-16: P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.
 - 2026-11-16: P0702: content controls nest at most 64 deep: inserting one deeper is refused (document and Undo unchanged), and pasted controls past the limit keep their text without their markers, so a saved .docx always reopens (#3618, from storytold/wordcraft#4697). Readiness estimates unchanged.
@@ -1342,6 +1343,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-10-29 | trivial | Manage Styles reports each style's own typed character and paragraph properties for automation (#4835); the short description and style-editing semantics are unchanged. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | Progress log: Insert Picture and Change Picture refuse an image too large to draw, with a message (#5639) |
 | 2026-11-16 | trivial | P0675: progress log: an empty list paragraph closing a continuous section takes Word's height (#3976) |
 | 2026-11-14 | trivial | P0487: Convert Text to Table preserves cell whitespace; only one ordinary space directly after each comma separator is dropped. Readiness estimates unchanged. |
