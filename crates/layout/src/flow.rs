@@ -1428,8 +1428,13 @@ fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::Resolv
     if after <= 0.0 {
         return 0.0;
     }
+<<<<<<< ours
     if let Some(Block::Para(next)) = ctx.doc.body.get(block + 1).map(|b| &**b) {
         let nrp = ctx.doc.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
+=======
+    if let Some(Block::Para(next)) = ctx.next_shown(block).and_then(|b| ctx.doc.body.get(b)).map(|b| &**b) {
+        let nrp = ctx.doc.styles.resolve_para(&next.props);
+>>>>>>> theirs
         if nrp.style == rp.style && rp.contextual_spacing {
             return 0.0;
         }
@@ -1458,6 +1463,7 @@ fn space_after_over_next(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::R
 /// of a three-line one under that control (two would leave a widow), or all
 /// of it under keep lines together — or all of it and what it keeps with in turn when it is
 /// kept with the next too (a chain moves together in Word). Word carries a kept heading over
+<<<<<<< ours
 /// when the paragraph after it cannot start on the page (#966). A table needs a fixed start, or
 /// with `page` (the height of an empty column) the rows the table flow moves on together with
 /// its first row: a paragraph kept with the table goes with them (Word).
@@ -1484,6 +1490,50 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
                     at += 1;
                     continue;
                 }
+=======
+/// when the paragraph after it cannot start on the page (#966).
+fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, depth: usize, counters: &mut Counters) -> f32 {
+    let Some(next) = ctx.next_shown(block) else { return 0.0 };
+    match ctx.doc.body.get(next).map(|b| &**b) {
+        Some(Block::Para(p)) => {
+            // Keep list indents and label metrics without consuming the document counters.
+            let rp = ctx.doc.styles.resolve_para(&p.props);
+            let label =
+                p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label(&ctx.doc.numbering, n.num, n.level));
+            let pl = match ctx.para_ahead(p, width, label.clone()) {
+                Some(pl) => pl,
+                None => {
+                    let env = para::ParaEnv {
+                        doc: ctx.doc,
+                        width,
+                        label,
+                        fields: &ctx.fields,
+                        show_hidden: ctx.opts.show_hidden,
+                        field_codes: ctx.opts.field_codes,
+                        hide_deleted: ctx.opts.hides_deleted(StoryRef::Body),
+                        table: None,
+                        proofing: None,
+                        typing_word: None,
+                        numeral: ctx.opts.numeral,
+                        exclusions: &[],
+                        eq_number: ctx.eq_count,
+                        read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
+                        grid: ctx.grid,
+                        fit_objects: false,
+                        fitted: &[],
+                    };
+                    Arc::new(para::layout_para(p, &env))
+                }
+            };
+            // Its border room, unless it joins the paragraph before (or after) in one box.
+            let own = Edges::own(&pl, 0, pl.lines.len());
+            let top = if joined(ctx.doc, &ctx.doc.body, next, Some(block), None) { 0.0 } else { own.top };
+            if pl.rp.keep_next && depth < 8 {
+                let after = ctx.next_shown(next);
+                let bottom = if joined(ctx.doc, &ctx.doc.body, next, after, None) { 0.0 } else { own.bottom };
+                pl.rp.space_before + top + pl.height + bottom + pl.rp.space_after + next_first_line(ctx, next, width, depth + 1, counters)
+            } else {
+>>>>>>> theirs
                 // The room this one needs to start on the page with the kept paragraph before
                 // it (#966).
                 let to = |k: usize| match (pl.lines.first(), pl.lines.get(k)) {

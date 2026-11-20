@@ -7,12 +7,18 @@ use super::font::{
 };
 use super::forms::{cell_margins_dialog, custom_properties, table_properties};
 use super::mailings::{ADDRESS_PARTS, recipient_list, rule_params};
+<<<<<<< ours
 use super::page_setup::{
     page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
 use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number};
 use super::styles::{manage_styles, update_style_prompt};
+=======
+use super::page_setup::{page_layout_commands, page_paper_group, page_valign_combo, page_valign_value, run_as_one_step};
+use super::paragraph::{BODY_LEVEL, ParaNumber, apply_paragraph, para_check, para_number};
+use super::styles::manage_styles;
+>>>>>>> theirs
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
 
 /// Returns true to close.
@@ -382,6 +388,8 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         tab,
         asian,
         opts,
+        outline,
+        collapsed,
         mixed,
         ..
     } = d
@@ -407,6 +415,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         }
                     }
                 });
+<<<<<<< ours
                 const ALIGNS: [(&str, &str); 4] = [("left", "Left"), ("center", "Center"), ("right", "Right"), ("justify", "Justify")];
                 ui.horizontal(|ui| {
                     let align_label = ui.label(tl!("Alignment:"));
@@ -420,6 +429,38 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         }
                     });
                     combo.response.labelled_by(align_label.id);
+=======
+                combo.response.labelled_by(align_label.id);
+            });
+            // Outline level, and "Collapsed by default" beside it: greyed for body text,
+            // as in Word (#1745).
+            ui.horizontal(|ui| {
+                let outline_label = ui.label(format!("{}:", tl!("Outline level")));
+                let name = |l: u8| {
+                    if l >= BODY_LEVEL { tl!("Body Text").to_string() } else { crate::i18n::fmt(tl!("Level {n}"), &[("n", &(l + 1).to_string())]) }
+                };
+                let shown = if mixed.contains("outlineLevel") { String::new() } else { name(*outline) };
+                let combo = craft_ui::ComboBox::from_id_salt("para_outline").selected_text(shown).show_ui(ui, |ui| {
+                    for l in std::iter::once(BODY_LEVEL).chain(0..BODY_LEVEL) {
+                        if ui.selectable_value(outline, l, name(l)).clicked() {
+                            mixed.remove("outlineLevel");
+                        }
+                    }
+                });
+                combo.response.labelled_by(outline_label.id);
+                let heading = *outline < BODY_LEVEL && !mixed.contains("outlineLevel");
+                ui.add_enabled_ui(heading, |ui| para_check(ui, collapsed, tl!("Collapsed by default"), "collapsed", mixed));
+            });
+            ui.label(egui::RichText::new(tl!("Indentation")).font(semibold(12.5)));
+            // Mirrored indents are the inside and outside ones (they swap on even pages).
+            let (l_label, r_label) = if opts[0] { ("Inside:", "Outside:") } else { ("Left:", "Right:") };
+            crate::rtl::Table::new("ind").columns(4).show(ui, |t| {
+                t.row(|r| {
+                    let left_label = r.cell(|ui| ui.label(tl!(l_label)));
+                    r.cell(|ui| para_number(ui, left, ParaNumber::Length, "left", mixed, &left_label));
+                    let right_label = r.cell(|ui| ui.label(tl!(r_label)));
+                    r.cell(|ui| para_number(ui, right, ParaNumber::Length, "right", mixed, &right_label));
+>>>>>>> theirs
                 });
                 // Greyed for a built-in heading, whose level comes from its style.
                 ui.add_enabled_ui(!*outline_fixed, |ui| {
