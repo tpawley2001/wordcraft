@@ -3,6 +3,7 @@
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0699: RTF import consumes every digit of a control-word parameter before clamping, including negative values and zero-padded binary counts; huge nonzero bold parameters still enable bold (from storytold/wordcraft#3942). Readiness estimates unchanged.)
 # File-format parity with Microsoft Word
 
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0688: HTML import and paste: `rgb( 1, 2, 3 )` and `hsl(...)` backgrounds with spaces keep their shading; a transparent background shows the parent's and clears an earlier colour or `<mark>`'s yellow; colours inside `url(...)` and gradients are ignored; em and % font sizes resolve from the enclosing element, so 150% in a 24 pt parent is 36 pt, as in Word (#4788, from #4954 and #4789). Readiness estimates unchanged; earlier: P0623: trendlines on charts from Word are drawn. Readiness estimates unchanged; earlier: P0602: Save as Plain Text asks for the encoding, line ends and character substitution in a File Conversion dialog, as in Word. Readiness estimates unchanged)
 > **2026-11-16:** PDF export draws warped WordArt (Text Effects › Transform) bent as on screen, including the text after a clipped table cell in the box (#5302).
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0733: LISTNUM inserted or updated (F9) in a text box anchored in the body gets its number, counted with the body's; an ancestor level started at 0 by `\s 0` stays 0 under deeper LISTNUM fields, as in Word 365. A LISTNUM in a header, footer or note is not numbered, as with SEQ. Readiness estimates unchanged; earlier: P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged)
@@ -444,6 +445,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-16 · trivial · P0688: HTML import and paste: `rgb( 1, 2, 3 )` and `hsl(...)` backgrounds with spaces keep their shading; a transparent background shows the parent's and clears an earlier colour or `<mark>`'s yellow; colours inside `url(...)` and gradients are ignored; em and % font sizes resolve from the enclosing element, so 150% in a 24 pt parent is 36 pt, as in Word (#4788, from #4954 and #4789). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0733: LISTNUM inserted or updated (F9) in a text box anchored in the body gets its number, counted with the body's; an ancestor level started at 0 by `\s 0` stays 0 under deeper LISTNUM fields, as in Word 365. A LISTNUM in a header, footer or note is not numbered, as with SEQ. Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
