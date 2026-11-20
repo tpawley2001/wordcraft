@@ -1257,7 +1257,7 @@ mod tests {
             if let wordcraft_doc::Block::Para(p) = Arc::make_mut(b) {
                 let size = if i == 0 { 24.0 } else { 12.0 };
                 for r in &mut p.runs {
-                    r.props.size = Some(size);
+                    (r.props.size, r.props.size_cs) = (Some(size), Some(size));
                 }
             }
         }
@@ -1269,7 +1269,7 @@ mod tests {
         // Restoring only the heading leaves the body reduced.
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
-                r.props.size = Some(24.0);
+                (r.props.size, r.props.size_cs) = (Some(24.0), Some(24.0));
             }
         }
         assert!(has_previously_reduced_text(&doc, doc.fit_state.as_ref().unwrap()));
@@ -1277,7 +1277,7 @@ mod tests {
         for b in doc.body.iter_mut().skip(1) {
             if let wordcraft_doc::Block::Para(p) = Arc::make_mut(b) {
                 for r in &mut p.runs {
-                    r.props.size = Some(12.0);
+                    (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
                 }
             }
         }
@@ -1321,12 +1321,12 @@ mod tests {
         let mut doc = Document::from_text("Alpha\nBeta");
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
-                r.props.size = Some(12.0);
+                (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
             }
         }
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
-                r.props.size = Some(11.0);
+                (r.props.size, r.props.size_cs) = (Some(11.0), Some(11.0));
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
@@ -1339,7 +1339,7 @@ mod tests {
         for (i, size) in [(0, 12.0), (1, 11.0)] {
             if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[i]) {
                 for r in &mut p.runs {
-                    r.props.size = Some(size);
+                    (r.props.size, r.props.size_cs) = (Some(size), Some(size));
                 }
             }
         }
@@ -1387,7 +1387,7 @@ mod tests {
                 p.props.space_before = Some(10.0);
                 p.props.space_after = Some(0.0);
                 for r in &mut p.runs {
-                    r.props.size = Some(12.0);
+                    (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
                 }
             }
         }
@@ -1418,7 +1418,7 @@ mod tests {
         for p in doc.body.iter_mut() {
             if let wordcraft_doc::Block::Para(p) = Arc::make_mut(p) {
                 for r in &mut p.runs {
-                    r.props.size = Some(12.0);
+                    (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
                 }
             }
         }
@@ -1455,12 +1455,12 @@ mod tests {
         let mut doc = Document::from_text("Alpha\nBeta");
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
-                r.props.size = Some(12.0);
+                (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
             }
         }
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
-                r.props.size = Some(11.0);
+                (r.props.size, r.props.size_cs) = (Some(11.0), Some(11.0));
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
@@ -1472,7 +1472,7 @@ mod tests {
         // from 12 pt to 11 pt, so the active budget must not be cleared.
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
-                r.props.size = Some(12.0);
+                (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
             }
         }
         assert!(font_reduction_present(&doc, doc.fit_state.as_ref().unwrap()), "Slot 0 is still reduced");
@@ -1481,12 +1481,12 @@ mod tests {
         // Restoring both runs to their respective original locations clears the budget.
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
-                r.props.size = Some(12.0);
+                (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
             }
         }
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
-                r.props.size = Some(11.0);
+                (r.props.size, r.props.size_cs) = (Some(11.0), Some(11.0));
             }
         }
         assert!(!font_reduction_present(&doc, doc.fit_state.as_ref().unwrap()));
@@ -1498,12 +1498,12 @@ mod tests {
         let mut doc = Document::from_text("Alpha\nBeta");
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[0]) {
             for r in &mut p.runs {
-                r.props.size = Some(12.0);
+                (r.props.size, r.props.size_cs) = (Some(12.0), Some(12.0));
             }
         }
         if let wordcraft_doc::Block::Para(p) = Arc::make_mut(&mut doc.body[1]) {
             for r in &mut p.runs {
-                r.props.size = Some(11.0);
+                (r.props.size, r.props.size_cs) = (Some(11.0), Some(11.0));
             }
         }
         let orig = OriginalTypography::from_doc(&doc);
