@@ -990,7 +990,7 @@ fn a_missing_references_error_is_in_the_interface_language() {
         s.run("insert.field", &json!({"instr": instr, "result": "stale"})).unwrap();
     }
     let french = "Erreur ! Source du renvoi introuvable.";
-    let out = output_fields_with(&s.doc, french).expect("both results change");
+    let out = output_fields_with(&s.doc, None, french).expect("both results change");
     let shown: Vec<String> = out
         .para(StoryRef::Body, &wordcraft_doc::Path::top(0))
         .unwrap()
