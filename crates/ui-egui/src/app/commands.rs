@@ -733,6 +733,12 @@ impl WordApp {
                 {
                     *region = dialogs_table_style::part_index(part);
                 }
+                // Layout › Size › More Paper Sizes… on a custom page opens Page Setup on Custom size.
+                if let Some(dialogs::Dialog::PageSetup { paper_custom, .. }) = &mut self.dialog
+                    && p.get("custom").and_then(Value::as_bool) == Some(true)
+                {
+                    *paper_custom = true;
+                }
                 json!({"dialog": self.dialog.as_ref().map(|d| d.name())})
             }
             "ui.closeDialog" => {
