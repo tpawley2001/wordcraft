@@ -261,6 +261,7 @@ File › Options › Advanced › Editing has Prompt to update style (P0619): re
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
 ## Revision history
 
+> 2026-11-19 · trivial · P0720: Insert WordArt with text selected turns that text into the WordArt, as in Word: the box holds the selected text (one centred paragraph per selected paragraph, in the WordArt style, at most 1000 characters) and the text leaves the paragraph, in one undo step; a caret or blank selection still gives "Your text here", and an explicit `text` param still wins. Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0654: the end of a line wrapped short by a long inline object is a caret stop of its own, as in Word: Right from the last character or End shows the caret after it on that line, Right again goes to the next line's start and Left comes back; Home/End, Up/Down, clicks and drags keep the stop, and Up/Down reach a wrapped line's end only from at or past where it is drawn; bidirectional lines unchanged (from #3567). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged.
 

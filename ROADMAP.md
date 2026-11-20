@@ -217,6 +217,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-19: P0720: Insert WordArt with text selected turns that text into the WordArt instead of deleting it, as in Word: the box holds the selected paragraphs, the text leaves the body, and one Undo restores it. Readiness estimates unchanged.
 - 2026-11-16: P0695: a display fraction's numerator and denominator keep the equation's size; with Word's small-fraction setting (`m:smallFrac`, read and saved) fractions nested in it shrink to script size; a display script's fraction is not shrunk twice; inline sizing unchanged (from #2708). Readiness estimates unchanged.
 - 2026-11-16: P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.
 - 2026-11-16: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged.
