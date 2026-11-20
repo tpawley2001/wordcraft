@@ -606,6 +606,7 @@ mod tests {
             dirty: false,
             code: false,
             form: String::new(),
+            code_paras: None,
         };
         s.doc.insert_object(&Pos { story: StoryRef::Body, path: cell, off: 0 }, field, &CharProps::default()).unwrap();
         assert_eq!(count(&s), 1);
