@@ -48,6 +48,8 @@ fn select_similar_selects_only_first_match_and_returns_every_range() {
 #[test]
 fn select_similar_copy_and_delete_leave_nonmatching_text() {
     let mut s = fixture();
+    // Smart cut and paste (default on, as in Word) would also take a space; this test is about the ranges.
+    run(&mut s, "file.options", json!({"smartCutPaste": false}));
     run(&mut s, "select.similar", json!({}));
     assert_eq!(run(&mut s, "edit.copy", json!({}))["text"], "beta");
     run(&mut s, "text.delete", json!({}));
@@ -126,6 +128,8 @@ fn select_similar_returns_body_and_table_matches_in_story_order() {
 #[test]
 fn select_similar_ranges_can_be_deleted_in_reverse_without_touching_nonmatches() {
     let mut s = fixture();
+    // Smart cut and paste (default on, as in Word) would also take a space; this test is about the ranges.
+    run(&mut s, "file.options", json!({"smartCutPaste": false}));
     let result = run(&mut s, "select.similar", json!({}));
     for range in result["ranges"].as_array().unwrap().iter().rev() {
         run(&mut s, "select.range", range.clone());
