@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 /// The (opening, closing) double and single quotes for text in language `tag`: German „…“ and
 /// ‚…‘; Swiss and Liechtenstein German «…» and ‹…›; everything else English “…” and ‘…’.
-fn quote_pairs(tag: Option<&str>) -> ((&'static str, &'static str), (&'static str, &'static str)) {
+pub(super) fn quote_pairs(tag: Option<&str>) -> ((&'static str, &'static str), (&'static str, &'static str)) {
     if !crate::cmd::tools::is_german(tag) {
         return (("\u{201C}", "\u{201D}"), ("\u{2018}", "\u{2019}"));
     }
@@ -32,26 +32,25 @@ fn autoformat(s: &mut Session, text: &str) -> Option<String> {
     let f = &s.sel.focus;
     let para = s.doc.para_at(f)?;
     let before = para.text.get(..f.off)?;
-<<<<<<< ours
-    smart_quote(before.chars().next_back(), c).map(String::from)
-}
-
-/// The curly form of a straight quote `c` that follows `prev` (`None` at a paragraph's start):
-/// opening after a space, an opening bracket, a dash or the other opening quote, else closing.
-pub(super) fn smart_quote(prev: Option<char>, c: char) -> Option<&'static str> {
-||||||| base
-    let prev = before.chars().next_back();
-=======
     let prev = before.chars().next_back();
     // The quotes follow the language of the text being typed (#735): a language just set at the
     // caret, else the character before the caret, else the paragraph's own formatting.
     let lang = s.pending.as_ref().and_then(|p| p.lang.clone()).or_else(|| crate::cmd::tools::text_lang(s, f, f.off.saturating_sub(1)));
-    let (double, single) = quote_pairs(lang.as_deref());
-    // A quote opens after a space, a bracket, a dash, a guillemet or low quote, or the other
-    // kind's opening quote in this language (nesting; German „…‚…‘…“ closes after ‘). Right
-    // after its own kind's opening quote it closes, so empty quotes are „“ and «», not „„.
+    let (_, single) = quote_pairs(lang.as_deref());
+    // Only marks after the last opening quote count, so English ‘…’ earlier in the paragraph
+    // (its ‘ is German's closing quote) doesn't close a German ‚.
+    let open_single = before.rfind(single.0).is_some_and(|i| !before.get(i..).unwrap_or("").contains(single.1));
+    smart_quote(prev, c, lang.as_deref(), open_single).map(String::from)
+}
+
+/// The curly form of a straight quote `c` that follows `prev` (`None` at a paragraph's start) in
+/// text of language `lang`, with `open_single` when a single opening quote is still open before it.
+/// A quote opens after a space, a bracket, a dash, a guillemet or low quote, or the other kind's
+/// opening quote in this language (nesting; German „…‚…‘…“ closes after ‘). Right after its own
+/// kind's opening quote it closes, so empty quotes are „“ and «», not „„.
+pub(super) fn smart_quote(prev: Option<char>, c: char, lang: Option<&str>, open_single: bool) -> Option<&'static str> {
+    let (double, single) = quote_pairs(lang);
     let own = if c == '"' { double.0 } else { single.0 };
->>>>>>> theirs
     let opening = prev.is_none_or(|p| {
         !own.starts_with(p)
             && (p.is_whitespace()
@@ -62,22 +61,11 @@ pub(super) fn smart_quote(prev: Option<char>, c: char) -> Option<&'static str> {
     // After a letter or digit a single quote is an apostrophe (geht’s, Andreas’), which German
     // writes as ’ like English, not as its closing quote ‘; unless it closes a ‚ still open in
     // the paragraph (‚tschüss‘).
-    // Only marks after the last opening quote count, so English ‘…’ earlier in the paragraph
-    // (its ‘ is German's closing quote) doesn't close a German ‚.
-    let open_single = before.rfind(single.0).is_some_and(|i| !before[i..].contains(single.1));
     let apostrophe = prev.is_some_and(char::is_alphanumeric) && !open_single;
     match c {
-<<<<<<< ours
-        '"' => Some(if opening { "\u{201C}" } else { "\u{201D}" }),
-        '\'' => Some(if opening { "\u{2018}" } else { "\u{2019}" }),
-||||||| base
-        '"' => Some(if opening { "\u{201C}" } else { "\u{201D}" }.into()),
-        '\'' => Some(if opening { "\u{2018}" } else { "\u{2019}" }.into()),
-=======
-        '"' => Some(if opening { double.0 } else { double.1 }.into()),
-        '\'' if !opening && apostrophe => Some("\u{2019}".into()),
-        '\'' => Some(if opening { single.0 } else { single.1 }.into()),
->>>>>>> theirs
+        '"' => Some(if opening { double.0 } else { double.1 }),
+        '\'' if !opening && apostrophe => Some("\u{2019}"),
+        '\'' => Some(if opening { single.0 } else { single.1 }),
         _ => None,
     }
 }
@@ -154,7 +142,6 @@ pub(super) fn insert(s: &mut Session, v: &Value) -> CmdResult {
         s.pending_accent = None;
         return insert_paragraphs(s, text);
     }
-<<<<<<< ours
     // A dead-key accent (`text.composeAccent`) composes the next single typed character; one it
     // has no form for is typed unchanged. Anything else ends the wait.
     let composed = s.pending_accent.take().and_then(|accent| {
@@ -165,11 +152,8 @@ pub(super) fn insert(s: &mut Session, v: &Value) -> CmdResult {
         }
     });
     let text = composed.as_deref().unwrap_or(text);
-||||||| base
-=======
     // Before typing_options: in overtype it selects the characters after the caret.
     let apostrophe = !raw && provisional_apostrophe(s, text)?;
->>>>>>> theirs
     typing_options(s, text);
     let smart_quote = if raw { None } else { autoformat(s, text) };
     let was_collapsed = s.sel.is_collapsed();

@@ -43,26 +43,10 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     }
     // The word's language (run, paragraph style, document default) picks the replacement list
     // (#835) and the case mapping (#1923). Text with no language at all is in the editing
-<<<<<<< ours
     // language (a Polish interface writes Polish), else English. It is the language of the first
     // letter, not of an opening quote or bracket in another language.
     let first_letter = start + word.find(char::is_alphabetic).unwrap_or(0);
-    let lang: Option<String> = s.doc.para_at(&f).and_then(|p| {
-        let rc = s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(first_letter));
-        rc.lang.clone()
-    });
-    let lang = lang.or_else(|| s.editing_lang.clone());
-||||||| base
-    // language (a Polish interface writes Polish), else English.
-    let lang: Option<String> = s.doc.para_at(&f).and_then(|p| {
-        let rc = s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(start));
-        rc.lang.clone()
-    });
-    let lang = lang.or_else(|| s.editing_lang.clone());
-=======
-    // language (a Polish interface writes Polish), else English.
-    let lang = text_lang(s, &f, start);
->>>>>>> theirs
+    let lang = text_lang(s, &f, first_letter);
     let turkic = is_turkic(lang.as_deref());
     // Proofing decides what is English the same way (#835); every English (en-GB, en-CA…) counts
     // (#1281).
@@ -112,18 +96,8 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
         s.sel = Selection::caret(f.clone());
         word = format!("{}{fixed}{}", word.get(..at).unwrap_or(""), word.get(at + letters.len()..).unwrap_or(""));
     }
-<<<<<<< ours
     // A whole-word replacement, else "wait..." → "wait…".
-||||||| base
-    // A whole-word replacement, else "wait..." → "wait…". Proofing decides what is English the
-    // same way (#835); every English (en-GB, en-CA…) counts (#1281).
-    let english = s.doc.para_at(&f).is_none_or(|_| wordcraft_proof::ProofLang::from_tag(lang.as_deref()).is_english());
-=======
-    // A whole-word replacement, else "wait..." → "wait…". Proofing decides what is English the
-    // same way (#835); every English (en-GB, en-CA…) counts (#1281).
-    let english = s.doc.para_at(&f).is_none_or(|_| wordcraft_proof::ProofLang::from_tag(lang.as_deref()).is_english());
     let german = is_german(lang.as_deref());
->>>>>>> theirs
     let found = if ac.replace_text { ac.replacement_in(&word, english) } else { None };
     // A symbol-font entry ("-->" → Wingdings' arrow) puts its character in that font, as Insert ›
     // Symbol does; the text around it keeps its own.
@@ -203,19 +177,13 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     } else {
         last
     };
-<<<<<<< ours
     // A word containing a dead-key composition keeps its first letter as typed.
     let composed = s.composed_at.as_ref().is_some_and(|c| c.story == f.story && c.path == f.path && (start..end).contains(&c.off));
-    let mut sentence = !composed && sentence_on && starts_sentence(before_word, &exceptions) && should_capitalize(first, next);
-||||||| base
-    let mut sentence = sentence_on && starts_sentence(before_word, &exceptions) && should_capitalize(first, next);
-=======
     // German text capitalises a sentence's first word inside its quotes (`„hallo“` → `„Hallo“`);
     // English keeps the quoted word as typed until Word's behaviour is observed.
     let lead = if german { first.len() - first.trim_start_matches(|c: char| SENTENCE_QUOTES_OPEN.contains(c)).len() } else { 0 };
-    let bare = if german { first[lead..].trim_end_matches(|c: char| SENTENCE_QUOTES_CLOSE.contains(c)) } else { first };
-    let mut sentence = sentence_on && starts_sentence(before_word, &exceptions, german) && should_capitalize(bare, next);
->>>>>>> theirs
+    let bare = if german { first.get(lead..).unwrap_or("").trim_end_matches(|c: char| SENTENCE_QUOTES_CLOSE.contains(c)) } else { first };
+    let mut sentence = !composed && sentence_on && starts_sentence(before_word, &exceptions, german) && should_capitalize(bare, next);
     let prev = if sentence { prev_token(before_word) } else { String::new() };
     // Typing the word again after backspacing an automatic capital: the user doesn't want it
     // (Word's "Automatically add words to list"); an exception, so no capital this time either.
@@ -230,7 +198,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     let day = ac.cap_days && DAYS.contains(&bare);
     if sentence || day {
         let para = s.doc.para_mut(f.story, &f.path)?;
-        if let Some(c) = word[lead..].chars().next() {
+        if let Some(c) = word.get(lead..).and_then(|w| w.chars().next()) {
             let up = upper_char(c, turkic);
             let at = start + lead;
             let props = para.props_of_char(at).clone().without_symbol();
@@ -478,8 +446,12 @@ pub(super) const GERMAN_NOT_SENTENCE_END: &[&str] = &[
 /// language (a Polish interface writes Polish); `None` means none of these is set (English).
 /// AutoCorrect, smart quotes and proofing decide the text's language the same way.
 pub(crate) fn text_lang(s: &Session, f: &Pos, off: usize) -> Option<String> {
-    let lang = s.doc.para_at(f).and_then(|p| s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(off)).lang);
-    lang.or_else(|| s.editing_lang.clone())
+    s.doc.para_at(f).map_or_else(|| s.editing_lang.clone(), |p| para_lang(s, p, off))
+}
+
+/// [`text_lang`] for byte `off` of a paragraph already at hand.
+pub(crate) fn para_lang(s: &Session, para: &wordcraft_doc::Paragraph, off: usize) -> Option<String> {
+    s.doc.styles.resolve_char(para.props.style.as_deref(), para.props_of_char(off)).lang.or_else(|| s.editing_lang.clone())
 }
 
 /// German in any region (`de`, `de-DE`, `de-AT`, `de-CH`, the ISO 639-2 codes `deu`/`ger`).
