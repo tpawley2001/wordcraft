@@ -88,6 +88,9 @@ pub struct ParaLayout {
     pub drop_cap: Option<(usize, u8, f32)>,
     /// Clusters after which the line may break with a hyphen (soft hyphens, auto hyphenation), sorted.
     pub hyph_after: Vec<u32>,
+    /// Clusters no line may start with, not even when a word too long for the line is split: a
+    /// footnote or endnote mark and what is glued to it (see `glue_note_marks`), sorted.
+    pub(crate) no_line_start: Vec<u32>,
     /// Bidi embedding level of each byte of the paragraph text (UAX #9, before the per-line
     /// rule L1). Empty when the paragraph is plain left-to-right text.
     pub bidi_levels: Vec<u8>,
@@ -534,5 +537,42 @@ mod tests {
         d.settings.roman_fonts = vec!["CG Times".into(), "Zzyzx Roman".into()];
         assert_eq!(lookup_family(&d, &crate::FontSubstitutes::default(), "CG Times"), "CG Times");
         assert_eq!(lookup_family(&d, &crate::FontSubstitutes::default(), "Zzyzx Roman"), MISSING_ROMAN_FONT);
+    }
+
+    #[test]
+    fn a_missing_font_with_measured_metrics_ignores_its_font_table_alternate() {
+        use crate::{LayoutCache, LayoutOptions, Placed, layout};
+        use std::sync::Arc;
+        use wordcraft_doc::{Path, StoryRef};
+        crate::test_fonts();
+        // Word's PDFs of documents whose font table gives Univers the alternate Arial still draw and
+        // measure the text as Univers (12 pt lines 14.88 pt apart): the alternate doesn't apply to a
+        // missing font whose Word metrics are known. Geneva, which has none, still takes Arial.
+        let text = "Lanterns swing over the harbour while the night watch counts the boats coming in, \
+                    one after another, until the tide turns and the quay is quiet again.";
+        let lines_of = |font: &str, alt: Option<&str>| {
+            let mut d = Document::from_text(text);
+            Arc::make_mut(&mut d.styles).default_chr.size = Some(12.0);
+            if let Some(alt) = alt {
+                d.settings.font_alt_names = vec![(font.into(), alt.into())];
+            }
+            let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+            p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
+            p.runs[0].props.font = Some(font.into());
+            let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+            let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!("no text") };
+            let face = para.styles[para.clusters.first().expect("a cluster").style as usize].face;
+            let lines: Vec<_> = para.lines.iter().map(|l| (l.height, l.start, l.stop, l.xs.clone())).collect();
+            (face, lines)
+        };
+        let univers = lines_of("Univers", None);
+        assert!(univers.1.len() > 1, "the paragraph wraps");
+        assert!((univers.1[0].0 - 14.88).abs() < 0.01, "Univers' measured line: {}", univers.1[0].0);
+        assert_eq!(lines_of("Univers", Some("Arial")), univers);
+        assert_eq!(lookup_family(&Document::new(), &crate::FontSubstitutes::default(), "Univers"), "Univers");
+        // Control: Geneva has no measured metrics, so its alternate draws it.
+        let arial = lines_of("Arial", None);
+        assert_eq!(lines_of("Geneva", Some("Arial")), arial);
+        assert_ne!(arial.1, univers.1);
     }
 }

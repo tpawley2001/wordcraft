@@ -43,6 +43,12 @@ pub(crate) struct Ctx<'a> {
     /// Whether tracked deletions are left out in the story being laid out
     /// ([`LayoutOptions::hides_deleted`]): the body's, or the story of the [`layout_box`] at work.
     pub(crate) hide_deleted: HideDeleted,
+    /// The turned table cell whose text the next [`crate::layout_box`] lays out, if any: where
+    /// its floating objects keep text clear in the turned text's frame.
+    pub(crate) turned_cell: Option<crate::table::TurnedCell>,
+    /// How many turned table cells' text is being laid out around the current point (cells
+    /// nested in turned cells).
+    pub(crate) turned_depth: u32,
     /// Whether body text (or its notes) laid out so far shows a page total (`NUMPAGES`,
     /// `SECTIONPAGES`), which is only known once the whole body is paginated.
     pub(crate) uses_totals: bool,
@@ -327,7 +333,7 @@ impl Ctx<'_> {
     }
 
     /// `p` laid out on its own, as the paragraph after a kept one is measured before it is placed
-    /// (no wrap areas, proofing, typed word or resized text boxes), through the cache when
+    /// (no wrap areas, typed word or resized text boxes), through the cache when
     /// [`Ctx::para_labelled`] would lay it out with those same inputs: it is then not laid out a
     /// second time when it is placed. Counts nothing (list labels, equation numbers, page totals).
     /// `None` when the inputs differ.
@@ -336,7 +342,7 @@ impl Ctx<'_> {
             .objects
             .iter()
             .any(|o| matches!(o, InlineObject::Shape { story: Some(_), float, .. } if float.wrap == Wrap::Inline && float.rot == 0.0));
-        if self.opts.proofing || self.boxes.inside() || resized || self.hide_deleted != self.opts.hides_deleted(StoryRef::Body) {
+        if self.boxes.inside() || resized || self.hide_deleted != self.opts.hides_deleted(StoryRef::Body) {
             return None;
         }
         let kept = (self.eq_count, self.uses_totals);
@@ -585,6 +591,8 @@ mod tests {
             chains: Default::default(),
             grid: Default::default(),
             hide_deleted: opts.hides_deleted(StoryRef::Body),
+            turned_cell: None,
+            turned_depth: 0,
             uses_totals: false,
             track_totals: false,
             pct_base: None,

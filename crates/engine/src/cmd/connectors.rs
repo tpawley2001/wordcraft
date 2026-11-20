@@ -332,6 +332,7 @@ mod tests {
 
     /// Drawing commands must not search every page again for each glued connector.
     #[test]
+    #[cfg_attr(coverage, ignore = "coverage instrumentation skews the measured time")]
     fn rerouting_many_pages_does_not_rescan_all_objects_per_connector() {
         use wordcraft_doc::{Document, Paragraph, para_block};
         let mut doc = Document::new();
@@ -414,6 +415,7 @@ mod tests {
             ch_h: 300.0,
             float: Float { rot: 25.0, flip_h: true, ..Default::default() },
             canvas: None,
+            picture_fill: false,
             children: vec![
                 GroupChild { x: 100.0, y: 200.0, obj: shape(ShapeKind::Rectangle, ShapeExtra { id: 7, ..Default::default() }, Float::default()) },
                 GroupChild {

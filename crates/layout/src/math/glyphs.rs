@@ -174,6 +174,19 @@ impl Ctx {
         self.stretch(con, t, target, size, true)
     }
 
+    /// `gid` at `size`, scaled by its own measured ink height toward `target` (points): for a
+    /// display operator the font has no size variant or assembly data for at all, so there's
+    /// nothing to pick from or stretch — the plain, unscaled glyph would otherwise silently stay
+    /// at its small, inline size even in display mode (#3208). Only ever grows it: a glyph whose
+    /// own natural size already meets or exceeds `target` stays at its natural size, not shrunk
+    /// down toward it.
+    pub(super) fn scaled_fallback(&self, gid: u32, target: f32, size: f32) -> Bx {
+        let target_fu = target * self.upem / size;
+        let f =
+            glyph_bounds(&self.face, gid).map(|(_, y0, _, y1)| y1 - y0).filter(|h| *h > 0.0).map(|h| (target_fu / h).clamp(1.0, 1.5)).unwrap_or(1.0);
+        self.glyph_id(gid, size * f, self.color)
+    }
+
     pub(super) fn stretch_h(&self, gid: u32, target: f32, size: f32) -> Option<Bx> {
         let t = self.t.as_ref()?;
         let con = t.horiz.get(&gid)?;
@@ -259,23 +272,39 @@ impl Ctx {
     }
 
     /// A delimiter (or separator) glyph covering `a`/`d` around the axis (or the content exactly
-    /// with `exact`).
-    pub(super) fn delimiter(&self, c: char, a: f32, d: f32, st: St, grow: bool, exact: bool) -> Bx {
+    /// with `fit.exact`). `fit.step` asks for a size larger than the content: nested brackets grow
+    /// a level at a time, as Word's do.
+    pub(super) fn delimiter(&self, c: char, a: f32, d: f32, st: St, fit: Fit) -> Bx {
         let size = self.size(st);
         let axis = self.axis(st);
         let mut glyph = self.char_glyphs(c, size, 0);
         glyph.glyph = None;
-        if !grow {
+        if !fit.grow {
             return glyph;
         }
-        let target = if exact { a + d } else { 2.0 * (a - axis).max(d + axis) };
+        let step = if fit.step.is_finite() { fit.step.max(0.0) } else { 0.0 };
+        let target = if fit.exact { a + d } else { 2.0 * (a - axis).max(d + axis) + step };
         // Small content keeps the plain glyph where it sits.
         if glyph.a + glyph.d >= target - size * 0.02 {
             return glyph;
         }
         let gid = self.face.glyph_for(c);
-        let Some(big) = (if gid != 0 { self.stretch_v(gid, target, size) } else { None }) else { return glyph };
-        let dy = if exact { (a - d) / 2.0 - (big.a - big.d) / 2.0 } else { axis - (big.a - big.d) / 2.0 };
+        let big = match if gid != 0 { self.stretch_v(gid, target, size) } else { None } {
+            Some(big) => big,
+            None => {
+                // A font with no larger variant of the glyph: scale the plain one up to the
+                // target, within bounds, so nested brackets still grow.
+                let h = glyph.a + glyph.d;
+                if !(h > 0.0 && target.is_finite()) {
+                    return glyph;
+                }
+                let f = (target / h).clamp(1.0, 6.0);
+                let mut g = self.char_glyphs(c, size * f, 0);
+                g.glyph = None;
+                g
+            }
+        };
+        let dy = if fit.exact { (a - d) / 2.0 - (big.a - big.d) / 2.0 } else { axis - (big.a - big.d) / 2.0 };
         let mut out = Bx { w: big.w, ..Default::default() };
         out.put(big, 0.0, dy);
         out
@@ -292,4 +321,13 @@ impl Ctx {
         b.cuts.clear();
         Some(b.cls(like.first))
     }
+}
+
+/// How a delimiter fits its content: whether it grows, whether it covers the content exactly
+/// (`shp_match`) and how much taller than the content it is asked to be.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct Fit {
+    pub(super) grow: bool,
+    pub(super) exact: bool,
+    pub(super) step: f32,
 }

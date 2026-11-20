@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod color;
+pub mod download;
 mod fontdb;
 mod khmer;
 pub mod math;

@@ -42,6 +42,23 @@ pub fn has_named_substitutes(family: &str) -> bool {
 
 const SANS: &[&str] = &["Carlito", "Helvetica Neue", "Arial", "Liberation Sans", "Noto Sans", "DejaVu Sans", "Source Sans 3"];
 
+/// Serif faces known by name with no open clone of their own (lowercase): they take the generic
+/// serif list, but as fonts we know, not by a guess from the name ([`has_own_substitutes`]).
+const KNOWN_SERIFS: &[&str] = &[
+    "cambria",
+    "cambria math",
+    "georgia",
+    "garamond",
+    "constantia",
+    "baskerville old face",
+    "century",
+    "century schoolbook",
+    "bookman old style",
+    "sitka text",
+    "sitka",
+    "aptos serif",
+];
+
 /// [`substitutes`], and whether they were chosen for this family by name.
 fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
     if family.contains(';') {
@@ -187,16 +204,7 @@ fn substitutes_by_name(family: &str) -> (&'static [&'static str], bool) {
         "courier new" | "courier" | "consolas" | "lucida console" | "cascadia code" | "cascadia mono" => (MONO, true),
         "symbol" | "wingdings" | "wingdings 2" | "wingdings 3" | "segoe ui symbol" | "webdings" => (SYMBOL, true),
         // Serif faces with no open clone of their own: the generic serif list, as for any font.
-        "cambria"
-        | "cambria math"
-        | "georgia"
-        | "garamond"
-        | "constantia"
-        | "baskerville old face"
-        | "bookman old style"
-        | "sitka text"
-        | "sitka"
-        | "aptos serif" => (SERIF, false),
+        _ if KNOWN_SERIFS.contains(&f.as_str()) => (SERIF, false),
         _ if names_monospace(&f) => (MONO, false),
         _ if f.contains("serif") && !f.contains("sans") => (SERIF, false),
         _ => (SANS, false),
@@ -526,12 +534,25 @@ fn missing_font_metrics(family: &str) -> Option<(f64, f64)> {
 /// the upright advances (Word draws a missing italic as slanted upright text), bold italic the
 /// bold ones. Matching is exact: "Univers Condensed" is another face.
 pub fn missing_font_advance(family: &str, bold: bool, ch: char) -> Option<f64> {
-    let table = match (family.trim().to_ascii_lowercase().as_str(), bold) {
-        ("univers", false) => UNIVERS,
-        ("univers", true) => UNIVERS_BOLD,
-        _ => return None,
-    };
+    let table = missing_font_advances(family, bold)?;
     table.binary_search_by_key(&ch, |&(c, _)| c).ok().and_then(|i| table.get(i)).map(|&(_, w)| f64::from(w) / 1000.0)
+}
+
+/// The advance table [`missing_font_advance`] reads for `family` (bold or not).
+fn missing_font_advances(family: &str, bold: bool) -> Option<&'static [(char, u16)]> {
+    match (family.trim().to_ascii_lowercase().as_str(), bold) {
+        ("univers", false) => Some(UNIVERS),
+        ("univers", true) => Some(UNIVERS_BOLD),
+        _ => None,
+    }
+}
+
+/// Whether Word's own measurements of `family` when it is missing are known here: its line
+/// ([`missing_font_line`]) or its advances ([`missing_font_advance`]). Such a font is laid out
+/// under its own name with those metrics, as Word's PDFs show it (Univers with the font table
+/// alternate Arial is still measured as Univers), so it doesn't take its font table alternate.
+pub fn has_measured_missing_metrics(family: &str) -> bool {
+    missing_font_metrics(family).is_some() || missing_font_advances(family, false).is_some()
 }
 
 /// Univers advances (1/1000 em), sorted by character: the widths Word's PDFs of Univers
@@ -717,6 +738,22 @@ pub fn charset_base_family(family: &str) -> &str {
         .find(|s| lower.ends_with(*s) && lower.len() > s.len())
         .and_then(|s| family.trim_end().get(..lower.len() - s.len()))
         .map_or(family, str::trim_end)
+}
+
+/// Whether `family` (or the font its charset name stands for) has substitutes of its own: Times
+/// New Roman, Book Antiqua, Courier New, the symbol, Hebrew and Persian fonts, or a serif face we
+/// know (Georgia, Garamond…), rather than the generic list a font we don't know gets, also when
+/// its name only suggests one ("… Mono", "… Serif").
+pub fn has_own_substitutes(family: &str) -> bool {
+    let base = charset_base_family(family);
+    has_named_substitutes(base) || KNOWN_SERIFS.contains(&base.to_ascii_lowercase().as_str())
+}
+
+/// Whether `family` has substitutes of its own ([`has_own_substitutes`]) and one of them is
+/// installed, so [`resolve`] draws it in a face chosen for it rather than the generic fallback.
+pub fn has_installed_substitute(family: &str) -> bool {
+    let base = charset_base_family(family);
+    has_own_substitutes(base) && substitute(FontDb::global(), base).is_some()
 }
 
 /// Fonts made to measure alike (the same advance widths and line height), so text drawn in one
@@ -1529,6 +1566,42 @@ mod tests {
         assert_eq!(charset_base_family("Cyr"), "Cyr");
         assert_eq!(charset_base_family("Calibri"), "Calibri");
         assert_eq!(substitutes(charset_base_family("Times New Roman Cyr")), substitutes("Times New Roman"));
+    }
+
+    /// #2702 review: an alternate counts as drawable only when one of its own substitutes is
+    /// installed; a font without a list of its own never does.
+    #[test]
+    fn installed_substitutes_are_the_fonts_own_and_installed() {
+        let db = FontDb::global();
+        for f in ["Times New Roman", "Wingdings", "Courier New", "Book Antiqua"] {
+            let any = substitutes(f).iter().any(|s| db.has_family(s));
+            assert_eq!(has_installed_substitute(f), any, "{f}");
+        }
+        for f in ["No Such Brand Font", ""] {
+            assert!(!has_installed_substitute(f), "{f}");
+        }
+    }
+
+    #[test]
+    fn fonts_known_by_name_have_their_own_substitutes() {
+        for f in [
+            "Times New Roman",
+            "times",
+            "Times New Roman Cyr",
+            "Book Antiqua",
+            "Palatino Linotype",
+            "Courier New",
+            "Arial",
+            "Georgia",
+            "Wingdings",
+            "David",
+        ] {
+            assert!(has_own_substitutes(f), "{f}");
+        }
+        // A name that only suggests a list ("… Mono", "… Serif") isn't a font we know.
+        for f in ["No Such Brand Font", "NewCenturySchlbk", "", "Brand Serif", "Foo Mono", "Source Code Pro"] {
+            assert!(!has_own_substitutes(f), "{f}");
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::math::{Arg, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, ScriptKind, has_number_mark, merge_runs, to_linear};
+use crate::math::{Arg, LimLoc, MAX_DEPTH, MAX_PARSE_CHARS, MNode, MRun, MScr, MSty, ScriptKind, has_number_mark, merge_runs, to_linear};
 use crate::math_autocorrect::MathAutoCorrect;
 
 /// A caret position inside an equation.
@@ -169,6 +169,28 @@ pub fn arg_at<'a>(root: &'a Arg, path: &[(usize, usize)]) -> Option<&'a Arg> {
         a = child(a.get(*n)?, *c)?;
     }
     Some(a)
+}
+
+/// Whether the argument at `path` is laid out in display style, given whether the equation is:
+/// the numerator and denominator of a stacked or skewed fraction, limits, scripts and a radical's
+/// degree are not, the rest (an operand, a delimiter's elements, a linear fraction…) keep it.
+/// Mirrors what `wordcraft-layout` does with its style at each structure.
+pub fn display_at(root: &Arg, path: &[(usize, usize)], display: bool) -> bool {
+    use crate::math::FracKind;
+    let mut display = display;
+    let mut a = root;
+    for &(n, c) in path {
+        let Some(node) = a.get(n) else { return display };
+        display = display
+            && match (node, c) {
+                (MNode::Frac { kind, .. }, _) => *kind == FracKind::Linear,
+                (MNode::Script { .. }, 1 | 2) | (MNode::Rad { .. }, 0) | (MNode::Nary { .. }, 0 | 1) | (MNode::Lim { .. }, 1) => false,
+                _ => true,
+            };
+        let Some(next) = child(node, c) else { return display };
+        a = next;
+    }
+    display
 }
 
 pub fn arg_at_mut<'a>(root: &'a mut Arg, path: &[(usize, usize)]) -> Option<&'a mut Arg> {
@@ -878,8 +900,14 @@ fn unbalanced(nodes: &[MNode], depth: usize) -> bool {
     })
 }
 
+/// Raw input stays verbatim; a structure must survive LaTeX serialization and parsing unchanged.
+fn lossless_latex(n: &MNode) -> bool {
+    matches!(n, MNode::Run(_))
+        || crate::math_latex::parse_latex(&crate::math_latex::to_latex(std::slice::from_ref(n))).as_slice() == std::slice::from_ref(n)
+}
+
 /// Build up the linear text before the caret in its argument (`latex`: read it as LaTeX).
-/// Returns the new caret when the structure changed.
+/// Returns the new caret when the structure changed; every refusal leaves the tree untouched.
 pub fn build_up(root: &mut Arg, pos: &MathPos, latex: bool) -> Option<MathPos> {
     build_up_with(root, pos, latex, crate::math_linear::FUNCTION_NAMES)
 }
@@ -887,18 +915,41 @@ pub fn build_up(root: &mut Arg, pos: &MathPos, latex: bool) -> Option<MathPos> {
 /// [`build_up`] with `functions` as the recognized function names.
 pub fn build_up_with(root: &mut Arg, pos: &MathPos, latex: bool, functions: &[&str]) -> Option<MathPos> {
     let pos = clamp(root, pos);
-    let a = arg_at_mut(root, &pos.path)?;
-    let at = split_at(a, pos.off);
-    // Rewrite from after the last formatted run (its formatting would be lost) to the caret.
-    let start = a.get(..at)?.iter().rposition(|n| !plain(n)).map(|k| k + 1).unwrap_or(0);
+    // Plan on this argument alone: splitting runs must not mutate a refused build-up.
+    let mut a = arg_at(root, &pos.path)?.clone();
+    let at = split_at(&mut a, pos.off);
+    // Rewrite after the last formatted run or structure LaTeX cannot preserve.
+    let start = a.get(..at)?.iter().rposition(|n| !plain(n) || (latex && !lossless_latex(n))).map(|k| k + 1).unwrap_or(0);
     let region: Arg = a.get(start..at)?.to_vec();
     if region.is_empty() {
-        tidy(root);
         return None;
     }
-    let text = to_linear(&region);
+    let text = if latex {
+        let mut text = String::new();
+        for node in &region {
+            if let MNode::Run(run) = node {
+                // Runs are input still being typed, including raw LaTeX commands.
+                text.push_str(&run.text);
+            } else {
+                let serialized = crate::math_latex::to_latex(std::slice::from_ref(node));
+                // A raw backslash would escape the serialized node's leading command.
+                if text.ends_with('\\') {
+                    return None;
+                }
+                text.push_str(&serialized);
+                // End any serialized command before the next raw input run.
+                text.push(' ');
+            }
+        }
+        text
+    } else {
+        to_linear(&region)
+    };
+    // Retained delimiters can expand valid input beyond either parser's cap.
+    if text.chars().nth(MAX_PARSE_CHARS).is_some() {
+        return None;
+    }
     if !latex && !builds(&text, functions) {
-        tidy(root);
         return None;
     }
     let mut built = if latex { crate::math_latex::parse_latex(&text) } else { crate::math_linear::parse_with_functions(&text, functions) };
@@ -912,12 +963,12 @@ pub fn build_up_with(root: &mut Arg, pos: &MathPos, latex: bool, functions: &[&s
     let built = merge_runs(built);
     let unchanged = merge_runs(region.clone()) == built;
     if unchanged || (!latex && unbalanced(&built, 0)) || (latex && text.matches('{').count() != text.matches('}').count()) {
-        tidy(root);
         return None;
     }
     let new_units = units(&built);
-    let before = node_start(a, start);
+    let before = node_start(&a, start);
     a.splice(start..at, built);
+    *arg_at_mut(root, &pos.path)? = a;
     let out = MathPos { path: pos.path, off: before + new_units };
     tidy(root);
     Some(clamp(root, &out))
@@ -957,13 +1008,17 @@ pub fn number_equation(root: &mut Arg) -> bool {
 
 /// Word's right-click actions for the structures around the caret: (level, action id, label),
 /// innermost first. `level` indexes `pos.path` (the structure is the node at that step).
-pub fn structure_actions(root: &Arg, pos: &MathPos) -> Vec<(usize, &'static str, &'static str)> {
+/// `display` is whether the equation is displayed on a line of its own: an n-ary operator that
+/// doesn't say whether it grows then grows with its argument, which the action reflects.
+pub fn structure_actions(root: &Arg, pos: &MathPos, display: bool) -> Vec<(usize, &'static str, &'static str)> {
     let pos = clamp(root, pos);
     let mut out = Vec::new();
     for level in (0..pos.path.len()).rev() {
         let Some(&(j, _)) = pos.path.get(level) else { continue };
         let Some(node) = pos.path.get(..level).and_then(|p| arg_at(root, p)).and_then(|a| a.get(j)) else { continue };
         let mut add = |a: &'static str, l: &'static str| out.push((level, a, l));
+        // The operator's own style: a nested one is not in display style, whatever the equation is.
+        let display = display_at(root, pos.path.get(..level).unwrap_or_default(), display);
         match node {
             MNode::Frac { kind, .. } => {
                 use crate::math::FracKind::*;
@@ -987,7 +1042,7 @@ pub fn structure_actions(root: &Arg, pos: &MathPos) -> Vec<(usize, &'static str,
                 );
                 add("nary.toggleLower", if *sub_hide { "Show Lower Limit" } else { "Hide Lower Limit" });
                 add("nary.toggleUpper", if *sup_hide { "Show Upper Limit" } else { "Hide Upper Limit" });
-                add("nary.toggleGrow", if *grow { "Don't Grow with Argument" } else { "Grow with Argument" });
+                add("nary.toggleGrow", if grow.unwrap_or(display) { "Don't Grow with Argument" } else { "Grow with Argument" });
             }
             MNode::Delim { grow, elems, .. } => {
                 add("delim.addSeparator", "Insert Argument After");
@@ -1037,10 +1092,11 @@ pub fn structure_actions(root: &Arg, pos: &MathPos) -> Vec<(usize, &'static str,
 }
 
 /// Apply a structure action (from [`structure_actions`]) at `level`. Returns the new caret.
-pub fn apply_structure(root: &mut Arg, pos: &MathPos, level: usize, action: &str) -> Option<MathPos> {
+pub fn apply_structure(root: &mut Arg, pos: &MathPos, level: usize, action: &str, display: bool) -> Option<MathPos> {
     let pos = clamp(root, pos);
     let &(j, c) = pos.path.get(level)?;
     let parent_path = pos.path.get(..level)?.to_vec();
+    let display = display_at(root, &parent_path, display);
     let inner = MathPos { path: pos.path.clone(), off: pos.off };
     let parent = arg_at_mut(root, &parent_path)?;
     let start = node_start(parent, j);
@@ -1103,7 +1159,11 @@ pub fn apply_structure(root: &mut Arg, pos: &MathPos, level: usize, action: &str
                 here(1)
             }
         }
-        (MNode::Nary { grow, .. }, "nary.toggleGrow") | (MNode::Delim { grow, .. }, "delim.toggleGrow") => {
+        (MNode::Nary { grow, .. }, "nary.toggleGrow") => {
+            *grow = Some(!grow.unwrap_or(display));
+            inner
+        }
+        (MNode::Delim { grow, .. }, "delim.toggleGrow") => {
             *grow = !*grow;
             inner
         }
@@ -1277,6 +1337,130 @@ mod tests {
         assert!(matches!(eq[0], MNode::Frac { .. }));
     }
 
+    /// LaTeX build-up reads structured nodes as LaTeX while retaining raw commands in runs.
+    #[test]
+    fn latex_build_up_keeps_invisible_function_grouping() {
+        for (linear, latex) in [("sin〖x+1〗", r"\sin{x+1}"), ("log_2〖x+1〗", r"\log_{2}{x+1}")] {
+            let mut eq = crate::math_linear::parse(linear);
+            let before = eq.clone();
+            let pos = MathPos::new(Vec::new(), units(&eq));
+            assert_eq!(build_up(&mut eq, &pos, true), None);
+            assert_eq!(eq, before);
+            let pos = insert_text(&mut eq, &pos, r"+\frac{a}{b}", TypeStyle::default());
+            assert!(build_up(&mut eq, &pos, true).is_some());
+            assert_eq!(eq, crate::math_latex::parse_latex(&format!(r"{latex}+\frac{{a}}{{b}}")));
+        }
+        let mut eq = vec![MNode::Func { name: vec![MNode::Run(MRun::plain("custom"))], e: parse_linear("x+1") }];
+        let pos = MathPos::new(Vec::new(), units(&eq));
+        let before = eq.clone();
+        assert_eq!(build_up(&mut eq, &pos, true), None);
+        assert_eq!(eq, before, "A function without a lossless LaTeX spelling stays untouched");
+    }
+
+    /// A structure without a lossless spelling is a boundary; later LaTeX still builds up.
+    #[test]
+    fn latex_build_up_after_unsupported_structure() {
+        let opaque = MNode::Func { name: vec![MNode::Run(MRun::plain("custom"))], e: parse_linear("x+1") };
+        let mut eq = vec![opaque.clone()];
+        let pos = MathPos::new(Vec::new(), units(&eq));
+        let pos = insert_text(&mut eq, &pos, r"+\frac{a}{b}", TypeStyle::default());
+        assert!(build_up(&mut eq, &pos, true).is_some());
+        assert_eq!(eq.first(), Some(&opaque));
+        assert_eq!(eq.get(1..), Some(crate::math_latex::parse_latex(r"+\frac{a}{b}").as_slice()));
+    }
+
+    /// Raw trailing backslashes cannot escape or consume a following serialized structure.
+    #[test]
+    fn latex_build_up_keeps_structures_after_raw_backslashes() {
+        for prefix in ["\\", "\\\\", "a\\"] {
+            for latex in [r"\frac{a}{b}", r"\sqrt{x}", r"\sin{x+1}"] {
+                let mut eq = vec![MNode::Run(MRun::new(prefix))];
+                eq.extend(crate::math_latex::parse_latex(latex));
+                let before = eq.clone();
+                let pos = MathPos::new(Vec::new(), units(&eq));
+                assert_eq!(build_up(&mut eq, &pos, true), None, "{prefix}{latex}");
+                assert_eq!(eq, before, "{prefix}{latex}");
+            }
+        }
+    }
+
+    /// Rebuilding an expanded function sequence must not discard its last term in either mode.
+    #[test]
+    fn build_up_keeps_overlong_function_sequences() {
+        for latex in [false, true] {
+            let mut eq = crate::math_linear::parse(&vec!["sin(x)"; 2501].join("+"));
+            let before = eq.clone();
+            let pos = MathPos::new(Vec::new(), units(&eq));
+            assert!(to_linear(&eq).chars().count() > MAX_PARSE_CHARS);
+            assert_eq!(build_up(&mut eq, &pos, latex), None);
+            assert_eq!(eq, before, "latex={latex}");
+        }
+    }
+
+    /// Empty, ordinary, unfinished and unchanged arguments all refuse without tidying ancestors.
+    #[test]
+    fn refused_build_up_keeps_short_nested_tree_and_caret() {
+        for latex in [false, true] {
+            for text in ["", "x", "(x", r"\frac{x}{"] {
+                let num = if text.is_empty() { Vec::new() } else { vec![MNode::Run(MRun::new(text))] };
+                let pos = MathPos::new(vec![(2, 0)], units(&num));
+                let mut root = vec![
+                    MNode::Run(MRun::new("a")),
+                    MNode::Run(MRun { text: "b".into(), brk: Some(1), ..Default::default() }),
+                    MNode::Frac { kind: crate::math::FracKind::Bar, num, den: vec![MNode::Run(MRun::new("d"))] },
+                ];
+                let before = root.clone();
+                assert_eq!(build_up(&mut root, &pos, latex), None, "{text}, latex={latex}");
+                assert_eq!(root, before, "{text}, latex={latex}");
+                let moved = insert_text(&mut root, &pos, " ", TypeStyle::default());
+                assert_eq!(moved.path, pos.path);
+                assert_eq!(moved.off, pos.off + 1);
+            }
+        }
+    }
+
+    /// Refusing a nested build-up preserves ancestor indices, manual breaks and unsplit runs.
+    #[test]
+    fn overlong_build_up_refusal_keeps_nested_tree_and_caret() {
+        for latex in [false, true] {
+            let long = crate::math_linear::parse(&vec!["sin(x)"; 2501].join("+"));
+            let pos = MathPos::new(vec![(2, 0)], units(&long));
+            let mut root = vec![
+                MNode::Run(MRun::new("a")),
+                MNode::Run(MRun { text: "b".into(), brk: Some(1), ..Default::default() }),
+                MNode::Frac { kind: crate::math::FracKind::Bar, num: long, den: vec![MNode::Run(MRun::new("d"))] },
+            ];
+            let original = root.clone();
+            assert_eq!(build_up(&mut root, &pos, latex), None);
+            assert_eq!(root, original, "latex={latex}");
+            let moved = insert_text(&mut root, &pos, " ", TypeStyle::default());
+            assert_eq!(moved.path, pos.path);
+            assert_eq!(moved.off, pos.off + 1);
+            // Also refuse a partial run without leaving its speculative split in the tree.
+            let text = "x".repeat(MAX_PARSE_CHARS + 2);
+            let mut run = vec![MNode::Run(MRun { text, brk: Some(2), ..Default::default() })];
+            let original = run.clone();
+            let inside = MathPos::new(Vec::new(), MAX_PARSE_CHARS + 1);
+            assert_eq!(build_up(&mut run, &inside, latex), None);
+            assert_eq!(run, original);
+        }
+    }
+
+    /// The complete character limit remains available, including multibyte operands.
+    #[test]
+    fn build_up_accepts_the_full_character_limit() {
+        for latex in [false, true] {
+            let (prefix, suffix) = if latex { (r"\frac{a}{", "}") } else { ("a/", "") };
+            let count = MAX_PARSE_CHARS - prefix.chars().count() - suffix.chars().count();
+            let text = format!("{prefix}{}{suffix}", "π".repeat(count));
+            let mut eq = vec![MNode::Run(MRun::plain(text))];
+            let pos = MathPos::new(Vec::new(), units(&eq));
+            assert!(build_up(&mut eq, &pos, latex).is_some());
+            let [MNode::Frac { den, .. }] = eq.as_slice() else { panic!("fraction was not built") };
+            assert_eq!(to_linear(den).chars().count(), count);
+        }
+    }
+
     #[test]
     fn build_up_keeps_a_multi_letter_subscript() {
         // #1609: `dd` typed in a subscript box split into V_d and d on the next space.
@@ -1321,21 +1505,96 @@ mod tests {
         assert_eq!(lin(&eq), "E=mc^2#(1)");
     }
 
+    /// #3217 review: an n-ary operator that doesn't say whether it grows grows when displayed and
+    /// not inline, so the action offers the opposite, and its first click changes the operator.
+    #[test]
+    fn the_nary_grow_action_follows_the_display_default() {
+        let nary = |grow| {
+            vec![MNode::Nary {
+                chr: '\u{222B}',
+                lim_loc: None,
+                grow,
+                sub_hide: true,
+                sup_hide: true,
+                sub: vec![],
+                sup: vec![],
+                e: vec![MNode::Run(MRun::new("x"))],
+            }]
+        };
+        let p = MathPos::new(vec![(0, 2)], 0);
+        let label = |eq: &Arg, display| structure_actions(eq, &p, display).into_iter().find(|a| a.1 == "nary.toggleGrow").map(|a| a.2);
+        let grow_of = |eq: &Arg| match eq.first() {
+            Some(MNode::Nary { grow, .. }) => *grow,
+            other => panic!("{other:?}"),
+        };
+        for (display, label_now, after) in [(true, "Don't Grow with Argument", Some(false)), (false, "Grow with Argument", Some(true))] {
+            let mut eq = nary(None);
+            assert_eq!(label(&eq, display), Some(label_now), "display={display}");
+            apply_structure(&mut eq, &p, 0, "nary.toggleGrow", display).unwrap();
+            assert_eq!(grow_of(&eq), after, "display={display}");
+        }
+        // Said outright, the file's word counts, whatever the equation's mode.
+        assert_eq!(label(&nary(Some(false)), true), Some("Grow with Argument"));
+        assert_eq!(label(&nary(Some(true)), false), Some("Don't Grow with Argument"));
+    }
+
+    /// #3217 review: an operator nested in another's limit, in a fraction's numerator or in a
+    /// radical's degree is not in display style even in a displayed equation, so it doesn't grow
+    /// by default and its action offers to turn growth on; one in an operand or a delimiter is.
+    #[test]
+    fn the_nary_grow_action_uses_the_operators_own_style() {
+        let integral = |grow, e: Arg, sup: Arg| MNode::Nary {
+            chr: '\u{222B}',
+            lim_loc: None,
+            grow,
+            sub_hide: true,
+            sup_hide: sup.is_empty(),
+            sub: vec![],
+            sup,
+            e,
+        };
+        let x = || vec![MNode::Run(MRun::new("x"))];
+        let inner = || integral(None, x(), vec![]);
+        let label = |eq: &Arg, path: Vec<(usize, usize)>| {
+            let p = MathPos::new(path, 0);
+            structure_actions(eq, &p, true).into_iter().find(|a| a.1 == "nary.toggleGrow").map(|a| a.2)
+        };
+        const GROWS: Option<&str> = Some("Don't Grow with Argument");
+        const STAYS: Option<&str> = Some("Grow with Argument");
+        // In the outer operator's operand (child 2), as a delimiter's element, in display style.
+        let in_operand = vec![integral(Some(false), vec![inner()], vec![])];
+        assert_eq!(label(&in_operand, vec![(0, 2), (0, 2)]), GROWS, "operand");
+        let in_delim = vec![MNode::Delim { beg: Some('('), end: Some(')'), sep: None, grow: true, shp_match: false, elems: vec![vec![inner()]] }];
+        assert_eq!(label(&in_delim, vec![(0, 0), (0, 2)]), GROWS, "delimiter");
+        // In the outer operator's upper limit (child 1): script style.
+        let in_limit = vec![integral(None, x(), vec![inner()])];
+        assert_eq!(label(&in_limit, vec![(0, 1), (0, 2)]), STAYS, "limit");
+        let mut eq = in_limit.clone();
+        apply_structure(&mut eq, &MathPos::new(vec![(0, 1), (0, 2)], 0), 1, "nary.toggleGrow", true).unwrap();
+        let MNode::Nary { sup, .. } = &eq[0] else { panic!("{eq:?}") };
+        assert!(matches!(&sup[0], MNode::Nary { grow: Some(true), .. }), "its first click turns growth on: {sup:?}");
+        // In a stacked fraction's numerator, and a radical's degree.
+        let in_frac = vec![MNode::Frac { kind: crate::math::FracKind::Bar, num: vec![inner()], den: x() }];
+        assert_eq!(label(&in_frac, vec![(0, 0), (0, 2)]), STAYS, "numerator");
+        let in_rad = vec![MNode::Rad { deg: vec![inner()], deg_hide: false, e: x() }];
+        assert_eq!(label(&in_rad, vec![(0, 0), (0, 2)]), STAYS, "degree");
+    }
+
     #[test]
     fn structure_actions_work() {
         let mut eq = parse_linear("■(a&b@c&d)");
         let p = MathPos::new(vec![(0, 3)], 0);
-        let acts = structure_actions(&eq, &p);
+        let acts = structure_actions(&eq, &p, false);
         assert!(acts.iter().any(|a| a.1 == "matrix.rowBelow"));
-        let p = apply_structure(&mut eq, &p, 0, "matrix.rowBelow").unwrap();
-        let p = apply_structure(&mut eq, &p, 0, "matrix.colAfter").unwrap();
+        let p = apply_structure(&mut eq, &p, 0, "matrix.rowBelow", false).unwrap();
+        let p = apply_structure(&mut eq, &p, 0, "matrix.colAfter", false).unwrap();
         assert_eq!(lin(&eq), "■(a&b&@c&d&@&&)");
-        let _ = apply_structure(&mut eq, &p, 0, "matrix.deleteRow").unwrap();
+        let _ = apply_structure(&mut eq, &p, 0, "matrix.deleteRow", false).unwrap();
         let mut eq = parse_linear("√x");
-        let p = apply_structure(&mut eq, &MathPos::new(vec![(0, 1)], 1), 0, "rad.toggleDegree").unwrap();
+        let p = apply_structure(&mut eq, &MathPos::new(vec![(0, 1)], 1), 0, "rad.toggleDegree", false).unwrap();
         assert_eq!(p.path, vec![(0, 0)], "caret into the degree");
         let mut eq = parse_linear("a+(b)");
-        apply_structure(&mut eq, &MathPos::new(vec![(1, 0)], 0), 0, "remove").unwrap();
+        apply_structure(&mut eq, &MathPos::new(vec![(1, 0)], 0), 0, "remove", false).unwrap();
         assert_eq!(lin(&eq), "a+b");
         // Every action on every structure, at hostile positions, never panics.
         let all = parse_linear("x=(-b±√(3&b^2-4ac))/2a+∑_(i=1)^n▒i+■(a&b@c&d)+█(x@y)+⏞(a)+¯(b)+x_1^2+(a│b)");
@@ -1343,10 +1602,10 @@ mod tests {
         arg_paths(&all, &mut Vec::new(), &mut paths, 0);
         for path in paths {
             let p = MathPos::new(path, 0);
-            for (level, act, _) in structure_actions(&all, &p) {
+            for (level, act, _) in structure_actions(&all, &p, false) {
                 let mut e = all.clone();
-                let _ = apply_structure(&mut e, &p, level, act);
-                let _ = apply_structure(&mut e, &p, level + 5, act);
+                let _ = apply_structure(&mut e, &p, level, act, false);
+                let _ = apply_structure(&mut e, &p, level + 5, act, false);
             }
         }
     }

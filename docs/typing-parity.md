@@ -1,6 +1,8 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
+> **Last updated:** 2026-11-20 · **Change:** trivial (Decrease Font Size: the revision row moves to the top of its table and the font-size section says a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674)
+
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
 
@@ -230,6 +232,10 @@ Windows/Linux keys are given first, macOS second.
 | Shift+Right (⇧→) at the end of a cell's text | the whole cell is selected first (its end-of-cell mark); the next Shift+Right selects the next cell with it. In an empty cell the first press selects the cell | `shift_right_at_the_end_of_a_cell_selects_the_cell_first` |
 
 ## AutoCorrect and AutoFormat as you type
+
+Equation build-up retains visible parentheses around named function arguments, including `ln(3x-2)`, `sin(x+1)` and `log_2(x)` (#4667). Spaces, later edits, conversion to Linear and back, and DOCX save/reopen keep those brackets. Compound arguments without visible brackets use invisible `〖〗` grouping when needed in linear output, so converting them does not add visible parentheses. Fraction and radical operand grouping is unchanged. Converting more than 20,000 Unicode characters to Professional form now returns an error without changing content, caret or history. The existing UnicodeMath and LaTeX parser bounds stay in place, and Convert All rolls back every equation if one exceeds the cap (#4674). Space-triggered build-up also leaves overlong serialized regions unbuilt, so typing a space keeps every existing function and the space. A refused build-up preserves ancestor nodes, manual breaks and the caret. LaTeX-mode build-up writes existing structures as LaTeX and keeps raw typed commands, so invisible grouping stays invisible. Function-name scripts remain attached to their LaTeX command. Structures without a lossless LaTeX spelling remain unbuilt instead of changing on Space.
+
+This follows [UnicodeMath 3.3, section 3.5](https://www.unicode.org/notes/tn28/UTN28-PlainTextMath-v3.3.pdf). The original key-by-key regression is `equation_build_up_preserves_function_parentheses` in `crates/engine/src/tests/typing.rs`; parser/writer round-trip tests live in `crates/doc/src/math.rs`. These are synthetic Linux checks, not a new native Word observation.
 
 The `-->` replacement produces `→` when completed with a space (#2223), including
 at paragraph start without creating a list. It respects AutoCorrect preferences, user
@@ -699,6 +705,8 @@ run from its own resolved size, including paragraph and character style inherita
 10.5 pt with Increase Font Size; Grow Font 1 Point makes them 21 pt and 11 pt.
 Decrease Font Size steps one point at a time below 8 pt (8, 7 … 1) and, mirroring
 Increase Font Size, by 10 pt above 72 pt (100, 90, 80, 72), as in Word.
+A fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring
+Increase Font Size (7.5 to 8), so both directions land on whole points.
 Both commands continue to set normal and complex-script sizes explicitly. Whole-body
 selections visit the selected paragraph paths once, without repeated prefix scans.
 
@@ -723,8 +731,15 @@ Change Case: title and sentence case keep words in capitals when the selection c
 
 Underline shortcuts and font effects follow Word: Ctrl+U makes any other underline style single, Ctrl+Shift+D and Ctrl+Shift+W toggle their own style off again, and turning on All Caps/Small Caps, Strikethrough/Double strikethrough or Emboss/Engrave/Outline/Shadow turns its exclusive partners off (Outline and Shadow can both be on) (`tests::char_toggles_word`).
 
+## Enter in a drop cap paragraph
+
+| Keys | Word's result | Test |
+|---|---|---|
+| Enter after the first letters of a paragraph with a drop cap | the new paragraph is a normal paragraph without a drop cap; the cap stays on the first paragraph (#6788). Enter at offset 0 is left unchanged (not compared with Word). A drop cap that comes from a paragraph style is not cleared. | `enter_in_a_drop_cap_paragraph_makes_a_normal_paragraph`, `split_paragraph_keeps_the_drop_cap_on_the_first_paragraph_only` |
+
 ## Revision history
 
+> 2026-11-20 · trivial · P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged.
 > 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
 > 2026-11-16 · trivial · A list item that changes level (Change List Level, Tab, Shift+Tab) drops its direct indent and takes the new level's indents, as in Word (#4287).
@@ -738,6 +753,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. |
 | 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0689: Track Changes: Replace Document Text (`document.setText`) records the old text as deleted and the new as inserted when tracking is on; before, it replaced the text with no revisions, so Reject All couldn't restore it. With tracking on, a body with a table is refused (#4531, from storytold/wordcraft#4532). |
@@ -746,6 +762,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-15 | trivial | P0631: Shift+End selects an interior paragraph mark; typing and partial-paragraph deletion preserve it. Home/End collapse selections by line. Existing smart spacing and IME effects retained; readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0516: Ctrl+U, Ctrl+Shift+D and Ctrl+Shift+W toggle underline styles as in Word; All Caps/Small Caps, Strikethrough/Double strikethrough and Emboss/Engrave/Outline/Shadow switch each other off. |
 | 2026-11-14 | trivial | P0513: title and sentence case preserve words in capitals in selections containing lowercase letters and follow Word’s word and sentence boundaries. |
+| 2026-11-15 | trivial | Enter in a paragraph with a drop cap: the new paragraph gets no drop cap (#6788); synthetic coverage, offset 0 unchanged and not compared with Word |
 | 2026-11-15 | trivial | Paste Formatting row: Ctrl/Cmd+Shift+V pastes the picked-up formatting, else text only; Ctrl/Cmd+Shift+C no longer arms the Format Painter (#1537, #4943); the chord's V release never pastes again (Shift up first); web text paste relies on the browser sending its paired Paste event, and the formatting paste drops that event only within about a second |
 | 2026-11-04 | trivial | Ctrl+K on a selection: a changed Text to display replaces the selected text before it is linked |
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
@@ -758,7 +775,6 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-03 | trivial | Alt+numpad codes type their character in text boxes too (Find what, dialog fields), not the digits or nothing (#4403) |
 | 2026-11-03 | trivial | Find smart-quoted text with a keyboard apostrophe (#5388); exact search modes and replacement spelling preserved. |
 | 2026-11-14 | trivial | P0476: Ctrl+Shift+Enter in a table splits it; Alt+Shift+Up/Down in a table move whole rows, as measured in Word |
-| 2026-11-11 | trivial | P0236: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word. |
 | 2026-11-06 | trivial | P0079: F2 / Shift+F2 relocate or copy selected rich text on Enter; Esc and edits cancel. |
 | 2026-11-01 | minor | English spelling by dialect from SCOWL 2026: typed British, Canadian and Australian text, modern words and ordinals pinned (#40, #520, #1281, #1045; CP2) |
 | 2026-10-31 | minor | #3693: Delete Previous Sentence command and keyboard dispatch, with sentence/paragraph/cell, selection, undo and tracking regressions. Additional WordCraft behavior; Word-parity estimates unchanged. |
@@ -841,4 +857,5 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-14 | trivial | Applying a paragraph style clears direct paragraph formatting (indents, alignment, spacing, keeps, tabs, borders, shading, outline level) and a direct bullet or number, for every paragraph style |
 | 2026-11-15 | trivial | Use smart cursoring (on by default): after scrolling the caret out of view, a plain arrow key puts it at the top of the window instead of scrolling back |
 | 2026-11-15 | trivial | Smart cut and paste: deleting, cutting or pasting a word fixes the spaces around it, as measured in Word (`smartCutPaste`, `pasteAdjustWordSpacing`) |
+| 2026-11-16 | trivial | Equations: a named function keeps its argument's visible parentheses through build-up, conversion and save; compound arguments are grouped invisibly (#4674) |
 | 2026-11-16 | trivial | Up and Down in a table broken across pages keep the caret in its column, skip a repeated header row and follow a split cell's continuation lines (#3591, from #3996) |

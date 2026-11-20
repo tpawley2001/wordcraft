@@ -374,6 +374,35 @@ fn group_members(o: &InlineObject, rect: Rect) -> Vec<(Rect, &InlineObject)> {
         .collect()
 }
 
+/// The text box filling group `o`'s whole frame `rect`, unturned in it: a click inside the group
+/// goes into its text, as for a text box of its own. Only for a group read from a VML text box
+/// filled with a picture (the picture and the text box over it, `picture_fill`); any other group
+/// is taken whole.
+fn framing_text_box(doc: &Document, o: &InlineObject, rect: Rect) -> Option<u32> {
+    let same = |a: f32, b: f32| (a - b).abs() < 0.01;
+    group_members(o, rect).into_iter().find_map(|(r, c)| {
+        let unturned = c.frame().is_some_and(|(_, _, f)| f.spin().is_identity());
+        let fills = same(r.x, rect.x) && same(r.y, rect.y) && same(r.w, rect.w) && same(r.h, rect.h);
+        c.text_box().filter(|id| unturned && fills && doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox))
+    })
+}
+
+/// The text boxes in group `o` (placed at `rect`) laid over a picture member with the same frame,
+/// as a text box filled with a picture is once grouped: the picture and the text box over it are
+/// one drawing, which a click takes whole.
+fn picture_framed_text_boxes(o: &InlineObject, rect: Rect) -> Vec<u32> {
+    let members = group_members(o, rect);
+    let same = |a: Rect, b: Rect| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01 && (a.w - b.w).abs() < 0.01 && (a.h - b.h).abs() < 0.01;
+    members
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (r, c))| {
+            let id = c.text_box()?;
+            members.get(..i)?.iter().any(|(pr, p)| matches!(p, InlineObject::Image { .. }) && same(*pr, *r)).then_some(id)
+        })
+        .collect()
+}
+
 /// Position the floating objects anchored in `p` for a paragraph whose text starts at `y0` in
 /// the current column, add their wrap areas to the page (replacing any from an earlier attempt,
 /// from `excl_mark` on) and lay the paragraph out around them, with its list `label`. `p` is
@@ -937,8 +966,12 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
     // before it, as the writer gives it the next order up on save.
     let mut z_top = 0u32;
     let Some(fl) = pl.lines.get(l0) else { return (Vec::new(), Vec::new()) };
-    // Objects left out of the layout (hidden, or deleted in the final text) aren't placed.
-    let left_out = left_out_objects(ctx.doc, p, at.table_chr, ctx.opts.show_hidden, ctx.hide_deleted);
+    // Objects left out of the layout (hidden, or deleted in the final text) aren't placed. Worked
+    // out for the first object this piece would draw, not up front: it walks the whole paragraph,
+    // and each later piece of a long paragraph (one per page) paid that walk, with nothing of its
+    // own to draw, so laying out a long paragraph holding a float was quadratic.
+    let (doc, show_hidden, hide_deleted) = (ctx.doc, ctx.opts.show_hidden, ctx.hide_deleted);
+    let mut left_out = None;
     // The paragraph's first piece draws its floating objects, whichever of its lines holds the
     // anchor, except those anchored on a later page (`at.late`): the piece there draws them
     // (#4250). Inline objects go with their own line.
@@ -960,9 +993,6 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
         for k in line.c0..line.c1 {
             let Some(c) = pl.clusters.get(k) else { continue };
             let para::ClKind::Object(oi) = c.kind else { continue };
-            if left_out(oi) {
-                continue;
-            }
             let Some(obj) = p.objects.get(oi) else { continue };
             let Some((w, h, float)) = obj.frame() else { continue };
             let floating = float.wrap != Wrap::Inline;
@@ -976,6 +1006,9 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 !in_piece
             };
             if skip {
+                continue;
+            }
+            if left_out.get_or_insert_with(|| left_out_objects(doc, p, at.table_chr, show_hidden, hide_deleted))(oi) {
                 continue;
             }
             let pinned = at.pinned.and_then(|m| m.get(&oi)).copied().filter(|_| floating);
@@ -1011,6 +1044,7 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 InlineObject::Shape { story: Some(id), .. } if ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox) => {
                     Some(*id)
                 }
+                InlineObject::Group { picture_fill: true, .. } => framing_text_box(ctx.doc, obj, rect),
                 _ => None,
             };
             // A box linked from another shows (and edits) that box's story.
@@ -1032,10 +1066,19 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 _ => text_box.map(|id| (id, rect, float.spin())).into_iter().collect(),
             };
             // A group's text boxes are where a click edits their text (#6027): kept on the
-            // group's area, relative to it so they move with it.
+            // group's area, relative to it so they move with it. A group read from a text box
+            // filled with a picture is that text box (`text_box` above), and a text box laid
+            // over a picture of its own frame (such a text box's layers, grouped) is taken with
+            // its group.
             let group_boxes = match obj {
+                InlineObject::Group { picture_fill: true, .. } if text_box.is_some() => Vec::new(),
                 InlineObject::Group { .. } => {
-                    boxes.iter().map(|&(id, r, _)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id))).collect()
+                    let framed = picture_framed_text_boxes(obj, rect);
+                    boxes
+                        .iter()
+                        .filter(|(id, _, _)| !framed.contains(id))
+                        .map(|&(id, r, _)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id)))
+                        .collect()
                 }
                 _ => Vec::new(),
             };

@@ -247,7 +247,7 @@ fn nonbookmark_targets_stay() {
         vec![InlineObject::FieldStart { instr: "REF target".into(), locked: false, dirty: false }, InlineObject::FieldEnd],
         vec![InlineObject::ControlStart { control: Box::default() }, InlineObject::ControlEnd],
         vec![InlineObject::CommentStart { id: 1 }, InlineObject::CommentEnd { id: 1 }],
-        vec![InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new() }, InlineObject::PermEnd { id: 1 }],
+        vec![InlineObject::PermStart { id: 1, group: "everyone".into(), editor: String::new(), cols: None }, InlineObject::PermEnd { id: 1 }],
         vec![InlineObject::Field {
             instr: "PAGE".into(),
             result: "1".into(),

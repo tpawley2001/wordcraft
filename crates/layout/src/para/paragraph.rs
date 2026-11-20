@@ -3,7 +3,7 @@ use super::builder::{Builder, left_out, overstrike};
 use super::chars::caps_char;
 use super::grid::{auto_space, snap_chars, widen_balanced_spaces};
 use super::justify::hyphenation_points;
-use super::lines::break_lines;
+use super::lines::{break_lines, takes_room};
 use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
 use super::proof::{ProofRun, is_list_item, proof_issues};
 use wordcraft_fonts::ShapeContext;
@@ -494,6 +494,9 @@ impl<'a> Shaped<'a> {
             }
             self.fields.push((slot.start, grey));
             self.b.shape_atomic(&field_code_text(instr), slot.start, slot.end, &Arc::new(shaded));
+        } else if *locked && crate::fields::field_name(instr) == "PAGEREF" {
+            // A locked page reference keeps its result, as Word prints and exports it.
+            self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
             self.field_result(cx, (instr, result, *locked), slot, rc);
@@ -638,12 +641,13 @@ fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &Resol
     glue_objects(clusters);
 }
 
-/// An inline picture that takes room on the line is a character of the word it touches: Word
-/// keeps it and the text right after it (no space between) on one line. Zero-size objects
-/// (float anchors, empty separators) keep their break.
+/// An inline object that takes room on the line (an inline picture, equation, legacy form check
+/// box or inline shape) is a character of the word it touches: Word keeps it and the text right
+/// after it (no space between) on one line. Zero-size objects (float anchors, empty separators)
+/// keep their break.
 ///
-/// Touching pictures (only markers between them) go with that word as one unit, as in Word:
-/// `glue` is where the run of sized pictures starts while only pictures and markers follow it;
+/// Touching sized objects (only markers between them) go with that word as one unit, as in Word:
+/// `glue` is where the run of sized objects starts while only objects and markers follow it;
 /// markers between them and the text keep no break either.
 pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
     let mut glue: Option<usize> = None;
@@ -883,6 +887,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         issues: env.proofing.map(|o| proof_issues(p, &runs, &o, env.typing_word, is_list_item(doc, p))).unwrap_or_default(),
         drop_cap,
         hyph_after: Vec::new(),
+        no_line_start: Vec::new(),
         bidi_levels: b.levels,
         drop_cap_w,
         maths,
@@ -920,6 +925,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     let gone = mark_left_out && nothing_shown(p, &left);
     pl.left_out = left;
     keep_graphemes_whole(&mut pl);
+    glue_note_marks(&mut pl);
     break_lines(&mut pl, env, mark_style, env.label.as_ref().map(|(_, l)| l));
     if gone {
         collapse(&mut pl);
@@ -975,6 +981,47 @@ fn keep_graphemes_whole(pl: &mut ParaLayout) {
             c.break_after = true;
         }
     }
+}
+
+/// A footnote or endnote mark stays with what it follows and with what follows it: "end.¹" never
+/// leaves "¹" to start the next line, as the #5402 report shows Word doing, and "ash-¹" doesn't
+/// break at the hyphen. "¹," keeps its comma too; that side hasn't been checked in Word. Only a space, a tab or a manual break beside a mark is a place to
+/// break. Applied to the clusters after every other source of break opportunities (UAX #14,
+/// objects, hyphenation, whole graphemes), so none of them can bring a break back. Clusters that
+/// take no room (a bookmark, a hidden mark or hidden text) are looked through, and a hidden mark
+/// glues nothing. The clusters it glues are also kept from starting a line when a word too long
+/// for the line is split (`no_line_start`).
+fn glue_note_marks(pl: &mut ParaLayout) {
+    if pl.notes.is_empty() {
+        return;
+    }
+    let breaks = |c: &Cluster| matches!(c.kind, ClKind::Space | ClKind::Tab | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak);
+    let n = pl.clusters.len();
+    let mut glued: Vec<u32> = Vec::new();
+    for &(m, _) in &pl.notes {
+        if !pl.clusters.get(m).is_some_and(takes_room) {
+            continue;
+        }
+        // Before: no line starts between the cluster the mark follows and the mark.
+        let before = (0..m).rev().find(|&k| pl.clusters.get(k).is_some_and(takes_room));
+        if let Some(k) = before.filter(|&k| pl.clusters.get(k).is_some_and(|c| !breaks(c))) {
+            glued.extend((k + 1..=m).filter_map(|i| u32::try_from(i).ok()));
+        }
+        // After: none between the mark and the cluster that follows it.
+        let after = (m + 1..n).find(|&k| pl.clusters.get(k).is_some_and(takes_room));
+        if let Some(k) = after.filter(|&k| pl.clusters.get(k).is_some_and(|c| !breaks(c))) {
+            glued.extend((m + 1..=k).filter_map(|i| u32::try_from(i).ok()));
+        }
+    }
+    glued.sort_unstable();
+    glued.dedup();
+    for &k in &glued {
+        if let Some(c) = (k as usize).checked_sub(1).and_then(|i| pl.clusters.get_mut(i)) {
+            c.break_after = false;
+        }
+    }
+    pl.hyph_after.retain(|h| glued.binary_search(&h.saturating_add(1)).is_err());
+    pl.no_line_start = glued;
 }
 
 /// The width of the word that starts at each cluster: the clusters up to the first break
@@ -1048,16 +1095,27 @@ fn break_text<'a>(source: &'a str, skip: &[std::ops::Range<usize>]) -> (std::bor
     }
 }
 
+/// A character that continues a word or a path segment after a slash: a letter, a digit or `_`.
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
 /// Where a line may break in `text`. With `keep_hyphenated`, never after a hyphen-minus (U+002D)
 /// between two letters: Word moves the whole hyphenated word to the next line (a word longer than
 /// the line still breaks wherever it must).
 fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_hyphenated: bool) -> Vec<usize> {
     let mut found = Vec::new();
     for (i, o) in unicode_linebreak::linebreaks(text) {
-        // Word keeps "and/or" and web addresses whole: no break right after a slash (a word
-        // too long for the line still breaks anywhere).
-        let after_slash =
-            text.get(..i).is_some_and(|t| t.ends_with('/')) && text.get(i..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric);
+        // Word keeps "and/or" and web addresses whole: no break right after a slash before a letter,
+        // digit or underscore ("/_back"), nor after the question mark of a query ("/?type="), which
+        // takes an ASCII one (a question mark in CJK text keeps its break). A word too long for
+        // the line still breaks anywhere.
+        let next = text.get(i..).and_then(|t| t.chars().next());
+        let after_slash = match text.get(..i).and_then(|t| t.chars().next_back()) {
+            Some('/') => next.is_some_and(word_char),
+            Some('?') => next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_'),
+            _ => false,
+        };
         if (o == unicode_linebreak::BreakOpportunity::Allowed || i < text.len()) && !after_slash {
             found.push(i);
         }
@@ -1069,7 +1127,7 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
         .match_indices('/')
         .filter(|&(i, _)| {
             text.get(..i).and_then(|t| t.chars().next_back()).is_some_and(|c| c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}'))
-                && text.get(i + 1..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric)
+                && text.get(i + 1..).and_then(|t| t.chars().next()).is_some_and(word_char)
         })
         .map(|(i, _)| i)
         .collect();

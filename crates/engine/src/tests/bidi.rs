@@ -323,3 +323,69 @@ fn a_latin_link_inserted_into_reopened_hebrew_is_saved_left_to_right() {
     assert_eq!(s.typing_props().rtl, None);
     assert_eq!(s.typing_props().lang_bidi.as_deref(), Some("he-IL"), "the bidi language stays");
 }
+
+/// #4198: inserting a styled table, typing Arabic into the header row with `para.rtl` and
+/// saving as DOCX keeps `w:bCs` beside `w:b` in the table style's header row and first column.
+#[test]
+fn arabic_table_header_row_and_modified_styles_carry_complex_script_bold_and_italic() {
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    run(&mut s, "insert.table", json!({"rows": 2, "cols": 2, "style": "Grid Table 4 – Blue"}));
+    run(&mut s, "para.rtl", json!({"value": true}));
+    run(&mut s, "text.insert", json!({"text": "العنوان"}));
+    let bytes = crate::io::save_bytes("x.docx", &s.doc).unwrap();
+    let reopened = crate::io::open_bytes("x.docx", &bytes).unwrap();
+    let blue = reopened.styles.table_style("GridTable4AccentBlue").unwrap();
+    assert_eq!((blue.parts.header_chr.bold, blue.parts.header_chr.bold_cs), (Some(true), Some(true)));
+    assert_eq!((blue.parts.first_col_chr.bold, blue.parts.first_col_chr.bold_cs), (Some(true), Some(true)));
+
+    // Modifying a style's bold or italic without an explicit complex-script value formats both
+    // scripts, while an explicit `boldCs` / `italicCs` still wins.
+    run(&mut s, "styles.modify", json!({"style": "Heading 1", "chr": {"bold": true, "italic": true}}));
+    let h1 = s.doc.styles.get("Heading1").unwrap();
+    assert_eq!((h1.chr.bold, h1.chr.bold_cs, h1.chr.italic, h1.chr.italic_cs), (Some(true), Some(true), Some(true), Some(true)));
+    run(&mut s, "styles.modify", json!({"style": "Heading 1", "chr": {"bold": true, "boldCs": false, "italic": false}}));
+    let h1 = s.doc.styles.get("Heading1").unwrap();
+    assert_eq!((h1.chr.bold, h1.chr.bold_cs, h1.chr.italic, h1.chr.italic_cs), (Some(true), Some(false), Some(false), Some(false)));
+    run(&mut s, "styles.modify", json!({"style": "Heading 1", "chr": {"bold": true}}));
+    let h1 = s.doc.styles.get("Heading1").unwrap();
+    assert_eq!((h1.chr.bold, h1.chr.bold_cs), (Some(true), Some(false)), "omitted boldCs keeps a distinct complex-script override");
+    run(&mut s, "styles.modify", json!({"style": "TOC Heading", "chr": {"font": "Georgia", "bold": true}}));
+    let toc = s.doc.styles.get("TOCHeading").unwrap();
+    assert_eq!(toc.chr.bold_cs, None, "child style keeps inheriting parent's distinct complex-script override");
+    let styles = std::sync::Arc::make_mut(&mut s.doc.styles);
+    styles.default_chr.italic = Some(true);
+    styles.default_chr.italic_cs = Some(false);
+    run(&mut s, "styles.modify", json!({"style": "Normal", "chr": {"italic": true}}));
+    let normal = s.doc.styles.get("Normal").unwrap();
+    assert_eq!(normal.chr.italic_cs, None, "style keeps inheriting document default's distinct complex-script override");
+}
+
+#[test]
+fn arrow_keys_step_over_invisible_markers_in_bidirectional_text() {
+    let mut boundary = session("ab\nدو سه", true);
+    run(&mut boundary, "select.text", json!({"text": "دو"}));
+    run(&mut boundary, "insert.bookmark", json!({"name": "Edge"}));
+    boundary.sel = crate::Selection::caret(Pos::body(1, 3));
+    run(&mut boundary, "caret.wordRight", json!({}));
+    assert_eq!(boundary.sel.focus, Pos::body(0, 2));
+
+    for (text, selected, right_to_left, command) in [("ab سلام cd", "سلام", false, "caret.right"), ("یک دو سه", "دو", true, "caret.left")]
+    {
+        let mut session = session(text, right_to_left);
+        run(&mut session, "select.text", json!({"text": selected}));
+        run(&mut session, "insert.bookmark", json!({"name": "Mark"}));
+        run(&mut session, "caret.docStart", json!({}));
+        let mut previous = caret_x(&mut session);
+        for _ in 0..30 {
+            let before = session.sel.focus.clone();
+            run(&mut session, command, json!({}));
+            if session.sel.focus == before {
+                break;
+            }
+            let current = caret_x(&mut session);
+            assert!(if right_to_left { current < previous } else { current > previous });
+            previous = current;
+        }
+        assert_eq!(session.sel.focus.off, text.len() + 6);
+    }
+}

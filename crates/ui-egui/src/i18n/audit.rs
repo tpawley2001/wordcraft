@@ -316,6 +316,7 @@ fn untranslated_interface_text() {
         "tableProperties",
         "pasteSpecial",
         "about",
+        "fontDownload",
         "contributors",
         "models",
         "languageData",
@@ -488,6 +489,7 @@ fn report_catalog_gaps(mut keys: std::collections::BTreeSet<String>) {
                 | "MLA"
                 | "SIST02"
                 | "Turabian"
+                | "F4 (Folio)"
         )
     };
     // A command called with parameters it can't use (`bad parameters: \`path\` (string) is
@@ -764,6 +766,7 @@ fn the_arabic_interface_is_mirrored_and_never_panics() {
         "enclose",
         "pasteSpecial",
         "about",
+        "fontDownload",
         "contributors",
         "models",
         "insertMergeField",
