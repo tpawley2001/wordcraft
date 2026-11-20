@@ -48,14 +48,11 @@ impl Reader<'_> {
                         && let Some(Block::Para(mut first)) = out.pop().map(|b| (*b).clone())
                     {
                         // Word stores the letter at the size it draws it (50 pt for three lines of
-                        // 11 pt text) and lowered to sit on the last line. The layout sizes the
-                        // letter itself from the text's size, so a letter that keeps its own would
-                        // be scaled up a second time (#5294).
-                        let text_size = p.runs.first().and_then(|r| r.props.size);
-                        let text_position = p.runs.first().and_then(|r| r.props.position);
-                        for r in &mut first.runs {
-                            r.props.size = text_size;
-                            r.props.position = text_position;
+                        // 11 pt text), as .doc does. A letter with a size of its own is drawn at that
+                        // size instead of being scaled up a second time from the text's (#5294), and
+                        // a save writes that size back.
+                        if first.runs.first().is_some_and(|r| r.props.size.is_some()) {
+                            first.props.drop_cap_sized = Some(true);
                         }
                         out.push(para_block(Paragraph::merge_drop_cap(first, p)));
                         continue;
