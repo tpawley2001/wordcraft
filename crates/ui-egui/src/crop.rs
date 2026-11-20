@@ -3,8 +3,9 @@
 //! while what stays visible keeps its scale and its place on the page, and dragging back out
 //! restores what was cropped away (never past the source's edge). The cropped-away part shows
 //! around the picture under a dark dim. Esc, Enter, a click outside the picture or Crop again
-//! leave crop mode and keep the crop. A drop is one `picture.crop` with the crop and the new size,
-//! so one undo step. Only unturned pictures: a turned one stays out of crop mode (status message).
+//! leave crop mode and keep the crop. Dragging inside the picture moves it under its frame (the
+//! frame stays; what shows of the source slides, never past its edges), as in Word. A drop is one
+//! `picture.crop` with the crop and the new size, so one undo step. Only unturned pictures: a turned one stays out of crop mode (status message).
 //!
 //! While dragging nothing is laid out: the preview is the picture's own source pixels, the part
 //! that would stay visible bright and the rest dimmed.
@@ -103,6 +104,31 @@ pub fn cropped_on_screen((w, h): (f32, f32), crop: [f32; 4], (flip_h, flip_v): (
     Cropped { crop: [l, t, r, b], w: w2, h: h2, dx: mx, dy: my }
 }
 
+/// The `handle` of a drag inside the picture: it moves the source under the frame.
+const PAN: Handle = Handle { x: 0, y: 0 };
+
+/// Drag the source of a `w`×`h` point picture cropped `crop` by (`dx`, `dy`) screen points under its
+/// frame: the frame and its size stay, the crop of each pair of opposite sides shifts, never past
+/// the source's edges.
+pub fn panned_on_screen((w, h): (f32, f32), crop: [f32; 4], (flip_h, flip_v): (bool, bool), (dx, dy): (f32, f32)) -> Cropped {
+    let fin = |x: f32| if x.is_finite() { x } else { 0.0 };
+    let crop = crop.map(|c| fin(c).clamp(0.0, MAX_SIDE));
+    let (w, h, dx, dy) = (fin(w), fin(h), fin(dx), fin(dy));
+    if w <= 0.0 || h <= 0.0 {
+        return Cropped { crop, w, h, dx: 0.0, dy: 0.0 };
+    }
+    let [sl, st, sr, sb] = on_screen(crop, flip_h, flip_v);
+    // Moving the source right by `d` shows less of its left side cut and more of its right.
+    let shift = |len: f32, lo: f32, hi: f32, d: f32| {
+        let full = len / (1.0 - lo - hi).max(0.05);
+        let s = (d / full).clamp(-hi, lo);
+        (lo - s, hi + s)
+    };
+    let (l, r) = shift(w, sl, sr, dx);
+    let (t, b) = shift(h, st, sb, dy);
+    Cropped { crop: on_screen([l, t, r, b], flip_h, flip_v), w, h, dx: 0.0, dy: 0.0 }
+}
+
 /// The crop as it shows on screen: (left, top, right, bottom) of the displayed picture.
 fn on_screen(crop: [f32; 4], flip_h: bool, flip_v: bool) -> [f32; 4] {
     let [l, t, r, b] = crop;
@@ -138,6 +164,10 @@ impl CropDrag {
         }
         self.moved = true;
         let d = (at - self.press) / scale.max(0.01);
+        if self.handle == PAN {
+            self.now = panned_on_screen((self.w, self.h), self.crop, (self.flip_h, self.flip_v), (d.x, d.y));
+            return;
+        }
         self.now = cropped_on_screen((self.w, self.h), self.crop, (self.flip_h, self.flip_v), self.handle, (d.x, d.y));
     }
 }
@@ -259,7 +289,10 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
         return Some(true);
     }
     if f.contains(at) {
-        return Some(true); // inside the picture: crop mode stays on
+        // Inside the picture: a drag moves it under the frame; a click leaves crop mode on.
+        let now = Cropped { crop, w, h, dx: 0.0, dy: 0.0 };
+        app.canvas.crop_drag = Some(CropDrag { pos, handle: PAN, flip_h, flip_v, page, start: rect, w, h, crop, press: at, moved: false, now });
+        return Some(true);
     }
     // Outside: crop mode ends with the crop kept, and the press goes on as usual.
     leave(app);
@@ -269,13 +302,13 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
 /// The cursor over a crop handle (or while dragging one).
 pub fn cursor(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2) -> Option<egui::CursorIcon> {
     if let Some(d) = &app.canvas.crop_drag {
-        return Some(d.handle.cursor(0.0));
+        return Some(if d.handle == PAN { egui::CursorIcon::Move } else { d.handle.cursor(0.0) });
     }
     let (page, rect) = laid_out(app, layout)?;
     let f = screen(pages, scale, page, rect)?;
     match frame::handle_at(f, 0.0, at) {
         Some(h) => Some(h.cursor(0.0)),
-        None if f.contains(at) => Some(egui::CursorIcon::Default),
+        None if f.contains(at) => Some(egui::CursorIcon::Move),
         None => None,
     }
 }
@@ -468,6 +501,20 @@ mod tests {
         // Huge sizes from a file: clamped first, all finite.
         let r = cropped(f32::MAX, f32::MAX, [0.45; 4], H(1, 1), 1.0e30, 1.0e30);
         assert!([r.w, r.h, r.dx, r.dy].iter().chain(&r.crop).all(|x| x.is_finite()) && r.w <= 4000.01 && r.h <= 4000.01, "{r:?}");
+    }
+
+    #[test]
+    fn dragging_inside_slides_the_source_under_the_frame() {
+        // 100 pt shown of a 200 pt wide source, cut 25 % each side: 20 pt right shows 10 % less
+        // of the left cut away, 10 % more of the right; the frame stays.
+        let p = panned_on_screen((100.0, 50.0), [0.25, 0.0, 0.25, 0.0], (false, false), (20.0, 5.0));
+        assert!(close(p, Cropped { crop: [0.15, 0.0, 0.35, 0.0], w: 100.0, h: 50.0, dx: 0.0, dy: 0.0 }), "{p:?}");
+        // Never past the source's edge.
+        let p = panned_on_screen((100.0, 50.0), [0.25, 0.0, 0.25, 0.0], (false, false), (500.0, 0.0));
+        assert!(close(p, Cropped { crop: [0.0, 0.0, 0.5, 0.0], w: 100.0, h: 50.0, dx: 0.0, dy: 0.0 }), "{p:?}");
+        // Flipped left to right, the source moves the other way under the frame.
+        let p = panned_on_screen((100.0, 50.0), [0.25, 0.0, 0.25, 0.0], (true, false), (20.0, 0.0));
+        assert!(close(p, Cropped { crop: [0.35, 0.0, 0.15, 0.0], w: 100.0, h: 50.0, dx: 0.0, dy: 0.0 }), "{p:?}");
     }
 
     /// Flipped, the handle on the screen's left is on the source's right: dragging it trims the
@@ -669,5 +716,65 @@ mod tests {
         assert_eq!(image_at(&h, OBJ.len_utf8()), (200.0, 100.0, [0.0; 4]));
         assert_eq!(h.state().session.undo_depth(), depth, "no edit");
         assert!(h.state().canvas.crop_drag.is_none());
+    }
+
+    /// Crop the selected picture to 100×50 pt shown of its 200×100 pt source (a quarter off each
+    /// side) and return the crop window.
+    fn quartered_crop_window() -> H {
+        let mut h = crop_window(1);
+        let c = json!({"left": 0.25, "top": 0.25, "right": 0.25, "bottom": 0.25, "width": 100.0, "height": 50.0});
+        h.state_mut().run("picture.crop", c).unwrap();
+        steps(&mut h, 2);
+        h
+    }
+
+    fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
+    }
+
+    /// A real mouse drag inside a cropped picture in crop mode slides the source under the frame:
+    /// the crop shifts by the drag in source units, the frame keeps its size, it's one
+    /// `picture.crop` and one undo restores it.
+    #[test]
+    fn dragging_inside_a_cropped_picture_moves_it_under_its_frame() {
+        let mut h = quartered_crop_window();
+        let r = rect_of(&mut h, 0);
+        let depth = h.state().session.undo_depth();
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let from = screen(&mut h, cx, cy);
+        // 20 pt right and 10 pt down on the page: a tenth of the source each way.
+        let to = screen(&mut h, cx + 20.0, cy + 10.0);
+        drag(&mut h, from, to);
+        assert!(near(image_at(&h, 0).2, [0.25; 4]), "nothing changes while dragging");
+        button(&h, to, false);
+        steps(&mut h, 3);
+        let (w, ht, crop) = image_at(&h, 0);
+        assert!(near(crop, [0.15, 0.15, 0.35, 0.35]), "{crop:?}");
+        assert_eq!((w, ht), (100.0, 50.0), "the frame keeps its size");
+        let r2 = rect_of(&mut h, 0);
+        assert!((r2.x - r.x).abs() < 0.5 && (r2.y - r.y).abs() < 0.5, "the frame stays: {r:?} {r2:?}");
+        assert_eq!(h.state().session.undo_depth(), depth + 1, "one undo step");
+        assert!(active(h.state()).is_some(), "crop mode stays on after a drop");
+        h.state_mut().run("edit.undo", json!({})).unwrap();
+        let (w, ht, crop) = image_at(&h, 0);
+        assert!(near(crop, [0.25; 4]) && (w, ht) == (100.0, 50.0), "{w}×{ht} {crop:?}");
+    }
+
+    /// Dragging further than what's cropped away stops at the source's edge: that side's crop
+    /// reaches 0 and never goes negative.
+    #[test]
+    fn dragging_inside_stops_at_the_source_edge() {
+        let mut h = quartered_crop_window();
+        let r = rect_of(&mut h, 0);
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let from = screen(&mut h, cx, cy);
+        // 80 pt left and 40 pt up: far more than the 50 / 25 pt cut away on the right and bottom.
+        let to = screen(&mut h, cx - 80.0, cy - 40.0);
+        drag(&mut h, from, to);
+        button(&h, to, false);
+        steps(&mut h, 3);
+        let (w, ht, crop) = image_at(&h, 0);
+        assert!(near(crop, [0.5, 0.5, 0.0, 0.0]) && crop.iter().all(|c| *c >= 0.0), "{crop:?}");
+        assert_eq!((w, ht), (100.0, 50.0), "the frame keeps its size");
     }
 }
