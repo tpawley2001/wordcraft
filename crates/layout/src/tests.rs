@@ -18829,7 +18829,8 @@ fn many_list_definitions_do_not_rescan_for_each_paragraph() {
     use wordcraft_doc::props::NumRef;
 
     let mut doc = Document::from_text(&(0..16000).map(|i| format!("Item {i}")).collect::<Vec<_>>().join("\n"));
-    Arc::make_mut(&mut doc.numbering).abstracts = (0..12_000).map(|id| AbstractNum { id, levels: vec![Level::default()], ..Default::default() }).collect();
+    Arc::make_mut(&mut doc.numbering).abstracts =
+        (0..12_000).map(|id| AbstractNum { id, levels: vec![Level::default()], ..Default::default() }).collect();
     Arc::make_mut(&mut doc.numbering).nums = (1..=12_000).map(|id| Num { id, abstract_id: id - 1, ..Default::default() }).collect();
     for block in &mut doc.body {
         let Block::Para(p) = Arc::make_mut(block) else { panic!("paragraph fixture") };
