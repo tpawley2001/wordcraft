@@ -223,6 +223,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-19: P0720: Insert WordArt with text selected turns that text into the WordArt instead of deleting it, as in Word: the box holds the selected paragraphs, the text leaves the body, and one Undo restores it. Readiness estimates unchanged.
 - 2026-11-16: P0717: DOCX: a chart or SmartArt drawing reused at many sizes charges its part's bytes (and a SmartArt drawing's relationships) against the file's graphic budget before each uncached build, shared with nested DOCX chunks, so hostile files open quickly; exact-size cache hits and the source parts are kept for saving (part of #3728, from storytold/wordcraft#4655). Readiness estimates unchanged.
 - 2026-11-19: P0719: a DOCX chart's title is drawn as the file sets it: a manual layout (`c:manualLayout`, edge mode) puts its top-left corner there, left-aligned and over the plot; `c:overlay` keeps the plot's full room; its size, weight and colour come from its first run (else `a:defRPr`). Titles without either are drawn as before (from storytold/wordcraft#4972). Readiness estimates unchanged.
 - 2026-11-16: P0715: ODT: a document keyword holding an entity, CDATA or a comment (`R&amp;D`) opens and saves as one keyword (ODF 1.3 part 3 §4.3.2.5); it opened as several (`R`, `&`, `D`) and saving kept them apart (from storytold/wordcraft#4879). Keyword order, duplicates and whitespace stay as written; empty keywords are skipped. Readiness estimates unchanged.

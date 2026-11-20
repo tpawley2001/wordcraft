@@ -157,6 +157,7 @@ mod word_alternate_keys;
 mod word_window_keys;
 mod button_fields;
 mod wordart;
+mod wordart_selection;
 mod page_number_formats_in_lists;
 mod chapter_page_numbers;
 mod figures_hyperlinks;
