@@ -383,6 +383,7 @@ fn page_references_in_the_body_show_their_bookmarks_page_in_output() {
         dirty: false,
         code: false,
         form: String::new(),
+        code_paras: None,
     };
     let mut d = Document::from_text("See page \nLocked \nBlank\nHeading");
     for (i, instr, locked) in [(0, "PAGEREF _Toc1 \\h", false), (1, "PAGEREF _Toc1", true)] {
