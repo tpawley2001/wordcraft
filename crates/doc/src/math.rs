@@ -1188,7 +1188,8 @@ mod tests {
         let half = MNode::Frac { kind: FracKind::Bar, num: vec![run("1")], den: vec![run("2")] };
         let sqrt2 = MNode::Rad { deg: vec![], deg_hide: true, e: vec![run("2")] };
         let sin_x = MNode::Func { name: vec![MNode::Run(MRun::plain("sin"))], e: vec![run("x")] };
-        let sum = MNode::Nary { chr: '∑', sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e: vec![run("k")], lim_loc: None, grow: Some(false) };
+        let sum =
+            MNode::Nary { chr: '∑', sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e: vec![run("k")], lim_loc: None, grow: Some(false) };
         let bar = MNode::Bar { top: true, e: vec![run("a")] };
         let boxed = MNode::Boxed { e: vec![run("a")] };
         let paren = MNode::Delim { beg: Some('('), end: Some(')'), sep: None, elems: vec![vec![run("x")]], grow: true, shp_match: false };
