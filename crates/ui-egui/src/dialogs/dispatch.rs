@@ -11,7 +11,7 @@ use super::page_setup::{
     page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
-use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number};
+use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special};
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
 
@@ -453,10 +453,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         let right_label = r.cell(|ui| ui.label(tl!(r_label)));
                         r.cell(|ui| para_number(ui, right, ParaNumber::Length, "right", mixed, &right_label));
                     });
-                    t.row(|r| {
-                        let first_label = r.cell(|ui| ui.label(tl!("First line:")));
-                        r.cell(|ui| para_number(ui, first, ParaNumber::Length, "indentFirst", mixed, &first_label));
-                    });
+                    t.row(|r| para_special(r, first, mixed));
                 });
                 para_check(ui, &mut opts[0], tl!("Mirror indents"), "mirrorIndents", mixed);
                 para_check(ui, &mut opts[4], tl!("Automatically adjust right indent when document grid is defined"), "adjustRightIndent", mixed);
