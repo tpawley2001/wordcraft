@@ -11660,7 +11660,8 @@ fn a_position_shift_moves_the_line_box_instead_of_growing_it() {
     p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
     d.body = vec![wordcraft_doc::para_block(p)];
     let form = r#"<w:ffData><w:name w:val="Box"/><w:checkBox><w:sizeAuto/></w:checkBox></w:ffData>"#.to_string();
-    let field = InlineObject::Field { instr: "FORMCHECKBOX".into(), result: String::new(), locked: false, dirty: false, code: false, form };
+    let field =
+        InlineObject::Field { instr: "FORMCHECKBOX".into(), result: String::new(), locked: false, dirty: false, code: false, code_paras: None, form };
     let box_props = wordcraft_doc::CharProps { size: Some(12.0), position: Some(-7.0), ..Default::default() };
     d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(0, field, &box_props).unwrap();
     let l = lay(&d);
