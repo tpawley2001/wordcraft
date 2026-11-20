@@ -157,7 +157,8 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
         item(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
         item(ui, app, "Continue Numbering", "para.continueNumbering", json!({}));
     }
-    item(ui, app, "Link…", "ui.dialog", json!({"name": "link"}));
+    let on_link = wordcraft_engine::cmd::insert::link_at_selection(&app.session).is_some();
+    item(ui, app, if on_link { "Edit Hyperlink…" } else { "Link…" }, "ui.dialog", json!({"name": "link"}));
     if wordcraft_engine::cmd::insert::has_link(&app.session) {
         item(ui, app, "Remove Hyperlink", "insert.removeLink", json!({}));
     }

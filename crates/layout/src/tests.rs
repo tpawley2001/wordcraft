@@ -9441,6 +9441,168 @@ fn a_floating_table_moved_below_another_keeps_its_edge_before_word_2013_layout()
     }
 }
 
+/// Beside a floating table, a paragraph's top and bottom borders stop where its text stops.
+#[test]
+fn a_paragraph_border_beside_a_floating_table_stops_at_the_table() {
+    use wordcraft_doc::para::{Anchor, FloatAlign};
+    use wordcraft_doc::props::TableFloat;
+    let mut d = Document::from_text("Ruled paragraph\nPlain paragraph");
+    let rule = Some(Border::single(3.0));
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.borders = Some(Borders { top: rule, bottom: rule, ..Borders::default() });
+    let mut t = Table::new(1, 1, 150.0);
+    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Side", Default::default()))];
+    t.props.float = Some(TableFloat {
+        h_rel: Anchor::Margin,
+        v_rel: Anchor::Margin,
+        h_align: Some(FloatAlign::End),
+        dist: [14.0, 0.0, 0.0, 0.0],
+        overlap: false,
+        ..Default::default()
+    });
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let ends: Vec<f32> =
+        l.pages[0].items.iter().filter_map(|i| if let Placed::Rule { x1, y0, y1, .. } = i { (y0 == y1).then_some(*x1) } else { None }).collect();
+    let table_left = 72.0 + 468.0 - 150.0;
+    assert!(ends.len() >= 2, "rules {ends:?}");
+    let short: Vec<_> = ends.iter().filter(|x| **x <= table_left - 13.0).collect();
+    assert_eq!(short.len(), 2, "paragraph rules end at {ends:?}, table starts at {table_left}");
+}
+
+/// The horizontal rules of page 0 as (x0, x1, y).
+fn horizontal_rules(l: &DocLayout) -> Vec<(f32, f32, f32)> {
+    l.pages[0]
+        .items
+        .iter()
+        .filter_map(|i| if let Placed::Rule { x0, x1, y0, y1, .. } = i { (y0 == y1).then_some((*x0, *x1, *y0)) } else { None })
+        .collect()
+}
+
+/// A one-cell table floated against the margin at `align`, `dist` from the text.
+fn side_table(width: f32, align: wordcraft_doc::para::FloatAlign, dist: [f32; 4]) -> Table {
+    use wordcraft_doc::para::Anchor;
+    use wordcraft_doc::props::TableFloat;
+    let mut t = Table::new(1, 1, width);
+    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("S", Default::default()))];
+    t.props.float =
+        Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Margin, h_align: Some(align), dist, overlap: false, ..Default::default() });
+    t
+}
+
+/// A left float shortens a hanging paragraph's top border even short of the other lines' indent.
+#[test]
+fn a_hanging_paragraph_border_beside_a_left_float_stops_at_it() {
+    use wordcraft_doc::para::FloatAlign;
+    let mut d = Document::from_text(&"Hanging text beside a small table. ".repeat(4));
+    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    p.props.indent_left = Some(72.0);
+    p.props.indent_first = Some(-72.0);
+    p.props.borders = Some(Borders { top: Some(Border::single(1.0)), ..Borders::default() });
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(side_table(20.0, FloatAlign::Start, [0.0, 0.0, 10.0, 0.0]))).unwrap();
+    let l = lay(&d);
+    let starts: Vec<f32> = horizontal_rules(&l).iter().map(|r| r.0).filter(|x| *x < 200.0).collect();
+    assert!(starts.iter().any(|x| *x >= 72.0 + 20.0), "rules start at {starts:?}");
+}
+
+/// Every piece of a hanging paragraph's first row keeps the float's gap, even where it starts
+/// inside the hanging indent (#5366; scenario from OPUZZLES).
+#[test]
+fn a_hanging_first_row_split_by_a_float_keeps_the_gap() {
+    use wordcraft_doc::para::FloatAlign;
+    for words in [15, 140] {
+        let mut d = Document::from_text(&"a ".repeat(words));
+        let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+        p.props.indent_left = Some(144.0);
+        p.props.indent_first = Some(-144.0);
+        let rule = Some(Border::single(1.0));
+        p.props.borders = Some(Borders { top: rule, bottom: rule, ..Borders::default() });
+        let mut t = side_table(30.0, FloatAlign::Start, [10.0, 0.0, 10.0, 0.0]);
+        t.rows[0].cells[0].blocks =
+            (0..10).map(|_| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("S", Default::default()))).collect();
+        if let Some(f) = t.props.float.as_mut() {
+            f.h_align = None;
+            f.x = 40.0;
+        }
+        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+        let l = lay(&d);
+        let (table_left, table_right) = (72.0 + 40.0, 72.0 + 70.0);
+        // The table's own borders lie within it.
+        let rules: Vec<_> = horizontal_rules(&l).into_iter().filter(|r| r.0 < table_left - 1.0 || r.1 > table_right + 1.0).collect();
+        let top = rules.iter().map(|r| r.2).fold(f32::INFINITY, f32::min);
+        let bottom = rules.iter().map(|r| r.2).fold(f32::NEG_INFINITY, f32::max);
+        for r in &rules {
+            let checked = (r.2 - top).abs() < 0.01 || words == 15;
+            assert!(
+                !checked || r.1 <= table_left + 0.01 || r.0 >= table_right - 0.01,
+                "words {words}: rule {r:?} crosses the table; rules {rules:?}"
+            );
+        }
+        if words == 140 {
+            let last: Vec<_> = rules.iter().filter(|r| (r.2 - bottom).abs() < 0.01).map(|r| (r.0, r.1)).collect();
+            // Nightly's square-corner rule may run a rule's end half its 1 pt width past the margin.
+            assert!(
+                last.len() == 1 && (last[0].0 - 72.0).abs() <= 0.51 && (last[0].1 - 540.0).abs() <= 0.51,
+                "later rows keep the full bottom border: {last:?}"
+            );
+        }
+    }
+}
+
+/// A row split by a centred float gets its top and bottom borders on both sides.
+#[test]
+fn a_paragraph_border_runs_on_both_sides_of_a_centred_float() {
+    use wordcraft_doc::para::FloatAlign;
+    let mut d = Document::from_text(&"word ".repeat(8));
+    let rule = Some(Border::single(1.0));
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.borders = Some(Borders { top: rule, bottom: rule, ..Borders::default() });
+    let mut t = side_table(100.0, FloatAlign::Center, [10.0, 0.0, 10.0, 0.0]);
+    t.rows[0].cells[0].blocks = (0..12).map(|_| wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("S", Default::default()))).collect();
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let (table_left, table_right) = (72.0 + 184.0, 72.0 + 284.0);
+    let rules = horizontal_rules(&l);
+    let both = |y: f32| {
+        rules.iter().any(|r| (r.2 - y).abs() < 0.01 && r.1 <= table_left + 0.01)
+            && rules.iter().any(|r| (r.2 - y).abs() < 0.01 && r.0 >= table_right - 0.01)
+    };
+    let levels = rules.iter().map(|r| r.2).filter(|y| both(*y)).fold(Vec::<f32>::new(), |mut v, y| {
+        if !v.iter().any(|w| (w - y).abs() < 0.01) {
+            v.push(y);
+        }
+        v
+    });
+    assert_eq!(levels.len(), 2, "top and bottom rules on both sides of the table; rules {rules:?}");
+}
+
+/// A drop cap shortens the lines beside it, not the paragraph's border box.
+#[test]
+fn a_drop_cap_keeps_the_full_top_border() {
+    let mut p =
+        wordcraft_doc::Paragraph::with_text(&"Every line of this paragraph wraps around a large first letter. ".repeat(6), Default::default());
+    p.props.drop_cap = Some(3);
+    p.props.borders = Some(Borders { top: Some(Border::single(1.0)), ..Borders::default() });
+    let mut d = Document::from_text("x");
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = lay(&d);
+    let rules = horizontal_rules(&l);
+    // Nightly's square-corner rule may run a rule's end half its 1 pt width past the margin.
+    assert!(rules.iter().any(|r| (r.0 - 72.0).abs() <= 0.51 && (r.1 - 540.0).abs() <= 0.51), "rules {rules:?}");
+}
+
+/// A side border's room never carries the top border under the float.
+#[test]
+fn a_side_bordered_paragraph_border_stays_off_a_float_with_no_distance() {
+    use wordcraft_doc::para::FloatAlign;
+    let mut d = Document::from_text("Ruled paragraph");
+    let b = Some(Border { space: 4.0, ..Border::single(2.0) });
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.borders = Some(Borders { top: b, right: b, ..Borders::default() });
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(side_table(150.0, FloatAlign::End, [0.0; 4]))).unwrap();
+    let l = lay(&d);
+    let table_left = 72.0 + 468.0 - 150.0;
+    let ends: Vec<f32> = horizontal_rules(&l).iter().map(|r| r.1).collect();
+    assert!(ends.iter().any(|x| *x <= table_left + 0.01), "rules end at {ends:?}, table starts at {table_left}");
+}
+
 /// A margin-anchored floating table is placed from the anchor page's margin even when a body
 /// paragraph keeps trailing empty lines: all 24 preceding paragraphs stay on page one and every
 /// table row is drawn exactly once there.
@@ -11708,6 +11870,19 @@ fn comment_balloons_survive_hostile_comments() {
     }
 }
 
+#[test]
+fn orphaned_comment_end_does_not_highlight() {
+    // #3504: An orphaned CommentEnd whose CommentStart was deleted or absent should not highlight.
+    let mut d = Document::from_text("Remaining line of text.");
+    let p = CharProps::default();
+    d.insert_object(&Pos::body(0, 10), InlineObject::CommentEnd { id: 999 }, &p).unwrap();
+    let l = lay(&d);
+    let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions { markup: true, ..Default::default() });
+    let fills: Vec<_> =
+        items.iter().filter(|d| matches!(d, display::Draw::Fill { color, .. } if *color == wordcraft_doc::Rgb(0xEF, 0xE3, 0xF7))).collect();
+    assert!(fills.is_empty(), "orphaned CommentEnd should not shade the paragraph");
+}
+
 /// The first paragraph's lines on page one: (top, bottom, left, right), relative to its column.
 fn line_spans(l: &DocLayout) -> Vec<(f32, f32, f32, f32)> {
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { return Vec::new() };
@@ -11939,6 +12114,115 @@ fn superscript_digits_advance_at_the_half_point_size() {
     let seven = width(7.0, VertAlign::Baseline);
     assert!((width(11.0, VertAlign::Superscript) - seven).abs() < 0.01, "{} vs {seven}", width(11.0, VertAlign::Superscript));
     assert!((width(11.0, VertAlign::Subscript) - seven).abs() < 0.01);
+}
+
+#[test]
+fn a_position_shift_moves_the_line_box_instead_of_growing_it() {
+    use wordcraft_doc::props::VertAlign;
+    // docxide-pdf `shifted-text-position-7-mixed0` and `raised-empty-size12-position7`: Word moves
+    // both edges of a raised or lowered run's box (ascent + raise, descent - raise, neither below
+    // zero), so a line of only lowered text keeps the plain line's height, a line of only raised
+    // text loses its descent, and a raised paragraph mark moves an empty line's box the same way.
+    let props = |position: f32, vert_align: VertAlign| wordcraft_doc::CharProps {
+        font: Some("Source Sans 3".into()),
+        size: Some(12.0),
+        position: Some(position),
+        vert_align: Some(vert_align),
+        ..Default::default()
+    };
+    // Each line's (height, baseline below its top) for `text` at `text_pos` and a mark at
+    // `mark_pos` aligned `mark_va`.
+    let lines_va = |text: &str, (text_pos, mark_pos): (f32, f32), mark_va: VertAlign| {
+        let mut p = wordcraft_doc::Paragraph::new();
+        p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+        if !text.is_empty() {
+            p.runs.push(wordcraft_doc::para::Run { len: text.len(), props: props(text_pos, VertAlign::Baseline) });
+            p.text.push_str(text);
+        }
+        p.mark = props(mark_pos, mark_va);
+        let mut d = Document::new();
+        d.body = vec![wordcraft_doc::para_block(p)];
+        let l = lay(&d);
+        let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
+        para.lines.iter().map(|x| (x.height, x.baseline - x.top)).collect::<Vec<_>>()
+    };
+    let lines = |text: &str, pos: (f32, f32)| lines_va(text, pos, VertAlign::Baseline);
+    let close = |a: (f32, f32), b: (f32, f32), what: &str| assert!((a.0 - b.0).abs() < 0.01 && (a.1 - b.1).abs() < 0.01, "{what}: {a:?} vs {b:?}");
+    // The (height, baseline) of a line whose box is (`a`, `d`) moved by `r`.
+    let moved = |(a, d): (f32, f32), r: f32| {
+        let (a, d) = ((a + r).max(0.0), (d - r).max(0.0));
+        (a + d, a)
+    };
+    let (h, asc) = lines("Hxg", (0.0, 0.0))[0];
+    let desc = h - asc;
+    // 7pt is more than the descent: a line of only raised text loses all of it.
+    assert!(desc < 7.0 && asc > 7.0, "{asc} {desc}");
+    let raised = (asc + 7.0, asc + 7.0);
+    close(moved((asc, desc), 7.0), raised, "the helper");
+    close(lines("Hxg", (-7.0, -7.0))[0], (h, asc - 7.0), "lowered text");
+    close(lines("Hxg", (7.0, 7.0))[0], raised, "raised text");
+    // Lowered further than its ascent: the ascent stops at nothing and the line grows by the rest.
+    assert!(asc < 20.0);
+    close(lines("Hxg", (-20.0, -20.0))[0], (desc + 20.0, 0.0), "text lowered past its ascent");
+    close(lines("", (0.0, 0.0))[0], (h, asc), "empty paragraph");
+    close(lines("", (0.0, 7.0))[0], raised, "raised empty mark");
+    close(lines("", (0.0, -7.0))[0], (h, asc - 7.0), "lowered empty mark");
+    // The empty line after a line break holds the mark.
+    let br = |pos: (f32, f32), va: VertAlign| lines_va(&format!("Hxg{}", wordcraft_doc::para::LINE_BREAK), pos, va);
+    let broken = br((0.0, 7.0), VertAlign::Baseline);
+    close(broken[0], (h, asc), "text before the break");
+    close(*broken.last().unwrap(), raised, "raised mark after a line break");
+    close(*br((0.0, -7.0), VertAlign::Baseline).last().unwrap(), (h, asc - 7.0), "lowered mark after a line break");
+    // A superscript or subscript mark keeps its small box (drawn at 0.65 × 12 = 7.8pt, rounded to
+    // the half point: 8pt), moved by its position.
+    let small = (asc * 8.0 / 12.0, desc * 8.0 / 12.0);
+    for va in [VertAlign::Superscript, VertAlign::Subscript] {
+        for r in [7.0, -7.0] {
+            close(lines_va("", (0.0, r), va)[0], moved(small, r), &format!("{va:?} empty mark at {r}"));
+            close(*br((0.0, r), va).last().unwrap(), moved(small, r), &format!("{va:?} mark at {r} after a line break"));
+        }
+    }
+    // A lowered legacy check box alone on a line is drawn on the unshifted baseline: the line
+    // still holds its top.
+    let mut d = Document::new();
+    let mut p = wordcraft_doc::Paragraph::new();
+    p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let form = r#"<w:ffData><w:name w:val="Box"/><w:checkBox><w:sizeAuto/></w:checkBox></w:ffData>"#.to_string();
+    let field =
+        InlineObject::Field { instr: "FORMCHECKBOX".into(), result: String::new(), locked: false, dirty: false, code: false, code_paras: None, form };
+    let box_props = wordcraft_doc::CharProps { size: Some(12.0), position: Some(-7.0), ..Default::default() };
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(0, field, &box_props).unwrap();
+    let l = lay(&d);
+    let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
+    let c = para.clusters.iter().find(|c| matches!(c.kind, para::ClKind::Object(_))).unwrap();
+    let line = &para.lines[0];
+    assert!(line.baseline - c.obj_h - line.top >= -0.01, "the box's top is inside its line: {line:?} {c:?}");
+    // Unshifted text beside raised text keeps its descent: each run's box counts on its own.
+    let mut p = wordcraft_doc::Paragraph::new();
+    p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+    for (text, position) in [("Hxg ", 0.0), ("max", 7.0)] {
+        let props = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), position: Some(position), ..Default::default() };
+        p.runs.push(wordcraft_doc::para::Run { len: text.len(), props });
+        p.text.push_str(text);
+    }
+    let mut d = Document::new();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = lay(&d);
+    let mixed = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.lines[0].clone()) } else { None }).unwrap();
+    close((mixed.height, mixed.baseline - mixed.top), (asc + 7.0 + desc, asc + 7.0), "unshifted text beside raised text");
+    // Unshifted text beside lowered text keeps its ascent, the lowered run its deeper descent.
+    let mut p = wordcraft_doc::Paragraph::new();
+    p.props.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+    for (text, position) in [("Hxg ", 0.0), ("max", -7.0)] {
+        p.runs.push(wordcraft_doc::para::Run { len: text.len(), props: props(position, VertAlign::Baseline) });
+        p.text.push_str(text);
+    }
+    let mut d = Document::new();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = lay(&d);
+    let mixed = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.lines[0].clone()) } else { None }).unwrap();
+    close((mixed.height, mixed.baseline - mixed.top), (asc + desc + 7.0, asc), "unshifted text beside lowered text");
 }
 
 #[test]

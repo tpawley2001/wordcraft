@@ -109,7 +109,7 @@ pub(super) fn mouse(app: &mut WordApp, ui: &Ui, resp: &egui::Response, rects: &[
     } else {
         pointer
     };
-    let Some((page, x, y)) = page_at(rects, layout, scale, p) else { return };
+    let Some((page, x, y)) = page_at(rects, &app.canvas.page_bands, layout, scale, p) else { return };
     let story = app.session.sel.focus.story;
     let fold_min = fold_arrow_min_side(rects, layout, page, scale);
     handle_page_pointer(app, PagePointer { ui, resp, layout, rects, scale, p, page, x, y, story, fold_min });

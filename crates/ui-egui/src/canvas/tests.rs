@@ -1275,9 +1275,9 @@ fn selection_bar_clicks_select_lines() {
         page_to_screen(h.state_mut(), c.page, 30.0, c.top + c.height * (li + 0.5)).expect("on screen")
     };
     let line_start = |h: &mut H, at: Pos2| {
-        let (rects, scale) = (h.state().canvas.page_rects.clone(), h.state().canvas.scale);
+        let (rects, bands, scale) = (h.state().canvas.page_rects.clone(), h.state().canvas.page_bands.clone(), h.state().canvas.scale);
         let layout = h.state_mut().session.layout();
-        let (pg, x, y) = page_at(&rects, &layout, scale, at).expect("page");
+        let (pg, x, y) = page_at(&rects, &bands, &layout, scale, at).expect("page");
         layout.selection_bar_at(pg, x, y).expect("in the selection bar")
     };
     let span = |h: &mut H, pos: &Pos| h.state_mut().session.layout().line_span(pos, 0).expect("line");
@@ -3744,7 +3744,7 @@ fn pages_flow_into_rows_when_they_fit() {
     assert!(size.x >= 1000.0 && size.y >= rects[3].bottom());
     // Each page's centre maps back to that page.
     for (i, r) in rects.iter().enumerate() {
-        assert_eq!(nearest_page(&rects, r.center()), Some(i));
+        assert_eq!(nearest_page(&rects, &[], r.center()), Some(i));
     }
     // Hostile page sizes and scales stay finite.
     let bad = [(f32::NAN, f32::INFINITY), (-1.0, 0.0), (1e30, 1e30)];
@@ -3898,8 +3898,9 @@ fn table_gridlines_of_a_many_row_table_are_fast() {
     let page = Page { items, ..Default::default() };
     let start = std::time::Instant::now();
     let segs = gridline_segments(&page, true, None);
-    // Both sides are covered; the top and bottom of every cell are not.
-    assert_eq!(segs.len(), 2 * ROWS);
+    // Both sides are covered; the top and bottom of every cell are not, and the edge two rows
+    // share is one gridline (#3432).
+    assert_eq!(segs.len(), ROWS + 1);
     assert!(segs.iter().all(|(a, b)| a.y == b.y));
     assert!(start.elapsed() < std::time::Duration::from_secs(5), "took {:?}", start.elapsed());
 }
@@ -3914,7 +3915,73 @@ fn a_bordered_table_shows_no_gridlines() {
     let segs = |a: &mut WordApp| gridline_segments(&a.session.layout().pages[0], true, None).len();
     assert_eq!(segs(&mut a), 0);
     a.run("table.borders", json!({"kind": "none"})).unwrap();
-    assert_eq!(segs(&mut a), 6 * 4, "every edge of the six cells");
+    // Every edge of the six cells, each shared edge once (#3432): 3 row lines and 4 column lines.
+    assert_eq!(segs(&mut a), 3 + 4, "every edge of the six cells");
+}
+
+/// #3432: View Gridlines draws a shared cell edge once, and only where no visible border is.
+#[test]
+fn gridlines_only_drawn_on_edges_without_visible_borders() {
+    use wordcraft_doc::props::Border;
+    let cell = |x: f32, y: f32, w: f32, h: f32| Placed::Cell {
+        rect: wordcraft_geom::Rect::new(x, y, w, h),
+        covered: false,
+        table: Default::default(),
+        row: 0,
+        cell: 0,
+        story: StoryRef::Body,
+        clip: false,
+    };
+    // Two cells side by side without borders: (0, 0, 50, 20) and (50, 0, 50, 20).
+    let page_no_borders = Page { items: vec![cell(0.0, 0.0, 50.0, 20.0), cell(50.0, 0.0, 50.0, 20.0)], ..Default::default() };
+    let segs = gridline_segments(&page_no_borders, true, None);
+    // Horizontal: top (0..100, y=0), bottom (0..100, y=20).
+    // Vertical: left (x=0, 0..20), middle (x=50, 0..20), right (x=100, 0..20).
+    assert_eq!(segs.len(), 5);
+
+    // The same table with a top border on the first cell (0..50, y=0).
+    let page_partial_border = Page {
+        items: vec![
+            cell(0.0, 0.0, 50.0, 20.0),
+            cell(50.0, 0.0, 50.0, 20.0),
+            Placed::Rule { x0: 0.0, y0: 0.0, x1: 50.0, y1: 0.0, border: Border::single(0.5) },
+        ],
+        ..Default::default()
+    };
+    let segs_partial = gridline_segments(&page_partial_border, true, None);
+    assert_eq!(segs_partial.len(), 5);
+    let top_segs: Vec<_> = segs_partial.iter().filter(|(a, b)| a.y == 0.0 && b.y == 0.0).collect();
+    assert_eq!(top_segs.len(), 1);
+    assert_eq!(top_segs[0].0.x, 50.0);
+    assert_eq!(top_segs[0].1.x, 100.0);
+
+    // The same table with borders on every edge: no gridlines.
+    let page_full_borders = Page {
+        items: vec![
+            cell(0.0, 0.0, 50.0, 20.0),
+            cell(50.0, 0.0, 50.0, 20.0),
+            Placed::Rule { x0: 0.0, y0: 0.0, x1: 100.0, y1: 0.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 0.0, y0: 20.0, x1: 100.0, y1: 20.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 0.0, y0: 0.0, x1: 0.0, y1: 20.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 50.0, y0: 0.0, x1: 50.0, y1: 20.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 100.0, y0: 0.0, x1: 100.0, y1: 20.0, border: Border::single(0.5) },
+        ],
+        ..Default::default()
+    };
+    assert!(gridline_segments(&page_full_borders, true, None).is_empty());
+}
+
+/// #3432: Grid Table 4's light borders are not outlined again by View Gridlines.
+#[test]
+fn grid_table_4_styled_table_omits_gridlines_over_borders() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+    // A table without borders has gridlines.
+    app.run("table.style", json!({"style": "TableNormal"})).unwrap();
+    assert!(!gridline_segments(&app.session.layout().pages[0], true, None).is_empty());
+    // Grid Table 4 – Blue has visible borders on all cells, so gridlines are omitted.
+    app.run("table.style", json!({"style": "GridTable4AccentBlue"})).unwrap();
+    assert!(gridline_segments(&app.session.layout().pages[0], true, None).is_empty());
 }
 
 #[test]
@@ -4572,11 +4639,11 @@ fn hiding_white_space_stacks_page_bands_and_keeps_hit_testing() {
     assert!(h < rects[2].bottom() - 2.0 * 66.0 * 2.0);
     // A point inside page 2's band maps to that page and the right page coordinates.
     let p = pos2(moved[1].center().x, moved[1].min.y + 300.0);
-    assert_eq!(page_at_index(&moved, p), Some(1));
+    assert_eq!(page_at_index(&moved, &bands, p), Some(1));
     // Just above the seam is page 1's text area, just below is page 2's, though the rects overlap.
     let seam = moved[0].min.y + bands[0].1;
-    assert_eq!(nearest_page(&moved, pos2(moved[0].center().x, seam - 2.0)), Some(0));
-    assert_eq!(nearest_page(&moved, pos2(moved[0].center().x, seam + SEAM + 2.0)), Some(1));
+    assert_eq!(nearest_page(&moved, &bands, pos2(moved[0].center().x, seam - 2.0)), Some(0));
+    assert_eq!(nearest_page(&moved, &bands, pos2(moved[0].center().x, seam + SEAM + 2.0)), Some(1));
     assert!(on_page_gap(&moved, &bands, pos2(moved[0].center().x, seam + 0.5)));
     assert!(!on_page_gap(&moved, &bands, pos2(moved[0].center().x, seam - 40.0)));
     // The drawn I-beam takes the canvas colour in the gap and on a cut margin (#1746).
@@ -4586,6 +4653,69 @@ fn hiding_white_space_stacks_page_bands_and_keeps_hit_testing() {
     // Hostile numbers never panic.
     let _ = collapse_white_space(&rects, &[(f32::NAN, f32::INFINITY), (-1e9, 1e9)], f32::NAN, f32::NAN);
     let _ = collapse_white_space(&[], &[], 1.0, 1.0);
+}
+
+/// #4802: the first body line after a hidden margin belongs to that page, even
+/// when unequal margins put the preceding page's centre nearer the pointer.
+#[test]
+fn hidden_white_space_keeps_the_first_body_line_clickable() {
+    use egui::{Event, PointerButton};
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("layout.margins", json!({"top": 36, "bottom": 144})).unwrap();
+    for text in ["First page", "Second page", "Third page"] {
+        if text != "First page" {
+            a.run("layout.break", json!({"kind": "page"})).unwrap();
+        }
+        a.run("text.insert", json!({"text": text})).unwrap();
+    }
+    a.run("view.commentsPane", json!({"value": false})).unwrap();
+    a.run("view.hideWhiteSpace", json!({"value": true})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 2200.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    let layout = h.state_mut().session.layout().clone();
+    assert_eq!(layout.pages.len(), 3);
+    let page = &layout.pages[1];
+    let at = page_to_screen(h.state_mut(), 1, page.body.x + 8.0, page.body.y + 6.0).unwrap();
+    let original = h.state().session.doc.clone();
+    h.event(Event::PointerMoved(at));
+    for _ in 0..2 {
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: true, modifiers: Default::default() });
+        h.step();
+        h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed: false, modifiers: Default::default() });
+        h.step();
+        assert_eq!(h.state().session.sel.focus.story, StoryRef::Body, "clicking visible body text must not enter a header/footer");
+        assert_eq!(h.state().session.page_hint, 1, "the clicked page, not the preceding hidden margin");
+    }
+    assert!(!h.state().session.sel.is_collapsed(), "double-click selects the visible word");
+    assert_eq!(h.state().session.doc, original, "selection must not create a header/footer or edit content");
+}
+
+#[test]
+fn hidden_white_space_hit_testing_uses_visible_bands_with_unequal_pages() {
+    for scale in [0.5, 1.0, 2.0] {
+        for bodies in [[(36.0, 648.0), (120.0, 806.0), (48.0, 356.0)], [(144.0, 756.0), (36.0, 698.0), (120.0, 464.0)]] {
+            let sizes = [(612.0, 792.0), (595.0, 842.0), (612.0, 500.0)];
+            let (rects, _) = place_pages(&sizes, 0.0, scale, 1, vec2(1400.0, 2200.0));
+            let (moved, bands, _) = collapse_white_space(&rects, &bodies, scale, 2200.0);
+            for (page, (r, &(top, bottom))) in moved.iter().zip(&bodies).enumerate() {
+                for y in [top + 6.0, bottom - 6.0] {
+                    let at = pos2(r.center().x, r.top() + y * scale);
+                    assert_eq!(nearest_page(&moved, &bands, at), Some(page), "visible text at {y} on page {page}, scale {scale}");
+                }
+            }
+        }
+    }
+    assert_eq!(nearest_page(&[], &[], pos2(0.0, 0.0)), None);
 }
 
 /// A Japanese, Chinese or Korean composition is drawn with the CJK UI font, as the window
@@ -5692,8 +5822,8 @@ fn crop_is_disabled_when_cursor_is_adjacent_without_selection() {
     assert!(crate::crop::active(&app).is_none());
 }
 
-fn page_at_index(rects: &[Rect], p: Pos2) -> Option<usize> {
-    nearest_page(rects, p)
+fn page_at_index(rects: &[Rect], bands: &[(f32, f32)], p: Pos2) -> Option<usize> {
+    nearest_page(rects, bands, p)
 }
 
 /// A page drawn without a dragged object must not pass for the page with it: the drag's start
@@ -6549,4 +6679,41 @@ fn list_level_rects_cover_every_item_at_the_level() {
         assert!(layout.label_at(*pi, r.x + r.w / 2.0, r.y + r.h / 2.0, StoryRef::Body).is_some(), "the wash is on the label, not the text");
     }
     assert_eq!(list_level_rects(&layout, &s.doc, &at(1), 0).len(), 1, "the nested label alone");
+}
+
+/// Composing inline IME pre-edit at 500% zoom, 144pt font size, and 3.0x line spacing clamps the
+/// inline pre-edit font size safely and never panics in `epaint`'s font atlas (#5241).
+#[test]
+fn high_zoom_oversized_font_preedit_never_panics() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    app.run("view.zoom", json!({"value": 500})).unwrap();
+    app.run("format.size", json!({"size": 144})).unwrap();
+    app.run("para.lineSpacing", json!({"value": 3.0})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        app,
+    );
+    for _ in 0..8 {
+        h.step();
+    }
+    h.event(egui::Event::Ime(egui::ImeEvent::Preedit { text: "preedit".into(), active_range_chars: Some(0..4) }));
+    h.step();
+    h.step();
+    assert_eq!(h.state().canvas.ime_preedit, "preedit");
+
+    // Clear body pre-edit, insert an equation at 500% zoom + 144pt font size, and compose inline.
+    h.event(egui::Event::Ime(egui::ImeEvent::Preedit { text: String::new(), active_range_chars: None }));
+    h.step();
+    h.state_mut().run("insert.equation", json!({"linear": "x="})).unwrap();
+    h.state_mut().run("format.size", json!({"size": 144})).unwrap();
+    h.step();
+    h.event(egui::Event::Ime(egui::ImeEvent::Preedit { text: "math".into(), active_range_chars: Some(0..2) }));
+    h.step();
+    h.step();
+    assert!(h.state().session.math.is_some());
+    assert_eq!(h.state().canvas.ime_preedit, "math");
 }

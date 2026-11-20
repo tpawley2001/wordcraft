@@ -235,7 +235,7 @@ pub(super) fn gridline_cells(page: &Page, all: bool, editing: Option<StoryRef>) 
 }
 
 /// The table gridline segments to draw on a page, in document points: the edges of the
-/// [`gridline_cells`] minus the parts a printed border already draws. Word shows gridlines only
+/// [`gridline_cells`], each shared edge once, minus the parts a printed border already draws. Word shows gridlines only
 /// where a cell has no border; drawn over a border, the thin blue guide tinted every bordered
 /// table blue and made its lines look uneven when zoomed out (#5967).
 pub(super) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef>) -> Vec<(wordcraft_geom::Point, wordcraft_geom::Point)> {
@@ -299,14 +299,43 @@ pub(super) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef
         }
         out
     };
+    // Neighbouring cells share an edge: gather every edge by the line it runs along and merge the
+    // spans on each line, so a shared edge is one gridline, not one per cell (#3432).
+    let cells: Vec<wordcraft_geom::Rect> = gridline_cells(page, all, editing).collect();
     let mut segs = Vec::new();
-    for r in gridline_cells(page, all, editing) {
-        let (l, t, rt, bt) = (r.x, r.y, r.x + r.w, r.y + r.h);
-        for y in [t, bt] {
-            segs.extend(uncovered(true, y, l, rt).into_iter().map(|(a, b)| (Point::new(a, y), Point::new(b, y))));
+    for horizontal in [true, false] {
+        // (line coordinate, start, end) of each cell edge in this direction.
+        let mut edges: Vec<(f32, f32, f32)> = Vec::with_capacity(cells.len() * 2);
+        for r in &cells {
+            let (l, t, rt, bt) = (r.x, r.y, r.x + r.w, r.y + r.h);
+            if horizontal {
+                edges.extend([(t, l, rt), (bt, l, rt)]);
+            } else {
+                edges.extend([(l, t, bt), (rt, t, bt)]);
+            }
         }
-        for x in [l, rt] {
-            segs.extend(uncovered(false, x, t, bt).into_iter().map(|(a, b)| (Point::new(x, a), Point::new(x, b))));
+        edges.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
+        let mut rest = edges.as_slice();
+        while let Some(&(at, _, _)) = rest.first() {
+            let n = rest.iter().take_while(|e| (e.0 - at).abs() <= ON_EDGE).count().max(1);
+            let (line, tail) = rest.split_at(n.min(rest.len()));
+            rest = tail;
+            let mut spans: Vec<(f32, f32)> = line.iter().map(|&(_, a, b)| (a.min(b), a.max(b))).collect();
+            spans.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let mut joined: Vec<(f32, f32)> = Vec::with_capacity(spans.len());
+            for (a, b) in spans {
+                match joined.last_mut() {
+                    Some(last) if a <= last.1 + ON_EDGE => last.1 = last.1.max(b),
+                    _ => joined.push((a, b)),
+                }
+            }
+            for (a, b) in joined {
+                segs.extend(
+                    uncovered(horizontal, at, a, b)
+                        .into_iter()
+                        .map(|(s0, s1)| if horizontal { (Point::new(s0, at), Point::new(s1, at)) } else { (Point::new(at, s0), Point::new(at, s1)) }),
+                );
+            }
         }
     }
     segs

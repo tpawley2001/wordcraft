@@ -209,3 +209,23 @@ fn hyperlink_presence_ignores_empty_columns_on_linked_text() {
         assert_eq!(s.doc, doc);
     }
 }
+
+/// Edit Hyperlink (#4974) moves a link split into bold and plain runs to an e-mail address, keeping
+/// each run's formatting and setting the ScreenTip on all of it; the next link is untouched.
+#[test]
+fn edit_link_retargets_a_split_link_to_an_email_with_a_tip() {
+    let mut s = linked();
+    run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 9}}));
+    let before = props(&s);
+    run(&mut s, "insert.editLink", json!({"email": "ann@example.com", "subject": "Hi", "screenTip": "Write to Ann"}));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "Before Café one two after");
+    for ((ch, old), (_, new)) in before.iter().zip(props(&s)) {
+        if old.link.as_deref() == Some("https://example.org/first") {
+            assert_eq!(new.link.as_deref(), Some("mailto:ann@example.com?subject=Hi"), "{ch}");
+            assert_eq!(new.link_tip.as_deref(), Some("Write to Ann"), "{ch}");
+            assert_eq!((new.bold, new.italic, &new.style), (old.bold, old.italic, &old.style), "{ch}");
+        } else {
+            assert_eq!(&new, old, "{ch}");
+        }
+    }
+}
