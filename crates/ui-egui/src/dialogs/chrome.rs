@@ -225,6 +225,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::PasteSpecial { .. } => "Paste Special",
         Dialog::About { .. } => crate::brand::ABOUT_TITLE,
         Dialog::SaveChanges { .. } => crate::brand::APP_NAME,
+        Dialog::FontDownload { .. } => "Get the Missing Fonts",
         Dialog::DiscardRecovery { .. } => "Discard recovery copy",
         Dialog::RecipientList { .. } => "Recipient List",
         Dialog::SelectTable { .. } => "Select Table",
