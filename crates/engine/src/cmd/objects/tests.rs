@@ -1986,3 +1986,46 @@ fn has_shape_or_canvas_enables_with_mixed_selection() {
     let InlineObject::Shape { stroke, .. } = &list[1].1 else { panic!() };
     assert!(stroke.is_some());
 }
+
+/// #3376: Save as Picture writes the selected picture's original encoded bytes under its own
+/// extension, asks the app for a path when it gets none, and leaves the picture untouched.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn save_picture_writes_the_original_bytes() {
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    let png = png(20, 10);
+    s.run("insert.picture", &json!({"data": super::super::insert::base64_encode(&png), "width": 100})).unwrap();
+    // No path: the app is asked for one, as file.exportPdf does.
+    assert_eq!(s.run("picture.saveAs", &json!({})).unwrap(), json!({"saved": false}));
+    assert_eq!(s.ui_requests, vec![json!({"open": "savePicture"})]);
+    s.ui_requests.clear();
+    let dir = std::env::temp_dir().join(format!("wordcraft-save-picture-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let depth = s.undo_depth();
+    // The picture's bytes, not a re-encode, at the path picked.
+    let path = dir.join("picture.png");
+    let r = s.run("picture.saveAs", &json!({"path": path.to_string_lossy()})).unwrap();
+    assert_eq!(r["bytes"], png.len());
+    assert_eq!(std::fs::read(&path).unwrap(), png);
+    // A hand-edited name follows the picture's format, so JPEG bytes never land in a .png.
+    let wrong = dir.join("picture.jpg");
+    let r = s.run("picture.saveAs", &json!({"path": wrong.to_string_lossy()})).unwrap();
+    assert_eq!(r["path"], json!(path.to_string_lossy().to_string()));
+    assert!(!wrong.exists());
+    // Saving is not an edit: no undo step, and the picture stays selected.
+    assert_eq!(s.undo_depth(), depth, "saving is not an undoable edit");
+    assert!(selected(&s).is_some(), "the picture is still selected");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #3376: Save as Picture needs exactly one picture, not a shape or a whole paragraph.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn save_picture_needs_one_picture() {
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("insert.shape", &json!({"kind": "rectangle"})).unwrap();
+    let err = s.run("picture.saveAs", &json!({"path": "/tmp/picture.png"})).unwrap_err();
+    assert!(err.to_string().contains("select one picture first"), "{err}");
+    assert!(s.run("picture.saveAs", &json!({})).is_err(), "no dialog for a shape either");
+}
