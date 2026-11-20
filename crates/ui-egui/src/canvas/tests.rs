@@ -3898,8 +3898,9 @@ fn table_gridlines_of_a_many_row_table_are_fast() {
     let page = Page { items, ..Default::default() };
     let start = std::time::Instant::now();
     let segs = gridline_segments(&page, true, None);
-    // Both sides are covered; the top and bottom of every cell are not.
-    assert_eq!(segs.len(), 2 * ROWS);
+    // Both sides are covered; the top and bottom of every cell are not, and the edge two rows
+    // share is one gridline (#3432).
+    assert_eq!(segs.len(), ROWS + 1);
     assert!(segs.iter().all(|(a, b)| a.y == b.y));
     assert!(start.elapsed() < std::time::Duration::from_secs(5), "took {:?}", start.elapsed());
 }
@@ -3914,7 +3915,73 @@ fn a_bordered_table_shows_no_gridlines() {
     let segs = |a: &mut WordApp| gridline_segments(&a.session.layout().pages[0], true, None).len();
     assert_eq!(segs(&mut a), 0);
     a.run("table.borders", json!({"kind": "none"})).unwrap();
-    assert_eq!(segs(&mut a), 6 * 4, "every edge of the six cells");
+    // Every edge of the six cells, each shared edge once (#3432): 3 row lines and 4 column lines.
+    assert_eq!(segs(&mut a), 3 + 4, "every edge of the six cells");
+}
+
+/// #3432: View Gridlines draws a shared cell edge once, and only where no visible border is.
+#[test]
+fn gridlines_only_drawn_on_edges_without_visible_borders() {
+    use wordcraft_doc::props::Border;
+    let cell = |x: f32, y: f32, w: f32, h: f32| Placed::Cell {
+        rect: wordcraft_geom::Rect::new(x, y, w, h),
+        covered: false,
+        table: Default::default(),
+        row: 0,
+        cell: 0,
+        story: StoryRef::Body,
+        clip: false,
+    };
+    // Two cells side by side without borders: (0, 0, 50, 20) and (50, 0, 50, 20).
+    let page_no_borders = Page { items: vec![cell(0.0, 0.0, 50.0, 20.0), cell(50.0, 0.0, 50.0, 20.0)], ..Default::default() };
+    let segs = gridline_segments(&page_no_borders, true, None);
+    // Horizontal: top (0..100, y=0), bottom (0..100, y=20).
+    // Vertical: left (x=0, 0..20), middle (x=50, 0..20), right (x=100, 0..20).
+    assert_eq!(segs.len(), 5);
+
+    // The same table with a top border on the first cell (0..50, y=0).
+    let page_partial_border = Page {
+        items: vec![
+            cell(0.0, 0.0, 50.0, 20.0),
+            cell(50.0, 0.0, 50.0, 20.0),
+            Placed::Rule { x0: 0.0, y0: 0.0, x1: 50.0, y1: 0.0, border: Border::single(0.5) },
+        ],
+        ..Default::default()
+    };
+    let segs_partial = gridline_segments(&page_partial_border, true, None);
+    assert_eq!(segs_partial.len(), 5);
+    let top_segs: Vec<_> = segs_partial.iter().filter(|(a, b)| a.y == 0.0 && b.y == 0.0).collect();
+    assert_eq!(top_segs.len(), 1);
+    assert_eq!(top_segs[0].0.x, 50.0);
+    assert_eq!(top_segs[0].1.x, 100.0);
+
+    // The same table with borders on every edge: no gridlines.
+    let page_full_borders = Page {
+        items: vec![
+            cell(0.0, 0.0, 50.0, 20.0),
+            cell(50.0, 0.0, 50.0, 20.0),
+            Placed::Rule { x0: 0.0, y0: 0.0, x1: 100.0, y1: 0.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 0.0, y0: 20.0, x1: 100.0, y1: 20.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 0.0, y0: 0.0, x1: 0.0, y1: 20.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 50.0, y0: 0.0, x1: 50.0, y1: 20.0, border: Border::single(0.5) },
+            Placed::Rule { x0: 100.0, y0: 0.0, x1: 100.0, y1: 20.0, border: Border::single(0.5) },
+        ],
+        ..Default::default()
+    };
+    assert!(gridline_segments(&page_full_borders, true, None).is_empty());
+}
+
+/// #3432: Grid Table 4's light borders are not outlined again by View Gridlines.
+#[test]
+fn grid_table_4_styled_table_omits_gridlines_over_borders() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    app.run("insert.table", json!({"rows": 2, "cols": 2})).unwrap();
+    // A table without borders has gridlines.
+    app.run("table.style", json!({"style": "TableNormal"})).unwrap();
+    assert!(!gridline_segments(&app.session.layout().pages[0], true, None).is_empty());
+    // Grid Table 4 – Blue has visible borders on all cells, so gridlines are omitted.
+    app.run("table.style", json!({"style": "GridTable4AccentBlue"})).unwrap();
+    assert!(gridline_segments(&app.session.layout().pages[0], true, None).is_empty());
 }
 
 #[test]
