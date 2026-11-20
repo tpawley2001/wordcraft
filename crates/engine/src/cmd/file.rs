@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("file.new", "New", "File", new).key("Mod+N").params(r#"{"template"?: "blank|sample|letter|resume|report"}"#).pure(),
         CommandSpec::new("file.open", "Open", "File", open)
             .key("Mod+O / Mod+F12 / Mod+Alt+F2")
-            .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word document), "modifyPassword"?: string (the file's password to modify), "readOnly"?: bool (open read-only instead of giving the password to modify), "encoding"?: "windows" | "msdos" | "utf-8" | "utf-16le" | "utf-16be" | label (a .txt file: read it in this encoding instead of the guessed one, as File Conversion on open chooses)} → {"readOnly": bool, "readOnlyRecommended": bool, …}"#)
+            .params(r#"{"path": string, "data"?: base64 (the file's bytes; `path` then only names it), "password"?: string (for a password-protected Word or OpenDocument text file)}"#)
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save)
             .key("Mod+S / Shift+F12 / Alt+Shift+F2")
@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"embed"?: bool (Embed fonts in the file: a .docx save writes the installed TrueType fonts the document uses into it), "subset"?: bool (Embed only the characters used in the document; saved, the whole font is still embedded), "skipSystemFonts"?: bool (Do not embed common system fonts; default true)} → {"embed": bool, "subset": bool, "skipSystemFonts": bool}; without settings it only reports them"#,
         ),
         CommandSpec::new("file.encrypt", "Encrypt with Password", "File › Info › Protect Document", encrypt)
-            .params(r#"{"password": string (Word documents are saved encrypted with it) | null or "" (saved unencrypted)}"#)
+            .params(r#"{"password": string (Word packages and OpenDocument text files (.odt, .ott) are saved encrypted with it) | null or "" (saved unencrypted)}"#)
             .pure(),
         CommandSpec::new("file.exportPdf", "Export PDF", "File › Export", |s, v| {
             // No path (the command search, say): the app asks where to save, as File › Export
@@ -516,8 +516,8 @@ fn general_options_state(s: &Session) -> Value {
     })
 }
 
-/// File › Info › Protect Document › Encrypt with Password: the password Word documents are saved
-/// with from now on, or none.
+/// File › Info › Protect Document › Encrypt with Password: the password Word packages and
+/// OpenDocument text files (.odt, .ott) are saved with from now on, or none.
 fn encrypt(s: &mut Session, v: &Value) -> CmdResult {
     let password = match v.get("password") {
         Some(Value::Null) => None,
