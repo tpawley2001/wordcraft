@@ -1192,7 +1192,7 @@ fn split_paragraph_keeps_the_drop_cap_on_the_first_paragraph_only() {
         }
         d
     };
-    let cap = (Some(3), Some(true), Some(4.0), Some("Serif".to_string()));
+    let cap = (Some(3), Some(true), Some(4.0), Some(Box::<str>::from("Serif")));
     let plain = (None, None, None, None);
 
     let mut d = capped("Sugar and knowledge");
