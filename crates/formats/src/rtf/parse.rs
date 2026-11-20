@@ -278,6 +278,7 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                                 | Dest::FfText(_)
                                 | Dest::Bookmark(_)
                                 | Dest::FontTbl
+                                | Dest::FontAlt
                                 | Dest::RevTbl
                                 | Dest::Atn(_)
                         )

@@ -460,6 +460,10 @@ impl Reader {
         match w {
             "fonttbl" => Some(Dest::FontTbl),
             "panose" => Some(self.panose_destination()),
+            "falt" if self.st.dest == Dest::FontTbl => {
+                self.font_alt.clear();
+                Some(Dest::FontAlt)
+            }
             "colortbl" => Some(Dest::ColorTbl),
             "stylesheet" => Some(Dest::StyleSheet),
             "generator" => {
@@ -775,12 +779,14 @@ impl Reader {
                 }
                 true
             }
-            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose
+            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose | Dest::FontAlt
                 if !matches!(word, "u" | "uc") =>
             {
                 true
             }
-            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose => false,
+            Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose | Dest::FontAlt => {
+                false
+            }
             Dest::OldProps(false) if matches!(word, "crauth" | "crdate") => {
                 if word == "crauth" {
                     self.st.old_rev.0 = Some(value);
@@ -837,6 +843,7 @@ impl Reader {
                 self.font_cp_cur = None;
                 self.font_charset_cur = 0;
                 self.font_panose.clear();
+                self.font_alt.clear();
             }
             "fcharset" => {
                 self.font_cp_cur = wordcraft_doc::encoding::charset_code_page(value);
