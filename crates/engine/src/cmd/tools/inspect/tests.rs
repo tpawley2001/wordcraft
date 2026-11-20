@@ -9,7 +9,7 @@ fn marker_document(n: usize, hidden: bool) -> Document {
     p.text = OBJ.to_string().repeat(n);
     p.runs = vec![Run { len: p.len(), props: CharProps::default() }];
     p.objects = vec![InlineObject::BookmarkStart { name: "Original".into() }; n];
-    doc.styles.default_chr.hidden = Some(hidden);
+    std::sync::Arc::make_mut(&mut doc.styles).default_chr.hidden = Some(hidden);
     doc
 }
 
