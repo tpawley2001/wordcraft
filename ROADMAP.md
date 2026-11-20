@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-19 · **Change:** trivial (P0729: DOCX elbow and curved connectors keep their preset (`bentConnector2`–`5`, `curvedConnector2`–`5`) and adjust values: drawn with their bends where the adjust values put them (arrowheads along the end legs) and written back as read; a default connector stays `bentConnector3`/`curvedConnector3` (from #5565). Synthetic round-trip coverage; readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0680: restored #4038 soft-panel grouping in six dialog files, preserving all newer settings and stable control IDs. Readiness estimates unchanged; earlier: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged)
@@ -219,6 +221,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-19: P0729: DOCX elbow and curved connectors keep their preset (`bentConnector2`–`5`, `curvedConnector2`–`5`) and adjust values: drawn with their bends where the adjust values put them (arrowheads along the end legs) and written back as read; a default connector stays `bentConnector3`/`curvedConnector3` (from #5565). Synthetic round-trip coverage; readiness estimates unchanged.
 - 2026-11-16: P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 - 2026-11-16: P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 
@@ -1167,6 +1170,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 ## Revision history
 
+> 2026-11-19 · trivial · P0729: DOCX elbow and curved connectors keep their preset (`bentConnector2`–`5`, `curvedConnector2`–`5`) and adjust values: drawn with their bends where the adjust values put them (arrowheads along the end legs) and written back as read; a default connector stays `bentConnector3`/`curvedConnector3` (from #5565). Synthetic round-trip coverage; readiness estimates unchanged.
 > 2026-11-16 · trivial · P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 

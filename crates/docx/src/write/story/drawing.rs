@@ -644,7 +644,6 @@ pub(super) fn write_fill(w: &mut W, f: Option<&Fill>) {
     }
 }
 
-<<<<<<< ours
 /// A linked picture's relationship target: a local or network path as a `file:` URI, as Word
 /// writes it; a URL as it is.
 fn link_target(path: &str) -> String {
@@ -662,7 +661,8 @@ pub(super) fn frame_pr(w: &mut W, float: &Float, picture: bool) {
     } else {
         w.empty("wp:cNvGraphicFramePr", &[]);
     }
-=======
+}
+
 /// `a:prstGeom` for preset `prst`: with a rounded rectangle's corner, or an elbow's or curve's
 /// preset and adjust values as they were read.
 fn prst_geom(w: &mut W, kind: ShapeKind, prst: &str, extra: &wordcraft_doc::connector::ShapeExtra) {
@@ -697,5 +697,4 @@ fn prst_geom(w: &mut W, kind: ShapeKind, prst: &str, extra: &wordcraft_doc::conn
         _ => w.empty("a:avLst", &[]),
     }
     w.close("a:prstGeom");
->>>>>>> theirs
 }
