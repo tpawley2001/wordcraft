@@ -599,6 +599,11 @@ thread_local! {
     /// How many pages the layouts on this thread laid out again for wrap areas landing on
     /// earlier lines (#1158).
     static WRAP_REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Turns the #1158 page replay off, so tests can compare a layout with the one without it.
+    static NO_WRAP_REPLAY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// The wrap areas each page ended with, by page index (the last time it was finished), so
+    /// tests can check every area belongs to an object on its page (#1158).
+    static PAGE_WRAPS: std::cell::RefCell<HashMap<usize, Vec<Rect>>> = std::cell::RefCell::new(HashMap::new());
 }
 
 #[cfg(test)]

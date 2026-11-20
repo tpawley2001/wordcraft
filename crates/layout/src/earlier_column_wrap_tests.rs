@@ -64,6 +64,7 @@ fn with_and_without(d: &Document, block: usize, o: InlineObject) -> (DocLayout, 
     let mut d = d.clone();
     d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(block), off: 0 }, o, &Default::default()).unwrap();
     WRAP_REPLAYS.with(|c| c.set(0));
+    PAGE_WRAPS.with(|w| w.borrow_mut().clear());
     let l = lay(&d);
     (plain, l, WRAP_REPLAYS.with(|c| c.get()))
 }
@@ -105,4 +106,100 @@ fn a_single_column_section_does_not_replay() {
     let (plain, l, replays) = with_and_without(&doc(1), 8, shape(Wrap::Square, Anchor::Margin, 0.0));
     assert_eq!(replays, 0, "no replay in one column");
     assert_eq!(lines_before(&plain, 8), lines_before(&l, 8), "the text before the anchor is unchanged");
+}
+
+/// Two columns: `before` one-line paragraphs, a floating table placed with its text (`tblpY` 0)
+/// and `h_rel` 0 across of 20 one-line rows, taller than what is left of column 1, then 80 more
+/// lines.
+fn floating_table_doc(before: usize, h_rel: Anchor) -> Document {
+    use wordcraft_doc::props::TableFloat;
+    let mut d = Document::from_text(&("Before the table.\n".repeat(before) + &"After the table.\n".repeat(80)));
+    d.last_section.columns.count = 2;
+    let mut t = wordcraft_doc::Table::new(20, 2, 180.0);
+    for c in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+        c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Cell", Default::default()))];
+    }
+    t.props.float = Some(TableFloat { h_rel, v_rel: Anchor::Paragraph, dist: [9.0, 0.0, 9.0, 0.0], overlap: true, ..Default::default() });
+    d.insert_block(StoryRef::Body, &Path::top(before), wordcraft_doc::Block::Table(t)).unwrap();
+    d
+}
+
+/// The page each top-level body block starts on.
+fn block_pages(l: &DocLayout) -> Vec<(u32, usize)> {
+    let mut out: Vec<(u32, usize)> = Vec::new();
+    for (pi, p) in l.pages.iter().enumerate() {
+        for it in &p.items {
+            let path = match it {
+                Placed::Lines { story: StoryRef::Body, path, .. } | Placed::Cell { table: path, story: StoryRef::Body, .. } => path,
+                _ => continue,
+            };
+            if let Some(&b) = path.0.first()
+                && !out.iter().any(|(o, _)| *o == b)
+            {
+                out.push((b, pi));
+            }
+        }
+    }
+    out
+}
+
+/// A floating table that does not fit in what is left of column 1 is not in a later column than
+/// the text it could wrap: no wrap area is left on a page without its table, and the layout is
+/// the one without the replay.
+#[test]
+fn a_floating_table_moving_on_leaves_no_wrap_area_behind() {
+    // Column 1 holds about 26 of these lines: the table starts with column 1 about 70% full, and
+    // measured from the margin it stays over column 1 when it moves on to column 2.
+    for (before, h_rel) in [(18, Anchor::Margin), (14, Anchor::Margin), (18, Anchor::Column)] {
+        let case = format!("{before} lines before, {h_rel:?}");
+        let d = floating_table_doc(before, h_rel);
+        NO_WRAP_REPLAY.with(|c| c.set(true));
+        let plain = lay(&d);
+        NO_WRAP_REPLAY.with(|c| c.set(false));
+        PAGE_WRAPS.with(|w| w.borrow_mut().clear());
+        let l = lay(&d);
+        assert_no_orphan_wraps(&l, &case);
+        assert_eq!(l.pages.len(), plain.pages.len(), "{case}: page count");
+        assert_eq!(block_pages(&l), block_pages(&plain), "{case}: the page each block starts on");
+    }
+}
+
+/// Every wrap area each page of `l` ended with (as recorded in [`PAGE_WRAPS`]) belongs to an
+/// object or floating table placed on that page.
+fn assert_no_orphan_wraps(l: &DocLayout, case: &str) {
+    let wraps = PAGE_WRAPS.with(|w| w.borrow().clone());
+    for (pi, p) in l.pages.iter().enumerate() {
+        let objects = page_objects(p);
+        for area in wraps.get(&pi).into_iter().flatten() {
+            assert!(objects.iter().any(|o| o.intersects(area)), "{case}: page {pi}: wrap area {area:?} has no object on its page");
+        }
+    }
+}
+
+/// A tall shape anchored at the top of column 2 but placed over column 1, with text above and
+/// below only: column 1's text goes under it and its column break moves the anchor on to the
+/// next page. The replay ends, and the first page keeps no wrap area for the shape that left it.
+#[test]
+fn a_replay_pushing_the_anchor_on_leaves_no_wrap_area_behind() {
+    let mut o = shape(Wrap::TopAndBottom, Anchor::Margin, 0.0);
+    if let InlineObject::Shape { h, .. } = &mut o {
+        *h = 560.0;
+    }
+    let (plain, l, replays) = with_and_without(&doc(2), 8, o);
+    assert!(replays > 0, "the page is laid out again");
+    assert_no_orphan_wraps(&l, "anchor pushed on");
+    assert!(l.find_object(0, |o| o.text_box.is_none()).is_some(), "the shape is placed");
+    assert_eq!(block_pages(&l), block_pages(&plain), "the page keeps the layout without the zone");
+}
+
+/// The frames of the floating tables and objects on `p`.
+fn page_objects(p: &Page) -> Vec<Rect> {
+    p.items
+        .iter()
+        .filter_map(|it| match it {
+            Placed::Cell { rect, table, .. } if p.float_tables.iter().any(|t| table.0.first() == t.0.first()) => Some(*rect),
+            Placed::Object { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .collect()
 }

@@ -14,8 +14,8 @@ use super::page::{PageBuilder, Pin, body_top_for, foot_top_for, item_bottom};
 use super::placed::Placed;
 use super::table_flow::place_table;
 use super::{
-    Arc, Block, Counters, DocLayout, Document, FieldCtx, HashMap, InlineObject, LayoutOptions, Page, Paragraph, Path, SectionProps, SectionStart,
-    StoryRef, TextDirection, ViewMode, balloons, para, vertical,
+    Arc, Block, Counters, DocLayout, Document, FieldCtx, HashMap, HashSet, InlineObject, LayoutOptions, Page, Paragraph, Path, SectionProps,
+    SectionStart, StoryRef, TextDirection, ViewMode, balloons, para, vertical,
 };
 use wordcraft_doc::legacy_form::LegacyForm;
 
@@ -555,6 +555,13 @@ struct Replay<'p> {
     page_start: Option<(Snap<'p>, usize)>,
     /// The page being redone: the seeds below are for it.
     redo_page: usize,
+    /// The state at the start of the page being redone and the block there, to redo it again
+    /// without a seed whose object did not stay on it.
+    redo_from: Option<(Snap<'p>, usize)>,
+    /// (page, block) pairs whose seed was dropped because the replayed layout moved the block's
+    /// objects off that page: the page keeps the result without their zones, and the block does
+    /// not ask for that page again.
+    dropped: HashSet<(usize, usize)>,
     /// Replays used per page: a replay converges, but never loop forever, even when replays of
     /// two pages alternate.
     used: HashMap<usize, u8>,
@@ -628,6 +635,43 @@ fn zone_hits_earlier(page: &Page, zones: &[WrapArea], first: usize, block: usize
     })
 }
 
+/// Restores `snap` (the start of page `page`) to lay the page out again with `seed` known from
+/// its start (#1158).
+fn replay_page<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, r: &mut Replay<'p>, snap: &Snap<'p>, page: usize, seed: Vec<WrapArea>) {
+    #[cfg(test)]
+    crate::WRAP_REPLAYS.with(|c| c.set(c.get() + 1));
+    r.fired = true;
+    // Boxes laid out since the snapshot are thrown away with the pages after it; boxes a later
+    // snapshot keeps (laid out since the last replay) are not counted twice.
+    let since = ctx.boxes.total().saturating_sub(snap.boxes.max(r.boxes_mark));
+    r.discarded += since;
+    r.boxes_mark = ctx.boxes.total();
+    snap.restore(pb, ctx);
+    pb.seed = None;
+    // The snapshot may already be on the target page (the section or a column break started
+    // it): seed it now. Else it is laid out later, when `new_page` reaches it.
+    if pb.pages.len() == page + 1 {
+        pb.excl.extend(seed);
+        pb.seeded = pb.excl.len();
+    } else if !seed.is_empty() {
+        pb.seed = Some((page, seed));
+    }
+}
+
+/// Whether body block `block` has an object placed on page `page`.
+fn objects_on(pb: &PageBuilder, page: usize, block: usize) -> bool {
+    pb.pages.get(page).is_some_and(|p| {
+        p.items.iter().any(|it| matches!(it, Placed::Object { story: StoryRef::Body, path, .. } if path.0.first() == Some(&(block as u32))))
+    })
+}
+
+/// Whether body block `block` is a floating table. It goes where its text is: one that does not
+/// fit moves on to the next column or page with its wrap area, so it is not an object anchored
+/// in a later column over an earlier one, and a replay could push it off the page it seeded.
+fn is_floating_table(ctx: &Ctx, block: usize) -> bool {
+    ctx.doc.body.get(block).is_some_and(|b| matches!(&**b, Block::Table(t) if t.props.float.is_some()))
+}
+
 /// Place the blocks from `block` to `last`, balancing the columns of the last page if asked.
 /// Returns the block after them and the text boxes laid out in the balancing attempts thrown away.
 /// In several columns, a block whose floats' wrap areas land on lines placed earlier on the page
@@ -645,6 +689,8 @@ fn place_section_blocks<'p>(
     let mut r = Replay {
         page_start: multicol_section.then(|| (Snap::take(pb, ctx), block)),
         redo_page: usize::MAX,
+        redo_from: None,
+        dropped: HashSet::new(),
         used: HashMap::new(),
         seed: Vec::new(),
         boxes_mark: 0,
@@ -664,7 +710,32 @@ fn place_section_blocks<'p>(
         // Floats above their paragraph beside text laid out before it are left to the pass that
         // starts the page with them known (#2048).
         let early_owned = ctx.floats_above.iter().any(|((b, _), v)| *b == block && v.is_some());
-        let redo = if multicol && !early_owned { wrap_redo(pb, block, (excl_before, pages_before), r.page_start.as_ref()) } else { None };
+        #[cfg(test)]
+        let multicol = multicol && !crate::NO_WRAP_REPLAY.with(|c| c.get());
+        // A seeded block laid out again whose objects did not land on the seeded page (its anchor
+        // moved on) leaves a wrap area with no object there: drop its seed and lay the page out
+        // again without it.
+        if multicol
+            && let Some(i) = r.seed.iter().position(|(b, _)| *b == block)
+            && !objects_on(pb, r.redo_page, block)
+            && let Some((snap, start)) = r.redo_from.clone()
+            && let used = r.used.entry(r.redo_page).or_insert(0)
+            && *used < MAX_WRAP_REDOS
+        {
+            *used += 1;
+            r.seed.remove(i);
+            r.dropped.insert((r.redo_page, block));
+            let seed: Vec<WrapArea> = r.seed.iter().flat_map(|(_, z)| z.iter().cloned()).collect();
+            let page = r.redo_page;
+            replay_page(ctx, pb, &mut r, &snap, page, seed);
+            block = start;
+            continue;
+        }
+        let redo = if multicol && !early_owned && !is_floating_table(ctx, block) {
+            wrap_redo(pb, block, (excl_before, pages_before), r.page_start.as_ref()).filter(|w| !r.dropped.contains(&(w.page, block)))
+        } else {
+            None
+        };
         if let Some(WrapRedo { page, snap, start, zones }) = redo
             && let used = r.used.entry(page).or_insert(0)
             && *used < MAX_WRAP_REDOS
@@ -676,27 +747,15 @@ fn place_section_blocks<'p>(
                 r.redo_page = page;
                 r.seed.clear();
             }
-            r.fired = true;
             if let Some(e) = r.seed.iter_mut().find(|(b, _)| *b == block) {
                 e.1 = zones;
             } else {
                 r.seed.push((block, zones));
             }
             let seed: Vec<WrapArea> = r.seed.iter().flat_map(|(_, z)| z.iter().cloned()).collect();
-            // Boxes laid out since the snapshot are thrown away with the pages after it; boxes a
-            // later snapshot keeps (laid out since the last replay) are not counted twice.
-            let since = ctx.boxes.total().saturating_sub(snap.boxes.max(r.boxes_mark));
-            r.discarded += since;
-            r.boxes_mark = ctx.boxes.total();
-            snap.restore(pb, ctx);
-            // The snapshot may already be on the target page (the section or a column break
-            // started it): seed it now. Else it is laid out later, when `new_page` reaches it.
-            if pb.pages.len() == page + 1 {
-                pb.excl.extend(seed);
-                pb.seeded = pb.excl.len();
-            } else {
-                pb.seed = Some((page, seed));
-            }
+            let snap = snap.clone();
+            replay_page(ctx, pb, &mut r, &snap, page, seed);
+            r.redo_from = Some((snap, start));
             block = start;
             continue;
         }
@@ -752,6 +811,8 @@ fn section_endnotes(
 /// the turned pages of vertical sections.
 fn finish_pages(pb: PageBuilder, doc: &Document, sections: &[(usize, &SectionProps)], web: bool) -> Vec<Page> {
     let mut pb = pb;
+    #[cfg(test)]
+    pb.record_wraps();
     pb.close_column_lines();
     pb.apply_valign();
     pb.flush_notes();
@@ -1002,6 +1063,7 @@ pub(crate) fn layout_pass(
 
 /// Pagination state saved before a block, to lay the blocks from there out again (balancing
 /// columns): the builder without its pages, how far its last page had got, and the walk state.
+#[derive(Clone)]
 struct Snap<'a> {
     pb: PageBuilder<'a>,
     pages: usize,

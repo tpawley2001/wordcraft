@@ -456,10 +456,20 @@ impl PageBuilder<'_> {
         self.page_valign = wordcraft_doc::section::PageVAlign::Top;
         self.flush_notes();
     }
+    /// Records the current page's wrap areas for tests (#1158).
+    #[cfg(test)]
+    pub(crate) fn record_wraps(&self) {
+        if let Some(page) = self.pages.len().checked_sub(1) {
+            let rects = self.excl.iter().map(|a| a.0).collect();
+            crate::PAGE_WRAPS.with(|w| w.borrow_mut().insert(page, rects));
+        }
+    }
     pub(crate) fn new_page(&mut self, first_block: usize, body_top: f32) {
         self.break_pending = false;
         self.finish_page();
         self.beneath = self.sect_beneath;
+        #[cfg(test)]
+        self.record_wraps();
         if !self.excl.is_empty()
             && let Some(page) = self.pages.len().checked_sub(1)
         {
