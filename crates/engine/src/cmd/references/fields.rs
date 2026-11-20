@@ -1,7 +1,11 @@
 use super::numbers::{body_bookmark_paths, para_numbers, ref_number};
 use super::properties::{
+<<<<<<< ours
     BodyCounts, bookmark_ends_in_its_paragraph, bookmark_text, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
+=======
+    BookmarkTextIndex, count_text, date_picture, doc_property, doc_property_arg, new_property_value, set_summary_property, summary_property,
+>>>>>>> theirs
     text_result,
 };
 use super::toc::{heading_style_level, update_toc, update_toc_pages};
@@ -1310,8 +1314,24 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
         update_seq_of(s, Some(caret_story))?;
     }
+<<<<<<< ours
     let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
     let formats = page_formats(s);
+=======
+    let stories: Vec<StoryRef> =
+        if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![caret_story] };
+    // Only PAGEREF reads page information. Keep its pre-update snapshot when present, without
+    // finding caret geometry for every textual REF target when there is no PAGEREF to update.
+    let needs_pages = stories.iter().any(|&story| {
+        s.doc.para_paths(story).iter().any(|path| {
+            s.doc.para(story, path).is_some_and(|p| {
+                p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if wordcraft_layout::fields::field_name(instr) == "PAGEREF"))
+            })
+        })
+    });
+    let mut bookmarks: std::collections::HashMap<String, (Pos, (u32, NumFormat))> = Default::default();
+    let formats: Vec<NumFormat> = s.doc.sections().into_iter().map(|(_, sec)| sec.page_num_format).collect();
+>>>>>>> theirs
     let marks = s.doc.bookmarks();
     // Where each body bookmark starts, for `\p` (above/below) and NOTEREF.
     let bookmark_at = bookmark_starts(&marks);
@@ -1320,6 +1340,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         marks.iter().map(|(n, _)| n.clone()).chain(part_bookmarks(&s.doc).into_iter().map(|(n, _)| n)).collect();
     let mut note_marks = None;
     for (name, pos) in marks {
+<<<<<<< ours
         let pos = bookmark_page_pos(&s.doc, &name, pos);
         let l = s.layout();
         let page_info =
@@ -1349,6 +1370,29 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     // LINK sources read during this update, each file once.
     let mut sources = super::link::Sources::default();
     for (story, path) in paths {
+=======
+        let page_info = if needs_pages {
+            let l = s.layout();
+            l.caret(&pos)
+                .and_then(|c| l.pages.get(c.page))
+                .map(|p| {
+                    let format = formats.get(p.section).copied().unwrap_or_default();
+                    (p.number, format)
+                })
+                .unwrap_or((1, NumFormat::Decimal))
+        } else {
+            (1, NumFormat::Decimal)
+        };
+        // Result writes below leave marker positions intact. Share this first-name lookup
+        // with textual REF, but read the target's current text when each field is evaluated.
+        bookmarks.entry(name).or_insert((pos, page_info));
+    }
+    // The document properties as the fields read and set them (`SUBJECT "New subject"`): a field
+    // after one that sets a property shows the new value.
+    let mut core = s.doc.core.clone();
+    let mut bookmark_text = BookmarkTextIndex::default();
+    for (story, path) in stories.into_iter().flat_map(|st| s.doc.para_paths(st).into_iter().map(move |p| (st, p))).collect::<Vec<_>>() {
+>>>>>>> theirs
         let Some(p) = s.doc.para(story, &path) else { continue };
         if !p.objects.iter().any(|o| matches!(o, InlineObject::Field { .. })) {
             continue;
@@ -1392,6 +1436,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 "REF" | "PAGEREF" | "NOTEREF" => {
                     let f = FieldCode::parse(instr);
                     let target = f.args.first().map(|s| s.split('\\').next().unwrap_or("").trim_matches('"')).unwrap_or("");
+<<<<<<< ours
                     // A bookmark that is gone, or no name, gives Word's error text whatever the switches, stored
                     // as is (no `\*` format applied).
                     if let Some(err) = missing_bookmark_error(&name, target, &bookmark_names, (&set, &last_set)) {
@@ -1427,6 +1472,16 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         }
                     } else if !has_switch(instr, 'p') {
                         pages.get(target).map(|(num, page_fmt, chapter)| {
+=======
+                    let r = if name == "REF" {
+                        if !has_switch(instr, 'p') {
+                            bookmarks.get(target).and_then(|(start, _)| bookmark_text.text_at(&s.doc, target, start))
+                        } else {
+                            None
+                        }
+                    } else if !has_switch(instr, 'p') {
+                        bookmarks.get(target).map(|(_, (num, page_fmt))| {
+>>>>>>> theirs
                             let fmt = wordcraft_layout::fields::format_switch(instr).unwrap_or(*page_fmt);
                             wordcraft_layout::fields::page_label(instr, fmt, *num, chapter)
                         })
