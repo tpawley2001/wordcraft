@@ -159,9 +159,11 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     {
         return false;
     }
-    let layout = table::layout_table(ctx, story, t, path, width, depth + 1);
+    let layout = table::layout_table(ctx, story, t, path, width, depth + 1, in_cell);
     let (tx, ty) = match t.props.float {
         Some(float) => {
+            // Unverified in Word: a floating table nested in a cell still moves out by its margin, unlike
+            // an inline one (`table_frame`); left alone until a document shows otherwise.
             let legacy = (ctx.doc.settings.compat_mode < 15).then(|| table::first_cell_left_margin(ctx, t));
             let in_footer = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer));
             let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, (legacy, in_footer), float_tables);
@@ -449,6 +451,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             origin: (0.0, y + lead),
                             at: &at,
                             floats: &floats,
+                            first_piece: true,
                             depth,
                         },
                     );

@@ -88,6 +88,9 @@ pub struct ParaLayout {
     pub drop_cap: Option<(usize, u8, f32)>,
     /// Clusters after which the line may break with a hyphen (soft hyphens, auto hyphenation), sorted.
     pub hyph_after: Vec<u32>,
+    /// Clusters no line may start with, not even when a word too long for the line is split: a
+    /// footnote or endnote mark and what is glued to it (see `glue_note_marks`), sorted.
+    pub(crate) no_line_start: Vec<u32>,
     /// Bidi embedding level of each byte of the paragraph text (UAX #9, before the per-line
     /// rule L1). Empty when the paragraph is plain left-to-right text.
     pub bidi_levels: Vec<u8>,
@@ -179,7 +182,7 @@ impl ParaLayout {
     }
 
     /// The automatic space in cluster `k`'s advance ([`auto_space`]), 0 without one.
-    fn auto_space_after(&self, k: usize) -> f32 {
+    pub(crate) fn auto_space_after(&self, k: usize) -> f32 {
         self.auto_space.binary_search_by_key(&k, |a| a.0).ok().and_then(|i| self.auto_space.get(i)).map_or(0.0, |a| a.1)
     }
     /// The line the list label is drawn on: the first, unless the paragraph opens with a page
