@@ -81,6 +81,8 @@ use paint::shape_path;
 use picture::{load_image, load_image_within};
 
 #[cfg(test)]
+mod collapsed_heading_tests;
+#[cfg(test)]
 mod field_glyph_tests;
 #[cfg(test)]
 mod missing_font_mixed_run_tests;

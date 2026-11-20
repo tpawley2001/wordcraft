@@ -1,6 +1,8 @@
 use super::{BTreeSet, Dialog, MeasureExt, Ui, Value, WordApp, json};
 
-<<<<<<< ours
+/// The Paragraph dialog's outline level for body text (the model's `outline_level` 9).
+pub(super) const BODY_LEVEL: u8 = 9;
+
 /// The Outline level box's entries, in Word's order: Body Text, then Level 1 .. Level 9.
 pub(super) const OUTLINE_LEVELS: [&str; 10] =
     ["Body Text", "Level 1", "Level 2", "Level 3", "Level 4", "Level 5", "Level 6", "Level 7", "Level 8", "Level 9"];
@@ -20,17 +22,6 @@ pub(super) fn is_builtin_heading(style: Option<&str>) -> bool {
 /// paragraph's own style id.
 pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style: Option<&str>, tab: u8) -> Dialog {
     let (line_rule, line_at) = line_box(rp.line_spacing);
-=======
-/// The Paragraph dialog's outline level for body text (the model's `outline_level` 9).
-pub(super) const BODY_LEVEL: u8 = 9;
-
-/// The Paragraph dialog as one paragraph's formatting fills it, on page `tab`.
-pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, tab: u8) -> Dialog {
-    let line = match rp.line_spacing {
-        wordcraft_doc::props::LineSpacing::Multiple(m) => m,
-        _ => 1.0,
-    };
->>>>>>> theirs
     let (vl, vr) = rp.visual_indents();
     let unit = crate::options::unit().pt_per_unit();
     Dialog::Paragraph {
@@ -51,13 +42,8 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, tab: u
         outline: rp.outline_level.filter(|l| *l < 9).unwrap_or(9),
         outline_fixed: is_builtin_heading(style),
         asian: [rp.kinsoku, rp.word_wrap, rp.overflow_punct, rp.top_line_punct, rp.auto_space_de, rp.auto_space_dn],
-<<<<<<< ours
         opts: [rp.mirror_indents, rp.contextual_spacing, rp.suppress_line_numbers, rp.suppress_hyphens, rp.adjust_right_indent, rp.snap_to_grid],
-=======
-        opts: [rp.mirror_indents, rp.contextual_spacing, rp.suppress_line_numbers, rp.suppress_hyphens],
-        outline: rp.outline_level.unwrap_or(BODY_LEVEL).min(BODY_LEVEL),
         collapsed: rp.collapsed,
->>>>>>> theirs
         start: serde_json::Map::new(),
         mixed: BTreeSet::new(),
     }
@@ -74,12 +60,8 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         first,
         before,
         after,
-<<<<<<< ours
         line_rule,
         line_at,
-=======
-        line,
->>>>>>> theirs
         keep_next,
         keep_lines,
         page_break,
@@ -87,11 +69,8 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         asian,
         opts,
         outline,
-<<<<<<< ours
         outline_fixed,
-=======
         collapsed,
->>>>>>> theirs
         ..
     } = d
     else {
@@ -107,15 +86,17 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         "mirrorIndents": mirror, "contextualSpacing": contextual, "suppressLineNumbers": no_numbers, "suppressHyphens": no_hyphens,
         "adjustRightIndent": adjust_right, "snapToGrid": snap,
         "kinsoku": kinsoku, "wordWrap": word_wrap, "overflowPunct": overflow, "topLinePunct": top_line, "autoSpaceDE": de, "autoSpaceDN": dn,
-        "outlineLevel": outline, "collapsed": collapsed,
+        "collapsed": collapsed,
     });
     let mut fields = match fields {
         Value::Object(m) => m,
         _ => serde_json::Map::new(),
     };
-    // A greyed box (a built-in heading's level) is never sent.
-    if !outline_fixed {
-        fields.insert("outlineLevel".into(), json!((*outline).min(9)));
+    // A greyed box (a built-in heading's level) never sends another heading level; Body Text
+    // set over it (only programmatically: the box is greyed) takes the paragraph out of the
+    // outline, and so out of folding (#1745).
+    if !outline_fixed || *outline >= BODY_LEVEL {
+        fields.insert("outlineLevel".into(), json!((*outline).min(BODY_LEVEL)));
     }
     fields
 }
@@ -259,7 +240,7 @@ pub(super) fn apply_paragraph(app: &mut WordApp, d: &Dialog) {
     let fields = para_fields(d);
     let turned = !mixed.contains("bidi") && fields.get("bidi") != start.get("bidi");
     // "Collapsed by default" is greyed for body text: what it shows isn't sent then (#1745).
-    let body_text = fields.get("outlineLevel").and_then(Value::as_u64).is_none_or(|l| l >= u64::from(BODY_LEVEL));
+    let body_text = matches!(d, Dialog::Paragraph { outline, .. } if *outline >= BODY_LEVEL) || mixed.contains("outlineLevel");
     let (mut props, mut page) = (serde_json::Map::new(), serde_json::Map::new());
     for (k, v) in fields {
         let on_page = matches!(k.as_str(), "align" | "left" | "right");

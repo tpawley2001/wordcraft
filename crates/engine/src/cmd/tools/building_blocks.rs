@@ -173,6 +173,8 @@ fn entries(s: &Session) -> Vec<Value> {
 /// after it.
 pub(super) fn insert_with_behavior(s: &mut Session, frag: &Fragment, behavior: &str) -> Result<(), CmdError> {
     let at = delete_selection(s)?;
+    // Several paragraphs at a collapsed heading open it, so they don't land out of sight (#1745).
+    super::super::outline::open_for_insert(s, &at, frag.blocks.len());
     if !matches!(behavior, "p" | "pg") || frag.blocks.is_empty() {
         let end = s.doc.insert_fragment(&at, frag)?;
         s.sel = Selection::caret(end);

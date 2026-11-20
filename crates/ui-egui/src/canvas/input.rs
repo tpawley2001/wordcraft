@@ -1,10 +1,6 @@
 use super::balloons::over_balloon;
-<<<<<<< ours
-use super::links::{field_showing_code, follow_hint, follow_link, is_generated_bookmark_link, link_and_tip_under, link_hover_text, link_under};
-=======
 use super::folds::{fold_arrow_min_side, folds_headings};
-use super::links::{field_showing_code, follow_link, is_generated_bookmark_link, link_under};
->>>>>>> theirs
+use super::links::{field_showing_code, follow_hint, follow_link, is_generated_bookmark_link, link_and_tip_under, link_hover_text, link_under};
 use super::navigation::page_at;
 use super::story::{enters_header_footer, in_text_box, part_kind, text_box_host};
 use super::{CanvasState, DocLayout, LabelDrag, ListLevel, PartKind, Pos, Pos2, Rect, StoryRef, Ui, WordApp, json, move_level};
@@ -307,13 +303,8 @@ fn handle_primary_press(
     mods: egui::Modifiers,
     hf_zone: Option<(Option<StoryRef>, bool)>,
     hf_enter: bool,
-<<<<<<< ours
 ) -> bool {
-    let PagePointer { ui, layout, p, page, x, y, story, .. } = *pointer;
-=======
-) {
     let PagePointer { ui, layout, p, page, x, y, story, fold_min, .. } = *pointer;
->>>>>>> theirs
     let now = ui.input(|i| i.time);
     let (delay, dist) = ui.ctx().options(|o| (o.input_options.max_double_click_delay, o.input_options.max_click_dist));
     let clicks = press_count(app.canvas.last_press, now, p, delay, dist);
@@ -376,7 +367,7 @@ fn handle_primary_press(
         && let Some(block) = layout.fold_arrow_at(page, x, y, fold_min)
     {
         let _ = app.run("outline.toggleHeading", json!({ "block": block }));
-        return;
+        return true;
     }
     // The selection bar (the left margin beside body text, #856): a click selects the line,
     // a double-click the paragraph, a triple-click or Ctrl/⌘+click the document; Shift+click

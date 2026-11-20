@@ -331,15 +331,12 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     if let Some(l) = p.outline_level {
         w.val("w:outlineLvl", &n(l.min(9) as i64));
     }
-<<<<<<< ours
     // CT_PPrBase: `w:divId` follows `w:outlineLvl` and precedes `w:cnfStyle`.
     if let Some(id) = p.div_id.as_deref().filter(|id| !id.is_empty()) {
         w.val("w:divId", id);
     }
-=======
-    // [MS-DOCX] extension: every part root declares `w15` and lists it in `mc:Ignorable`.
+    // [MS-DOCX] extension, after the base properties: every part root declares `w15` and lists it in `mc:Ignorable`.
     toggle(w, "w15:collapsed", p.collapsed);
->>>>>>> theirs
 }
 
 fn write_frame(w: &mut W, p: &ParaProps, framed: bool) {

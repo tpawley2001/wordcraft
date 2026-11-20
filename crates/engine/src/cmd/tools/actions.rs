@@ -220,14 +220,7 @@ pub(super) fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResul
                 (frag, e.behaviors.first().cloned().unwrap_or_default())
             }
         };
-<<<<<<< ours
         super::building_blocks::insert_with_behavior(s, &frag, &behavior)?;
-=======
-        let at = delete_selection(s)?;
-        super::super::outline::open_for_insert(s, &at, frag.blocks.len());
-        let end = s.doc.insert_fragment(&at, &frag)?;
-        s.sel = Selection::caret(end);
->>>>>>> theirs
     }
     let document: Vec<&str> = s.doc.glossary.iter().filter(|e| e.gallery == gallery).map(|e| e.name.as_str()).collect();
     let mut parts: Vec<&str> = s.building_blocks.keys().map(String::as_str).collect();

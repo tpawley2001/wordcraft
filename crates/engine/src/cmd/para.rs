@@ -19,15 +19,9 @@ mod styles;
 mod tabs_borders;
 mod tools;
 
-<<<<<<< ours
-use format::{align, asian_typography, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
+use format::{align, asian_typography, collapsed, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
 pub use format::{cur as selection_para, drop_direct_indents, fmt, indent, outdent};
 pub use lists::{ListButtons, list_buttons, manage_list, style_description, touch_all};
-=======
-use format::{align, asian_typography, collapsed, cur, direction, line_spacing, ls, set_align, set_props, tog};
-pub use format::{cur as selection_para, fmt, indent, outdent};
-pub use lists::{ListButtons, list_buttons, manage_list, touch_all};
->>>>>>> theirs
 use lists::{list, restart_numbering};
 pub(crate) use outline::{ensure_heading_style, set_heading};
 use outline::{move_paras, outline_step, sort};

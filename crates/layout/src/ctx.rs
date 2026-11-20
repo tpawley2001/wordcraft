@@ -259,7 +259,7 @@ impl Ctx<'_> {
             .filter(|n| n.num != 0)
             .is_some_and(|n| self.doc.numbering.shows_label(n.num, n.level))
     }
-<<<<<<< ours
+
     /// The numbering instance (`w:num`) of `p` when it shows a list label.
     pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
         p.props
@@ -278,7 +278,8 @@ impl Ctx<'_> {
             (Some(a), Some(b)) => a == b || self.doc.settings.compat_mode >= 13,
             _ => false,
         }
-=======
+    }
+
     /// Whether body block `block` is hidden by a collapsed heading.
     pub(crate) fn is_folded(&self, block: usize) -> bool {
         self.folded.get(block).copied().unwrap_or(false)
@@ -291,7 +292,6 @@ impl Ctx<'_> {
             return Some(next);
         }
         (next..self.doc.body.len()).find(|b| !self.is_folded(*b))
->>>>>>> theirs
     }
 
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {
@@ -600,12 +600,9 @@ mod tests {
             hf: Arc::new(HfLinks::new(doc.sections())),
             alphas: Default::default(),
             header_repeats: 0,
-<<<<<<< ours
             keep_chain: None,
             footnote_seq: None,
-=======
             folded: Vec::new(),
->>>>>>> theirs
         };
 
         ctx.fitted_boxes(&p);

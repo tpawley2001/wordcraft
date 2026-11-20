@@ -111,22 +111,19 @@ fn mv_to(s: &mut Session, v: &Value, f: fn(&mut Session, &Pos) -> Pos, start: bo
     s.goal_x = None;
     let from = s.sel.focus.clone();
     let to = f(s, &from);
-<<<<<<< ours
+    let to = shown_pos(s, &from, to, start);
     // A moved-to wrap point shows at the start of its line (End sets its own).
     s.caret_upstream = false;
-=======
-    let to = shown_pos(s, &from, to, start);
->>>>>>> theirs
     apply(s, to, ext);
     sel_result(s)
 }
 
-<<<<<<< ours
 /// Is `pos` the end of a wrapped line (the same offset starts the next line)?
 fn at_wrap_end(s: &mut Session, pos: &Pos) -> bool {
     let hint = s.page_hint;
     s.layout().at_wrap_end(pos, hint)
-=======
+}
+
 /// `to`, reached by a move from `from`, taken off text a collapsed heading hides (#1745): forward
 /// to the start of the next block shown, back onto the heading (its start with `start`, else its
 /// end). Word for Mac's Right arrow from the end of a collapsed
@@ -160,7 +157,6 @@ pub(crate) fn shown_pos(s: &Session, from: &Pos, to: Pos, start: bool) -> Pos {
         back(start)
     };
     found.unwrap_or_else(|| from.clone())
->>>>>>> theirs
 }
 
 /// Does the caret's paragraph read right to left?
@@ -205,6 +201,8 @@ fn lr(s: &mut Session, v: &Value, is_left: bool) -> CmdResult {
         }
     }
     let to = if is_left { left(s, &from) } else { right(s, &from) };
+    // Text a collapsed heading hides is skipped (#1745).
+    let to = shown_pos(s, &from, to, false);
     // Moving right onto a wrap end shows the caret after the previous line's last character;
     // moving left shows the start of the next line first.
     s.caret_upstream = !is_left && at_wrap_end(s, &to);
@@ -334,12 +332,8 @@ fn vert(s: &mut Session, v: &Value, dir: i32) -> CmdResult {
         }
         None => {
             // Top/bottom of the story: go to its start/end.
-<<<<<<< ours
-            (if dir < 0 { s.doc.start_of(from.story) } else { s.doc.end_of(from.story) }, false)
-=======
             let end = if dir < 0 { s.doc.start_of(from.story) } else { s.doc.end_of(from.story) };
-            shown_pos(s, &from, end, dir < 0)
->>>>>>> theirs
+            (shown_pos(s, &from, end, dir < 0), false)
         }
     };
     if let Some(c) = l.caret_on_affinity(&to, s.page_hint, up) {

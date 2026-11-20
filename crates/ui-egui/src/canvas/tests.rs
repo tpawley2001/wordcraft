@@ -5841,19 +5841,6 @@ fn header_picture_app(footer: bool, x: f32, y: f32, pages: usize) -> (H, Pos, wo
     a.run("arrange.wrap", json!({"wrap": "behindText"})).unwrap();
     let rect = a.session.layout().object(&pos, 0).unwrap().rect;
     a.run("insert.closeHeader", json!({})).unwrap();
-/// #1745: clicking the fold arrow in the left margin beside a heading collapses it (what is
-/// under it disappears), and clicking it again expands it; the caret doesn't move into the
-/// margin's line selection.
-#[test]
-fn fold_arrow_beside_a_heading_toggles_it() {
-    use egui::{Event, PointerButton};
-    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
-    a.run("text.insert", json!({"text": "Intro\rBody one\rNext"})).unwrap();
-    for i in [0, 2] {
-        a.session.sel = wordcraft_engine::Selection::caret(Pos::body(i, 0));
-        a.run("para.style", json!({"style": "Heading 1"})).unwrap();
-    }
-    a.run("view.commentsPane", json!({"value": false})).unwrap();
     let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut WordApp| {
             let ctx = ui.ctx().clone();
@@ -5895,6 +5882,29 @@ fn header_picture_click(footer: bool, x: f32, y: f32, band: Option<(f32, f32)>, 
     assert_eq!(picked(&h), selects.then(|| pos.clone()), "a right-click picks the picture only where a click does ({x}, {y})");
     h.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
     h.step();
+}
+
+/// #1745: clicking the fold arrow in the left margin beside a heading collapses it (what is
+/// under it disappears), and clicking it again expands it; the caret doesn't move into the
+/// margin's line selection.
+#[test]
+fn fold_arrow_beside_a_heading_toggles_it() {
+    use egui::{Event, PointerButton};
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "Intro\rBody one\rNext"})).unwrap();
+    for i in [0, 2] {
+        a.session.sel = wordcraft_engine::Selection::caret(Pos::body(i, 0));
+        a.run("para.style", json!({"style": "Heading 1"})).unwrap();
+    }
+    a.run("view.commentsPane", json!({"value": false})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
     for _ in 0..6 {
         h.step();
     }

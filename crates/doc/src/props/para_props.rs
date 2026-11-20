@@ -601,13 +601,8 @@ impl ParaProps {
     }
 
     fn overlay_pagination(&mut self, patch: &ParaProps) {
-<<<<<<< ours
-        overlay_fields!(self, patch; keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, suppress_hyphens, suppress_line_numbers,
-            drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, drop_cap_indent_first, drop_cap_sized, frame, snap_to_grid);
-=======
         overlay_fields!(self, patch; keep_next, keep_lines, page_break_before, widow_control, outline_level, collapsed, numbering, suppress_hyphens, suppress_line_numbers,
-            drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, frame, snap_to_grid);
->>>>>>> theirs
+            drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, drop_cap_indent_first, drop_cap_sized, frame, snap_to_grid);
     }
 
     fn overlay_script_layout(&mut self, patch: &ParaProps) {
@@ -644,6 +639,7 @@ impl ParaProps {
             page_break_before,
             widow_control,
             outline_level,
+            collapsed,
             numbering,
             tabs,
             shading,
@@ -693,6 +689,7 @@ impl ParaProps {
             page_break_before: keep(page_break_before, &own.page_break_before, &inherited.page_break_before),
             widow_control: keep(widow_control, &own.widow_control, &inherited.widow_control),
             outline_level: keep(outline_level, &own.outline_level, &inherited.outline_level),
+            collapsed: keep(collapsed, &own.collapsed, &inherited.collapsed),
             numbering: keep(numbering, &own.numbering, &inherited.numbering),
             tabs: keep(tabs, &own.tabs, &inherited.tabs),
             shading: keep(shading, &own.shading, &inherited.shading),

@@ -140,10 +140,9 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     }
     item(ui, app, "Font…", "ui.dialog", json!({"name": "font"}));
     item(ui, app, "Paragraph…", "ui.dialog", json!({"name": "paragraph"}));
-<<<<<<< ours
     if wordcraft_engine::cmd::lists::caret_list(&app.session).is_some() {
         item(ui, app, "Adjust List Indents…", "list.adjustIndents", json!({}));
-=======
+    }
     // On a heading: fold it, or every heading (#1745; Word for Windows has this submenu).
     if caret_in_heading(app) {
         ui.menu_button(tl!("Expand or Collapse Heading"), |ui| {
@@ -152,7 +151,6 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
             item(ui, app, "Expand All Headings", "outline.expandAllHeadings", json!({}));
             item(ui, app, "Collapse All Headings", "outline.collapseAllHeadings", json!({}));
         });
->>>>>>> theirs
     }
     item(ui, app, "Link…", "ui.dialog", json!({"name": "link"}));
     if wordcraft_engine::cmd::insert::has_link(&app.session) {
