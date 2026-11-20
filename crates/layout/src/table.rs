@@ -603,27 +603,25 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
         let content = column_content(ctx, story, t, style, depth, &grid);
         ctx.eq_count = eq_count;
         if let Some(content) = content {
-<<<<<<< ours
             let pins = no_wrap_widths(t, grid.len());
             pin_no_wrap(&mut grid, &pins, total);
-            match preferred_autofit(t, &content, avail, depth) {
-                Some(widths) => grid.copy_from_slice(&widths),
-                None => autofit(&mut grid, &content, t, avail),
-            }
-=======
             // A table without a preferred width may grow into the room left beside it: up to the
-            // margins, or, before Word 2013's layout (the first cell's text at the margin), up to
-            // the cell margins beyond them.
-            let reach = if target.is_some() || ctx.doc.settings.compat_mode >= 15 {
+            // margins, or, before Word 2013's layout (a table outside cells moved out so its first
+            // cell's text stands at the margin), up to the cell margins beyond them.
+            let reach = if target.is_some() || ctx.doc.settings.compat_mode >= 15 || in_cell {
                 avail
             } else {
-                let def = default_margins(t, style.as_ref());
-                let last = t.rows.first().and_then(|r| r.cells.last()).and_then(|c| c.props.margins).unwrap_or(def)[3];
-                avail + (first_cell_left_margin_in(t, def) + last).clamp(0.0, avail)
+                let def = default_margins(t, style);
+                let right = t.rows.first().and_then(|r| r.cells.last()).map_or(def, |c| c.props.resolved_margins(def))[3];
+                avail + (side_margin(def[1]) + side_margin(right)).min(avail.max(0.0))
             };
-            let room = if target.is_some() { 0.0 } else { (reach - total).max(0.0) };
-            autofit(&mut grid, &content, t, avail, room, target);
->>>>>>> theirs
+            match preferred_autofit(t, &content, avail, depth) {
+                Some(widths) => grid.copy_from_slice(&widths),
+                None => {
+                    let room = if target.is_some() { 0.0 } else { (reach - total).max(0.0) };
+                    autofit(&mut grid, &content, t, avail, room, target);
+                }
+            }
             // Never wider than the room it had, however long an unbreakable word.
             let fitted: f32 = grid.iter().sum();
             let cap = reach.max(total);
