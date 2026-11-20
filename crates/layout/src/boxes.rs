@@ -913,6 +913,7 @@ pub(crate) fn push_para(
     }
     items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl.clone(), l0, l1, x, y, turn: TextDirection::Horizontal });
     if let Some(b) = &pl.rp.borders {
+<<<<<<< ours
         // All four lines lie beyond their distance from the text (`lx`, `rx`: the side lines'
         // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
         let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.width / 2.0);
@@ -939,6 +940,45 @@ pub(crate) fn box_rules(items: &mut Vec<Placed>, (x0, y0, x1, y1): (f32, f32, f3
         if let Some(t) = t {
             let over = |side: Option<Border>| half(&side.unwrap_or(t));
             items.push(Placed::Rule { x0: x0 - over(left), y0: y, x1: x1 + over(right), y1: y, border: t });
+=======
+        // Beside a float, top and bottom borders stop at the line's edges (Word); `start_of` mirrors
+        // the line breaker's edges without floats.
+        let first_left = pl.rp.indent_left + pl.rp.indent_first;
+        let beside = |k: usize| pl.lines.get(k).is_some_and(|l| l.beside);
+        let row0_end = (1..pl.lines.len()).find(|&k| !beside(k)).unwrap_or(pl.lines.len());
+        let start_of = |k: usize| match pl.drop_cap {
+            Some((_, dl, dw)) if dw > 0.0 && k < usize::from(dl) => first_left.max(pl.rp.indent_left) + dw,
+            _ if k < row0_end => first_left,
+            _ => pl.rp.indent_left,
+        };
+        let along = |k: usize, line: &para::Line| {
+            let (lmin, rmax) = if pl.rp.bidi { (pl.rp.indent_right, width - start_of(k)) } else { (start_of(k), width - pl.rp.indent_right) };
+            let l = if line.left > lmin + 0.01 { lx.max(x + line.left) } else { lx };
+            let r = if line.right < rmax - 0.01 { rx.min(x + line.right) } else { rx };
+            if r > l { (l, r) } else { (lx, rx) }
+        };
+        // All four lines lie beyond their distance from the text; top and bottom reach the corners.
+        // A row split by a float is several lines; the rule runs along each.
+        let first_row = l0..(l0 + 1..l1).find(|&k| !beside(k)).unwrap_or(l1);
+        let last_row = (l0..l1).rev().find(|&k| !beside(k)).unwrap_or(l0)..l1;
+        if let Some(t) = b.top.filter(|t| e.top > 0.0 && t.is_visible()) {
+            let ty = y - t.space - t.width / 2.0;
+            for (k, line) in first_row.clone().zip(pl.lines.get(first_row).unwrap_or_default()) {
+                let (x0, x1) = along(k, line);
+                items.push(Placed::Rule { x0, y0: ty, x1, y1: ty, border: t });
+            }
+        }
+        if let Some(t) = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible()) {
+            let by = y + h + t.space + t.width / 2.0;
+            for (k, line) in last_row.clone().zip(pl.lines.get(last_row).unwrap_or_default()) {
+                let (x0, x1) = along(k, line);
+                items.push(Placed::Rule { x0, y0: by, x1, y1: by, border: t });
+            }
+        }
+        if let Some(t) = b.left.filter(Border::is_visible) {
+            let bx = lx + t.width / 2.0;
+            items.push(Placed::Rule { x0: bx, y0: top, x1: bx, y1: bottom, border: t });
+>>>>>>> theirs
         }
     }
     for (t, x) in [(left, x0), (right, x1)] {
