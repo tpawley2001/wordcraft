@@ -263,11 +263,11 @@ struct Flow<'a> {
     /// broken for).
     laid_page: u32,
     laid_width: f32,
-    /// The width `pl` was laid out at: wider than `laid_width` when its lines from some point on
-    /// were broken for a narrower column it overflowed into, kept inside it by `strips` (#2382).
+    /// The width `pl` was laid out at: wider than `laid_width` when some of its lines were broken
+    /// for a narrower column than another, kept inside it by `strips` (#2382).
     lay_w: f32,
-    /// Areas on the right of the lines from where the paragraph went on in a narrower column:
-    /// each keeps the lines below its top as narrow as that column (#2382).
+    /// Areas on the right of the lines of the columns narrower than `lay_w` the paragraph runs
+    /// through: each keeps the lines beside it as narrow as their column (#2382).
     strips: Vec<para::Exclusion>,
     /// The anchor paragraph's top (above its space before) the floats were placed from.
     anchor_y: f32,
@@ -623,7 +623,7 @@ impl<'a> Flow<'a> {
         WIDTH_RELAYS.with(|c| c.set(c.get() + 1));
         let width_now = pb.col_w();
         let wraps = body_wraps(ctx, pb);
-        if self.relay_narrower(ctx, pb, &wraps, (resume, t), width_now) {
+        if self.relay_from_resume(ctx, pb, &wraps, (resume, t), width_now) {
             return;
         }
         // The areas of the column the text is laid out again for are read as paragraph heights
@@ -654,40 +654,49 @@ impl<'a> Flow<'a> {
         }
     }
 
-    /// The width relay into a column no wider than the one the paragraph was laid out at: the
-    /// lines before the resume stay as they are, and the text from the resume on is broken for
-    /// the new column from there, as Word goes on with the paragraph in it: a strip on the right
-    /// of the lines from the resume's top down keeps them as narrow as the column. (Laying the
-    /// whole paragraph out at the new width cuts the line the resume falls in, and its tail
-    /// opens the column as a short line: the column holds a line less than in Word, which can
-    /// push the text after it onto another page.) False when this doesn't apply or the lines
-    /// don't come out so (a right-to-left paragraph, Keep lines together's restart around areas
-    /// below compatibility mode 15, a word too wide for the column); the paragraph is then laid
-    /// out at the new width.
-    fn relay_narrower(&mut self, ctx: &mut Ctx, pb: &PageBuilder, wraps: &[WrapArea], (resume, t): (usize, f32), width_now: f32) -> bool {
+    /// The width relay that goes on with the paragraph from the resume: the lines before it stay
+    /// as they are, and the text from the resume on is broken for the new column from there, as
+    /// Word goes on with the paragraph in it. The paragraph is laid out at the wider of the width
+    /// it had and the new column's, with strips on the right: one beside the lines before the
+    /// resume keeps them as they were (into a wider column), one from the resume's top down keeps
+    /// the rest as narrow as the new column (into a narrower one). (Laying the whole paragraph out
+    /// at the new width cuts the line the resume falls in, and its tail opens the column as a
+    /// short line: the column holds a line less than in Word, which can push the text after it
+    /// onto another page, or make a balanced continuous section's last page taller.) A justified
+    /// paragraph going into a wider column takes the tail cut ([`resume_relaid`]), whose tail
+    /// keeps natural spacing. False when this doesn't apply or the lines don't come out so (a
+    /// right-to-left paragraph, Keep lines together's restart around areas below compatibility
+    /// mode 15, a word too wide for the column); the paragraph is then laid out at the new width.
+    fn relay_from_resume(&mut self, ctx: &mut Ctx, pb: &PageBuilder, wraps: &[WrapArea], (resume, t): (usize, f32), width_now: f32) -> bool {
         let rp = &self.pl.rp;
         let keep_restart = rp.keep_lines && ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT;
-        if width_now > self.lay_w + 0.5 || rp.bidi || keep_restart || !t.is_finite() {
+        let justified = matches!(rp.align, Align::Justify | Align::Distribute);
+        let wider = width_now > self.lay_w + 0.5;
+        if (wider && justified) || rp.bidi || keep_restart || !t.is_finite() {
             return false;
         }
+        let strip = |top: f32, bottom: f32, left: f32| para::Exclusion {
+            top,
+            bottom,
+            left,
+            right: STRIP_END,
+            top_bottom: false,
+            contour: None,
+            side: WrapText::Left,
+            table: false,
+        };
         // The strips of the columns the lines before the resume are in end at it.
         let mut strips: Vec<para::Exclusion> =
             self.strips.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() }).collect();
-        if width_now < self.lay_w - 0.5 {
-            strips.push(para::Exclusion {
-                top: t,
-                bottom: STRIP_END,
-                left: width_now - rp.indent_right,
-                right: STRIP_END,
-                top_bottom: false,
-                contour: None,
-                side: WrapText::Left,
-                table: false,
-            });
+        let width = self.lay_w.max(width_now);
+        if wider {
+            strips.push(strip(-STRIP_END, t, self.lay_w - rp.indent_right));
+        }
+        if width_now < width - 0.5 {
+            strips.push(strip(t, STRIP_END, width_now - rp.indent_right));
         }
         let here = continued_exclusions(&self.rel, wraps, pb.col_x(), pb.y, t, width_now, true);
         let areas = [here.as_slice(), strips.as_slice()].concat();
-        let width = self.lay_w;
         let relaid = self.relay_at(ctx, width, &areas);
         let k = self.l0;
         // The lines before the resume as placed, and the rest from it on one under another (a
@@ -703,7 +712,7 @@ impl<'a> Flow<'a> {
             return false;
         }
         (self.pl, self.rel, self.strips) = (relaid, here, strips);
-        self.laid_width = width_now;
+        (self.laid_width, self.lay_w) = (width_now, width);
         self.first_piece = false;
         true
     }
