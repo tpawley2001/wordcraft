@@ -389,7 +389,7 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
     if pressed
         && front.is_none()
         && ui.input(|i| i.modifiers.command && !i.modifiers.shift)
-        && let Some(link) = text_box_at(layout, pages, scale, at).and_then(|object| object_link(app, &object))
+        && let Some(link) = text_box_at(layout, pages, &app.canvas.page_bands, scale, at).and_then(|object| object_link(app, &object))
     {
         crate::canvas::follow_link(app, link);
         return true;
@@ -450,7 +450,7 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
     // the band) selects it, as in Word; only over text does the click defer to that text.
     // ponytail: headers/footers only; body Behind Text pictures clear of text could do the same.
     let clear_of_text = matches!(object.story, StoryRef::Part(_))
-        && crate::canvas::page_at(pages, layout, scale, at)
+        && crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at)
             .and_then(|(page, x, y)| layout.object_at_in(page, x, y, EDGE / scale.max(0.01), object.story))
             .is_some_and(|o| o.pos() == object.pos());
     if pressed && grab == Grab::Move && object.behind() && !clear_of_text && behind_draggable(app, &object) {
@@ -516,7 +516,7 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
 fn press_member(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2, object: ObjectHit, index: usize, grab: Grab) -> bool {
     let edge = EDGE / scale.max(0.01);
     if grab == Grab::Move
-        && let (Some(id), Some((page, x, y))) = (object.text_box, crate::canvas::page_at(pages, layout, scale, at))
+        && let (Some(id), Some((page, x, y))) = (object.text_box, crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at))
         && in_text(&object, x, y, edge)
     {
         // A box linked from another shows (and edits) that box's story.
@@ -679,13 +679,13 @@ pub fn link_at(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at
         Some(_) => None,
         // Inside a text box its text is what a click reaches, but a linked text box's link
         // comes before its text's own, as for a picture or shape.
-        None => text_box_at(layout, pages, scale, at).and_then(|object| object_link(app, &object)),
+        None => text_box_at(layout, pages, &app.canvas.page_bands, scale, at).and_then(|object| object_link(app, &object)),
     }
 }
 
 /// The text box whose text is under `at`, if any.
-fn text_box_at(layout: &DocLayout, pages: &[Rect], scale: f32, at: Pos2) -> Option<ObjectHit> {
-    let (page, x, y) = crate::canvas::page_at(pages, layout, scale, at)?;
+fn text_box_at(layout: &DocLayout, pages: &[Rect], bands: &[(f32, f32)], scale: f32, at: Pos2) -> Option<ObjectHit> {
+    let (page, x, y) = crate::canvas::page_at(pages, bands, layout, scale, at)?;
     let StoryRef::Part(id) = layout.story_at(page, x, y)? else { return None };
     layout.text_box(id, page)
 }
@@ -744,7 +744,7 @@ fn straight_grab(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, 
     if !editing || app.canvas.straight_box.is_none() || o.text_box != app.canvas.straight_box {
         return None;
     }
-    let (page, x, y) = crate::canvas::page_at(pages, layout, scale, at)?;
+    let (page, x, y) = crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at)?;
     let edge = EDGE / scale.max(0.01);
     if page != o.page || !o.rect.expand(edge).contains(o.unspin(x, y)) {
         return None;
@@ -1078,7 +1078,8 @@ pub fn cursor(app: &WordApp, layout: &DocLayout, pages: &[Rect], scale: f32, at:
         return Some(egui::CursorIcon::Crosshair);
     }
     let in_member_text = |o: &ObjectHit| {
-        crate::canvas::page_at(pages, layout, scale, at).is_some_and(|(_, x, y)| o.member.is_some() && in_text(o, x, y, EDGE / scale.max(0.01)))
+        crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at)
+            .is_some_and(|(_, x, y)| o.member.is_some() && in_text(o, x, y, EDGE / scale.max(0.01)))
     };
     grab_at(app, layout, pages, scale, at)
         .map(|(o, g)| if g == Grab::Move && !fixed(app, &o) && in_member_text(&o) { egui::CursorIcon::Text } else { hover_cursor(app, &o, g) })
