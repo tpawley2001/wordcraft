@@ -657,7 +657,7 @@ fn main() -> eframe::Result {
             .with_title(wordcraft_engine::brand::APP_NAME)
             .with_app_id(wordcraft_engine::brand::APP_ID)
             .with_inner_size([1440.0, 920.0])
-            .with_min_inner_size([760.0, 480.0])
+            .with_min_inner_size(wordcraft_ui_egui::window_geometry::MIN_SIZE)
             .with_drag_and_drop(true)
             .with_fullsize_content_view(true)
             .with_titlebar_shown(false)
