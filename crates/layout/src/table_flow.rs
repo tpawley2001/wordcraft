@@ -2,7 +2,7 @@ use super::boxes::{BoxInput, clear_of_float_tables, layout_box};
 use super::ctx::{Ctx, with_pct_base};
 use super::floats::{WrapArea, align_in, body_wraps};
 use super::flow::again;
-use super::headers::{header_items_cap, header_table_areas, placed_cost, starts_section};
+use super::headers::{header_frame_wraps, header_items_cap, header_table_areas, placed_cost, starts_section};
 use super::notes::table_notes;
 use super::page::{PageBuilder, PageFrame, page_frame};
 use super::placed::Placed;
@@ -326,7 +326,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         pb.y += s.min(MAX_TABLE_SPACE);
     }
     // A table in the text flow starts below the floating objects in its way.
-    below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
+    below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, tl.rows.first().map_or(0.0, |r| r.height));
     let header_rows: Vec<usize> = (0..t.rows.len()).take_while(|r| t.rows.get(*r).is_some_and(|row| row.props.header)).collect();
     // What one more repeat of the header rows costs (see `MAX_HEADER_ITEMS`; the items repeated
     // so far are counted in the whole layout).
@@ -380,6 +380,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             && (short_of_min(first, room) || keeps_whole(row, room) || !(splittable && split_keeping_nested(ctx.doc, row, room).is_some()))
         {
             pb.advance(block, body_top);
+            let height = tl.rows.first().map_or(0.0, |r| r.height);
+            below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
         }
     }
     // For the move-on rule, the table's own header rows at the top of a page leave it empty.
@@ -407,6 +409,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         // Each pass places the part of the row that fits, then breaks the page.
         for _ in 0..1000 {
             let cur = rest.as_ref().unwrap_or(row);
+            // Each row clears exclusions, including after repeated headers.
+            below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, cur.height);
             // A fitting kept row follows the next row when that row cannot start below it.
             // Move only the prefix's start; an oversized follower cannot separate its kept rows.
             // A run that does not fit moves on even when longer than a page: its rows then split
@@ -458,10 +462,13 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 None => {}
             }
             pb.advance(block, body_top);
+            let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);
+            below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
             // Repeat header rows, up to the layout's cap.
             if ri >= header_rows.len() && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
                 for h in header_rows.iter().filter_map(|hr| tl.rows.get(*hr)) {
+                    below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
                     place(pb, h);
                 }
             }
@@ -482,8 +489,29 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
 /// largest paragraph spacing).
 const MAX_TABLE_SPACE: f32 = 1584.0;
 
+// A body block is either a paragraph or a table, so this cannot collide with a paragraph's
+// object index in the early-float map.
+const FLOATING_TABLE_OBJECT: usize = usize::MAX;
+
+/// Remember a floating table which intersects earlier text. Like a floating drawing, it must
+/// be known before that text is laid out on the next pass. Keep an existing seed after the text
+/// moves clear of it, and replace that seed's exclusion instead of appending it twice.
+fn remember_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, block: usize, area: WrapArea, covers_text: bool) {
+    let page = pb.pages.len().saturating_sub(1);
+    let key = (block, FLOATING_TABLE_OBJECT);
+    let seed = pb.early.get(&page).and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == key)).filter(|k| *k < pb.seeded);
+    let above = (area.0.y < pb.y - 0.5 && (covers_text || seed.is_some())).then(|| (page, area.clone()));
+    ctx.floats_above.insert(key, above);
+    if let Some(slot) = seed.and_then(|k| pb.excl.get_mut(k)) {
+        *slot = area.clone();
+    } else {
+        pb.excl.push(area.clone());
+    }
+    pb.float_tables.push(area.0);
+}
+
 /// Place floating table `tl` (`w:tblpPr`): at its own position, which takes no room in the text
-/// flow; the text after it wraps around it.
+/// flow; intersecting text before and after it wraps around it.
 fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLayout, f: &TableFloat, legacy: f32, block: usize, body_top: f32) {
     let h: f32 = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
     let w = tl.width.clamp(1.0, 100_000.0);
@@ -499,6 +527,16 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
         };
         let x = float_table_x(pb, w, f, legacy, ctx.mirror);
         let mut obstacles = if f.overlap { Vec::new() } else { header_table_areas(ctx, pb) };
+        if !f.overlap {
+            // TopAndBottom spans this table's current and possible distance-adjusted x.
+            let left = x.min(h_area.0 + dl) - dl;
+            let right = x.max(h_area.0 + dl) + w + dr;
+            obstacles.extend(header_frame_wraps(ctx, pb).into_iter().map(
+                |(r, top_bottom, ..)| {
+                    if top_bottom { Rect::new(left, r.y, right - left, r.h) } else { r }
+                },
+            ));
+        }
         obstacles.extend_from_slice(&pb.float_tables);
         let mut r = clear_of_float_tables(
             Rect::new(x, align_in(v_area, f.y, h, f.v_align), w, h),
@@ -517,15 +555,20 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
         // Like Word, a table that doesn't fit below the text before it moves to the next page with
         // its anchor: one placed relative to the paragraph with more than one row when it would
         // run off the page, one placed on the page or margin when it would also cover the text
-        // already on the page.
-        let moves = if f.v_rel == Anchor::Paragraph {
-            !one_row && r.bottom() > pb.bottom + 0.01
-        } else {
-            let covers_text = pb.page().is_some_and(|page| page.items.iter().any(|item| placed_intersects(item, &r)));
-            covers_text && pb.y + h > pb.bottom + 0.01
-        };
+        // already on the page. Only the table itself decides that; text in its clearance around
+        // it is wrapped again below.
+        let area = r.inset(-dl, -dt, -dr, -db);
+        let (covers_text, enters_wrap_area) = pb.page().map_or((false, false), |page| {
+            let earlier = &page.items;
+            (earlier.iter().any(|item| placed_intersects(item, &r)), earlier.iter().any(|item| placed_intersects(item, &area)))
+        });
+        let moves = if f.v_rel == Anchor::Paragraph { !one_row && r.bottom() > pb.bottom + 0.01 } else { covers_text && pb.y + h > pb.bottom + 0.01 };
         if attempt == 0 && moves && !pb.at_top() {
             pb.advance(block, body_top);
+            if f.v_rel == Anchor::Paragraph {
+                let x = float_table_x(pb, w, f, legacy, ctx.mirror);
+                below_header_wraps(ctx, pb, x, x + w, h);
+            }
             continue;
         }
         if let Some(pg) = pb.page() {
@@ -544,9 +587,10 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
         for row in &tl.rows {
             table_notes(ctx, pb, &row.items);
         }
-        let area = r.inset(-dl, -dt, -dr, -db);
-        pb.excl.push((area, false, None, WrapText::BothSides, true));
-        pb.float_tables.push(area);
+        // Placed on the page or margin, it may sit over text laid out before it: that text is
+        // laid out again with the table's wrap area known from the page's start.
+        let rewrap = enters_wrap_area && matches!(f.v_rel, Anchor::Page | Anchor::Margin);
+        remember_floating_table(ctx, pb, block, (area, false, None, WrapText::BothSides, true), rewrap);
         return;
     }
 }
@@ -606,9 +650,28 @@ fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32, mirror: 
 }
 
 /// Move `pb.y` below the floating objects in the way of something spanning `x0..x1` that
-/// starts there (a table in the text flow doesn't wrap around them).
-fn below_floats(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32) {
-    pb.y = below(&body_wraps(ctx, pb), pb.y, x0, x1);
+/// starts there (a table in the text flow doesn't wrap around them), and below the page
+/// header's wrap areas its first `height` would reach into ([`below_header`]).
+fn below_floats(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32, height: f32) {
+    let body = body_wraps(ctx, pb);
+    let header = header_frame_wraps(ctx, pb);
+    for _ in 0..8 {
+        let y = below_header(&header, below(&body, pb.y, x0, x1), x0, x1, height);
+        if y <= pb.y {
+            break;
+        }
+        pb.y = y;
+    }
+}
+
+/// Move `pb.y` below the page header's wrap areas in the way of a table row of `height` spanning
+/// `x0..x1` that starts there. Only the header's objects: a body float beside the table, or one
+/// the table started below, doesn't move its later rows.
+fn below_header_wraps(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32, height: f32) {
+    let header = header_frame_wraps(ctx, pb);
+    if !header.is_empty() {
+        pb.y = below_header(&header, pb.y, x0, x1, height);
+    }
 }
 
 /// `y`, moved below the wrap areas in `excl` in the way of something spanning `x0..x1` that
@@ -616,6 +679,18 @@ fn below_floats(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32) {
 pub(crate) fn below(excl: &[WrapArea], mut y: f32, x0: f32, x1: f32) -> f32 {
     for _ in 0..64 {
         let in_the_way = excl.iter().filter(|(r, ..)| r.y <= y + 0.01 && r.bottom() > y && r.x < x1 && r.right() > x0);
+        let Some(bottom) = in_the_way.map(|(r, ..)| r.bottom()).reduce(f32::max) else { break };
+        y = bottom;
+    }
+    y
+}
+
+/// `y`, moved below the header wrap areas in `excl` that a row of `height` spanning `x0..x1`
+/// starting there would overlap; a top-and-bottom area spans the whole width.
+fn below_header(excl: &[WrapArea], mut y: f32, x0: f32, x1: f32, height: f32) -> f32 {
+    for _ in 0..64 {
+        let in_the_way =
+            excl.iter().filter(|(r, top_bottom, ..)| r.y < y + height.max(0.01) && r.bottom() > y && (*top_bottom || (r.x < x1 && r.right() > x0)));
         let Some(bottom) = in_the_way.map(|(r, ..)| r.bottom()).reduce(f32::max) else { break };
         y = bottom;
     }

@@ -611,6 +611,8 @@ mod legacy_outdent_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_header_clearance;
+#[cfg(test)]
 mod tests_section_marks;
 #[cfg(test)]
 mod unequal_columns_tests;

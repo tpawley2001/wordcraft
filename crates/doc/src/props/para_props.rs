@@ -499,6 +499,11 @@ pub struct ParaProps {
     /// 0..=8 = Level 1..9; 9 = body text.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outline_level: Option<u8>,
+    /// "Collapsed by default" ([MS-DOCX] `w15:collapsed`): a heading (a paragraph with an outline
+    /// level) hides what is under it, up to the next heading of its level or higher. Ignored on
+    /// body text.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub collapsed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub numbering: Option<NumRef>,
     /// Tab stops (replaces the inherited list; `TabAlign::Clear` stops remove inherited ones).
@@ -596,7 +601,7 @@ impl ParaProps {
     }
 
     fn overlay_pagination(&mut self, patch: &ParaProps) {
-        overlay_fields!(self, patch; keep_next, keep_lines, page_break_before, widow_control, outline_level, numbering, suppress_hyphens, suppress_line_numbers,
+        overlay_fields!(self, patch; keep_next, keep_lines, page_break_before, widow_control, outline_level, collapsed, numbering, suppress_hyphens, suppress_line_numbers,
             drop_cap, drop_cap_margin, drop_cap_distance, drop_cap_font, drop_cap_indent_first, drop_cap_sized, frame, snap_to_grid);
     }
 
@@ -634,6 +639,7 @@ impl ParaProps {
             page_break_before,
             widow_control,
             outline_level,
+            collapsed,
             numbering,
             tabs,
             shading,
@@ -683,6 +689,7 @@ impl ParaProps {
             page_break_before: keep(page_break_before, &own.page_break_before, &inherited.page_break_before),
             widow_control: keep(widow_control, &own.widow_control, &inherited.widow_control),
             outline_level: keep(outline_level, &own.outline_level, &inherited.outline_level),
+            collapsed: keep(collapsed, &own.collapsed, &inherited.collapsed),
             numbering: keep(numbering, &own.numbering, &inherited.numbering),
             tabs: keep(tabs, &own.tabs, &inherited.tabs),
             shading: keep(shading, &own.shading, &inherited.shading),

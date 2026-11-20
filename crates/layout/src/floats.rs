@@ -140,8 +140,8 @@ pub(crate) fn align_in((start, extent): (f32, f32), offset: f32, size: f32, alig
 pub(crate) type WrapArea = (Rect, bool, Option<Arc<contour::Contour>>, WrapText, bool);
 
 /// Wrap areas a page starts with (#2048): by page index, the floating objects (block, object
-/// index) placed above the top of their anchor paragraph, with text before it on the page, and
-/// their areas. Layout places a float only when it reaches its anchor, so the text above that
+/// index; a table uses `usize::MAX`) placed above their anchor, with text before it on the page,
+/// and their areas. Layout places a float only when it reaches its anchor, so the text above that
 /// was laid out without it: the pass is done again with these known from the page's start.
 #[derive(Clone, Default)]
 pub(crate) struct EarlyFloats {
@@ -1155,10 +1155,16 @@ pub(crate) fn continued_exclusions(
     width: f32,
     start: bool,
 ) -> Vec<para::Exclusion> {
-    let here = rel_exclusions(excl, x0, y - t)
-        .into_iter()
-        .filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width)
-        .map(|e| if e.top < t && e.contour.is_none() { para::Exclusion { top: t, ..e } } else { e });
+    let here = rel_exclusions(excl, x0, y - t).into_iter().filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width).map(|e| {
+        if e.top <= t && e.contour.is_none() {
+            // The line ending at `t` is placed already (on the page or column before). A
+            // table's inclusive top-contact rule must not move that line while the tail
+            // is laid out again.
+            para::Exclusion { top: t + if e.table { 0.02 } else { 0.0 }, ..e }
+        } else {
+            e
+        }
+    });
     if !start {
         return here.collect();
     }

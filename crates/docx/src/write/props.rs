@@ -335,6 +335,8 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     if let Some(id) = p.div_id.as_deref().filter(|id| !id.is_empty()) {
         w.val("w:divId", id);
     }
+    // [MS-DOCX] extension, after the base properties: every part root declares `w15` and lists it in `mc:Ignorable`.
+    toggle(w, "w15:collapsed", p.collapsed);
 }
 
 fn write_frame(w: &mut W, p: &ParaProps, framed: bool) {

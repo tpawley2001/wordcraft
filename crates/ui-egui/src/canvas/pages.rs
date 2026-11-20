@@ -1,6 +1,6 @@
 use wordcraft_layout::display::FieldShading;
 
-use super::{DocLayout, Hash, Hasher, Page, Placed, Pos, Pos2, Rect, StoryRef, WordApp, json, pos2};
+use super::{DocLayout, Hash, Hasher, Page, Placed, Pos, Pos2, Rect, StoryRef, TextureHandle, WordApp, json, pos2};
 
 /// Fingerprint of everything outside the layout that changes how pages render: the view's
 /// marks and markup, dark mode, the page colour and watermark, header/body dimming, the media,
@@ -104,6 +104,62 @@ pub(super) fn page_key(app: &mut WordApp, layout: &std::sync::Arc<DocLayout>, i:
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (view, scale_px.to_bits(), app.canvas.page_keys.content(layout, i)).hash(&mut h);
     h.finish()
+}
+
+/// Page `i` of `layout` drawn `width` points wide, for the Navigation pane's Pages tab, from a
+/// cache of its own: the page's texture is kept only near the view, at the page's zoom. A
+/// thumbnail out of date (an edit, a change of view) shows until `budget` lets it be drawn again,
+/// one page off the budget each, so typing in a long document waits for no thumbnails.
+pub(crate) fn page_thumbnail(
+    app: &mut WordApp,
+    ctx: &egui::Context,
+    layout: &std::sync::Arc<DocLayout>,
+    i: usize,
+    width: f32,
+    budget: &mut usize,
+) -> Option<TextureHandle> {
+    let page = layout.pages.get(i)?;
+    // Thumbnails aren't tiled as the page is: one texture holds the whole page.
+    let max_side = ctx.input(|i| i.max_texture_side).min(wordcraft_render::MAX_SIDE as usize).max(1) as f32;
+    let scale_px = thumbnail_scale(width * ctx.pixels_per_point(), page.w, page.h, max_side);
+    let view = view_key(app, false, None, true);
+    let key = page_key(app, layout, i, view, scale_px);
+    let fresh = app.canvas.thumbnails.get(&i).is_some_and(|(k, _)| *k == key);
+    if !fresh && *budget > 0 {
+        *budget -= 1;
+        let img = wordcraft_render::render_page(&app.session.doc, page, scale_px, &page_render_options(app, false));
+        let ci = page_image(&img);
+        match app.canvas.thumbnails.get_mut(&i) {
+            Some((k, tex)) => {
+                tex.set(ci, egui::TextureOptions::LINEAR);
+                *k = key;
+            }
+            None => {
+                let tex = ctx.load_texture(format!("thumbnail{i}"), ci, egui::TextureOptions::LINEAR);
+                app.canvas.thumbnails.insert(i, (key, tex));
+            }
+        }
+    }
+    app.canvas.thumbnails.get(&i).map(|(_, tex)| tex.clone())
+}
+
+/// The raster scale of a thumbnail `width_px` pixels wide of a `page_w` × `page_h` point page,
+/// at most one pixel a point. A very tall Web or Draft page is drawn smaller still, so the whole
+/// page fits within `max_side` pixels: the backend's largest texture, at most
+/// [`wordcraft_render::MAX_SIDE`] (the renderer would cut it off there).
+pub(super) fn thumbnail_scale(width_px: f32, page_w: f32, page_h: f32, max_side: f32) -> f32 {
+    // A pixel short of the largest side: the renderer rounds the raster's sides up.
+    let side = (max_side - 1.0).max(1.0);
+    let (w, h) = (page_w.max(1.0), page_h.clamp(1.0, 1e6));
+    let scale = (width_px / w).clamp(0.02, 1.0);
+    if scale.is_finite() { scale.min(side / w).min(side / h) } else { 0.02 }
+}
+
+/// The Pages tab drew this frame: keep the thumbnails of the pages in `keep` (those near the
+/// pane's view) and drop the rest. Once a frame passes without it, the canvas drops them all.
+pub(crate) fn keep_thumbnails(app: &mut WordApp, keep: std::ops::Range<usize>) {
+    app.canvas.thumbnails_shown = true;
+    app.canvas.thumbnails.retain(|i, _| keep.contains(i));
 }
 
 pub(super) fn to_screen(origin: Pos2, page_rect: Rect, scale: f32, x: f32, y: f32) -> Pos2 {
@@ -235,7 +291,7 @@ pub(super) fn gridline_cells(page: &Page, all: bool, editing: Option<StoryRef>) 
 }
 
 /// The table gridline segments to draw on a page, in document points: the edges of the
-/// [`gridline_cells`] minus the parts a printed border already draws. Word shows gridlines only
+/// [`gridline_cells`], each shared edge once, minus the parts a printed border already draws. Word shows gridlines only
 /// where a cell has no border; drawn over a border, the thin blue guide tinted every bordered
 /// table blue and made its lines look uneven when zoomed out (#5967).
 pub(super) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef>) -> Vec<(wordcraft_geom::Point, wordcraft_geom::Point)> {
@@ -299,14 +355,43 @@ pub(super) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef
         }
         out
     };
+    // Neighbouring cells share an edge: gather every edge by the line it runs along and merge the
+    // spans on each line, so a shared edge is one gridline, not one per cell (#3432).
+    let cells: Vec<wordcraft_geom::Rect> = gridline_cells(page, all, editing).collect();
     let mut segs = Vec::new();
-    for r in gridline_cells(page, all, editing) {
-        let (l, t, rt, bt) = (r.x, r.y, r.x + r.w, r.y + r.h);
-        for y in [t, bt] {
-            segs.extend(uncovered(true, y, l, rt).into_iter().map(|(a, b)| (Point::new(a, y), Point::new(b, y))));
+    for horizontal in [true, false] {
+        // (line coordinate, start, end) of each cell edge in this direction.
+        let mut edges: Vec<(f32, f32, f32)> = Vec::with_capacity(cells.len() * 2);
+        for r in &cells {
+            let (l, t, rt, bt) = (r.x, r.y, r.x + r.w, r.y + r.h);
+            if horizontal {
+                edges.extend([(t, l, rt), (bt, l, rt)]);
+            } else {
+                edges.extend([(l, t, bt), (rt, t, bt)]);
+            }
         }
-        for x in [l, rt] {
-            segs.extend(uncovered(false, x, t, bt).into_iter().map(|(a, b)| (Point::new(x, a), Point::new(x, b))));
+        edges.sort_by(|p, q| p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1)));
+        let mut rest = edges.as_slice();
+        while let Some(&(at, _, _)) = rest.first() {
+            let n = rest.iter().take_while(|e| (e.0 - at).abs() <= ON_EDGE).count().max(1);
+            let (line, tail) = rest.split_at(n.min(rest.len()));
+            rest = tail;
+            let mut spans: Vec<(f32, f32)> = line.iter().map(|&(_, a, b)| (a.min(b), a.max(b))).collect();
+            spans.sort_by(|p, q| p.0.total_cmp(&q.0));
+            let mut joined: Vec<(f32, f32)> = Vec::with_capacity(spans.len());
+            for (a, b) in spans {
+                match joined.last_mut() {
+                    Some(last) if a <= last.1 + ON_EDGE => last.1 = last.1.max(b),
+                    _ => joined.push((a, b)),
+                }
+            }
+            for (a, b) in joined {
+                segs.extend(
+                    uncovered(horizontal, at, a, b)
+                        .into_iter()
+                        .map(|(s0, s1)| if horizontal { (Point::new(s0, at), Point::new(s1, at)) } else { (Point::new(at, s0), Point::new(at, s1)) }),
+                );
+            }
         }
     }
     segs

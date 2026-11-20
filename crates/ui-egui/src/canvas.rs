@@ -20,6 +20,7 @@ mod context_menu;
 #[cfg(test)]
 pub(crate) use context_menu::issue_heading;
 mod cursor;
+mod folds;
 mod geometry;
 mod immersive;
 mod input;
@@ -42,6 +43,7 @@ use context_menu::{context_menu, context_suggestions};
 use cursor::{caret_color_at, preedit_cursor_chars};
 pub(crate) use cursor::{caret_color_on, caret_contrast, paper_caret_color};
 pub use cursor::{caret_screen, pos_from_screen};
+use folds::paint_fold_arrows;
 pub(crate) use geometry::SEAM;
 #[cfg(test)]
 pub(crate) use geometry::WHITE_SPACE_PAD;
@@ -66,7 +68,7 @@ pub use navigation::{nearest_page, page_at, page_to_screen, window_edge};
 use navigation::{on_screen, scrollbar_page_tip, viewed_page};
 #[cfg(test)]
 use pages::{DRAWING_GRID_MAX_LINES, DRAWING_GRID_MIN_PX};
-pub(crate) use pages::{PageKeys, dark_page, page_doc, page_screen_scale, preview_sel, screen_render_options};
+pub(crate) use pages::{PageKeys, dark_page, keep_thumbnails, page_doc, page_screen_scale, page_thumbnail, preview_sel, screen_render_options};
 use pages::{
     crop_marks, drawing_grid, drawing_grid_from, drawing_grid_step, gridline_segments, page_image, page_key, page_render_options, page_shows,
     shown_layout, texel_aligned_rect, text_boundaries, view_key, visible_tiles,
@@ -145,6 +147,11 @@ pub struct CanvasState {
     /// raster scale; what the page showed ([`page_shows`]) doesn't, so a zoom can tell whether
     /// a raster may stand in for the page at another size.
     textures: HashMap<usize, (u64, u64, TextureHandle)>,
+    /// The Navigation pane's page thumbnails, by page ([`page_thumbnail`]).
+    thumbnails: HashMap<usize, (u64, TextureHandle)>,
+    /// Whether the Pages tab drew its thumbnails this frame; when it didn't (the tab or the pane
+    /// closed), the canvas drops them.
+    thumbnails_shown: bool,
     /// Visible full-resolution tiles of pages too tall for one GPU texture.
     tiles: HashMap<(usize, usize), (u64, TextureHandle)>,
     /// Page content fingerprints of the current layout, for the texture cache (#811).
@@ -209,6 +216,8 @@ pub struct CanvasState {
     pub open_url: Option<String>,
     /// Screen rects of pages last frame (for the control channel: page ↔ screen coordinates).
     pub page_rects: Vec<Rect>,
+    /// Visible vertical bands of the same frame, as offsets from each full page rect.
+    pub page_bands: Vec<(f32, f32)>,
     /// While the vertical scrollbar is dragged: the page at the top of the window (0-based),
     /// which a tip beside the pointer names (#2551).
     pub scrollbar_page: Option<usize>,
@@ -446,6 +455,14 @@ impl CanvasState {
         crate::objects::dragged_off_page(self.obj_drag.as_ref())
     }
 
+    /// The pages the Navigation pane has a thumbnail of.
+    #[cfg(test)]
+    pub(crate) fn thumbnail_pages(&self) -> Vec<usize> {
+        let mut pages: Vec<usize> = self.thumbnails.keys().copied().collect();
+        pages.sort_unstable();
+        pages
+    }
+
     /// How many pages have a cached rendering.
     #[cfg(test)]
     pub(crate) fn texture_count(&self) -> usize {
@@ -459,6 +476,8 @@ impl Default for CanvasState {
     fn default() -> Self {
         CanvasState {
             textures: HashMap::new(),
+            thumbnails: HashMap::new(),
+            thumbnails_shown: false,
             tiles: HashMap::new(),
             page_keys: PageKeys::default(),
             markup_facts: std::cell::Cell::new(None),
@@ -489,6 +508,7 @@ impl Default for CanvasState {
             last_shading: "FFF2CC".into(),
             open_url: None,
             page_rects: Vec::new(),
+            page_bands: Vec::new(),
             scrollbar_page: None,
             viewed_page: None,
             caret_in_view: true,
@@ -697,7 +717,7 @@ fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> C
     let mut zoom_anchor = None;
     if (zoom_delta - 1.0).abs() > 1e-3 && ui.rect_contains_pointer(area) {
         if !read_mode && let Some(p) = ui.input(|i| i.pointer.latest_pos()) {
-            zoom_anchor = page_at(&app.canvas.page_rects, layout, app.canvas.scale, p).map(|at| (p, at));
+            zoom_anchor = page_at(&app.canvas.page_rects, &app.canvas.page_bands, layout, app.canvas.scale, p).map(|at| (p, at));
         }
         let pct =
             (app.canvas.scale / PX_PER_PT * zoom_delta * 100.0).clamp(if read_mode { 75.0 } else { 10.0 }, if read_mode { 150.0 } else { 500.0 });
@@ -1557,7 +1577,7 @@ fn handle_secondary_selection(app: &mut WordApp, resp: &egui::Response, rects: &
     if secondary_clicked
         && let Some(range) = app.session.cell_range()
         && let Some(p) = resp.interact_pointer_pos()
-        && let Some((page, x, y)) = page_at(rects, layout, geo.scale, p)
+        && let Some((page, x, y)) = page_at(rects, &geo.bands, layout, geo.scale, p)
     {
         let at = wordcraft_geom::Point::new(x, y);
         let on_cells =
@@ -1571,7 +1591,7 @@ fn handle_secondary_selection(app: &mut WordApp, resp: &egui::Response, rects: &
     // Right-click in an equation puts the caret there and opens the equation menu.
     if secondary_clicked
         && let Some(p) = resp.interact_pointer_pos()
-        && let Some((page, x, y)) = page_at(rects, layout, geo.scale, p)
+        && let Some((page, x, y)) = page_at(rects, &geo.bands, layout, geo.scale, p)
     {
         match layout.equation_hit(page, x, y, app.session.sel.focus.story) {
             Some((at, inner)) => {
@@ -1588,7 +1608,7 @@ fn handle_secondary_selection(app: &mut WordApp, resp: &egui::Response, rects: &
     if secondary_clicked
         && app.session.math.is_none()
         && let Some(p) = resp.interact_pointer_pos()
-        && let Some((page, x, y)) = page_at(rects, layout, geo.scale, p)
+        && let Some((page, x, y)) = page_at(rects, &geo.bands, layout, geo.scale, p)
     {
         if crate::objects::select_at(app, layout, rects, geo.scale, p) {
             app.canvas.context_issue = None;
@@ -1717,7 +1737,9 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         // plain arrow stands in (#856).
         let in_bar = app.session.sel.focus.story == StoryRef::Body
             && (app.canvas.unit_drag.as_ref().is_some_and(|d| d.unit == "line")
-                || latest.and_then(|p| page_at(&rects, layout, geo.scale, p)).is_some_and(|(pg, x, y)| layout.selection_bar_at(pg, x, y).is_some()));
+                || latest
+                    .and_then(|p| page_at(&rects, &geo.bands, layout, geo.scale, p))
+                    .is_some_and(|(pg, x, y)| layout.selection_bar_at(pg, x, y).is_some()));
         // An armed Format Painter shows over the text, as Word's brush does; egui has no brush,
         // so the copy pointer stands in (#3453). The selection bar keeps its arrow.
         // The workspace around and between the pages keeps the arrow, as Word's does (#4114); a
@@ -1737,6 +1759,7 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         let over_object = over_object.map(|c| if app.session.shape_painter.is_some() { egui::CursorIcon::Copy } else { c });
         ui.ctx().set_cursor_icon(over_object.unwrap_or(fallback));
     }
+    paint_fold_arrows(app, ui, layout, &rects, geo.scale, out.inner_rect);
     crate::table_resize::cursor(app, ui, &resp, layout, &rects, geo.scale);
     crate::table_mouse::cursor(app, ui, &resp, layout, &rects, geo.scale);
     crate::table_pen::cursor(app, ui, &resp);
@@ -1907,6 +1930,10 @@ fn drawn_caret(app: &WordApp, layout: &DocLayout) -> Option<wordcraft_layout::hi
 
 /// Render the document canvas, pages, scroll bars, rulers, and interactive controls for the current frame.
 pub fn show(app: &mut WordApp, ui: &mut Ui) {
+    // The panes drew before the canvas: no Pages tab this frame, no thumbnails kept.
+    if !std::mem::take(&mut app.canvas.thumbnails_shown) {
+        app.canvas.thumbnails.clear();
+    }
     let t = Tokens::get(ui.ctx());
     let full = ui.available_rect_before_wrap();
     let layout = prepare_layout(app, ui, full);
@@ -1978,6 +2005,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         let near = clip.expand2(vec2(clip.width(), clip.height() * TEXTURE_KEEP_SCREENS));
         retain_textures(app, &geo, n, near.translate(-content_origin.to_vec2()), visible_tile_keys);
         app.canvas.page_rects = rects.clone();
+        app.canvas.page_bands.clone_from(&geo.bands);
         let view_rect = ui.clip_rect();
         if floating_comments(app) && !passive {
             // Its own layer, so presses on the card never reach the canvas under it.

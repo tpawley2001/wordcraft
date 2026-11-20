@@ -1179,3 +1179,75 @@ fn reject_a_deletion_of_another_authors_paragraph_mark_keeps_the_insertion() {
     assert_eq!(p.text, "One");
     assert!(p.mark.ins.is_some() && p.mark.del.is_none(), "the mark is Alice's insertion again");
 }
+
+#[test]
+fn deleting_first_line_of_commented_paragraph_keeps_comment_on_remainder() {
+    // #3504: Deleting the first line of a commented paragraph should keep the comment on the remaining text.
+    let mut s = Session::new(Document::new());
+    s.run("document.setText", &json!({"text": "First line of text. Second line of text."})).unwrap();
+    s.run("select.all", &json!({})).unwrap();
+    let id = s.run("review.newComment", &json!({"text": "A comment on paragraph"})).unwrap()["id"].as_u64().unwrap() as u32;
+
+    // Select the first sentence/line (which covers CommentStart) and delete it.
+    s.run("select.text", &json!({"text": "First line of text. "})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+
+    // The comment is not orphaned or deleted; it remains anchored on the remaining text.
+    assert_eq!(s.doc.comments.len(), 1);
+    let list = super::comment_list(&s);
+    assert_eq!(list.len(), 1);
+    assert!(list[0].1.is_some(), "comment is still anchored to the remaining text");
+    assert_eq!(list[0].1.as_ref().unwrap().off, 0);
+    let in_body = anchors(&s);
+    assert_eq!(in_body, vec![(wordcraft_doc::StoryRef::Body, id), (wordcraft_doc::StoryRef::Body, id)]);
+}
+
+/// Where the comment markers sit in the body's first paragraph, in order.
+fn comment_marker_offsets(doc: &Document) -> Vec<(usize, bool)> {
+    use wordcraft_doc::para::InlineObject;
+    let p = doc.para(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
+    p.objects_with_offsets()
+        .filter_map(|(o, obj)| match obj {
+            InlineObject::CommentStart { .. } => Some((o, true)),
+            InlineObject::CommentEnd { .. } => Some((o, false)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn commented_paragraph() -> Session {
+    let mut s = Session::new(Document::new());
+    s.run("document.setText", &json!({"text": "First line of text. Second line of text."})).unwrap();
+    s.run("select.all", &json!({})).unwrap();
+    s.run("review.newComment", &json!({"text": "A comment on paragraph"})).unwrap();
+    s
+}
+
+/// #3504: undoing the deletion puts the comment back over the whole passage.
+#[test]
+fn undoing_a_deleted_comment_start_restores_the_comment_range() {
+    let mut s = commented_paragraph();
+    let before = comment_marker_offsets(&s.doc);
+    s.run("select.text", &json!({"text": "First line of text. "})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+    assert_ne!(comment_marker_offsets(&s.doc), before, "the deletion shrank the comment");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(comment_marker_offsets(&s.doc), before);
+    assert_eq!(s.doc.plain_text(wordcraft_doc::StoryRef::Body), "First line of text. Second line of text.");
+}
+
+/// #3504: the shrunk comment survives a DOCX save and reopen, still over the text left.
+#[test]
+fn shrunk_comment_survives_docx_round_trip() {
+    let mut s = commented_paragraph();
+    s.run("select.text", &json!({"text": "First line of text. "})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+    let bytes = wordcraft_docx::write(&s.doc).unwrap();
+    let back = wordcraft_docx::read(&bytes).unwrap();
+    assert_eq!(back.comments.len(), 1);
+    let marks = comment_marker_offsets(&back);
+    assert_eq!(marks.iter().map(|m| m.1).collect::<Vec<_>>(), vec![true, false], "{marks:?}");
+    let s = Session::new(back);
+    let list = super::comment_list(&s);
+    assert!(list.first().is_some_and(|(_, at)| at.is_some()), "the reopened comment is anchored");
+}

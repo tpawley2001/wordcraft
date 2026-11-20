@@ -68,6 +68,8 @@ pub(crate) struct Ctx<'a> {
     /// Cache-key hashes of the table-style text formatting cells were laid out with
     /// ([`Ctx::table_key`]).
     pub(crate) table_keys: Vec<(para::CellText, u64)>,
+    /// Body blocks collapsed headings hide ([`outline::folded`]; empty when none are hidden).
+    pub(crate) folded: Vec<bool>,
     /// While a header or footer with tables is laid out: its page, for floats in its cells placed
     /// on the page (see [`with_pin`]).
     pub(crate) pin: Option<Pin>,
@@ -79,7 +81,8 @@ pub(crate) struct Ctx<'a> {
     /// worked out once per matching layout context ([`textbox::fitted_height`]).
     pub(crate) fitted: HashMap<(u32, u32, (u32, u32, u32, u32, u64, wordcraft_doc::section::NumFormat, String)), Option<f32>>,
     /// Each body float's latest placement: on which page and with what wrap area, when it is
-    /// above its anchor paragraph with text before it ([`EarlyFloats`]).
+    /// above its anchor with text before it ([`EarlyFloats`]); tables use `usize::MAX` as the
+    /// object index, since their block cannot also be a paragraph holding drawing objects.
     pub(crate) floats_above: HashMap<(usize, usize), Option<(usize, WrapArea)>>,
     /// The document's sections with their headers and footers linked ([`HfLinks`]).
     pub(crate) hf: Arc<HfLinks<'a>>,
@@ -263,6 +266,7 @@ impl Ctx<'_> {
             .filter(|n| n.num != 0)
             .is_some_and(|n| self.doc.numbering.shows_label(n.num, n.level))
     }
+
     /// The numbering instance (`w:num`) of `p` when it shows a list label.
     pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
         p.props
@@ -281,6 +285,20 @@ impl Ctx<'_> {
             (Some(a), Some(b)) => a == b || self.doc.settings.compat_mode >= 13,
             _ => false,
         }
+    }
+
+    /// Whether body block `block` is hidden by a collapsed heading.
+    pub(crate) fn is_folded(&self, block: usize) -> bool {
+        self.folded.get(block).copied().unwrap_or(false)
+    }
+
+    /// The body block shown after `block` (skipping what collapsed headings hide), if any.
+    pub(crate) fn next_shown(&self, block: usize) -> Option<usize> {
+        let next = block.checked_add(1)?;
+        if self.folded.is_empty() {
+            return Some(next);
+        }
+        (next..self.doc.body.len()).find(|b| !self.is_folded(*b))
     }
 
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {
@@ -593,6 +611,7 @@ mod tests {
             header_repeats: 0,
             keep_chain: None,
             footnote_seq: None,
+            folded: Vec::new(),
         };
 
         ctx.fitted_boxes(&p);

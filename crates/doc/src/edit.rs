@@ -925,11 +925,11 @@ impl Document {
                 None => return Err(DocError::BadPath(p.path.to_string())),
             }
         }
-        // Content control markers whose partner is outside the range stay (the control is
-        // emptied, not broken).
-        let mut kept = self.kept_control_markers(&a, &b);
+        // Range markers (controls, comments, bookmarks) whose partner is outside the range stay
+        // (the range is emptied or shrunk, not broken).
+        let mut kept = self.kept_markers(&a, &b);
         // The walk below groups `kept` by paragraph (`chunk_by`) and looks offsets up
-        // (`binary_search`), so it must be sorted; `kept_control_markers` returns it so, and this
+        // (`binary_search`), so it must be sorted; `kept_markers` returns it so, and this
         // keeps a change there from quietly losing markers.
         if !kept.is_sorted() {
             kept.sort();

@@ -1,10 +1,34 @@
-use super::{Ui, WordApp, json};
+use super::folds::folds_headings;
+use super::{StoryRef, Ui, WordApp, json};
 
 /// The spelling suggestions and synonyms the context menu offers for the selection or the word
 /// at the caret.
 pub(super) fn context_suggestions(app: &mut WordApp) {
     app.canvas.context_issue = app.session.run("review.suggestions", &json!({})).ok().filter(|v| !v.is_null());
     app.canvas.context_synonyms = app.session.run("review.thesaurus", &json!({})).ok().and_then(|v| v.get("synonyms").cloned());
+}
+
+/// Whether the caret is in a body heading (a top-level paragraph with an outline level) in a view
+/// that folds headings (not Outline view, which has its own expand and collapse).
+fn caret_in_heading(app: &WordApp) -> bool {
+    let s = &app.session;
+    let at = &s.sel.focus;
+    folds_headings(app)
+        && at.story == StoryRef::Body
+        && at.path.0.len() == 1
+        && s.doc.para_at(at).is_some_and(|p| s.doc.styles.resolve_para(&p.props).outline_level.filter(|l| *l < 9).is_some())
+}
+
+/// On a heading: fold it, or every heading (#1745; Word for Windows has this submenu).
+fn heading_fold_menu(app: &mut WordApp, ui: &mut Ui) {
+    if caret_in_heading(app) {
+        ui.menu_button(tl!("Expand or Collapse Heading"), |ui| {
+            menu_item(ui, app, "Expand Heading", "outline.expandHeading", json!({}));
+            menu_item(ui, app, "Collapse Heading", "outline.collapseHeading", json!({}));
+            menu_item(ui, app, "Expand All Headings", "outline.expandAllHeadings", json!({}));
+            menu_item(ui, app, "Collapse All Headings", "outline.collapseAllHeadings", json!({}));
+        });
+    }
 }
 
 /// Right-click inside an equation: its structures' actions, display and conversion.
@@ -131,12 +155,14 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     if wordcraft_engine::cmd::lists::caret_list(&app.session).is_some() {
         item(ui, app, "Adjust List Indents…", "list.adjustIndents", json!({}));
     }
+    heading_fold_menu(app, ui);
     // A numbered paragraph offers its list's numbering, as Word's menu does (#5361).
     if in_numbered_list(&app.session) {
         item(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
         item(ui, app, "Continue Numbering", "para.continueNumbering", json!({}));
     }
-    item(ui, app, "Link…", "ui.dialog", json!({"name": "link"}));
+    let on_link = wordcraft_engine::cmd::insert::link_at_selection(&app.session).is_some();
+    item(ui, app, if on_link { "Edit Hyperlink…" } else { "Link…" }, "ui.dialog", json!({"name": "link"}));
     if wordcraft_engine::cmd::insert::has_link(&app.session) {
         item(ui, app, "Remove Hyperlink", "insert.removeLink", json!({}));
     }
