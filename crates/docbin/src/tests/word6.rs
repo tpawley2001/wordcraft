@@ -491,3 +491,16 @@ fn word6_roman_family_class_fills_roman_fonts() {
     let doc = read(&f).expect("opens");
     assert_eq!(doc.settings.roman_fonts, ["Zzyzx Roman", "CG Times"]);
 }
+
+#[test]
+fn word6_modern_family_class_fills_modern_fonts() {
+    // FFID 0x31 modern; the second one is in Shift-JIS (chs 128), which Word leaves out.
+    let f = W6 {
+        fonts: vec![("Zzyzx Mono", 0), ("Zzyzx Gothic", 128), ("Zzyzx Roman", 0)],
+        ffids: vec![0x31, 0x31, 0x10],
+        ..plain("Ahoy\r")
+    }
+    .build();
+    let doc = read(&f).expect("opens");
+    assert_eq!(doc.settings.modern_fonts, ["Zzyzx Mono"]);
+}

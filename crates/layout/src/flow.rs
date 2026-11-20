@@ -203,8 +203,9 @@ fn with_page_map<T>(ctx: &mut Ctx, map: &mut Vec<(usize, u32)>, f: impl FnOnce(&
 /// drawn by its first and last paragraph.
 #[derive(Clone, Copy)]
 struct Rooms {
-    /// Joined to the paragraph above.
+    /// Joined to the paragraph above, and to the one below.
     above: bool,
+    below: bool,
     top: f32,
     bottom: f32,
 }
@@ -214,7 +215,7 @@ impl Rooms {
         let above = joined(ctx.doc, &ctx.doc.body, block, block.checked_sub(1), None);
         let below = joined(ctx.doc, &ctx.doc.body, block, Some(block + 1), None);
         let own = Edges::own(pl, 0, pl.lines.len());
-        Rooms { above, top: if above { 0.0 } else { own.top }, bottom: if below { 0.0 } else { own.bottom } }
+        Rooms { above, below, top: if above { 0.0 } else { own.top }, bottom: if below { 0.0 } else { own.bottom } }
     }
 }
 
@@ -609,7 +610,7 @@ impl<'a> Flow<'a> {
             let line_notes = notes_on_line(ctx, pb, l, notes, &fit.notes);
             let limit = notes_limit(pb, &fit.notes, &line_notes);
             let free = pb.notes.is_empty() && fit.notes.is_empty() && line_notes.is_empty();
-            let bottom = pb.y + lead + (l.top + fit_height(pb, l, &pl.rp, free) - first_top);
+            let bottom = pb.y + lead + (l.top + fit_height(pb, l, pl, free) - first_top);
             // On a page with footnotes the paragraph's last line keeps its space after clear of
             // the separator (Word): if the space doesn't fit, the line goes to the next page (and,
             // with widow control, one more with it). Without notes the space after may run past
@@ -665,7 +666,7 @@ impl<'a> Flow<'a> {
             return;
         }
         let Some(last) = pl.lines.get(fit.l1).filter(|l| !l.beside) else { return };
-        let bottom = pb.y + lead + (last.top + fit_height(pb, last, &pl.rp, false) - first_top);
+        let bottom = pb.y + lead + (last.top + fit_height(pb, last, pl, false) - first_top);
         let kept = fit.notes.get(..mine).unwrap_or(&[]);
         let before: f32 = pb.notes.iter().chain(kept).map(|n| n.h).sum();
         // The page's first note always leaves something on it (`flush_notes`).
@@ -856,7 +857,12 @@ impl<'a> Flow<'a> {
             }
         }
         let mut items = Vec::new();
-        let mut edges = Edges { top: if l0 == 0 { rooms.top } else { 0.0 }, bottom: if l1 >= n { rooms.bottom } else { 0.0 }, up: 0.0 };
+        let mut edges = Edges {
+            top: if l0 == 0 { rooms.top } else { 0.0 },
+            bottom: if l1 >= n { rooms.bottom } else { 0.0 },
+            up: 0.0,
+            joined: [l0 == 0 && rooms.above, l1 >= n && rooms.below],
+        };
         if l0 == 0
             && rooms.above
             && let Some((page, col, end)) = pb.para_end
@@ -1118,16 +1124,38 @@ fn notes_limit(pb: &PageBuilder, new_notes: &[NoteBox], line_notes: &[NoteBox]) 
 /// its leading past it; the top border of the footer's first paragraph belongs to the footer).
 /// Footnotes (`free` is false) and any other bottom (balanced columns, notes carried over, the
 /// minimum body height, an ODF gap above the footer) keep the whole line clear.
-fn fit_height(pb: &PageBuilder, l: &para::Line, rp: &wordcraft_doc::resolve::ResolvedPara, free: bool) -> f32 {
+/// A line whose tallest item is an inline picture only needs the picture to fit: the text's
+/// descent and the leading below it may run past the bottom (Word for Windows: a 472 pt picture
+/// in 1.5-spaced 12 pt text stayed on the page with 1.7 pt to spare, less than the descent).
+fn fit_height(pb: &PageBuilder, l: &para::Line, pl: &para::ParaLayout, free: bool) -> f32 {
     let at_margin = pb.bottom >= pb.sect.page_h - pb.sect.margin_bottom - 0.01;
     let at_body_bottom = at_margin || pb.at_footer_top();
-    match rp.line_spacing {
+    match pl.rp.line_spacing {
         // `baseline` is from the paragraph's top; the text ends a descent below it.
         wordcraft_doc::props::LineSpacing::Multiple(m) if m > 1.0 && at_body_bottom && free => {
-            (l.baseline - l.top + l.text_desc).clamp(0.0, l.height)
+            let below = picture_below(l, pl).unwrap_or(l.text_desc);
+            (l.baseline - l.top + below).clamp(0.0, l.height)
         }
         _ => l.height,
     }
+}
+
+/// How far the line's pictures reach below its baseline, when an inline picture is its tallest
+/// item (it reaches the line's top); `None` otherwise. Equations, check boxes and note
+/// separators are not pictures.
+fn picture_below(l: &para::Line, pl: &para::ParaLayout) -> Option<f32> {
+    let up = l.baseline - l.top;
+    let mut reach: Option<f32> = None;
+    for c in pl.clusters.get(l.c0..l.c1).into_iter().flatten() {
+        let para::ClKind::Object(o) = c.kind else { continue };
+        if c.obj_h <= 0.0 || pl.maths.iter().any(|(k, _)| *k == o) || pl.check_boxes.contains(&o) || pl.note_seps.contains(&o) {
+            continue;
+        }
+        if c.obj_h + 0.01 >= up {
+            reach = Some(reach.unwrap_or(0.0).max(c.obj_d.max(0.0)));
+        }
+    }
+    reach
 }
 
 /// Notes too long for the rest of the page continue on the next one: the line still fits if the
@@ -1291,7 +1319,7 @@ fn same_lines(a: &ParaLayout, b: &ParaLayout, k: usize) -> bool {
 
 /// Whether `range` of `p`'s text holds nothing but zero-width markers (bookmarks, field and
 /// control boundaries…), or nothing at all: a line of them takes no room after a page break.
-fn only_markers(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
+pub(crate) fn only_markers(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
     let Some(text) = p.text.get(range.clone()) else { return false };
     text.char_indices().all(|(i, c)| c == wordcraft_doc::para::OBJ && p.object_at(range.start + i).is_some_and(InlineObject::is_marker))
 }

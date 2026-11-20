@@ -1,6 +1,6 @@
 //! Field results computed at layout time (page numbers) and note numbering.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use wordcraft_doc::section::NumFormat;
@@ -34,6 +34,17 @@ pub struct FieldCtx {
     pub bookmark_pages: Arc<BookmarkPages>,
     /// A key for caches standing for `bookmark_pages` (0 when it's empty).
     pub bookmarks_key: u64,
+    /// Output ([`crate::LayoutOptions::output_page_refs`]) with `bookmark_pages` found for the
+    /// whole document: a `PAGEREF` to a bookmark that is neither there nor in `bookmarks` shows
+    /// `bookmark_error` instead of its result. Off while the pages aren't known yet (the first
+    /// pass shows the stored results, the closest guess).
+    pub output: bool,
+    /// The names of all the document's bookmarks, for output (see `output`): one in a story that
+    /// `bookmark_pages` doesn't place (a header, a comment) keeps the field's result.
+    pub bookmarks: Arc<HashSet<String>>,
+    /// What output shows for a `PAGEREF` to a missing bookmark ([`BOOKMARK_NOT_DEFINED`] when
+    /// empty).
+    pub bookmark_error: Arc<str>,
     /// Where a paragraph runs onto later pages: from text offset `.0` on, its fields are on page
     /// `.1` (ascending offsets). Empty except during the layout of a body paragraph split across
     /// pages, for its later pages (#1352); nothing else laid out meanwhile sees it.
@@ -413,6 +424,15 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
                 let chapter = pageref_target(instr).and_then(|target| ctx.bookmark_chapters.get(target)).map(String::as_str).unwrap_or("");
                 (page_label(instr, fmt.unwrap_or(page_format), n, chapter), true)
             }
+            // Printed or exported, a reference to a bookmark the document lacks shows Word's
+            // error (measured in Word for Windows).
+            None if ctx.output
+                && !has_switch(instr, 'p')
+                && pageref_target(instr).is_some_and(|t| !ctx.bookmark_pages.contains_key(t) && !ctx.bookmarks.contains(t)) =>
+            {
+                let text = if ctx.bookmark_error.is_empty() { BOOKMARK_NOT_DEFINED } else { &ctx.bookmark_error };
+                (text.to_string(), true)
+            }
             None => (result.to_string(), false),
         },
         "TITLE" if result.is_empty() => (apply_case_switch(instr, text_argument(instr).unwrap_or_else(|| ctx.title.to_string())), false),
@@ -637,6 +657,10 @@ fn windows_1252(code: u32) -> Option<char> {
     let i = usize::try_from(code.checked_sub(0x80)?).ok()?;
     HIGH.get(i).copied().filter(|u| *u != 0).and_then(char::from_u32)
 }
+
+/// What Word prints for a `PAGEREF` to a bookmark the document doesn't have, in English (Word
+/// prints it in its interface language: see [`crate::LayoutOptions::bookmark_error`]).
+pub const BOOKMARK_NOT_DEFINED: &str = "Error! Bookmark not defined.";
 
 /// Extract the bookmark target from a `PAGEREF` instruction.
 fn pageref_target(instr: &str) -> Option<&str> {

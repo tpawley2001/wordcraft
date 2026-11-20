@@ -81,6 +81,8 @@ pub fn render_png(doc: &Document, page: usize, scale: f32, opts: &crate::io::Exp
         comment_balloons: opts.markup && opts.comments,
         numeral: opts.numeral,
         font_substitutes: opts.font_substitutes.clone(),
+        output_page_refs: true,
+        bookmark_error: crate::locale::bookmark_error(),
         ..Default::default()
     };
     let l = wordcraft_layout::layout(doc, &mut wordcraft_layout::LayoutCache::new(), &lo);

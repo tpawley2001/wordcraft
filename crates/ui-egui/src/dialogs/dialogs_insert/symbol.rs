@@ -209,15 +209,23 @@ pub fn char_from_code(code: &str, from: SymbolFrom) -> Option<char> {
 }
 
 /// The Shortcut key line: `bound` (a command's shortcut) wins; else the mode's typing method
-/// (`2665, Alt+X` or `Alt+0189`); "" if none.
-pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>) -> String {
+/// (`2665, ` and `toggle_key`, the Toggle Unicode key, or `Alt+0189`); "" if none.
+pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>, toggle_key: Option<&str>) -> String {
     if let Some(k) = bound.filter(|k| !k.is_empty()) {
         return k.to_string();
     }
     match from {
-        SymbolFrom::UnicodeHex => code_text(c, from).map(|code| format!("{code}, Alt+X")).unwrap_or_default(),
+        SymbolFrom::UnicodeHex => match (code_text(c, from), toggle_key.filter(|k| !k.is_empty())) {
+            (Some(code), Some(key)) => format!("{code}, {key}"),
+            _ => String::new(),
+        },
         SymbolFrom::AsciiDecimal | SymbolFrom::AsciiHex => cp1252_byte(c).map(|b| format!("Alt+0{b:03}")).unwrap_or_default(),
     }
+}
+
+/// The from: mode that shows `c`: `from` when `c` has a code there, else Unicode (hex).
+pub fn from_showing(c: char, from: SymbolFrom) -> SymbolFrom {
+    if code_text(c, from).is_some() { from } else { SymbolFrom::UnicodeHex }
 }
 
 /// The characters the grid shows in mode `from`, from the font's sorted `chars`: all of them in
@@ -279,6 +287,10 @@ pub struct SymbolForm {
     /// Scroll the grid to this row on the next frame.
     #[serde(skip)]
     scroll_to: Option<usize>,
+    /// Picking a bullet for Define New Bullet (#2786): OK hands the character and its font back
+    /// to that dialog instead of inserting it, and Cancel goes back to it unchanged.
+    #[serde(skip)]
+    pub bullet: Option<Box<crate::dialogs_bullet::DefineBulletForm>>,
 }
 
 /// Grid geometry.
@@ -311,9 +323,33 @@ impl SymbolForm {
             grid: Vec::new(),
             chars_of: None,
             scroll_to: None,
+            bullet: None,
         };
         f.sync_code();
         f
+    }
+
+    /// The Symbol dialog picking `form`'s bullet: it opens on the bullet's font and character.
+    pub fn for_bullet(app: &WordApp, form: crate::dialogs_bullet::DefineBulletForm) -> SymbolForm {
+        let mut f = SymbolForm::new(app, 0);
+        f.font = form.font.clone();
+        f.selected = form.ch.chars().next();
+        f.load();
+        f.sync_code();
+        f.scroll_to = f.selected.and_then(|c| f.row_of(c));
+        f.bullet = Some(Box::new(form));
+        f
+    }
+
+    /// Back to Define New Bullet, with `picked` (a character and its font) when one was chosen.
+    fn back_to_bullet(&mut self, app: &mut WordApp, picked: Option<(String, String)>) -> bool {
+        let Some(mut form) = self.bullet.take() else { return false };
+        if let Some((ch, font)) = picked {
+            form.ch = ch;
+            form.font = font;
+        }
+        app.dialog = Some(crate::dialogs::Dialog::Insert(Box::new(super::InsertDialog::DefineBullet(*form))));
+        true
     }
 
     /// The font the grid shows: the chosen one, or the text's.
@@ -343,6 +379,23 @@ impl SymbolForm {
         }
         self.sync_code();
         self.scroll_to = self.selected.and_then(|c| self.row_of(c));
+    }
+
+    /// Pick a recently used symbol `c`, inserted in `font` ("" = the text's): show its font, and
+    /// switch to Unicode (hex) first when the from: mode has no code for it, so it stays selected.
+    pub fn pick_recent(&mut self, font: &str, c: char) {
+        let from = from_showing(c, self.from);
+        let regrid = from != self.from;
+        self.from = from;
+        self.font = font.to_string();
+        self.selected = Some(c);
+        let before = self.chars_of.clone();
+        self.load();
+        if regrid && before == self.chars_of {
+            self.regrid();
+        }
+        self.sync_code();
+        self.scroll_to = self.row_of(c);
     }
 
     /// Change the from: mode.
@@ -441,11 +494,16 @@ fn symbol_cell(app: &mut WordApp, ui: &mut Ui, font: &str, c: char, selected: bo
 pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> bool {
     let t = Tokens::get(ui.ctx());
     ui.set_width(GRID_COLS as f32 * CELL + 24.0);
-    let names = [tl!("Symbols").to_string(), tl!("Special Characters").to_string()];
-    if let Some(k) = crate::widgets::dialog_tabs(ui, &names, f.tab as usize) {
-        f.tab = k as u8;
+    if f.bullet.is_some() {
+        // A bullet is one character in a font: the Special Characters tab has nothing for it.
+        f.tab = 0;
+    } else {
+        let names = [tl!("Symbols").to_string(), tl!("Special Characters").to_string()];
+        if let Some(k) = crate::widgets::dialog_tabs(ui, &names, f.tab as usize) {
+            f.tab = k as u8;
+        }
+        ui.add_space(6.0);
     }
-    ui.add_space(6.0);
     let mut insert: Option<(Value, String, String)> = None;
     if f.tab == 1 {
         if special_ui(app, ui, f, &mut insert, &t) {
@@ -501,8 +559,10 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
         let rows = f.grid.len().div_ceil(GRID_COLS);
         let mut area = egui::ScrollArea::vertical().id_salt("symbol_grid").max_height(CELL * GRID_ROWS as f32).auto_shrink([false, false]);
         if let Some(row) = f.scroll_to.take() {
-            // Keep the row in view: it lands on the grid's second row when there is room.
-            area = area.vertical_scroll_offset(row.saturating_sub(1) as f32 * CELL);
+            // Keep the row in view: it lands on the grid's second row when there is room. Rows
+            // are `CELL` plus the item spacing apart (`show_rows` adds it between rows).
+            let pitch = CELL + ui.spacing().item_spacing.y;
+            area = area.vertical_scroll_offset(row.saturating_sub(1) as f32 * pitch);
         }
         let font = f.shown_font().to_string();
         let chars = f.grid.clone();
@@ -542,11 +602,7 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
                 let rfont = if r.font.is_empty() { f.text_font.clone() } else { r.font.clone() };
                 let resp = symbol_cell(app, ui, &rfont, c, false, &t);
                 if resp.clicked() || resp.double_clicked() {
-                    f.font = r.font.clone();
-                    f.selected = Some(c);
-                    f.load();
-                    f.sync_code();
-                    f.scroll_to = f.row_of(c);
+                    f.pick_recent(&r.font, c);
                 }
                 if resp.double_clicked() {
                     double = true;
@@ -583,7 +639,8 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
             .selected
             .map(|c| {
                 let bound = special_command(c).map(|id| crate::widgets::shortcut_text(app, id)).filter(|k| !k.is_empty());
-                symbol_shortcut(c, f.from, bound.as_deref())
+                let toggle = Some(crate::widgets::shortcut_text(app, "text.toggleUnicode")).filter(|k| !k.is_empty());
+                symbol_shortcut(c, f.from, bound.as_deref(), toggle.as_deref())
             })
             .unwrap_or_default();
         ui.horizontal(|ui| {
@@ -599,14 +656,22 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
         if double && let Some(p) = f.params() {
             insert = Some((p, f.selected.map(String::from).unwrap_or_default(), f.font.clone()));
         }
-        // The Insert button.
-        let (ok, close) = buttons(ui, "Insert", "Close", f.selected.is_some());
+        // The Insert button (OK while picking a bullet).
+        let (ok_label, close_label) = if f.bullet.is_some() { ("OK", "Cancel") } else { ("Insert", "Close") };
+        let (ok, close) = buttons(ui, ok_label, close_label, f.selected.is_some());
         if ok && let Some(p) = f.params() {
             insert = Some((p, f.selected.map(String::from).unwrap_or_default(), f.font.clone()));
         }
         if close {
+            f.back_to_bullet(app, None);
             return true;
         }
+    }
+    if f.bullet.is_some()
+        && let Some((_, ch, font)) = insert
+    {
+        remember_symbol(app, &ch, &font);
+        return f.back_to_bullet(app, Some((ch, font)));
     }
     if let Some((params, ch, font)) = insert {
         // Special characters with their own command insert through it (non-breaking hyphen…).
