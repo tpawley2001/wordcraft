@@ -386,6 +386,7 @@ Manage Styles automation (#4835) can inspect each listed style's own `CharProps`
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | Select Text with Similar Formatting selects only the first matching run and returns every match as `ranges` (#4834); Word's multi-part selection of all matches is still a gap. |
 | 2026-11-16 | trivial | P0737: style shortcut keys (#3910) are honoured by F6 and Ctrl+Shift+0 instead of their pane-cycling and interface-size fallbacks; removing a style's key gives a built-in key back to its command; styles are matched by name or id. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0670: macOS Cmd+M minimizes the window, including from fields and dialogs; Control+Shift+M increases indent. Cmd+W closes the window, asking about unsaved changes before quitting from the last window (#2509, from storytold/wordcraft#4511). |
 | 2026-11-16 | trivial | P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged. |
