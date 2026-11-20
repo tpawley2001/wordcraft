@@ -1560,7 +1560,10 @@ fn removing_many_exception_ids_avoids_repeated_membership_scans() {
     let (small, big) = (doc(1_000), doc(8_000));
     let cost = |d: &Document| {
         let mut s = Session::new(d.clone());
-        let elapsed = exception_cost(|| remove_exceptions(&mut s, true).unwrap());
+        // Remove All also clears orphan ends here (#5150); removing the selected exceptions over the
+        // whole document leaves them, so each one still checks its ID against the selected set.
+        s.run("select.all", &json!({})).unwrap();
+        let elapsed = exception_cost(|| remove_exceptions(&mut s, false).unwrap());
         assert!(s.doc.perm_ranges().is_empty());
         assert!(s.doc.body.iter().all(|b| b.as_para().is_some_and(
             |p| p.text == format!("é keep 漢{}", OBJ.to_string().repeat(8)) && p.objects == vec![InlineObject::PermEnd { id: u32::MAX }; 8]
