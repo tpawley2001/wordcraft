@@ -494,6 +494,9 @@ impl<'a> Shaped<'a> {
             }
             self.fields.push((slot.start, grey));
             self.b.shape_atomic(&field_code_text(instr), slot.start, slot.end, &Arc::new(shaded));
+        } else if *locked && crate::fields::field_name(instr) == "PAGEREF" {
+            // A locked page reference keeps its result, as Word prints and exports it.
+            self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
             self.field_result(cx, (instr, result, *locked), slot, rc);

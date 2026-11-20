@@ -25,6 +25,8 @@ pub use captions::{AUTO_EQUATION, AUTO_OBJECTS, AUTO_TABLE, all_labels as all_ca
 pub(crate) use captions::{add_auto_caption, below_caption};
 use captions::{auto_caption, caption_label};
 use fields::caption;
+#[cfg(test)]
+use fields::output_fields_with;
 pub use fields::{
     BOOKMARK_SELF_REFERENCE, CHAPTER_SEPARATORS, NO_BOOKMARK_NAME, OutputContext, REFERENCE_NOT_FOUND, output_fields, output_fields_in,
     refresh_date_fields, seq_format, update_fields, update_fields_after_insert, update_fields_in, update_seq,

@@ -2,10 +2,11 @@ use std::collections::VecDeque;
 
 use super::cache::{LayoutCache, Totals, env_hash, hash_of};
 use super::ctx::{Ctx, Pass, with_pct_base};
+use super::fields::{BOOKMARK_NOT_DEFINED, BookmarkPages};
 use super::floats::{EarlyFloats, WrapArea, early_covered, floating, left_out_objects, wrap_area};
 use super::flow::{OutlinePass, place_outline_para, place_para};
 use super::headers::{
-    HfLinks, bookmark_pages, first_page_number, headers_footers, headers_footers_refer_to_pages, marks_key, mirror_even_pages, section_side,
+    HfLinks, bookmark_names, bookmark_pages, first_page_number, headers_footers, headers_footers_refer_to_pages, marks_key, mirror_even_pages, section_side,
 };
 use super::notes::{MAX_NOTE_PAGES, NOTE_SEP, NoteSeps, default_sep_h, default_sep_size, note_info, place_endnotes};
 use super::page::{PageBuilder, Pin, body_top_for, foot_top_for, item_bottom};
@@ -62,12 +63,13 @@ fn reset_cache(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) {
     cache.used.clear();
 }
 
-/// The walk state at the start of a pass, with the note references the body shows.
+/// The walk state at the start of a pass, with the note references the body shows and the pages
+/// of the bookmarks its `PAGEREF`s show (`None` until output has found them).
 fn new_ctx<'a>(
     doc: &'a Document,
     cache: &'a mut LayoutCache,
     opts: &'a LayoutOptions,
-    (note_pages, totals): (&HashMap<u32, usize>, &Totals),
+    (note_pages, marks, totals): (&HashMap<u32, usize>, Option<&Arc<BookmarkPages>>, &Totals),
 ) -> Ctx<'a> {
     let notes = note_info(doc, opts.hides_deleted(StoryRef::Body), note_pages);
     let notes_hash = hash_of(&{
@@ -92,6 +94,11 @@ fn new_ctx<'a>(
             author: doc.core.creator.as_str().into(),
             filename: opts.filename.clone().unwrap_or_else(|| "".into()),
             filepath: opts.filepath.clone().unwrap_or_else(|| "".into()),
+            bookmark_pages: marks.cloned().unwrap_or_default(),
+            bookmarks_key: marks_key(marks.map(|m| &**m)),
+            output: opts.output_page_refs && marks.is_some(),
+            bookmarks: if opts.output_page_refs { Arc::new(bookmark_names(doc)) } else { Arc::default() },
+            bookmark_error: opts.bookmark_error.clone().unwrap_or_else(|| BOOKMARK_NOT_DEFINED.into()),
             ..Default::default()
         },
         notes_hash,
@@ -659,9 +666,11 @@ fn fill_headers_footers(
         let (marks, chapters) = bookmark_pages(ctx.doc, pages, sections);
         let mut sorted: Vec<_> = chapters.iter().collect();
         sorted.sort();
-        ctx.fields.bookmarks_key = marks_key(&marks) ^ super::cache::hash_of(&sorted);
+        ctx.fields.bookmarks_key = marks_key(Some(&marks)) ^ super::cache::hash_of(&sorted);
         ctx.fields.bookmark_chapters = Arc::new(chapters);
         ctx.fields.bookmark_pages = Arc::new(marks);
+        // The pages are known now: output shows a reference to a missing bookmark as Word does.
+        ctx.fields.output = ctx.opts.output_page_refs;
     }
     headers_footers(ctx, pages, sections, &found);
     if ctx.doc.settings.mirror_margins {
@@ -693,20 +702,21 @@ pub(crate) fn index_lines(pages: &[Page]) -> HashMap<(StoryRef, Path), Vec<(usiz
 }
 
 /// One layout pass, numbering footnotes restarted on each page by `note_pages` ([`note_info`]),
-/// with `totals` assumed for the page totals in the body. With `may_repeat`, a pass whose body
-/// shows totals that turn out different asks to be done again. Pages start with the wrap areas
-/// of the `early` floats; with `may_rewrap`, a pass that finds others asks to be done again.
+/// with `totals` assumed for the page totals in the body and `marks` for the pages its `PAGEREF`s
+/// show. With `may_repeat`, a pass whose body shows totals that turn out different asks to be
+/// done again. Pages start with the wrap areas of the `early` floats; with `may_rewrap`, a pass
+/// that finds others asks to be done again.
 pub(crate) fn layout_pass(
     doc: &Document,
     cache: &mut LayoutCache,
     opts: &LayoutOptions,
-    note_pages: &HashMap<u32, usize>,
+    (note_pages, marks): (&HashMap<u32, usize>, Option<&Arc<BookmarkPages>>),
     totals: &Totals,
     may_repeat: bool,
     (early, may_rewrap): (&EarlyFloats, bool),
 ) -> Pass {
     reset_cache(doc, cache, opts);
-    let mut ctx = new_ctx(doc, cache, opts, (note_pages, totals));
+    let mut ctx = new_ctx(doc, cache, opts, (note_pages, marks, totals));
     let hf = Arc::clone(&ctx.hf);
     let sections = &hf.sections;
     let mode = Mode::of(opts.view);
