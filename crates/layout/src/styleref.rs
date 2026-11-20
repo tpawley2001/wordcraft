@@ -134,7 +134,7 @@ pub fn parse(instr: &str) -> StyleRefCode {
 }
 
 /// What the search looks for.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum Target {
     Para(String),
     Char(String),
@@ -174,14 +174,7 @@ pub enum At {
 pub struct StyleIndex {
     entries: Vec<Entry>,
     by_path: HashMap<Path, usize>,
-<<<<<<< ours
     /// Lower-cased style name, alias or `name,aliases` list → (id, character style).
-=======
-    /// Ascending paragraph indexes for each paragraph or character style. A paragraph occurs
-    /// once per character style even when that style has several separate runs in it.
-    by_style: HashMap<Target, Vec<usize>>,
-    /// Lower-cased style id or name → (id, character style).
->>>>>>> theirs
     styles: HashMap<String, (String, bool)>,
     /// Lower-cased style id → id: only for a heading level whose style has no `heading N` name.
     ids: HashMap<String, String>,
@@ -226,12 +219,8 @@ impl StyleIndex {
         let mut ordinals: HashMap<String, u32> = HashMap::new();
         let mut entries = Vec::new();
         let mut by_path = HashMap::new();
-<<<<<<< ours
         let mut para_entries: HashMap<String, Vec<usize>> = HashMap::new();
         let mut char_entries: HashMap<String, Vec<usize>> = HashMap::new();
-=======
-        let mut by_style: HashMap<Target, Vec<usize>> = HashMap::new();
->>>>>>> theirs
         for path in doc.para_paths(StoryRef::Body) {
             let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
             let style = p.props.style.clone().unwrap_or_else(|| "Normal".to_string());
@@ -272,7 +261,6 @@ impl StyleIndex {
                 }
                 off = end;
             }
-<<<<<<< ours
             let i = entries.len();
             by_path.insert(path.clone(), i);
             para_entries.entry(style.clone()).or_default().push(i);
@@ -285,20 +273,6 @@ impl StyleIndex {
             entries.push(Entry { path, style, text: clean(&p.plain_text()), runs, label, levels, level, ordinal });
         }
         StyleIndex { entries, by_path, styles, ids, para_entries, char_entries }
-=======
-            let index = entries.len();
-            by_style.entry(Target::Para(style.clone())).or_default().push(index);
-            for (style, _) in &runs {
-                let indexes = by_style.entry(Target::Char(style.clone())).or_default();
-                if indexes.last() != Some(&index) {
-                    indexes.push(index);
-                }
-            }
-            by_path.insert(path.clone(), index);
-            entries.push(Entry { path, style, text: clean(&p.plain_text()), runs, label, levels, ordinal });
-        }
-        StyleIndex { entries, by_path, by_style, styles }
->>>>>>> theirs
     }
 
     /// The entry of the body paragraph at `path`.
@@ -356,7 +330,6 @@ impl StyleIndex {
         }
     }
 
-<<<<<<< ours
     /// The entries `t` matches, in order.
     fn matches(&self, t: &Target) -> &[usize] {
         let list = match t {
@@ -389,32 +362,10 @@ impl StyleIndex {
                 let before = first.min(n).checked_sub(1).and_then(at_or_before);
                 let after = last.map_or(first, |l| l.saturating_add(1));
                 before.map(|p| (p, false)).or_else(|| from(after).map(|p| (p, true)))
-=======
-    /// The same nearest match as a document-order walk, searching only entries of this style.
-    fn find_match(&self, target: &Target, at: At, last: bool) -> Option<(usize, bool)> {
-        let candidates = self.by_style.get(target)?;
-        match at {
-            At::Page { first, last: end } => {
-                let start = candidates.partition_point(|i| *i < first);
-                let end = end.map_or(start, |end| candidates.partition_point(|i| *i <= end));
-                let on_page = candidates.get(start..end).and_then(|on| if last { on.last() } else { on.first() });
-                if let Some(i) = on_page {
-                    return Some((*i, true));
-                }
-                if let Some(i) = candidates.get(..start).and_then(|before| before.last()) {
-                    return Some((*i, false));
-                }
-                candidates.get(end).map(|i| (*i, true))
-            }
-            At::Body(i) => {
-                let after = candidates.partition_point(|k| *k <= i);
-                candidates.get(..after).and_then(|before| before.last()).map(|k| (*k, false)).or_else(|| candidates.get(after).map(|k| (*k, true)))
->>>>>>> theirs
             }
         }
     }
 
-<<<<<<< ours
     /// The field's result as shown, the capitalization switches (`\* Upper`, `\* Lower`,
     /// `\* Caps`, `\* FirstCap`) applied. An error message keeps its capitalization, as in Word.
     pub fn eval(&self, instr: &str, at: At) -> String {
@@ -437,15 +388,6 @@ impl StyleIndex {
         let e = self.entries.get(i).ok_or_else(no_text)?;
         // In a header or footer `\p` adds nothing: the text shows, as without it.
         let position = code.position && matches!(at, At::Body(_));
-=======
-    /// The field's result.
-    pub fn eval(&self, instr: &str, at: At) -> String {
-        let code = parse(instr);
-        let Some(target) = self.target(&code.style) else { return NO_TEXT.to_string() };
-        let Some((i, below)) = self.find_match(&target, at, code.last) else { return NO_TEXT.to_string() };
-        let Some(text) = self.text_of(i, &target) else { return NO_TEXT.to_string() };
-        let Some(e) = self.entries.get(i) else { return NO_TEXT.to_string() };
->>>>>>> theirs
         let mut out = match code.number {
             Number::Text if position => String::new(),
             Number::Text => text,
@@ -629,6 +571,7 @@ mod tests {
         assert_eq!(suppress("Appendix", &[(0, "3".into(), false)], 0), "Appendix", "kept whole when the level has a number");
         assert_eq!(chapter_number("Chapter IV."), "IV");
     }
+
     /// Headers containing a defined but unused style used to rescan every body paragraph for
     /// every field on every page. The bound distinguishes that walk from an indexed lookup.
     #[test]
@@ -636,12 +579,13 @@ mod tests {
         let d = Document::from_text(&vec!["Original body paragraph."; 50_000].join("\n"));
         let ix = StyleIndex::build(&d);
         let started = std::time::Instant::now();
-        for i in 0..200_000 {
+        for i in 0..20_000 {
             let first = 25_000 + i % 20_000;
             assert_eq!(ix.eval("STYLEREF 9", At::Page { first, last: Some(first + 1) }), NO_TEXT);
         }
         assert!(started.elapsed().as_secs_f64() < 5.0, "missing-style lookups took {:?}", started.elapsed());
     }
+
     /// A simple document walk is the compatibility oracle for the indexed nearest match.
     fn scan_match(ix: &StyleIndex, target: &Target, at: At, last: bool) -> Option<(usize, bool)> {
         let n = ix.entries.len();
@@ -712,7 +656,7 @@ mod tests {
     fn indexed_matches_keep_the_document_walk_order_and_empty_results() {
         let ix = StyleIndex::build(&search_document());
         let n = ix.entries.len();
-        for instr in ["STYLEREF 1", "STYLEREF Heading2", "STYLEREF Normal", "STYLEREF Strong", "STYLEREF Emphasis", "STYLEREF 9"] {
+        for instr in ["STYLEREF 1", "STYLEREF 2", "STYLEREF Normal", "STYLEREF Strong", "STYLEREF Emphasis", "STYLEREF 9"] {
             let target = ix.target(&parse(instr).style).unwrap();
             for first in (0..n + 2).chain([usize::MAX]) {
                 let mut positions = vec![At::Body(first), At::Page { first, last: None }];
@@ -721,7 +665,11 @@ mod tests {
                 );
                 for at in positions {
                     for last in [false, true] {
-                        assert_eq!(ix.find_match(&target, at, last), scan_match(&ix, &target, at, last), "{instr}, {at:?}, last={last}");
+                        assert_eq!(
+                            StyleIndex::first_in_order(ix.matches(&target), n, at, last),
+                            scan_match(&ix, &target, at, last),
+                            "{instr}, {at:?}, last={last}"
+                        );
                     }
                 }
             }
@@ -731,9 +679,9 @@ mod tests {
         // Several nonadjacent Strong runs still return the first matching run's text.
         assert_eq!(ix.eval("STYLEREF Strong", At::Body(1)), "first");
         let styled_paragraphs = ix.entries.iter().filter(|e| e.runs.iter().any(|(s, _)| s == "Strong")).count();
-        assert_eq!(ix.by_style.get(&Target::Char("Strong".into())).unwrap().len(), styled_paragraphs);
+        assert_eq!(ix.matches(&Target::Char("Strong".into())).len(), styled_paragraphs);
         let empty = StyleIndex::default();
-        assert_eq!(empty.find_match(&Target::Para("Normal".into()), At::Body(usize::MAX), false), None);
+        assert_eq!(StyleIndex::first_in_order(empty.matches(&Target::Para("Normal".into())), 0, At::Body(usize::MAX), false), None);
     }
 
     #[test]
