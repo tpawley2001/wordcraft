@@ -9379,7 +9379,11 @@ fn a_hanging_first_row_split_by_a_float_keeps_the_gap() {
         }
         if words == 140 {
             let last: Vec<_> = rules.iter().filter(|r| (r.2 - bottom).abs() < 0.01).map(|r| (r.0, r.1)).collect();
-            assert_eq!(last, vec![(72.0, 540.0)], "later rows keep the full bottom border");
+            // Nightly's square-corner rule may run a rule's end half its 1 pt width past the margin.
+            assert!(
+                last.len() == 1 && (last[0].0 - 72.0).abs() <= 0.51 && (last[0].1 - 540.0).abs() <= 0.51,
+                "later rows keep the full bottom border: {last:?}"
+            );
         }
     }
 }
@@ -9421,7 +9425,8 @@ fn a_drop_cap_keeps_the_full_top_border() {
     d.body = vec![wordcraft_doc::para_block(p)];
     let l = lay(&d);
     let rules = horizontal_rules(&l);
-    assert!(rules.iter().any(|r| (r.0 - 72.0).abs() < 0.5 && (r.1 - 540.0).abs() < 0.5), "rules {rules:?}");
+    // Nightly's square-corner rule may run a rule's end half its 1 pt width past the margin.
+    assert!(rules.iter().any(|r| (r.0 - 72.0).abs() <= 0.51 && (r.1 - 540.0).abs() <= 0.51), "rules {rules:?}");
 }
 
 /// A side border's room never carries the top border under the float.
