@@ -159,9 +159,11 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     {
         return false;
     }
-    let layout = table::layout_table(ctx, story, t, path, width, depth + 1);
+    let layout = table::layout_table(ctx, story, t, path, width, depth + 1, in_cell);
     let (tx, ty) = match t.props.float {
         Some(float) => {
+            // Unverified in Word: a floating table nested in a cell still moves out by its margin, unlike
+            // an inline one (`table_frame`); left alone until a document shows otherwise.
             let legacy = (ctx.doc.settings.compat_mode < 15).then(|| table::first_cell_left_margin(ctx, t));
             let in_footer = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer));
             let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, (legacy, in_footer), float_tables);
@@ -449,6 +451,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             origin: (0.0, y + lead),
                             at: &at,
                             floats: &floats,
+                            first_piece: true,
                             depth,
                         },
                     );
@@ -501,7 +504,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
     ctx.hide_deleted = outer_hide;
     ctx.turned_cell = turned;
-    BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps }
+    BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps, exclusions: excl }
 }
 
 /// Most text frames of one header handed to the body as obstacles (hostile files).
@@ -644,6 +647,7 @@ fn frame_float(fr: &wordcraft_doc::props::TextFrame) -> Float {
 /// floating tables end (a table cell grows to hold them) and where its last block starts (the
 /// height without it).
 pub(crate) struct BoxLayout {
+    pub(crate) exclusions: Vec<WrapArea>,
     pub(crate) items: Vec<Placed>,
     pub(crate) table_areas: Vec<Rect>,
     pub(crate) page_table_wraps: Vec<WrapArea>,
@@ -921,10 +925,49 @@ pub(crate) fn push_para(
         let bb = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible());
         let ty = tb.map_or(top, |t| y - t.space - t.width / 2.0);
         let by = bb.map_or(bottom, |t| y + h + t.space + t.width / 2.0);
-        box_rules(items, (cl, ty, cr, by), [tb, bb, b.left, b.right], e.joined);
+        // Beside a float, the top and bottom lines stop where the text stops (Word): each line
+        // of the first and last row that a float narrowed gives a piece of the rule, ending at
+        // that line's edge on the float's side. Indents alone never shorten it.
+        let first_row = l0..(l0 + 1..l1).find(|&k| !beside(pl, k)).unwrap_or(l1);
+        let last_row = (l0..l1).rev().find(|&k| !beside(pl, k)).unwrap_or(l0)..l1;
+        let rows = [first_row, last_row].map(|r| float_spans(pl, r, (x, width), (lx, rx)));
+        box_rules_along(items, (cl, ty, cr, by), [tb, bb, b.left, b.right], e.joined, rows);
     }
     y + h
 }
+
+/// Line `k` continues its row on the far side of a float.
+fn beside(pl: &ParaLayout, k: usize) -> bool {
+    pl.lines.get(k).is_some_and(|l| l.beside)
+}
+
+/// Where a float narrowed the lines `row` (one row, split into a line per side of a float): each
+/// line's `(left, right)` ends, `None` where the line reaches the box edge. `None` when no float
+/// narrowed the row. `start_of` mirrors the line breaker's edges without floats: a first-line or
+/// hanging indent and a drop cap narrow lines too, and never shorten the rule.
+fn float_spans(pl: &ParaLayout, row: std::ops::Range<usize>, (x, width): (f32, f32), (lx, rx): (f32, f32)) -> Option<Vec<Span>> {
+    let first_left = pl.rp.indent_left + pl.rp.indent_first;
+    let row0_end = (1..pl.lines.len()).find(|&k| !beside(pl, k)).unwrap_or(pl.lines.len());
+    let start_of = |k: usize| match pl.drop_cap {
+        Some((_, dl, dw)) if dw > 0.0 && k < usize::from(dl) => first_left.max(pl.rp.indent_left) + dw,
+        _ if k < row0_end => first_left,
+        _ => pl.rp.indent_left,
+    };
+    let spans: Vec<Span> = row
+        .clone()
+        .zip(pl.lines.get(row).unwrap_or_default())
+        .map(|(k, line)| {
+            let (lmin, rmax) = if pl.rp.bidi { (pl.rp.indent_right, width - start_of(k)) } else { (start_of(k), width - pl.rp.indent_right) };
+            let l = (line.left > lmin + 0.01).then(|| lx.max(x + line.left));
+            let r = (line.right < rmax - 0.01).then(|| rx.min(x + line.right));
+            if r.unwrap_or(rx) > l.unwrap_or(lx) { (l, r) } else { (None, None) }
+        })
+        .collect();
+    (spans.len() > 1 || spans.iter().any(|s| s.0.is_some() || s.1.is_some())).then_some(spans)
+}
+
+/// A piece of a top or bottom border: its left and right ends, `None` at the box's corner.
+type Span = (Option<f32>, Option<f32>);
 
 /// The visible lines of a border box with corners `(x0, y0)` and `(x1, y1)` (`[top, bottom, left,
 /// right]`), ending square as Word draws them: a top or bottom line runs on over half the side
@@ -932,13 +975,28 @@ pub(crate) fn push_para(
 /// corners; a side line runs on to the outer edge of the top or bottom line it meets, or by half
 /// its own width where there is none, unless the box goes on there (`joined`: at the top, at the
 /// bottom).
-pub(crate) fn box_rules(items: &mut Vec<Placed>, (x0, y0, x1, y1): (f32, f32, f32, f32), sides: [Option<Border>; 4], joined: [bool; 2]) {
+pub(crate) fn box_rules(items: &mut Vec<Placed>, corners: (f32, f32, f32, f32), sides: [Option<Border>; 4], joined: [bool; 2]) {
+    box_rules_along(items, corners, sides, joined, [None, None]);
+}
+
+/// [`box_rules`] with the top and bottom lines in pieces where a float narrowed them (`rows`: top,
+/// bottom): a piece ends square at a corner as there, and exactly at its own end beside the float.
+fn box_rules_along(
+    items: &mut Vec<Placed>,
+    (x0, y0, x1, y1): (f32, f32, f32, f32),
+    sides: [Option<Border>; 4],
+    joined: [bool; 2],
+    rows: [Option<Vec<Span>>; 2],
+) {
     let [top, bottom, left, right] = sides.map(|b| b.filter(Border::is_visible));
     let half = |t: &Border| display::rule_width(t) / 2.0;
-    for (t, y) in [(top, y0), (bottom, y1)] {
+    for ((t, y), spans) in [(top, y0), (bottom, y1)].into_iter().zip(rows) {
         if let Some(t) = t {
             let over = |side: Option<Border>| half(&side.unwrap_or(t));
-            items.push(Placed::Rule { x0: x0 - over(left), y0: y, x1: x1 + over(right), y1: y, border: t });
+            let (l, r) = (x0 - over(left), x1 + over(right));
+            for (a, b) in spans.unwrap_or_else(|| vec![(None, None)]) {
+                items.push(Placed::Rule { x0: a.unwrap_or(l), y0: y, x1: b.unwrap_or(r), y1: y, border: t });
+            }
         }
     }
     for (t, x) in [(left, x0), (right, x1)] {

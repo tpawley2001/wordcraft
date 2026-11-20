@@ -30,6 +30,7 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
             }
         } else {
             app.session.find.results.clear();
+            app.session.find.results_revision = None;
         }
     }
     ui.add_space(4.0);
@@ -44,7 +45,7 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     egui::ScrollArea::vertical().show(ui, |ui| match app.ui.nav_tab.as_str() {
         "pages" => page_thumbnails(app, ui),
         "results" => {
-            let results = app.session.find.results.clone();
+            let results = app.session.find_results().to_vec();
             ui.label(egui::RichText::new(format!("{} results", results.len())).small().weak());
             let story = results.first().map_or(StoryRef::Body, |(a, _)| a.story);
             let fields = wordcraft_engine::cmd::fields::FieldShow::of(&app.session, story);
