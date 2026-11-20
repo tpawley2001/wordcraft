@@ -233,8 +233,7 @@ fn add_exception(s: &mut Session) -> Result<(), CmdError> {
 /// a damaged file left).
 fn remove_exceptions(s: &mut Session, all: bool) -> Result<(), CmdError> {
     let (a, b) = s.sel.ordered();
-    let ids: HashSet<u32> =
-        s.doc.perm_ranges().iter().filter(|r| r.start.story == a.story && r.start <= b && a <= r.end).map(|r| r.id).collect();
+    let ids: HashSet<u32> = s.doc.perm_ranges().iter().filter(|r| r.start.story == a.story && r.start <= b && a <= r.end).map(|r| r.id).collect();
     if ids.is_empty() && !all {
         return Ok(());
     }

@@ -1431,7 +1431,7 @@ fn exception_marker_doc(n: usize) -> Document {
     p.text = format!("é{}{OBJ}editable{OBJ}漢", OBJ.to_string().repeat(n));
     p.runs = vec![Run { len: p.len(), props: CharProps { bold: Some(true), ..Default::default() } }];
     p.objects = vec![InlineObject::BookmarkStart { name: "Keep".into() }; n];
-    p.objects.push(InlineObject::PermStart { id: 42, group: "everyone".into(), editor: String::new() });
+    p.objects.push(InlineObject::PermStart { id: 42, group: "everyone".into(), editor: String::new(), cols: None });
     p.objects.push(InlineObject::PermEnd { id: 42 });
     let mut d = Document::new();
     d.body = vec![para_block(p)];
@@ -1542,7 +1542,12 @@ fn removing_many_exception_ids_avoids_repeated_membership_scans() {
             .map(|id| {
                 let mut p = Paragraph::with_text("é keep 漢", CharProps::default());
                 p.insert_object(p.len(), InlineObject::PermEnd { id }, &CharProps::default()).unwrap();
-                p.insert_object(0, InlineObject::PermStart { id, group: "everyone".into(), editor: String::new() }, &CharProps::default()).unwrap();
+                p.insert_object(
+                    0,
+                    InlineObject::PermStart { id, group: "everyone".into(), editor: String::new(), cols: None },
+                    &CharProps::default(),
+                )
+                .unwrap();
                 // Nonselected orphan ends must test membership without adding deletion work.
                 for _ in 0..8 {
                     p.insert_object(p.len(), InlineObject::PermEnd { id: u32::MAX }, &CharProps::default()).unwrap();
