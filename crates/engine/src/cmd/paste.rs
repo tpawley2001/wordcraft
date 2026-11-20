@@ -718,7 +718,7 @@ pub fn overwrite_cells(s: &mut Session, frag: &Fragment) -> Result<bool, CmdErro
     let t = s.doc.table_mut(story, &tp)?;
     let mut last = (row0, grid0);
     for (i, src_row) in src.rows.iter().enumerate() {
-        let r = row0 + i;
+        let r = row0.saturating_add(i);
         if r >= t.rows.len() {
             if t.rows.len() >= wordcraft_doc::table::MAX_ROWS {
                 break;
@@ -731,13 +731,15 @@ pub fn overwrite_cells(s: &mut Session, frag: &Fragment) -> Result<bool, CmdErro
             row.controls = Default::default();
             t.rows.push(row);
         }
-        let row = &mut t.rows[r];
+        let Some(row) = t.rows.get_mut(r) else { break };
         let mut g = grid0;
         for src_cell in &src_row.cells {
             let Some(c) = cell_at_grid(row, g) else { break };
-            row.cells[c].blocks = src_cell.blocks.clone();
+            let next = grid_start(row, c);
+            let Some(cell) = row.cells.get_mut(c) else { break };
+            cell.blocks = src_cell.blocks.clone();
             last = (r, g);
-            g = grid_start(row, c) + row.cells[c].span();
+            g = next.saturating_add(cell.span());
         }
     }
     super::table::touch_cells(s, &tp)?;
@@ -792,6 +794,7 @@ fn selected_cells_start(s: &Session) -> Option<(wordcraft_doc::StoryRef, wordcra
     let gb = grid_start(t.rows.get(rb)?, cb);
     Some((a.story, ta, ra.min(rb), ga.min(gb)))
 }
+
 /// Every paragraph in a block, tables included (bounded depth).
 pub(crate) fn each_para(b: &mut Block, depth: usize, f: &mut dyn FnMut(&mut Paragraph)) {
     if depth > MAX_DEPTH {
