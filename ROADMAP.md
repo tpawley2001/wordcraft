@@ -219,6 +219,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-19: P0730: Markdown and HTML import: nested lists of different kinds keep their kinds; when a nested level mixes numbered and bulleted items, each nested run gets its own list (numbering restarts, as a new nested Markdown list does) and the top-level items go on in the first list, so a numbered sub-list no longer comes back bulleted after a Markdown or .docx save; a run that doesn't mix kinds stays one list (from storytold/wordcraft#4941). Readiness estimates unchanged.
 - 2026-11-16: P0697: right-clicking a shape, text box or drawing canvas shows a floating Style, Fill and Outline bar above the context menu, and the menu offers Add Text (Edit Text when the shape has text), which gives the shape a text box if needed and puts the caret in it (`shape.addText`); Style (`shape.style`), Fill and Outline apply to every selected shape in one undo step (from #1953). Readiness estimates unchanged.
 - 2026-11-16: P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 

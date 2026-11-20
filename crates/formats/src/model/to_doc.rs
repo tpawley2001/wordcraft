@@ -924,14 +924,10 @@ impl<'a> Builder<'a> {
                     let lists: Vec<u32> = if mixed { self.nested_run_lists(group.as_slice(), num) } else { vec![num; group.len()] };
                     for (q, item_num) in blocks.get(i..j).unwrap_or(&[]).iter().zip(lists) {
                         if let FBlock::Para(q) = q {
-<<<<<<< ours
                             // A "none" item (RTF \pnlvlcont) stays in the run but gets no number: a
                             // Word "none" level would count and show its text (#4985).
                             let silent = q.list.is_some_and(|li| li.label.is_some_and(|l| l.format == wordcraft_doc::section::NumFormat::None));
-                            let para = self.para(q, (!silent).then_some(num));
-=======
-                            let para = self.para(q, Some(item_num));
->>>>>>> theirs
+                            let para = self.para(q, (!silent).then_some(item_num));
                             out.push(para_block(para));
                         }
                     }
