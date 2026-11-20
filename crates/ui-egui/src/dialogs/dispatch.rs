@@ -993,11 +993,7 @@ fn page_gutter_position_combo(ui: &mut Ui, top: &mut bool, mirror: bool, label: 
 }
 
 fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-<<<<<<< ours
-    let Dialog::Link { url, text, kind, email, subject, targets, pick, focus, tip, tip_opened, tip_edit } = d else {
-=======
-    let Dialog::Link { url, text, place, targets, pick, focus, edit, fixed_text } = d else {
->>>>>>> theirs
+    let Dialog::Link { url, text, kind, email, subject, targets, pick, focus, tip, tip_opened, tip_edit, edit, fixed_text } = d else {
         return false;
     };
     // Enter and Escape belong to Set Hyperlink ScreenTip while it is open above this dialog.
@@ -1017,11 +1013,10 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         *targets = app.run("link.targets", json!({})).ok();
     }
     ui.add_space(4.0);
-<<<<<<< ours
     crate::rtl::Table::new("lnk").columns(2).show(ui, |t| {
         t.row(|r| {
             let label = r.cell(|ui| ui.label(tl!("Text to display:")));
-            r.cell(|ui| ui.text_edit_singleline(text).labelled_by(label.id));
+            r.cell(|ui| ui.add_enabled(!*fixed_text, egui::TextEdit::singleline(text)).labelled_by(label.id));
         });
         if *kind == super::LinkKind::Web {
             t.row(|r| {
@@ -1046,22 +1041,6 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 let label = r.cell(|ui| ui.label(tl!("Subject:")));
                 r.cell(|ui| ui.text_edit_singleline(subject).labelled_by(label.id));
             });
-=======
-    egui::Grid::new("lnk").num_columns(2).show(ui, |ui| {
-        ui.label(tl!("Text to display:"));
-        ui.add_enabled(!*fixed_text, egui::TextEdit::singleline(text));
-        ui.end_row();
-        if !*place {
-            ui.label(tl!("Address:"));
-            let mut out = egui::TextEdit::singleline(url).id(egui::Id::unique("link_address")).show(ui);
-            if std::mem::take(focus) {
-                out.response.request_focus();
-                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(url.chars().count()));
-                out.state.cursor.set_char_range(Some(all));
-                out.state.store(ui.ctx(), out.response.id);
-            }
-            ui.end_row();
->>>>>>> theirs
         }
     });
     if *kind == super::LinkKind::Email {
@@ -1136,41 +1115,27 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let (ok, cancel) = if tip_open { (false, false) } else { (ok, cancel) };
     screen_tip_modal(ui, tip, tip_edit);
     if ok {
-<<<<<<< ours
+        // On a link, OK changes that link (Edit Hyperlink) instead of adding one inside it.
+        let id = if *edit { "insert.editLink" } else { "insert.link" };
         let mut params = if *kind == super::LinkKind::Place {
-            let Some((mut params, _)) = pick.clone() else { return false };
-            if !text.is_empty() {
-                params["text"] = json!(text);
-            }
+            let Some((params, _)) = pick.clone() else { return false };
             params
         } else if *kind == super::LinkKind::Email {
-            let mut params = json!({"email": email, "subject": subject});
-            if !text.is_empty() {
-                params["text"] = json!(text);
-            }
-            params
+            json!({"email": email, "subject": subject})
         } else {
-            json!({"url": url, "text": text})
+            json!({"url": url})
         };
+        // A link holding a picture or field keeps its text; a new link to a place or an e-mail
+        // address with no text shows its target.
+        if !*fixed_text && (*kind == super::LinkKind::Web || !text.is_empty()) {
+            params["text"] = json!(text);
+        }
         // Sent only when changed, so a stored tip is kept as it is; a tip cleared here is sent as
         // empty and clears the link's tip.
         if tip != tip_opened {
             params["screenTip"] = json!(tip);
         }
-        let _ = app.run("insert.link", params);
-=======
-        let id = if *edit { "insert.editLink" } else { "insert.link" };
-        let mut params = if *place {
-            let Some((params, _)) = pick.clone() else { return false };
-            params
-        } else {
-            json!({"url": url})
-        };
-        if !*fixed_text && (!*place || !text.is_empty()) {
-            params["text"] = json!(text);
-        }
         let _ = app.run(id, params);
->>>>>>> theirs
     }
     ok || cancel
 }
@@ -2470,6 +2435,8 @@ mod email_link_tests {
         let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
         app.run("ui.language", json!({"value": "en"})).unwrap();
         app.run("insert.link", json!({"email": "ann@example.com", "subject": "Café & plans", "text": "Ann"})).unwrap();
+        // Off the link, so the dialog adds a new one rather than editing "Ann".
+        app.run("text.insert", json!({"text": " "})).unwrap();
         app.run("ui.dialog", json!({"name": "link"})).unwrap();
         let mut h = egui_kittest::Harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
             |ui, app: &mut WordApp| {
