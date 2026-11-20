@@ -24,6 +24,7 @@ pub use media::{decode_pixmap, decode_pixmap_fx, image_size, metafile_size};
 use media::{draw_page_picture, draw_vector, lock, pixmap_for, premul_pixmap, vector_for};
 
 mod color_glyph;
+mod emoji;
 pub mod icon_lib;
 
 /// Worker threads for rasterising (0 on the web, where there are no threads).
@@ -177,6 +178,8 @@ pub struct RenderOptions {
     /// picture. `None` shows the document's page background. Screen only.
     pub read_paper: Option<Rgb>,
 }
+
+pub use emoji::{EmojiImage, emoji_image};
 
 /// Default grey for a dark page's paper.
 pub const DARK_PAPER: u8 = 0x33;

@@ -26,7 +26,11 @@ pub use fontdb::{
 pub use harfrust::Feature;
 use harfrust::{Direction, Language, ShapeOptions, ShapePlan, ShapePlanKey, Shaper, Tag, UnicodeBuffer};
 pub use kurbo::BezPath;
+<<<<<<< ours
 pub use script::{fallback_rank, is_emoji, joins_cursively, needs_layout_tables, script_fallbacks};
+=======
+pub use script::{COLOR_EMOJI, emoji_sequence, fallback_rank, is_default_ignorable, is_emoji, needs_layout_tables, script_fallbacks};
+>>>>>>> theirs
 use skrifa::MetadataProvider;
 use skrifa::instance::Size;
 pub use ui_fallback::{
