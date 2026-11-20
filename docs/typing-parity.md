@@ -1,5 +1,7 @@
 # Typing parity with Word
 
+> **Last updated:** 2026-11-20 · **Change:** trivial (Decrease Font Size: the revision row moves to the top of its table and the font-size section says how a fractional size below 8 pt steps, 7.5 to 6.5 down and 7.5 to 8 up, as in Word. Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0656: Correct TWo INitial CApitals uses the word’s spelling language and accepts only known corrected words or active AutoCorrect replacements; DMs stays as typed, while THe and TWo are corrected (#4248, #4829). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530; earlier: a list item that changes level drops its direct indent and takes the new level's indents, as in Word, #4287)
@@ -682,6 +684,9 @@ run from its own resolved size, including paragraph and character style inherita
 10.5 pt with Increase Font Size; Grow Font 1 Point makes them 21 pt and 11 pt.
 Decrease Font Size steps one point at a time below 8 pt (8, 7 … 1) and, mirroring
 Increase Font Size, by 10 pt above 72 pt (100, 90, 80, 72), as in Word.
+A fractional size below 8 pt steps down a whole point and keeps its fraction
+(7.5 to 6.5, never below 1 pt), while Increase Font Size takes it to the next whole
+point (7.5 to 8), as measured in Word.
 Both commands continue to set normal and complex-script sizes explicitly. Whole-body
 selections visit the selected paragraph paths once, without repeated prefix scans.
 
@@ -727,6 +732,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt keeps its fraction going down (7.5 to 6.5) and lands on the next whole point going up (7.5 to 8). |
 | 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0689: Track Changes: Replace Document Text (`document.setText`) records the old text as deleted and the new as inserted when tracking is on; before, it replaced the text with no revisions, so Reject All couldn't restore it. With tracking on, a body with a table is refused (#4531, from storytold/wordcraft#4532). |
@@ -748,7 +754,6 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-03 | trivial | Alt+numpad codes type their character in text boxes too (Find what, dialog fields), not the digits or nothing (#4403) |
 | 2026-11-03 | trivial | Find smart-quoted text with a keyboard apostrophe (#5388); exact search modes and replacement spelling preserved. |
 | 2026-11-14 | trivial | P0476: Ctrl+Shift+Enter in a table splits it; Alt+Shift+Up/Down in a table move whole rows, as measured in Word |
-| 2026-11-11 | trivial | P0236: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word. |
 | 2026-11-06 | trivial | P0079: F2 / Shift+F2 relocate or copy selected rich text on Enter; Esc and edits cancel. |
 | 2026-11-01 | minor | English spelling by dialect from SCOWL 2026: typed British, Canadian and Australian text, modern words and ordinals pinned (#40, #520, #1281, #1045; CP2) |
 | 2026-10-31 | minor | #3693: Delete Previous Sentence command and keyboard dispatch, with sentence/paragraph/cell, selection, undo and tracking regressions. Additional WordCraft behavior; Word-parity estimates unchanged. |
