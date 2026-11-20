@@ -244,8 +244,10 @@ fn pct_cells_unchanged() {
     let with = widths_of(&probe_doc(&BASE, pct), 1, 4);
     let other_grid = Probe { grid: [110.35; 4], ..BASE };
     let without = widths_of(&probe_doc(&other_grid, pct), 1, 4);
-    // Still grid-driven (the grid changes the result), so not the preferred-width rule.
-    assert!(with.iter().zip(&without).any(|(a, b)| (a - b).abs() > 1.0), "{with:?} {without:?}");
+    // Not the preferred-width rule: each column takes its 25% share of the table, whatever the saved
+    // grid says (Word sizes columns by their cells' percentages, upstream 5bf3ffb92, measured in Word).
+    assert!(with.iter().zip(&without).all(|(a, b)| (a - b).abs() < 0.01), "{with:?} {without:?}");
+    assert!(with.iter().all(|w| (w - with[0]).abs() < 0.01), "equal shares: {with:?}");
 }
 
 /// A row with a spanning cell keeps today's handling: the saved grid, scaled to the table.

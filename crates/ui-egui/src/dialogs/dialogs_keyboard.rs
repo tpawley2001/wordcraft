@@ -244,7 +244,11 @@ pub fn customize_keyboard(app: &mut WordApp, ui: &mut Ui, f: &mut KeyboardForm) 
     });
 
     heading(ui, "Choose a shortcut");
-    let keys = if f.category == STYLES { app.session.keymap.keys_for_style(&f.command) } else { app.session.keymap.keys_for(&reg, &f.command) };
+    let keys = if f.category == STYLES {
+        app.session.keymap.keys_for_style_in(&app.session.doc.styles, &f.command)
+    } else {
+        app.session.keymap.keys_for(&reg, &f.command)
+    };
     if !keys.contains(&f.current) {
         f.current = keys.first().cloned().unwrap_or_default();
     }
@@ -258,8 +262,9 @@ pub fn customize_keyboard(app: &mut WordApp, ui: &mut Ui, f: &mut KeyboardForm) 
             }
         });
         crate::rtl::vertical(ui, |ui| {
-            ui.label(tl!("New shortcut:"));
-            close = capture(ui, f);
+            let label = tl!("New shortcut:");
+            ui.label(label);
+            close = capture(ui, f, label);
             ui.add_space(4.0);
             if !f.pressed.is_empty() {
                 let owner = match app.session.keymap.resolve_target(&reg, &f.pressed) {
@@ -321,7 +326,7 @@ pub fn customize_keyboard(app: &mut WordApp, ui: &mut Ui, f: &mut KeyboardForm) 
 
 /// The "New shortcut" box: takes keyboard focus and records the combination pressed.
 /// True when plain Escape asks to close the dialog.
-fn capture(ui: &mut Ui, f: &mut KeyboardForm) -> bool {
+fn capture(ui: &mut Ui, f: &mut KeyboardForm, label: &str) -> bool {
     let t = Tokens::get(ui.ctx());
     let (rect, resp) = ui.allocate_exact_size(vec2(300.0, 26.0), Sense::click());
     // Keys belong to the box whenever nothing else in the dialog has focus, so a shortcut pressed
@@ -342,6 +347,8 @@ fn capture(ui: &mut Ui, f: &mut KeyboardForm) -> bool {
             f.pressed = k;
         }
     }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, ui.is_enabled(), label));
+    ui.ctx().accesskit_node_builder(resp.id, |node| node.set_value(key_text(&f.pressed)));
     let stroke = egui::Stroke::new(if focused { 1.5 } else { 1.0 }, if focused { t.accent } else { t.input_border });
     ui.painter().rect(rect, 2.0, t.input, stroke, egui::StrokeKind::Inside);
     let (text, color) = if f.pressed.is_empty() { (tl!("Press a key combination").to_string(), t.text_dim) } else { (key_text(&f.pressed), t.text) };
@@ -394,6 +401,45 @@ mod tests {
         let mut reopened = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
         reopened.apply_prefs(serde_json::from_str(&saved).unwrap());
         assert_eq!(reopened.session.keymap.keys_for_style("Heading 2"), ["Mod+Alt+Shift+H"]);
+    }
+
+    /// #3910 review: Modify Style › Format › Shortcut key… opens Customize Keyboard on the style
+    /// (Styles category); a key assigned there is the style's, and Close returns to Modify Style.
+    #[test]
+    fn modify_style_shortcut_key_round_trip() {
+        use egui_kittest::kittest::Queryable;
+        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+        app.dialog = Dialog::modify_style(&app, "Heading2");
+        assert!(app.dialog.is_some(), "Heading 2 exists");
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            app,
+        );
+        h.run_steps(4);
+        h.get_by_label("Format").click();
+        h.run_steps(2);
+        h.get_by_label("Shortcut key…").click();
+        h.run_steps(2);
+        match h.state_mut().dialog.as_mut() {
+            Some(Dialog::CustomizeKeyboard { form, resume }) => {
+                assert_eq!((form.category.as_str(), form.command.as_str()), (super::STYLES, "Heading 2"));
+                assert!(matches!(resume.as_deref(), Some(Dialog::ModifyStyle { id, .. }) if id == "Heading2"), "Modify Style waits");
+                form.pressed = "Mod+Alt+Shift+H".to_string();
+            }
+            other => panic!("expected Customize Keyboard, got {:?}", other.map(|d| d.name())),
+        }
+        h.run_steps(2);
+        h.get_by_label("Assign").click();
+        h.run_steps(2);
+        assert_eq!(h.state().session.keymap.keys_for_style("Heading 2"), ["Mod+Alt+Shift+H"]);
+        // The dialog's Close button (the title bar has its own).
+        h.get_all_by_label("Close").last().expect("a Close button").click();
+        h.run_steps(2);
+        assert!(matches!(&h.state().dialog, Some(Dialog::ModifyStyle { id, .. }) if id == "Heading2"), "Close returns to Modify Style");
     }
 
     /// #1905: a command with no shortcut shows (none) instead of a blank keys box.
@@ -463,6 +509,22 @@ mod tests {
             h.step();
         }
         h
+    }
+
+    /// The shortcut capture field has a name and reports the combination it records.
+    #[test]
+    fn shortcut_capture_exposes_its_name_and_current_value() {
+        use egui::accesskit::Role;
+        use egui_kittest::kittest::Queryable;
+        let mut h = harness("", Some("format.bold"));
+        let input = h.get_by_role_and_label(Role::TextInput, "New shortcut:");
+        assert_eq!(input.value().as_deref(), Some(""));
+        input.focus();
+        h.run_steps(2);
+        h.key_press(egui::Key::F6);
+        h.run_steps(2);
+        assert_eq!(h.state().1.pressed, "F6");
+        assert_eq!(h.get_by_role_and_label(Role::TextInput, "New shortcut:").value().as_deref(), Some("F6"));
     }
 
     type KbHarness<'a> = egui_kittest::Harness<'a, (WordApp, super::KeyboardForm)>;

@@ -1,4 +1,4 @@
-//! SYMBOL fields (ECMA-376 §17.16.5.66) show the character their code gives, as Microsoft 365 Word
+//! SYMBOL fields (ECMA-376 Part 1 §17.16.5.61) show the character their code gives, as Microsoft 365 Word
 //! prints them, even when the stored result is stale; F9 stores that character; a missing code, a
 //! code that is not a number and a code above 255 without `\u` give `###`. Expected results read
 //! from Word's PDF of a probe document whose fields were all stored with the result "OLD".
@@ -116,4 +116,42 @@ fn a_locked_field_keeps_its_stored_result() {
     assert_eq!(got[1], "©");
     let shown = page_lines(&mut s);
     assert_eq!((shown[0].as_str(), shown[1].as_str(), shown[8].as_str()), ("OLD", "©", "OLD"), "{shown:?}");
+}
+
+/// A session whose one paragraph is "S" then a SYMBOL field with `instr` and the stored `result`.
+fn one_field(instr: &str, result: &str, locked: bool) -> Session {
+    let mut doc = wordcraft_doc::Document::from_text("S");
+    let path = doc.para_paths(StoryRef::Body).remove(0);
+    let p = doc.para_mut(StoryRef::Body, &path).unwrap();
+    let field =
+        InlineObject::Field { instr: instr.into(), result: result.into(), locked, dirty: false, code: false, form: String::new(), code_paras: None };
+    p.insert_object(1, field, &CharProps::default()).unwrap();
+    Session::new(doc)
+}
+
+#[test]
+fn unlinking_a_locked_symbol_keeps_its_stored_result() {
+    // Ctrl+Shift+F9 writes what the field shows: a locked field its stored result, an unlocked
+    // one the character its code gives.
+    for (locked, stored, after) in [(true, "(c)", "(c)"), (false, "(c)", "\u{a9}")] {
+        let mut s = one_field(r#"SYMBOL 211 \f "Symbol""#, stored, locked);
+        assert_eq!(page_lines(&mut s), vec![after.to_string()], "locked: {locked}");
+        s.sel = crate::Selection::caret(wordcraft_doc::Pos::body(0, 1));
+        run(&mut s, "fields.unlink", json!({}));
+        assert_eq!(s.doc.plain_text(StoryRef::Body), format!("S{after}"), "locked: {locked}");
+        assert!(results(&s).is_empty(), "locked: {locked}: unlinked");
+    }
+}
+
+#[test]
+fn f9_keeps_the_stored_result_of_an_unknown_symbol_font() {
+    // MT Extra has no symbol table here: its code gives no character, so the stored result stays.
+    let instr = r#"SYMBOL 61692 \f "MT Extra""#;
+    for (stored, after) in [("x", "x"), ("", "###")] {
+        let mut s = one_field(instr, stored, false);
+        assert_eq!(page_lines(&mut s), vec![after.to_string()], "stored {stored:?}");
+        run(&mut s, "caret.docStart", json!({}));
+        run(&mut s, "references.updateFields", json!({"all": true}));
+        assert_eq!(results(&s), vec![after.to_string()], "stored {stored:?}");
+    }
 }

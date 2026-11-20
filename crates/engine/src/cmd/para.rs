@@ -249,7 +249,7 @@ pub fn specs() -> Vec<CommandSpec> {
             s.push_ui_request(json!({"open": "manageStyles"}));
             Ok(list)
         })
-        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format}]"#)
+        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format, props: {chr: CharProps, para: ParaProps}}]"#)
         .pure(),
         CommandSpec::new("styles.paneOptions", "Style Pane Options", "Home › Styles › Styles Pane", pane_options).params(
             r#"{"show"?: "inUse|all", "sort"?: "alphabetical|recommended|font|basedOn|type"} → {"show", "sort"} (the options after the change; none given: a read)"#,
@@ -292,7 +292,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 st.quick = on;
             }
             sel_result(s)
-        }),
+        })
+        .params(r#"{"style": string (name or id), "value"?: bool (default true)}"#),
         // Advanced paragraph tools (#5043, as in WPS Office): conversions and cleanup over the
         // selection, or the whole document with `scope: "all"`. One undo step per command.
         CommandSpec::new("para.convertBreaks", "Convert Line Breaks to Paragraphs", "Home › Paragraph › Paragraph Tools", convert_breaks)

@@ -330,10 +330,9 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         })
         .params(r#"{"value": n}"#),
-        CommandSpec::new("para.defineBullet", "Define New Bullet", "Home › Paragraph › Bullets", |s, v| {
-            s.run("para.bullets", &json!({"kind": p::str(v, "char").unwrap_or("★")}))
-        })
-        .params(r#"{"char": string}"#),
+        CommandSpec::new("para.defineBullet", "Define New Bullet", "Home › Paragraph › Bullets", crate::cmd::lists::define_bullet).params(
+            r#"{"char"?: one character (default ★), "font"?: family (the bullet's own font; "" = the text's), "size"?: pt, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | "auto", "align"?: "left|center|right"} (the selected paragraphs get a list of their own; each keeps its level)"#,
+        ),
         CommandSpec::new("para.defineNumber", "Define New Number Format", "Home › Paragraph › Numbering", crate::cmd::lists::define_number)
             .params(r#"{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|…" (default decimal; not bullet), "text"?: "%1." (the number format text; %1 is the number, no %2…%9), "start"?: n, "align"?: "left|center|right" (default left), "font"?: string|null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB"|null, "size"?: pt (1-1638, rounded to half points)|null, "underline"?: "none|single|words|double|thick|dotted|dash|dotDash|dotDotDash|wave|wavyDouble"|null} — a new numbered list, applied to the selection's paragraphs; returns the new list as `num`"#),
         CommandSpec::new("review.language", "Language", "Review › Language", language).params(

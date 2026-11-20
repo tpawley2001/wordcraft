@@ -64,7 +64,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let start = section_start(p::str(v, "value").unwrap_or_default())?;
             with_sect(s, |x| x.start = start)
         })
-        .params(r#"{"value": "nextPage|continuous|evenPage|oddPage|nextColumn"} (the section's break type, DOCX `w:type` ST_SectionMark; anything else is refused)"#),
+        .params(r#"{"value": "nextPage|continuous|evenPage|oddPage|nextColumn"} (the break type of every section the selection touches, as Vertical alignment does; DOCX `w:type` ST_SectionMark; anything else is refused)"#),
         CommandSpec::new("layout.suppressEndnotes", "Suppress Endnotes", "Layout › Page Setup › Layout", |s, v| {
             let on = p::bool(v, "value").unwrap_or(sect(s).no_endnote != Some(true));
             // Off is no `w:noEndnote` at all, as Word writes after unticking the box.
@@ -672,11 +672,15 @@ pub fn margins_fit(page: (f32, f32), (t, b, l, r): (f32, f32, f32, f32), gutter:
 pub const MIN_PAGE_SIDE: f32 = 7.2;
 pub const MAX_PAGE_SIDE: f32 = 1584.0;
 
+/// Sets the page size of the selected sections (`layout.size`): by paper name
+/// (case-insensitive; `F4`/`Folio` map to `F4 (Folio)`) or by explicit width and height in
+/// points, clamped to Word's 0.1"--22" range per side, keeping each section's orientation.
 fn size(s: &mut Session, v: &Value) -> CmdResult {
     let (w, h) = if let Some(n) = p::str(v, "name") {
+        let canonical = if n.eq_ignore_ascii_case("F4") || n.eq_ignore_ascii_case("Folio") { "F4 (Folio)" } else { n };
         let (_, w, h) = wordcraft_geom::PAPER_SIZES
             .iter()
-            .find(|(name, _, _)| name.eq_ignore_ascii_case(n))
+            .find(|(name, _, _)| name.eq_ignore_ascii_case(canonical))
             .ok_or_else(|| CmdError::Params(format!("unknown paper `{n}`")))?;
         (*w, *h)
     } else {

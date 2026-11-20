@@ -69,6 +69,7 @@ fn font_dialog_applies_each_underline_style() {
         ("Thick", Underline::Thick),
         ("Dotted", Underline::Dotted),
         ("Wave", Underline::Wave),
+        ("Double wave", Underline::DoubleWave),
         ("(none)", Underline::None),
     ] {
         let mut app = selected("Example");
@@ -135,4 +136,58 @@ fn font_dialog_leaves_mixed_underline_styles_alone() {
     apply_font(&mut app, &d);
     assert_eq!((char_at(&app, 0).underline, char_at(&app, 0).size), (Some(Underline::Double), Some(15.0)));
     assert_eq!((char_at(&app, 7).underline, char_at(&app, 7).size), (Some(Underline::Wave), Some(15.0)));
+}
+
+/// Double wave with a new size: OK applies both (the style box's `w:u` name is one `format.set`
+/// reads), and the name `format.state` reports can be sent back.
+#[test]
+fn font_dialog_applies_double_wave_with_the_size() {
+    let mut app = selected("Example");
+    let mut d = opened(&mut app);
+    if let Dialog::Font { underline, size, .. } = &mut d {
+        (*underline, *size) = ("wavyDouble".into(), "16".into());
+    }
+    apply_font(&mut app, &d);
+    assert_eq!((char_at(&app, 0).underline, char_at(&app, 0).size), (Some(Underline::DoubleWave), Some(16.0)));
+    let st = app.session.run("format.state", &json!({})).unwrap_or_default();
+    let name = st.get("underlineStyle").cloned().unwrap_or_default();
+    assert_eq!(name, json!("wavyDouble"));
+    let _ = app.run("format.set", json!({"props": {"underline": "single"}}));
+    assert!(app.run("format.set", json!({"props": {"underline": name}})).is_ok(), "the reported name is accepted");
+    assert_eq!(char_at(&app, 0).underline, Some(Underline::DoubleWave));
+}
+
+/// Text whose runs mix underline styles: a colour picked in Underline color applies to every run,
+/// each keeping its own style.
+#[test]
+fn font_dialog_colours_mixed_underline_styles() {
+    let mut app = selected("Alpha beta");
+    let _ = app.run("format.set", json!({"props": {"underline": "double"}}));
+    let _ = app.run("select.text", json!({"text": "beta"}));
+    let _ = app.run("format.set", json!({"props": {"underline": "wave"}}));
+    let _ = app.run("select.all", json!({}));
+    let mut d = opened(&mut app);
+    if let Dialog::Font { underline, underline_color, .. } = &mut d {
+        assert_eq!(underline, "", "setup: the style box is blank");
+        *underline_color = "FF0000".into();
+    }
+    apply_font(&mut app, &d);
+    let red = Some(Rgb(0xFF, 0, 0));
+    assert_eq!((char_at(&app, 0).underline, char_at(&app, 0).underline_color), (Some(Underline::Double), red));
+    assert_eq!((char_at(&app, 7).underline, char_at(&app, 7).underline_color), (Some(Underline::Wave), red));
+}
+
+/// Guard: text that already has both Strikethrough and Double strikethrough (from a file) keeps
+/// both when OK is pressed without touching either.
+#[test]
+fn font_dialog_keeps_strike_and_double_strike_left_alone() {
+    let mut app = selected("Example");
+    let _ = app.run("format.set", json!({"props": {"strike": true, "doubleStrike": true}}));
+    app.dialog = Dialog::open("font", &mut app);
+    let mut h = harness(app);
+    h.run_steps(4);
+    h.get_by_role_and_label(Role::Button, "OK").click();
+    h.run_steps(4);
+    let c = char_at(h.state(), 0);
+    assert_eq!((c.strike, c.double_strike), (Some(true), Some(true)));
 }

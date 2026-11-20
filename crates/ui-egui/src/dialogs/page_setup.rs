@@ -27,21 +27,24 @@ pub(crate) fn paper_entry(paper: (f32, f32)) -> Option<&'static str> {
 /// when the section's margins fit it, else the margins first, else margins of 0 in between.
 /// `layout.size` keeps the section's orientation; `layout.orientation` then turns the page and
 /// its margins to what the dialog shows. A size equal to the opened one (either way round,
-/// within 0.01 pt) doesn't run `layout.size`.
+/// within 0.01 pt) doesn't run `layout.size`. The gutter and the header and footer distances
+/// are the ones the dialog changed (None: as opened); only those go into `layout.margins`, so
+/// each selected section keeps its own others.
 pub(super) fn page_layout_commands(
     app: &WordApp,
     (paper, was): ((f32, f32), (f32, f32)),
     landscape: bool,
     (top, bottom, left, right): (f32, f32, f32, f32),
-    (gutter, header, footer): (f32, f32, f32),
+    (gutter, header, footer): (Option<f32>, Option<f32>, Option<f32>),
 ) -> Result<Vec<(&'static str, Value)>, &'static str> {
     use wordcraft_engine::cmd::page::{MARGINS_DONT_FIT, margins_fit, sect};
     let ppu = crate::options::unit().pt_per_unit();
     let (paper, was) = ((paper.0 * ppu, paper.1 * ppu), (was.0 * ppu, was.1 * ppu));
     let m = (top * ppu, bottom * ppu, left * ppu, right * ppu);
-    let gutter = gutter * ppu;
+    let gutter = gutter.map(|g| g * ppu);
     let cur = sect(&app.session);
-    if !margins_fit(paper, m, gutter) {
+    let new_gutter = gutter.unwrap_or(cur.gutter);
+    if !margins_fit(paper, m, new_gutter) {
         return Err(MARGINS_DONT_FIT);
     }
     let turned = |on: bool, (a, b): (f32, f32)| if on { (a.max(b), a.min(b)) } else { (a.min(b), a.max(b)) };
@@ -49,20 +52,29 @@ pub(super) fn page_layout_commands(
     let new_size = (w0 - w1).abs() >= 0.01 || (h0 - h1).abs() >= 0.01;
     let size = ("layout.size", json!({"width": paper.0, "height": paper.1}));
     let orientation = ("layout.orientation", json!({"value": if landscape { "landscape" } else { "portrait" }}));
-    // The gutter and the header and footer distances go with the margins, in points.
-    let margins = (
-        "layout.margins",
-        json!({"top": m.0, "bottom": m.1, "left": m.2, "right": m.3, "gutter": gutter, "header": header * ppu, "footer": footer * ppu}),
-    );
+    // A changed gutter and header and footer distances go with the margins, in points.
+    let mut margins = json!({"top": m.0, "bottom": m.1, "left": m.2, "right": m.3});
+    for (key, value) in [("gutter", gutter), ("header", header.map(|h| h * ppu)), ("footer", footer.map(|f| f * ppu))] {
+        if let Some(value) = value {
+            margins[key] = json!(value);
+        }
+    }
+    let margins = ("layout.margins", margins);
     let old_margins = (cur.margin_top, cur.margin_bottom, cur.margin_left, cur.margin_right);
-    Ok(if !new_size || margins_fit(turned(cur.landscape, paper), old_margins, gutter) {
+    // `layout.size` run first checks the section's margins and gutter as they are now.
+    Ok(if !new_size || margins_fit(turned(cur.landscape, paper), old_margins, cur.gutter) {
         let mut v = if new_size { vec![size] } else { Vec::new() };
         v.extend([orientation, margins]);
         v
-    } else if margins_fit(turned(landscape, (cur.page_w, cur.page_h)), m, gutter) {
+    } else if margins_fit(turned(landscape, (cur.page_w, cur.page_h)), m, new_gutter) {
         vec![orientation, margins, size]
     } else {
-        vec![orientation, ("layout.margins", json!({"top": 0.0, "bottom": 0.0, "left": 0.0, "right": 0.0, "gutter": 0.0})), size, margins]
+        // A changed gutter is 0 in between too; an unchanged one stays as each section has it.
+        let mut zero = json!({"top": 0.0, "bottom": 0.0, "left": 0.0, "right": 0.0});
+        if gutter.is_some() {
+            zero["gutter"] = json!(0.0);
+        }
+        vec![orientation, ("layout.margins", zero), size, margins]
     })
 }
 
