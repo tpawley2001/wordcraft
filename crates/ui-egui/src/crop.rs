@@ -4,8 +4,8 @@
 //! restores what was cropped away (never past the source's edge). The cropped-away part shows
 //! around the picture under a dark dim. Esc, Enter, a click outside the picture or Crop again
 //! leave crop mode and keep the crop. Dragging inside the picture moves it under its frame (the
-//! frame stays; what shows of the source slides, never past its edges), as in Word. A drop is one `picture.crop` with the crop and the new size,
-//! so one undo step. Only unturned pictures: a turned one stays out of crop mode (status message).
+//! frame stays; what shows of the source slides, never past its edges), as in Word. A drop is one
+//! `picture.crop` with the crop and the new size, so one undo step. Only unturned pictures: a turned one stays out of crop mode (status message).
 //!
 //! While dragging nothing is laid out: the preview is the picture's own source pixels, the part
 //! that would stay visible bright and the rest dimmed.
@@ -503,8 +503,6 @@ mod tests {
         assert!([r.w, r.h, r.dx, r.dy].iter().chain(&r.crop).all(|x| x.is_finite()) && r.w <= 4000.01 && r.h <= 4000.01, "{r:?}");
     }
 
-    /// Flipped, the handle on the screen's left is on the source's right: dragging it trims the
-    /// side under it (as in Word), and the frame's left edge follows.
     #[test]
     fn dragging_inside_slides_the_source_under_the_frame() {
         // 100 pt shown of a 200 pt wide source, cut 25 % each side: 20 pt right shows 10 % less
@@ -519,6 +517,8 @@ mod tests {
         assert!(close(p, Cropped { crop: [0.35, 0.0, 0.15, 0.0], w: 100.0, h: 50.0, dx: 0.0, dy: 0.0 }), "{p:?}");
     }
 
+    /// Flipped, the handle on the screen's left is on the source's right: dragging it trims the
+    /// side under it (as in Word), and the frame's left edge follows.
     #[test]
     fn flipped_pictures_trim_the_side_under_the_handle() {
         let c = |crop, w, h, dx, dy| Cropped { crop, w, h, dx, dy };
@@ -716,5 +716,65 @@ mod tests {
         assert_eq!(image_at(&h, OBJ.len_utf8()), (200.0, 100.0, [0.0; 4]));
         assert_eq!(h.state().session.undo_depth(), depth, "no edit");
         assert!(h.state().canvas.crop_drag.is_none());
+    }
+
+    /// Crop the selected picture to 100×50 pt shown of its 200×100 pt source (a quarter off each
+    /// side) and return the crop window.
+    fn quartered_crop_window() -> H {
+        let mut h = crop_window(1);
+        let c = json!({"left": 0.25, "top": 0.25, "right": 0.25, "bottom": 0.25, "width": 100.0, "height": 50.0});
+        h.state_mut().run("picture.crop", c).unwrap();
+        steps(&mut h, 2);
+        h
+    }
+
+    fn near(a: [f32; 4], b: [f32; 4]) -> bool {
+        a.iter().zip(b).all(|(x, y)| (x - y).abs() < 0.01)
+    }
+
+    /// A real mouse drag inside a cropped picture in crop mode slides the source under the frame:
+    /// the crop shifts by the drag in source units, the frame keeps its size, it's one
+    /// `picture.crop` and one undo restores it.
+    #[test]
+    fn dragging_inside_a_cropped_picture_moves_it_under_its_frame() {
+        let mut h = quartered_crop_window();
+        let r = rect_of(&mut h, 0);
+        let depth = h.state().session.undo_depth();
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let from = screen(&mut h, cx, cy);
+        // 20 pt right and 10 pt down on the page: a tenth of the source each way.
+        let to = screen(&mut h, cx + 20.0, cy + 10.0);
+        drag(&mut h, from, to);
+        assert!(near(image_at(&h, 0).2, [0.25; 4]), "nothing changes while dragging");
+        button(&h, to, false);
+        steps(&mut h, 3);
+        let (w, ht, crop) = image_at(&h, 0);
+        assert!(near(crop, [0.15, 0.15, 0.35, 0.35]), "{crop:?}");
+        assert_eq!((w, ht), (100.0, 50.0), "the frame keeps its size");
+        let r2 = rect_of(&mut h, 0);
+        assert!((r2.x - r.x).abs() < 0.5 && (r2.y - r.y).abs() < 0.5, "the frame stays: {r:?} {r2:?}");
+        assert_eq!(h.state().session.undo_depth(), depth + 1, "one undo step");
+        assert!(active(h.state()).is_some(), "crop mode stays on after a drop");
+        h.state_mut().run("edit.undo", json!({})).unwrap();
+        let (w, ht, crop) = image_at(&h, 0);
+        assert!(near(crop, [0.25; 4]) && (w, ht) == (100.0, 50.0), "{w}×{ht} {crop:?}");
+    }
+
+    /// Dragging further than what's cropped away stops at the source's edge: that side's crop
+    /// reaches 0 and never goes negative.
+    #[test]
+    fn dragging_inside_stops_at_the_source_edge() {
+        let mut h = quartered_crop_window();
+        let r = rect_of(&mut h, 0);
+        let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
+        let from = screen(&mut h, cx, cy);
+        // 80 pt left and 40 pt up: far more than the 50 / 25 pt cut away on the right and bottom.
+        let to = screen(&mut h, cx - 80.0, cy - 40.0);
+        drag(&mut h, from, to);
+        button(&h, to, false);
+        steps(&mut h, 3);
+        let (w, ht, crop) = image_at(&h, 0);
+        assert!(near(crop, [0.5, 0.5, 0.0, 0.0]) && crop.iter().all(|c| *c >= 0.0), "{crop:?}");
+        assert_eq!((w, ht), (100.0, 50.0), "the frame keeps its size");
     }
 }
