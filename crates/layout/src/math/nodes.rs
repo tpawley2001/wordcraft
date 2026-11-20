@@ -1,5 +1,5 @@
 use super::bx::{Bx, Cls, RunPart, St, compose, finalize, hcat};
-use super::glyphs::TextAtom;
+use super::glyphs::{Fit, TextAtom};
 use super::state::{MAX_NODES, class_of};
 use super::{Arg, C, Ctx, FaceRef, FontDb, LimLoc, MAX_DEPTH, MItem, MNode, MRun, MScr, MSty, Rgb, ScriptKind, is_integral, math_alnum};
 
@@ -372,9 +372,10 @@ impl Ctx {
                 // leave them all the same size (#4618).
                 let nested = has_visible_delimiter(elems);
                 let step = if nested { self.size(st) * 0.25 } else { 0.0 };
+                let fit = Fit { grow: *grow, exact: *shp_match, step };
                 let mut row: Vec<Bx> = Vec::new();
                 if let Some(c) = beg {
-                    row.push(self.delimiter(*c, a, dd, st, *grow, *shp_match, step).cls(Cls::Open));
+                    row.push(self.delimiter(*c, a, dd, st, fit).cls(Cls::Open));
                 }
                 let n = parts.len();
                 for (i, p) in parts.into_iter().enumerate() {
@@ -382,11 +383,11 @@ impl Ctx {
                     if i + 1 < n
                         && let Some(c) = sep
                     {
-                        row.push(self.delimiter(*c, a, dd, st, *grow, *shp_match, step).cls(Cls::Ord));
+                        row.push(self.delimiter(*c, a, dd, st, fit).cls(Cls::Ord));
                     }
                 }
                 if let Some(c) = end {
-                    row.push(self.delimiter(*c, a, dd, st, *grow, *shp_match, step).cls(Cls::Close));
+                    row.push(self.delimiter(*c, a, dd, st, fit).cls(Cls::Close));
                 }
                 // No spacing inside the brackets.
                 let mut out = hcat(row);
