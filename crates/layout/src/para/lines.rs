@@ -794,6 +794,19 @@ impl<'e> Breaker<'e> {
         // takes the text's descent too (402.1 at Arial 10). Lowered pictures and a list label
         // were not measured: they follow the multiple-spacing rule above.
         let least_alone = !text && obj_asc + obj_desc > 0.0 && self.grid.is_none() && matches!(rp.line_spacing, LineSpacing::AtLeast(_));
+        // The leading of a line of only pictures is the paragraph mark's natural height, whatever
+        // the pictures' own runs' size (Word for Mac 16.93, measured: a 2 cm picture at double
+        // spacing in a 20 pt run before an 8 pt mark takes 9.2 pt below it).
+        let mut mark_desc = font_desc;
+        if pictures_alone
+            && self.grid.is_none()
+            && let Some(st) = pl.styles.get(self.mark_style as usize)
+        {
+            text_natural = st.ascent + st.descent;
+            unshifted = text_natural;
+            asc = st.ascent;
+            mark_desc = st.descent;
+        }
         let below = if pictures_alone { obj_desc } else { desc };
         let text_pictures = if pictures_alone {
             obj_asc + obj_desc
@@ -814,7 +827,7 @@ impl<'e> Breaker<'e> {
                 asc = asc.max(lab.ascent);
                 if pictures_alone || least_alone {
                     let styles = lab.runs.iter().filter_map(|r| pl.styles.get(r.style as usize));
-                    let (a, d) = styles.fold((asc, font_desc), |(a, d), st| (a.max(st.ascent), d.max(st.descent)));
+                    let (a, d) = styles.fold((asc, mark_desc), |(a, d), st| (a.max(st.ascent), d.max(st.descent)));
                     text_natural = a + d;
                     unshifted = text_natural;
                     label_extra = 0.0;

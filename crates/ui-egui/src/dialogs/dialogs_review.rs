@@ -204,7 +204,8 @@ fn compare_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CompareForm) -> bool {
                     heading(ui, "Original document");
                     ui.radio_value(&mut f.original_current, true, tl!("This document"));
                     ui.horizontal(|ui| {
-                        ui.radio_value(&mut f.original_current, false, "");
+                        // Empty visible label (the path field carries "Another file"); name the radio for the a11y check.
+                        ui.radio_value(&mut f.original_current, false, "").on_hover_text(tl!("Another file"));
                         ui.add_enabled(browse, egui::TextEdit::singleline(&mut f.original).desired_width(170.0).hint_text(tl!("Another file")));
                         if ui.add_enabled(browse, egui::Button::new(tl!("Browse…"))).clicked() {
                             pick = Some(false);
@@ -216,14 +217,15 @@ fn compare_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CompareForm) -> bool {
                 crate::rtl::vertical(ui, |ui| {
                     heading(ui, "Revised document");
                     ui.horizontal(|ui| {
-                        ui.add_enabled(browse, egui::TextEdit::singleline(&mut f.revised).desired_width(170.0));
+                        ui.add_enabled(browse, egui::TextEdit::singleline(&mut f.revised).desired_width(170.0))
+                            .on_hover_text(tl!("Revised document"));
                         if ui.add_enabled(browse, egui::Button::new(tl!("Browse…"))).clicked() {
                             pick = Some(true);
                         }
                     });
                     ui.horizontal(|ui| {
-                        ui.label(tl!("Label changes with:"));
-                        ui.add(egui::TextEdit::singleline(&mut f.author).desired_width(120.0));
+                        let lab = ui.label(tl!("Label changes with:"));
+                        ui.add(egui::TextEdit::singleline(&mut f.author).desired_width(120.0)).labelled_by(lab.id);
                     });
                 });
             });
@@ -954,16 +956,11 @@ fn enforced_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane, mode: &str
         _ => "Only the allowed styles can be applied.",
     };
     ui.label(egui::RichText::new(tl!(what)).small());
-    let regions = app.session.doc.perm_ranges().iter().filter(|r| r.everyone() || r.editor.eq_ignore_ascii_case(&app.session.author)).count();
-    let fields = app.session.doc.fillable_controls() as u64;
-    if regions > 0 || fields > 0 {
+    // The engine's command decides whether there is a region to find (`review.nextEditableRegion`).
+    if app.session.why_disabled("review.nextEditableRegion").is_none() {
         ui.add_space(6.0);
-        if ui.button(tl!("Find Next Editable Region")).clicked() {
-            let from = app.session.sel.ordered().1;
-            if let Some((a, b)) = wordcraft_engine::cmd::protect::next_region(&app.session, &from) {
-                app.session.sel = wordcraft_engine::Selection { anchor: a, focus: b };
-                app.canvas.want_focus = true;
-            }
+        if ui.button(tl!("Find Next Editable Region")).clicked() && app.run("review.nextEditableRegion", json!({})).is_ok() {
+            app.canvas.want_focus = true;
         }
     }
     ui.add_space(10.0);

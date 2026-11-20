@@ -22,7 +22,7 @@ mod tools;
 use format::{align, asian_typography, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
 pub use format::{cur as selection_para, drop_direct_indents, fmt, indent, outdent};
 pub use lists::{ListButtons, list_buttons, manage_list, style_description, touch_all};
-use lists::{list, restart_numbering};
+use lists::{continue_numbering, continue_numbering_enabled, list, restart_numbering};
 pub(crate) use outline::{ensure_heading_style, set_heading};
 use outline::{move_paras, outline_step, sort};
 use style_pane::{pane_list, pane_options};
@@ -171,6 +171,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"level": 0-8}"#),
         CommandSpec::new("para.restartNumbering", "Restart at 1", "Home › Paragraph › Numbering", restart_numbering),
+        CommandSpec::new("para.continueNumbering", "Continue Numbering", "Home › Paragraph › Numbering", continue_numbering).when(continue_numbering_enabled),
         CommandSpec::new("para.moveUp", "Move Paragraph Up", "Home › Paragraph", |s, _| move_paras(s, true))
             .key(if cfg!(target_os = "macos") { "Ctrl+Shift+Up" } else { "Alt+Shift+Up" }),
         CommandSpec::new("para.moveDown", "Move Paragraph Down", "Home › Paragraph", |s, _| move_paras(s, false))

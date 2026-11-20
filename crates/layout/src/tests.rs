@@ -6771,6 +6771,89 @@ fn line_spacing_does_not_scale_pictures() {
 }
 
 #[test]
+fn a_picture_line_in_multiple_spacing_takes_the_leading_of_its_text_or_the_paragraph_mark() {
+    // Word for Mac 16.93, a 2cm picture at double spacing: alone on its line it gets the
+    // paragraph mark's natural height below it, whatever its own run's size (20pt run, 8pt mark:
+    // 9.2pt); next to text, the text's descent and natural height (20pt Arial: 4.2 + 23pt).
+    use wordcraft_doc::CharProps;
+    use wordcraft_doc::props::LineSpacing;
+    let pic = 56.7;
+    let size = |pt: f32| CharProps { size: Some(pt), ..Default::default() };
+    let para = |m: f32, mark: f32, picture_run: Option<f32>, text: Option<f32>| {
+        let mut p = wordcraft_doc::Paragraph::with_text(if text.is_some() { "x" } else { "" }, size(text.unwrap_or(mark)));
+        p.mark = size(mark);
+        p.props.line_spacing = Some(LineSpacing::Multiple(m));
+        p.props.space_before = Some(0.0);
+        p.props.space_after = Some(0.0);
+        if let Some(run) = picture_run {
+            p.insert_object(0, picture(40.0, pic, Default::default()), &size(run)).unwrap();
+        }
+        wordcraft_doc::para_block(p)
+    };
+    let mut d = Document::from_text("");
+    d.body = vec![
+        para(1.0, 8.0, None, Some(8.0)),
+        para(1.0, 8.0, None, Some(20.0)),
+        para(2.0, 8.0, Some(20.0), None),
+        para(2.0, 8.0, Some(14.0), Some(20.0)),
+    ];
+    let l = lay(&d);
+    let lines: Vec<crate::para::Line> =
+        l.pages[0].items.iter().filter_map(|i| if let Placed::Lines { para, l0, .. } = i { Some(para.lines[*l0].clone()) } else { None }).collect();
+    let (small, big) = (&lines[0], &lines[1]);
+    let alone = lines[2].height;
+    assert!((alone - (pic + small.height)).abs() < 0.01, "alone: {alone}, want {pic} + the 8pt mark's {}", small.height);
+    let beside = lines[3].height;
+    let want = pic + big.text_desc + big.height;
+    assert!((beside - want).abs() < 0.01, "next to 20pt text: {beside}, want {want}");
+    assert!((lines[3].baseline - lines[3].top - pic).abs() < 0.01, "the picture stands at the line top");
+}
+
+#[test]
+fn a_picture_in_one_and_a_half_spacing_takes_the_texts_leading_and_fits_at_the_page_bottom() {
+    // Word for Windows (a 472pt picture in 1.5-spaced 12pt text): the line is the picture plus
+    // half the text's natural height, and at the foot of a page the picture only has to fit above
+    // the bottom margin: it stayed with 1.7pt to spare, less than the descent.
+    use wordcraft_doc::props::LineSpacing;
+    let pic = 400.0;
+    let doc = |spare: f32| {
+        let mut d = Document::from_text("Text");
+        let s = d.last_section.clone();
+        let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+        p.props.line_spacing = Some(LineSpacing::Exactly(20.0));
+        p.props.space_before = Some(0.0);
+        p.props.space_after = Some(s.page_h - s.margin_bottom - s.margin_top - 20.0 - pic - spare);
+        let mut q = wordcraft_doc::Paragraph::with_text("", Default::default());
+        q.props.line_spacing = Some(LineSpacing::Multiple(1.5));
+        q.props.space_before = Some(0.0);
+        q.insert_object(0, picture(100.0, pic, Default::default()), &Default::default()).unwrap();
+        d.body.push(wordcraft_doc::para_block(q));
+        d
+    };
+    let l = lay(&doc(1.0));
+    let lines = |l: &DocLayout, page: usize| {
+        l.pages[page]
+            .items
+            .iter()
+            .filter_map(|i| if let Placed::Lines { para, l0, .. } = i { Some((para.clone(), *l0)) } else { None })
+            .collect::<Vec<_>>()
+    };
+    let on_first = lines(&l, 0);
+    let Some((para, l0)) = on_first.iter().find(|(p, _)| !p.lines.is_empty() && p.lines[0].text_asc >= pic) else {
+        panic!("the picture should stay on page 1 ({} pages)", l.pages.len())
+    };
+    let line = &para.lines[*l0];
+    let st = &para.styles[para.clusters[0].style as usize];
+    assert!(st.descent > 1.0, "the spare room is under the descent");
+    let want = pic + 0.5 * (st.ascent + st.descent);
+    assert!((line.height - want).abs() < 0.01, "line {} for a {pic}pt picture, want {want}", line.height);
+    assert!((line.baseline - line.top - pic).abs() < 0.01, "the picture stands at the line top");
+    // A picture that ends past the margin still goes to the next page.
+    let l = lay(&doc(-0.5));
+    assert!(!lines(&l, 0).iter().any(|(p, _)| p.lines.first().is_some_and(|x| x.text_asc >= pic)), "the picture should move on");
+}
+
+#[test]
 fn multiple_line_spacing_adds_its_leading_below_the_text() {
     crate::test_fonts();
     use wordcraft_doc::props::LineSpacing;
@@ -7424,6 +7507,75 @@ fn justified_line_with_a_tab_shrinks_only_the_spaces_after_it() {
     for (overrun, words) in [(room - 0.1, n + 1), (room + 0.1, n)] {
         assert_eq!(after_tab(&para(&text, full - width(overrun))), words, "overrun {overrun:.2} of {room:.2} allowed");
     }
+}
+
+/// Words after the last tab on the first line of a justified "nnnn nnnn …" paragraph that starts
+/// with `lead` (its tabs going to left stops at `tabs`), in compatibility mode `compat`, when the
+/// line's words up to the `n + 1`th after the last tab overrun the right edge by `overrun`. Also
+/// returns the room the `n` spaces after the last tab give, and the room all the line's spaces
+/// would give if those in `lead` counted too.
+fn tab_line_words_after_last_tab(compat: u32, tabs: &[f32], lead: &str, overrun: impl Fn(f32, f32) -> f32) -> (usize, f32, f32) {
+    use wordcraft_doc::props::{TabAlign, TabStop};
+    let chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(12.0), ..Default::default() };
+    let word = "nnnn";
+    let n = 12;
+    let para = |text: &str, right: f32| {
+        let mut d = Document::new();
+        d.settings.compat_mode = compat;
+        let mut p = wordcraft_doc::Paragraph::with_text(text, chr.clone());
+        p.props = ParaProps {
+            align: Some(Align::Justify),
+            indent_right: Some(right),
+            tabs: Some(tabs.iter().map(|&pos| TabStop { pos, align: TabAlign::Left, leader: Default::default() }).collect()),
+            ..Default::default()
+        };
+        d.body = vec![wordcraft_doc::para_block(p)];
+        d
+    };
+    let probe = para(&format!("{word} {word}"), 0.0);
+    let l = lay(&probe);
+    let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    let w = pl.x_of(0, word.len()).unwrap() - pl.x_of(0, 0).unwrap();
+    let sw = pl.x_of(0, word.len() + 1).unwrap() - pl.x_of(0, word.len()).unwrap();
+    let lead_spaces = lead.matches(' ').count();
+    let room = (0.25 * n as f32 * sw).min(0.355 * (w + sw));
+    let all_room = (0.25 * (n + lead_spaces) as f32 * sw).min(0.355 * (w + sw));
+    let text = format!("{lead}\t{}", vec![word; 3 * n].join(" "));
+    let full = probe.last_section.text_width();
+    let last_tab = tabs.last().copied().unwrap_or(0.0);
+    let width = last_tab + (n + 1) as f32 * w + n as f32 * sw - overrun(room, all_room);
+    let d = para(&text, full - width);
+    let l = lay(&d);
+    let pl = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    let line = &pl.lines[0];
+    let first = &d.para(StoryRef::Body, &Path::top(0)).unwrap().text[line.start..line.stop];
+    (first.rsplit('\t').next().unwrap_or("").split_whitespace().count(), room, all_room)
+}
+
+/// Before Word 2013 (compatibility mode 14) a justified line never shrinks its spaces, with a tab
+/// or without: the line that fits with shrunk spaces in mode 15 wraps a word earlier.
+#[test]
+fn justified_line_with_a_tab_does_not_shrink_below_compat_15() {
+    let lead = "n n n n n n n n n n n n";
+    let (words, room, _) = tab_line_words_after_last_tab(15, &[200.0], lead, |room, _| room - 0.1);
+    assert_eq!(words, 13, "mode 15 fits the word with {room:.2} of room");
+    let (words, ..) = tab_line_words_after_last_tab(14, &[200.0], lead, |room, _| room - 0.1);
+    assert_eq!(words, 12, "mode 14 doesn't shrink");
+}
+
+/// A justified line with two tabs shrinks only the spaces after the second: those between the tabs
+/// keep their widths, as the text before a single tab does.
+#[test]
+fn justified_line_with_two_tabs_shrinks_only_the_spaces_after_the_last() {
+    let lead = "n n n n n\tn n n n n n";
+    let (words, room, all_room) = tab_line_words_after_last_tab(15, &[100.0, 200.0], lead, |room, _| room - 0.1);
+    assert!(all_room > room + 0.5, "the test needs the spaces before the tabs to matter: {room} vs {all_room}");
+    assert_eq!(words, 13, "overrun {:.2} of {room:.2} allowed", room - 0.1);
+    let (words, ..) = tab_line_words_after_last_tab(15, &[100.0, 200.0], lead, |room, _| room + 0.1);
+    assert_eq!(words, 12, "overrun {:.2} past {room:.2}", room + 0.1);
+    // Room the spaces between the tabs would add isn't used either.
+    let (words, ..) = tab_line_words_after_last_tab(15, &[100.0, 200.0], lead, |room, all| (room + all) / 2.0);
+    assert_eq!(words, 12, "the spaces between the tabs don't shrink");
 }
 
 #[test]
@@ -9674,6 +9826,102 @@ fn a_floating_table_in_a_cell_takes_no_room_and_the_cell_holds_it() {
     assert!(bx > ix + 200.0, "beside text at {bx}, inner table text at {ix}");
     // The cell grows to hold the whole floating table.
     assert!(below_y > last_y + 10.0, "text below the outer table at {below_y}, the inner table's last row at {last_y}");
+}
+
+#[test]
+fn a_cells_end_mark_below_its_floating_table_adds_no_line() {
+    use wordcraft_doc::para::Anchor;
+    use wordcraft_doc::props::{NumRef, TableFloat};
+    // A cell holding a floating table as wide as the cell, then the empty end-of-cell paragraph
+    // it anchors: Word ends the cell with the table (docxide-pdf nested-final-mark-*). `before`
+    // empty paragraphs come first; `bookmark` puts a bookmark in the mark; `space` is its space
+    // before; `top` the table's distance from the text above it; `shows` gives the mark a
+    // number, shading or a border.
+    // Returns the gap from the inner table's text to the text below the outer table, a line's
+    // height, where a click on the text below lands, and how far the mark's line starts above
+    // that text.
+    const SHADE: wordcraft_doc::props::Rgb = wordcraft_doc::props::Rgb(200, 220, 240);
+    let gap = |y: f32, before: usize, bookmark: bool, space: f32, top: f32, shows: &str| {
+        let mut d = Document::from_text("Below");
+        let mut inner = Table::new(1, 1, 468.0);
+        inner.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Inner", Default::default()))];
+        inner.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, y, dist: [9.0, top, 9.0, 0.0], ..Default::default() });
+        let mut mark = wordcraft_doc::Paragraph::default();
+        mark.props.space_before = Some(space);
+        match shows {
+            "number" => {
+                let num = std::sync::Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+                mark.props.numbering = Some(NumRef { num, level: 0 });
+            }
+            "shading" => mark.props.shading = Some(SHADE),
+            "border" => mark.props.borders = Some(wordcraft_doc::props::Borders::box_(wordcraft_doc::props::Border::single(1.0))),
+            _ => {}
+        }
+        if bookmark {
+            mark.insert_object(0, InlineObject::BookmarkStart { name: "here".into() }, &Default::default()).unwrap();
+        }
+        let mut outer = Table::new(1, 1, 468.0);
+        let cell = &mut outer.rows[0].cells[0].blocks;
+        *cell = (0..before).map(|_| wordcraft_doc::para_block(Default::default())).collect();
+        cell.push(std::sync::Arc::new(wordcraft_doc::Block::Table(inner)));
+        cell.push(wordcraft_doc::para_block(mark));
+        d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(outer)).unwrap();
+        let l = lay(&d);
+        let b = before as u32;
+        let (&[(_, iy, _)], &[(bx, below_y, _)]) = (&para_at(&l, &[0, 0, 0, b, 0, 0, 0])[..], &para_at(&l, &[1])[..]) else {
+            panic!("lines missing")
+        };
+        let line = l.pages[0]
+            .items
+            .iter()
+            .find_map(|it| match it {
+                Placed::Lines { para, path, .. } if path.0 == [1] => para.lines.first().map(|l| l.height),
+                _ => None,
+            })
+            .unwrap();
+        let hit = l.hit(0, bx + 1.0, below_y + line / 2.0, StoryRef::Body).map(|p| p.path.0);
+        let mark = para_at(&l, &[0, 0, 0, b + 1]).first().map_or(f32::NAN, |m| below_y - m.1);
+        // The mark's shading stays in the cell, above the text after the table.
+        for it in &l.pages[0].items {
+            if let Placed::Fill { rect, color } = it
+                && *color == SHADE
+            {
+                assert!(rect.bottom() <= below_y + 0.01, "shading {rect:?} runs past the cell to {below_y}");
+            }
+        }
+        (below_y - iy, line, hit, mark)
+    };
+    let (g, line, hit, mark) = gap(0.0, 0, false, 0.0, 0.0, "");
+    assert!(g < line * 1.5, "the text below the outer table follows the inner table: gap {g}, line {line}");
+    assert_eq!(hit, Some(vec![1]), "a click on the text below the table lands there, not on the cell's mark");
+    // The mark's line stays in the cell, at its anchor, not over the text after the table.
+    assert!(mark > line * 0.5, "the mark's line starts {mark} above the text below the table");
+    // After text in the cell, a table placed at the mark's top hides it too, also with a
+    // distance from the text above.
+    let (g, line, _, _) = gap(0.0, 1, false, 0.0, 0.0, "");
+    assert!(g < line * 1.5, "no line below a table after text: gap {g}, line {line}");
+    let (g, line, _, _) = gap(0.0, 1, false, 0.0, 6.0, "");
+    assert!(g < line * 1.5, "no line below a table kept 6pt from the text above: gap {g}, line {line}");
+    // A bookmark in the mark leaves it empty.
+    let (g, line, _, _) = gap(0.0, 0, true, 0.0, 0.0, "");
+    assert!(g < line * 1.5, "a bookmarked mark adds no line either: gap {g}, line {line}");
+    // A table first in its cell isn't raised above the cell's top: no line for the mark.
+    let (g, line, _, _) = gap(-2.0, 0, false, 0.0, 0.0, "");
+    assert!(g < line * 1.5, "no line below a table first in its cell: gap {g}, line {line}");
+    // Raised above text before it in the cell, the table leaves the mark its line, as in Word.
+    let (g, line, _, _) = gap(-2.0, 1, false, 0.0, 0.0, "");
+    assert!(g > line * 1.5, "the mark keeps its line below a raised table: gap {g}, line {line}");
+    // A mark whose own space before already takes it below the table wasn't pushed: it keeps its line.
+    let (g, line, _, _) = gap(0.0, 0, false, 60.0, 0.0, "");
+    assert!(g > 60.0 + line * 0.5, "the mark below the table by its space before keeps its line: gap {g}, line {line}");
+    // A numbered mark shows its number: it keeps its line.
+    let (g, line, _, _) = gap(0.0, 0, false, 0.0, 0.0, "number");
+    assert!(g > line * 1.5, "a numbered mark keeps its line: gap {g}, line {line}");
+    // So does a shaded or bordered one.
+    let (g, line, _, _) = gap(0.0, 0, false, 0.0, 0.0, "shading");
+    assert!(g > line * 1.5, "a shaded mark keeps its line: gap {g}, line {line}");
+    let (g, line, _, _) = gap(0.0, 0, false, 0.0, 0.0, "border");
+    assert!(g > line * 1.5, "a bordered mark keeps its line: gap {g}, line {line}");
 }
 
 /// A floating (anchored, non-inline) picture in a cell grows the row to hold it too, the same
@@ -15003,7 +15251,7 @@ fn ink_member_of_a_group_draws_its_fallback_picture() {
     use std::sync::Arc;
     use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind};
     use wordcraft_doc::para::{Float, GroupChild};
-    let items = vec![GraphicItem::Image { rect: [0.0, 0.0, 60.0, 30.0], media: "preview".into() }];
+    let items = vec![GraphicItem::Image { rect: [0.0, 0.0, 60.0, 30.0], media: "preview".into(), crop: [0.0; 4] }];
     let ink = InlineObject::Graphic {
         w: 60.0,
         h: 30.0,
@@ -15040,6 +15288,39 @@ fn ink_member_of_a_group_draws_its_fallback_picture() {
     let [r] = found.as_slice() else { panic!("ink preview not drawn: {found:?}") };
     assert!((r.x - (frame.x + 20.0)).abs() < 0.01 && (r.y - (frame.y + 30.0)).abs() < 0.01, "{r:?} in {frame:?}");
     assert!((r.w - 60.0).abs() < 0.01 && (r.h - 30.0).abs() < 0.01, "{r:?}");
+}
+
+/// A graphic shown by its fallback picture draws that picture's crop (review of #4713).
+#[test]
+fn graphic_fallback_picture_draws_its_crop() {
+    use crate::display::Draw;
+    use std::sync::Arc;
+    use wordcraft_doc::graphic::{Graphic, GraphicItem, GraphicKind};
+    let crop = [0.1, 0.0, 0.2, 0.0];
+    let items = vec![GraphicItem::Image { rect: [0.0, 0.0, 60.0, 30.0], media: "preview".into(), crop }];
+    let model = InlineObject::Graphic {
+        w: 60.0,
+        h: 30.0,
+        alt: String::new(),
+        float: Default::default(),
+        graphic: Arc::new(Graphic { kind: GraphicKind::Model3d, items, w: 60.0, h: 30.0, ..Default::default() }),
+    };
+    let mut d = Document::from_text("Text by the model.");
+    d.insert_object(&Pos::body(0, 0), model, &Default::default()).unwrap();
+    let l = lay(&d);
+    fn crops(draws: &[Draw], out: &mut Vec<[f32; 4]>) {
+        for d in draws {
+            match d {
+                Draw::Image { media, crop, .. } if media == "preview" => out.push(*crop),
+                Draw::Rotated { items, .. } | Draw::Clip { items, .. } => crops(items, out),
+                Draw::Figure { draws, .. } => crops(draws, out),
+                _ => {}
+            }
+        }
+    }
+    let mut found = Vec::new();
+    crops(&crate::display::page_display(&d, &l.pages[0], &Default::default()), &mut found);
+    assert_eq!(found, [crop]);
 }
 
 /// The word being typed gets no spelling squiggle until the caret leaves it (#1552): only in the

@@ -48,7 +48,8 @@ impl Reader<'_> {
         }
     }
 
-    /// The fonts the font table classes as roman (`w:font/w:family w:val="roman"`).
+    /// The fonts the font table classes as roman (`w:font/w:family w:val="roman"`) or modern, and
+    /// the alternates it names for them.
     pub(super) fn read_font_families(&mut self, path: &str) {
         let Ok(Some(table)) = self.xml(path) else { return };
         self.doc.settings.roman_fonts = table
@@ -78,6 +79,42 @@ impl Reader<'_> {
             .take(MAX_TABLE_FONTS)
             .map(str::to_lowercase)
             .collect();
+        // The fonts it classes as modern (fixed pitch, `w:family w:val="modern"`, §17.8.3.9), not
+        // counting the East Asian character sets (`w:charset` 80, 81, 86, 88, §17.8.3.2): Word
+        // doesn't draw those (MS Gothic, SimHei…) as modern-class fonts.
+        self.doc.settings.modern_fonts = table
+            .children("w:font")
+            .filter(|f| f.child("w:family").and_then(|v| v.attr("w:val")) == Some("modern"))
+            .filter(|f| {
+                let charset = f.child("w:charset").and_then(|c| c.attr("w:val")).and_then(|v| u8::from_str_radix(v.trim(), 16).ok());
+                !matches!(charset, Some(0x80 | 0x81 | 0x86 | 0x88))
+            })
+            .filter_map(|f| f.attr("w:name"))
+            .flat_map(|n| n.split(';'))
+            .map(str::trim)
+            .filter(|n| !n.is_empty() && n.len() <= MAX_FONT_NAME)
+            .take(MAX_TABLE_FONTS)
+            .map(str::to_string)
+            .collect();
+        // The alternate each font names (`w:altName`, §17.8.3.1), kept whole: Word reads the value
+        // as one name even when it holds a comma. The first entry for a font wins.
+        let mut alts: Vec<(String, String)> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for f in table.children("w:font") {
+            if alts.len() >= MAX_TABLE_FONTS {
+                break;
+            }
+            let Some(name) = f.attr("w:name").map(str::trim) else { continue };
+            let Some(alt) = f.child("w:altName").and_then(|a| a.attr("w:val")).map(str::trim) else { continue };
+            if name.is_empty() || alt.is_empty() || name.len() > MAX_FONT_NAME || alt.len() > MAX_FONT_NAME {
+                continue;
+            }
+            if !seen.insert(name.to_lowercase()) {
+                continue;
+            }
+            alts.push((name.to_string(), alt.to_string()));
+        }
+        self.doc.settings.font_alt_names = alts;
     }
 
     /// The HTML divs of the web settings part (`w:divs`, ECMA-376 §17.15.2.8), nested through

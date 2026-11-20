@@ -709,3 +709,5 @@ fn page_number_from_third_section_footer_preserves_earlier_sections() {
     let after: Vec<_> = s.doc.sections().iter().take(2).map(|(_, sec)| (*sec).clone()).collect();
     assert_eq!(after, earlier);
 }
+
+mod blank_page_header;

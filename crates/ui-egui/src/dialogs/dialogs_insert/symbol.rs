@@ -209,15 +209,23 @@ pub fn char_from_code(code: &str, from: SymbolFrom) -> Option<char> {
 }
 
 /// The Shortcut key line: `bound` (a command's shortcut) wins; else the mode's typing method
-/// (`2665, Alt+X` or `Alt+0189`); "" if none.
-pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>) -> String {
+/// (`2665, ` and `toggle_key`, the Toggle Unicode key, or `Alt+0189`); "" if none.
+pub fn symbol_shortcut(c: char, from: SymbolFrom, bound: Option<&str>, toggle_key: Option<&str>) -> String {
     if let Some(k) = bound.filter(|k| !k.is_empty()) {
         return k.to_string();
     }
     match from {
-        SymbolFrom::UnicodeHex => code_text(c, from).map(|code| format!("{code}, Alt+X")).unwrap_or_default(),
+        SymbolFrom::UnicodeHex => match (code_text(c, from), toggle_key.filter(|k| !k.is_empty())) {
+            (Some(code), Some(key)) => format!("{code}, {key}"),
+            _ => String::new(),
+        },
         SymbolFrom::AsciiDecimal | SymbolFrom::AsciiHex => cp1252_byte(c).map(|b| format!("Alt+0{b:03}")).unwrap_or_default(),
     }
+}
+
+/// The from: mode that shows `c`: `from` when `c` has a code there, else Unicode (hex).
+pub fn from_showing(c: char, from: SymbolFrom) -> SymbolFrom {
+    if code_text(c, from).is_some() { from } else { SymbolFrom::UnicodeHex }
 }
 
 /// The characters the grid shows in mode `from`, from the font's sorted `chars`: all of them in
@@ -371,6 +379,23 @@ impl SymbolForm {
         }
         self.sync_code();
         self.scroll_to = self.selected.and_then(|c| self.row_of(c));
+    }
+
+    /// Pick a recently used symbol `c`, inserted in `font` ("" = the text's): show its font, and
+    /// switch to Unicode (hex) first when the from: mode has no code for it, so it stays selected.
+    pub fn pick_recent(&mut self, font: &str, c: char) {
+        let from = from_showing(c, self.from);
+        let regrid = from != self.from;
+        self.from = from;
+        self.font = font.to_string();
+        self.selected = Some(c);
+        let before = self.chars_of.clone();
+        self.load();
+        if regrid && before == self.chars_of {
+            self.regrid();
+        }
+        self.sync_code();
+        self.scroll_to = self.row_of(c);
     }
 
     /// Change the from: mode.
@@ -577,11 +602,7 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
                 let rfont = if r.font.is_empty() { f.text_font.clone() } else { r.font.clone() };
                 let resp = symbol_cell(app, ui, &rfont, c, false, &t);
                 if resp.clicked() || resp.double_clicked() {
-                    f.font = r.font.clone();
-                    f.selected = Some(c);
-                    f.load();
-                    f.sync_code();
-                    f.scroll_to = f.row_of(c);
+                    f.pick_recent(&r.font, c);
                 }
                 if resp.double_clicked() {
                     double = true;
@@ -618,7 +639,8 @@ pub(super) fn symbol_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SymbolForm) -> b
             .selected
             .map(|c| {
                 let bound = special_command(c).map(|id| crate::widgets::shortcut_text(app, id)).filter(|k| !k.is_empty());
-                symbol_shortcut(c, f.from, bound.as_deref())
+                let toggle = Some(crate::widgets::shortcut_text(app, "text.toggleUnicode")).filter(|k| !k.is_empty());
+                symbol_shortcut(c, f.from, bound.as_deref(), toggle.as_deref())
             })
             .unwrap_or_default();
         ui.horizontal(|ui| {
