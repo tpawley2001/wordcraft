@@ -91,6 +91,7 @@ impl ParaLayout {
             issues: self.issues.iter().filter_map(|(s, e, g)| clip(&(*s..*e), b0, b1).map(|r| (r.start, r.end, *g))).collect(),
             drop_cap: self.drop_cap.filter(|_| share.first).map(|(k, l, w)| (k.min(k1 - k0), l, w)),
             hyph_after: self.hyph_after.iter().filter(|k| k_in(**k)).map(|k| k.saturating_sub(u32::try_from(k0).unwrap_or(u32::MAX))).collect(),
+            no_line_start: self.no_line_start.iter().filter(|k| k_in(**k)).map(|k| k.saturating_sub(u32::try_from(k0).unwrap_or(u32::MAX))).collect(),
             bidi_levels: if self.bidi_levels.is_empty() { Vec::new() } else { self.bidi_levels.get(b0..b1).map(<[u8]>::to_vec).unwrap_or_default() },
             drop_cap_w: self.drop_cap_w,
             maths: self.maths.iter().filter(|(i, _)| (o0..o1).contains(i)).map(|(i, m)| (i - o0, m.clone())).collect(),
