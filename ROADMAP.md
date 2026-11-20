@@ -2012,6 +2012,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 > 2026-10-29 · Port #2437 to split layout modules: finite border extents and terminal-break keep preflight. Recursive keep lookahead remains outside scope. Source port only; no test execution or new native measurements.
 | 2026-11-03 | trivial | Progress log: a line breaks after a hyphen before a slash (#3408) |
+<<<<<<< ours
 | 2026-11-12 | minor | Progress log: layout.fitOnePage condenses a multi-page document by one page while preserving typography hierarchy (#6433) |
 | 2026-11-16 | trivial | Progress log: a justified line with a tab shrinks only the spaces after its last tab (#4845) |
 
@@ -2019,3 +2020,6 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 Single-click release applies the armed painter to the target word without trailing spaces and disarms it. Explicit selections retain their scope (#1455, partial). Source and UI regressions are retained after the canvas/input module split. Earlier Windows pointer and browser qualification are historical; current-head hosted validation is pending, and native shortcut/Mint qualification is not newly claimed.
 | 2026-10-28 | trivial | Comments pane reuses ordered card metadata and anchors across unchanged repaints, keyed by document identity/revision and owned by each window. Comment edits, replies, resolve/delete, body edits and history refresh the list; draft fields and card actions remain live (#4679, Comments list portion of #3636). |
+=======
+| 2026-10-31 | trivial | Focus mode integration testing: 27 tests (8 engine, 19 UI) pin six findings and their fixes — the empty window keeps the Focus bar so nothing can strand a full-screen window, keytips badge on the slim bar and drop the ribbon, large ribbon buttons are named, a non-boolean `value` is refused across every switch, and a chrome change hands the keyboard back to the page; see [the report](docs/focus-mode-test-report.md) |
+>>>>>>> theirs

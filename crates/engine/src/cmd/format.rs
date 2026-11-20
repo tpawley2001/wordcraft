@@ -351,6 +351,8 @@ fn turns_on(s: &Session, has: &dyn Fn(&ResolvedChar) -> bool) -> bool {
 }
 
 fn toggle(s: &mut Session, v: &Value, get: fn(&ResolvedChar) -> bool, set: fn(&mut CharProps, bool)) -> CmdResult {
+    // A `value` that is not a boolean refuses the command before the text changes.
+    p::check_switch(v)?;
     let on = match p::bool(v, "value") {
         Some(b) => b,
         None => turns_on(s, &get),
@@ -403,6 +405,8 @@ fn effect(s: &mut Session, v: &Value, me: Effect, partners: &[Effect]) -> CmdRes
 }
 
 fn underline(s: &mut Session, v: &Value) -> CmdResult {
+    // A `value` that is not a boolean refuses the command before the text changes.
+    p::check_switch(v)?;
     let style = p::str(v, "style").map(Underline::from_ooxml);
     let on = match (p::bool(v, "value"), style) {
         (Some(b), _) => b,
