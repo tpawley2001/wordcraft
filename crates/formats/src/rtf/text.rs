@@ -32,6 +32,16 @@ impl Reader {
         self.font_charset_cur = 0;
     }
 
+    /// Text of a `{\*\falt …}` group, held to one byte past [`model::MAX_FONT_NAME`].
+    fn font_alt_text(&mut self, s: &str) {
+        for c in s.chars() {
+            if self.font_alt.len() > model::MAX_FONT_NAME {
+                break;
+            }
+            self.font_alt.push(c);
+        }
+    }
+
     /// Keeps the entry's alternate name (`{\*\falt …}`) for the font `name`, as Word reads it:
     /// trimmed; not when empty, equal to the name, or longer than [`model::MAX_FONT_NAME`]; only
     /// the first alternate of a name, and at most [`MAX_FONT_ALTS`] pairs.
@@ -331,14 +341,7 @@ impl Reader {
             Dest::Template => {}
             // Bounded: one past the 20 digits of a PANOSE is enough to reject a longer one.
             // Every character up to the group's end, `;` too, is the alternate's.
-            Dest::FontAlt => {
-                for c in s.chars() {
-                    if self.font_alt.len() > model::MAX_FONT_NAME {
-                        break;
-                    }
-                    self.font_alt.push(c);
-                }
-            }
+            Dest::FontAlt => self.font_alt_text(s),
             Dest::Panose => {
                 self.font_panose.extend(s.chars().filter(|c| !c.is_whitespace()).take(MAX_PANOSE_TEXT.saturating_sub(self.font_panose.len())))
             }
