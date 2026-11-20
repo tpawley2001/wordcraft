@@ -183,7 +183,15 @@ fn inlines_md_impl(inlines: &[Inline], in_table: bool) -> String {
         let body = if f.code {
             if in_table { code_span(&text.replace('|', "\\|")) } else { code_span(&text) }
         } else {
-            escape(&text).replace('\n', "\\\n").replace('\t', "    ")
+            let mut s = escape(&text).replace('\n', "\\\n").replace('\t', "    ");
+            if !s.is_empty() {
+                for (on, tag) in [(f.sub, "sub"), (f.sup, "sup"), (f.underline, "u")] {
+                    if on {
+                        s = format!("<{tag}>{s}</{tag}>");
+                    }
+                }
+            }
+            s
         };
         // Close until the stack is a prefix of what we want.
         let mut close = String::new();

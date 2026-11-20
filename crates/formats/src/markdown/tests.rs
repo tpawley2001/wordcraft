@@ -847,3 +847,45 @@ fn remap_original_lines_cases() {
     remap_original_lines(&mut empty, &[1, 2]);
     assert!(empty.is_empty());
 }
+
+#[test]
+fn table_left_alignment_and_inlines() {
+    let md = "| Left | Center | Right | Default |\n| :--- | :---: | ---: | --- |\n| L | C | R | D |";
+    let flow = parse(md);
+    let FBlock::Table(t) = &flow.blocks[0] else { panic!() };
+    let head_p: Vec<_> = t.rows[0].iter().map(|c| if let FBlock::Para(p) = &c.blocks[0] { p.align } else { None }).collect();
+    assert_eq!(head_p, vec![Some(Align::Left), Some(Align::Center), Some(Align::Right), None]);
+    let data_p: Vec<_> = t.rows[1].iter().map(|c| if let FBlock::Para(p) = &c.blocks[0] { p.align } else { None }).collect();
+    assert_eq!(data_p, vec![Some(Align::Left), Some(Align::Center), Some(Align::Right), None]);
+
+    let mut out = Vec::new();
+    table_md(t, &mut out);
+    let exp = out.join("\n");
+    assert!(exp.contains("| :--- | :---: | ---: | --- |"), "Exported: {exp}");
+}
+
+#[test]
+fn inline_html_tags_wbr_sub_sup_u() {
+    let flow = parse("Word<wbr>break H<sub>2</sub>O and x<sup>2</sup> and <u>underlined</u> and <del>deleted</del>");
+    let FBlock::Para(p) = &flow.blocks[0] else { panic!() };
+    assert_eq!(p.text(), "Word\u{200B}break H2O and x2 and underlined and deleted");
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "2" && f.sub)));
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "2" && f.sup)));
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "underlined" && f.underline)));
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "deleted" && f.strike)));
+}
+
+#[test]
+fn inline_format_tags_variants_round_trip_and_unclosed() {
+    let f = inl("<INS>a</ins> <s>b</S> <strike>c</strike> <wbr/>");
+    assert!(f.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "a" && f.underline)));
+    assert!(f.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "b" && f.strike)));
+    assert!(f.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "c" && f.strike)));
+    // An unclosed tag stays text, and many of them stay fast.
+    let open: String = "<sub>x ".repeat(20_000);
+    let text: String = inl(&open).iter().map(|i| if let Inline::Text(t, _) = i { t.as_str() } else { "" }).collect();
+    assert_eq!(text, open);
+    // Subscript, superscript and underline save as tags and read back.
+    let md = inlines_md(&inl("H<sub>2</sub>O x<sup>2</sup> <u>u</u>"));
+    assert_eq!(md, "H<sub>2</sub>O x<sup>2</sup> <u>u</u>");
+}
