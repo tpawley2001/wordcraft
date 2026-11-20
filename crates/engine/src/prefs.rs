@@ -250,7 +250,6 @@ impl Prefs {
     }
 }
 
-<<<<<<< ours
 /// Read saved font substitutes ([`Prefs::font_substitutes`]) leniently: pairs that aren't two
 /// strings are skipped, and anything else reads as none, without discarding the other
 /// preferences.
@@ -261,12 +260,12 @@ fn lenient_font_substitutes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<wo
         _ => None,
     });
     Ok(wordcraft_layout::FontSubstitutes::from_pairs(pairs))
-=======
+}
+
 /// Read a saved Space between sentences, one space when it isn't one of the choices.
 fn lenient_sentence_spaces<'de, D: serde::Deserializer<'de>>(d: D) -> Result<wordcraft_layout::SentenceSpaces, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
->>>>>>> theirs
 }
 
 /// Ignore malformed saved language tags without discarding the other preferences.
