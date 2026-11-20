@@ -6240,6 +6240,59 @@ fn header_picture_click(footer: bool, x: f32, y: f32, band: Option<(f32, f32)>, 
     h.step();
 }
 
+/// #1745: clicking the fold arrow in the left margin beside a heading collapses it (what is
+/// under it disappears), and clicking it again expands it; the caret doesn't move into the
+/// margin's line selection.
+#[test]
+fn fold_arrow_beside_a_heading_toggles_it() {
+    use egui::{Event, PointerButton};
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "Intro\rBody one\rNext"})).unwrap();
+    for i in [0, 2] {
+        a.session.sel = wordcraft_engine::Selection::caret(Pos::body(i, 0));
+        a.run("para.style", json!({"style": "Heading 1"})).unwrap();
+    }
+    a.run("view.commentsPane", json!({"value": false})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    let click = |h: &mut egui_kittest::Harness<'_, WordApp>| {
+        let arrow = h.state_mut().session.layout().fold_arrows(0).into_iter().find(|a| a.block == 0).expect("an arrow beside Intro");
+        let at = page_to_screen(h.state_mut(), 0, arrow.rect.x + arrow.rect.w / 2.0, arrow.rect.y + arrow.rect.h / 2.0).expect("on screen");
+        h.event(Event::PointerMoved(at));
+        h.step();
+        for pressed in [true, false] {
+            h.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() });
+            h.step();
+        }
+        for _ in 0..3 {
+            h.step();
+        }
+    };
+    let shown = |h: &mut egui_kittest::Harness<'_, WordApp>| {
+        let l = h.state_mut().session.layout();
+        (0..3).filter(|i| l.index.contains_key(&(StoryRef::Body, wordcraft_doc::Path::top(*i)))).collect::<Vec<_>>()
+    };
+    assert_eq!(shown(&mut h), [0, 1, 2]);
+    click(&mut h);
+    assert_eq!(shown(&mut h), [0, 2], "collapsed");
+    assert!(h.state().session.sel.is_collapsed(), "no line selected");
+    // A quick second click on the arrow (a double-click) only toggles again; its release
+    // doesn't select the word under the pointer.
+    let sel = h.state().session.sel.clone();
+    click(&mut h);
+    assert_eq!(shown(&mut h), [0, 1, 2], "expanded again");
+    assert_eq!(h.state().session.sel, sel, "the arrow's double-click doesn't change the selection");
+}
+
 /// #1961 review: what a picture draws must be in its page's fingerprint itself. Reset Picture on
 /// one never edited keeps its media and clears only its corrections and crop, and undo puts them
 /// back; the anchor paragraph's layout pointer also moves then, but only as long as the old
@@ -6626,6 +6679,52 @@ fn list_level_rects_cover_every_item_at_the_level() {
         assert!(layout.label_at(*pi, r.x + r.w / 2.0, r.y + r.h / 2.0, StoryRef::Body).is_some(), "the wash is on the label, not the text");
     }
     assert_eq!(list_level_rects(&layout, &s.doc, &at(1), 0).len(), 1, "the nested label alone");
+}
+
+/// A thumbnail of a very tall Web or Draft page fits the renderer's largest side, scaled down as
+/// a whole rather than cut off; an ordinary page keeps its pane-width scale.
+#[test]
+fn a_tall_page_thumbnail_fits_the_largest_raster_side() {
+    let side = wordcraft_render::MAX_SIDE as f32;
+    // 220 px across an 800 pt page would be 16,500 px down a 60,000 pt one.
+    let scale = pages::thumbnail_scale(220.0, 800.0, 60_000.0, side);
+    assert!(scale < 220.0 / 800.0 && (60_000.0 * scale).ceil() <= side, "the whole page fits: {scale}");
+    let tallest = pages::thumbnail_scale(220.0, 800.0, 1e6, side);
+    assert!(tallest < 0.02 && (1e6 * tallest).ceil() <= side, "below 0.02 when it must be: {tallest}");
+    let doc = wordcraft_doc::Document::from_text("Tall");
+    let page = Page {
+        w: 800.0,
+        h: 60_000.0,
+        ..shown_layout(&mut WordApp::new(wordcraft_engine::Session::new(doc.clone()), crate::Services::default())).pages[0].clone()
+    };
+    let img = wordcraft_render::render_page(&doc, &page, scale, &wordcraft_render::RenderOptions::default());
+    assert!(img.height <= wordcraft_render::MAX_SIDE && (img.height as f32 - 60_000.0 * scale).abs() <= 1.0, "nothing cut off: {} px", img.height);
+    assert!((pages::thumbnail_scale(220.0, 612.0, 792.0, side) - 220.0 / 612.0).abs() < 1e-6, "a Letter page");
+    assert_eq!(pages::thumbnail_scale(2000.0, 612.0, 792.0, side), 1.0, "at most a pixel a point");
+    assert!(pages::thumbnail_scale(f32::NAN, 612.0, 792.0, side) > 0.0);
+}
+
+/// A thumbnail also fits the backend's largest texture, which can be smaller than the renderer's
+/// largest side (thumbnails aren't tiled as the page is): under a 2,048 px limit a 60,000 pt page's
+/// thumbnail is drawn whole within it.
+#[test]
+fn a_tall_page_thumbnail_fits_the_backends_largest_texture() {
+    let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Tall")), crate::Services::default());
+    let mut layout = (*shown_layout(&mut app)).clone();
+    layout.pages[0].w = 800.0;
+    layout.pages[0].h = 60_000.0;
+    let layout = std::sync::Arc::new(layout);
+    let ctx = egui::Context::default();
+    let mut size = None;
+    let raw = egui::RawInput { max_texture_side: Some(2048), ..Default::default() };
+    let out = ctx.run_ui(raw, |ui| {
+        let mut budget = 1;
+        size = pages::page_thumbnail(&mut app, ui.ctx(), &layout, 0, 220.0, &mut budget).map(|t| t.size());
+    });
+    // No painter here: dropping the font atlas delta unapplied trips an epaint debug assertion.
+    out.drop_without_applying_deltas();
+    let [w, h] = size.expect("a thumbnail");
+    assert!(w <= 2048 && h <= 2048 && h > 1024, "the whole page within the backend's limit: {w} × {h}");
 }
 
 /// Composing inline IME pre-edit at 500% zoom, 144pt font size, and 3.0x line spacing clamps the

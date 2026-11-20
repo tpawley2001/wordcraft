@@ -238,6 +238,9 @@ struct Fit {
     /// A page break followed only by the paragraph mark: the mark's (empty) line stays on this
     /// page with the break, so nothing of the paragraph goes to the next page (Word).
     mark_with_break: bool,
+    /// The empty mark closing a section before a new page stays on a full page without room for
+    /// it: the footnotes are placed as if it weren't there (Word, #3974).
+    mark_over: bool,
     /// The footnotes referenced on those lines.
     notes: Vec<NoteBox>,
 }
@@ -758,7 +761,7 @@ impl<'a> Flow<'a> {
     fn fit_lines(&self, ctx: &mut Ctx, pb: &PageBuilder, notes: &[(usize, u32)], lead: f32) -> Fit {
         let (pl, n, l0) = (&self.pl, self.n(), self.l0);
         let first_top = pl.lines.get(l0).map_or(0.0, |f| f.top);
-        let mut fit = Fit { l1: l0, forced: None, mark_with_break: false, notes: Vec::new() };
+        let mut fit = Fit { l1: l0, forced: None, mark_with_break: false, mark_over: false, notes: Vec::new() };
         // Worked out only for a last line on a page with notes.
         let mut after_on_page: Option<f32> = None;
         while let Some(l) = pl.lines.get(fit.l1) {
@@ -793,6 +796,10 @@ impl<'a> Flow<'a> {
             if over && fit.l1 == l0 && !fresh && !split && (pushed || !self.stays_at_bottom(pb, l) || self.after_hanging_leading(pb, l)) {
                 break;
             }
+            // Kept without room and not a break: the empty mark closing the section (#3974). A
+            // mark showing a list label draws something, so it keeps the room it takes.
+            fit.mark_over |=
+                over && fit.l1 == l0 && !fresh && !split && self.label.is_none() && !matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak);
             let mine = fit.notes.len();
             fit.notes.extend(line_notes);
             fit.l1 += 1;
@@ -988,6 +995,9 @@ impl<'a> Flow<'a> {
     /// Put the lines `l0..fit.l1` on the page, with their notes, objects and line numbers.
     fn emit(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms, (lead, fit, notes): (f32, Fit, &[(usize, u32)])) {
         let (l0, l1, n) = (self.l0, fit.l1, self.n());
+        if fit.mark_over && !pb.web {
+            pb.mark_floor = Some(pb.note_floor());
+        }
         add_notes(pb, fit.notes, notes, self.pl.lines.get(l1.saturating_sub(1)).map_or(0, |l| l.c1));
         // Mirror indents: on an even (left-hand) page the inside indent is on the right, so the
         // paragraph's lines (broken for the same width) move over by the indents' difference.
@@ -997,6 +1007,7 @@ impl<'a> Flow<'a> {
         // the page before) get what's left under it and continue on the next page.
         if !pb.notes.is_empty()
             && !pb.web
+            && !fit.mark_over
             && let Some(placed_bottom) = item_bottom(y, &self.pl, l0, l1)
             && placed_bottom > pb.bottom + 0.01
         {
@@ -1721,7 +1732,7 @@ fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::Resolv
     if after <= 0.0 {
         return 0.0;
     }
-    if let Some(Block::Para(next)) = ctx.doc.body.get(block + 1).map(|b| &**b) {
+    if let Some(Block::Para(next)) = ctx.next_shown(block).and_then(|b| ctx.doc.body.get(b)).map(|b| &**b) {
         let nrp = ctx.doc.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
         if nrp.style == rp.style && rp.contextual_spacing {
             return 0.0;
@@ -1760,21 +1771,23 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
     let mut room = 0.0;
     let mut at = block;
     for links in 0..MAX_CHAIN_AHEAD {
-        match ctx.doc.body.get(at + 1).map(|b| &**b) {
+        // What collapsed headings hide is skipped (#1745).
+        let Some(next) = ctx.next_shown(at) else { return room };
+        match ctx.doc.body.get(next).map(|b| &**b) {
             Some(Block::Para(p)) => {
                 let pl = para_ahead(ctx, p, width, counters);
                 // Its border room, unless it joins the paragraph before (or after) in one box.
                 let own = Edges::own(&pl, 0, pl.lines.len());
-                let top = if joined(ctx.doc, &ctx.doc.body, at + 1, Some(at), None) { 0.0 } else { own.top };
+                let top = if joined(ctx.doc, &ctx.doc.body, next, Some(at), None) { 0.0 } else { own.top };
                 // A link holding a page or column break ends the chain at its break line: what
                 // follows starts a new page or column anyway (Word).
                 if let Some(h) = up_to_break(&pl) {
                     return room + pl.rp.space_before + top + h;
                 }
                 if pl.rp.keep_next && links + 1 < MAX_CHAIN_AHEAD {
-                    let bottom = if joined(ctx.doc, &ctx.doc.body, at + 1, Some(at + 2), None) { 0.0 } else { own.bottom };
+                    let bottom = if joined(ctx.doc, &ctx.doc.body, next, ctx.next_shown(next), None) { 0.0 } else { own.bottom };
                     room += pl.rp.space_before + top + pl.height + bottom + pl.rp.space_after;
-                    at += 1;
+                    at = next;
                     continue;
                 }
                 // The room this one needs to start on the page with the kept paragraph before
@@ -1796,7 +1809,7 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
                     };
             }
             Some(Block::Table(t)) => {
-                return room + page.and_then(|page| super::table_flow::kept_rows_room(ctx, t, at + 1, width, page, counters)).unwrap_or(24.0);
+                return room + page.and_then(|page| super::table_flow::kept_rows_room(ctx, t, next, width, page, counters)).unwrap_or(24.0);
             }
             None => return room,
         }

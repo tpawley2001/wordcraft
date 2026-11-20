@@ -457,3 +457,20 @@ fn gutter_position_top_is_set_and_undone() {
     assert!(s.run("layout.margins", &json!({"gutter": wide})).is_err());
     s.run("layout.margins", &json!({"gutter": wide.min(c.page_h - c.margin_top - c.margin_bottom - MIN_TEXT_ROOM), "gutterPos": "top"})).unwrap();
 }
+
+/// #3489: Format Page Numbers keeps the Start at value when only the format is passed, and an
+/// explicit null clears it to continue from the previous section.
+#[test]
+fn format_page_numbers_preserves_start_at() {
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("layout.pageNumberFormat", &json!({"start": 5})).unwrap();
+    assert_eq!(sect(&s).page_num_start, Some(5));
+    s.run("layout.pageNumberFormat", &json!({"format": "lowerRoman"})).unwrap();
+    assert_eq!(sect(&s).page_num_format, wordcraft_doc::section::NumFormat::LowerRoman);
+    assert_eq!(sect(&s).page_num_start, Some(5));
+    s.run("layout.pageNumberFormat", &json!({})).unwrap();
+    assert_eq!(sect(&s).page_num_start, Some(5));
+    s.run("layout.pageNumberFormat", &json!({"start": null})).unwrap();
+    assert_eq!(sect(&s).page_num_start, None);
+    assert_eq!(sect(&s).page_num_format, wordcraft_doc::section::NumFormat::LowerRoman);
+}

@@ -56,6 +56,7 @@ mod float_row_step;
 mod float_table_bottom;
 mod float_table_notes;
 mod float_top;
+mod fold;
 mod footnote_notice_room;
 mod footnotes_in_columns;
 mod form_field_shading;
@@ -1968,6 +1969,156 @@ fn an_empty_section_mark_stays_on_a_full_page() {
     };
     assert_eq!(pages(true), 2);
     assert_eq!(pages(false), 3);
+}
+
+/// #3974's document: A4 with 56.7 pt margins, Arial 11 pt at Word's 1.08 line spacing (259/240)
+/// with 8 pt after; "Intro" with a footnote (single-spaced, no space after), "Fill" pushed down
+/// by `before` points of space before (none after), the paragraphs `items` (a numbered list if
+/// `listed`), then the empty paragraph closing the section before a next-page one, and "CCC".
+/// Without `mark`, "CCC" starts the next page by a page break before it instead. Returns the
+/// document, its footnote and the index of the mark (or of "CCC").
+fn section_mark_note_doc(before: f32, items: &[&str], listed: bool, mark: bool) -> (Document, u32, usize) {
+    use wordcraft_doc::props::{LineSpacing, NumRef};
+    let mut text = vec!["Intro", "Fill"];
+    text.extend_from_slice(items);
+    let at = text.len();
+    if mark {
+        text.push("");
+    }
+    text.push("CCC");
+    let mut d = Document::from_text(&text.join("\n"));
+    let s = &mut d.last_section;
+    (s.page_w, s.page_h) = (595.3, 841.9);
+    (s.margin_top, s.margin_bottom, s.margin_left, s.margin_right) = (56.7, 56.7, 56.7, 56.7);
+    Arc::make_mut(&mut d.styles).default_chr.font = Some("Arial".into());
+    Arc::make_mut(&mut d.styles).default_chr.size = Some(11.0);
+    Arc::make_mut(&mut d.styles).default_para.space_after = Some(8.0);
+    Arc::make_mut(&mut d.styles).default_para.line_spacing = Some(LineSpacing::Multiple(259.0 / 240.0));
+    let fill = para_props(&mut d, 1);
+    (fill.space_before, fill.space_after) = (Some(before), Some(0.0));
+    if listed {
+        let num = d.numbering.add_list(wordcraft_doc::ListKind::Numbered);
+        for i in 2..at {
+            para_props(&mut d, i).numbering = Some(NumRef { num, level: 0 });
+        }
+    }
+    if mark {
+        let section = Box::new(d.last_section.clone());
+        d.para_mut(StoryRef::Body, &Path::top(at)).unwrap().section = Some(section);
+    } else {
+        para_props(&mut d, at).page_break_before = Some(true);
+    }
+    let id = footnote(&mut d, &Pos::body(0, 5), "Note");
+    let note = &mut d.para_mut(StoryRef::Part(id), &Path::top(0)).unwrap().props;
+    (note.space_after, note.line_spacing) = (Some(0.0), Some(LineSpacing::Multiple(1.0)));
+    (d, id, at)
+}
+
+/// Sweeps #3974's document over "Fill"'s space before. On every step the note sits where it does
+/// without the mark and ends above the bottom margin; on the steps where the mark stays on the
+/// page reaching into the separator's area above the note, the mark makes no page of its own.
+fn assert_footnote_stays_put_below_the_mark(items: &[&str], listed: bool) {
+    let mut without_room = 0;
+    for before in (400..=700).map(|b| b as f32) {
+        let (d, id, at) = section_mark_note_doc(before, items, listed, true);
+        let l = lay(&d);
+        let note = note_pieces(&l, id);
+        let (plain, plain_id, _) = section_mark_note_doc(before, items, listed, false);
+        assert_eq!(note, note_pieces(&lay(&plain), plain_id), "space before {before}: the mark moved the note");
+        let margin = d.last_section.page_h - d.last_section.margin_bottom;
+        let note_bottom = l
+            .pages
+            .iter()
+            .flat_map(|p| &p.items)
+            .filter_map(|it| match it {
+                Placed::Lines { story: StoryRef::Part(s), para, l0, l1, y, .. } if *s == id => item_bottom(*y, para, *l0, *l1),
+                _ => None,
+            })
+            .fold(0.0f32, f32::max);
+        assert!(note_bottom <= margin + 0.01, "space before {before}: the note ends at {note_bottom}, past the bottom margin at {margin}");
+        let (mark, _) = para_pieces(&l, at);
+        if let (Some(&(0, _, _, mark_bottom)), Some(&(0, _, _, note_top))) = (mark.first(), note.first())
+            && mark_bottom > note_top - NOTE_SEP + 0.01
+        {
+            without_room += 1;
+            assert_eq!(l.pages.len(), 2, "space before {before}: the mark makes no page of its own");
+        }
+    }
+    assert!(without_room > 0, "the sweep leaves the mark no room above the note");
+}
+
+#[test]
+fn footnotes_stay_put_below_an_empty_section_mark_without_room() {
+    // #3974, the issue's document: the empty mark closing the section stays on the full page
+    // (`an_empty_section_mark_stays_on_a_full_page`) without room above the footnote. The issue
+    // reports that Word then leaves the note where it would be without the mark (separator at
+    // 767.7 pt, note 774.5-785.5 pt, the bottom margin at 785.2 pt); WordCraft started it below
+    // the mark, past the margin (separator at 775.6 pt, note 783.6-794.6 pt).
+    assert_footnote_stays_put_below_the_mark(&["AAA"], false);
+}
+
+#[test]
+fn footnotes_stay_put_below_an_empty_section_mark_after_list_items() {
+    // #3974's list variant: two list items before the empty mark (the issue: with 630 pt of space
+    // before, the note at 783.2 pt in WordCraft, 774.5 pt in Word).
+    assert_footnote_stays_put_below_the_mark(&["One", "Two"], true);
+}
+
+#[test]
+fn footnotes_below_text_stay_put_below_an_empty_section_mark_without_room() {
+    // #3974 with the footnotes set below the text: on the steps of the sweep where the mark stays
+    // on the page without room above the note, the note still goes below "Fill", where it goes
+    // without the mark, not down to the page bottom.
+    use wordcraft_doc::section::{NotePos, NoteProps};
+    let beneath = |(mut d, id, at): (Document, u32, usize)| {
+        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        (d, id, at)
+    };
+    let mut without_room = 0;
+    for before in (400..=700).map(|b| b as f32) {
+        // the steps without room for the mark, as the notes at the page bottom find them
+        let (d, id, at) = section_mark_note_doc(before, &["AAA"], false, true);
+        let l = lay(&d);
+        let (mark, _) = para_pieces(&l, at);
+        let note = note_pieces(&l, id);
+        let Some((&(0, _, _, mark_bottom), &(0, _, _, note_top))) = mark.first().zip(note.first()) else { continue };
+        if mark_bottom <= note_top - NOTE_SEP + 0.01 {
+            continue;
+        }
+        without_room += 1;
+        let (d, id, _) = beneath(section_mark_note_doc(before, &["AAA"], false, true));
+        let (plain, plain_id, _) = beneath(section_mark_note_doc(before, &["AAA"], false, false));
+        assert_eq!(note_pieces(&lay(&d), id), note_pieces(&lay(&plain), plain_id), "space before {before}: the mark moved the note");
+    }
+    assert!(without_room > 0, "the sweep leaves the mark no room above the note");
+}
+
+#[test]
+fn a_numbered_empty_section_mark_keeps_its_label_clear_of_notes_below_the_text() {
+    // #3974's saved floor is for a mark that draws nothing. Numbered, the empty mark closing the
+    // section draws its list label; with a large space after and the footnotes set below the
+    // text, the note goes below the label, not over it, wherever the label's line fits.
+    use wordcraft_doc::props::NumRef;
+    use wordcraft_doc::section::{NotePos, NoteProps};
+    let mut checked = 0;
+    for before in (400..=700).map(|b| b as f32) {
+        let (mut d, id, at) = section_mark_note_doc(before, &["One", "Two"], true, true);
+        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        let num = para_props(&mut d, at - 1).numbering.expect("the list items are numbered").num;
+        let mark = para_props(&mut d, at);
+        (mark.numbering, mark.space_after) = (Some(NumRef { num, level: 0 }), Some(200.0));
+        let l = lay(&d);
+        let (mark, _) = para_pieces(&l, at);
+        let note = note_pieces(&l, id);
+        let Some((&(0, _, _, mark_bottom), &(0, _, _, note_top))) = mark.first().zip(note.first()) else { continue };
+        checked += 1;
+        assert!(
+            mark_bottom <= note_top - NOTE_SEP + 0.01,
+            "space before {before}: the note's separator at {} overlaps the numbered mark ending at {mark_bottom}",
+            note_top - NOTE_SEP
+        );
+    }
+    assert!(checked > 0, "the sweep puts the numbered mark and the note on one page");
 }
 
 #[test]
@@ -9708,6 +9859,118 @@ fn a_floating_table_taller_than_a_page_runs_across_pages() {
         }
     }
     assert_eq!(rows, 80);
+}
+
+/// A page-positioned table may follow the text it wraps in document order. Its page position
+/// must be reserved before laying out that text, rather than painting over the notes above its
+/// anchor. Later body blocks then start after the displaced notes.
+#[test]
+fn a_page_anchored_floating_table_wraps_text_before_its_anchor() {
+    use wordcraft_doc::para::Anchor;
+    use wordcraft_doc::props::{HeightRule, LineSpacing, TableFloat};
+    let text = "Visible notes before the break.\nMore visible notes before the break.\u{000C}Notes above the table anchor.\nA continuation tail in the same paragraph.";
+    let mut d = Document::from_text("Notes.\nContinuation notes.\nAfter the table.");
+    d.body[0] = wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()));
+    for block in &mut d.body {
+        if let Block::Para(p) = Arc::make_mut(block) {
+            p.props.line_spacing = Some(LineSpacing::Exactly(24.0));
+            p.props.space_before = Some(0.0);
+            p.props.space_after = Some(0.0);
+        }
+    }
+    let visible_lines = |layout: &DocLayout, page: usize| {
+        layout.pages[page]
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                Placed::Lines { story: StoryRef::Body, path, para, y, l0, l1, .. } if path.0 == [0] => Some((para, *y, *l0, *l1)),
+                _ => None,
+            })
+            .flat_map(|(para, y, l0, l1)| {
+                para.lines[l0..l1]
+                    .iter()
+                    .filter(|line| text[line.start..line.stop].chars().any(char::is_alphabetic))
+                    .map(move |line| (line.start, line.stop, y + line.top, y + line.baseline))
+                    .collect::<Vec<_>>()
+            })
+            .collect::<Vec<_>>()
+    };
+    let before = visible_lines(&lay(&d), 0);
+    assert_eq!(before.len(), 2, "the fixture must have visible lines before the manual break");
+    let mut t = Table::new(1, 1, 468.0);
+    t.rows[0].props.height = Some(480.0);
+    t.rows[0].props.height_rule = HeightRule::Exact;
+    t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Form", Default::default()))];
+    t.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Page, y: 72.0, ..Default::default() });
+    d.insert_block(StoryRef::Body, &Path::top(2), wordcraft_doc::Block::Table(t)).unwrap();
+    let layout = lay(&d);
+    assert_eq!(layout.pages.len(), 2);
+    assert_eq!(visible_lines(&layout, 0), before, "reflow must preserve the earlier page's text ranges and positions");
+    let page = &layout.pages[1];
+    let cell = page
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Placed::Cell { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .unwrap();
+    assert!((cell.y - 72.0).abs() < 0.01);
+    let tail = visible_lines(&layout, 1);
+    assert_eq!(tail.len(), 2, "the same paragraph must resume after the break");
+    assert!(tail.iter().all(|line| line.2 >= cell.bottom() - 0.01), "the continued lines must move below the table");
+    for block in [0, 1, 3] {
+        let y = page
+            .items
+            .iter()
+            .find_map(|i| match i {
+                Placed::Lines { path, y, para, l0, .. } if path.0 == [block] => Some(y + para.lines[*l0].top),
+                _ => None,
+            })
+            .unwrap();
+        assert!(y >= cell.bottom() - 0.01, "body block {block} at {y}, table ends at {}", cell.bottom());
+    }
+}
+
+/// Text inside the table's requested top clearance must reflow even when it does not
+/// touch the table's physical border.
+#[test]
+fn a_page_anchored_floating_table_rewraps_earlier_text_inside_its_clearance() {
+    use wordcraft_doc::para::Anchor;
+    use wordcraft_doc::props::{HeightRule, LineSpacing, TableFloat};
+    let mut d = Document::from_text("\u{000C}Earlier text in the clearance.\nAnchor paragraph.");
+    for block in &mut d.body {
+        if let Block::Para(p) = Arc::make_mut(block) {
+            p.props.line_spacing = Some(LineSpacing::Exactly(24.0));
+            p.props.space_before = Some(0.0);
+            p.props.space_after = Some(0.0);
+        }
+    }
+    let mut t = Table::new(1, 1, 468.0);
+    t.rows[0].props.height = Some(120.0);
+    t.rows[0].props.height_rule = HeightRule::Exact;
+    t.props.float = Some(TableFloat { h_rel: Anchor::Margin, v_rel: Anchor::Page, y: 150.0, dist: [0.0, 100.0, 0.0, 0.0], ..Default::default() });
+    d.insert_block(StoryRef::Body, &Path::top(2), wordcraft_doc::Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let page = &l.pages[1];
+    let cell = page
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Placed::Cell { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .unwrap();
+    assert!((cell.y - 150.0).abs() < 0.01);
+    let earlier_y = page
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Placed::Lines { path, y, para, l0, .. } if path.0 == [0] => Some(y + para.lines[*l0].top),
+            _ => None,
+        })
+        .unwrap();
+    assert!(earlier_y >= cell.bottom() - 0.01, "earlier text at {earlier_y}, table ends at {}", cell.bottom());
 }
 
 /// #534: a table placed on the page (`w:tblpPr w:vertAnchor="page"`) whose anchor comes after a
@@ -19066,6 +19329,39 @@ fn header_text_covers_the_whole_band_of_centred_and_right_lines() {
     }
 }
 
+#[test]
+fn korean_text_wraps_by_eojeol_and_emergency_breaks_overlong_words() {
+    // 1. Default word_wrap wraps Korean at spaces (어절), never splitting "문서입니다." across lines.
+    let text = "한국어 문서입니다. macOS에서 Word를 2026년에 작성합니다.";
+    let mut d = Document::from_text(text);
+    d.last_section.page_w = 240.0;
+    d.last_section.margin_left = 20.0;
+    d.last_section.margin_right = 20.0;
+    let l = lay(&d);
+    let para =
+        l.pages.iter().flat_map(|p| p.items.iter()).find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    assert!(para.lines.len() >= 2, "narrow column wraps Korean paragraph across multiple lines");
+    for line in para.lines.iter().skip(1) {
+        let prev = text[..line.start].chars().next_back();
+        assert_eq!(prev, Some(' '), "each wrapped line starts right after a space: {:?}", &text[line.start..line.stop]);
+    }
+
+    // 2. An overlong unspaced Korean token wider than the column still emergency-breaks cleanly at
+    // syllable boundaries without overflowing or looping.
+    let overlong = "대한민국헌법제1조제1항대한민국은민주공화국이다대한민국의주권은국민에게있고모든권력은국민으로부터나온다";
+    let mut d_long = Document::from_text(overlong);
+    d_long.last_section.page_w = 180.0;
+    d_long.last_section.margin_left = 20.0;
+    d_long.last_section.margin_right = 20.0;
+    let l_long = lay(&d_long);
+    let p_long =
+        l_long.pages.iter().flat_map(|p| p.items.iter()).find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    assert!(p_long.lines.len() >= 3, "overlong unspaced Korean word emergency-wraps across lines");
+    for line in &p_long.lines {
+        assert!(overlong.is_char_boundary(line.start) && overlong.is_char_boundary(line.stop));
+    }
+}
+
 /// #5648: Space between sentences. Two spaces after a sentence's end are an extra space with One
 /// space, right with Two spaces (three still aren't), and any run there is left alone with Don't
 /// check. Doubled spaces inside a sentence are marked whatever the choice.
@@ -19340,4 +19636,117 @@ fn text_overflowing_into_another_column_keeps_clear_of_a_footer_table() {
         let clear = bottom <= r.y + 0.01 || top >= r.bottom() - 0.01 || left >= r.right() - 0.01 || right <= r.x + 0.01;
         assert!(clear, "a line runs through the footer table {r:?}: {left}..{right} at {top}..{bottom}");
     }
+}
+
+/// A one-row table with columns `grid` (points; the cells' preferred widths too), `texts` in its
+/// cells, laid out on its own page: the cells' widths and how many lines each text took.
+fn narrow_column_table(grid: &[f32], texts: &[&str], width: Option<f32>, fixed: bool) -> (Vec<f32>, Vec<usize>) {
+    let mut d = Document::from_text("before\nafter");
+    let mut t = Table::new(1, grid.len(), 100.0);
+    t.grid = grid.to_vec();
+    t.props.width = width;
+    t.props.fixed = fixed;
+    for ((c, w), text) in t.rows[0].cells.iter_mut().zip(grid).zip(texts) {
+        c.props.width = Some(*w);
+        c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+    }
+    d.insert_block(StoryRef::Body, &Path::top(1), Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let mut widths = vec![0.0; grid.len()];
+    let mut lines = vec![0; grid.len()];
+    for it in &l.pages[0].items {
+        match it {
+            Placed::Cell { rect, cell, .. } => widths[*cell] = rect.w,
+            Placed::Lines { path, para, .. } if path.0.len() == 4 => lines[path.0[2] as usize] = para.lines.len(),
+            _ => {}
+        }
+    }
+    (widths, lines)
+}
+
+/// Measured in Word: in a table whose widths follow its content, a column too narrow for its
+/// longest word widens and the word stays whole. Without a preferred width for the table, the
+/// table grows into the room beside it and the other columns keep their widths; with one, or
+/// without room, the other columns give up what they can spare, equal shares each. WordCraft took
+/// it all from the other columns, even with room beside the table.
+#[test]
+fn a_column_too_narrow_for_its_longest_word_widens() {
+    let texts = ["Q1ACCOUNTSLONGWORD", "Q2 a few short words here", "Q3 end"];
+    // Room enough: the table grows, the other columns stay as they are (Word: 200 and 100).
+    let (w, lines) = narrow_column_table(&[40.0, 200.0, 100.0], &texts, None, false);
+    assert!(w[0] > 100.0 && (w[1] - 200.0).abs() < 0.01 && (w[2] - 100.0).abs() < 0.01, "{w:?}");
+    assert_eq!(lines, [1, 1, 1]);
+    // Two narrow columns and one wide one: both widen, the wide one keeps its width.
+    let (w2, lines) = narrow_column_table(&[40.0, 200.0, 40.0], &["Q1ACCOUNTS", "Q2 a b c", "Q3SECONDWORD"], None, false);
+    assert!(w2[0] > 40.0 && w2[2] > 40.0 && (w2[1] - 200.0).abs() < 0.01, "{w2:?}");
+    assert_eq!(lines, [1, 1, 1]);
+    // A preferred table width stands: the others give up the difference, equal shares each
+    // (Word: 340 pt, the middle column about 184 pt).
+    let (wp, lines) = narrow_column_table(&[40.0, 200.0, 100.0], &texts, Some(340.0), false);
+    assert!((wp.iter().sum::<f32>() - 340.0).abs() < 0.1 && (wp[0] - w[0]).abs() < 0.01, "{wp:?}");
+    assert!(wp[1] < 200.0 && wp[2] < 100.0 && ((200.0 - wp[1]) - (100.0 - wp[2])).abs() < 0.1, "{wp:?}");
+    assert_eq!(lines[0], 1, "the long word stays whole");
+    // Little room: the table fills the line, the wide column gives the rest.
+    let s = wordcraft_doc::section::SectionProps::default();
+    let (wr, lines) = narrow_column_table(&[40.0, 360.0, 60.0], &texts, None, false);
+    assert!((wr.iter().sum::<f32>() - s.text_width()).abs() < 0.1 && wr[1] < 360.0 && (wr[0] - w[0]).abs() < 0.01, "{wr:?}");
+    assert_eq!(lines[0], 1, "the long word stays whole");
+    // A fixed layout keeps its widths, and the word is broken (as in Word).
+    let (wf, lines) = narrow_column_table(&[40.0, 200.0, 100.0], &texts, None, true);
+    assert!((wf[0] - 40.0).abs() < 0.01 && (wf[1] - 200.0).abs() < 0.01, "{wf:?}");
+    assert!(lines[0] > 1, "{lines:?}");
+}
+
+/// A table of `rows` (cell texts) with no cell width, preferred width `pct` percent of the line,
+/// and the grid `grid`: the cells' widths in its first row and the line's width.
+fn automatic_cells_table(rows: &[&[&str]], grid: &[f32], pct: f32) -> (Vec<f32>, f32) {
+    let mut d = Document::from_text("before\nafter");
+    let ncols = rows[0].len();
+    let mut t = Table::new(rows.len(), ncols, 100.0);
+    t.grid = grid.to_vec();
+    t.props.width_pct = Some(pct);
+    for (row, texts) in t.rows.iter_mut().zip(rows) {
+        for (c, text) in row.cells.iter_mut().zip(*texts) {
+            c.props.width = None;
+            c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, Default::default()))];
+        }
+    }
+    d.insert_block(StoryRef::Body, &Path::top(1), Block::Table(t)).unwrap();
+    let l = lay(&d);
+    let mut widths = vec![0.0; ncols];
+    for it in &l.pages[0].items {
+        if let Placed::Cell { rect, cell, row: 0, .. } = it {
+            widths[*cell] = rect.w;
+        }
+    }
+    (widths, wordcraft_doc::section::SectionProps::default().text_width())
+}
+
+/// Measured in Word: a table with a preferred width (here 100 %) whose cells have none
+/// (`tcW` auto) shares that width by content, whatever its grid says. When the widest lines fit,
+/// each column gets its widest line scaled up to fill the table (Word: 35.0 / 128.1 / 75.3 / 67.5
+/// / 53.8 / 93.8 pt for widest lines 25.8 / 94.9 / 55.8 / 49.8 / 39.8 / 69.3); when they don't,
+/// each gets its longest word plus the same share of what its widest line needs beyond it.
+/// WordCraft kept the grid: equal columns, or one grid column shared out evenly.
+#[test]
+fn a_table_with_a_preferred_width_and_automatic_cells_follows_its_content() {
+    let short: &[&[&str]] = &[&["No", "Name", "Born"], &["1", "Example-Sample Jane", "12.03.1961"], &["333", "Brown", "30.06.1988"]];
+    let (one_col, line) = automatic_cells_table(short, &[400.0], 100.0);
+    let (equal, _) = automatic_cells_table(short, &[150.0, 150.0, 150.0], 100.0);
+    assert!((one_col.iter().sum::<f32>() - line).abs() < 0.1, "fills the line: {one_col:?}");
+    for (a, b) in one_col.iter().zip(&equal) {
+        assert!((a - b).abs() < 0.01, "the grid does not count: {one_col:?} {equal:?}");
+    }
+    // In proportion to the widest lines: the name column is the widest, the number the narrowest.
+    assert!(one_col[1] > one_col[2] && one_col[2] > one_col[0], "{one_col:?}");
+    let ratio = one_col[1] / one_col[0];
+    let (half, _) = automatic_cells_table(short, &[400.0], 50.0);
+    assert!((half.iter().sum::<f32>() - line / 2.0).abs() < 0.1 && (half[1] / half[0] - ratio).abs() < 0.01, "{half:?}");
+    // Too long to fit on one line: the long column takes what the others leave beyond their
+    // widest lines' share; every word stays whole.
+    let long = "Joined in September 2019 after six years at the northern office as accountant and trainer, then two more years as manager of the coastal office and its branches";
+    let rows: &[&[&str]] = &[&["No", "Name", "Remark"], &["22", "Green Robert", long]];
+    let (w, _) = automatic_cells_table(rows, &[400.0], 100.0);
+    assert!((w.iter().sum::<f32>() - line).abs() < 0.1 && w[2] > w[1] && w[1] > w[0], "{w:?}");
+    assert!(w[0] < 40.0, "the number column stays near its content: {w:?}");
 }

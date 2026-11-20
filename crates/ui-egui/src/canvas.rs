@@ -20,6 +20,7 @@ mod context_menu;
 #[cfg(test)]
 pub(crate) use context_menu::issue_heading;
 mod cursor;
+mod folds;
 mod geometry;
 mod immersive;
 mod input;
@@ -42,6 +43,7 @@ use context_menu::{context_menu, context_suggestions};
 use cursor::{caret_color_at, preedit_cursor_chars};
 pub(crate) use cursor::{caret_color_on, caret_contrast, paper_caret_color};
 pub use cursor::{caret_screen, pos_from_screen};
+use folds::paint_fold_arrows;
 pub(crate) use geometry::SEAM;
 #[cfg(test)]
 pub(crate) use geometry::WHITE_SPACE_PAD;
@@ -66,7 +68,7 @@ pub use navigation::{nearest_page, page_at, page_to_screen, window_edge};
 use navigation::{on_screen, scrollbar_page_tip, viewed_page};
 #[cfg(test)]
 use pages::{DRAWING_GRID_MAX_LINES, DRAWING_GRID_MIN_PX};
-pub(crate) use pages::{PageKeys, dark_page, page_doc, page_screen_scale, preview_sel, screen_render_options};
+pub(crate) use pages::{PageKeys, dark_page, keep_thumbnails, page_doc, page_screen_scale, page_thumbnail, preview_sel, screen_render_options};
 use pages::{
     crop_marks, drawing_grid, drawing_grid_from, drawing_grid_step, gridline_segments, page_image, page_key, page_render_options, page_shows,
     shown_layout, texel_aligned_rect, text_boundaries, view_key, visible_tiles,
@@ -145,6 +147,11 @@ pub struct CanvasState {
     /// raster scale; what the page showed ([`page_shows`]) doesn't, so a zoom can tell whether
     /// a raster may stand in for the page at another size.
     textures: HashMap<usize, (u64, u64, TextureHandle)>,
+    /// The Navigation pane's page thumbnails, by page ([`page_thumbnail`]).
+    thumbnails: HashMap<usize, (u64, TextureHandle)>,
+    /// Whether the Pages tab drew its thumbnails this frame; when it didn't (the tab or the pane
+    /// closed), the canvas drops them.
+    thumbnails_shown: bool,
     /// Visible full-resolution tiles of pages too tall for one GPU texture.
     tiles: HashMap<(usize, usize), (u64, TextureHandle)>,
     /// Page content fingerprints of the current layout, for the texture cache (#811).
@@ -448,6 +455,14 @@ impl CanvasState {
         crate::objects::dragged_off_page(self.obj_drag.as_ref())
     }
 
+    /// The pages the Navigation pane has a thumbnail of.
+    #[cfg(test)]
+    pub(crate) fn thumbnail_pages(&self) -> Vec<usize> {
+        let mut pages: Vec<usize> = self.thumbnails.keys().copied().collect();
+        pages.sort_unstable();
+        pages
+    }
+
     /// How many pages have a cached rendering.
     #[cfg(test)]
     pub(crate) fn texture_count(&self) -> usize {
@@ -461,6 +476,8 @@ impl Default for CanvasState {
     fn default() -> Self {
         CanvasState {
             textures: HashMap::new(),
+            thumbnails: HashMap::new(),
+            thumbnails_shown: false,
             tiles: HashMap::new(),
             page_keys: PageKeys::default(),
             markup_facts: std::cell::Cell::new(None),
@@ -1742,6 +1759,7 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         let over_object = over_object.map(|c| if app.session.shape_painter.is_some() { egui::CursorIcon::Copy } else { c });
         ui.ctx().set_cursor_icon(over_object.unwrap_or(fallback));
     }
+    paint_fold_arrows(app, ui, layout, &rects, geo.scale, out.inner_rect);
     crate::table_resize::cursor(app, ui, &resp, layout, &rects, geo.scale);
     crate::table_mouse::cursor(app, ui, &resp, layout, &rects, geo.scale);
     crate::table_pen::cursor(app, ui, &resp);
@@ -1912,6 +1930,10 @@ fn drawn_caret(app: &WordApp, layout: &DocLayout) -> Option<wordcraft_layout::hi
 
 /// Render the document canvas, pages, scroll bars, rulers, and interactive controls for the current frame.
 pub fn show(app: &mut WordApp, ui: &mut Ui) {
+    // The panes drew before the canvas: no Pages tab this frame, no thumbnails kept.
+    if !std::mem::take(&mut app.canvas.thumbnails_shown) {
+        app.canvas.thumbnails.clear();
+    }
     let t = Tokens::get(ui.ctx());
     let full = ui.available_rect_before_wrap();
     let layout = prepare_layout(app, ui, full);

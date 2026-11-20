@@ -11,7 +11,9 @@ use super::page_setup::{
     page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
-use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special};
+use super::paragraph::{
+    BODY_LEVEL, OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special,
+};
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
 
@@ -386,6 +388,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         tab,
         asian,
         opts,
+        collapsed,
         mixed,
         ..
     } = d
@@ -425,14 +428,14 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                     });
                     combo.response.labelled_by(align_label.id);
                 });
-                // Greyed for a built-in heading, whose level comes from its style.
-                ui.add_enabled_ui(!*outline_fixed, |ui| {
-                    ui.horizontal(|ui| {
+                ui.horizontal(|ui| {
+                    // Greyed for a built-in heading, whose level comes from its style.
+                    ui.add_enabled_ui(!*outline_fixed, |ui| {
                         let outline_label = ui.label(tl!("Outline level:"));
                         let blank = mixed.contains("outlineLevel");
                         let shown = if blank { "" } else { OUTLINE_LEVELS.get(outline_entry(*outline)).map_or("", |l| tl!(l)) };
                         let combo = craft_ui::ComboBox::from_id_salt("para_outline").selected_text(shown).show_ui(ui, |ui| {
-                            for (level, l) in std::iter::once(9u8).chain(0..9).zip(OUTLINE_LEVELS) {
+                            for (level, l) in std::iter::once(BODY_LEVEL).chain(0..BODY_LEVEL).zip(OUTLINE_LEVELS) {
                                 if ui.selectable_label(!blank && *outline == level, tl!(l)).clicked() {
                                     *outline = level;
                                     mixed.remove("outlineLevel");
@@ -441,6 +444,9 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         });
                         combo.response.labelled_by(outline_label.id);
                     });
+                    // "Collapsed by default" beside it, greyed for body text, as in Word (#1745).
+                    let heading = *outline < BODY_LEVEL && !mixed.contains("outlineLevel");
+                    ui.add_enabled_ui(heading, |ui| para_check(ui, collapsed, tl!("Collapsed by default"), "collapsed", mixed));
                 });
             });
             crate::widgets::section(ui, tl!("Indentation"), |ui| {
