@@ -22,8 +22,13 @@ pub use items::{
     format_date_parts_in,
 };
 use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
+<<<<<<< ours
 pub use links::{MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, selected_link_tip};
 use links::{bookmark, delete_bookmark, link, link_targets, remove_link};
+=======
+pub use links::{LinkSpan, bookmark_name_ok, bookmark_range, bookmark_span, link_at_selection};
+use links::{bookmark, delete_bookmark, edit_link, link, link_targets};
+>>>>>>> theirs
 pub use objects::{base64_decode, base64_encode};
 pub(crate) use objects::{check_picture_size, image_ext, picture};
 use objects::{icon, shape, table, text_box};
@@ -93,6 +98,9 @@ pub fn specs() -> Vec<CommandSpec> {
             }),
         CommandSpec::new("insert.link", "Link", "Insert › Links", link).key("Mod+K").params(
             r#"{"url": string} | {"email": string, "subject"?: string} | {"bookmark": name} | {"heading": block (see link.targets)} | {"top": true}, "text"?: string (Place in This Document: a bookmark, a heading or the top of the document), "screenTip"?: string (shown on hover instead of the address, at most 255 characters; "" clears it; absent keeps the selected link's)"#,
+        ),
+        CommandSpec::new("insert.editLink", "Edit Hyperlink", "Insert › Links", edit_link).params(
+            r#"{"url": string} | {"bookmark": name} | {"heading": block (see link.targets)} | {"top": true}, "text"?: string (empty shows the target)"#,
         ),
         CommandSpec::new("link.targets", "Link", "Insert › Links", link_targets).pure(),
         CommandSpec::new("insert.removeLink", "Remove Hyperlink", "Insert › Links", remove_link),

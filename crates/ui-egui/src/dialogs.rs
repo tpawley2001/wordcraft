@@ -278,6 +278,7 @@ pub enum Dialog {
         targets: Option<Value>,
         /// The chosen place: the `insert.link` parameters, and the name it shows.
         pick: Option<(Value, String)>,
+<<<<<<< ours
         /// The ScreenTip (shown on hover instead of the address), sent as `screenTip` on OK.
         tip: String,
         /// The ScreenTip the dialog opened with: OK sends `screenTip` only when `tip` differs, so a
@@ -285,6 +286,12 @@ pub enum Dialog {
         tip_opened: String,
         /// The ScreenTip being edited while Set Hyperlink ScreenTip is open.
         tip_edit: Option<String>,
+=======
+        /// The link at the caret is being edited, not a new one added.
+        edit: bool,
+        /// That link holds a picture or field, so its text stays as it is.
+        fixed_text: bool,
+>>>>>>> theirs
     },
     Bookmark {
         name: String,
@@ -1025,6 +1032,7 @@ impl Dialog {
                     suppress_endnotes: sp.no_endnote == Some(true),
                 }
             }
+<<<<<<< ours
             "link" => Dialog::Link {
                 url: "https://".into(),
                 text: app.session.selected_text(),
@@ -1038,6 +1046,14 @@ impl Dialog {
                 tip_edit: None,
                 focus: true,
             },
+=======
+            "link" => {
+                let found = wordcraft_engine::cmd::insert::link_at_selection(&app.session);
+                let (edit, fixed_text) = (found.is_some(), found.as_ref().is_some_and(|l| l.has_objects));
+                let (url, text) = found.map_or_else(|| ("https://".to_string(), app.session.selected_text()), |l| (l.url, l.text));
+                Dialog::Link { url, text, edit, fixed_text, place: false, targets: None, pick: None, focus: true }
+            }
+>>>>>>> theirs
             "bookmark" => Dialog::Bookmark { name: bookmark_at_caret(&app.session), by_location: false, hidden: false, deleted: false },
             "wordCount" => Dialog::WordCount { stats: app.session.run("review.wordCount", &json!({})).unwrap_or_default() },
             "browseObject" => {

@@ -993,7 +993,11 @@ fn page_gutter_position_combo(ui: &mut Ui, top: &mut bool, mirror: bool, label: 
 }
 
 fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+<<<<<<< ours
     let Dialog::Link { url, text, kind, email, subject, targets, pick, focus, tip, tip_opened, tip_edit } = d else {
+=======
+    let Dialog::Link { url, text, place, targets, pick, focus, edit, fixed_text } = d else {
+>>>>>>> theirs
         return false;
     };
     // Enter and Escape belong to Set Hyperlink ScreenTip while it is open above this dialog.
@@ -1013,6 +1017,7 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         *targets = app.run("link.targets", json!({})).ok();
     }
     ui.add_space(4.0);
+<<<<<<< ours
     crate::rtl::Table::new("lnk").columns(2).show(ui, |t| {
         t.row(|r| {
             let label = r.cell(|ui| ui.label(tl!("Text to display:")));
@@ -1041,6 +1046,22 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 let label = r.cell(|ui| ui.label(tl!("Subject:")));
                 r.cell(|ui| ui.text_edit_singleline(subject).labelled_by(label.id));
             });
+=======
+    egui::Grid::new("lnk").num_columns(2).show(ui, |ui| {
+        ui.label(tl!("Text to display:"));
+        ui.add_enabled(!*fixed_text, egui::TextEdit::singleline(text));
+        ui.end_row();
+        if !*place {
+            ui.label(tl!("Address:"));
+            let mut out = egui::TextEdit::singleline(url).id(egui::Id::unique("link_address")).show(ui);
+            if std::mem::take(focus) {
+                out.response.request_focus();
+                let all = egui::text::CCursorRange::two(egui::text::CCursor::new(0), egui::text::CCursor::new(url.chars().count()));
+                out.state.cursor.set_char_range(Some(all));
+                out.state.store(ui.ctx(), out.response.id);
+            }
+            ui.end_row();
+>>>>>>> theirs
         }
     });
     if *kind == super::LinkKind::Email {
@@ -1115,6 +1136,7 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let (ok, cancel) = if tip_open { (false, false) } else { (ok, cancel) };
     screen_tip_modal(ui, tip, tip_edit);
     if ok {
+<<<<<<< ours
         let mut params = if *kind == super::LinkKind::Place {
             let Some((mut params, _)) = pick.clone() else { return false };
             if !text.is_empty() {
@@ -1136,6 +1158,19 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             params["screenTip"] = json!(tip);
         }
         let _ = app.run("insert.link", params);
+=======
+        let id = if *edit { "insert.editLink" } else { "insert.link" };
+        let mut params = if *place {
+            let Some((params, _)) = pick.clone() else { return false };
+            params
+        } else {
+            json!({"url": url})
+        };
+        if !*fixed_text && (!*place || !text.is_empty()) {
+            params["text"] = json!(text);
+        }
+        let _ = app.run(id, params);
+>>>>>>> theirs
     }
     ok || cancel
 }
