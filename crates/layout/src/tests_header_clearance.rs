@@ -276,3 +276,43 @@ fn narrow_header_clears_tables() {
         }
     }
 }
+
+/// A square-wrapped text box beside a body table (no horizontal overlap) moves none of its rows,
+/// with a header picture far above the body on the page.
+#[test]
+fn float_beside_table_keeps_rows() {
+    let page_one_rows = |with_box: bool| {
+        let mut doc = Document::new();
+        let mut table = Table::new(20, 1, 250.0);
+        table.props.style = None;
+        table.props.cell_margins = Some([0.0; 4]);
+        for row in &mut table.rows {
+            row.props.height_rule = HeightRule::Exact;
+            row.props.height = Some(30.0);
+        }
+        let mut p = Paragraph::new();
+        if with_box {
+            let float = Float { wrap: Wrap::Square, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 372.0, y: 150.0, dist: 9.0, ..Default::default() };
+            p.insert_object(0, rect_shape(150.0, 400.0, float), &Default::default()).unwrap();
+        }
+        doc.body = vec![wordcraft_doc::para_block(p), Arc::new(Block::Table(table))];
+        header_shape(&mut doc, 10.0, 20.0);
+        let laid = lay(&doc);
+        let first =
+            laid.pages.first().map_or(0, |page| page.items.iter().filter(|it| matches!(it, Placed::Cell { story: StoryRef::Body, .. })).count());
+        let ys: Vec<f32> = laid.pages[0]
+            .items
+            .iter()
+            .filter_map(|it| match it {
+                Placed::Cell { rect, story: StoryRef::Body, .. } => Some(rect.y),
+                _ => None,
+            })
+            .collect();
+        (first, ys)
+    };
+    let (without, ys_without) = page_one_rows(false);
+    let (with, ys_with) = page_one_rows(true);
+    assert_eq!(without, 20, "the whole table fits page 1");
+    assert_eq!(with, without, "a float beside the table moves no row to the next page");
+    assert_eq!(ys_with, ys_without, "a float beside the table moves no row down");
+}

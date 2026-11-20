@@ -381,7 +381,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         {
             pb.advance(block, body_top);
             let height = tl.rows.first().map_or(0.0, |r| r.height);
-            below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
+            below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
         }
     }
     // For the move-on rule, the table's own header rows at the top of a page leave it empty.
@@ -410,7 +410,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         for _ in 0..1000 {
             let cur = rest.as_ref().unwrap_or(row);
             // Each row clears exclusions, including after repeated headers.
-            below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, cur.height);
+            below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, cur.height);
             // A fitting kept row follows the next row when that row cannot start below it.
             // Move only the prefix's start; an oversized follower cannot separate its kept rows.
             // A run that does not fit moves on even when longer than a page: its rows then split
@@ -463,12 +463,12 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             }
             pb.advance(block, body_top);
             let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);
-            below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
+            below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
             // Repeat header rows, up to the layout's cap.
             if ri >= header_rows.len() && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
                 for h in header_rows.iter().filter_map(|hr| tl.rows.get(*hr)) {
-                    below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
+                    below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
                     place(pb, h);
                 }
             }
@@ -545,7 +545,7 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             pb.advance(block, body_top);
             if f.v_rel == Anchor::Paragraph {
                 let x = float_table_x(pb, w, f, legacy, ctx.mirror);
-                below_floats(ctx, pb, x, x + w, h);
+                below_header_wraps(ctx, pb, x, x + w, h);
             }
             continue;
         }
@@ -627,14 +627,44 @@ fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32, mirror: 
 }
 
 /// Move `pb.y` below the floating objects in the way of something spanning `x0..x1` that
-/// starts there (a table in the text flow doesn't wrap around them).
+/// starts there (a table in the text flow doesn't wrap around them), and below the page
+/// header's wrap areas its first `height` would reach into ([`below_header`]).
 fn below_floats(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32, height: f32) {
-    pb.y = below(&body_wraps(ctx, pb), pb.y, x0, x1, height);
+    let body = body_wraps(ctx, pb);
+    let header = header_frame_wraps(ctx, pb);
+    for _ in 0..8 {
+        let y = below_header(&header, below(&body, pb.y, x0, x1), x0, x1, height);
+        if y <= pb.y {
+            break;
+        }
+        pb.y = y;
+    }
+}
+
+/// Move `pb.y` below the page header's wrap areas in the way of a table row of `height` spanning
+/// `x0..x1` that starts there. Only the header's objects: a body float beside the table, or one
+/// the table started below, doesn't move its later rows.
+fn below_header_wraps(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32, height: f32) {
+    let header = header_frame_wraps(ctx, pb);
+    if !header.is_empty() {
+        pb.y = below_header(&header, pb.y, x0, x1, height);
+    }
 }
 
 /// `y`, moved below the wrap areas in `excl` in the way of something spanning `x0..x1` that
 /// starts there.
-pub(crate) fn below(excl: &[WrapArea], mut y: f32, x0: f32, x1: f32, height: f32) -> f32 {
+pub(crate) fn below(excl: &[WrapArea], mut y: f32, x0: f32, x1: f32) -> f32 {
+    for _ in 0..64 {
+        let in_the_way = excl.iter().filter(|(r, ..)| r.y <= y + 0.01 && r.bottom() > y && r.x < x1 && r.right() > x0);
+        let Some(bottom) = in_the_way.map(|(r, ..)| r.bottom()).reduce(f32::max) else { break };
+        y = bottom;
+    }
+    y
+}
+
+/// `y`, moved below the header wrap areas in `excl` that a row of `height` spanning `x0..x1`
+/// starting there would overlap; a top-and-bottom area spans the whole width.
+fn below_header(excl: &[WrapArea], mut y: f32, x0: f32, x1: f32, height: f32) -> f32 {
     for _ in 0..64 {
         let in_the_way =
             excl.iter().filter(|(r, top_bottom, ..)| r.y < y + height.max(0.01) && r.bottom() > y && (*top_bottom || (r.x < x1 && r.right() > x0)));
