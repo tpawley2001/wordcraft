@@ -75,6 +75,8 @@ pub struct Part {
 pub struct TextBody {
     pub vert: props::TextVert,
     pub anchor: props::VAlign,
+    /// `a:bodyPr/@upright`: text stays upright when its shape turns.
+    pub upright: bool,
     /// Create Link: the text box (another `TextBox` part, shown by its own shape) the text
     /// continues in when it doesn't fit this one. The linked box shows the rest of this box's
     /// story; its own blocks are unused. See [`Document::text_box_chains`].
@@ -121,6 +123,9 @@ pub struct PermRange {
     pub group: String,
     /// The one editor the range is for; empty for a group.
     pub editor: String,
+    /// Table grid columns the range is limited to (first, last); see
+    /// [`crate::para::InlineObject::PermStart`] and [`Document::perm_covers`].
+    pub cols: Option<[u32; 2]>,
     pub start: Pos,
     pub end: Pos,
 }

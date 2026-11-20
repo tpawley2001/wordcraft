@@ -10,7 +10,7 @@ use wordcraft_fonts::ShapeContext;
 
 use super::{
     Arc, COLUMN_BREAK, CharProps, Document, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout,
-    Paragraph, ResolvedChar, ResolvedPara, TabLeader, field_code_text, field_text_on, reference_link,
+    Paragraph, ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
 };
 
 /// A run's formatting resolved in the paragraph's style and table.
@@ -494,6 +494,9 @@ impl<'a> Shaped<'a> {
             }
             self.fields.push((slot.start, grey));
             self.b.shape_atomic(&field_code_text(instr), slot.start, slot.end, &Arc::new(shaded));
+        } else if *locked && crate::fields::field_name(instr) == "PAGEREF" {
+            // A locked page reference keeps its result, as Word prints and exports it.
+            self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
             self.field_result(cx, (instr, result, *locked), slot, rc);
@@ -519,13 +522,15 @@ impl<'a> Shaped<'a> {
                 super::eqfield::eq_field(&mut self.b, &eq, (start, end), rc, &mut self.enclosures, &mut self.rubies);
             }
             None => {
-                let (t, page_dep) = if locked && crate::fields::field_name(instr) == "SYMBOL" {
-                    (result.to_string(), false)
-                } else {
-                    field_text_on(instr, result, cx.env.fields, cx.env.fields.page_at(start))
-                };
+                let (t, page_dep) = shown_field_text(instr, result, locked, cx.env.fields, cx.env.fields.page_at(start));
                 self.has_page_fields |= page_dep;
-                self.b.shape_atomic(&t, start, end, &linked(rc, instr));
+                // A SYMBOL field's character is already Unicode: a run in a symbol font must not
+                // map it again as one of its own codes (© would become Symbol's 0xA9, ♥).
+                if crate::fields::field_name(instr) == "SYMBOL" {
+                    self.b.shape_atomic_unicode(&t, start, end, &linked(rc, instr));
+                } else {
+                    self.b.shape_atomic(&t, start, end, &linked(rc, instr));
+                }
             }
         }
     }
@@ -814,6 +819,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         shown: Vec::new(),
         substituted: Vec::new(),
         boxes: Vec::new(),
+        unicode_text: false,
     };
     let mut cx =
         Cx { p, env, rp: &rp, res, math_props: doc.settings.math.clone().unwrap_or_default(), drop_first: drop_cap_char(p, &rp), shown: None };
@@ -866,6 +872,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         rp,
         substituted: b.substituted,
         styles: b.styles,
+        mark_style,
         glyphs: b.glyphs,
         clusters: b.clusters,
         shown: b.shown,
@@ -1044,16 +1051,27 @@ fn break_text<'a>(source: &'a str, skip: &[std::ops::Range<usize>]) -> (std::bor
     }
 }
 
+/// A character that continues a word or a path segment after a slash: a letter, a digit or `_`.
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
 /// Where a line may break in `text`. With `keep_hyphenated`, never after a hyphen-minus (U+002D)
 /// between two letters: Word moves the whole hyphenated word to the next line (a word longer than
 /// the line still breaks wherever it must).
 fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_hyphenated: bool) -> Vec<usize> {
     let mut found = Vec::new();
     for (i, o) in unicode_linebreak::linebreaks(text) {
-        // Word keeps "and/or" and web addresses whole: no break right after a slash (a word
-        // too long for the line still breaks anywhere).
-        let after_slash =
-            text.get(..i).is_some_and(|t| t.ends_with('/')) && text.get(i..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric);
+        // Word keeps "and/or" and web addresses whole: no break right after a slash before a letter,
+        // digit or underscore ("/_back"), nor after the question mark of a query ("/?type="), which
+        // takes an ASCII one (a question mark in CJK text keeps its break). A word too long for
+        // the line still breaks anywhere.
+        let next = text.get(i..).and_then(|t| t.chars().next());
+        let after_slash = match text.get(..i).and_then(|t| t.chars().next_back()) {
+            Some('/') => next.is_some_and(word_char),
+            Some('?') => next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_'),
+            _ => false,
+        };
         if (o == unicode_linebreak::BreakOpportunity::Allowed || i < text.len()) && !after_slash {
             found.push(i);
         }
@@ -1065,7 +1083,7 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
         .match_indices('/')
         .filter(|&(i, _)| {
             text.get(..i).and_then(|t| t.chars().next_back()).is_some_and(|c| c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}'))
-                && text.get(i + 1..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric)
+                && text.get(i + 1..).and_then(|t| t.chars().next()).is_some_and(word_char)
         })
         .map(|(i, _)| i)
         .collect();

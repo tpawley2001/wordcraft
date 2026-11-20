@@ -17,6 +17,26 @@ pub const MAX_DEPTH: usize = 256;
 pub const MAX_ELEMENTS: usize = 8_000_000;
 /// Maximum number of attributes on one element (#3702).
 pub const MAX_ATTRS: usize = 1024;
+/// Maximum number of attributes retained from one part (#4299). The same order as
+/// [`MAX_ELEMENTS`]: a real document carries about one attribute per element, so a long report
+/// that Word opens stays well inside it, while per-element limits alone would let a crafted part
+/// keep any number.
+pub const MAX_TOTAL_ATTRS: usize = 8 * 1024 * 1024;
+/// Maximum bytes of attribute names and values retained from one part (#4299).
+pub const MAX_TOTAL_ATTR_BYTES: usize = 64 * 1024 * 1024;
+
+/// How many attributes, and how many bytes of their names and values, one parse may keep.
+#[derive(Clone, Copy, Debug)]
+struct AttrBudget {
+    attrs: usize,
+    bytes: usize,
+}
+
+impl Default for AttrBudget {
+    fn default() -> Self {
+        AttrBudget { attrs: MAX_TOTAL_ATTRS, bytes: MAX_TOTAL_ATTR_BYTES }
+    }
+}
 
 /// Known namespaces and the canonical prefix we use for them (read and write).
 pub const NAMESPACES: &[(&str, &str)] = &[
@@ -50,6 +70,9 @@ pub const NAMESPACES: &[(&str, &str)] = &[
     ("cx6", "http://schemas.microsoft.com/office/drawing/2016/5/12/chartex"),
     ("cx7", "http://schemas.microsoft.com/office/drawing/2016/5/13/chartex"),
     ("cx8", "http://schemas.microsoft.com/office/drawing/2016/5/14/chartex"),
+    // 3D models (`am3d:model3d`, [MS-ODRAWXML]) and the animation they may embed.
+    ("am3d", "http://schemas.microsoft.com/office/drawing/2017/model3d"),
+    ("a3danim", "http://schemas.microsoft.com/office/drawing/2018/animation/model3d"),
 ];
 
 /// The `a:ext` URI under which a drawing is marked decorative ([MS-ODRAWXML]), and the
@@ -378,16 +401,18 @@ pub fn parse(bytes: &[u8]) -> Result<El, DocxError> {
 /// [`parse`] with `extra` namespaces (prefix, URI) mapped to canonical prefixes first, so a
 /// related vocabulary (WordprocessingML 2003) reads with the prefixes the reader knows.
 pub fn parse_ns(bytes: &[u8], extra: &[(&'static str, &str)]) -> Result<El, DocxError> {
-    parse_with(bytes, extra, false)
+    parse_with(bytes, extra, false, AttrBudget::default())
 }
 
 /// [`parse`] for a part whose loss would be silent data loss (the main document): a mismatched end
 /// tag or an element left open at the end of the data is an error, not a cue to stop reading.
 pub fn parse_strict(bytes: &[u8]) -> Result<El, DocxError> {
-    parse_with(bytes, &[], true)
+    parse_with(bytes, &[], true, AttrBudget::default())
 }
 
-fn parse_with(bytes: &[u8], extra: &[(&'static str, &str)], strict: bool) -> Result<El, DocxError> {
+/// Parse XML bytes into an [`El`] tree, resolving namespaces and enforcing element, attribute,
+/// and nesting limits. `budget` caps the attributes kept from this one part.
+fn parse_with(bytes: &[u8], extra: &[(&'static str, &str)], strict: bool, budget: AttrBudget) -> Result<El, DocxError> {
     // UTF-16 (with a BOM) is transcoded to UTF-8; a UTF-8 BOM is stripped.
     let transcoded = utf16_to_utf8(bytes);
     let bytes = match &transcoded {
@@ -405,6 +430,8 @@ fn parse_with(bytes: &[u8], extra: &[(&'static str, &str)], strict: bool) -> Res
     let mut stack: Vec<El> = Vec::new();
     let mut root: Option<El> = None;
     let mut count = 0usize;
+    let mut total_attrs = 0usize;
+    let mut total_attr_bytes = 0usize;
     let mut buf = Vec::new();
     loop {
         buf.clear();
@@ -438,6 +465,14 @@ fn parse_with(bytes: &[u8], extra: &[(&'static str, &str)], strict: bool) -> Res
                     if raw_key == b"xmlns" || raw_key.starts_with(b"xmlns:") {
                         continue;
                     }
+                    // Per-element limits alone still allow millions of retained attributes in
+                    // a part; refuse the excess before allocating its name and value.
+                    let attr_bytes = raw_key.len().saturating_add(a.value.len());
+                    if total_attrs >= budget.attrs || total_attr_bytes.saturating_add(attr_bytes) > budget.bytes {
+                        return Err(DocxError::Limit("too many XML attributes".into()));
+                    }
+                    total_attrs = total_attrs.saturating_add(1);
+                    total_attr_bytes = total_attr_bytes.saturating_add(attr_bytes);
                     let (ares, alocal) = r.resolver_mut().resolve_attribute(key);
                     let alocal = String::from_utf8_lossy(alocal.as_ref()).into_owned();
                     let aname = match ares {
@@ -950,6 +985,65 @@ mod tests {
         let p = parse(format!("<p{many}/>").as_bytes()).unwrap();
         assert_eq!(p.attrs.len(), 256);
         assert_eq!(p.attr("a255"), Some("255"));
+    }
+
+    /// 4 elements x 8 attributes: a budget small enough to test its edges quickly (#4299).
+    const SMALL: AttrBudget = AttrBudget { attrs: 32, bytes: 1024 };
+
+    fn small_part(elements: usize, attrs: usize) -> String {
+        let attrs: String = (0..attrs).map(|i| format!(" a{i}=\"v\"")).collect();
+        format!("<root>{}</root>", format!("<c{attrs}/>").repeat(elements))
+    }
+
+    fn is_attr_limit(r: Result<El, DocxError>) -> bool {
+        matches!(r, Err(DocxError::Limit(message)) if message == "too many XML attributes")
+    }
+
+    #[test]
+    fn attribute_budget_defaults() {
+        assert_eq!(MAX_TOTAL_ATTRS, 8 * 1024 * 1024);
+        assert_eq!(MAX_TOTAL_ATTR_BYTES, 64 * 1024 * 1024);
+        const { assert!(MAX_TOTAL_ATTRS >= MAX_ELEMENTS) };
+        let d = AttrBudget::default();
+        assert_eq!((d.attrs, d.bytes), (MAX_TOTAL_ATTRS, MAX_TOTAL_ATTR_BYTES));
+    }
+
+    #[test]
+    fn attribute_count_budget_boundary() {
+        let at = small_part(4, 8);
+        let over = at.replacen("</root>", "<c b=\"\"/></root>", 1);
+        for strict in [false, true] {
+            let root = parse_with(at.as_bytes(), &[], strict, SMALL).unwrap();
+            assert_eq!(root.children("c").map(|el| el.attrs.len()).sum::<usize>(), 32);
+            assert!(is_attr_limit(parse_with(over.as_bytes(), &[], strict, SMALL)));
+        }
+        // Namespace declarations are not kept, so they do not count.
+        let decl = at.replacen("<root>", "<root xmlns:x=\"urn:x\">", 1);
+        assert!(parse_with(decl.as_bytes(), &[], true, SMALL).is_ok());
+    }
+
+    #[test]
+    fn attribute_byte_budget_boundary() {
+        let budget = AttrBudget { attrs: 32, bytes: 10 };
+        // Name and value bytes: "a" + "123456789" is exactly 10.
+        let at = "<root><c a=\"123456789\"/></root>";
+        let over = "<root><c a=\"1234567890\"/></root>";
+        for strict in [false, true] {
+            assert!(parse_with(at.as_bytes(), &[], strict, budget).is_ok());
+            assert!(is_attr_limit(parse_with(over.as_bytes(), &[], strict, budget)));
+        }
+        // The default byte budget: 65 elements with a 1 MiB value are refused.
+        let big = format!("<root>{}</root>", format!("<c a=\"{}\"/>", "x".repeat(1024 * 1024)).repeat(65));
+        assert!(is_attr_limit(parse(big.as_bytes())));
+    }
+
+    #[test]
+    fn attribute_budget_is_per_part() {
+        // Each parse call starts a fresh budget, so parts at the budget all open.
+        let at = small_part(4, 8);
+        for _ in 0..3 {
+            assert!(parse_with(at.as_bytes(), &[], true, SMALL).is_ok());
+        }
     }
 
     #[test]

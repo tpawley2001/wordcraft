@@ -42,10 +42,10 @@ pub(super) fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32)
                 let spin = if rotation.is_finite() { Spin::new(*rotation, false, false) } else { Spin::default() };
                 spun(spin, r, glyphs, &mut out);
             }
-            GraphicItem::Image { rect: r, media } => out.push(Draw::Image {
+            GraphicItem::Image { rect: r, media, crop } => out.push(Draw::Image {
                 rect: inside(r),
                 media: media.clone(),
-                crop: [0.0; 4],
+                crop: *crop,
                 alpha,
                 alt: String::new(),
                 fx: Default::default(),
@@ -229,7 +229,7 @@ fn line_draws(
     out: &mut Vec<Draw>,
 ) {
     use wordcraft_doc::connector::{connector_segs, end_direction};
-    match connector_segs(kind, rect.w, rect.h) {
+    match connector_segs(kind, rect.w, rect.h, extra.connector.as_ref()) {
         Some(segs) => {
             let segs = segs
                 .into_iter()
@@ -261,7 +261,7 @@ fn line_draws(
     let (start, end) = ((rect.x, rect.y), (rect.right(), rect.bottom()));
     for (on, tip, at_end, style) in [(extra.arrow_start, start, false, extra.start_style), (extra.arrow_end, end, true, extra.end_style)] {
         if on {
-            out.push(arrowhead(tip, end_direction(kind, rect.w, rect.h, at_end), stroke_width, style, color));
+            out.push(arrowhead(tip, end_direction(kind, rect.w, rect.h, at_end, extra.connector.as_ref()), stroke_width, style, color));
         }
     }
 }
@@ -335,6 +335,7 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
             text_bg: None,
             x_scale: 1.0,
             missing_widths: None,
+            list_label: false,
         });
     }
     out
@@ -468,10 +469,10 @@ pub(super) fn object_draws(o: &InlineObject, rect: Rect, outer: Spin, alpha: f32
                 .items
                 .iter()
                 .filter_map(|it| match it {
-                    GraphicItem::Image { rect: r, media } => Some(Draw::Image {
+                    GraphicItem::Image { rect: r, media, crop } => Some(Draw::Image {
                         rect: Rect::new(rect.x + r[0] * sx, rect.y + r[1] * sy, r[2] * sx, r[3] * sy),
                         media: media.clone(),
-                        crop: [0.0; 4],
+                        crop: *crop,
                         alpha,
                         alt: String::new(),
                         fx: Default::default(),
