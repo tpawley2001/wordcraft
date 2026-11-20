@@ -6,7 +6,8 @@ use super::fields::{BOOKMARK_NOT_DEFINED, BookmarkPages};
 use super::floats::{EarlyFloats, WrapArea, early_covered, floating, left_out_objects, wrap_area};
 use super::flow::{OutlinePass, place_outline_para, place_para};
 use super::headers::{
-    HfLinks, bookmark_names, bookmark_pages, first_page_number, headers_footers, headers_footers_refer_to_pages, marks_key, mirror_even_pages, section_side,
+    HfLinks, bookmark_names, bookmark_pages, first_page_number, headers_footers, headers_footers_refer_to_pages, marks_key, mirror_even_pages,
+    section_side,
 };
 use super::notes::{MAX_NOTE_PAGES, NOTE_SEP, NoteSeps, default_sep_h, default_sep_size, note_info, place_endnotes};
 use super::page::{PageBuilder, Pin, body_top_for, foot_top_for, item_bottom};

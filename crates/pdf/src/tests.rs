@@ -2979,8 +2979,15 @@ fn baseline_is_the_most_shared_y() {
 /// as Word's export does, where the document stores "9" for both.
 #[test]
 fn exported_page_references_show_the_page_or_words_error() {
-    let field =
-        |instr: &str| InlineObject::Field { instr: instr.into(), result: "9".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
+    let field = |instr: &str| InlineObject::Field {
+        instr: instr.into(),
+        result: "9".into(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    };
     let mut d = Document::from_text("See \nMissing \nTarget");
     for (i, instr) in [(0, "PAGEREF Target"), (1, "PAGEREF NoSuchMark")] {
         let p = d.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(i)).unwrap();

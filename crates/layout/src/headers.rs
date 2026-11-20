@@ -348,7 +348,11 @@ pub(crate) fn bookmark_names(doc: &Document) -> HashSet<String> {
 /// them, starts: the number and number format of the page it is placed on (with two of the same
 /// name, the first found), and its page's chapter number. A bookmark in a text box is on the page of the box's anchor (measured
 /// in Word for Windows); one in a note, on the page that shows that part of the note.
-pub(crate) fn bookmark_pages(doc: &Document, pages: &[Page], sections: &[(usize, &SectionProps)]) -> (fields::BookmarkPages, HashMap<String, String>) {
+pub(crate) fn bookmark_pages(
+    doc: &Document,
+    pages: &[Page],
+    sections: &[(usize, &SectionProps)],
+) -> (fields::BookmarkPages, HashMap<String, String>) {
     use wordcraft_doc::PartKind;
     // Each paragraph's bookmarks: name, offset, and its line in the paragraph layout last looked
     // up (the pieces of a paragraph usually share one).

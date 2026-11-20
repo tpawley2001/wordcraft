@@ -437,8 +437,15 @@ fn page_references_in_the_body_show_their_bookmarks_page_in_output() {
 /// shows "above" or "below" (`\p`).
 #[test]
 fn a_page_reference_to_a_missing_bookmark_shows_words_error_in_output() {
-    let field =
-        |instr: &str| InlineObject::Field { instr: instr.into(), result: "9".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
+    let field = |instr: &str| InlineObject::Field {
+        instr: instr.into(),
+        result: "9".into(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    };
     let output = LayoutOptions { output_page_refs: true, ..Default::default() };
     for other_mark in [false, true] {
         let mut d = Document::from_text("See \nAbove \nTarget");
@@ -498,8 +505,15 @@ fn a_page_reference_to_a_bookmark_in_a_text_box_shows_its_anchors_page_in_output
         extra: Default::default(),
     };
     d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().insert_object(0, shape, &Default::default()).unwrap();
-    let field =
-        InlineObject::Field { instr: "PAGEREF Boxed \\h".into(), result: "9".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
+    let field = InlineObject::Field {
+        instr: "PAGEREF Boxed \\h".into(),
+        result: "9".into(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    };
     let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
     let n = p.len();
     p.insert_object(n, field, &Default::default()).unwrap();
@@ -529,7 +543,15 @@ fn shown_in(l: &DocLayout, page: usize, story: StoryRef) -> Vec<String> {
 
 /// A page reference field showing `result` until it is updated.
 fn pageref(instr: &str, result: &str) -> InlineObject {
-    InlineObject::Field { instr: instr.into(), result: result.into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None }
+    InlineObject::Field {
+        instr: instr.into(),
+        result: result.into(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    }
 }
 
 /// Three pages, a bookmark "Body" on the third; a text box on the first page and a footnote on

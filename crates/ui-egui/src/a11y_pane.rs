@@ -161,9 +161,9 @@ fn draft_box(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use wordcraft_doc::Pos;
     use egui::accesskit::Role;
     use egui_kittest::kittest::{NodeT, Queryable};
+    use wordcraft_doc::Pos;
 
     fn harness(app: WordApp) -> egui_kittest::Harness<'static, WordApp> {
         let mut fonts = false;
