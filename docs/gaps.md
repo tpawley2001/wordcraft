@@ -1,6 +1,6 @@
 # Where WordCraft falls short of Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0737: style shortcut keys (#3910) are honoured by F6 and Ctrl+Shift+0 instead of their pane-cycling and interface-size fallbacks; removing a style's key gives a built-in key back to its command; styles are matched by name or id. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged; earlier: P0737: style shortcut keys (#3910) are honoured by F6 and Ctrl+Shift+0 instead of their pane-cycling and interface-size fallbacks; removing a style's key gives a built-in key back to its command; styles are matched by name or id. Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.)
 
@@ -309,8 +309,9 @@ Use Normal style for bulleted or numbered lists (File › Options › Advanced) 
 
 ## Revision history
 
-> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
+> 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
+> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 > 2026-11-16 · trivial · P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0625: Chart Design › Add Chart Element › Axis Titles and Gridlines for WordCraft's charts (`chart.axisTitle`, `chart.gridlines`), saved to .docx; Word charts draw their axis titles and minor gridlines; duplicate rows 6, 7 and 10 merged. Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0614: Draft and Outline wrap each section's lines at its own margins, as on the printed page (one column, as wide as its first); File › Options › Advanced › Show text wrapped within the document window (`file.options` `wrapToWindow`, off, per user) wraps them to the window instead. Print Layout, Web Layout and Read Mode unchanged. Readiness estimates unchanged.
