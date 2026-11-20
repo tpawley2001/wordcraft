@@ -4,6 +4,7 @@ use egui::{Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 
 use crate::theme::{Tokens, medium, regular, semibold};
+use crate::widgets::{focus_ring, focus_ring_with};
 use crate::{WordApp, icons};
 
 /// The side menu: page id, label and icon (#1714).
@@ -89,6 +90,8 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                     back_chevron_c(band.min.x, band.center().y, app.session.view.full_screen, app.mac_titlebar.content_left)
                 };
                 let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, band.height())), ui.scope_id().with("backstage_back"), Sense::click());
+                // White, as everything on the side bar is.
+                focus_ring_with(ui, Rect::from_center_size(c, vec2(28.0, 28.0)), &resp, 4, egui::Color32::WHITE);
                 icons::paint(
                     ui.painter(),
                     Rect::from_center_size(c, vec2(18.0, 18.0)),
@@ -104,6 +107,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 let (r, _) = ui.allocate_exact_size(vec2(200.0, 40.0), Sense::hover());
                 let c = pos2(crate::rtl::lead_x(rtl, r, 26.0), r.center().y);
                 let resp = ui.interact(Rect::from_center_size(c, vec2(22.0, r.height())), ui.scope_id().with("backstage_back"), Sense::click());
+                focus_ring_with(ui, Rect::from_center_size(c, vec2(28.0, 28.0)), &resp, 4, egui::Color32::WHITE);
                 icons::paint(
                     ui.painter(),
                     Rect::from_center_size(c, vec2(18.0, 18.0)),
@@ -119,6 +123,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 app.canvas.want_focus = true;
             }
             ui.add_space(if mac { 12.0 } else { 6.0 });
+<<<<<<< ours
             // A window too short for the whole menu scrolls it below the back button (#6639).
             // When the menu fits, About and the community link stay at the bottom.
             // The fork has no community link: About only.
@@ -164,6 +169,55 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                     {
                         crate::keytips::badge(ui, Rect::from_min_size(pos2(r.min.x + 16.0, r.min.y), vec2(20.0, 16.0)), letter);
                     }
+=======
+            for (id, label, icon) in PAGES {
+                // No document open (#1129): Info, Save, Save As, Print and Export are greyed out.
+                let on = has_document || works_without_document(id);
+                let (r, resp) = ui.add_enabled_ui(on, |ui| ui.allocate_exact_size(vec2(200.0, 38.0), Sense::click())).inner;
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tl!(label)));
+                let active = app.ui.backstage_page == id;
+                if active {
+                    ui.painter().rect_filled(r, 0.0, egui::Color32::from_white_alpha(46));
+                } else if on && resp.hovered() {
+                    ui.painter().rect_filled(r, 0.0, egui::Color32::from_white_alpha(26));
+                }
+                focus_ring_with(ui, r.shrink(2.0), &resp, 4, egui::Color32::WHITE);
+                let ink = if on { egui::Color32::WHITE } else { egui::Color32::from_white_alpha(110) };
+                icons::paint(
+                    ui.painter(),
+                    Rect::from_center_size(pos2(crate::rtl::lead_x(rtl, r, 31.0), r.center().y), vec2(18.0, 18.0)),
+                    icon,
+                    ink,
+                    ink,
+                );
+                ui.painter().text(
+                    pos2(crate::rtl::lead_x(rtl, r, 52.0), r.center().y),
+                    crate::rtl::lead_center(rtl),
+                    tl!(label),
+                    if active { semibold(14.0) } else { medium(14.0) },
+                    ink,
+                );
+                if on
+                    && app.ui.keytips == crate::keytips::Phase::Backstage
+                    && let Some(letter) = keytip_letter(id)
+                {
+                    crate::keytips::badge(ui, Rect::from_min_size(pos2(r.min.x + 16.0, r.min.y), vec2(20.0, 16.0)), letter);
+                }
+                if resp.clicked() {
+                    go_to_page(app, id);
+                }
+            }
+            ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+                for (label, id) in bottom_links(app) {
+                    let (r, resp) = ui.allocate_exact_size(vec2(200.0, 32.0), Sense::click());
+                    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), tl!(label)));
+                    if resp.hovered() {
+                        ui.painter().rect_filled(r, 0.0, egui::Color32::from_white_alpha(26));
+                    }
+                    focus_ring_with(ui, r.shrink(2.0), &resp, 4, egui::Color32::WHITE);
+                    let at = pos2(crate::rtl::lead_x(rtl, r, 22.0), r.center().y);
+                    ui.painter().text(at, crate::rtl::lead_center(rtl), tl!(label), regular(13.0), egui::Color32::WHITE);
+>>>>>>> theirs
                     if resp.clicked() {
                         go_to_page(app, id);
                     }
@@ -338,6 +392,8 @@ fn template_tile(ui: &mut Ui, app: &mut WordApp, label: &str, template: &str) {
             Stroke::new(if resp.hovered() { 2.0 } else { 1.0 }, if resp.hovered() { t.accent } else { t.border_strong }),
             egui::StrokeKind::Inside,
         );
+        // Around the page and its caption, clear of the page, which is white in both themes.
+        focus_ring_with(ui, tile.expand(4.0), &resp, 4, t.focus);
         let ppp = ui.ctx().pixels_per_point();
         let key = format!("tpl:{template}:{ppp}");
         let region = app.session.region();
@@ -569,6 +625,7 @@ fn personal_tile(ui: &mut Ui, app: &mut WordApp, p: &PersonalTemplate) {
             Stroke::new(if resp.hovered() { 2.0 } else { 1.0 }, if resp.hovered() { t.accent } else { t.border_strong }),
             egui::StrokeKind::Inside,
         );
+        focus_ring_with(ui, r.expand(4.0), &resp, 4, t.focus);
         let mark = egui::Color32::from_gray(150);
         icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(44.0, 44.0)), "documentTemplate", mark, t.accent);
         let resp = resp.on_hover_text(&p.path);
@@ -656,6 +713,7 @@ fn open_list(app: &mut WordApp, ui: &mut Ui) {
             hovered = Some((resp.clone(), p));
             ui.painter().rect_filled(r, 4.0, t.hover);
         }
+        focus_ring(ui, r, &resp, &t);
         // Names and paths are set apart (a right-to-left line would scramble their marks and
         // folders) and the row starts at the side reading starts from.
         let rtl = crate::rtl::on();
