@@ -178,8 +178,6 @@ Text context menus now include the existing formatting mini toolbar (#2959), inc
 DOCX defaults (gap #1): P0074: unthemed DOCX packages without `w:docDefaults` and without an explicit compatibility mode below 15 use Aptos 12 pt, 278/240 line spacing and 8 pt after; explicit defaults and formatting overrides remain intact; application-defined defaults stay implicit across repeated saves. Broader corpus qualification and readiness estimates remain unchanged.
 Page drawing indexes text-box warp lookups by paragraph and story for the current call (#3614). Ordinary text boxes no longer rescan every preceding marker to find that they have no warp. Only requested offsets are retained; traversal stops after the last requested character. Original Linux display and save/reopen checks cover the correction; other drawing and command scans remain open. Gap and readiness estimates are unchanged.
 
-Personal template tiles in File › New now render a first-page preview (#2852 follow-up). Previews use an isolated session, are bounded to one visible template per frame and a 64-entry cache, and fall back to the document-template icon when the file cannot be previewed. Upstream PR #3133 explicitly left thumbnails out; workgroup templates remain unimplemented.
-
 ## Ranked
 
 P0510 narrows table command parity: AutoFit now sets table and cell widths as measured in Word; general percentage-width layout remains open.

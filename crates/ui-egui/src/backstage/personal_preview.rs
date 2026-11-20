@@ -13,7 +13,7 @@ const TILE_WIDTH: f32 = 150.0;
 const TILE_HEIGHT: f32 = 194.0;
 
 fn cache_id() -> egui::Id {
-    egui::Id::new("backstage_personal_template_previews")
+    egui::Id::unique("backstage_personal_template_previews")
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
