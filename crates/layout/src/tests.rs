@@ -4111,8 +4111,11 @@ fn character_border_draws_one_box_around_run() {
     assert_eq!(horiz.len(), 2);
     assert_eq!(vert.len(), 2);
     assert!(horiz.iter().any(|h| (h.1 - top).abs() < 0.01) && horiz.iter().any(|h| (h.1 - bottom).abs() < 0.01), "{lines:?}");
-    // Top and bottom run on over half the 0.5 pt side lines, closing the corners.
-    assert!(horiz.iter().all(|h| (h.0 - (gx0 - 0.25)).abs() < 0.01 && (h.2 - (gx1 + 0.25)).abs() < 0.01), "{lines:?} {gx0} {gx1}");
+    // Top and bottom run on over half the 0.5 pt side lines, closing the corners. Our character
+    // border takes room inside the run (`para::border_room`), so the side lines sit half a line
+    // inside the run's edges and the top and bottom span the run edge to edge.
+    let (left, right) = vert.iter().fold((f32::MAX, f32::MIN), |(l, r), v| (l.min(v.0), r.max(v.0)));
+    assert!(horiz.iter().all(|h| (h.0 - (left - 0.25)).abs() < 0.01 && (h.2 - (right + 0.25)).abs() < 0.01), "{lines:?} {gx0} {gx1}");
 }
 
 #[test]
