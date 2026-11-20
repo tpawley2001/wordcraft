@@ -1,9 +1,9 @@
 use super::{Dialog, Ui, Value, WordApp, json, vec2};
 
-/// The Font dialog preview's size: the Size box's points between 6 and 72, else 12. `"NaN"` and
+/// The Font dialog preview's size: the Size box's points between 5 (八号, the smallest Chinese size) and 72, else 12. `"NaN"` and
 /// `"inf"` parse as floats too, and a NaN font size trips epaint's glyph assertion (#3663).
 pub(super) fn preview_size(size: &str) -> f32 {
-    size.trim().parse::<f32>().ok().filter(|pt| pt.is_finite()).unwrap_or(12.0).clamp(6.0, 72.0)
+    crate::font_sizes::parse(size, crate::i18n::current()).map_or(12.0, |pt| pt as f32).clamp(5.0, 72.0)
 }
 
 /// The page colour the sample sits on.
@@ -147,16 +147,18 @@ pub(super) fn font_props(d: &Dialog) -> serde_json::Map<String, Value> {
     props.insert("italic".into(), json!(*italic));
     props.insert("strike".into(), json!(*strike));
     props.insert("doubleStrike".into(), json!(*double_strike));
-    // A blank style box (the selection mixes styles) sends no style; the colour goes with a
-    // style that draws a line.
-    if let Some(u) = underline_style(underline) {
+    // A blank style box (the selection mixes styles) sends no style, so each run keeps its own;
+    // the colour goes with a style that draws a line, or with the blank box (the field is enabled
+    // then, as in Word).
+    let style = underline_style(underline);
+    if let Some(u) = style {
         props.insert("underline".into(), json!(u.ooxml()));
-        if u != wordcraft_doc::props::Underline::None {
-            if let Some(c) = wordcraft_doc::Rgb::parse(underline_color) {
-                props.insert("underlineColor".into(), json!(c.hex()));
-            } else if underline_color.eq_ignore_ascii_case("auto") {
-                props.insert("underlineColor".into(), json!("auto"));
-            }
+    }
+    if style != Some(wordcraft_doc::props::Underline::None) {
+        if let Some(c) = wordcraft_doc::Rgb::parse(underline_color) {
+            props.insert("underlineColor".into(), json!(c.hex()));
+        } else if underline_color.eq_ignore_ascii_case("auto") {
+            props.insert("underlineColor".into(), json!("auto"));
         }
     }
     let vert = if *sup {
@@ -213,7 +215,7 @@ pub(super) fn font_props(d: &Dialog) -> serde_json::Map<String, Value> {
     if !font_ea.trim().is_empty() {
         props.insert("fontEa".into(), json!(font_ea.trim()));
     }
-    if let Ok(s) = size.trim().parse::<f64>() {
+    if let Some(s) = crate::font_sizes::parse(size, crate::i18n::current()) {
         props.insert("size".into(), json!(s));
     }
     if let Some(c) = wordcraft_doc::Rgb::parse(color) {
@@ -261,6 +263,48 @@ pub(super) fn font_sample_lines(props: &mut wordcraft_doc::props::CharProps, und
 /// forms)?
 pub(super) fn east_asian_char(c: char) -> bool {
     matches!(u32::from(c), 0x1100..=0x11FF | 0x2E80..=0x9FFF | 0xA960..=0xA97F | 0xAC00..=0xD7FF | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF | 0x20000..=0x3FFFF)
+}
+
+/// The Font dialog formatting Define New Bullet's bullet (#2786): it opens on the bullet's font,
+/// size, bold, italic and colour, and carries the form back (see `Dialog::Font::bullet`).
+pub fn font_for_bullet(app: &mut WordApp, form: crate::dialogs_bullet::DefineBulletForm) -> Option<Dialog> {
+    let mut d = Dialog::open("font", app)?;
+    if let Dialog::Font { font, font_was, size, bold, italic, color, .. } = &mut d {
+        if !form.font.is_empty() {
+            *font = app.previews.font_shown(&form.font);
+            *font_was = font.clone();
+        }
+        *size = form.size.clone();
+        *bold = form.bold;
+        *italic = form.italic;
+        *color = form.color.clone();
+    }
+    let props = font_props(&d);
+    if let Dialog::Font { start, bullet, .. } = &mut d {
+        *start = props;
+        *bullet = Some(Box::new(form));
+    }
+    Some(d)
+}
+
+/// The Font dialog's OK or Cancel while it formats Define New Bullet's bullet (#2786): back to
+/// that dialog, with the font (its stored English name, and only when the user changed it, so a
+/// bullet in the text's font keeps following the text), size, bold, italic and colour on OK.
+/// False when the dialog isn't formatting a bullet.
+pub(super) fn hand_back_bullet(app: &mut WordApp, d: &mut Dialog, ok: bool) -> bool {
+    let Dialog::Font { bullet, font, font_was, size, bold, italic, color, .. } = d else { return false };
+    let Some(mut form) = bullet.take() else { return false };
+    if ok {
+        if font.trim() != font_was.trim() {
+            form.font = app.previews.font_stored(font.trim());
+        }
+        form.size = size.trim().to_string();
+        form.bold = *bold;
+        form.italic = *italic;
+        form.color = color.clone();
+    }
+    app.dialog = Some(Dialog::Insert(Box::new(crate::dialogs_insert::InsertDialog::DefineBullet(*form))));
+    true
 }
 
 /// The Font dialog's OK: one formatting step that sets only the properties the user changed, so

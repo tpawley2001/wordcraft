@@ -47,6 +47,7 @@ pub(crate) use find::swallow_shortcut_text;
 pub use find::{FindExtra, FindTab, GoToWhat};
 #[cfg(test)]
 use find::{command_matches, goto_number};
+pub use font::font_for_bullet;
 #[cfg(test)]
 use font::{apply_font, preview_size};
 use font::{east_asian_char, font_props};
@@ -127,6 +128,11 @@ pub enum Dialog {
         /// alone stays as it is.
         #[serde(skip)]
         start: serde_json::Map<String, Value>,
+        /// Formatting a bullet for Define New Bullet (#2786): OK hands the font, size, bold,
+        /// italic and colour back to that dialog instead of formatting the text, and Cancel goes
+        /// back to it unchanged.
+        #[serde(skip)]
+        bullet: Option<Box<crate::dialogs_bullet::DefineBulletForm>>,
     },
     Paragraph {
         /// Right-to-left reading order (Direction in Word's Paragraph dialog).
@@ -251,6 +257,10 @@ pub enum Dialog {
         gutter_top: bool,
         header: f32,
         footer: f32,
+        /// The gutter, header and footer as opened. OK sends only the ones that differ, so the
+        /// other sections of a selection keep their own values and an unchanged distance isn't
+        /// rounded through the measurement unit.
+        gutter_header_footer_was: (f32, f32, f32),
         start: wordcraft_doc::section::SectionStart,
         /// The section's Suppress endnotes (`layout.suppressEndnotes`, `w:noEndnote`), changeable
         /// only while its endnotes go at the end of each section, applied only if changed.
@@ -427,6 +437,12 @@ pub enum Dialog {
         /// Shown when nothing can be pasted: what the clipboard holds, or that it is empty (#833).
         #[serde(skip)]
         note: String,
+    },
+    /// The document's missing fonts that can be downloaded, and how ([`crate::font_download`]).
+    FontDownload {
+        fonts: Vec<crate::font_download::Row>,
+        /// "Don't show this again".
+        dont_show: bool,
     },
     /// Tabs: 0 About, 1 Contributors, 2 Models.
     About {
@@ -682,14 +698,27 @@ pub enum Dialog {
 }
 
 impl Dialog {
+    /// The Define New Bullet form a Font or Symbol dialog opened from it carries (#2786).
+    fn bullet_form(&mut self) -> Option<crate::dialogs_bullet::DefineBulletForm> {
+        match self {
+            Dialog::Font { bullet, .. } => bullet.take().map(|b| *b),
+            Dialog::Insert(i) => match i.as_mut() {
+                crate::dialogs_insert::InsertDialog::Symbol(f) => f.bullet.take().map(|b| *b),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     /// Whether the dialog blocks the rest of the window while it is open. As in Word for Mac
-    /// (16.114.1, #3859), all are but those you keep working beside.
+    /// (16.114.1, #3859), all are but those you keep working beside. Symbol opened from Define
+    /// New Bullet picks the bullet for it, so it blocks the window as that dialog does (#2786).
     pub fn is_modal(&self) -> bool {
         use crate::dialogs_insert::InsertDialog;
         use crate::dialogs_refs::RefsDialog;
         match self {
             Dialog::Find { .. } | Dialog::InsertMergeField { .. } => false,
-            Dialog::Insert(d) => !matches!(**d, InsertDialog::Symbol(_)),
+            Dialog::Insert(d) => !matches!(&**d, InsertDialog::Symbol(f) if f.bullet.is_none()),
             Dialog::Refs(d) => !matches!(**d, RefsDialog::MarkEntry(_) | RefsDialog::CrossRef(_)),
             _ => true,
         }
@@ -731,6 +760,7 @@ impl Dialog {
             Dialog::Icons { .. } => "icons",
             Dialog::PasteSpecial { .. } => "pasteSpecial",
             Dialog::About { .. } => "about",
+            Dialog::FontDownload { .. } => "fontDownload",
             Dialog::SaveChanges { .. } => "saveChanges",
             Dialog::DiscardRecovery { .. } => "discardRecovery",
             Dialog::RecipientList { .. } => "recipientList",
@@ -840,7 +870,7 @@ impl Dialog {
                     font_ea_was: font_ea.clone(),
                     font_ea,
                     asian,
-                    size: st.get("size").and_then(Value::as_f64).map(|v| v.to_string()).unwrap_or_default(),
+                    size: st.get("size").and_then(Value::as_f64).map(|v| crate::font_sizes::label(v, crate::i18n::current())).unwrap_or_default(),
                     bold: b("bold"),
                     italic: b("italic"),
                     underline: s("underlineStyle"),
@@ -864,6 +894,7 @@ impl Dialog {
                     stylistic_set: st.get("stylisticSet").and_then(Value::as_u64).and_then(|n| u8::try_from(n).ok()),
                     contextual_alternates: st.get("contextualAlternates").and_then(Value::as_bool),
                     start: serde_json::Map::new(),
+                    bullet: None,
                 };
                 let props = font_props(&d);
                 if let Dialog::Font { start, .. } = &mut d {
@@ -985,6 +1016,11 @@ impl Dialog {
                     gutter_top: app.session.doc.settings.gutter_at_top,
                     header: sp.header / crate::options::unit().pt_per_unit(),
                     footer: sp.footer / crate::options::unit().pt_per_unit(),
+                    gutter_header_footer_was: (
+                        sp.gutter / crate::options::unit().pt_per_unit(),
+                        sp.header / crate::options::unit().pt_per_unit(),
+                        sp.footer / crate::options::unit().pt_per_unit(),
+                    ),
                     start: sp.start,
                     suppress_endnotes: sp.no_endnote == Some(true),
                 }
@@ -1067,6 +1103,7 @@ impl Dialog {
             "pasteSpecial" => Dialog::paste_special(app, &json!({})),
             "renameDocument" => Dialog::RenameDocument { name: app.title_stem(), message: String::new(), focus: true },
             "about" => Dialog::About { tab: 0 },
+            "fontDownload" => crate::font_download::open(app),
             "contributors" => Dialog::About { tab: 1 },
             "models" => Dialog::About { tab: 2 },
             "languageData" => Dialog::About { tab: 3 },
@@ -1226,6 +1263,7 @@ impl Dialog {
     }
 }
 
+pub mod dialogs_bullet;
 pub mod dialogs_chart;
 pub mod dialogs_controls;
 pub mod dialogs_insert;
@@ -1280,3 +1318,7 @@ mod tests_paste_special_link;
 mod tests_table_props;
 #[cfg(test)]
 mod tests_zoom;
+
+#[cfg(test)]
+#[path = "dialogs/tests_sections.rs"]
+mod tests_sections;

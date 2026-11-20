@@ -413,7 +413,7 @@ impl Reader<'_> {
             let (cell_marks, row_tail) = range_markers(tr, "w:tc");
             let mut row = Row { props: tr.child("w:trPr").map(trpr).unwrap_or_default(), cells: Vec::new(), controls: row_controls };
             row.props.exceptions = tr.child("w:tblPrEx").map(|e| {
-                let mut x = self.pc.tblpr(e);
+                let mut x = self.pc.row_tblpr(e);
                 // An exception's look is written back only when the file stated one.
                 x.look_set = e.child("w:tblLook").is_some();
                 Box::new(x)

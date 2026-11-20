@@ -218,7 +218,7 @@ fn strip_table(t: &TableProps) -> TableProps {
     TableProps { fmt_change: None, ..t.clone() }
 }
 fn strip_row(r: &RowProps) -> RowProps {
-    RowProps { fmt_change: None, ..r.clone() }
+    RowProps { fmt_change: None, del: None, ..r.clone() }
 }
 fn strip_cell(c: &CellProps) -> CellProps {
     CellProps { fmt_change: None, span: 0, vmerge: VMerge::None, ..c.clone() }
@@ -532,7 +532,7 @@ pub fn table_diff(t: &TableProps) -> Vec<Value> {
 pub fn row_diff(r: &RowProps) -> Vec<Value> {
     r.fmt_change
         .as_ref()
-        .map(|ch| diff(&RowProps { fmt_change: None, ..ch.old.clone() }, &RowProps { fmt_change: None, ..r.clone() }))
+        .map(|ch| diff(&RowProps { fmt_change: None, del: None, ..ch.old.clone() }, &RowProps { fmt_change: None, del: None, ..r.clone() }))
         .unwrap_or_default()
 }
 pub fn cell_diff(c: &CellProps) -> Vec<Value> {

@@ -3,17 +3,14 @@
 
 use serde_json::Value;
 use std::sync::Arc;
-use wordcraft_doc::Pos;
 use wordcraft_doc::fill::{Fill, Gradient, GradientFlip, GradientKind, PathShape};
 use wordcraft_doc::para::InlineObject;
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::wordart::GradStop;
 
-use super::objects::{edit_obj, picked_objects, selected_all};
+use super::objects::edit_obj;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
-/// Most shapes one command fills (a selection over a whole document).
-const MAX_FILL_SHAPES: usize = 10_000;
 /// Most stops read from a command (the fill keeps at most `MAX_STOPS` after sanitizing).
 const MAX_PARAM_STOPS: usize = 64;
 
@@ -37,7 +34,7 @@ enum Change {
 
 fn shape_fill(s: &mut Session, v: &Value) -> CmdResult {
     let change = parse(v)?;
-    let targets = targets(s);
+    let targets = super::objects::styleable_targets(s);
     if targets.is_empty() {
         return Err(CmdError::Disabled("no shape selected".into()));
     }
@@ -66,18 +63,6 @@ fn shape_fill(s: &mut Session, v: &Value) -> CmdResult {
         last = serde_json::to_value(o).unwrap_or(Value::Null);
     }
     Ok(serde_json::json!({"object": last, "count": targets.len()}))
-}
-
-/// The shapes and canvases in the selection and those added to it (Shift+click).
-fn targets(s: &Session) -> Vec<Pos> {
-    let fillable = |o: &InlineObject| matches!(o, InlineObject::Shape { .. }) || o.is_canvas();
-    let mut out: Vec<Pos> = selected_all(s, MAX_FILL_SHAPES).into_iter().filter(|(_, o)| fillable(o)).map(|(pos, _)| pos).collect();
-    for pos in picked_objects(s) {
-        if !out.contains(&pos) && s.doc.para_at(&pos).and_then(|q| q.object_at(pos.off)).is_some_and(fillable) {
-            out.push(pos);
-        }
-    }
-    out
 }
 
 fn color(v: &Value) -> Result<Rgb, CmdError> {

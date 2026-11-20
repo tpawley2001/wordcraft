@@ -227,3 +227,106 @@ fn output_numbers_the_probe_as_word_does() {
     let want: Vec<(String, String)> = PROBE.iter().filter(|r| !r.2.is_empty()).map(|r| (r.2.to_string(), r.3.to_string())).collect();
     assert_eq!(shown, want);
 }
+
+/// A body paragraph anchoring a text box holding `box_text`; the caret at the end of the box's text.
+fn text_box_session(body: &str, box_text: &str) -> (Session, u32) {
+    let mut s = Session::new(wordcraft_doc::Document::from_text(body));
+    s.run("select.text", &json!({"text": body})).unwrap();
+    run(&mut s, "caret.end", json!({}));
+    let id = run(&mut s, "insert.textBox", json!({"text": box_text}))["story"].as_u64().unwrap() as u32;
+    let end = box_text.len();
+    s.sel = crate::session::Selection::caret(wordcraft_doc::Pos::new(StoryRef::Part(id), wordcraft_doc::Path::top(0), end));
+    (s, id)
+}
+
+/// The text box's field codes and results, in order.
+fn box_fields(s: &Session, id: u32) -> Vec<(String, String)> {
+    let story = StoryRef::Part(id);
+    let mut out = Vec::new();
+    for path in s.doc.para_paths(story) {
+        for o in &s.doc.para(story, &path).unwrap().objects {
+            if let InlineObject::Field { instr, result, .. } = o {
+                out.push((instr.trim().to_string(), result.clone()));
+            }
+        }
+    }
+    out
+}
+
+/// #5881 review: Alt+Ctrl+L in a text box inserts a numbered field, not an empty one.
+#[test]
+fn insert_list_num_in_a_text_box_is_numbered() {
+    let (mut s, id) = text_box_session("Anchor", "Boxed");
+    run(&mut s, "insert.listNum", json!({}));
+    assert_eq!(box_fields(&s, id), [("LISTNUM".to_string(), "1)".to_string())]);
+}
+
+/// #5881 review: F9 with the caret in a text box numbers its LISTNUM fields.
+#[test]
+fn f9_in_a_text_box_numbers_listnum() {
+    let (mut s, id) = text_box_session("Anchor", "Boxed");
+    run(&mut s, "insert.field", json!({"instr": "LISTNUM", "result": ""}));
+    // Clear whatever the insert stored, then update from inside the box.
+    for path in s.doc.para_paths(StoryRef::Part(id)) {
+        for o in &mut s.doc.para_mut(StoryRef::Part(id), &path).unwrap().objects {
+            if let InlineObject::Field { result, .. } = o {
+                result.clear();
+            }
+        }
+    }
+    let end = "Boxed".len() + 1;
+    s.sel = crate::session::Selection::caret(wordcraft_doc::Pos::new(StoryRef::Part(id), wordcraft_doc::Path::top(0), end));
+    run(&mut s, "references.updateFields", json!({}));
+    assert_eq!(box_fields(&s, id), [("LISTNUM".to_string(), "1)".to_string())]);
+}
+
+/// A LISTNUM in the body and one in a text box anchored after it share one numbering.
+#[test]
+fn listnum_in_body_and_text_box_count_together() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("First\nAnchor"));
+    s.run("select.text", &json!({"text": "First"})).unwrap();
+    run(&mut s, "caret.end", json!({}));
+    run(&mut s, "insert.listNum", json!({}));
+    s.run("select.text", &json!({"text": "Anchor"})).unwrap();
+    run(&mut s, "caret.end", json!({}));
+    let id = run(&mut s, "insert.textBox", json!({"text": "Boxed"}))["story"].as_u64().unwrap() as u32;
+    s.sel = crate::session::Selection::caret(wordcraft_doc::Pos::new(StoryRef::Part(id), wordcraft_doc::Path::top(0), "Boxed".len()));
+    run(&mut s, "insert.listNum", json!({}));
+    run(&mut s, "references.updateFields", json!({}));
+    assert_eq!(fields(&s), [("LISTNUM".to_string(), "1)".to_string())]);
+    assert_eq!(box_fields(&s, id), [("LISTNUM".to_string(), "2)".to_string())]);
+}
+
+/// Fields inserted one per paragraph, then F9: each field's result.
+fn numbered(rows: &[&str]) -> Vec<String> {
+    let names: Vec<String> = (1..=rows.len()).map(|i| format!("P{i}")).collect();
+    let mut s = Session::new(wordcraft_doc::Document::from_text(&names.join("\n")));
+    for (name, instr) in names.iter().zip(rows) {
+        s.run("select.text", &json!({"text": name})).unwrap();
+        run(&mut s, "caret.end", json!({}));
+        run(&mut s, "insert.field", json!({"instr": instr}));
+    }
+    run(&mut s, "references.updateFields", json!({}));
+    fields(&s).into_iter().map(|(_, r)| r).collect()
+}
+
+/// #5881 review: an ancestor level started at 0 by `\s 0` stays 0 under deeper LISTNUMs; a level
+/// never started (or reset by a shallower field) shows 1. Measured in Microsoft 365 Word 16.0.20527.
+#[test]
+fn s0_ancestor_stays_zero_as_word_shows() {
+    assert_eq!(
+        numbered(&[r"LISTNUM LegalDefault \l 1 \s 0", r"LISTNUM LegalDefault \l 2", r"LISTNUM LegalDefault \l 2", r"LISTNUM LegalDefault \l 1"]),
+        ["0.", "0.1.", "0.2.", "1."]
+    );
+    assert_eq!(
+        numbered(&[
+            r"LISTNUM LegalDefault \l 2",
+            r"LISTNUM LegalDefault \l 3",
+            r"LISTNUM LegalDefault \l 1 \s 0",
+            r"LISTNUM LegalDefault \l 3",
+            r"LISTNUM \l 1 \s 0",
+            r"LISTNUM \l 2",
+        ]),
+        ["1.1.", "1.1.1.", "0.", "0.1.1.", "0)", "a)"]
+    );
+}

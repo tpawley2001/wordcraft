@@ -96,12 +96,16 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
 /// A paragraph closing a section before a next page, odd page or even page break, with nothing in
 /// it but bookmarks.
 fn bare_section_mark(pb: &PageBuilder, p: &Paragraph) -> bool {
-    p.section.is_some()
-        && pb.next_breaks_page
-        && !pb.web
-        && p.text.char_indices().all(|(i, c)| {
-            c == wordcraft_doc::para::OBJ && matches!(p.object_at(i), Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }))
-        })
+    p.section.is_some() && pb.next_breaks_page && !pb.web && only_bookmarks(p)
+}
+
+/// Whether the paragraph holds nothing but bookmark markers, each character paired with its own
+/// bookmark object (one pass, so a mark with many bookmarks costs no more than its length).
+pub(crate) fn only_bookmarks(p: &Paragraph) -> bool {
+    let mut objects = p.objects.iter();
+    p.text.chars().all(|c| {
+        c == wordcraft_doc::para::OBJ && matches!(objects.next(), Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }))
+    }) && objects.next().is_none()
 }
 
 /// A bare section mark right after a page break whose mark stayed with it, nothing on the new page
@@ -199,8 +203,9 @@ fn with_page_map<T>(ctx: &mut Ctx, map: &mut Vec<(usize, u32)>, f: impl FnOnce(&
 /// drawn by its first and last paragraph.
 #[derive(Clone, Copy)]
 struct Rooms {
-    /// Joined to the paragraph above.
+    /// Joined to the paragraph above, and to the one below.
     above: bool,
+    below: bool,
     top: f32,
     bottom: f32,
 }
@@ -210,7 +215,7 @@ impl Rooms {
         let above = joined(ctx.doc, &ctx.doc.body, block, block.checked_sub(1), None);
         let below = joined(ctx.doc, &ctx.doc.body, block, Some(block + 1), None);
         let own = Edges::own(pl, 0, pl.lines.len());
-        Rooms { above, top: if above { 0.0 } else { own.top }, bottom: if below { 0.0 } else { own.bottom } }
+        Rooms { above, below, top: if above { 0.0 } else { own.top }, bottom: if below { 0.0 } else { own.bottom } }
     }
 }
 
@@ -617,7 +622,10 @@ impl<'a> Flow<'a> {
             };
             let over = bottom + tail > limit + 0.01;
             let split = bottom > limit + 0.01 && notes_split(pb, (&fit.notes, &line_notes), bottom);
-            if over && fit.l1 > l0 && !split {
+            // A later line holding only a page break stays on this page after the lines before it
+            // (Word keeps the empty mark there), unless footnotes need the room.
+            let late_break = free && l.end == LineEnd::PageBreak && self.only_breaks(l);
+            if over && fit.l1 > l0 && !split && !late_break {
                 break;
             }
             // A paragraph's first line pushed down by its own top-and-bottom object goes to the
@@ -838,9 +846,10 @@ impl<'a> Flow<'a> {
             && placed_bottom > pb.bottom + 0.01
         {
             // A page break on a line of its own, kept at the foot of a full page, takes no room
-            // from the notes: they are placed as if the line were not there (measured in Word).
-            let lone_break =
-                l1 == l0 + 1 && !fit.mark_with_break && self.pl.lines.get(l0).is_some_and(|l| l.end == LineEnd::PageBreak && self.only_breaks(l));
+            // from the notes: they are placed as if the line were not there (measured in Word),
+            // nor does the empty paragraph mark kept with it.
+            let lone_break = l1 == l0 + 1 + usize::from(fit.mark_with_break)
+                && self.pl.lines.get(l0).is_some_and(|l| l.end == LineEnd::PageBreak && self.only_breaks(l));
             if lone_break {
                 pb.mark_floor = Some(pb.note_floor());
             } else {
@@ -848,7 +857,12 @@ impl<'a> Flow<'a> {
             }
         }
         let mut items = Vec::new();
-        let mut edges = Edges { top: if l0 == 0 { rooms.top } else { 0.0 }, bottom: if l1 >= n { rooms.bottom } else { 0.0 }, up: 0.0 };
+        let mut edges = Edges {
+            top: if l0 == 0 { rooms.top } else { 0.0 },
+            bottom: if l1 >= n { rooms.bottom } else { 0.0 },
+            up: 0.0,
+            joined: [l0 == 0 && rooms.above, l1 >= n && rooms.below],
+        };
         if l0 == 0
             && rooms.above
             && let Some((page, col, end)) = pb.para_end
@@ -891,7 +905,9 @@ impl<'a> Flow<'a> {
         );
         self.late.drew();
         items.extend(front);
-        items.extend(line_numbers(ctx, pb, (self.p, &self.pl), (l0, l1), y));
+        // A paragraph mark kept with its page break shares the break's numbered line (Word).
+        let numbered_end = if fit.mark_with_break { l1.saturating_sub(1) } else { l1 };
+        items.extend(line_numbers(ctx, pb, (self.p, &self.pl), (l0, numbered_end), y));
         add_items(pb, behind, items);
         if let (Some(f), Some(l)) = (self.pl.lines.get(l0), self.pl.lines.get(l1 - 1)) {
             pb.y = if !self.takes_no_room(ctx, pb, l) {
@@ -1193,10 +1209,7 @@ fn line_numbers(ctx: &mut Ctx, pb: &mut PageBuilder, (p, pl): (&Paragraph, &Para
 
 /// A paragraph holding nothing but a section mark (and bookmarks): Word gives it no line number.
 fn only_section_mark(p: &Paragraph) -> bool {
-    p.section.is_some()
-        && p.text.char_indices().all(|(i, c)| {
-            c == wordcraft_doc::para::OBJ && matches!(p.object_at(i), Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }))
-        })
+    p.section.is_some() && only_bookmarks(p)
 }
 
 /// Add a piece's items to the last page: those `behind` the text at the front, the rest at the end.

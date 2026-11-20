@@ -104,6 +104,9 @@ impl Session {
             draft_font: self.view.draft_font.clone(),
             wrap_to_window: self.prefs.wrap_to_window,
             font_substitutes: self.prefs.font_substitutes.clone(),
+            // The editor shows a body page reference as stored until fields are updated.
+            output_page_refs: false,
+            bookmark_error: None,
         };
         let l = Arc::new(wordcraft_layout::layout(&self.doc, &mut self.cache, &opts));
         let [newest, _] = std::mem::take(&mut self.layout);
@@ -186,7 +189,8 @@ impl Session {
         layout.map(|l| (copy.doc, copy.sel, l))
     }
 
-    /// A layout for output (PDF, images, print): no proofing marks, print view.
+    /// A layout for output (PDF, images, print): no proofing marks, print view, and page
+    /// references in the body showing their bookmarks' pages, as Word prints them.
     pub fn export_layout(&self) -> Arc<DocLayout> {
         self.export_layout_with(false)
     }
@@ -216,6 +220,8 @@ impl Session {
             filename: Some(Arc::from(fn_name.as_str())),
             filepath: Some(Arc::from(fn_path.as_str())),
             font_substitutes: self.prefs.font_substitutes.clone(),
+            output_page_refs: true,
+            bookmark_error: crate::locale::bookmark_error(),
             ..Default::default()
         };
         Arc::new(wordcraft_layout::layout(doc, &mut LayoutCache::new(), &opts))

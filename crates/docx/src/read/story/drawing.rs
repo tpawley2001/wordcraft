@@ -30,6 +30,7 @@ impl Reader<'_> {
         // Lock aspect ratio (ECMA-376 Part 1 §20.1.2.2.19): absent means unlocked.
         let locks = c.child("wp:cNvGraphicFramePr").and_then(|p| p.child("a:graphicFrameLocks"));
         float.lock_aspect = Some(locks.is_some_and(|l| on_off_attr(l, "noChangeAspect")));
+        let has_extent = c.child("wp:effectExtent").is_some();
         if let Some(e) = c.child("wp:effectExtent") {
             for (slot, n) in float.effect.iter_mut().zip(["l", "t", "r", "b"]) {
                 // Negative for a rotated object narrower than its frame; settled below.
@@ -48,8 +49,8 @@ impl Reader<'_> {
             }
             let source = self.keep_embedded(c.child("a:graphic")?, rels, &[])?;
             float.set_spin(xfrm_spin(content.child("w14:xfrm")));
-            float.bare_turn = !anchored && float.rot != 0.0 && float.effect == [0.0; 4];
-            let (px, py) = float.spin_pad(w, h);
+            float.bare_turn = !anchored && float.rot != 0.0 && float.effect == [0.0; 4] && (!has_extent || !float.turn_records_nothing(w, h));
+            let (px, py) = float.effect_spin_pad(w, h);
             for (e, p) in float.effect.iter_mut().zip([px, py, px, py]) {
                 if *e != 0.0 {
                     *e = (*e - p).clamp(0.0, 1584.0);
@@ -117,6 +118,9 @@ impl Reader<'_> {
         if !alt.is_empty() {
             obj.set_alt_text(&alt);
         }
+        if let InlineObject::Group { picture_fill, canvas: None, .. } = &mut obj {
+            *picture_fill = picture_fill_mark(c.child("wp:docPr"));
+        }
         self.set_shape_id(&mut obj, c.child("wp:docPr").and_then(|p| p.attr("id")));
         // Word's effect extent also covers a rotated object's overhang; the model keeps that
         // apart (it follows from the angle), so take it back out.
@@ -124,8 +128,9 @@ impl Reader<'_> {
         let fx_room = matches!(&obj, InlineObject::Shape { effects, .. } if effects.extent() != [0.0; 4]);
         if let Some(f) = obj.float_mut() {
             // None recorded: Word keeps an inline one's line to the frame (see `Float::bare_turn`).
-            f.bare_turn = !anchored && !fx_room && f.rot != 0.0 && f.effect == [0.0; 4];
-            let (px, py) = f.spin_pad(w, h);
+            // A zero extent where Word's measure records nothing (a quarter turn) is Word's own.
+            f.bare_turn = !anchored && !fx_room && f.rot != 0.0 && f.effect == [0.0; 4] && (!has_extent || !f.turn_records_nothing(w, h));
+            let (px, py) = f.effect_spin_pad(w, h);
             for (e, p) in f.effect.iter_mut().zip([px, py, px, py]) {
                 // Zero adds no effects room when rotation contracts this axis.
                 if *e != 0.0 {
@@ -276,8 +281,8 @@ impl Reader<'_> {
 
     /// The chart or SmartArt diagram in an `a:graphicData`, as items in points from its top-left
     /// corner. Charts are drawn from their cached data, SmartArt diagrams from the drawing Word
-    /// stores beside them. Built once per part and size; once the file's graphic budget is spent,
-    /// later ones are empty.
+    /// stores beside them. Built once per part and size; input and output both spend the file's
+    /// graphic budget. Later uncached sizes are empty, but keep their source for saving.
     fn graphic(&mut self, kind: GraphicKind, gd: &El, rels: &Rels, w: f32, h: f32, source: Option<Arc<Embedded>>) -> Arc<Graphic> {
         let part = match kind {
             GraphicKind::Chart => gd.child("c:chart").and_then(|c| c.attr("r:id")).and_then(|id| crate::read::part_of(rels, id, rt::CHART)),
@@ -289,7 +294,16 @@ impl Reader<'_> {
         if let Some(g) = self.graphics.get(&key) {
             return g.clone();
         }
-        let items = if self.chunks.graphic == 0 { Vec::new() } else { self.graphic_items(kind, &key.1, w, h) };
+        let items = if self.chunks.graphic == 0 {
+            Vec::new()
+        } else {
+            // Few (or no) drawing items can still require scanning a large part on each size
+            // miss. Charge before building, including diagram relationships read by the build.
+            let input = self.pkg.get(&key.1).map_or(1, |bytes| bytes.len().max(1));
+            let rels = if kind == GraphicKind::Diagram { self.pkg.get(&crate::package::rels_path(&key.1)).map_or(0, <[u8]>::len) } else { 0 };
+            self.chunks.graphic = self.chunks.graphic.saturating_sub(input.saturating_add(rels));
+            self.graphic_items(kind, &key.1, w, h)
+        };
         self.chunks.graphic = self.chunks.graphic.saturating_sub(graphic_work(&items));
         // A chart or SmartArt that is exactly what WordCraft writes for its model can be edited
         // (and is written from the model); any other stays as it was read.
@@ -366,7 +380,7 @@ impl Reader<'_> {
         if children.is_empty() {
             return None;
         }
-        Some(InlineObject::Group { w, h, float, ch_w, ch_h, children, canvas: None })
+        Some(InlineObject::Group { w, h, float, ch_w, ch_h, children, canvas: None, picture_fill: false })
     }
 
     /// A `wpc:wpc` Drawing Canvas (`w` × `h`, ECMA-376 Part 1 §20.4 and the Word 2010 canvas
@@ -388,7 +402,7 @@ impl Reader<'_> {
         };
         let mut children = Vec::new();
         self.group_members(sc, c, rels, (0.0, 0.0, 1.0, 1.0), 0, &mut children);
-        InlineObject::Group { w, h, float, ch_w: w.max(1.0), ch_h: h.max(1.0), children, canvas: Some(style) }
+        InlineObject::Group { w, h, float, ch_w: w.max(1.0), ch_h: h.max(1.0), children, canvas: Some(style), picture_fill: false }
     }
 
     /// The members of group `g` into `out`, mapped into the outermost group's space by `t`
@@ -548,6 +562,7 @@ impl Reader<'_> {
             if let Some(a) = bp.attr("anchor") {
                 part.body.anchor = wordcraft_doc::props::valign_from_anchor(a);
             }
+            part.body.upright = on_off_attr(bp, "upright");
             // Internal margins, each defaulting to Word's (#743).
             let mut inset = wordcraft_doc::TEXT_BOX_INSET;
             for (slot, n) in inset.iter_mut().zip(["lIns", "tIns", "rIns", "bIns"]) {
@@ -664,6 +679,13 @@ fn nv_alt(p: Option<&El>) -> (String, AltText) {
         .flat_map(|x| x.els())
         .any(|d| d.local() == "decorative" && on_off_attr(d, "val"));
     (descr, AltText { text: String::new(), title, decorative })
+}
+
+/// Whether a group's `wp:docPr` carries our mark of a VML shape filled with a picture: an
+/// `a:ext` of URI [`crate::PICTURE_FILL_EXT`] in its `a:extLst` (names and descriptions play no
+/// part).
+fn picture_fill_mark(p: Option<&El>) -> bool {
+    p.and_then(|p| p.child("a:extLst")).is_some_and(|l| l.children("a:ext").any(|x| x.attr("uri") == Some(crate::PICTURE_FILL_EXT)))
 }
 
 fn anchor_float(c: &El) -> Float {
