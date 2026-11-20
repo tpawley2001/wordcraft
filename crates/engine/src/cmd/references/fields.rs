@@ -579,8 +579,9 @@ pub const BOOKMARK_NOT_DEFINED: &str = "Error! Bookmark not defined.";
 /// own fields not yet refreshed, as Word's output does (measured in Word for Windows). The
 /// document's bookmarks are looked up once, and each bookmark's text read once, however many
 /// fields refer to it. A REF inside the bookmark it names shows Word's self-reference error, and
-/// one that names no bookmark Word's error for that, whatever the switches.
-fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document) -> Vec<FieldResult> {
+/// one that names no bookmark Word's error for that, whatever the switches. `error` is what a REF to a missing bookmark shows
+/// ([`REFERENCE_NOT_FOUND`] in English).
+fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, error: &str) -> Vec<FieldResult> {
     let mut out = Vec::new();
     let mut starts: std::collections::HashMap<String, Pos> = std::collections::HashMap::new();
     for (name, start) in doc.bookmarks().into_iter().chain(part_bookmarks(doc)) {
@@ -645,7 +646,7 @@ fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document) 
                 // Word's SET creates its bookmark when it is updated: without a bookmark of that
                 // name (any case), output shows the error rather than the SET's stored text.
                 let bookmarked = || starts.keys().any(|b| b.to_lowercase() == key);
-                let result = bookmarked().then(set_value).flatten().map(|r| text_result(instr, r)).unwrap_or_else(|| REFERENCE_NOT_FOUND.to_string());
+                let result = bookmarked().then(set_value).flatten().map(|r| text_result(instr, r)).unwrap_or_else(|| error.to_string());
                 out.push((StoryRef::Body, path.clone(), k, result));
                 continue;
             };
@@ -734,6 +735,8 @@ pub struct OutputContext {
 /// Unlocked PRINTDATE and SAVEDATE fields show the output time in every story: Word's PDF export
 /// treats the output as a save, so SAVEDATE shows neither its stored result nor the last-saved date.
 /// `None` when every such field already shows its fresh result, so nothing is copied then.
+/// A `REF` to a missing bookmark shows Word's error in the interface language
+/// ([`crate::set_reference_error`]).
 pub fn output_fields(doc: &wordcraft_doc::Document) -> Option<wordcraft_doc::Document> {
     output_fields_in(doc, None)
 }
@@ -744,6 +747,12 @@ pub fn output_fields(doc: &wordcraft_doc::Document) -> Option<wordcraft_doc::Doc
 /// document has no such variable, not Update Field's error text). Without a context those keep
 /// their results.
 pub fn output_fields_in(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>) -> Option<wordcraft_doc::Document> {
+    let error = crate::locale::reference_error();
+    output_fields_with(doc, ctx, error.as_deref().unwrap_or(REFERENCE_NOT_FOUND))
+}
+
+/// [`output_fields_in`], with `ref_error` for a `REF` to a missing bookmark.
+pub(crate) fn output_fields_with(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>, ref_error: &str) -> Option<wordcraft_doc::Document> {
     // Numbers first, then the fields that read them: a STYLEREF to a heading holding a SEQ field,
     // and a REF to a bookmarked caption, show the new number.
     let seq = changed(doc, seq_results(doc));
@@ -755,7 +764,7 @@ pub fn output_fields_in(doc: &wordcraft_doc::Document, ctx: Option<&OutputContex
     if !styles.is_empty() {
         apply_results(out.get_or_insert_with(|| doc.clone()), styles).ok()?;
     }
-    let refs = changed(out.as_ref().unwrap_or(doc), ref_results(out.as_ref().unwrap_or(doc), doc));
+    let refs = changed(out.as_ref().unwrap_or(doc), ref_results(out.as_ref().unwrap_or(doc), doc, ref_error));
     if !refs.is_empty() {
         apply_results(out.get_or_insert_with(|| doc.clone()), refs).ok()?;
     }

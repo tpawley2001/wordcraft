@@ -40,6 +40,7 @@ use serde_json::Value;
 pub use cmd::tools::{compatibility_mode, mode_version};
 pub use io::Password;
 pub use keymap::{KeyMap, KeyTarget};
+pub use locale::{set_bookmark_error, set_reference_error};
 pub use ribbon::RibbonLayout;
 pub use session::{
     CellRange, ColumnBlock, DocInfo, DocState, EditSnapshot, FindFormat, FindState, MathEdit, Prefs, Selection, Session, StylesPaneDock,

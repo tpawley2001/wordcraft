@@ -113,6 +113,9 @@ pub(crate) fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
     opts.filepath.hash(&mut h);
     opts.draft_font().map(|(name, size)| (name, size.to_bits())).hash(&mut h);
     opts.font_substitutes.hash(&mut h);
+    // Output shows page references the editor leaves stored (a missing bookmark's error too).
+    opts.output_page_refs.hash(&mut h);
+    opts.bookmark_error.hash(&mut h);
     h.finish()
 }
 
@@ -195,3 +198,7 @@ impl Totals {
 /// The most extra layout passes for page totals in the body: a total that changes the page
 /// count (its digits pushing text to another page) is tried again, this many times at most.
 pub(crate) const MAX_TOTAL_PASSES: usize = 3;
+
+/// The most extra layout passes for output's body `PAGEREF`s: a page number whose digits move a
+/// bookmark to another page is tried again, this many times at most.
+pub(crate) const MAX_PAGE_REF_PASSES: usize = 3;

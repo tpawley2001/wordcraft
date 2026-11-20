@@ -494,6 +494,9 @@ impl<'a> Shaped<'a> {
             }
             self.fields.push((slot.start, grey));
             self.b.shape_atomic(&field_code_text(instr), slot.start, slot.end, &Arc::new(shaded));
+        } else if *locked && crate::fields::field_name(instr) == "PAGEREF" {
+            // A locked page reference keeps its result, as Word prints and exports it.
+            self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
             self.field_result(cx, (instr, result, *locked), slot, rc);
@@ -1048,16 +1051,27 @@ fn break_text<'a>(source: &'a str, skip: &[std::ops::Range<usize>]) -> (std::bor
     }
 }
 
+/// A character that continues a word or a path segment after a slash: a letter, a digit or `_`.
+fn word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
 /// Where a line may break in `text`. With `keep_hyphenated`, never after a hyphen-minus (U+002D)
 /// between two letters: Word moves the whole hyphenated word to the next line (a word longer than
 /// the line still breaks wherever it must).
 fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_hyphenated: bool) -> Vec<usize> {
     let mut found = Vec::new();
     for (i, o) in unicode_linebreak::linebreaks(text) {
-        // Word keeps "and/or" and web addresses whole: no break right after a slash (a word
-        // too long for the line still breaks anywhere).
-        let after_slash =
-            text.get(..i).is_some_and(|t| t.ends_with('/')) && text.get(i..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric);
+        // Word keeps "and/or" and web addresses whole: no break right after a slash before a letter,
+        // digit or underscore ("/_back"), nor after the question mark of a query ("/?type="), which
+        // takes an ASCII one (a question mark in CJK text keeps its break). A word too long for
+        // the line still breaks anywhere.
+        let next = text.get(i..).and_then(|t| t.chars().next());
+        let after_slash = match text.get(..i).and_then(|t| t.chars().next_back()) {
+            Some('/') => next.is_some_and(word_char),
+            Some('?') => next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_'),
+            _ => false,
+        };
         if (o == unicode_linebreak::BreakOpportunity::Allowed || i < text.len()) && !after_slash {
             found.push(i);
         }
@@ -1069,7 +1083,7 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
         .match_indices('/')
         .filter(|&(i, _)| {
             text.get(..i).and_then(|t| t.chars().next_back()).is_some_and(|c| c.is_whitespace() && !matches!(c, '\u{a0}' | '\u{2007}' | '\u{202f}'))
-                && text.get(i + 1..).and_then(|t| t.chars().next()).is_some_and(char::is_alphanumeric)
+                && text.get(i + 1..).and_then(|t| t.chars().next()).is_some_and(word_char)
         })
         .map(|(i, _)| i)
         .collect();

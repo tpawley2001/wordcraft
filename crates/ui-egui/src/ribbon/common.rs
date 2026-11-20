@@ -1,5 +1,5 @@
 use super::language::mi_check;
-use super::{Align2, MeasureExt, Rect, Sense, Tokens, Ui, Value, WordApp, big, group, json, small, vec2};
+use super::{Align2, MeasureExt, Rect, Sense, Stroke, Tokens, Ui, Value, WordApp, big, group, json, pos2, small, vec2};
 
 /// Custom groups (Customize Ribbon, #379): up to three commands as large buttons, more as small
 /// labelled buttons in columns of three. Each shows the command's own icon and label.
@@ -126,12 +126,18 @@ pub(super) fn stack(ui: &mut Ui, add: impl FnOnce(&mut Ui)) {
     });
 }
 
-/// Layout › Size: the named paper sizes, then More Paper Sizes… for a custom size in Page
-/// Setup (#1433).
+/// Layout › Size: the named paper sizes, inline custom width and height controls, and More
+/// Paper Sizes… for Page Setup (#1433).
 pub(crate) fn size_menu(ui: &mut Ui, app: &mut WordApp) {
-    // The current paper size is checked.
+    // The current paper size is checked; a custom size shows checked above the named presets.
     let x = wordcraft_engine::cmd::page::sect(&app.session);
     let current = wordcraft_geom::paper_name(x.page_w, x.page_h);
+    let l = &crate::dialogs::PAPER_LABELS;
+    if current.is_none() {
+        let (width, height) = (crate::options::length(x.page_w), crate::options::length(x.page_h));
+        let label = crate::i18n::fmt(tl!("{paper}   {width} × {height}"), &[("paper", tl!(l.custom)), ("width", &width), ("height", &height)]);
+        mi_check(ui, app, &label, true, "layout.size", json!({"width": x.page_w, "height": x.page_h}));
+    }
     for (n, w, h) in wordcraft_geom::PAPER_SIZES {
         // Paper names are the industry's (Letter, A4, B5 (JIS)) and stay as they are; the
         // envelopes say what they are. Sizes in the measurement unit, written the region's
@@ -142,7 +148,85 @@ pub(crate) fn size_menu(ui: &mut Ui, app: &mut WordApp) {
         mi_check(ui, app, &label, current == Some(*n), "layout.size", json!({"name": n}));
     }
     ui.separator();
-    mi(ui, app, crate::dialogs::PAPER_LABELS.more, "ui.dialog", json!({"name": "pageSetup"}));
+    let unit = crate::options::unit();
+    let ppu = unit.pt_per_unit();
+    let mut w = x.page_w / ppu;
+    let mut h = x.page_h / ppu;
+    let range = wordcraft_engine::cmd::page::MIN_PAGE_SIDE / ppu..=wordcraft_engine::cmd::page::MAX_PAGE_SIDE / ppu;
+    ui.label(egui::RichText::new(tl!(l.custom)).small().strong());
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(tl!(l.width)).small());
+        // Stable ids, so a field keeps its focus and drag state while the menu redraws.
+        let wr = ui
+            .push_id("size_custom_width", |ui| {
+                ui.add(egui::DragValue::new(&mut w).speed(3.6 / ppu).range(range.clone()).measure(unit).max_decimals(2))
+            })
+            .inner;
+        ui.label(egui::RichText::new(tl!(l.height)).small());
+        let hr = ui
+            .push_id("size_custom_height", |ui| ui.add(egui::DragValue::new(&mut h).speed(3.6 / ppu).range(range).measure(unit).max_decimals(2)))
+            .inner;
+        if wr.changed() || hr.changed() {
+            let (w_pt, h_pt) = (w * ppu, h * ppu);
+            // A drag is one undo step: each frame after the first joins the one before.
+            let dragged = (wr.dragged() && !wr.drag_started()) || (hr.dragged() && !hr.drag_started());
+            let snapshot = app.session.edit_snapshot();
+            if dragged {
+                app.session.join_next_undo();
+            }
+            // Swapping width and height past each other turns the page, as Page Setup does.
+            let flip = (w_pt - h_pt).abs() >= 0.01 && (w_pt > h_pt) != x.landscape;
+            if flip {
+                let orient = if w_pt > h_pt { "landscape" } else { "portrait" };
+                if let Err(e) = app.run("layout.orientation", json!({"value": orient})) {
+                    app.session.restore(snapshot);
+                    app.status(e);
+                    return;
+                }
+                app.session.join_next_undo();
+            }
+            if let Err(e) = app.run("layout.size", json!({"width": w_pt, "height": h_pt})) {
+                app.session.restore(snapshot);
+                app.status(e);
+            }
+        }
+    });
+    ui.separator();
+    // Page Setup opens on the section's own paper; only a size no named paper matches opens
+    // with Custom size selected.
+    mi(ui, app, l.more, "ui.dialog", json!({"name": "pageSetup", "custom": current.is_none()}));
+}
+
+/// The outline weights Word offers, in points: Text Outline, Shape Outline and the border dialogs.
+const OUTLINE_WEIGHTS: [f32; 9] = [0.25, 0.5, 0.75, 1.0, 1.5, 2.25, 3.0, 4.5, 6.0];
+
+/// An outline's Weight submenu (#3917): each weight as its label and a line sample drawn at that
+/// weight, the `current` one highlighted. Choosing one runs `id` with `params(weight)`.
+pub(crate) fn weight_menu(ui: &mut Ui, app: &mut WordApp, id: &str, current: Option<f32>, params: impl Fn(f32) -> Value) {
+    let enabled = crate::widgets::enabled(app, id);
+    let t = Tokens::get(ui.ctx());
+    let color = if enabled { t.text } else { t.text_disabled };
+    // A hairline under a device pixel would vanish, so the thinnest samples get one.
+    let pixel = 1.0 / ui.ctx().pixels_per_point();
+    let labels = OUTLINE_WEIGHTS.map(|w| crate::i18n::fmt(tl!("{n} pt"), &[("n", &w.to_string())]));
+    // The samples start a short gap after the widest label and end as far from the right edge as
+    // the labels start from the left one.
+    let font = egui::TextStyle::Button.resolve(ui.style());
+    let widest = labels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), font.clone(), color).size().x).fold(0.0, f32::max);
+    let pad = ui.spacing().button_padding.x;
+    for (w, label) in OUTLINE_WEIGHTS.into_iter().zip(&labels) {
+        let checked = current.is_some_and(|c| (c - w).abs() < 0.01);
+        let resp = ui.add_enabled(enabled, egui::Button::new(label.as_str()).selected(checked).min_size(vec2(200.0, 22.0)));
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, label));
+        let r = resp.rect;
+        let y = r.center().y;
+        let (x0, x1) = (r.left() + pad + widest + 12.0, r.right() - pad);
+        ui.painter().line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new(w.max(pixel), color));
+        if resp.clicked() {
+            crate::widgets::run_from_ribbon(app, id, params(w));
+            ui.close();
+        }
+    }
 }
 
 pub(crate) fn mi(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: Value) {
