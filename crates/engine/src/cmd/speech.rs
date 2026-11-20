@@ -128,8 +128,8 @@ fn past_citation(s: &mut Session, _: &Value) -> CmdResult {
         .collect();
     for path in s.doc.para_paths(story) {
         let Some(para) = s.doc.para(story, &path) else { continue };
-        for off in para.object_offsets() {
-            if let Some(InlineObject::Field { instr, .. }) = para.object_at(off)
+        for (off, object) in para.objects_with_offsets() {
+            if let InlineObject::Field { instr, .. } = object
                 && speech::is_citation_code(instr)
             {
                 spans.push((Pos::new(story, path.clone(), off), Pos::new(story, path.clone(), off + obj)));
@@ -279,5 +279,37 @@ mod tests {
         s.run("caret.pastCitation", &json!({})).unwrap();
         let p = s.doc.para_at(&s.sel.focus).unwrap();
         assert_eq!(p.text.get(s.sel.focus.off..), Some(" b."));
+    }
+
+    #[test]
+    fn past_citation_walks_dense_object_markers_once() {
+        // The steps to skip two citations after `count` bookmark markers, checking where it lands.
+        let walk = |count: usize| {
+            let mut p = wordcraft_doc::Paragraph { text: format!("α{}終", "\u{fffc}".repeat(count + 2)), ..Default::default() };
+            p.runs.push(wordcraft_doc::para::Run { len: p.len(), props: Default::default() });
+            p.objects = vec![InlineObject::BookmarkEnd { name: "b".into() }; count];
+            for instr in ["CITATION Original", "ADDIN ZOTERO_ITEM CSL_CITATION {}"] {
+                p.objects.push(InlineObject::Field {
+                    instr: instr.into(),
+                    result: "(Original)".into(),
+                    locked: false,
+                    dirty: false,
+                    code: false,
+                    form: String::new(),
+                    code_paras: None,
+                });
+            }
+            let mut s = Session::new(Document::from_text(""));
+            s.doc.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))];
+            let before = s.doc.clone();
+            let steps = wordcraft_doc::work::count(|| drop(s.run("caret.pastCitation", &json!({})).unwrap()));
+            assert_eq!(s.sel.focus, Pos::body(0, 2 + (count + 2) * 3));
+            assert!(s.sel.is_collapsed());
+            assert_eq!(s.doc, before);
+            steps
+        };
+        let (small, big) = (walk(2_000), walk(16_000));
+        // 8x the markers must cost about 8x the steps; a walk per object would cost about 64x.
+        assert!(big <= small.max(1) * 16, "citation walk: {small} -> {big} steps for 8x markers");
     }
 }
