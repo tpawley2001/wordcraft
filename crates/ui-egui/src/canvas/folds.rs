@@ -13,7 +13,7 @@ pub(super) fn paint_fold_arrows(app: &WordApp, ui: &Ui, layout: &DocLayout, rect
     if !folds_headings(app) || app.session.sel.focus.story != StoryRef::Body {
         return;
     }
-    let hover = ui.input(|i| i.pointer.hover_pos()).and_then(|p| page_at(rects, layout, scale, p));
+    let hover = ui.input(|i| i.pointer.hover_pos()).and_then(|p| page_at(rects, &app.canvas.page_bands, layout, scale, p));
     // Clipped to the canvas viewport: not over the scroll bar, nor a neighbouring column's margin.
     let painter = &ui.painter_at(view);
     for (i, r) in rects.iter().enumerate() {
