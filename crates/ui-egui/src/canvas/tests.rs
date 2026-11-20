@@ -5685,7 +5685,6 @@ fn a_long_comment_balloon_paints_only_its_first_ten_rows() {
     }
 }
 
-<<<<<<< ours
 #[test]
 fn drawing_grid_from_an_origin_keeps_lines_inside_the_body() {
     // Letter page with 1" margins: the text area is 468 x 648 pt from (72, 72).
@@ -5842,7 +5841,6 @@ fn header_picture_app(footer: bool, x: f32, y: f32, pages: usize) -> (H, Pos, wo
     a.run("arrange.wrap", json!({"wrap": "behindText"})).unwrap();
     let rect = a.session.layout().object(&pos, 0).unwrap().rect;
     a.run("insert.closeHeader", json!({})).unwrap();
-=======
 /// #1745: clicking the fold arrow in the left margin beside a heading collapses it (what is
 /// under it disappears), and clicking it again expands it; the caret doesn't move into the
 /// margin's line selection.
@@ -5856,7 +5854,6 @@ fn fold_arrow_beside_a_heading_toggles_it() {
         a.run("para.style", json!({"style": "Heading 1"})).unwrap();
     }
     a.run("view.commentsPane", json!({"value": false})).unwrap();
->>>>>>> theirs
     let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
         |ui, app: &mut WordApp| {
             let ctx = ui.ctx().clone();
@@ -5865,7 +5862,6 @@ fn fold_arrow_beside_a_heading_toggles_it() {
         },
         a,
     );
-<<<<<<< ours
     // Zoomed out so the whole page is on screen and entering the footer scrolls nothing.
     h.state_mut().run("view.zoom", json!({"value": 40})).unwrap();
     steps(&mut h, 20);
@@ -5899,7 +5895,6 @@ fn header_picture_click(footer: bool, x: f32, y: f32, band: Option<(f32, f32)>, 
     assert_eq!(picked(&h), selects.then(|| pos.clone()), "a right-click picks the picture only where a click does ({x}, {y})");
     h.event(egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed: true, repeat: false, modifiers: Default::default() });
     h.step();
-=======
     for _ in 0..6 {
         h.step();
     }
@@ -5930,7 +5925,6 @@ fn header_picture_click(footer: bool, x: f32, y: f32, band: Option<(f32, f32)>, 
     click(&mut h);
     assert_eq!(shown(&mut h), [0, 1, 2], "expanded again");
     assert_eq!(h.state().session.sel, sel, "the arrow's double-click doesn't change the selection");
->>>>>>> theirs
 }
 
 /// #1961 review: what a picture draws must be in its page's fingerprint itself. Reset Picture on
