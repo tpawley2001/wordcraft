@@ -156,6 +156,7 @@ mod styleref_args;
 mod styleref_case;
 mod styleref_errors;
 mod symbol_advance;
+mod symbol_encoded;
 mod symbol_field;
 mod symbol_field_codes;
 mod symbol_font_lines;
