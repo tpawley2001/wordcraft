@@ -11,7 +11,7 @@ use super::page_setup::{
     page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
-use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number};
+use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special};
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
 
@@ -51,6 +51,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Icons { query, category, selected } => icons_body(app, ui, query, category, selected),
         Dialog::PasteSpecial { .. } => paste_special_dialog(app, ui, d),
         Dialog::About { .. } => about_dialog(ui, d, app.ui.pirate_speak),
+        Dialog::FontDownload { fonts, dont_show } => crate::font_download::body(app, ui, fonts, dont_show),
         Dialog::DiscardRecovery { .. } => discard_recovery_dialog(app, ui, d),
         Dialog::SaveChanges { .. } => save_changes_dialog(app, ui, d),
         Dialog::RecipientList { fields, rows, message, filter } => recipient_list(app, ui, fields, rows, message, filter),
@@ -317,14 +318,15 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
             });
             t.row(|r| {
                 // Strikethrough and Double strikethrough exclude each other: the one just ticked wins.
-                let was_strike = *strike;
+                // Text that already has both (from a file) keeps both until one is ticked.
+                let was = (*strike, *double_strike);
                 r.cell(|ui| ui.checkbox(strike, tl!("Strikethrough")));
                 r.cell(|ui| ui.checkbox(double_strike, tl!("Double strikethrough")));
                 if *strike && *double_strike {
-                    if was_strike {
-                        *strike = false;
-                    } else {
+                    if !was.0 {
                         *double_strike = false;
+                    } else if !was.1 {
+                        *strike = false;
                     }
                 }
             });
@@ -355,6 +357,9 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         font_sample_box(app, ui, sample_paper(app), &sample_props, (*sup, *sub), *hidden);
     });
     let (ok, cancel) = buttons(ui, tl!("OK"));
+    if (ok || cancel) && super::font::hand_back_bullet(app, d, ok) {
+        return true;
+    }
     if ok {
         apply_font(app, d);
     }
@@ -448,10 +453,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         let right_label = r.cell(|ui| ui.label(tl!(r_label)));
                         r.cell(|ui| para_number(ui, right, ParaNumber::Length, "right", mixed, &right_label));
                     });
-                    t.row(|r| {
-                        let first_label = r.cell(|ui| ui.label(tl!("First line:")));
-                        r.cell(|ui| para_number(ui, first, ParaNumber::Length, "indentFirst", mixed, &first_label));
-                    });
+                    t.row(|r| para_special(r, first, mixed));
                 });
                 para_check(ui, &mut opts[0], tl!("Mirror indents"), "mirrorIndents", mixed);
                 para_check(ui, &mut opts[4], tl!("Automatically adjust right indent when document grid is defined"), "adjustRightIndent", mixed);
@@ -828,6 +830,7 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         gutter_top,
         header,
         footer,
+        gutter_header_footer_was,
         start,
         suppress_endnotes,
     } = d
@@ -917,7 +920,11 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let (mut ok, cancel) = buttons(ui, tl!("OK"));
     if ok {
         // Everything OK changes is one undo step; a refused command applies nothing.
-        let result = page_layout_commands(app, (*paper, *paper_was), *landscape, (*top, *bottom, *left, *right), (*gutter, *header, *footer))
+        // Only a gutter or a header or footer distance that was changed is sent.
+        let changed = |v: f32, was: f32| (v != was).then_some(v);
+        let (gutter_was, header_was, footer_was) = *gutter_header_footer_was;
+        let gutter_header_footer = (changed(*gutter, gutter_was), changed(*header, header_was), changed(*footer, footer_was));
+        let result = page_layout_commands(app, (*paper, *paper_was), *landscape, (*top, *bottom, *left, *right), gutter_header_footer)
             .map_err(|e| tl!(e).to_string())
             .and_then(|mut commands| {
                 // Mirror margins go with the margins (#1181).
@@ -1424,7 +1431,22 @@ fn modify_style_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     }
     let (ok, cancel) = buttons(ui, tl!("OK"));
     if ok {
-        let mut chr = json!({"font": font, "size": *size, "bold": *bold, "italic": *italic});
+        let was = app.session.doc.styles.get(id).map(|st| {
+            app.session.doc.styles.resolve_char(
+                if st.kind == wordcraft_doc::StyleKind::Paragraph { Some(id) } else { None },
+                &wordcraft_doc::CharProps {
+                    style: if st.kind == wordcraft_doc::StyleKind::Character { Some(id.clone()) } else { None },
+                    ..Default::default()
+                },
+            )
+        });
+        let mut chr = json!({"font": font, "size": *size});
+        if was.as_ref().map(|rc| rc.bold) != Some(*bold) {
+            chr["bold"] = json!(*bold);
+        }
+        if was.as_ref().map(|rc| rc.italic) != Some(*italic) {
+            chr["italic"] = json!(*italic);
+        }
         if let Some(c) = wordcraft_doc::Rgb::parse(color) {
             chr["color"] = json!({"Rgb": [c.0, c.1, c.2]});
         }

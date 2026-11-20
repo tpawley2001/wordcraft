@@ -619,12 +619,30 @@ fn ordered_list_keeps_start_number() {
     assert_eq!(export(&import("5. a\n6. b")).trim_end(), "5. a\n6. b");
 }
 
+/// A quote of several paragraphs stays one quote: the paragraphs were written with a blank line
+/// between them, which ends a block quote, so it came back as one quote per paragraph.
+#[test]
+fn a_quote_of_several_paragraphs_stays_one_quote() {
+    let src = "> Hi,\n>\n> First paragraph.\n>\n> Second paragraph.\n\nOutside.\n";
+    let md = export(&import(src));
+    assert_eq!(md.trim_end(), "> Hi,\n>\n> First paragraph.\n>\n> Second paragraph.\n\nOutside.");
+    assert_eq!(export(&import(&md)).trim_end(), md.trim_end(), "and stays so when read back");
+    // One quote, not three.
+    let quotes = import(&md).body.iter().filter(|b| b.as_para().is_some_and(|p| p.props.style.as_deref() == Some("Quote"))).count();
+    assert_eq!(quotes, 3, "three quoted paragraphs");
+    assert_eq!(md.matches("\n\n").count(), 1, "one blank line only, before the text outside the quote");
+    // A quote followed by a quoted list is one quote too; a list after the quote is not part of it.
+    assert_eq!(export(&import("> a\n>\n> - x\n\n- y\n")).trim_end(), "> a\n>\n> - x\n\n- y");
+    // Two quotes separated by a paragraph stay two.
+    assert_eq!(export(&import("> a\n\nmid\n\n> b\n")).trim_end(), "> a\n\nmid\n\n> b");
+}
+
 /// A list inside a block quote stays in the quote: its items were imported as quoted list
 /// paragraphs but written back without `>`, so the list moved out of the quote.
 #[test]
 fn a_list_inside_a_quote_stays_quoted() {
     let src = "> Intro\n>\n> - one\n> - two\n>   - nested\n> 1. first\n\nAfter.\n";
-    let want = "> Intro\n\n> - one\n> - two\n>     - nested\n> 1. first\n\nAfter.";
+    let want = "> Intro\n>\n> - one\n> - two\n>     - nested\n> 1. first\n\nAfter.";
     let md = export(&import(src));
     assert_eq!(md.trim_end(), want);
     assert_eq!(export(&import(&md)).trim_end(), want, "and stays so when read back");
@@ -870,4 +888,46 @@ fn remap_original_lines_cases() {
     let mut empty: Vec<usize> = Vec::new();
     remap_original_lines(&mut empty, &[1, 2]);
     assert!(empty.is_empty());
+}
+
+#[test]
+fn table_left_alignment_and_inlines() {
+    let md = "| Left | Center | Right | Default |\n| :--- | :---: | ---: | --- |\n| L | C | R | D |";
+    let flow = parse(md);
+    let FBlock::Table(t) = &flow.blocks[0] else { panic!() };
+    let head_p: Vec<_> = t.rows[0].iter().map(|c| if let FBlock::Para(p) = &c.blocks[0] { p.align } else { None }).collect();
+    assert_eq!(head_p, vec![Some(Align::Left), Some(Align::Center), Some(Align::Right), None]);
+    let data_p: Vec<_> = t.rows[1].iter().map(|c| if let FBlock::Para(p) = &c.blocks[0] { p.align } else { None }).collect();
+    assert_eq!(data_p, vec![Some(Align::Left), Some(Align::Center), Some(Align::Right), None]);
+
+    let mut out = Vec::new();
+    table_md(t, &mut out);
+    let exp = out.join("\n");
+    assert!(exp.contains("| :--- | :---: | ---: | --- |"), "Exported: {exp}");
+}
+
+#[test]
+fn inline_html_tags_wbr_sub_sup_u() {
+    let flow = parse("Word<wbr>break H<sub>2</sub>O and x<sup>2</sup> and <u>underlined</u> and <del>deleted</del>");
+    let FBlock::Para(p) = &flow.blocks[0] else { panic!() };
+    assert_eq!(p.text(), "Word\u{200B}break H2O and x2 and underlined and deleted");
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "2" && f.sub)));
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "2" && f.sup)));
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "underlined" && f.underline)));
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "deleted" && f.strike)));
+}
+
+#[test]
+fn inline_format_tags_variants_round_trip_and_unclosed() {
+    let f = inl("<INS>a</ins> <s>b</S> <strike>c</strike> <wbr/>");
+    assert!(f.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "a" && f.underline)));
+    assert!(f.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "b" && f.strike)));
+    assert!(f.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "c" && f.strike)));
+    // An unclosed tag stays text, and many of them stay fast.
+    let open: String = "<sub>x ".repeat(20_000);
+    let text: String = inl(&open).iter().map(|i| if let Inline::Text(t, _) = i { t.as_str() } else { "" }).collect();
+    assert_eq!(text, open);
+    // Subscript, superscript and underline save as tags and read back.
+    let md = inlines_md(&inl("H<sub>2</sub>O x<sup>2</sup> <u>u</u>"));
+    assert_eq!(md, "H<sub>2</sub>O x<sup>2</sup> <u>u</u>");
 }

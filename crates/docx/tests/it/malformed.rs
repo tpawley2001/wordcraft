@@ -153,6 +153,7 @@ fn many_fields_and_huge_attribute_values() {
 /// A paragraph with 2,000,000 attributes deflates to ~15 KB. Opening it is refused with a
 /// limit error, or the extras are dropped and the text survives (#3702, WC-06).
 #[test]
+#[cfg_attr(coverage, ignore = "coverage instrumentation skews the measured time")]
 fn millions_of_attributes_on_one_paragraph_are_capped() {
     let attrs: String = (0..2_000_000).map(|i| format!(" a{i}=\"\"")).collect();
     let x = format!("<w:document {W_NS}><w:body><w:p{attrs}><w:r><w:t>kept</w:t></w:r></w:p></w:body></w:document>");
@@ -163,6 +164,41 @@ fn millions_of_attributes_on_one_paragraph_are_capped() {
         Err(e) => panic!("expected a Limit error or a document, got {e}"),
     }
     assert!(start.elapsed() < std::time::Duration::from_secs(10), "took {:?}", start.elapsed());
+}
+
+/// Attributes distributed across many elements cannot exceed the cumulative budget, while large
+/// writer output (65,537 alternating formatted runs) saves and reopens within the limit (#4299).
+#[test]
+fn cumulative_attributes_across_many_paragraphs_are_capped() {
+    // 65 paragraphs each carrying a 1 MiB attribute value exceed the 64 MiB attribute byte budget.
+    let big = "x".repeat(1024 * 1024);
+    let elem = format!("<w:p a=\"{big}\"><w:r><w:t>x</w:t></w:r></w:p>");
+    let body = elem.repeat(65);
+    let x = format!("<w:document {W_NS}><w:body>{body}</w:body></w:document>");
+    match read(&doc_zip(x.as_bytes())) {
+        Err(DocxError::Limit(_)) => {}
+        Ok(_) => panic!("expected a Limit error for cumulative attributes"),
+        Err(e) => panic!("expected a Limit error, got {e}"),
+    }
+
+    // Writer output with 65,537 alternating formatted runs (4 attributes per run = 262,148
+    // attributes) saves and reopens within the budget.
+    let mut p = wordcraft_doc::Paragraph::new();
+    p.text = " x".repeat(65_537);
+    p.runs.clear();
+    for i in 0..65_537usize {
+        let props = wordcraft_doc::props::CharProps {
+            font: Some(if i % 2 == 0 { "Serif".into() } else { "Sans".into() }),
+            color: Some(wordcraft_doc::props::TextColor::Rgb(wordcraft_doc::props::Rgb((i & 0xFF) as u8, 0, 0))),
+            ..Default::default()
+        };
+        p.runs.push(wordcraft_doc::para::Run { len: 2, props });
+    }
+    let mut d = wordcraft_doc::Document::new();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let saved = write(&d).unwrap();
+    let reopened = read(&saved).unwrap();
+    assert_eq!(reopened.plain_text(wordcraft_doc::StoryRef::Body).len(), 65_537 * 2);
 }
 
 /// A small valid document.xml to mutate.
@@ -223,6 +259,7 @@ fn malformed_or_hostile_bibliography_never_panics() {
 /// A file with a huge number of bibliography sources (duplicates and distinct ones) reads in
 /// linear time and keeps at most 10,000 of them.
 #[test]
+#[cfg_attr(coverage, ignore = "coverage instrumentation skews the measured time")]
 fn hostile_bibliography_source_count_is_capped() {
     let doc = format!("<w:document {W_NS}><w:body><w:p><w:r><w:t>body</w:t></w:r></w:p></w:body></w:document>");
     let mut sources = String::from(r#"<b:Sources xmlns:b="http://schemas.openxmlformats.org/officeDocument/2006/bibliography" StyleName="MLA">"#);

@@ -382,6 +382,40 @@ fn non_latin_file_name_is_drawn_in_the_caption() {
     assert!(cjk.canvas.ime_faces.is_empty(), "CJK collections are not copied into the fallback list");
 }
 
+/// The CJK UI font a Japanese file name asks for is loaded and draws the name, also in a build
+/// without craft-i18n's CJK catalogs and craft-fonts' CJK faces. There it was never loaded, and
+/// the caption, like an input method's composition, showed boxes.
+#[test]
+fn a_japanese_file_name_is_drawn_in_the_caption() {
+    // A font to draw it with: an installed CJK font in a build without embedded CJK faces, or
+    // embedded faces that have the name's characters (embedded faces without them load no
+    // installed font for it).
+    let embedded = wordcraft_fonts::ui_cjk_fonts_for(false, false);
+    let drawable = if embedded.is_empty() {
+        wordcraft_fonts::system_cjk_ui_font_for(false, false, &[]).is_some()
+    } else {
+        wordcraft_fonts::ui_uncovered_cjk(&["日本語"], &embedded).is_empty()
+    };
+    // macOS and Windows always have one (Hiragino, Yu Gothic), and CI runs these tests on both (the
+    // Print job), so there a missing font fails instead of hiding a regression.
+    assert!(drawable || cfg!(not(any(target_os = "macos", windows))), "macOS and Windows have a CJK font, but none draws 日本語");
+    if !drawable {
+        eprintln!("skipped: no CJK font draws 日本語");
+        return;
+    }
+    let ctx = egui::Context::default();
+    let frame = |app: &mut WordApp| {
+        ctx.run_ui(egui::RawInput::default(), |ui| app.logic(ui.ctx())).drop_without_applying_deltas();
+    };
+    let mut a = app();
+    a.session.path = Some("日本語.docx".into());
+    // The fonts the name asks for load from the next frame.
+    frame(&mut a);
+    frame(&mut a);
+    assert!(a.want_system_cjk);
+    assert!(ctx.fonts_mut(|f| f.has_glyphs(&crate::theme::semibold(13.0), "日本語")), "the caption draws the name");
+}
+
 /// File › Recover draws the recovered documents' names with the interface faces: a Chinese
 /// name there was a row of boxes because nothing asked for the CJK UI font. (The Recent list
 /// has its own, `ensure_recent_fonts`.)
@@ -3652,6 +3686,27 @@ fn the_ribbon_boxes_name_themselves_for_a_screen_reader() {
     }
 }
 
+/// The Paste button is named "Paste": its hint adds the key as the platform writes it, so its
+/// name no longer carries macOS's "⌘V", which screen readers read on Windows as "Paste (⌘V)".
+#[test]
+fn the_paste_button_is_named_without_a_mac_key() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::Queryable;
+    let mut a = app();
+    a.run("file.new", json!({"template": "sample"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    assert!(h.query_by_role_and_label(Role::Button, "Paste").is_some(), "the Paste button is called \"Paste\"");
+    assert!(h.query_by_role_and_label(Role::Button, "Paste (⌘V)").is_none(), "no Mac key in its name");
+}
+
 /// #1015: focusing Save is not enough: its dialog must expose the question and any failed
 /// save's explanation, so assistive technology has context for the three choices.
 #[test]
@@ -6113,6 +6168,30 @@ fn dark_page_survives_restart() {
     assert!(second.session.view.dark_mode);
 }
 
+/// #4027: View › Show preferences (ruler, drawing grid, table gridlines, formatting marks)
+/// are saved with the app's other preferences and restored at the next launch.
+#[test]
+fn view_preferences_survive_a_restart() {
+    let mut first = app();
+    first.session.view.ruler = false;
+    first.session.view.gridlines = true;
+    first.session.view.marks = true;
+    first.session.view.table_gridlines = false;
+    let saved = serde_json::to_vec(&first.prefs()).unwrap();
+
+    let mut second = app();
+    second.apply_prefs(UiState::from_json(&saved).unwrap());
+    assert!(!second.session.view.ruler, "the ruler stays hidden");
+    assert!(second.session.view.gridlines, "the drawing grid stays shown");
+    assert!(second.session.view.marks, "formatting marks stay shown");
+    assert!(!second.session.view.table_gridlines, "table gridlines stay hidden");
+
+    // A `ui.json` from before the settings keeps the app's defaults.
+    let mut old = app();
+    old.apply_prefs(UiState::from_json(br#"{"navPane": true}"#).unwrap());
+    assert!(old.session.view.ruler && !old.session.view.gridlines && old.session.view.table_gridlines && !old.session.view.marks);
+}
+
 /// #2526: the Navigation pane stays as the person left it at the next launch, and a
 /// `ui.json` from before the setting leaves it closed.
 #[test]
@@ -6686,6 +6765,34 @@ fn a_bound_ctrl_shift_0_beats_the_interface_size_reset() {
     h.step();
     assert_eq!(h.state().ui.interface_size.percent(), Some(300), "the size stays");
     assert!(h.state().session.view.focus_mode, "the user's binding runs");
+}
+
+/// #3910 review: a Ctrl+Shift+0 bound to a style applies the style instead of resetting the
+/// interface size.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_style_bound_ctrl_shift_0_beats_the_interface_size_reset() {
+    let mut a = app();
+    a.run("document.setText", json!({"text": "Chapter"})).unwrap();
+    a.run("ui.interfaceSize", json!({"percent": 300})).unwrap();
+    a.run("tools.customizeKeyboard", json!({"assign": {"style": "Heading 2", "key": "Mod+Shift+0"}})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    let chord = egui::Modifiers { alt: false, ctrl: true, shift: true, mac_cmd: false, command: true };
+    h.event(egui::Event::Key { key: egui::Key::Num0, physical_key: Some(egui::Key::Num0), pressed: true, repeat: false, modifiers: chord });
+    h.step();
+    assert_eq!(h.state().ui.interface_size.percent(), Some(300), "the size stays");
+    let style = h.state().session.doc.para_at(&wordcraft_doc::Pos::body(0, 0)).and_then(|p| p.props.style.clone());
+    assert_eq!(style.as_deref(), Some("Heading2"), "the user's style key applies it");
 }
 
 /// #115: System follows the OS appearance (light when unknown); the manual choices ignore it.

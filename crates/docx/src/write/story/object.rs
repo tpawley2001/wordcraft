@@ -207,7 +207,7 @@ impl Writer<'_> {
         if ink && !direct_ink {
             Self::ink_transform(&mut root, (graphic.w, graphic.h), (*gw, *gh), float, 0);
         }
-        // Native ink, or an Office 2016 chart (`cx:chart`) with its fallback picture.
+        // Native ink, or an Office 2016 chart (`cx:chart`) or 3D model with any fallback picture.
         let alternate = (root.name == "mc:AlternateContent").then_some(&root);
         let fallback = alternate.and_then(|e| e.child("mc:Fallback"));
         let choice = alternate.and_then(|e| e.child("mc:Choice"));
@@ -215,7 +215,7 @@ impl Writer<'_> {
         if alternate.is_some() && native.is_none() {
             return;
         }
-        // A chart's picture gets the chart's current frame too; ink's VML preview is resized in place.
+        // A chart's or model's picture gets its current frame too; ink's VML preview is resized in place.
         let picture = if ink { None } else { fallback.and_then(|e| e.find("a:graphic")) };
         self.rev_open(w, props);
         w.open("w:r", &[]);
@@ -223,7 +223,7 @@ impl Writer<'_> {
         if direct_ink {
             w.raw(&root.to_xml());
         } else {
-            if fallback.is_some() {
+            if alternate.is_some() {
                 let requires = if ink { "wpi" } else { choice.and_then(|c| c.attr("Requires")).unwrap_or_default() };
                 w.open("mc:AlternateContent", &[]);
                 w.open("mc:Choice", &[("Requires", requires)]);
@@ -234,24 +234,30 @@ impl Writer<'_> {
                 wordcraft_doc::graphic::GraphicKind::Chart => format!("Chart {docpr}"),
                 wordcraft_doc::graphic::GraphicKind::Diagram => format!("Diagram {docpr}"),
                 wordcraft_doc::graphic::GraphicKind::Ink => format!("Ink {docpr}"),
+                wordcraft_doc::graphic::GraphicKind::Model3d => format!("3D Model {docpr}"),
             };
             let z = self.z;
             self.graphic_frame(
                 w,
-                DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref() },
+                DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref(), picture_fill: false },
                 native.unwrap_or(&root),
             );
-            if let Some(fallback) = fallback {
+            if alternate.is_some() {
                 w.close("mc:Choice");
-                match picture {
-                    Some(picture) => {
+                match (picture, fallback) {
+                    (Some(picture), _) => {
                         // Both branches are one object: same id and stacking order.
                         self.z = z;
                         w.open("mc:Fallback", &[]);
-                        self.graphic_frame(w, DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref() }, picture);
+                        self.graphic_frame(
+                            w,
+                            DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt, link: link.as_ref(), picture_fill: false },
+                            picture,
+                        );
                         w.close("mc:Fallback");
                     }
-                    None => w.raw(&fallback.to_xml()),
+                    (None, Some(fallback)) => w.raw(&fallback.to_xml()),
+                    (None, None) => {}
                 }
                 w.close("mc:AlternateContent");
             }
@@ -282,7 +288,7 @@ impl Writer<'_> {
         let docpr = self.next_docpr();
         let link = Self::drawing_link(props, rels);
         let name = format!("Picture {docpr}");
-        self.drawing_open(w, DrawingInfo { float, size: (*iw, *ih), docpr: &docpr, name: &name, alt, link: link.as_ref() });
+        self.drawing_open(w, DrawingInfo { float, size: (*iw, *ih), docpr: &docpr, name: &name, alt, link: link.as_ref(), picture_fill: false });
         super::drawing::frame_pr(w, float, true);
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")]);
@@ -397,7 +403,10 @@ impl Writer<'_> {
                 .map(std::sync::Arc::new);
         }
         let float = &float;
-        self.drawing_open(w, DrawingInfo { float, size: (*sw, *sh), docpr: &docpr, name: &name, alt: o.alt_text(), link: link.as_ref() });
+        self.drawing_open(
+            w,
+            DrawingInfo { float, size: (*sw, *sh), docpr: &docpr, name: &name, alt: o.alt_text(), link: link.as_ref(), picture_fill: false },
+        );
         super::drawing::frame_pr(w, float, false);
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.microsoft.com/office/word/2010/wordprocessingShape")]);
@@ -411,7 +420,7 @@ impl Writer<'_> {
     }
 
     fn write_group(&mut self, w: &mut W, o: &InlineObject, props: &CharProps, rels: &mut PartRels, depth: usize) {
-        let InlineObject::Group { w: gw, h: gh, float, ch_w, ch_h, children, canvas } = o else { return };
+        let InlineObject::Group { w: gw, h: gh, float, ch_w, ch_h, children, canvas, picture_fill } = o else { return };
         self.rev_open(w, props);
         w.open("w:r", &[]);
         self.rpr(w, props);
@@ -419,7 +428,18 @@ impl Writer<'_> {
         let docpr = self.next_docpr();
         let link = Self::drawing_link(props, rels);
         let name = format!("{} {docpr}", if canvas.is_some() { "Canvas" } else { "Group" });
-        self.drawing_open(w, DrawingInfo { float, size: (*gw, *gh), docpr: &docpr, name: &name, alt: o.alt_text(), link: link.as_ref() });
+        self.drawing_open(
+            w,
+            DrawingInfo {
+                float,
+                size: (*gw, *gh),
+                docpr: &docpr,
+                name: &name,
+                alt: o.alt_text(),
+                link: link.as_ref(),
+                picture_fill: *picture_fill && canvas.is_none(),
+            },
+        );
         super::drawing::frame_pr(w, float, false);
         w.open("a:graphic", &[]);
         let outer = match canvas {

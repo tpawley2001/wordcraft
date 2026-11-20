@@ -31,6 +31,7 @@ pub use lines::{mark_text_width, section_break_label};
 pub(crate) use objects::inline_rect;
 pub use objects::seg_path;
 pub use options::{BalloonMode, ChangeBar, CommentDisplay, DeleteMark, DisplayOptions, FieldShading, FormattingMarks, InsertMark, MarkupOptions};
+pub(crate) use page::rule_width;
 pub use page::{CHANGE_BAR, ItemDisplay, MOVE_COLOR, object_display, page_display, page_layers, revision_color};
 pub use paint::{Paint, Stroke, UNDERLINE_DOUBLE_WAVE_GAP, UNDERLINE_WAVE_HALF_PERIOD, UNDERLINE_WAVE_PEN, paint_for, underline_waves};
 
@@ -84,6 +85,8 @@ pub enum Draw {
         /// The missing font whose widths (Word's, see [`MissingWidths`]) the glyphs are spaced
         /// by, when `face` stands in for it. The PDF writer gives the glyphs those widths too.
         missing_widths: Option<MissingWidths>,
+        /// A list item's number or bullet, not its text (tagged `Lbl` in PDF).
+        list_label: bool,
     },
     Fill {
         rect: Rect,
@@ -175,3 +178,6 @@ impl Draw {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_mark_color;

@@ -110,6 +110,8 @@ impl WordApp {
             integrated_titlebar: false,
             mac_titlebar: chrome::MacTitleBar::default(),
             updates_rt: updates_ui::Runtime::default(),
+            font_notice_seen: Vec::new(),
+            font_notices: false,
             packs_rt: Default::default(),
             control_rx: None,
             shots: crate::control::Shots::default(),
@@ -252,6 +254,10 @@ impl WordApp {
         crate::language_packs::tick(self);
         let lang = i18n::Lang::from_pref(&self.ui.language);
         i18n::set_current(lang);
+        // PDFs and prints show a page reference or a REF to a missing bookmark in the
+        // interface's language, as Word prints them in its own.
+        wordcraft_engine::set_bookmark_error(i18n::tr(lang, "Error! Bookmark not defined."));
+        wordcraft_engine::set_reference_error(i18n::tr(lang, "Error! Reference source not found."));
         crate::rtl::sync(ctx);
         // New documents are written in the interface's language when WordCraft can proof it
         // (a Polish interface: Polish spelling, grammar and hyphenation from the first word).
@@ -442,10 +448,10 @@ impl WordApp {
     /// ([`WordApp::handle_ui_input_events`]).
     pub(crate) fn window_input(&mut self, ctx: &egui::Context) {
         // The way back when a large interface size has pushed File › Options off screen (#4030).
-        // A modal dialog keeps the keys (Customize Keyboard records them), and a command the user
-        // bound to the chord runs instead.
+        // A modal dialog keeps the keys (Customize Keyboard records them), and a command or style the
+        // user bound to the chord runs instead.
         if !self.modal_open()
-            && self.session.keymap.resolve(&self.session.registry, "Mod+Shift+0").is_none()
+            && !self.session.keymap.is_bound(&self.session.registry, "Mod+Shift+0")
             && ctx.input_mut(super::consume_reset_interface_size)
         {
             let _ = self.run("ui.interfaceSize", serde_json::json!({"value": "auto"}));

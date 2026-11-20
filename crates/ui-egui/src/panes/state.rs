@@ -72,8 +72,8 @@ pub struct SavedPane {
     /// `[x, y, width, height]` of the floating pane, also kept while it is docked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub float: Option<[f32; 4]>,
-    /// The docked width this run; like the Styles pane's, not kept between runs.
-    #[serde(skip)]
+    /// The docked width, kept between runs and clamped on load (#2571).
+    #[serde(deserialize_with = "lenient_width", skip_serializing_if = "Option::is_none")]
     pub width: Option<f32>,
 }
 
@@ -100,7 +100,11 @@ pub(crate) fn lenient_places<'de, D: serde::Deserializer<'de>>(d: D) -> Result<B
         .filter(|pane| **pane != Pane::Styles)
         .filter_map(|pane| {
             let saved = map.get(pane.key())?;
-            let place = SavedPane { dock: saved.get("dock").and_then(dock), float: saved.get("float").and_then(float_rect), width: None };
+            let place = SavedPane {
+                dock: saved.get("dock").and_then(dock),
+                float: saved.get("float").and_then(float_rect),
+                width: saved.get("width").and_then(pane_width),
+            };
             Some((pane.key().to_string(), place))
         })
         .collect())
@@ -159,7 +163,7 @@ fn stored_state(app: &WordApp, pane: Pane) -> (PaneState, bool) {
 }
 
 /// The Styles pane's place and size, from `view.stylesPaneDock` and the UI preferences (#1756).
-fn styles_state(app: &WordApp) -> PaneState {
+pub(super) fn styles_state(app: &WordApp) -> PaneState {
     let place = match app.session.view.styles_pane_dock {
         StylesPaneDock::Right => Place::Docked(Edge::End),
         StylesPaneDock::Left => Place::Docked(Edge::Start),
@@ -179,4 +183,18 @@ pub(super) fn labels() -> PaneLabels {
         resize: tl!("Resize Pane").into(),
         ..PaneLabels::default()
     }
+}
+
+/// Bounds for saved docked widths in points, so damaged preferences cannot take all the room.
+pub(crate) const MIN_PANE_WIDTH: f32 = 96.0;
+pub(crate) const MAX_PANE_WIDTH: f32 = 1200.0;
+
+/// Unreadable widths use the default; finite widths stay within the saved pane bounds.
+fn pane_width(v: &Value) -> Option<f32> {
+    v.as_f64().map(|n| n as f32).filter(|n| n.is_finite()).map(|n| n.clamp(MIN_PANE_WIDTH, MAX_PANE_WIDTH))
+}
+
+/// A malformed width must not prevent the rest of the preferences from loading.
+pub(crate) fn lenient_width<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<f32>, D::Error> {
+    Ok(pane_width(&<Value as serde::Deserialize>::deserialize(d)?))
 }

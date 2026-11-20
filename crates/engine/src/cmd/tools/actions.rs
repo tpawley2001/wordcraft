@@ -302,11 +302,15 @@ pub(super) fn customize_keyboard(s: &mut Session, v: &Value) -> CmdResult {
         let (target, key) = pair(a)?;
         let previous = match target {
             crate::KeyTarget::Command(id) => json!(s.keymap.assign(&reg, &id, &key).map_err(CmdError::Params)?),
-            crate::KeyTarget::Style(style) => match s.keymap.assign_style(&reg, &style, &key).map_err(CmdError::Params)? {
-                Some(crate::KeyTarget::Command(id)) => json!({"command": id}),
-                Some(crate::KeyTarget::Style(name)) => json!({"style": name}),
-                None => Value::Null,
-            },
+            crate::KeyTarget::Style(style) => {
+                // Bound by the style's name, as the dialog binds it; an id given here reads the same.
+                let style = s.doc.styles.find(&style).map_or(style, |st| st.name.clone());
+                match s.keymap.assign_style(&reg, &style, &key).map_err(CmdError::Params)? {
+                    Some(crate::KeyTarget::Command(id)) => json!({"command": id}),
+                    Some(crate::KeyTarget::Style(name)) if !crate::keymap::same_style(&s.doc.styles, &name, &style) => json!({"style": name}),
+                    _ => Value::Null,
+                }
+            }
         };
         out.insert("replaced".into(), previous);
     }
@@ -315,7 +319,7 @@ pub(super) fn customize_keyboard(s: &mut Session, v: &Value) -> CmdResult {
         let (target, key) = pair(r)?;
         let removed = match target {
             crate::KeyTarget::Command(id) => s.keymap.remove(&reg, &id, &key),
-            crate::KeyTarget::Style(style) => s.keymap.remove_style(&reg, &style, &key),
+            crate::KeyTarget::Style(style) => s.keymap.remove_style_in(&reg, &s.doc.styles, &style, &key),
         }
         .map_err(CmdError::Params)?;
         out.insert("removed".into(), json!(removed));
@@ -329,7 +333,7 @@ pub(super) fn customize_keyboard(s: &mut Session, v: &Value) -> CmdResult {
     }
     if let Some(style) = p::str(v, "style") {
         asked = true;
-        out.insert("keys".into(), json!(s.keymap.keys_for_style(style)));
+        out.insert("keys".into(), json!(s.keymap.keys_for_style_in(&s.doc.styles, style)));
     }
     if let Some(key) = p::str(v, "key") {
         asked = true;

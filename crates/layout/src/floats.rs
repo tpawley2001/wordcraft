@@ -6,8 +6,25 @@ use super::placed::Placed;
 use super::table_flow::footer_table_wraps;
 use super::{
     Anchor, Arc, CharProps, Document, Float, FloatAlign, HashMap, HideDeleted, InlineObject, Level, LineEnd, ParaLayout, Paragraph, Path, Point,
-    Rect, Spin, StoryRef, Wrap, WrapText, contour, display, para, textbox,
+    Rect, Spin, StoryRef, TextDirection, Wrap, WrapText, contour, display, para, textbox,
 };
+
+/// Turn a text box's laid-out text about the box's centre when the box (with its group) is
+/// turned a quarter turn: 90° runs the text down, 270° up. Other angles leave it upright.
+fn turn_box_text(items: &mut [Placed], rect: Rect, spin: Spin) {
+    let turn = if (spin.deg - 90.0).abs() < 0.01 {
+        TextDirection::Down
+    } else if (spin.deg - 270.0).abs() < 0.01 {
+        TextDirection::Up
+    } else {
+        return;
+    };
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    let (ox, oy) = if turn == TextDirection::Down { (cx + cy, cy - cx) } else { (cx - cy, cy + cx) };
+    for item in items {
+        item.turn(turn, ox, oy);
+    }
+}
 
 /// Which of `p`'s objects (by index) the layout leaves out ([`para::left_out`]): anchored in hidden
 /// text unless `show_hidden`, in a tracked deletion with `hide_deleted`, or a hidden drawing
@@ -354,6 +371,35 @@ fn group_members(o: &InlineObject, rect: Rect) -> Vec<(Rect, &InlineObject)> {
         .into_iter()
         .filter(|(_, c)| !c.frame().is_some_and(|(_, _, f)| f.hidden))
         .map(|([x, y, w, h], c)| (Rect::new(x, y, w, h), c))
+        .collect()
+}
+
+/// The text box filling group `o`'s whole frame `rect`, unturned in it: a click inside the group
+/// goes into its text, as for a text box of its own. Only for a group read from a VML text box
+/// filled with a picture (the picture and the text box over it, `picture_fill`); any other group
+/// is taken whole.
+fn framing_text_box(doc: &Document, o: &InlineObject, rect: Rect) -> Option<u32> {
+    let same = |a: f32, b: f32| (a - b).abs() < 0.01;
+    group_members(o, rect).into_iter().find_map(|(r, c)| {
+        let unturned = c.frame().is_some_and(|(_, _, f)| f.spin().is_identity());
+        let fills = same(r.x, rect.x) && same(r.y, rect.y) && same(r.w, rect.w) && same(r.h, rect.h);
+        c.text_box().filter(|id| unturned && fills && doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox))
+    })
+}
+
+/// The text boxes in group `o` (placed at `rect`) laid over a picture member with the same frame,
+/// as a text box filled with a picture is once grouped: the picture and the text box over it are
+/// one drawing, which a click takes whole.
+fn picture_framed_text_boxes(o: &InlineObject, rect: Rect) -> Vec<u32> {
+    let members = group_members(o, rect);
+    let same = |a: Rect, b: Rect| (a.x - b.x).abs() < 0.01 && (a.y - b.y).abs() < 0.01 && (a.w - b.w).abs() < 0.01 && (a.h - b.h).abs() < 0.01;
+    members
+        .iter()
+        .enumerate()
+        .filter_map(|(i, (r, c))| {
+            let id = c.text_box()?;
+            members.get(..i)?.iter().any(|(pr, p)| matches!(p, InlineObject::Image { .. }) && same(*pr, *r)).then_some(id)
+        })
         .collect()
 }
 
@@ -994,30 +1040,41 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 InlineObject::Shape { story: Some(id), .. } if ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox) => {
                     Some(*id)
                 }
+                InlineObject::Group { picture_fill: true, .. } => framing_text_box(ctx.doc, obj, rect),
                 _ => None,
             };
             // A box linked from another shows (and edits) that box's story.
             let shown = text_box.map(|id| textbox::shown_story(ctx, id));
-            // Its text (a group: its text boxes', each where the group's turn carries it; the
-            // text itself stays upright), unless the box budget says no (a box inside itself,
-            // too deep, too many).
+            // Its text (a group: its text boxes', each where the group's turn carries it), unless
+            // the box budget says no (a box inside itself, too deep, too many). Group and member
+            // spins also turn the text a quarter turn; upright text stays upright, and shape flips
+            // don't mirror the lettering.
             let centre = Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-            let boxes: Vec<(u32, Rect)> = match obj {
+            let boxes: Vec<(u32, Rect, Spin)> = match obj {
                 InlineObject::Group { .. } => group_members(obj, rect)
                     .into_iter()
                     .filter_map(|(r, c)| {
-                        c.text_box()
-                            .filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox))
-                            .map(|id| (id, carried(r, float.spin(), centre)))
+                        c.text_box().filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)).map(|id| {
+                            (id, carried(r, float.spin(), centre), c.frame().map_or(Spin::default(), |(_, _, f)| f.spin()).within(float.spin()))
+                        })
                     })
                     .collect(),
-                _ => text_box.map(|id| (id, rect)).into_iter().collect(),
+                _ => text_box.map(|id| (id, rect, float.spin())).into_iter().collect(),
             };
             // A group's text boxes are where a click edits their text (#6027): kept on the
-            // group's area, relative to it so they move with it.
+            // group's area, relative to it so they move with it. A group read from a text box
+            // filled with a picture is that text box (`text_box` above), and a text box laid
+            // over a picture of its own frame (such a text box's layers, grouped) is taken with
+            // its group.
             let group_boxes = match obj {
+                InlineObject::Group { picture_fill: true, .. } if text_box.is_some() => Vec::new(),
                 InlineObject::Group { .. } => {
-                    boxes.iter().map(|&(id, r)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id))).collect()
+                    let framed = picture_framed_text_boxes(obj, rect);
+                    boxes
+                        .iter()
+                        .filter(|(id, _, _)| !framed.contains(id))
+                        .map(|&(id, r, _)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id)))
+                        .collect()
                 }
                 _ => Vec::new(),
             };
@@ -1032,9 +1089,13 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 origin: Point::new(at.col.0, late_here.map_or(at.para_y, |l| l.top)),
                 group_boxes,
             });
-            for (id, rect) in boxes {
-                let items = textbox::box_items(ctx, id, rect, depth);
+            for (id, rect, spin) in boxes {
+                let mut items = textbox::box_items(ctx, id, rect, depth);
                 let layer = if float.wrap == Wrap::BehindText { &mut behind } else { &mut front };
+                let upright = ctx.doc.parts.get(&id).is_some_and(|part| part.body.upright);
+                if !upright {
+                    turn_box_text(&mut items, rect, spin);
+                }
                 layer.extend(items);
             }
             // Placed on the page from a header or footer cell: drawn with the header, once.
