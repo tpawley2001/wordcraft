@@ -534,12 +534,25 @@ fn missing_font_metrics(family: &str) -> Option<(f64, f64)> {
 /// the upright advances (Word draws a missing italic as slanted upright text), bold italic the
 /// bold ones. Matching is exact: "Univers Condensed" is another face.
 pub fn missing_font_advance(family: &str, bold: bool, ch: char) -> Option<f64> {
-    let table = match (family.trim().to_ascii_lowercase().as_str(), bold) {
-        ("univers", false) => UNIVERS,
-        ("univers", true) => UNIVERS_BOLD,
-        _ => return None,
-    };
+    let table = missing_font_advances(family, bold)?;
     table.binary_search_by_key(&ch, |&(c, _)| c).ok().and_then(|i| table.get(i)).map(|&(_, w)| f64::from(w) / 1000.0)
+}
+
+/// The advance table [`missing_font_advance`] reads for `family` (bold or not).
+fn missing_font_advances(family: &str, bold: bool) -> Option<&'static [(char, u16)]> {
+    match (family.trim().to_ascii_lowercase().as_str(), bold) {
+        ("univers", false) => Some(UNIVERS),
+        ("univers", true) => Some(UNIVERS_BOLD),
+        _ => None,
+    }
+}
+
+/// Whether Word's own measurements of `family` when it is missing are known here: its line
+/// ([`missing_font_line`]) or its advances ([`missing_font_advance`]). Such a font is laid out
+/// under its own name with those metrics, as Word's PDFs show it (Univers with the font table
+/// alternate Arial is still measured as Univers), so it doesn't take its font table alternate.
+pub fn has_measured_missing_metrics(family: &str) -> bool {
+    missing_font_metrics(family).is_some() || missing_font_advances(family, false).is_some()
 }
 
 /// Univers advances (1/1000 em), sorted by character: the widths Word's PDFs of Univers
