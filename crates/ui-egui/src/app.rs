@@ -247,6 +247,7 @@ impl WordApp {
         // #2726: egui's AccessKit update must carry the focused node in its node list; a frame
         // that drops it panics in `accesskit_consumer` and closes the window (see `a11y::FocusGuard`).
         ctx.add_plugin(super::a11y::FocusGuard);
+        unstick_minimized(ctx);
         updates_ui::tick(self, ctx);
         crate::language_packs::tick(self);
         let lang = i18n::Lang::from_pref(&self.ui.language);
@@ -441,10 +442,10 @@ impl WordApp {
     /// ([`WordApp::handle_ui_input_events`]).
     pub(crate) fn window_input(&mut self, ctx: &egui::Context) {
         // The way back when a large interface size has pushed File › Options off screen (#4030).
-        // A modal dialog keeps the keys (Customize Keyboard records them), and a command the user
-        // bound to the chord runs instead.
+        // A modal dialog keeps the keys (Customize Keyboard records them), and a command or style the
+        // user bound to the chord runs instead.
         if !self.modal_open()
-            && self.session.keymap.resolve(&self.session.registry, "Mod+Shift+0").is_none()
+            && !self.session.keymap.is_bound(&self.session.registry, "Mod+Shift+0")
             && ctx.input_mut(super::consume_reset_interface_size)
         {
             let _ = self.run("ui.interfaceSize", serde_json::json!({"value": "auto"}));
@@ -518,5 +519,17 @@ impl WordApp {
         }
         // The synthetic step this frame took is done even when drawing ended early.
         self.flush_shot_and_synthetic(&ctx);
+    }
+}
+
+/// ⌘M's `Minimized(true)` leaves egui's record of the window saying minimized, and on macOS
+/// egui never reads the window's state back, so after the Dock brings the window back it would
+/// stay "hidden": nothing drawn, no keys. A window with the keyboard isn't minimized, so the
+/// record is put right. (The window's yellow button doesn't go through egui and never sets it.)
+pub(crate) fn unstick_minimized(ctx: &egui::Context) {
+    let stale: Vec<egui::ViewportId> =
+        ctx.input(|i| i.raw.viewports.iter().filter(|(_, v)| v.minimized == Some(true) && v.focused == Some(true)).map(|(id, _)| *id).collect());
+    for id in stale {
+        ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Minimized(false));
     }
 }

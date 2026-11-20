@@ -137,10 +137,12 @@ impl<'a> ItemDisplay<'a> {
         let it = &*straightened(it, &straight);
         let items = std::slice::from_ref(it);
         let (_, ba) = dimming(opts);
-        if let Some(w) = self.warp_of(it) {
-            // The box's text is drawn bent, once, where its first line is; its other lines draw nothing.
+        if let Some(w) = self.warp_of(it, opts) {
+            // The box's text is drawn bent, once, where its first line outside a clipped cell is
+            // (as `page_display` does: lines in a clipped cell are drawn flat in their clip); its
+            // other lines draw nothing.
             let hidden = opts.hide_object.as_ref().is_some_and(|p| Hidden::new(self.doc, p).hides(it));
-            if !hidden && w.lines.first().is_some_and(|f| same_line(f, it)) {
+            if !hidden && w.lines.iter().find(|l| !self.in_clip(l, opts)).is_some_and(|f| same_line(f, it)) {
                 let input = WarpedText { doc: self.doc, lines: &w.lines, rect: w.rect, warp: &w.warp, opts, authors: &self.authors, alpha: ba };
                 warped_text(input, &mut out);
             }
@@ -148,9 +150,7 @@ impl<'a> ItemDisplay<'a> {
             stories_display(self.doc, &[items], Some(&self.clips), opts, &self.authors, ba, &mut out);
         }
         // A line of a turned text box turns with it (as `stories_display` turns them on a page).
-        if let Some((_, rect, spin)) =
-            turned_frame(&self.turned, it).and_then(|k| self.turned.get(k)).filter(|(id, ..)| opts.straight_text_box != Some(*id))
-        {
+        if let Some((_, rect, spin)) = self.turn_of(it, opts) {
             let mut turned = Vec::new();
             spun(*spin, *rect, std::mem::take(&mut out), &mut turned);
             out = turned;
@@ -161,12 +161,24 @@ impl<'a> ItemDisplay<'a> {
 
     /// The warped box whose text `it` is a line of, unless the line is cut off by a clipped cell
     /// (which `stories_display` draws flat, in its clip, before looking for warps).
-    fn warp_of(&self, it: &Placed) -> Option<&PageWarp<'a>> {
-        let Placed::Lines { story: StoryRef::Part(id), path, .. } = it else { return None };
-        if self.warps.is_empty() || cell_clip(&self.clips, StoryRef::Part(*id), &path.0).is_some() {
+    fn warp_of(&self, it: &Placed, opts: &DisplayOptions) -> Option<&PageWarp<'a>> {
+        let Placed::Lines { story: StoryRef::Part(id), .. } = it else { return None };
+        if self.warps.is_empty() || self.in_clip(it, opts) {
             return None;
         }
         self.warps.iter().find(|w| w.id == *id && w.lines.iter().any(|l| same_line(l, it)))
+    }
+
+    /// Whether line `it` is drawn on its own in a clipped cell's clip, as `stories_display` draws
+    /// it: in a clipped cell and not in a turned text box (whose lines are drawn together).
+    fn in_clip(&self, it: &Placed, opts: &DisplayOptions) -> bool {
+        let Placed::Lines { story, path, .. } = it else { return false };
+        cell_clip(&self.clips, *story, &path.0).is_some() && self.turn_of(it, opts).is_none()
+    }
+
+    /// The turned text box line `it` was laid out in, unless that box is drawn straight (being edited).
+    fn turn_of(&self, it: &Placed, opts: &DisplayOptions) -> Option<&(u32, Rect, Spin)> {
+        turned_frame(&self.turned, it).and_then(|k| self.turned.get(k)).filter(|(id, ..)| opts.straight_text_box != Some(*id))
     }
 }
 

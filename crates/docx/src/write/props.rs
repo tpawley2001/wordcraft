@@ -629,6 +629,8 @@ fn table_margins(w: &mut W, t: &TableProps) {
             }
             None => margins(w, "w:tblCellMar", m),
         }
+    } else if let Some(sides) = &t.partial_cell_margins {
+        margin_sides(w, "w:tblCellMar", sides);
     }
 }
 

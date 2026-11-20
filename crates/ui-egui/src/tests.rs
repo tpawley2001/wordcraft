@@ -11,6 +11,27 @@ fn mod_key(key: egui::Key) -> egui::Event {
     egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::COMMAND }
 }
 
+/// After ⌘M, egui's record says minimized; once the window has the keyboard again the record is
+/// put right, so the window draws and takes keys. A window still in the Dock is left alone.
+#[test]
+fn a_window_back_from_the_dock_is_not_left_minimized() {
+    let ctx = egui::Context::default();
+    let restores = |minimized, focused| {
+        let mut raw = egui::RawInput::default();
+        let root = raw.viewports.entry(egui::ViewportId::ROOT).or_default();
+        root.minimized = Some(minimized);
+        root.focused = Some(focused);
+        let out = ctx.run_ui(raw, |ui| crate::app::unstick_minimized(ui.ctx()));
+        let commands = out.viewport_output.get(&egui::ViewportId::ROOT).map(|v| v.commands.clone()).unwrap_or_default();
+        // No painter here: dropping the font atlas delta unapplied trips an epaint debug assertion.
+        out.drop_without_applying_deltas();
+        commands.contains(&egui::ViewportCommand::Minimized(false))
+    };
+    assert!(restores(true, true), "back from the Dock");
+    assert!(!restores(true, false), "still in the Dock");
+    assert!(!restores(false, true), "never minimized");
+}
+
 /// Issue #14: Mod+- (optional hyphen) also zoomed the whole window out, so it read as "zoom out".
 #[test]
 fn word_shortcuts_do_not_zoom_the_window() {
@@ -6092,6 +6113,30 @@ fn dark_page_survives_restart() {
     assert!(second.session.view.dark_mode);
 }
 
+/// #4027: View › Show preferences (ruler, drawing grid, table gridlines, formatting marks)
+/// are saved with the app's other preferences and restored at the next launch.
+#[test]
+fn view_preferences_survive_a_restart() {
+    let mut first = app();
+    first.session.view.ruler = false;
+    first.session.view.gridlines = true;
+    first.session.view.marks = true;
+    first.session.view.table_gridlines = false;
+    let saved = serde_json::to_vec(&first.prefs()).unwrap();
+
+    let mut second = app();
+    second.apply_prefs(UiState::from_json(&saved).unwrap());
+    assert!(!second.session.view.ruler, "the ruler stays hidden");
+    assert!(second.session.view.gridlines, "the drawing grid stays shown");
+    assert!(second.session.view.marks, "formatting marks stay shown");
+    assert!(!second.session.view.table_gridlines, "table gridlines stay hidden");
+
+    // A `ui.json` from before the settings keeps the app's defaults.
+    let mut old = app();
+    old.apply_prefs(UiState::from_json(br#"{"navPane": true}"#).unwrap());
+    assert!(old.session.view.ruler && !old.session.view.gridlines && old.session.view.table_gridlines && !old.session.view.marks);
+}
+
 /// #2526: the Navigation pane stays as the person left it at the next launch, and a
 /// `ui.json` from before the setting leaves it closed.
 #[test]
@@ -6665,6 +6710,34 @@ fn a_bound_ctrl_shift_0_beats_the_interface_size_reset() {
     h.step();
     assert_eq!(h.state().ui.interface_size.percent(), Some(300), "the size stays");
     assert!(h.state().session.view.focus_mode, "the user's binding runs");
+}
+
+/// #3910 review: a Ctrl+Shift+0 bound to a style applies the style instead of resetting the
+/// interface size.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn a_style_bound_ctrl_shift_0_beats_the_interface_size_reset() {
+    let mut a = app();
+    a.run("document.setText", json!({"text": "Chapter"})).unwrap();
+    a.run("ui.interfaceSize", json!({"percent": 300})).unwrap();
+    a.run("tools.customizeKeyboard", json!({"assign": {"style": "Heading 2", "key": "Mod+Shift+0"}})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    let chord = egui::Modifiers { alt: false, ctrl: true, shift: true, mac_cmd: false, command: true };
+    h.event(egui::Event::Key { key: egui::Key::Num0, physical_key: Some(egui::Key::Num0), pressed: true, repeat: false, modifiers: chord });
+    h.step();
+    assert_eq!(h.state().ui.interface_size.percent(), Some(300), "the size stays");
+    let style = h.state().session.doc.para_at(&wordcraft_doc::Pos::body(0, 0)).and_then(|p| p.props.style.clone());
+    assert_eq!(style.as_deref(), Some("Heading2"), "the user's style key applies it");
 }
 
 /// #115: System follows the OS appearance (light when unknown); the manual choices ignore it.
