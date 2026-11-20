@@ -177,6 +177,9 @@ pub(super) struct Undo {
     pub(super) column: Option<ColumnBlock>,
     /// The equation being edited and the caret in it, so Undo puts the caret back too.
     pub(super) math: Option<(Pos, wordcraft_doc::math_edit::MathPos)>,
+    /// The equation editing session the step was taken in, so leaving the equation can fold
+    /// its steps into one.
+    pub(super) math_session: Option<u64>,
 }
 
 /// The number of edit locations Go Back cycles through (Word: four).

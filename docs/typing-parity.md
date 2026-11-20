@@ -1,5 +1,7 @@
 # Typing parity with Word
 
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
+
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged; earlier: a paragraph break pasted over tracked text survives Accept All, #4530)
@@ -651,7 +653,7 @@ address are checked (`address_after_a_wide_space_is_an_internet_token`, in craft
 | in an equation, `1/2` Space `x^2` Space | ½x²: what follows a built fraction, root, script or bar is its own item, not part of the denominator ⁴ | `text_after_a_built_fraction_stays_outside_it`, `a_trailing_operand_keeps_the_item_after_it` |
 | in an equation, `y`, then a stacked fraction 1 over 2, then `+3` Space | y·½+3: text before an inserted fraction or pre-script stays outside it, not part of the numerator or base. The linear form writes a space in front (`y 1/2+3`) | `text_before_an_inserted_fraction_stays_outside_it`, `any_two_items_read_back_as_written` |
 | in an equation, type, ← (or any arrow), type, ⌘Z | Undo takes back only the typing after the arrow, as a caret move or selection does in body text (#419); not re-observed in Word inside an equation | `moving_the_equation_caret_ends_the_typing_step` |
-| in an equation, type until it builds up, ⌘Z | Undo takes back only the build-up: the text comes back as typed with the caret after it, and the next ⌘Z removes the typing before it | `undo_takes_back_one_build_up_at_a_time`, `text_typed_after_a_build_up_in_one_command_joins_its_undo_step`, `one_command_with_several_build_ups_undoes_them_one_at_a_time`, `autocorrect_and_build_up_on_one_space_undo_separately` |
+| in an equation, type until it builds up, ⌘Z | Undo takes back only the build-up: the text comes back as typed with the caret after it, and the next ⌘Z removes the typing before it. After leaving the equation, one ⌘Z takes back its whole edit | `undo_takes_back_one_build_up_at_a_time`, `text_typed_after_a_build_up_in_one_command_joins_its_undo_step`, `one_command_with_several_build_ups_undoes_them_one_at_a_time`, `autocorrect_and_build_up_on_one_space_undo_separately` |
 
 ⁴ Reported by a user comparing with Word for Windows side by side; not re-observed on the
 Mac reference here. The linear form writes such a structure with a space after it
@@ -729,6 +731,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 ## Revision history
 
+> 2026-11-20 · trivial · P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged.
 > 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
@@ -774,9 +777,6 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-10-28 | trivial | Arabic Backspace removes one combining mark and keeps its base letter (#4757); stored mark order, caret/forward-Delete and other-script behavior retained; original synthetic command/history/protection/save-reopen checks, no native Word comparison; readiness estimates unchanged |
 | 2026-10-27 | trivial | Backspace after a floating shape's anchor at a paragraph start joins paragraphs and keeps the shape (#4592) |
 | 2026-10-25 | trivial | AutoFormat: a tracked heading, and a tracked border line at the top of a story, replace another author's formatting change on the paragraph instead of keeping it |
-| 2026-10-28 | trivial | Equations: an arrow key ends the typing undo step, so ⌘Z after typing in a fraction's denominator takes back that typing only, not the numerator's too. |
-| 2026-10-28 | trivial | Equations: `y`, an inserted fraction 1 over 2, then `+3` Space keeps `y` outside the fraction instead of reading back (y1)/2 (#4733). |
-| 2026-10-28 | trivial | Equations: `1/2` Space `x^2` Space gives ½x², not 1/(2x²); Undo right after a build-up takes back only the build-up and puts the caret back. |
 | 2026-10-25 | trivial | Tests and notes: border lines with formatting markup off, after the author's own formatting change and in a locked content control; Reject All keeps a `+---+` table; Tab in a table cell with tab indents on; Backspace before an indented paragraph with them off; narrow no-break and figure spaces before an AutoCorrect word; a no-break space typed after a word listed as a known gap |
 | 2026-10-25 | trivial | Highlight decisions include fully selected paragraph marks in whole cells and ordinary ranges, including empty paragraphs; partial text columns exclude unselected marks (#4085). |
 | 2026-10-25 | trivial | Highlight toggle checks the full target beyond 10,000 runs without collecting resolved formatting; mixed and inherited tails and Undo/Redo covered (#4085). |

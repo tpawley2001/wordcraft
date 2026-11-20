@@ -293,6 +293,7 @@ fn edit(s: &mut Session, v: &Value) -> CmdResult {
 
 fn exit(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(m) = s.math.take() {
+        s.fold_math_steps(m.session);
         let before = p::bool(v, "before").unwrap_or(false);
         let off = if before { m.at.off } else { m.at.off + OBJ.len_utf8() };
         s.sel = Selection::caret(Pos { off, ..m.at });
@@ -346,35 +347,22 @@ fn type_text(s: &mut Session, v: &Value) -> CmdResult {
         for (i, c) in text.char_indices() {
             let rel = matches!(wordcraft_doc::math::math_class(c), wordcraft_doc::math::MClass::Rel);
             if !style.nor && (c == ' ' || c == '\t' || rel) {
-<<<<<<< ours
-                let mut changed = false;
-                if let Some(p) = me::autocorrect_with(&mut math.nodes, &pos, &mac, true) {
-=======
                 let (before_nodes, before) = (math.nodes.clone(), pos.clone());
-                let corrected = me::autocorrect(&mut math.nodes, &pos).map(|p| {
->>>>>>> theirs
+                let corrected = me::autocorrect_with(&mut math.nodes, &pos, &mac, true).map(|p| {
                     pos = p;
                     (math.nodes.clone(), pos.clone())
                 });
-                let built = me::build_up(&mut math.nodes, &pos, latex);
-                if let Some(p) = &built {
-                    pos = p.clone();
-                }
-<<<<<<< ours
                 // As in Word, `\int` + Space leaves ∫ waiting for its limits: `_a^b` and then
                 // Space, or Space alone, builds the operator (#4917).
-                let waits = changed && c == ' ' && me::nary_before(&math.nodes, &pos);
+                let waits = corrected.is_some() && c == ' ' && me::nary_before(&math.nodes, &pos);
                 // Only an operator this build-up makes takes the caret: one already there (from
                 // the gallery, say) keeps it after it.
                 let built_before = me::nary_node_before(&math.nodes, &pos);
-                if !waits && let Some(p) = me::build_up_with(&mut math.nodes, &pos, latex, &functions) {
-                    pos = if built_before { p } else { me::into_empty_operand(&math.nodes, &p) };
-                    changed = true;
+                let built = if waits { None } else { me::build_up_with(&mut math.nodes, &pos, latex, &functions) };
+                if let Some(p) = &built {
+                    pos = if built_before { p.clone() } else { me::into_empty_operand(&math.nodes, p) };
                 }
-                if changed {
-=======
                 if corrected.is_some() || built.is_some() {
->>>>>>> theirs
                     transformed = true;
                     push_capped(&mut rewrites, (before_nodes, before, i));
                     // AutoCorrect and a build-up on one trigger are two steps.

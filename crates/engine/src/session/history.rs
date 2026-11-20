@@ -18,6 +18,7 @@ impl Session {
             pending: self.pending.clone(),
             column: self.column.clone(),
             math: self.math_caret(),
+            math_session: self.math_session(),
         }));
         if self.history.len() > MAX_UNDO {
             self.history.remove(0);
@@ -37,13 +38,14 @@ impl Session {
     /// Record `doc`/`sel` as their own undo step after the fact and close the typing group, so
     /// Undo right after an automatic change (AutoFormat, AutoCorrect) reverts only that change.
     pub fn push_undo(&mut self, label: &str, doc: Document, sel: Selection) {
-        self.push_step(Undo { label: label.to_string(), doc, sel, pending: self.pending.clone(), column: None, math: None });
+        self.push_step(Undo { label: label.to_string(), doc, sel, pending: self.pending.clone(), column: None, math: None, math_session: None });
     }
 
     /// [`Self::push_undo`] for an equation being edited: Undo puts its caret back at `pos`.
     pub fn push_math_undo(&mut self, label: &str, doc: Document, sel: Selection, pos: MathPos) {
         let math = self.math.as_ref().map(|m| (m.at.clone(), pos));
-        self.push_step(Undo { label: label.to_string(), doc, sel, pending: self.pending.clone(), column: None, math });
+        let math_session = self.math_session();
+        self.push_step(Undo { label: label.to_string(), doc, sel, pending: self.pending.clone(), column: None, math, math_session });
     }
 
     fn push_step(&mut self, step: Undo) {
@@ -211,6 +213,7 @@ impl Session {
             pending: std::mem::replace(&mut self.pending, u.pending),
             column: std::mem::replace(&mut self.column, u.column),
             math: self.math_caret(),
+            math_session: self.math_session(),
         };
         self.redo.push(Arc::new(cur));
         // The restored selection's wrap stop shows at the start of its line.
@@ -242,6 +245,7 @@ impl Session {
             pending: std::mem::replace(&mut self.pending, u.pending),
             column: std::mem::replace(&mut self.column, u.column),
             math: self.math_caret(),
+            math_session: self.math_session(),
         };
         self.history.push(Arc::new(cur));
         // The restored selection's wrap stop shows at the start of its line.
@@ -251,6 +255,21 @@ impl Session {
         self.refresh_math_session();
         self.touch();
         true
+    }
+
+    fn math_session(&self) -> Option<u64> {
+        self.math.as_ref().map(|m| m.session)
+    }
+
+    /// Leaving an equation folds the undo steps taken while editing it (one per build-up, one
+    /// per caret move) into the first, so one Undo outside takes the whole edit back (#4917).
+    pub(crate) fn fold_math_steps(&mut self, session: u64) {
+        let n = self.history.iter().rev().take_while(|u| u.math_session == Some(session)).count();
+        if n > 1 {
+            let keep = self.history.len().saturating_sub(n).saturating_add(1);
+            self.history.truncate(keep);
+        }
+        self.typing_open = false;
     }
 
     fn math_caret(&self) -> Option<(Pos, MathPos)> {

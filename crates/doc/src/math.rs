@@ -609,22 +609,24 @@ fn lin_script(a: &[MNode], s: &mut String, depth: usize) {
     lin_operand(a, s, depth);
 }
 
-<<<<<<< ours
-/// Write one bounded-depth math node as UnicodeMath, preserving explicit delimiter nodes.
-=======
 /// A structure's trailing operand. A bare function name would take what follows as its argument.
 fn lin_trailing(e: &[MNode], s: &mut String, depth: usize) {
+    lin_grouped_trailing(e, s, depth, ('(', ')'));
+}
+
+/// [`lin_trailing`] with the requested grouping characters.
+fn lin_grouped_trailing(e: &[MNode], s: &mut String, depth: usize, brackets: (char, char)) {
     match e {
         [MNode::Run(r)] if crate::math_linear::FUNCTION_NAMES.contains(&r.text.as_str()) => {
-            s.push('(');
+            s.push(brackets.0);
             s.push_str(&r.text);
-            s.push(')');
+            s.push(brackets.1);
         }
-        _ => lin_operand(e, s, depth),
+        _ => lin_grouped_operand(e, s, depth, brackets),
     }
 }
 
->>>>>>> theirs
+/// Write one bounded-depth math node as UnicodeMath, preserving explicit delimiter nodes.
 fn lin_node(n: &MNode, s: &mut String, depth: usize) {
     match n {
         MNode::Run(r) => s.push_str(&r.text),
@@ -714,12 +716,8 @@ fn lin_node(n: &MNode, s: &mut String, depth: usize) {
         MNode::Func { name, e } => {
             lin_arg(name, s, depth);
             s.push('\u{2061}');
-<<<<<<< ours
             // Group a compound argument without introducing visible parentheses on the next build-up.
-            lin_grouped_operand(e, s, depth, ('〖', '〗'));
-=======
-            lin_trailing(e, s, depth);
->>>>>>> theirs
+            lin_grouped_trailing(e, s, depth, ('〖', '〗'));
         }
         MNode::Lim { upper, e, lim } => {
             lin_operand(e, s, depth);
