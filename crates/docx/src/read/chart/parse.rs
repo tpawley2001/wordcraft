@@ -145,13 +145,8 @@ impl Chart {
             vary: matches!(kind, Kind::Pie | Kind::Doughnut) && ty.child("c:varyColors").and_then(|v| v.attr("val")).is_none_or(truthy),
             n,
             cats,
-<<<<<<< ours
             title,
-=======
-            title: title_of(chart, &series),
             title_style: title_style(chart, theme),
-            series,
->>>>>>> theirs
             accents: (4..10).map(|i| slot(theme, i)).collect(),
             legend: legend_pos(chart),
             cat,
@@ -474,7 +469,6 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
     }
 }
 
-<<<<<<< ours
 /// Default minor gridlines: text colour at 5 % on white.
 const MINOR_GRID: Rgb = Rgb(0xF2, 0xF2, 0xF2);
 /// Default axis title: 10 pt, not bold, in the chart text colour.
@@ -507,7 +501,8 @@ fn axis_title(t: &El, theme: &[Rgb]) -> AxisTitle {
     let bold = props.iter().find_map(|p| p.attr("b")).is_some_and(truthy);
     let color = props.iter().find_map(|p| fill_colour(p, theme)).unwrap_or(AXIS_TITLE_COLOR);
     AxisTitle { text, size, color, bold }
-=======
+}
+
 /// How the file draws the title: where `c:layout/c:manualLayout` puts its top-left corner (edge
 /// mode only, as fractions of the chart's width and height) and its first run's size, weight and
 /// colour. Anything the file leaves out keeps the default.
@@ -538,7 +533,6 @@ pub(super) fn title_style(chart: &El, theme: &[Rgb]) -> TitleStyle {
         bold: rpr.and_then(|r| r.attr("b")).map(truthy),
         color: rpr.and_then(|r| fill_colour(r, theme)),
     }
->>>>>>> theirs
 }
 
 fn title_text(t: &El) -> Option<String> {

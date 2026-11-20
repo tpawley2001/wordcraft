@@ -1,5 +1,7 @@
 # File-format parity with Microsoft Word
 
+> **Last updated:** 2026-11-19 · **Change:** trivial (P0719: a DOCX chart's title is drawn as the file sets it: a manual layout (`c:manualLayout`, edge mode) puts its top-left corner there, left-aligned and over the plot; `c:overlay` keeps the plot's full room; its size, weight and colour come from its first run (else `a:defRPr`). Titles without either are drawn as before (from storytold/wordcraft#4972). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-15 · **Change:** trivial (P0622: File › Options › Save › Embed fonts in the file (`document.fontEmbedding`, #6329): `w:embedTrueTypeFonts`, `w:saveSubsetFonts` and `w:embedSystemFonts` read and written; with it on, a .docx/.docm/.dotx save embeds the installed TrueType fonts the document uses, obfuscated (§17.8.1), leaving out fonts shown through a substitute, common system fonts (unless asked), fonts whose licence restricts embedding and CFF/collection files. No subsetting: the whole font is embedded. Readiness estimates unchanged; earlier: P0623: trendlines on charts from Word are drawn. Readiness estimates unchanged; earlier: P0602: Save as Plain Text asks for the encoding, line ends and character substitution in a File Conversion dialog, as in Word. Readiness estimates unchanged)
@@ -440,6 +442,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-19 · trivial · P0719: a DOCX chart's title is drawn as the file sets it: a manual layout (`c:manualLayout`, edge mode) puts its top-left corner there, left-aligned and over the plot; `c:overlay` keeps the plot's full room; its size, weight and colour come from its first run (else `a:defRPr`). Titles without either are drawn as before (from storytold/wordcraft#4972). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0684: DOCX paragraph ids (`w14:paraId`, [MS-DOCX] 2.6.2.3): every body, header, footer and note paragraph keeps the id it was read with through a save; a new, split-off or copied paragraph gets a fresh unique one, and only when paragraphs outside the comments carry ids (a file without them saves as before). Comment ids and their commentsExtended/commentsIds threading are unchanged; pasted paragraphs drop their ids (`para_ids.rs`, from storytold/wordcraft#5326). Readiness estimates unchanged.

@@ -40,15 +40,11 @@ pub(super) use canvas::text_w;
 use canvas::{Rect, clip_text, legend, text};
 #[cfg(test)]
 use format::{civil, excel_stamp, format_value};
-<<<<<<< ours
 use model::{Axis, Group, Kind, Pos};
 #[cfg(test)]
 use of_pie::of_pie_second;
 use of_pie::{OfPie, draw_of_pie};
-=======
-use model::{Axis, Grouping, Kind, Pos, Series};
 use parse::{TitleStyle, read_series, text_size, title_of, title_style};
->>>>>>> theirs
 #[cfg(test)]
 use parse::{axis, category_text, labels, numbers};
 #[cfg(test)]
@@ -150,7 +146,7 @@ fn title_block(t: &str, style: TitleStyle, area: Rect, w: f32, h: f32) -> (Graph
         None => (Rect { x: area.x, y: area.y, w: area.w, h: lh }, TextAlign::Center),
     };
     let (color, bold) = (style.color.unwrap_or(TEXT), style.bold.unwrap_or(true));
-    let item = GraphicItem::Text { rect: rect.arr(), text: t.to_string(), size, color, bold, align, font: None };
+    let item = GraphicItem::Text { rect: rect.arr(), text: t.to_string(), size, color, bold, align, font: None, rotation: 0.0 };
     let rest = if style.overlay { area } else { Rect { y: area.y + lh + PAD, h: (area.h - lh - PAD).max(1.0), ..area } };
     (item, rest)
 }
