@@ -116,9 +116,10 @@ pub(crate) fn describe_props(list: &[Value]) -> Vec<String> {
     list.iter().take(64).map(|d| describe(d["prop"].as_str().unwrap_or(""), &d["value"])).collect()
 }
 
-/// "Bold", "Not Italic", "Font: Arial", "Size: 14 pt"…
-fn describe(prop: &str, v: &Value) -> String {
-    let label = match prop {
+/// The untranslated readable name of a formatting property ("contextualSpacing" → the
+/// Paragraph dialog's option text); unknown properties name themselves.
+pub(crate) fn prop_label(prop: &str) -> &str {
+    match prop {
         "font" => "Font",
         "size" => "Size",
         "bold" => "Bold",
@@ -170,8 +171,12 @@ fn describe(prop: &str, v: &Value) -> String {
         "numbering" => "Numbering",
         "lang" => "Language",
         other => other,
-    };
-    let label = tl!(label);
+    }
+}
+
+/// "Bold", "Not Italic", "Font: Arial", "Size: 14 pt"…
+fn describe(prop: &str, v: &Value) -> String {
+    let label = tl!(prop_label(prop));
     let pt = |x: f64| crate::i18n::fmt(tl!("{n} pt"), &[("n", &trim_num(x))]);
     let hex = |c: &Value| -> Option<String> {
         let a = c.as_array()?;

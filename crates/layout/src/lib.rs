@@ -530,12 +530,18 @@ thread_local! {
 }
 
 #[cfg(test)]
+mod break_overflow_controls;
+#[cfg(test)]
 mod compress_punct_tests;
 #[cfg(test)]
 mod form_field_shading_lines_tests;
 #[cfg(test)]
 mod hyphen_break_compress_tests;
 #[cfg(test)]
+mod legacy_outdent_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_section_marks;
 #[cfg(test)]
 mod wp_justification_tests;

@@ -494,6 +494,7 @@ Chart Design|Chart Layouts|Data Labels|chart.dataLabels
 Chart Design|Chart Layouts|Axis Titles|chart.axisTitle
 Chart Design|Chart Layouts|Gridlines|chart.gridlines
 Chart Design|Chart Layouts|Axis Options|chart.axis
+Shape Format|Shape Styles|Shape Quick Styles|shape.style
 Shape Format|Shape Styles|Shape Fill|shape.fill
 Shape Format|Shape Styles|Shape Fill Gradient|shape.fill
 Shape Format|Shape Styles|Format Shape Pane|view.formatShapePane

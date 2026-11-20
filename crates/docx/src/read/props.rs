@@ -627,6 +627,21 @@ fn margin_sides(e: &El) -> [Option<f32>; 4] {
 }
 
 impl PropCtx {
+    /// A row's table property exceptions (`w:tblPrEx`, §17.4.61). Cell margins that set only
+    /// some sides keep which ones (`partial_cell_margins`): the others are the table's.
+    pub fn row_tblpr(&self, e: &El) -> TableProps {
+        let mut props = self.tblpr(e);
+        if let Some(margins) = e.child("w:tblCellMar") {
+            let sides = margin_sides(margins);
+            if sides.iter().any(Option::is_none) {
+                props.cell_margins = None;
+                props.cell_margin_sides = None;
+                props.partial_cell_margins = Some(sides);
+            }
+        }
+        props
+    }
+
     pub fn tblpr(&self, e: &El) -> TableProps {
         let mut t = TableProps::default();
         for k in e.els() {
@@ -949,7 +964,12 @@ pub fn sectpr(pc: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                     _ => PageVAlign::Top,
                 }
             }
-            "w:pgBorders" => s.page_borders = Some(pc.borders(k)),
+            "w:pgBorders" => {
+                s.page_borders = Some(pc.borders(k));
+                s.page_borders_from_text = k.attr("w:offsetFrom") != Some("page");
+                s.page_borders_display = k.attr("w:display").map(str::to_string);
+                s.page_borders_z_order = k.attr("w:zOrder").map(str::to_string);
+            }
             "w:docGrid" => {
                 let mut g = DocGrid::default();
                 if let Some(t) = k.attr("w:type").and_then(DocGridType::from_ooxml) {

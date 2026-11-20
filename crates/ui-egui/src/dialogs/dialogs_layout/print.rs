@@ -400,18 +400,21 @@ pub(super) fn labels_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LabelsForm) -> b
         }
     });
     if let Some(custom) = &mut f.custom {
-        egui::CollapsingHeader::new(tl!("Label Details")).default_open(true).show(ui, |ui| custom.ui(ui));
+        crate::widgets::section(ui, "", |ui| {
+            egui::CollapsingHeader::new(tl!("Label Details")).default_open(true).show(ui, |ui| custom.ui(ui));
+        });
     }
     let (rows, cols) = f.custom.as_ref().map_or_else(|| LABEL_PRODUCTS.get(f.product).map_or((1, 1), |p| (p.rows, p.cols)), |c| (c.rows, c.cols));
-    heading(ui, "Print");
-    ui.radio_value(&mut f.single, false, tl!("Full page of the same label"));
-    ui.horizontal(|ui| {
-        ui.radio_value(&mut f.single, true, tl!("Single label"));
-        ui.add_enabled_ui(f.single, |ui| {
-            ui.label(tl!("Row:"));
-            ui.add(egui::DragValue::new(&mut f.row).range(1..=rows));
-            ui.label(tl!("Column:"));
-            ui.add(egui::DragValue::new(&mut f.col).range(1..=cols));
+    crate::widgets::section(ui, tl!("Print"), |ui| {
+        ui.radio_value(&mut f.single, false, tl!("Full page of the same label"));
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut f.single, true, tl!("Single label"));
+            ui.add_enabled_ui(f.single, |ui| {
+                ui.label(tl!("Row:"));
+                ui.add(egui::DragValue::new(&mut f.row).range(1..=rows));
+                ui.label(tl!("Column:"));
+                ui.add(egui::DragValue::new(&mut f.col).range(1..=cols));
+            });
         });
     });
     f.row = f.row.clamp(1, rows.max(1));

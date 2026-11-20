@@ -175,3 +175,6 @@ impl Draw {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_mark_color;

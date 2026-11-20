@@ -37,6 +37,7 @@ pub mod field_menu;
 pub mod file_browser;
 pub mod file_conversion;
 pub mod file_dialogs;
+pub mod font_sizes;
 pub mod format_shape;
 pub mod frame;
 pub mod guides;
@@ -64,6 +65,7 @@ pub mod ribbon_fit;
 pub mod rtl;
 pub mod ruler_tabs;
 pub mod scroll;
+pub mod shape_bar;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
 pub mod system_clipboard;
@@ -329,8 +331,8 @@ pub struct UiState {
     /// The floating Styles pane's `[x, y, width, height]`, also kept while it is docked.
     #[serde(deserialize_with = "lenient_float_rect")]
     pub styles_pane_float: Option<[f32; 4]>,
-    /// The docked Styles pane's width this run; like the other panes' widths, not kept between runs.
-    #[serde(skip)]
+    /// The docked Styles pane's width, kept between runs like the other panes' widths (#2571).
+    #[serde(deserialize_with = "panes::lenient_width", skip_serializing_if = "Option::is_none")]
     pub styles_pane_width: Option<f32>,
     /// Where each of the other task panes sits, by [`panes::Pane::key`] (#1756).
     #[serde(deserialize_with = "panes::lenient_places")]
@@ -345,6 +347,14 @@ pub struct UiState {
     /// Pirate flavour text in the chrome (the Start screen greeting, empty states, the About
     /// box); on by default. Menus, commands, dialogs and errors stay plain English either way.
     pub pirate_speak: bool,
+    /// View › Show › Ruler: shown or hidden in every document and kept between runs (#4027).
+    pub ruler: bool,
+    /// View › Show › Gridlines (the drawing grid over the page).
+    pub gridlines: bool,
+    /// Table Layout › View Gridlines.
+    pub table_gridlines: bool,
+    /// Home › Paragraph › Show/Hide ¶.
+    pub marks: bool,
     /// User name (File › Options) for comments and tracked changes. `None` (no saved name) keeps
     /// the default; a saved empty name stays empty (#4368).
     pub author: Option<String>,
@@ -548,6 +558,12 @@ impl Default for UiState {
             pane_order: Vec::new(),
             nav_collapsed: Default::default(),
             pirate_speak: true,
+            // The view's own defaults (ViewState::default): ruler on, drawing grid off, table
+            // gridlines on, formatting marks off.
+            ruler: true,
+            gridlines: false,
+            table_gridlines: true,
+            marks: false,
             author: None,
             window: None,
             language: i18n::AUTO.into(),
@@ -882,6 +898,9 @@ pub struct WordApp {
     pub zotero: zotero::ZoteroLink,
     /// The egui context, once the first frame has run (background work wakes the UI with it).
     pub(crate) ctx: Option<egui::Context>,
+    /// A menu or ribbon Paste waiting for the text egui reads when the host can't
+    /// ([`system_clipboard::defer`]).
+    pub(crate) pending_paste: Option<system_clipboard::PendingPaste>,
     /// Whether the current command was entered by an input method's own transaction. The engine
     /// uses it to keep IME commits from setting the application-change signal.
     pub(crate) ime_origin: bool,

@@ -14,7 +14,8 @@ struct VmlGroupSpace {
 impl Reader<'_> {
     /// Every legacy VML drawing in one `w:pict`, in document order: a `w:pict` may hold any
     /// number of shapes (ECMA-376 Part 4, VML), and each one is its own object. A `v:group`
-    /// becomes an [`InlineObject::Group`].
+    /// becomes an [`InlineObject::Group`]; a shape filled with a picture, the picture with the
+    /// shape's fill under it and its outline and text over it (see [`picture_fill_layers`]).
     pub(super) fn read_vml_all(&mut self, sc: &mut StoryCtx, pict: &El, rels: &Rels) -> Vec<InlineObject> {
         self.read_vml_linked(sc, pict, rels).into_iter().map(|(o, _)| o).collect()
     }
@@ -36,7 +37,11 @@ impl Reader<'_> {
                 self.doc.settings.watermark.get_or_insert(wm);
                 continue;
             }
-            let o = if e.local() == "group" { self.read_vml_group(sc, pict, e, rels) } else { self.read_vml_shape(sc, pict, e, rels, None) };
+            let o = if e.local() == "group" {
+                self.read_vml_group(sc, pict, e, rels)
+            } else {
+                self.read_vml_shape(sc, pict, e, rels, None).map(|o| self.vml_picture_filled(e, rels, o))
+            };
             let link = e.attr("href").map(str::trim).filter(|h| !h.is_empty()).map(|h| (h.to_string(), None));
             out.extend(o.map(|o| (o, link)));
         }
@@ -66,12 +71,15 @@ impl Reader<'_> {
         if children.is_empty() {
             return None;
         }
-        Some(InlineObject::Group { w, h, float, ch_w, ch_h, children, canvas: None })
+        Some(InlineObject::Group { w, h, float, ch_w, ch_h, children, canvas: None, picture_fill: false })
     }
 
     /// The members of VML group `g` into `out`, mapped into the outermost group's space by `t`
     /// (x0, y0, sx, sy: outer = x0 + inner × sx). A member is placed by `left`/`top` in that
-    /// space, except a `v:line`, which carries its own offset in `from`.
+    /// space, except a `v:line`, which carries its own offset in `from`. Members are read up to
+    /// [`wordcraft_doc::para::MAX_GROUP_CHILDREN`]; a member filled with a picture gives all its
+    /// layers or, when they don't fit, none, and reading stops there without the text box stories
+    /// it made.
     fn vml_group_members(
         &mut self,
         sc: &mut StoryCtx,
@@ -107,6 +115,9 @@ impl Reader<'_> {
                 self.vml_group_members(sc, pict, e, rels, VmlGroupSpace { origin: (nt.0, nt.1), scale: (nt.2, nt.3), depth: space.depth + 1 }, out);
                 continue;
             }
+            let room = wordcraft_doc::para::MAX_GROUP_CHILDREN.saturating_sub(out.len());
+            let parts_before: Option<std::collections::BTreeSet<u32>> =
+                (room < MAX_PICTURE_FILL_LAYERS).then(|| self.doc.parts.keys().copied().collect());
             let Some(mut obj) = self.read_vml_shape(sc, pict, e, rels, Some((sx, sy))) else { continue };
             // A member is placed by `x`/`y`, so a line's own offset comes off the member itself.
             let (dx, dy) = match obj.float_mut() {
@@ -117,8 +128,49 @@ impl Reader<'_> {
                 }
                 None => (0.0, 0.0),
             };
-            out.push(wordcraft_doc::para::GroupChild { x: fit(x0 + (ox + dx) * sx, -max), y: fit(y0 + (oy + dy) * sy, -max), obj });
+            let (x, y) = (fit(x0 + (ox + dx) * sx, -max), fit(y0 + (oy + dy) * sy, -max));
+            let layers = match self.vml_picture_fill(e, rels, &obj) {
+                Some(fill) => picture_fill_layers(obj, fill, false),
+                None => vec![(0.0, 0.0, obj)],
+            };
+            if layers.len() > room {
+                if let Some(before) = parts_before {
+                    self.doc.parts.retain(|id, _| before.contains(id));
+                }
+                return;
+            }
+            for (lx, ly, obj) in layers {
+                out.push(wordcraft_doc::para::GroupChild { x: fit(x + lx, -max), y: fit(y + ly, -max), obj });
+            }
         }
+    }
+
+    /// The picture VML `shape` (read as `obj`) is filled with, when Word draws one on it: a frame
+    /// fill Word draws (see [`vml_frame_fill`]) of a shape [`picture_fillable`], whose picture
+    /// is in the package.
+    fn vml_picture_fill(&mut self, shape: &El, rels: &Rels, obj: &InlineObject) -> Option<PictureFill> {
+        let id = vml_frame_fill(shape).filter(|_| picture_fillable(obj))?;
+        let media = self.media_for(rels, id)?;
+        let clear = self.doc.media.get(&media).is_none_or(|bytes| !opaque_picture(bytes));
+        Some(PictureFill { media, clear })
+    }
+
+    /// `obj`, read from VML `shape`, as Word draws it when it is filled with a picture: the
+    /// picture alone when nothing else of the shape shows, otherwise a group of its layers (see
+    /// [`picture_fill_layers`]) placed as the shape was. Any other shape as it is.
+    fn vml_picture_filled(&mut self, shape: &El, rels: &Rels, obj: InlineObject) -> InlineObject {
+        let Some(fill) = self.vml_picture_fill(shape, rels, &obj) else { return obj };
+        let Some((w, h, float)) = obj.frame().map(|(w, h, f)| (w, h, f.clone())) else { return obj };
+        let mut layers = picture_fill_layers(obj, fill, true);
+        let alone = matches!(layers.as_slice(), [(_, _, InlineObject::Image { float: f, .. })] if f.spin().is_identity());
+        if alone && let Some((_, _, mut picture)) = layers.pop() {
+            if let Some(f) = picture.float_mut() {
+                *f = float;
+            }
+            return picture;
+        }
+        let children = layers.into_iter().map(|(x, y, obj)| wordcraft_doc::para::GroupChild { x, y, obj }).collect();
+        InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None, picture_fill: true }
     }
 
     /// One legacy VML picture, text box, line, rectangle, oval or preset shape (best effort).
@@ -166,14 +218,24 @@ impl Reader<'_> {
                 !t.eq_ignore_ascii_case("f") && !t.eq_ignore_ascii_case("false") && t != "0"
             })
         };
-        let stroke = on("stroked").then(|| attr("strokecolor").map_or(Some(Rgb::BLACK), vml_color)).flatten();
+        // A `v:stroke` switches the outline on or off (`on`), colours it (`color`) and can make it
+        // fully transparent (`opacity`), as Google Docs writes its invisible horizontal rules
+        // (ECMA-376 Part 4 §19.1.2.21). Word resolves each of these per property: the shape's own
+        // `v:stroke`, then the shape's attribute (`stroked`, `strokecolor`), then the same two on
+        // its shapetype. Freeforms keep the stroke's opacity themselves (below).
+        let stroke_prop = |name: &str, shape_attr: Option<&str>| vml_stroke_prop(shape, shapetype, name, shape_attr);
+        let enabled = stroke_prop("on", Some("stroked")).is_none_or(|v| {
+            let t = v.trim();
+            !(t.eq_ignore_ascii_case("f") || t.eq_ignore_ascii_case("false") || t == "0")
+        });
+        let freeform_stroke = enabled.then(|| stroke_prop("color", Some("strokecolor")).map_or(Some(Rgb::BLACK), vml_color)).flatten();
+        let stroke_opacity = stroke_prop("opacity", None).and_then(vml_opacity).unwrap_or(1.0);
+        // A fully transparent outline is kept as a shape without one, as Word keeps it.
+        let transparent = stroke_opacity == 0.0;
+        let stroke = freeform_stroke.filter(|_| !transparent);
         let stroke_width = attr("strokeweight").and_then(|v| measure(v, 1.0)).unwrap_or(0.75).clamp(0.0, 100.0);
         let fill = vml_fill(shape, shapetype);
-        let endcap = shape
-            .child("v:stroke")
-            .and_then(|s| s.attr("endcap"))
-            .or_else(|| shapetype.and_then(|t| t.child("v:stroke")).and_then(|s| s.attr("endcap")));
-        let cap = match endcap {
+        let cap = match stroke_prop("endcap", None) {
             Some("square") => wordcraft_doc::connector::LineCap::Square,
             Some("round") => wordcraft_doc::connector::LineCap::Round,
             _ => wordcraft_doc::connector::LineCap::Flat,
@@ -313,12 +375,12 @@ impl Reader<'_> {
         {
             let opacity = |el: &str| shape.child(el).and_then(|e| e.attr("opacity")).and_then(vml_opacity).unwrap_or(1.0);
             let fill = fill.filter(|_| !vp.no_fill && opacity("v:fill") > 0.0);
-            let stroke = stroke.filter(|_| !vp.no_stroke);
+            let stroke = freeform_stroke.filter(|_| !vp.no_stroke);
             if stroke.is_none() && fill.is_none() {
                 return None;
             }
             let mut f = vp.freeform;
-            f.alpha = opacity("v:stroke");
+            f.alpha = stroke_opacity;
             return Some(InlineObject::Shape {
                 kind: ShapeKind::Freeform,
                 w,
@@ -389,7 +451,7 @@ impl Reader<'_> {
             float.flip_h ^= x1 < x0;
             float.flip_v ^= y1 < y0;
         }
-        if stroke.is_none() && (fill.is_none() || kind == ShapeKind::Line) {
+        if stroke.is_none() && !transparent && (fill.is_none() || kind == ShapeKind::Line) {
             return None;
         }
         Some(InlineObject::Shape {
@@ -412,14 +474,60 @@ impl Reader<'_> {
     pub(super) fn read_object(&mut self, sc: &mut StoryCtx, obj: &El, rels: &Rels) -> Option<InlineObject> {
         let mut o = match self.read_vml(sc, obj, rels) {
             Some(o) => o,
-            None => {
-                let d = obj.child("w:drawing")?;
-                self.read_drawing(sc, d, rels)?
-            }
+            None => match obj.child("w:drawing").and_then(|d| self.read_drawing(sc, d, rels)) {
+                Some(o) => o,
+                None => return self.read_control(sc, obj, rels),
+            },
         };
+        // A control with no picture can come back as a plain VML shape (a recognised preset): keep
+        // the control, not that shape, so saving writes its markup and parts back.
+        if obj.child("w:control").is_some()
+            && !matches!(o, InlineObject::Image { .. })
+            && let Some(c) = self.read_control(sc, obj, rels)
+        {
+            return Some(c);
+        }
         if let InlineObject::Image { ole, .. } = &mut o {
             *ole = self.keep_embedded(obj, rels, &[]);
+            if ole.is_none() && obj.child("w:control").is_some() {
+                log::warn!("docx: an ActiveX control's parts can't be kept; its image is kept without the control");
+            }
         }
+        Some(o)
+    }
+
+    /// An ActiveX control (`w:object` with a `w:control`, ECMA-376 §17.3.3.19): usually it has no
+    /// picture, so it is drawn as an empty box of its VML shape's size, and kept whole so saving
+    /// writes the control and its `activeX` parts back.
+    fn read_control(&mut self, sc: &mut StoryCtx, obj: &El, rels: &Rels) -> Option<InlineObject> {
+        let control = obj.child("w:control")?;
+        // The shape the control names by `w:shapeid`; the first one when it names none.
+        let id = control.attr("w:shapeid");
+        let Some(shape) = obj.children("v:shape").find(|s| id.is_none_or(|id| s.attr("id") == Some(id))) else {
+            log::warn!("docx: an ActiveX control has no VML shape; it is left out");
+            return None;
+        };
+        let style = shape.attr("style").unwrap_or("");
+        let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT);
+        let Some(ole) = self.keep_embedded(obj, rels, &[]) else {
+            log::warn!("docx: an ActiveX control's parts can't be kept; it is left out");
+            return None;
+        };
+        let mut o = InlineObject::Shape {
+            kind: ShapeKind::Rectangle,
+            w: len("width"),
+            h: len("height"),
+            fill: Some(wordcraft_doc::fill::Fill::solid(Rgb::WHITE)),
+            stroke: Some(Rgb::BLACK),
+            stroke_width: 0.75,
+            float: vml_float(shape, style, sc.in_hf),
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: ShapeExtra { ole: Some(ole), ..Default::default() },
+        };
+        // The control's description (its VML shape's alt text) stays on the placeholder.
+        o.set_alt_text(shape.attr("alt").unwrap_or(""));
         Some(o)
     }
 
@@ -521,6 +629,139 @@ fn vml_textbox(e: &El, depth: usize) -> Option<(&El, &El)> {
 
 fn vml_style<'a>(style: &'a str, key: &str) -> Option<&'a str> {
     style.rsplit(';').filter_map(|d| d.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case(key)).map(|(_, v)| v.trim())
+}
+
+/// The relationship id of the picture a VML shape is filled with: a `v:fill` of type `frame`
+/// (ECMA-376 Part 4, VML `fill`) with an `r:id`. Word draws the picture only when the fill also
+/// has an `o:title` (empty or not); drawn here only opaque (`opacity` 1) and stretched over the
+/// shape (`aspect` `ignore`, the default). A fill turned off leaves the shape unfilled, which
+/// [`picture_fillable`] turns down.
+fn vml_frame_fill(shape: &El) -> Option<&str> {
+    let fill = shape.child("v:fill")?;
+    let frame = fill.attr("type").is_some_and(|t| t.trim().eq_ignore_ascii_case("frame"));
+    let opaque = fill.attr("opacity").and_then(vml_fraction).is_none_or(|o| o >= 1.0);
+    let stretched = fill.attr("aspect").is_none_or(|a| a.trim().eq_ignore_ascii_case("ignore"));
+    if !frame || !opaque || !stretched || fill.attr("o:title").is_none() {
+        return None;
+    }
+    fill.attr("r:id")
+}
+
+/// The picture a VML shape is filled with: its media key, and whether it may let the shape's
+/// fill colour through (it isn't known to be opaque, see [`opaque_picture`]).
+struct PictureFill {
+    media: String,
+    clear: bool,
+}
+
+/// Whether Word draws a picture fill on `obj`, a shape read from VML: a rectangle or text box
+/// with a solid fill (the colour a frame fill has under its picture), unturned or turned by
+/// quarter turns, not flipped. Word draws the picture upright over the turned shape, cut to its
+/// outline; at other angles that cut isn't followed.
+fn picture_fillable(obj: &InlineObject) -> bool {
+    let InlineObject::Shape {
+        kind: ShapeKind::Rectangle | ShapeKind::TextBox,
+        fill: Some(wordcraft_doc::fill::Fill::Solid { .. }),
+        freeform: None,
+        float,
+        ..
+    } = obj
+    else {
+        return false;
+    };
+    let spin = float.spin();
+    let quarters = spin.deg / 90.0;
+    !spin.flip_h && !spin.flip_v && (quarters - quarters.round()).abs() < 1e-4
+}
+
+/// Most layers [`picture_fill_layers`] gives one shape: its fill colour, its picture, and its
+/// outline and text.
+const MAX_PICTURE_FILL_LAYERS: usize = 3;
+
+/// The layers Word draws for `obj`, a VML shape [`picture_fillable`] filled with `fill`, each at
+/// its offset in the shape's frame: the shape's fill colour when the picture may let it through,
+/// the picture stretched over the frame, and the shape with no fill when its outline or text
+/// shows. The picture is upright: on a shape turned by a quarter turn it covers the turned frame.
+/// `own_frame`: the layers make up a group turned as the shape was, so the picture turns back;
+/// otherwise they are members of the shape's group, each turned (and hidden) as the shape was.
+/// Anything else is one layer, as it is. At most [`MAX_PICTURE_FILL_LAYERS`].
+fn picture_fill_layers(obj: InlineObject, fill: PictureFill, own_frame: bool) -> Vec<(f32, f32, InlineObject)> {
+    if !picture_fillable(&obj) {
+        return vec![(0.0, 0.0, obj)];
+    }
+    let InlineObject::Shape { kind, w, h, fill: Some(colour), stroke, stroke_width, float, story, freeform: None, effects, extra } = obj else {
+        return vec![(0.0, 0.0, obj)];
+    };
+    let spin = float.spin();
+    let (layer, upright) = if own_frame {
+        let mut back = Float::default();
+        back.set_spin(wordcraft_geom::Spin::new(-spin.deg, false, false));
+        (Float::default(), back)
+    } else {
+        (float.clone(), Float { hidden: float.hidden, ..Float::default() })
+    };
+    let (pw, ph) = if (spin.deg / 90.0).round() as i64 % 2 == 1 { (h, w) } else { (w, h) };
+    let mut layers = Vec::with_capacity(3);
+    if fill.clear {
+        let under = InlineObject::Shape {
+            kind: ShapeKind::Rectangle,
+            w,
+            h,
+            fill: Some(colour),
+            stroke: None,
+            stroke_width,
+            float: layer.clone(),
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: ShapeExtra::default(),
+        };
+        layers.push((0.0, 0.0, under));
+    }
+    let picture = InlineObject::Image {
+        media: fill.media,
+        w: pw,
+        h: ph,
+        alt: String::new(),
+        float: upright,
+        crop: [0.0; 4],
+        fx: Default::default(),
+        ole: None,
+    };
+    layers.push(((w - pw) / 2.0, (h - ph) / 2.0, picture));
+    if stroke.is_some() || story.is_some() {
+        layers.push((
+            0.0,
+            0.0,
+            InlineObject::Shape { kind, w, h, fill: None, stroke, stroke_width, float: layer, story, freeform: None, effects, extra },
+        ));
+    }
+    layers
+}
+
+/// Whether picture `bytes` lets nothing through: a JPEG, or a PNG with neither an alpha channel
+/// (colour types 4 and 6) nor a transparent colour (a `tRNS` chunk before its image data), PNG
+/// (ISO/IEC 15948) §11.2.2 and §11.3.2.1. Anything else may be transparent.
+fn opaque_picture(bytes: &[u8]) -> bool {
+    if bytes.starts_with(&[0xFF, 0xD8, 0xFF]) {
+        return true;
+    }
+    let Some(png) = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n") else { return false };
+    if png.get(4..8) != Some(b"IHDR".as_slice()) || !matches!(png.get(17), Some(0 | 2 | 3)) {
+        return false;
+    }
+    let mut at = 0usize;
+    for _ in 0..64 {
+        let Some(len) = png.get(at..at.saturating_add(4)).and_then(|b| <[u8; 4]>::try_from(b).ok()).map(u32::from_be_bytes) else { return false };
+        match png.get(at.saturating_add(4)..at.saturating_add(8)) {
+            Some(b"tRNS") | None => return false,
+            Some(b"IDAT") => return true,
+            Some(_) => {}
+        }
+        let Some(next) = usize::try_from(len).ok().and_then(|l| l.checked_add(12)).and_then(|l| at.checked_add(l)) else { return false };
+        at = next;
+    }
+    false
 }
 
 /// A `v:textpath` style value with one pair of surrounding quotes removed and the writer's CSS
@@ -820,6 +1061,13 @@ fn vml_color_expr(v: &str, keyword: impl Fn(&str) -> Option<Rgb>) -> Option<Rgb>
         "add" => map(&|x| x + n),
         _ => c,
     })
+}
+
+/// One stroke property as Word resolves it: the shape's own `v:stroke` attribute `name`, then the
+/// shape's attribute `shape_attr` (`stroked`, `strokecolor`), then the same two on its shapetype.
+fn vml_stroke_prop<'a>(shape: &'a El, shapetype: Option<&'a El>, name: &str, shape_attr: Option<&str>) -> Option<&'a str> {
+    let level = move |e: &'a El| e.child("v:stroke").and_then(|s| s.attr(name)).or_else(move || shape_attr.and_then(|a| e.attr(a)));
+    level(shape).or_else(|| shapetype.and_then(level))
 }
 
 /// A VML shape's turn: `rotation` in degrees, or 65536ths of one with an `fd` suffix; `flip`: `x`
