@@ -629,7 +629,6 @@ fn a_word_chart_s_major_unit_sets_its_ticks() {
     assert_eq!(nice_scale(3.0, 37.0, true, None, None, Some(5.0)), Scale { lo: 0.0, hi: 40.0, step: 5.0 });
 }
 
-
 fn titled_doughnut(title: &str) -> Vec<GraphicItem> {
     let plot =
         format!(r#"<c:doughnutChart><c:varyColors val="1"/>{}<c:holeSize val="90"/></c:doughnutChart>"#, ser(0, "S", None, &["A", "B"], &["9", "1"]));
