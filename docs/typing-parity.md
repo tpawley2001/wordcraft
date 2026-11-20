@@ -13,7 +13,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-16 · **Change:** trivial (AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** trivial (File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -506,6 +506,16 @@ address is not marked, also when the space before it is a no-break space, a narr
 address are checked (`address_after_a_wide_space_is_an_internet_token`, in craft-libs'
 `crates/proof/src/lib.rs`).
 
+File › Options › Proofing › Space between sentences (`file.options` `spacesBetweenSentences`, saved
+with the settings, #5648) says how many spaces may follow a sentence's end (`.`, `!`, `?` or `…`,
+then any closing quotes or brackets): **One space** (the default) marks two or more there as an
+extra space, as before; **Two spaces** leaves two alone and still marks three; **Don't check**
+leaves any number alone. Doubled spaces inside a sentence are marked whatever the choice, in every
+proofing language. Word's Two spaces also marks a single space after a sentence; WordCraft
+doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would mark correct text
+(`sentence_spacing_choice_decides_which_runs_of_spaces_are_squiggled`,
+`file_options_sets_the_space_between_sentences_the_grammar_check_expects`).
+
 ## Editing options (File › Options › Advanced)
 
 | Keys / setting | Result | Test |
@@ -774,6 +784,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-07 | trivial | P0087: Word's accent-composition shortcuts and direct inverted question/exclamation marks on Windows/Linux; composed characters use ordinary typing, formatting and undo, and AutoCorrect leaves the first letter of a word containing one as typed |
 | 2026-10-30 | trivial | Equations: `\int` + Space waits for its limits; `_x^y` then Space builds them, Space alone builds the operator without, typing goes into its operand, and Enter or an arrow key builds it without going into the operand (#4917). Review: any character that can't continue `\name` corrects it (`\int_0^1`, `\alpha+`), and `∫∫` takes the operand into the inner operator; the Word rows are now observed in Word for Windows on #4938, Enter, arrows and `∫∫` are not |
 | 2026-11-06 | trivial | Track Changes: resolving away an empty paragraph with a section break removes it whole; the next paragraph keeps its style (#5667) |
+| 2026-11-20 | trivial | File › Options › Proofing › Space between sentences: two spaces after a sentence can be right, or not checked (#5648) |
 | 2026-11-03 | trivial | Alt+numpad codes type their character in text boxes too (Find what, dialog fields), not the digits or nothing (#4403) |
 | 2026-11-03 | trivial | Find smart-quoted text with a keyboard apostrophe (#5388); exact search modes and replacement spelling preserved. |
 | 2026-11-14 | trivial | P0476: Ctrl+Shift+Enter in a table splits it; Alt+Shift+Up/Down in a table move whole rows, as measured in Word |
