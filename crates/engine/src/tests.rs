@@ -67,6 +67,7 @@ mod find_apostrophes;
 mod find_format;
 mod fit_one_page;
 mod font_grow_steps_word;
+mod find_refresh;
 mod font_sizes;
 mod shrink_font_steps;
 mod sort_number_date_word;
