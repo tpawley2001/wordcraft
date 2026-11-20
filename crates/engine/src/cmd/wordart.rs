@@ -47,8 +47,8 @@ fn theme(s: &Session) -> Vec<Rgb> {
 }
 
 /// The text box story the selection formats as a whole: the selected shape's, or the one the
-/// caret is in.
-fn box_story(s: &Session) -> Option<u32> {
+/// caret is in. The ribbon reads the current effects from the same place.
+pub fn box_story(s: &Session) -> Option<u32> {
     if let Some((_, InlineObject::Shape { story: Some(id), .. })) = super::objects::object_selection(s) {
         return Some(*id);
     }
@@ -267,8 +267,17 @@ fn text_width(s: &Session, text: &str, size: f32, bold: bool) -> f32 {
 /// optionally bent), centred on the column at the caret's paragraph; its text is selected so
 /// typing replaces it.
 fn insert(s: &mut Session, v: &Value) -> CmdResult {
-    let text: String = p::str(v, "text").unwrap_or("Your text here").chars().filter(|c| !c.is_control()).take(1000).collect();
-    let text = if text.trim().is_empty() { "Your text here".to_string() } else { text };
+    // With no text given, selected text becomes the WordArt's text (Word's "convert to WordArt"):
+    // one paragraph per selected paragraph; objects and other control characters are dropped.
+    let explicit = p::str(v, "text");
+    let source = match explicit {
+        Some(t) => t.to_string(),
+        None => s.selected_text(),
+    };
+    let text: String = source.chars().filter(|c| (explicit.is_none() && *c == '\n') || (!c.is_control() && *c != '\u{FFFC}')).take(1000).collect();
+    let text = text.trim_matches('\n');
+    let text = if text.trim().is_empty() { "Your text here".to_string() } else { text.to_string() };
+    let lines: Vec<&str> = text.split('\n').collect();
     let style = p::str(v, "style").unwrap_or("solid");
     let fx = art_style(style, &theme(s)).ok_or_else(|| CmdError::Params(format!("unknown decorative text style `{style}`")))?;
     let warp = match p::str(v, "transform") {
@@ -279,8 +288,9 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     let props = CharProps { size: Some(size), bold: Some(true), text_effects: Some(Box::new(fx)), ..Default::default() };
     // A box the text fits on one line in (with the box's margins); a bent one is taller.
     let col = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
-    let w = (text_width(s, &text, size, true) + 24.0).clamp(72.0, col.max(72.0));
-    let mut h = size * 1.35 + 7.2;
+    let widest = lines.iter().map(|l| text_width(s, l, size, true)).fold(0.0_f32, f32::max);
+    let w = (widest + 24.0).clamp(72.0, col.max(72.0));
+    let mut h = size * 1.35 * lines.len().max(1) as f32 + 7.2;
     if let Some(wp) = &warp {
         h = match wp.preset.as_str() {
             "textCircle" => w,
@@ -288,13 +298,15 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
             _ => h * 1.6,
         };
     }
-    let id = s.doc.try_add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(&text, props))])?;
-    if let Some(p) = s.doc.parts.get_mut(&id)
-        && let Some(b) = p.blocks.first_mut()
-        && let wordcraft_doc::Block::Para(para) = std::sync::Arc::make_mut(b)
-    {
-        para.props.align = Some(wordcraft_doc::props::Align::Center);
-    }
+    let blocks = lines
+        .iter()
+        .map(|l| {
+            let mut para = Paragraph::with_text(l, props.clone());
+            para.props.align = Some(wordcraft_doc::props::Align::Center);
+            para_block(para)
+        })
+        .collect();
+    let id = s.doc.try_add_part(PartKind::TextBox, blocks)?;
     let obj = InlineObject::Shape {
         kind: ShapeKind::TextBox,
         w,

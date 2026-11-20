@@ -32,6 +32,39 @@ fn run(s: &mut Session, id: &str, v: serde_json::Value) {
     s.run(id, &v).unwrap_or_else(|e| panic!("{id}: {e}"));
 }
 
+/// #4667: Space builds a function without erasing its visible argument parentheses.
+#[test]
+fn equation_build_up_preserves_function_parentheses() {
+    for (keys, expected) in [
+        ("f(x)=3 ln(3x-2)+1 ", r"f\left(x\right)=3\ln {\left(3x-2\right)}+1"),
+        ("sin(x+1) ", r"\sin {\left(x+1\right)}"),
+        ("cos(x) ", r"\cos {\left(x\right)}"),
+        ("log_2(x+1) ", r"\log _{2}{\left(x+1\right)}"),
+    ] {
+        let mut s = s();
+        run(&mut s, "insert.equation", json!({}));
+        for c in keys.chars() {
+            run(&mut s, "equation.type", json!({"text": c.to_string()}));
+        }
+        let before = s.run("equation.get", &json!({})).unwrap();
+        assert_eq!(before["latex"], expected, "{keys}: {before}");
+        for (id, params) in [
+            ("equation.type", json!({"text": "+2 "})),
+            ("equation.convert", json!({"to": "linear"})),
+            ("equation.convert", json!({"to": "professional"})),
+        ] {
+            run(&mut s, id, params);
+        }
+        let after = s.run("equation.get", &json!({})).unwrap();
+        assert_eq!(after["latex"], format!("{expected}+2"), "{keys}: {after}");
+        let doc = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+        let mut reopened = Session::new(doc);
+        run(&mut reopened, "equation.edit", json!({}));
+        let saved = reopened.run("equation.get", &json!({})).unwrap();
+        assert_eq!(saved["latex"], after["latex"], "{keys} after save/reopen");
+    }
+}
+
 /// Type like a person: `\n` is Enter, `\t` is Tab, `\u{8}` is Backspace, everything else one
 /// character at a time.
 fn typ(s: &mut Session, keys: &str) {
@@ -4827,4 +4860,26 @@ fn up_onto_a_line_shortened_by_a_wrapped_object_lands_at_its_end() {
     assert!(s.caret_upstream, "the caret is at the short line's end");
     run(&mut s, "caret.down", json!({}));
     assert_eq!(s.sel.focus, Pos::body(0, len));
+}
+
+/// #6788: Enter in a paragraph with a drop cap makes a normal paragraph; only the first keeps
+/// the cap (Word behaviour), for a dropped cap and one in the margin.
+#[test]
+fn enter_in_a_drop_cap_paragraph_makes_a_normal_paragraph() {
+    for position in ["dropped", "margin"] {
+        let mut s = typed("Sugar and knowledge");
+        run(&mut s, "insert.dropCap", json!({"position": position, "lines": 3, "distance": 4.0, "font": "Liberation Mono"}));
+        let first_has_cap = s.doc.body.first().and_then(|b| b.as_para()).is_some_and(|p| p.props.drop_cap == Some(3));
+        assert!(first_has_cap, "{position}: the cap is set");
+        run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 10}, "focus": {"block": 0, "off": 10}}));
+        run(&mut s, "text.newParagraph", json!({}));
+        let paras: Vec<_> = s.doc.body.iter().filter_map(|b| b.as_para()).collect();
+        assert_eq!(paras.len(), 2, "{position}");
+        let (first, second) = (&paras[0].props, &paras[1].props);
+        assert_eq!(first.drop_cap, Some(3), "{position}: the first paragraph keeps its cap");
+        assert_eq!(second.drop_cap, None, "{position}");
+        assert_eq!(second.drop_cap_margin, None, "{position}");
+        assert_eq!(second.drop_cap_distance, None, "{position}");
+        assert_eq!(second.drop_cap_font, None, "{position}");
+    }
 }

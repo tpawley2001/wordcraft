@@ -376,6 +376,15 @@ pub struct Settings {
     /// rows name one with `div_id`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub web_divs: Vec<WebDiv>,
+    /// Fonts the font table classes as modern (fixed pitch, `w:family w:val="modern"`): Word draws
+    /// one that isn't installed, and whose alternate isn't either, in a serif face (#2702). Not
+    /// the East Asian ones (`w:charset` 80, 81, 86, 88: MS Gothic, SimHei…).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modern_fonts: Vec<String>,
+    /// Alternate names the document's font table gives its fonts (`w:font/w:altName`), as (font,
+    /// alternate): Word draws a font that isn't installed in its alternate when that one is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub font_alt_names: Vec<(String, String)>,
     /// `w:doNotUseHTMLParagraphAutoSpacing`: the space between two paragraphs is the first's space
     /// after plus the second's space before, not the larger of the two.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -436,6 +445,12 @@ pub struct Settings {
     /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
     /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
     pub allow_space_of_same_style_in_table: bool,
+    /// `w:doNotSuppressIndentation` (a `.doc`'s `Copts.fWW11IndentRules`): Word 2003's indent
+    /// rules beside floating objects. An unnumbered paragraph's line starts right after a floating
+    /// object before it on the line, its own indent ignored (ECMA-376 Part 4 §14.8.3.12). Word 2013's
+    /// layout (compatibility mode 15) does not use it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_suppress_indentation: bool,
     /// Drawing grid spacing in points, across and down (View › Gridlines); ECMA-376's default is 1/8 inch.
     pub grid_h: f32,
     pub grid_v: f32,
@@ -863,6 +878,8 @@ impl Default for Settings {
             roman_fonts: Vec::new(),
             symbol_class_fonts: Vec::new(),
             web_divs: Vec::new(),
+            modern_fonts: Vec::new(),
+            font_alt_names: Vec::new(),
             sum_paragraph_spacing: false,
             do_not_expand_shift_return: false,
             rtf_justification: false,
@@ -877,6 +894,7 @@ impl Default for Settings {
             use_word97_line_break_rules: false,
             no_tab_hang_ind: false,
             allow_space_of_same_style_in_table: false,
+            do_not_suppress_indentation: false,
             grid_h: DEFAULT_GRID,
             grid_v: DEFAULT_GRID,
             // Word's blank document: a horizontal gridline every 2 units (0.25 in), none vertical.
