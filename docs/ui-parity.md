@@ -206,6 +206,9 @@ Find selects the Results tab, including when it prefills selected text. Editing 
 Footnote and endnote editing keeps body and note text at normal opacity, on light and dark pages. Headers and footers still dim outside their editing context (#2545).
 
 Protected typing at editable-region boundaries (#3614) walks consecutive permission starts or ends without repeated paragraph-prefix counts or ID-vector searches. Existing author matching, start-before-end movement, typing and Enter behavior, refusals and saved content remain unchanged. Native desktop behavior has not been newly tested.
+
+Comment commands (Next/Previous, Delete, the balloons' list) and Equation Convert All find a paragraph's comment anchors and equations in one walk of its objects (#3614), so many bookmark markers no longer stall them. Results and order are unchanged.
+
 Aligned copy drags keep their locked document coordinate when middle-button scrolling moves the page, and Ctrl/Command+Shift can start on a secondary selected object. Plain Ctrl and Shift clicks keep their existing selection behavior (#4764).
 
 Labels › New Label… offers custom sheet details with fit validation; measurements use the document unit. Labels → New Document with “One label per recipient” includes all filtered/sorted recipients across product-sized sheets (#4880). The last sheet keeps unused labels blank. Fixed text and Single label still produce one sheet. Native Windows interaction and comparison with Microsoft Word remain unverified; this change does not add Update Labels or change Finish & Merge templates.
@@ -440,6 +443,7 @@ Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Ho
 | 2026-10-17 | trivial | Drawing Canvas members are selected with a click and dragged, resized, turned, nudged, formatted, deleted and copied on their own inside the canvas; a click in a text box member's text puts the caret there (#2637) |
 | 2026-11-05 | trivial | On-canvas objects: dragging an In Line with Text picture, shape or text box shows a bold, solid insertion cursor, twice the caret's width, as in Word; the dashed one was hard to see (#4195) |
 | 2026-10-28 | trivial | Protected typing boundary lookup counts preceding objects once and indexes editable permission IDs (#3614); caret movement and enforcement policy are unchanged. |
+| 2026-11-20 | trivial | Comment commands and Equation Convert All walk a paragraph's objects once (#3614, from storytold/wordcraft#4704, #4716); results and order unchanged. Readiness estimates unchanged. |
 | 2026-11-01 | trivial | Rulers: the spaces between text columns are shaded on the horizontal ruler (Print Layout, in the main text outside tables, with the selection in one section); dragging an edge changes the spacing; equal columns stay equal, as in Word for Mac (#5197) |
 | 2026-10-31 | trivial | Behind a modal dialog the window still moves by its title bar, as in Word for Mac, where WordCraft draws the title bar itself; a drag on the dialog where it reaches over the title bar moves only the dialog (#5124) |
 | 2026-11-04 | trivial | Object anchors: a selected floating picture, shape or text box shows an anchor mark beside its paragraph, and while moved or resized, beside the paragraph the drop will anchor it to (#4195) |
