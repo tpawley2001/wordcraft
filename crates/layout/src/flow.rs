@@ -9,8 +9,13 @@ use super::notes::{DECOR_STORY, NoteBox, para_notes};
 use super::page::{BreakSpot, PageBuilder, PageFrame, item_bottom};
 use super::placed::Placed;
 use super::{
+<<<<<<< ours
     Arc, Block, Counters, Document, HashMap, InlineObject, Level, LineEnd, Page, ParaLayout, Paragraph, Path, Rect, StoryRef, TextDirection,
     ViewMode, Wrap, WrapText, outline, para,
+=======
+    Arc, Block, Counters, Document, HashMap, Level, LineEnd, Page, ParaLayout, Paragraph, Path, Rect, StoryRef, TextDirection, ViewMode, outline,
+    para,
+>>>>>>> theirs
 };
 #[cfg(test)]
 use crate::{WIDTH_RELAYS, WRAP_RELAYS};
@@ -1563,9 +1568,12 @@ fn same_lines(a: &ParaLayout, b: &ParaLayout, k: usize) -> bool {
 /// control boundaries…), or nothing at all: a line of them takes no room after a page break.
 pub(crate) fn only_markers(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
     let Some(text) = p.text.get(range.clone()) else { return false };
-    text.char_indices().all(|(i, c)| c == wordcraft_doc::para::OBJ && p.object_at(range.start + i).is_some_and(InlineObject::is_marker))
+    let mut objects = p.objects_with_offsets().skip_while(|(off, _)| *off < range.start);
+    text.char_indices()
+        .all(|(i, c)| c == wordcraft_doc::para::OBJ && objects.next().is_some_and(|(off, object)| off == range.start + i && object.is_marker()))
 }
 
+<<<<<<< ours
 /// Whether every floating object anchored in `range` of `p`'s text is positioned from its
 /// paragraph ([`goes_with_mark`]).
 fn all_go_with_mark(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
@@ -1604,6 +1612,11 @@ fn next_section_takes_break_page(ctx: &Ctx, pb: &PageBuilder, block: usize) -> b
             mark.section.is_some() && only_markers(mark, 0..mark.text.len()) && !ctx.doc.styles.resolve_para(&mark.props).page_break_before
         })
 }
+=======
+#[cfg(test)]
+#[path = "flow_marker_tests.rs"]
+mod marker_tests;
+>>>>>>> theirs
 
 /// The outline of the body for an Outline view pass.
 pub(crate) struct OutlinePass {
