@@ -145,6 +145,8 @@ mod tests_alignment_tab;
 mod tests_new_column;
 #[cfg(test)]
 mod tests_symbol_from;
+#[cfg(test)]
+mod tests_symbol_recent;
 /// The Break dialog's OK: insert the break `kind` (a `layout.break` kind) and close the dialog.
 pub fn break_dialog_ok(app: &mut WordApp, kind: &str) {
     match app.run("layout.break", json!({"kind": kind})) {
