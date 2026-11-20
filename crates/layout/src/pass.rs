@@ -83,6 +83,8 @@ fn new_ctx<'a>(
         cache,
         opts,
         hide_deleted: opts.hides_deleted(StoryRef::Body),
+        turned_cell: None,
+        turned_depth: 0,
         counters: Counters::default(),
         part_starts: Arc::new(crate::list_stories::part_starts(doc)),
         fields: FieldCtx {

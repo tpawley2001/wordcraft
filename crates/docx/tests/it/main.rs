@@ -32,6 +32,7 @@ mod encrypted_compound_repairs;
 mod field_code_paragraphs;
 mod fit_text;
 mod fixtures;
+mod font_alt_names;
 mod font_table_classes;
 mod footnote_layout_ww8;
 mod glossary;

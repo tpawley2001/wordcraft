@@ -190,7 +190,10 @@ pub(super) const MISSING_ROMAN_FONT: &str = "Cambria";
 /// (measured in Word 2024, #2702):
 /// 1. in the alternate the font table names for it (`w:altName`), when that one can be drawn:
 ///    installed, or a font one of whose own substitutes is installed. That comes before the
-///    family class: a roman font with an installed alternate is drawn in the alternate;
+///    family class: a roman font with an installed alternate is drawn in the alternate. Not for a
+///    font with Word's measured metrics of its own
+///    ([`wordcraft_fonts::word::has_measured_missing_metrics`]): Word keeps Univers, alternate
+///    Arial or not;
 /// 2. in [`MISSING_ROMAN_FONT`] when the font table classes it as roman, or as modern with an
 ///    alternate that can't be drawn either (a modern font with no alternate, and a swiss one with
 ///    or without, take the generic substitutes, as Calibri does in Word). Not for a Thai font
@@ -215,7 +218,14 @@ pub(super) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
     let listed = |list: &[String]| {
         !list.is_empty() && font.split(';').map(str::trim).filter(|f| !f.is_empty()).any(|f| list.iter().any(|r| r.eq_ignore_ascii_case(f)))
     };
-    let alternate = settings.font_alt_names.iter().find(|(f, _)| f.eq_ignore_ascii_case(font)).map(|(_, alt)| alt.as_str());
+    // A missing font Word's own metrics are known for is laid out with them under its own name:
+    // Word's PDFs still measure Univers as Univers when its font table alternate is Arial.
+    let alternate = settings
+        .font_alt_names
+        .iter()
+        .find(|(f, _)| f.eq_ignore_ascii_case(font))
+        .map(|(_, alt)| alt.as_str())
+        .filter(|_| !wordcraft_fonts::word::has_measured_missing_metrics(font));
     let roman = listed(&settings.roman_fonts);
     if alternate.is_none() && !roman {
         return font;

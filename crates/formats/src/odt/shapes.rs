@@ -125,7 +125,8 @@ pub(super) fn element_of(kind: ShapeKind) -> (&'static str, Option<&'static str>
         ShapeKind::Star => custom("star5"),
         ShapeKind::Heart => custom("heart"),
         ShapeKind::Freeform => ("draw:path", None),
-        ShapeKind::Rectangle | ShapeKind::TextBox => ("draw:rect", None),
+        // ODF has no picture-frame shape: written as its outer rectangle.
+        ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Frame => ("draw:rect", None),
     }
 }
 

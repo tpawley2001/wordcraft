@@ -46,7 +46,10 @@ fn shape(l: &DocLayout) -> Vec<(u32, bool, bool, bool, bool)> {
 fn an_odd_page_break_leaves_its_blank_page_without_header_or_footer() {
     let l = lay(&doc(SectionStart::OddPage, None, false));
     assert_eq!(shape(&l), [(1, true, true, true, false), (2, false, false, false, true), (3, true, true, true, false)]);
-    assert_eq!((l.pages[1].header_story, l.pages[1].footer_story), (None, None));
+    // It draws nothing but still uses the section's parts, so editing its header edits that part (PR #6425 review).
+    let (head, foot) = (l.pages[0].header_story, l.pages[0].footer_story);
+    assert!(head.is_some() && foot.is_some());
+    assert_eq!((l.pages[1].header_story, l.pages[1].footer_story), (head, foot));
 }
 
 #[test]

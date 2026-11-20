@@ -1,4 +1,4 @@
-use super::state::{Dest, MARK_CLOSE, MARK_OPEN, MAX_PANOSE_TEXT, MAX_PICT, St};
+use super::state::{Dest, MARK_CLOSE, MARK_OPEN, MAX_FONT_ALTS, MAX_PANOSE_TEXT, MAX_PICT, St};
 use super::{Fmt, Inline, Reader, Rgb, make_img, model};
 use std::sync::Arc;
 
@@ -21,13 +21,42 @@ impl Reader {
                     self.doc_set.symbol_class_fonts.push(name.to_lowercase());
                 }
             }
+            self.keep_font_alt(&name);
             self.fonts.insert(self.font_cur, name);
             if let Some(cp) = self.font_cp_cur.take() {
                 self.font_cps.insert(self.font_cur, cp);
             }
         }
         self.font_panose.clear();
+        self.font_alt.clear();
         self.font_charset_cur = 0;
+    }
+
+    /// Text of a `{\*\falt …}` group, held to one byte past [`model::MAX_FONT_NAME`].
+    fn font_alt_text(&mut self, s: &str) {
+        for c in s.chars() {
+            if self.font_alt.len() > model::MAX_FONT_NAME {
+                break;
+            }
+            self.font_alt.push(c);
+        }
+    }
+
+    /// Keeps the entry's alternate name (`{\*\falt …}`) for the font `name`, as Word reads it:
+    /// trimmed; not when empty, equal to the name, or longer than [`model::MAX_FONT_NAME`]; only
+    /// the first alternate of a name, and at most [`MAX_FONT_ALTS`] pairs.
+    fn keep_font_alt(&mut self, name: &str) {
+        let alt = self.font_alt.trim();
+        let pairs = &mut self.doc_set.font_alt_names;
+        if alt.is_empty()
+            || alt.len() > model::MAX_FONT_NAME
+            || alt.eq_ignore_ascii_case(name)
+            || pairs.len() >= MAX_FONT_ALTS
+            || !self.font_alt_seen.insert(name.to_string())
+        {
+            return;
+        }
+        pairs.push((name.to_string(), alt.to_string()));
     }
 
     /// The code page 8-bit text is read in: the current font's, else the default font's, else the
@@ -311,6 +340,8 @@ impl Reader {
             Dest::Template if self.template_text.len() < super::state::MAX_TEMPLATE_CHARS * 4 => self.template_text.push_str(s),
             Dest::Template => {}
             // Bounded: one past the 20 digits of a PANOSE is enough to reject a longer one.
+            // Every character up to the group's end, `;` too, is the alternate's.
+            Dest::FontAlt => self.font_alt_text(s),
             Dest::Panose => {
                 self.font_panose.extend(s.chars().filter(|c| !c.is_whitespace()).take(MAX_PANOSE_TEXT.saturating_sub(self.font_panose.len())))
             }

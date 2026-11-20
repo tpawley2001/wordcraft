@@ -159,9 +159,11 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     {
         return false;
     }
-    let layout = table::layout_table(ctx, story, t, path, width, depth + 1);
+    let layout = table::layout_table(ctx, story, t, path, width, depth + 1, in_cell);
     let (tx, ty) = match t.props.float {
         Some(float) => {
+            // Unverified in Word: a floating table nested in a cell still moves out by its margin, unlike
+            // an inline one (`table_frame`); left alone until a document shows otherwise.
             let legacy = (ctx.doc.settings.compat_mode < 15).then(|| table::first_cell_left_margin(ctx, t));
             let in_footer = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer));
             let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, (legacy, in_footer), float_tables);
@@ -218,6 +220,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // Deletions in balloons leave the body's text only: a header, note or text box keeps its own
     // inline (restored for the story around this box when it's done).
     let outer_hide = std::mem::replace(&mut ctx.hide_deleted, ctx.opts.hides_deleted(story));
+    // A turned cell's text (boxes and cells inside it lay out their own text upright).
+    let turned = ctx.turned_cell.take();
     let empty_cell = para::CellText::default();
     let (in_cell, table, cell_edges) = match context {
         BoxContext::Other => (false, None, None),
@@ -383,8 +387,21 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             r.x = keep_in_cell(r.x, r.w, left, right);
                         }
                         if !(text_over && float.wrap == Wrap::TopAndBottom) {
-                            let outline = ctx.wrap_outline(o);
-                            excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                            // In a turned cell the object stands upright while the text turns:
+                            // text keeps clear of where it stands, in the text's own frame (its
+                            // outline left aside).
+                            match turned {
+                                // Its distances from text are on the object's own sides, so
+                                // they're added before the area turns into the text's frame.
+                                Some(tc) => excl.extend(wrap_area(r, float, None).map(|mut a| {
+                                    a.0 = tc.frame_rect(a.0);
+                                    a
+                                })),
+                                None => {
+                                    let outline = ctx.wrap_outline(o);
+                                    excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                                }
+                            }
                         }
                         floats.insert(oi, r);
                     }
@@ -485,6 +502,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     }
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
     ctx.hide_deleted = outer_hide;
+    ctx.turned_cell = turned;
     BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps, exclusions: excl }
 }
 

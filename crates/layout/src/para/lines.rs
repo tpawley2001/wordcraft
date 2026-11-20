@@ -794,6 +794,19 @@ impl<'e> Breaker<'e> {
         // takes the text's descent too (402.1 at Arial 10). Lowered pictures and a list label
         // were not measured: they follow the multiple-spacing rule above.
         let least_alone = !text && obj_asc + obj_desc > 0.0 && self.grid.is_none() && matches!(rp.line_spacing, LineSpacing::AtLeast(_));
+        // The leading of a line of only pictures is the paragraph mark's natural height, whatever
+        // the pictures' own runs' size (Word for Mac 16.93, measured: a 2 cm picture at double
+        // spacing in a 20 pt run before an 8 pt mark takes 9.2 pt below it).
+        let mut mark_desc = font_desc;
+        if pictures_alone
+            && self.grid.is_none()
+            && let Some(st) = pl.styles.get(self.mark_style as usize)
+        {
+            text_natural = st.ascent + st.descent;
+            unshifted = text_natural;
+            asc = st.ascent;
+            mark_desc = st.descent;
+        }
         let below = if pictures_alone { obj_desc } else { desc };
         let text_pictures = if pictures_alone {
             obj_asc + obj_desc
@@ -814,7 +827,7 @@ impl<'e> Breaker<'e> {
                 asc = asc.max(lab.ascent);
                 if pictures_alone || least_alone {
                     let styles = lab.runs.iter().filter_map(|r| pl.styles.get(r.style as usize));
-                    let (a, d) = styles.fold((asc, font_desc), |(a, d), st| (a.max(st.ascent), d.max(st.descent)));
+                    let (a, d) = styles.fold((asc, mark_desc), |(a, d), st| (a.max(st.ascent), d.max(st.descent)));
                     text_natural = a + d;
                     unshifted = text_natural;
                     label_extra = 0.0;
@@ -1577,6 +1590,27 @@ impl Scan {
         }
         while b > c0 && pl.clusters.get(b).is_some_and(|c| !pl.is_edit_boundary(c.start)) {
             b -= 1;
+        }
+        // Nor start the next line with a cluster glued to the one before it (a note mark and its
+        // neighbours, #5402): back up to before the glued run.
+        let glued = |k: usize| u32::try_from(k).is_ok_and(|k| pl.no_line_start.binary_search(&k).is_ok());
+        while b > c0 + 1 && glued(b) {
+            b -= 1;
+            while b > c0 + 1 && pl.clusters.get(b).is_some_and(|c| glyphless(b) || !pl.is_edit_boundary(c.start)) {
+                b -= 1;
+            }
+        }
+        // The glued run starts the line: it stays on this line whole, running past its edge (a
+        // column a letter or two wide), rather than splitting.
+        if glued(b) && b <= c0 + 1 && !self.skip {
+            let mut k = j;
+            while k < bk.n && glued(k) {
+                self.xs.push(self.x);
+                self.x += pl.clusters.get(k).map_or(0.0, |c| c.adv);
+                k += 1;
+            }
+            self.j = k;
+            return;
         }
         if b < j
             && b > c0
