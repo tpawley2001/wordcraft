@@ -1,4 +1,4 @@
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0692: Find and Select Text reach the main text from a footnote or endnote; Find Next and Previous retain the last search scope, while Replace stays in its own story (from #3388). Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (progress log: VML rectangles and text boxes filled with a picture are drawn with it, #3788; earlier: P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0701: a table row's own cell margins (`w:tblPrEx/w:tblCellMar`) are used for its cells, as in Word: per side a cell's `w:tcMar` wins, then the row's (an explicit 0 included), then the table's or its style's; line layout, column measurement and the rulers read the same margins, a row exception does not move the table's outdent, and DOCX keeps the sides the file set (from storytold/wordcraft#2608). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0655: dialogs and Save Changes open on the visible part of the window, #5141; earlier: P0693: RTF import counts a Unicode binary fallback control word and its payload as one fallback character, preserving following text, titles, bookmark names, font names and hyperlink targets (from storytold/wordcraft#4806). Readiness estimates unchanged; earlier: P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged)
 
@@ -81,9 +81,7 @@
 
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-16 · **Change:** trivial (progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639; earlier: progress log: Save As and Export offer Browse in WordCraft… on Linux/BSD, #3535; earlier: progress log: Review › Language can set the whole document's proofing language, #3518)
 
->
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
->
 > **Headered CSV prefix update:** 2026-10-31 · Unquoted whitespace-only prefix lines are skipped before choosing recipient headers (#4249); quoted whitespace headers, headerless records, the shared CSV reader and recipient limits remain unchanged.
 
 > **Page Setup update:** 2026-11-07 · Page Setup number boxes keep long input inside the field, including accepted margin values after focus leaves (#5650); accepted ranges and readiness estimates are unchanged.
@@ -692,6 +690,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-11-07 | trivial | P0097: Envelope Options adds page-relative address positions, style font overrides and Omit return address; Auto layout remains unchanged. |
 | 2026-10-31 | trivial | Preserve recipient columns after an unquoted whitespace-only prefix in a headered CSV (#4249); keep quoted headers, headerless whitespace records and shared CSV parsing. |
 | 2026-10-31 | trivial | Integrate complete-record recipient CSV delimiter detection (#4249) with current main; preserve leading blank-line detection (#5042), original regressions and readiness estimates. |
+| 2026-11-16 | A VML rectangle or text box filled with a picture (`v:fill type="frame"`, a letterhead logo or page background) is drawn with it as in Word: its fill colour under the picture, its outline and text over it, also as a `v:group` member; it was drawn as an empty white box |
 | 2026-10-28 | **Arabic diacritic editing (#4757):** Backspace removes the last stored Arabic combining mark, so its base letter can stay while the mark is replaced. Caret movement and forward Delete keep their cluster rules. Synthetic command, history, protection and native/DOCX fresh-reopen checks; no native Word comparison or readiness change. |
 | 2026-10-29 | Insert › Shapes shows the basic shapes as a grid of code-drawn icon tiles, each with an accessible name and tooltip, instead of a text list (#4349) |
 | 2026-11-03 | A password-protected file named on the command line (double-clicked in the file manager) asks for its password when the first blank document was replaced because File › Options chose a region; the window now follows that replacement at once, so the first frame no longer takes it for a document switch and drops the Password box (#5299) |
@@ -1450,6 +1449,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-11-01 | trivial | References › Table of Contents › Mark Table of Contents Entry (`references.markTocEntry`, Alt+Shift+O on Linux/Windows) inserts a hidden TC field at the end of the selection; `references.toc` with `tcFields` lists it (gap #24) |
 | 2026-10-31 | trivial | P0004: `.doc` header/footer imports omit one trailing guard paragraph while preserving intentional empty paragraphs and single-mark stories; readiness unchanged ([MS-DOC] §2.8.25 Plcfhdd) |
 | 2026-11-02 | trivial | Progress log: the right-to-left fallback font no longer depends on what was laid out before (#4300) |
+| 2026-11-16 | trivial | Progress log: VML rectangles and text boxes filled with a picture (#3788) |
 | 2026-11-01 | trivial | Progress log: arrowheads keep their kind, width and length and are drawn at Word's sizes |
 | 2026-11-01 | trivial | Progress log: columns for selected text draw their line between (#5178) |
 | 2026-10-31 | trivial | Progress log: a Word 365 .doc in Aptos opens in Aptos (#5066); readiness unchanged |
