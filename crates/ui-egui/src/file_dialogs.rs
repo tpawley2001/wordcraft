@@ -67,6 +67,8 @@ pub(crate) enum AfterPick {
     SaveAs { after: AfterSave, document: u64 },
     /// Save a copy there in this format (`pdf`, `docx`, `png`…).
     Export { ext: String },
+    /// Write the selected picture's original bytes there (Save as Picture…).
+    SavePicture,
     /// Write the PDF of these print settings there (File › Print › Save these pages as PDF).
     PrintPdf { settings: Value },
     /// Load the picked CSV/TSV/text file or spreadsheet as the mail-merge recipients (#240, #334).
@@ -357,6 +359,16 @@ impl WordApp {
                 }
                 r
             }
+            AfterPick::SavePicture => {
+                let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
+                let r = self.run("picture.saveAs", json!({"path": path}));
+                if let Ok(v) = &r
+                    && let Some(saved) = v.get("path").and_then(Value::as_str)
+                {
+                    self.status(crate::i18n::fmt(tl!("Saved {path}"), &[("path", &crate::i18n::isolate_path(saved))]));
+                }
+                r
+            }
             AfterPick::PrintPdf { settings } => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
                 let mut params = settings;
@@ -507,6 +519,18 @@ impl WordApp {
         let name = format!("{}.{}", self.title_stem(), crate::print_page::export_file_ext(ext));
         // A refusal or failure is reported by `finish_pick` itself (Export page and status bar).
         let _ = self.ask_file(FileDialogRequest::Save { name, dir: None }, AfterPick::Export { ext: ext.to_string() });
+    }
+
+    /// Save as Picture…: ask where to save the selected picture, suggesting the document's name
+    /// with the picture's own extension, then write the original bytes there.
+    pub(crate) fn save_picture_dialog(&mut self) {
+        let Some(media) = wordcraft_engine::cmd::objects::save_picture_media(&self.session) else {
+            self.status(tl!("Select one picture first."));
+            return;
+        };
+        let ext = media.rsplit_once('.').map(|(_, e)| e).filter(|e| !e.is_empty()).unwrap_or("png");
+        let name = format!("{}.{ext}", self.title_stem());
+        let _ = self.ask_file(FileDialogRequest::Save { name, dir: None }, AfterPick::SavePicture);
     }
 
     /// File › Print › Save these pages as PDF: ask where, then write the pages the print
