@@ -518,7 +518,6 @@ fn preferred_grid(t: &Table, avail: f32) -> Vec<f32> {
     grid
 }
 
-<<<<<<< ours
 /// How much wider than the text a percentage width's base is. Before Word 2013 layout
 /// (compatibility mode 15) a start-aligned table is outdented by its left cell margin so the cell
 /// text lines up with the body text, and its percentage is of the text width plus the table's
@@ -568,10 +567,7 @@ fn legacy_pct_measured(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize) -> b
         && !matches!(t.props.align, Some(Align::Center | Align::Right))
 }
 
-fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usize, style: Option<&TableStyleProps>) -> TableFrame {
-=======
-fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool, style: Option<&TableStyleProps>) -> TableFrame {
->>>>>>> theirs
+fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usize, in_cell: bool, style: Option<&TableStyleProps>) -> TableFrame {
     let ncols = grid_cols(t).max(1);
     let mut grid = preferred_grid(t, avail);
     let mut total: f32 = grid.iter().sum();
@@ -674,7 +670,6 @@ fn table_frame(ctx: &mut Ctx, t: &Table, avail: f32, depth: usize, in_cell: bool
     TableFrame { ncols, colx, acc, total, margins_def, tborders, rtl, x }
 }
 
-<<<<<<< ours
 /// Whether `row` is left out of the layout: it is itself a tracked deletion (`w:trPr/w:del`)
 /// and deletions are hidden. Only the row's own mark does that; deleted text in its cells
 /// leaves an empty row.
@@ -763,10 +758,11 @@ pub(crate) fn shown<'t>(ctx: &Ctx, t: &'t Table) -> std::borrow::Cow<'t, Table> 
 
 /// Lay out table `t`. While deletions are hidden its deleted rows are left out
 /// ([`shown_rows`]); cell paths and [`Placed::Cell`] rows still name the document's rows.
-pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize) -> TableLayout {
+/// `in_cell`: the table is nested in a table cell.
+pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, in_cell: bool) -> TableLayout {
     match shown_rows(ctx, t) {
-        Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, depth),
-        None => layout_shown(ctx, story, t, &[], path, avail, depth),
+        Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, (depth, in_cell)),
+        None => layout_shown(ctx, story, t, &[], path, avail, (depth, in_cell)),
     }
 }
 
@@ -775,19 +771,12 @@ fn doc_row(map: &[usize], ri: usize) -> u32 {
     map.get(ri).copied().unwrap_or(ri) as u32
 }
 
-fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: &[u32], avail: f32, depth: usize) -> TableLayout {
-=======
-pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, in_cell: bool) -> TableLayout {
->>>>>>> theirs
+fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: &[u32], avail: f32, (depth, in_cell): (usize, bool)) -> TableLayout {
     let style = table_style(ctx, t);
     // Cell text formatting and looks per set of style parts, built once per table.
     let mut cell_text: Vec<(Region, CellText)> = Vec::new();
     let mut looks: Vec<(Region, RegionLook)> = Vec::new();
-<<<<<<< ours
-    let TableFrame { ncols, colx, acc, total, margins_def, tborders, rtl, x } = table_frame(ctx, story, t, avail, depth, style.as_ref());
-=======
-    let TableFrame { ncols, colx, acc, total, margins_def, tborders, rtl, x } = table_frame(ctx, t, avail, depth, in_cell, style.as_ref());
->>>>>>> theirs
+    let TableFrame { ncols, colx, acc, total, margins_def, tborders, rtl, x } = table_frame(ctx, story, t, avail, depth, in_cell, style.as_ref());
     let nrows = t.rows.len();
     // First pass: lay out every cell's content.
 

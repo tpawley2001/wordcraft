@@ -239,7 +239,7 @@ pub(crate) fn kept_rows_room(
         ctx.grid,
         ctx.track_totals,
     );
-    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1));
+    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, false));
     (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
     let mut ri = first;
@@ -307,11 +307,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         ctx.fields.page = pb.number;
     }
     let width = pb.col_w();
-<<<<<<< ours
-    let mut tl = table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1);
-=======
-    let mut tl = table::layout_table(ctx, StoryRef::Body, t, &[block as u32], width, 1, false);
->>>>>>> theirs
+    let mut tl = table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, false);
     if let Some(f) = t.props.float.filter(|_| !pb.web) {
         // Before Word 2013 layout (compatibility mode 15) an offset places the first cell's text,
         // so the edge sits a cell margin further out.
