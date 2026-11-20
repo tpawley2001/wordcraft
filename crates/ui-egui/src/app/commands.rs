@@ -755,6 +755,12 @@ impl WordApp {
                 json!({"pending": "contextMenu"})
             }
             "ui.paneDock" => return Some(panes::dock_command(self, p)),
+            // ⌘M on macOS: the window goes to the Dock. A key runs it while its window draws, in
+            // that window's viewport, which the window list may not have seen focused yet.
+            "ui.minimize" => {
+                self.minimize_window();
+                json!({"minimized": true})
+            }
             "ui.collapseRibbon" => {
                 self.ui.ribbon_collapsed = !self.ui.ribbon_collapsed;
                 json!({"collapsed": self.ui.ribbon_collapsed})
@@ -1384,6 +1390,7 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "ui.collapseRibbon"
             | "ui.maximizeWindow"
             | "ui.restoreWindow"
+            | "ui.minimize"
             | "ui.quickAccessToolbar"
             | "ui.keytips"
             | "ui.dark"

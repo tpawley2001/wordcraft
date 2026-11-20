@@ -6,9 +6,10 @@ use super::properties::{
 };
 use super::toc::{heading_style_level, update_toc, update_toc_pages};
 use super::{
-    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, NumFormat, Paragraph, Path, Pos, Selection, Session, StoryRef, Value, p,
-    sel_result,
+    Anchor, Block, CharProps, CmdError, CmdResult, FieldCode, Float, InlineObject, NumFormat, OBJ, Paragraph, PartKind, Path, Pos, Selection,
+    Session, ShapeKind, StoryRef, Value, Wrap, p, para_block, sel_result,
 };
+use wordcraft_layout::hit::ObjectHit;
 
 /// Core date fields keep their cached result when the property cannot identify an instant.
 /// `default_picture` is used when the field has no `\@` picture.
@@ -88,8 +89,8 @@ pub fn seq_format(name: &str) -> &'static str {
 /// Separators Word offers between a chapter number and a caption number.
 pub const CHAPTER_SEPARATORS: [&str; 5] = ["-", ".", ":", "\u{2014}", "\u{2013}"];
 
-/// Insert a caption paragraph below (or above) the caret's paragraph, table or object: the label,
-/// a chapter number (`STYLEREF n \s` and a separator) and a `SEQ label \* format \s n` number
+/// Insert a caption below (or above) the caret's paragraph, table or object: the label, a chapter
+/// number (`STYLEREF n \s` and a separator) and a `SEQ label \* format \s n` number
 /// (ECMA-376 §17.16.5.56, §17.16.5.59).
 pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
     let label: String = p::str(v, "label").unwrap_or("Figure").chars().filter(|c| !matches!(c, '"' | '\\') && !c.is_control()).take(40).collect();
@@ -128,6 +129,15 @@ pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
     if !text.is_empty() {
         para.insert_text(para.len(), &format!(": {text}"), &CharProps::default())?;
     }
+    // A selected floating picture or shape of the main text: in a text box under it (#3129).
+    let floating = crate::cmd::objects::object_selection(s)
+        .and_then(|(pos, o)| o.frame().map(|(_, _, f)| (pos, f.clone())))
+        .filter(|(pos, f)| f.wrap != Wrap::Inline && pos.story == StoryRef::Body);
+    if let Some((pos, float)) = floating
+        && let Some(pic) = s.layout().object(&pos, s.page_hint)
+    {
+        return floating_caption(s, &pic, &float, para, above);
+    }
     // A selected picture, shape or chart: next to the paragraph holding it, in the same cell or
     // text box (#1230). Otherwise next to the caret's top-level block: a paragraph, or the whole
     // table it is in.
@@ -149,17 +159,80 @@ pub(super) fn caption(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
+/// The caption of the floating picture or shape `pic`, as Word makes it: in a text box with no
+/// fill, outline or margins that fits its text, as wide as the picture and right under it (over
+/// it with `above`), wrapped like it and anchored in its paragraph.
+fn floating_caption(s: &mut Session, pic: &ObjectHit, float: &Float, para: Paragraph, above: bool) -> CmdResult {
+    let id = s.doc.try_add_part(PartKind::TextBox, vec![para_block(para)])?;
+    if let Some(part) = s.doc.parts.get_mut(&id) {
+        part.body.auto_fit = true;
+        part.body.inset = Some([0; 4]);
+    }
+    let (x, top) = (pic.rect.x - pic.origin.x, pic.rect.y - pic.origin.y);
+    let obj = InlineObject::Shape {
+        kind: ShapeKind::TextBox,
+        w: pic.rect.w,
+        h: 18.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 0.0,
+        float: Float {
+            wrap: float.wrap,
+            wrap_text: float.wrap_text,
+            h_rel: Anchor::Column,
+            v_rel: Anchor::Paragraph,
+            x,
+            y: top + pic.rect.h,
+            dist: float.dist,
+            dist_top: float.dist_top,
+            dist_bottom: float.dist_bottom,
+            ..Float::default()
+        },
+        story: Some(id),
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    };
+    let pos = pic.pos();
+    let at = Pos { off: pos.off + OBJ.len_utf8(), ..pos };
+    s.doc.insert_object(&at, obj, &CharProps::default())?;
+    update_seq(s)?;
+    // Keep the height the box fits to; above the picture, its bottom meets the picture's top.
+    s.touch();
+    if let Some(h) = s.layout().object(&at, pic.page).map(|o| o.rect.h) {
+        let p = s.doc.para_mut(at.story, &at.path)?;
+        if let Some(o) = p.object_at_mut(at.off) {
+            o.set_size(pic.rect.w, h);
+            if above && let Some(f) = o.float_mut() {
+                f.y = top - h;
+            }
+        }
+        p.touch();
+    }
+    s.sel = Selection::caret(s.doc.end_of(StoryRef::Part(id)));
+    sel_result(s)
+}
+
 /// Renumber the body's LISTNUM fields and SEQ fields in document order. SEQ honours
 /// `\* format`, `\s level` (restart after each heading of that level), `\r n` (reset to n),
 /// `\c` (repeat) and `\h` (hide). LISTNUM uses shared level counters and `\l` / `\s`. Also
-/// fill body STYLEREF fields ([`wordcraft_layout::styleref`]): chapter numbers (`STYLEREF n \s`,
-/// the last level-n heading's number, or its count when the heading isn't numbered) and the
-/// text or number of the nearest paragraph of a style.
+/// fill the STYLEREF fields of the body and its text boxes ([`wordcraft_layout::styleref`]):
+/// chapter numbers (`STYLEREF n \s`, the last level-n heading's number, or its count when the
+/// heading isn't numbered) and the text or number of the nearest paragraph of a style.
 pub fn update_seq(s: &mut Session) -> Result<(), CmdError> {
+    update_seq_of(s, None)
+}
+
+/// [`update_seq`], storing only the results of the fields in `only` when it is given (a text box
+/// anchored in the body): they are numbered with the whole body, the body's own fields keep theirs.
+fn update_seq_of(s: &mut Session, only: Option<StoryRef>) -> Result<(), CmdError> {
+    let keep = |r: &FieldResult| only.is_none_or(|story| r.0 == story);
     // Numbers first: a STYLEREF to a heading that holds a SEQ field shows its new number.
-    let numbers = seq_results(&s.doc);
+    let mut numbers = seq_results(&s.doc);
+    numbers.retain(keep);
     apply_results(&mut s.doc, numbers)?;
-    let refs = styleref_results(&s.doc);
+    let mut refs = styleref_results(&s.doc);
+    refs.retain(keep);
     apply_results(&mut s.doc, refs)
 }
 
@@ -170,6 +243,10 @@ type FieldResult = (StoryRef, Path, usize, String);
 #[derive(Default)]
 struct ListNumCount {
     levels: [u32; 9],
+    /// Whether each level's counter was set (by a field at that level, `\s` included) since it
+    /// was last reset by a shallower field: a deeper field shows a level not set as 1 and keeps a
+    /// set one as it is, 0 from `\s 0` included (measured in Word 365).
+    started: [bool; 9],
     last_heading: u8,
 }
 
@@ -182,15 +259,18 @@ impl ListNumCount {
             .unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
         let index = usize::from(level.saturating_sub(1));
         let start = field.arg('s').and_then(|v| v.parse::<u32>().ok());
-        for (i, n) in self.levels.iter_mut().enumerate() {
+        for (i, (n, started)) in self.levels.iter_mut().zip(self.started.iter_mut()).enumerate() {
             if i < index {
-                if *n == 0 {
+                if !*started {
                     *n = 1;
+                    *started = true;
                 }
             } else if i == index {
                 *n = start.unwrap_or_else(|| n.saturating_add(1));
+                *started = true;
             } else {
                 *n = 0;
+                *started = false;
             }
         }
         let name = field.args.first().map(String::as_str).unwrap_or("NumberDefault");
@@ -444,22 +524,27 @@ fn count_seq(doc: &wordcraft_doc::Document, story: StoryRef, path: &Path, p: &Pa
     }
 }
 
-/// The fresh results of the body's unlocked STYLEREF fields ([`update_seq`]), from the text
-/// `doc` holds: the SEQ fields in the headings they find should already show their numbers.
+/// The fresh results of the unlocked STYLEREF fields in the body and in the text boxes anchored
+/// there, which look from their anchor's paragraph ([`update_seq`]), from the text `doc` holds:
+/// the SEQ fields in the headings they find should already show their numbers.
 fn styleref_results(doc: &wordcraft_doc::Document) -> Vec<FieldResult> {
     let mut out = Vec::new();
     // Built on the first STYLEREF.
     let mut styles: Option<wordcraft_layout::styleref::StyleIndex> = None;
-    for path in doc.para_paths(StoryRef::Body) {
-        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
+    let mut body = Path::top(0);
+    for (story, path) in doc.body_para_paths() {
+        if story == StoryRef::Body {
+            body = path.clone();
+        }
+        let Some(p) = doc.para(story, &path) else { continue };
         for (k, o) in p.objects.iter().enumerate() {
             let InlineObject::Field { instr, locked: false, .. } = o else { continue };
             if FieldCode::parse(instr).name != "STYLEREF" {
                 continue;
             }
             let ix = styles.get_or_insert_with(|| wordcraft_layout::styleref::StyleIndex::build(doc));
-            if let Some(i) = ix.index_of(&path) {
-                out.push((StoryRef::Body, path.clone(), k, ix.eval(instr, wordcraft_layout::styleref::At::Body(i))));
+            if let Some(i) = ix.index_of(&body) {
+                out.push((story, path.clone(), k, ix.eval(instr, wordcraft_layout::styleref::At::Body(i))));
             }
         }
     }
@@ -952,8 +1037,9 @@ pub(super) fn has_switch(instr: &str, sw: char) -> bool {
 /// Update fields of the story being edited, as Word's F9 does: dates, REF/PAGEREF, the document
 /// information fields (TITLE, SUBJECT, AUTHOR, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, NUMWORDS,
 /// NUMCHARS, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
-/// caret is in (the body's fields stay as they are then). SEQ numbering, citations and TOC are
-/// body-only, so they run only when the caret is in the body.
+/// caret is in (the body's fields stay as they are then). Citations and TOC are body-only, so they
+/// run only when the caret is in the body; SEQ and LISTNUM numbering runs in the body and, for its
+/// own fields, in a text box anchored there (not in headers, footers or notes).
 pub fn update_fields(s: &mut Session) -> Result<(), CmdError> {
     update_fields_in(s, false, false)
 }
@@ -1208,6 +1294,12 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     let in_body = all || caret_story == StoryRef::Body;
     if in_body {
         update_seq(s)?;
+    } else if let StoryRef::Part(id) = caret_story
+        && s.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)
+    {
+        // A text box anchored in the body numbers its SEQ and LISTNUM fields with the body's
+        // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
+        update_seq_of(s, Some(caret_story))?;
     }
     let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
     let formats = page_formats(s);
@@ -1258,7 +1350,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         let mut updates: Vec<(usize, String)> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
-            let InlineObject::Field { instr, locked: false, .. } = o else { continue };
+            let InlineObject::Field { instr, result, locked: false, .. } = o else { continue };
             // A table formula reads the cells around its own cell again; a formula anywhere
             // else reads numbers and bookmarks only.
             if instr.trim_start().starts_with('=') {
@@ -1273,7 +1365,8 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
-                "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_text(instr))),
+                // A font with no symbol table here keeps a stored result its code gives no character for.
+                "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_field_text(instr, result))),
                 "DATE" | "TIME" => {
                     let lang = field_lang(&s.doc, p, k);
                     let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));

@@ -132,14 +132,31 @@ fn default_margins(t: &Table, style: Option<&TableStyleProps>) -> [f32; 4] {
     t.props.cell_margins.or(style.and_then(|s| s.parts.cell_margins)).unwrap_or(DEFAULT_MARGINS)
 }
 
+/// The default margins for the cells of `row`: each side its exceptions set
+/// (`w:tblPrEx/w:tblCellMar`, an explicit 0 included), else the table's `defaults`.
+fn row_margins(row: &wordcraft_doc::Row, defaults: [f32; 4]) -> [f32; 4] {
+    let Some(props) = row.props.exceptions.as_ref() else { return defaults };
+    let sides: [Option<f32>; 4] = match (props.cell_margins, props.partial_cell_margins) {
+        (Some(m), _) => {
+            let set = props.cell_margin_sides.unwrap_or([true; 4]);
+            std::array::from_fn(|i| set.get(i).copied().unwrap_or(true).then(|| m.get(i).copied().unwrap_or(0.0)))
+        }
+        (None, Some(sides)) => sides,
+        (None, None) => return defaults,
+    };
+    std::array::from_fn(|i| sides.get(i).copied().flatten().unwrap_or(defaults.get(i).copied().unwrap_or(0.0)))
+}
+
 /// The margins (top, left, bottom, right; points) of cell `cell` of row `row`: its own, else the
-/// table's defaults. The layout uses the left and right ones as they are (the app's ruler
+/// row's exceptions, else the table's defaults. The layout uses the left and right ones as they are (the app's ruler
 /// measures a cell's indents from them) but gives every cell in a row the row's largest top and
 /// bottom margins.
 pub fn cell_margins(doc: &wordcraft_doc::Document, t: &Table, row: usize, cell: usize) -> [f32; 4] {
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
     let defaults = default_margins(t, style.as_ref());
-    t.rows.get(row).and_then(|r| r.cells.get(cell)).map_or(defaults, |cell| cell.props.resolved_margins(defaults))
+    let Some(row) = t.rows.get(row) else { return defaults };
+    let defaults = row_margins(row, defaults);
+    row.cells.get(cell).map_or(defaults, |cell| cell.props.resolved_margins(defaults))
 }
 
 /// The most paragraphs [`measure_table_columns`] lays out: a huge table is measured by its first
@@ -205,10 +222,12 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
     let fields = crate::FieldCtx::default();
     let font_substitutes = crate::FontSubstitutes::default();
     let mut cols = vec![(0.0f32, 0.0f32); ncols];
+    let mut measured = vec![false; ncols];
     // Cells spanning several columns: (first column, span, min, max), applied after the others.
     let mut spanned: Vec<(usize, usize, f32, f32)> = Vec::new();
     let mut budget = MEASURE_BUDGET;
     'rows: for (ri, row) in t.rows.iter().enumerate() {
+        let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
         for cell in &row.cells {
             let span = cell.span();
@@ -261,6 +280,9 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
                 }
             }
             let (min, max) = ((min + side).min(1584.0), (max + side).min(1584.0));
+            if let Some(covered) = measured.get_mut(g..(g + span).min(ncols)) {
+                covered.fill(true);
+            }
             if span == 1 {
                 if let Some(c) = cols.get_mut(g) {
                     c.0 = c.0.max(min);
@@ -286,12 +308,14 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
             c.1 = c.1.max(c.0);
         }
     }
-    // A column no cell starts in still needs room for its margins.
+    // Columns outside completed cell measurements retain the default margin floor.
     let floor = margins_def[1].max(0.0) + margins_def[3].max(0.0) + EMPTY_TEXT;
-    cols.iter_mut().for_each(|c| {
-        c.0 = c.0.max(floor);
-        c.1 = c.1.max(c.0);
-    });
+    for (column, measured) in cols.iter_mut().zip(measured) {
+        if !measured {
+            column.0 = column.0.max(floor);
+        }
+        column.1 = column.1.max(column.0);
+    }
     cols
 }
 
@@ -315,13 +339,13 @@ pub fn autofit_widths(cols: &[(f32, f32)], avail: f32) -> Vec<f32> {
     cols.iter().map(|c| c.0 + (c.1 - c.0) * k).collect()
 }
 
-/// The first cell's left margin: how far its text sits inside the table's edge.
+/// How far an older-mode document (compatibility mode below 15) moves a table out past its
+/// indent: the table's default left cell margin (`w:tblCellMar`, else its style's, else Word's),
+/// so text in cells using it lines up with the text around the table. A first cell with its own
+/// margin (`w:tcMar`) doesn't change it: Word keeps the table where it is and insets that cell's
+/// text by its own margin (#3407).
 pub(crate) fn first_cell_left_margin(ctx: &Ctx, t: &Table) -> f32 {
-    first_cell_left_margin_in(t, default_margins(t, table_style(ctx, t).as_ref()))
-}
-
-fn first_cell_left_margin_in(t: &Table, def: [f32; 4]) -> f32 {
-    t.rows.first().and_then(|r| r.cells.first()).map_or(def, |cell| cell.props.resolved_margins(def))[1]
+    default_margins(t, table_style(ctx, t).as_ref())[1]
 }
 
 /// What a table style gives the cells in one set of parts: shading, vertical alignment and each
@@ -419,6 +443,23 @@ fn preferred_grid(t: &Table, avail: f32) -> Vec<f32> {
 /// the first row as above: rows whose last cells set different margins, rows with different
 /// numbers of cells, and rows that skip grid columns before or after their cells.
 fn legacy_pct_margins(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize, style: Option<&TableStyleProps>) -> f32 {
+    if !legacy_pct_measured(ctx, story, t, depth) {
+        return 0.0;
+    }
+    let def = default_margins(t, style);
+    let cells = t.rows.first().map(|r| r.cells.as_slice()).unwrap_or_default();
+    let left = cells.first().map_or(def, |c| c.props.resolved_margins(def))[1];
+    let right = cells.last().map_or(def, |c| c.props.resolved_margins(def))[3];
+    side_margin(left) + side_margin(right)
+}
+
+/// A cell margin as the percentage base and its outdent count it: finite and in range.
+fn side_margin(v: f32) -> f32 {
+    if v.is_finite() { v.clamp(0.0, 1584.0) } else { 0.0 }
+}
+
+/// Whether `legacy_pct_margins` widens this table's percentage base (the measured cases).
+fn legacy_pct_measured(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize) -> bool {
     let top_level = depth <= 1
         && match story {
             StoryRef::Body => true,
@@ -426,21 +467,12 @@ fn legacy_pct_margins(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize, style
                 ctx.doc.parts.get(&id).is_some_and(|p| matches!(p.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer))
             }
         };
-    let measured = ctx.doc.settings.compat_mode < 15
+    ctx.doc.settings.compat_mode < 15
         && top_level
         && t.props.width_pct.is_some_and(|p| p > 0.0 && p <= 100.0)
         && t.props.float.is_none()
         && !t.props.bidi_visual
-        && !matches!(t.props.align, Some(Align::Center | Align::Right));
-    if !measured {
-        return 0.0;
-    }
-    let def = default_margins(t, style);
-    let cells = t.rows.first().map(|r| r.cells.as_slice()).unwrap_or_default();
-    let left = cells.first().map_or(def, |c| c.props.resolved_margins(def))[1];
-    let right = cells.last().map_or(def, |c| c.props.resolved_margins(def))[3];
-    let side = |v: f32| if v.is_finite() { v.clamp(0.0, 1584.0) } else { 0.0 };
-    side(left) + side(right)
+        && !matches!(t.props.align, Some(Align::Center | Align::Right))
 }
 
 fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usize, style: Option<&TableStyleProps>) -> TableFrame {
@@ -521,8 +553,15 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
         // by that half.
         let border = first_cell.and_then(|c| c.props.borders.and_then(|b| b.left)).or(tborders.left);
         indent + border.filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0) / 2.0)
+    } else if legacy_pct_measured(ctx, story, t, depth) {
+        // A percentage-width table whose base counts the first cell's own left margin moves out
+        // by that margin, as measured with `legacy_pct_margins`.
+        let own = first_cell.map_or(margins_def, |c| c.props.resolved_margins(margins_def))[1];
+        indent - side_margin(own)
     } else {
-        indent - first_cell_left_margin_in(t, margins_def)
+        // Otherwise by the table's default left cell margin: a first cell's own margin (`w:tcMar`)
+        // insets its text only (#3407).
+        indent - margins_def[1]
     };
     let x = match (t.props.align, rtl) {
         (Some(Align::Center), _) => (avail - total) / 2.0,
@@ -649,6 +688,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
     let mut bottoms: Vec<f32> = Vec::with_capacity(nrows);
     let mut edges: Vec<f32> = Vec::with_capacity(nrows);
     for (ri, row) in t.rows.iter().enumerate() {
+        let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut rh = 0.0f32;
@@ -1586,6 +1626,7 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
     // Whether the grid holds preferred widths (computed once: it walks every cell).
     let preferred = !is_automatic(t);
     for (ri, row) in t.rows.iter().enumerate() {
+        let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
         for cell in &row.cells {
             let span = cell.span();
@@ -1972,6 +2013,71 @@ fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32) {
 #[cfg(test)]
 mod width_tests {
     use super::*;
+
+    fn span_floor_table() -> Table {
+        let mut table = Table::new(1, 2, 100.0);
+        table.props.style = None;
+        table.props.cell_margins = Some([0.0, 20.0, 0.0, 20.0]);
+        table.rows[0].props.exceptions = Some(Box::new(wordcraft_doc::props::TableProps { cell_margins: Some([0.0; 4]), ..Default::default() }));
+        table.rows[0].cells.truncate(1);
+        table.rows[0].cells[0].props.span = 2;
+        table.rows[0].cells[0].blocks.clear();
+        table
+    }
+
+    #[test]
+    fn span_minima_share_cell_floor() {
+        let table = span_floor_table();
+        assert_eq!(measure_table_columns(&wordcraft_doc::Document::new(), &table), vec![(6.0, 6.0); 2]);
+    }
+
+    #[test]
+    fn span_minima_keep_uncovered() {
+        let mut table = span_floor_table();
+        table.grid.resize(4, 25.0);
+        let mut sibling = wordcraft_doc::table::Cell::empty();
+        sibling.blocks.clear();
+        sibling.props.margins = Some([0.0, 3.0, 0.0, 7.0]);
+        table.rows[0].cells.push(sibling);
+        assert_eq!(measure_table_columns(&wordcraft_doc::Document::new(), &table), vec![(6.0, 6.0), (6.0, 6.0), (22.0, 22.0), (52.0, 52.0)]);
+    }
+
+    #[test]
+    fn span_minima_cover_clamped_grid() {
+        let mut table = span_floor_table();
+        let mut leading = wordcraft_doc::table::Cell::empty();
+        leading.blocks.clear();
+        table.rows[0].cells.insert(0, leading);
+        table.rows[0].cells[1].props.span = u32::MAX;
+        let columns = measure_table_columns(&wordcraft_doc::Document::new(), &table);
+        assert_eq!(columns.len(), wordcraft_doc::table::MAX_COLS);
+        assert_eq!(columns[0], (12.0, 12.0));
+        let share = 12.0 / (wordcraft_doc::table::MAX_COLS - 1) as f32;
+        assert_eq!(columns[1..], vec![(share, share); wordcraft_doc::table::MAX_COLS - 1]);
+    }
+
+    #[test]
+    fn span_minima_keep_budget_tail() {
+        let mut table = span_floor_table();
+        table.grid.resize(5, 20.0);
+        let mut spent = wordcraft_doc::table::Cell::empty();
+        spent.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::new()); MEASURE_BUDGET];
+        table.rows[0].cells.push(spent);
+        let mut tail = wordcraft_doc::table::Cell::empty();
+        tail.props.span = 2;
+        table.rows[0].cells.push(tail);
+        assert_eq!(
+            measure_table_columns(&wordcraft_doc::Document::new(), &table),
+            vec![(6.0, 6.0), (6.0, 6.0), (12.0, 12.0), (52.0, 52.0), (52.0, 52.0)]
+        );
+    }
+
+    #[test]
+    fn span_minima_skip_partial_cell() {
+        let mut table = span_floor_table();
+        table.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::new()); MEASURE_BUDGET + 1];
+        assert_eq!(measure_table_columns(&wordcraft_doc::Document::new(), &table), vec![(52.0, 52.0); 2]);
+    }
 
     #[test]
     fn autofit_shares_donor_loss() {

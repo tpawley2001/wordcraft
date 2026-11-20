@@ -20,6 +20,20 @@ fn test_fonts() {
     assert!(wordcraft_fonts::FontDb::init_test_fonts(), "layout tests must initialize fixed fonts before any global font lookup");
 }
 
+/// Lets a test add a list straight on a document's shared numbering (`d.numbering.add_list(…)`):
+/// the numbering is copied on write, so the list goes into the document's own copy.
+#[cfg(test)]
+trait AddListOnShared {
+    fn add_list(&mut self, kind: wordcraft_doc::ListKind) -> u32;
+}
+
+#[cfg(test)]
+impl AddListOnShared for Arc<wordcraft_doc::Numbering> {
+    fn add_list(&mut self, kind: wordcraft_doc::ListKind) -> u32 {
+        Arc::make_mut(self).add_list(kind)
+    }
+}
+
 pub mod balloons;
 mod contour;
 pub mod display;
@@ -516,12 +530,18 @@ thread_local! {
 }
 
 #[cfg(test)]
+mod break_overflow_controls;
+#[cfg(test)]
 mod compress_punct_tests;
 #[cfg(test)]
 mod form_field_shading_lines_tests;
 #[cfg(test)]
 mod hyphen_break_compress_tests;
 #[cfg(test)]
+mod legacy_outdent_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_section_marks;
 #[cfg(test)]
 mod wp_justification_tests;

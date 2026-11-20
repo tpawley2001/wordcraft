@@ -6,7 +6,8 @@ use super::{Color32, DocLayout, Hash, Hasher, Pos, Pos2, WordApp};
 /// Caret position on screen.
 pub fn caret_screen(app: &mut WordApp) -> Option<(Pos2, f32)> {
     let l = app.session.layout();
-    let c = l.caret_on(&app.session.sel.focus, app.session.page_hint)?;
+    let upstream = app.session.caret_upstream && app.session.sel.is_collapsed();
+    let c = l.caret_on_affinity(&app.session.sel.focus, app.session.page_hint, upstream)?;
     let p = page_to_screen(app, c.page, c.x, c.top)?;
     let scale = app
         .canvas
@@ -76,4 +77,9 @@ pub(super) fn caret_color_at(
 pub(crate) fn caret_color_on(app: &WordApp, layout: &DocLayout, page: usize, x: f32, y: f32) -> Color32 {
     let Some(p) = layout.pages.get(page) else { return Color32::BLACK };
     caret_contrast(wordcraft_render::background_at(&app.session.doc, p, &page_render_options(app, dims_body(app, layout)), x, y))
+}
+
+/// The caret colour over the bare paper, as in the margins: cheap enough for every frame.
+pub(crate) fn paper_caret_color(app: &WordApp) -> Color32 {
+    caret_contrast(page_render_options(app, false).paper_of(&app.session.doc))
 }

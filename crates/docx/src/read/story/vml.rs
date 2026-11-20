@@ -218,14 +218,24 @@ impl Reader<'_> {
                 !t.eq_ignore_ascii_case("f") && !t.eq_ignore_ascii_case("false") && t != "0"
             })
         };
-        let stroke = on("stroked").then(|| attr("strokecolor").map_or(Some(Rgb::BLACK), vml_color)).flatten();
+        // A `v:stroke` switches the outline on or off (`on`), colours it (`color`) and can make it
+        // fully transparent (`opacity`), as Google Docs writes its invisible horizontal rules
+        // (ECMA-376 Part 4 §19.1.2.21). Word resolves each of these per property: the shape's own
+        // `v:stroke`, then the shape's attribute (`stroked`, `strokecolor`), then the same two on
+        // its shapetype. Freeforms keep the stroke's opacity themselves (below).
+        let stroke_prop = |name: &str, shape_attr: Option<&str>| vml_stroke_prop(shape, shapetype, name, shape_attr);
+        let enabled = stroke_prop("on", Some("stroked")).is_none_or(|v| {
+            let t = v.trim();
+            !(t.eq_ignore_ascii_case("f") || t.eq_ignore_ascii_case("false") || t == "0")
+        });
+        let freeform_stroke = enabled.then(|| stroke_prop("color", Some("strokecolor")).map_or(Some(Rgb::BLACK), vml_color)).flatten();
+        let stroke_opacity = stroke_prop("opacity", None).and_then(vml_opacity).unwrap_or(1.0);
+        // A fully transparent outline is kept as a shape without one, as Word keeps it.
+        let transparent = stroke_opacity == 0.0;
+        let stroke = freeform_stroke.filter(|_| !transparent);
         let stroke_width = attr("strokeweight").and_then(|v| measure(v, 1.0)).unwrap_or(0.75).clamp(0.0, 100.0);
         let fill = vml_fill(shape, shapetype);
-        let endcap = shape
-            .child("v:stroke")
-            .and_then(|s| s.attr("endcap"))
-            .or_else(|| shapetype.and_then(|t| t.child("v:stroke")).and_then(|s| s.attr("endcap")));
-        let cap = match endcap {
+        let cap = match stroke_prop("endcap", None) {
             Some("square") => wordcraft_doc::connector::LineCap::Square,
             Some("round") => wordcraft_doc::connector::LineCap::Round,
             _ => wordcraft_doc::connector::LineCap::Flat,
@@ -365,12 +375,12 @@ impl Reader<'_> {
         {
             let opacity = |el: &str| shape.child(el).and_then(|e| e.attr("opacity")).and_then(vml_opacity).unwrap_or(1.0);
             let fill = fill.filter(|_| !vp.no_fill && opacity("v:fill") > 0.0);
-            let stroke = stroke.filter(|_| !vp.no_stroke);
+            let stroke = freeform_stroke.filter(|_| !vp.no_stroke);
             if stroke.is_none() && fill.is_none() {
                 return None;
             }
             let mut f = vp.freeform;
-            f.alpha = opacity("v:stroke");
+            f.alpha = stroke_opacity;
             return Some(InlineObject::Shape {
                 kind: ShapeKind::Freeform,
                 w,
@@ -441,7 +451,7 @@ impl Reader<'_> {
             float.flip_h ^= x1 < x0;
             float.flip_v ^= y1 < y0;
         }
-        if stroke.is_none() && (fill.is_none() || kind == ShapeKind::Line) {
+        if stroke.is_none() && !transparent && (fill.is_none() || kind == ShapeKind::Line) {
             return None;
         }
         Some(InlineObject::Shape {
@@ -464,14 +474,60 @@ impl Reader<'_> {
     pub(super) fn read_object(&mut self, sc: &mut StoryCtx, obj: &El, rels: &Rels) -> Option<InlineObject> {
         let mut o = match self.read_vml(sc, obj, rels) {
             Some(o) => o,
-            None => {
-                let d = obj.child("w:drawing")?;
-                self.read_drawing(sc, d, rels)?
-            }
+            None => match obj.child("w:drawing").and_then(|d| self.read_drawing(sc, d, rels)) {
+                Some(o) => o,
+                None => return self.read_control(sc, obj, rels),
+            },
         };
+        // A control with no picture can come back as a plain VML shape (a recognised preset): keep
+        // the control, not that shape, so saving writes its markup and parts back.
+        if obj.child("w:control").is_some()
+            && !matches!(o, InlineObject::Image { .. })
+            && let Some(c) = self.read_control(sc, obj, rels)
+        {
+            return Some(c);
+        }
         if let InlineObject::Image { ole, .. } = &mut o {
             *ole = self.keep_embedded(obj, rels, &[]);
+            if ole.is_none() && obj.child("w:control").is_some() {
+                log::warn!("docx: an ActiveX control's parts can't be kept; its image is kept without the control");
+            }
         }
+        Some(o)
+    }
+
+    /// An ActiveX control (`w:object` with a `w:control`, ECMA-376 §17.3.3.19): usually it has no
+    /// picture, so it is drawn as an empty box of its VML shape's size, and kept whole so saving
+    /// writes the control and its `activeX` parts back.
+    fn read_control(&mut self, sc: &mut StoryCtx, obj: &El, rels: &Rels) -> Option<InlineObject> {
+        let control = obj.child("w:control")?;
+        // The shape the control names by `w:shapeid`; the first one when it names none.
+        let id = control.attr("w:shapeid");
+        let Some(shape) = obj.children("v:shape").find(|s| id.is_none_or(|id| s.attr("id") == Some(id))) else {
+            log::warn!("docx: an ActiveX control has no VML shape; it is left out");
+            return None;
+        };
+        let style = shape.attr("style").unwrap_or("");
+        let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT);
+        let Some(ole) = self.keep_embedded(obj, rels, &[]) else {
+            log::warn!("docx: an ActiveX control's parts can't be kept; it is left out");
+            return None;
+        };
+        let mut o = InlineObject::Shape {
+            kind: ShapeKind::Rectangle,
+            w: len("width"),
+            h: len("height"),
+            fill: Some(wordcraft_doc::fill::Fill::solid(Rgb::WHITE)),
+            stroke: Some(Rgb::BLACK),
+            stroke_width: 0.75,
+            float: vml_float(shape, style, sc.in_hf),
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: ShapeExtra { ole: Some(ole), ..Default::default() },
+        };
+        // The control's description (its VML shape's alt text) stays on the placeholder.
+        o.set_alt_text(shape.attr("alt").unwrap_or(""));
         Some(o)
     }
 
@@ -1005,6 +1061,13 @@ fn vml_color_expr(v: &str, keyword: impl Fn(&str) -> Option<Rgb>) -> Option<Rgb>
         "add" => map(&|x| x + n),
         _ => c,
     })
+}
+
+/// One stroke property as Word resolves it: the shape's own `v:stroke` attribute `name`, then the
+/// shape's attribute `shape_attr` (`stroked`, `strokecolor`), then the same two on its shapetype.
+fn vml_stroke_prop<'a>(shape: &'a El, shapetype: Option<&'a El>, name: &str, shape_attr: Option<&str>) -> Option<&'a str> {
+    let level = move |e: &'a El| e.child("v:stroke").and_then(|s| s.attr(name)).or_else(move || shape_attr.and_then(|a| e.attr(a)));
+    level(shape).or_else(|| shapetype.and_then(level))
 }
 
 /// A VML shape's turn: `rotation` in degrees, or 65536ths of one with an `fd` suffix; `flip`: `x`

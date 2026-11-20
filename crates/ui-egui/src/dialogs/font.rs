@@ -147,16 +147,18 @@ pub(super) fn font_props(d: &Dialog) -> serde_json::Map<String, Value> {
     props.insert("italic".into(), json!(*italic));
     props.insert("strike".into(), json!(*strike));
     props.insert("doubleStrike".into(), json!(*double_strike));
-    // A blank style box (the selection mixes styles) sends no style; the colour goes with a
-    // style that draws a line.
-    if let Some(u) = underline_style(underline) {
+    // A blank style box (the selection mixes styles) sends no style, so each run keeps its own;
+    // the colour goes with a style that draws a line, or with the blank box (the field is enabled
+    // then, as in Word).
+    let style = underline_style(underline);
+    if let Some(u) = style {
         props.insert("underline".into(), json!(u.ooxml()));
-        if u != wordcraft_doc::props::Underline::None {
-            if let Some(c) = wordcraft_doc::Rgb::parse(underline_color) {
-                props.insert("underlineColor".into(), json!(c.hex()));
-            } else if underline_color.eq_ignore_ascii_case("auto") {
-                props.insert("underlineColor".into(), json!("auto"));
-            }
+    }
+    if style != Some(wordcraft_doc::props::Underline::None) {
+        if let Some(c) = wordcraft_doc::Rgb::parse(underline_color) {
+            props.insert("underlineColor".into(), json!(c.hex()));
+        } else if underline_color.eq_ignore_ascii_case("auto") {
+            props.insert("underlineColor".into(), json!("auto"));
         }
     }
     let vert = if *sup {

@@ -36,14 +36,28 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
         }
         // Its (empty) line stays where the text ended, even at the bottom of a full column. It takes
         // no room, so it gets no line number and is not counted (Word).
-        let (y, prev, bottom, content_bottom, at) = (pb.y, pb.prev.clone(), pb.bottom, pb.content_bottom, (pb.pages.len(), pb.col));
+        let (y, mut prev, bottom, content_bottom, at) = (pb.y, pb.prev.clone(), pb.bottom, pb.content_bottom, (pb.pages.len(), pb.col));
         let line_no = pb.line_no;
+        // It still takes the paragraph above's space after away when it would before any other
+        // paragraph: a list item ends the automatic space after the item above, a same-style one
+        // the contextual spacing (measured in Word, #3976). An empty paragraph with a hidden mark
+        // is laid out as nothing at all (#3982).
+        let mut y_left = y;
+        if p.section.is_some()
+            && (ctx.opts.show_hidden || !ctx.doc.styles.resolve_char(p.props.style.as_deref(), &p.mark).hidden)
+            && !pb.at_top()
+            && let Some(above) = prev.as_mut()
+            && drops_space_after(ctx, above, &ctx.doc.styles.resolve_para(&p.props), ctx.label_num(p))
+        {
+            y_left -= above.2;
+            above.2 = 0.0;
+        }
         let drawn = pb.page().map_or(0, |page| page.items.len());
         pb.bottom = f32::MAX / 4.0;
         place_para_in_flow(ctx, pb, p, block, body_top);
         pb.bottom = bottom;
         if (pb.pages.len(), pb.col) == at {
-            (pb.y, pb.prev, pb.content_bottom, pb.line_no) = (y, prev, content_bottom, line_no);
+            (pb.y, pb.prev, pb.content_bottom, pb.line_no) = (y_left, prev, content_bottom, line_no);
             if let Some(page) = pb.page() {
                 strip_mark(page, drawn, true);
             }
@@ -82,12 +96,16 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
 /// A paragraph closing a section before a next page, odd page or even page break, with nothing in
 /// it but bookmarks.
 fn bare_section_mark(pb: &PageBuilder, p: &Paragraph) -> bool {
-    p.section.is_some()
-        && pb.next_breaks_page
-        && !pb.web
-        && p.text.char_indices().all(|(i, c)| {
-            c == wordcraft_doc::para::OBJ && matches!(p.object_at(i), Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }))
-        })
+    p.section.is_some() && pb.next_breaks_page && !pb.web && only_bookmarks(p)
+}
+
+/// Whether the paragraph holds nothing but bookmark markers, each character paired with its own
+/// bookmark object (one pass, so a mark with many bookmarks costs no more than its length).
+pub(crate) fn only_bookmarks(p: &Paragraph) -> bool {
+    let mut objects = p.objects.iter();
+    p.text.chars().all(|c| {
+        c == wordcraft_doc::para::OBJ && matches!(objects.next(), Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }))
+    }) && objects.next().is_none()
 }
 
 /// A bare section mark right after a page break whose mark stayed with it, nothing on the new page
@@ -380,7 +398,8 @@ impl<'a> Flow<'a> {
     fn merge_gap(&self, ctx: &Ctx, pb: &mut PageBuilder, mut before: f32, prev: (String, bool, f32, bool, Option<u32>)) -> f32 {
         let (style, ctxl, mut after, after_auto, prev_list) = prev;
         let rp = &self.pl.rp;
-        // Contextual spacing suppresses each paragraph's own side of the gap.
+        // Contextual spacing suppresses each paragraph's own side of the gap. (`drops_space_after`
+        // makes the same tests for the previous paragraph's side.)
         if style == rp.style {
             if ctxl {
                 pb.y -= after;
@@ -602,7 +621,10 @@ impl<'a> Flow<'a> {
             };
             let over = bottom + tail > limit + 0.01;
             let split = bottom > limit + 0.01 && notes_split(pb, (&fit.notes, &line_notes), bottom);
-            if over && fit.l1 > l0 && !split {
+            // A later line holding only a page break stays on this page after the lines before it
+            // (Word keeps the empty mark there), unless footnotes need the room.
+            let late_break = free && l.end == LineEnd::PageBreak && self.only_breaks(l);
+            if over && fit.l1 > l0 && !split && !late_break {
                 break;
             }
             // A paragraph's first line pushed down by its own top-and-bottom object goes to the
@@ -823,9 +845,10 @@ impl<'a> Flow<'a> {
             && placed_bottom > pb.bottom + 0.01
         {
             // A page break on a line of its own, kept at the foot of a full page, takes no room
-            // from the notes: they are placed as if the line were not there (measured in Word).
-            let lone_break =
-                l1 == l0 + 1 && !fit.mark_with_break && self.pl.lines.get(l0).is_some_and(|l| l.end == LineEnd::PageBreak && self.only_breaks(l));
+            // from the notes: they are placed as if the line were not there (measured in Word),
+            // nor does the empty paragraph mark kept with it.
+            let lone_break = l1 == l0 + 1 + usize::from(fit.mark_with_break)
+                && self.pl.lines.get(l0).is_some_and(|l| l.end == LineEnd::PageBreak && self.only_breaks(l));
             if lone_break {
                 pb.mark_floor = Some(pb.note_floor());
             } else {
@@ -876,7 +899,9 @@ impl<'a> Flow<'a> {
         );
         self.late.drew();
         items.extend(front);
-        items.extend(line_numbers(ctx, pb, (self.p, &self.pl), (l0, l1), y));
+        // A paragraph mark kept with its page break shares the break's numbered line (Word).
+        let numbered_end = if fit.mark_with_break { l1.saturating_sub(1) } else { l1 };
+        items.extend(line_numbers(ctx, pb, (self.p, &self.pl), (l0, numbered_end), y));
         add_items(pb, behind, items);
         if let (Some(f), Some(l)) = (self.pl.lines.get(l0), self.pl.lines.get(l1 - 1)) {
             pb.y = if !self.takes_no_room(ctx, pb, l) {
@@ -1178,10 +1203,7 @@ fn line_numbers(ctx: &mut Ctx, pb: &mut PageBuilder, (p, pl): (&Paragraph, &Para
 
 /// A paragraph holding nothing but a section mark (and bookmarks): Word gives it no line number.
 fn only_section_mark(p: &Paragraph) -> bool {
-    p.section.is_some()
-        && p.text.char_indices().all(|(i, c)| {
-            c == wordcraft_doc::para::OBJ && matches!(p.object_at(i), Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }))
-        })
+    p.section.is_some() && only_bookmarks(p)
 }
 
 /// Add a piece's items to the last page: those `behind` the text at the front, the rest at the end.
@@ -1380,6 +1402,20 @@ fn mirror_shift(rp: &wordcraft_doc::resolve::ResolvedPara, number: u32, web: boo
     }
     let (left, right) = rp.visual_indents();
     right - left
+}
+
+/// Whether a paragraph (resolved as `rp`, in list instance `list` when it gets a list label)
+/// takes away the space after of the paragraph above it (`above`, as in `PageBuilder::prev`):
+/// same-style contextual spacing the one above asks for, or automatic spacing between two list
+/// items. The tests `Flow::merge_gap` makes.
+fn drops_space_after(
+    ctx: &Ctx,
+    above: &(String, bool, f32, bool, Option<u32>),
+    rp: &wordcraft_doc::resolve::ResolvedPara,
+    list: Option<u32>,
+) -> bool {
+    let (style, ctxl, _, after_auto, prev_list) = above;
+    (*style == rp.style && *ctxl) || (*after_auto && ctx.list_items_join(*prev_list, list))
 }
 
 /// The space after body paragraph `block` (resolved as `rp`) that is really left below it: none

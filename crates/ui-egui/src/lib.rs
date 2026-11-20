@@ -64,6 +64,7 @@ pub mod ribbon_fit;
 pub mod rtl;
 pub mod ruler_tabs;
 pub mod scroll;
+pub mod shape_bar;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
 pub mod system_clipboard;
@@ -345,6 +346,14 @@ pub struct UiState {
     /// Pirate flavour text in the chrome (the Start screen greeting, empty states, the About
     /// box); on by default. Menus, commands, dialogs and errors stay plain English either way.
     pub pirate_speak: bool,
+    /// View › Show › Ruler: shown or hidden in every document and kept between runs (#4027).
+    pub ruler: bool,
+    /// View › Show › Gridlines (the drawing grid over the page).
+    pub gridlines: bool,
+    /// Table Layout › View Gridlines.
+    pub table_gridlines: bool,
+    /// Home › Paragraph › Show/Hide ¶.
+    pub marks: bool,
     /// User name (File › Options) for comments and tracked changes. `None` (no saved name) keeps
     /// the default; a saved empty name stays empty (#4368).
     pub author: Option<String>,
@@ -548,6 +557,12 @@ impl Default for UiState {
             pane_order: Vec::new(),
             nav_collapsed: Default::default(),
             pirate_speak: true,
+            // The view's own defaults (ViewState::default): ruler on, drawing grid off, table
+            // gridlines on, formatting marks off.
+            ruler: true,
+            gridlines: false,
+            table_gridlines: true,
+            marks: false,
             author: None,
             window: None,
             language: i18n::AUTO.into(),
@@ -882,6 +897,9 @@ pub struct WordApp {
     pub zotero: zotero::ZoteroLink,
     /// The egui context, once the first frame has run (background work wakes the UI with it).
     pub(crate) ctx: Option<egui::Context>,
+    /// A menu or ribbon Paste waiting for the text egui reads when the host can't
+    /// ([`system_clipboard::defer`]).
+    pub(crate) pending_paste: Option<system_clipboard::PendingPaste>,
     /// Whether the current command was entered by an input method's own transaction. The engine
     /// uses it to keep IME commits from setting the application-change signal.
     pub(crate) ime_origin: bool,
