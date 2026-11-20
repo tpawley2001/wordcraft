@@ -432,6 +432,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             origin: (0.0, y + lead),
                             at: &at,
                             floats: &floats,
+                            first_piece: true,
                             depth,
                         },
                     );

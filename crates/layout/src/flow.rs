@@ -13,7 +13,8 @@ use super::{
     ViewMode, Wrap, outline, para,
 };
 #[cfg(test)]
-use crate::WRAP_RELAYS;
+use crate::{WIDTH_RELAYS, WRAP_RELAYS};
+use wordcraft_doc::props::Align;
 
 /// A closing mark before a continuous section takes no room after content. An otherwise empty
 /// section starting a new page retains its paragraph line.
@@ -187,6 +188,11 @@ pub(crate) fn again<T>(ctx: &mut Ctx, eq_start: u32, f: impl FnOnce(&mut Ctx) ->
 /// columns and pages it runs onto (#1374).
 const MAX_WRAP_RELAYS: usize = 64;
 
+/// How many times one body paragraph's lines are broken again for the width of a later column
+/// it overflows into (#2382). Bounded, so a section of thousands of tiny unequal columns lays a
+/// paragraph out at most this many more times.
+const MAX_WIDTH_RELAYS: usize = 64;
+
 /// The most paragraphs of a keep-with-next chain measured ahead of its first one (a chain that
 /// fits on a page has far fewer; the bound keeps the cost of measuring it linear).
 const MAX_CHAIN_AHEAD: usize = 256;
@@ -262,6 +268,12 @@ struct Flow<'a> {
     /// of pages keeps the last number it got), and for the wrap areas of a later column (#1374).
     page_relays: usize,
     wrap_relays: usize,
+    /// How many times its lines were broken again for the width of a later column (#2382).
+    width_relays: usize,
+    /// Whether the paragraph still starts at its own first line: a relay that resumes it in
+    /// another column clears this, so a resumed piece is never the paragraph's first, even when
+    /// it holds line 0, and places no floating objects again (#2382).
+    first_piece: bool,
     /// The first line not placed yet.
     l0: usize,
     /// Its floats anchored on a later page or column than its first piece (#4250).
@@ -314,6 +326,8 @@ impl<'a> Flow<'a> {
             page_map: Vec::new(),
             page_relays: 0,
             wrap_relays: 0,
+            width_relays: 0,
+            first_piece: true,
             l0: 0,
             late: LateFloats::new(&late, split_mark(&ctx.doc.settings)),
             rechecked: false,
@@ -346,8 +360,8 @@ impl<'a> Flow<'a> {
 
     /// Lay the paragraph out again around the wrap areas `rel`, with its fields on their pages.
     fn relay(&mut self, ctx: &mut Ctx, rel: &[para::Exclusion]) -> Arc<ParaLayout> {
-        let (p, width, eq_start, label) = (self.p, self.laid_width, self.eq_start, &self.label);
-        with_page_map(ctx, &mut self.page_map, |ctx| again(ctx, eq_start, |ctx| ctx.para_labelled(p, width, None, rel, label.clone())))
+        let width = self.laid_width;
+        self.relay_at(ctx, width, rel)
     }
 
     /// The space before the paragraph, after the one between it and the previous paragraph is
@@ -546,7 +560,7 @@ impl<'a> Flow<'a> {
             return;
         }
         let Some((resume, t)) = self.pl.lines.get(self.l0).map(|l| (l.start, l.top)) else { return };
-        let here = continued_exclusions(&self.rel, &body_wraps(ctx, pb), pb.col_x(), pb.y, t, self.laid_width);
+        let here = continued_exclusions(&self.rel, &body_wraps(ctx, pb), pb.col_x(), pb.y, t, self.laid_width, true);
         if here == self.rel {
             return;
         }
@@ -565,11 +579,63 @@ impl<'a> Flow<'a> {
         let drop = top - t;
         if drop.abs() < 0.01 {
             (self.pl, self.rel, self.l0) = (relaid, here, k);
+            self.first_piece = false;
         } else if drop > 0.0 && k == self.l0 && same_lines(&self.pl, &relaid, k) {
             (self.pl, self.rel, self.l0) = (relaid, here, k);
+            self.first_piece = false;
             // The lines from the resume point are placed from where the new break puts them.
             pb.y += drop;
         }
+    }
+
+    /// The lines going into a column of another width are broken again for that column (#2382):
+    /// a paragraph overflowing a narrow column into a wide one (or the other way) keeps the width
+    /// of the column it started in otherwise, and its lines run a word or two wide of the column
+    /// they are in. Like the lines after a column break (#934), which are broken again for the
+    /// column they land in. Equal columns lay nothing out again.
+    fn relay_width(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder) {
+        if self.l0 == 0 || pb.web || self.width_relays >= MAX_WIDTH_RELAYS || (pb.col_w() - self.laid_width).abs() <= 0.5 {
+            return;
+        }
+        let Some((resume, t)) = self.pl.lines.get(self.l0).map(|l| (l.start, l.top)) else { return };
+        self.width_relays += 1;
+        ctx.fields.page = self.laid_page;
+        #[cfg(test)]
+        WIDTH_RELAYS.with(|c| c.set(c.get() + 1));
+        let width_now = pb.col_w();
+        // The areas of the column the text is laid out again for are read as paragraph heights
+        // from the top of the line the relay resumes at. The new width usually moves that line
+        // (fewer lines come before it), so, when there are areas to place and the relaid line's
+        // top says they sit elsewhere, they are read from the top it got and the lines laid out
+        // again for them; a top that still moves keeps the lines as they are.
+        let wraps = body_wraps(ctx, pb);
+        let mut offset = t;
+        let mut here = continued_exclusions(&self.rel, &wraps, pb.col_x(), pb.y, offset, width_now, false);
+        let mut relayed = resume_relaid(&self.relay_at(ctx, width_now, &here), resume);
+        let moved = relayed.as_ref().and_then(|(k, r)| r.lines.get(*k)).map(|l| l.top);
+        if let Some(t1) = moved
+            && (t1 - offset).abs() > 0.01
+            && !here.is_empty()
+        {
+            offset = t1;
+            here = continued_exclusions(&self.rel, &wraps, pb.col_x(), pb.y, offset, width_now, false);
+            relayed = match resume_relaid(&self.relay_at(ctx, width_now, &here), resume) {
+                Some((k, r)) if r.lines.get(k).is_some_and(|l| (l.top - offset).abs() < 0.01) => Some((k, r)),
+                _ => None,
+            };
+        }
+        if let Some((k, relaid)) = relayed {
+            (self.pl, self.rel, self.l0) = (relaid, here, k);
+            self.laid_width = width_now;
+            self.first_piece = false;
+        }
+    }
+
+    /// Lay the paragraph out again for `width` around the wrap areas `rel`, with its fields on
+    /// their pages.
+    fn relay_at(&mut self, ctx: &mut Ctx, width: f32, rel: &[para::Exclusion]) -> Arc<ParaLayout> {
+        let (p, eq_start, label) = (self.p, self.eq_start, &self.label);
+        with_page_map(ctx, &mut self.page_map, |ctx| again(ctx, eq_start, |ctx| ctx.para_labelled(p, width, None, rel, label.clone())))
     }
 
     /// Page fields in the lines going onto a new page show that page's number: lay the
@@ -590,7 +656,10 @@ impl<'a> Flow<'a> {
         let rel = self.rel.clone();
         let relaid = self.relay(ctx, &rel);
         match relaid.lines.iter().position(|l| l.start == resume) {
-            Some(k) => (self.pl, self.l0) = (relaid, k),
+            Some(k) => {
+                (self.pl, self.l0) = (relaid, k);
+                self.first_piece = false;
+            }
             None => {
                 self.page_map.pop();
             }
@@ -865,7 +934,11 @@ impl<'a> Flow<'a> {
         {
             edges.up = (y - end).max(0.0);
         }
-        let end = push_para(&mut items, (StoryRef::Body, &[self.block as u32]), &self.pl, (l0, l1), (x, y), self.width, edges);
+        // The width of the column this piece is placed in: after a relay to another column it is
+        // the destination's, not the width the paragraph started in (#2382), so its shading and
+        // borders cover the column the lines are in.
+        let col_w = pb.col_w();
+        let end = push_para(&mut items, (StoryRef::Body, &[self.block as u32]), &self.pl, (l0, l1), (x, y), col_w, edges);
         pb.para_end = Some((pb.pages.len(), pb.col, end));
         // Late floats whose anchor line came here after all are placed with these lines.
         self.late.piece = (pb.pages.len(), pb.col);
@@ -877,7 +950,7 @@ impl<'a> Flow<'a> {
         // Pictures, shapes and text boxes in these lines (web view: floats placed by this piece).
         let at = ObjFrame {
             page: Some(PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }),
-            col: (x, self.width),
+            col: (x, col_w),
             para_y: if pb.web { y } else { self.anchor_y },
             table_chr: None,
             pinned: None,
@@ -894,6 +967,7 @@ impl<'a> Flow<'a> {
                 origin: (x, y),
                 at: &at,
                 floats: &self.float_rects,
+                first_piece: self.first_piece,
                 depth: 0,
             },
         );
@@ -1251,6 +1325,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     }
     while f.l0 < f.n() {
         f.place_due_late(ctx, pb);
+        f.relay_width(ctx, pb);
         f.relay_wrap(ctx, pb);
         f.relay_pages(ctx, pb);
         // What is laid out for these lines from here (their footnotes) is on this page.
@@ -1279,6 +1354,81 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         f.after_lines(ctx, pb, forced, mark_with_break);
     }
     f.finish(pb, rooms);
+}
+
+/// The line a paragraph laid out again for another column width continues the text from `resume`
+/// on at, and the layout to place it from: the line starting exactly there, or, when the new
+/// width cuts that text mid-line, the line holding it as its tail (a natural column overflow cuts
+/// a line at the new width's break, unlike a column break, which is a break of its own). The tail
+/// is placed per the paragraph's alignment. `None` when the tail cut is not supported (a
+/// bidirectional line), leaving the lines as they are (#2382).
+fn resume_relaid(relaid: &Arc<ParaLayout>, resume: usize) -> Option<(usize, Arc<ParaLayout>)> {
+    if let Some(k) = relaid.lines.iter().position(|l| l.start == resume) {
+        return Some((k, relaid.clone()));
+    }
+    let k = relaid.lines.iter().position(|l| l.start < resume && resume < l.stop)?;
+    let line = relaid.lines.get(k)?;
+    // Right-to-left lines carry per-cluster visual boxes this tail cut does not reorder.
+    if !line.vis.is_empty() || line.rtl {
+        return None;
+    }
+    let jc = (line.c0..line.c1).find(|&c| relaid.clusters.get(c).is_some_and(|cl| cl.start == resume))?;
+    let base = *line.xs.get(jc - line.c0)?;
+    // The tail continues on a fresh line of its own, at the paragraph's continuation indent, and
+    // keeps the paragraph's alignment: an end-aligned tail sits at the line's right edge and a
+    // centred one is centred by its own width, as Word lays the rest out in the new column.
+    let indent = relaid.rp.indent_left;
+    let mut content_end = line.xs.last().copied().unwrap_or(base);
+    for c in (jc..line.c1).rev() {
+        match relaid.clusters.get(c).map(|cl| cl.kind) {
+            Some(para::ClKind::Space | para::ClKind::Marker | para::ClKind::LineBreak | para::ClKind::PageBreak | para::ClKind::ColumnBreak) => {
+                content_end = line.xs.get(c - line.c0).copied().unwrap_or(content_end);
+            }
+            _ => {
+                content_end -= relaid.auto_space_after(c);
+                break;
+            }
+        }
+    }
+    let start = match relaid.rp.align {
+        Align::Right => base + (line.right - content_end),
+        Align::Center => indent + ((line.right - indent) - (content_end - base)) / 2.0,
+        _ => indent,
+    };
+    let shift = start - base;
+    // A justified line was stretched to the width of the column it was broken for; its tail is
+    // only the text from `resume` on, so it keeps natural word spacing, like a last line, rather
+    // than the stretched gaps of a line that then stops short of the right edge.
+    let xs: Vec<f32> = match relaid.rp.align {
+        Align::Justify | Align::Distribute => {
+            let mut out = Vec::with_capacity(line.c1 - jc + 1);
+            let mut x = indent;
+            for c in jc..line.c1 {
+                out.push(x);
+                x += relaid.clusters.get(c).map_or(0.0, |cl| cl.adv);
+            }
+            out.push(x);
+            out
+        }
+        _ => line.xs.get(jc - line.c0..)?.iter().map(|x| x + shift).collect(),
+    };
+    let leaders = line.leaders.iter().filter(|(c, _)| *c >= jc).cloned().collect();
+    let tail = para::Line { start: resume, c0: jc, xs, leaders, left: indent, right: line.right, ..line.clone() };
+    // Keep the head (the text before `resume`) as line `k` and put the tail after it: the piece
+    // placed from the tail then starts at a later line, as a continuation of the paragraph, so
+    // `push_para` draws no top border on it and display no list label (both belong to the
+    // paragraph's first piece).
+    let mut pl = (**relaid).clone();
+    if let Some(head) = pl.lines.get_mut(k) {
+        head.stop = resume;
+        head.c1 = jc;
+        head.xs.truncate(jc - line.c0 + 1);
+        head.leaders.retain(|(c, _)| *c < jc);
+        head.hyphen = None;
+        head.end = LineEnd::Wrap;
+    }
+    pl.lines.insert(k + 1, tail);
+    Some((k + 1, Arc::new(pl)))
 }
 
 /// Whether the first `k` lines of `a` and `b` start at the same text and the same height.
@@ -1374,6 +1524,7 @@ pub(crate) fn place_outline_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragr
             origin: (x, y),
             at: &at,
             floats: &HashMap::new(),
+            first_piece: true,
             depth: 0,
         },
     );
