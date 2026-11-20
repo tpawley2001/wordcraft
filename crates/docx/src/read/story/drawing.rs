@@ -1,7 +1,8 @@
 use super::{
     AltText, Anchor, Arc, Blocks, CHARTEX_REL, CHARTEX_URI, ConnEnd, ContentTypes, El, Embedded, Float, FloatAlign, Glow, Graphic, GraphicItem,
     GraphicKind, INK_REL, INK_URI, InlineObject, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra, ShapeKind,
-    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, int, measure, on_off_attr, own_fill, preset_kind, rt, shape_paint, u32_of,
+    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
+    shape_paint, u32_of,
 };
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
@@ -58,7 +59,7 @@ impl Reader<'_> {
             }
             // The renderer's existing missing-picture box marks ink without a usable preview.
             // InkML stays opaque: no approximation of its strokes or conversion to freeforms.
-            let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: String::new() }];
+            let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: String::new(), crop: [0.0; 4] }];
             let graphic = Arc::new(Graphic { kind: GraphicKind::Ink, items, w, h, source: Some(source), ..Default::default() });
             return Some(InlineObject::Graphic { w, h, alt, float, graphic });
         }
@@ -67,17 +68,26 @@ impl Reader<'_> {
         } else if uri.ends_with("/diagram") {
             Some(GraphicKind::Diagram)
         } else {
-            None
+            kept_kind(gd)
         };
         if let Some(kind) = graphic_kind {
             // Kept so saving writes the chart or diagram back: the frame around it is written
             // from the object's (possibly moved or resized) size and position.
             let extra: Vec<String> = match kind {
-                GraphicKind::Chart | GraphicKind::Ink => Vec::new(),
+                GraphicKind::Chart | GraphicKind::Ink | GraphicKind::Model3d => Vec::new(),
                 GraphicKind::Diagram => self.diagram_drawing_rel(gd, rels).into_iter().collect(),
             };
             let source = c.child("a:graphic").and_then(|g| self.keep_embedded(g, rels, &extra));
-            let graphic = self.graphic(kind, gd, rels, w, h, source);
+            let kept = kept_kind(gd).is_some();
+            // A kept model or chart whose parts are gone can't be saved back: nothing to show.
+            if kept && source.is_none() {
+                return None;
+            }
+            let mut graphic = self.graphic(kind, gd, rels, w, h, source);
+            // A kept model or chart can't be drawn from its own part: the missing-picture box.
+            if kept {
+                Arc::make_mut(&mut graphic).items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: String::new(), crop: [0.0; 4] }];
+            }
             float.effect = float.effect.map(|e| e.max(0.0));
             return Some(InlineObject::Graphic { w, h, alt, float, graphic });
         }
@@ -169,13 +179,13 @@ impl Reader<'_> {
         Some((url, click.attr("tooltip").filter(|t| !t.is_empty()).map(Box::from)))
     }
 
-    /// Native ink or an Office 2016 chart kept with its fallback (`mc:AlternateContent`), and the
+    /// Native ink, an Office 2016 chart or a 3D model kept with its fallback (`mc:AlternateContent`), and the
     /// [`Self::drawing_link`] of the choice it was read from, else of its fallback: another
     /// choice's link is not this object's.
     pub(super) fn read_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
         let (object, choice) = match self.read_ink_alternate(sc, ac, rels) {
             Some(o) => (o, children_of_choice(ac).filter(|e| e.name == "mc:Choice")),
-            None => (self.read_chartex_alternate(sc, ac, rels)?, chartex_choice(ac)),
+            None => (self.read_kept_alternate(sc, ac, rels)?, kept_choice(ac)),
         };
         let link =
             [choice, ac.child("mc:Fallback")].into_iter().flatten().filter_map(|e| e.child("w:drawing")).find_map(|d| Self::drawing_link(d, rels));
@@ -196,7 +206,7 @@ impl Reader<'_> {
         if let InlineObject::Graphic { w, h, graphic, .. } = &mut object {
             let graphic = Arc::make_mut(graphic);
             if let Some(InlineObject::Image { media, .. }) = preview {
-                graphic.items = vec![GraphicItem::Image { rect: [0.0, 0.0, *w, *h], media }];
+                graphic.items = vec![GraphicItem::Image { rect: [0.0, 0.0, *w, *h], media, crop: [0.0; 4] }];
             }
             if let Some(fallback) = fallback {
                 let kept =
@@ -210,24 +220,37 @@ impl Reader<'_> {
         Some(object)
     }
 
-    /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) drawn from its
-    /// fallback picture, keeping both branches so saving writes the chart back rather than only
-    /// the picture. `None` (read the fallback alone) when it can't be kept whole.
-    fn read_chartex_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
-        let choice = chartex_choice(ac)?;
+    /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) or a 3D model
+    /// (`am3d:model3d`) drawn from its fallback picture (a chart from its data when its layout is
+    /// drawn), keeping both branches so saving writes the chart or model back rather than only
+    /// the picture. With no fallback to draw from it shows the missing-picture box. `None` (read
+    /// the fallback alone) when it can't be kept whole.
+    fn read_kept_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
         // A requirement in a namespace we can't name couldn't be written back.
-        let requires = choice.attr("Requires").unwrap_or("");
-        if requires.split_whitespace().next().is_none() || requires.split_whitespace().any(|p| p == "?") {
-            return None;
-        }
-        let fallback = ac.child("mc:Fallback")?;
-        let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())] };
+        let keepable = |c: &El| {
+            let requires = c.attr("Requires").unwrap_or("");
+            requires.split_whitespace().next().is_some() && requires.split_whitespace().all(|p| p != "?")
+        };
+        let choice = kept_choice(ac)?;
+        let kind = kept_choice_kind(choice).filter(|_| keepable(choice))?;
+        // An empty fallback offers no picture, the same as none (it's optional, ECMA-376 Part 3).
+        let fallback = ac.child("mc:Fallback").filter(|f| !f.kids.is_empty());
+        let kids = [Some(choice), fallback].into_iter().flatten().map(|e| Node::El(e.clone())).collect();
+        let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids };
         let source = self.keep_embedded(&kept, rels, &[])?;
-        let Some(InlineObject::Image { media, w, h, alt, float, .. }) = self.read_drawing(sc, fallback.child("w:drawing")?, rels) else {
+        let Some(fallback) = fallback else {
+            let mut object = self.read_drawing(sc, choice.child("w:drawing")?, rels)?;
+            if let InlineObject::Graphic { graphic, .. } = &mut object {
+                Arc::make_mut(graphic).source = Some(source);
+            }
+            return Some(object);
+        };
+        let Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) = self.read_drawing(sc, fallback.child("w:drawing")?, rels) else {
             return None;
         };
-        let items = self.chartex_drawn(choice, rels, w, h).unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media }]);
-        let graphic = Arc::new(Graphic { kind: GraphicKind::Chart, items, w, h, source: Some(source), ..Default::default() });
+        let drawn = if kind == GraphicKind::Chart { self.chartex_drawn(choice, rels, w, h) } else { None };
+        let items = drawn.unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media, crop }]);
+        let graphic = Arc::new(Graphic { kind, items, w, h, source: Some(source), ..Default::default() });
         Some(InlineObject::Graphic { w, h, alt, float, graphic })
     }
 
@@ -287,7 +310,7 @@ impl Reader<'_> {
         let part = match kind {
             GraphicKind::Chart => gd.child("c:chart").and_then(|c| c.attr("r:id")).and_then(|id| crate::read::part_of(rels, id, rt::CHART)),
             GraphicKind::Diagram => self.diagram_part(gd, rels),
-            GraphicKind::Ink => None,
+            GraphicKind::Ink | GraphicKind::Model3d => None,
         };
         let Some(path) = part else { return Arc::new(Graphic { kind, items: Vec::new(), w, h, source, chart: None, smart_art: None }) };
         let key = (kind, path, w.to_bits(), h.to_bits());
@@ -329,7 +352,7 @@ impl Reader<'_> {
                 None => Vec::new(),
             },
             GraphicKind::Diagram => self.diagram_drawing(path, w, h),
-            GraphicKind::Ink => Vec::new(),
+            GraphicKind::Ink | GraphicKind::Model3d => Vec::new(),
         }
     }
 
@@ -484,7 +507,7 @@ impl Reader<'_> {
                 let mut float = float;
                 float.set_spin(xfrm_spin(e.child("w14:xfrm")));
                 // As drawing-level ink: its fallback picture, else the missing-picture box.
-                let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: preview.unwrap_or_default() }];
+                let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: preview.unwrap_or_default(), crop: [0.0; 4] }];
                 let graphic = Arc::new(Graphic { kind: GraphicKind::Ink, items, w, h, source: Some(source), ..Default::default() });
                 Some(InlineObject::Graphic { w, h, alt: alt.clone(), float, graphic })
             } else if e.name == "pic:pic" {
@@ -659,9 +682,28 @@ impl Reader<'_> {
     }
 }
 
-/// The `mc:Choice` holding an Office 2016 chart (`cx:chart`) in an `mc:AlternateContent`.
-fn chartex_choice(ac: &El) -> Option<&El> {
-    ac.children("mc:Choice").find(|c| c.child("w:drawing").and_then(|d| d.find("a:graphicData")).and_then(|g| g.attr("uri")) == Some(CHARTEX_URI))
+/// The first `mc:Choice` of an `mc:AlternateContent` a reader would take, when it is one or comes
+/// before it: one the reader understands (`children_of_choice` reads it unless it's kept) or one
+/// holding an Office 2016 chart or a 3D model.
+fn kept_choice(ac: &El) -> Option<&El> {
+    let keepable = |c: &El| c.attr("Requires").unwrap_or("").split_whitespace().all(|p| p != "?");
+    ac.children("mc:Choice").find(|c| choice_understood(c) || (keepable(c) && kept_choice_kind(c).is_some()))
+}
+
+/// What a `mc:Choice` kept opaque holds: an Office 2016 chart or a 3D model.
+fn kept_choice_kind(c: &El) -> Option<GraphicKind> {
+    kept_kind(c.child("w:drawing").and_then(|d| d.find("a:graphicData"))?)
+}
+
+/// What an `a:graphicData` kept opaque holds: an Office 2016 chart or a 3D model.
+fn kept_kind(gd: &El) -> Option<GraphicKind> {
+    if gd.attr("uri") == Some(CHARTEX_URI) {
+        Some(GraphicKind::Chart)
+    } else if gd.child("am3d:model3d").is_some() {
+        Some(GraphicKind::Model3d)
+    } else {
+        None
+    }
 }
 
 /// The alternative text of a `wp:docPr`, `pic:cNvPr` or `wps:cNvPr` (ECMA-376
