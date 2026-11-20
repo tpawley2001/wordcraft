@@ -277,6 +277,7 @@ fn new_page_builder<'p>(
         prev: None,
         after_break_mark: false,
         break_spot: None,
+        break_pending: false,
         next_starts_page: false,
         next_breaks_page: false,
         restart_at: None,
@@ -589,11 +590,14 @@ fn place_section_blocks<'p>(
 /// Endnotes at the end of the section: those referenced so far.
 /// A section with Suppress endnotes (`no_endnote`) that isn't the last places none: they stay
 /// queued for the next section that includes them (the last section prints whatever is left).
+/// A page break left for the next section (#2109) is taken before them, so they start the new
+/// page and the next section continues below them; no Word sample yet shows a section's
+/// endnotes after such a break.
 fn section_endnotes(
     ctx: &mut Ctx,
     pb: &mut PageBuilder,
     endnotes: &mut VecDeque<(u32, usize)>,
-    (sect, si, block): (&SectionProps, usize, usize),
+    (sect, si, block, body_top): (&SectionProps, usize, usize, f32),
     suppressed: bool,
 ) {
     if ctx.doc.note_options(sect, true).pos != wordcraft_doc::section::NotePos::SectEnd || pb.pages.is_empty() || suppressed {
@@ -603,6 +607,9 @@ fn section_endnotes(
     while let Some((id, _)) = endnotes.front().filter(|(_, s)| *s <= si).copied() {
         endnotes.pop_front();
         here.push(id);
+    }
+    if pb.break_pending && !here.is_empty() {
+        pb.new_page(block.saturating_sub(1), body_top);
     }
     place_endnotes(ctx, pb, here, block.saturating_sub(1));
 }
@@ -785,11 +792,12 @@ pub(crate) fn layout_pass(
         };
         let start = if si == 0 { SectionStart::NextPage } else { effective_start(sections, si, !mode.reflow).unwrap_or(sect.start) };
         let start = if !mode.reflow && starts_after_notes(doc, &pb, start) { SectionStart::NextPage } else { start };
-        let next_col = !mode.web && turn == prev_turn && starts_next_column(&pb, sect, start);
-        if !mode.web && !pb.pages.is_empty() && !next_col && (start != SectionStart::Continuous || turn != prev_turn) {
-            // The page the section before ends on is finished with its own margins and footnote
-            // separators, before this section's replace them: the footnotes pending on it
-            // belong to the section whose page it is (#5289).
+        let next_col = !mode.web && !pb.break_pending && turn == prev_turn && starts_next_column(&pb, sect, start);
+        if !mode.web && !pb.pages.is_empty() && !next_col && (start != SectionStart::Continuous || turn != prev_turn || pb.break_pending) {
+            // The page the section before ends on (or the page its break ended) is finished with
+            // that section's margins and footnote separators, before this section's replace
+            // them: the footnotes pending on it belong to the section whose page it is (#5289,
+            // #2109). Finishing it again in `new_page` finds nothing left to do.
             pb.finish_page();
         } else if !mode.web && !pb.pages.is_empty() {
             // Notes under the columns of the section before go at the foot of the column it
@@ -813,7 +821,7 @@ pub(crate) fn layout_pass(
             }
         } else if next_col {
             next_column(&mut pb, sect, block);
-        } else if pb.pages.is_empty() || start != SectionStart::Continuous || turn != prev_turn {
+        } else if pb.pages.is_empty() || start != SectionStart::Continuous || turn != prev_turn || pb.break_pending {
             start_section_page(&mut ctx, &mut pb, &hf, &sec, (mode, block));
         } else {
             continue_page(&mut pb, sect, block);
@@ -825,7 +833,7 @@ pub(crate) fn layout_pass(
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));
         (block, boxes_discarded) = (next, boxes_discarded + discarded);
         let suppressed = si + 1 < sections.len() && sections.get(si).is_some_and(|(_, s)| s.no_endnote == Some(true));
-        section_endnotes(&mut ctx, &mut pb, &mut endnotes, (sect, si, block), suppressed);
+        section_endnotes(&mut ctx, &mut pb, &mut endnotes, (sect, si, block, sec.tops.body), suppressed);
     }
     // A page break that ends the document starts no page: Word ends on the page holding it.
     // Not when the paragraph mark after a break moves to the new page (`w:splitPgBreakAndParaMark`
