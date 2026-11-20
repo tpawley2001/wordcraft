@@ -985,6 +985,12 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                 (Some(r), None) => Some(m.insert_color.unwrap_or_else(|| by_author(r))),
                 _ => None,
             });
+            // Otherwise the mark takes its own resolved font colour (its run properties, else the
+            // paragraph/character styles, else the defaults); automatic keeps the UI's mark colour.
+            let color = color.or_else(|| match &pl.styles.get(pl.mark_style as usize)?.rc.color {
+                TextColor::Rgb(c) => Some(*c),
+                TextColor::Auto => None,
+            });
             // The last paragraph of a section ends in a section break instead of a plain ¶.
             if let Some(start) = section_break_after(doc, story, path) {
                 let (x0, x1) = if line.rtl { (x + line.left, ex - 2.0) } else { (ex + 2.0, x + line.right) };

@@ -78,11 +78,11 @@ fn bin_data_is_skipped_by_its_count_as_the_parser_reads_it() {
     let (_, text) = body(b"{\\rtf1\\ansi Before {\\*\\blob\\bin3 }}}}After\\par}JUNK");
     assert!(text.contains("Before") && text.contains("After"), "{text:?}");
     assert!(!text.contains("JUNK"), "{text:?}");
-    // The parser reads at most 10 digits: `\bin0000000000` skips nothing, `1 ` is text and the
-    // next `}` closes the document.
+    // A parameter of 11 or more digits is read whole (as Word does): `\bin00000000001 ` skips
+    // the one byte `}`, so `TAIL` is text and no digit leaks into it.
     let (_, text) = body(b"{\\rtf1\\ansi A\\bin00000000001 }TAIL}");
-    assert!(text.contains('A'), "{text:?}");
-    assert!(!text.contains("TAIL"), "{text:?}");
+    assert!(text.contains('A') && text.contains("TAIL"), "{text:?}");
+    assert!(!text.contains('1'), "{text:?}");
     // `\binary` is another word, not `\bin`: it skips no bytes.
     let (_, text) = body(b"{\\rtf1\\ansi X\\binary{\\*\\y}} Z}");
     assert!(text.contains('X'), "{text:?}");

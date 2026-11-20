@@ -13,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use wordcraft_doc::StyleSheet;
+
 use crate::{CommandSpec, Registry};
 
 /// At most this many saved entries are read (a hand-edited settings file can't balloon memory).
@@ -93,6 +95,12 @@ fn canonical_name(name: &str) -> Option<String> {
 /// A command's built-in keys, normalized.
 fn builtin_keys(spec: &CommandSpec) -> impl Iterator<Item = String> + '_ {
     spec.shortcut.split(" / ").filter_map(normalize)
+}
+
+/// Whether two style references (each a name or an id) name the same style: equal, or the same
+/// style in `sheet`.
+pub fn same_style(sheet: &StyleSheet, a: &str, b: &str) -> bool {
+    a == b || matches!((sheet.find(a), sheet.find(b)), (Some(x), Some(y)) if x.id == y.id)
 }
 
 /// The command a key runs without customization (the first command listing it).
@@ -232,15 +240,26 @@ impl KeyMap {
         Ok(previous)
     }
 
-    /// Take `key` away from `style`. Returns whether it had the key.
+    /// Take `key` away from `style`. Returns whether it had the key. A built-in key goes back to
+    /// its built-in command, as Word's Remove returns a key to its default setting.
     pub fn remove_style(&mut self, reg: &Registry, style: &str, key: &str) -> Result<bool, String> {
+        self.remove_style_where(reg, key, |owner| owner == style)
+    }
+
+    /// [`KeyMap::remove_style`], matching the style by name or id in `sheet` (a key bound to
+    /// `Heading2` is removed for "Heading 2").
+    pub fn remove_style_in(&mut self, reg: &Registry, sheet: &StyleSheet, style: &str, key: &str) -> Result<bool, String> {
+        self.remove_style_where(reg, key, |owner| same_style(sheet, owner, style))
+    }
+
+    fn remove_style_where(&mut self, reg: &Registry, key: &str, owns: impl Fn(&str) -> bool) -> Result<bool, String> {
         let key = normalize(key).ok_or_else(|| format!("`{key}` isn't a key"))?;
-        if self.styles.get(&key).is_none_or(|owner| owner != style) {
+        if self.styles.get(&key).is_none_or(|owner| !owns(owner)) {
             return Ok(false);
         }
         self.styles.remove(&key);
         if builtin(reg, &key).is_some() {
-            self.removed.insert(key);
+            self.removed.remove(&key);
         }
         Ok(true)
     }
@@ -248,6 +267,18 @@ impl KeyMap {
     /// The keys bound to `style`.
     pub fn keys_for_style(&self, style: &str) -> Vec<String> {
         self.styles.iter().filter(|(_, owner)| owner.as_str() == style).map(|(key, _)| key.clone()).collect()
+    }
+
+    /// The keys bound to `style`, matched by name or id in `sheet`.
+    pub fn keys_for_style_in(&self, sheet: &StyleSheet, style: &str) -> Vec<String> {
+        self.styles.iter().filter(|(_, owner)| same_style(sheet, owner, style)).map(|(key, _)| key.clone()).collect()
+    }
+
+    /// Whether pressing `key` does anything: runs a command or applies a style. Callers deciding
+    /// whether a key is free for a built-in fallback (F6 pane cycling, say) ask this, not
+    /// [`KeyMap::resolve`], which only reports commands.
+    pub fn is_bound(&self, reg: &Registry, key: &str) -> bool {
+        self.resolve_target(reg, key).is_some()
     }
 
     /// Back to the built-in keys only.

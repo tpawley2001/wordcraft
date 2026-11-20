@@ -1,9 +1,9 @@
 use super::{Dialog, Ui, Value, WordApp, json, vec2};
 
-/// The Font dialog preview's size: the Size box's points between 6 and 72, else 12. `"NaN"` and
+/// The Font dialog preview's size: the Size box's points between 5 (八号, the smallest Chinese size) and 72, else 12. `"NaN"` and
 /// `"inf"` parse as floats too, and a NaN font size trips epaint's glyph assertion (#3663).
 pub(super) fn preview_size(size: &str) -> f32 {
-    size.trim().parse::<f32>().ok().filter(|pt| pt.is_finite()).unwrap_or(12.0).clamp(6.0, 72.0)
+    crate::font_sizes::parse(size, crate::i18n::current()).map_or(12.0, |pt| pt as f32).clamp(5.0, 72.0)
 }
 
 /// The page colour the sample sits on.
@@ -147,16 +147,18 @@ pub(super) fn font_props(d: &Dialog) -> serde_json::Map<String, Value> {
     props.insert("italic".into(), json!(*italic));
     props.insert("strike".into(), json!(*strike));
     props.insert("doubleStrike".into(), json!(*double_strike));
-    // A blank style box (the selection mixes styles) sends no style; the colour goes with a
-    // style that draws a line.
-    if let Some(u) = underline_style(underline) {
+    // A blank style box (the selection mixes styles) sends no style, so each run keeps its own;
+    // the colour goes with a style that draws a line, or with the blank box (the field is enabled
+    // then, as in Word).
+    let style = underline_style(underline);
+    if let Some(u) = style {
         props.insert("underline".into(), json!(u.ooxml()));
-        if u != wordcraft_doc::props::Underline::None {
-            if let Some(c) = wordcraft_doc::Rgb::parse(underline_color) {
-                props.insert("underlineColor".into(), json!(c.hex()));
-            } else if underline_color.eq_ignore_ascii_case("auto") {
-                props.insert("underlineColor".into(), json!("auto"));
-            }
+    }
+    if style != Some(wordcraft_doc::props::Underline::None) {
+        if let Some(c) = wordcraft_doc::Rgb::parse(underline_color) {
+            props.insert("underlineColor".into(), json!(c.hex()));
+        } else if underline_color.eq_ignore_ascii_case("auto") {
+            props.insert("underlineColor".into(), json!("auto"));
         }
     }
     let vert = if *sup {
@@ -213,7 +215,7 @@ pub(super) fn font_props(d: &Dialog) -> serde_json::Map<String, Value> {
     if !font_ea.trim().is_empty() {
         props.insert("fontEa".into(), json!(font_ea.trim()));
     }
-    if let Ok(s) = size.trim().parse::<f64>() {
+    if let Some(s) = crate::font_sizes::parse(size, crate::i18n::current()) {
         props.insert("size".into(), json!(s));
     }
     if let Some(c) = wordcraft_doc::Rgb::parse(color) {

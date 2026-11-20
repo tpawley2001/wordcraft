@@ -1,4 +1,4 @@
-use super::css::{apply_style, css_len_pt, strip_important};
+use super::css::{Parent, apply_style, css_len_pt, strip_important};
 use super::import::{PAGE_FONT, PAGE_HEADING_SIZES, collapse_ws};
 use super::{
     Align, Arc, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, LineSpacing, ListInfo, Meta, Para, Spacing, VAlign, data_uri, make_img, model,
@@ -1014,6 +1014,7 @@ impl<'r> Builder<'r> {
     /// `css`: the element's declarations in cascade order ([`Builder::css_of`]).
     fn element_style(&self, name: &str, attrs: &[(String, String)], kind: ElKind, css: &str) -> ElementStyle {
         let mut fmt = self.fmt();
+        let parent = Parent { background: fmt.background, size: fmt.size.unwrap_or(12.0) };
         let mut align = None;
         let mut preserve = self.preserve();
         let mut page_break = false;
@@ -1059,7 +1060,7 @@ impl<'r> Builder<'r> {
             fmt.color.get_or_insert(wordcraft_doc::Rgb(0, 0, 0));
             fmt.size = PAGE_HEADING_SIZES.get(usize::from(n.clamp(1, 6)) - 1).copied();
         }
-        apply_style(css, &mut fmt, &mut align, &mut preserve, &mut page_break, &mut page_break_after);
+        apply_style(css, &mut fmt, parent, &mut align, &mut preserve, &mut page_break, &mut page_break_after);
         if kind == ElKind::Pre {
             preserve = true;
         }

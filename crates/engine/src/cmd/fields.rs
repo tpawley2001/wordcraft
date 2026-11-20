@@ -207,7 +207,7 @@ fn set_locked(s: &mut Session, value: bool) -> CmdResult {
 
 /// The text a simple field shows now (page numbers from the current layout).
 fn shown_text(s: &mut Session, f: &FieldAt) -> String {
-    let Some(InlineObject::Field { instr, result, .. }) = s.doc.para_at(&f.at).and_then(|p| p.object_at(f.at.off)).cloned() else {
+    let Some(InlineObject::Field { instr, result, locked, .. }) = s.doc.para_at(&f.at).and_then(|p| p.object_at(f.at.off)).cloned() else {
         return String::new();
     };
     let l = s.layout();
@@ -231,14 +231,14 @@ fn shown_text(s: &mut Session, f: &FieldAt) -> String {
         filepath: fn_path.into(),
         ..Default::default()
     };
-    wordcraft_layout::fields::field_text(&instr, &result, &ctx).0
+    wordcraft_layout::fields::shown_field_text(&instr, &result, locked, &ctx, ctx.page).0
 }
 
 /// What simple fields show in one story, read the way layout draws them, for Find, Reading
 /// Highlight and the Navigation pane's results (#5552). Word searches what a field displays, so a
 /// field stands in the searched text for: its code in braces while it shows its code
 /// (View › Field Codes, or Shift+F9 on the field); a legacy drop-down's selected entry; otherwise
-/// the text [`wordcraft_layout::fields::field_text_on`] draws (ASK and SET show nothing, TITLE,
+/// the text [`wordcraft_layout::fields::shown_field_text`] draws (ASK and SET show nothing, TITLE,
 /// AUTHOR and FILENAME with no result show the document's). A field whose text depends on the page
 /// it lands on (PAGE, NUMPAGES, SECTION, SECTIONPAGES, and PAGEREF and STYLEREF where headers and
 /// footers work them out) is left out rather than matched on a number the page doesn't show, as
@@ -292,8 +292,8 @@ impl FieldShow {
     /// when it isn't a simple field or shows no text that can be searched.
     pub fn read<'a>(&self, o: &'a InlineObject) -> Option<FieldText<'a>> {
         use wordcraft_doc::legacy_form::LegacyForm;
-        use wordcraft_layout::fields::{field_name, field_text_on};
-        let InlineObject::Field { instr, result, code, .. } = o else { return None };
+        use wordcraft_layout::fields::{field_name, shown_field_text};
+        let InlineObject::Field { instr, result, code, locked, .. } = o else { return None };
         if self.codes != *code {
             return Some(FieldText::Code(instr));
         }
@@ -309,7 +309,7 @@ impl FieldShow {
         if wordcraft_doc::eq::parse_overstrike(instr).is_some() || (self.paged && matches!(field_name(instr).as_str(), "PAGEREF" | "STYLEREF")) {
             return None;
         }
-        let (text, on_page) = field_text_on(instr, result, &self.ctx, 1);
+        let (text, on_page) = shown_field_text(instr, result, *locked, &self.ctx, 1);
         (!on_page && !text.is_empty()).then_some(FieldText::Shown(text))
     }
 }

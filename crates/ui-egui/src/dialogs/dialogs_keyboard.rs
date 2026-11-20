@@ -244,7 +244,11 @@ pub fn customize_keyboard(app: &mut WordApp, ui: &mut Ui, f: &mut KeyboardForm) 
     });
 
     heading(ui, "Choose a shortcut");
-    let keys = if f.category == STYLES { app.session.keymap.keys_for_style(&f.command) } else { app.session.keymap.keys_for(&reg, &f.command) };
+    let keys = if f.category == STYLES {
+        app.session.keymap.keys_for_style_in(&app.session.doc.styles, &f.command)
+    } else {
+        app.session.keymap.keys_for(&reg, &f.command)
+    };
     if !keys.contains(&f.current) {
         f.current = keys.first().cloned().unwrap_or_default();
     }
@@ -394,6 +398,45 @@ mod tests {
         let mut reopened = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
         reopened.apply_prefs(serde_json::from_str(&saved).unwrap());
         assert_eq!(reopened.session.keymap.keys_for_style("Heading 2"), ["Mod+Alt+Shift+H"]);
+    }
+
+    /// #3910 review: Modify Style › Format › Shortcut key… opens Customize Keyboard on the style
+    /// (Styles category); a key assigned there is the style's, and Close returns to Modify Style.
+    #[test]
+    fn modify_style_shortcut_key_round_trip() {
+        use egui_kittest::kittest::Queryable;
+        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), Services::default());
+        app.dialog = Dialog::modify_style(&app, "Heading2");
+        assert!(app.dialog.is_some(), "Heading 2 exists");
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            app,
+        );
+        h.run_steps(4);
+        h.get_by_label("Format").click();
+        h.run_steps(2);
+        h.get_by_label("Shortcut key…").click();
+        h.run_steps(2);
+        match h.state_mut().dialog.as_mut() {
+            Some(Dialog::CustomizeKeyboard { form, resume }) => {
+                assert_eq!((form.category.as_str(), form.command.as_str()), (super::STYLES, "Heading 2"));
+                assert!(matches!(resume.as_deref(), Some(Dialog::ModifyStyle { id, .. }) if id == "Heading2"), "Modify Style waits");
+                form.pressed = "Mod+Alt+Shift+H".to_string();
+            }
+            other => panic!("expected Customize Keyboard, got {:?}", other.map(|d| d.name())),
+        }
+        h.run_steps(2);
+        h.get_by_label("Assign").click();
+        h.run_steps(2);
+        assert_eq!(h.state().session.keymap.keys_for_style("Heading 2"), ["Mod+Alt+Shift+H"]);
+        // The dialog's Close button (the title bar has its own).
+        h.get_all_by_label("Close").last().expect("a Close button").click();
+        h.run_steps(2);
+        assert!(matches!(&h.state().dialog, Some(Dialog::ModifyStyle { id, .. }) if id == "Heading2"), "Close returns to Modify Style");
     }
 
     /// #1905: a command with no shortcut shows (none) instead of a blank keys box.
