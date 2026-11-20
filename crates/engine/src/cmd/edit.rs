@@ -631,14 +631,6 @@ pub(crate) fn search(s: &Session, story: StoryRef) -> Result<Vec<(Pos, Pos)>, Cm
     Ok(search_full(s, story, false)?.into_iter().map(|f| (f.a, f.b)).collect())
 }
 
-/// What find-style commands address from the caret search with no `story` selector: the
-/// caret's story, and the main text too when the caret is elsewhere — from a footnote the
-/// body is searched as well, the way Word's Find reaches it (#3270). A `story` parameter
-/// searches only that story.
-pub(crate) fn search_reach(s: &Session, v: &Value) -> Result<Vec<(Pos, Pos)>, CmdError> {
-    search_stories(s, &reach_stories(s, v))
-}
-
 /// The stories a find-style command with its params searches (#3270): the caret's story; from
 /// a footnote or an endnote the main text too, the way Word's Find reaches it. A `story`
 /// parameter searches only that story, and a header, footer, comment or text box is searched
@@ -657,7 +649,7 @@ pub(crate) fn reach_stories(s: &Session, v: &Value) -> Vec<StoryRef> {
 }
 
 /// [`search`] over the given stories at once, in document order.
-fn search_stories(s: &Session, stories: &[StoryRef]) -> Result<Vec<(Pos, Pos)>, CmdError> {
+pub(crate) fn search_stories(s: &Session, stories: &[StoryRef]) -> Result<Vec<(Pos, Pos)>, CmdError> {
     let mut out = Vec::new();
     for story in stories {
         out.extend(search(s, *story)?);
@@ -1048,15 +1040,11 @@ fn find(s: &mut Session, v: &Value) -> CmdResult {
         s.push_ui_request(json!({"focus": "navSearch"}));
         return Ok(json!({"count": s.find.results.len()}));
     }
-<<<<<<< ours
-    s.find.scope = Some(reach_stories(s, v));
-    s.find.results = search_reach(s, v)?;
-=======
-    let story = s.sel.focus.story;
-    s.find.results = search(s, story)?;
-    s.find.results_revision = Some((s.rev(), story));
+    let stories = reach_stories(s, v);
+    s.find.scope = Some(stories.clone());
+    s.find.results = search_stories(s, &stories)?;
+    s.find.results_revision = Some((s.rev(), stories));
     s.find.results_selection = None;
->>>>>>> theirs
     // Select the first match after the caret.
     let caret = s.sel.focus.clone();
     let idx = s.find.results.iter().position(|(a, _)| *a >= caret).unwrap_or(0);
@@ -1099,7 +1087,7 @@ fn advanced_find(s: &mut Session, v: &Value) -> CmdResult {
     // its query changes, instead of a `edit.find` scope that may be stale by now.
     s.find.scope = Some(vec![story]);
     s.find.results = found;
-    s.find.results_revision = Some((s.rev(), story));
+    s.find.results_revision = Some((s.rev(), vec![story]));
     s.find.results_selection = within;
     Ok(json!({"count": n, "matches": matches, "highlight": s.find.highlight}))
 }
@@ -1117,7 +1105,6 @@ pub(super) fn goto_command(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 fn step(s: &mut Session, dir: i64) -> CmdResult {
-<<<<<<< ours
     // Find Next/Previous keep the scope of the last `edit.find`: an explicit `story` search
     // stays in that story, a reach search from a note also covers the body (#3270). With no
     // Find of its own, a Find Next searches the caret's story only, as before.
@@ -1127,12 +1114,8 @@ fn step(s: &mut Session, dir: i64) -> CmdResult {
 /// Find Next/Previous over the given stories, in document order.
 fn step_in(s: &mut Session, dir: i64, stories: &[StoryRef]) -> CmdResult {
     s.find.results = search_stories(s, stories)?;
-=======
-    let story = s.sel.focus.story;
-    s.find.results = search(s, story)?;
-    s.find.results_revision = Some((s.rev(), story));
+    s.find.results_revision = Some((s.rev(), stories.to_vec()));
     s.find.results_selection = None;
->>>>>>> theirs
     let n = s.find.results.len();
     if n == 0 {
         return Err(CmdError::Failed("no matches".into()));
@@ -1159,8 +1142,8 @@ fn need_query(s: &Session, v: &Value) -> Result<(), CmdError> {
     Ok(())
 }
 
-/// Replace the selected match and advance through the story without changing Navigation
-/// search scope. An unmatched selection only advances; the count covers the whole story.
+/// Replace the selected match and advance through the story without changing Navigation's
+/// results. An unmatched selection only advances; the count covers the whole story.
 fn replace(s: &mut Session, v: &Value) -> CmdResult {
     need_query(s, v)?;
     read_opts(s, v)?;
@@ -1176,10 +1159,13 @@ fn replace(s: &mut Session, v: &Value) -> CmdResult {
         replace_match(s, f.a, f.b, &f.rep.unwrap_or_default(), rf.as_ref(), false)?;
         replaced = 1;
     }
-<<<<<<< ours
     // Replace keeps the caret's story: its stepping (Word's Replace All covers every story,
     // a separate tracked matter) must not cross into the scope a Find last searched (#3300).
-    let selected = match step_in(s, 1, &[story]) {
+    // Navigation keeps its own results, scope or cleared state; their revision is already stale.
+    let navigation = (std::mem::take(&mut s.find.results), s.find.results_revision.take(), s.find.results_selection.take(), s.find.current);
+    let stepped = step_in(s, 1, &[story]);
+    (s.find.results, s.find.results_revision, s.find.results_selection, s.find.current) = navigation;
+    let selected = match stepped {
         Ok(_) => {
             let (start, end) = s.sel.ordered();
             json!({"start": pos_json(&start), "end": pos_json(&end)})
@@ -1239,14 +1225,6 @@ fn replace_stories(s: &Session) -> Vec<StoryRef> {
     use wordcraft_doc::PartKind;
     let parts = s.doc.parts.iter().filter(|(_, p)| !matches!(p.kind, PartKind::Comment)).map(|(id, _)| StoryRef::Part(*id));
     std::iter::once(StoryRef::Body).chain(parts).collect()
-=======
-    // Replacement moves through whole-story matches, but Navigation retains its
-    // own search scope or cleared state. Its saved revision is already stale.
-    let navigation = (std::mem::take(&mut s.find.results), s.find.results_revision.take(), s.find.results_selection.take(), s.find.current);
-    let _ = step(s, 1);
-    (s.find.results, s.find.results_revision, s.find.results_selection, s.find.current) = navigation;
-    Ok(json!({"remaining": search(s, story)?.len()}))
->>>>>>> theirs
 }
 
 /// Every match in every story replaced (wherever the caret is), last first so earlier positions

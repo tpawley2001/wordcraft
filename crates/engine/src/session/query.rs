@@ -104,18 +104,19 @@ impl Session {
     }
 
     /// Current Find result ranges, refreshed after edits without moving the selection or
-    /// changing the document. Keep the original story even when the caret has moved elsewhere.
+    /// changing the document. Keep the original stories even when the caret has moved elsewhere.
     pub fn find_results(&mut self) -> &[(Pos, Pos)] {
-        if let Some((rev, story)) = self.find.results_revision
-            && rev != self.rev
+        if let Some((rev, stories)) = &self.find.results_revision
+            && *rev != self.rev
         {
-            let mut found = crate::cmd::edit::search(self, story).unwrap_or_default();
+            let stories = stories.clone();
+            let mut found = crate::cmd::edit::search_stories(self, &stories).unwrap_or_default();
             if let Some((a, b)) = &self.find.results_selection {
                 found.retain(|(x, y)| x >= a && y <= b);
             }
             self.find.current = self.find.current.min(found.len().saturating_sub(1));
             self.find.results = found;
-            self.find.results_revision = Some((self.rev, story));
+            self.find.results_revision = Some((self.rev, stories));
         }
         &self.find.results
     }

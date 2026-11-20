@@ -118,9 +118,9 @@ pub struct FindState {
     /// Matches from the last search: (start, end).
     #[serde(skip)]
     pub results: Vec<(Pos, Pos)>,
-    /// Revision and story of `results`; absent when Navigation has cleared its results.
+    /// Revision and stories of `results`; absent when Navigation has cleared its results.
     #[serde(skip)]
-    pub results_revision: Option<(u64, StoryRef)>,
+    pub results_revision: Option<(u64, Vec<StoryRef>)>,
     /// Original absolute bounds of a selection-limited Advanced Find.
     #[serde(skip)]
     pub results_selection: Option<(Pos, Pos)>,
