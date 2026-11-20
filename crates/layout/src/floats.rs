@@ -783,8 +783,13 @@ pub(crate) fn line_drops(p: &Paragraph, pl: &ParaLayout, before: f32, room: f32)
 }
 
 pub(crate) fn body_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea> {
+<<<<<<< ours
     let mut areas = footer_table_wraps(ctx, pb);
     areas.extend(header_frame_wraps(ctx, pb));
+=======
+    let mut areas = super::headers::header_wraps(ctx, pb);
+    areas.extend(footer_table_wraps(ctx, pb));
+>>>>>>> theirs
     areas.extend_from_slice(&pb.excl);
     areas
 }
