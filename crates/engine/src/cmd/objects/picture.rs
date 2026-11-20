@@ -1,5 +1,5 @@
-use super::select::{obj_size, selected, with_obj};
-use super::{CmdError, CmdResult, InlineObject, Rgb, Session, Value, Wrap, p};
+use super::select::{obj_size, save_picture_target, selected, with_obj};
+use super::{CmdError, CmdResult, InlineObject, Rgb, Session, Value, Wrap, json, p};
 use wordcraft_doc::picfx::PicFx;
 
 /// `picture.crop`: the crop, and optionally the new display size, as one edit. With a size, a
@@ -347,6 +347,52 @@ fn artistic_effect(img: image::DynamicImage, effect: &str) -> image::DynamicImag
             )
         }
         _ => img,
+    }
+}
+
+/// Save as Picture…: write the selected picture's original encoded bytes where the user chose.
+/// Called without a path (the context menu, the command search), it asks the app for one, as
+/// `file.exportPdf` does. The picture is not re-encoded: a JPEG stays a JPEG at its original
+/// resolution, even after cropping or adjusting it (Word's "as shown" is a later step).
+pub(super) fn save_picture(s: &mut Session, v: &Value) -> CmdResult {
+    let Some(path) = p::str(v, "path") else {
+        s.ui_requests.push(json!({"open": "savePicture"}));
+        return Ok(json!({"saved": false}));
+    };
+    let Some((_, media)) = save_picture_target(s) else {
+        return Err(CmdError::Disabled("select one picture first".into()));
+    };
+    let bytes = s.doc.media.get(&media).ok_or_else(|| CmdError::Failed(format!("the picture's data is missing ({media})")))?;
+    let path = picture_path(path, &media);
+    crate::io::write_file(&path, bytes).map_err(CmdError::Failed)?;
+    Ok(json!({"path": path, "bytes": bytes.len()}))
+}
+
+/// The picture's original extension, from its media key (`image3.jpeg` → `jpeg`).
+fn media_ext(key: &str) -> &str {
+    key.rsplit_once('.').map(|(_, e)| e).filter(|e| !e.is_empty()).unwrap_or("png")
+}
+
+/// Whether two picture extensions name the same format (`jpg` and `jpeg`, `tif` and `tiff`).
+fn same_picture_ext(a: &str, b: &str) -> bool {
+    let canon = |e: &str| match e.to_ascii_lowercase().as_str() {
+        "jpg" => "jpeg".to_string(),
+        "tif" => "tiff".to_string(),
+        other => other.to_string(),
+    };
+    canon(a) == canon(b)
+}
+
+/// The chosen path with the picture's own extension, so the bytes and the file name agree. The
+/// save dialog suggests that extension already; this protects a hand-edited name (or a script)
+/// from writing JPEG bytes into a `.png`.
+fn picture_path(path: &str, media: &str) -> String {
+    let ext = media_ext(media).to_ascii_lowercase();
+    let p = std::path::Path::new(path);
+    match p.extension().map(|e| e.to_string_lossy()) {
+        Some(chosen) if same_picture_ext(&chosen, &ext) => path.to_string(),
+        Some(_) => p.with_extension(&ext).to_string_lossy().into_owned(),
+        None => format!("{path}.{ext}"),
     }
 }
 

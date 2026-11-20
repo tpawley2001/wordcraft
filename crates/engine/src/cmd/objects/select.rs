@@ -7,6 +7,25 @@ pub(super) fn has_picture(s: &Session) -> Option<&'static str> {
     }
 }
 
+/// The media key of the one picture Save as Picture acts on: the picture in the selection, or
+/// just before a collapsed caret. A selection holding more than one picture (or a shape beside
+/// it) is refused, so a drag across the page can't silently save the first of several.
+pub(super) fn save_picture_target(s: &Session) -> Option<(Pos, String)> {
+    match selected_all(s, 2).as_slice() {
+        [(pos, InlineObject::Image { media, .. })] => Some((pos.clone(), media.clone())),
+        _ => None,
+    }
+}
+
+pub(super) fn has_save_picture(s: &Session) -> Option<&'static str> {
+    if save_picture_target(s).is_some() { None } else { Some("select one picture first") }
+}
+
+/// The media key of the picture Save as Picture would write, for the suggested file name.
+pub fn save_picture_media(s: &Session) -> Option<String> {
+    save_picture_target(s).map(|(_, media)| media)
+}
+
 pub(super) fn has_object(s: &Session) -> Option<&'static str> {
     if selected(s).is_some() { None } else { Some("select a picture or shape first") }
 }

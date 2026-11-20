@@ -599,6 +599,33 @@ fn web_pdf_export_keeps_an_existing_suffix_in_any_case() {
     }
 }
 
+/// #3376: Save as Picture suggests the picture's own extension, writes its original bytes
+/// (not a re-encode), and cancelling writes nothing.
+#[test]
+fn save_picture_asks_where_and_writes_the_original_bytes() {
+    let dir = scratch("save-picture");
+    let (mut a, shown) = async_app();
+    let img = image::RgbaImage::from_pixel(3, 2, image::Rgba([200, 30, 30, 255]));
+    let mut png = Vec::new();
+    img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    a.run("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(&png)})).unwrap();
+    // Cancelling writes nothing and says so, as the other Save dialogs do.
+    let r = a.run("picture.saveAs", json!({})).unwrap();
+    assert_eq!(r, json!({"saved": false}));
+    assert_eq!(shown.borrow()[0].0, FileDialogRequest::Save { name: "Document1.png".into(), dir: None });
+    answer(&shown, None);
+    assert_eq!(a.poll_file_dialog().unwrap().unwrap(), json!({"cancelled": true}));
+    // Saving writes exactly the picture's original bytes.
+    let picked = dir.join("photo.png");
+    a.run("picture.saveAs", json!({})).unwrap();
+    assert_eq!(shown.borrow()[0].0, FileDialogRequest::Save { name: "Document1.png".into(), dir: None });
+    answer(&shown, Some(&picked.to_string_lossy()));
+    let r = a.poll_file_dialog().unwrap().unwrap();
+    assert_eq!(r["path"], json!(picked.to_string_lossy().to_string()));
+    assert_eq!(std::fs::read(&picked).unwrap(), png);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Open, Save As and Export PNG from the command search (no path) ask for a file the same way.
 #[test]
 fn file_commands_without_a_path_ask_for_one() {

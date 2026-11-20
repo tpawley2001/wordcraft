@@ -2678,6 +2678,7 @@ fn right_click_on_a_picture_offers_wrap_text() {
     h.step();
     let picked = wordcraft_engine::cmd::objects::object_selection(&h.state().session).map(|(p, _)| p);
     assert_eq!(picked, Some(pos.clone()), "the right-click selected the picture");
+    assert!(h.query_by_label_contains("Save as Picture…").is_some(), "Save as Picture is offered");
     h.get_by_label_contains("Wrap Text").hover();
     for _ in 0..3 {
         h.step();
