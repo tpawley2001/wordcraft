@@ -283,29 +283,33 @@ mod tests {
 
     #[test]
     fn past_citation_walks_dense_object_markers_once() {
-        const COUNT: usize = 100_000;
-        let mut p = wordcraft_doc::Paragraph { text: format!("α{}終", "\u{fffc}".repeat(COUNT + 2)), ..Default::default() };
-        p.runs.push(wordcraft_doc::para::Run { len: p.len(), props: Default::default() });
-        p.objects = vec![InlineObject::BookmarkEnd { name: "b".into() }; COUNT];
-        for instr in ["CITATION Original", "ADDIN ZOTERO_ITEM CSL_CITATION {}"] {
-            p.objects.push(InlineObject::Field {
-                instr: instr.into(),
-                result: "(Original)".into(),
-                locked: false,
-                dirty: false,
-                code: false,
-                form: String::new(),
-            });
-        }
-        let mut s = Session::new(Document::from_text(""));
-        s.doc.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))];
-        let before = s.doc.clone();
-        let started = std::time::Instant::now();
-        s.run("caret.pastCitation", &json!({})).unwrap();
-        let elapsed = started.elapsed();
-        assert_eq!(s.sel.focus, Pos::body(0, 2 + (COUNT + 2) * 3));
-        assert!(s.sel.is_collapsed());
-        assert_eq!(s.doc, before);
-        assert!(elapsed < std::time::Duration::from_secs(2), "dense citation walk took {elapsed:?}");
+        // The steps to skip two citations after `count` bookmark markers, checking where it lands.
+        let walk = |count: usize| {
+            let mut p = wordcraft_doc::Paragraph { text: format!("α{}終", "\u{fffc}".repeat(count + 2)), ..Default::default() };
+            p.runs.push(wordcraft_doc::para::Run { len: p.len(), props: Default::default() });
+            p.objects = vec![InlineObject::BookmarkEnd { name: "b".into() }; count];
+            for instr in ["CITATION Original", "ADDIN ZOTERO_ITEM CSL_CITATION {}"] {
+                p.objects.push(InlineObject::Field {
+                    instr: instr.into(),
+                    result: "(Original)".into(),
+                    locked: false,
+                    dirty: false,
+                    code: false,
+                    form: String::new(),
+                    code_paras: None,
+                });
+            }
+            let mut s = Session::new(Document::from_text(""));
+            s.doc.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))];
+            let before = s.doc.clone();
+            let steps = wordcraft_doc::work::count(|| drop(s.run("caret.pastCitation", &json!({})).unwrap()));
+            assert_eq!(s.sel.focus, Pos::body(0, 2 + (count + 2) * 3));
+            assert!(s.sel.is_collapsed());
+            assert_eq!(s.doc, before);
+            steps
+        };
+        let (small, big) = (walk(2_000), walk(16_000));
+        // 8x the markers must cost about 8x the steps; a walk per object would cost about 64x.
+        assert!(big <= small.max(1) * 16, "citation walk: {small} -> {big} steps for 8x markers");
     }
 }

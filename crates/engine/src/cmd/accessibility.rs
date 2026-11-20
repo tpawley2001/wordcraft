@@ -324,26 +324,31 @@ mod tests {
 
     #[test]
     fn accessibility_walks_dense_object_markers_once() {
-        const COUNT: usize = 100_000;
-        let mut s = Session::new(Document::from_text(""));
-        s.run("insert.shape", &json!({"kind": "ellipse"})).unwrap();
-        let drawing = s.doc.para(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().objects[0].clone();
-        let mut p = wordcraft_doc::Paragraph { text: format!("α{}終", "\u{fffc}".repeat(COUNT + 1)), ..Default::default() };
-        p.runs.push(wordcraft_doc::para::Run { len: p.len(), props: Default::default() });
-        p.objects = vec![wordcraft_doc::InlineObject::BookmarkEnd { name: "b".into() }; COUNT];
-        p.objects.push(drawing);
-        s.doc.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))];
-        s.doc.core.title = "Object walk".into();
-        let before = s.doc.clone();
-        let started = std::time::Instant::now();
-        let result = s.run("file.accessibility", &json!({})).unwrap();
-        let elapsed = started.elapsed();
-        let issues = result["issues"].as_array().unwrap();
-        let missing = issues.iter().find(|v| v["rule"] == "altText").unwrap();
-        assert_eq!(missing["pos"]["off"], 2 + COUNT * 3);
-        assert_eq!(missing["select"]["focus"]["off"], 2 + (COUNT + 1) * 3);
-        assert_eq!(issues.iter().filter(|v| v["rule"] == "altText").count(), 1);
-        assert_eq!(s.doc, before);
-        assert!(elapsed < std::time::Duration::from_secs(2), "dense accessibility walk took {elapsed:?}");
+        let mut seed = Session::new(Document::from_text(""));
+        seed.run("insert.shape", &json!({"kind": "ellipse"})).unwrap();
+        let drawing = seed.doc.para(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().objects[0].clone();
+        // The checker's steps over `count` bookmark markers before one drawing, checking its findings.
+        let walk = |count: usize| {
+            let mut p = wordcraft_doc::Paragraph { text: format!("α{}終", "\u{fffc}".repeat(count + 1)), ..Default::default() };
+            p.runs.push(wordcraft_doc::para::Run { len: p.len(), props: Default::default() });
+            p.objects = vec![wordcraft_doc::InlineObject::BookmarkEnd { name: "b".into() }; count];
+            p.objects.push(drawing.clone());
+            let mut s = Session::new(Document::from_text(""));
+            s.doc.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))];
+            s.doc.core.title = "Object walk".into();
+            let before = s.doc.clone();
+            let mut result = serde_json::Value::Null;
+            let steps = wordcraft_doc::work::count(|| result = s.run("file.accessibility", &json!({})).unwrap());
+            let issues = result["issues"].as_array().unwrap();
+            let missing = issues.iter().find(|v| v["rule"] == "altText").unwrap();
+            assert_eq!(missing["pos"]["off"], 2 + count * 3);
+            assert_eq!(missing["select"]["focus"]["off"], 2 + (count + 1) * 3);
+            assert_eq!(issues.iter().filter(|v| v["rule"] == "altText").count(), 1);
+            assert_eq!(s.doc, before);
+            steps
+        };
+        let (small, big) = (walk(2_000), walk(16_000));
+        // 8x the markers must cost about 8x the steps; a walk per object would cost about 64x.
+        assert!(big <= small.max(1) * 16, "accessibility walk: {small} -> {big} steps for 8x markers");
     }
 }

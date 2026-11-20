@@ -577,7 +577,9 @@ fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, d
 }
 
 #[cfg(test)]
-<<<<<<< ours
+mod object_walk_tests;
+
+#[cfg(test)]
 mod format_tests {
     use super::*;
 
@@ -673,6 +675,3 @@ mod format_tests {
         }
     }
 }
-=======
-mod tests;
->>>>>>> theirs
