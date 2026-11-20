@@ -1188,7 +1188,7 @@ mod tests {
         let half = MNode::Frac { kind: FracKind::Bar, num: vec![run("1")], den: vec![run("2")] };
         let sqrt2 = MNode::Rad { deg: vec![], deg_hide: true, e: vec![run("2")] };
         let sin_x = MNode::Func { name: vec![MNode::Run(MRun::plain("sin"))], e: vec![run("x")] };
-        let sum = MNode::Nary { chr: '∑', sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e: vec![run("k")], lim_loc: None, grow: false };
+        let sum = MNode::Nary { chr: '∑', sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e: vec![run("k")], lim_loc: None, grow: Some(false) };
         let bar = MNode::Bar { top: true, e: vec![run("a")] };
         let boxed = MNode::Boxed { e: vec![run("a")] };
         let paren = MNode::Delim { beg: Some('('), end: Some(')'), sep: None, elems: vec![vec![run("x")]], grow: true, shp_match: false };
@@ -1222,7 +1222,7 @@ mod tests {
             MNode::BorderBox { hide: [false; 4], strike: [false; 4], e: sin() },
             MNode::Boxed { e: sin() },
             MNode::GroupChr { chr: '⏟', top: false, e: sin() },
-            MNode::Nary { chr: '∑', sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e: sin(), lim_loc: None, grow: false },
+            MNode::Nary { chr: '∑', sub_hide: true, sup_hide: true, sub: vec![], sup: vec![], e: sin(), lim_loc: None, grow: Some(false) },
             MNode::Func { name: vec![MNode::Run(MRun::plain("cos"))], e: sin() },
             MNode::Script { kind: ScriptKind::Sup, base: vec![run("y")], sub: vec![], sup: sin() },
             MNode::Lim { upper: false, e: vec![run("a")], lim: sin() },

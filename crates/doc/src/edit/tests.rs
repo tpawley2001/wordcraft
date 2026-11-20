@@ -1270,3 +1270,41 @@ fn split_paragraph_keeps_the_drop_cap_on_the_first_paragraph_only() {
     d.split_paragraph(&Pos::body(0, 0)).unwrap();
     assert_eq!((drop_cap(&d, 0), drop_cap(&d, 1)), (cap.clone(), cap));
 }
+
+#[test]
+fn deleting_the_start_of_a_commented_range_keeps_comment_start() {
+    // #3504: Deleting the first line of a commented paragraph should keep the comment on the remaining text.
+    let mut d = Document::new();
+    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    let props = CharProps::default();
+    p.insert_text(0, "First line of text. Second line of text.", &props).unwrap();
+    d.insert_object(&Pos::body(0, 40), InlineObject::CommentEnd { id: 1 }, &props).unwrap();
+    d.insert_object(&Pos::body(0, 0), InlineObject::CommentStart { id: 1 }, &props).unwrap();
+
+    // Delete "First line of text.\n" (including CommentStart at offset 0).
+    d.delete_range(&Pos::body(0, 0), &Pos::body(0, 20)).unwrap();
+
+    let para = d.para(StoryRef::Body, &Path::top(0)).unwrap();
+    // CommentStart is kept at offset 0, CommentEnd remains at the end.
+    assert!(matches!(para.object_at(0), Some(InlineObject::CommentStart { id: 1 })));
+    assert!(para.objects.iter().any(|o| matches!(o, InlineObject::CommentEnd { id: 1 })));
+}
+
+/// #3504: a bookmark whose start is deleted keeps it at the deletion point; a comment whose
+/// start and end are both deleted goes.
+#[test]
+fn deleting_a_bookmark_start_keeps_it_and_a_whole_comment_goes() {
+    let props = CharProps::default();
+    let mut d = doc(&["one two three"]);
+    d.insert_object(&Pos::body(0, 13), InlineObject::BookmarkEnd { name: "b".into() }, &props).unwrap();
+    d.insert_object(&Pos::body(0, 7), InlineObject::CommentEnd { id: 2 }, &props).unwrap();
+    d.insert_object(&Pos::body(0, 4), InlineObject::CommentStart { id: 2 }, &props).unwrap();
+    d.insert_object(&Pos::body(0, 0), InlineObject::BookmarkStart { name: "b".into() }, &props).unwrap();
+    let w = crate::para::OBJ.len_utf8();
+    // Everything up to "three": the bookmark start and the whole comment.
+    d.delete_range(&Pos::body(0, 0), &Pos::body(0, 8 + 3 * w)).unwrap();
+    let p = d.para(StoryRef::Body, &Path::top(0)).unwrap();
+    assert!(matches!(p.object_at(0), Some(InlineObject::BookmarkStart { name }) if name == "b"));
+    assert!(p.objects.iter().any(|o| matches!(o, InlineObject::BookmarkEnd { .. })));
+    assert!(!p.objects.iter().any(|o| matches!(o, InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. })));
+}
