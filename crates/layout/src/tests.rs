@@ -3358,6 +3358,7 @@ fn a_floating_group_in_a_turned_cell_keeps_its_text_upright() {
         ch_h: 40.0,
         children: vec![wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: member }],
         canvas: None,
+        picture_fill: false,
     };
     d.insert_object(&Pos { story: StoryRef::Body, path: Path(vec![1, 0, 1, 0]), off: 0 }, group, &Default::default()).unwrap();
     let l = lay(&d);
@@ -3461,6 +3462,7 @@ fn a_grouped_linked_text_box_in_a_turned_cell_stays_upright() {
         ch_h: 60.0,
         children: vec![wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: member }],
         canvas: None,
+        picture_fill: false,
     };
     d.insert_object(&Pos { story: StoryRef::Body, path: Path(vec![1, 0, 1, 0]), off: 0 }, group, &Default::default()).unwrap();
     let l = lay(&d);

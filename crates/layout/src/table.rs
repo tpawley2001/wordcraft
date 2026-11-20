@@ -66,6 +66,9 @@ pub struct TableLayout {
 
 const DEFAULT_MARGINS: [f32; 4] = [0.0, 5.4, 0.0, 5.4];
 
+/// The longest line turned text gets when measured for an automatically fitted column in a row
+/// with no height (a Letter page's body height): longer text wraps.
+const TURNED_MAX: f32 = 648.0;
 /// The longest line turned text ever gets (Word's largest page, 22 inches).
 const TURNED_LIMIT: f32 = 1584.0;
 
@@ -178,6 +181,34 @@ struct Turned {
 fn grid_cols(t: &Table) -> usize {
     crate::work::steps(t.rows.len());
     t.cols()
+}
+
+/// How long the lines laid out in `items` are without the room they didn't use: the length
+/// turned text needs so that nothing wraps.
+fn natural_length(items: &[Placed]) -> f32 {
+    let mut len = 0.0f32;
+    for it in items {
+        let Placed::Lines { para, l0, l1, x, .. } = it else { continue };
+        let indents = para.rp.indent_left.max(0.0) + para.rp.indent_right.max(0.0) + para.rp.indent_first.max(0.0);
+        for l in para.lines.get(*l0..*l1).unwrap_or(&[]) {
+            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
+            for v in &l.vis {
+                lo = lo.min(v.x);
+                hi = hi.max(v.x + v.w);
+            }
+            if l.vis.is_empty()
+                && let (Some(a), Some(b)) = (l.xs.first(), l.xs.last())
+            {
+                (lo, hi) = (*a, *b);
+            }
+            let hy = l.hyphen.map_or(0.0, |h| h.2);
+            if hi >= lo {
+                len = len.max(x.max(0.0) + hi - lo + hy + indents);
+            }
+        }
+    }
+    // A little slack, so laying the text out again at this length doesn't wrap it.
+    len + 0.5
 }
 
 /// The table's style with its based-on chain merged.
@@ -1184,13 +1215,10 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 row: doc_row(map, ri) as usize,
                 cell: ci,
                 story,
-<<<<<<< ours
                 // A fixed table's cell too narrow for any text (its lines are laid out 4 pt wide)
                 // clips them, as Word does, rather than letting them run past its edges.
-                clip: (exact && c.h > span_h + 0.01) || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0),
-=======
-                clip: (exact && c.h > span_h + 0.01) || clip_turned,
->>>>>>> theirs
+                // Turned text that doesn't fit across its cell is cut off at the cell's edges.
+                clip: (exact && c.h > span_h + 0.01) || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0) || clip_turned,
             });
             let top = c.margins[0] + c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
             parts.push(CellPart { top, items: first..items.len(), end, align });
@@ -1817,13 +1845,20 @@ fn row_gaps(row: &Row, end: usize) -> impl Iterator<Item = (usize, usize, f32)> 
 }
 
 /// How far a turned cell's lines reach across its column: its paragraphs laid out as the turned
-/// cell is drawn (lines as long as an exact row height allows, else as long as the text needs
-/// unwrapped), the extent of their lines stacked side by side. List counters and the equation
-/// count are put back, so measuring doesn't use up numbers.
+/// cell is drawn (lines as long as the row's height allows; in a row with no height, as long as
+/// the text needs unwrapped, as the row's final height isn't known yet), the extent of their lines stacked side by side. List counters and the equation
+/// count are put back, so measuring doesn't use up numbers. A turned cell inside another turned
+/// cell's text (or its measure) asks for nothing: measuring it would lay out what it holds once
+/// more at every level of nesting, so the layouts would multiply with the depth.
 fn turned_across(ctx: &mut Ctx, story: StoryRef, cell: &Cell, row: &Row, m: [f32; 4], text: Option<&CellText>, depth: usize) -> f32 {
+    if ctx.turned_depth > 0 {
+        return 0.0;
+    }
     let snap = (ctx.counters.clone(), ctx.eq_count);
+    ctx.turned_depth += 1;
     let len = match (row.props.height, row.props.height_rule) {
         (Some(h), HeightRule::Exact) if h > 0.0 => (h - m[0].max(0.0) - m[2].max(0.0)).clamp(4.0, TURNED_LIMIT),
+        (Some(h), _) if h > 0.0 => h.clamp(4.0, TURNED_LIMIT),
         _ => {
             let probe = layout_box(ctx, BoxInput::cell(story, &cell.blocks, &[], TURNED_MAX, text, depth)).items;
             (ctx.counters, ctx.eq_count) = (snap.0.clone(), snap.1);
@@ -1831,6 +1866,7 @@ fn turned_across(ctx: &mut Ctx, story: StoryRef, cell: &Cell, row: &Row, m: [f32
         }
     };
     let laid = layout_box(ctx, BoxInput::cell(story, &cell.blocks, &[], len, text, depth));
+    ctx.turned_depth -= 1;
     (ctx.counters, ctx.eq_count) = snap;
     let across = laid.height.max(laid.floats_bottom);
     if across.is_finite() { across.clamp(0.0, UNBOUNDED) } else { 0.0 }

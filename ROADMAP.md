@@ -225,6 +225,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0754: turned text in a table cell (btLr, tbRl) wraps at the row's height and never makes the row taller, as in Word; what doesn't fit across the cell is clipped at its edges; floating text boxes, groups and pictures anchored in a turned cell stay upright and the turned text wraps around them; nested turned cells are laid out a bounded number of times (from #5634). Readiness estimates unchanged.
 - 2026-11-19: P0723: a floating table in a header or footer that an offset from its paragraph or column places past the page edge stays on the page, as in Word; footer tables that may not overlap sit side by side at the edge, header tables lie over each other; page- and margin-anchored tables are unchanged (from #5599). Readiness estimates unchanged.
 - 2026-11-19: P0720: Insert WordArt with text selected turns that text into the WordArt instead of deleting it, as in Word: the box holds the selected paragraphs, the text leaves the body, and one Undo restores it. Readiness estimates unchanged.
 - 2026-11-16: P0717: DOCX: a chart or SmartArt drawing reused at many sizes charges its part's bytes (and a SmartArt drawing's relationships) against the file's graphic budget before each uncached build, shared with nested DOCX chunks, so hostile files open quickly; exact-size cache hits and the source parts are kept for saving (part of #3728, from storytold/wordcraft#4655). Readiness estimates unchanged.
