@@ -267,6 +267,18 @@ File › Options › Advanced › Editing has Use Normal style for bulleted or n
 File › Options › Advanced › Editing has Prompt to update style (P0619): reapplying a paragraph's own style by a click in the Styles gallery or pane, when every selected paragraph has it and one carries direct formatting, opens a small Modify Style prompt (Update the style, the default, or Reapply; Automatically update the style from now on). The Normal style never asks. Modify Style shows Automatically update for paragraph styles.
 
 Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Horizontal, Primary Vertical; a new one reads "Axis Title", the vertical one turned) and Gridlines (Primary Major/Minor Horizontal/Vertical) as check items beside Legend and Data Labels, hidden for pie and doughnut charts (`chart.axisTitle`, `chart.gridlines`).
+## Comments pane list refresh
+The Comments pane shares its ordered card metadata and anchors until the document identity
+or revision changes (#4679, Comments list portion of #3636). Each window owns one list and
+releases it when closed. Rendering uses the engine's existing read-only comment query instead
+of dispatching `review.comments`, serializing comment text and cloning the JSON array on every
+repaint. Comment text, drafts, local dates and card actions stay live.
+Comment creation, edits, replies, resolve/reopen, deletion, body edits, Undo/Redo and document
+replacement refresh the list. Regressions cover unchanged repaints, anchors and order across
+stories, duplicate/unanchored entries, document switches and window ownership. The existing
+card layout and row drawing are retained. Cold enumeration complexity, virtualization,
+balloons and the other panes remain separate. Readiness estimates are unchanged; native
+desktop interaction and Microsoft Word are not covered by these headless checks.
 ## Revision history
 
 > 2026-11-20 · trivial · P0789: the Navigation pane's Pages tab shows a thumbnail of each page, as in Word: a click goes to that page, the caret's page is outlined, and only thumbnails in the pane's view are drawn, two a frame at most (from storytold/wordcraft#4513). Readiness estimates unchanged.
@@ -789,3 +801,4 @@ labels unambiguous. Those extra-number assignments have not been compared with W
 ### Format Painter integration refresh, 2026-10-30
 
 Single-click release applies the armed painter to the target word without trailing spaces and disarms it. Explicit selections retain their scope (#1455, partial). Source and UI regressions are retained after the canvas/input module split. Earlier Windows pointer and browser qualification are historical; current-head hosted validation is pending, and native shortcut/Mint qualification is not newly claimed.
+| 2026-10-28 | trivial | Comments pane reuses ordered card metadata and anchors across unchanged repaints, keyed by document identity/revision and owned by each window. Comment edits, replies, resolve/delete, body edits and history refresh the list; draft fields and card actions remain live (#4679, Comments list portion of #3636). |
