@@ -227,6 +227,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0751: tests pin the justified-line tab rule (#4845, from storytold/wordcraft#4845): in compatibility mode 14 a justified line with a tab still never shrinks its spaces, and a line with two tabs shrinks only the spaces after the second. Layout unchanged. Readiness estimates unchanged.
 - 2026-11-20: P0749: The blank page before an odd- or even-page section still draws no header or footer, but editing its header or footer (double-click, `insert.editHeader`/`insert.editFooter` with its page) edits the section's existing part; it put a new empty part in the section's slot, so every other page lost its header or footer (PR #6425 review, `layout::tests::blank_side_page`). Readiness estimates unchanged.
 - 2026-11-20: Layout: a line of only inline pictures in multiple line spacing takes the paragraph mark's natural height as its leading, not the picture run's, and at the foot of a page a picture line in multiple spacing stays while the picture itself fits above the bottom (its leading may run past it), as in Word (from storytold/wordcraft#4436). Picture beside text or a list label unchanged; readiness estimates unchanged.
 - 2026-11-20: P0742: Continue Numbering (`para.continueNumbering`): a numbered list that starts again at 1 carries on from the numbered list before it, from Home › Numbering and the right-click menu of a numbered paragraph, as in Word (#5361, from storytold/wordcraft#5820). Readiness estimates unchanged.
