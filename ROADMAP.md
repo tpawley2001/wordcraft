@@ -223,6 +223,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: Layout: a line of only inline pictures in multiple line spacing takes the paragraph mark's natural height as its leading, not the picture run's, and at the foot of a page a picture line in multiple spacing stays while the picture itself fits above the bottom (its leading may run past it), as in Word (from storytold/wordcraft#4436). Picture beside text or a list label unchanged; readiness estimates unchanged.
 - 2026-11-16: P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.
 - 2026-11-16: P0702: content controls nest at most 64 deep: inserting one deeper is refused (document and Undo unchanged), and pasted controls past the limit keep their text without their markers, so a saved .docx always reopens (#3618, from storytold/wordcraft#4697). Readiness estimates unchanged.
 - 2026-11-16: P0679: text context-menu command rows respond where they are painted below the formatting toolbar; clicking Copy copies without cutting (#4424, from storytold/wordcraft#4699). Readiness estimates unchanged.
