@@ -9,7 +9,7 @@ fn marker_ranges_keep_byte_boundaries_and_object_pairing() {
         InlineObject::BookmarkEnd { name: "Original".into() },
         InlineObject::CommentStart { id: 1 },
         InlineObject::CommentEnd { id: 1 },
-        InlineObject::PermStart { id: 2, group: "everyone".into(), editor: String::new() },
+        InlineObject::PermStart { id: 2, group: "everyone".into(), editor: String::new(), cols: None },
         InlineObject::PermEnd { id: 2 },
         InlineObject::FieldStart { instr: "REF Original".into(), locked: false, dirty: false },
         InlineObject::FieldEnd,
@@ -53,13 +53,11 @@ fn marker_only_suffix_scan_does_not_repeat_paragraph_prefix_work() {
         };
         (p, start)
     };
-    let (small, small_start) = paragraph(2_000);
-    let (big, big_start) = paragraph(16_000);
-    let (t1, tk, ratio) = crate::tests::cost_ratio(
-        8,
-        || assert!(std::hint::black_box(only_markers(&small, small_start..small.len()))),
-        || assert!(std::hint::black_box(only_markers(&big, big_start..big.len()))),
-    );
-    eprintln!("8x markers cost {ratio:.2}x: {t1:.6}s -> {tk:.6}s");
-    assert!(ratio < 20.0, "8x markers cost {ratio:.2}x: {t1:.6}s -> {tk:.6}s");
+    let steps = |n: usize| {
+        let (p, start) = paragraph(n);
+        wordcraft_doc::work::count(|| assert!(only_markers(&p, start..p.len())))
+    };
+    let (small, big) = (steps(500), steps(4_000));
+    assert!(small > 0, "the scan counts its steps");
+    assert!(big <= small * 12, "8x the markers took {big} steps against {small}: more than about 8x");
 }
