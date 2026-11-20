@@ -192,7 +192,9 @@ pub(crate) fn size_menu(ui: &mut Ui, app: &mut WordApp) {
         }
     });
     ui.separator();
-    mi(ui, app, l.more, "ui.dialog", json!({"name": "pageSetup", "custom": true}));
+    // Page Setup opens on the section's own paper; only a size no named paper matches opens
+    // with Custom size selected.
+    mi(ui, app, l.more, "ui.dialog", json!({"name": "pageSetup", "custom": current.is_none()}));
 }
 
 pub(crate) fn mi(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: Value) {

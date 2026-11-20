@@ -1547,13 +1547,29 @@ fn page_setup_shows_a_refused_command_and_applies_nothing() {
     assert_eq!((after, h.state().session.undo_depth()), (doc, depth), "nothing applied");
 }
 
-/// #1433: Layout › Size › More Paper Sizes… opens Page Setup with Custom size selected.
+/// #1433: Layout › Size › More Paper Sizes… opens Page Setup on the section's own paper:
+/// a Letter page stays Letter, not Custom size.
 #[test]
 fn more_paper_sizes_opens_page_setup() {
     use egui_kittest::kittest::Queryable;
     let mut h = egui_kittest::Harness::builder()
         .with_size(egui::vec2(400.0, 600.0))
         .build_ui_state(|ui, app: &mut WordApp| crate::ribbon::size_menu(ui, app), app_with("Page"));
+    h.run_steps(2);
+    h.get(egui_kittest::kittest::By::new().label_contains("More Paper Sizes…")).click();
+    h.run_steps(2);
+    assert!(matches!(h.state().dialog, Some(Dialog::PageSetup { paper_custom: false, .. })));
+}
+
+/// More Paper Sizes… on a page no named paper matches opens Page Setup with Custom size selected.
+#[test]
+fn more_paper_sizes_on_a_custom_page_preselects_custom() {
+    use egui_kittest::kittest::Queryable;
+    let mut app = app_with("Page");
+    app.run("layout.size", json!({"width": 432.0, "height": 792.0})).unwrap();
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(egui::vec2(400.0, 700.0))
+        .build_ui_state(|ui, app: &mut WordApp| crate::ribbon::size_menu(ui, app), app);
     h.run_steps(2);
     h.get(egui_kittest::kittest::By::new().label_contains("More Paper Sizes…")).click();
     h.run_steps(2);
