@@ -1,6 +1,6 @@
 # Layout and pagination parity with Microsoft Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0709: a text box turned a quarter turn (90° or 270°, by its own rotation or its group's) turns its text with it, unless its body keeps text upright (`a:bodyPr upright="1"`, ECMA-376 Part 1 §21.1.2.1.1, read and written); shape flips don't mirror the lettering, and pictures in the box turn with the text (from storytold/wordcraft#1838). Other angles unchanged. Readiness estimates unchanged; earlier: P0694: Khmer: a triisap over អ ស ហ before an upper vowel is drawn below the base (the U-form) in fonts that leave it above; fonts that already do so, and the document text, clusters and saved file, are unchanged (from #4521). Readiness estimates unchanged; earlier: P0695: a display fraction's numerator and denominator keep the equation's size; with Word's small-fraction setting (`m:smallFrac`, read and saved) fractions nested in it shrink to script size; a display script's fraction is not shrunk twice; inline sizing unchanged (from #2708). Readiness estimates unchanged)
+> **Last updated:** 2026-11-19 · **Change:** trivial (P0723: a floating table in a header or footer that an offset from its paragraph or column places past the page edge stays on the page, as in Word; footer tables that may not overlap sit side by side at the edge, header tables lie over each other; page- and margin-anchored tables are unchanged (from #5599). Readiness estimates unchanged; earlier: P0694: Khmer: a triisap over អ ស ហ before an upper vowel is drawn below the base (the U-form) in fonts that leave it above; fonts that already do so, and the document text, clusters and saved file, are unchanged (from #4521). Readiness estimates unchanged; earlier: P0695: a display fraction's numerator and denominator keep the equation's size; with Word's small-fraction setting (`m:smallFrac`, read and saved) fractions nested in it shrink to script size; a display script's fraction is not shrunk twice; inline sizing unchanged (from #2708). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0694: Khmer: a triisap over អ ស ហ before an upper vowel is drawn below the base (the U-form) in fonts that leave it above; fonts that already do so, and the document text, clusters and saved file, are unchanged (from #4521). Readiness estimates unchanged; earlier: P0695: a display fraction's numerator and denominator keep the equation's size; with Word's small-fraction setting (`m:smallFrac`, read and saved) fractions nested in it shrink to script size; a display script's fraction is not shrunk twice; inline sizing unchanged (from #2708). Readiness estimates unchanged; earlier: P0654: the end of a line wrapped short by a long inline object (an equation or picture moved whole to the next line) is a caret stop of its own, as in Word: a click there, Right onto it or End shows the caret after the last character on that line, Left from the next line's start comes back to it, and Right again goes on to the next line's start; Home, End, Up, Down, Page Up/Down and drags keep the stop; bidirectional lines unchanged (from #3567). Readiness estimates unchanged)
 
@@ -390,6 +390,18 @@ Page-relative footer tables keep their physical wrap bounds without adding to fo
 
 Spanning cell minima retain each column's text minimum and share extra width in preferred-column proportions; automatic tables share equally. Nested measurement normalizes preferred grid weights as layout does.
 
+## Floating tables in headers and footers
+
+A header or footer has no next page, so a floating table placed by an offset from its
+paragraph or column (converters write page offsets that way) that would run past the page
+edge stays on it: clamped to the bottom edge and to the right and left edges, the
+mirrored-margin shift of even pages included. Page- and margin-anchored tables are not
+moved. Word, observed with synthetic documents (not committed): one footer stamp 150 pt
+tall at `tblpY=12000` sits on the bottom edge; three with `tblOverlap=never` sit at the edge
+side by side, each right of the last; with overlap allowed they share one place; two header
+stamps with `tblOverlap=never` lie over each other. A third footer stamp that does not fit
+across is hidden in Word and drawn cut off at the page edge here.
+
 ## Validation fonts
 
 The deleted/hidden-text wrapping, ellipse wrapping and widow-control regressions request Source Sans 3 explicitly. Their fixed widths and word counts use that font's metrics. This changes test inputs only, not renderer font substitution or Word parity claims.
@@ -417,6 +429,7 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+> 2026-11-19 · trivial · P0723: a floating table in a header or footer that an offset from its paragraph or column places past the page edge stays on the page, as in Word; footer tables that may not overlap sit side by side at the edge, header tables lie over each other; page- and margin-anchored tables are unchanged (from #5599). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0694: Khmer: a triisap over អ ស ហ before an upper vowel is drawn below the base (the U-form) in fonts that leave it above; fonts that already do so, and the document text, clusters and saved file, are unchanged (from #4521). Readiness estimates unchanged.
 > 2026-11-16 · trivial · P0654: the end of a line wrapped short by a long inline object (an equation or picture moved whole to the next line) is a caret stop of its own, as in Word: a click there, Right onto it or End shows the caret after the last character on that line, Left from the next line's start comes back to it, and Right again goes on to the next line's start; Home, End, Up, Down, Page Up/Down and drags keep the stop; bidirectional lines unchanged (from #3567). Readiness estimates unchanged.
 
