@@ -794,6 +794,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-10-28 | Markdown import bounds nested undefined reference-label work within the existing link allowance; literal source and normal reference matching are preserved (#4658). |
 | 2026-11-16 | Typing with an input method: committing a composition puts the caret after the committed text at once, instead of gliding back to it from the input method's cursor in the wider marked text (#4524); keys and clicks glide as before. |
 | 2026-11-16 | Home › Paragraph › Shading with whole table cells selected (a row, a column, a block of cells) shades the cells edge to edge, as Table Design › Shading does and as in Word, instead of each paragraph inside the cell margins; with the caret in a cell it still shades the paragraph, and text selected inside one paragraph is still shaded itself (#4783). One undo step. |
+| 2026-11-20 | STYLEREF in headers and footers: a page with no body paragraph finds where its body starts by binary search, and tests compare the indexed style search with a walk over the document, empty results included (#3730). |
 | 2026-10-23 | A command that changes nothing is not an edit: it adds no undo step, marks no unsaved changes and forces no relayout, so the redo stack survives it and five hundred of them can no longer push the user's own edits out of the undo history. |
 | 2026-10-23 | Interface translations come from storytold/craft-i18n, shared with the other Crafting Apps: the catalogs are embedded at build time from the commit in `craft-i18n.rev` and looked up through craft-libs' `craft-i18n` crate; `crates/ui-egui/src/i18n/*.tsv` are gone (translations now go to craft-i18n). Strings other apps already translate show translated; a build without `CRAFT_I18N_DIR` is English only |
 | 2026-10-25 | #4085 mark review: whole-cell and ordinary highlight targets include their selected paragraph marks; empty, inherited and partial-column controls added. |
@@ -1608,6 +1609,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-25 | trivial | Recipient CSV delimiter detection reads the first complete record, including quoted line breaks and doubled quotes; separator ties and cell parsing remain unchanged. Original parser and CLI import/save/reopen checks; readiness estimates unchanged. |
 | 2026-10-27 | trivial | Progress log: copied numbered paragraphs reach other programs as an HTML list with their numbers |
 | 2026-10-25 | trivial | Progress log: built-in styles and table styles write `w:bCs` beside `w:b` and `w:iCs` beside `w:i` (#4198) |
+| 2026-11-20 | trivial | Progress log: STYLEREF index checked against a document walk; pages without body paragraphs find their place by binary search (#3730) |
 | 2026-10-22 | trivial | Progress log: one native window per open document |
 | 2026-10-22 | trivial | Progress log: every open document keeps its own recovery copy |
 | 2026-10-22 | trivial | Progress log: several open documents in the desktop window |
