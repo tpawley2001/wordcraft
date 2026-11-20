@@ -94,6 +94,7 @@
 
 > **Page Setup update:** 2026-11-07 · Page Setup number boxes keep long input inside the field, including accepted margin values after focus leaves (#5650); accepted ranges and readiness estimates are unchanged.
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-06 · **Change:** trivial (P0078: unlocked SYMBOL fields show their evaluated character despite stale stored results; F9 refreshes the result; missing, nonnumeric and non-Unicode codes above 255 show `###`. Locked fields keep their stored result; readiness estimates unchanged; earlier: P0076: Ctrl+F6 / Alt+F6 and Ctrl+Shift+F6 / Alt+Shift+F6 cycle document windows in opening order; Ctrl+Shift+Q applies Symbol in one undo step (Linux/Windows; no default keys on macOS). Readiness unchanged; earlier: P0074: unthemed DOCX packages without `w:docDefaults` and without an explicit compatibility mode below 15 use Aptos 12 pt, 278/240 line spacing and 8 pt after; explicit defaults and formatting overrides remain intact; application-defined defaults stay implicit across repeated saves)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: Insert › Object asks for a document and inserts its text, #4843, from storytold/wordcraft#4934)
 > **Printing update:** 2026-10-12 · direct desktop printing through craft-print; details below.
 > **Legacy form update:** 2026-10-22 · trivial: numeric XML references decode in field names and labels; readiness estimates unchanged.
 
@@ -763,6 +764,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-11-03 | A password-protected file named on the command line (double-clicked in the file manager) asks for its password when the first blank document was replaced because File › Options chose a region; the window now follows that replacement at once, so the first frame no longer takes it for a document switch and drops the Password box (#5299) |
 | 2026-11-01 | Markdown export: a list inside a block quote stays in the quote (`> - item`), its continuation lines included; it was read as quoted list paragraphs but written without `>`, so the list moved out of the quote on every save |
 | 2026-11-01 | Rulers: in a section of several text columns the horizontal ruler shades the space between each two columns like the margins (Print Layout, in the main text outside tables, with the selection in one section); dragging an edge of a space changes the spacing (equal columns stay equal, as in Word for Mac), one undo step per drag (#5197) |
+| 2026-11-03 | Insert › Object asks for a document (a file picker) and inserts its text where the caret is, as Text from File does, instead of doing nothing; scripts still pass `insert.object` a `path` (#4843, from storytold/wordcraft#4934) |
 | 2026-10-29 | Window sizing falls back to the screen rectangle when the reported inner size is invalid, and an Equation symbol tooltip no longer repeats a missing glyph's name or code point |
 | 2026-10-29 | A NUL in a document title no longer reaches the native window title, which panicked on X11 (#3634): displayed titles and suggested file names drop NUL characters and fall back to the untitled name when empty; the stored title is unchanged |
 | 2026-10-30 | Paragraph dialog: Word's Special box (none, First line, Hanging) and By replace the signed First line box, so a hanging indent is set as Hanging by a positive length instead of a negative first-line indent. Picking a kind from (none) starts at 0.5", as Word does, and switching between First line and Hanging keeps By. A By typed in counts once committed, so the 0 of 0.25 doesn't turn Special to (none) mid-typing. |
@@ -1577,6 +1579,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-28 | trivial | #4658: bound Markdown reference-label rejection work, preserving literal source and ordinary link matching |
 | 2026-11-01 | trivial | Progress log: the ruler shows the spaces between text columns (#5197) |
 | 2026-10-29 | trivial | Progress log: Insert › Shapes icon grid (#4349) |
+| 2026-11-03 | trivial | Progress log: Insert › Object file picker (#4843, from storytold/wordcraft#4934) |
 | 2026-10-29 | trivial | HTML import keeps preformatted lines with CR, CRLF or LF input newlines (#4810); numeric character references retain their separate meaning; readiness estimates unchanged. |
 | 2026-10-29 | trivial | Progress log: window fallback geometry and equation symbol tooltips |
 | 2026-10-29 | trivial | Progress log: window titles omit NUL characters (#3634) |

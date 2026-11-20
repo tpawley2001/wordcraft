@@ -73,6 +73,7 @@
 
 > **Page Setup update:** 2026-11-07 · Page Setup number boxes keep long input inside the field, including accepted margin values after focus leaves (#5650); accepted ranges and readiness estimates are unchanged.
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-11 · **Change:** trivial (Formula dialog: Number format lists Word's seven formats and adds the `\#` switch to the field. Readiness estimates unchanged; earlier: Formula dialog: Paste bookmark lists the document's bookmarks. Readiness estimates unchanged; earlier: P0192: Page Setup › Margins has a Gutter box, and Layout a Section start list and Header: and Footer: distances from the page edge. Readiness estimates unchanged)
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (Insert › Object asks for a document in a file picker and inserts its text at the caret, #4843, from storytold/wordcraft#4934)
 
 Recovery discovery no longer interrupts an explicitly created or opened document. Older copies remain in File › Recover, whose buttons use the interface palette. See [local recovery](recovery.md).
 
@@ -465,6 +466,7 @@ Chart Design › Chart Layouts › Add Chart Element has Axis Titles (Primary Ho
 | 2026-10-28 | trivial | Aligned copies retain their locked document coordinate during middle-button scrolling and can start on secondary selected objects; existing Ctrl and Shift selection behavior stays (#4764) |
 | 2026-10-28 | trivial | Ctrl/Command+Shift drags a selected floating object into an axis-aligned copy (#4764); synthetic Linux interaction and persistence controls, native desktop and Word untested; gap/readiness estimates unchanged |
 | 2026-10-29 | trivial | Insert › Shapes lists the basic shapes as a grid of code-drawn icon tiles with accessible names and tooltips, as Word's gallery does, instead of a text list (#4349) |
+| 2026-11-01 | trivial | Insert › Object asks for a document in a file picker and inserts its text at the caret instead of doing nothing; the web app says it isn't available there (#4843, from storytold/wordcraft#4934) |
 | 2026-10-29 | trivial | Home › Shading and Table Design › Shading draw the last picked colour as their bar, as Word does, with a code-drawn icon that has no bar of its own (#4412) |
 | 2026-10-31 | trivial | Mini toolbar: a selection made to show a Find result or an accessibility issue brings up no bar (#5017) |
 | 2026-10-29 | trivial | File › Options › User Name left blank stays blank after a restart (it came back as the default name); a name of only spaces still keeps the default (#4368) |
