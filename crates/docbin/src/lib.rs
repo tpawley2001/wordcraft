@@ -163,6 +163,35 @@ pub(crate) fn roman_fonts<'a>(fonts: impl Iterator<Item = (u8, &'a str)>) -> Vec
         .collect()
 }
 
+/// The names of the fonts whose FFN family class is modern (fixed pitch), in table order, from
+/// `(ff, chs, name)` triples, capped as [`roman_fonts`] is. Fonts of an East Asian character set
+/// (128 Shift-JIS, 129 Hangul, 134 GB2312, 136 Big5) are left out: Word doesn't draw those as
+/// modern-class fonts.
+pub(crate) fn modern_fonts<'a>(fonts: impl Iterator<Item = (u8, u8, &'a str)>) -> Vec<String> {
+    fonts
+        .filter(|&(ff, chs, name)| {
+            ff == stsh::FF_MODERN && !matches!(chs, 128 | 129 | 134 | 136) && !name.is_empty() && name.len() <= MAX_ROMAN_FONT_NAME
+        })
+        .map(|(_, _, name)| name.to_string())
+        .take(MAX_ROMAN_FONTS)
+        .collect()
+}
+
+/// The (font, alternate) names of the fonts whose FFN names an alternate (`xszAlt`, [MS-DOC]
+/// §2.9.92), trimmed, in table order, capped as [`roman_fonts`] is. The first entry for a font
+/// (ignoring case) wins.
+pub(crate) fn font_alt_names(fonts: &[stsh::FontEntry]) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    fonts
+        .iter()
+        .filter_map(|f| Some((f.name.trim(), f.alt.as_deref()?.trim())))
+        .filter(|(name, alt)| !name.is_empty() && !alt.is_empty() && name.len() <= MAX_ROMAN_FONT_NAME && alt.len() <= MAX_ROMAN_FONT_NAME)
+        .filter(|(name, _)| seen.insert(name.to_lowercase()))
+        .map(|(name, alt)| (name.to_string(), alt.to_string()))
+        .take(MAX_ROMAN_FONTS)
+        .collect()
+}
+
 /// The names (lowercase) of the fonts the font table marks as symbol fonts by their charset and
 /// PANOSE ([`wordcraft_doc::is_symbol_class_font`]), capped as [`roman_fonts`] is: Word lays out
 /// a run in one that isn't installed with Symbol.
@@ -317,6 +346,10 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     doc.settings.roman_fonts = roman_fonts(font_entries.iter().map(|f| (f.ff, f.name.as_str())));
     // A missing font the table marks as a symbol font is laid out as Symbol.
     doc.settings.symbol_class_fonts = symbol_class_fonts(&font_entries);
+    // A missing font is drawn in the alternate its FFN names; a missing modern one with no
+    // drawable alternate in a serif face.
+    doc.settings.modern_fonts = modern_fonts(font_entries.iter().map(|f| (f.ff, f.chs, f.name.as_str())));
+    doc.settings.font_alt_names = font_alt_names(&font_entries);
     if let Some(core) = metadata::read(&mut comp) {
         doc.core = core;
     }

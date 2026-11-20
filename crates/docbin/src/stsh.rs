@@ -187,6 +187,8 @@ impl FontEntry {
 
 /// FFN family class `roman` ([MS-DOC] §2.9.82 `ff`).
 pub(crate) const FF_ROMAN: u8 = 1;
+/// FFN family class `modern` (fixed pitch).
+pub(crate) const FF_MODERN: u8 = 3;
 
 /// The fonts, one entry per FFN in table order, of the `SttbfFfn` at `table[fc..fc+lcb]`
 /// ([MS-DOC] §2.9.286): an STTB
