@@ -168,3 +168,23 @@ fn symbol_class_fonts_reach_the_document_settings() {
     // Without a font table, none.
     assert!(read(&doc_bytes(None, None)).expect("opens").settings.symbol_class_fonts.is_empty());
 }
+
+#[test]
+fn alternates_and_modern_fonts_are_read_from_the_font_table() {
+    // A modern font in Shift-JIS (chs 128) is no modern-class font for Word.
+    let mut gothic = ffn(MODERN_FIXED, "Zzyzx Gothic", None);
+    gothic[3] = 128;
+    let ffns = [
+        ffn(SWISS_VARIABLE, "Geneva", Some("Arial")),
+        ffn(MODERN_FIXED, "Zzyzx Mono", Some(" Courier New ")),
+        gothic,
+        ffn(ROMAN, "Zzyzx Roman", None),
+        ffn(SWISS_VARIABLE, "geneva", Some("Helvetica")),
+        ffn(ROMAN, "Brand Text", Some("Times New Roman, Georgia")),
+    ];
+    let s = read(&doc_bytes(Some(&sttbf_ffn(&ffns)), None)).expect("opens").settings;
+    assert_eq!(s.modern_fonts, ["Zzyzx Mono"]);
+    let alts: Vec<(&str, &str)> = s.font_alt_names.iter().map(|(f, a)| (f.as_str(), a.as_str())).collect();
+    // Trimmed, kept whole, and the first entry for a name wins.
+    assert_eq!(alts, [("Geneva", "Arial"), ("Zzyzx Mono", "Courier New"), ("Brand Text", "Times New Roman, Georgia")]);
+}

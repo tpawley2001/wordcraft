@@ -220,10 +220,19 @@ fn floating_caption(s: &mut Session, pic: &ObjectHit, float: &Float, para: Parag
 /// chapter numbers (`STYLEREF n \s`, the last level-n heading's number, or its count when the
 /// heading isn't numbered) and the text or number of the nearest paragraph of a style.
 pub fn update_seq(s: &mut Session) -> Result<(), CmdError> {
+    update_seq_of(s, None)
+}
+
+/// [`update_seq`], storing only the results of the fields in `only` when it is given (a text box
+/// anchored in the body): they are numbered with the whole body, the body's own fields keep theirs.
+fn update_seq_of(s: &mut Session, only: Option<StoryRef>) -> Result<(), CmdError> {
+    let keep = |r: &FieldResult| only.is_none_or(|story| r.0 == story);
     // Numbers first: a STYLEREF to a heading that holds a SEQ field shows its new number.
-    let numbers = seq_results(&s.doc);
+    let mut numbers = seq_results(&s.doc);
+    numbers.retain(keep);
     apply_results(&mut s.doc, numbers)?;
-    let refs = styleref_results(&s.doc);
+    let mut refs = styleref_results(&s.doc);
+    refs.retain(keep);
     apply_results(&mut s.doc, refs)
 }
 
@@ -234,6 +243,10 @@ type FieldResult = (StoryRef, Path, usize, String);
 #[derive(Default)]
 struct ListNumCount {
     levels: [u32; 9],
+    /// Whether each level's counter was set (by a field at that level, `\s` included) since it
+    /// was last reset by a shallower field: a deeper field shows a level not set as 1 and keeps a
+    /// set one as it is, 0 from `\s 0` included (measured in Word 365).
+    started: [bool; 9],
     last_heading: u8,
 }
 
@@ -246,15 +259,18 @@ impl ListNumCount {
             .unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
         let index = usize::from(level.saturating_sub(1));
         let start = field.arg('s').and_then(|v| v.parse::<u32>().ok());
-        for (i, n) in self.levels.iter_mut().enumerate() {
+        for (i, (n, started)) in self.levels.iter_mut().zip(self.started.iter_mut()).enumerate() {
             if i < index {
-                if *n == 0 {
+                if !*started {
                     *n = 1;
+                    *started = true;
                 }
             } else if i == index {
                 *n = start.unwrap_or_else(|| n.saturating_add(1));
+                *started = true;
             } else {
                 *n = 0;
+                *started = false;
             }
         }
         let name = field.args.first().map(String::as_str).unwrap_or("NumberDefault");
@@ -563,8 +579,9 @@ pub const BOOKMARK_NOT_DEFINED: &str = "Error! Bookmark not defined.";
 /// own fields not yet refreshed, as Word's output does (measured in Word for Windows). The
 /// document's bookmarks are looked up once, and each bookmark's text read once, however many
 /// fields refer to it. A REF inside the bookmark it names shows Word's self-reference error, and
-/// one that names no bookmark Word's error for that, whatever the switches.
-fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document) -> Vec<FieldResult> {
+/// one that names no bookmark Word's error for that, whatever the switches. `error` is what a REF to a missing bookmark shows
+/// ([`REFERENCE_NOT_FOUND`] in English).
+fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, error: &str) -> Vec<FieldResult> {
     let mut out = Vec::new();
     let mut starts: std::collections::HashMap<String, Pos> = std::collections::HashMap::new();
     for (name, start) in doc.bookmarks().into_iter().chain(part_bookmarks(doc)) {
@@ -629,7 +646,7 @@ fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document) 
                 // Word's SET creates its bookmark when it is updated: without a bookmark of that
                 // name (any case), output shows the error rather than the SET's stored text.
                 let bookmarked = || starts.keys().any(|b| b.to_lowercase() == key);
-                let result = bookmarked().then(set_value).flatten().map(|r| text_result(instr, r)).unwrap_or_else(|| REFERENCE_NOT_FOUND.to_string());
+                let result = bookmarked().then(set_value).flatten().map(|r| text_result(instr, r)).unwrap_or_else(|| error.to_string());
                 out.push((StoryRef::Body, path.clone(), k, result));
                 continue;
             };
@@ -718,6 +735,8 @@ pub struct OutputContext {
 /// Unlocked PRINTDATE and SAVEDATE fields show the output time in every story: Word's PDF export
 /// treats the output as a save, so SAVEDATE shows neither its stored result nor the last-saved date.
 /// `None` when every such field already shows its fresh result, so nothing is copied then.
+/// A `REF` to a missing bookmark shows Word's error in the interface language
+/// ([`crate::set_reference_error`]).
 pub fn output_fields(doc: &wordcraft_doc::Document) -> Option<wordcraft_doc::Document> {
     output_fields_in(doc, None)
 }
@@ -728,6 +747,12 @@ pub fn output_fields(doc: &wordcraft_doc::Document) -> Option<wordcraft_doc::Doc
 /// document has no such variable, not Update Field's error text). Without a context those keep
 /// their results.
 pub fn output_fields_in(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>) -> Option<wordcraft_doc::Document> {
+    let error = crate::locale::reference_error();
+    output_fields_with(doc, ctx, error.as_deref().unwrap_or(REFERENCE_NOT_FOUND))
+}
+
+/// [`output_fields_in`], with `ref_error` for a `REF` to a missing bookmark.
+pub(crate) fn output_fields_with(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>, ref_error: &str) -> Option<wordcraft_doc::Document> {
     // Numbers first, then the fields that read them: a STYLEREF to a heading holding a SEQ field,
     // and a REF to a bookmarked caption, show the new number.
     let seq = changed(doc, seq_results(doc));
@@ -739,7 +764,7 @@ pub fn output_fields_in(doc: &wordcraft_doc::Document, ctx: Option<&OutputContex
     if !styles.is_empty() {
         apply_results(out.get_or_insert_with(|| doc.clone()), styles).ok()?;
     }
-    let refs = changed(out.as_ref().unwrap_or(doc), ref_results(out.as_ref().unwrap_or(doc), doc));
+    let refs = changed(out.as_ref().unwrap_or(doc), ref_results(out.as_ref().unwrap_or(doc), doc, ref_error));
     if !refs.is_empty() {
         apply_results(out.get_or_insert_with(|| doc.clone()), refs).ok()?;
     }
@@ -1021,8 +1046,9 @@ pub(super) fn has_switch(instr: &str, sw: char) -> bool {
 /// Update fields of the story being edited, as Word's F9 does: dates, REF/PAGEREF, the document
 /// information fields (TITLE, SUBJECT, AUTHOR, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, NUMWORDS,
 /// NUMCHARS, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
-/// caret is in (the body's fields stay as they are then). SEQ numbering, citations and TOC are
-/// body-only, so they run only when the caret is in the body.
+/// caret is in (the body's fields stay as they are then). Citations and TOC are body-only, so they
+/// run only when the caret is in the body; SEQ and LISTNUM numbering runs in the body and, for its
+/// own fields, in a text box anchored there (not in headers, footers or notes).
 pub fn update_fields(s: &mut Session) -> Result<(), CmdError> {
     update_fields_in(s, false, false)
 }
@@ -1277,6 +1303,12 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     let in_body = all || caret_story == StoryRef::Body;
     if in_body {
         update_seq(s)?;
+    } else if let StoryRef::Part(id) = caret_story
+        && s.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)
+    {
+        // A text box anchored in the body numbers its SEQ and LISTNUM fields with the body's
+        // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
+        update_seq_of(s, Some(caret_story))?;
     }
     let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
     let formats = page_formats(s);
@@ -1327,7 +1359,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         let mut updates: Vec<(usize, String)> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
-            let InlineObject::Field { instr, locked: false, .. } = o else { continue };
+            let InlineObject::Field { instr, result, locked: false, .. } = o else { continue };
             // A table formula reads the cells around its own cell again; a formula anywhere
             // else reads numbers and bookmarks only.
             if instr.trim_start().starts_with('=') {
@@ -1342,7 +1374,8 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
-                "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_text(instr))),
+                // A font with no symbol table here keeps a stored result its code gives no character for.
+                "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_field_text(instr, result))),
                 "DATE" | "TIME" => {
                     let lang = field_lang(&s.doc, p, k);
                     let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));

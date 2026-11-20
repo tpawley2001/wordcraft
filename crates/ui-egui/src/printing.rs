@@ -157,6 +157,7 @@ pub fn pwg_media(paper: &str) -> Option<&'static str> {
     Some(match paper {
         "Letter" => "na_letter_8.5x11in",
         "Legal" => "na_legal_8.5x14in",
+        "F4 (Folio)" => "na_foolscap_8.5x13in",
         "Executive" => "na_executive_7.25x10.5in",
         "A3" => "iso_a3_297x420mm",
         "A4" => "iso_a4_210x297mm",

@@ -1988,3 +1988,51 @@ fn panose_and_charset_mark_symbol_class_fonts() {
     let rtf = br"{\rtf1\ansi{\fonttbl{\f1\fcharset2{\*\panose 05010101010101010101}Zzyx One;}{\f2\fcharset2 Zzyx Two;}}x\par}";
     assert_eq!(import(rtf).unwrap().settings.symbol_class_fonts, ["zzyx one"]);
 }
+
+#[test]
+fn long_numeric_parameters_dont_leak_digits_into_text() {
+    // A parameter of 11+ digits used to split into a 10-digit value and
+    // leftover digits imported as literal text (e.g. `99` from \li999999999999).
+    for (rtf, expect) in [
+        (r"{\rtf1\ansi\li999999999999 x}", "x"),
+        (r"{\rtf1\ansi\sb9999999999999999 y}", "y"),
+        (r"{\rtf1\ansi\li-999999999999 z}", "z"),
+        (r"{\rtf1\ansi\li2147483647 w}", "w"),
+        (r"{\rtf1\ansi\li9999999999 v}", "v"),
+    ] {
+        let f = parse(rtf.as_bytes()).unwrap();
+        let all = texts(&f).join("|");
+        assert!(all.contains(expect), "{all}");
+        assert!(!all.contains('9'), "{all}");
+    }
+}
+
+#[test]
+fn bin_counts_of_any_length_consume_the_data() {
+    // A zero-padded binary count (12 digits) used to parse the first 10
+    // digits as 0, so the tail digits and the payload were imported as text.
+    let f = parse(br"{\rtf1\ansi\bin000000000001 X\par Y}").unwrap();
+    let all = texts(&f).join("|");
+    assert!(all.contains("Y"), "{all}");
+    assert!(!all.contains('0') && !all.contains('1') && !all.contains('X'), "{all}");
+}
+
+#[test]
+fn bin_count_padded_past_fifteen_digits() {
+    // With 16 digits the first 15 can all be zeros; parsing only the first
+    // 15 turned the count into 0 and the payload byte leaked as text.
+    let f = parse(br"{\rtf1\ansi\bin0000000000000001 X\par Y}").unwrap();
+    let all = texts(&f).join("|");
+    assert!(all.contains("Y"), "{all}");
+    assert!(!all.contains('X'), "the payload byte leaked as text: {all}");
+}
+
+/// Microsoft 365 Word, measured 2026-11-16: a huge parameter on a toggle still turns it on,
+/// and the digits never reach the text.
+#[test]
+fn long_toggle_parameter_turns_bold_on_like_word() {
+    let f = parse(br"{\rtf1\ansi\b1234567890123 w}").unwrap();
+    let FBlock::Para(p) = &f.blocks[0] else { panic!("{:?}", f.blocks) };
+    assert_eq!(p.text(), "w");
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
+}

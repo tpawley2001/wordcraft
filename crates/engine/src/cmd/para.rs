@@ -22,7 +22,7 @@ mod tools;
 use format::{align, asian_typography, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
 pub use format::{cur as selection_para, drop_direct_indents, fmt, indent, outdent};
 pub use lists::{ListButtons, list_buttons, manage_list, style_description, touch_all};
-use lists::{list, restart_numbering};
+use lists::{continue_numbering, continue_numbering_enabled, list, restart_numbering};
 pub(crate) use outline::{ensure_heading_style, set_heading};
 use outline::{move_paras, outline_step, sort};
 use style_pane::{pane_list, pane_options};
@@ -171,6 +171,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"level": 0-8}"#),
         CommandSpec::new("para.restartNumbering", "Restart at 1", "Home › Paragraph › Numbering", restart_numbering),
+        CommandSpec::new("para.continueNumbering", "Continue Numbering", "Home › Paragraph › Numbering", continue_numbering).when(continue_numbering_enabled),
         CommandSpec::new("para.moveUp", "Move Paragraph Up", "Home › Paragraph", |s, _| move_paras(s, true))
             .key(if cfg!(target_os = "macos") { "Ctrl+Shift+Up" } else { "Alt+Shift+Up" }),
         CommandSpec::new("para.moveDown", "Move Paragraph Down", "Home › Paragraph", |s, _| move_paras(s, false))
@@ -249,7 +250,7 @@ pub fn specs() -> Vec<CommandSpec> {
             s.push_ui_request(json!({"open": "manageStyles"}));
             Ok(list)
         })
-        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format}]"#)
+        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format, props: {chr: CharProps, para: ParaProps}}]"#)
         .pure(),
         CommandSpec::new("styles.paneOptions", "Style Pane Options", "Home › Styles › Styles Pane", pane_options).params(
             r#"{"show"?: "inUse|all", "sort"?: "alphabetical|recommended|font|basedOn|type"} → {"show", "sort"} (the options after the change; none given: a read)"#,
@@ -292,7 +293,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 st.quick = on;
             }
             sel_result(s)
-        }),
+        })
+        .params(r#"{"style": string (name or id), "value"?: bool (default true)}"#),
         // Advanced paragraph tools (#5043, as in WPS Office): conversions and cleanup over the
         // selection, or the whole document with `scope: "all"`. One undo step per command.
         CommandSpec::new("para.convertBreaks", "Convert Line Breaks to Paragraphs", "Home › Paragraph › Paragraph Tools", convert_breaks)

@@ -133,3 +133,100 @@ fn page_setup_unchanged_ok_keeps_the_layout_settings() {
     assert_eq!(sect(h.state()), was);
     assert_eq!(h.state().session.undo_depth(), depth, "no undo step");
 }
+
+/// Two sections, all selected (Ctrl+A): the first with the header and footer 36 pt from the
+/// edge and no gutter, the second with the header at 72 pt, the footer at 54 pt and an 18 pt
+/// gutter.
+fn two_sections_selected() -> WordApp {
+    let mut app = app_with("");
+    app.run("layout.margins", json!({"header": 36, "footer": 36, "gutter": 0})).unwrap();
+    app.run("text.insert", json!({"text": "One"})).unwrap();
+    app.run("layout.break", json!({"kind": "nextPage"})).unwrap();
+    app.run("text.insert", json!({"text": "Two"})).unwrap();
+    app.run("layout.margins", json!({"header": 72, "footer": 54, "gutter": 18})).unwrap();
+    app.run("select.all", json!({})).unwrap();
+    app
+}
+
+/// Each section's (gutter, header, footer).
+fn gutters_and_distances(app: &WordApp) -> Vec<(f32, f32, f32)> {
+    app.session.doc.sections().iter().map(|(_, x)| (x.gutter, x.header, x.footer)).collect()
+}
+
+/// OK on a selection of sections with different gutters and header and footer distances, after
+/// changing only the orientation, turns every section and keeps each one's own gutter and
+/// distances: only a changed gutter, header or footer is sent.
+#[test]
+fn page_setup_ok_keeps_each_sections_gutter_and_header_footer() {
+    let app = two_sections_selected();
+    assert_eq!(gutters_and_distances(&app), [(0.0, 36.0, 36.0), (18.0, 72.0, 54.0)]);
+    let mut h = opened(app);
+    h.get_by_role_and_label(Role::RadioButton, "Landscape").click();
+    h.run_steps(2);
+    ok(&mut h);
+    assert!(h.state().session.doc.sections().iter().all(|(_, x)| x.landscape), "every section turned");
+    assert_eq!(gutters_and_distances(h.state()), [(0.0, 36.0, 36.0), (18.0, 72.0, 54.0)]);
+}
+
+/// The same with nothing changed: OK changes neither section and records no undo step.
+#[test]
+fn page_setup_unchanged_ok_on_two_sections_changes_nothing() {
+    let app = two_sections_selected();
+    let was: Vec<SectionProps> = app.session.doc.sections().iter().map(|(_, x)| (*x).clone()).collect();
+    let depth = app.session.undo_depth();
+    let mut h = opened(app);
+    ok(&mut h);
+    let now: Vec<SectionProps> = h.state().session.doc.sections().iter().map(|(_, x)| (*x).clone()).collect();
+    assert_eq!(now, was);
+    assert_eq!(h.state().session.undo_depth(), depth, "no undo step");
+}
+
+/// A changed header distance goes to every selected section; their gutters and footers stay.
+#[test]
+fn page_setup_changed_header_applies_to_the_selected_sections_only() {
+    let mut h = opened(two_sections_selected());
+    type_length(&mut h, "Header:", 45.0);
+    ok(&mut h);
+    let got = gutters_and_distances(h.state());
+    assert!(got.iter().all(|(_, header, _)| (header - 45.0).abs() < 0.05), "{got:?}");
+    assert_eq!(got.iter().map(|(g, _, f)| (*g, *f)).collect::<Vec<_>>(), [(0.0, 36.0), (18.0, 54.0)]);
+}
+
+/// In centimetres an unchanged 30 pt header (1.0583… cm) isn't sent back rounded: OK keeps it
+/// exactly and records no undo step.
+#[test]
+fn page_setup_unchanged_ok_in_centimetres_keeps_the_header_exactly() {
+    let mut app = app_with("Text");
+    app.session.prefs.units = Some(wordcraft_geom::Unit::Centimeters);
+    crate::options::sync(&app);
+    app.run("layout.margins", json!({"header": 30, "footer": 31, "gutter": 19})).unwrap();
+    let was = sect(&app);
+    let depth = app.session.undo_depth();
+    let mut h = opened(app);
+    assert_eq!(crate::options::unit(), wordcraft_geom::Unit::Centimeters);
+    ok(&mut h);
+    let s = sect(h.state());
+    assert_eq!((s.gutter, s.header, s.footer), (19.0, 30.0, 31.0));
+    assert_eq!(s, was);
+    assert_eq!(h.state().session.undo_depth(), depth, "no undo step");
+}
+
+/// Reducing a large gutter and choosing a paper the old gutter doesn't fit, in one OK, applies
+/// both: the narrower paper is set after the margins, not refused for the gutter being replaced.
+#[test]
+fn page_setup_smaller_gutter_and_narrower_paper_in_one_ok() {
+    let mut app = app_with("Text");
+    app.run("layout.margins", json!({"left": 72, "right": 72, "gutter": 200})).unwrap();
+    let depth = app.session.undo_depth();
+    let ppu = crate::options::unit().pt_per_unit();
+    let mut h = opened(app);
+    if let Some(Dialog::PageSetup { paper, gutter, .. }) = h.state_mut().dialog.as_mut() {
+        *paper = (300.0 / ppu, 792.0 / ppu);
+        *gutter = 0.0;
+    }
+    h.run_steps(2);
+    ok(&mut h);
+    let s = sect(h.state());
+    assert_eq!((s.page_w.round(), s.page_h.round(), s.gutter), (300.0, 792.0, 0.0));
+    assert_eq!(h.state().session.undo_depth(), depth + 1, "one undo step");
+}

@@ -67,6 +67,11 @@ pub struct FontFace {
     /// values).
     pub cap_height: f64,
     pub x_height: f64,
+    /// Average character width in font units (`OS/2.xAvgCharWidth`), half the em for an East
+    /// Asian font, whose average a platform's text metrics report as its half-width cell rather
+    /// than the full-width figure in the table. Word's automatic spacing between East Asian and
+    /// Latin text is half of it (see `wordcraft_layout::para::grid::auto_space`).
+    pub avg_char_width: f64,
     pub shaper: harfrust::ShaperData,
     /// Variable fonts: the named instance's axis settings (user units; empty = default instance),
     /// the normalised location and the shaper's view of it.
@@ -75,6 +80,9 @@ pub struct FontFace {
     pub instance: Option<harfrust::ShaperInstance>,
     /// Basic Multilingual Plane coverage bitset, built on first use.
     pub(super) bmp: std::sync::OnceLock<Box<[u64]>>,
+    /// Khmer bases (អ ស ហ) whose triisap this face leaves above an upper vowel
+    /// ([`crate::khmer::probe`]), built on first use.
+    pub(crate) triisap_u: std::sync::OnceLock<[bool; 3]>,
     // Some legacy CJK fonts assemble their contours with TrueType instructions.
     pub(super) outline_hinter: std::sync::OnceLock<Option<HintingInstance>>,
     /// The autohinter's analysis of the font for screen hinting, made once for every size.

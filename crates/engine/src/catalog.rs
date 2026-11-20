@@ -94,6 +94,7 @@ Home|Paragraph|Define New Multilevel List|list.define
 Home|Paragraph|Multilevel List Library|list.multilevelPreset
 Home|Paragraph|Change List Level|para.listLevel
 Home|Paragraph|Restart Numbering|para.restartNumbering
+Home|Paragraph|Continue Numbering|para.continueNumbering
 Home|Paragraph|Define New Bullet|para.defineBullet
 Home|Paragraph|Define New Number Format|para.defineNumber
 Home|Paragraph|Set Numbering Value|para.setNumberingValue
@@ -494,6 +495,7 @@ Chart Design|Chart Layouts|Data Labels|chart.dataLabels
 Chart Design|Chart Layouts|Axis Titles|chart.axisTitle
 Chart Design|Chart Layouts|Gridlines|chart.gridlines
 Chart Design|Chart Layouts|Axis Options|chart.axis
+Shape Format|Shape Styles|Shape Quick Styles|shape.style
 Shape Format|Shape Styles|Shape Fill|shape.fill
 Shape Format|Shape Styles|Shape Fill Gradient|shape.fill
 Shape Format|Shape Styles|Format Shape Pane|view.formatShapePane

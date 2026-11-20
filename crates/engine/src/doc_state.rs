@@ -126,6 +126,9 @@ pub struct FindState {
     /// without changing the document).
     #[serde(skip)]
     pub highlights: Option<(u64, u64, Vec<(Pos, Pos)>)>,
+    /// Stories the last Find searched; Next and Previous retain this scope.
+    #[serde(skip)]
+    pub scope: Option<Vec<StoryRef>>,
     /// What Next and Previous (Ctrl+PageDown / Ctrl+PageUp) browse by: Select Browse Object.
     #[serde(skip)]
     pub browse: crate::cmd::browse::BrowseObject,

@@ -1,6 +1,6 @@
 //! Field results computed at layout time (page numbers) and note numbering.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use wordcraft_doc::section::NumFormat;
@@ -34,6 +34,17 @@ pub struct FieldCtx {
     pub bookmark_pages: Arc<BookmarkPages>,
     /// A key for caches standing for `bookmark_pages` (0 when it's empty).
     pub bookmarks_key: u64,
+    /// Output ([`crate::LayoutOptions::output_page_refs`]) with `bookmark_pages` found for the
+    /// whole document: a `PAGEREF` to a bookmark that is neither there nor in `bookmarks` shows
+    /// `bookmark_error` instead of its result. Off while the pages aren't known yet (the first
+    /// pass shows the stored results, the closest guess).
+    pub output: bool,
+    /// The names of all the document's bookmarks, for output (see `output`): one in a story that
+    /// `bookmark_pages` doesn't place (a header, a comment) keeps the field's result.
+    pub bookmarks: Arc<HashSet<String>>,
+    /// What output shows for a `PAGEREF` to a missing bookmark ([`BOOKMARK_NOT_DEFINED`] when
+    /// empty).
+    pub bookmark_error: Arc<str>,
     /// Where a paragraph runs onto later pages: from text offset `.0` on, its fields are on page
     /// `.1` (ascending offsets). Empty except during the layout of a body paragraph split across
     /// pages, for its later pages (#1352); nothing else laid out meanwhile sees it.
@@ -413,6 +424,15 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
                 let chapter = pageref_target(instr).and_then(|target| ctx.bookmark_chapters.get(target)).map(String::as_str).unwrap_or("");
                 (page_label(instr, fmt.unwrap_or(page_format), n, chapter), true)
             }
+            // Printed or exported, a reference to a bookmark the document lacks shows Word's
+            // error (measured in Word for Windows).
+            None if ctx.output
+                && !has_switch(instr, 'p')
+                && pageref_target(instr).is_some_and(|t| !ctx.bookmark_pages.contains_key(t) && !ctx.bookmarks.contains(t)) =>
+            {
+                let text = if ctx.bookmark_error.is_empty() { BOOKMARK_NOT_DEFINED } else { &ctx.bookmark_error };
+                (text.to_string(), true)
+            }
             None => (result.to_string(), false),
         },
         "TITLE" if result.is_empty() => (apply_case_switch(instr, text_argument(instr).unwrap_or_else(|| ctx.title.to_string())), false),
@@ -427,7 +447,7 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
             };
             (apply_case_switch(instr, text), false)
         }
-        "SYMBOL" => (symbol_text(instr), false),
+        "SYMBOL" => (symbol_field_text(instr, result), false),
         // GOTOBUTTON and MACROBUTTON show the text in their code, whatever result is stored.
         "GOTOBUTTON" | "MACROBUTTON" => (button_display_text(instr).unwrap_or_default(), false),
         // ASK and SET only assign text to a bookmark: they never show a result (ECMA-376 §17.16.5).
@@ -438,6 +458,16 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
         },
         _ => (result.to_string(), false),
     }
+}
+
+/// What a field that may be `locked` shows on page `page`: [`field_text_on`], except that a locked
+/// `SYMBOL` field shows its stored result, as updating keeps it. Layout, unlink and Find all read
+/// fields through this, so unlinking writes what is on screen.
+pub fn shown_field_text(instr: &str, result: &str, locked: bool, ctx: &FieldCtx, page: u32) -> (String, bool) {
+    if locked && field_name(instr) == "SYMBOL" {
+        return (result.to_string(), false);
+    }
+    field_text_on(instr, result, ctx, page)
 }
 
 /// The display text of a `GOTOBUTTON` or `MACROBUTTON` field (ECMA-376 Part 1 §17.16.5.24,
@@ -513,24 +543,66 @@ fn instr_words(instr: &str) -> Vec<String> {
     words
 }
 
-/// The character a `SYMBOL` field shows (ECMA-376 Part 1 §17.16.5.68): the code is decimal or
-/// `0x` hexadecimal; in a symbol font (`\f`) it is a font code (0x20–0xFF, or its private-use form
-/// 0xF020–0xF0FF) shown as its Unicode equivalent, or nothing when it has none. Otherwise `\u`
-/// reads it as Unicode, `\j` as one Shift-JIS character and the default (`\a` ANSI) as
-/// Windows-1252. Control characters other than tab show nothing. `\s` and `\h` only change size.
+/// The character a `SYMBOL` field shows (ECMA-376 Part 1 §17.16.5.61): the code is decimal or
+/// `0x` hexadecimal (a negative decimal code down to -32768 is a signed 16-bit one, as older
+/// converters wrote codes above 0x7FFF: -3913 is 0xF0B7); in a symbol font (`\f`) it is a font
+/// code (0x20–0xFF, or its private-use form 0xF020–0xF0FF) shown as its Unicode equivalent, or
+/// nothing when it has none. Otherwise `\u` reads it as Unicode (Word shows nothing outside the
+/// Basic Multilingual Plane: a larger code keeps its low 16 bits), `\j` as one Shift-JIS
+/// character and the default (`\a` ANSI) as Windows-1252. Control characters other than tab show
+/// nothing. `\s` and `\h` only change size.
 pub fn symbol_text(instr: &str) -> String {
+    symbol_code_text(instr, &instr_words(instr)).unwrap_or_else(String::from)
+}
+
+/// What a `SYMBOL` field whose stored result is `result` shows: [`symbol_text`], except that a
+/// field naming a font with no symbol table here (`\f "MT Extra"`, Marlett, ZapfDingbats) whose
+/// code gives no character keeps a stored result, which was made with that font at hand. Without
+/// a font, Word shows `###` for an unreadable code whatever result is stored.
+pub fn symbol_field_text(instr: &str, result: &str) -> String {
     let words = instr_words(instr);
-    let code = words.get(1).filter(|w| !w.starts_with('\\')).and_then(|w| match w.strip_prefix("0x").or_else(|| w.strip_prefix("0X")) {
-        Some(hex) => u32::from_str_radix(hex, 16).ok(),
-        None => w.parse::<u32>().ok(),
-    });
-    let Some(code) = code else { return "###".into() };
-    if code == 0 {
-        return String::new();
+    match symbol_code_text(instr, &words) {
+        Ok(text) => text,
+        Err(_) if !result.is_empty() && symbol_font_arg(&words).is_some_and(|f| !wordcraft_doc::symbol_fonts::is_symbol_font(f)) => {
+            result.to_string()
+        }
+        Err(shown) => shown.to_string(),
     }
+}
+
+/// The font a `SYMBOL` field's `\f` switch names.
+fn symbol_font_arg(words: &[String]) -> Option<&String> {
+    words.iter().position(|w| w.eq_ignore_ascii_case("\\f")).and_then(|i| words.get(i + 1)).filter(|w| !w.starts_with('\\'))
+}
+
+/// A `SYMBOL` field's code: decimal, `0x` hexadecimal, or a negative decimal read as a signed
+/// 16-bit number (-32768..=-1 is 0x8000..=0xFFFF).
+fn symbol_code(word: &str) -> Option<u32> {
+    if let Some(hex) = word.strip_prefix("0x").or_else(|| word.strip_prefix("0X")) {
+        return u32::from_str_radix(hex, 16).ok();
+    }
+    if word.starts_with('-') {
+        return word.parse::<i32>().ok().filter(|n| (-0x8000..=-1).contains(n)).and_then(|n| u32::try_from(n + 0x1_0000).ok());
+    }
+    word.parse::<u32>().ok()
+}
+
+/// The text a `SYMBOL` field's code gives (see [`symbol_text`]): `Err` when it gives no character,
+/// with what is shown then (`###` for a code that can't be read or is too large, nothing for one
+/// the font or encoding has no character for). Code 0 and control codes show nothing on purpose.
+fn symbol_code_text(instr: &str, words: &[String]) -> Result<String, &'static str> {
+    let code = words.get(1).filter(|w| !w.starts_with('\\')).and_then(|w| symbol_code(w));
+    let Some(mut code) = code else { return Err("###") };
     let unicode = has_switch(instr, 'u');
-    let font = words.iter().position(|w| w.eq_ignore_ascii_case("\\f")).and_then(|i| words.get(i + 1)).filter(|w| !w.starts_with('\\'));
-    let symbol_font = font.filter(|f| wordcraft_doc::symbol_fonts::is_symbol_font(f));
+    if unicode {
+        code &= 0xFFFF;
+    }
+    // A raw CR or LF would end up in paragraph text when the field is unlinked.
+    let control = |c: char| c != '\t' && ('\0'..='\u{1f}').contains(&c);
+    if code == 0 || char::from_u32(code).is_some_and(control) {
+        return Ok(String::new());
+    }
+    let symbol_font = symbol_font_arg(words).filter(|f| wordcraft_doc::symbol_fonts::is_symbol_font(f));
     let shown = match symbol_font {
         // A font code is never a soft hyphen: look it up through its private-use form so Symbol
         // 0xAD is its up arrow like every other code.
@@ -539,20 +611,28 @@ pub fn symbol_text(instr: &str) -> String {
         }
         Some(_) if unicode => None,
         _ if has_switch(instr, 'j') => shift_jis(code),
-        _ if code > 0xFF && !unicode => return "###".into(),
+        _ if code > 0xFF && !unicode => return Err("###"),
         _ if unicode => char::from_u32(code),
         _ => match code {
             0x80..=0x9F => windows_1252(code),
             _ => char::from_u32(code),
         },
     };
-    // A raw CR or LF would end up in paragraph text when the field is unlinked.
-    shown.filter(|c| *c == '\t' || !('\0'..='\u{1f}').contains(c)).map(String::from).unwrap_or_default()
+    match shown {
+        Some(c) if control(c) => Ok(String::new()),
+        Some(c) => Ok(c.to_string()),
+        None => Err(""),
+    }
 }
 
 /// The one character the Shift-JIS code `code` (one byte, or two with the lead byte high) stands
 /// for; `None` when it is not exactly one valid character.
 fn shift_jis(code: u32) -> Option<char> {
+    // Word shows 0x5C and 0x7E as the ASCII backslash and tilde, not as Shift-JIS's yen sign and
+    // overline.
+    if code == 0x5C || code == 0x7E {
+        return char::from_u32(code);
+    }
     let bytes: Vec<u8> = match code {
         0..=0xFF => vec![u8::try_from(code).ok()?],
         0x100..=0xFFFF => u16::try_from(code).ok()?.to_be_bytes().to_vec(),
@@ -577,6 +657,10 @@ fn windows_1252(code: u32) -> Option<char> {
     let i = usize::try_from(code.checked_sub(0x80)?).ok()?;
     HIGH.get(i).copied().filter(|u| *u != 0).and_then(char::from_u32)
 }
+
+/// What Word prints for a `PAGEREF` to a bookmark the document doesn't have, in English (Word
+/// prints it in its interface language: see [`crate::LayoutOptions::bookmark_error`]).
+pub const BOOKMARK_NOT_DEFINED: &str = "Error! Bookmark not defined.";
 
 /// Extract the bookmark target from a `PAGEREF` instruction.
 fn pageref_target(instr: &str) -> Option<&str> {

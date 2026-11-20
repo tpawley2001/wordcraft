@@ -1,5 +1,90 @@
 use super::*;
 
+fn relative_size_spans(html: &str) -> Vec<(String, Option<f32>)> {
+    parse(html)
+        .blocks
+        .iter()
+        .flat_map(|b| match b {
+            FBlock::Para(p) => p
+                .inlines
+                .iter()
+                .filter_map(|i| match i {
+                    Inline::Text(text, fmt) => Some((text.clone(), fmt.size)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>(),
+            _ => Vec::new(),
+        })
+        .collect()
+}
+
+#[test]
+fn relative_css_font_sizes_use_the_enclosing_size() {
+    for (unit, size) in [("2em", 48.0), ("150%", 36.0), (".5EM", 12.0), ("+1.5e2%", 36.0)] {
+        let html = format!("<p style='font-size:24pt'>Parent<span style='font-size:{unit}'>Probe</span>After</p>");
+        assert_eq!(relative_size_spans(&html), [("Parent".into(), Some(24.0)), ("Probe".into(), Some(size)), ("After".into(), Some(24.0))], "{unit}");
+    }
+    assert_eq!(
+        relative_size_spans("<div style='font-size:24pt'><span style='font-size:150%'><span style='font-size:.5em'>Probe</span></span></div>"),
+        [("Probe".into(), Some(18.0))]
+    );
+}
+
+#[test]
+fn relative_css_font_sizes_keep_one_parent_for_all_declarations() {
+    for css in ["font-size:30pt;font-size:150%", "font-size:2em;font-size:150%", "font-size:150%;font-size:150%"] {
+        let html = format!("<p style='font-size:24pt'><span style='{css}'>Probe</span></p>");
+        assert_eq!(relative_size_spans(&html), [("Probe".into(), Some(36.0))], "{css}");
+    }
+    for tag in ["small", "big", "font size='7'"] {
+        let end = tag.split_whitespace().next().unwrap();
+        let html = format!("<p style='font-size:24pt'><{tag} style='font-size:2em'>Probe</{end}></p>");
+        assert_eq!(relative_size_spans(&html), [("Probe".into(), Some(48.0))], "{tag}");
+    }
+}
+
+#[test]
+fn relative_css_font_sizes_retain_other_units_and_bounds() {
+    for (value, size) in [
+        ("2rem", 24.0),
+        ("18pt", 18.0),
+        ("24px", 18.0),
+        ("large", 13.5),
+        ("-1em", 24.0),
+        ("NaNem", 24.0),
+        ("1e38em", 24.0),
+        ("0%", 24.0),
+        ("bogus", 24.0),
+        ("6825%", 1638.0),
+    ] {
+        let html = format!("<p style='font-size:24pt'><span style='font-size:{value}'>Probe</span></p>");
+        assert_eq!(relative_size_spans(&html), [("Probe".into(), Some(size))], "{value}");
+    }
+    assert_eq!(css_len_pt("2em"), Some(24.0), "context-free dimensions keep their existing basis");
+    assert_eq!(css_len_pt("150%"), Some(18.0));
+}
+
+#[test]
+fn relative_css_font_sizes_follow_cascade_in_pages_and_fragments() {
+    let html = "<style>div {font-size:24pt} .sized {font-size:30pt;font-size:150%}</style>\
+                <div><h1 class=sized>Heading</h1><p><span class=sized>Probe</span></p></div>";
+    for page in [false, true] {
+        let flow = parse_in(html, &|_| None, page);
+        let ps = paras(&flow);
+        assert_eq!(fmt_of(ps[0]).size, Some(36.0), "heading, page={page}");
+        assert_eq!(fmt_of(ps[1]).size, Some(36.0), "child, page={page}");
+        assert_eq!(fmt_of(paras(&parse_in("<h1>Default</h1>", &|_| None, page))[0]).size, if page { Some(24.0) } else { None });
+    }
+}
+
+#[test]
+fn relative_css_font_sizes_bound_nested_growth() {
+    let html = "<div style='font-size:30pt'><span style='font-size:120%'><span style='font-size:2em'>Probe</span></span></div>";
+    assert_eq!(relative_size_spans(html), [("Probe".into(), Some(72.0))]);
+    let html = "<div style='font-size:24pt'><span style='font-size:1000%'><span style='font-size:1000%'><span style='font-size:1000%'>Probe</span></span></span></div>";
+    assert_eq!(relative_size_spans(html), [("Probe".into(), Some(240.0))], "out-of-range declarations retain the bounded inherited size");
+}
+
 #[test]
 fn numeric_entity_rejects_sign() {
     assert_eq!(unescape("a&#+65;b"), "a&#+65;b");
@@ -160,6 +245,195 @@ fn styles_and_links() {
     assert!(matches!(&p.inlines[0], Inline::Text(t, f) if t == "red" && f.bold && f.color == Some(wordcraft_doc::Rgb(255,0,0))));
     assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "l" && f.link.as_deref() == Some("http://x"))));
     assert!(p.text().ends_with("l\nn"));
+}
+
+#[test]
+fn background_color_functions_keep_spaces_in_their_arguments() {
+    use wordcraft_doc::Rgb;
+    for property in ["background-color", "background"] {
+        for (value, expected) in [
+            ("rgb(30, 40, 50)", Rgb(30, 40, 50)),
+            ("rgb(30 40 50)", Rgb(30, 40, 50)),
+            ("RGB(30,\t40,\n50)", Rgb(30, 40, 50)),
+            ("rgba(30, 40, 50, 1)", Rgb(30, 40, 50)),
+            ("rgb(30 40 50 / 100%)", Rgb(30, 40, 50)),
+            ("hsl(120, 100%, 25%)", Rgb(0, 128, 0)),
+            ("hsla(120 100% 25% / 1)", Rgb(0, 128, 0)),
+            ("#1e2832", Rgb(30, 40, 50)),
+            ("navy", Rgb(0, 0, 128)),
+        ] {
+            let f = parse(&format!("<pre style='{property}:{value} !IMPORTANT;color:white'><span>Code 漢</span></pre><p>Tail</p>"));
+            let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+            assert!(
+                matches!(&p.inlines[0], Inline::Text(t, f) if t == "Code 漢" && f.background == Some(expected) && f.color == Some(Rgb(255, 255, 255))),
+                "{property}:{value}: {p:?}"
+            );
+            let FBlock::Para(tail) = &f.blocks[1] else { panic!() };
+            assert!(matches!(&tail.inlines[0], Inline::Text(t, f) if t == "Tail" && f.background.is_none() && f.color.is_none()));
+        }
+    }
+}
+
+#[test]
+fn background_shorthand_does_not_read_colors_inside_other_components() {
+    use wordcraft_doc::Rgb;
+    for value in [
+        "url(red) no-repeat rgb(30, 40, 50)",
+        "url(\"a red blue\") center / cover rgb(30 40 50)",
+        "linear-gradient(red, blue) fixed rgb(30, 40, 50)",
+        "rgb(30, 40, 50) none repeat-x",
+    ] {
+        let f = parse(&format!("<p style='background:{value}'>Code</p>"));
+        let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+        assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background == Some(Rgb(30, 40, 50))), "{value}: {p:?}");
+    }
+    for value in ["url(a red blue)", "url(\"a red blue\")", "linear-gradient(red, blue)", "\"a red blue\""] {
+        let f = parse(&format!("<p style='background:{value}'>Code</p>"));
+        let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+        assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background.is_none()), "{value}: {p:?}");
+    }
+}
+
+/// A fully transparent supported colour contributes no run or table-cell shading.
+#[test]
+fn transparent_background_functions_do_not_become_opaque() {
+    use wordcraft_doc::Rgb;
+    for value in [
+        "rgba(0, 0, 0, 0)",
+        "rgba(0, 0, 0, 0%)",
+        "rgb(0 0 0 / 0)",
+        "RGB(0 0 0 / -0.0)",
+        "rgba(0, 0, 0, -1)",
+        "rgb(0 0 0 / -20%)",
+        "hsla(120, 100%, 50%, 0)",
+        "hsl(120 100% 50% / 0%)",
+        "rgba(0, /* alpha */ 0, 0, 0)",
+        "#1230",
+        "#12345600",
+        "transparent",
+    ] {
+        for property in ["background-color", "background"] {
+            let f = parse(&format!(
+                "<p><span style='{property}:{value}'>Text</span></p><table><tr><td style='{property}:{value}'>Cell</td></tr></table>"
+            ));
+            let FBlock::Para(p) = &f.blocks[0] else { panic!("paragraph") };
+            assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background.is_none()), "{property}:{value}: {p:?}");
+            let FBlock::Table(t) = &f.blocks[1] else { panic!("table") };
+            assert_eq!(t.rows[0][0].shading, None, "{property}:{value}");
+        }
+    }
+    // Positive alpha is composited over the white page (#6164): 0.2 of (30, 40, 50) over white.
+    let f = parse("<p style='background:rgba(30, 40, 50, 0.2)'>Control</p>");
+    let FBlock::Para(p) = &f.blocks[0] else { panic!("paragraph") };
+    assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background == Some(Rgb(210, 212, 214))), "{p:?}");
+}
+
+/// Transparent is a parsed colour that clears an earlier declaration, unlike an invalid value.
+#[test]
+fn transparent_background_declarations_clear_previous_background() {
+    use wordcraft_doc::Rgb;
+    for value in ["transparent", "rgba(0, 0, 0, 0)", "rgb(0 0 0 / 0%)", "#12345600"] {
+        let f = parse(&format!("<p style='background:red;background:{value}'>Clear</p><p style='background:navy;background:bogus'>Keep</p>"));
+        let FBlock::Para(clear) = &f.blocks[0] else { panic!("paragraph") };
+        assert!(matches!(&clear.inlines[0], Inline::Text(_, f) if f.background.is_none()), "{value}: {clear:?}");
+        let FBlock::Para(keep) = &f.blocks[1] else { panic!("paragraph") };
+        assert!(matches!(&keep.inlines[0], Inline::Text(_, f) if f.background == Some(Rgb(0, 0, 128))));
+    }
+}
+
+#[test]
+fn transparent_background_preserves_the_visible_parent_colour() {
+    for property in ["background", "background-color"] {
+        for value in ["transparent", "rgba(0, 0, 0, 0)", "#12345600"] {
+            let f = parse(&format!(
+                "<p style='background:navy'>A<span style='{property}:{value}'>B</span>C<span style='background:red;{property}:{value}'>D</span>E<mark style='{property}:{value}'>F</mark>G</p>"
+            ));
+            let FBlock::Para(p) = &f.blocks[0] else { panic!("paragraph") };
+            assert_eq!(p.text(), "ABCDEFG");
+            assert!(
+                p.inlines.iter().all(|i| matches!(i, Inline::Text(_, f) if f.background == Some(wordcraft_doc::Rgb(0, 0, 128)))),
+                "{property}:{value}: {p:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn stylesheet_backgrounds_keep_transparency_and_page_defaults() {
+    use wordcraft_doc::Rgb;
+    for page in [false, true] {
+        let f = parse_in(
+            "<style>h1 { background: rgb(30, 40, 50) } .clear { background: red; background: rgba(0, 0, 0, 0) } .cell { background: hsl(120, 100%, 25%) }</style>\
+             <h1>A<mark class=clear>B</mark>C</h1><p class=clear>Clear</p>\
+             <table><tr><td class=cell>Cell</td></tr></table>",
+            &|_| None,
+            page,
+        );
+        let ps = paras(&f);
+        assert_eq!(ps[0].text(), "ABC");
+        assert!(ps[0].inlines.iter().all(|i| matches!(i, Inline::Text(_, f) if f.background == Some(Rgb(30, 40, 50)))));
+        assert_eq!(fmt_of(ps[1]).background, None);
+        let FBlock::Table(t) = &f.blocks[2] else { panic!("table") };
+        assert_eq!(t.rows[0][0].shading, Some(Rgb(0, 128, 0)));
+        if page {
+            let heading = fmt_of(ps[0]);
+            assert!(heading.bold);
+            assert_eq!(heading.size, Some(24.0));
+        }
+    }
+}
+
+#[test]
+fn functional_backgrounds_keep_nested_runs_and_cell_shading() {
+    use wordcraft_doc::Rgb;
+    let f = parse(
+        "<p style='background:rgb(30, 40, 50)'>A<span style='background:rgb(60, 70, 80);background:bogus'>B</span>C</p><table><tr><td style='background:hsl(120, 100%, 25%)'>Cell</td></tr></table>",
+    );
+    let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+    let actual: Vec<_> = p.inlines.iter().filter_map(|i| if let Inline::Text(t, f) = i { Some((t.as_str(), f.background)) } else { None }).collect();
+    assert_eq!(actual, [("A", Some(Rgb(30, 40, 50))), ("B", Some(Rgb(60, 70, 80))), ("C", Some(Rgb(30, 40, 50)))]);
+    let FBlock::Table(t) = &f.blocks[1] else { panic!() };
+    assert_eq!(t.rows[0][0].shading, Some(Rgb(0, 128, 0)));
+    let FBlock::Para(cell) = &t.rows[0][0].blocks[0] else { panic!() };
+    assert!(matches!(&cell.inlines[0], Inline::Text(_, f) if f.background.is_none()));
+}
+
+#[test]
+fn background_comments_do_not_change_function_or_quote_boundaries() {
+    use wordcraft_doc::Rgb;
+    for (value, expected) in [
+        ("/* ( */ navy", Some(Rgb(0, 0, 128))),
+        ("/* &quot; */ navy", Some(Rgb(0, 0, 128))),
+        ("/* red */ navy", Some(Rgb(0, 0, 128))),
+        ("rgb(30, /* ( &quot; red */ 40, 50)", Some(Rgb(30, 40, 50))),
+        ("/* navy */", None),
+        ("url(&quot;a /* red */ blue&quot;)", None),
+        ("url(&quot;a \\&quot; red blue&quot;) rgb(30, 40, 50)", Some(Rgb(30, 40, 50))),
+    ] {
+        let f = parse(&format!("<p style='background:{value}'>Code</p>"));
+        let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+        assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background == expected), "{value}: {p:?}");
+    }
+}
+
+#[test]
+fn comment_delimiters_in_background_urls_are_literal() {
+    use wordcraft_doc::Rgb;
+    for value in [
+        "u\\72l(a/*) navy",
+        "\\75 rl(a/*) navy",
+        "\\000055RL(a/*) navy",
+        "url(a/*) navy",
+        "URL(a/*) navy",
+        "url(a\\)/*) navy",
+        "url(&quot;a/*&quot;) navy",
+        "image-set(url(a/*) 1x) navy",
+        "url(a/*) /* ( */ navy",
+    ] {
+        let f = parse(&format!("<p style='background:{value}'>Code</p>"));
+        let FBlock::Para(p) = &f.blocks[0] else { panic!() };
+        assert!(matches!(&p.inlines[0], Inline::Text(_, f) if f.background == Some(Rgb(0, 0, 128))), "{value}: {p:?}");
+    }
 }
 
 /// The paragraphs of every cell of the first table, row by row.
@@ -697,6 +971,101 @@ fn a_page_opens_as_word_opens_one() {
     let pasted = parse(html);
     assert_eq!(fmt_of(paras(&pasted)[0]).font, None);
     assert_eq!(paras(&pasted)[0].spacing, Spacing::default());
+}
+
+#[test]
+fn zero_rowspan_keeps_following_cells_in_their_columns() {
+    // HTML rowspan=0 grows through the remaining rows of its row group.
+    for (open, close) in [("", ""), ("<tbody>", "</tbody>"), ("<thead>", "</thead>"), ("<tfoot>", "</tfoot>")] {
+        for tag in ["td", "th"] {
+            let f = parse(&format!("<table>{open}<tr><{tag} rowspan=0>Shared</{tag}><td>First</td></tr><tr><td>Second</td></tr>{close}</table>"));
+            let FBlock::Table(t) = &f.blocks[0] else { panic!() };
+            assert_eq!(t.rows[0][0].rowspan, 2, "{open} {tag}");
+            assert_eq!(t.rows[1].len(), 2);
+            assert!(t.rows[1][0].covered);
+            assert_eq!(t.rows[1][1].text(), "Second");
+        }
+    }
+}
+
+#[test]
+fn zero_rowspan_stops_at_explicit_and_implicit_row_group_ends() {
+    for groups in [
+        "<thead><tr><th rowspan=0>Head<th>First<tr><th>Second<tbody><tr><td>Body<td>Last</tbody>",
+        "<tbody><tr><td rowspan=0>Head<td>First<tr><td>Second<tbody><tr><td>Body<td>Last</tbody>",
+        "<tbody><tr><td rowspan=0>Head<td>First<tr><td>Second</tbody><tfoot><tr><td>Body<td>Last</tfoot>",
+        "<tr><td rowspan=0>Head<td>First<tr><td>Second<tbody><tr><td>Body<td>Last</tbody>",
+        "<tbody><tr><td rowspan=0>Head<td>First<tr><td>Second</tbody><tr><td>Body<td>Last",
+    ] {
+        let f = parse(&format!("<table>{groups}</table>"));
+        let FBlock::Table(t) = &f.blocks[0] else { panic!() };
+        assert_eq!(t.rows.len(), 3, "{groups}");
+        assert_eq!(t.rows[0][0].rowspan, 2, "{groups}");
+        assert!(t.rows[1][0].covered);
+        assert_eq!(t.rows[2].len(), 2);
+        assert!(!t.rows[2][0].covered);
+        assert_eq!(t.rows[2][0].text(), "Body");
+    }
+}
+
+#[test]
+fn zero_rowspan_uses_its_own_table_and_preserves_other_spans() {
+    let f = parse(
+        "<table><tbody><tr><td rowspan=0>Outer<td><table><tbody><tr><td rowspan=0>Inner<td>A<tr><td>B</tbody></table>\
+         <tr><td>After</tbody><tbody><tr><td colspan=2>End</tbody></table>",
+    );
+    let FBlock::Table(t) = &f.blocks[0] else { panic!() };
+    assert_eq!(t.rows[0][0].rowspan, 2);
+    assert!(t.rows[1][0].covered);
+    assert_eq!(t.rows[1][1].text(), "After");
+    assert_eq!(t.rows[2][0].colspan, 2);
+    let FBlock::Table(inner) = &t.rows[0][1].blocks[0] else { panic!() };
+    assert_eq!(inner.rows[0][0].rowspan, 2);
+    assert!(inner.rows[1][0].covered);
+    assert_eq!(inner.rows[1][1].text(), "B");
+    for span in ["1", "2", "-1", "bogus"] {
+        let f = parse(&format!("<table><tr><td rowspan='{span}'>A<td>B<tr><td>C</table>"));
+        let FBlock::Table(t) = &f.blocks[0] else { panic!() };
+        assert_eq!(t.rows[0][0].rowspan, if span == "2" { 2 } else { 1 });
+        assert_eq!(t.rows[1][0].covered, span == "2");
+    }
+}
+
+#[test]
+fn zero_rowspan_keeps_the_existing_span_limit() {
+    let mut html = String::from("<table><tbody><tr><td rowspan=0>Shared<td>First");
+    for _ in 0..1001 {
+        html.push_str("<tr><td>Next");
+    }
+    html.push_str("</tbody></table>");
+    let f = parse(&html);
+    let FBlock::Table(t) = &f.blocks[0] else { panic!() };
+    assert_eq!(t.rows.len(), 1002);
+    assert_eq!(t.rows[0][0].rowspan, 1000);
+    assert!(t.rows[999][0].covered);
+    assert!(!t.rows[1000][0].covered);
+    assert!(t.rows.iter().all(|r| r.len() <= 2));
+}
+
+#[test]
+fn row_groups_in_depth_limited_tables_keep_the_enclosing_cells() {
+    for depth in [model::MAX_DEPTH - 1, model::MAX_DEPTH, model::MAX_DEPTH + 1, model::MAX_DEPTH + 2] {
+        let mut nested = String::from("<p>Innermost</p>");
+        for d in (1..depth).rev() {
+            nested = format!("<table><tbody><tr><td>Depth{d}<td>{nested}</td></tr></tbody></table>");
+        }
+        for span in [0, 2] {
+            let f = parse(&format!(
+                "<table><tbody><tr><td rowspan={span}>Shared<td>{nested}<p>Tail</p></td></tr><tr><td>Second</td></tr></tbody></table>"
+            ));
+            let [FBlock::Table(t)] = f.blocks.as_slice() else { panic!("content left the table at depth {depth}") };
+            assert_eq!(t.rows.len(), 2, "depth {depth}, span {span}");
+            assert_eq!(t.rows[0][0].rowspan, 2);
+            assert!(t.rows[0][1].text().ends_with("Tail"));
+            assert!(t.rows[1][0].covered);
+            assert_eq!(t.rows[1][1].text(), "Second");
+        }
+    }
 }
 
 #[test]

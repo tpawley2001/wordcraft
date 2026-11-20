@@ -125,8 +125,77 @@ fn shortcuts_run_while_a_pane_title_bar_has_focus() {
     h.state_mut().nav_search_focus = true;
     h.run_steps(2);
     assert!(h.ctx.text_edit_focused());
-    press(&mut h, egui::Key::H, egui::Modifiers::COMMAND);
+    // Ctrl itself: on macOS ⌘H isn't the field's, and runs from it as other ⌘ shortcuts do.
+    press(&mut h, egui::Key::H, egui::Modifiers { ctrl: true, command: !cfg!(target_os = "macos"), ..Default::default() });
     assert!(h.state().dialog.is_none(), "the search field keeps Ctrl+H");
+}
+
+/// Word's search box doesn't swallow the window's shortcuts: with the Navigation pane's search
+/// focused, Mod+D opens the Font dialog, while Mod+A, the arrows and Mod+Z stay with the field.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn shortcuts_run_from_the_navigation_search_box() {
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("kept")), crate::Services::default());
+    app.run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+    let mut h = pane_harness(app);
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    assert!(h.ctx.text_edit_focused() && !h.state().canvas.focused, "the search box has the keyboard");
+    let sel = h.state().session.sel.clone();
+    for (key, m) in
+        [(egui::Key::A, egui::Modifiers::COMMAND), (egui::Key::ArrowLeft, egui::Modifiers::COMMAND), (egui::Key::Z, egui::Modifiers::COMMAND)]
+    {
+        press(&mut h, key, m);
+        assert!(h.state().dialog.is_none() && h.ctx.text_edit_focused(), "{key:?} stays with the field");
+        assert_eq!(h.state().session.sel, sel, "{key:?} left the document's selection alone");
+    }
+    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "kept", "Mod+Z left the document alone");
+    press(&mut h, egui::Key::D, egui::Modifiers::COMMAND);
+    assert_eq!(h.state().dialog.as_ref().map(|d| d.name()), Some("font"), "Mod+D opened Font from the search box");
+}
+
+/// Alt stays with the search box: Mod+Alt+N (Draft) and Mod+Alt+- (Em Dash) from the Navigation
+/// pane's search leave the view and the document alone, as AltGr and Option type characters.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn mod_alt_keys_stay_with_the_navigation_search_box() {
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("kept")), crate::Services::default());
+    app.run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+    let mut h = pane_harness(app);
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    assert!(h.ctx.text_edit_focused() && !h.state().canvas.focused, "the search box has the keyboard");
+    let mode = h.state().session.view.mode;
+    let mod_alt = egui::Modifiers { alt: true, ..egui::Modifiers::COMMAND };
+    for key in [egui::Key::N, egui::Key::Minus] {
+        press(&mut h, key, mod_alt);
+        assert!(h.state().dialog.is_none() && h.ctx.text_edit_focused(), "Mod+Alt+{key:?} stays with the field");
+    }
+    assert_eq!(h.state().session.view.mode, mode, "Mod+Alt+N left the view alone");
+    assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "kept", "Mod+Alt+- left the document alone");
+}
+
+/// Copy and Paste Formatting run from the Navigation pane's search box: the box keeps Mod+C and
+/// Mod+V (Copy and Paste), not Mod+Shift+C and Mod+Shift+V.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_and_paste_formatting_run_from_the_navigation_search_box() {
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("kept")), crate::Services::default());
+    app.run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+    let mut h = pane_harness(app);
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    assert!(h.ctx.text_edit_focused() && !h.state().canvas.focused, "the search box has the keyboard");
+    let mod_shift = egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND };
+    press(&mut h, egui::Key::C, egui::Modifiers::COMMAND);
+    assert!(h.state().session.copied_format.is_none(), "Mod+C stays with the field");
+    press(&mut h, egui::Key::C, mod_shift);
+    assert!(h.state().session.copied_format.is_some(), "Mod+Shift+C copied the formatting");
+    // Copied formatting stays for further pastes (#5616); the paste's effect on the text is
+    // checked in tests_search_shortcuts.rs.
+    press(&mut h, egui::Key::V, egui::Modifiers::COMMAND);
+    press(&mut h, egui::Key::V, mod_shift);
+    assert!(h.ctx.text_edit_focused(), "the search box keeps the keyboard");
 }
 
 /// A dialog button with the keyboard keeps Ctrl+Z away from the document behind the dialog.
@@ -252,6 +321,29 @@ fn a_user_bound_f6_runs_its_command() {
         if key == "Shift+F6" {
             h.state_mut().canvas.want_focus = true;
             h.run_steps(2);
+            press(&mut h, egui::Key::F6, egui::Modifiers::NONE);
+            assert!(!h.state().canvas.focused, "plain F6 moved the keyboard to the pane");
+        }
+    }
+}
+
+/// #3910 review: an F6 bound to a style applies the style instead of cycling the panes; plain F6
+/// still cycles when only Shift+F6 is bound to one.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn a_style_bound_f6_applies_the_style() {
+    for key in ["F6", "Shift+F6"] {
+        let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Chapter")), crate::Services::default());
+        app.run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+        app.run("tools.customizeKeyboard", serde_json::json!({"assign": {"style": "Heading 2", "key": key}})).unwrap();
+        let mut h = pane_harness(app);
+        assert!(h.state().canvas.focused);
+        let m = if key == "F6" { egui::Modifiers::NONE } else { egui::Modifiers::SHIFT };
+        press(&mut h, egui::Key::F6, m);
+        let style = h.state().session.doc.para_at(&wordcraft_doc::Pos::body(0, 0)).and_then(|p| p.props.style.clone());
+        assert_eq!(style.as_deref(), Some("Heading2"), "{key} applied the style");
+        assert!(h.state().canvas.focused, "{key} left the keyboard in the document");
+        if key == "Shift+F6" {
             press(&mut h, egui::Key::F6, egui::Modifiers::NONE);
             assert!(!h.state().canvas.focused, "plain F6 moved the keyboard to the pane");
         }

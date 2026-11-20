@@ -1,7 +1,8 @@
 use super::{
     AltText, Anchor, Arc, Blocks, CHARTEX_REL, CHARTEX_URI, ConnEnd, ContentTypes, El, Embedded, Float, FloatAlign, Glow, Graphic, GraphicItem,
     GraphicKind, INK_REL, INK_URI, InlineObject, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra, ShapeKind,
-    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, int, measure, on_off_attr, own_fill, preset_kind, rt, shape_paint, u32_of,
+    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
+    shape_paint, u32_of,
 };
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
@@ -58,7 +59,7 @@ impl Reader<'_> {
             }
             // The renderer's existing missing-picture box marks ink without a usable preview.
             // InkML stays opaque: no approximation of its strokes or conversion to freeforms.
-            let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: String::new() }];
+            let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: String::new(), crop: [0.0; 4] }];
             let graphic = Arc::new(Graphic { kind: GraphicKind::Ink, items, w, h, source: Some(source), ..Default::default() });
             return Some(InlineObject::Graphic { w, h, alt, float, graphic });
         }
@@ -67,17 +68,26 @@ impl Reader<'_> {
         } else if uri.ends_with("/diagram") {
             Some(GraphicKind::Diagram)
         } else {
-            None
+            kept_kind(gd)
         };
         if let Some(kind) = graphic_kind {
             // Kept so saving writes the chart or diagram back: the frame around it is written
             // from the object's (possibly moved or resized) size and position.
             let extra: Vec<String> = match kind {
-                GraphicKind::Chart | GraphicKind::Ink => Vec::new(),
+                GraphicKind::Chart | GraphicKind::Ink | GraphicKind::Model3d => Vec::new(),
                 GraphicKind::Diagram => self.diagram_drawing_rel(gd, rels).into_iter().collect(),
             };
             let source = c.child("a:graphic").and_then(|g| self.keep_embedded(g, rels, &extra));
-            let graphic = self.graphic(kind, gd, rels, w, h, source);
+            let kept = kept_kind(gd).is_some();
+            // A kept model or chart whose parts are gone can't be saved back: nothing to show.
+            if kept && source.is_none() {
+                return None;
+            }
+            let mut graphic = self.graphic(kind, gd, rels, w, h, source);
+            // A kept model or chart can't be drawn from its own part: the missing-picture box.
+            if kept {
+                Arc::make_mut(&mut graphic).items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: String::new(), crop: [0.0; 4] }];
+            }
             float.effect = float.effect.map(|e| e.max(0.0));
             return Some(InlineObject::Graphic { w, h, alt, float, graphic });
         }
@@ -117,6 +127,9 @@ impl Reader<'_> {
         };
         if !alt.is_empty() {
             obj.set_alt_text(&alt);
+        }
+        if let InlineObject::Group { picture_fill, canvas: None, .. } = &mut obj {
+            *picture_fill = picture_fill_mark(c.child("wp:docPr"));
         }
         self.set_shape_id(&mut obj, c.child("wp:docPr").and_then(|p| p.attr("id")));
         // Word's effect extent also covers a rotated object's overhang; the model keeps that
@@ -166,13 +179,13 @@ impl Reader<'_> {
         Some((url, click.attr("tooltip").filter(|t| !t.is_empty()).map(Box::from)))
     }
 
-    /// Native ink or an Office 2016 chart kept with its fallback (`mc:AlternateContent`), and the
+    /// Native ink, an Office 2016 chart or a 3D model kept with its fallback (`mc:AlternateContent`), and the
     /// [`Self::drawing_link`] of the choice it was read from, else of its fallback: another
     /// choice's link is not this object's.
     pub(super) fn read_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
         let (object, choice) = match self.read_ink_alternate(sc, ac, rels) {
             Some(o) => (o, children_of_choice(ac).filter(|e| e.name == "mc:Choice")),
-            None => (self.read_chartex_alternate(sc, ac, rels)?, chartex_choice(ac)),
+            None => (self.read_kept_alternate(sc, ac, rels)?, kept_choice(ac)),
         };
         let link =
             [choice, ac.child("mc:Fallback")].into_iter().flatten().filter_map(|e| e.child("w:drawing")).find_map(|d| Self::drawing_link(d, rels));
@@ -193,7 +206,7 @@ impl Reader<'_> {
         if let InlineObject::Graphic { w, h, graphic, .. } = &mut object {
             let graphic = Arc::make_mut(graphic);
             if let Some(InlineObject::Image { media, .. }) = preview {
-                graphic.items = vec![GraphicItem::Image { rect: [0.0, 0.0, *w, *h], media }];
+                graphic.items = vec![GraphicItem::Image { rect: [0.0, 0.0, *w, *h], media, crop: [0.0; 4] }];
             }
             if let Some(fallback) = fallback {
                 let kept =
@@ -207,24 +220,37 @@ impl Reader<'_> {
         Some(object)
     }
 
-    /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) drawn from its
-    /// fallback picture, keeping both branches so saving writes the chart back rather than only
-    /// the picture. `None` (read the fallback alone) when it can't be kept whole.
-    fn read_chartex_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
-        let choice = chartex_choice(ac)?;
+    /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) or a 3D model
+    /// (`am3d:model3d`) drawn from its fallback picture (a chart from its data when its layout is
+    /// drawn), keeping both branches so saving writes the chart or model back rather than only
+    /// the picture. With no fallback to draw from it shows the missing-picture box. `None` (read
+    /// the fallback alone) when it can't be kept whole.
+    fn read_kept_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
         // A requirement in a namespace we can't name couldn't be written back.
-        let requires = choice.attr("Requires").unwrap_or("");
-        if requires.split_whitespace().next().is_none() || requires.split_whitespace().any(|p| p == "?") {
-            return None;
-        }
-        let fallback = ac.child("mc:Fallback")?;
-        let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids: vec![Node::El(choice.clone()), Node::El(fallback.clone())] };
+        let keepable = |c: &El| {
+            let requires = c.attr("Requires").unwrap_or("");
+            requires.split_whitespace().next().is_some() && requires.split_whitespace().all(|p| p != "?")
+        };
+        let choice = kept_choice(ac)?;
+        let kind = kept_choice_kind(choice).filter(|_| keepable(choice))?;
+        // An empty fallback offers no picture, the same as none (it's optional, ECMA-376 Part 3).
+        let fallback = ac.child("mc:Fallback").filter(|f| !f.kids.is_empty());
+        let kids = [Some(choice), fallback].into_iter().flatten().map(|e| Node::El(e.clone())).collect();
+        let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids };
         let source = self.keep_embedded(&kept, rels, &[])?;
-        let Some(InlineObject::Image { media, w, h, alt, float, .. }) = self.read_drawing(sc, fallback.child("w:drawing")?, rels) else {
+        let Some(fallback) = fallback else {
+            let mut object = self.read_drawing(sc, choice.child("w:drawing")?, rels)?;
+            if let InlineObject::Graphic { graphic, .. } = &mut object {
+                Arc::make_mut(graphic).source = Some(source);
+            }
+            return Some(object);
+        };
+        let Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) = self.read_drawing(sc, fallback.child("w:drawing")?, rels) else {
             return None;
         };
-        let items = self.chartex_drawn(choice, rels, w, h).unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media }]);
-        let graphic = Arc::new(Graphic { kind: GraphicKind::Chart, items, w, h, source: Some(source), ..Default::default() });
+        let drawn = if kind == GraphicKind::Chart { self.chartex_drawn(choice, rels, w, h) } else { None };
+        let items = drawn.unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media, crop }]);
+        let graphic = Arc::new(Graphic { kind, items, w, h, source: Some(source), ..Default::default() });
         Some(InlineObject::Graphic { w, h, alt, float, graphic })
     }
 
@@ -278,20 +304,29 @@ impl Reader<'_> {
 
     /// The chart or SmartArt diagram in an `a:graphicData`, as items in points from its top-left
     /// corner. Charts are drawn from their cached data, SmartArt diagrams from the drawing Word
-    /// stores beside them. Built once per part and size; once the file's graphic budget is spent,
-    /// later ones are empty.
+    /// stores beside them. Built once per part and size; input and output both spend the file's
+    /// graphic budget. Later uncached sizes are empty, but keep their source for saving.
     fn graphic(&mut self, kind: GraphicKind, gd: &El, rels: &Rels, w: f32, h: f32, source: Option<Arc<Embedded>>) -> Arc<Graphic> {
         let part = match kind {
             GraphicKind::Chart => gd.child("c:chart").and_then(|c| c.attr("r:id")).and_then(|id| crate::read::part_of(rels, id, rt::CHART)),
             GraphicKind::Diagram => self.diagram_part(gd, rels),
-            GraphicKind::Ink => None,
+            GraphicKind::Ink | GraphicKind::Model3d => None,
         };
         let Some(path) = part else { return Arc::new(Graphic { kind, items: Vec::new(), w, h, source, chart: None, smart_art: None }) };
         let key = (kind, path, w.to_bits(), h.to_bits());
         if let Some(g) = self.graphics.get(&key) {
             return g.clone();
         }
-        let items = if self.chunks.graphic == 0 { Vec::new() } else { self.graphic_items(kind, &key.1, w, h) };
+        let items = if self.chunks.graphic == 0 {
+            Vec::new()
+        } else {
+            // Few (or no) drawing items can still require scanning a large part on each size
+            // miss. Charge before building, including diagram relationships read by the build.
+            let input = self.pkg.get(&key.1).map_or(1, |bytes| bytes.len().max(1));
+            let rels = if kind == GraphicKind::Diagram { self.pkg.get(&crate::package::rels_path(&key.1)).map_or(0, <[u8]>::len) } else { 0 };
+            self.chunks.graphic = self.chunks.graphic.saturating_sub(input.saturating_add(rels));
+            self.graphic_items(kind, &key.1, w, h)
+        };
         self.chunks.graphic = self.chunks.graphic.saturating_sub(graphic_work(&items));
         // A chart or SmartArt that is exactly what WordCraft writes for its model can be edited
         // (and is written from the model); any other stays as it was read.
@@ -317,7 +352,7 @@ impl Reader<'_> {
                 None => Vec::new(),
             },
             GraphicKind::Diagram => self.diagram_drawing(path, w, h),
-            GraphicKind::Ink => Vec::new(),
+            GraphicKind::Ink | GraphicKind::Model3d => Vec::new(),
         }
     }
 
@@ -368,7 +403,7 @@ impl Reader<'_> {
         if children.is_empty() {
             return None;
         }
-        Some(InlineObject::Group { w, h, float, ch_w, ch_h, children, canvas: None })
+        Some(InlineObject::Group { w, h, float, ch_w, ch_h, children, canvas: None, picture_fill: false })
     }
 
     /// A `wpc:wpc` Drawing Canvas (`w` × `h`, ECMA-376 Part 1 §20.4 and the Word 2010 canvas
@@ -390,7 +425,7 @@ impl Reader<'_> {
         };
         let mut children = Vec::new();
         self.group_members(sc, c, rels, (0.0, 0.0, 1.0, 1.0), 0, &mut children);
-        InlineObject::Group { w, h, float, ch_w: w.max(1.0), ch_h: h.max(1.0), children, canvas: Some(style) }
+        InlineObject::Group { w, h, float, ch_w: w.max(1.0), ch_h: h.max(1.0), children, canvas: Some(style), picture_fill: false }
     }
 
     /// The members of group `g` into `out`, mapped into the outermost group's space by `t`
@@ -472,7 +507,7 @@ impl Reader<'_> {
                 let mut float = float;
                 float.set_spin(xfrm_spin(e.child("w14:xfrm")));
                 // As drawing-level ink: its fallback picture, else the missing-picture box.
-                let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: preview.unwrap_or_default() }];
+                let items = vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media: preview.unwrap_or_default(), crop: [0.0; 4] }];
                 let graphic = Arc::new(Graphic { kind: GraphicKind::Ink, items, w, h, source: Some(source), ..Default::default() });
                 Some(InlineObject::Graphic { w, h, alt: alt.clone(), float, graphic })
             } else if e.name == "pic:pic" {
@@ -550,6 +585,7 @@ impl Reader<'_> {
             if let Some(a) = bp.attr("anchor") {
                 part.body.anchor = wordcraft_doc::props::valign_from_anchor(a);
             }
+            part.body.upright = on_off_attr(bp, "upright");
             // Internal margins, each defaulting to Word's (#743).
             let mut inset = wordcraft_doc::TEXT_BOX_INSET;
             for (slot, n) in inset.iter_mut().zip(["lIns", "tIns", "rIns", "bIns"]) {
@@ -581,6 +617,19 @@ impl Reader<'_> {
                 .and_then(|s| s.child("a:prstGeom"))
                 .and_then(|g| preset_adj(g, "adj"))
                 .and_then(|v| u32::try_from(v.clamp(0, i64::from(wordcraft_doc::connector::MAX_CORNER))).ok());
+        }
+        // An elbow's or curve's preset and adjust values: Word routes connectors around shapes
+        // with `bentConnector4`, adjust values outside 0..100000 and so on, and they were drawn
+        // as the elbow through the middle and saved as `bentConnector3`.
+        if let Some(n) = prst
+            .strip_prefix("bentConnector")
+            .or_else(|| prst.strip_prefix("curvedConnector"))
+            .and_then(|n| n.parse::<u8>().ok())
+            .filter(|n| (2..=5).contains(n))
+        {
+            let g = sppr.and_then(|s| s.child("a:prstGeom"));
+            let adj = (1..=3).map(|k| g.and_then(|g| preset_adj(g, &format!("adj{k}")).or_else(|| if k == 1 { preset_adj(g, "adj") } else { None })));
+            extra.connector = wordcraft_doc::connector::ConnectorGeom::new(n, adj);
         }
         // Arrowheads: any end type but `none` (ECMA-376 §20.1.10.33) is drawn as a triangle of its
         // width and length.
@@ -646,9 +695,28 @@ impl Reader<'_> {
     }
 }
 
-/// The `mc:Choice` holding an Office 2016 chart (`cx:chart`) in an `mc:AlternateContent`.
-fn chartex_choice(ac: &El) -> Option<&El> {
-    ac.children("mc:Choice").find(|c| c.child("w:drawing").and_then(|d| d.find("a:graphicData")).and_then(|g| g.attr("uri")) == Some(CHARTEX_URI))
+/// The first `mc:Choice` of an `mc:AlternateContent` a reader would take, when it is one or comes
+/// before it: one the reader understands (`children_of_choice` reads it unless it's kept) or one
+/// holding an Office 2016 chart or a 3D model.
+fn kept_choice(ac: &El) -> Option<&El> {
+    let keepable = |c: &El| c.attr("Requires").unwrap_or("").split_whitespace().all(|p| p != "?");
+    ac.children("mc:Choice").find(|c| choice_understood(c) || (keepable(c) && kept_choice_kind(c).is_some()))
+}
+
+/// What a `mc:Choice` kept opaque holds: an Office 2016 chart or a 3D model.
+fn kept_choice_kind(c: &El) -> Option<GraphicKind> {
+    kept_kind(c.child("w:drawing").and_then(|d| d.find("a:graphicData"))?)
+}
+
+/// What an `a:graphicData` kept opaque holds: an Office 2016 chart or a 3D model.
+fn kept_kind(gd: &El) -> Option<GraphicKind> {
+    if gd.attr("uri") == Some(CHARTEX_URI) {
+        Some(GraphicKind::Chart)
+    } else if gd.child("am3d:model3d").is_some() {
+        Some(GraphicKind::Model3d)
+    } else {
+        None
+    }
 }
 
 /// The alternative text of a `wp:docPr`, `pic:cNvPr` or `wps:cNvPr` (ECMA-376
@@ -666,6 +734,13 @@ fn nv_alt(p: Option<&El>) -> (String, AltText) {
         .flat_map(|x| x.els())
         .any(|d| d.local() == "decorative" && on_off_attr(d, "val"));
     (descr, AltText { text: String::new(), title, decorative })
+}
+
+/// Whether a group's `wp:docPr` carries our mark of a VML shape filled with a picture: an
+/// `a:ext` of URI [`crate::PICTURE_FILL_EXT`] in its `a:extLst` (names and descriptions play no
+/// part).
+fn picture_fill_mark(p: Option<&El>) -> bool {
+    p.and_then(|p| p.child("a:extLst")).is_some_and(|l| l.children("a:ext").any(|x| x.attr("uri") == Some(crate::PICTURE_FILL_EXT)))
 }
 
 fn anchor_float(c: &El) -> Float {

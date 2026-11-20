@@ -8,7 +8,7 @@ use super::placed::Placed;
 use super::table_flow::below;
 use super::{
     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
-    Wrap, WrapText, para, table,
+    Wrap, WrapText, display, para, table,
 };
 
 /// Cell identity is independent of optional table-style formatting.
@@ -163,7 +163,8 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     let (tx, ty) = match t.props.float {
         Some(float) => {
             let legacy = (ctx.doc.settings.compat_mode < 15).then(|| table::first_cell_left_margin(ctx, t));
-            let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, legacy, float_tables);
+            let in_footer = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer));
+            let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, (legacy, in_footer), float_tables);
             exclusions.push((area, false, None, WrapText::BothSides, true));
             float_tables.push(area);
             table_areas.push(area);
@@ -217,6 +218,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // Deletions in balloons leave the body's text only: a header, note or text box keeps its own
     // inline (restored for the story around this box when it's done).
     let outer_hide = std::mem::replace(&mut ctx.hide_deleted, ctx.opts.hides_deleted(story));
+    // A turned cell's text (boxes and cells inside it lay out their own text upright).
+    let turned = ctx.turned_cell.take();
     let empty_cell = para::CellText::default();
     let (in_cell, table, cell_edges) = match context {
         BoxContext::Other => (false, None, None),
@@ -382,8 +385,21 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             r.x = keep_in_cell(r.x, r.w, left, right);
                         }
                         if !(text_over && float.wrap == Wrap::TopAndBottom) {
-                            let outline = ctx.wrap_outline(o);
-                            excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                            // In a turned cell the object stands upright while the text turns:
+                            // text keeps clear of where it stands, in the text's own frame (its
+                            // outline left aside).
+                            match turned {
+                                // Its distances from text are on the object's own sides, so
+                                // they're added before the area turns into the text's frame.
+                                Some(tc) => excl.extend(wrap_area(r, float, None).map(|mut a| {
+                                    a.0 = tc.frame_rect(a.0);
+                                    a
+                                })),
+                                None => {
+                                    let outline = ctx.wrap_outline(o);
+                                    excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                                }
+                            }
                         }
                         floats.insert(oi, r);
                     }
@@ -406,6 +422,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 if below {
                     edges.bottom = 0.0;
                 }
+                edges.joined = [above, below];
                 let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0)) + edges.top;
                 if above {
                     edges.up = (y + lead - prev_end).max(0.0);
@@ -483,6 +500,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     }
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
     ctx.hide_deleted = outer_hide;
+    ctx.turned_cell = turned;
     BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps }
 }
 
@@ -640,14 +658,14 @@ pub(crate) struct BoxLayout {
 /// Where floating table `tl` goes in a box `width` wide whose next paragraph starts at `y`, and
 /// the area text keeps clear of. Positions relative to the page or its margins need the box's
 /// `frame`; without one (a table cell) they're relative to the box. `legacy` is the first cell's
-/// left margin before Word 2013 layout, `None` in it.
+/// left margin before Word 2013 layout, `None` in it; `in_footer` says the box is a footer.
 fn box_float_table_rect(
     frame: Option<PageFrame>,
     width: f32,
     y: f32,
     tl: &table::TableLayout,
     f: &TableFloat,
-    legacy: Option<f32>,
+    (legacy, in_footer): (Option<f32>, bool),
     float_tables: &[Rect],
 ) -> (Rect, Rect) {
     let h = tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0);
@@ -684,7 +702,35 @@ fn box_float_table_rect(
     // Nor is there an area to align in: the table starts where the text is.
     let v_align = if frame.is_none() && matches!(f.v_rel, Anchor::Page | Anchor::Margin) { None } else { f.v_align };
     let x = align_in(h_area, f.x, w, PageFrame::h_align(frame.as_ref(), f.h_align)) - if f.h_align.is_none() { legacy.unwrap_or(0.0) } else { 0.0 };
-    let r = clear_of_float_tables(Rect::new(x, align_in(v_area, y_off, h, v_align), w, h), f, legacy.is_none(), h_area.0, float_tables);
+    let mut r = Rect::new(x, align_in(v_area, y_off, h, v_align), w, h);
+    // A header or footer has no next page to move to: a table placed by an offset from its
+    // paragraph that runs off the page (converters write page offsets that way) stays on it.
+    // Done before clearing the other tables, so they are cleared from where it ends up.
+    if let Some(fr) = frame.filter(|_| f.v_rel != Anchor::Page && f.v_rel != Anchor::Margin) {
+        r.y = r.y.min(fr.sect.page_h - fr.origin.1 - h).max(-fr.origin.1);
+    }
+    // Likewise across, for one placed from its column (and so for a page-wide table that
+    // starts at a column offset). `mirror_even_pages` moves it by `shift` afterwards.
+    if let Some(fr) = frame.filter(|_| f.h_rel != Anchor::Page && f.h_rel != Anchor::Margin) {
+        let shift = fr.sides().2;
+        r.x = r.x.min(fr.sect.page_w - fr.origin.0 - w - shift).max(-fr.origin.0 - shift);
+    }
+    let clamped = r;
+    let mut r = clear_of_float_tables(r, f, legacy.is_none(), h_area.0, float_tables);
+    // Cleared downwards it would leave the page again. Word (observed) keeps such a table where
+    // the page edge put it and, in a footer, moves it right, beside the table it met; it does not stack them up
+    // or let one run off the bottom. It doesn't bring the table back onto the page across.
+    if f.v_rel != Anchor::Page && f.v_rel != Anchor::Margin && frame.is_some_and(|fr| r.bottom() + fr.origin.1 > fr.sect.page_h + 0.01) {
+        let [dl, dt, dr, db] = f.dist_from_text();
+        let mut beside = Rect::new(clamped.x, clamped.y, clamped.w, clamped.h);
+        // (In a header Word lays them over each other, observed, so only a footer moves aside.)
+        for _ in 0..if in_footer { 64 } else { 0 } {
+            let area = beside.inset(-dl, -dt, -dr, -db);
+            let Some(right) = float_tables.iter().filter(|o| !f.overlap && o.intersects(&area)).map(|o| o.right()).reduce(f32::max) else { break };
+            beside.x = right + dl + 0.01;
+        }
+        r = beside;
+    }
     let [dl, dt, dr, db] = f.dist_from_text();
     (r, r.inset(-dl, -dt, -dr, -db))
 }
@@ -813,19 +859,26 @@ fn border_room(b: Option<Border>) -> f32 {
 /// How a piece of a paragraph meets the paragraphs around it: the room taken by its top and
 /// bottom borders (0: none drawn there — the paragraph goes on from or into one of its border
 /// group, or it is split there) and how far its shading and side borders reach up to join the
-/// paragraph above in its group.
+/// paragraph above in its group, and whether it goes on from the paragraph above and into the one
+/// below in that group (its side lines don't run on past those ends).
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Edges {
     pub(crate) top: f32,
     pub(crate) bottom: f32,
     pub(crate) up: f32,
+    pub(crate) joined: [bool; 2],
 }
 
 impl Edges {
     /// A paragraph on its own: its top and bottom borders at its ends.
     pub(crate) fn own(pl: &ParaLayout, l0: usize, l1: usize) -> Edges {
         let b = pl.rp.borders.unwrap_or_default();
-        Edges { top: if l0 == 0 { border_room(b.top) } else { 0.0 }, bottom: if l1 >= pl.lines.len() { border_room(b.bottom) } else { 0.0 }, up: 0.0 }
+        Edges {
+            top: if l0 == 0 { border_room(b.top) } else { 0.0 },
+            bottom: if l1 >= pl.lines.len() { border_room(b.bottom) } else { 0.0 },
+            up: 0.0,
+            joined: [false; 2],
+        }
     }
 }
 
@@ -860,23 +913,38 @@ pub(crate) fn push_para(
     }
     items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl.clone(), l0, l1, x, y, turn: TextDirection::Horizontal });
     if let Some(b) = &pl.rp.borders {
-        // All four lines lie beyond their distance from the text; top and bottom reach the corners.
-        if let Some(t) = b.top.filter(|t| e.top > 0.0 && t.is_visible()) {
-            let ty = y - t.space - t.width / 2.0;
-            items.push(Placed::Rule { x0: lx, y0: ty, x1: rx, y1: ty, border: t });
-        }
-        if let Some(t) = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible()) {
-            let by = y + h + t.space + t.width / 2.0;
-            items.push(Placed::Rule { x0: lx, y0: by, x1: rx, y1: by, border: t });
-        }
-        if let Some(t) = b.left.filter(Border::is_visible) {
-            let bx = lx + t.width / 2.0;
-            items.push(Placed::Rule { x0: bx, y0: top, x1: bx, y1: bottom, border: t });
-        }
-        if let Some(t) = b.right.filter(Border::is_visible) {
-            let bx = rx - t.width / 2.0;
-            items.push(Placed::Rule { x0: bx, y0: top, x1: bx, y1: bottom, border: t });
-        }
+        // All four lines lie beyond their distance from the text (`lx`, `rx`: the side lines'
+        // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
+        let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.width / 2.0);
+        let (cl, cr) = (lx + half(b.left), rx - half(b.right));
+        let tb = b.top.filter(|t| e.top > 0.0 && t.is_visible());
+        let bb = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible());
+        let ty = tb.map_or(top, |t| y - t.space - t.width / 2.0);
+        let by = bb.map_or(bottom, |t| y + h + t.space + t.width / 2.0);
+        box_rules(items, (cl, ty, cr, by), [tb, bb, b.left, b.right], e.joined);
     }
     y + h
+}
+
+/// The visible lines of a border box with corners `(x0, y0)` and `(x1, y1)` (`[top, bottom, left,
+/// right]`), ending square as Word draws them: a top or bottom line runs on over half the side
+/// line it meets, or half its own width where there is none, so single-line boxes close at the
+/// corners; a side line runs on to the outer edge of the top or bottom line it meets, or by half
+/// its own width where there is none, unless the box goes on there (`joined`: at the top, at the
+/// bottom).
+pub(crate) fn box_rules(items: &mut Vec<Placed>, (x0, y0, x1, y1): (f32, f32, f32, f32), sides: [Option<Border>; 4], joined: [bool; 2]) {
+    let [top, bottom, left, right] = sides.map(|b| b.filter(Border::is_visible));
+    let half = |t: &Border| display::rule_width(t) / 2.0;
+    for (t, y) in [(top, y0), (bottom, y1)] {
+        if let Some(t) = t {
+            let over = |side: Option<Border>| half(&side.unwrap_or(t));
+            items.push(Placed::Rule { x0: x0 - over(left), y0: y, x1: x1 + over(right), y1: y, border: t });
+        }
+    }
+    for (t, x) in [(left, x0), (right, x1)] {
+        if let Some(t) = t {
+            let end = |o: Option<Border>, joined: bool| if joined { 0.0 } else { half(&o.unwrap_or(t)) };
+            items.push(Placed::Rule { x0: x, y0: y0 - end(top, joined[0]), x1: x, y1: y1 + end(bottom, joined[1]), border: t });
+        }
+    }
 }
