@@ -485,8 +485,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     }
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
     ctx.hide_deleted = outer_hide;
-<<<<<<< ours
-    BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps }
+    BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps, exclusions: excl }
 }
 
 /// Most text frames of one header handed to the body as obstacles (hostile files).
@@ -576,9 +575,6 @@ fn push_collapsed(
     let l1 = flat.lines.len();
     items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl, l0: 0, l1, x: 0.0, y, turn: TextDirection::Horizontal });
     true
-=======
-    BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, exclusions: excl }
->>>>>>> theirs
 }
 
 /// The width a text frame without one takes: its widest line, with the paragraph's indents.

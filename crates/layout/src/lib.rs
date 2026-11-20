@@ -568,13 +568,9 @@ mod hyphen_break_compress_tests;
 mod legacy_outdent_tests;
 #[cfg(test)]
 mod tests;
-<<<<<<< ours
+#[cfg(test)]
+mod tests_header_clearance;
 #[cfg(test)]
 mod tests_section_marks;
 #[cfg(test)]
 mod wp_justification_tests;
-=======
-
-#[cfg(test)]
-mod tests_header_clearance;
->>>>>>> theirs

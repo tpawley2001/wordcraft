@@ -2,11 +2,7 @@ use super::boxes::{BoxInput, clear_of_float_tables, layout_box};
 use super::ctx::{Ctx, with_pct_base};
 use super::floats::{WrapArea, align_in, body_wraps};
 use super::flow::again;
-<<<<<<< ours
-use super::headers::{header_items_cap, header_table_areas, placed_cost, starts_section};
-=======
-use super::headers::{MAX_HEADER_ITEMS, header_table_areas, header_wraps};
->>>>>>> theirs
+use super::headers::{header_frame_wraps, header_items_cap, header_table_areas, placed_cost, starts_section};
 use super::notes::table_notes;
 use super::page::{PageBuilder, PageFrame, page_frame};
 use super::placed::Placed;
@@ -466,17 +462,11 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 None => {}
             }
             pb.advance(block, body_top);
-<<<<<<< ours
+            let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);
+            below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
             // Repeat header rows, up to the layout's cap.
             if ri >= header_rows.len() && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
-=======
-            let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);
-            below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
-            // Repeat header rows, up to this table's cap.
-            if !header_rows.contains(&ri) && header_repeats.saturating_add(header_cost) <= MAX_HEADER_ITEMS {
-                header_repeats += header_cost;
->>>>>>> theirs
                 for h in header_rows.iter().filter_map(|hr| tl.rows.get(*hr)) {
                     below_floats(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
                     place(pb, h);
@@ -520,7 +510,7 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             // TopAndBottom spans this table's current and possible distance-adjusted x.
             let left = x.min(h_area.0 + dl) - dl;
             let right = x.max(h_area.0 + dl) + w + dr;
-            obstacles.extend(header_wraps(ctx, pb).into_iter().map(
+            obstacles.extend(header_frame_wraps(ctx, pb).into_iter().map(
                 |(r, top_bottom, ..)| {
                     if top_bottom { Rect::new(left, r.y, right - left, r.h) } else { r }
                 },

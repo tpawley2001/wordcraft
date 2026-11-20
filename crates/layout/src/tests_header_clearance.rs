@@ -72,7 +72,7 @@ enum TotalValue {
 
 fn total_header(value: TotalValue) -> Document {
     let mut doc = Document::from_text(&vec!["Body words wrapping near the header shape. ".repeat(12); 10].join("\n"));
-    doc.styles.default_chr.font = Some("Source Sans 3".into());
+    Arc::make_mut(&mut doc.styles).default_chr.font = Some("Source Sans 3".into());
     for i in 1..10 {
         doc.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props.page_break_before = Some(true);
     }
@@ -90,6 +90,7 @@ fn total_header(value: TotalValue) -> Document {
                         dirty: false,
                         code: false,
                         form: String::new(),
+                        code_paras: None,
                     },
                     &chr,
                 )
@@ -210,7 +211,8 @@ fn plain_header_total_stays_local() {
     let id = doc.last_section.headers.default.unwrap();
     doc.parts.get_mut(&id).unwrap().blocks.truncate(1);
     let totals = Totals::first_guess(doc.sections().len());
-    let pass = layout_pass(&doc, &mut LayoutCache::new(), &LayoutOptions::default(), &HashMap::new(), &totals, true, (&EarlyFloats::new(), true));
+    let pass =
+        layout_pass(&doc, &mut LayoutCache::new(), &LayoutOptions::default(), (&HashMap::new(), None), &totals, true, (&EarlyFloats::new(), true));
     assert!(matches!(pass, Pass::Done(laid) if laid.pages.len() == 10), "a header without exclusions must not request a body repeat");
 }
 
