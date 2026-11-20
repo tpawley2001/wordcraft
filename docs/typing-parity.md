@@ -706,6 +706,12 @@ Change Case: title and sentence case keep words in capitals when the selection c
 
 Underline shortcuts and font effects follow Word: Ctrl+U makes any other underline style single, Ctrl+Shift+D and Ctrl+Shift+W toggle their own style off again, and turning on All Caps/Small Caps, Strikethrough/Double strikethrough or Emboss/Engrave/Outline/Shadow turns its exclusive partners off (Outline and Shadow can both be on) (`tests::char_toggles_word`).
 
+## Enter in a drop cap paragraph
+
+| Keys | Word's result | Test |
+|---|---|---|
+| Enter after the first letters of a paragraph with a drop cap | the new paragraph is a normal paragraph without a drop cap; the cap stays on the first paragraph (#6788). Enter at offset 0 is left unchanged (not compared with Word). A drop cap that comes from a paragraph style is not cleared. | `enter_in_a_drop_cap_paragraph_makes_a_normal_paragraph`, `split_paragraph_keeps_the_drop_cap_on_the_first_paragraph_only` |
+
 ## Revision history
 
 > 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
@@ -729,6 +735,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-15 | trivial | P0631: Shift+End selects an interior paragraph mark; typing and partial-paragraph deletion preserve it. Home/End collapse selections by line. Existing smart spacing and IME effects retained; readiness estimates unchanged. |
 | 2026-11-14 | trivial | P0516: Ctrl+U, Ctrl+Shift+D and Ctrl+Shift+W toggle underline styles as in Word; All Caps/Small Caps, Strikethrough/Double strikethrough and Emboss/Engrave/Outline/Shadow switch each other off. |
 | 2026-11-14 | trivial | P0513: title and sentence case preserve words in capitals in selections containing lowercase letters and follow Word’s word and sentence boundaries. |
+| 2026-11-15 | trivial | Enter in a paragraph with a drop cap: the new paragraph gets no drop cap (#6788); synthetic coverage, offset 0 unchanged and not compared with Word |
 | 2026-11-15 | trivial | Paste Formatting row: Ctrl/Cmd+Shift+V pastes the picked-up formatting, else text only; Ctrl/Cmd+Shift+C no longer arms the Format Painter (#1537, #4943); the chord's V release never pastes again (Shift up first); web text paste relies on the browser sending its paired Paste event, and the formatting paste drops that event only within about a second |
 | 2026-11-04 | trivial | Ctrl+K on a selection: a changed Text to display replaces the selected text before it is linked |
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
