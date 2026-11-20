@@ -227,6 +227,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged.
 - 2026-11-20: P0757: a very long paragraph holding a floating object lays out in linear time: each later piece of the paragraph (one per page) no longer walks the whole paragraph to find which objects are left out when it has none to draw; placement is unchanged (from storytold/wordcraft#5730). Readiness estimates unchanged.
 - 2026-11-20: P0754: turned text in a table cell (btLr, tbRl) wraps at the row's height and never makes the row taller, as in Word; what doesn't fit across the cell is clipped at its edges; floating text boxes, groups and pictures anchored in a turned cell stay upright and the turned text wraps around them; nested turned cells are laid out a bounded number of times (from #5634). Readiness estimates unchanged.
 - 2026-11-20: P0751: tests pin the justified-line tab rule (#4845, from storytold/wordcraft#4845): in compatibility mode 14 a justified line with a tab still never shrinks its spaces, and a line with two tabs shrinks only the spaces after the second. Layout unchanged. Readiness estimates unchanged.
