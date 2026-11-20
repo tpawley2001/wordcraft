@@ -1187,7 +1187,7 @@ mod tests {
         assert!(s.table_style("RedGrid").is_some());
     }
 
-    /// Derived style ids strip non-alphanumeric characters and append a counter when taken.
+    /// Every built-in style that sets a size sets the same complex-script size (#4197).
     #[test]
     fn generated_complex_script_sizes_match_latin_sizes() {
         let sheet = StyleSheet::builtin();
@@ -1200,6 +1200,7 @@ mod tests {
         }
     }
 
+    /// Derived style ids strip non-alphanumeric characters and append a counter when taken.
     #[test]
     fn new_ids_unique() {
         let s = StyleSheet::builtin();
