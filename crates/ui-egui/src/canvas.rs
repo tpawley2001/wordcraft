@@ -66,11 +66,7 @@ pub use navigation::{nearest_page, page_at, page_to_screen, window_edge};
 use navigation::{on_screen, scrollbar_page_tip, viewed_page};
 #[cfg(test)]
 use pages::{DRAWING_GRID_MAX_LINES, DRAWING_GRID_MIN_PX};
-<<<<<<< ours
-pub(crate) use pages::{PageKeys, dark_page, page_doc, page_screen_scale, preview_sel, screen_render_options};
-=======
-pub(crate) use pages::{PageKeys, keep_thumbnails, page_doc, page_screen_scale, page_thumbnail, preview_sel, screen_render_options};
->>>>>>> theirs
+pub(crate) use pages::{PageKeys, dark_page, keep_thumbnails, page_doc, page_screen_scale, page_thumbnail, preview_sel, screen_render_options};
 use pages::{
     crop_marks, drawing_grid, drawing_grid_from, drawing_grid_step, gridline_segments, page_image, page_key, page_render_options, page_shows,
     shown_layout, texel_aligned_rect, text_boundaries, view_key, visible_tiles,
@@ -145,19 +141,15 @@ pub(crate) struct LabelDrag {
 }
 
 pub struct CanvasState {
-<<<<<<< ours
     /// Page rasters: (key, what the page showed, texture). The key ([`page_key`]) includes the
     /// raster scale; what the page showed ([`page_shows`]) doesn't, so a zoom can tell whether
     /// a raster may stand in for the page at another size.
     textures: HashMap<usize, (u64, u64, TextureHandle)>,
-=======
-    textures: HashMap<usize, (u64, TextureHandle)>,
     /// The Navigation pane's page thumbnails, by page ([`page_thumbnail`]).
     thumbnails: HashMap<usize, (u64, TextureHandle)>,
     /// Whether the Pages tab drew its thumbnails this frame; when it didn't (the tab or the pane
     /// closed), the canvas drops them.
     thumbnails_shown: bool,
->>>>>>> theirs
     /// Visible full-resolution tiles of pages too tall for one GPU texture.
     tiles: HashMap<(usize, usize), (u64, TextureHandle)>,
     /// Page content fingerprints of the current layout, for the texture cache (#811).

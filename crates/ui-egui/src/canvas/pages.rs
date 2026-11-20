@@ -1,10 +1,6 @@
-<<<<<<< ours
 use wordcraft_layout::display::FieldShading;
 
-use super::{DocLayout, Hash, Hasher, Page, Placed, Pos, Pos2, Rect, StoryRef, WordApp, json, pos2};
-=======
 use super::{DocLayout, Hash, Hasher, Page, Placed, Pos, Pos2, Rect, StoryRef, TextureHandle, WordApp, json, pos2};
->>>>>>> theirs
 
 /// Fingerprint of everything outside the layout that changes how pages render: the view's
 /// marks and markup, dark mode, the page colour and watermark, header/body dimming, the media,
@@ -126,7 +122,7 @@ pub(crate) fn page_thumbnail(
     // Thumbnails aren't tiled as the page is: one texture holds the whole page.
     let max_side = ctx.input(|i| i.max_texture_side).min(wordcraft_render::MAX_SIDE as usize).max(1) as f32;
     let scale_px = thumbnail_scale(width * ctx.pixels_per_point(), page.w, page.h, max_side);
-    let view = view_key(app, false, None);
+    let view = view_key(app, false, None, true);
     let key = page_key(app, layout, i, view, scale_px);
     let fresh = app.canvas.thumbnails.get(&i).is_some_and(|(k, _)| *k == key);
     if !fresh && *budget > 0 {

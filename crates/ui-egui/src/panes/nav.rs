@@ -103,7 +103,6 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-<<<<<<< ours
 /// Paragraph `p`'s text from byte `a` to `b` as a search result reads it: a field shows the
 /// text Find matched (#5552), not its object character. The paragraph's objects are walked once.
 fn shown(p: &wordcraft_doc::Paragraph, (a, b): (usize, usize), fields: &wordcraft_engine::cmd::fields::FieldShow) -> String {
@@ -124,7 +123,8 @@ fn shown(p: &wordcraft_doc::Paragraph, (a, b): (usize, usize), fields: &wordcraf
     }
     out.push_str(p.text.get(at..b).unwrap_or(""));
     out
-=======
+}
+
 /// Thumbnails kept for pages this many either side of those in the Pages tab's view.
 pub(super) const THUMBNAILS_KEPT: usize = 8;
 
@@ -176,7 +176,6 @@ fn page_thumbnails(app: &mut WordApp, ui: &mut egui::Ui) {
     if budget == 0 {
         ui.ctx().request_repaint();
     }
->>>>>>> theirs
 }
 
 /// Which headings the pane shows: those under a collapsed heading (every following heading
