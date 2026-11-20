@@ -124,7 +124,22 @@ pub fn upright_in_vertical(c: char) -> bool {
 pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
     let mut out = Vec::with_capacity(items.len());
     for d in items {
-        let Draw::Glyphs { face, size, glyphs, color, alpha, synth_bold, synth_italic, text, link, ranges, text_bg, x_scale, missing_widths } = d
+        let Draw::Glyphs {
+            face,
+            size,
+            glyphs,
+            color,
+            alpha,
+            synth_bold,
+            synth_italic,
+            text,
+            link,
+            ranges,
+            text_bg,
+            x_scale,
+            missing_widths,
+            list_label,
+        } = d
         else {
             out.push(d);
             continue;
@@ -145,6 +160,7 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
                 text_bg,
                 x_scale,
                 missing_widths,
+                list_label,
             });
             continue;
         }
@@ -168,6 +184,7 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
                 text_bg,
                 x_scale,
                 missing_widths: missing_widths.clone(),
+                list_label,
             }
         };
         let mut k0 = 0;
