@@ -629,7 +629,15 @@ impl StyleSheet {
                     outline_level: Some(i as u8),
                     ..para()
                 },
-                chr: CharProps { font: Some(font.into()), size: Some(size), size_cs: Some(size), italic, italic_cs: italic, color: color(c), ..chr() },
+                chr: CharProps {
+                    font: Some(font.into()),
+                    size: Some(size),
+                    size_cs: Some(size),
+                    italic,
+                    italic_cs: italic,
+                    color: color(c),
+                    ..chr()
+                },
                 priority: Some(9 + n as u32),
                 quick: n <= 3,
                 ..p_style()
@@ -744,7 +752,14 @@ impl StyleSheet {
             based_on: Some("Normal".into()),
             next: Some("Normal".into()),
             para: ParaProps { space_after: Some(10.0), line_spacing: Some(LineSpacing::Multiple(1.0)), ..para() },
-            chr: CharProps { italic: Some(true), italic_cs: Some(true), size: Some(9.0), size_cs: Some(9.0), color: color(Rgb(0x0E, 0x28, 0x41)), ..chr() },
+            chr: CharProps {
+                italic: Some(true),
+                italic_cs: Some(true),
+                size: Some(9.0),
+                size_cs: Some(9.0),
+                color: color(Rgb(0x0E, 0x28, 0x41)),
+                ..chr()
+            },
             priority: Some(35),
             ..p_style()
         });

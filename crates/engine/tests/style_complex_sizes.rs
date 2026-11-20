@@ -31,7 +31,7 @@ fn generated_complex_script_sizes_survive_docx_and_the_title_set() {
 fn style_size_edits_update_linked_sizes_and_preserve_separate_sizes() {
     for (old_cs, requested_cs, expected_cs) in [(28.0, None, 32.0), (18.0, None, 18.0), (28.0, Some(16.0), 16.0)] {
         let mut session = Session::new(Document::from_text("Original mixed text: Latin العربية"));
-        let title = session.doc.styles.get_mut("Title").unwrap();
+        let title = std::sync::Arc::make_mut(&mut session.doc.styles).get_mut("Title").unwrap();
         title.chr.size = Some(28.0);
         title.chr.size_cs = Some(old_cs);
         let mut delta = json!({"size": 32.0});
@@ -51,14 +51,14 @@ fn inherited_script_sizes_survive_noop_and_unrelated_style_edits() {
     for kind in [StyleKind::Paragraph, StyleKind::Character] {
         for parent_cs in [18.0, 28.0] {
             let mut session = Session::new(Document::new());
-            session.doc.styles.upsert(Style {
+            std::sync::Arc::make_mut(&mut session.doc.styles).upsert(Style {
                 id: "SourceParent".into(),
                 name: "Source parent".into(),
                 kind,
                 chr: CharProps { size: Some(28.0), size_cs: Some(parent_cs), ..Default::default() },
                 ..Default::default()
             });
-            session.doc.styles.upsert(Style {
+            std::sync::Arc::make_mut(&mut session.doc.styles).upsert(Style {
                 id: "SourceChild".into(),
                 name: "Source child".into(),
                 kind,
