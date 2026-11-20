@@ -1141,7 +1141,6 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
 /// around end at `t`; the column's start there (one reaching above `t` with an outline keeps its
 /// whole outline, so it may change a line before, and the paragraph is then not broken again).
 /// Areas well clear of the column (outside `-width..2 * width`, room for negative indents) can't
-<<<<<<< ours
 /// touch its lines and are left out. With `start`, the areas the paragraph started with, above
 /// `t`, are kept in the paragraph's first column and its own x: the wrap relay lays the lines
 /// before the resume out for the same column they are in again, while a width relay lays them out
@@ -1156,28 +1155,20 @@ pub(crate) fn continued_exclusions(
     width: f32,
     start: bool,
 ) -> Vec<para::Exclusion> {
-    let here = rel_exclusions(excl, x0, y - t)
-        .into_iter()
-        .filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width)
-        .map(|e| if e.top < t && e.contour.is_none() { para::Exclusion { top: t, ..e } } else { e });
-    if !start {
-        return here.collect();
-    }
-    let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
-=======
-/// touch its lines and are left out.
-pub(crate) fn continued_exclusions(rel: &[para::Exclusion], excl: &[WrapArea], x0: f32, y: f32, t: f32, width: f32) -> Vec<para::Exclusion> {
-    let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
     let here = rel_exclusions(excl, x0, y - t).into_iter().filter(|e| e.bottom > t && e.right > -width && e.left < 2.0 * width).map(|e| {
         if e.top <= t && e.contour.is_none() {
-            // The line ending at `t` was placed on the previous page. A table's inclusive
-            // top-contact rule must not move that line while reflowing this page's tail.
+            // The line ending at `t` is placed already (on the page or column before). A
+            // table's inclusive top-contact rule must not move that line while the tail
+            // is laid out again.
             para::Exclusion { top: t + if e.table { 0.02 } else { 0.0 }, ..e }
         } else {
             e
         }
     });
->>>>>>> theirs
+    if !start {
+        return here.collect();
+    }
+    let before = rel.iter().filter(|e| e.top < t).map(|e| para::Exclusion { bottom: e.bottom.min(t), ..e.clone() });
     before.chain(here).collect()
 }
 

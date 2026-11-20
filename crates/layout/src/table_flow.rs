@@ -478,11 +478,10 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     }
 }
 
-<<<<<<< ours
 /// The most space a table's own space above or below can add, points (22 inches, Word's
 /// largest paragraph spacing).
 const MAX_TABLE_SPACE: f32 = 1584.0;
-=======
+
 // A body block is either a paragraph or a table, so this cannot collide with a paragraph's
 // object index in the early-float map.
 const FLOATING_TABLE_OBJECT: usize = usize::MAX;
@@ -503,7 +502,6 @@ fn remember_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, block: usize, ar
     }
     pb.float_tables.push(area.0);
 }
->>>>>>> theirs
 
 /// Place floating table `tl` (`w:tblpPr`): at its own position, which takes no room in the text
 /// flow; intersecting text before and after it wraps around it.
@@ -538,26 +536,16 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             r.y = r.y.min(s.page_h - h).max(0.0);
         }
         // Like Word, a table that doesn't fit below the text before it moves to the next page with
-<<<<<<< ours
         // its anchor: one placed relative to the paragraph with more than one row when it would
         // run off the page, one placed on the page or margin when it would also cover the text
-        // already on the page.
-        let moves = if f.v_rel == Anchor::Paragraph {
-            !one_row && r.bottom() > pb.bottom + 0.01
-        } else {
-            let covers_text = pb.page().is_some_and(|page| page.items.iter().any(|item| placed_intersects(item, &r)));
-            covers_text && pb.y + h > pb.bottom + 0.01
-        };
-=======
-        // its anchor: one placed relative to the paragraph when it would run off the page, one
-        // placed on the page or margin when it would also cover the text already on the page.
+        // already on the page. Only the table itself decides that; text in its clearance around
+        // it is wrapped again below.
         let area = r.inset(-dl, -dt, -dr, -db);
         let (covers_text, enters_wrap_area) = pb.page().map_or((false, false), |page| {
             let earlier = &page.items;
             (earlier.iter().any(|item| placed_intersects(item, &r)), earlier.iter().any(|item| placed_intersects(item, &area)))
         });
-        let moves = if f.v_rel == Anchor::Paragraph { r.bottom() > pb.bottom + 0.01 } else { covers_text && pb.y + h > pb.bottom + 0.01 };
->>>>>>> theirs
+        let moves = if f.v_rel == Anchor::Paragraph { !one_row && r.bottom() > pb.bottom + 0.01 } else { covers_text && pb.y + h > pb.bottom + 0.01 };
         if attempt == 0 && moves && !pb.at_top() {
             pb.advance(block, body_top);
             continue;
@@ -574,18 +562,14 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLa
             }
             pg.float_tables.push(Path::top(block));
         }
-<<<<<<< ours
         // Its notes go to the foot of the page it is drawn on, in row order.
         for row in &tl.rows {
             table_notes(ctx, pb, &row.items);
         }
-        let area = r.inset(-dl, -dt, -dr, -db);
-        pb.excl.push((area, false, None, WrapText::BothSides, true));
-        pb.float_tables.push(area);
-=======
+        // Placed on the page or margin, it may sit over text laid out before it: that text is
+        // laid out again with the table's wrap area known from the page's start.
         let rewrap = enters_wrap_area && matches!(f.v_rel, Anchor::Page | Anchor::Margin);
         remember_floating_table(ctx, pb, block, (area, false, None, WrapText::BothSides, true), rewrap);
->>>>>>> theirs
         return;
     }
 }

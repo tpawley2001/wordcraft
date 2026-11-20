@@ -589,7 +589,6 @@ impl<'a> Flow<'a> {
         #[cfg(test)]
         WRAP_RELAYS.with(|c| c.set(c.get() + 1));
         let relaid = self.relay(ctx, &here);
-<<<<<<< ours
         // Only if the rest still starts at the same line, at the same height (an outline
         // reaching above it could move the lines before down, and the column's areas with them),
         // or lower, pushed down by an area covering the column's top, with the lines before
@@ -649,17 +648,6 @@ impl<'a> Flow<'a> {
             };
         }
         if let Some((k, relaid)) = relayed {
-=======
-        // A full-width float on the new page can push the continued line down. Keep the
-        // lines already placed unchanged, then carry that displacement into this page's
-        // origin; subtracting the new first line's top while emitting would otherwise lose it.
-        if let Some(k) = relaid.lines.iter().position(|l| l.start == resume)
-            && k == self.l0
-            && relaid.lines.iter().take(k).zip(&self.pl.lines).all(|(a, b)| a.start == b.start && a.stop == b.stop && (a.top - b.top).abs() < 0.01)
-            && let Some(top) = relaid.lines.get(k).map(|l| l.top).filter(|top| *top >= t - 0.01)
-        {
-            pb.y += (top - t).max(0.0);
->>>>>>> theirs
             (self.pl, self.rel, self.l0) = (relaid, here, k);
             (self.laid_width, self.lay_w) = (width_now, width_now);
             self.strips.clear();
