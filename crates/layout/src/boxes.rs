@@ -218,6 +218,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // Deletions in balloons leave the body's text only: a header, note or text box keeps its own
     // inline (restored for the story around this box when it's done).
     let outer_hide = std::mem::replace(&mut ctx.hide_deleted, ctx.opts.hides_deleted(story));
+    // A turned cell's text (boxes and cells inside it lay out their own text upright).
+    let turned = ctx.turned_cell.take();
     let empty_cell = para::CellText::default();
     let (in_cell, table, cell_edges) = match context {
         BoxContext::Other => (false, None, None),
@@ -339,6 +341,54 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // the body.
                 let text_over = hf_over && ctx.doc.settings.compat_mode < 15;
                 let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
+<<<<<<< ours
+=======
+                for (oi, o) in p.objects.iter().enumerate() {
+                    let Some((w, h, float)) = floating(o) else { continue };
+                    if left_out(oi) {
+                        continue;
+                    }
+                    let h = ctx.float_height(o, w, h);
+                    if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float)) {
+                        let page =
+                            PageFrame { sect: &pin.sect, margin_top: pin.margin_top, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
+                        pinned.insert(oi, float_rect(Some(page), (0.0, width), para_top, w, h, float));
+                        continue;
+                    }
+                    // Only paragraph-relative placement excludes space-before. Line anchors
+                    // and frameless page/margin fallbacks retain the text-top origin.
+                    let float_y = if float.v_rel == Anchor::Paragraph { para_top } else { y };
+                    let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
+                    // Only move an offset-positioned float when its box crosses the outer
+                    // cell edge. Cell text margins and wrap distances do not move the object.
+                    if let Some((left, right)) = cell_edges
+                        && !float.outside_cell
+                        && float.h_align.is_none()
+                        && float.wrap != Wrap::InFrontOfText
+                    {
+                        r.x = keep_in_cell(r.x, r.w, left, right);
+                    }
+                    // In a turned cell the object stands upright while the text turns: text keeps
+                    // clear of where it stands, in the text's own frame (its outline left aside).
+                    match turned {
+                        // Its distances from text are on the object's own sides, so they're added
+                        // before the area turns into the text's frame.
+                        Some(tc) => excl.extend(wrap_area(r, float, None).map(|mut a| {
+                            a.0 = tc.frame_rect(a.0);
+                            a
+                        })),
+                        None => {
+                            let outline = ctx.wrap_outline(o);
+                            excl.extend(wrap_area(r, float, outline.as_deref().map(Vec::as_slice)));
+                        }
+                    }
+                    floats.insert(oi, r);
+                }
+                let rel = rel_exclusions(&excl, 0.0, y);
+                if !rel.is_empty() {
+                    pl = ctx.para_labelled(p, width, table, &rel, label);
+                }
+>>>>>>> theirs
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
                 let cell = table.map(|t| &t.para);
                 let (above, below) = (joined(ctx.doc, blocks, i, i.checked_sub(1), cell), joined(ctx.doc, blocks, i, Some(i + 1), cell));
@@ -485,6 +535,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     }
     let floats_bottom = float_tables.iter().map(|r| r.bottom()).fold(float_objects_bottom, f32::max);
     ctx.hide_deleted = outer_hide;
+<<<<<<< ours
     BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps, frame_wraps }
 }
 
@@ -575,6 +626,10 @@ fn push_collapsed(
     let l1 = flat.lines.len();
     items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl, l0: 0, l1, x: 0.0, y, turn: TextDirection::Horizontal });
     true
+=======
+    ctx.turned_cell = turned;
+    BoxLayout { items, height: y.max(0.0), floats_bottom, last_top: last_top.max(0.0), table_areas, page_table_wraps }
+>>>>>>> theirs
 }
 
 /// The width a text frame without one takes: its widest line, with the paragraph's indents.
