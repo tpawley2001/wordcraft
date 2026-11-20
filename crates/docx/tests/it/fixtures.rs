@@ -34,7 +34,7 @@ fn rels(list: &[(&str, &str, &str)]) -> String {
 }
 
 /// A package with `body` as the document body and extra (path, content) parts.
-fn docx(body: &str, doc_rels: &[(&str, &str, &str)], extra: &[(&str, &str)]) -> Vec<u8> {
+pub(super) fn docx(body: &str, doc_rels: &[(&str, &str, &str)], extra: &[(&str, &str)]) -> Vec<u8> {
     let doc = format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W_NS}><w:body>{body}</w:body></w:document>"#);
     let r = rels(doc_rels);
     let mut entries: Vec<(&str, &[u8])> =

@@ -112,21 +112,27 @@ impl<'d> EmbedWriter<'d> {
     }
 
     /// Write the font table kept from a file, with the fonts it embeds, relating it from `rels`.
-    /// Without a kept table, a document whose settings class some fonts (roman, symbol; read from
-    /// a .doc, Word 6 or RTF font table) gets a generated one holding those classes. With
+    /// Without a kept table, a document whose settings class some fonts (roman, symbol, modern) or
+    /// name alternates for them (read from a .doc, Word 6 or RTF font table) gets a generated one
+    /// holding those. With
     /// Embed fonts in the file on, `fonts` are embedded too (#6329): in the kept table, for the
     /// families it doesn't embed already; else in the generated one.
     pub fn font_table(&mut self, settings: &wordcraft_doc::Settings, rels: &mut PartRels, fonts: &[super::font_embed::FontFile]) {
         let fonts = if settings.embed_true_type_fonts { fonts } else { &[] };
         let mut written = Vec::new();
         let Some(root) = crate::package::font_table_key(self.passthrough).map(str::to_string) else {
-            if settings.roman_fonts.is_empty() && settings.symbol_class_fonts.is_empty() && fonts.is_empty() {
+            if settings.roman_fonts.is_empty()
+                && settings.symbol_class_fonts.is_empty()
+                && settings.modern_fonts.is_empty()
+                && settings.font_alt_names.is_empty()
+                && fonts.is_empty()
+            {
                 return;
             }
             let name = self.alloc(crate::package::FONT_TABLE_PART);
             let mut table_rels = PartRels::default();
             let embeds = self.embed_fonts(&name, fonts, &HashSet::new(), &mut table_rels);
-            if let Some(xml) = generated_font_table(&settings.roman_fonts, &settings.symbol_class_fonts, &embeds) {
+            if let Some(xml) = generated_font_table(settings, &embeds) {
                 rels.add(rt::FONT_TABLE, &relative(STORY_PART, &name), false);
                 self.parts.push((name, xml, CT_FONT_TABLE.to_string(), table_rels));
             }
@@ -922,60 +928,98 @@ fn valid_part_name(name: &str) -> String {
     if out.is_empty() { "word/embeddings/part.xml".to_string() } else { out.join("/") }
 }
 
-/// A font table (`w:fonts`, ECMA-376 Part 1 §17.8.3.11) holding the font classes a document
-/// keeps: one `w:font` (§17.8.3.10) per distinct name, roman fonts first, then symbol fonts (a
-/// symbol font named like a roman one, ignoring case, shares its entry). A symbol font gets a
-/// pictorial PANOSE (family kind 5) and the symbol character set; a roman one the roman family.
-/// Families with fonts embedded (`embeds`) list them, in a `w:font` of their own when no class
-/// names them. `None` when there is nothing to list.
-fn generated_font_table(roman: &[String], symbol: &[String], embeds: &[super::font_embed::FamilyEmbeds]) -> Option<Vec<u8>> {
-    // (name, roman, symbol), in order.
-    let mut fonts: Vec<(&str, bool, bool)> = Vec::new();
+/// What a setting says about a font of a generated font table.
+#[derive(Clone, Copy)]
+enum FontNote<'a> {
+    Roman,
+    Symbol,
+    Modern,
+    Alt(&'a str),
+}
+
+/// One `w:font` of a generated font table.
+#[derive(Default)]
+struct GeneratedFont<'a> {
+    name: &'a str,
+    alt: Option<&'a str>,
+    roman: bool,
+    symbol: bool,
+    modern: bool,
+}
+
+/// A font table (`w:fonts`, ECMA-376 Part 1 §17.8.3.11) holding the font classes and alternate
+/// names a document keeps: one `w:font` (§17.8.3.10) per distinct name (ignoring case), roman
+/// fonts first, then symbol fonts, modern fonts and fonts with an alternate. A font with an
+/// alternate gets `w:altName` (§17.8.3.1). A symbol font gets a pictorial PANOSE (family kind 5)
+/// and the symbol character set; a roman one the roman family, a modern one the modern family.
+/// Families with fonts embedded (`embeds`) list them, in a `w:font` of their own when nothing
+/// else names them. `None` when there is nothing to list.
+fn generated_font_table(settings: &wordcraft_doc::Settings, embeds: &[super::font_embed::FamilyEmbeds]) -> Option<Vec<u8>> {
+    let mut fonts: Vec<GeneratedFont> = Vec::new();
     let mut index: HashMap<String, usize> = HashMap::new();
-    let names = roman.iter().map(|n| (n, true)).chain(symbol.iter().map(|n| (n, false)));
-    for (name, is_roman) in names {
+    let names = (settings.roman_fonts.iter().map(|n| (n.as_str(), FontNote::Roman)))
+        .chain(settings.symbol_class_fonts.iter().map(|n| (n.as_str(), FontNote::Symbol)))
+        .chain(settings.modern_fonts.iter().map(|n| (n.as_str(), FontNote::Modern)))
+        .chain(settings.font_alt_names.iter().map(|(n, a)| (n.as_str(), FontNote::Alt(a.trim()))));
+    for (name, note) in names {
         let name = name.trim();
-        if name.is_empty() {
+        if name.is_empty() || matches!(note, FontNote::Alt("")) {
             continue;
         }
         let key = name.to_lowercase();
-        if let Some(f) = index.get(&key).and_then(|&i| fonts.get_mut(i)) {
-            if is_roman {
-                f.1 = true;
-            } else {
-                f.2 = true;
+        let at = match index.get(&key) {
+            Some(&i) => i,
+            None if fonts.len() >= MAX_GENERATED_FONTS => continue,
+            None => {
+                index.insert(key, fonts.len());
+                fonts.push(GeneratedFont { name, ..Default::default() });
+                fonts.len().saturating_sub(1)
             }
-            continue;
+        };
+        let Some(f) = fonts.get_mut(at) else { continue };
+        match note {
+            FontNote::Roman => f.roman = true,
+            FontNote::Symbol => f.symbol = true,
+            FontNote::Modern => f.modern = true,
+            // The first alternate named for a font is the one read back.
+            FontNote::Alt(alt) => {
+                f.alt.get_or_insert(alt);
+            }
         }
-        if fonts.len() >= MAX_GENERATED_FONTS {
-            continue;
-        }
-        index.insert(key, fonts.len());
-        fonts.push((name, is_roman, !is_roman));
     }
     for (name, _) in embeds {
         if index.insert(name.to_lowercase(), fonts.len()).is_none() {
-            fonts.push((name, false, false));
+            fonts.push(GeneratedFont { name, ..Default::default() });
         }
     }
     if fonts.is_empty() {
         return None;
     }
     let embedded = |name: &str| embeds.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, els)| els.as_slice()).unwrap_or(&[]);
-    let mut x = String::with_capacity(fonts.len().saturating_mul(96).saturating_add(160));
+    let mut x = String::with_capacity(fonts.len().saturating_mul(128).saturating_add(160));
     x.push_str(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>"#);
     x.push_str("<w:fonts xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"");
     if !embeds.is_empty() {
         x.push_str(" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\"");
     }
     x.push('>');
-    for (name, is_roman, is_symbol) in fonts {
-        x.push_str(&format!("<w:font w:name=\"{}\">", xml::esc(name)));
-        if is_symbol {
+    for f in fonts {
+        // Children in the schema's order: altName, panose1, charset, family, then the embeds.
+        x.push_str(&format!("<w:font w:name=\"{}\">", xml::esc(f.name)));
+        if let Some(alt) = f.alt {
+            x.push_str(&format!("<w:altName w:val=\"{}\"/>", xml::esc(alt)));
+        }
+        if f.symbol {
             x.push_str("<w:panose1 w:val=\"05000000000000000000\"/><w:charset w:val=\"02\"/>");
         }
-        x.push_str(if is_roman { "<w:family w:val=\"roman\"/>" } else { "<w:family w:val=\"auto\"/>" });
-        for e in embedded(name) {
+        x.push_str(if f.roman {
+            "<w:family w:val=\"roman\"/>"
+        } else if f.modern {
+            "<w:family w:val=\"modern\"/>"
+        } else {
+            "<w:family w:val=\"auto\"/>"
+        });
+        for e in embedded(f.name) {
             x.push_str(&e.to_xml());
         }
         x.push_str("</w:font>");
