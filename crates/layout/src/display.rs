@@ -85,6 +85,8 @@ pub enum Draw {
         /// The missing font whose widths (Word's, see [`MissingWidths`]) the glyphs are spaced
         /// by, when `face` stands in for it. The PDF writer gives the glyphs those widths too.
         missing_widths: Option<MissingWidths>,
+        /// A list item's number or bullet, not its text (tagged `Lbl` in PDF).
+        list_label: bool,
     },
     Fill {
         rect: Rect,

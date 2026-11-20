@@ -12,6 +12,8 @@ pub(super) struct DrawingInfo<'a> {
     pub alt: &'a str,
     /// The drawing's hyperlink (`a:hlinkClick`), see [`Writer::drawing_link`].
     pub link: Option<&'a DrawingLink>,
+    /// Our mark of a group read from a VML shape filled with a picture, in its `wp:docPr`.
+    pub picture_fill: bool,
 }
 
 /// The hyperlink a drawing carries on itself (`wp:docPr/a:hlinkClick`): its relationship id and
@@ -51,7 +53,7 @@ impl Writer<'_> {
         let file = file.as_str();
         w.open("pic:pic", &[]);
         w.open("pic:nvPicPr", &[]);
-        nv_props(w, "pic:cNvPr", ("0", file), alt, &float.alt, float.hidden, None);
+        nv_props(w, "pic:cNvPr", ("0", file), alt, &float.alt, (float.hidden, false), None);
         w.open("pic:cNvPicPr", &[]);
         w.empty("a:picLocks", &[("noChangeAspect", "1"), ("noChangeArrowheads", "1")]);
         w.close("pic:cNvPicPr");
@@ -98,7 +100,7 @@ impl Writer<'_> {
         w.open("wps:wsp", &[]);
         if let Some(id) = id {
             let name = shape_name(*kind, freeform.as_deref(), id);
-            nv_props(w, "wps:cNvPr", (id, &name), &float.alt.text, &float.alt, float.hidden, None);
+            nv_props(w, "wps:cNvPr", (id, &name), &float.alt.text, &float.alt, (float.hidden, false), None);
         }
         if kind.is_connector() {
             // A connector's glued ends (ECMA-376 §20.1.2.2.8 `cNvCxnSpPr`).
@@ -271,8 +273,10 @@ impl Writer<'_> {
         w.close("w:drawing");
     }
 
+    /// Open drawing `docpr` (`wp:inline` or `wp:anchor`) up to its `wp:docPr`, which carries our
+    /// mark of a group read from a VML shape filled with a picture when `picture_fill`.
     pub(super) fn drawing_open(&mut self, w: &mut W, info: DrawingInfo<'_>) {
-        let DrawingInfo { float, size: (iw, ih), docpr, name, alt, link } = info;
+        let DrawingInfo { float, size: (iw, ih), docpr, name, alt, link, picture_fill } = info;
         // The name the drawing was read or renamed with; ink keeps the name its tool gives it.
         let name = if float.name.is_empty() || name.starts_with("Ink ") { name } else { float.name.as_str() };
         let (cx, cy) = (emu(iw.max(0.0)), emu(ih.max(0.0)));
@@ -356,7 +360,7 @@ impl Writer<'_> {
             Wrap::TopAndBottom => w.empty("wp:wrapTopAndBottom", &[]),
             Wrap::BehindText | Wrap::InFrontOfText => w.empty("wp:wrapNone", &[]),
         }
-        nv_props(w, "wp:docPr", (docpr, name), alt, &float.alt, float.hidden, link);
+        nv_props(w, "wp:docPr", (docpr, name), alt, &float.alt, (float.hidden, picture_fill), link);
     }
 }
 
@@ -541,16 +545,18 @@ pub(in super::super) fn spin_attrs(spin: wordcraft_geom::Spin) -> Vec<(&'static 
 
 /// A drawing's `wp:docPr` (or a group member's `pic:cNvPr`/`wps:cNvPr`, ECMA-376
 /// `CT_NonVisualDrawingProps`) with its alt text `descr`, its title, and the decorative mark as
-/// the `adec:decorative` extension ([MS-ODRAWXML]). A description that is only the title (read
-/// from a file with no description) is not written twice. `link` is the drawing's hyperlink
-/// (`a:hlinkClick`, the first child the schema allows) with its ScreenTip.
+/// the `adec:decorative` extension ([MS-ODRAWXML]), and with `picture_fill` our mark of a group
+/// read from a VML shape filled with a picture ([`crate::PICTURE_FILL_EXT`]) after it. A
+/// description that is only the title (read from a file with no description) is not written
+/// twice. `link` is the drawing's hyperlink (`a:hlinkClick`, the first child the schema allows)
+/// with its ScreenTip.
 pub(in super::super) fn nv_props(
     w: &mut W,
     tag: &str,
     (id, name): (&str, &str),
     descr: &str,
     alt: &AltText,
-    hidden: bool,
+    (hidden, picture_fill): (bool, bool),
     link: Option<&DrawingLink>,
 ) {
     let mut attrs = vec![("id", id), ("name", name)];
@@ -563,7 +569,7 @@ pub(in super::super) fn nv_props(
     if hidden {
         attrs.push(("hidden", "1"));
     }
-    if !alt.decorative && link.is_none() {
+    if !alt.decorative && !picture_fill && link.is_none() {
         w.empty(tag, &attrs);
         return;
     }
@@ -575,11 +581,18 @@ pub(in super::super) fn nv_props(
         }
         w.empty("a:hlinkClick", &attrs);
     }
-    if alt.decorative {
+    if alt.decorative || picture_fill {
         w.open("a:extLst", &[]);
-        w.open("a:ext", &[("uri", crate::xml::DECORATIVE_EXT)]);
-        w.empty("adec:decorative", &[("xmlns:adec", crate::xml::DECORATIVE_NS), ("val", "1")]);
-        w.close("a:ext");
+        if alt.decorative {
+            w.open("a:ext", &[("uri", crate::xml::DECORATIVE_EXT)]);
+            w.empty("adec:decorative", &[("xmlns:adec", crate::xml::DECORATIVE_NS), ("val", "1")]);
+            w.close("a:ext");
+        }
+        if picture_fill {
+            w.open("a:ext", &[("uri", crate::PICTURE_FILL_EXT)]);
+            w.empty("wcpf:pictureFill", &[("xmlns:wcpf", crate::PICTURE_FILL_EXT)]);
+            w.close("a:ext");
+        }
         w.close("a:extLst");
     }
     w.close(tag);

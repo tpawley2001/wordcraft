@@ -1,6 +1,6 @@
 # Where WordCraft falls short of Word
 
-> **Last updated:** 2026-11-16 · **Change:** trivial (P0737: style shortcut keys (#3910) are honoured by F6 and Ctrl+Shift+0 instead of their pane-cycling and interface-size fallbacks; removing a style's key gives a built-in key back to its command; styles are matched by name or id. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-16 · **Change:** trivial (#1: VML rectangles and text boxes filled with a picture are drawn with it, #3788; earlier: P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged; earlier: P0625: Chart Design › Add Chart Element › Axis Titles and Gridlines for WordCraft's charts (`chart.axisTitle`, `chart.gridlines`), saved to .docx; Word charts draw their axis titles and minor gridlines; duplicate rows 6, 7 and 10 merged. Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-16 · **Change:** trivial (P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.)
 
@@ -311,8 +311,9 @@ Use Normal style for bulleted or numbered lists (File › Options › Advanced) 
 
 ## Revision history
 
-> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
+> 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
+> 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
 > 2026-11-16 · trivial · P0637: selecting only a paragraph break shows its own paragraph mark's font size, rather than the next paragraph's text (#5407). Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0625: Chart Design › Add Chart Element › Axis Titles and Gridlines for WordCraft's charts (`chart.axisTitle`, `chart.gridlines`), saved to .docx; Word charts draw their axis titles and minor gridlines; duplicate rows 6, 7 and 10 merged. Readiness estimates unchanged.
 > 2026-11-15 · trivial · P0614: Draft and Outline wrap each section's lines at its own margins, as on the printed page (one column, as wide as its first); File › Options › Advanced › Show text wrapped within the document window (`file.options` `wrapToWindow`, off, per user) wraps them to the window instead. Print Layout, Web Layout and Read Mode unchanged. Readiness estimates unchanged.
@@ -642,6 +643,7 @@ Use Normal style for bulleted or numbered lists (File › Options › Advanced) 
 | 2026-10-22 | trivial | Gap 3: proofing robustness — linear affix rule walks, bounded dictionary reads, linear Russian hyphenation, Turkish word cap (#3613 part, #3661, #3657, #3625); readiness estimates unchanged |
 | 2026-10-22 | trivial | Gap #3 note: document model quadratic scans and text box paste copies bounded (#3692, part of #3614) |
 | 2026-10-22 | trivial | Gap 10: group connector rerouting preserves rotated/flipped free and unresolved endpoints under nonuniform scaling, with safe degenerate-dimension and display-size-cap handling; routing around shapes and readiness estimates unchanged |
+| 2026-11-16 | trivial | #1: VML rectangles and text boxes filled with a picture are drawn with it (#3788) |
 | 2026-10-21 | trivial | The ranked gap list held two rows each for #19, #20 and #21; the stale copies are gone, so each gap appears once, and the #20 row carries the measured figure (#3411) |
 | 2026-10-21 | trivial | #20 narrowed: a document with many relationships opens in the time its part takes (#3411) |
 | 2026-10-22 | minor | Compare's new and revised untitled results clear the previous document's version snapshots; a rejected protected comparison or mailing result preserves the snapshots and file identity. No gap row; estimates unchanged. |
