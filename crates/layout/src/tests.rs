@@ -16789,7 +16789,7 @@ fn text_overflowing_into_an_unequal_column_takes_its_width() {
             .iter()
             .filter_map(|it| match it {
                 Placed::Lines { path, para, l0, l1, x, .. } if path.0 == [0] => {
-                    let right = (*l0..*l1).filter_map(|li| para.lines.get(li)).map(|line| x + line.end_x()).fold(f32::MIN, f32::max);
+                    let right = (*l0..*l1).filter_map(|li| para.lines.get(li)).map(|line| x + ink_end(para, line)).fold(f32::MIN, f32::max);
                     Some((*x, right))
                 }
                 _ => None,
