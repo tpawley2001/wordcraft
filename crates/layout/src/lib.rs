@@ -527,6 +527,8 @@ thread_local! {
     /// How many wrap relays (#1374) the layouts on this thread made: tests check none happen
     /// without something new to wrap around.
     static WRAP_RELAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// How many width relays (#2382) the layouts on this thread made (stub: the worker counts them in flow.rs).
+    static WIDTH_RELAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
