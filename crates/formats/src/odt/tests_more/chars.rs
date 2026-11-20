@@ -572,8 +572,10 @@ fn a_new_documents_language_is_stated() {
 #[test]
 fn a_size_is_every_scripts_size() {
     // Chinese text set to 24 pt stayed at the default size in LibreOffice: only the Latin size was
-    // written.
+    // written. Defaults with no complex-script size of their own (a Word file's with `w:sz` alone)
+    // let one size be every script's.
     let mut d = Document::new();
+    std::sync::Arc::make_mut(&mut d.styles).default_chr.size_cs = None;
     let mut p = Paragraph::with_text("漢字", CharProps { size: Some(24.0), ..Default::default() });
     p.props = Default::default();
     d.body = vec![para_block(p)];
@@ -592,6 +594,15 @@ fn a_size_is_every_scripts_size() {
     let c = crate::odt::tests::content_of(&crate::odt::tests::export_model(&d).unwrap());
     assert_eq!(c.matches("style:font-size-complex").count(), 1, "{c}");
     assert!(c.contains(r#"style:font-size-complex="30pt""#), "{c}");
+    // A new document's defaults state their complex-script size (#4197), and text sized in the app
+    // has it too: both are written, each once.
+    let mut d = Document::new();
+    d.body = vec![para_block(Paragraph::with_text("x", CharProps { size: Some(24.0), size_cs: Some(24.0), ..Default::default() }))];
+    let saved = crate::odt::tests::export_model(&d).unwrap();
+    let c = crate::odt::tests::content_of(&saved);
+    assert_eq!(c.matches(r#"style:font-size-complex="24pt""#).count(), 1, "{c}");
+    let styles = crate::odt::tests::entry(&saved, "styles.xml");
+    assert_eq!(default_style(&styles).matches(r#"style:font-size-complex="12pt""#).count(), 1, "{styles}");
 }
 
 /// Text and its complex-script size stated alike, over a default style with a smaller one (as
