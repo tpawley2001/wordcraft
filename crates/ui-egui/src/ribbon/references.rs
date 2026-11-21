@@ -186,9 +186,11 @@ pub(super) fn zotero(app: &mut WordApp, ui: &mut Ui) {
 }
 
 /// References › Table of Contents › Add Text.
+/// The item for the caret paragraph's current level carries a check mark.
 pub(super) fn add_text_items(ui: &mut Ui, app: &mut WordApp) {
-    mi(ui, app, "Do Not Show in TOC", "references.addText", json!({"level": 0}));
-    for l in 1..=3u64 {
-        mi(ui, app, &format!("Level {l}"), "references.addText", json!({"level": l}));
+    let current = u64::from(wordcraft_engine::cmd::references::toc_level(&app.session));
+    mi_check(ui, app, "Do Not Show in Table of Contents", current == 0, "references.addText", json!({"level": 0}));
+    for (l, label) in [(1u64, "Level 1"), (2, "Level 2"), (3, "Level 3")] {
+        mi_check(ui, app, label, current == l, "references.addText", json!({"level": l}));
     }
 }
