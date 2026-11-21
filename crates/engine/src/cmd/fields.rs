@@ -457,21 +457,6 @@ mod tests {
         p
     }
 
-    // Advancing thread CPU counters exclude scheduler wait. Systems without working counters
-    // use elapsed samples, as in the layout scaling checks.
-    fn field_cost(f: &mut impl FnMut()) -> f64 {
-        let ran = || {
-            let s = std::fs::read_to_string("/proc/thread-self/schedstat").ok()?;
-            s.split_whitespace().next()?.parse::<u64>().ok()
-        };
-        let (t, before) = (std::time::Instant::now(), ran());
-        f();
-        match (before, ran()) {
-            (Some(a), Some(b)) if b > a => (b - a) as f64 * 1e-9,
-            _ => t.elapsed().as_secs_f64(),
-        }
-    }
-
     #[test]
     fn field_enumeration_scales_with_marker_count() {
         use wordcraft_doc::{Document, StoryRef, para_block};
@@ -501,14 +486,13 @@ mod tests {
         };
         check(&small, 2_000);
         check(&big, 16_000);
-        let (mut t1, mut t8) = (f64::INFINITY, f64::INFINITY);
-        for _ in 0..5 {
-            t1 = t1.min(field_cost(&mut || (0..8).for_each(|_| check(&small, 2_000))) / 8.0);
-            t8 = t8.min(field_cost(&mut || check(&big, 16_000)));
-        }
-        let ratio = t8 / t1.max(1e-9);
-        eprintln!("field enumeration: small={t1:.6}s big={t8:.6}s ratio={ratio:.2}");
-        assert!(ratio < 24.0, "8x markers must not require quadratic prefix scans: {ratio:.2}x");
+        // Count the characters the walk visits (not time, which a busy machine skews): 8x the
+        // markers must cost about 8x the steps, not 64x as a prefix scan per object would.
+        let s1 = wordcraft_doc::work::count(|| check(&small, 2_000));
+        let s8 = wordcraft_doc::work::count(|| check(&big, 16_000));
+        assert!(s1 > 0, "the walk counts its steps");
+        let ratio = s8 as f64 / s1 as f64;
+        assert!(ratio < 16.0, "8x markers must not require quadratic prefix scans: {ratio:.2}x");
     }
 
     #[test]
