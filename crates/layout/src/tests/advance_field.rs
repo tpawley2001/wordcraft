@@ -229,23 +229,3 @@ fn y_in_a_later_line_moves_that_whole_line() {
     let pitch = at(&plain, &w(lines[2][0])).1 - at(&plain, &w(l2[0])).1;
     near(at(&d, &w(lines[2][0])).1, 500.0 + ascent + pitch, "line 3 follows at the normal pitch");
 }
-
-/// Huge or odd values are clamped to Word's 1584 pt page limit: a \y past the page bottom lets
-/// the line go on to the next page and no further, and nothing loops or makes a giant line.
-#[test]
-fn hostile_values_are_clamped_and_lay_out() {
-    for instr in [r"\y 1e30", r"\d 1e30", r"\u 1e30 \r -1e30", r"\x NaN \y inf", r"\r", r"\y 700 \y 700"] {
-        let (d, _) = probe(&[(B, instr), (C, instr)]);
-        let (_, y) = at(&d, "Top");
-        assert!(y.is_finite(), "{instr}: Top at {y}");
-        // Every glyph drawn on the page stays within Word's largest page.
-        for g in d.iter().filter_map(|d| if let Draw::Glyphs { glyphs, .. } = d { Some(glyphs) } else { None }).flatten() {
-            assert!(g.1.abs() < 4000.0 && g.2.abs() < 4000.0, "{instr}: glyph at {:?}", (g.1, g.2));
-        }
-    }
-    assert_eq!(
-        crate::fields::advance_moves(r"ADVANCE \r 1e9 \u7.5 \x"),
-        Some(vec![crate::fields::AdvanceMove::Right(1584.0), crate::fields::AdvanceMove::Down(-7.5)])
-    );
-    assert_eq!(crate::fields::advance_moves("PAGE"), None);
-}

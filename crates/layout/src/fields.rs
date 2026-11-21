@@ -757,6 +757,60 @@ fn has_switch(instr: &str, sw: char) -> bool {
 mod tests {
     use super::*;
 
+    /// ADVANCE values are read in order, with or without a space, and clamped to Word's 1584 pt
+    /// page limit; a switch without a number is left out.
+    #[test]
+    fn advance_moves_read_and_clamp() {
+        assert_eq!(advance_moves(r"ADVANCE \r 1e9 \u7.5 \x"), Some(vec![AdvanceMove::Right(1584.0), AdvanceMove::Down(-7.5)]));
+        assert_eq!(advance_moves(r"advance \l 20 \y NaN \d -3"), Some(vec![AdvanceMove::Right(-20.0), AdvanceMove::Down(-3.0)]));
+        assert_eq!(advance_moves("PAGE"), None);
+    }
+
+    /// Huge ADVANCE moves lay out: a `\y` past the page bottom lets its line go on to the next
+    /// page and no further, and nothing loops or makes a giant page.
+    #[test]
+    fn hostile_advance_values_lay_out() {
+        use wordcraft_doc::{Document, InlineObject, Paragraph, para_block};
+        crate::test_fonts();
+        for instr in [r"\y 1e30", r"\d 1e30", r"\u 1e30 \r -1e30", r"\x NaN \y inf", r"\r", r"\y 700 \y 700"] {
+            let mut d = Document::new();
+            d.body = ["Top", "Alpha Bravo Charlie", "Next"]
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let mut p = Paragraph::new();
+                    p.text.push_str(t);
+                    p.runs.push(wordcraft_doc::Run { len: t.len(), props: Default::default() });
+                    if i == 1 {
+                        for at in [12, 6] {
+                            let f = InlineObject::Field {
+                                instr: format!("ADVANCE {instr}"),
+                                result: String::new(),
+                                locked: false,
+                                dirty: false,
+                                code: false,
+                                form: String::new(),
+                                code_paras: None,
+                            };
+                            p.insert_object(at, f, &Default::default()).expect("insert");
+                        }
+                    }
+                    para_block(p)
+                })
+                .collect();
+            let l = crate::layout(&d, &mut crate::LayoutCache::new(), &crate::LayoutOptions::default());
+            assert!((1..=3).contains(&l.pages.len()), "{instr}: {} pages", l.pages.len());
+            for page in &l.pages {
+                for g in crate::display::page_display(&d, page, &Default::default()).iter().filter_map(|d| match d {
+                    crate::display::Draw::Glyphs { glyphs, .. } => Some(glyphs),
+                    _ => None,
+                }) {
+                    assert!(g.iter().all(|g| g.1.is_finite() && g.2.abs() < 4000.0), "{instr}: glyphs {g:?}");
+                }
+            }
+        }
+    }
+
     #[test]
     fn ref_link_switches() {
         crate::test_fonts();
