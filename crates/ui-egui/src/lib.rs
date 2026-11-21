@@ -431,6 +431,10 @@ pub struct UiState {
     /// File › Options › Advanced › Editing: moving a picture or shape snaps it to alignment
     /// guides (on by default; Alt moves freely).
     pub alignment_guides: bool,
+    /// File › Options › Advanced › Cut, copy, and paste › Insert/paste pictures as: the wrapping
+    /// (an `arrange.wrap` value) a picture inserted or pasted in the app comes in with. "inline",
+    /// In line with text, by default, as in Word; Wrap Text › Set as Default Layout sets it.
+    pub pictures_as: String,
     /// File › Options › Advanced › Editing: Use Ctrl+Click to follow hyperlink (on by default, as
     /// in Word); off, a plain click on a link follows it.
     pub ctrl_click_follows_links: bool,
@@ -600,6 +604,7 @@ impl Default for UiState {
             recent_count: 12,
             mini_toolbar: true,
             alignment_guides: true,
+            pictures_as: "inline".into(),
             ctrl_click_follows_links: true,
             crop_marks: true,
             show_highlight: true,

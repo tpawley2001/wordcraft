@@ -796,3 +796,26 @@ fn show_formatting_marks_survives_new_document_and_restart() {
     assert!(!again.session.view.marks);
     assert!(!UiState::from_json(br#"{}"#).unwrap().show_formatting_marks);
 }
+
+/// File › Options › Advanced › Cut, copy, and paste › Insert/paste pictures as: the combo sets
+/// `ui.picturesAs`.
+#[test]
+fn advanced_insert_paste_pictures_as_combo_sets_the_setting() {
+    let mut a = app();
+    a.run("file.options", json!({"pane": "advanced"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 1800.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    assert_eq!(h.state().ui.pictures_as, "inline");
+    h.get_by_label("Insert/paste pictures as:").click();
+    h.run_steps(2);
+    h.get_by_label("Behind text").click();
+    h.run_steps(3);
+    assert_eq!(h.state().ui.pictures_as, "behindText");
+}
