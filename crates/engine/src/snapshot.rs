@@ -75,7 +75,7 @@ pub(super) type LayoutEntry = (
     Arc<DocLayout>,
     bool,
     Option<wordcraft_layout::outline::OutlineView>,
-    (bool, wordcraft_layout::HideDeleted, bool),
+    (bool, bool, wordcraft_layout::HideDeleted, bool),
     NumeralMode,
     Option<wordcraft_layout::TypingWord>,
     (bool, bool),

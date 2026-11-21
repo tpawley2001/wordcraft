@@ -30,7 +30,7 @@ mod view;
 
 #[cfg(test)]
 use arrange::align_menu;
-pub(crate) use arrange::wrap_text_items;
+pub(crate) use arrange::{wrap_style_value, wrap_text_items};
 use charts::{chart_design, smart_art_design};
 pub(crate) use common::mi;
 #[cfg(test)]
@@ -571,3 +571,7 @@ mod tests;
 mod tests_align_menu;
 #[cfg(test)]
 mod tests_align_menu_states;
+#[cfg(test)]
+mod tests_line_numbers_menu;
+#[cfg(test)]
+mod tests_select_menu;

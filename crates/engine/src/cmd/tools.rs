@@ -15,7 +15,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 mod actions;
 mod autocorrect;
 mod building_blocks;
-pub(crate) use building_blocks::find_auto_text;
+pub(crate) use building_blocks::{entry_fragment, find_auto_text, gallery_entry, insert_with_behavior};
 mod compare;
 mod compat;
 mod inspect;

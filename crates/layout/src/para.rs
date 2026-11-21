@@ -101,6 +101,8 @@ pub struct ParaLayout {
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// The legacy check boxes among its objects (inline objects' indexes).
     pub check_boxes: Vec<usize>,
+    /// DISPLAYBARCODE fields drawn as symbols (inline objects' indexes), each sized as its box.
+    pub barcodes: Vec<(usize, Arc<crate::barcode_draw::BarcodeSymbol>)>,
     /// The paragraph offsets (ascending) of the legacy form fields laid out as forms rather than
     /// as their field codes: their clusters are what Form Field Shading draws on grey.
     pub forms: Vec<usize>,
@@ -120,6 +122,10 @@ pub struct ParaLayout {
     pub ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// The markers that end a field (laid out as zero-width marker clusters): cluster indexes, in order.
     pub field_ends: Vec<usize>,
+    /// ADVANCE fields (laid out as zero-width marker clusters): cluster index and the field's
+    /// moves, in cluster order. The line breaker moves the text after each along the line and up
+    /// or down ([`crate::fields::AdvanceMove`]); a `\y` move is the page flow's.
+    pub advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
     /// Byte ranges of the text laid out as nothing ([`left_out`]): hidden text that is not shown,
     /// tracked deletions in the final text. Resolved as laid out, table formatting included.
     pub left_out: Vec<std::ops::Range<usize>>,
@@ -165,6 +171,7 @@ impl ParaLayout {
             bytes(&self.hyph_after),
             bytes(&self.bidi_levels),
             bytes(&self.maths),
+            bytes(&self.barcodes),
             bytes(&self.rubies),
             bytes(&self.displays),
             bytes(&self.ptabs),

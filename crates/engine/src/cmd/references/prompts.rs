@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use super::fields::MAX_SET;
 use super::properties::text_result;
-use super::{CmdError, FieldCode, field_words};
+use super::{CmdError, FieldCode, InlineObject, Pos, Session, field_words};
 
 /// Most prompts one update answers; the fields past it keep their results.
 const MAX_PROMPTS: usize = 10_000;
@@ -82,27 +82,7 @@ impl Prompts {
         if self.shown.len() >= MAX_PROMPTS {
             return Answer::Keep;
         }
-        let f = FieldCode::parse(instr);
-        let default = f.arg('d').unwrap_or("").to_string();
-        let (bookmark, prompt) = if name == "ASK" {
-            // The bookmark name is the first plain word after the field name; a quoted first
-            // word is the prompt, and with no name there is nothing to ask for.
-            let words = field_words(instr);
-            let Some(bookmark) = words
-                .get(1)
-                .filter(|(w, quoted)| !quoted && !w.starts_with('\\') && !w.is_empty() && w.chars().count() <= MAX_NAME)
-                .map(|(w, _)| w.clone())
-            else {
-                return Answer::Keep;
-            };
-            (Some(bookmark), f.args.get(1).cloned().unwrap_or_default())
-        } else {
-            (None, f.args.first().cloned().unwrap_or_default())
-        };
-        let mut shown = json!({"field": name, "prompt": prompt, "default": default});
-        if let (Some(b), Some(o)) = (&bookmark, shown.as_object_mut()) {
-            o.insert("bookmark".into(), Value::String(b.clone()));
-        }
+        let Some((shown, bookmark, default)) = shown(name, instr) else { return Answer::Keep };
         let k = self.shown.len();
         self.shown.push(shown);
         let answer = match self.answers.get(k) {
@@ -115,4 +95,58 @@ impl Prompts {
             None => Answer::Fillin(answer),
         }
     }
+}
+
+/// What the prompt box of the FILLIN or ASK field `instr` (field name `name`) shows:
+/// `{"field", "prompt", "default", "bookmark"?}`, with ASK's bookmark name and the default.
+/// `None` for an ASK with no bookmark name: there is nothing to ask for.
+fn shown(name: &str, instr: &str) -> Option<(Value, Option<String>, String)> {
+    let f = FieldCode::parse(instr);
+    let default = f.arg('d').unwrap_or("").to_string();
+    let (bookmark, prompt) = if name == "ASK" {
+        // The bookmark name is the first plain word after the field name; a quoted first
+        // word is the prompt, and with no name there is nothing to ask for.
+        let words = field_words(instr);
+        let bookmark = words
+            .get(1)
+            .filter(|(w, quoted)| !quoted && !w.starts_with('\\') && !w.is_empty() && w.chars().count() <= MAX_NAME)
+            .map(|(w, _)| w.clone())?;
+        (Some(bookmark), f.args.get(1).cloned().unwrap_or_default())
+    } else {
+        (None, f.args.first().cloned().unwrap_or_default())
+    };
+    let mut shown = json!({"field": name, "prompt": prompt, "default": default});
+    if let (Some(b), Some(o)) = (&bookmark, shown.as_object_mut()) {
+        o.insert("bookmark".into(), Value::String(b.clone()));
+    }
+    Some((shown, bookmark, default))
+}
+
+/// The FILLIN and ASK fields an Update Field with the same `all` would prompt for, in the order
+/// it reaches them: where each field is and what its prompt box shows (as `prompts` in the
+/// update's result). Nothing changes; the UI asks with these before it updates.
+pub fn prompt_fields(s: &Session, all: bool) -> Vec<(Pos, Value)> {
+    let mut out = Vec::new();
+    for story in super::fields::update_stories(s, all) {
+        for path in s.doc.para_paths(story) {
+            let Some(p) = s.doc.para(story, &path) else { continue };
+            for (off, o) in p.objects_with_offsets() {
+                let InlineObject::Field { instr, locked: false, .. } = o else { continue };
+                if instr.trim_start().starts_with('=') {
+                    continue;
+                }
+                let name = wordcraft_layout::fields::field_name(instr);
+                if !matches!(name.as_str(), "FILLIN" | "ASK") {
+                    continue;
+                }
+                if out.len() >= MAX_PROMPTS {
+                    return out;
+                }
+                if let Some((shown, ..)) = shown(&name, instr) {
+                    out.push((Pos::new(story, path.clone(), off), shown));
+                }
+            }
+        }
+    }
+    out
 }

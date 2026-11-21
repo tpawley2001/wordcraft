@@ -49,13 +49,20 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
                 "Insert Endnote",
                 crate::widgets::ButtonAction::new("references.endnote", json!({}), false),
             );
-            small(
+            // A split button, as in Word: the button goes to the next footnote; its menu also
+            // goes back, and through the endnotes.
+            crate::widgets::split_labeled(
                 ui,
                 app,
                 "nextFootnote",
-                Some("Next Footnote"),
                 "Next Footnote",
                 crate::widgets::ButtonAction::new("references.nextFootnote", json!({}), false),
+                None,
+                |ui, app| {
+                    for (_, name, id) in crate::keytips::menu_items("references.nextFootnote") {
+                        mi(ui, app, name, id, json!({}));
+                    }
+                },
             );
             small(ui, app, "showNotes", Some("Show Notes"), "Show Notes", crate::widgets::ButtonAction::new("references.notes", json!({}), false));
         });

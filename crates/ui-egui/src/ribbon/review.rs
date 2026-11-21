@@ -72,14 +72,15 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
                 app,
                 crate::widgets::MenuButtonOptions::new(
                     "markup",
-                    Some(if app.session.view.show_markup { "All Markup" } else { "No Markup" }),
+                    Some(app.session.view.markup_mode().label()),
                     "Display for Review",
                     false,
                     "review.markup",
                 ),
                 |ui, app| {
-                    mi(ui, app, "All Markup", "review.markup", json!({"value": "all"}));
-                    mi(ui, app, "No Markup", "review.markup", json!({"value": "noMarkup"}));
+                    for m in wordcraft_engine::Markup::ALL {
+                        mi(ui, app, m.label(), "review.markup", json!({"value": m.id()}));
+                    }
                 },
             );
             small(
@@ -95,15 +96,20 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Changes", None, app, |ui, app| {
         // Split buttons, as in Word (#4205): the icon accepts (rejects) and moves to the next change.
         let next = |id, tip, menu| crate::widgets::SplitAction { id, params: json!({"next": true}), tip, menu };
+        // All Changes Shown acts on the kinds Show Markup shows; greyed while it shows them all.
+        let m = &app.session.prefs.markup;
+        let some_hidden = !(m.insertions_deletions && m.formatting);
         crate::widgets::big_split(ui, app, "accept", "Accept", next("review.accept", "Accept and Move to Next", "Accept"), |ui, app| {
             mi(ui, app, "Accept and Move to Next", "review.accept", json!({"next": true}));
             mi(ui, app, "Accept This Change", "review.accept", json!({}));
+            ui.add_enabled_ui(some_hidden, |ui| mi(ui, app, "Accept All Changes Shown", "review.acceptAll", json!({"shown": true})));
             mi(ui, app, "Accept All Changes", "review.acceptAll", json!({}));
             mi(ui, app, "Accept All Changes and Stop Tracking", "review.acceptAll", json!({"stopTracking": true}));
         });
         crate::widgets::big_split(ui, app, "reject", "Reject", next("review.reject", "Reject and Move to Next", "Reject"), |ui, app| {
             mi(ui, app, "Reject and Move to Next", "review.reject", json!({"next": true}));
             mi(ui, app, "Reject Change", "review.reject", json!({}));
+            ui.add_enabled_ui(some_hidden, |ui| mi(ui, app, "Reject All Changes Shown", "review.rejectAll", json!({"shown": true})));
             mi(ui, app, "Reject All Changes", "review.rejectAll", json!({}));
             mi(ui, app, "Reject All Changes and Stop Tracking", "review.rejectAll", json!({"stopTracking": true}));
         });

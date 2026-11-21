@@ -66,6 +66,7 @@ pub mod ribbon_fit;
 pub mod rtl;
 pub mod ruler_tabs;
 pub mod scroll;
+pub mod select_objects;
 pub mod shape_bar;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
@@ -455,6 +456,10 @@ pub struct UiState {
     /// one object, the selected objects for two or more. Not saved.
     #[serde(skip)]
     pub align_to: Option<AlignTo>,
+    /// File › Options › Advanced › Cut, copy, and paste › Insert/paste pictures as: the wrapping
+    /// (an `arrange.wrap` value) a picture inserted or pasted in the app comes in with. "inline",
+    /// In line with text, by default, as in Word; Wrap Text › Set as Default Layout sets it.
+    pub pictures_as: String,
     /// File › Options › Advanced › Editing: Use Ctrl+Click to follow hyperlink (on by default, as
     /// in Word); off, a plain click on a link follows it.
     pub ctrl_click_follows_links: bool,
@@ -625,6 +630,7 @@ impl Default for UiState {
             mini_toolbar: true,
             alignment_guides: true,
             align_to: None,
+            pictures_as: "inline".into(),
             ctrl_click_follows_links: true,
             crop_marks: true,
             show_highlight: true,
@@ -1024,6 +1030,10 @@ pub(crate) fn rust_sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 mod tests_dialog_tabs;
 #[cfg(test)]
 mod tests_math_autocorrect;
+#[cfg(test)]
+mod tests_merge_rules_more;
+#[cfg(test)]
+mod tests_merge_rules_prompts;
 
 #[cfg(test)]
 mod tests;
