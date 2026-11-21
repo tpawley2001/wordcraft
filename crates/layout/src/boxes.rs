@@ -8,11 +8,7 @@ use super::placed::Placed;
 use super::table_flow::below;
 use super::{
     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
-<<<<<<< ours
-    Wrap, WrapText, display, para, table,
-=======
-    Wrap, para, table,
->>>>>>> theirs
+    Wrap, display, para, table,
 };
 
 /// Cell identity is independent of optional table-style formatting.
@@ -163,27 +159,17 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     {
         return false;
     }
-<<<<<<< ours
     let layout = table::layout_table(ctx, story, t, path, width, depth + 1, in_cell);
-    let (tx, ty) = match t.props.float {
-=======
-    let layout = table::layout_table(ctx, story, t, path, width, depth + 1);
     let table_float = table::float(ctx, t);
     let (tx, ty) = match table_float {
->>>>>>> theirs
         Some(float) => {
             // Unverified in Word: a floating table nested in a cell still moves out by its margin, unlike
             // an inline one (`table_frame`); left alone until a document shows otherwise.
             let legacy = (ctx.doc.settings.compat_mode < 15).then(|| table::first_cell_left_margin(ctx, t));
-<<<<<<< ours
             let in_footer = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer));
             let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, (legacy, in_footer), float_tables);
-            exclusions.push((area, false, None, WrapText::BothSides, true));
-=======
-            let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, legacy, float_tables);
             let wrap = table::float_wrap(ctx, t, area);
             exclusions.extend(wrap.clone());
->>>>>>> theirs
             float_tables.push(area);
             table_areas.push(area);
             if float.v_rel == Anchor::Page {
@@ -269,9 +255,10 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let mut prev_style: Option<(String, bool)> = None;
     let mut last_top = 0.0f32;
     // Word has no frames in a text box: a framed paragraph there (its style's frame, usually)
-<<<<<<< ours
-    // runs with the box's text (#2357).
-    let frames = !matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
+    // runs with the box's text (#2357). In a table standing in a frame, the frame places the
+    // table and its cells' paragraphs run with their text.
+    let frames = !ctx.in_framed_table
+        && !matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
     // Word, before Word 2013 (compatibility mode below 15): a Top and Bottom object anchored in a
     // header or footer doesn't move that header's or footer's own lines of text (they run as if it
     // were in front of the text); it still counts for where the body starts. From mode 15 the
@@ -280,12 +267,6 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // cells, like the body, keep text above and below it.
     let hf_over = !in_cell
         && matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| matches!(p.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer)));
-=======
-    // runs with the box's text (#2357). In a table standing in a frame, the frame places the
-    // table and its cells' paragraphs run with their text.
-    let frames = !ctx.in_framed_table
-        && !matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
->>>>>>> theirs
     // The bottom of the last paragraph's lines.
     let mut prev_end = 0.0f32;
     for (i, b) in blocks.iter().enumerate() {

@@ -4,12 +4,8 @@ use super::floats::{EarlyFloats, WrapArea};
 use super::notes::{NOTE_SEP_W, NoteBox, NoteSeps, sep_rise, sep_weight, v_span};
 use super::para::ClKind;
 use super::placed::Placed;
-<<<<<<< ours
-use super::{Block, Border, FloatAlign, Page, ParaLayout, Rect, SectionProps, StoryRef};
-use wordcraft_doc::para::Wrap;
-=======
 use super::{Block, Border, FloatAlign, Page, ParaLayout, Rect, SectionProps, StoryRef, table};
->>>>>>> theirs
+use wordcraft_doc::para::Wrap;
 
 #[derive(Clone)]
 pub(crate) struct PageBuilder<'a> {

@@ -92,18 +92,15 @@ pub(crate) struct Ctx<'a> {
     /// Items re-placed as repeated table header rows so far, in the whole layout (see
     /// [`MAX_HEADER_ITEMS`]).
     pub(crate) header_repeats: usize,
-<<<<<<< ours
     /// The keep-with-next chain last looked at: its first and latest body paragraphs, the empty
     /// column it was measured against, and whether it is too long for it ([`Flow::keep_together`]).
     pub(crate) keep_chain: Option<(usize, usize, f32, bool)>,
     /// Each footnote's previous and next footnote in document order, built from `fields.notes`
     /// when a footnote is first laid out ([`crate::notes::footnote_box`]).
     pub(crate) footnote_seq: Option<Arc<HashMap<u32, (Option<u32>, Option<u32>)>>>,
-=======
     /// While a table standing in a text frame is laid out ([`crate::table::text_frame`]): its cells'
     /// paragraphs carry the frame, which places the table, not each paragraph.
     pub(crate) in_framed_table: bool,
->>>>>>> theirs
 }
 
 struct ParaEnvInput<'a> {
@@ -600,12 +597,9 @@ mod tests {
             chains: Default::default(),
             grid: Default::default(),
             hide_deleted: opts.hides_deleted(StoryRef::Body),
-<<<<<<< ours
             turned_cell: None,
             turned_depth: 0,
-=======
             in_framed_table: false,
->>>>>>> theirs
             uses_totals: false,
             track_totals: false,
             pct_base: None,

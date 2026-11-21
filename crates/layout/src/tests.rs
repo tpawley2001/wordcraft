@@ -14107,7 +14107,15 @@ fn a_framed_table_moved_to_the_next_page_shows_that_pages_number() {
         p.props.frame = Some(frame.clone());
         p.insert_object(
             5,
-            InlineObject::Field { instr: "PAGE".into(), result: String::new(), locked: false, dirty: false, code: false, form: String::new() },
+            InlineObject::Field {
+                instr: "PAGE".into(),
+                result: String::new(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
             &Default::default(),
         )
         .unwrap();
