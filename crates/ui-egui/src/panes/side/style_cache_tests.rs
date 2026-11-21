@@ -10,7 +10,7 @@ fn app() -> WordApp {
         style.name = format!("Original style {i:03}");
         style.builtin = false;
         style.hidden = false;
-        doc.styles.styles.push(style);
+        std::sync::Arc::make_mut(&mut doc.styles).styles.push(style);
     }
     WordApp::new(wordcraft_engine::Session::new(doc), crate::Services::default())
 }
@@ -43,12 +43,13 @@ fn styles_pane_reuses_unchanged_list_across_repaints() {
     assert_eq!(STYLE_LIST_BUILDS.with(|n| n.get()), 1, "caret movement keeps the list");
 }
 
-/// Stable case-insensitive ordering preserves flags and excludes hidden and table styles.
+/// The cached rows are the pane's list: its order, type marks and built-in flags, without
+/// hidden, table or numbering styles.
 #[test]
 fn styles_pane_keeps_stable_order_and_style_flags() {
     use wordcraft_doc::{Document, Style, StyleKind};
     let mut doc = Document::new();
-    doc.styles.styles = [
+    std::sync::Arc::make_mut(&mut doc.styles).styles = [
         ("char", "alpha", StyleKind::Character, false, false),
         ("para", "Alpha", StyleKind::Paragraph, false, true),
         ("number", "Beta", StyleKind::Numbering, false, false),
@@ -61,19 +62,14 @@ fn styles_pane_keeps_stable_order_and_style_flags() {
     .collect();
     let mut app = WordApp::new(wordcraft_engine::Session::new(doc), crate::Services::default());
     let rows = cached_styles(&mut app);
-    let actual: Vec<_> = rows.iter().map(|(id, name, chr, builtin)| (id.as_str(), name.as_str(), *chr, *builtin)).collect();
-    assert_eq!(
-        actual,
-        vec![
-            ("char", "alpha", true, false),
-            ("para", "Alpha", false, true),
-            ("number", "Beta", false, false),
-            ("unicode", "Ä original", false, false)
-        ]
-    );
+    let actual: Vec<_> = rows.iter().map(|(id, name, mark, builtin)| (id.as_str(), name.as_str(), *mark, *builtin)).collect();
+    let listed = app.session.run("styles.paneList", &json!({})).unwrap();
+    let ids: Vec<&str> = listed.as_array().unwrap().iter().filter_map(|x| x["id"].as_str()).collect();
+    assert_eq!(actual.iter().map(|r| r.0).collect::<Vec<_>>(), ids, "the pane's own order");
+    assert_eq!(actual, vec![("char", "alpha", "a", false), ("para", "Alpha", "¶", true), ("unicode", "Ä original", "¶", false)]);
 }
 
-/// Language changes rebuild translated ordering while retaining custom names and revision.
+/// Language changes rebuild the translated names while retaining custom names and revision.
 #[test]
 fn styles_pane_refreshes_translated_order_without_document_edits() {
     struct Restore(crate::i18n::Lang);
@@ -93,9 +89,8 @@ fn styles_pane_refreshes_translated_order_without_document_edits() {
     crate::i18n::set_current(language);
     let translated = cached_styles(&mut app);
     assert!(!std::sync::Arc::ptr_eq(&english, &translated));
-    let normal = translated.iter().position(|(id, name, ..)| id == "Normal" && name == "ZZ translated normal").unwrap();
-    let heading = translated.iter().position(|(id, name, ..)| id == "Heading1" && name.contains("AA heading")).unwrap();
-    assert!(heading < normal, "sort translated names, not stored English names");
+    assert!(translated.iter().any(|(id, name, ..)| id == "Normal" && name == "ZZ translated normal"));
+    assert!(translated.iter().any(|(id, name, ..)| id == "Heading1" && name.contains("AA heading")));
     assert!(translated.iter().any(|(_, name, ..)| name == "Normal custom"), "custom names remain verbatim");
     assert_eq!(app.session.rev(), revision);
     crate::i18n::set_current(crate::i18n::Lang::EN);
@@ -216,4 +211,28 @@ fn styles_pane_cached_rows_keep_actions_live() {
     h.run_steps(2);
     assert!(h.state().session.doc.styles.get(&id).is_none());
     assert!(!h.state().style_cache.items.iter().any(|r| r.0 == id));
+}
+
+/// Changing the pane's options, and moving the caret into another style while the pane lists
+/// only the styles in use, rebuild the list on the next frame.
+#[test]
+fn styles_pane_refreshes_after_options_and_in_use_caret_moves() {
+    let mut app = WordApp::new(
+        wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("First paragraph.\nSecond paragraph.")),
+        crate::Services::default(),
+    );
+    let all = cached_styles(&mut app);
+    app.run("styles.paneOptions", json!({"show": "inUse"})).unwrap();
+    let in_use = cached_styles(&mut app);
+    assert!(in_use.len() < all.len(), "in use lists fewer styles than all");
+    assert!(!in_use.iter().any(|r| r.0 == "Heading1"));
+    app.run("caret.docEnd", json!({})).unwrap();
+    app.run("para.style", json!({"style": "Heading1"})).unwrap();
+    assert!(cached_styles(&mut app).iter().any(|r| r.0 == "Heading1"));
+    app.run("edit.undo", json!({})).unwrap();
+    assert!(!cached_styles(&mut app).iter().any(|r| r.0 == "Heading1"));
+    app.run("styles.paneOptions", json!({"show": "all", "sort": "type"})).unwrap();
+    let by_type = cached_styles(&mut app);
+    assert_eq!(by_type.len(), all.len());
+    assert_ne!(*by_type, *all, "a new sort order is shown");
 }

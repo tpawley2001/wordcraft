@@ -112,45 +112,19 @@ pub(super) fn styles(app: &mut WordApp, ui: &mut Ui) {
         let _ = app.run("styles.disableLinked", json!({"value": disable_linked}));
     }
     ui.separator();
-<<<<<<< ours
-    // The pane's styles, in its order (Options… chooses which and how they sort).
-    let listed = app.session.run("styles.paneList", &json!({})).unwrap_or_default();
-    let sheet = &app.session.doc.styles;
-    let list: Vec<(String, String, &str, bool)> = listed
-        .as_array()
-        .map(|a| a.as_slice())
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|x| {
-            let st = sheet.get(x.get("id").and_then(Value::as_str)?)?;
-            let mark = match x.get("type").and_then(Value::as_str) {
-                Some("character") => "a",
-                Some("linked") => "¶a",
-                _ => "¶",
-            };
-            Some((st.id.clone(), crate::i18n::style_name(st), mark, st.builtin))
-        })
-        .collect();
+    // The pane's styles, in its order (Options… chooses which and how they sort), built once per change.
+    let list = cached_styles(app);
     // Leave room below the list for Options….
     let list_height = (ui.available_height() - 32.0).max(60.0);
     egui::ScrollArea::vertical().max_height(list_height).show(ui, |ui| {
-        for (id, name, mark, builtin) in list {
-=======
-    let list = cached_styles(app);
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for (id, name, is_char, builtin) in list.iter() {
->>>>>>> theirs
+        for (id, name, mark, builtin) in list.iter() {
             ui.horizontal(|ui| {
                 let r = ui.selectable_label(id == &cur, name.as_str());
                 ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
-<<<<<<< ours
-                    ui.label(egui::RichText::new(mark).weak());
-=======
-                    ui.label(egui::RichText::new(if *is_char { "a" } else { "¶" }).weak());
->>>>>>> theirs
+                    ui.label(egui::RichText::new(*mark).weak());
                 });
                 if r.clicked() {
-                    crate::dialogs::apply_style_clicked(app, &id);
+                    crate::dialogs::apply_style_clicked(app, id);
                     app.canvas.want_focus = true;
                 }
                 crate::rtl::context_menu(&r, |ui| {
@@ -178,34 +152,48 @@ pub(super) fn styles(app: &mut WordApp, ui: &mut Ui) {
     }
 }
 
-type StyleRows = std::sync::Arc<Vec<(String, String, bool, bool)>>;
+/// A row: style id, translated name, type mark (¶, a or ¶a), built in.
+type StyleRows = std::sync::Arc<Vec<(String, String, &'static str, bool)>>;
+
+/// What the list depends on besides the style sheet: document identity, revision, interface
+/// language, and the caret paragraph's style ("in use" lists the caret's style).
+type StyleStamp = (u64, u64, crate::i18n::Lang, Option<String>);
 
 /// One translated, ordered style list per window. Selection and actions stay live.
 #[derive(Default)]
 pub(crate) struct StyleCache {
-    stamp: Option<(u64, u64, crate::i18n::Lang)>,
+    stamp: Option<StyleStamp>,
     items: StyleRows,
 }
 
-/// Reuse this window's ordered rows until document identity, revision or language changes.
+/// Reuse this window's ordered rows until document identity, revision, language or the caret
+/// paragraph's style changes.
 fn cached_styles(app: &mut WordApp) -> StyleRows {
-    let stamp = (app.session.document_id(), app.session.rev(), crate::i18n::current());
-    let cache = &mut app.style_cache;
-    if cache.stamp != Some(stamp) {
-        #[cfg(test)]
-        STYLE_LIST_BUILDS.with(|n| n.set(n.get() + 1));
-        let mut list: Vec<_> = app
-            .session
-            .doc
-            .styles
-            .styles
-            .iter()
-            .filter(|s| !s.hidden && s.kind != wordcraft_doc::StyleKind::Table)
-            .map(|s| (s.id.clone(), crate::i18n::style_name(s), s.kind == wordcraft_doc::StyleKind::Character, s.builtin))
-            .collect();
-        list.sort_by_key(|s| s.1.to_lowercase());
-        cache.items = std::sync::Arc::new(list);
-        cache.stamp = Some(stamp);
+    let caret_style = app.session.doc.para_at(&app.session.sel.focus).and_then(|p| p.props.style.clone());
+    let stamp = (app.session.document_id(), app.session.rev(), crate::i18n::current(), caret_style);
+    if app.style_cache.stamp.as_ref() == Some(&stamp) {
+        return app.style_cache.items.clone();
     }
-    cache.items.clone()
+    #[cfg(test)]
+    STYLE_LIST_BUILDS.with(|n| n.set(n.get() + 1));
+    let listed = app.session.run("styles.paneList", &json!({})).unwrap_or_default();
+    let sheet = &app.session.doc.styles;
+    let list: Vec<(String, String, &'static str, bool)> = listed
+        .as_array()
+        .map(|a| a.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|x| {
+            let st = sheet.get(x.get("id").and_then(Value::as_str)?)?;
+            let mark = match x.get("type").and_then(Value::as_str) {
+                Some("character") => "a",
+                Some("linked") => "¶a",
+                _ => "¶",
+            };
+            Some((st.id.clone(), crate::i18n::style_name(st), mark, st.builtin))
+        })
+        .collect();
+    let items = std::sync::Arc::new(list);
+    app.style_cache = StyleCache { stamp: Some(stamp), items: items.clone() };
+    items
 }

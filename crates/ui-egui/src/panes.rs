@@ -47,12 +47,9 @@ use inspector::inspector;
 use nav::nav;
 #[cfg(test)]
 use nav::{nav_heading, nav_headings, visible_headings};
-<<<<<<< ours
 use reveal::reveal;
 use selection::selection;
-=======
 pub(crate) use side::StyleCache;
->>>>>>> theirs
 use side::{clipboard, styles};
 pub(crate) use state::float_rect;
 #[cfg(test)]
