@@ -196,7 +196,7 @@ Insert|Header & Footer|Link to Previous|layout.linkToPrevious
 Insert|Text|Text Box|insert.textBox
 Insert|Text|Quick Parts|insert.quickParts
 Insert|Text|AutoText|insert.autoText
-Insert|Text|Document Property|insert.docProperty
+Insert|Text|Document Property|insert.documentProperty
 Insert|Text|Field|insert.field
 Insert|Text|WordArt|insert.wordArt
 Insert|Text|Drop Cap|insert.dropCap
@@ -266,6 +266,9 @@ References|Table of Contents|Remove Table of Contents|references.removeToc
 References|Footnotes|Insert Footnote|references.footnote
 References|Footnotes|Insert Endnote|references.endnote
 References|Footnotes|Next Footnote|references.nextFootnote
+References|Footnotes|Previous Footnote|references.previousFootnote
+References|Footnotes|Next Endnote|references.nextEndnote
+References|Footnotes|Previous Endnote|references.previousEndnote
 References|Footnotes|Show Notes|references.notes
 References|Footnotes|Footnote Options|references.noteOptions
 References|Research|Researcher|references.researcher

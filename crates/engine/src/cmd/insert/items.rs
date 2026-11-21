@@ -6,6 +6,7 @@ use super::{
 };
 use std::collections::BTreeSet;
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap};
+use wordcraft_doc::{ControlKind, Path, Pos};
 
 fn story_has_page_field(doc: &wordcraft_doc::Document, story: StoryRef, except: Option<usize>) -> bool {
     let Some(blocks) = doc.story(story) else { return false };
@@ -812,13 +813,50 @@ pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     date.insert_text(date.len(), "\u{000C}", &CharProps::default())?;
     blocks.push(Block::Para(date));
     let frag = wordcraft_doc::edit::Fragment { blocks, ..Default::default() };
-    let start = s.doc.start_of(StoryRef::Body);
-    let at = s.doc.split_paragraph(&start)?;
-    let _ = at;
-    super::super::outline::open_for_insert(s, &start, frag.blocks.len());
+    let n = frag.blocks.len();
+    // Another cover page replaces the one there, in its place, as in Word.
+    let mut first = 0;
+    if let Some(old) = crate::cmd::controls::gallery_block(s, COVER_PAGES) {
+        first = crate::cmd::controls::delete_block_control(s, &old)?;
+    }
+    // The fragment goes into an empty paragraph there (before a table, a new one).
+    let blocks = s.doc.story_mut(StoryRef::Body)?;
+    let first = first.min(blocks.len());
+    let at_para = blocks.get(first).is_some_and(|b| matches!(**b, Block::Para(_)));
+    if !at_para {
+        blocks.insert(first, std::sync::Arc::new(Block::Para(Paragraph::new())));
+    }
+    let start = Pos::new(StoryRef::Body, Path::top(first), 0);
+    if at_para {
+        s.doc.split_paragraph(&start)?;
+    }
+    super::super::outline::open_for_insert(s, &start, n);
     s.doc.insert_fragment(&start, &frag)?;
+    // The cover page is one Cover Pages content control, from its first paragraph through the
+    // one ending in the page break.
+    let last = Pos::new(StoryRef::Body, start.path.with_last(start.path.last() + n - 1), 0);
+    crate::cmd::controls::wrap_blocks(s, cover_kind(), &start, &last)?;
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
     sel_result(s)
+}
+
+/// The building block gallery Word's cover pages come from (`w:docPartGallery`).
+const COVER_PAGES: &str = "Cover Pages";
+
+fn cover_kind() -> ControlKind {
+    ControlKind::Gallery { list: false, gallery: COVER_PAGES.into(), category: String::new(), unique: true }
+}
+
+/// Insert › Cover Page › Remove Current Cover Page: the first Cover Pages control in the body goes
+/// with everything in it; the text after it becomes the start of the document.
+pub(super) fn remove_cover_page(s: &mut Session, _v: &Value) -> CmdResult {
+    let Some(cover) = crate::cmd::controls::gallery_block(s, COVER_PAGES) else {
+        return Ok(json!({"removed": false}));
+    };
+    crate::cmd::controls::delete_block_control(s, &cover)?;
+    s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
+    s.goal_x = None;
+    Ok(json!({"removed": true}))
 }
 
 /// Why Insert › Drop Cap is off at the caret, as in Word: in a table cell, in an empty paragraph

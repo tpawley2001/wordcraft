@@ -44,6 +44,9 @@ pub enum Phase {
     Legacy,
     /// Badges over the Backstage side menu, after Alt, F (#4960).
     Backstage,
+    /// A split button's menu, opened by its badge (Alt, S, O for Next Footnote): its items'
+    /// letters show beside them. Holds the button's command id.
+    Menu(&'static str),
 }
 
 /// Which ribbon item a letter is bound to, and what pressing it does.
@@ -137,6 +140,25 @@ fn legacy_key(app: &mut WordApp, name: &str) {
         app.ui.keytips = Phase::Legacy;
         app.ui.keytip_prefix = keys;
     }
+}
+
+/// Split buttons whose badge opens their menu, as in Word: the button's command, its own badge
+/// letter, and the menu's items in order as (letter, name, command).
+type MenuKeys = (&'static str, char, &'static [(&'static str, &'static str, &'static str)]);
+const MENU_KEYS: [MenuKeys; 1] = [(
+    "references.nextFootnote",
+    'O',
+    &[
+        ("N", "Next Footnote", "references.nextFootnote"),
+        ("P", "Previous Footnote", "references.previousFootnote"),
+        ("X", "Next Endnote", "references.nextEndnote"),
+        ("V", "Previous Endnote", "references.previousEndnote"),
+    ],
+)];
+
+/// The menu items a split button's badge opens (empty for a button without a keytip menu).
+pub fn menu_items(id: &str) -> &'static [(&'static str, &'static str, &'static str)] {
+    MENU_KEYS.iter().find(|(c, ..)| *c == id).map_or(&[], |(_, _, items)| *items)
 }
 
 /// The letter badge for a tab (empty when it has none).
@@ -460,8 +482,20 @@ fn letters_for(app: &WordApp, tab: &str) -> Vec<String> {
         Target::Tab(_) => "ui.tab",
     };
 
+    // Pass 0: the letters Word gives split buttons that open a menu (Next Footnote's O).
+    for (i, ctl) in ctrls.iter().enumerate() {
+        if let Some((_, c, _)) = MENU_KEYS.iter().find(|(id, ..)| *id == id_of(ctl))
+            && !used.contains(c)
+        {
+            used.push(*c);
+            out[i] = Some(c.to_string());
+        }
+    }
     // Pass 1: own shortcut letters. First-come keeps it if two commands somehow share a letter.
     for (i, ctl) in ctrls.iter().enumerate() {
+        if out[i].is_some() {
+            continue;
+        }
         if let Some(c) = shortcut_letter(app, id_of(ctl))
             && !used.contains(&c)
         {
@@ -702,8 +736,18 @@ pub fn handle_key(app: &mut WordApp, key: egui::Key) -> bool {
                             }
                         }
                         app.ui.keytips = Phase::Off;
-                        if let Some(t) = hit {
-                            t.run(app);
+                        match hit {
+                            // A split button with a keytip menu opens it; its items take the next letter.
+                            Some(Target::Cmd { id, .. }) if !menu_items(id).is_empty() => app.ui.keytips = Phase::Menu(id),
+                            Some(t) => t.run(app),
+                            None => {}
+                        }
+                    }
+                    Phase::Menu(menu) => {
+                        // A letter no item has is ignored and the menu stays open, as in Word.
+                        if let Some((_, _, id)) = menu_items(menu).iter().find(|(l, ..)| *l == name) {
+                            app.ui.keytips = Phase::Off;
+                            let _ = app.run(id, serde_json::json!({}));
                         }
                     }
                     Phase::Off => {}
@@ -919,6 +963,10 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context, ui: &mut Ui) {
         legacy_hint(app, ui, tabs.iter().map(|(r, _)| *r).reduce(|a, b| a.union(b)));
         return;
     }
+    if let Phase::Menu(menu) = app.ui.keytips {
+        menu_hint(ui, menu);
+        return;
+    }
     let cmds: Vec<(Rect, String)> = ui.data(|d| d.get_temp::<Vec<(Rect, String)>>(rects_id())).unwrap_or_default();
     // After the start of a two-letter badge only the badges it can still complete show.
     let prefix = app.ui.keytip_prefix.clone();
@@ -985,6 +1033,35 @@ pub(crate) fn slim_bar_badges(app: &WordApp, window: Rect, avoid: &[Rect]) -> Ve
 /// View), the top of the window under the slim bar, so Alt, V still says it's waiting.
 fn legacy_hint_anchor(tabs: Option<Rect>, window: Rect) -> Rect {
     tabs.unwrap_or_else(|| Rect::from_min_size(window.left_top(), Vec2::new(0.0, crate::chrome::SCREEN_BAR_HEIGHT)))
+}
+
+/// The id under which a split button with an open keytip menu publishes its rect.
+pub fn menu_anchor_id() -> egui::Id {
+    egui::Id::unique("wc_keytip_menu_anchor")
+}
+
+/// A split button's menu while its keytip waits for an item's letter: the items in order, each
+/// with its letter badge, under the button.
+fn menu_hint(ui: &Ui, menu: &str) {
+    let Some(anchor) = ui.data(|d| d.get_temp::<Rect>(menu_anchor_id())) else { return };
+    let t = Tokens::get(ui.ctx());
+    let font = egui::FontId::proportional(12.0);
+    let rows: Vec<(&str, std::sync::Arc<egui::Galley>)> = menu_items(menu)
+        .iter()
+        .map(|(l, name, _)| (*l, ui.ctx().fonts_mut(|f| f.layout_no_wrap(tl!(name).to_string(), font.clone(), t.text))))
+        .collect();
+    let row_h = 22.0;
+    let w = rows.iter().map(|(_, g)| g.size().x).fold(0.0, f32::max) + 44.0;
+    let r = Rect::from_min_size(anchor.left_bottom() + Vec2::new(0.0, 2.0), Vec2::new(w, row_h * rows.len() as f32 + 8.0));
+    let p = ui.ctx().layer_painter(egui::LayerId::new(egui::Order::Tooltip, egui::Id::unique("wc_keytip_menu")));
+    p.rect_filled(r, CornerRadius::same(4), t.menu);
+    p.rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    for (i, (letter, galley)) in rows.into_iter().enumerate() {
+        let top = r.top() + 4.0 + row_h * i as f32;
+        let y = top + (row_h - galley.size().y) / 2.0;
+        p.galley(egui::pos2(r.left() + 32.0, y), galley, t.text);
+        badge_on(&p, ui.ctx(), Rect::from_min_size(egui::pos2(r.left() + 8.0, top + 3.0), Vec2::new(16.0, 16.0)), letter);
+    }
 }
 
 /// The hint under the tab row while a legacy menu key sequence waits for its next letter.

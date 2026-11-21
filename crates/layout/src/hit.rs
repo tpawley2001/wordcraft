@@ -606,6 +606,12 @@ impl DocLayout {
         text_box(false).map(StoryRef::Part).or_else(|| text_at(p, page, x, y)).or_else(|| text_box(true).map(StoryRef::Part))
     }
 
+    /// The pictures, shapes and text boxes placed on `page` (not its header's or footer's),
+    /// topmost first; none for a page that isn't there.
+    pub fn page_objects(&self, page: usize) -> Vec<ObjectHit> {
+        self.pages.get(page).map(|p| objects(p, page).collect()).unwrap_or_default()
+    }
+
     /// The object a press at (x, y) grabs: a picture or shape anywhere on it, a text box on its
     /// border (within `edge` points either side, or only outside a box too small for that, such as
     /// a one-line caption; inside is its text, whatever lies under the box). Topmost first; objects
