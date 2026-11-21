@@ -1128,19 +1128,7 @@ impl WordApp {
                 }
                 json!({"caretAnimation": self.ui.caret_animation})
             }
-            "ui.selectObjects" => {
-                // Home › Editing › Select › Select Objects: `value` true or false turns the mode on
-                // or off; no value toggles it. While on, a drag on the page selects the floating
-                // pictures and shapes wholly inside its rectangle, and a click on text does
-                // nothing; Escape or typing leaves it.
-                let on = match p.get("value") {
-                    None => !self.canvas.select_objects,
-                    Some(Value::Bool(on)) => *on,
-                    Some(_) => return Some(Err("`value` must be true or false".into())),
-                };
-                self.set_select_objects_mode(on);
-                json!({"selectObjects": self.canvas.select_objects})
-            }
+            "ui.selectObjects" => return Some(self.select_objects_command(p)),
             "ui.alignmentGuides" => {
                 // File › Options › Advanced › Editing: `value` true or false turns snapping to
                 // alignment guides while moving pictures and shapes on or off; no value reads it.

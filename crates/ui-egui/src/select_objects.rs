@@ -27,6 +27,17 @@ impl WordApp {
         self.canvas.select_objects
     }
 
+    /// `ui.selectObjects`: `value` true or false turns the mode on or off; no value toggles it.
+    pub(crate) fn select_objects_command(&mut self, p: &serde_json::Value) -> Result<serde_json::Value, String> {
+        let on = match p.get("value") {
+            None => !self.canvas.select_objects,
+            Some(serde_json::Value::Bool(on)) => *on,
+            Some(_) => return Err("`value` must be true or false".into()),
+        };
+        self.set_select_objects_mode(on);
+        Ok(json!({"selectObjects": self.canvas.select_objects}))
+    }
+
     /// Turns Select Objects mode on or off; off drops a rectangle being drawn.
     pub fn set_select_objects_mode(&mut self, on: bool) {
         self.canvas.select_objects = on;
