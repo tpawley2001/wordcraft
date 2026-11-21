@@ -107,7 +107,6 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-<<<<<<< ours
 /// Paragraph `p`'s text from byte `a` to `b` as a search result reads it: a field shows the
 /// text Find matched (#5552), not its object character. The paragraph's objects are walked once.
 fn shown(p: &wordcraft_doc::Paragraph, (a, b): (usize, usize), fields: &wordcraft_engine::cmd::fields::FieldShow) -> String {
@@ -181,7 +180,8 @@ fn page_thumbnails(app: &mut WordApp, ui: &mut egui::Ui) {
     if budget == 0 {
         ui.ctx().request_repaint();
     }
-=======
+}
+
 /// A heading's right-click menu: Delete removes the heading with everything under it
 /// (`outline.deleteSubtree`), and Expand All / Collapse All open or fold every heading that has
 /// headings under it. A heading inside a table has no subtree to delete.
@@ -233,7 +233,6 @@ pub(super) fn shift_collapsed(collapsed: &mut std::collections::HashSet<Path>, s
             Some(p)
         })
         .collect();
->>>>>>> theirs
 }
 
 /// Which headings the pane shows: those under a collapsed heading (every following heading
