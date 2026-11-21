@@ -210,6 +210,11 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     if object {
         ui.menu_button(tl!("Wrap Text"), |ui| crate::ribbon::wrap_text_items(ui, app));
     }
+    // A floating one's place in the stacking order (#3775); inline ones have none.
+    if wordcraft_engine::cmd::objects::object_selection(&app.session).is_some_and(|(_, o)| o.is_floating()) {
+        ui.menu_button(tl!("Bring to Front"), |ui| crate::ribbon::order_items(ui, app, &crate::ribbon::BRING_ITEMS, [1, 0, 2]));
+        ui.menu_button(tl!("Send to Back"), |ui| crate::ribbon::order_items(ui, app, &crate::ribbon::SEND_ITEMS, [1, 0, 2]));
+    }
     if crate::widgets::enabled(app, "shape.fill") {
         item(ui, app, "Format Shape…", "view.formatShapePane", json!({"value": true}));
     }

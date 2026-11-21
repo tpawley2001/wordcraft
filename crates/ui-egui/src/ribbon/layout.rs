@@ -1,4 +1,4 @@
-use super::arrange::{align_menu, group_menu, rotate_menu, wrap_menu};
+use super::arrange::{align_menu, group_menu, order_buttons, rotate_menu, wrap_menu};
 use super::common::{mi, size_menu, stack};
 use super::language::mi_check;
 use super::{MeasureExt, Ui, WordApp, big, group, json, menu_button, small, vec2};
@@ -232,22 +232,7 @@ pub(super) fn layout(app: &mut WordApp, ui: &mut Ui) {
         big(ui, app, "position", "Position", "arrange.position", json!({}), false);
         wrap_menu(ui, app);
         stack(ui, |ui| {
-            small(
-                ui,
-                app,
-                "bringForward",
-                Some("Bring Forward"),
-                "Bring Forward",
-                crate::widgets::ButtonAction::new("arrange.bringForward", json!({}), false),
-            );
-            small(
-                ui,
-                app,
-                "sendBackward",
-                Some("Send Backward"),
-                "Send Backward",
-                crate::widgets::ButtonAction::new("arrange.sendBackward", json!({}), false),
-            );
+            order_buttons(ui, app);
             small(
                 ui,
                 app,

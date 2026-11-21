@@ -20,6 +20,7 @@ mod picture;
 mod select;
 mod shape;
 mod specs;
+mod stacking;
 mod wrap_points;
 
 pub(crate) use arrange::{anchor_paragraph, nearest_line};

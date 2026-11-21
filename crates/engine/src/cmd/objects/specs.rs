@@ -9,6 +9,7 @@ use super::select::{
 use super::shape::{
     NO_TEXT_BOX, add_text, can_link, color_ids, has_text_box, link_text_box, set_text_body, shape_effects, shape_style, style_ids, text_box_target,
 };
+use super::stacking::{Step, has_stacked, restack};
 use super::{CmdError, CommandSpec, InlineObject, Pos, Rgb, Selection, Spin, TextVert, VAlign, Wrap, WrapText, json, p, sel_result};
 use wordcraft_doc::picfx::PicFx;
 
@@ -248,8 +249,26 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"preset"?: "topLeft|topCenter|topRight|middleLeft|middleCenter|middleRight|bottomLeft|bottomCenter|bottomRight", "x"?: pt, "y"?: pt}"#)
         .when(has_placeable),
-        CommandSpec::new("arrange.bringForward", "Bring Forward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::InFrontOfText)).when(has_placeable),
-        CommandSpec::new("arrange.sendBackward", "Send Backward", "Layout › Arrange", |s, _| with_float(s, |f| f.wrap = Wrap::BehindText)).when(has_placeable),
+        CommandSpec::new("arrange.bringForward", "Bring Forward", "Layout › Arrange", |s, _| restack(s, Step::Forward))
+            .params("{}  (the selected floating objects one place up the stacking order of their story's floating objects; wrapping stays)")
+            .when(has_stacked),
+        CommandSpec::new("arrange.bringToFront", "Bring to Front", "Layout › Arrange › Bring Forward", |s, _| restack(s, Step::ToFront))
+            .params("{}  (in front of every other floating object of their story; wrapping stays)")
+            .when(has_stacked),
+        CommandSpec::new("arrange.bringInFrontOfText", "Bring in Front of Text", "Layout › Arrange › Bring Forward", |s, _| {
+            with_float(s, |f| f.wrap = Wrap::InFrontOfText)
+        })
+        .params("{}  (wrapping becomes In Front of Text; the stacking order stays)")
+        .when(has_placeable),
+        CommandSpec::new("arrange.sendBackward", "Send Backward", "Layout › Arrange", |s, _| restack(s, Step::Backward))
+            .params("{}  (the selected floating objects one place down the stacking order of their story's floating objects; wrapping stays)")
+            .when(has_stacked),
+        CommandSpec::new("arrange.sendToBack", "Send to Back", "Layout › Arrange › Send Backward", |s, _| restack(s, Step::ToBack))
+            .params("{}  (behind every other floating object of their story; wrapping stays)")
+            .when(has_stacked),
+        CommandSpec::new("arrange.sendBehindText", "Send Behind Text", "Layout › Arrange › Send Backward", |s, _| with_float(s, |f| f.wrap = Wrap::BehindText))
+            .params("{}  (wrapping becomes Behind Text; the stacking order stays)")
+            .when(has_placeable),
         CommandSpec::new("arrange.align", "Align", "Layout › Arrange", super::align::align)
             .params(r#"{"value": "left|center|right|top|middle|bottom", "relativeTo"?: "margin|page|selected"}  (default: the margin for one object, the selected objects' bounding box for two or more)"#)
             .when(has_placeable),
