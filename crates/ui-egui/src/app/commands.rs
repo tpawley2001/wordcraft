@@ -91,6 +91,10 @@ impl WordApp {
             self.pick_object();
             return Ok(json!({"pending": "insertObject"}));
         }
+        // Update Field asks for each FILLIN and ASK it reaches first, as Word does.
+        if let Some(r) = dialogs::ask_before_update(self, id, &params) {
+            return r;
+        }
         // A button whose command needs input the user hasn't given yet opens its dialog (#240).
         if let Some(name) = input_dialog(id, &params)
             && widgets::enabled(self, id)
@@ -150,6 +154,12 @@ impl WordApp {
         }
         if matches!(id, "insert.picture" | "insert.icon") {
             self.select_inserted_picture(&r);
+        }
+        // A FILLIN or ASK just inserted through Rules asks its question at once, as in Word.
+        if let Ok(v) = &r
+            && let Some(pending) = dialogs::ask_new_field(self, id, v)
+        {
+            return Ok(pending);
         }
         // User proofing opens the persistent task pane; scripts keep structured results.
         // Right-click and Shift+F10 retain their compact suggestions menu.
@@ -1355,8 +1365,9 @@ fn asks_update_toc(app: &WordApp, id: &str, params: &Value) -> bool {
 
 /// The dialog a user-run command opens when it lacks the input it needs (scripts and agents get
 /// the command's own error or default instead): Select Recipients and Edit Recipient List without
-/// data, Insert Merge Field without a field, Find Recipient without text, the If and Skip
-/// Record If rules (or Rules with no rule at all) without a field, Finish & Merge and Print
+/// data, Insert Merge Field without a field, Find Recipient without text, the If, Skip
+/// Record If and Next Record If rules (or Rules with no rule at all) without a field, Ask and Set
+/// Bookmark without a bookmark, Fill-in without a prompt, Finish & Merge and Print
 /// Documents without records, Table Properties without settings, Symbol and Field without a
 /// character or code, and Enclose Characters without a shape.
 fn input_dialog(id: &str, params: &Value) -> Option<&'static str> {
@@ -1380,6 +1391,10 @@ fn input_dialog_mailings(id: &str, params: &Value) -> Option<&'static str> {
         "mailings.rules" if !has_value(params, "field") => match params.get("rule").and_then(Value::as_str).map(str::to_ascii_uppercase).as_deref() {
             None | Some("IF") => Some("ruleIf"),
             Some("SKIPIF") => Some("ruleSkipIf"),
+            Some("NEXTIF") => Some("ruleNextIf"),
+            Some("ASK") if !has_value(params, "bookmark") => Some("ruleAsk"),
+            Some("SET") if !has_value(params, "bookmark") => Some("ruleSet"),
+            Some("FILLIN") if !has_value(params, "prompt") => Some("ruleFillin"),
             _ => None,
         },
         "mailings.recipients" if !["csv", "path", "data", "rows"].into_iter().any(|key| has_value(params, key)) => Some("recipientList"),

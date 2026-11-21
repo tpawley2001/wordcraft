@@ -21,6 +21,7 @@ mod nested_ref_formula;
 mod notes;
 mod numbers;
 mod prompts;
+pub use prompts::prompt_fields;
 mod properties;
 mod toc;
 
@@ -122,8 +123,18 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         // F9: update fields; the selected ones that showed their code show their result again.
         CommandSpec::new("references.updateFields", "Update Field", "References", |s, v| {
+            let (all, pages_only) = (p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false));
+            // The prompts an update would show, for the front end to ask before it updates.
+            if p::bool(v, "listPrompts").unwrap_or(false) {
+                let shown: Vec<Value> = prompts::prompt_fields(s, all).into_iter().map(|(_, shown)| shown).collect();
+                return Ok(json!({"prompts": shown}));
+            }
             let mut prompts = prompts::Prompts::from_params(v)?;
-            fields::update_fields_answering(s, p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false), &mut prompts)?;
+            if p::bool(v, "keepPrompts").unwrap_or(false) {
+                fields::update_fields_in(s, all, pages_only)?;
+            } else {
+                fields::update_fields_answering(s, all, pages_only, &mut prompts)?;
+            }
             super::fields::show_results(s)?;
             let mut out = sel_result(s)?;
             if let Some(o) = out.as_object_mut() {
@@ -131,7 +142,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             Ok(out)
         })
-        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]}"#)
+        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default), "keepPrompts"?: bool (FILLIN and ASK keep their results and values; no prompts), "listPrompts"?: bool (only list the prompts this update would show; nothing changes)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]} ({"prompts"} alone with listPrompts)"#)
         .key(super::mac_or("F9", "F9 / Alt+Shift+U")),
     ]
 }

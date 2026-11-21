@@ -1299,6 +1299,12 @@ fn formula_result(s: &Session, story: StoryRef, path: &Path, instr: &str) -> Str
     result.unwrap_or_else(|e| format!("!{e}"))
 }
 
+/// The stories an update reaches: with `all` the body and every part story, otherwise the story
+/// the caret is in.
+pub(super) fn update_stories(s: &Session, all: bool) -> Vec<StoryRef> {
+    if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![s.sel.focus.story] }
+}
+
 /// The Update Field result of an IF or COMPARE field; `None` keeps the stored result.
 fn condition_result(name: &str, instr: &str, code: Option<&wordcraft_doc::para::CodeParas>) -> Option<String> {
     if name == "COMPARE" { super::compare::result(instr, code) } else { super::conditional::result(instr, code) }
@@ -1316,8 +1322,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
         update_seq_of(s, Some(caret_story))?;
     }
-    let stories: Vec<StoryRef> =
-        if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![caret_story] };
+    let stories = update_stories(s, all);
     // Only PAGEREF reads page information: keep its pre-update snapshot when one is there, without
     // finding every bookmark's page when no PAGEREF is updated.
     let needs_pages = stories.iter().any(|&story| {
