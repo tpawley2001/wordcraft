@@ -247,7 +247,6 @@ impl Ctx<'_> {
             read_line_spacing: None,
             text_spacing: false,
             grid: para::Grid::default(),
-            fit_objects: false,
             fitted: &[],
             draft_font: None,
             font_substitutes: &self.opts.font_substitutes,
@@ -404,7 +403,22 @@ impl Ctx<'_> {
             if float.wrap != Wrap::Inline || float.rot != 0.0 {
                 continue;
             }
+<<<<<<< ours
             if let Some(h) = self.fitted_height(*id, *w) {
+=======
+            // Measure and cache at the width stored by paragraph layout.
+            let w = w.clamp(1.0, 4000.0);
+            let key = (*id, w.to_bits());
+            let h = match self.fitted.get(&key) {
+                Some(h) => *h,
+                None => {
+                    let h = textbox::fitted_height(self, *id, w);
+                    self.fitted.insert(key, h);
+                    h
+                }
+            };
+            if let Some(h) = h {
+>>>>>>> theirs
                 out.push((k, h));
             }
         }
@@ -470,7 +484,6 @@ impl Ctx<'_> {
             read_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing.map(f32::to_bits) } else { None },
             text_spacing: self.opts.view == ViewMode::Read && self.opts.read_text_spacing,
             grid: self.grid.key(),
-            fit: self.boxes.inside(),
             fitted: if fitted.is_empty() { 0 } else { hash_of(&format!("{fitted:?}")) },
             hide_deleted: self.hide_deleted,
             sref: if self.fields.styleref.is_some() && styleref::has_styleref(p) { self.fields.styleref_key(p) } else { 0 },
@@ -513,7 +526,6 @@ impl Ctx<'_> {
             read_line_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing } else { None },
             text_spacing: self.opts.view == ViewMode::Read && self.opts.read_text_spacing,
             grid: self.grid,
-            fit_objects: self.boxes.inside(),
             fitted,
             draft_font: self.opts.draft_font(),
             font_substitutes: &self.opts.font_substitutes,

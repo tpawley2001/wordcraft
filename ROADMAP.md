@@ -772,6 +772,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 - 2026-10-15: Find opens Navigation on Results; editing the query restores Results after manual Headings/Pages navigation. Typed and selected-text searches retain document contents (#2096).
 
 | Date | What landed |
+<<<<<<< ours
 | 2026-11-20 | Pagination: a page break followed by thousands of bookmarks no longer slows layout (12,000 bookmark pairs: ~1.5 s to PDF before, ~0.11 s after) (#3614) |
 | 2026-11-20 | Narrow windows (#5886): the window can be made 600 pt wide (was 760 pt), enabling split-window layout and edge tiling on Wayland/GNOME and 1280 pt screens; the title bar's search box narrows, then shows its magnifier alone, and status-bar texts (page, word count, language, Track Changes, Overtype and the items chosen in Customize Status Bar) stop before Focus, the views and the zoom, left out or shortened ("…" for the language) instead of drawn over them |
 | 2026-11-19 | Collapsible headings (#1745): a heading marked "Collapsed by default" (Paragraph dialog, a fold arrow beside it in the margin, or right-click › Expand or Collapse Heading) hides what is under it up to the next heading of its level or higher, on screen, in PDF and in print; the arrow keys skip the hidden text; saved as Word's `w15:collapsed` |
@@ -814,6 +815,9 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-10-14 | Insert › Date & Time and DATE, TIME and other date fields show the computer's local date, time and weekday, daylight saving included, as Word does (#1707); they showed UTC, so a user in New Zealand at noon on 31 October got 30 October 23:00. Timestamps saved in files (revisions, comments, document properties) stay UTC. Backstage's greeting follows the local hour too |
 | 2026-10-23 | File > Print: N-up physical sheets and left/right-bound booklets, shared preview/PDF geometry and padded copies (#641); printer jobs keep upstream’s link-annotation fix. |
 | 2026-10-28 | Bookmark commands avoid repeated object-prefix scans and repeated name searches, preserving markers, text, selection and save/reopen behavior (#3614). |
+=======
+| 2026-10-16 | Inline drawings in text boxes retain their declared dimensions. |
+>>>>>>> theirs
 | 2026-10-17 | Password-protected Word files from Word 2007 (Standard encryption: AES-128/192/256, SHA-1) open with their password, also when named `.doc` or `.dot`; a wrong or missing password is reported as for newer files. Word 97-2003 files with an AES header, which the public spec doesn't define, are refused with a clear message (gap 9) |
 | 2026-11-04 | Quitting over the control channel and MCP bridge is refused while any open document has unsaved changes — a programmatic call never prompts — and `{"force": true}` quits without saving. The Save Changes prompt and the refusal now share one predicate, so they cannot drift apart (#3274). |
 | 2026-10-31 | A picture or shape anchored in a line of a long paragraph on a later page is drawn on that page, as in Word, instead of the page the paragraph starts on; one dropped on such a page stays where it was dropped (#4250) |
@@ -1452,6 +1456,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+<<<<<<< ours
 | 2026-11-20 | trivial | Restrict Editing reuses its window-owned ordered paragraph and character style list across unchanged repaints. Document edits, Undo/Redo and replacement refresh the list; translated labels remain live. Checkbox and enforcement membership checks use an index while preserving the ordered selection, filtering, All/None, cancellation and protection behavior. Other panes, permissions scans, balloons, the Table Styles gallery and list virtualization remain separate (#4693, Restrict Editing portion of #3636). Readiness estimates are unchanged. |
 | 2026-11-20 | trivial | The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it. |
 | 2026-11-20 | trivial | Text from File requests the existing desktop picker from command search and customized buttons, with Cancel, fallback, document-identity and protection controls (#4721); import behavior and readiness estimates unchanged |
@@ -1652,6 +1657,9 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-11-20 | trivial | Progress log: STYLEREF index checked against a document walk; pages without body paragraphs find their place by binary search (#3730) |
 | 2026-11-20 | trivial | Progress log: a keyboard focus ring on the drawn controls (#4495) |
 | 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
+=======
+| 2026-10-16 | trivial | Inline drawings in text boxes retain their declared dimensions. Synthetic regressions. |
+>>>>>>> theirs
 | 2026-10-22 | trivial | Progress log: one native window per open document |
 | 2026-10-22 | trivial | Progress log: every open document keeps its own recovery copy |
 | 2026-10-22 | trivial | Progress log: several open documents in the desktop window |

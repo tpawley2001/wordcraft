@@ -517,6 +517,7 @@ The Styles pane builds its ordered, translated style list once per change and re
 
 | Date | Change | Summary |
 |---|---|---|
+<<<<<<< ours
 | 2026-11-20 | trivial | Restrict Editing reuses its window-owned ordered paragraph and character style list across unchanged repaints. Document edits, Undo/Redo and replacement refresh the list; translated labels remain live. Checkbox and enforcement membership checks use an index while preserving the ordered selection, filtering, All/None, cancellation and protection behavior. Other panes, permissions scans, balloons, the Table Styles gallery and list virtualization remain separate (#4693, Restrict Editing portion of #3636). Readiness estimates are unchanged. |
 | 2026-11-20 | trivial | The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it. |
 | 2026-11-20 | trivial | Text from File requests the existing desktop picker from command search and customized buttons, with Cancel, fallback, document-identity and protection controls (#4721); import behavior and readiness estimates unchanged |
@@ -685,6 +686,9 @@ The Styles pane builds its ordered, translated style list once per change and re
 | 2026-11-20 | trivial | UI/UX gaps: keyboard focus ring on the ribbon, title and status bars, galleries and File landed (#4495); task panes, the colour honeycomb, the file browser and balloons added as what remains |
 | 2026-11-20 | trivial | Finish & Merge keeps unchanged paragraphs and table subtrees shared between recipients (#3731). Merge fields and rules, per-letter headers, saved content and existing limits retain their behavior; output-size budgeting remains open. Readiness estimates unchanged. |
 | 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
+=======
+| 2026-10-16 | trivial | Inline drawings in text boxes retain their declared dimensions. Synthetic regressions. |
+>>>>>>> theirs
 | 2026-10-22 | trivial | View windows: several open documents and Switch Windows in the engine |
 | 2026-10-25 | trivial | egui 0.37 migration: interface catalogs remain pinned by `craft-i18n.rev` (`9205108…`; 27 languages, English fallback); IME surrounding deletions and composition resets are implemented with regressions, but managed CI passed; native IME acceptance and native-speaker catalog review remain open; no gap or readiness change |
 | 2026-10-17 | trivial | Gap 9 narrowed: Standard (Word 2007, AES-ECB) encrypted packages open with a password under any Word extension; AES headers in Word 97-2003 files are outside the public spec and refused with a clear message; estimate 3–5 → 0 h, since the remaining AES-in-`.doc` case is refused by design |
