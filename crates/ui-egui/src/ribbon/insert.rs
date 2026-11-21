@@ -222,15 +222,12 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
         stack(ui, |ui| {
             small(ui, app, "signature", None, "Signature Line", crate::widgets::ButtonAction::new("insert.signatureLine", json!({}), false));
             small(ui, app, "dateTime", None, "Date & Time", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "dateTime"}), false));
-            crate::widgets::split(
-                ui,
-                app,
-                "object",
-                "Object",
-                crate::widgets::ButtonAction::new("insert.object", json!({}), false),
-                None,
-                object_items,
-            );
+            // Icon only, like its neighbours; the arrow on the same row keeps the stack's height.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let action = crate::widgets::ButtonAction::new("insert.object", json!({}), false);
+                crate::widgets::split(ui, app, "object", "Object", action, None, object_items);
+            });
         });
     });
     group(ui, "Symbols", None, app, |ui, app| {
