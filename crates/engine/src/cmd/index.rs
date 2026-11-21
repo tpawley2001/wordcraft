@@ -288,10 +288,14 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
             }
         }
     }
+<<<<<<< ours
     let formats = page_formats(s);
     let l = s.layout();
     // A page's index in the layout and its number as its footer shows it (`ii`).
     let page = |pos: &Pos| page_at(&l, &formats, pos).map_or_else(|| (0, "1".to_string()), |(i, n, fmt, chapter)| (i, page_text(n, fmt, chapter)));
+=======
+    let pages = super::PageNumbers::new(s);
+>>>>>>> theirs
     let bookmark_end = |name: &str| {
         s.doc.para_paths(StoryRef::Body).into_iter().find_map(|path| {
             let p = s.doc.para(StoryRef::Body, &path)?;
@@ -321,6 +325,7 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
             continue;
         }
         let range = f.arg('r').and_then(|bm| {
+<<<<<<< ours
             let a = starts.iter().find(|(n, _)| n == bm).map(|(_, p)| page(p))?;
             let b = bookmark_end(bm).map(|p| page(&p)).unwrap_or_else(|| a.clone());
             Some(if b.0 > a.0 { (a.0, format!("{}\u{2013}{}", a.1, b.1)) } else { a })
@@ -328,6 +333,14 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
         let (at, label) = range.unwrap_or_else(|| page(&pos));
         let r = PageRef { at, page: label, bold: f.has('b'), italic: f.has('i') };
         match node.pages.iter_mut().find(|x| x.at == r.at && x.page == r.page) {
+=======
+            let a = starts.iter().find(|(n, _)| n == bm).map(|(_, p)| p.clone())?;
+            let b = bookmark_end(bm).unwrap_or_else(|| a.clone());
+            Some(if pages.index(&b) > pages.index(&a) { format!("{}\u{2013}{}", pages.text(&a), pages.text(&b)) } else { pages.text(&a) })
+        });
+        let r = PageRef { page: range.unwrap_or_else(|| pages.text(&pos)), bold: f.has('b'), italic: f.has('i') };
+        match node.pages.iter_mut().find(|x| x.page == r.page) {
+>>>>>>> theirs
             Some(x) => {
                 x.bold |= r.bold;
                 x.italic |= r.italic;
