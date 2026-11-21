@@ -39,7 +39,7 @@ fn date_result_at(instr: &str, unix: u64, default_picture: &str) -> String {
     text_result(instr, crate::cmd::insert::format_date_at(&picture, unix, crate::cmd::local_offset_secs(unix)))
 }
 
-/// The result Update Field gives a CREATEDATE, NUMWORDS, NUMCHARS, REVNUM or DOCPROPERTY field
+/// The result Update Field gives a CREATEDATE, NUMWORDS, NUMCHARS, REVNUM, EDITTIME or DOCPROPERTY field
 /// (DOCPROPERTY <name>: a custom property first, then a built-in one, #1798), reading `core` for
 /// the properties and `counts` for DOCPROPERTY's body counts. `None` keeps the stored result.
 fn document_info_result(
@@ -54,6 +54,11 @@ fn document_info_result(
         "NUMWORDS" => Some(count_text(instr, doc.word_count())),
         "NUMCHARS" => Some(count_text(instr, doc.plain_text(StoryRef::Body).chars().filter(|c| !c.is_whitespace()).count())),
         "REVNUM" => Some(count_text(instr, core.revision as usize)),
+        // The kept total editing time in minutes (`TotalTime`), 0 with none; `\#` as DOCPROPERTY counts.
+        "EDITTIME" => {
+            let minutes = wordcraft_doc::total_editing_minutes(&super::properties::kept_app_property(doc, "TotalTime")).unwrap_or(0);
+            Some(super::properties::doc_property_count(instr, minutes as usize))
+        }
         "DOCPROPERTY" => doc_property_result(doc, core, counts, |value: &str, pic: &str| document_date_result(instr, value, pic), instr),
         _ => None,
     }
@@ -949,7 +954,7 @@ fn fresh_if_condition(
 /// The fresh results output shows for the unlocked fields in every header and footer (each
 /// section's default, first-page and even-page ones, table cells included): the summary
 /// properties and LASTSAVEDBY, DATE and TIME, a QUOTE of one quoted text, and NUMWORDS,
-/// NUMCHARS, REVNUM, CREATEDATE and DOCPROPERTY (but `Pages`), and INFO of one of these
+/// NUMCHARS, REVNUM, EDITTIME, CREATEDATE and DOCPROPERTY (but `Pages`), and INFO of one of these
 /// properties, each as Update Field in that header would store it (Word's PDF export shows them
 /// current, measured with Microsoft 365 Word). With the session's `ctx`, FILENAME, USERNAME,
 /// USERINITIALS, USERADDRESS and DOCVARIABLE too ([`session_result`]). A summary property field that gives
@@ -991,7 +996,7 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     "QUOTE" => quote_literal(instr).map(|text| text_result(instr, text)),
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
-                    "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "DOCPROPERTY" => {
+                    "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
                         let counts = counts.get_or_insert_with(|| BodyCounts::of(doc, None));
                         document_info_result(doc, &doc.core, counts, &name, instr)
                     }
@@ -1011,7 +1016,7 @@ fn info_property(instr: &str) -> Option<(String, &str)> {
     let name = wordcraft_layout::fields::field_name(rest);
     matches!(
         name.as_str(),
-        "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" | "LASTSAVEDBY" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "CREATEDATE"
+        "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" | "LASTSAVEDBY" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "CREATEDATE"
     )
     .then_some((name, rest))
 }
@@ -1073,7 +1078,7 @@ pub(super) fn has_switch(instr: &str, sw: char) -> bool {
 
 /// Update fields of the story being edited, as Word's F9 does: dates, REF/PAGEREF, the document
 /// information fields (TITLE, SUBJECT, AUTHOR, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, NUMWORDS,
-/// NUMCHARS, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
+/// NUMCHARS, EDITTIME, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
 /// caret is in (the body's fields stay as they are then). Citations and TOC are body-only, so they
 /// run only when the caret is in the body; SEQ and LISTNUM numbering runs in the body and, for its
 /// own fields, in a text box anchored there (not in headers, footers or notes).
@@ -1397,7 +1402,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 }
                 // After Insert › Field only a count field with no result yet (the new one) is counted.
                 "DOCPROPERTY" if !explicit && shows_text_count(o) => {}
-                "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "DOCPROPERTY" => {
+                "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
                     updates.extend(document_info_result(&s.doc, &core, &counts, &name, instr).map(|text| (k, text)));
                 }
                 "PRINTDATE" => updates.extend(document_time_result(instr, &core.last_printed).map(|text| (k, text))),
