@@ -823,23 +823,25 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
         // With a Match option off, the search reads the paragraph folded once (#4800) and maps
         // each match back to the original characters.
         let folded = opts.folds().then(|| find_fold::fold(&hay, &cuts, opts.fold));
-        let (text, cuts) = match &folded {
+        let (searched, cuts) = match &folded {
             Some(fd) => (fd.text.as_str(), fd.cuts.clone()),
             None => (hay.as_str(), cuts),
         };
-        let orig = |x: usize, end: bool| match &folded {
-            Some(fd) if end => fd.end(x),
-            Some(fd) => fd.start(x),
-            None => x,
+        // Conjoining Hangul Jamo read as their precomposed syllables (#5239): the search runs on
+        // the canonical text, and each offset maps back to the searched text, then to the paragraph.
+        let (canon, spans) = find_pattern::CanonicalHay::with_cuts(searched, &cuts);
+        let text = canon.as_str();
+        let orig = |x: usize, end: bool| -> Option<usize> {
+            let x = canon.to_hay_offset(x)?;
+            Some(match &folded {
+                Some(fd) if end => fd.end(x),
+                Some(fd) => fd.start(x),
+                None => x,
+            })
         };
-        let orig_range = |r: std::ops::Range<usize>| orig(r.start, false)..orig(r.end, true);
-        let mut from = 0;
-        for cut in cuts {
-            if cut <= from {
-                continue;
-            }
+        let orig_range = |r: std::ops::Range<usize>| Some(orig(r.start, false)?..orig(r.end, true)?);
+        for (from, cut) in spans {
             let mut input = Input::new(text).range(from..cut);
-            from = cut;
             loop {
                 re.search_captures(&input, &mut caps);
                 let Some(m) = caps.get_match() else { break };
@@ -856,7 +858,8 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                 if m.is_empty() {
                     continue;
                 }
-                let (Some(a), Some(b)) = (pos_of(orig(m.start(), false), false), pos_of(orig(m.end(), true), true)) else { continue };
+                let (Some(ms), Some(me)) = (orig(m.start(), false), orig(m.end(), true)) else { continue };
+                let (Some(a), Some(b)) = (pos_of(ms, false), pos_of(me, true)) else { continue };
                 // Text and a format: every character of the match has the format.
                 if cond.as_ref().is_some_and(|c| !c.range_matches(s, &a, &b)) {
                     continue;
@@ -865,18 +868,15 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                 if out.last().is_some_and(|f: &Found| f.a == a && f.b == b) {
                     continue;
                 }
-                let field = in_field(orig(m.start(), false), orig(m.end(), true));
+                let field = in_field(ms, me);
                 let rep = pieces.as_ref().map(|pc| {
-                    let group = |n: usize| caps.get_group(n).and_then(|g| hay.get(orig_range(g.range()))).map(str::to_string);
-                    let end = if final_mark
-                        && orig(m.end(), true) == hay.len()
-                        && segs.last().is_some_and(|sg| sg.mark && sg.para == paths.len().saturating_sub(1))
-                    {
-                        orig(m.end(), true).saturating_sub(1)
+                    let group = |n: usize| caps.get_group(n).and_then(|g| hay.get(orig_range(g.range())?)).map(str::to_string);
+                    let end = if final_mark && me == hay.len() && segs.last().is_some_and(|sg| sg.mark && sg.para == paths.len().saturating_sub(1)) {
+                        me.saturating_sub(1)
                     } else {
-                        orig(m.end(), true)
+                        me
                     };
-                    find_pattern::expand(pc, hay.get(orig(m.start(), false)..end).unwrap_or(""), &group, &s.clipboard_text)
+                    find_pattern::expand(pc, hay.get(ms..end).unwrap_or(""), &group, &s.clipboard_text)
                 });
                 out.push(Found { a, b, rep, field });
                 if out.len() >= 100_000 {
