@@ -2025,7 +2025,6 @@ fn only_ink_members_pin_a_group() {
     assert!(!holds_ink(&group), "a group of charts is not pinned");
 }
 
-<<<<<<< ours
 /// shape.style on a line keeps it visible (a preset without an outline gives it the preset's
 /// colour) and a picture in a mixed selection is skipped, not returned as styled.
 #[test]
@@ -2173,7 +2172,8 @@ fn save_picture_needs_one_picture() {
     let err = s.run("picture.saveAs", &json!({"path": "/tmp/picture.png"})).unwrap_err();
     assert!(err.to_string().contains("select one picture first"), "{err}");
     assert!(s.run("picture.saveAs", &json!({})).is_err(), "no dialog for a shape either");
-=======
+}
+
 fn anchor_edit_session(kind: wordcraft_doc::PartKind, before: f32, preceding: usize, anchor: wordcraft_doc::para::Anchor) -> Session {
     use wordcraft_doc::props::LineSpacing;
     let mut doc = wordcraft_doc::Document::from_text("Body");
@@ -2375,5 +2375,4 @@ fn header_footer_resize_only() {
 #[test]
 fn header_footer_footer_toggle() {
     check_anchor_edits(wordcraft_doc::PartKind::Footer, 0, AnchorEdit::Toggle);
->>>>>>> theirs
 }
