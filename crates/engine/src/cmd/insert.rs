@@ -208,4 +208,6 @@ pub fn specs() -> Vec<CommandSpec> {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_page_margins;
+#[cfg(test)]
 mod tests_remove_page_numbers;
