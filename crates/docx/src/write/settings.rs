@@ -569,19 +569,45 @@ pub(super) fn core_xml(doc: &Document) -> Vec<u8> {
     w.into_bytes()
 }
 
+/// The extended properties (`CT_Properties`, ECMA-376 Part 1 §22.2.2) in the sequence the schema
+/// gives them; [`app_xml`] writes its elements in this order.
+const APP_ORDER: [&str; 27] = [
+    "Template",
+    "Manager",
+    "Company",
+    "Pages",
+    "Words",
+    "Characters",
+    "PresentationFormat",
+    "Lines",
+    "Paragraphs",
+    "Slides",
+    "Notes",
+    "TotalTime",
+    "HiddenSlides",
+    "MMClips",
+    "ScaleCrop",
+    "HeadingPairs",
+    "TitlesOfParts",
+    "LinksUpToDate",
+    "CharactersWithSpaces",
+    "SharedDoc",
+    "HyperlinkBase",
+    "HLinks",
+    "HyperlinksChanged",
+    "DigSig",
+    "Application",
+    "AppVersion",
+    "DocSecurity",
+];
+
 pub(super) fn app_xml(doc: &Document) -> Vec<u8> {
-    let mut w = W::new();
-    w.open(
-        "Properties",
-        &[
-            ("xmlns", "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"),
-            ("xmlns:vt", "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"),
-        ],
-    );
-    w.leaf("Application", &[], "WordCraft");
-    w.leaf("Words", &[], &doc.word_count().to_string());
-    w.leaf("Paragraphs", &[], &doc.paragraph_count().to_string());
-    w.leaf("DocSecurity", &[], "0");
+    let mut props: Vec<(&str, String)> = vec![
+        ("Application", "WordCraft".into()),
+        ("Words", doc.word_count().to_string()),
+        ("Paragraphs", doc.paragraph_count().to_string()),
+        ("DocSecurity", "0".into()),
+    ];
     // Kept properties, except the personal ones when the file asks Word to remove personal
     // information on save.
     let private = doc.settings.remove_personal_info;
@@ -592,8 +618,29 @@ pub(super) fn app_xml(doc: &Document) -> Vec<u8> {
             if private && matches!(*name, "Company" | "Manager") {
                 continue;
             }
-            w.leaf(name, &[], value);
+            let value = match *name {
+                "TotalTime" => match wordcraft_doc::total_editing_minutes(value) {
+                    Some(minutes) => minutes.to_string(),
+                    None => continue,
+                },
+                _ => value.to_string(),
+            };
+            if props.iter().all(|(n, _)| n != name) {
+                props.push((name, value));
+            }
         }
+    }
+    props.sort_by_key(|(name, _)| APP_ORDER.iter().position(|n| n == name).unwrap_or(APP_ORDER.len()));
+    let mut w = W::new();
+    w.open(
+        "Properties",
+        &[
+            ("xmlns", "http://schemas.openxmlformats.org/officeDocument/2006/extended-properties"),
+            ("xmlns:vt", "http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"),
+        ],
+    );
+    for (name, value) in &props {
+        w.leaf(name, &[], value);
     }
     w.close("Properties");
     w.into_bytes()

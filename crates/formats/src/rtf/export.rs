@@ -2642,15 +2642,21 @@ fn pict_goal(img: &model::Img) -> String {
     s
 }
 
-/// Manager, Company and Hyperlink base from the kept extended properties (`wordcraft:app.kept`,
-/// `name\tvalue` lines, as the DOCX reader stores `docProps/app.xml`) as `{\manager …}`,
-/// `{\company …}` and `{\hlinkbase …}` (RTF 1.9.1, information group). Remove personal
+/// Manager, Company, Hyperlink base and the total editing time from the kept extended properties
+/// (`wordcraft:app.kept`, `name\tvalue` lines, as the DOCX reader stores `docProps/app.xml`) as
+/// `{\manager …}`, `{\company …}`, `{\hlinkbase …}` and `{\edminsN}` (RTF 1.9.1, information group). Remove personal
 /// information leaves out Manager and Company, as the DOCX writer does.
 fn app_kept_info(doc: &Document) -> String {
     let mut out = String::new();
     let Some(kept) = doc.passthrough.get(wordcraft_doc::APP_KEPT) else { return out };
     for line in String::from_utf8_lossy(kept).lines().take(64) {
         let Some((name, value)) = line.split_once('\t') else { continue };
+        if name == "TotalTime" {
+            if let Some(minutes) = wordcraft_doc::total_editing_minutes(value) {
+                out.push_str(&format!("{{\\edmins{minutes}}}"));
+            }
+            continue;
+        }
         let word = match name {
             "Manager" if !doc.settings.remove_personal_info => "manager",
             "Company" if !doc.settings.remove_personal_info => "company",

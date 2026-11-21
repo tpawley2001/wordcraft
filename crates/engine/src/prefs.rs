@@ -7,6 +7,11 @@ use serde::{Deserialize, Serialize};
 pub struct Prefs {
     /// Word Count includes text boxes, footnotes and endnotes (Word's default).
     pub count_notes: bool,
+    /// Mark Citation › Category… (Edit Category): table of authorities categories the user renamed,
+    /// by number (1–16); a slot without an entry keeps Word's name. Per user, as in Word; the TA
+    /// and TOA fields keep the number. Saved keys outside 1–16 are ignored.
+    #[serde(deserialize_with = "lenient_toa_categories")]
+    pub toa_categories: std::collections::BTreeMap<u32, String>,
     /// On-screen paper for pages without a document background; excluded from saved documents.
     #[serde(deserialize_with = "lenient_paper_color")]
     pub paper_color: crate::cmd::view::PaperColor,
@@ -196,6 +201,7 @@ impl Default for Prefs {
         Prefs {
             paper_color: Default::default(),
             count_notes: true,
+            toa_categories: Default::default(),
             markup: Default::default(),
             print_markup: false,
             print_hidden_text: false,
@@ -283,6 +289,21 @@ fn lenient_default_language<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Op
     Ok(value.as_str().and_then(wordcraft_proof::lang::normalize_tag))
 }
 
+/// Read saved category names ([`Prefs::toa_categories`]) leniently: entries whose key isn't a
+/// category number 1–16 or whose name isn't a non-empty string are skipped.
+fn lenient_toa_categories<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collections::BTreeMap<u32, String>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    let Some(map) = value.as_object() else { return Ok(Default::default()) };
+    Ok(map
+        .iter()
+        .filter_map(|(k, v)| {
+            let n = k.trim().parse::<u32>().ok().filter(|n| (1..=16).contains(n))?;
+            let name = v.as_str().filter(|s| !s.trim().is_empty())?;
+            Some((n, name.to_string()))
+        })
+        .collect())
+}
+
 fn lenient_paper_color<'de, D: serde::Deserializer<'de>>(d: D) -> Result<crate::cmd::view::PaperColor, D::Error> {
     let value = serde_json::Value::deserialize(d)?;
     Ok(serde_json::from_value(value).unwrap_or_default())
@@ -324,5 +345,15 @@ mod tests {
         let saved: Prefs = serde_json::from_str(r#"{"readPageColor":"sepia"}"#).unwrap();
         assert_eq!(saved.read_page_color, ReadPageColor::Sepia);
         assert_eq!(serde_json::to_value(saved).unwrap()["readPageColor"], "sepia");
+    }
+
+    #[test]
+    fn toa_categories_skip_bad_saved_entries() {
+        let prefs: Prefs =
+            serde_json::from_str(r#"{"toaCategories":{"0":"Zero","17":"Big","x":"X","2":"Codes","3":7,"4":" "},"checkSpelling":false}"#).unwrap();
+        assert_eq!(prefs.toa_categories.into_iter().collect::<Vec<_>>(), vec![(2, "Codes".to_string())]);
+        assert!(!prefs.check_spelling);
+        let damaged: Prefs = serde_json::from_str(r#"{"toaCategories":"Cases","checkSpelling":false}"#).unwrap();
+        assert!(damaged.toa_categories.is_empty() && !damaged.check_spelling);
     }
 }

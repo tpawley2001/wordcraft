@@ -281,6 +281,9 @@ References|Index|Mark Entry|references.markEntry
 References|Index|Insert Index|references.index
 References|Index|Update Index|references.updateIndex
 References|Table of Authorities|Mark Citation|references.markCitation
+References|Table of Authorities|Next Citation|references.nextCitation
+References|Table of Authorities|Edit Category|references.editCategory
+References|Table of Authorities|Citation Categories|references.categories
 References|Table of Authorities|Insert Table of Authorities|references.tableOfAuthorities
 References|Table of Authorities|Update Table|references.updateAuthorities
 References|Fields|Update Fields|references.updateFields

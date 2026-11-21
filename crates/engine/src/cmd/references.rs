@@ -10,6 +10,7 @@ use wordcraft_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, para_block}
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
+mod autotext;
 mod captions;
 mod conditional;
 mod fields;
@@ -18,6 +19,7 @@ mod link;
 mod nested_ref_formula;
 mod notes;
 mod numbers;
+mod prompts;
 mod properties;
 mod toc;
 
@@ -119,11 +121,16 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         // F9: update fields; the selected ones that showed their code show their result again.
         CommandSpec::new("references.updateFields", "Update Field", "References", |s, v| {
-            update_fields_in(s, p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false))?;
+            let mut prompts = prompts::Prompts::from_params(v)?;
+            fields::update_fields_answering(s, p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false), &mut prompts)?;
             super::fields::show_results(s)?;
-            sel_result(s)
+            let mut out = sel_result(s)?;
+            if let Some(o) = out.as_object_mut() {
+                o.insert("prompts".into(), prompts.into_json());
+            }
+            Ok(out)
         })
-        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt)}"#)
+        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]}"#)
         .key(super::mac_or("F9", "F9 / Alt+Shift+U")),
     ]
 }

@@ -328,6 +328,7 @@ fn untranslated_interface_text() {
         "index",
         "markEntry",
         "markCitation",
+        "tableOfAuthorities",
         "toc",
         "tableOfFigures",
         "sourceManager",

@@ -4,8 +4,8 @@
 
 use super::generated::update_generated;
 use super::{
-    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, Value, delete_selection, json,
-    p, sel_result, sort_key,
+    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Selection, Session, SortKey, StoryRef, TabAlign, TabStop,
+    Value, delete_selection, json, p, sel_result, sort_key,
 };
 
 /// Word's style for table of authorities entries, which a table read from Word already uses.
@@ -35,7 +35,7 @@ pub(super) fn toa_heading(s: &mut Session, i: usize, kind: &str) -> Result<(), C
     if !f.has('h') || category == 0 {
         return Ok(());
     }
-    let name = toa_category_name(category);
+    let name = toa_category_name(&s.prefs, category);
     let p = s.doc.para_mut(StoryRef::Body, &Path::top(i))?;
     let text: String = p.text.chars().filter(|c| *c != wordcraft_doc::para::OBJ).collect();
     if text == name {
@@ -55,8 +55,9 @@ pub(super) fn toa_heading(s: &mut Session, i: usize, kind: &str) -> Result<(), C
     Ok(())
 }
 
-/// Word's names for table of authorities categories 1–7 (Mark Citation's list); 8–16 have none.
-pub(super) fn toa_category_name(c: u32) -> String {
+/// Word's names for table of authorities categories 1–7 (Mark Citation's list); 8–16 have none
+/// and show their number.
+fn default_category_name(c: u32) -> String {
     match c {
         1 => "Cases",
         2 => "Statutes",
@@ -68,6 +69,52 @@ pub(super) fn toa_category_name(c: u32) -> String {
         n => return n.to_string(),
     }
     .to_string()
+}
+
+/// The name category `c` shows in Mark Citation's list and as its table's heading: the user's
+/// rename (Edit Category) if there is one, else Word's.
+pub(super) fn toa_category_name(prefs: &crate::Prefs, c: u32) -> String {
+    match prefs.toa_categories.get(&c) {
+        Some(name) if (1..=16).contains(&c) => name.clone(),
+        _ => default_category_name(c),
+    }
+}
+
+/// Longest category name Edit Category keeps, in characters.
+const MAX_CATEGORY_NAME: usize = 255;
+
+/// A name as Edit Category's Replace with box takes it: control characters become spaces,
+/// whitespace runs one space, trimmed, at most [`MAX_CATEGORY_NAME`] characters.
+fn clean_category_name(raw: &str) -> String {
+    let spaced: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let joined = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    joined.chars().take(MAX_CATEGORY_NAME).collect::<String>().trim_end().to_string()
+}
+
+/// Edit Category (Mark Citation › Category…): rename citation category 1–16, or with `reset` give
+/// it back Word's name. A per-user preference: the document is not changed.
+pub(super) fn edit_category(s: &mut Session, v: &Value) -> CmdResult {
+    let category = p::u64(v, "category").filter(|n| (1..=16).contains(n)).ok_or_else(|| CmdError::Params("category must be 1-16".into()))? as u32;
+    if v.get("reset").and_then(Value::as_bool).unwrap_or(false) {
+        s.prefs.toa_categories.remove(&category);
+    } else {
+        let name = clean_category_name(p::str(v, "name").unwrap_or(""));
+        if name.is_empty() {
+            return Err(CmdError::Params("name must not be empty (or give \"reset\": true)".into()));
+        }
+        if name == default_category_name(category) {
+            s.prefs.toa_categories.remove(&category);
+        } else {
+            s.prefs.toa_categories.insert(category, name);
+        }
+    }
+    Ok(json!({"category": category, "name": toa_category_name(&s.prefs, category)}))
+}
+
+/// Citation Categories: the 16 categories with the names Mark Citation lists.
+pub(super) fn categories(s: &mut Session, _: &Value) -> CmdResult {
+    let list: Vec<Value> = (1..=16).map(|c| json!({"category": c, "name": toa_category_name(&s.prefs, c)})).collect();
+    Ok(json!({"categories": list}))
 }
 
 /// A citation-mark field: a `TA` field with no result, so nothing shows. Not hidden text: Word for
@@ -181,6 +228,9 @@ pub(super) fn mark_all(s: &mut Session, long: &str, short: &str, selected: (&Pos
 /// `TOA \h \c "n"` (and `\p`), which Update Table fills with the category's name and entries.
 pub(super) fn insert_authorities(s: &mut Session, v: &Value) -> CmdResult {
     let passim = p::bool(v, "passim").unwrap_or(true);
+    // Keep original formatting (on by default) off is the field's `\f` switch.
+    let keep_formatting = p::bool(v, "keepFormatting").unwrap_or(true);
+    let leader = crate::cmd::references::leader(p::str(v, "tabLeader").unwrap_or("dot"));
     let wanted = p::u64(v, "category").unwrap_or(0).min(16) as u32;
     let mut categories: Vec<u32> = if wanted > 0 {
         vec![wanted]
@@ -210,17 +260,23 @@ pub(super) fn insert_authorities(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Failed("lists go in the main text".into()));
     }
     add_toa_heading_style(s);
+    add_toa_entry_style(s);
     // At the start of a paragraph the tables go in before it; elsewhere it is split there.
     let i = if at.off == 0 || s.doc.para_at(&at).is_some_and(|p| p.is_empty()) { at.path.last() } else { s.doc.split_paragraph(&at)?.path.last() };
     for (k, c) in categories.into_iter().enumerate() {
         let mut head = Paragraph::new().styled(TOA_HEADING_STYLE);
-        let instr = format!("TOA \\h \\c \"{c}\"{}", if passim { " \\p" } else { "" });
+        let instr = format!("TOA \\h \\c \"{c}\"{}{}", if passim { " \\p" } else { "" }, if keep_formatting { "" } else { " \\f" });
         head.insert_object(
             0,
             InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None },
             &CharProps::default(),
         )?;
-        s.doc.insert_block(StoryRef::Body, &Path::top(i + k), Block::Para(head))?;
+        s.doc.insert_block(StoryRef::Body, &Path::top(i + 2 * k), Block::Para(head))?;
+        // A placeholder entry carries the chosen tab leader through the rebuild, which keeps the
+        // leader of a table's first entry.
+        let mut seed = Paragraph::new().styled(TOA_ENTRY_STYLE);
+        seed.props.tabs = Some(vec![TabStop { pos: 0.0, align: TabAlign::Right, leader }]);
+        s.doc.insert_block(StoryRef::Body, &Path::top(i + 2 * k + 1), Block::Para(seed))?;
     }
     update_generated(s)?;
     sel_result(s)
@@ -335,4 +391,73 @@ fn ta_marks(s: &mut Session, base: usize) -> (Vec<(FieldCode, (usize, String))>,
     let numbers = crate::cmd::PageNumbers::new(s);
     let marks = marks.into_iter().map(|(ta, pos)| (ta, (base.saturating_add(numbers.page(&pos).map_or(0, |p| p.0)), numbers.text(&pos)))).collect();
     (marks, numbers.count())
+}
+
+/// What Next Citation looks for, as Microsoft lists it (KB Q105894), matched without regard to
+/// ASCII case and inside words too. The year pattern and unmarked short citations are added by
+/// [`next_citation`].
+const CITATION_TERMS: [&str; 9] = ["in re", "v.", "Id.", ", supra", "Ibid", ", infra", "Cong.", "Sess.", "\u{a7}"];
+
+/// The byte length of a citation-like match starting at `at` in `text`, the longest there:
+/// one of [`CITATION_TERMS`], a year 18xx or 19xx right before `)`, or one of `shorts`.
+fn citation_at(text: &str, at: usize, shorts: &[String]) -> Option<usize> {
+    let rest = text.get(at..)?;
+    let starts = |t: &str| rest.get(..t.len()).is_some_and(|h| h.eq_ignore_ascii_case(t));
+    let year = match rest.as_bytes() {
+        [b'1', b'8' | b'9', c, d, b')', ..] if c.is_ascii_digit() && d.is_ascii_digit() => Some(5),
+        _ => None,
+    };
+    CITATION_TERMS
+        .iter()
+        .map(|t| t.to_string())
+        .chain(shorts.iter().cloned())
+        .filter(|t| !t.is_empty() && starts(t))
+        .map(|t| t.len())
+        .chain(year)
+        .max()
+}
+
+/// Mark Citation's Next Citation: selects the next citation-like text in the main text after the
+/// selection (see [`citation_at`]); a short citation counts only where no `TA` mark naming it
+/// follows it. Nothing found: the selection stays and `found` is false; there is no wrap.
+pub(super) fn next_citation(s: &mut Session, _: &Value) -> CmdResult {
+    let paths = s.doc.para_paths(StoryRef::Body);
+    // The short citations long-citation marks define.
+    let mut shorts: Vec<String> = Vec::new();
+    for path in &paths {
+        for o in s.doc.para(StoryRef::Body, path).map(|p| p.objects.as_slice()).unwrap_or_default() {
+            if let InlineObject::Field { instr, .. } = o {
+                let f = FieldCode::parse(instr);
+                if f.name == "TA"
+                    && f.arg('l').is_some()
+                    && let Some(short) = f.arg('s').map(str::trim).filter(|x| !x.is_empty() && !shorts.iter().any(|y| y == x))
+                {
+                    shorts.push(short.to_string());
+                }
+            }
+        }
+    }
+    let (_, end) = s.sel.ordered();
+    let first = if end.story == StoryRef::Body { paths.iter().position(|p| *p == end.path).unwrap_or(0) } else { 0 };
+    for path in paths.iter().skip(first) {
+        let Some(p) = s.doc.para(StoryRef::Body, path) else { continue };
+        let from = if end.story == StoryRef::Body && end.path == *path { end.off } else { 0 };
+        let marked = |at: usize, len: usize| {
+            let name = p.text.get(at..at + len).unwrap_or_default();
+            matches!(p.object_at(at + len), Some(InlineObject::Field { instr, .. })
+                if { let f = FieldCode::parse(instr); f.name == "TA" && [f.arg('s'), f.arg('l')].into_iter().flatten().any(|n| n.trim().eq_ignore_ascii_case(name)) })
+        };
+        let found = p.text.char_indices().map(|(at, _)| at).filter(|at| *at >= from).find_map(|at| {
+            // A short citation already marked there doesn't count; a list term still might.
+            let plain = citation_at(&p.text, at, &[]);
+            let short = citation_at(&p.text, at, &shorts).filter(|len| Some(*len) != plain && !marked(at, *len));
+            short.max(plain).map(|len| (at, len))
+        });
+        if let Some((at, len)) = found {
+            let path = path.clone();
+            s.set_selection(Selection { anchor: Pos::new(StoryRef::Body, path.clone(), at), focus: Pos::new(StoryRef::Body, path, at + len) });
+            return Ok(json!({"found": true, "text": s.selected_text()}));
+        }
+    }
+    Ok(json!({"found": false}))
 }
