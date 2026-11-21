@@ -76,7 +76,7 @@ fn a_blank_email_address_is_refused_and_changes_nothing() {
 #[test]
 fn link_targets_lists_the_documents_email_links_once_in_order() {
     let mut s = Session::new(wordcraft_doc::Document::from_text(""));
-    assert_eq!(run(&mut s, "link.targets", json!({}))["emails"], json!([]));
+    assert!(run(&mut s, "link.targets", json!({})).get("emails").is_none());
     for params in [
         json!({"email": "a@b.c", "subject": "Hi there", "text": "one"}),
         json!({"url": "https://x.org", "text": " two "}),

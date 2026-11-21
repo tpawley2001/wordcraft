@@ -1574,7 +1574,9 @@ fn same_lines(a: &ParaLayout, b: &ParaLayout, k: usize) -> bool {
 /// control boundaries…), or nothing at all: a line of them takes no room after a page break.
 pub(crate) fn only_markers(p: &Paragraph, range: std::ops::Range<usize>) -> bool {
     let Some(text) = p.text.get(range.clone()) else { return false };
-    text.char_indices().all(|(i, c)| c == wordcraft_doc::para::OBJ && p.object_at(range.start + i).is_some_and(InlineObject::is_marker))
+    let mut objects = p.objects_with_offsets().skip_while(|(off, _)| *off < range.start);
+    text.char_indices()
+        .all(|(i, c)| c == wordcraft_doc::para::OBJ && objects.next().is_some_and(|(off, object)| off == range.start + i && object.is_marker()))
 }
 
 /// Whether every floating object anchored in `range` of `p`'s text is positioned from its
@@ -1615,6 +1617,10 @@ fn next_section_takes_break_page(ctx: &Ctx, pb: &PageBuilder, block: usize) -> b
             mark.section.is_some() && only_markers(mark, 0..mark.text.len()) && !ctx.doc.styles.resolve_para(&mark.props).page_break_before
         })
 }
+
+#[cfg(test)]
+#[path = "flow_marker_tests.rs"]
+mod marker_tests;
 
 /// The outline of the body for an Outline view pass.
 pub(crate) struct OutlinePass {
@@ -1851,7 +1857,7 @@ fn chain_link(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Counters, 
 fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters) -> Arc<ParaLayout> {
     // Keep list indents and label metrics without consuming the document counters.
     let rp = ctx.doc.styles.resolve_para(&p.props);
-    let label = p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label(&ctx.doc.numbering, n.num, n.level));
+    let label = p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
     match ctx.para_ahead(p, width, label.clone()) {
         Some(pl) => pl,
         None => {

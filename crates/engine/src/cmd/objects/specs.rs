@@ -1,10 +1,10 @@
 use super::arrange::{MAX_OFFSET, bounds, copy_to, move_with_text, unalign};
 use super::group::{add_object, group, ungroup};
-use super::picture::{adjust, adjust_media, clear_lum, crop, original_media, recolor, relook, remove_background, reset, size};
+use super::picture::{adjust, adjust_media, clear_lum, crop, original_media, recolor, relook, remove_background, reset, save_picture, size};
 use super::select::{
-    all_objects, alt_text, can_group, edit_obj, has_floating, has_group, has_movable, has_object, has_picture, has_placeable, has_shape,
-    has_shape_or_canvas, has_sizable, next_floating_shape, obj_size, objects_list, pane_all, pane_rename, pane_select, pane_visible, selected,
-    styleable_targets, with_float, with_obj,
+    all_objects, alt_text, can_group, edit_obj, has_floating, has_group, has_movable, has_object, has_picture, has_placeable, has_save_picture,
+    has_shape, has_shape_or_canvas, has_sizable, next_floating_shape, obj_size, objects_list, pane_all, pane_rename, pane_select, pane_visible,
+    selected, styleable_targets, with_float, with_obj,
 };
 use super::shape::{
     NO_TEXT_BOX, add_text, can_link, color_ids, has_text_box, link_text_box, set_text_body, shape_effects, shape_style, style_ids, text_box_target,
@@ -128,6 +128,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"maxPixels"?: n}"#)
         .when(has_picture),
         CommandSpec::new("picture.reset", "Reset Picture", "Picture Format › Adjust", reset).when(has_picture),
+        CommandSpec::new("picture.saveAs", "Save as Picture", "Picture Format › Adjust", save_picture)
+            .params(r#"{"path"?: string} (writes the selected picture's original bytes; the extension follows the picture's format. Without a path the app asks where to save it)"#)
+            .pure()
+            .when(has_save_picture),
         CommandSpec::new("picture.change", "Change Picture", "Picture Format › Adjust", |s, v| {
             let bytes = if let Some(d) = p::str(v, "data") {
                 crate::cmd::insert::base64_decode(d).ok_or_else(|| CmdError::Params("bad base64".into()))?
@@ -220,7 +224,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"side": "bothSides|left|right|largest"}  (the sides of the selected Square, Tight or Through object text flows on; largest: the wider side, line by line)"#)
         .when(has_placeable),
-        CommandSpec::new("arrange.moveWithText", "Move with Text", "Layout › Arrange › Wrap Text", |s, v| move_with_text(s, p::bool(v, "value").unwrap_or(true)))
+        CommandSpec::new("arrange.moveWithText", "Move with Text", "Layout › Arrange › Wrap Text", |s, v| move_with_text(s, p::switch(v, true)?))
             .params(r#"{"value": bool}  (true: Move with Text, the floating object's vertical position follows its paragraph; false: Fix Position on Page. It stays where it is)"#)
             .when(|s| has_placeable(s).or_else(|| has_floating(s))),
         CommandSpec::new("arrange.position", "Position", "Layout › Arrange", |s, v| {

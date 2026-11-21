@@ -193,6 +193,7 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
         item(ui, app, "Reset Picture", "picture.reset", json!({}));
         item(ui, app, "Size and Crop…", "ui.tab", json!({"tab": "Picture Format"}));
         item(ui, app, "Crop", "ui.crop", json!({}));
+        item(ui, app, "Save as Picture…", "picture.saveAs", json!({}));
     }
     if wordcraft_engine::cmd::objects::object_selection(&app.session)
         .is_some_and(|(_, o)| matches!(o, wordcraft_doc::para::InlineObject::Shape { .. }))

@@ -7164,6 +7164,338 @@ fn a_word_too_wide_for_the_strip_beside_a_float_moves_on_whole() {
     }
 }
 
+/// #1158: text in an earlier column wraps around a shape anchored in a later column.
+#[test]
+fn earlier_column_wraps_around_shape_anchored_in_later_column() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    // Column 1 holds eight short lines; a column break sends the rest to column 2.
+    let mut d = Document::from_text(&("Column one line.\n".repeat(8) + "Column two starts here.\n" + &"More column two.\n".repeat(8)));
+    d.last_section.columns.count = 2;
+    let p = d.para_mut(StoryRef::Body, &Path::top(7)).unwrap();
+    let end = p.text.len();
+    p.insert_text(end, &wordcraft_doc::para::COLUMN_BREAK.to_string(), &Default::default()).unwrap();
+    // A square-wrapped shape anchored at the start of column 2 but sitting over column 1.
+    let shape = InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 100.0,
+        h: 80.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 1.0,
+        float: Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 9.0, ..Default::default() },
+        story: None,
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    };
+    d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(8), off: 0 }, shape, &Default::default()).unwrap();
+    let l = lay(&d);
+    let body = l.pages[0].body;
+    let mid = body.x + body.w / 2.0;
+    // The anchor stayed in column 2 (the break pins it there).
+    let anchor_x = l.pages[0]
+        .items
+        .iter()
+        .find_map(|it| match it {
+            Placed::Lines { story: StoryRef::Body, path, x, .. } if *path == Path::top(8) => Some(*x),
+            _ => None,
+        })
+        .expect("anchor laid out");
+    assert!(anchor_x > mid, "anchor in column 2, at {anchor_x}");
+    // The shape sits over column 1.
+    let r = l.find_object(0, |o| o.text_box.is_none()).expect("shape").rect;
+    assert!(r.right() < mid, "shape over column 1: {r:?}");
+    // Column-1 lines overlapping it must not run through it: with the shape hugging the
+    // column's left edge only its right side has room, so they wrap there.
+    let mut narrowed = 0;
+    for it in &l.pages[0].items {
+        if let Placed::Lines { story: StoryRef::Body, para, l0, l1, x, y, .. } = it
+            && *x < mid
+        {
+            let first = &para.lines[*l0];
+            for li in *l0..*l1 {
+                let ln = &para.lines[li];
+                let (top, bottom) = (y + (ln.top - first.top), y + (ln.top - first.top) + ln.height);
+                if bottom > r.y
+                    && top < r.bottom()
+                    && let Some((a, b)) = line_span(para, ln)
+                {
+                    assert!(!(x + a < r.right() - 0.5 && x + b > r.x + 0.5), "line must not run through the shape");
+                    narrowed += 1;
+                }
+            }
+        }
+    }
+    assert!(narrowed >= 2, "several column-1 lines overlap the shape");
+}
+
+/// #1158: a replay seeds the page the anchor is on, even when the block it replays spans more
+/// pages than the one that needs the zones.
+#[test]
+fn a_replay_seeds_the_anchored_page_when_its_block_spans_pages() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    // One paragraph running over two page breaks in two columns, then the anchor paragraph.
+    let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa ".repeat(240);
+    let mut d = Document::from_text(&(long + "\nAnchor paragraph."));
+    d.last_section.columns.count = 2;
+    // A square-wrapped shape anchored at the start of the anchor paragraph, over column 1.
+    let shape = InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 100.0,
+        h: 80.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 1.0,
+        float: Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 9.0, ..Default::default() },
+        story: None,
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    };
+    d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(1), off: 0 }, shape, &Default::default()).unwrap();
+    let l = lay(&d);
+    let hit = l.find_object(0, |o| o.text_box.is_none()).expect("shape");
+    let page = hit.page;
+    assert!(page >= 2, "the anchor is on a later page, on {page}");
+    let r = hit.rect;
+    let body = l.pages[page].body;
+    let mid = body.x + body.w / 2.0;
+    assert!(r.right() < mid, "shape over column 1: {r:?}");
+    // Lines the long paragraph continues on that page, before the anchor, wrap around it.
+    let mut narrowed = 0;
+    for it in &l.pages[page].items {
+        if let Placed::Lines { story: StoryRef::Body, path, para, l0, l1, x, y, .. } = it
+            && *path == Path::top(0)
+            && *x < mid
+        {
+            let head = &para.lines[*l0];
+            for li in *l0..*l1 {
+                let ln = &para.lines[li];
+                let (top, bottom) = (y + (ln.top - head.top), y + (ln.top - head.top) + ln.height);
+                if bottom > r.y
+                    && top < r.bottom()
+                    && let Some((a, b)) = line_span(para, ln)
+                {
+                    assert!(!(x + a < r.right() - 0.5 && x + b > r.x + 0.5), "line must not run through the shape");
+                    narrowed += 1;
+                }
+            }
+        }
+    }
+    assert!(narrowed >= 2, "several continued lines overlap the shape");
+}
+
+/// #1158: an anchor paragraph that itself crosses a page still wraps the text already placed
+/// on the page where it started, not just the page it ends on.
+#[test]
+fn an_anchor_block_that_crosses_a_page_wraps_the_earlier_page() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    // Column 1 holds eight lines; a column break sends a long, anchored paragraph to column 2,
+    // from where it runs over a page break.
+    let long = "alpha beta gamma delta epsilon zeta eta theta iota kappa ".repeat(240);
+    let mut text = "Column one line.\n".repeat(8);
+    text.push_str(&format!("End of the first column.{}\n", wordcraft_doc::para::COLUMN_BREAK));
+    text.push_str(&long);
+    let mut d = Document::from_text(&text);
+    d.last_section.columns.count = 2;
+    let shape = InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 100.0,
+        h: 80.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 1.0,
+        float: Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 9.0, ..Default::default() },
+        story: None,
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    };
+    d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(9), off: 0 }, shape, &Default::default()).unwrap();
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2, "the anchor block spans a page");
+    let hit = l.find_object(0, |o| o.text_box.is_none()).expect("shape");
+    assert_eq!(hit.page, 0, "shape on the page where the anchor block starts");
+    let r = hit.rect;
+    let body = l.pages[0].body;
+    let mid = body.x + body.w / 2.0;
+    assert!(r.right() < mid, "shape over column 1: {r:?}");
+    let mut narrowed = 0;
+    for it in &l.pages[0].items {
+        if let Placed::Lines { story: StoryRef::Body, para, l0, l1, x, y, .. } = it
+            && *x < mid
+        {
+            let head = &para.lines[*l0];
+            for li in *l0..*l1 {
+                let ln = &para.lines[li];
+                let (top, bottom) = (y + (ln.top - head.top), y + (ln.top - head.top) + ln.height);
+                if bottom > r.y
+                    && top < r.bottom()
+                    && let Some((a, b)) = line_span(para, ln)
+                {
+                    assert!(!(x + a < r.right() - 0.5 && x + b > r.x + 0.5), "line must not run through the shape");
+                    narrowed += 1;
+                }
+            }
+        }
+    }
+    assert!(narrowed >= 2, "several first-page lines overlap the shape");
+}
+
+/// #1158: an anchor paragraph with keep_lines that moves whole to page 2 must not leave
+/// an abandoned wrap zone behind that narrows column 1 on page 1.
+#[test]
+fn an_abandoned_anchor_placement_does_not_replay_or_narrow_the_earlier_page() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    // Column 1 holds eight lines; a column break sends flow to column 2.
+    // Column 2 fills with enough lines so that an anchor paragraph with keep_lines cannot fit
+    // and must move whole to page 2.
+    let mut text = String::new();
+    for i in 0..8 {
+        text.push_str(&format!("Column one line {i}.\n"));
+    }
+    text.push_str(&format!("End of column one.{}\n", wordcraft_doc::para::COLUMN_BREAK));
+    for i in 0..38 {
+        text.push_str(&format!("Column two line {i}.\n"));
+    }
+    let long_anchor = "alpha beta gamma delta epsilon zeta eta theta iota kappa ".repeat(20);
+    text.push_str(&long_anchor);
+    let mut d = Document::from_text(&text);
+    d.last_section.columns.count = 2;
+    // Paragraph 0..8: col 1
+    // Paragraph 8: "End of column one..."
+    // Paragraph 9..47: col 2 (38 paragraphs)
+    // Paragraph 47: kept anchor block
+    let anchor_block = 47;
+    d.para_mut(StoryRef::Body, &Path::top(anchor_block)).unwrap().props.keep_lines = Some(true);
+    let shape = InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 100.0,
+        h: 80.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 1.0,
+        float: Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 9.0, ..Default::default() },
+        story: None,
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    };
+    d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(anchor_block), off: 0 }, shape, &Default::default()).unwrap();
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2, "layout has at least two pages");
+    let hit = l.find_object(0, |o| o.text_box.is_none()).expect("shape placed");
+    assert_eq!(hit.page, 1, "shape moved to page 2 with its kept paragraph");
+    let body = l.pages[0].body;
+    let mid = body.x + body.w / 2.0;
+    // On page 1, column 1's lines must not have been narrowed by any phantom wrap zone
+    let mut checked = 0;
+    for it in &l.pages[0].items {
+        if let Placed::Lines { story: StoryRef::Body, para, l0, l1, x, .. } = it
+            && *x < mid
+        {
+            for li in *l0..*l1 {
+                let ln = &para.lines[li];
+                if let Some((a, b)) = line_span(para, ln) {
+                    assert!(x + a < body.x + 1.0, "line left margin must not be indented by a phantom wrap");
+                    assert!(b - a > 50.0, "column 1 line must stay full width");
+                    checked += 1;
+                }
+            }
+        }
+    }
+    assert!(checked >= 8, "all column 1 lines on page 1 checked");
+}
+
+/// #1158: the zones that seed one page's replay stay on that page. Two pages with a shape over
+/// column 1 must not wrap the second page's text around the first page's wider shape.
+#[test]
+fn a_replay_does_not_seed_the_next_page_with_the_previous_pages_zones() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    // Page 1: column 1, a column break, column 2; a page break after column 2. Page 2 likewise.
+    let mut text = String::new();
+    for i in 0..8 {
+        text.push_str(&format!("Page one column one, line {i}.\n"));
+    }
+    text.push_str(&format!("End of the first column.{}\n", wordcraft_doc::para::COLUMN_BREAK));
+    for i in 0..5 {
+        text.push_str(&format!("Page one column two, line {i}.\n"));
+    }
+    text.push_str(&format!("End of the first page.{}\n", wordcraft_doc::para::PAGE_BREAK));
+    for i in 0..8 {
+        text.push_str(&format!("Page two column one, line {i}.\n"));
+    }
+    text.push_str(&format!("End of the second column.{}\n", wordcraft_doc::para::COLUMN_BREAK));
+    text.push_str("Page two column two.\n");
+    let mut d = Document::from_text(&text);
+    d.last_section.columns.count = 2;
+    // Wide on page 1, narrow on page 2: a leaked page-1 zone would leave page 2's text a gap
+    // as wide as the first shape, beyond the narrow one actually there.
+    let wide = 150.0;
+    let narrow = 60.0;
+    for (block, w) in [(9, wide), (24, narrow)] {
+        let shape = InlineObject::Shape {
+            kind: ShapeKind::Rectangle,
+            w,
+            h: 80.0,
+            fill: None,
+            stroke: None,
+            stroke_width: 1.0,
+            float: Float { wrap: Wrap::Square, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 0.0, y: 0.0, dist: 9.0, ..Default::default() },
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: Default::default(),
+        };
+        d.insert_object(&Pos { story: StoryRef::Body, path: Path::top(block), off: 0 }, shape, &Default::default()).unwrap();
+    }
+    let l = lay(&d);
+    let first = l.find_object(0, |o| (o.rect.w - wide).abs() < 0.5).expect("wide shape");
+    let second = l.find_object(0, |o| (o.rect.w - narrow).abs() < 0.5).expect("narrow shape");
+    assert_eq!(first.page, 0, "wide shape on page 1");
+    assert_eq!(second.page, 1, "narrow shape on page 2");
+    let r = second.rect;
+    let body = l.pages[1].body;
+    let mid = body.x + body.w / 2.0;
+    // Lines beside the narrow shape start right after it, not after the wide shape's edge.
+    let mut beside = 0;
+    for it in &l.pages[1].items {
+        if let Placed::Lines { story: StoryRef::Body, para, l0, l1, x, y, .. } = it
+            && *x < mid
+        {
+            let head = &para.lines[*l0];
+            for li in *l0..*l1 {
+                let ln = &para.lines[li];
+                let (top, bottom) = (y + (ln.top - head.top), y + (ln.top - head.top) + ln.height);
+                if bottom > r.y
+                    && top < r.bottom()
+                    && let Some((a, _)) = line_span(para, ln)
+                {
+                    assert!(x + a > r.right() + 8.0, "line beside the narrow shape: {ln:?}");
+                    assert!(x + a < r.right() + 20.0, "the previous page's wide zone leaked");
+                    beside += 1;
+                }
+            }
+        }
+    }
+    assert!(beside >= 2, "several page-2 lines overlap the narrow shape");
+}
+
+/// The horizontal span (left, right) of a line's non-space clusters, relative to the column.
+fn line_span(pl: &ParaLayout, ln: &para::Line) -> Option<(f32, f32)> {
+    let mut span: Option<(f32, f32)> = None;
+    for k in ln.c0..ln.c1 {
+        let Some(c) = pl.clusters.get(k) else { continue };
+        if c.kind == para::ClKind::Space {
+            continue;
+        }
+        let a = ln.xs.get(k - ln.c0).copied().unwrap_or(0.0);
+        let b = a + c.adv;
+        span = Some((span.map_or(a, |s: (f32, f32)| s.0.min(a)), span.map_or(b, |s| s.1.max(b))));
+    }
+    span
+}
+
 /// Where a line's text ends (its last non-space cluster's right edge; trailing spaces may hang
 /// past the margin), relative to the column.
 fn ink_end(pl: &ParaLayout, ln: &para::Line) -> f32 {
@@ -19638,6 +19970,40 @@ fn text_overflowing_into_another_column_keeps_clear_of_a_footer_table() {
     }
 }
 
+#[test]
+fn many_list_definitions_do_not_rescan_for_each_paragraph() {
+    use std::time::{Duration, Instant};
+    use wordcraft_doc::numbering::{AbstractNum, Level, Num};
+    use wordcraft_doc::props::NumRef;
+
+    let mut doc = Document::from_text(&(0..16000).map(|i| format!("Item {i}")).collect::<Vec<_>>().join("\n"));
+    Arc::make_mut(&mut doc.numbering).abstracts =
+        (0..12_000).map(|id| AbstractNum { id, levels: vec![Level::default()], ..Default::default() }).collect();
+    Arc::make_mut(&mut doc.numbering).nums = (1..=12_000).map(|id| Num { id, abstract_id: id - 1, ..Default::default() }).collect();
+    for block in &mut doc.body {
+        let Block::Para(p) = Arc::make_mut(block) else { panic!("paragraph fixture") };
+        p.props.numbering = Some(NumRef { num: 12_000, level: 0 });
+        p.props.space_before = Some(0.0);
+        p.props.space_after = Some(0.0);
+    }
+    let start = Instant::now();
+    let layout = lay(&doc);
+    let elapsed = start.elapsed();
+    let labels: Vec<_> = layout
+        .pages
+        .iter()
+        .flat_map(|page| &page.items)
+        .filter_map(|item| match item {
+            Placed::Lines { story: StoryRef::Body, para, .. } => para.label.as_ref().map(|label| label.text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(labels.len(), 16000);
+    assert_eq!(labels.first().copied(), Some("1."));
+    assert_eq!(labels.last().copied(), Some("16000."));
+    assert!(elapsed < Duration::from_secs(4), "definition-heavy layout took {elapsed:?}");
+}
+
 /// A one-row table with columns `grid` (points; the cells' preferred widths too), `texts` in its
 /// cells, laid out on its own page: the cells' widths and how many lines each text took.
 fn narrow_column_table(grid: &[f32], texts: &[&str], width: Option<f32>, fixed: bool) -> (Vec<f32>, Vec<usize>) {
@@ -19749,4 +20115,74 @@ fn a_table_with_a_preferred_width_and_automatic_cells_follows_its_content() {
     let (w, _) = automatic_cells_table(rows, &[400.0], 100.0);
     assert!((w.iter().sum::<f32>() - line).abs() < 0.1 && w[2] > w[1] && w[1] > w[0], "{w:?}");
     assert!(w[0] < 40.0, "the number column stays near its content: {w:?}");
+}
+
+/// A floating object placed relative to its paragraph or its line in a header or a table cell
+/// is measured from the paragraph's top above its space before, as in the body. Word for Mac
+/// (A4, 72 pt margins, the header 36 pt from the top, exact 17 pt lines, VML and DrawingML
+/// objects placed from the paragraph and from the line; their tops in the PDF Word exported):
+/// 1.4 pt above a header paragraph with 36 pt before, 34.6; 20 pt below it, 56.0; the same
+/// paragraph after a 17 pt line, 51.6, or after one with 20 pt after (36 pt before less those
+/// 20), 71.6; in a cell's second paragraph with 36 pt before, 104.6. In the body, 87.6 and 70.6.
+#[test]
+fn objects_in_headers_and_cells_are_placed_from_their_paragraphs_top_above_its_space_before() {
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    use wordcraft_doc::props::LineSpacing;
+    let para = |text: &str, before: f32, after: f32, y: Option<f32>| {
+        let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+        p.props =
+            ParaProps { space_before: Some(before), space_after: Some(after), line_spacing: Some(LineSpacing::Exactly(17.0)), ..Default::default() };
+        for (i, v_rel) in [Anchor::Paragraph, Anchor::Line].into_iter().enumerate().filter(|_| y.is_some()) {
+            let f = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Column, v_rel, x: 60.0 * i as f32, y: y.unwrap_or(0.0), ..Default::default() };
+            p.insert_object(0, rect_shape(40.0, 20.0, f), &Default::default()).unwrap();
+        }
+        wordcraft_doc::para_block(p)
+    };
+    let cell = |blocks: Vec<std::sync::Arc<wordcraft_doc::Block>>| {
+        let mut t = Table::new(1, 1, 300.0);
+        t.props.style = None;
+        t.props.cell_margins = Some([0.0; 4]);
+        t.rows[0].cells[0].blocks = blocks;
+        std::sync::Arc::new(wordcraft_doc::Block::Table(t))
+    };
+    let cases = [
+        ("header", vec![para("HDRLINE", 36.0, 0.0, Some(-1.4))], vec![para("BODY", 0.0, 0.0, None)], 34.6),
+        ("header, 20 pt below", vec![para("HDRLINE", 36.0, 0.0, Some(20.0))], vec![para("BODY", 0.0, 0.0, None)], 56.0),
+        ("header, second", vec![para("HDR1", 0.0, 0.0, None), para("HDRLINE", 36.0, 0.0, Some(-1.4))], vec![para("BODY", 0.0, 0.0, None)], 51.6),
+        (
+            "header, after 20 pt",
+            vec![para("HDR1", 0.0, 20.0, None), para("HDRLINE", 36.0, 0.0, Some(-1.4))],
+            vec![para("BODY", 0.0, 0.0, None)],
+            71.6,
+        ),
+        (
+            "cell",
+            vec![],
+            vec![
+                para("FIRST", 0.0, 0.0, None),
+                cell(vec![para("C1", 0.0, 0.0, None), para("CELLLINE", 36.0, 0.0, Some(-1.4))]),
+                para("END", 0.0, 0.0, None),
+            ],
+            104.6,
+        ),
+        ("body", vec![], vec![para("FIRST", 0.0, 0.0, None), para("BODYLINE", 36.0, 0.0, Some(-1.4)), para("END", 0.0, 0.0, None)], 87.6),
+        ("body, first", vec![], vec![para("BODYLINE", 36.0, 0.0, Some(-1.4)), para("END", 0.0, 0.0, None)], 70.6),
+    ];
+    for (name, header, body, word) in cases {
+        let mut d = Document::new();
+        d.last_section.margin_top = 72.0;
+        d.last_section.header = 36.0;
+        let in_header = !header.is_empty();
+        if in_header {
+            let id = d.add_part(wordcraft_doc::PartKind::Header, header);
+            d.last_section.headers.default = Some(id);
+        }
+        d.body = body;
+        let l = lay(&d);
+        let r = shapes(if in_header { &l.pages[0].header } else { &l.pages[0].items });
+        assert_eq!(r.len(), 2, "{name}: {r:?}");
+        for s in r {
+            assert!((s.y - word).abs() < 0.01, "{name}: {} (Word {word})", s.y);
+        }
+    }
 }

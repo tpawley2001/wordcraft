@@ -127,6 +127,91 @@ fn docx_styleref_header_shows_each_page_s_chapter() {
     assert!(instr.is_some_and(|i| i.contains(r#"STYLEREF  "heading 1""#)));
 }
 
+/// #4535: a heading edited under Track Changes gets the entry it reads with the change accepted,
+/// not its deleted text as well ("Defined terms and interpretationDefined terms").
+#[test]
+fn toc_entries_leave_out_tracked_deletions() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Intro\nDefined terms\nBody"));
+    s.run("select.text", &json!({"text": "Defined terms"})).unwrap();
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("references.toc", &json!({})).unwrap();
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    // The heading comes before the TOC, so it is the first match.
+    s.run("select.text", &json!({"text": "Defined terms"})).unwrap();
+    s.run("text.insert", &json!({"text": "Defined terms and interpretation"})).unwrap();
+    s.run("references.updateToc", &json!({})).unwrap();
+    let entries: Vec<String> =
+        s.doc.body.iter().filter_map(|b| b.as_para()).filter(|p| p.props.style.as_deref() == Some("TOC1")).map(|p| p.plain_text()).collect();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert!(entries[0].starts_with("Defined terms and interpretation\t") && !entries[0].contains("interpretationDefined"), "{entries:?}");
+}
+
+/// #4535: a numbered heading deleted as a whole (text and paragraph mark) under Track Changes gets
+/// no entry and takes no number, so the next heading's entry is numbered as it is once accepted.
+#[test]
+fn toc_skips_a_heading_deleted_as_a_whole() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Intro\nGone\nNext\nBody"));
+    for t in ["Gone", "Next"] {
+        s.run("select.text", &json!({"text": t})).unwrap();
+        s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    }
+    let num = std::sync::Arc::make_mut(&mut s.doc.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+    for b in s.doc.body.iter_mut() {
+        if let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b)
+            && p.props.style.as_deref() == Some("Heading1")
+        {
+            p.props.numbering = Some(wordcraft_doc::props::NumRef { num, level: 0 });
+        }
+    }
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("references.toc", &json!({})).unwrap();
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    s.run("select.range", &json!({"anchor": {"block": 1, "off": 0}, "focus": {"block": 2, "off": 0}})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+    let gone = s.doc.body[1].as_para().unwrap();
+    assert!(gone.mark.del.is_some() && gone.final_text().is_empty(), "the heading is tracked-deleted as a whole");
+    s.run("references.updateToc", &json!({})).unwrap();
+    let entries: Vec<String> =
+        s.doc.body.iter().filter_map(|b| b.as_para()).filter(|p| p.props.style.as_deref() == Some("TOC1")).map(|p| p.plain_text()).collect();
+    assert_eq!(entries.len(), 1, "{entries:?}");
+    assert!(entries[0].starts_with("1.\tNext\t"), "{entries:?}");
+}
+
+/// #4535: a TC field in tracked-deleted text adds no entry (`\f`), whether its heading is deleted
+/// as a whole or only the field's run is.
+#[test]
+fn toc_skips_tc_fields_in_tracked_deletions() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Intro\nGone\nKept\nBody"));
+    s.run("select.text", &json!({"text": "Gone"})).unwrap();
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    for (t, entry) in [("Gone", "Alpha mark"), ("Kept", "Beta mark")] {
+        s.run("select.text", &json!({"text": t})).unwrap();
+        s.run("caret.end", &json!({})).unwrap();
+        s.run("insert.field", &json!({"instr": format!("TC \"{entry}\" \\l 1")})).unwrap();
+    }
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("references.toc", &json!({"tcFields": true})).unwrap();
+    let entries = |s: &Session| -> Vec<String> {
+        s.doc.body.iter().filter_map(|b| b.as_para()).filter(|p| p.props.style.as_deref() == Some("TOC1")).map(|p| p.plain_text()).collect()
+    };
+    let before = entries(&s);
+    assert!(before.iter().any(|e| e.contains("Alpha mark")) && before.iter().any(|e| e.contains("Beta mark")), "{before:?}");
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    // The heading with its TC field and paragraph mark, then only the field in "Kept".
+    s.run("select.range", &json!({"anchor": {"block": 1, "off": 0}, "focus": {"block": 2, "off": 0}})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+    // The TOC bookmarked the paragraph, so the TC field is not its first object.
+    let field = s.doc.body[2].as_para().unwrap().objects_with_offsets().find(|(_, o)| matches!(o, InlineObject::Field { .. })).unwrap().0;
+    let end = field + wordcraft_doc::para::OBJ.len_utf8();
+    s.run("select.range", &json!({"anchor": {"block": 2, "off": field}, "focus": {"block": 2, "off": end}})).unwrap();
+    s.run("text.delete", &json!({})).unwrap();
+    assert!(s.doc.body[2].as_para().unwrap().deleted_ranges().iter().any(|r| r.contains(&field)), "the field's run is tracked-deleted");
+    s.run("references.updateToc", &json!({})).unwrap();
+    let after = entries(&s);
+    assert!(!after.iter().any(|e| e.contains("Alpha mark") || e.contains("Beta mark")), "{after:?}");
+}
+
 /// #402: Custom Table of Contents settings become TOC switches, and updating honours them:
 /// levels (`\o`), a style with a level (`\t`), no hyperlinks, page numbers after a space
 /// (`\p`), or none at all (`\n`).
@@ -1471,4 +1556,81 @@ fn caption_for_a_floating_picture_shows_its_chapter_number() {
     s.run("arrange.wrap", &json!({"wrap": "square"})).unwrap();
     s.run("references.caption", &json!({"label": "Figure", "text": "Lid", "chapter": 1})).unwrap();
     assert_eq!(s.doc.plain_text(s.sel.focus.story), "Figure 2-1: Lid");
+}
+
+/// #3620: linked TOCs used to enumerate every body bookmark for every heading.
+#[test]
+fn toc_hyperlinks_many_headings_do_not_rescan_bookmarks() {
+    let n = 8000;
+    let mut doc = wordcraft_doc::Document::new();
+    doc.body = std::iter::once(para_block(Paragraph::new()))
+        .chain((0..n).map(|i| para_block(Paragraph::with_text(&format!("Chapter {i}"), CharProps::default()).styled("Heading1"))))
+        .collect();
+    let mut s = Session::new(doc);
+    let started = std::time::Instant::now();
+    s.run("references.toc", &json!({"pageNumbers": false})).unwrap();
+    let elapsed = started.elapsed();
+    eprintln!("linked TOC with {n} headings: {elapsed:?}");
+    // Leave headroom above the ~5-second fixed run; the old rescan took ~28 seconds.
+    assert!(elapsed.as_secs_f32() < 20.0, "linked TOC took {elapsed:?}");
+    let names: Vec<String> = s.doc.bookmarks().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(names, (1..=n).map(|i| format!("_Toc{i:09}")).collect::<Vec<_>>());
+    let links: Vec<String> = s
+        .doc
+        .body
+        .iter()
+        .filter_map(|b| b.as_para())
+        .filter(|p| p.props.style.as_deref() == Some("TOC1"))
+        .map(|p| p.runs.first().unwrap().props.link.clone().unwrap())
+        .collect();
+    assert_eq!(links, names.iter().map(|n| format!("#{n}")).collect::<Vec<_>>());
+}
+
+/// Existing bookmarks, including a reused mark after a page break, retain their identities.
+#[test]
+fn toc_hyperlinks_keep_existing_bookmarks_and_undo() {
+    let mut doc = wordcraft_doc::Document::from_text("\n\u{000c}Reused\nFresh\nLast\nOther");
+    for i in 1..=3 {
+        doc.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props.style = Some("Heading1".into());
+    }
+    for (i, start, name) in [(1, 1, "_Toc000000009"), (4, 0, "_Toc000000041"), (4, 0, "_TocNotNumeric"), (4, 0, "Visible")] {
+        let end = doc.para(StoryRef::Body, &Path::top(i)).unwrap().len();
+        doc.insert_object(&Pos::body(i, end), InlineObject::BookmarkEnd { name: name.into() }, &CharProps::default()).unwrap();
+        doc.insert_object(&Pos::body(i, start), InlineObject::BookmarkStart { name: name.into() }, &CharProps::default()).unwrap();
+    }
+    let mut s = Session::new(doc);
+    let original = s.doc.clone();
+    let selection = s.sel.clone();
+    s.run("references.toc", &json!({})).unwrap();
+    let names = |s: &Session| s.doc.bookmarks().into_iter().map(|(name, _)| name).collect::<Vec<_>>();
+    let expected = ["_Toc000000009", "_Toc000000042", "_Toc000000043", "Visible", "_TocNotNumeric", "_Toc000000041"];
+    assert_eq!(names(&s), expected);
+    let links: Vec<String> = s
+        .doc
+        .body
+        .iter()
+        .filter_map(|b| b.as_para())
+        .filter(|p| p.props.style.as_deref() == Some("TOC1"))
+        .map(|p| p.runs.first().unwrap().props.link.clone().unwrap())
+        .collect();
+    assert_eq!(links, ["#_Toc000000009", "#_Toc000000042", "#_Toc000000043"]);
+    let regenerated = s.doc.clone();
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.doc, original);
+    assert_eq!(s.sel, selection);
+    s.run("edit.redo", &json!({})).unwrap();
+    assert_eq!(s.doc, regenerated);
+    s.run("references.updateToc", &json!({})).unwrap();
+    assert_eq!(names(&s), expected, "refresh reuses every heading mark");
+    // The single-heading Insert Link caller still allocates after all existing names.
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("text.newParagraph", &json!({})).unwrap();
+    s.run("text.insert", &json!({"text": "New heading"})).unwrap();
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    let heading = s.sel.focus.path.last();
+    s.run("caret.docStart", &json!({})).unwrap();
+    s.run("insert.link", &json!({"heading": heading, "text": "Jump"})).unwrap();
+    assert!(names(&s).contains(&"_Toc000000044".to_string()));
+    let first = s.doc.body[0].as_para().unwrap();
+    assert!(first.runs.iter().any(|r| r.props.link.as_deref() == Some("#_Toc000000044")));
 }

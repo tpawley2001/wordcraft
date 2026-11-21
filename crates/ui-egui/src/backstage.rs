@@ -7,6 +7,8 @@ use crate::theme::{Tokens, medium, regular, semibold};
 use crate::widgets::{focus_ring, focus_ring_with};
 use crate::{WordApp, icons};
 
+mod personal_preview;
+
 /// The side menu: page id, label and icon (#1714).
 const PAGES: [(&str, &str, &str); 11] = [
     ("home", "Home", "homeFolder"),
@@ -421,6 +423,7 @@ fn home_page(app: &mut WordApp, ui: &mut Ui) {
 /// New: the whole template gallery with a search box, then the personal templates (#2852); no
 /// Recent list (that is on Home and Open). The search covers both.
 fn new_page(app: &mut WordApp, ui: &mut Ui) {
+    personal_preview::gallery_visit(ui.ctx());
     let t = Tokens::get(ui.ctx());
     heading(ui, "New");
     let id = app.window_id("backstage_template_search");
@@ -551,6 +554,7 @@ fn personal_templates(app: &WordApp, ui: &Ui) -> (Option<std::path::PathBuf>, Ve
 /// Read the templates folder again on the next pass (File › New › Personal's Refresh).
 fn refresh_personal_templates(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<PersonalListing>(personal_listing_id()));
+    personal_preview::invalidate(ctx);
     ctx.request_repaint();
 }
 
@@ -562,8 +566,7 @@ fn matching_personal(query: &str, list: &[PersonalTemplate]) -> Vec<PersonalTemp
     list.iter().filter(|p| q.is_empty() || has(&p.label) || has(&p.category) || p.title.as_deref().is_some_and(has)).cloned().collect()
 }
 
-/// A personal template's tile: a page with the template mark (no thumbnail) and its name; a
-/// click makes a new document from it.
+/// A personal template's tile: a first-page preview and its name; a click makes a new document.
 fn personal_tile(ui: &mut Ui, app: &mut WordApp, p: &PersonalTemplate) {
     let t = Tokens::get(ui.ctx());
     crate::rtl::vertical(ui, |ui| {
@@ -578,8 +581,21 @@ fn personal_tile(ui: &mut Ui, app: &mut WordApp, p: &PersonalTemplate) {
             egui::StrokeKind::Inside,
         );
         focus_ring_with(ui, r.expand(4.0), &resp, 4, t.focus);
-        let mark = egui::Color32::from_gray(150);
-        icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(44.0, 44.0)), "documentTemplate", mark, t.accent);
+        let preview = personal_preview::get(
+            ui.ctx(),
+            &p.path,
+            p.modified.as_deref(),
+            &app.session.region(),
+            ui.ctx().pixels_per_point(),
+            r.intersects(ui.clip_rect()),
+        );
+        if let Some(preview) = preview {
+            let page = fit_page(r.shrink(1.0), preview.aspect);
+            ui.painter().image(preview.texture.id(), page, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), egui::Color32::WHITE);
+        } else {
+            let mark = egui::Color32::from_gray(150);
+            icons::paint(ui.painter(), Rect::from_center_size(r.center(), vec2(44.0, 44.0)), "documentTemplate", mark, t.accent);
+        }
         let resp = resp.on_hover_text(&p.path);
         let caption = ui.add(egui::Label::new(egui::RichText::new(&p.label).font(regular(12.5))).truncate().sense(Sense::click()));
         if resp.clicked() || caption.clicked() {
@@ -587,6 +603,15 @@ fn personal_tile(ui: &mut Ui, app: &mut WordApp, p: &PersonalTemplate) {
             ui.ctx().data_mut(|d| d.insert_temp(personal_error_id(), failed.unwrap_or_default()));
         }
     });
+}
+
+/// Centre a page of `aspect` (width / height) in the white tile without changing its proportions.
+fn fit_page(tile: Rect, aspect: f32) -> Rect {
+    if !aspect.is_finite() || aspect <= 0.0 {
+        return tile;
+    }
+    let (w, h) = if tile.width() / tile.height() > aspect { (tile.height() * aspect, tile.height()) } else { (tile.width(), tile.width() / aspect) };
+    Rect::from_center_size(tile.center(), vec2(w, h))
 }
 
 /// Make a new document from the personal template at `path` and close File; a template that

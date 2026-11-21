@@ -279,7 +279,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // Styles pane › Disable Linked Styles: a linked style then always applies as a paragraph
         // style, never as its character half on part of a paragraph.
         CommandSpec::new("styles.disableLinked", "Disable Linked Styles", "Home › Styles", |s, v| {
-            let on = p::bool(v, "value").unwrap_or(!s.view.disable_linked_styles);
+            let on = p::toggle(v, s.view.disable_linked_styles)?;
             s.view.disable_linked_styles = on;
             Ok(json!({"value": on}))
         })
@@ -292,7 +292,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("styles.addToGallery", "Add to Style Gallery", "Home › Styles", |s, v| {
             let id = style_id(s, p::req_str(v, "style")?)?;
-            let on = p::bool(v, "value").unwrap_or(true);
+            let on = p::switch(v, true)?;
             if let Some(st) = Arc::make_mut(&mut s.doc.styles).get_mut(&id) {
                 st.quick = on;
             }

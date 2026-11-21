@@ -2,6 +2,75 @@ use super::*;
 use crate::Session;
 use wordcraft_doc::Document;
 
+// Convert All must discover equations without counting every preceding object again.
+#[test]
+fn convert_all_discovery_scales_with_unrelated_markers() {
+    use std::hint::black_box;
+    use std::time::{Duration, Instant};
+    fn marked(n: usize) -> Session {
+        let mut doc = Document::from_text("é tail");
+        let para = doc.para_mut(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
+        para.text = format!("é{} tail", OBJ.to_string().repeat(n));
+        para.runs.first_mut().unwrap().len = para.text.len();
+        para.objects = (0..n).map(|i| InlineObject::BookmarkEnd { name: i.to_string() }).collect();
+        Session::new(doc)
+    }
+    fn cpu_nanos() -> Option<u64> {
+        std::fs::read_to_string("/proc/thread-self/schedstat").ok()?.split_whitespace().next()?.parse().ok()
+    }
+    fn cost(s: &mut Session) -> Duration {
+        let mut best = Duration::MAX;
+        for _ in 0..3 {
+            let start = Instant::now();
+            let cpu = cpu_nanos();
+            let mut rounds = 0;
+            loop {
+                assert_eq!(convert(black_box(s), &json!({"all": true})).unwrap()["converted"], 0);
+                rounds += 1;
+                if start.elapsed() >= Duration::from_millis(10) {
+                    break;
+                }
+            }
+            // Fall back to elapsed time if this platform has no advancing thread counter.
+            let used = cpu.zip(cpu_nanos()).and_then(|(a, b)| b.checked_sub(a)).filter(|n| *n > 0);
+            best = best.min(used.map(Duration::from_nanos).unwrap_or_else(|| start.elapsed()) / rounds);
+        }
+        best
+    }
+    let a = cost(&mut marked(2_048));
+    let b = cost(&mut marked(16_384));
+    eprintln!("Convert All discovery, 8x markers: {a:?} -> {b:?}");
+    assert!(b < a.saturating_mul(24), "8x markers must not take quadratic discovery work: {a:?} -> {b:?}");
+}
+
+#[test]
+fn convert_all_discovers_equations_at_unicode_offsets_and_ignores_unpaired_objects() {
+    use wordcraft_doc::{Path, StoryRef};
+    let mut seed = session();
+    seed.run("insert.equation", &json!({"linear": "a/b", "edit": false})).unwrap();
+    let equation = seed.doc.para(StoryRef::Body, &Path::top(0)).unwrap().objects[0].clone();
+    let mut doc = Document::from_text("é tail");
+    let p = doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    p.text = format!("é{OBJ}中{OBJ}{OBJ} tail{OBJ}");
+    p.runs.first_mut().unwrap().len = p.text.len();
+    p.objects = vec![InlineObject::BookmarkEnd { name: "unrelated".into() }, equation.clone(), equation.clone()];
+    let mut s = Session::new(doc);
+    assert_eq!(s.run("equation.convert", &json!({"all": true, "to": "linear"})).unwrap()["converted"], 2);
+    let p = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap();
+    for off in [8, 11] {
+        assert!(matches!(p.object_at(off), Some(InlineObject::Equation { math, .. }) if math.linear));
+    }
+    assert!(matches!(p.object_at(2), Some(InlineObject::BookmarkEnd { name }) if name == "unrelated"));
+    // With no text marker for a trailing object, that object is not converted.
+    let p = s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    p.text.truncate(14);
+    p.runs.first_mut().unwrap().len = p.text.len();
+    p.objects.push(p.objects[1].clone());
+    assert_eq!(s.run("equation.convert", &json!({"all": true, "to": "professional"})).unwrap()["converted"], 2);
+    let p = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap();
+    assert!(matches!(p.objects.last(), Some(InlineObject::Equation { math, .. }) if math.linear));
+}
+
 fn session() -> Session {
     let mut s = Session::new(Document::new());
     s.run("document.setText", &json!({"text": ""})).unwrap();
@@ -10,6 +79,190 @@ fn session() -> Session {
 
 fn linear(s: &Session) -> String {
     s.math.as_ref().and_then(|m| s.doc.para_at(&m.at).and_then(|p| p.object_at(m.at.off))).map(|o| o.plain_text().to_string()).unwrap_or_default()
+}
+
+#[test]
+fn nested_equation_edits_refuse_before_save_would_lose_content() {
+    // #3618: forty fractions saved successfully, but DOCX reopen kept only 33 and lost
+    // the innermost text. Empty arguments must count too, before the user fills them.
+    let mut s = session();
+    for _ in 0..31 {
+        s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    }
+    s.run("equation.insertSymbol", &json!({"char": "Deep original marker"})).unwrap();
+    let before = s.doc.clone();
+    let caret = s.math.clone();
+    let sel = s.sel.clone();
+    let rev = s.rev();
+    assert!(s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).is_err());
+    assert_eq!(s.doc, before);
+    assert_eq!(s.math, caret);
+    assert_eq!(s.sel, sel);
+    assert_eq!(s.rev(), rev);
+    let native = serde_json::to_vec(&s.doc).unwrap();
+    assert_eq!(serde_json::from_slice::<Document>(&native).unwrap(), before);
+    let reopened = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
+    let at = &s.math.as_ref().unwrap().at;
+    let Some(InlineObject::Equation { math: expected, .. }) = before.para_at(at).unwrap().object_at(at.off) else { panic!() };
+    let Some(InlineObject::Equation { math: actual, .. }) = reopened.para_at(at).unwrap().object_at(at.off) else { panic!() };
+    assert_eq!(actual.nodes, expected.nodes);
+    assert!(document_xml(&s).contains("Deep original marker"));
+    // A refused insertion must not add an undo step or consume the last successful one.
+    s.run("edit.undo", &json!({})).unwrap();
+    assert!(!document_xml(&s).contains("Deep original marker"));
+    s.run("edit.redo", &json!({})).unwrap();
+    assert_eq!(s.doc, before);
+}
+
+#[test]
+fn nested_equation_build_up_refusal_preserves_caret_and_history() {
+    let mut s = session();
+    for _ in 0..31 {
+        s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    }
+    s.run("equation.type", &json!({"text": "a/b"})).unwrap();
+    let before = s.doc.clone();
+    let caret = s.math.clone();
+    let history = s.undo_labels();
+    let rev = s.rev();
+    for (id, params) in [("equation.type", json!({"text": " "})), ("equation.move", json!({"dir": "next"}))] {
+        assert!(s.run(id, &params).is_err(), "{id}");
+        assert_eq!(s.doc, before, "{id}");
+        assert_eq!(s.math, caret, "{id}");
+        assert_eq!(s.undo_labels(), history, "{id}");
+        assert_eq!(s.rev(), rev, "{id}");
+    }
+    // A refused edit does not consume a redo step either.
+    s.run("edit.undo", &json!({})).unwrap();
+    assert!(s.can_redo());
+    assert!(s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).is_err());
+    assert!(s.can_redo());
+    s.run("edit.redo", &json!({})).unwrap();
+    assert_eq!(s.doc, before);
+}
+
+#[test]
+fn nested_equation_templates_keep_their_native_and_docx_content() {
+    for (id, count) in [("script.sup", 31), ("rad.sqrt", 31), ("fn.sin", 31), ("brk.paren", 15), ("brk.stack2", 15), ("mat.2x2", 15)] {
+        let mut s = session();
+        for _ in 0..count {
+            s.run("equation.insertStructure", &json!({"id": id})).unwrap();
+        }
+        s.run("equation.insertSymbol", &json!({"char": "Deep marker"})).unwrap();
+        let before = s.doc.clone();
+        assert!(s.run("equation.insertStructure", &json!({"id": id})).is_err(), "{id}");
+        assert_eq!(s.doc, before, "{id}");
+        let native = serde_json::to_vec(&s.doc).unwrap();
+        assert_eq!(serde_json::from_slice::<Document>(&native).unwrap(), before, "{id}");
+        let at = &s.math.as_ref().unwrap().at;
+        let mut expected = nodes_of(&s, at).unwrap();
+        // The writer spells out implicit centred matrix columns, even at depth one.
+        // Normalize only that established default; compare all arguments and text exactly.
+        fn explicit_matrix_defaults(nodes: &mut Arg) {
+            for node in nodes {
+                if let MNode::Matrix { rows, col_jc } = node
+                    && col_jc.is_empty()
+                {
+                    col_jc.resize(rows.iter().map(Vec::len).max().unwrap_or(0), wordcraft_doc::math::ColJc::Center);
+                }
+                for i in 0..me::child_count(node) {
+                    if let Some(arg) = me::child_mut(node, i) {
+                        explicit_matrix_defaults(arg);
+                    }
+                }
+            }
+        }
+        explicit_matrix_defaults(&mut expected);
+        let back = Session::new(wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap());
+        assert_eq!(nodes_of(&back, at).unwrap(), expected, "{id}");
+    }
+}
+
+#[test]
+fn nested_equation_limits_include_tables_and_allow_reducing_old_trees() {
+    let mut s = session();
+    s.run("table.quick", &json!({"rows": 1, "cols": 1})).unwrap();
+    for _ in 0..28 {
+        s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    }
+    s.run("equation.type", &json!({"text": "Cell marker"})).unwrap();
+    assert!(s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).is_err());
+    assert_eq!(serde_json::from_slice::<Document>(&serde_json::to_vec(&s.doc).unwrap()).unwrap(), s.doc);
+    // Import limits are unchanged. A pre-existing native tree beyond the editing limit can
+    // be made shallower, and unrelated display properties can still be changed.
+    let mut s = session();
+    for _ in 0..31 {
+        s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    }
+    let m = s.math.clone().unwrap();
+    let Some(InlineObject::Equation { math, .. }) = s.doc.para_mut(m.at.story, &m.at.path).unwrap().object_at_mut(m.at.off) else { panic!() };
+    me::insert_nodes(&mut math.nodes, &m.pos, parse_linear("⬚/⬚"));
+    assert_eq!(nesting_cost(&math.nodes), 33);
+    s.run("equation.display", &json!({"value": false})).unwrap();
+    s.run("equation.structure", &json!({"action": "remove", "level": 0})).unwrap();
+    assert_eq!(nesting_cost(&nodes_of(&s, &m.at).unwrap()), 32);
+}
+
+#[test]
+fn nested_equation_boundary_conversion_and_failed_new_insert_are_atomic() {
+    let mut s = session();
+    for _ in 0..31 {
+        s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    }
+    s.run("equation.type", &json!({"text": "1"})).unwrap();
+    let at = s.math.as_ref().unwrap().at.clone();
+    let expected = nodes_of(&s, &at).unwrap();
+    let before = s.doc.clone();
+    s.run("equation.convert", &json!({"to": "linear"})).unwrap();
+    let shown_linear = s.doc.clone();
+    let caret = s.math.clone();
+    let history = s.undo_labels();
+    // The existing parser may use additional argument wrappers when reading linear text.
+    // If that exceeds the budget, keep the complete linear text and the conversion's undo.
+    assert!(s.run("equation.convert", &json!({"to": "professional"})).is_err());
+    assert_eq!(s.doc, shown_linear);
+    assert_eq!(s.math, caret);
+    assert_eq!(s.undo_labels(), history);
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(s.doc, before);
+    assert_eq!(nodes_of(&s, &at).unwrap(), expected);
+    // New-equation insertion validates after deleting a selection; refusal restores that
+    // selection and its content as well as the existing history.
+    let mut s = session();
+    s.run("table.quick", &json!({"rows": 1, "cols": 1})).unwrap();
+    s.run("text.insert", &json!({"text": "Keep this selected text"})).unwrap();
+    s.run("select.text", &json!({"text": "Keep this selected text"})).unwrap();
+    let before = s.doc.clone();
+    let sel = s.sel.clone();
+    let history = s.undo_labels();
+    let latex = format!("{}x{}", "\\sqrt{".repeat(30), "}".repeat(30));
+    assert!(s.run("insert.equation", &json!({"latex": latex})).is_err());
+    assert_eq!(s.doc, before);
+    assert_eq!(s.sel, sel);
+    assert_eq!(s.undo_labels(), history);
+    assert!(s.math.is_none());
+}
+
+#[test]
+fn nested_equation_lazy_materialization_checks_the_stored_tree() {
+    let mut s = session();
+    s.run("insert.equation", &json!({"linear": "x"})).unwrap();
+    let at = s.math.as_ref().unwrap().at.clone();
+    let cached = format!("{}x{}", "■(".repeat(20), ")".repeat(20));
+    assert!(nesting_cost(&parse_linear(&cached)) > 32);
+    let Some(InlineObject::Equation { math, linear, .. }) = s.doc.para_mut(at.story, &at.path).unwrap().object_at_mut(at.off) else { panic!() };
+    // Older/imported equations can keep only their linear source until their first edit.
+    math.nodes.clear();
+    *linear = cached;
+    let before = s.doc.clone();
+    let caret = s.math.clone();
+    let history = s.undo_labels();
+    for (id, params) in [("equation.display", json!({"value": false})), ("equation.type", json!({"text": " "}))] {
+        assert!(s.run(id, &params).is_err(), "{id}");
+        assert_eq!(s.doc, before, "{id}");
+        assert_eq!(s.math, caret, "{id}");
+        assert_eq!(s.undo_labels(), history, "{id}");
+    }
 }
 
 #[test]
@@ -25,10 +278,9 @@ fn type_an_equation_like_word() {
     assert_eq!(linear(&s), "x=(-b±√(b^2-4ac))/2a");
     let nodes = nodes_of(&s, &s.math.as_ref().unwrap().at).unwrap();
     assert!(matches!(nodes.get(1), Some(MNode::Frac { .. })), "{nodes:#?}");
-    // One undo step for the typing.
-    s.run("equation.exit", &json!({})).unwrap();
+    // Undo takes back the last build-up, leaving the text as typed.
     s.run("edit.undo", &json!({})).unwrap();
-    assert!(linear(&s).is_empty());
+    assert_eq!(linear(&s), "x=(-b±√(b^2-4ac))/2a ");
 }
 
 #[test]
@@ -46,7 +298,8 @@ fn structures_symbols_and_navigation() {
     s.run("equation.type", &json!({"text": "n"})).unwrap();
     s.run("equation.move", &json!({"dir": "next"})).unwrap();
     s.run("equation.type", &json!({"text": "k"})).unwrap();
-    assert_eq!(linear(&s), "1/π∑_(k=1)^n▒k");
+    // The space keeps the sum out of the denominator when the text is read back.
+    assert_eq!(linear(&s), "1/π ∑_(k=1)^n▒k");
     let r = s.run("equation.get", &json!({})).unwrap();
     assert!(r["latex"].as_str().unwrap().contains("\\sum"));
     // Moving right past the end leaves the equation.
@@ -739,4 +992,185 @@ fn a_math_name_is_corrected_by_any_character_that_cannot_continue_it() {
     s.run("insert.equation", &json!({})).unwrap();
     s.run("equation.type", &json!({"text": r"\alpha+"})).unwrap();
     assert_eq!(linear(&s), r"\alpha+");
+}
+
+fn type_keys(s: &mut Session, keys: &str) {
+    for c in keys.chars() {
+        s.run("equation.type", &json!({"text": c.to_string()})).unwrap();
+    }
+}
+
+fn caret_off(s: &Session) -> usize {
+    s.math.as_ref().unwrap().pos.off
+}
+
+#[test]
+fn text_after_a_built_fraction_stays_outside_it() {
+    // Discord report: `1/2` Space then `x^2` Space gave 1/(2x^2); Word gives (1/2)x^2.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    type_keys(&mut s, "1/2 x^2 ");
+    let nodes = nodes_of(&s, &s.math.as_ref().unwrap().at).unwrap();
+    assert_eq!(nodes.len(), 2, "{nodes:#?}");
+    assert!(matches!(&nodes[0], MNode::Frac { den, .. } if matches!(den.as_slice(), [MNode::Run(r)] if r.text == "2")), "{nodes:#?}");
+    assert!(matches!(&nodes[1], MNode::Script { .. }), "{nodes:#?}");
+}
+
+#[test]
+fn text_before_an_inserted_fraction_stays_outside_it() {
+    // #4733: `y`, a stacked fraction 1 over 2, then `+3` Space read back as (y1)/2+3.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    s.run("equation.type", &json!({"text": "y"})).unwrap();
+    s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    s.run("equation.type", &json!({"text": "1"})).unwrap();
+    s.run("equation.move", &json!({"dir": "down"})).unwrap();
+    s.run("equation.type", &json!({"text": "2"})).unwrap();
+    s.run("equation.move", &json!({"dir": "right"})).unwrap();
+    type_keys(&mut s, "+3 ");
+    let nodes = nodes_of(&s, &s.math.as_ref().unwrap().at).unwrap();
+    let is = |a: &[MNode], t: &str| matches!(a, [MNode::Run(r)] if r.text == t);
+    assert!(
+        matches!(nodes.as_slice(), [MNode::Run(y), MNode::Frac { num, den, .. }, MNode::Run(rest)]
+        if y.text == "y" && is(num, "1") && is(den, "2") && rest.text == "+3 "),
+        "{nodes:#?}"
+    );
+}
+
+#[test]
+fn moving_the_equation_caret_ends_the_typing_step() {
+    // Arrow keys in an equation left `sel` alone, so one ⌘Z took back typing on both sides.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    type_keys(&mut s, "ab");
+    s.run("equation.move", &json!({"dir": "left"})).unwrap();
+    type_keys(&mut s, "c");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "ab");
+    assert_eq!(caret_off(&s), 1);
+    // A read-only command in between keeps typing one step.
+    type_keys(&mut s, "d");
+    s.run("equation.get", &json!({})).unwrap();
+    type_keys(&mut s, "e");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "ab");
+    // #4733's steps: each slot's typing is its own step.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    type_keys(&mut s, "y");
+    s.run("equation.insertStructure", &json!({"id": "frac.stacked"})).unwrap();
+    type_keys(&mut s, "1");
+    s.run("equation.move", &json!({"dir": "down"})).unwrap();
+    type_keys(&mut s, "2");
+    s.run("equation.move", &json!({"dir": "right"})).unwrap();
+    type_keys(&mut s, "+3");
+    for want in ["y 1/2", "y 1/()", "y ()/()"] {
+        s.run("edit.undo", &json!({})).unwrap();
+        assert_eq!(linear(&s), want);
+    }
+}
+
+#[test]
+fn undo_takes_back_one_build_up_at_a_time() {
+    // Discord report: Ctrl+Z after a build-up removed the whole equation's typing.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    type_keys(&mut s, "1/2 x^2 ");
+    let undo = |s: &mut Session| s.run("edit.undo", &json!({})).unwrap();
+    undo(&mut s);
+    assert_eq!(linear(&s), "1/2 x^2 ", "the last build-up is undone, the text stays as typed");
+    assert_eq!(caret_off(&s), 5, "caret after the typed text, not inside it");
+    undo(&mut s);
+    assert_eq!(linear(&s), "1/2", "then the typing after the fraction");
+    assert_eq!(caret_off(&s), 1);
+    undo(&mut s);
+    assert_eq!(linear(&s), "1/2 ", "then the fraction's build-up");
+    assert_eq!(caret_off(&s), 4);
+    undo(&mut s);
+    assert_eq!(linear(&s), "");
+    // Redo walks forward again, caret included.
+    s.run("edit.redo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "1/2 ");
+    assert_eq!(caret_off(&s), 4);
+    s.run("edit.redo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "1/2");
+    assert_eq!(caret_off(&s), 1);
+}
+
+#[test]
+fn text_typed_after_a_build_up_in_one_command_joins_its_undo_step() {
+    // An input method can commit `1/2 x` at once: Undo must not drop the `x`.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    s.run("equation.type", &json!({"text": "1/2 x"})).unwrap();
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "1/2 x");
+    assert_eq!(caret_off(&s), 5);
+}
+
+#[test]
+fn undo_puts_the_caret_back_in_an_equation_kept_as_linear_text() {
+    // CodeRabbit on #4717: the restored step holds no nodes yet, only the linear text.
+    let mut s = session();
+    s.run("insert.equation", &json!({"linear": "x+1"})).unwrap();
+    clear_nodes(&mut s);
+    s.run("equation.edit", &json!({"pos": {"path": [], "off": 2}})).unwrap();
+    assert_eq!(caret_off(&s), 2);
+    s.run("equation.type", &json!({"text": "y"})).unwrap();
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "x+1");
+    assert_eq!(caret_off(&s), 2, "caret back where it was, not at the start");
+}
+
+#[test]
+fn one_command_with_several_build_ups_undoes_them_one_at_a_time() {
+    // Review of fef571118: `1/2 x^2 z` in one call (an input method, MCP) kept only the last rewrite.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    s.run("equation.type", &json!({"text": "1/2 x^2 z"})).unwrap();
+    let nodes = |s: &Session| nodes_of(s, &s.math.as_ref().unwrap().at).unwrap();
+    assert!(matches!(nodes(&s).as_slice(), [MNode::Frac { .. }, MNode::Script { .. }, MNode::Run(_)]), "{:#?}", nodes(&s));
+    s.run("edit.undo", &json!({})).unwrap();
+    assert!(matches!(nodes(&s).as_slice(), [MNode::Frac { .. }, MNode::Run(r)] if r.text == "x^2 z"), "{:#?}", nodes(&s));
+    assert_eq!(caret_off(&s), 6);
+    s.run("edit.undo", &json!({})).unwrap();
+    assert!(matches!(nodes(&s).as_slice(), [MNode::Run(r)] if r.text == "1/2 x^2 z"), "{:#?}", nodes(&s));
+    assert_eq!(caret_off(&s), 9);
+    s.run("edit.undo", &json!({})).unwrap();
+    assert!(nodes(&s).is_empty());
+}
+
+#[test]
+fn one_command_keeps_undo_steps_for_its_newest_rewrites_only() {
+    // Hostile input: thousands of build-ups in one call must not flood the undo history.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    let depth = s.undo_depth();
+    s.run("equation.type", &json!({"text": "x^2 ".repeat(MAX_REWRITE_STEPS + 4)})).unwrap();
+    assert_eq!(s.undo_depth(), depth + 1 + MAX_REWRITE_STEPS, "the typing step plus one per kept rewrite");
+    for _ in 0..MAX_REWRITE_STEPS {
+        s.run("edit.undo", &json!({})).unwrap();
+    }
+    // The oldest kept step: the four earlier rewrites built, the rest as typed.
+    let nodes = nodes_of(&s, &s.math.as_ref().unwrap().at).unwrap();
+    assert_eq!(nodes.iter().filter(|n| matches!(n, MNode::Script { .. })).count(), 4, "{nodes:#?}");
+    assert!(matches!(nodes.last(), Some(MNode::Run(r)) if r.text.starts_with("x^2 ")), "{nodes:#?}");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "", "past the kept rewrites Undo returns to before the command");
+}
+
+#[test]
+fn autocorrect_and_build_up_on_one_space_undo_separately() {
+    // Review of 4d4a38f87: `\pm` then Space corrects to ± and builds a/b on the same key.
+    let mut s = session();
+    s.run("insert.equation", &json!({})).unwrap();
+    type_keys(&mut s, "a/b\\pm ");
+    let nodes = |s: &Session| nodes_of(s, &s.math.as_ref().unwrap().at).unwrap();
+    assert!(matches!(nodes(&s).as_slice(), [MNode::Frac { .. }, MNode::Run(r)] if r.text == "±"), "{:#?}", nodes(&s));
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "a/b± ", "Undo takes back the build-up first");
+    assert_eq!(caret_off(&s), 5);
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(linear(&s), "a/b\\pm ", "then the AutoCorrect");
+    assert_eq!(caret_off(&s), 7);
 }

@@ -23,6 +23,7 @@ pub(crate) enum Pass {
 /// Walk state while paginating.
 pub(crate) struct Ctx<'a> {
     pub(crate) doc: &'a Document,
+    pub(crate) numbering: wordcraft_doc::numbering::NumberingIndex<'a>,
     pub(crate) cache: &'a mut LayoutCache,
     pub(crate) opts: &'a LayoutOptions,
     pub(crate) counters: Counters,
@@ -264,7 +265,7 @@ impl Ctx<'_> {
             .numbering
             .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
             .filter(|n| n.num != 0)
-            .is_some_and(|n| self.doc.numbering.shows_label(n.num, n.level))
+            .is_some_and(|n| self.numbering.shows_label(n.num, n.level))
     }
 
     /// The numbering instance (`w:num`) of `p` when it shows a list label.
@@ -272,7 +273,7 @@ impl Ctx<'_> {
         p.props
             .numbering
             .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
-            .filter(|n| n.num != 0 && self.doc.numbering.shows_label(n.num, n.level))
+            .filter(|n| n.num != 0 && self.numbering.shows_label(n.num, n.level))
             .map(|n| n.num)
     }
 
@@ -303,7 +304,7 @@ impl Ctx<'_> {
 
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {
         let n = p.props.numbering.or_else(|| self.doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
-        self.counters.next_label(&self.doc.numbering, n.num, n.level)
+        self.counters.next_label_indexed(&self.numbering, n.num, n.level)
     }
 
     /// Lay out `p` with its already counted `label`, so laying a paragraph out again (around
@@ -580,6 +581,7 @@ mod tests {
         let mut cache = LayoutCache::new();
         let mut ctx = Ctx {
             doc: &doc,
+            numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
             cache: &mut cache,
             opts: &opts,
             counters: Default::default(),
