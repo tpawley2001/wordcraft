@@ -2192,6 +2192,8 @@ fn backspace_formatting_is_not_kept_past_a_paste() {
     // "hello wrld World", "World" bold: copy it, Backspace the plain r, paste, then ! is bold
     // like the pasted text to its left.
     let mut s = with_bold("hello wrld World", 11, 16, 0);
+    // Smart cut and paste (nightly) would space the pasted word: this test is about formatting.
+    run(&mut s, "file.options", json!({"smartCutPaste": false}));
     run(&mut s, "select.range", json!({"anchor": {"block": 0, "off": 11}, "focus": {"block": 0, "off": 16}}));
     run(&mut s, "edit.copy", json!({}));
     run(&mut s, "caret.set", json!({"pos": {"block": 0, "off": 8}}));
@@ -2203,6 +2205,7 @@ fn backspace_formatting_is_not_kept_past_a_paste() {
     // "ab Cd", "C" bold: Backspace the bold C, paste plain text: it takes the plain space before
     // it, and so does ! after it.
     let mut s = with_bold("ab Cd", 3, 4, 4);
+    run(&mut s, "file.options", json!({"smartCutPaste": false}));
     typ(&mut s, "\u{8}");
     run(&mut s, "edit.paste", json!({"text": "zz"}));
     typ(&mut s, "!");
