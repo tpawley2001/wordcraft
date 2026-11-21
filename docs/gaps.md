@@ -357,10 +357,11 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-21 · trivial · P0874: Update Field takes the user's answers for FILLIN and ASK (`references.updateFields` `answers`, the `\d` default without one, `null` for Cancel, which keeps the result) and lists the prompts it reached; ASK gives its bookmark name the answer as SET does, so later REF fields show it. Printing and export don't prompt. Follow-up: the prompt dialog in the UI. Readiness estimates unchanged.
+
 > 2026-11-21 · trivial · P0873: Update Field fills AUTOTEXT and GLOSSARY with the named AutoText entry (exact name, any case; Word's error text when missing) and AUTOTEXTLIST with its text; PRIVATE and PRINT show nothing. Follow-up: the AUTOTEXT result is plain text (no character formatting from the entry, paragraphs joined by line breaks). Readiness estimates unchanged.
 > 2026-11-21 · trivial · P0868: USERADDRESS shows File › Options › Advanced › Mailing address (`file.options` `mailingAddress`, saved with the editing preferences), and MERGESEQ numbers the records a merge kept (records SKIPIF drops don't count). Readiness estimates unchanged.
 > 2026-11-21 · trivial · P0871: table of authorities: Edit Category renames citation categories 1–16 as a per-user preference (`references.editCategory`, listed by `references.categories`); tables print the new names as headings on insert and update, and the TA/TOA fields keep the number. The Category… button's dialog is still to come. Readiness estimates unchanged.
-
 > 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.
