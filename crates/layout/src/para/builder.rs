@@ -5,7 +5,7 @@ use super::chars::{
 };
 use super::grid::east_asian;
 use super::model::{ClKind, Cluster, Enclosed, Glyph, ParaEnv, RubyLayout, StyleRun, SymbolRun};
-use super::{Arc, Document, FaceRef, NumeralMode, ResolvedChar, RubyAlign, SOFT_HYPHEN};
+use super::{Arc, CombineBrackets, Document, FaceRef, NumeralMode, ResolvedChar, RubyAlign, SOFT_HYPHEN};
 use wordcraft_fonts::ShapeContext;
 
 pub(super) struct Builder<'a> {
@@ -19,6 +19,9 @@ pub(super) struct Builder<'a> {
     pub(super) levels: Vec<u8>,
     /// Text drawn by clusters that stand for an object, by cluster index (see `ParaLayout::shown`).
     pub(super) shown: Vec<(usize, String, Vec<std::ops::Range<usize>>)>,
+    /// One face for 割注 text covering all of it, so its two sub-lines shape into glyphs of the
+    /// same font (the cluster draws with one face). `None` = per-character fallback.
+    pub(super) force_face: Option<FaceRef>,
     /// Fonts asked for that aren't installed, and the faces drawn instead (see
     /// `ParaLayout::substituted`).
     pub(super) substituted: Vec<(String, FaceRef)>,
@@ -128,6 +131,8 @@ impl<'a> Builder<'a> {
                 (None, Some(k)) if mark && !k.emoji => k.face,
                 // The symbol font's own missing-character box: never another face's glyph.
                 _ if boxed => None,
+                // 割注: one face for the whole notation (it is drawn as one cluster, with one face).
+                _ if self.force_face.is_some_and(|f| f.covers(dc)) => self.force_face,
                 _ if !complex && east_asian(c) && primary_ea.is_some_and(|f| f.covers(c)) => primary_ea,
                 _ if !c.is_control() && c != SOFT_HYPHEN && run_face.is_some_and(|f| f.covers(dc)) => run_face,
                 _ if primary.covers(dc) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => None,
@@ -616,6 +621,7 @@ impl<'a> Builder<'a> {
                     obj_h: 0.0,
                     obj_d: 0.0,
                     dot: s == "." || s == ",",
+                    warichu: false,
                 });
             }
             if matches!(dir, Dir::Para) {
@@ -829,6 +835,7 @@ impl<'a> Builder<'a> {
                 obj_h: 0.0,
                 obj_d: 0.0,
                 dot: false,
+                warichu: false,
             });
             return;
         };
@@ -862,7 +869,185 @@ impl<'a> Builder<'a> {
         let style = first.style;
         let g1 = added.last().map(|c| c.g1).unwrap_or(g0);
         self.shown.push((self.clusters.len(), text.to_string(), ranges));
-        self.clusters.push(Cluster { start, end, adv: x, kind: ClKind::Text, style, g0, g1, break_after: false, obj_h: 0.0, obj_d: 0.0, dot: false });
+        self.clusters.push(Cluster {
+            start,
+            end,
+            adv: x,
+            kind: ClKind::Text,
+            style,
+            g0,
+            g1,
+            break_after: false,
+            obj_h: 0.0,
+            obj_d: 0.0,
+            dot: false,
+            warichu: false,
+        });
+    }
+
+    /// 割注 (`w:eastAsianLayout/@w:combine`, two lines in one), as Word sets it: the run's text at
+    /// half size, broken at the first line-break opportunity (`opps`, byte offsets in `text`) that
+    /// leaves the upper sub-line at least half the text's width, so the upper line takes the extra
+    /// character of an odd count. With no such opportunity (one Latin word) the half-size text
+    /// stays one line on the main baseline. Both sub-lines start at the same x and the run takes
+    /// the wider one's width. Brackets (`combineBrackets`) are drawn at the run's full size on the
+    /// main baseline, one before and one after both sub-lines; they are not text, so they are kept
+    /// in `rubies` with their own style. The notation is one atomic cluster: the line cannot break
+    /// inside it, and the caret stops before and after it (not between its characters).
+    pub(super) fn shape_warichu(
+        &mut self,
+        text: &str,
+        start: usize,
+        rc: &Arc<ResolvedChar>,
+        (brackets, opps): (CombineBrackets, &[usize]),
+        rubies: &mut Vec<RubyLayout>,
+    ) -> bool {
+        if text.is_empty() {
+            return false;
+        }
+        let (open, close) = match brackets {
+            CombineBrackets::None => (None, None),
+            CombineBrackets::Round => (Some('('), Some(')')),
+            CombineBrackets::Square => (Some('['), Some(']')),
+            CombineBrackets::Angle => (Some('<'), Some('>')),
+            CombineBrackets::Curly => (Some('{'), Some('}')),
+        };
+        let (g0, c0, s0) = (self.glyphs.len(), self.clusters.len(), self.shown.len());
+        // The brackets, at the run's own size: their glyphs (each with its style) and width.
+        let bracket = |b: &mut Self, c: Option<char>| -> (Vec<(u32, Glyph)>, f32) {
+            let Some(c) = c else { return (Vec::new(), 0.0) };
+            b.shape(&c.to_string(), start, rc, None);
+            let mut glyphs = Vec::new();
+            let mut x = 0.0;
+            for cl in b.clusters.get(c0..).into_iter().flatten() {
+                for g in b.glyphs.get(cl.g0 as usize..cl.g1 as usize).into_iter().flatten() {
+                    glyphs.push((cl.style, Glyph { dx: g.dx + x, ..*g }));
+                }
+                x += cl.adv;
+            }
+            b.clusters.truncate(c0);
+            b.glyphs.truncate(g0);
+            b.shown.truncate(s0);
+            (glyphs, x)
+        };
+        let (open_glyphs, open_w) = bracket(self, open);
+        let (close_glyphs, close_w) = bracket(self, close);
+        // The notation is drawn as one cluster, which has one face: shape it all in a single face
+        // that covers it, so no glyph is drawn with another font's glyph id. If no face covers it,
+        // the characters fall into different fallback faces and the run is kept as ordinary text
+        // (each character in its own face) rather than drawn with the first one's face.
+        let primary = wordcraft_fonts::word::resolve(lookup_family(self.env.doc, self.env.font_substitutes, &rc.font), rc.bold, rc.italic).face;
+        let chars: Vec<char> = text.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
+        self.force_face = (!chars.iter().all(|c| primary.covers(*c)))
+            .then(|| wordcraft_fonts::FontDb::global().fallback_for_run(&chars, primary.id(), rc.bold, rc.italic).map(|f| FaceRef::of(&f)))
+            .flatten();
+        let mut half_rc: ResolvedChar = (**rc).clone();
+        half_rc.size = (rc.size * 0.5).max(0.1);
+        // Complex-script text (Arabic, Persian, Hebrew…) is shaped through `ResolvedChar::complex`,
+        // which reads `size_cs`; halve it too so those glyphs sit on the half-size sub-lines.
+        half_rc.size_cs = (rc.size_cs * 0.5).max(0.1);
+        let half = Arc::new(half_rc);
+        // The line keeps the run's full-size height: Word does not grow the line for 割注.
+        let full_si = self.style(rc, None, false);
+        let (full_asc, full_desc) = self.styles.get(full_si as usize).map_or((rc.size, rc.size * 0.25), StyleRun::line_extent);
+        self.shape(text, start, &half, None);
+        self.force_face = None;
+        let undo = |b: &mut Self| {
+            b.glyphs.truncate(g0);
+            b.clusters.truncate(c0);
+            b.shown.truncate(s0);
+            false
+        };
+        // The combined cluster draws all its glyphs with the first cluster's style: one face and
+        // one size. Shaping per character can still split the text across faces (a symbol or a
+        // substituted numeral the run's face lacks, say) or sizes (complex-script text is shaped
+        // at `size_cs`, the rest at `size`). Then the run goes back to the ordinary path, where
+        // each character keeps its own face and size.
+        let draw_of = |b: &Self, k: usize| {
+            let st = b.clusters.get(k).and_then(|c| b.styles.get(c.style as usize))?;
+            Some((st.face.id(), st.size.to_bits(), st.rc.size.to_bits(), st.rc.size_cs.to_bits()))
+        };
+        let parts: Vec<(usize, usize, f32, bool, usize, usize)> = self
+            .clusters
+            .get(c0..)
+            .into_iter()
+            .flatten()
+            .map(|c| (c.start, c.end, c.adv, c.kind == ClKind::Space, c.g0 as usize, c.g1 as usize))
+            .collect();
+        let first_style = draw_of(self, c0);
+        if parts.is_empty() || (c0..self.clusters.len()).any(|k| draw_of(self, k) != first_style) {
+            return undo(self);
+        }
+        // A sub-line's width: its trailing spaces take no room.
+        let width = |ps: &[(usize, usize, f32, bool, usize, usize)]| -> f32 {
+            let n = ps.iter().rposition(|p| !p.3).map_or(0, |i| i + 1);
+            ps.get(..n).into_iter().flatten().map(|p| p.2).sum()
+        };
+        let total = width(&parts);
+        let mut opps: Vec<usize> = opps.iter().copied().filter(|&o| o > 0 && o < text.len()).collect();
+        opps.sort_unstable();
+        let split = opps.iter().find_map(|&o| {
+            let n = parts.iter().take_while(|p| p.1 <= start + o).count();
+            (n > 0 && n < parts.len() && parts.get(..n).is_some_and(|up| width(up) >= total / 2.0 - 0.01)).then_some(n)
+        });
+        let (upper, lower) = parts.split_at(split.unwrap_or(parts.len()));
+        // The sub-lines' baselines from the main one (up positive), measured in Word with 12 pt MS
+        // Mincho: the upper 6.12 pt above, the lower 1.80 pt below.
+        let (up, down) = if lower.is_empty() { (0.0, 0.0) } else { (rc.size * 0.51, -rc.size * 0.15) };
+        let mut ranges: Vec<std::ops::Range<usize>> = vec![0..0; self.glyphs.len().saturating_sub(g0)];
+        for (line, dy) in [(upper, up), (lower, down)] {
+            let mut px = open_w;
+            for &(cstart, cend, cadv, _, cg0, cg1) in line {
+                let s = cstart.saturating_sub(start).min(text.len());
+                let rel = s..cend.saturating_sub(start).min(text.len()).max(s);
+                if cg1 <= cg0 {
+                    // A letter of a ligature with no glyph: its bytes belong to the glyph before it.
+                    if let Some(last) = ranges.iter_mut().rev().find(|r| r.start != r.end) {
+                        last.end = last.end.max(rel.end);
+                    }
+                }
+                for gi in cg0..cg1 {
+                    if let Some(r) = ranges.get_mut(gi.saturating_sub(g0)) {
+                        *r = rel.clone();
+                    }
+                    if let Some(glyph) = self.glyphs.get_mut(gi) {
+                        glyph.dx += px;
+                        glyph.dy += dy;
+                    }
+                }
+                px += cadv;
+            }
+        }
+        let inner = width(upper).max(width(lower));
+        let Some(style) = self.clusters.get(c0).map(|c| c.style) else { return undo(self) };
+        self.clusters.truncate(c0);
+        self.shown.truncate(s0);
+        let g1 = self.glyphs.len() as u32;
+        self.shown.push((c0, text.to_string(), ranges));
+        if !open_glyphs.is_empty() || !close_glyphs.is_empty() {
+            let marks: String = [open, close].into_iter().flatten().collect();
+            let open_len = open.map_or(0, char::len_utf8);
+            let mut ranges = vec![0..open_len; open_glyphs.len()];
+            ranges.extend(std::iter::repeat_n(open_len..marks.len(), close_glyphs.len()));
+            let at = open_w + inner;
+            let glyphs = open_glyphs.into_iter().chain(close_glyphs.into_iter().map(|(s, g)| (s, Glyph { dx: g.dx + at, ..g }))).collect();
+            rubies.push(RubyLayout { cluster: c0, glyphs, text: marks, ranges, raise: 0.0 });
+        }
+        self.clusters.push(Cluster {
+            start,
+            end: start + text.len(),
+            adv: open_w + inner + close_w,
+            kind: ClKind::Text,
+            style,
+            g0: g0 as u32,
+            g1,
+            break_after: false,
+            obj_h: full_asc,
+            obj_d: full_desc,
+            dot: false,
+            warichu: true,
+        });
+        true
     }
 
     /// Shape `texts` on top of one another as one cluster for `start..end`: each aligned within
@@ -912,7 +1097,20 @@ impl<'a> Builder<'a> {
         if !text.is_empty() {
             self.shown.push((k, text, ranges));
         }
-        self.clusters.push(Cluster { start, end, adv, kind: ClKind::Text, style, g0, g1, break_after: false, obj_h: 0.0, obj_d: 0.0, dot: false });
+        self.clusters.push(Cluster {
+            start,
+            end,
+            adv,
+            kind: ClKind::Text,
+            style,
+            g0,
+            g1,
+            break_after: false,
+            obj_h: 0.0,
+            obj_d: 0.0,
+            dot: false,
+            warichu: false,
+        });
         Some(k)
     }
 }
