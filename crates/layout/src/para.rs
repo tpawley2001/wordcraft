@@ -42,13 +42,8 @@ pub use chars::{
     draws_something, east_asian_substitute_face, east_asian_substitute_face_with, reported_font_name, substitute_face, substitute_face_with,
 };
 #[cfg(test)]
-<<<<<<< ours
 pub(crate) use chars::{ligature_features, number_and_set_features, remap_range, thai_run_face};
-pub use grid::{Exclusion, Grid, is_east_asian};
-=======
-pub(crate) use chars::{ligature_features, remap_range, thai_run_face};
 pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
->>>>>>> theirs
 #[cfg(test)]
 use lines::break_lines;
 pub(crate) use lines::takes_room;

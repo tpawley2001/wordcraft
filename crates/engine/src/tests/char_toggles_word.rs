@@ -167,3 +167,30 @@ fn superscript_over_subscript_still_switches() {
     s.run("format.superscript", &json!({})).unwrap();
     assert_eq!(resolved(&s)[0].vert_align, wordcraft_doc::props::VertAlign::Superscript);
 }
+
+#[test]
+fn toggles_at_a_caret_in_a_mixed_word_follow_the_character_before_it() {
+    // "abc" underlined (or struck) + "de" plain: in the formatted part Ctrl+U turns the whole word
+    // off, in the plain part on, as the buttons show (#1418).
+    let toggles: [(&str, fn(&mut CharProps), fn(&wordcraft_doc::resolve::ResolvedChar) -> bool); 2] = [
+        ("format.underline", |c| c.underline = Some(Underline::Single), |r| r.underline != Underline::None),
+        ("format.strikethrough", |c| c.strike = Some(true), |r| r.strike),
+    ];
+    for (command, set, has) in toggles {
+        for (at, lit) in [(2, true), (4, false)] {
+            let mut doc = Document::from_text("abcde fghij");
+            doc.format_range(&Pos::body(0, 0), &Pos::body(0, 3), &set).unwrap();
+            let mut s = Session::new(doc);
+            s.run("caret.set", &json!({"pos": {"block": 0, "off": at}})).unwrap();
+            s.run(command, &json!({})).unwrap();
+            let word = &resolved(&s)[..5];
+            assert!(word.iter().all(|r| has(r) != lit), "{command} at {at}: {word:?}");
+            assert!(!has(&resolved(&s)[6]), "{command} at {at} formatted the next word");
+        }
+    }
+}
+
+#[test]
+fn halfwidth_kana_show_the_east_asian_font() {
+    super::halfwidth_kana_count_as_east_asian_for_the_font_box();
+}

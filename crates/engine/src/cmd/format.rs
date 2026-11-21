@@ -96,19 +96,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("format.outline", "Outline", "Home › Font › Text Effects", |s, v| {
             effect(s, v, OUTLINE, &[EMBOSS, ENGRAVE])
         }),
-<<<<<<< ours
         CommandSpec::new("format.shadow", "Shadow", "Home › Font › Text Effects", |s, v| effect(s, v, SHADOW, &[EMBOSS, ENGRAVE])),
         CommandSpec::new("format.emboss", "Emboss", "Home › Font › Font", |s, v| effect(s, v, EMBOSS, &[ENGRAVE, OUTLINE, SHADOW])),
         CommandSpec::new("format.engrave", "Engrave", "Home › Font › Font", |s, v| effect(s, v, ENGRAVE, &[EMBOSS, OUTLINE, SHADOW])),
-        CommandSpec::new("format.font", "Font", "Home › Font", font).key("Mod+Shift+F").params(r#"{"name"?: string, "eastAsia"?: string}"#),
+        CommandSpec::new("format.font", "Font", "Home › Font", font).key("Mod+Shift+F").params(r#"{"name"?: string, "eastAsia"?: string} (in East Asian text, `name` alone sets only the East Asian font; use format.set props.font for the Latin font)"#),
         CommandSpec::new("format.symbolFont", "Symbol Font", "Home › Font", |s, _| font(s, &json!({"name": "Symbol"})))
             .key(super::mac_or("", "Mod+Shift+Q")),
-=======
-        CommandSpec::new("format.shadow", "Shadow", "Home › Font › Text Effects", |s, v| toggle(s, v, |r| r.shadow, |c, on| c.shadow = Some(on))),
-        CommandSpec::new("format.emboss", "Emboss", "Home › Font › Font", |s, v| toggle(s, v, |r| r.emboss, |c, on| c.emboss = Some(on))),
-        CommandSpec::new("format.engrave", "Engrave", "Home › Font › Font", |s, v| toggle(s, v, |r| r.engrave, |c, on| c.engrave = Some(on))),
-        CommandSpec::new("format.font", "Font", "Home › Font", font).key("Mod+Shift+F").params(r#"{"name"?: string, "eastAsia"?: string} (in East Asian text, `name` alone sets only the East Asian font; use format.set props.font for the Latin font)"#),
->>>>>>> theirs
         CommandSpec::new("format.size", "Font Size", "Home › Font", size).key("Mod+Shift+P").params(r#"{"size": number}"#),
         CommandSpec::new("format.growFont", "Increase Font Size", "Home › Font", |s, _| step_size(s, 1)).key("Mod+Shift+. / Mod+Shift+>"),
         CommandSpec::new("format.shrinkFont", "Decrease Font Size", "Home › Font", |s, _| step_size(s, -1)).key("Mod+Shift+, / Mod+Shift+< / Mod+<"),
@@ -354,11 +347,11 @@ fn resolved_with(s: &Session, edit: Option<&dyn Fn(&mut CharProps)>) -> Vec<Reso
     out
 }
 
-<<<<<<< ours
 /// Whether a toggle with no explicit `value` turns its property on: not every target character
-/// has it yet.
+/// has it yet. At a caret inside a word that is what the button shows: the character before
+/// the caret ([`shown`]), though the whole word is formatted.
 fn turns_on(s: &Session, has: &dyn Fn(&ResolvedChar) -> bool) -> bool {
-    !resolved(s).iter().all(has)
+    !shown(s).iter().all(has)
 }
 
 /// Bold as drawn: a run marked complex script (`w:cs`) or right to left (`w:rtl`) shows its
@@ -371,7 +364,8 @@ fn shown_bold(r: &ResolvedChar) -> bool {
 /// complex-script italic.
 fn shown_italic(r: &ResolvedChar) -> bool {
     if r.cs || r.rtl { r.italic_cs } else { r.italic }
-=======
+}
+
 /// What the ribbon shows: with a collapsed caret, the formatting of the character before it (the
 /// first one at a paragraph start), as in Word, even though formatting applies to the whole word;
 /// otherwise [`resolved`].
@@ -379,6 +373,7 @@ fn shown(s: &Session) -> Vec<ResolvedChar> {
     let (a, b) = s.sel.ordered();
     if a == b
         && column_rows(s).is_none()
+        && s.waiting().is_none()
         && target(s).is_some()
         && let Some(p) = s.doc.para_at(&a)
     {
@@ -464,7 +459,6 @@ fn script_at(s: &Session) -> Script {
         }
     }
     found.unwrap_or(Script::Latin)
->>>>>>> theirs
 }
 
 fn toggle(s: &mut Session, v: &Value, get: fn(&ResolvedChar) -> bool, set: fn(&mut CharProps, bool)) -> CmdResult {
@@ -472,11 +466,7 @@ fn toggle(s: &mut Session, v: &Value, get: fn(&ResolvedChar) -> bool, set: fn(&m
     p::check_switch(v)?;
     let on = match p::bool(v, "value") {
         Some(b) => b,
-<<<<<<< ours
         None => turns_on(s, &get),
-=======
-        None => !shown(s).iter().all(get),
->>>>>>> theirs
     };
     apply(s, &|c| set(c, on))
 }
@@ -534,12 +524,8 @@ fn underline(s: &mut Session, v: &Value) -> CmdResult {
     let on = match (p::bool(v, "value"), style) {
         (Some(b), _) => b,
         (None, Some(_)) => true,
-<<<<<<< ours
         // Ctrl+U is "on" only over a single underline: a double or dotted one becomes single.
         (None, None) => turns_on(s, &|r| r.underline == Underline::Single),
-=======
-        (None, None) => !shown(s).iter().all(|r| r.underline != Underline::None),
->>>>>>> theirs
     };
     let u = if on { style.unwrap_or(Underline::Single) } else { Underline::None };
     apply(s, &|c| c.underline = Some(u))
