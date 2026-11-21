@@ -158,7 +158,6 @@ fn move_object_once(s: &mut Session, pos: &Pos, page: usize, x: f32, y: f32, (w,
         return Err(CmdError::Disabled("only objects in the body text, headers and footers can be moved".into()));
     }
     let layout = s.layout();
-<<<<<<< ours
     let story = pos.story;
     if layout.pages.get(page).is_none() {
         return Err(CmdError::Params(format!("no page {page}")));
@@ -166,28 +165,17 @@ fn move_object_once(s: &mut Session, pos: &Pos, page: usize, x: f32, y: f32, (w,
     // Kept with a corner on the page; anchored to the paragraph under the middle of its top edge.
     let ((x, y), anchor, on_page) =
         drop_anchor(&s.doc, &layout, page, (x, y), (w, h), story).ok_or_else(|| CmdError::Params("no text on that page to anchor to".into()))?;
-    // Move its character to the anchor, unless it's already in that paragraph and drawn on this
-    // page (one anchored on a later page of it is drawn there, #4250).
-    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page && layout.object(pos, page).is_some_and(|o| o.page == page) {
-=======
-    let pg = layout.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {page}")))?;
-    // Keep a corner of it on the page.
-    let x = x.max(12.0 - w).min(pg.w - 12.0);
-    let y = y.max(12.0 - h).min(pg.h.min(MAX_OFFSET) - 12.0);
-    // Preserve an unchanged header/footer anchor, but still convert and reposition the object.
+    // A header/footer object put back where it is drawn keeps its paragraph; it is still made
+    // floating and repositioned below.
     let (anchor, on_page) =
         if matches!(story, StoryRef::Part(_)) && layout.object(pos, page).is_some_and(|hit| hit.page == page && hit.rect.x == x && hit.rect.y == y) {
             (pos.clone(), false)
         } else {
-            // The paragraph under the middle of its top edge: in the column it mostly lands in.
-            match anchor_paragraph(&s.doc, &layout, page, (x + w / 2.0, y), story) {
-                Some(path) => (Pos { story, path, off: 0 }, false),
-                None => (nearest_line(&layout, page, y, story).ok_or_else(|| CmdError::Params("no text on that page to anchor to".into()))?, true),
-            }
+            (anchor, on_page)
         };
-    // Move its character to the anchor (unless it's already in that paragraph).
-    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page {
->>>>>>> theirs
+    // Move its character to the anchor, unless it's already in that paragraph and drawn on this
+    // page (one anchored on a later page of it is drawn there, #4250).
+    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page && layout.object(pos, page).is_some_and(|o| o.page == page) {
         pos.clone()
     } else {
         move_anchor(s, pos, anchor)?
