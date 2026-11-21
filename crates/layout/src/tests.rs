@@ -11,6 +11,7 @@ mod autospace;
 mod autospace_legacy_lists;
 mod balance_pinned_floats;
 mod balance_sbcs_spaces;
+mod barcode_field;
 mod bidi;
 mod blank_side_page;
 mod border_band;

@@ -172,7 +172,7 @@ pub fn field_words(instr: &str) -> Vec<(String, bool)> {
 }
 
 /// [`field_words`] with each word's byte range in `instr` (quotes included).
-fn spanned_words(instr: &str) -> Vec<(String, bool, std::ops::Range<usize>)> {
+pub(crate) fn spanned_words(instr: &str) -> Vec<(String, bool, std::ops::Range<usize>)> {
     let mut words = Vec::new();
     let mut chars = instr.char_indices().peekable();
     while let Some(&(start, c)) = chars.peek() {

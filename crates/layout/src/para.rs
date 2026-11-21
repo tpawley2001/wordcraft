@@ -101,6 +101,8 @@ pub struct ParaLayout {
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// The legacy check boxes among its objects (inline objects' indexes).
     pub check_boxes: Vec<usize>,
+    /// DISPLAYBARCODE fields drawn as symbols (inline objects' indexes), each sized as its box.
+    pub barcodes: Vec<(usize, Arc<crate::barcode_draw::BarcodeSymbol>)>,
     /// The paragraph offsets (ascending) of the legacy form fields laid out as forms rather than
     /// as their field codes: their clusters are what Form Field Shading draws on grey.
     pub forms: Vec<usize>,
@@ -165,6 +167,7 @@ impl ParaLayout {
             bytes(&self.hyph_after),
             bytes(&self.bidi_levels),
             bytes(&self.maths),
+            bytes(&self.barcodes),
             bytes(&self.rubies),
             bytes(&self.displays),
             bytes(&self.ptabs),

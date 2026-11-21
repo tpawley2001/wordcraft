@@ -1192,6 +1192,11 @@ fn inline_objects(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                     equation(&ml.items, cx, base, alpha, opts.placeholders, out);
                 }
             }
+            Some(InlineObject::Field { .. }) if let Some((_, sym)) = pl.barcodes.iter().find(|(k, _)| *k == oi) => {
+                // A DISPLAYBARCODE symbol: black on white, drawn as a graphic's items.
+                let g = wordcraft_doc::graphic::Graphic { items: sym.items(), w: sym.width_pt, h: sym.height_pt, ..Default::default() };
+                out.extend(graphic_draws(doc, &g, rect, alpha));
+            }
             Some(o @ InlineObject::Field { .. }) => {
                 if let Some(wordcraft_doc::legacy_form::LegacyForm::CheckBox { checked, .. }) = o.legacy_form() {
                     let color = pl.styles.get(c.style as usize).map_or(Rgb::BLACK, |st| text_color(&st.rc.color, None));

@@ -91,6 +91,8 @@ struct Shaped<'a> {
     drop_cap_w: f32,
     maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     check_boxes: Vec<usize>,
+    /// DISPLAYBARCODE fields drawn as symbols: object index and symbol.
+    barcodes: Vec<(usize, Arc<crate::barcode_draw::BarcodeSymbol>)>,
     /// Offsets of the legacy form fields laid out as forms (not as their codes), ascending.
     forms: Vec<usize>,
     /// Offsets of the other fields (results or codes), with whether the code was put on grey.
@@ -238,6 +240,7 @@ impl<'a> Shaped<'a> {
             drop_cap_w: 0.0,
             maths: Vec::new(),
             check_boxes: Vec::new(),
+            barcodes: Vec::new(),
             forms: Vec::new(),
             fields: Vec::new(),
             note_seps: Vec::new(),
@@ -498,7 +501,7 @@ impl<'a> Shaped<'a> {
             self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
-            self.field_result(cx, (instr, result, *locked), slot, rc);
+            self.field_result(cx, k, (instr, result, *locked), slot, rc);
         }
     }
 
@@ -513,8 +516,12 @@ impl<'a> Shaped<'a> {
         self.check_boxes.push(k);
     }
 
-    fn field_result(&mut self, cx: &Cx, (instr, result, locked): (&str, &str, bool), slot: Slot, rc: &Arc<ResolvedChar>) {
+    fn field_result(&mut self, cx: &Cx, k: usize, (instr, result, locked): (&str, &str, bool), slot: Slot, rc: &Arc<ResolvedChar>) {
         let (start, end) = (slot.start, slot.end);
+        if let Some(code) = crate::barcode_draw::displaybarcode_code(instr) {
+            self.barcode(k, code, slot, rc);
+            return;
+        }
         match wordcraft_doc::eq::parse_overstrike(instr) {
             Some(o) => overstrike(&mut self.b, &o, instr, start, end, rc, &mut self.enclosures),
             None if let Some(eq) = wordcraft_doc::eq::parse_eq(instr) => {
@@ -530,6 +537,23 @@ impl<'a> Shaped<'a> {
                 } else {
                     self.b.shape_atomic(&t, start, end, &linked(rc, instr));
                 }
+            }
+        }
+    }
+
+    /// A DISPLAYBARCODE field: its symbol as one inline object of the symbol's box, standing on
+    /// the baseline like a picture; or, when the code can't be drawn, Word's error text in bold.
+    fn barcode(&mut self, k: usize, code: &str, slot: Slot, rc: &Arc<ResolvedChar>) {
+        match crate::barcode_draw::barcode_symbol(code) {
+            Ok(sym) => {
+                let (w, h) = (sym.width_pt.clamp(1.0, 4000.0), sym.height_pt.clamp(1.0, 4000.0));
+                self.b.clusters.push(slot.cluster(ClKind::Object(k), w, (h, 0.0)));
+                self.barcodes.push((k, Arc::new(sym)));
+            }
+            Err(text) => {
+                let mut bold = (**rc).clone();
+                bold.bold = true;
+                self.b.shape_atomic(text, slot.start, slot.end, &Arc::new(bold));
             }
         }
     }
@@ -861,6 +885,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         drop_cap_w,
         maths,
         check_boxes,
+        barcodes,
         forms,
         fields,
         note_seps,
@@ -907,6 +932,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         drop_cap_w,
         maths,
         check_boxes,
+        barcodes,
         forms,
         fields,
         note_seps,
