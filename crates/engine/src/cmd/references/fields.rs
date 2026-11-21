@@ -12,6 +12,9 @@ use super::{
 };
 use wordcraft_layout::hit::ObjectHit;
 
+#[cfg(test)]
+pub(super) use super::properties::BODY_RECOUNTS;
+
 /// The picture CREATEDATE, SAVEDATE and PRINTDATE use when the field has no `\@` picture: the
 /// date and the time, as Word shows them (en-US).
 const DOCUMENT_TIME_PICTURE: &str = "M/d/yyyy h:mm:ss AM/PM";
@@ -42,18 +45,18 @@ fn date_result_at(instr: &str, unix: u64, default_picture: &str) -> String {
 
 /// The result Update Field gives a CREATEDATE, NUMWORDS, NUMCHARS, REVNUM, EDITTIME or DOCPROPERTY field
 /// (DOCPROPERTY <name>: a custom property first, then a built-in one, #1798), reading `core` for
-/// the properties and `counts` for DOCPROPERTY's body counts. `None` keeps the stored result.
+/// the properties and `counts` for the body's counts. `None` keeps the stored result.
 fn document_info_result(
     doc: &wordcraft_doc::Document,
     core: &wordcraft_doc::CoreProps,
-    counts: &BodyCounts,
+    counts: &mut BodyCounts,
     name: &str,
     instr: &str,
 ) -> Option<String> {
     match name {
         "CREATEDATE" => document_time_result(instr, &core.created),
-        "NUMWORDS" => Some(count_text(instr, doc.word_count())),
-        "NUMCHARS" => Some(count_text(instr, doc.plain_text(StoryRef::Body).chars().filter(|c| !c.is_whitespace()).count())),
+        "NUMWORDS" => Some(count_text(instr, counts.words(doc))),
+        "NUMCHARS" => Some(count_text(instr, counts.non_white_chars(doc))),
         "REVNUM" => Some(count_text(instr, core.revision as usize)),
         // The kept total editing time in minutes (`TotalTime`), 0 with none; `\#` as DOCPROPERTY counts.
         "EDITTIME" => {
@@ -65,9 +68,9 @@ fn document_info_result(
     }
 }
 
-/// The body counts DOCPROPERTY fields show, when a field among `paths` is a DOCPROPERTY field;
-/// the layout is taken only when one names `Pages`.
-fn doc_property_counts(s: &mut Session, paths: &[(StoryRef, Path)]) -> BodyCounts {
+/// `None` when no field among `paths` is a DOCPROPERTY field, else the laid-out page count when
+/// one names `Pages` (the layout is taken only then).
+fn doc_property_pages(s: &mut Session, paths: &[(StoryRef, Path)]) -> Option<Option<usize>> {
     let instrs = || {
         paths.iter().filter_map(|(st, p)| s.doc.para(*st, p)).flat_map(|p| p.objects.iter()).filter_map(|o| match o {
             InlineObject::Field { instr, locked: false, .. } => Some(instr.as_str()),
@@ -75,23 +78,10 @@ fn doc_property_counts(s: &mut Session, paths: &[(StoryRef, Path)]) -> BodyCount
         })
     };
     if !instrs().any(|i| wordcraft_layout::fields::field_name(i) == "DOCPROPERTY") {
-        return BodyCounts::default();
+        return None;
     }
     let needs_pages = instrs().any(doc_property_names_pages);
-    let pages = needs_pages.then(|| s.layout().pages.len());
-    BodyCounts::of(&s.doc, pages)
-}
-
-/// Does the paragraph hold an unlocked DOCPROPERTY field naming one of the body's text counts?
-fn paragraph_has_text_count(p: &Paragraph) -> bool {
-    p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, locked: false, .. } if doc_property_names_text_count(instr)))
-}
-
-/// Update Field takes the body's text counts again before a paragraph that holds a count field.
-fn recount_text(doc: &wordcraft_doc::Document, p: &Paragraph, explicit: bool, counts: &mut BodyCounts) {
-    if explicit && paragraph_has_text_count(p) {
-        *counts = BodyCounts::of(doc, counts.pages);
-    }
+    Some(needs_pages.then(|| s.layout().pages.len()))
 }
 
 /// Is the object a DOCPROPERTY field naming one of the body's text counts that already shows a
@@ -964,8 +954,8 @@ fn fresh_if_condition(
 fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>) -> Vec<FieldResult> {
     use wordcraft_doc::PartKind;
     let mut out = Vec::new();
-    // DOCPROPERTY's body counts, taken once when a field needs them.
-    let mut counts = None;
+    // The body's counts, each taken once when a field needs it (no result is written here).
+    let mut counts = BodyCounts::new(None);
     for (id, part) in &doc.parts {
         if !matches!(part.kind, PartKind::Header | PartKind::Footer) {
             continue;
@@ -998,8 +988,7 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
                     "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
-                        let counts = counts.get_or_insert_with(|| BodyCounts::of(doc, None));
-                        document_info_result(doc, &doc.core, counts, &name, instr)
+                        document_info_result(doc, &doc.core, &mut counts, &name, instr)
                     }
                     _ => ctx.and_then(|ctx| session_result(doc, ctx, &name, instr)),
                 };
@@ -1310,6 +1299,12 @@ fn formula_result(s: &Session, story: StoryRef, path: &Path, instr: &str) -> Str
     result.unwrap_or_else(|e| format!("!{e}"))
 }
 
+/// The stories an update reaches: with `all` the body and every part story, otherwise the story
+/// the caret is in.
+pub(super) fn update_stories(s: &Session, all: bool) -> Vec<StoryRef> {
+    if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![s.sel.focus.story] }
+}
+
 /// The Update Field result of an IF or COMPARE field; `None` keeps the stored result.
 fn condition_result(name: &str, instr: &str, code: Option<&wordcraft_doc::para::CodeParas>) -> Option<String> {
     if name == "COMPARE" { super::compare::result(instr, code) } else { super::conditional::result(instr, code) }
@@ -1327,8 +1322,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
         update_seq_of(s, Some(caret_story))?;
     }
-    let stories: Vec<StoryRef> =
-        if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![caret_story] };
+    let stories = update_stories(s, all);
     // Only PAGEREF reads page information: keep its pre-update snapshot when one is there, without
     // finding every bookmark's page when no PAGEREF is updated.
     let needs_pages = stories.iter().any(|&story| {
@@ -1367,9 +1361,13 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     // SET <name> "<text>" (ECMA-376 §17.16.5.58): the values it gives, which REF <name> shows; a
     // REF before the SET shows the last value set, as Word's bookmark does after an update.
     let last_set = set_values(s, &paths);
-    // DOCPROPERTY's counts (Words, Pages ...) of the body as it is before this pass changes it;
-    // the text counts are taken again for each paragraph with a count field (below).
-    let mut counts = doc_property_counts(s, &paths);
+    // The body's counts (NUMWORDS, NUMCHARS, DOCPROPERTY Words ...), each taken once when a field
+    // first needs it and kept current as each body paragraph's results are written, so a field sees
+    // the results written before its paragraph. `Pages` stays as taken.
+    let doc_property_pages = doc_property_pages(s, &paths);
+    let mut counts = BodyCounts::new(doc_property_pages.flatten());
+    // After Insert › Field, DOCPROPERTY's counts are of the body as it is before this pass.
+    let mut counts_before = doc_property_pages.filter(|_| !explicit).map(|pages| BodyCounts::of(&s.doc, pages));
     let mut set: std::collections::HashMap<String, String> = Default::default();
     // A REF inside its own bookmark gets its error first, so a REF to that bookmark elsewhere
     // shows the bookmark's text with the error in it, wherever it stands.
@@ -1384,9 +1382,6 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         if !p.objects.iter().any(|o| matches!(o, InlineObject::Field { .. })) {
             continue;
         }
-        // Word takes a count when it updates the field: the fields before it already show their
-        // new results, this one and those after it their stored ones. `Pages` stays as taken.
-        recount_text(&s.doc, p, explicit, &mut counts);
         let mut updates: Vec<(usize, String)> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
@@ -1415,7 +1410,8 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 // After Insert › Field only a count field with no result yet (the new one) is counted.
                 "DOCPROPERTY" if !explicit && shows_text_count(o) => {}
                 "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
-                    updates.extend(document_info_result(&s.doc, &core, &counts, &name, instr).map(|text| (k, text)));
+                    let counts = if name == "DOCPROPERTY" { counts_before.as_mut().unwrap_or(&mut counts) } else { &mut counts };
+                    updates.extend(document_info_result(&s.doc, &core, counts, &name, instr).map(|text| (k, text)));
                 }
                 "PRINTDATE" => updates.extend(document_time_result(instr, &core.last_printed).map(|text| (k, text))),
                 // When the document was last saved, in local time; not "now".
@@ -1530,18 +1526,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         if core != s.doc.core {
             s.doc.core.clone_from(&core);
         }
-        if updates.is_empty() {
-            continue;
-        }
-        let para = s.doc.para_mut(story, &path)?;
-        for (k, r) in updates {
-            if let Some(InlineObject::Field { result, dirty, .. }) = para.objects.get_mut(k) {
-                // A computed result is no longer stale: Word's F9 clears `w:dirty` too.
-                *result = r;
-                *dirty = false;
-            }
-        }
-        para.touch();
+        write_results(s, (story, &path), updates, &mut counts)?;
     }
     update_button_ranges(s, &range_stories)?;
     super::link::update_link_ranges(s, &mut sources, &range_stories)?;
@@ -1550,6 +1535,28 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     }
     crate::cmd::citations::update_citations(s)?;
     update_body_toc(s, toc_pages_only)
+}
+
+/// Write one paragraph's field results, keeping the body's counts current: a body paragraph's
+/// share is replaced by its share after the results, so a later paragraph's fields see them.
+fn write_results(s: &mut Session, (story, path): (StoryRef, &Path), updates: Vec<(usize, String)>, counts: &mut BodyCounts) -> Result<(), CmdError> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+    let before = if story == StoryRef::Body { s.doc.para(story, path).map(|p| counts.paragraph(p)) } else { None };
+    let para = s.doc.para_mut(story, path)?;
+    for (k, r) in updates {
+        if let Some(InlineObject::Field { result, dirty, .. }) = para.objects.get_mut(k) {
+            // A computed result is no longer stale: Word's F9 clears `w:dirty` too.
+            *result = r;
+            *dirty = false;
+        }
+    }
+    para.touch();
+    if let Some(before) = before {
+        counts.replace_paragraph(before, para);
+    }
+    Ok(())
 }
 
 /// The table of contents at the end of a body update: its page numbers only, or rebuilt.

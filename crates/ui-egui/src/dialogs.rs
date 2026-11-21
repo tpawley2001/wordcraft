@@ -54,7 +54,10 @@ use font::{east_asian_char, font_props};
 #[cfg(test)]
 use forms::custom_value_preview;
 pub use forms::{CellMarginsForm, CustomPropertiesForm, TableForm, table_grid_picker};
-pub use mailings::{ADDRESS_PARTS, FilterRow, NEW_LIST_FIELDS, RecipientFilter, recipient_table, rule_params};
+pub use mailings::{
+    ADDRESS_PARTS, FieldPromptForm, FilterRow, NEW_LIST_FIELDS, RULE_COMPARISONS, RecipientFilter, WordFieldForm, answer_field_prompt,
+    ask_before_update, ask_new_field, field_prompt, recipient_table, rule_params,
+};
 #[cfg(test)]
 pub(crate) use mailings::{hold_rows, merge_order, recipient_list, visible_recipients};
 pub(crate) use page_setup::PAPER_LABELS;
@@ -536,10 +539,16 @@ pub enum Dialog {
         rule: String,
         fields: Vec<String>,
         field: String,
+        /// The comparison (`mailings.rules`' `op`).
+        op: String,
         value: String,
         then: String,
         els: String,
     },
+    /// Mailings › Rules › Ask…, Fill-in…, Set Bookmark… and Next Record If…: Insert Word Field.
+    WordField(Box<mailings::WordFieldForm>),
+    /// The prompt box of a FILLIN or ASK field, on Update Field or right after one is inserted.
+    FieldPrompt(Box<mailings::FieldPromptForm>),
     /// Mailings › Match Fields: which recipient-list field fills each address part.
     MatchFields {
         fields: Vec<String>,
@@ -790,6 +799,8 @@ impl Dialog {
             Dialog::FieldCode { .. } => "editFieldCode",
             Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "ruleSkipIf",
             Dialog::MergeRule { .. } => "ruleIf",
+            Dialog::WordField(f) => f.name(),
+            Dialog::FieldPrompt(_) => "fieldPrompt",
             Dialog::MatchFields { .. } => "matchFields",
             Dialog::CheckErrors { .. } => "checkErrors",
             Dialog::TableProperties { .. } => "tableProperties",
@@ -1197,10 +1208,20 @@ impl Dialog {
                     rule: if name == "ruleSkipIf" { "SKIPIF" } else { "IF" }.into(),
                     field: fields.first().cloned().unwrap_or_default(),
                     fields,
+                    op: "=".into(),
                     value: String::new(),
                     then: String::new(),
                     els: String::new(),
                 }
+            }
+            "ruleAsk" | "ruleFillin" | "ruleSet" | "ruleNextIf" => {
+                let rule = match name {
+                    "ruleAsk" => "ASK",
+                    "ruleFillin" => "FILLIN",
+                    "ruleSet" => "SET",
+                    _ => "NEXTIF",
+                };
+                Dialog::WordField(Box::new(mailings::WordFieldForm::read(rule, app)))
             }
             "matchFields" | "checkErrors" => {
                 let id = if name == "matchFields" { "mailings.matchFields" } else { "mailings.checkErrors" };

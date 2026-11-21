@@ -1193,8 +1193,9 @@ fn align_menu_ends_with_view_gridlines_and_grid_settings() {
     let item = |label: &'static str| By::new().label_contains(label);
     let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
     a.run("insert.picture", json!({"data": png_data()})).unwrap();
+    // Tall enough for the whole menu (Word's: six aligns, two distributes, three choices, three more).
     let mut h = egui_kittest::Harness::builder()
-        .with_size(egui::vec2(300.0, 300.0))
+        .with_size(egui::vec2(300.0, 520.0))
         .build_ui_state(|ui, app: &mut crate::WordApp| align_menu(ui, app, None), a);
     h.run();
     h.get(item("Align")).click();
@@ -1556,4 +1557,50 @@ fn inserting_a_shape_from_the_ribbon_opens_shape_format() {
         matches!(wordcraft_engine::cmd::objects::selected(&a.session), Some((_, wordcraft_doc::para::InlineObject::Shape { fill: Some(_), .. }))),
         "Shape Fill colours the shape just inserted"
     );
+}
+
+/// Insert › Quick Parts › Document Property lists Word's fifteen properties in Word's order, the
+/// cover-page ones disabled; an entry inserts a content control bound to its property.
+#[test]
+fn the_document_property_menu_lists_the_properties_in_order() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(vec2(300.0, 600.0))
+        .build_ui_state(|ui, app: &mut WordApp| super::insert::document_property_menu(ui, app), app);
+    h.run_steps(2);
+    let names = [
+        "Abstract",
+        "Author",
+        "Category",
+        "Comments",
+        "Company",
+        "Company Address",
+        "Company E-mail",
+        "Company Fax",
+        "Company Phone",
+        "Keywords",
+        "Manager",
+        "Publish Date",
+        "Status",
+        "Subject",
+        "Title",
+    ];
+    // A menu item's label carries its (empty) shortcut text: the shortest label holding the name.
+    let item = |h: &egui_kittest::Harness<'_, WordApp>, n: &str| {
+        h.query_all_by_label_contains(n)
+            .min_by_key(|x| x.accesskit_node().label().map(|l| l.len()).unwrap_or(usize::MAX))
+            .map(|x| (x.rect().min.y, x.accesskit_node().is_disabled()))
+            .unwrap_or_else(|| panic!("{n} is in the menu"))
+    };
+    let tops: Vec<f32> = names.iter().map(|n| item(&h, n).0).collect();
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "top to bottom in Word's order: {tops:?}");
+    for n in ["Abstract", "Company Address", "Company E-mail", "Company Fax", "Company Phone", "Publish Date"] {
+        assert!(item(&h, n).1, "{n} is a later task");
+    }
+    assert!(!item(&h, "Title").1);
+    h.get_by_label_contains("Title").click();
+    h.run_steps(2);
+    let ranges = h.state().session.doc.control_ranges(wordcraft_doc::StoryRef::Body);
+    assert_eq!(ranges.iter().map(|r| r.control.title.as_str()).collect::<Vec<_>>(), ["Title"]);
 }

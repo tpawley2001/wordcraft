@@ -107,3 +107,24 @@ fn next_footnote_keeps_wraparound_and_empty_document_state() {
     empty.run("references.nextFootnote", &json!({})).unwrap();
     assert_eq!(empty.sel, selection);
 }
+
+/// From inside a note's own text, the walk starts at that note's reference mark: Previous
+/// Footnote in the second footnote goes to the first one's mark, in the main text.
+#[test]
+fn note_navigation_from_inside_a_note_starts_at_its_mark() {
+    let mut s = Session::new(Document::from_text("One two three."));
+    s.sel = Selection::caret(Pos::body(0, 3));
+    s.run("references.footnote", &json!({"text": "first"})).unwrap();
+    let first = note_refs(&s, Some(NoteKind::Footnote))[0].clone();
+    let end = s.doc.end_of(StoryRef::Body);
+    s.sel = Selection::caret(end);
+    s.run("references.footnote", &json!({"text": "second"})).unwrap();
+    assert!(matches!(s.sel.focus.story, StoryRef::Part(_)), "the caret is in the second note");
+    let in_note = s.sel.clone();
+    s.run("references.previousFootnote", &json!({})).unwrap();
+    assert_eq!(s.sel, Selection::caret(first.clone()));
+    // Next Footnote from the second note wraps round to the first mark too.
+    s.sel = in_note;
+    s.run("references.nextFootnote", &json!({})).unwrap();
+    assert_eq!(s.sel, Selection::caret(first));
+}

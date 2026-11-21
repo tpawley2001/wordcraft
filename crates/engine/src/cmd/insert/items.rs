@@ -5,6 +5,7 @@ use super::{
     delete_selection, json, p, para_block, sel_result, type_text, type_text_with_lang,
 };
 use std::collections::BTreeSet;
+use wordcraft_doc::{ControlKind, Path, Pos};
 
 fn story_has_page_field(doc: &wordcraft_doc::Document, story: StoryRef, except: Option<usize>) -> bool {
     let Some(blocks) = doc.story(story) else { return false };
@@ -84,6 +85,83 @@ fn copy_page_number_results(to: &mut Paragraph, from: &Paragraph) {
     }
 }
 
+/// Whether `existing` is a paragraph the Page Number menu made in a `style` (Header or Footer)
+/// story: Left, Center or Right, plain or "Page X of Y", whatever its paragraph mark and cached
+/// field results. Any other text, object, switch or formatting makes it the user's own.
+fn is_menu_page_number(existing: &Paragraph, style: &str) -> bool {
+    let Some(align @ (Align::Left | Align::Center | Align::Right)) = existing.props.align else { return false };
+    [false, true].into_iter().any(|x_of_y| {
+        page_number_paragraph(style, align, x_of_y).is_ok_and(|mut p| {
+            if p.objects.len() != existing.objects.len() {
+                return false;
+            }
+            p.mark = existing.mark.clone();
+            copy_page_number_results(&mut p, existing);
+            *existing == p
+        })
+    })
+}
+
+/// Insert › Page Number › Remove Page Numbers: take away the paragraphs the Page Number menu put
+/// into the caret section's headers and footers (each slot the section shows). A PAGE field among
+/// the user's own text stays, as in Word. Returns `{"removed": N}`.
+pub(super) fn remove_page_numbers(s: &mut Session, _v: &Value) -> CmdResult {
+    let section = crate::cmd::page::hf_section_of_focus(s);
+    let mut parts: Vec<(u32, &'static str)> = Vec::new();
+    {
+        let sections = s.doc.sections();
+        // A slot a section leaves unset shows the nearest earlier section's (linked to previous).
+        let shown = |pick: fn(&wordcraft_doc::SectionProps) -> Option<u32>| {
+            sections.iter().take(section.saturating_add(1)).rev().find_map(|(_, sp)| pick(sp))
+        };
+        let slots: [(fn(&wordcraft_doc::SectionProps) -> Option<u32>, &'static str); 6] = [
+            (|sp| sp.headers.default, "Header"),
+            (|sp| sp.headers.first, "Header"),
+            (|sp| sp.headers.even, "Header"),
+            (|sp| sp.footers.default, "Footer"),
+            (|sp| sp.footers.first, "Footer"),
+            (|sp| sp.footers.even, "Footer"),
+        ];
+        for (pick, style) in slots {
+            if let Some(id) = shown(pick)
+                && s.doc.parts.contains_key(&id)
+                && !parts.iter().any(|(p, _)| *p == id)
+            {
+                parts.push((id, style));
+            }
+        }
+    }
+    let mut removed = 0usize;
+    for (id, style) in parts {
+        let story = StoryRef::Part(id);
+        let Some(blocks) = s.doc.story(story) else { continue };
+        let matches: Vec<bool> = blocks.iter().map(|b| matches!(&**b, Block::Para(para) if is_menu_page_number(para, style))).collect();
+        let count = matches.iter().filter(|m| **m).count();
+        if count == 0 {
+            continue;
+        }
+        removed += count;
+        let blocks = s.doc.story_mut(story)?;
+        let mut last_mark = None;
+        let mut flags = matches.into_iter();
+        blocks.retain(|b| {
+            let gone = flags.next().unwrap_or(false);
+            if gone && let Block::Para(para) = &**b {
+                last_mark = Some(para.mark.clone());
+            }
+            !gone
+        });
+        if blocks.is_empty() {
+            let mut para = Paragraph::new().styled(style);
+            if let Some(mark) = last_mark {
+                para.mark = mark;
+            }
+            blocks.push(para_block(para));
+        }
+    }
+    Ok(json!({"removed": removed}))
+}
+
 pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
     let position = p::str(v, "position").unwrap_or("bottom");
     let align = match p::str(v, "align").unwrap_or("center") {
@@ -120,20 +198,7 @@ pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
         let generated = s.doc.story(story).and_then(|blocks| {
             blocks.iter().enumerate().find_map(|(i, block)| {
                 let Block::Para(existing) = &**block else { return None };
-                let Some(align @ (Align::Left | Align::Center | Align::Right)) = existing.props.align else { return None };
-                [false, true]
-                    .into_iter()
-                    .any(|x_of_y| {
-                        page_number_paragraph(style, align, x_of_y).is_ok_and(|mut p| {
-                            if p.objects.len() != existing.objects.len() {
-                                return false;
-                            }
-                            p.mark = existing.mark.clone();
-                            copy_page_number_results(&mut p, existing);
-                            *existing == p
-                        })
-                    })
-                    .then_some((i, existing))
+                is_menu_page_number(existing, style).then_some((i, existing))
             })
         });
         // More than one PAGE makes ownership ambiguous, including in tables or anchored text
@@ -595,13 +660,50 @@ pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     date.insert_text(date.len(), "\u{000C}", &CharProps::default())?;
     blocks.push(Block::Para(date));
     let frag = wordcraft_doc::edit::Fragment { blocks, ..Default::default() };
-    let start = s.doc.start_of(StoryRef::Body);
-    let at = s.doc.split_paragraph(&start)?;
-    let _ = at;
-    super::super::outline::open_for_insert(s, &start, frag.blocks.len());
+    let n = frag.blocks.len();
+    // Another cover page replaces the one there, in its place, as in Word.
+    let mut first = 0;
+    if let Some(old) = crate::cmd::controls::gallery_block(s, COVER_PAGES) {
+        first = crate::cmd::controls::delete_block_control(s, &old)?;
+    }
+    // The fragment goes into an empty paragraph there (before a table, a new one).
+    let blocks = s.doc.story_mut(StoryRef::Body)?;
+    let first = first.min(blocks.len());
+    let at_para = blocks.get(first).is_some_and(|b| matches!(**b, Block::Para(_)));
+    if !at_para {
+        blocks.insert(first, std::sync::Arc::new(Block::Para(Paragraph::new())));
+    }
+    let start = Pos::new(StoryRef::Body, Path::top(first), 0);
+    if at_para {
+        s.doc.split_paragraph(&start)?;
+    }
+    super::super::outline::open_for_insert(s, &start, n);
     s.doc.insert_fragment(&start, &frag)?;
+    // The cover page is one Cover Pages content control, from its first paragraph through the
+    // one ending in the page break.
+    let last = Pos::new(StoryRef::Body, start.path.with_last(start.path.last() + n - 1), 0);
+    crate::cmd::controls::wrap_blocks(s, cover_kind(), &start, &last)?;
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
     sel_result(s)
+}
+
+/// The building block gallery Word's cover pages come from (`w:docPartGallery`).
+const COVER_PAGES: &str = "Cover Pages";
+
+fn cover_kind() -> ControlKind {
+    ControlKind::Gallery { list: false, gallery: COVER_PAGES.into(), category: String::new(), unique: true }
+}
+
+/// Insert › Cover Page › Remove Current Cover Page: the first Cover Pages control in the body goes
+/// with everything in it; the text after it becomes the start of the document.
+pub(super) fn remove_cover_page(s: &mut Session, _v: &Value) -> CmdResult {
+    let Some(cover) = crate::cmd::controls::gallery_block(s, COVER_PAGES) else {
+        return Ok(json!({"removed": false}));
+    };
+    crate::cmd::controls::delete_block_control(s, &cover)?;
+    s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
+    s.goal_x = None;
+    Ok(json!({"removed": true}))
 }
 
 /// Why Insert › Drop Cap is off at the caret, as in Word: in a table cell, in an empty paragraph

@@ -1707,3 +1707,34 @@ fn above_or_below_a_caption_in_a_text_box_goes_by_its_anchor() {
     s.run("insert.crossReference", &above_below).unwrap();
     assert!(s.doc.plain_text(StoryRef::Body).starts_with("belowIntro"), "{}", s.doc.plain_text(StoryRef::Body));
 }
+
+/// A table of authorities lists the citations of a document an RD field names, with the page
+/// they have in that document, among the document's own.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn table_of_authorities_lists_an_rd_documents_citations_with_its_pages() {
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    let dir = std::env::temp_dir().join(format!("wordcraft-rd-toa-{}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut b = Session::new(Document::from_text("Intro"));
+    b.run("caret.docEnd", &json!({})).unwrap();
+    b.run("insert.pageBreak", &json!({})).unwrap();
+    b.run("text.insert", &json!({"text": "Able v. Baker, 1 So. 1 (Ala. 2000)"})).unwrap();
+    b.run("select.text", &json!({"text": "Able v. Baker, 1 So. 1 (Ala. 2000)"})).unwrap();
+    b.run("references.markCitation", &json!({"category": 1})).unwrap();
+    b.run("file.save", &json!({"path": dir.join("b.docx").to_string_lossy()})).unwrap();
+    let mut s = Session::new(Document::from_text("Zed v. Young, 2 So. 2 (Ala. 2001) holds.\nBody"));
+    s.run("select.text", &json!({"text": "Zed v. Young, 2 So. 2 (Ala. 2001)"})).unwrap();
+    s.run("references.markCitation", &json!({"category": 1})).unwrap();
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("insert.field", &json!({"instr": r#"RD "b.docx" \f"#})).unwrap();
+    s.run("file.save", &json!({"path": dir.join("main.docx").to_string_lossy()})).unwrap();
+    s.run("caret.docStart", &json!({})).unwrap();
+    s.run("references.tableOfAuthorities", &json!({})).unwrap();
+    let t = s.doc.plain_text(StoryRef::Body);
+    let able = t.find("Able v. Baker, 1 So. 1 (Ala. 2000)\t").unwrap_or_else(|| panic!("no entry from b.docx: {t}"));
+    let zed = t.find("Zed v. Young, 2 So. 2 (Ala. 2001)\t").unwrap_or_else(|| panic!("no own entry: {t}"));
+    assert!(able < zed, "sorted together: {t}");
+    assert!(t[able..].lines().next().unwrap_or_default().ends_with('2'), "page 2 of b.docx: {t}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

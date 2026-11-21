@@ -407,6 +407,37 @@ fn keytip_state_machine() {
     assert_eq!(a.ui.tab, "Review");
 }
 
+/// Alt, S, O opens Next Footnote's menu, as in Word; N, P, X and V pick its items.
+#[test]
+fn alt_s_o_opens_the_next_footnote_menu() {
+    let mut a = app();
+    a.canvas.focused = false;
+    // Footnote 1 then endnote 2 in the main text; the caret at the end.
+    a.session.run("references.footnote", &serde_json::json!({"text": "f"})).unwrap();
+    a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+    a.session.run("references.endnote", &serde_json::json!({"text": "e"})).unwrap();
+    let mut landed = Vec::new();
+    for (key, cmd) in [(egui::Key::P, "Previous Footnote"), (egui::Key::V, "Previous Endnote")] {
+        a.session.sel = wordcraft_engine::Selection::caret(a.session.doc.end_of(wordcraft_doc::StoryRef::Body));
+        activate(&mut a);
+        assert!(handle_key(&mut a, egui::Key::S));
+        assert!(handle_key(&mut a, egui::Key::O));
+        assert_eq!(a.ui.keytips, Phase::Menu("references.nextFootnote"), "O opens the menu, it doesn't go to a footnote");
+        assert_eq!(a.session.sel.focus.story, wordcraft_doc::StoryRef::Body);
+        let before = a.session.sel.clone();
+        assert!(handle_key(&mut a, egui::Key::Q), "a letter no item has");
+        assert_eq!(a.ui.keytips, Phase::Menu("references.nextFootnote"), "is ignored");
+        assert!(handle_key(&mut a, key));
+        assert_eq!(a.ui.keytips, Phase::Off);
+        assert_ne!(a.session.sel, before, "{cmd} moves the caret");
+        landed.push(a.session.sel.clone());
+    }
+    assert_ne!(landed[0], landed[1], "the footnote's mark and the endnote's are different places");
+    // The menu's letters, in Word's order.
+    let letters: Vec<&str> = menu_items("references.nextFootnote").iter().map(|(l, ..)| *l).collect();
+    assert_eq!(letters, ["N", "P", "X", "V"]);
+}
+
 /// Word's contextual table tabs take two letters (#1183): Alt, J, T is Table Design and
 /// Alt, J, L is Table Layout. J alone waits for the second letter.
 #[test]
