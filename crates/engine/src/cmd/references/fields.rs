@@ -1462,22 +1462,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         if core != s.doc.core {
             s.doc.core.clone_from(&core);
         }
-        if updates.is_empty() {
-            continue;
-        }
-        let before = if story == StoryRef::Body { s.doc.para(story, &path).map(|p| counts.paragraph(p)) } else { None };
-        let para = s.doc.para_mut(story, &path)?;
-        for (k, r) in updates {
-            if let Some(InlineObject::Field { result, dirty, .. }) = para.objects.get_mut(k) {
-                // A computed result is no longer stale: Word's F9 clears `w:dirty` too.
-                *result = r;
-                *dirty = false;
-            }
-        }
-        para.touch();
-        if let Some(before) = before {
-            counts.replace_paragraph(before, para);
-        }
+        write_results(s, (story, &path), updates, &mut counts)?;
     }
     update_button_ranges(s, &range_stories)?;
     super::link::update_link_ranges(s, &mut sources, &range_stories)?;
@@ -1486,6 +1471,28 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     }
     crate::cmd::citations::update_citations(s)?;
     update_body_toc(s, toc_pages_only)
+}
+
+/// Write one paragraph's field results, keeping the body's counts current: a body paragraph's
+/// share is replaced by its share after the results, so a later paragraph's fields see them.
+fn write_results(s: &mut Session, (story, path): (StoryRef, &Path), updates: Vec<(usize, String)>, counts: &mut BodyCounts) -> Result<(), CmdError> {
+    if updates.is_empty() {
+        return Ok(());
+    }
+    let before = if story == StoryRef::Body { s.doc.para(story, path).map(|p| counts.paragraph(p)) } else { None };
+    let para = s.doc.para_mut(story, path)?;
+    for (k, r) in updates {
+        if let Some(InlineObject::Field { result, dirty, .. }) = para.objects.get_mut(k) {
+            // A computed result is no longer stale: Word's F9 clears `w:dirty` too.
+            *result = r;
+            *dirty = false;
+        }
+    }
+    para.touch();
+    if let Some(before) = before {
+        counts.replace_paragraph(before, para);
+    }
+    Ok(())
 }
 
 /// The table of contents at the end of a body update: its page numbers only, or rebuilt.
