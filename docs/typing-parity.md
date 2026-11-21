@@ -767,6 +767,7 @@ the existing word-at-caret/pending-typing targets retain their behavior. Each
 command is one Undo step and still obeys editing protection and the 1–1638 pt
 limits. Original-fixture engine and Linux CLI/headless UI save/reopen checks cover
 this correction; native Windows interaction and Microsoft Word remain untested.
+
 ## Formatting at the caret
 
 Tests are in `crates/engine/src/tests.rs`.
