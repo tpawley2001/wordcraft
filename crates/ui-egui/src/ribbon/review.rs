@@ -3,6 +3,12 @@ use super::language::language_menu;
 use super::{Ui, WordApp, big, big_toggle, group, json, menu_button, small};
 
 pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
+    // The ribbon row is already horizontal; anywhere else (a test drawing the tab on its own)
+    // the groups still sit side by side, as on the ribbon.
+    if ui.layout().is_horizontal() { review_groups(app, ui) } else { crate::rtl::horizontal_top(ui, |ui| review_groups(app, ui)).inner }
+}
+
+fn review_groups(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Proofing", None, app, |ui, app| {
         big(ui, app, "spelling", "Spelling &\nGrammar", "review.spelling", json!({}), false);
         stack(ui, |ui| {
@@ -30,13 +36,20 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Comments", None, app, |ui, app| {
         big(ui, app, "newComment", "New\nComment", "review.newComment", json!({}), false);
         stack(ui, |ui| {
-            small(
+            // A split button, as in Word: the icon deletes the comment at the caret, the arrow
+            // offers the whole-document deletes.
+            crate::widgets::split_labeled_tip(
                 ui,
                 app,
                 "deleteComment",
-                Some("Delete"),
+                "Delete",
                 "Delete Comment",
                 crate::widgets::ButtonAction::new("review.deleteComment", json!({}), false),
+                |ui, app| {
+                    mi(ui, app, "Delete", "review.deleteComment", json!({}));
+                    mi(ui, app, "Delete All Comments Shown", "review.deleteComment", json!({"all": true, "shown": true}));
+                    mi(ui, app, "Delete All Comments in Document", "review.deleteComment", json!({"all": true}));
+                },
             );
             small(
                 ui,
@@ -72,14 +85,15 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
                 app,
                 crate::widgets::MenuButtonOptions::new(
                     "markup",
-                    Some(if app.session.view.show_markup { "All Markup" } else { "No Markup" }),
+                    Some(app.session.view.markup_mode().label()),
                     "Display for Review",
                     false,
                     "review.markup",
                 ),
                 |ui, app| {
-                    mi(ui, app, "All Markup", "review.markup", json!({"value": "all"}));
-                    mi(ui, app, "No Markup", "review.markup", json!({"value": "noMarkup"}));
+                    for m in wordcraft_engine::Markup::ALL {
+                        mi(ui, app, m.label(), "review.markup", json!({"value": m.id()}));
+                    }
                 },
             );
             small(
@@ -95,15 +109,20 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Changes", None, app, |ui, app| {
         // Split buttons, as in Word (#4205): the icon accepts (rejects) and moves to the next change.
         let next = |id, tip, menu| crate::widgets::SplitAction { id, params: json!({"next": true}), tip, menu };
+        // All Changes Shown acts on the kinds Show Markup shows; greyed while it shows them all.
+        let m = &app.session.prefs.markup;
+        let some_hidden = !(m.insertions_deletions && m.formatting);
         crate::widgets::big_split(ui, app, "accept", "Accept", next("review.accept", "Accept and Move to Next", "Accept"), |ui, app| {
             mi(ui, app, "Accept and Move to Next", "review.accept", json!({"next": true}));
             mi(ui, app, "Accept This Change", "review.accept", json!({}));
+            ui.add_enabled_ui(some_hidden, |ui| mi(ui, app, "Accept All Changes Shown", "review.acceptAll", json!({"shown": true})));
             mi(ui, app, "Accept All Changes", "review.acceptAll", json!({}));
             mi(ui, app, "Accept All Changes and Stop Tracking", "review.acceptAll", json!({"stopTracking": true}));
         });
         crate::widgets::big_split(ui, app, "reject", "Reject", next("review.reject", "Reject and Move to Next", "Reject"), |ui, app| {
             mi(ui, app, "Reject and Move to Next", "review.reject", json!({"next": true}));
             mi(ui, app, "Reject Change", "review.reject", json!({}));
+            ui.add_enabled_ui(some_hidden, |ui| mi(ui, app, "Reject All Changes Shown", "review.rejectAll", json!({"shown": true})));
             mi(ui, app, "Reject All Changes", "review.rejectAll", json!({}));
             mi(ui, app, "Reject All Changes and Stop Tracking", "review.rejectAll", json!({"stopTracking": true}));
         });
@@ -120,7 +139,11 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
         });
     });
     group(ui, "Compare", None, app, |ui, app| {
-        big(ui, app, "compare", "Compare", "review.compare", json!({}), false);
+        // A menu, as in Word: Compare… and Combine… open their dialogs.
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("compare", Some("Compare"), "Compare", true, "review.compare"), |ui, app| {
+            mi(ui, app, "Compare…", "ui.dialog", json!({"name": "compare"}));
+            mi(ui, app, "Combine…", "ui.dialog", json!({"name": "combine"}));
+        });
     });
     group(ui, "Protect", None, app, |ui, app| {
         big(ui, app, "blockAuthors", "Block\nAuthors", "review.blockAuthors", json!({}), false);

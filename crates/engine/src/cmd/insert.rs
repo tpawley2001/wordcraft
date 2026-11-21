@@ -15,13 +15,13 @@ mod items;
 mod links;
 mod objects;
 
-pub(crate) use header_footer::saved_copy;
 use header_footer::{alignment_tab, create_hf, edit_hf, header_footer, new_empty_headers, strip_headers};
+pub(crate) use header_footer::{entry_into_hf, saved_copy};
 pub use items::{
     DropCapState, default_date_picture, drop_cap_state, format_date, format_date_at, format_date_field_in, format_date_in, format_date_parts,
     format_date_parts_in,
 };
-use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
+use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, remove_cover_page, remove_page_numbers, symbol};
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
@@ -77,6 +77,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // text isn't shown, so a heading can lead into body text on one line.
         CommandSpec::new("insert.styleSeparator", "Style Separator", "Home › Styles", style_separator).key("Mod+Alt+Enter"),
         CommandSpec::new("insert.coverPage", "Cover Page", "Insert › Pages", cover_page).params(r#"{"title"?: string, "subtitle"?: string, "author"?: string}"#),
+        CommandSpec::new("insert.removeCoverPage", "Remove Current Cover Page", "Insert › Pages", remove_cover_page).params("{}"),
         CommandSpec::new("insert.table", "Table", "Insert › Tables", table)
             .params(r#"{"rows": n, "cols": n, "style"?: string, "autofit"?: "fixed"|"contents"|"window" (as table.autofit; omit for equal columns across the text width), "colWidth"?: pt (with "fixed"; 0 = Auto), "remember"?: bool (true: the Insert Table dialog opens with these next time; false forgets them)}"#),
         CommandSpec::new("insert.picture", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
@@ -101,9 +102,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("insert.removeLink", "Remove Hyperlink", "Insert › Links", remove_link),
         CommandSpec::new("insert.bookmark", "Bookmark", "Insert › Links", bookmark).params(r#"{"name": string}"#).key("Mod+Shift+F5"),
         CommandSpec::new("insert.deleteBookmark", "Delete Bookmark", "Insert › Links", delete_bookmark).params(r#"{"name": string}"#),
-        CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title"}"#),
-        CommandSpec::new("insert.footer", "Footer", "Insert › Header & Footer", |s, v| header_footer(s, v, false)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|pageNumber"}"#),
-        CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
+        CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title", "entry"?: "name of a Headers gallery building block"}"#),
+        CommandSpec::new("insert.footer", "Footer", "Insert › Header & Footer", |s, v| header_footer(s, v, false)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|pageNumber", "entry"?: "name of a Footers gallery building block"}"#),
+        CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|margins|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
+        CommandSpec::new("insert.removePageNumbers", "Remove Page Numbers", "Insert › Header & Footer", remove_page_numbers).params("{}"),
         // Pure: going into an existing header/footer changes nothing; one the page doesn't have yet
         // is made by the mutating `insert.createHeader`/`insert.createFooter` (undoable, refused in
         // a protected document).
@@ -206,3 +208,11 @@ pub fn specs() -> Vec<CommandSpec> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cover_page;
+#[cfg(test)]
+mod tests_page_margins;
+#[cfg(test)]
+mod tests_page_margins_layout;
+#[cfg(test)]
+mod tests_remove_page_numbers;

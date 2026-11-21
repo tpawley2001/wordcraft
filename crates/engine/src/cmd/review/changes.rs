@@ -332,9 +332,86 @@ fn resolve_all(s: &mut Session, accept: bool) -> CmdResult {
     sel_result(s)
 }
 
-/// Accept or Reject All; with `stopTracking`, Track Changes is turned off as well.
+/// Accept or Reject All Changes Shown: only the kinds Show Markup shows (Insertions and
+/// Deletions: inserted, deleted and moved text and paragraph marks; Formatting: run, paragraph,
+/// paragraph mark, section and style formatting changes). With both shown it is Accept or
+/// Reject All. Table, row and cell changes are resolved only by Accept or Reject All.
+fn resolve_shown(s: &mut Session, accept: bool) -> CmdResult {
+    let (text, fmt) = (s.prefs.markup.insertions_deletions, s.prefs.markup.formatting);
+    if text && fmt {
+        return resolve_all(s, accept);
+    }
+    if !text && !fmt {
+        return sel_result(s);
+    }
+    let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect();
+    for st in stories {
+        for path in s.doc.para_paths(st).into_iter().rev() {
+            let para = s.doc.para_mut(st, &path)?;
+            if fmt {
+                if para.props.fmt_change.is_some() || para.props.num_change.is_some() {
+                    fmt_revisions::resolve_para(&mut para.props, accept);
+                    para.touch();
+                }
+                if para.mark.fmt_change.is_some() {
+                    fmt_revisions::resolve_char(&mut para.mark, accept);
+                    para.touch();
+                }
+                if let Some(sec) = para.section.as_deref_mut().filter(|x| x.fmt_change.is_some()) {
+                    fmt_revisions::resolve_section(sec, accept);
+                    para.touch();
+                }
+                let ranges: Vec<_> = para.run_ranges().filter(|(_, c)| c.fmt_change.is_some()).map(|(r, _)| r).collect();
+                for r in ranges.into_iter().rev() {
+                    para.format(r.start, r.end, &|c| fmt_revisions::resolve_char(c, accept))?;
+                }
+                continue;
+            }
+            // Text changes only: a run's formatting change stays with the run.
+            let ranges: Vec<_> =
+                para.run_ranges().filter(|(_, c)| c.ins.is_some() || c.del.is_some()).map(|(r, c)| (r, c.ins.is_some(), c.del.is_some())).collect();
+            for (r, ins, del) in ranges.into_iter().rev() {
+                if (del && accept) || (ins && !accept) {
+                    para.delete(r.start, r.end)?;
+                } else {
+                    para.format(r.start, r.end, &|c| {
+                        c.ins = None;
+                        c.del = None;
+                    })?;
+                }
+            }
+            if para.mark.ins.is_some() || para.mark.del.is_some() {
+                // The mark's own formatting change is kept unless the mark goes.
+                let kept = para.mark.fmt_change.take();
+                let len = para.len();
+                resolve_para(s, st, &path, (len, len), (true, false, false), accept)?;
+                if let Some(ch) = kept
+                    && let Ok(p) = s.doc.para_mut(st, &path)
+                    && p.mark.ins.is_none()
+                    && p.mark.del.is_none()
+                    && p.len() == len
+                {
+                    p.mark.fmt_change = Some(ch);
+                }
+            }
+        }
+    }
+    if fmt {
+        fmt_revisions::resolve_section(&mut s.doc.last_section, accept);
+        if s.doc.styles.styles.iter().any(|st| st.para_change.is_some() || st.chr_change.is_some()) {
+            for st in &mut std::sync::Arc::make_mut(&mut s.doc.styles).styles {
+                fmt_revisions::resolve_style(st, accept);
+            }
+        }
+    }
+    s.clamp_selection();
+    sel_result(s)
+}
+
+/// Accept or Reject All; with `shown`, only the changes Show Markup shows; with `stopTracking`,
+/// Track Changes is turned off as well.
 pub(super) fn resolve_all_then(s: &mut Session, v: &Value, accept: bool) -> CmdResult {
-    let out = resolve_all(s, accept)?;
+    let out = if p::bool(v, "shown") == Some(true) { resolve_shown(s, accept)? } else { resolve_all(s, accept)? };
     if p::bool(v, "stopTracking") == Some(true) {
         s.doc.settings.track_changes = false;
     }

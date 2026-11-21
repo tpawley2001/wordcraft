@@ -764,3 +764,64 @@ fn the_placeholder_dialog_adds_a_source_only_for_a_new_tag() {
     assert_eq!(a.session.doc.sources.len(), 1, "the existing source is cited");
     assert_eq!(instrs(&a).iter().filter(|i| i.contains("Placeholder1")).count(), 2);
 }
+
+fn engine_category(a: &mut WordApp, n: u64) -> String {
+    let v = a.run("references.categories", json!({})).unwrap();
+    let list = v["categories"].as_array().unwrap();
+    let row = list.iter().find(|c| c["category"] == n).unwrap();
+    row["name"].as_str().unwrap().to_string()
+}
+
+/// Category… opens Edit Category on Mark Citation's category, with its name in Replace with.
+#[test]
+fn edit_category_opens_on_the_mark_citation_category() {
+    let mut a = app("Doe v. Roe.");
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(f) = form(&a) else { panic!() };
+    let e = EditCategoryForm::read(&a, &f);
+    assert_eq!((e.picked, e.replace_with.as_str(), e.names.len()), (1, "Cases", 16));
+    assert_eq!((e.names[6].as_str(), e.names[7].as_str(), e.names[15].as_str()), ("Constitutional Provisions", "8", "16"));
+}
+
+/// Replace then OK renames the category for the engine and for Mark Citation's list.
+#[test]
+fn edit_category_replace_and_ok_renames() {
+    let mut a = app("Doe v. Roe.");
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(f) = form(&a) else { panic!() };
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(8);
+    assert_eq!(e.replace_with, "8");
+    e.replace_with = "Ordinances".into();
+    e.replace();
+    assert_eq!(e.names[7], "Ordinances");
+    assert_eq!(engine_category(&mut a, 8), "8", "not saved before OK");
+    e.apply(&mut a);
+    assert_eq!(engine_category(&mut a, 8), "Ordinances");
+    assert_eq!(category_names(&a)[7], "Ordinances");
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(1);
+    e.replace_with = "Case Law".into();
+    e.replace();
+    e.apply(&mut a);
+    assert_eq!(category_names(&a)[0], "Case Law", "the Insert Table of Authorities list uses the same names");
+}
+
+/// Cancel (dropping the form) keeps the names; a blank Replace with changes nothing.
+#[test]
+fn edit_category_cancel_and_blank_replace_keep_names() {
+    let mut a = app("Doe v. Roe.");
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(f) = form(&a) else { panic!() };
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(2);
+    e.replace_with = "Laws".into();
+    e.replace();
+    drop(e);
+    assert_eq!(engine_category(&mut a, 2), "Statutes");
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(3);
+    e.replace_with = "   ".into();
+    e.replace();
+    assert_eq!(e.names[2], "Other Authorities");
+}

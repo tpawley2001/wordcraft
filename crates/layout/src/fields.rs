@@ -108,6 +108,59 @@ pub fn field_name(instr: &str) -> String {
     instr.split_whitespace().next().unwrap_or("").trim_start_matches('=').to_ascii_uppercase()
 }
 
+/// One move of an ADVANCE field (ECMA-376 Part 1 §17.16.5.3), points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AdvanceMove {
+    /// `\r` (and `\l`, negated): along the line, right positive.
+    Right(f32),
+    /// `\d` (and `\u`, negated): down, positive down.
+    Down(f32),
+    /// `\x`: to this distance from the column's left edge.
+    X(f32),
+    /// `\y`: the line to this distance from the page's top edge.
+    Y(f32),
+}
+
+/// The largest distance an ADVANCE moves by or to, points (22 in, Word's largest page).
+const ADVANCE_LIMIT: f32 = 1584.0;
+
+/// The moves of an ADVANCE field, in the order its switches give them; `None` for other fields.
+/// A switch's value may follow it with or without a space (`\r 72`, `\r72`); a switch without a
+/// number is left out.
+pub fn advance_moves(instr: &str) -> Option<Vec<AdvanceMove>> {
+    if field_name(instr) != "ADVANCE" {
+        return None;
+    }
+    let mut words = instr.split_whitespace().skip(1).peekable();
+    let mut moves = Vec::new();
+    while let Some(w) = words.next() {
+        let Some(sw) = w.strip_prefix('\\') else { continue };
+        let mut chars = sw.chars();
+        let Some(kind) = chars.next().map(|c| c.to_ascii_lowercase()) else { continue };
+        let rest = chars.as_str();
+        let value = if rest.is_empty() {
+            match words.peek() {
+                Some(v) if !v.starts_with('\\') => words.next().unwrap_or_default(),
+                _ => continue,
+            }
+        } else {
+            rest
+        };
+        let Ok(n) = value.trim_matches('"').parse::<f32>() else { continue };
+        let n = if n.is_finite() { n.clamp(-ADVANCE_LIMIT, ADVANCE_LIMIT) } else { continue };
+        moves.push(match kind {
+            'r' => AdvanceMove::Right(n),
+            'l' => AdvanceMove::Right(-n),
+            'd' => AdvanceMove::Down(n),
+            'u' => AdvanceMove::Down(-n),
+            'x' => AdvanceMove::X(n),
+            'y' => AdvanceMove::Y(n),
+            _ => continue,
+        });
+    }
+    Some(moves)
+}
+
 /// REF's hyperlink switch links its cached result without updating that result.
 pub(crate) fn reference_link(instr: &str) -> Option<String> {
     let (name, args) = instr.trim_start().split_once(char::is_whitespace)?;
@@ -703,6 +756,60 @@ fn has_switch(instr: &str, sw: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ADVANCE values are read in order, with or without a space, and clamped to Word's 1584 pt
+    /// page limit; a switch without a number is left out.
+    #[test]
+    fn advance_moves_read_and_clamp() {
+        assert_eq!(advance_moves(r"ADVANCE \r 1e9 \u7.5 \x"), Some(vec![AdvanceMove::Right(1584.0), AdvanceMove::Down(-7.5)]));
+        assert_eq!(advance_moves(r"advance \l 20 \y NaN \d -3"), Some(vec![AdvanceMove::Right(-20.0), AdvanceMove::Down(-3.0)]));
+        assert_eq!(advance_moves("PAGE"), None);
+    }
+
+    /// Huge ADVANCE moves lay out: a `\y` past the page bottom lets its line go on to the next
+    /// page and no further, and nothing loops or makes a giant page.
+    #[test]
+    fn hostile_advance_values_lay_out() {
+        use wordcraft_doc::{Document, InlineObject, Paragraph, para_block};
+        crate::test_fonts();
+        for instr in [r"\y 1e30", r"\d 1e30", r"\u 1e30 \r -1e30", r"\x NaN \y inf", r"\r", r"\y 700 \y 700"] {
+            let mut d = Document::new();
+            d.body = ["Top", "Alpha Bravo Charlie", "Next"]
+                .iter()
+                .enumerate()
+                .map(|(i, t)| {
+                    let mut p = Paragraph::new();
+                    p.text.push_str(t);
+                    p.runs.push(wordcraft_doc::Run { len: t.len(), props: Default::default() });
+                    if i == 1 {
+                        for at in [12, 6] {
+                            let f = InlineObject::Field {
+                                instr: format!("ADVANCE {instr}"),
+                                result: String::new(),
+                                locked: false,
+                                dirty: false,
+                                code: false,
+                                form: String::new(),
+                                code_paras: None,
+                            };
+                            p.insert_object(at, f, &Default::default()).expect("insert");
+                        }
+                    }
+                    para_block(p)
+                })
+                .collect();
+            let l = crate::layout(&d, &mut crate::LayoutCache::new(), &crate::LayoutOptions::default());
+            assert!((1..=3).contains(&l.pages.len()), "{instr}: {} pages", l.pages.len());
+            for page in &l.pages {
+                for g in crate::display::page_display(&d, page, &Default::default()).iter().filter_map(|d| match d {
+                    crate::display::Draw::Glyphs { glyphs, .. } => Some(glyphs),
+                    _ => None,
+                }) {
+                    assert!(g.iter().all(|g| g.1.is_finite() && g.2.abs() < 4000.0), "{instr}: glyphs {g:?}");
+                }
+            }
+        }
+    }
 
     #[test]
     fn ref_link_switches() {

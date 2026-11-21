@@ -2,6 +2,7 @@
 // craft-libs, which a dependency's tests can't share); its install helper resolves this parent import.
 use wordcraft_proof::cs::install_dictionary;
 mod czech_test_dict;
+mod display_for_review;
 
 use serde_json::json;
 use std::sync::Arc;
@@ -14,6 +15,7 @@ use crate::{Session, cmd};
 mod page_break_caret;
 mod replace_all_stories;
 mod autonum_fields;
+mod document_property_controls;
 mod copy_html_list;
 mod copy_picture_across;
 mod autonum_heading_rule;
@@ -49,6 +51,7 @@ mod bidi;
 mod browse_object;
 mod table_keys;
 mod building_blocks;
+mod gallery_entries;
 mod clipboard_options;
 mod custom_prop_types;
 mod char_toggles_word;
@@ -15785,6 +15788,7 @@ fn ctrl_y_custom_keymap_and_conflict_kept() {
 mod draft_wrap;
 mod chart_axis_titles;
 mod normal_style_lists;
+mod rd_field;
 /// #5616: Copy Formatting's formatting stays for every Paste Formatting, as in Word; it doesn't
 /// arm the one-shot Format Painter brush.
 #[test]

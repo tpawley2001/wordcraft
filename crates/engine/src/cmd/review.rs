@@ -37,7 +37,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("review.editComment", "Edit Comment", "Review › Comments", edit_comment)
             .params(r#"{"id": non-negative 32-bit JSON integer, "text": string}"#)
             .when(comments_change),
-        CommandSpec::new("review.deleteComment", "Delete", "Review › Comments", delete_comment).params(r#"{"id"?: non-negative 32-bit JSON integer (omit to use the caret), "all"?: bool}"#),
+        CommandSpec::new("review.deleteComment", "Delete", "Review › Comments", delete_comment).params(r#"{"id"?: non-negative 32-bit JSON integer (omit to use the caret), "all"?: bool, "shown"?: bool (with all: only the comments the view shows; none under No Markup)}"#),
         CommandSpec::new("review.resolveComment", "Resolve", "Review › Comments", |s, v| {
             validate_comment_id(v)?;
             let id = p::u64(v, "id").map(|x| x as u32).or_else(|| comment_at_caret(s)).ok_or_else(|| CmdError::Params("`id` required".into()))?;
@@ -60,9 +60,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("review.lockTracking", "Lock Tracking", "Review › Tracking", lock_tracking)
             .params(r#"{"password"?: string (may be empty), "unlock"?: bool (stop it; the password is required when one was set)} → {"locked": bool}"#),
         CommandSpec::new("review.acceptAll", "Accept All Changes", "Review › Changes", |s, v| resolve_all_then(s, v, true))
-            .params(r#"{"stopTracking"?: bool (also turn Track Changes off)}"#),
+            .params(r#"{"shown"?: bool (only the kinds Show Markup shows: Accept/Reject All Changes Shown), "stopTracking"?: bool (also turn Track Changes off)}"#),
         CommandSpec::new("review.rejectAll", "Reject All Changes", "Review › Changes", |s, v| resolve_all_then(s, v, false))
-            .params(r#"{"stopTracking"?: bool (also turn Track Changes off)}"#),
+            .params(r#"{"shown"?: bool (only the kinds Show Markup shows: Accept/Reject All Changes Shown), "stopTracking"?: bool (also turn Track Changes off)}"#),
         CommandSpec::new("review.accept", "Accept", "Review › Changes", |s, v| resolve_sel_then(s, v, true))
             .params(r#"{"next"?: bool (then select the next change)}"#),
         CommandSpec::new("review.reject", "Reject", "Review › Changes", |s, v| resolve_sel_then(s, v, false))
@@ -70,11 +70,19 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("review.nextChange", "Next Change", "Review › Changes", |s, _| nav_change(s, 1)).pure(),
         CommandSpec::new("review.previousChange", "Previous Change", "Review › Changes", |s, _| nav_change(s, -1)).pure(),
         CommandSpec::new("review.markup", "Display for Review", "Review › Tracking", |s, v| {
-            s.view.show_markup = p::str(v, "value").map(|m| m != "noMarkup" && m != "original").unwrap_or(!s.view.show_markup);
-            // Without markup, deletions leave the layout.
+            use crate::view::Markup;
+            let m = match p::str(v, "value") {
+                Some(id) => Markup::from_id(id).ok_or_else(|| CmdError::Params(format!("unknown markup {id:?}: simple, all, noMarkup or original")))?,
+                // Toggle: any markup shown -> No Markup, else All Markup.
+                None if s.view.show_markup => Markup::NoMarkup,
+                None => Markup::All,
+            };
+            s.view.set_markup(m);
+            // Simple Markup and No Markup leave deletions out of the layout; Original, insertions.
             s.relayout();
-            Ok(json!({"showMarkup": s.view.show_markup}))
+            Ok(json!({"markup": m.id(), "showMarkup": s.view.show_markup}))
         })
+        .params(r#"{"value"?: "simple|all|noMarkup|original" (omit to toggle All Markup and No Markup)} → {"markup", "showMarkup": bool (marks drawn: All or Simple Markup)}"#)
         .pure(),
         CommandSpec::new("review.trackingOptions", "Track Changes Options", "Review › Tracking", tracking_options)
             .params(

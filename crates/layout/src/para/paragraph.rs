@@ -105,6 +105,8 @@ struct Shaped<'a> {
     ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// Cluster indexes of the markers that end a field.
     field_ends: Vec<usize>,
+    /// ADVANCE fields: their marker clusters' indexes and moves, in order.
+    advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
     eq_counter: u32,
     /// The byte ranges of runs left out of the layout, in order, adjacent runs merged.
     left: Vec<std::ops::Range<usize>>,
@@ -250,6 +252,7 @@ impl<'a> Shaped<'a> {
             displays: Vec::new(),
             ptabs: Vec::new(),
             field_ends: Vec::new(),
+            advances: Vec::new(),
             eq_counter,
             left: Vec::new(),
             bare: Vec::new(),
@@ -285,7 +288,7 @@ impl<'a> Shaped<'a> {
         let g = self.b.glyphs.len() as u32;
         // Word still prints the note of a hidden reference mark (and numbers it); a deleted
         // reference is gone from the final text, note and all.
-        let keeps_notes = !self.b.env.hide_deleted.hides(cx.env.doc, rc.del);
+        let keeps_notes = !self.b.env.hide_deleted.leaves_out(cx.env.doc, rc.ins, rc.del);
         for (i, c) in text.char_indices() {
             let mut note = None;
             if c == OBJ {
@@ -511,6 +514,10 @@ impl<'a> Shaped<'a> {
             }
             self.fields.push((slot.start, grey));
             self.b.shape_atomic(&field_code_text(instr), slot.start, slot.end, &Arc::new(shaded));
+        } else if let Some(moves) = crate::fields::advance_moves(instr) {
+            // ADVANCE shows nothing: it moves the text after it, as the lines are broken.
+            self.advances.push((self.b.clusters.len(), moves));
+            self.bare_marker(slot);
         } else if *locked && crate::fields::field_name(instr) == "PAGEREF" {
             // A locked page reference keeps its result, as Word prints and exports it.
             self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
@@ -910,6 +917,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         displays,
         ptabs,
         field_ends,
+        advances,
         left,
         runs,
         ..
@@ -956,6 +964,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         displays,
         ptabs,
         field_ends,
+        advances,
         left_out: Vec::new(),
         enclosures,
         auto_space,
@@ -976,7 +985,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     // paragraph in the final text, or moved-away text marked Hidden) is gone: it takes no room.
     // So is one whose mark is hidden and whose text is empty or hidden too: Word shows nothing of
     // it, not even its list number, though the number is counted (#3982).
-    let mark_left_out = env.hide_deleted.hides(doc, mark_rc.del) || (mark_rc.hidden && !env.show_hidden);
+    let mark_left_out = env.hide_deleted.leaves_out(doc, mark_rc.ins, mark_rc.del) || (mark_rc.hidden && !env.show_hidden);
     // Zero-width markers (bookmarks, comment and permission ranges) don't count: a deleted
     // heading keeps its bookmark, and takes no room all the same.
     let gone = mark_left_out && nothing_shown(p, &left);
