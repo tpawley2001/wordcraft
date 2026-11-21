@@ -131,13 +131,15 @@ impl WordApp {
         }
         self.find_fonts_for = Some(key);
         let mut text = self.session.find.query.clone();
-        for (a, b) in self.session.find.results.iter().take(500) {
+        let results = &self.session.find.results;
+        let story = results.first().map_or(wordcraft_doc::StoryRef::Body, |(a, _)| a.story);
+        let fields = wordcraft_engine::cmd::fields::FieldShow::of(&self.session, story);
+        for (a, b) in results.iter().take(500) {
             let Some(p) = self.session.doc.para_at(a) else { continue };
             let from = p.clamp(a.off.saturating_sub(30));
             let to = p.clamp((b.off + 40).min(p.len()));
-            if let Some(s) = p.text.get(from..to) {
-                text.push_str(s);
-            }
+            // The same text the Results row draws, a field's result included.
+            text.push_str(&crate::panes::snippet_text(p, (from, to), &fields));
         }
         if text.chars().any(wordcraft_fonts::is_cjk) {
             self.want_system_cjk = true;
