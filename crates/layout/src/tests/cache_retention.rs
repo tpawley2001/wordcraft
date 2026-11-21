@@ -56,7 +56,15 @@ fn byte_pressure_preserves_page_total_reflow_and_current_geometry() {
         para.props.page_break_before = Some(i > 0);
         para.insert_object(
             para.len(),
-            InlineObject::Field { instr: "NUMPAGES".into(), result: "9".into(), locked: false, dirty: false, code: false, form: String::new() },
+            InlineObject::Field {
+                instr: "NUMPAGES".into(),
+                result: "9".into(),
+                locked: false,
+                dirty: false,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
             &Default::default(),
         )
         .unwrap();
