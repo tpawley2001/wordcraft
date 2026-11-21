@@ -92,6 +92,7 @@
 
 **Stage: alpha** · next: beta, ~15 points (60% → 75% ready for real work) and ~150–230 h away
 
+> **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (progress log: a keyboard focus ring on the drawn controls, #4495); previously trivial (progress log: a raised or lowered run moves its line's box instead of growing it, #5439; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458; earlier: progress log: Insert Picture and Change Picture refuse an image too large to draw, #5639)
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-20 · **Change:** trivial (Restrict Editing builds its style list once per document change instead of on every repaint (#4695); earlier: progress log: a raised or lowered run moves its line's box instead of growing it, #5439; earlier: progress log: a cell's empty end-of-cell paragraph below the floating table it anchors adds no line, as in Word, unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell, #5458)
 
 > **Recipient CSV update:** 2026-10-27 · Complete quoted header records choose the delimiter (#4249); detection and regressions follow the current mailings module split. Recipient limits and readiness estimates are unchanged.
@@ -234,6 +235,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: P0821: The control that Tab reaches is marked (#4495, WCAG 2.4.7): a 2-point ring, near-black in the light theme and near-white in the dark one, around ribbon buttons, tabs and galleries, the Quick Access Toolbar, the title and status bars, and File's template tiles and recent documents; white on File's side bar. The mouse never draws it, and it differs from the hover, pressed and checked looks. egui's own buttons, check boxes and text fields keep their focus look.
 - 2026-11-20: P0827: Finish & Merge keeps paragraphs and tables without merge fields shared between recipients instead of copying them per letter, and the per-letter header remap copies only paragraphs carrying section properties; merge output is unchanged (#3731, from storytold/wordcraft#4677). Readiness estimates unchanged.
 - 2026-11-20: Restrict Editing reuses its window-owned ordered paragraph and character style list across unchanged repaints. Document edits, Undo/Redo and replacement refresh the list; translated labels remain live. Checkbox and enforcement membership checks use an index while preserving the ordered selection, filtering, All/None, cancellation and protection behavior. Other panes, permissions scans, balloons, the Table Styles gallery and list virtualization remain separate (#4693, Restrict Editing portion of #3636). Readiness estimates are unchanged.
 - 2026-11-20: The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
@@ -1634,6 +1636,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-28 | trivial | Bookmark removal/replacement and Go To span scans reuse the object iterator; link-target names use first-occurrence membership lookup. Synthetic scaling and command/persistence controls; no new limits or readiness change (#3614). |
 | 2026-10-28 | trivial | Field command enumeration uses one object pass (#3614); range-field order, offsets, actions, history and persistence retained; other scans and readiness estimates unchanged |
 | 2026-11-20 | trivial | Progress log: STYLEREF index checked against a document walk; pages without body paragraphs find their place by binary search (#3730) |
+| 2026-11-20 | trivial | Progress log: a keyboard focus ring on the drawn controls (#4495) |
 | 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
 | 2026-10-22 | trivial | Progress log: one native window per open document |
 | 2026-10-22 | trivial | Progress log: every open document keeps its own recovery copy |
