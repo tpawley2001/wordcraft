@@ -357,10 +357,11 @@ pub(super) fn next_citation(s: &mut Session, _: &Value) -> CmdResult {
         for o in s.doc.para(StoryRef::Body, path).map(|p| p.objects.as_slice()).unwrap_or_default() {
             if let InlineObject::Field { instr, .. } = o {
                 let f = FieldCode::parse(instr);
-                if f.name == "TA" && f.arg('l').is_some() {
-                    if let Some(short) = f.arg('s').map(str::trim).filter(|x| !x.is_empty() && !shorts.iter().any(|y| y == x)) {
-                        shorts.push(short.to_string());
-                    }
+                if f.name == "TA"
+                    && f.arg('l').is_some()
+                    && let Some(short) = f.arg('s').map(str::trim).filter(|x| !x.is_empty() && !shorts.iter().any(|y| y == x))
+                {
+                    shorts.push(short.to_string());
                 }
             }
         }
