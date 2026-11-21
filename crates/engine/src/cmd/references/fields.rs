@@ -705,7 +705,7 @@ fn changed(doc: &wordcraft_doc::Document, mut results: Vec<FieldResult>) -> Vec<
 }
 
 /// What output needs from the session to fill session-bound fields in headers and footers
-/// (FILENAME, USERNAME, USERINITIALS); see [`output_fields_in`].
+/// (FILENAME, USERNAME, USERINITIALS, USERADDRESS); see [`output_fields_in`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputContext {
     /// The document's file name (`FILENAME`).
@@ -716,6 +716,8 @@ pub struct OutputContext {
     pub user_name: String,
     /// The user's initials (`USERINITIALS`).
     pub user_initials: String,
+    /// The user's mailing address (`USERADDRESS`), lines separated by `\n`.
+    pub user_address: String,
 }
 
 /// The document as Word prints and exports it (PDF, print jobs, page images). Laying a document
@@ -931,7 +933,7 @@ fn fresh_if_condition(
 /// NUMCHARS, REVNUM, CREATEDATE and DOCPROPERTY (but `Pages`), and INFO of one of these
 /// properties, each as Update Field in that header would store it (Word's PDF export shows them
 /// current, measured with Microsoft 365 Word). With the session's `ctx`, FILENAME, USERNAME,
-/// USERINITIALS and DOCVARIABLE too ([`session_result`]). A summary property field that gives
+/// USERINITIALS, USERADDRESS and DOCVARIABLE too ([`session_result`]). A summary property field that gives
 /// the property a new value keeps its result: output never changes a property. Every other field
 /// keeps what it shows.
 fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>) -> Vec<FieldResult> {
@@ -996,20 +998,27 @@ fn info_property(instr: &str) -> Option<(String, &str)> {
 }
 
 /// What output shows for a header or footer field that reads the session: FILENAME, USERNAME,
-/// USERINITIALS (one with a quoted text keeps its result: output changes no setting) and
+/// USERINITIALS, USERADDRESS (one with a quoted text keeps its result: output changes no setting) and
 /// DOCVARIABLE (empty, not the error text, when the variable is not defined). `None` keeps the
 /// stored result.
 fn session_result(doc: &wordcraft_doc::Document, ctx: &OutputContext, name: &str, instr: &str) -> Option<String> {
     let text = match name {
         "FILENAME" if has_switch(instr, 'p') => ctx.file_path.clone(),
         "FILENAME" => ctx.file_name.clone(),
-        "USERNAME" | "USERINITIALS" if new_property_value(instr).is_some() => return None,
+        "USERNAME" | "USERINITIALS" | "USERADDRESS" if new_property_value(instr).is_some() => return None,
         "USERNAME" => ctx.user_name.clone(),
         "USERINITIALS" => ctx.user_initials.clone(),
+        "USERADDRESS" => return Some(address_result(instr, &ctx.user_address)),
         "DOCVARIABLE" => return Some(doc.doc_var(&doc_property_arg(instr)?).map_or_else(String::new, |v| text_result(instr, v.to_string()))),
         _ => return None,
     };
     Some(text_result(instr, text))
+}
+
+/// A USERADDRESS result: the address with its `\*` formats, each line ending in a line break
+/// as ADDRESSBLOCK's lines do.
+fn address_result(instr: &str, address: &str) -> String {
+    text_result(instr, address.replace("\r\n", "\n").replace(['\r', '\n'], "\u{b}"))
 }
 
 /// A `QUOTE "text"` result: one quoted argument, optionally with a date picture.
@@ -1446,6 +1455,12 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         None => s.user_initials(),
                     };
                     updates.push((k, text_result(instr, v)));
+                }
+                // The user's mailing address (File › Options › Advanced); a quoted text after the
+                // name is shown instead, and the option is kept.
+                "USERADDRESS" => {
+                    let v = new_property_value(instr).unwrap_or_else(|| s.prefs.mailing_address.clone());
+                    updates.push((k, address_result(instr, &v)));
                 }
                 // DOCVARIABLE <name>: the document variable (names ignore case), or Word's error text.
                 "DOCVARIABLE" => updates.extend(explicit.then(|| (k, doc_variable_result(&s.doc, instr)))),

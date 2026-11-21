@@ -354,6 +354,8 @@ Restrict Editing reuses its window-owned ordered paragraph and character style l
 The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
 ## Revision history
 
+> 2026-11-21 · trivial · P0868: USERADDRESS shows File › Options › Advanced › Mailing address (`file.options` `mailingAddress`, saved with the editing preferences), and MERGESEQ numbers the records a merge kept (records SKIPIF drops don't count). Readiness estimates unchanged.
+
 > 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.

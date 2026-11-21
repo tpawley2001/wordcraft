@@ -56,6 +56,7 @@ fn ctx() -> OutputContext {
         file_path: "/home/user/docs/stale-hdr.docx".into(),
         user_name: "Ada Lovelace".into(),
         user_initials: "AL".into(),
+        user_address: "1 Main St\nSydney".into(),
     }
 }
 
@@ -83,6 +84,16 @@ fn output_header_footer_session_defined_doc_variable() {
     let story = part(&mut doc, PartKind::Header, &["DOCVARIABLE Client", "DOCVARIABLE client"], false);
     let out = output_fields_in(&doc, Some(&ctx())).expect("the variables show");
     assert_eq!(results(&out, story), ["Acme Ltd", "Acme Ltd"]);
+}
+
+/// A header's USERADDRESS shows the mailing address, its lines as line breaks, as Update Field
+/// does; a quoted text keeps its result (unverified in Word: same rule as USERNAME).
+#[test]
+fn output_header_footer_session_user_address() {
+    let mut doc = probe();
+    let story = part(&mut doc, PartKind::Header, &["USERADDRESS \\* Upper", "USERADDRESS \"PO Box 9\""], false);
+    let out = output_fields_in(&doc, Some(&ctx())).expect("the address shows");
+    assert_eq!(results(&out, story), ["1 MAIN ST\u{b}SYDNEY", "STALE"]);
 }
 
 /// Word's PDF of the body probe: the same fields in the body keep `STALE`.
