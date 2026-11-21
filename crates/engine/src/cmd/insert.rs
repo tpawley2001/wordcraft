@@ -24,7 +24,7 @@ pub use items::{
 use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
-pub use objects::{base64_decode, base64_encode};
+pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
 pub(crate) use objects::{check_picture_size, image_ext, picture};
 use objects::{icon, shape, table, text_box};
 

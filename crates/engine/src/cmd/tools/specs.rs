@@ -11,6 +11,7 @@ use super::{
     sel_result,
 };
 use std::sync::Arc;
+use wordcraft_doc::table::MAX_COLS;
 
 /// Builds the tools, review, file and insertion command table: Repeat and macros; AutoCorrect,
 /// keyboard and ribbon customization and search; Compare, accessibility, inspection, protection,
@@ -228,7 +229,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"path": string (the document whose text is inserted; the app's button asks for it with a file picker)}"#),
         CommandSpec::new("insert.spreadsheet", "Spreadsheet Table", "Insert › Tables", |s, v| {
             let rows = spreadsheet_rows(v)?;
-            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 63);
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, MAX_COLS);
             let style = p::str(v, "style").unwrap_or("GridTable1Light");
             s.run("insert.table", &json!({"rows": rows.len().max(1), "cols": cols, "style": style}))?;
             let Some((tp, _, _)) = s.sel.focus.path.cell() else { return sel_result(s) };
