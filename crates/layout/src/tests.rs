@@ -17,6 +17,7 @@ mod break_then_float;
 mod budget;
 mod button_fields;
 mod button_switches;
+mod cache_retention;
 mod caps_one_to_one;
 mod cell_floats;
 mod char_border_room;
