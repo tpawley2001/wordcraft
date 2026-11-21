@@ -77,6 +77,7 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
                 ui.separator();
             }
             mi(ui, app, "Add New Source…", "ui.dialog", json!({"name": "createSource"}));
+            mi(ui, app, "Add New Placeholder…", "ui.dialog", json!({"name": "placeholderName"}));
         });
         stack(ui, |ui| {
             small(
@@ -99,13 +100,18 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
                     }
                 },
             );
-            small(
+            // Word's built-in bibliographies: a Heading 1 title over the list, or the list alone.
+            menu_button(
                 ui,
                 app,
-                "bibliography",
-                Some("Bibliography"),
-                "Bibliography",
-                crate::widgets::ButtonAction::new("references.bibliography", json!({}), false),
+                crate::widgets::MenuButtonOptions::new("bibliography", Some("Bibliography"), "Bibliography", false, "references.bibliography"),
+                |ui, app| {
+                    for title in ["Bibliography", "References", "Works Cited"] {
+                        mi(ui, app, title, "references.bibliography", json!({"title": title}));
+                    }
+                    ui.separator();
+                    mi(ui, app, "Insert Bibliography", "references.bibliography", json!({"title": ""}));
+                },
             );
         });
     });
