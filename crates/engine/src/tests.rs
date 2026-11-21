@@ -5857,6 +5857,12 @@ fn failed_command_leaves_document_unchanged() {
     assert_eq!(text(&s), before);
 }
 
+/// Runs a command on junk; `Session::run` turns a panic into an error, which fails the test.
+fn run_junk(s: &mut Session, id: &str, params: &serde_json::Value) {
+    let r = s.run(id, params);
+    assert!(!caught_panic(&s.registry, &r), "{r:?}");
+}
+
 /// Review of #3692: the line cap on typed paragraphs is the engine's, so a control-channel or
 /// CLI `text.insert` is held to it as the MCP tool is. At the cap every line goes in as one undo
 /// step; one line more is refused before anything is typed.
@@ -11728,7 +11734,7 @@ fn outline_level_changes_are_undoable() {
     for spec in cmd::registry().all().iter().filter(|c| c.id.starts_with("outline.")) {
         for j in [json!(null), json!({"block": 99999, "level": "x", "value": 5}), json!({"block": -1, "level": 0})] {
             let mut s = outline_doc();
-            let _ = s.run(spec.id, &j);
+            run_junk(&mut s, spec.id, &j);
             let _ = s.layout();
         }
     }
