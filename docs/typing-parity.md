@@ -67,6 +67,9 @@ highlighting and hyperlinks. Ctrl+Q (`para.reset`) returns the paragraph to its 
 alignment, indents, spacing, tabs, borders and shading and removes a directly applied bullet or
 number; the paragraph style stays. Clear All Formatting (`format.clear`) also keeps highlighting.
 Regressions: `crates/engine/src/tests/reset_formatting_word.rs`.
+## Equation nesting (#3618)
+
+Equation structure insertion, typing and caret-triggered build-up share a conservative nesting budget derived from the existing math-reader limit. Empty and hidden arguments reserve room for later text. Matrices and lists of arguments use extra budget for their native-format arrays, and enclosing table cells reduce the available budget. A request that would grow beyond the limit returns an error before committing its candidate tree. Refusal preserves content, the math caret, document revision and undo/redo history, including build-up during otherwise pure navigation. Existing deeper equations may be made shallower; property-only edits remain available. Parser grammar and import limits are unchanged. These are engine safety bounds, with no new native Word comparison.
 
 ## Highlight shortcut (#4085)
 
@@ -841,6 +844,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-10-27 | trivial | Backspace after a floating shape's anchor at a paragraph start joins paragraphs and keeps the shape (#4592) |
 | 2026-10-25 | trivial | AutoFormat: a tracked heading, and a tracked border line at the top of a story, replace another author's formatting change on the paragraph instead of keeping it |
 | 2026-10-25 | trivial | Tests and notes: border lines with formatting markup off, after the author's own formatting change and in a locked content control; Reject All keeps a `+---+` table; Tab in a table cell with tab indents on; Backspace before an indented paragraph with them off; narrow no-break and figure spaces before an AutoCorrect word; a no-break space typed after a word listed as a known gap |
+| 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
 | 2026-10-25 | trivial | Highlight decisions include fully selected paragraph marks in whole cells and ordinary ranges, including empty paragraphs; partial text columns exclude unselected marks (#4085). |
 | 2026-10-25 | trivial | Highlight toggle checks the full target beyond 10,000 runs without collecting resolved formatting; mixed and inherited tails and Undo/Redo covered (#4085). |
 | 2026-10-24 | trivial | Input methods: reject queued old-composition replacements before mutation after body/equation target replacement (new regression validation pending); equation `DeleteSurrounding` is one transactional command whose checked revision proves a receipt; a caret-only step in a mixed request refuses the whole deletion, and an over-cap request clears the painted pre-edit and the previous replacement join; a refused byte-counted equation deletion drops only the immediately adjacent stale replacement, never a later direct commit; a tracked own-insertion shifts the following range; a body deletion maps signed placeholder growth/shrink, keeps control markers outside the range and scopes its replacement undo join to the matching `text.insert`; refusals clear the painted pre-edit and joins; AutoCorrect/AutoFormat classification compares the paragraph as typed; equation replacement interrupts the composition |

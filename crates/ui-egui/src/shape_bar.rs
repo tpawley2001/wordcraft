@@ -137,6 +137,7 @@ fn button(ui: &mut Ui, t: &Tokens, r: Rect, i: usize, icon: &str, label: &str, s
     if resp.hovered() || egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp)) {
         p.rect_filled(r, CornerRadius::same(4), t.hover);
     }
+    crate::widgets::focus_ring(ui, r, &resp, t);
     let icon_r = Rect::from_center_size(pos2(r.center().x, r.min.y + 15.0), vec2(22.0, 22.0));
     icons::paint(p, icon_r, icon, t.icon, t.accent);
     if let Some(c) = swatch {
@@ -175,6 +176,7 @@ fn style_menu(ui: &mut Ui, app: &mut WordApp) {
                 if resp.hovered() {
                     p.rect_filled(r, 3.0, t.hover);
                 }
+                crate::widgets::focus_ring_with(ui, r, &resp, 3, t.focus);
                 let box_r = r.shrink2(vec2(5.0, 4.0));
                 if st.shadow {
                     p.rect_filled(box_r.translate(vec2(2.0, 2.0)), 2.0, Color32::from_black_alpha(90));

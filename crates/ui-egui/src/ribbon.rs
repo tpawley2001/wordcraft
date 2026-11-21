@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use crate::colors::{Remember, Target};
 use crate::options::MeasureExt;
 use crate::theme::{Tokens, medium, regular, semibold};
-use crate::widgets::{CONTENT_H, LABEL_H, big, big_toggle, group, menu_button, small, split};
+use crate::widgets::{CONTENT_H, LABEL_H, big, big_toggle, focus_ring, focus_ring_with, group, menu_button, small, split};
 use crate::{WordApp, icons};
 
 mod arrange;
@@ -83,6 +83,22 @@ pub use tabs::{
 use underline::{UNDERLINE_STYLES, underline_menu};
 use view::{immersive_reader, outlining, view};
 
+/// The tabs the ribbon shows, in order: File, the user's visible tabs in their order (Customize
+/// Ribbon), then the contextual ones (the Outlining tab right after File). Keytips' slim-bar
+/// badges use the same list, so a tab hidden in Customize Ribbon has no badge anywhere (#1678).
+pub(crate) fn visible_tabs(user_tabs: &[wordcraft_engine::ribbon::TabEntry], session: &wordcraft_engine::Session) -> Vec<(String, bool)> {
+    let mut tabs: Vec<(String, bool)> = vec![("File".to_string(), false)];
+    tabs.extend(user_tabs.iter().filter(|e| !e.hidden).map(|e| (e.name.clone(), e.custom)));
+    for ct in contextual_tabs(session) {
+        if ct == "Outlining" || ct == "Immersive Reader" {
+            tabs.insert(1.min(tabs.len()), (ct.to_string(), false));
+        } else if !tabs.iter().any(|(n, _)| n == ct) {
+            tabs.push((ct.to_string(), false));
+        }
+    }
+    tabs
+}
+
 /// Draws the Read toolbar or the full ribbon, switching to and from the contextual Equation and
 /// Outlining tabs and showing the available tab strip.
 pub fn show(app: &mut WordApp, ui: &mut Ui) {
@@ -131,15 +147,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     // contextual ones (the Outlining tab right after File). A contextual tab (Table, Picture
     // Format) may be stored while the selection moved away, and a tab may have been hidden.
     let user_tabs = app.session.ribbon.tabs().into_owned();
-    let mut tabs: Vec<(String, bool)> = vec![("File".to_string(), false)];
-    tabs.extend(user_tabs.iter().filter(|e| !e.hidden).map(|e| (e.name.clone(), e.custom)));
-    for ct in contextual_tabs(&app.session) {
-        if ct == "Outlining" || ct == "Immersive Reader" {
-            tabs.insert(1.min(tabs.len()), (ct.to_string(), false));
-        } else if !tabs.iter().any(|(n, _)| n == ct) {
-            tabs.push((ct.to_string(), false));
-        }
-    }
+    let mut tabs = visible_tabs(&user_tabs, &app.session);
     {
         let names: Vec<&str> = tabs.iter().map(|(n, _)| n.as_str()).collect();
         let next = resolve_tab(&app.ui.tab, &names);
@@ -217,6 +225,8 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                                 if plan.buttons < 2 { (((share_w + 36.0).max(74.0), 24.0), true) } else { ((30.0, 24.0), false) };
                             let (r, resp) = ui.allocate_exact_size(vec2(share_size.0, share_size.1), Sense::click());
                             ui.painter().rect_filled(r, 4.0, if resp.hovered() { t.accent_hover } else { t.accent });
+                            // Outside the accent fill.
+                            focus_ring_with(ui, r.expand(3.0), &resp, 7, t.focus);
                             let rtl = crate::rtl::on();
                             let icon_x = if share_text { crate::rtl::lead_x(rtl, r, 14.0) } else { r.center().x };
                             icons::paint(
@@ -319,6 +329,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                                         egui::Color32::TRANSPARENT.lerp_to_gamma(t.hover, hover),
                                     );
                                 }
+                                focus_ring(ui, r.shrink2(vec2(0.0, 4.0)), &resp, &t);
                                 // Entering and departing contextual tabs move and fade without changing layout.
                                 let entry = match ghost {
                                     Some((_, _, left)) => {
@@ -384,6 +395,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                                         egui::Color32::TRANSPARENT.lerp_to_gamma(t.hover, hover),
                                     );
                                 }
+                                focus_ring(ui, r.shrink2(vec2(0.0, 4.0)), &resp, &t);
                                 // The active tab is in the menu: the button says so.
                                 let holds_active = !app.ui.ribbon_collapsed && left_out.iter().any(|(tab, _)| *tab == app.ui.tab);
                                 ui.painter().text(
@@ -414,6 +426,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
             })
         });
     crate::panes::note_f6_area(app, ui.ctx(), crate::panes::F6Stop::Ribbon, strip.response.rect);
+    // The tab strip is laid out, so keytips can hang their tab badges on it (a collapsed ribbon
+    // still shows the strip). Keytips check this to decide where their badges go.
+    app.ribbon_tabs_shown = true;
     if app.ui.ribbon_collapsed {
         return;
     }

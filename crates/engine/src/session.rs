@@ -58,6 +58,11 @@ pub struct Session {
     /// Where the last dead-key composition was typed, while typing goes on: AutoCorrect leaves
     /// the first letter of a word containing it as typed.
     pub(crate) composed_at: Option<wordcraft_doc::Pos>,
+    /// Where the caret was when Backspace carried [`Self::pending`] over from the character it
+    /// deleted (#6518), moved on as typing advances the caret. That formatting is for typing
+    /// there only: once the caret is anywhere else (a paste, Find, Go To or a click put it
+    /// there) it is dropped (see [`Self::waiting`]). `None` for formatting picked at the caret.
+    pub(crate) pending_at: Option<Pos>,
     /// Last highlighter choice for the shortcut; palette state, outside document undo.
     pub(crate) last_highlight: wordcraft_doc::props::Highlight,
     /// The visible bookmark `insert.bookmark` added last, which Insert › Bookmark offers when the

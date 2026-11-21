@@ -197,21 +197,19 @@ impl Ctx {
         // operator repeated at the start of the line it begins.
         let mut starts: std::collections::BTreeMap<usize, (Option<u8>, Option<usize>)> = std::collections::BTreeMap::new();
         for i in 1..n {
-            let op = is_op(i);
-            let at = if op && mp.brk_bin != BrkBin::Before { i + 1 } else { i };
-            if at == 0 || at >= n {
+            if let Some(alignment) = atoms.get(i).and_then(|b| b.brk) {
+                // A manual break is before its atom, even where an automatic break after the
+                // previous operator proposed repeating that operator here.
+                starts.insert(i, (Some(alignment), None));
                 continue;
             }
-            let repeat = (op && mp.brk_bin == BrkBin::Repeat).then_some(i);
-            let forced = atoms.get(i).and_then(|b| b.brk);
-            if op || forced.is_some() {
-                let e = starts.entry(at).or_insert((None, None));
-                if forced.is_some() {
-                    e.0 = forced;
-                }
-                if repeat.is_some() {
-                    e.1 = repeat;
-                }
+            if !is_op(i) {
+                continue;
+            }
+            let at = if mp.brk_bin == BrkBin::Before { i } else { i + 1 };
+            if at < n {
+                let repeat = (mp.brk_bin == BrkBin::Repeat).then_some(i);
+                starts.insert(at, (None, repeat));
             }
         }
         // Chunks: [s, e) with their width inside and the gap before them.
