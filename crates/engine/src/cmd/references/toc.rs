@@ -86,6 +86,9 @@ struct TocEntry {
     level: u8,
     text: String,
     lead: usize,
+    /// The page number of an entry from a document an RD field names (its path is in that
+    /// document); `None` for the document's own entries.
+    page: Option<String>,
 }
 
 /// The headings of the body, in document order, as (body block, level 1–9, text, leading page
@@ -161,7 +164,7 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
             let t = p.final_text().replace(['\u{000C}', '\n', '\t'], " ").trim().to_string();
             if !t.is_empty() {
                 let text = number.map_or_else(|| t.clone(), |n| format!("{n}{t}"));
-                v.push(TocEntry { path: path.clone(), level: l - 1, text, lead });
+                v.push(TocEntry { path: path.clone(), level: l - 1, text, lead, page: None });
             }
         }
         if let Some(id) = &tc {
@@ -180,7 +183,7 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
                 let l = c.arg('l').and_then(|l| l.trim().parse::<u8>().ok()).unwrap_or(1).clamp(1, 9);
                 let text = c.args.first().map(|t| t.trim().to_string()).unwrap_or_default();
                 if (id.is_empty() || *id == kind) && (tc_levels.0..=tc_levels.1).contains(&l) && !text.is_empty() {
-                    v.push(TocEntry { path: path.clone(), level: l - 1, text, lead: off });
+                    v.push(TocEntry { path: path.clone(), level: l - 1, text, lead: off, page: None });
                 }
             }
         }
@@ -791,11 +794,25 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
     let section = s.doc.section_index_of(start + usize::from(after_break));
     let column = |x: &wordcraft_doc::SectionProps| x.column_boxes().first().map_or(x.text_width(), |(_, w)| *w);
     let width = s.doc.sections().get(section).map_or_else(|| column(&crate::cmd::page::sect(s)), |(_, x)| column(x));
-    let entries = toc_entries(s, &f);
+    let mut entries = toc_entries(s, &f);
+    // The headings of the documents RD fields name follow, with their own pages.
+    crate::cmd::rd::each_referenced(s, |sub| {
+        let theirs = toc_entries(sub, &f);
+        let numbers = crate::cmd::PageNumbers::new(sub);
+        entries.extend(theirs.into_iter().map(|e| {
+            let page = numbers.text(&Pos { story: StoryRef::Body, path: e.path.clone(), off: e.lead });
+            TocEntry { page: Some(page), ..e }
+        }));
+    });
     let links: Vec<Option<String>> = if f.has('h') {
         let mut v = Vec::new();
         let mut next_toc = None;
         for e in &entries {
+            // An entry from another document gets no link (Word links to that file).
+            if e.page.is_some() {
+                v.push(None);
+                continue;
+            }
             // TC fields link to their paragraph's start.
             let lead = s.doc.para(StoryRef::Body, &e.path).map_or(0, |p| p.text.bytes().take_while(|b| *b == 0x0C).count());
             v.push(Some(format!("#{}", bookmark_heading(s, &e.path, lead, &mut next_toc)?)));
@@ -825,7 +842,7 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
             {
                 *top = top.saturating_add(u32::try_from(shift).unwrap_or(u32::MAX));
             }
-            let page = numbers.text(&Pos { story: StoryRef::Body, path: target, off: e.lead });
+            let page = e.page.clone().unwrap_or_else(|| numbers.text(&Pos { story: StoryRef::Body, path: target, off: e.lead }));
             let show_page = no_pages.is_none_or(|(a, b)| !(a..=b).contains(&(e.level + 1)));
             let link = links.get(k).cloned().flatten();
             // With a bookmark to point at, the page number is a `PAGEREF` field, as Word writes
