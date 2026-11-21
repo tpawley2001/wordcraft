@@ -209,6 +209,8 @@ pub fn specs() -> Vec<CommandSpec> {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_cover_docprops;
+#[cfg(test)]
 mod tests_cover_page;
 #[cfg(test)]
 mod tests_page_margins;
