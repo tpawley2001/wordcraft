@@ -76,6 +76,8 @@ pub struct ExportOptions {
     /// A plain-text file's encoding, line ends and character substitution (Word's File
     /// Conversion dialog); `None` writes UTF-8 with CRLF line ends as before.
     pub txt: Option<wordcraft_formats::txt::TxtSaveOptions>,
+    /// A `.pdf` copy is PDF/A at this level (`pdfa: "2b"` on `file.exportPdf`).
+    pub pdfa: Option<wordcraft_pdf::PdfA>,
 }
 
 /// A document password: wiped from memory when dropped, never printed (`Debug` shows `***`).
