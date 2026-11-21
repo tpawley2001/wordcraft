@@ -1,5 +1,5 @@
 use super::numbers::{body_bookmark_paths, para_numbers, ref_number};
-use super::prompts::{Answer, Prompts};
+use super::prompts::Prompts;
 use super::properties::{
     BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
@@ -1457,15 +1457,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 }
                 // ASK and FILLIN take the user's answer, only on Update Field (ECMA-376 §17.16.5.4,
                 // §17.16.5.20): ASK gives it to its name as SET does, FILLIN shows it.
-                "ASK" | "FILLIN" => match prompts.as_deref_mut().map(|pr| pr.ask(&name, instr)) {
-                    Some(Answer::Fillin(text)) => updates.push((k, text_result(instr, text))),
-                    Some(Answer::Ask(n, v)) => {
-                        if set.contains_key(&n) || set.len() < MAX_SET {
-                            set.insert(n, v);
-                        }
-                    }
-                    Some(Answer::Keep) | None => {}
-                },
+                "ASK" | "FILLIN" => updates.extend(prompts.as_deref_mut().and_then(|pr| pr.answer(&name, instr, &mut set)).map(|t| (k, t))),
                 // The summary properties; a quoted text after the name replaces the property.
                 "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" => {
                     if let Some(v) = new_property_value(instr) {
@@ -1591,7 +1583,7 @@ fn default_picture(name: &str, lang: Option<&str>) -> String {
     if name == "TIME" { "h:mm am/pm".into() } else { crate::cmd::insert::default_date_picture(lang).into() }
 }
 /// Most names SET fields give values.
-const MAX_SET: usize = 10_000;
+pub(super) const MAX_SET: usize = 10_000;
 
 /// A SET field's name (lower case: names are a bookmark's, which ignore case) and value.
 fn set_args(instr: &str) -> Option<(String, String)> {

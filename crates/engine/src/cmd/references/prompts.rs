@@ -9,17 +9,21 @@
 
 use serde_json::{Value, json};
 
+use std::collections::HashMap;
+
+use super::fields::MAX_SET;
+use super::properties::text_result;
 use super::{CmdError, FieldCode, field_words};
 
 /// Most prompts one update answers; the fields past it keep their results.
 const MAX_PROMPTS: usize = 10_000;
 /// Longest answer kept, in characters (as SET's values).
-const MAX_ANSWER: usize = 10_000;
+const MAX_ANSWER: usize = MAX_SET;
 /// Longest name an ASK gives a value (as SET's).
 const MAX_NAME: usize = 40;
 
 /// What one FILLIN or ASK does in this update.
-pub(super) enum Answer {
+enum Answer {
     /// FILLIN: its new result (before the `\*` switches).
     Fillin(String),
     /// ASK: the (lower-case) name and the value it gets.
@@ -58,8 +62,23 @@ impl Prompts {
         Value::Array(self.shown)
     }
 
+    /// Update Field on FILLIN or ASK `instr`: FILLIN's new result (with its `\*` switches), or
+    /// none; ASK gives its name the answer in `set` (the names SET and ASK have given values).
+    pub(super) fn answer(&mut self, name: &str, instr: &str, set: &mut HashMap<String, String>) -> Option<String> {
+        match self.ask(name, instr) {
+            Answer::Fillin(text) => Some(text_result(instr, text)),
+            Answer::Ask(n, v) => {
+                if set.contains_key(&n) || set.len() < MAX_SET {
+                    set.insert(n, v);
+                }
+                None
+            }
+            Answer::Keep => None,
+        }
+    }
+
     /// Prompt for the FILLIN or ASK field `instr` (field name `name`), and take its answer.
-    pub(super) fn ask(&mut self, name: &str, instr: &str) -> Answer {
+    fn ask(&mut self, name: &str, instr: &str) -> Answer {
         if self.shown.len() >= MAX_PROMPTS {
             return Answer::Keep;
         }
