@@ -2177,9 +2177,10 @@ fn save_picture_needs_one_picture() {
 fn anchor_edit_session(kind: wordcraft_doc::PartKind, before: f32, preceding: usize, anchor: wordcraft_doc::para::Anchor) -> Session {
     use wordcraft_doc::props::LineSpacing;
     let mut doc = wordcraft_doc::Document::from_text("Body");
-    doc.styles = wordcraft_doc::StyleSheet::empty();
-    doc.styles.default_chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..Default::default() };
-    doc.styles.default_para = wordcraft_doc::props::ParaProps {
+    doc.styles = wordcraft_doc::StyleSheet::empty().into();
+    std::sync::Arc::make_mut(&mut doc.styles).default_chr =
+        wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..Default::default() };
+    std::sync::Arc::make_mut(&mut doc.styles).default_para = wordcraft_doc::props::ParaProps {
         space_before: Some(before),
         space_after: Some(0.0),
         line_spacing: Some(LineSpacing::Exactly(12.0)),
