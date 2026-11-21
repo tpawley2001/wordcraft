@@ -88,23 +88,15 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
             let collapsed_flags: Vec<bool> = items.iter().enumerate().map(|(i, (p, _, _))| has_children[i] && app.ui.nav_collapsed.contains(p)).collect();
             let levels: Vec<u8> = items.iter().map(|(_, lv, _)| *lv).collect();
             let visible = visible_headings(&levels, &collapsed_flags);
-<<<<<<< ours
             let parents: Vec<Path> = items.iter().zip(&has_children).filter(|(_, c)| **c).map(|((p, ..), _)| p.clone()).collect();
-            for (i, (path, lv, txt)) in items.into_iter().enumerate() {
-=======
             for (i, (path, lv, txt)) in items.iter().enumerate() {
->>>>>>> theirs
                 if !visible[i] {
                     continue;
                 }
                 let collapsed = collapsed_flags[i];
-<<<<<<< ours
-                let (toggle, r) = nav_heading(ui, lv, &txt, current == Some(i), has_children[i].then_some(collapsed));
-                // Right-click, as in Word's Navigation pane (#3573).
-                r.context_menu(|ui| heading_menu(app, ui, &path, &parents));
-=======
                 let (toggle, r) = nav_heading(ui, *lv, txt, current == Some(i), has_children[i].then_some(collapsed));
->>>>>>> theirs
+                // Right-click, as in Word's Navigation pane (#3573).
+                r.context_menu(|ui| heading_menu(app, ui, path, &parents));
                 if toggle {
                     if !app.ui.nav_collapsed.remove(path) {
                         app.ui.nav_collapsed.insert(path.clone());
@@ -348,7 +340,6 @@ pub(super) fn nav_heading(ui: &mut Ui, level: u8, text: &str, selected: bool, co
 }
 
 #[cfg(test)]
-<<<<<<< ours
 mod tests {
     use wordcraft_doc::{Document, InlineObject, Path, Pos, StoryRef};
 
@@ -380,7 +371,10 @@ mod tests {
         assert_eq!(read(&s), format!("from Graz to{obj}"));
         s.view.field_codes = true;
         assert_eq!(read(&s), "from { FORMDROPDOWN } to{ SET Code \"COD\" }");
-=======
+    }
+}
+
+#[cfg(test)]
 thread_local! {
     static HEADING_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
@@ -501,6 +495,30 @@ mod cache_tests {
         assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading edited"));
     }
 
+    /// The heading menu's Delete changes the document, so the next frame drops the deleted
+    /// heading and Undo brings it back; folding every heading changes no text and reuses the list.
+    #[test]
+    fn navigation_headings_refresh_after_a_heading_delete_and_reuse_after_folding() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        app.session.doc.body.push(para_block(Paragraph::with_text("Child heading", CharProps::default()).styled("Heading2")));
+        app.session.doc.body.push(para_block(Paragraph::with_text("Last heading", CharProps::default()).styled("Heading1")));
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Child heading"));
+        HEADING_BUILDS.with(|n| n.set(0));
+        app.ui.nav_collapsed.insert(Path(vec![0]));
+        assert!(!paint(&ctx, &mut app).iter().any(|t| t == "Child heading"), "Collapse All folds the child away");
+        app.ui.nav_collapsed.clear();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Child heading"), "Expand All shows it again");
+        assert_eq!(HEADING_BUILDS.with(|n| n.get()), 0, "folding and opening headings reuse the list");
+        app.run("outline.deleteSubtree", json!({"block": 1})).unwrap();
+        let shown = paint(&ctx, &mut app);
+        assert!(!shown.iter().any(|t| t == "Child heading"), "the deleted heading is gone on the next frame");
+        assert!(shown.iter().any(|t| t == "Last heading"));
+        app.run("edit.undo", json!({})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Child heading"), "Undo brings the heading back");
+    }
+
     /// Document identity and replacement invalidate headings even when revisions coincide.
     #[test]
     fn navigation_headings_follow_document_replacement_and_switches() {
@@ -550,6 +568,5 @@ mod cache_tests {
         h.get_by_label("Child heading").click();
         h.run_steps(2);
         assert_eq!(h.state().session.sel.focus.path, Path(vec![1]));
->>>>>>> theirs
     }
 }

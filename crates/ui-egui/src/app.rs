@@ -52,12 +52,9 @@ impl WordApp {
             control_click,
             keytip_rects,
             nav_search_focus,
-<<<<<<< ours
             comment_cache,
             style_cache,
-=======
             heading_cache,
->>>>>>> theirs
             comment_fonts_for,
             find_fonts_for,
             sent_title,
@@ -186,12 +183,9 @@ impl WordApp {
             control_click,
             keytip_rects,
             nav_search_focus,
-<<<<<<< ours
             comment_cache,
             style_cache,
-=======
             heading_cache,
->>>>>>> theirs
             comment_fonts_for,
             find_fonts_for,
             sent_title,

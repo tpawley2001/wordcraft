@@ -301,7 +301,8 @@ in each window's owned state; closing that window releases its cache (#4663, Nav
 portion of #3636). The document identity and revision refresh it after text, style and
 numbering edits, Undo/Redo and document replacement. Selection, collapsed
 rows and heading click targets are read from the live view; long labels still wrap. The rows
-still draw on each repaint. This does not cache the Styles or Comments panes or balloons.
+still draw on each repaint. A heading Delete from the row's right-click menu changes the
+revision, so its row is gone on the next frame; Expand All / Collapse All reuse the list.
 Headless repaint, editing and document-switch controls cover the cache. Original light/dark
 UI, save and fresh-reopen controls compare with unchanged main. Native desktop interaction
 and Microsoft Word were not tested; readiness estimates are unchanged.
