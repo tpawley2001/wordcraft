@@ -772,3 +772,27 @@ fn advanced_prompt_to_update_style_checkbox_sets_the_preference() {
     h.run_steps(4);
     assert!(!h.state().session.prefs.prompt_update_style, "and off again");
 }
+
+
+/// Formatting marks are an application preference: opening another document must not
+/// silently reset the ¶ toggle, and the setting must survive an application restart.
+#[test]
+fn show_formatting_marks_survives_new_document_and_restart() {
+    let mut first = app();
+    assert!(!first.session.view.marks);
+    first.run("view.marks", json!({"value": true})).unwrap();
+    assert!(first.session.view.marks);
+    assert!(!first.session.dirty);
+    first.run("file.new", json!({})).unwrap();
+    assert!(first.session.view.marks);
+    let bytes = serde_json::to_vec(&first.prefs()).unwrap();
+    assert!(String::from_utf8_lossy(&bytes).contains(r#""showFormattingMarks":true"#));
+    let mut restored = app();
+    restored.apply_prefs(UiState::from_json(&bytes).unwrap());
+    assert!(restored.session.view.marks);
+    restored.run("view.marks", json!({"value": false})).unwrap();
+    let mut again = app();
+    again.apply_prefs(UiState::from_json(&serde_json::to_vec(&restored.prefs()).unwrap()).unwrap());
+    assert!(!again.session.view.marks);
+    assert!(!UiState::from_json(br#"{}"#).unwrap().show_formatting_marks);
+}

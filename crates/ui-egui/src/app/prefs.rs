@@ -22,11 +22,15 @@ impl WordApp {
         ui.read_aloud_skip_citations = self.session.read_aloud.skip_citations;
         ui.dark_page = self.session.view.dark_mode;
         ui.nav_pane = self.session.view.nav_pane;
+<<<<<<< ours
         // View › Show preferences: the session's current state is the person's choice.
         ui.ruler = self.session.view.ruler;
         ui.gridlines = self.session.view.gridlines;
         ui.table_gridlines = self.session.view.table_gridlines;
         ui.marks = self.session.view.marks;
+=======
+        ui.show_formatting_marks = self.session.view.marks;
+>>>>>>> theirs
         ui.styles_pane_dock = self.session.view.styles_pane_dock;
         ui.check_spelling = self.session.view.proofing;
         ui.keyboard = self.session.keymap.clone();
@@ -84,11 +88,19 @@ impl WordApp {
         self.session.read_aloud.skip_citations = self.ui.read_aloud_skip_citations;
         self.session.view.dark_mode = self.ui.dark_page;
         self.session.view.nav_pane = self.ui.nav_pane;
+<<<<<<< ours
         // View › Show preferences, as the person left them (#4027).
         self.session.view.ruler = self.ui.ruler;
         self.session.view.gridlines = self.ui.gridlines;
         self.session.view.table_gridlines = self.ui.table_gridlines;
         self.session.view.marks = self.ui.marks;
+=======
+        // A preference shared by all documents, restored on every application launch.
+        if self.session.view.marks != self.ui.show_formatting_marks {
+            self.session.view.marks = self.ui.show_formatting_marks;
+            self.session.relayout();
+        }
+>>>>>>> theirs
         self.session.view.styles_pane_dock = self.ui.styles_pane_dock;
         self.session.view.proofing = self.ui.check_spelling;
         self.session.prefs.check_spelling = self.ui.check_spelling;
