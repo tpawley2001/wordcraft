@@ -33,8 +33,12 @@ pub(crate) struct WindowUi {
     pub(crate) control_click: bool,
     pub(crate) keytip_rects: Vec<(egui::Rect, String)>,
     pub(crate) nav_search_focus: bool,
+<<<<<<< ours
     pub(crate) comment_cache: crate::panes::CommentCache,
     pub(crate) style_cache: crate::panes::StyleCache,
+=======
+    pub(crate) heading_cache: crate::panes::HeadingCache,
+>>>>>>> theirs
     pub(crate) comment_fonts_for: Option<(u64, u64)>,
     pub(crate) find_fonts_for: Option<(String, usize, u64)>,
     pub(crate) sent_title: String,
@@ -112,8 +116,12 @@ impl WindowUi {
             control_click: false,
             keytip_rects: Vec::new(),
             nav_search_focus: false,
+<<<<<<< ours
             comment_cache: Default::default(),
             style_cache: Default::default(),
+=======
+            heading_cache: Default::default(),
+>>>>>>> theirs
             comment_fonts_for: None,
             find_fonts_for: None,
             sent_title: String::new(),
@@ -253,8 +261,12 @@ impl WordApp {
             control_click,
             keytip_rects,
             nav_search_focus,
+<<<<<<< ours
             comment_cache,
             style_cache,
+=======
+            heading_cache,
+>>>>>>> theirs
             comment_fonts_for,
             find_fonts_for,
             sent_title,
@@ -383,8 +395,12 @@ impl WordApp {
             control_click,
             keytip_rects,
             nav_search_focus,
+<<<<<<< ours
             comment_cache,
             style_cache,
+=======
+            heading_cache,
+>>>>>>> theirs
             comment_fonts_for,
             find_fonts_for,
             sent_title,

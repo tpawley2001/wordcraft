@@ -295,6 +295,16 @@ desktop interaction and Microsoft Word are not covered by these headless checks.
 Restrict Editing reuses its window-owned ordered paragraph and character style list across unchanged repaints. Document edits, Undo/Redo and replacement refresh the list; translated labels remain live. Checkbox and enforcement membership checks use an index while preserving the ordered selection, filtering, All/None, cancellation and protection behavior. Other panes, permissions scans, balloons, the Table Styles gallery and list virtualization remain separate (#4693, Restrict Editing portion of #3636). Readiness estimates are unchanged.
 
 The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
+## Navigation heading refresh
+Navigation > Headings reuses the document's ordered heading paths, levels and numbered labels
+in each window's owned state; closing that window releases its cache (#4663, Navigation
+portion of #3636). The document identity and revision refresh it after text, style and
+numbering edits, Undo/Redo and document replacement. Selection, collapsed
+rows and heading click targets are read from the live view; long labels still wrap. The rows
+still draw on each repaint. This does not cache the Styles or Comments panes or balloons.
+Headless repaint, editing and document-switch controls cover the cache. Original light/dark
+UI, save and fresh-reopen controls compare with unchanged main. Native desktop interaction
+and Microsoft Word were not tested; readiness estimates are unchanged.
 ## Revision history
 
 > 2026-11-20 · trivial · P0801: File › New shows each personal template as a preview of its first page, as in Word: the page is laid out in a separate session (the open document, its undo and selection are untouched), only tiles in view are drawn, at most one per frame, and previews are cached until the file changes or Refresh; a template that can't be read, is encrypted, too large or invalid keeps the template icon (from storytold/wordcraft#4319). Readiness estimates unchanged.
@@ -500,6 +510,8 @@ The Styles pane builds its ordered, translated style list once per change and re
 | 2026-10-31 | trivial | Find and Replace › Search Options: Match diacritics, Match kashida and Match alef hamza, checked by default (an exact search, as before); cleared, `cafe` finds `café`, Hebrew points and Arabic harakat, the tatweel and the hamza forms of alef are ignored; matches cover the original characters; not with wildcards or regular expressions (#4800) |
 | 2026-11-02 | trivial | Integrate hidden-margin pointer targeting with current aligned object-copy drags; keep axis locks and guide behavior; readiness estimates unchanged |
 | 2026-10-29 | trivial | Hidden page margins keep visible body text clickable (#4802, from storytold/wordcraft#4818); shared page hit testing uses painted bands; synthetic Linux interaction and persistence controls, native Windows and Word untested; readiness estimates unchanged |
+| 2026-11-01 | trivial | Integrate per-window Navigation heading reuse with current main and document cache regression contracts (#4663); preserve live interactions, both progress histories and readiness estimates |
+| 2026-10-28 | trivial | Navigation > Headings reuses its ordered paths, levels and numbered labels across unchanged repaints with one cache owned by each window. Document identity/revision changes refresh the list; caret selection, collapse/expand, wrapping and click targets remain live (#4663, Navigation portion of #3636). |
 | 2026-10-31 | trivial | Keytips: Alt, F badges the Backstage pages with Word's letters and the letter opens the page; Alt, F, P and Alt, F, V open Print; the badges end with the Backstage (#4960) |
 | 2026-10-30 | trivial | Read Mode keeps the selected Page color between entries, documents and runs. The color does not change document formatting. |
 | 2026-10-31 | trivial | View › Macros opens a Macros dialog (also Alt+F8 and command search): the macros of this session listed with Run, Delete and Record, which reads Stop Recording while a recording runs; the button did nothing before, as `tools.macros` without a macro to run, define or delete only returned the list (#4327) |
