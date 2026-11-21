@@ -52,6 +52,7 @@ mod browse_object;
 mod table_keys;
 mod building_blocks;
 mod gallery_entries;
+mod cover_bib_entries;
 mod clipboard_options;
 mod custom_prop_types;
 mod char_toggles_word;
