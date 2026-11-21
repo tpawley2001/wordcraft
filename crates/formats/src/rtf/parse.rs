@@ -72,7 +72,10 @@ impl Info {
         doc.custom_props = self.more.props;
         doc.settings.doc_vars = self.more.doc_vars;
         let mut kept = String::new();
-        for (name, value) in [("Manager", self.more.manager), ("Company", self.more.company), ("HyperlinkBase", self.more.hyperlink_base)] {
+        let minutes = self.more.edit_minutes.map(|m| m.to_string()).unwrap_or_default();
+        for (name, value) in
+            [("Manager", self.more.manager), ("Company", self.more.company), ("TotalTime", minutes), ("HyperlinkBase", self.more.hyperlink_base)]
+        {
             if let Some(v) = app_kept_value(value) {
                 kept.push_str(name);
                 kept.push('\t');

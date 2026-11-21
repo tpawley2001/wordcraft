@@ -285,7 +285,12 @@ impl Reader<'_> {
         let mut kept = String::new();
         for e in root.els() {
             let name = e.local();
-            let value = e.text();
+            let mut value = e.text();
+            // Only a valid editing time is kept: an unsigned whole number of minutes.
+            if name == "TotalTime" {
+                let Some(minutes) = wordcraft_doc::total_editing_minutes(&value) else { continue };
+                value = minutes.to_string();
+            }
             if crate::package::APP_KEPT_PROPS.contains(&name) && value.len() <= 2048 && !value.contains(['\t', '\n']) {
                 kept.push_str(&format!("{name}\t{value}\n"));
             }

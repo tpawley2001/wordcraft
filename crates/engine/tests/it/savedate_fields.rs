@@ -88,7 +88,7 @@ fn savedate_shows_the_last_saved_time_on_open() {
         Some(SAVED),
     );
     assert_eq!(d.core.modified, SAVED, "opening keeps the property as stored");
-    assert_eq!(results(&d), [local(SAVED, "yyyy-MM-dd HH:mm"), local(SAVED, "yyyy-MM-dd"), local(SAVED, "M/d/yyyy")]);
+    assert_eq!(results(&d), [local(SAVED, "yyyy-MM-dd HH:mm"), local(SAVED, "yyyy-MM-dd"), local(SAVED, "M/d/yyyy h:mm:ss AM/PM")]);
 }
 
 #[test]

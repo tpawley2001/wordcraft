@@ -111,6 +111,9 @@ pub struct Prefs {
     /// Template starts in (File › Options › Advanced › File locations, #2852). `None`: the app's
     /// own `Templates` folder in its settings folder.
     pub user_templates_folder: Option<String>,
+    /// The user's postal address (File › Options › Advanced › General › Mailing address), lines
+    /// separated by `\n`; USERADDRESS shows it. Empty by default.
+    pub mailing_address: String,
     /// Formatting marks shown even while Show/Hide ¶ is off.
     pub marks: wordcraft_layout::display::FormattingMarks,
     /// Mark grammar errors as you type (with Check spelling as you type on).
@@ -230,6 +233,7 @@ impl Default for Prefs {
             dictionaries_folder: None,
             custom_dictionary: None,
             user_templates_folder: None,
+            mailing_address: String::new(),
             marks: Default::default(),
             mark_grammar: true,
             check_spelling: true,
