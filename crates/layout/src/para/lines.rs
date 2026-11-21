@@ -137,7 +137,6 @@ struct Scan {
     decimal: Option<DecimalScan>,
     /// The width of the spaces so far on this line, after its last tab.
     space_w: f32,
-<<<<<<< ours
     /// The width of the spaces before the line's first character.
     lead_space_w: f32,
     /// The room of the line's single inner spaces so far ([`SpaceRoom::room`]; a run of two or
@@ -156,11 +155,8 @@ struct Scan {
     rtf_after_tab: bool,
     /// A tab went past the right edge from a custom stop at it: nothing more wraps on this line.
     overflow: bool,
-=======
-    has_tab: bool,
     /// A tab at the first line's hanging-indent stop.
     hanging_tab: Option<usize>,
->>>>>>> theirs
     /// The first word doesn't fit a span narrowed by a floating object: it moves on whole.
     skip: bool,
     /// Where tabs behind a float had left the text when this line began.
@@ -522,7 +518,6 @@ impl<'e> Breaker<'e> {
             pending_tab: None,
             decimal: None,
             space_w: 0.0,
-<<<<<<< ours
             lead_space_w: 0.0,
             single_space_room: 0.0,
             blocking_spaces: 0,
@@ -531,10 +526,7 @@ impl<'e> Breaker<'e> {
             last_tab_set: false,
             rtf_after_tab: true,
             overflow: false,
-=======
-            has_tab: false,
             hanging_tab: None,
->>>>>>> theirs
             skip: false,
             line_carry,
             behind_float: None,
@@ -1656,9 +1648,9 @@ impl Scan {
 
     /// The text after a tab doesn't fit: like Word, the tab goes to the next line with its text
     /// and takes the first stop there (a TOC entry's page number stays at the right margin, after
-    /// a leader) instead of ending this line. Not at the first line's hanging-indent stop (a label
-    /// such as "[1]" keeps its tab), nor when the word after it wouldn't fit after the tab there
-    /// either: the tab would get a line of its own.
+    /// a leader; a left tab's text starts at the first stop) instead of ending this line. Not at
+    /// the first line's hanging-indent stop (a label such as "[1]" keeps its tab), nor when the
+    /// word after it wouldn't fit after the tab there either: the tab would get a line of its own.
     // shortcut: measured against the next line unnarrowed; beside a float the tab can still get
     // a span of its own, upgrade if that shows up in documents.
     fn tab_with_its_text(&mut self, bk: &Breaker, pl: &ParaLayout) {
@@ -1675,6 +1667,8 @@ impl Scan {
         if let Some(tj) = self.last_break
             && pl.clusters.get(tj).is_some_and(|c| c.kind == ClKind::Tab)
             && self.hanging_tab != Some(tj)
+            // A tab that ran behind a float hands its text to the row's next span instead.
+            && self.behind_float.is_none()
             && (self.c0..tj).any(|k| pl.clusters.get(k).is_some_and(takes_room))
             && bk.widths.get(tj + 1).is_some_and(|w| *w <= moved_room(tj) + 0.01)
         {

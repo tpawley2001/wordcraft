@@ -629,3 +629,5 @@ mod tests_section_marks;
 mod unequal_columns_tests;
 #[cfg(test)]
 mod wp_justification_tests;
+#[cfg(test)]
+mod wrapped_tab_tests;
