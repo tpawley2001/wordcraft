@@ -163,7 +163,7 @@ fn can_toggle(s: &Session) -> Option<&'static str> {
 
 /// Toggles or sets the Markdown Source view state.
 fn toggle(s: &mut Session, v: &Value) -> CmdResult {
-    let on = p::bool(v, "value").unwrap_or(s.md_source.is_none());
+    let on = p::switch(v, s.md_source.is_none())?;
     match (on, s.md_source.is_some()) {
         (true, false) => enter(s)?,
         (false, true) => leave(s),

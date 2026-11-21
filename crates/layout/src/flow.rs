@@ -1857,7 +1857,13 @@ fn chain_link(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Counters, 
 fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters) -> Arc<ParaLayout> {
     // Keep list indents and label metrics without consuming the document counters.
     let rp = ctx.styles.resolve_para(&p.props);
-    let label = p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
+    // A paragraph a hidden deletion removes whole takes no number (#4861).
+    let label = p
+        .props
+        .numbering
+        .or(rp.numbering)
+        .filter(|n| n.num != 0 && !crate::ctx::deleted_away(ctx.doc, ctx.hide_deleted, p))
+        .and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
     match ctx.para_ahead(p, width, label.clone()) {
         Some(pl) => pl,
         None => {

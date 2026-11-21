@@ -407,6 +407,12 @@ pub fn type_text_with_lang(s: &mut Session, text: &str, language: Option<&str>) 
 /// right-to-left direction when its first strong letter is RTL, and returns whether content or state
 /// changed.
 fn insert_text(s: &mut Session, text: &str, enter: bool, language: Option<&str>) -> Result<InsertEffect, CmdError> {
+    // Formatting Backspace carried over is for typing at the place it was deleted (#6518).
+    if enter {
+        s.drop_stale_carried();
+    } else {
+        s.forget_carried();
+    }
     let mut props = s.typing_props();
     if s.sel.is_collapsed() {
         s.sel = crate::Selection::caret(s.doc.past_field_ends(&s.sel.focus));
@@ -470,6 +476,10 @@ fn insert_text(s: &mut Session, text: &str, enter: bool, language: Option<&str>)
                 p.touch();
             }
         }
+    }
+    // Formatting Backspace carried over goes on applying to the text typed after this (#6518).
+    if s.pending_at.is_some() {
+        s.pending_at = Some(at.clone());
     }
     s.sel = crate::Selection::caret(at);
     s.goal_x = None;
@@ -697,6 +707,41 @@ pub fn doc_lang(doc: &wordcraft_doc::Document) -> Option<String> {
 /// Polish interface writes Polish), else none (English). As AutoCorrect decides it.
 pub fn default_lang(s: &Session) -> Option<String> {
     doc_lang(&s.doc).or_else(|| s.editing_lang.clone())
+}
+
+/// Page numbers as the pages show them, from one layout: the number of the page a position is
+/// on, in its section's number format (`ii` in front matter numbered in lower-case roman
+/// numerals) with its chapter number when the section shows one. What a table of contents, an
+/// index, a table of figures or authorities and a page reference write, as in Word.
+pub(crate) struct PageNumbers {
+    layout: std::sync::Arc<wordcraft_layout::DocLayout>,
+    formats: Vec<wordcraft_doc::section::NumFormat>,
+}
+
+impl PageNumbers {
+    pub(crate) fn new(s: &mut Session) -> Self {
+        let formats = s.doc.sections().into_iter().map(|(_, sec)| sec.page_num_format).collect();
+        PageNumbers { layout: s.layout(), formats }
+    }
+
+    /// The page holding `pos`: its index in the layout, its number, its section's number format
+    /// and its chapter text. `None` when no page holds it.
+    pub(crate) fn page(&self, pos: &Pos) -> Option<(usize, u32, wordcraft_doc::section::NumFormat, &str)> {
+        let c = self.layout.caret(pos)?;
+        let pg = self.layout.pages.get(c.page)?;
+        Some((c.page, pg.number, self.formats.get(pg.section).copied().unwrap_or_default(), &pg.chapter))
+    }
+
+    /// The page number as the page's footer shows it; "1" where `pos` isn't laid out.
+    pub(crate) fn text(&self, pos: &Pos) -> String {
+        self.page(pos).map_or_else(|| "1".into(), |(_, n, format, chapter)| Self::label(n, format, chapter))
+    }
+
+    /// Page `number` written in `format` after its `chapter` text, as `PAGE` and `PAGEREF` write
+    /// it without a `\*` switch.
+    pub(crate) fn label(number: u32, format: wordcraft_doc::section::NumFormat, chapter: &str) -> String {
+        wordcraft_layout::fields::page_label("", format, number, chapter)
+    }
 }
 
 #[cfg(test)]

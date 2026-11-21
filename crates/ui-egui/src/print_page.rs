@@ -275,7 +275,9 @@ fn page_texture(app: &WordApp, ctx: &egui::Context, shown: &Previewed, page: usi
     let doc = shown.report.as_deref().unwrap_or(&app.session.doc);
     let base = wordcraft_render::RenderOptions::default();
     let opts = wordcraft_render::RenderOptions {
-        display: wordcraft_layout::display::DisplayOptions { hide_drawings: !drawings, ..base.display.clone() },
+        // The preview is the printed page: headers and footers at full strength, as the print
+        // job draws them (#6267).
+        display: wordcraft_layout::display::DisplayOptions { hide_drawings: !drawings, dim_header: false, ..base.display.clone() },
         // Plain paper stands in for the page colour and page picture.
         read_paper: (!background).then_some(base.paper),
         ..base

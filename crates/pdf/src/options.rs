@@ -1,4 +1,4 @@
-use super::{NumeralMode, WriteError, imposition};
+use super::{Archival, NumeralMode, WriteError, imposition};
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum PdfError {
@@ -8,6 +8,60 @@ pub enum PdfError {
     BadPage(usize),
     #[error("PDF writing failed: {0}")]
     Write(String),
+    /// The document can't be written in the requested PDF/A conformance level (why, readably).
+    #[error("{0}")]
+    Conformance(String),
+}
+
+/// A PDF/A conformance level (ISO 19005). Level A (2a, 3a) is not offered: it requires a complete
+/// logical structure (lists, tables, reading order) beyond the best-effort tagging written here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PdfA {
+    /// PDF/A-2b (ISO 19005-2, basic): the visual appearance is preserved.
+    A2b,
+    /// PDF/A-2u: 2b, and every glyph maps to Unicode text.
+    A2u,
+    /// PDF/A-3b (ISO 19005-3, basic): as 2b, with embedded files allowed (none are written).
+    A3b,
+}
+
+impl PdfA {
+    /// Every level, in the order they are listed to people.
+    pub const ALL: [PdfA; 3] = [PdfA::A2b, PdfA::A2u, PdfA::A3b];
+
+    /// The short id used by commands and the CLI: `2b`, `2u`, `3b`.
+    pub fn id(self) -> &'static str {
+        match self {
+            PdfA::A2b => "2b",
+            PdfA::A2u => "2u",
+            PdfA::A3b => "3b",
+        }
+    }
+
+    /// The display name: `PDF/A-2b`…
+    pub fn name(self) -> &'static str {
+        match self {
+            PdfA::A2b => "PDF/A-2b",
+            PdfA::A2u => "PDF/A-2u",
+            PdfA::A3b => "PDF/A-3b",
+        }
+    }
+
+    /// Parse `2b`, `A-2b`, `PDF/A-2b`… (any case, surrounding spaces ignored).
+    pub fn parse(s: &str) -> Option<PdfA> {
+        let s = s.trim().to_ascii_lowercase();
+        let s = s.strip_prefix("pdf/a").or_else(|| s.strip_prefix("pdfa")).or_else(|| s.strip_prefix('a')).unwrap_or(&s);
+        let s = s.strip_prefix('-').unwrap_or(s);
+        PdfA::ALL.into_iter().find(|level| level.id() == s)
+    }
+
+    pub(crate) fn archival(self) -> Archival {
+        match self {
+            PdfA::A2b => Archival::A2_B,
+            PdfA::A2u => Archival::A2_U,
+            PdfA::A3b => Archival::A3_B,
+        }
+    }
 }
 
 impl From<WriteError> for PdfError {
@@ -53,6 +107,9 @@ pub struct PdfOptions {
     /// How [`export`] shows digits (the Numeral setting; callers resolve `System`, see
     /// [`NumeralMode::resolve`]). [`export_layout`] keeps the layout it is given.
     pub numeral: NumeralMode,
+    /// How tracked changes are marked (Track Changes Options): the insertion and deletion marks
+    /// and colours the screen shows (#5232). Default: marks as on screen, colours by author.
+    pub revisions: wordcraft_layout::display::MarkupOptions,
     /// Draw only what was filled into the legacy form fields, where the full page has it (Print
     /// only the data from a form, `w:printFormsData`): no other text, page colour, watermark,
     /// borders, shading or pictures. Print jobs only. Applies to the document's own pages: the
@@ -71,6 +128,8 @@ pub struct PdfOptions {
     /// interface language (`None`: Word's English "Error! Bookmark not defined."). [`export_layout`]
     /// keeps the layout it is given.
     pub bookmark_error: Option<std::sync::Arc<str>>,
+    /// Write PDF/A (validated by krilla); `None` = plain PDF 1.7.
+    pub pdfa: Option<PdfA>,
 }
 
 /// How many characters of the watermark text the PDF draws.
@@ -87,6 +146,7 @@ impl PdfOptions {
             dim_body: false,
             markup: self.include_markup,
             placeholders: false,
+            revisions: self.revisions.clone(),
             forms_data_only: self.forms_data_only,
             hide_drawings: !self.drawings,
             hide_highlight: !self.highlight,
@@ -99,6 +159,7 @@ impl PdfOptions {
     pub fn layout_options(&self) -> wordcraft_layout::LayoutOptions {
         wordcraft_layout::LayoutOptions {
             hide_deleted: !self.include_markup,
+            hide_marked: self.revisions.hidden_deletions(),
             comment_balloons: self.comments,
             numeral: self.numeral,
             output_page_refs: true,
@@ -126,11 +187,13 @@ impl Default for PdfOptions {
             paper: None,
             paper_substitution: None,
             numeral: NumeralMode::Arabic,
+            revisions: wordcraft_layout::display::MarkupOptions::default(),
             forms_data_only: false,
             background: true,
             drawings: true,
             highlight: true,
             bookmark_error: None,
+            pdfa: None,
         }
     }
 }

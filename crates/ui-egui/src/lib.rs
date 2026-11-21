@@ -327,6 +327,9 @@ pub struct UiState {
     /// View › Navigation Pane: open or closed as the person left it, kept between runs (#2526).
     /// The session owns it while running (see [`WordApp::prefs`]).
     pub nav_pane: bool,
+    /// View › Show/Hide ¶ is a user preference, not a document edit. Saved with [`UiState::marks`]
+    /// (the same setting) under a second key; either one turns the marks on at the next launch.
+    pub show_formatting_marks: bool,
     /// Where the Styles pane sits (#1756). The session owns it while running (see [`WordApp::prefs`]).
     #[serde(deserialize_with = "lenient_styles_pane_dock")]
     pub styles_pane_dock: wordcraft_engine::StylesPaneDock,
@@ -556,6 +559,7 @@ impl Default for UiState {
             legacy_dark: None,
             nav_tab: "headings".into(),
             nav_pane: false,
+            show_formatting_marks: false,
             styles_pane_dock: wordcraft_engine::StylesPaneDock::Right,
             styles_pane_float: None,
             styles_pane_width: None,
@@ -783,6 +787,10 @@ pub struct WordApp {
     pub mac_titlebar: chrome::MacTitleBar,
     /// Focus (#1678): the ribbon is dropped down from the Focus bar, over the page.
     pub(crate) focus_ribbon: bool,
+    /// The ribbon's tab strip was laid out this frame, so its keytip badges have rects to hang on.
+    /// Keytips in Focus and Full Screen View lay theirs along the slim bar instead, but only when
+    /// this is false: with the ribbon dropped over the page the two would double up.
+    pub(crate) ribbon_tabs_shown: bool,
     pub(crate) updates_rt: updates_ui::Runtime,
     /// The documents (by id) the missing-fonts download box has been considered for
     /// ([`font_download::tick`]), in every window.
@@ -820,6 +828,10 @@ pub struct WordApp {
     pub(crate) nav_search_focus: bool,
     /// The drawn window owns its ordered Comments pane list.
     pub(crate) comment_cache: panes::CommentCache,
+    /// The Styles pane's translated list, owned by this window.
+    pub(crate) style_cache: panes::StyleCache,
+    /// The drawn window's Navigation heading list, dropped with its window state.
+    pub(crate) heading_cache: panes::HeadingCache,
     styled: bool,
     /// The CJK face order the installed UI fonts use (Chinese first, or Japanese first).
     fonts_hans: bool,
@@ -924,6 +936,9 @@ pub struct WordApp {
     /// there. A file that was merely opened isn't rewritten until the user saves it: saving drops
     /// whatever WordCraft can't represent (content controls, charts, macros…).
     autosave_path: Option<std::path::PathBuf>,
+    /// The file on disk the document was read from or saved to. A document opened from bytes
+    /// (`file.open` with `data`) only names a file, so the AutoSave switch can't cover it.
+    read_from: Option<std::path::PathBuf>,
     /// Web: saves the browser's picker hasn't finished yet ([`async_saves`], #1315).
     saves_in_flight: Vec<SaveInFlight>,
     /// File Conversion's last choice and the plain-text files saved with it ([`file_conversion`]).

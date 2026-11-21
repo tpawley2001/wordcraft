@@ -27,7 +27,7 @@ pub use merge::{merge_range, refresh};
 #[cfg(test)]
 use merge::{mergefield_name, placeholder};
 use recipients::recipients;
-pub use recipients::{RECIPIENT_EXTENSIONS, is_spreadsheet_name, parse_csv};
+pub use recipients::{CsvLimits, MAX_CELLS, MAX_FIELDS, MAX_TEXT_BYTES, RECIPIENT_EXTENSIONS, RECIPIENT_LIMITS, is_spreadsheet_name, parse_csv};
 
 /// The mail-merge data source and preview state (lives in the session, not the document).
 #[derive(Clone, Debug, Default)]
@@ -173,12 +173,12 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("mailings.highlightFields", "Highlight Merge Fields", "Mailings › Write & Insert Fields", |s, v| {
-            s.merge.highlight = p::bool(v, "value").unwrap_or(!s.merge.highlight);
+            s.merge.highlight = p::toggle(v, s.merge.highlight)?;
             Ok(json!({"value": s.merge.highlight}))
         })
         .pure(),
         CommandSpec::new("mailings.preview", "Preview Results", "Mailings › Preview Results", |s, v| {
-            s.merge.preview = p::bool(v, "value").unwrap_or(!s.merge.preview);
+            s.merge.preview = p::toggle(v, s.merge.preview)?;
             refresh(s);
             Ok(json!({"preview": s.merge.preview, "record": s.merge.record + 1}))
         })

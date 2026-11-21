@@ -57,6 +57,7 @@ mod doc_note_separators_docx;
 mod doc_row_borders_docx;
 mod doc_row_end_anchor_docx;
 mod doc_turned_cell_docx;
+mod cjk;
 mod documents;
 mod email_links;
 mod embed_field_update;
@@ -68,6 +69,7 @@ mod find_format;
 mod fit_one_page;
 mod font_grow_steps_word;
 mod find_refresh;
+mod focus_mode;
 mod font_sizes;
 mod shrink_font_steps;
 mod sort_number_date_word;
@@ -145,6 +147,7 @@ mod table_row_column_ends;
 mod table_sort_keys;
 mod symbol_field_update;
 mod accent_compose;
+mod paste_first_para_style;
 mod ctrl_g_goes_to;
 mod table_edge_extend_keys;
 mod alignment_tab;
@@ -152,6 +155,7 @@ mod cross_ref_missing;
 mod cross_ref_self;
 mod cross_ref_notes;
 mod table_conversion;
+mod similar;
 mod typing;
 mod paragraph_mark_selection;
 mod view_split;
@@ -475,6 +479,7 @@ fn reset_shortcuts_remove_direct_formatting_but_keep_styles() {
 
 #[test]
 fn custom_dictionary_words_persist_through_their_file() {
+    let _guard = crate::custom_dict::DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // #40: adding a word through a command writes it to the session's file, and loading
     // that file makes the word known (only the desktop app wires this up).
     let dir = std::env::temp_dir().join(format!("wc-engdict-{}", std::process::id()));
@@ -502,6 +507,7 @@ fn custom_dictionary_words_persist_through_their_file() {
 
 #[test]
 fn confined_sessions_neither_save_the_dictionary_nor_choose_folders_outside_their_roots() {
+    let _guard = crate::custom_dict::DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // #3737 (findings 34 and WC-35): the custom dictionary file and the folder settings are
     // held to the automation roots like any other path.
     let base = scratch_dir("dict-roots");
@@ -515,6 +521,7 @@ fn confined_sessions_neither_save_the_dictionary_nor_choose_folders_outside_thei
     let confined = |s: &mut Session, cmd: &str, v: serde_json::Value| crate::file_access::confine(roots.as_ref(), || s.run(cmd, &v));
     assert!(confined(&mut s, "review.addToDictionary", json!({"word": "zxqengconfined"})).is_ok());
     assert!(wordcraft_proof::user_dictionary().contains(&"zxqengconfined".to_string()), "kept in memory");
+    wordcraft_proof::remove_word("zxqengconfined");
     assert!(!outside.exists(), "nothing written outside the write root");
     for key in ["dictionariesFolder", "userTemplatesFolder"] {
         assert!(confined(&mut s, "file.options", json!({key: base.join("outside").to_string_lossy()})).is_err(), "{key}");
@@ -529,6 +536,7 @@ fn confined_sessions_neither_save_the_dictionary_nor_choose_folders_outside_thei
 
 #[test]
 fn add_to_dictionary_takes_only_words_the_file_keeps() {
+    let _guard = crate::custom_dict::DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     // #40: the same rule as loading the dictionary file, so nothing added is dropped on the next load.
     let mut s = s();
     for bad in ["two words", "tab\tword", "bell\u{7}", &"x".repeat(65)] {
@@ -537,6 +545,202 @@ fn add_to_dictionary_takes_only_words_the_file_keeps() {
     }
     run(&mut s, "review.addToDictionary", json!({"word": " zxqengtrimmed "}));
     assert!(wordcraft_proof::user_dictionary().contains(&"zxqengtrimmed".to_string()));
+    wordcraft_proof::remove_word("zxqengtrimmed");
+}
+
+/// #5840: WordCraft supports choosing a freestanding custom.dic dictionary file (including
+/// UTF-16LE with BOM as written by Microsoft Word), using it in conjunction with the main
+/// dictionary, and persisting additions back to it in the same encoding.
+#[test]
+fn custom_dictionary_freestanding_file_option() {
+    let _guard = crate::custom_dict::DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = crate::custom_dict::TestDir::new("custom-dic");
+    let dic_path = dir.path().join("custom.dic");
+
+    // Write a freestanding UTF-16LE dictionary file with BOM, as Word saves it on Windows.
+    let mut initial_bytes = vec![0xFF, 0xFE];
+    for u in "freestandingword\r\nmameui\r\n".encode_utf16() {
+        initial_bytes.extend_from_slice(&u.to_le_bytes());
+    }
+    std::fs::write(&dic_path, &initial_bytes).unwrap();
+
+    let mut s = s();
+    let default_path = dir.path().join("default.txt");
+    s.default_user_dict_path = Some(default_path.clone());
+    s.user_dict_path = Some(default_path.clone());
+
+    // Seed default dictionary with a default word.
+    std::fs::write(&default_path, "defaultword\n").unwrap();
+    crate::custom_dict::load_custom_dictionary(&default_path).unwrap();
+    assert!(wordcraft_proof::is_correct("defaultword"));
+
+    // Before binding, the word is unknown.
+    assert!(!wordcraft_proof::is_correct("freestandingword"));
+
+    // Set customDictionary in file.options: removes previous words and loads custom.dic.
+    let res = s.run("file.options", &json!({"customDictionary": dic_path.to_string_lossy()})).unwrap();
+    assert_eq!(res["customDictionary"], json!(dic_path.to_string_lossy()));
+    assert_eq!(s.prefs.custom_dictionary.as_deref(), Some(dic_path.to_string_lossy().as_ref()));
+    assert_eq!(s.user_dict_path.as_ref(), Some(&dic_path));
+    assert!(!wordcraft_proof::is_correct("defaultword"), "previous words removed on switch");
+    assert!(wordcraft_proof::is_correct("freestandingword"));
+    assert!(wordcraft_proof::is_correct("mameui"));
+
+    // Add a new word via review.addToDictionary: it persists back to custom.dic in UTF-16LE.
+    run(&mut s, "review.addToDictionary", json!({"word": "zxqaddedword"}));
+    let saved_raw = std::fs::read(&dic_path).unwrap();
+    assert_eq!(saved_raw[0..2], [0xFF, 0xFE], "persists as UTF-16LE with BOM");
+    let decoded = crate::custom_dict::decode_dictionary_bytes(&saved_raw).unwrap();
+    assert!(decoded.contains("freestandingword"));
+    assert!(decoded.contains("zxqaddedword"));
+
+    // Revert to "auto": removes custom dictionary words and restores default path.
+    s.run("file.options", &json!({"customDictionary": "auto"})).unwrap();
+    assert_eq!(s.prefs.custom_dictionary, None);
+    assert_eq!(s.user_dict_path.as_ref(), Some(&default_path));
+    assert!(!wordcraft_proof::is_correct("freestandingword"), "freestanding words removed on revert");
+    assert!(!wordcraft_proof::is_correct("zxqaddedword"));
+    assert!(wordcraft_proof::is_correct("defaultword"), "default words restored");
+
+    // Setting customDictionary to "auto" when user_dict_path is already default_path
+    // updates s.prefs.custom_dictionary even if it previously held a stale path.
+    s.prefs.custom_dictionary = Some("/stale/nonexistent.dic".to_string());
+    s.run("file.options", &json!({"customDictionary": "auto"})).unwrap();
+    assert_eq!(s.prefs.custom_dictionary, None);
+
+    // Clean up test words from proofing dictionary
+    wordcraft_proof::remove_word("defaultword");
+
+    // Reject nonexistent files, folders, relative paths, or oversized files.
+    assert!(s.run("file.options", &json!({"customDictionary": dir.path().join("missing.dic").to_string_lossy()})).is_err());
+    let dir_err = s.run("file.options", &json!({"customDictionary": dir.path().to_string_lossy()})).unwrap_err();
+    assert!(format!("{dir_err:?}").contains("is a folder, not a file"));
+    let rel_err = s.run("file.options", &json!({"customDictionary": "relative/custom.dic"})).unwrap_err();
+    assert!(format!("{rel_err:?}").contains("isn't a full path"));
+
+    // Accept ~/ path expansion when HOME points to a directory.
+    if let Some(home) = std::env::var_os("HOME").filter(|h| !h.is_empty()) {
+        let home_dir = std::path::PathBuf::from(home);
+        let test_name = format!(".wordcraft-test-tilde-{}.dic", std::process::id());
+        let tilde_file = home_dir.join(&test_name);
+        struct CleanFile(std::path::PathBuf);
+        impl Drop for CleanFile {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_file(&self.0);
+            }
+        }
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create_new(true);
+        if let Ok(mut f) = opts.open(&tilde_file) {
+            use std::io::Write;
+            let _ = f.write_all(b"tildeword\n");
+            let _cleaner = CleanFile(tilde_file.clone());
+            let tilde_res = s.run("file.options", &json!({"customDictionary": format!("~/{test_name}")}));
+            assert!(tilde_res.is_ok(), "tilde expansion succeeds: {:?}", tilde_res.err());
+            assert_eq!(s.prefs.custom_dictionary.as_deref(), Some(tilde_file.to_string_lossy().as_ref()));
+            assert!(wordcraft_proof::is_correct("tildeword"));
+            s.run("file.options", &json!({"customDictionary": "auto"})).unwrap();
+            wordcraft_proof::remove_word("tildeword");
+            wordcraft_proof::remove_word("defaultword");
+        }
+    }
+
+    let huge_dic = dir.path().join("huge.dic");
+    std::fs::write(&huge_dic, vec![b'a'; (crate::custom_dict::MAX_CUSTOM_FILE_BYTES + 1024) as usize]).unwrap();
+    assert!(s.run("file.options", &json!({"customDictionary": huge_dic.to_string_lossy()})).is_err());
+    assert_eq!(s.prefs.custom_dictionary, None, "oversized dictionary rejects without changing prefs");
+    wordcraft_proof::remove_word("defaultword");
+}
+
+/// #5840 review: a dictionary that passes the metadata and access checks but can't be decoded
+/// refuses the whole `file.options` call before any setting is applied, so a combined call leaves
+/// the preferences, the bound path and the proofing words as they were.
+#[test]
+fn refused_custom_dictionary_leaves_every_other_option_unchanged() {
+    let _guard = crate::custom_dict::DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = crate::custom_dict::TestDir::new("custom-dic-refused");
+    let bound = dir.path().join("custom.dic");
+    std::fs::write(&bound, "boundword\n").unwrap();
+    // A lone 0xFF byte is neither UTF-8 nor a UTF-16LE BOM pair: the file is a readable, writable
+    // regular file, so only decoding refuses it.
+    let bad = dir.path().join("bad.dic");
+    std::fs::write(&bad, [b'h', b'i', 0xFF]).unwrap();
+
+    let mut s = s();
+    s.default_user_dict_path = Some(dir.path().join("custom-dictionary.txt"));
+    run(
+        &mut s,
+        "file.options",
+        json!({
+            "author": "Ada",
+            "initials": "AL",
+            "units": "centimeters",
+            "region": "pl-PL",
+            "dictionariesFolder": dir.path().to_string_lossy(),
+            "customDictionary": bound.to_string_lossy(),
+            "markGrammar": true,
+            "checkSpelling": true,
+        }),
+    );
+    assert!(wordcraft_proof::is_correct("boundword"));
+    let before = cmd::options::current(&s);
+
+    let err = s
+        .run(
+            "file.options",
+            &json!({
+                "author": "Grace",
+                "initials": "GH",
+                "units": "inches",
+                "region": "en-US",
+                "dictionariesFolder": "auto",
+                "customDictionary": bad.to_string_lossy(),
+                "markGrammar": false,
+                "checkSpelling": false,
+                "addWords": ["zxqrefusedword"],
+            }),
+        )
+        .unwrap_err();
+    assert!(format!("{err:?}").contains("malformed"), "reports the decode failure: {err:?}");
+    assert_eq!(cmd::options::current(&s), before, "a refused dictionary changes no setting");
+    assert_eq!(s.user_dict_path.as_ref(), Some(&bound), "the bound dictionary stays");
+    assert!(!wordcraft_proof::is_correct("zxqrefusedword"), "the refused call adds no words");
+
+    // `auto` decodes the default file before applying too, so a malformed default file is refused
+    // the same way and its companion settings stay as they were.
+    let default_path = dir.path().join("custom-dictionary.txt");
+    std::fs::write(&default_path, [b'x', 0xFF]).unwrap();
+    let before = cmd::options::current(&s);
+    let err = s.run("file.options", &json!({"customDictionary": "auto", "units": "points"})).unwrap_err();
+    assert!(format!("{err:?}").contains("malformed"), "reports the decode failure: {err:?}");
+    assert_eq!(cmd::options::current(&s), before, "a malformed default dictionary changes no setting");
+    assert_eq!(s.prefs.custom_dictionary.as_deref(), Some(bound.to_string_lossy().as_ref()));
+
+    wordcraft_proof::remove_word("boundword");
+}
+
+#[cfg(unix)]
+#[test]
+fn custom_dictionary_rejects_symlink_and_readonly_files() {
+    let _guard = crate::custom_dict::DICT_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = crate::custom_dict::TestDir::new("custom-dic-symlink");
+    let dic_path = dir.path().join("custom.dic");
+    std::fs::write(&dic_path, "word\n").unwrap();
+
+    let mut s = s();
+    let symlink_path = dir.path().join("symlink.dic");
+    let _ = std::os::unix::fs::symlink(&dic_path, &symlink_path);
+    let link_err = s.run("file.options", &json!({"customDictionary": symlink_path.to_string_lossy()})).unwrap_err();
+    assert!(format!("{link_err:?}").contains("is a symbolic link"));
+
+    let ro_path = dir.path().join("readonly.dic");
+    std::fs::write(&ro_path, "word\n").unwrap();
+    let mut perms = std::fs::metadata(&ro_path).unwrap().permissions();
+    perms.set_readonly(true);
+    let _ = std::fs::set_permissions(&ro_path, perms);
+    let ro_err = s.run("file.options", &json!({"customDictionary": ro_path.to_string_lossy()})).unwrap_err();
+    let ro_msg = format!("{ro_err:?}");
+    assert!(ro_msg.contains("read-only") || ro_msg.contains("Permission denied"));
 }
 
 #[test]
@@ -2165,6 +2369,26 @@ fn paste_merge_formatting_keeps_rtf_deletions() {
     assert_eq!(rev_kinds_at(&s, 5), (None, Some(Delete)), "gone");
     run(&mut s, "review.acceptAll", json!({}));
     assert_eq!(text(&s), "xkept");
+}
+
+#[test]
+fn paste_merge_formatting_keeps_bold_and_italic_in_a_complex_script_run() {
+    // #4852 review: with the caret in a run marked `w:cs` (Thai from a WPS or Word file), the
+    // pasted text takes `cs` too, so its bold and italic must be the complex-script ones as well.
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "ภาษาไทย"}));
+    run(&mut s, "select.all", json!({}));
+    run(&mut s, "format.set", json!({"props": {"cs": true}}));
+    run(&mut s, "caret.docEnd", json!({}));
+    run(&mut s, "edit.pasteMerge", json!({"rtf": r"{\rtf1{\b bold}{\i slant}\par}"}));
+    let p = s.doc.para(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
+    let at = |word: &str| p.props_of_char(p.text.find(word).unwrap() + 1).clone();
+    let (b, i) = (at("bold"), at("slant"));
+    assert_eq!((b.cs, b.bold, b.bold_cs), (Some(true), Some(true), Some(true)), "{b:?}");
+    assert_eq!((i.cs, i.italic, i.italic_cs), (Some(true), Some(true), Some(true)), "{i:?}");
+    assert_ne!(b.italic, Some(true));
+    let r = s.doc.styles.resolve_char(None, &b);
+    assert!(r.bold_cs, "drawn bold as complex script");
 }
 
 #[test]
@@ -4647,8 +4871,10 @@ fn line_and_page_break_toggles_take_an_explicit_value() {
         assert_eq!(at(&s, 1), Some(true), "{id} without value toggles");
         run(&mut s, id, json!({}));
         assert_eq!(at(&s, 1), Some(false), "{id} without value toggles back");
-        run(&mut s, id, json!({"value": "yes"}));
-        assert_eq!(at(&s, 1), Some(true), "{id} ignores a value that isn't a bool and toggles, as format.bold does");
+        // A `value` that is present but is not a boolean is refused, not read as "toggle": a
+        // client that sends `"yes"` hears about it instead of flipping the setting.
+        assert!(s.run(id, &json!({"value": "yes"})).is_err(), "{id} refuses a value that isn't a bool");
+        assert_eq!(at(&s, 1), Some(false), "{id} leaves the paragraph alone when it refuses");
     }
 }
 
@@ -5846,6 +6072,46 @@ fn toc_page_number_for_heading_above_toc() {
     }
 }
 
+/// A TOC entry's page number is written as its heading's section numbers its pages, as Word
+/// writes it ("Preface ... ii" in front matter numbered in roman numerals), from the section's
+/// own start; a section numbered in decimal keeps decimal numbers. Saving and reopening as DOCX
+/// keeps the formats, so a later update writes the same entries.
+#[test]
+fn toc_page_numbers_follow_the_section_number_format() {
+    let cases = [
+        (json!({"format": "lowerRoman", "start": 1}), json!({"format": "decimal", "start": 1}), ["Preface\tii", "Alpha\t1", "Bravo\t2"]),
+        (json!({"format": "upperRoman", "start": 4}), json!({"format": "lowerLetter", "start": 3}), ["Preface\tV", "Alpha\tc", "Bravo\td"]),
+    ];
+    let entries = |s: &Session| -> Vec<String> {
+        s.doc.body.iter().filter_map(|b| b.as_para()).filter(|p| p.props.style.as_deref() == Some("TOC1")).map(|p| p.plain_text()).collect()
+    };
+    for (front, main, expected) in cases {
+        let mut s = s();
+        run(&mut s, "references.toc", json!({}));
+        run(&mut s, "caret.docEnd", json!({}));
+        run(&mut s, "text.pageBreak", json!({}));
+        run(&mut s, "text.insert", json!({"text": "Preface"}));
+        run(&mut s, "para.heading1", json!({}));
+        run(&mut s, "text.newParagraph", json!({}));
+        run(&mut s, "layout.break", json!({"kind": "nextPage"}));
+        run(&mut s, "layout.pageNumberFormat", main);
+        run(&mut s, "text.insert", json!({"text": "Alpha"}));
+        run(&mut s, "para.heading1", json!({}));
+        run(&mut s, "text.newParagraph", json!({}));
+        run(&mut s, "text.pageBreak", json!({}));
+        run(&mut s, "text.insert", json!({"text": "Bravo"}));
+        run(&mut s, "para.heading1", json!({}));
+        run(&mut s, "caret.docStart", json!({}));
+        run(&mut s, "layout.pageNumberFormat", front);
+        run(&mut s, "references.updateToc", json!({}));
+        assert_eq!(entries(&s), expected);
+        let bytes = crate::io::save_bytes("toc.docx", &s.doc).unwrap();
+        let mut s = Session::new(crate::io::open_bytes("toc.docx", &bytes).unwrap());
+        run(&mut s, "references.updateToc", json!({}));
+        assert_eq!(entries(&s), expected, "after saving and reopening");
+    }
+}
+
 #[test]
 fn failed_command_leaves_document_unchanged() {
     let mut s = s();
@@ -5855,6 +6121,12 @@ fn failed_command_leaves_document_unchanged() {
     assert!(s.run("no.such", &json!({})).is_err());
     assert!(s.run("text.insert", &json!({})).is_err());
     assert_eq!(text(&s), before);
+}
+
+/// Runs a command on junk; `Session::run` turns a panic into an error, which fails the test.
+fn run_junk(s: &mut Session, id: &str, params: &serde_json::Value) {
+    let r = s.run(id, params);
+    assert!(!caught_panic(&s.registry, &r), "{r:?}");
 }
 
 /// Review of #3692: the line cap on typed paragraphs is the engine's, so a control-channel or
@@ -7357,6 +7629,21 @@ fn file_capped_read_refuses_content_over_the_cap() {
     assert_eq!(whole.unwrap().len(), 100);
 }
 
+/// Web fallback for `read_file_capped` and `read_file_head` returns the expected browser error.
+#[test]
+fn wasm_read_file_fallback_returns_browser_error() {
+    let err = crate::io::wasm_read_file_fallback("sample.dic").unwrap_err();
+    assert!(err.contains("files are opened through the browser on the web"));
+}
+
+/// #5840: On wasm32 targets, `read_file_capped` and `read_file_head` return the browser fallback error.
+#[cfg(target_arch = "wasm32")]
+#[test]
+fn wasm_target_read_file_capped_and_head_return_browser_error() {
+    assert!(crate::io::read_file_capped("test.dic", 1024, "dictionary").unwrap_err().contains("browser on the web"));
+    assert!(crate::io::read_file_head("test.dic", 1024).unwrap_err().contains("browser on the web"));
+}
+
 /// #3666: `read_regular_file_within` (Paste Special's copied picture file) reads a file of up to
 /// `limit` bytes whole and refuses one whose handle reports more, before reading any of it.
 #[cfg(not(target_arch = "wasm32"))]
@@ -7977,7 +8264,9 @@ fn style_inspector_pane_and_hostile_params() {
         assert!(s.run("styles.inspectorClear", &junk).is_err(), "{junk}");
     }
     assert_eq!(text(&s), before);
-    assert!(s.run("styles.inspector", &json!({"value": "yes"})).is_ok());
+    let pane_before = s.view.style_inspector;
+    assert!(s.run("styles.inspector", &json!({"value": "yes"})).is_err(), "a value that isn't a bool is refused");
+    assert_eq!(s.view.style_inspector, pane_before, "and the pane is left as it was");
     // A selection reaching far outside the document.
     s.sel.focus = Pos::body(9999, 99999);
     s.sel.anchor = Pos::body(0, 0);
@@ -9404,6 +9693,113 @@ fn insert_icon_places_a_picture_of_the_requested_size_that_saves_and_recolours()
     assert!(s.run("picture.iconColor", &json!({})).is_err());
 }
 
+/// #5232: a PDF with markup (file.exportPdf, file.printPdf) marks tracked changes in the Track
+/// Changes Options colours, not always by author.
+#[test]
+fn markup_pdf_takes_the_track_changes_option_colours() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Governed by Kansas law."));
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    s.run("select.text", &json!({"text": "Kansas"})).unwrap();
+    s.run("text.insert", &json!({"text": "Missouri"})).unwrap();
+    let markup = json!({"markup": true});
+    let uncompressed_markup = json!({"markup": true, "compress": false});
+    let pdf = |s: &Session| crate::io::save_bytes_opts("x.pdf", &s.doc, &cmd::file::export_options(s, &markup)).unwrap();
+    let print = |s: &Session| s.print_pdf(&markup).unwrap().0;
+    let (by_author, printed_by_author) = (pdf(&s), print(&s));
+    // Exports are deterministic, so differences are solely due to the colours.
+    assert_eq!(pdf(&s), by_author, "pdf export must be deterministic");
+    assert_eq!(print(&s), printed_by_author, "print_pdf must be deterministic");
+
+    let has = |t: &[&str], op: &str| {
+        let want: Vec<_> = op.split_ascii_whitespace().collect();
+        t.windows(want.len()).any(|w| w == want.as_slice())
+    };
+    let by_author_print_uncompressed = s.print_pdf(&uncompressed_markup).unwrap().0;
+    let by_author_print_raw = String::from_utf8_lossy(&by_author_print_uncompressed);
+    let by_author_print_tokens: Vec<_> = by_author_print_raw.split_ascii_whitespace().collect();
+    assert!(!has(&by_author_print_tokens, "0 0 1 rg") && !has(&by_author_print_tokens, "1 0 0 rg"), "by-author print has no pure blue or red");
+
+    s.run("review.trackingOptions", &json!({"insertColor": "0000FF", "deleteColor": "FF0000"})).unwrap();
+    let opts = cmd::file::export_options(&s, &markup);
+    assert_eq!(opts.revisions.insert_color, Some(wordcraft_doc::props::Rgb(0, 0, 255)));
+    assert_eq!(opts.revisions.delete_color, Some(wordcraft_doc::props::Rgb(255, 0, 0)));
+
+    let coloured_pdf = pdf(&s);
+    let coloured_print = print(&s);
+    assert_ne!(coloured_pdf, by_author, "file.exportPdf ignores the tracking colours");
+    assert_ne!(coloured_print, printed_by_author, "file.printPdf ignores the tracking colours");
+
+    let coloured_print_uncompressed = s.print_pdf(&uncompressed_markup).unwrap().0;
+    let print_raw = String::from_utf8_lossy(&coloured_print_uncompressed);
+    let print_tokens: Vec<_> = print_raw.split_ascii_whitespace().collect();
+    assert!(has(&print_tokens, "0 0 1 rg"), "coloured print_pdf has blue operator for insertion");
+    assert!(has(&print_tokens, "1 0 0 rg"), "coloured print_pdf has red operator for deletion");
+}
+
+/// #5232 review: File › Print without Print Markup leaves out tracked deletions in layout,
+/// so the page count matches the PDF export and deletions take no blank space.
+#[test]
+fn print_jobs_without_markup_lay_out_the_final_text() {
+    let text: Vec<String> = (0..200).map(|i| format!("Line {i} of the original agreement")).collect();
+    let mut s = Session::new(wordcraft_doc::Document::from_text(&text.join("\n")));
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    s.run("select.all", &json!({})).unwrap();
+    s.run("text.insert", &json!({"text": "Replaced"})).unwrap();
+    // With markup: 200 deleted lines take space in print.
+    let (marked_pdf, marked_plan) = s.print_pdf(&json!({"markup": true})).unwrap();
+    assert!(marked_plan.chosen > 1);
+    assert!(marked_pdf.starts_with(b"%PDF-"));
+    // Without markup: final text only, 1 page.
+    let (plain_pdf, plain_plan) = s.print_pdf(&json!({"markup": false})).unwrap();
+    assert_eq!(plain_plan.chosen, 1);
+    assert!(plain_pdf.starts_with(b"%PDF-"));
+}
+
+/// #5232 review: page images (render_png and file.exportPng) respect Track Changes Options
+/// colours and hidden deletions.
+#[test]
+fn markup_png_takes_the_track_changes_option_colours() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Governed by Kansas law."));
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    s.run("select.text", &json!({"text": "Kansas"})).unwrap();
+    s.run("text.insert", &json!({"text": "Missouri"})).unwrap();
+
+    let markup_opts = json!({"markup": true});
+    let by_author_opts = cmd::file::export_options(&s, &markup_opts);
+    let by_author_png = crate::io_ext::render_png(&s.doc, 0, 1.0, &by_author_opts).unwrap();
+
+    // Change tracking options to blue insertions / red deletions.
+    s.run("review.trackingOptions", &json!({"insertColor": "0000FF", "deleteColor": "FF0000"})).unwrap();
+    let coloured_opts = cmd::file::export_options(&s, &markup_opts);
+    let coloured_png = crate::io_ext::render_png(&s.doc, 0, 1.0, &coloured_opts).unwrap();
+    assert_ne!(by_author_png, coloured_png, "PNG export must reflect tracking colours");
+
+    // Also verify via file.exportPng command.
+    struct TempDir(std::path::PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let dir = TempDir(std::env::temp_dir().join(format!("wordcraft-tracking-png-{}", std::process::id())));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let p1 = dir.0.join("by_author.png");
+    let p2 = dir.0.join("coloured.png");
+    s.run("review.trackingOptions", &json!({"insertColor": "byAuthor", "deleteColor": "byAuthor"})).unwrap();
+    s.run("file.exportPng", &json!({"path": p1.to_string_lossy(), "markup": true, "scale": 1.0})).unwrap();
+    s.run("review.trackingOptions", &json!({"insertColor": "0000FF", "deleteColor": "FF0000"})).unwrap();
+    s.run("file.exportPng", &json!({"path": p2.to_string_lossy(), "markup": true, "scale": 1.0})).unwrap();
+    assert_ne!(std::fs::read(&p1).unwrap(), std::fs::read(&p2).unwrap());
+    assert_eq!(std::fs::read(&p1).unwrap(), by_author_png);
+    assert_eq!(std::fs::read(&p2).unwrap(), coloured_png);
+
+    // Verify hidden deletions take no space in PNG export.
+    s.run("review.trackingOptions", &json!({"deleteMark": "hidden"})).unwrap();
+    let hidden_opts = cmd::file::export_options(&s, &markup_opts);
+    let hidden_png = crate::io_ext::render_png(&s.doc, 0, 1.0, &hidden_opts).unwrap();
+    assert_ne!(hidden_png, coloured_png, "hidden deletions must affect PNG pixels/layout");
+}
+
 /// Print Markup (#589): `file.printMarkup` or a command's `markup` puts the comments into PDFs
 /// (balloons beside the scaled page) and at the end of HTML, Markdown and text copies.
 #[test]
@@ -9470,6 +9866,35 @@ fn format_state_reports_kerning_for_fonts() {
     run(&mut s, "format.set", json!({"props": {"kern": 12}}));
     run(&mut s, "select.all", json!({}));
     assert_eq!(run(&mut s, "format.state", json!({}))["kern"], serde_json::Value::Null);
+}
+
+/// `file.exportPdf`'s `pdfa` writes PDF/A (identified in its XMP); a bad level is a params error
+/// and writes nothing; a document that can't conform fails with the reason.
+#[test]
+fn export_pdf_writes_pdfa_on_request() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Archived copy, déjà vu."));
+    let dir = std::env::temp_dir().join(format!("wordcraft-pdfa-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("a.pdf");
+    let r = s.run("file.exportPdf", &json!({"path": path.to_string_lossy(), "pdfa": "2b"})).unwrap();
+    assert_eq!(r["pdfa"], "2b");
+    let bytes = std::fs::read(&path).unwrap();
+    assert!(bytes.starts_with(b"%PDF-1.7"));
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(raw.contains("<pdfaid:part>2</pdfaid:part>") && raw.contains("/OutputIntents"));
+    assert_eq!(s.run("file.exportPdf", &json!({"path": path.to_string_lossy(), "pdfa": null})).unwrap()["pdfa"], serde_json::Value::Null);
+    assert!(!String::from_utf8_lossy(&std::fs::read(&path).unwrap()).contains("pdfaid"));
+    let other = dir.join("b.pdf");
+    for bad in [json!("2a"), json!("1b"), json!(""), json!(2), json!(true), json!(["2b"])] {
+        let e = s.run("file.exportPdf", &json!({"path": other.to_string_lossy(), "pdfa": bad})).unwrap_err();
+        assert!(matches!(e, crate::CmdError::Params(_)), "{bad}: {e:?}");
+        assert!(!other.exists(), "{bad}: written anyway");
+    }
+    // `.notdef` (a character no font has) can't be PDF/A.
+    s.run("text.insert", &json!({"text": " \u{10FFFD}"})).unwrap();
+    let e = s.run("file.exportPdf", &json!({"path": other.to_string_lossy(), "pdfa": "2u"})).unwrap_err();
+    assert!(matches!(&e, crate::CmdError::Failed(m) if m.contains("PDF/A-2u") && m.contains("no glyph")), "{e:?}");
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// #606: the colour commands behind More Colors… take any `RRGGBB` (with or without `#`, any
@@ -11728,7 +12153,7 @@ fn outline_level_changes_are_undoable() {
     for spec in cmd::registry().all().iter().filter(|c| c.id.starts_with("outline.")) {
         for j in [json!(null), json!({"block": 99999, "level": "x", "value": 5}), json!({"block": -1, "level": 0})] {
             let mut s = outline_doc();
-            let _ = s.run(spec.id, &j);
+            run_junk(&mut s, spec.id, &j);
             let _ = s.layout();
         }
     }
@@ -11791,6 +12216,250 @@ fn outline_collapse_hides_descendants_and_expand_restores() {
     // Clicking a symbol selects the heading with what is under it.
     run(&mut s, "outline.selectSubtree", json!({"block": 0}));
     assert_eq!(s.selected_text(), "One\na\nTwo\nb");
+}
+
+/// Heading 1 "One", body "a", Heading 2 "Two", body "b", Heading 1 "Three", body "c", in Print
+/// Layout (the Navigation pane's view).
+fn heading_doc() -> Session {
+    let mut s = outline_doc();
+    run(&mut s, "view.printLayout", json!({}));
+    s
+}
+
+fn body_styles(s: &Session) -> Vec<String> {
+    s.doc.body.iter().filter_map(|b| b.as_para()).map(|p| p.props.style.clone().unwrap_or_else(|| "Normal".into())).collect()
+}
+
+/// #3573: the Navigation pane's Delete removes a heading with everything under it, paragraph
+/// marks included, and leaves what follows (or, at the end, what comes before) as it was, in one
+/// undo step.
+#[test]
+fn delete_heading_and_content_removes_the_subtree() {
+    let all = ["One", "a", "Two", "b", "Three", "c"];
+    for (block, texts, styles) in [
+        (0, vec!["Three", "c"], vec!["Heading1", "Normal"]),
+        (2, vec!["One", "a", "Three", "c"], vec!["Heading1", "Normal", "Heading1", "Normal"]),
+        (4, vec!["One", "a", "Two", "b"], vec!["Heading1", "Normal", "Heading2", "Normal"]),
+    ] {
+        let mut s = heading_doc();
+        let before = body_styles(&s);
+        run(&mut s, "outline.deleteSubtree", json!({"block": block}));
+        assert_eq!(body_texts(&s), texts, "heading {block}");
+        assert_eq!(body_styles(&s), styles, "heading {block}: what is left keeps its style");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(body_texts(&s), all, "heading {block}: one undo step");
+        assert_eq!(body_styles(&s), before);
+    }
+    // A first heading followed by a heading of another level: that one keeps its own style.
+    let mut s = heading_doc();
+    s.sel = crate::Selection::caret(Pos::body(0, 0));
+    run(&mut s, "para.style", json!({"style": "Heading2"}));
+    s.sel = crate::Selection::caret(Pos::body(2, 0));
+    run(&mut s, "para.style", json!({"style": "Heading1"}));
+    run(&mut s, "outline.deleteSubtree", json!({"block": 0}));
+    assert_eq!(body_texts(&s), ["Two", "b", "Three", "c"]);
+    assert_eq!(body_styles(&s), ["Heading1", "Normal", "Heading1", "Normal"]);
+    // Without `block`, the heading at the caret.
+    let mut s = heading_doc();
+    s.sel = crate::Selection::caret(Pos::body(2, 1));
+    run(&mut s, "outline.deleteSubtree", json!({}));
+    assert_eq!(body_texts(&s), ["One", "a", "Three", "c"]);
+}
+
+/// Delete takes headings only, and a bad index is an error that changes nothing.
+#[test]
+fn delete_heading_and_content_refuses_body_text_and_bad_indexes() {
+    let mut s = heading_doc();
+    for bad in [json!({"block": 1}), json!({"block": 99}), json!({"block": -1}), json!({"block": "x"})] {
+        assert!(s.run("outline.deleteSubtree", &bad).is_err(), "{bad}");
+    }
+    s.sel = crate::Selection::caret(Pos::body(3, 0));
+    assert!(s.run("outline.deleteSubtree", &json!({})).is_err(), "the caret in body text");
+    assert_eq!(body_texts(&s), ["One", "a", "Two", "b", "Three", "c"]);
+}
+
+/// With Track Changes on, the deleted heading and its content stay, marked as deleted, as any
+/// deletion does.
+#[test]
+fn delete_heading_and_content_is_tracked() {
+    let mut s = heading_doc();
+    run(&mut s, "review.trackChanges", json!({"value": true}));
+    run(&mut s, "outline.deleteSubtree", json!({"block": 2}));
+    assert_eq!(body_texts(&s).len(), 6, "the paragraphs stay until the deletion is accepted");
+    run(&mut s, "review.acceptAll", json!({}));
+    assert_eq!(body_texts(&s), ["One", "a", "Three", "c"]);
+}
+
+/// A heading document whose blocks are `blocks`: a heading level (1–9) and its text, `0` for a
+/// Normal paragraph, or `None` for a 1×1 table holding "cell".
+fn blocks_doc(blocks: &[Option<(u8, &str)>]) -> Session {
+    let mut doc = wordcraft_doc::Document::new();
+    doc.body = blocks
+        .iter()
+        .map(|b| match b {
+            Some((level, text)) => {
+                let mut p = wordcraft_doc::Paragraph::with_text(text, Default::default());
+                if *level > 0 {
+                    p.props.style = Some(format!("Heading{level}"));
+                }
+                std::sync::Arc::new(wordcraft_doc::Block::Para(p))
+            }
+            None => {
+                let para = wordcraft_doc::Paragraph::with_text("cell", Default::default());
+                let cell = wordcraft_doc::Cell { blocks: vec![std::sync::Arc::new(wordcraft_doc::Block::Para(para))], ..Default::default() };
+                let row = wordcraft_doc::Row { cells: vec![cell], ..Default::default() };
+                std::sync::Arc::new(wordcraft_doc::Block::Table(wordcraft_doc::Table { rows: vec![row], ..Default::default() }))
+            }
+        })
+        .collect();
+    let mut s = Session::new(doc);
+    for n in 1..=9 {
+        crate::cmd::para::ensure_heading_style(&mut s, n);
+    }
+    s
+}
+
+/// Each body block as `(style, text)`, a table as `("table", "")`.
+fn blocks_of(s: &Session) -> Vec<(String, String)> {
+    s.doc
+        .body
+        .iter()
+        .map(|b| match b.as_para() {
+            Some(p) => (p.props.style.clone().unwrap_or_else(|| "Normal".into()), p.text.clone()),
+            None => ("table".into(), String::new()),
+        })
+        .collect()
+}
+
+fn owned(v: &[(&str, &str)]) -> Vec<(String, String)> {
+    v.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect()
+}
+
+/// #3573 review: a table right before the heading, or at the end of what is under it, is no
+/// reason to touch the paragraphs around it. The table before stays and the heading that follows
+/// keeps its style; a table under the heading goes with it.
+#[test]
+fn delete_heading_and_content_around_tables() {
+    // A table, then the heading (with and without text under it).
+    for with_body in [true, false] {
+        let mut blocks = vec![Some((1, "One")), Some((0, "a")), None, Some((1, "X"))];
+        if with_body {
+            blocks.push(Some((0, "x")));
+        }
+        blocks.push(Some((1, "Three")));
+        let mut s = blocks_doc(&blocks);
+        let at = 3;
+        run(&mut s, "outline.deleteSubtree", json!({"block": at}));
+        assert_eq!(blocks_of(&s), owned(&[("Heading1", "One"), ("Normal", "a"), ("table", ""), ("Heading1", "Three")]), "with body {with_body}");
+    }
+    // A table at the end of the subtree, for a heading in the middle and for the first one.
+    let blocks = [Some((1, "One")), Some((0, "a")), Some((1, "Two")), Some((0, "b")), None, Some((1, "Three")), Some((0, "c"))];
+    let mut s = blocks_doc(&blocks);
+    run(&mut s, "outline.deleteSubtree", json!({"block": 2}));
+    assert_eq!(blocks_of(&s), owned(&[("Heading1", "One"), ("Normal", "a"), ("Heading1", "Three"), ("Normal", "c")]));
+    let blocks = [Some((2, "One")), Some((0, "a")), None, Some((1, "Three")), Some((0, "c"))];
+    let mut s = blocks_doc(&blocks);
+    run(&mut s, "outline.deleteSubtree", json!({"block": 0}));
+    assert_eq!(blocks_of(&s), owned(&[("Heading1", "Three"), ("Normal", "c")]));
+    // A table ending the document under the last heading: a paragraph mark stays at the end, as
+    // body text.
+    let mut s = blocks_doc(&[Some((1, "One")), Some((0, "a")), Some((1, "Two")), None]);
+    run(&mut s, "outline.deleteSubtree", json!({"block": 2}));
+    assert_eq!(blocks_of(&s), owned(&[("Heading1", "One"), ("Normal", "a"), ("Normal", "")]));
+}
+
+/// #3573 review: a section break on the paragraph before the heading stays, with its page setup,
+/// whether the heading is followed by another or is the last.
+#[test]
+fn delete_heading_and_content_keeps_a_section_break_before_it() {
+    let landscape = || Box::new(wordcraft_doc::SectionProps { landscape: true, ..Default::default() });
+    // a (ends a landscape section) / Two / b / Three / c
+    let mut s = blocks_doc(&[Some((1, "One")), Some((0, "a")), Some((1, "Two")), Some((0, "b")), Some((1, "Three")), Some((0, "c"))]);
+    s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap().section = Some(landscape());
+    run(&mut s, "outline.deleteSubtree", json!({"block": 2}));
+    assert_eq!(blocks_of(&s), owned(&[("Heading1", "One"), ("Normal", "a"), ("Heading1", "Three"), ("Normal", "c")]));
+    assert!(s.doc.body[1].as_para().unwrap().section.as_ref().is_some_and(|x| x.landscape), "the break before stays");
+
+    // The last heading: the break before stays, and the document ends with an empty paragraph.
+    let mut s = blocks_doc(&[Some((1, "One")), Some((0, "a")), Some((1, "Two")), Some((0, "b"))]);
+    s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(1)).unwrap().section = Some(landscape());
+    run(&mut s, "outline.deleteSubtree", json!({"block": 2}));
+    assert_eq!(blocks_of(&s), owned(&[("Heading1", "One"), ("Normal", "a"), ("Normal", "")]));
+    assert!(s.doc.body[1].as_para().unwrap().section.as_ref().is_some_and(|x| x.landscape));
+
+    // Without a break there, the last heading's section goes without leaving a paragraph.
+    let mut s = blocks_doc(&[Some((1, "One")), Some((0, "a")), Some((1, "Two")), Some((0, "b"))]);
+    run(&mut s, "outline.deleteSubtree", json!({"block": 2}));
+    assert_eq!(blocks_of(&s), owned(&[("Heading1", "One"), ("Normal", "a")]));
+}
+
+/// #3573 review: a document that is one heading and its text is left with one empty paragraph
+/// of body text, not an empty heading.
+#[test]
+fn delete_the_only_heading_leaves_body_text() {
+    for blocks in [vec![Some((1, "Only"))], vec![Some((1, "Only")), Some((0, "text"))], vec![Some((1, "Only")), Some((2, "Sub"))]] {
+        let mut s = blocks_doc(&blocks);
+        run(&mut s, "outline.deleteSubtree", json!({"block": 0}));
+        assert_eq!(blocks_of(&s), owned(&[("Normal", "")]), "{blocks:?}");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(blocks_of(&s).len(), blocks.len(), "one undo step");
+    }
+}
+
+/// #3573 review: with Track Changes on, a paragraph the author inserted under the heading goes
+/// at once (its own insertion), and nothing else changes until the deletion is accepted: the
+/// deleted heading keeps its style, the following heading its own, and a section break on the
+/// deleted heading. Accept All leaves what followed as it was; Reject All brings the rest back.
+#[test]
+fn delete_heading_and_content_tracked_with_the_authors_own_insertion() {
+    let landscape = || Box::new(wordcraft_doc::SectionProps { landscape: true, ..Default::default() });
+    // Digits, which AutoCorrect doesn't capitalise when Enter ends the paragraph.
+    let original = owned(&[("Heading2", "One"), ("Normal", "42"), ("Heading1", "Two"), ("Normal", "b")]);
+    let prepared = || {
+        let mut s = blocks_doc(&[Some((2, "One")), Some((0, "42")), Some((1, "Two")), Some((0, "b"))]);
+        s.doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().section = Some(landscape());
+        run(&mut s, "file.setAuthor", json!({"name": "Ann"}));
+        run(&mut s, "review.trackChanges", json!({"value": true}));
+        // Ann's own new paragraph under One, after "42".
+        s.sel = crate::Selection::caret(Pos::body(1, 2));
+        run(&mut s, "text.newParagraph", json!({}));
+        run(&mut s, "text.insert", json!({"text": "new"}));
+        s
+    };
+    let mut s = prepared();
+    run(&mut s, "outline.deleteSubtree", json!({"block": 0}));
+    let styles: Vec<String> = blocks_of(&s).into_iter().map(|(st, _)| st).collect();
+    assert_eq!(styles.first().map(String::as_str), Some("Heading2"), "the deleted heading keeps its style: {styles:?}");
+    assert!(s.doc.body[0].as_para().unwrap().section.as_ref().is_some_and(|x| x.landscape), "and its section break, until accepted");
+    assert!(!body_texts(&s).iter().any(|t| t.contains("new")), "Ann's own insertion went at once");
+    let two = s.doc.body.iter().filter_map(|b| b.as_para()).find(|p| p.text == "Two").unwrap();
+    assert_eq!(two.props.style.as_deref(), Some("Heading1"), "the following heading keeps its style");
+
+    let mut accepted = prepared();
+    run(&mut accepted, "outline.deleteSubtree", json!({"block": 0}));
+    run(&mut accepted, "review.acceptAll", json!({}));
+    assert_eq!(blocks_of(&accepted), owned(&[("Heading1", "Two"), ("Normal", "b")]));
+    let two = accepted.doc.body[0].as_para().unwrap();
+    assert!(two.section.is_none(), "Two's own paragraph has no break of its own");
+
+    let mut rejected = prepared();
+    run(&mut rejected, "outline.deleteSubtree", json!({"block": 0}));
+    run(&mut rejected, "review.rejectAll", json!({}));
+    assert_eq!(blocks_of(&rejected), original, "everything but Ann's own insertion is back");
+    assert!(rejected.doc.body[0].as_para().unwrap().section.as_ref().is_some_and(|x| x.landscape));
+}
+
+/// #3573 review: a refused deletion (a read-only document) changes nothing, the selection
+/// included.
+#[test]
+fn a_refused_delete_heading_and_content_leaves_the_selection() {
+    let mut s = heading_doc();
+    s.sel = crate::Selection::caret(Pos::body(1, 1));
+    run(&mut s, "review.restrict", json!({"mode": "readOnly"}));
+    let sel = s.sel.clone();
+    assert!(s.run("outline.deleteSubtree", &json!({"block": 2})).is_err());
+    assert_eq!(s.sel, sel);
+    assert_eq!(body_texts(&s), ["One", "a", "Two", "b", "Three", "c"]);
 }
 
 /// #3621: with thousands of collapsed headings, an Enter above them (which shifts every index)
@@ -14017,6 +14686,8 @@ fn export_png_refuses_a_path_that_is_not_png() {
 #[test]
 fn ime_body_epoch_marks_body_replacements_not_edits() {
     let mut s = s();
+    // Ids come from a process-wide counter, so this document's id is not 1 when another test
+    // created a session first: remember it and check it doesn't change.
     let id = s.document_id();
     run(&mut s, "text.insert", json!({"text": "one"}));
     let first = s.ime_body_epoch();
@@ -14155,6 +14826,13 @@ fn style_set_keeps_imported_styles_latent_styles_and_defaults() {
     let mut s = s();
     run(&mut s, "design.styleSet", json!({ "name": "title" }));
     assert_eq!(s.doc.styles.get("Title").unwrap().chr.size, Some(36.0));
+    // #4852 review: the sets that make headings bold or italic do it in both scripts, so a Thai
+    // heading in a run marked `w:cs` is drawn bold or italic too.
+    let cs = wordcraft_doc::props::CharProps { cs: Some(true), ..Default::default() };
+    run(&mut s, "design.styleSet", json!({ "name": "basic" }));
+    assert!(s.doc.styles.resolve_char(Some("Heading1"), &cs).bold_cs, "basic");
+    run(&mut s, "design.styleSet", json!({ "name": "casual" }));
+    assert!(s.doc.styles.resolve_char(Some("Heading2"), &cs).italic_cs, "casual");
 }
 
 fn style_size(s: &Session, id: &str) -> f32 {

@@ -384,7 +384,7 @@ fn laid_out_heights(s: &Session, story: wordcraft_doc::StoryRef, tp: &Path, rows
     let count = t.rows.len();
     let set = |r: usize| t.rows.get(r).and_then(|row| row.props.height).filter(|h| h.is_finite() && *h > 0.0);
     let exact = |r: usize| t.rows.get(r).is_some_and(|row| row.props.height_rule == HeightRule::Exact) && set(r).is_some();
-    let drawn = drawn_row_heights(&s.output_layout_of(&s.doc, false, false, false), &s.doc, story, tp, count);
+    let drawn = drawn_row_heights(&s.output_layout_of(&s.doc, false, false, false, false), &s.doc, story, tp, count);
     // The probe: every measured auto or at-least row set At least 1pt taller than drawn.
     let mut probe = s.doc.clone();
     let mut probed: Vec<Option<f32>> = vec![None; count];
@@ -399,7 +399,7 @@ fn laid_out_heights(s: &Session, story: wordcraft_doc::StoryRef, tp: &Path, rows
         }
     }
     let after = if probed.iter().any(Option::is_some) {
-        drawn_row_heights(&s.output_layout_of(&probe, false, false, false), &probe, story, tp, count)
+        drawn_row_heights(&s.output_layout_of(&probe, false, false, false, false), &probe, story, tp, count)
     } else {
         Vec::new()
     };

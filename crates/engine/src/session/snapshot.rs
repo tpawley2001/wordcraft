@@ -27,6 +27,7 @@ impl Session {
         self.sel = Selection::caret(self.doc.start_of(StoryRef::Body));
         self.caret_upstream = false;
         self.pending = None;
+        self.pending_at = None;
         self.typing = None;
         self.also_selected.clear();
         self.member = None;
@@ -57,7 +58,7 @@ impl Session {
     /// A snapshot to put back with [`Session::restore`], for a caller that runs a command and
     /// may want to take it back without a trace (cheap: the document's blocks are shared).
     ///
-    /// Covered: `doc`, `sel`, the undo stack (its length, and its oldest steps when it is near
+    /// Covered: `doc`, `sel`, `pending` with `pending_at`, the undo stack (its length, and its oldest steps when it is near
     /// the limit), `redo`, the open typing group, the pending `join_next_undo`,
     /// `join_next_equation_edit` and body replacement promises, whether the typing group has a
     /// step of its own, and `dirty`. `rev`,
@@ -77,7 +78,8 @@ impl Session {
             doc,
             sel,
             view: _,
-            pending: _,
+            pending,
+            pending_at,
             // A dead key waiting for its letter: transient typing state, not an edit.
             pending_accent: _,
             composed_at: _,
@@ -88,6 +90,7 @@ impl Session {
             file_name: _,
             // The custom dictionary file, like the file path: host wiring, not an edit.
             user_dict_path: _,
+            default_user_dict_path: _,
             dirty,
             // Whether the document was opened read-only: session state, not an edit.
             read_only: _,
@@ -160,6 +163,8 @@ impl Session {
             ime_state_revision: _,
             ime_state_seen: _,
             ime_edit_outcome: _,
+            ime_dispatch_active: _,
+            ime_nested_outcome: _,
             #[cfg(any(test, feature = "test-support"))]
                 ime_state_exhausted: _,
             pending_ime_application_change: _,
@@ -175,6 +180,7 @@ impl Session {
             editing_lang: _,
             // Equation editing mode, like `view`: not part of the document or its history.
             math: _,
+            math_left: _,
             math_latex: _,
             math_normal_text: _,
             // The save password, like the file path: not an edit to the document.
@@ -201,6 +207,8 @@ impl Session {
             doc: doc.clone(),
             sel: sel.clone(),
             caret_upstream: *caret_upstream,
+            pending: pending.clone(),
+            pending_at: pending_at.clone(),
             history_len: history.len(),
             evicted: *undo_evicted,
             head,
@@ -216,13 +224,15 @@ impl Session {
     }
 
     /// Put a snapshot back: the commands run since leave no trace in the document, the
-    /// selection or undo/redo (undo steps the limit pushed out meanwhile come back). The layout
+    /// selection, the formatting waiting at the caret or undo/redo (undo steps the limit pushed out meanwhile come back). The layout
     /// is recomputed.
     pub fn restore(&mut self, snap: EditSnapshot) {
         let EditSnapshot {
             doc,
             sel,
             caret_upstream,
+            pending,
+            pending_at,
             history_len,
             evicted,
             head,
@@ -245,6 +255,8 @@ impl Session {
         self.doc = doc;
         self.sel = sel;
         self.caret_upstream = caret_upstream;
+        self.pending = pending;
+        self.pending_at = pending_at;
         self.also_selected.clear();
         self.member = None;
         self.history.truncate(history_len);

@@ -10,7 +10,7 @@ use wordcraft_doc::props::{CharProps, TabAlign, TabLeader, TabStop};
 use wordcraft_doc::section::SectionStart;
 use wordcraft_doc::{Block, Paragraph, Path, Pos, StoryRef};
 
-use super::references::{FieldCode, field_arg, leader, page_at, page_formats, page_text};
+use super::references::{FieldCode, field_arg, leader};
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
@@ -288,10 +288,10 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
             }
         }
     }
-    let formats = page_formats(s);
-    let l = s.layout();
+    let pages = super::PageNumbers::new(s);
     // A page's index in the layout and its number as its footer shows it (`ii`).
-    let page = |pos: &Pos| page_at(&l, &formats, pos).map_or_else(|| (0, "1".to_string()), |(i, n, fmt, chapter)| (i, page_text(n, fmt, chapter)));
+    let page =
+        |pos: &Pos| pages.page(pos).map_or_else(|| (0, "1".to_string()), |(i, n, fmt, chapter)| (i, super::PageNumbers::label(n, fmt, chapter)));
     let bookmark_end = |name: &str| {
         s.doc.para_paths(StoryRef::Body).into_iter().find_map(|path| {
             let p = s.doc.para(StoryRef::Body, &path)?;
