@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::props::{
-    Align, Border, Borders, CharProps, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline, VertAlign,
+    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline,
+    VertAlign,
 };
 use crate::styles::{Style, StyleKind, StyleSheet, list_indents, style_chain};
 
@@ -95,6 +96,11 @@ pub struct ResolvedChar {
     pub size_cs: f32,
     pub bold_cs: bool,
     pub italic_cs: bool,
+    /// Two lines in one (`w:eastAsianLayout/@w:combine`, 割注): the run is set on two half-size
+    /// sub-lines inside one line, with these brackets around it. `None` = ordinary text. Word
+    /// shows round brackets when `combineBrackets` is not given (the dialog's default).
+    #[serde(default)]
+    pub combine: Option<CombineBrackets>,
 }
 
 impl ResolvedChar {
@@ -148,6 +154,7 @@ impl ResolvedChar {
             font_cs: c.font_cs.clone().or_else(|| c.font.clone()).unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),
             font_ea: c.font_ea.clone(),
             size_cs: c.size_cs.or(c.size).unwrap_or(crate::props::DEFAULT_FONT_SIZE).clamp(1.0, 1638.0),
+<<<<<<< ours
             // A run marked complex script (`w:cs`) is bold and italic only by `w:bCs` and `w:iCs`:
             // Word draws Thai with `<w:b/><w:cs/>` and no `w:bCs` upright and plain (measured in
             // Word for Windows). Other runs, including those no DOCX marked, still borrow the
@@ -155,6 +162,11 @@ impl ResolvedChar {
             // `w:szCs` (#4197).
             bold_cs: c.bold_cs.or(c.bold.filter(|_| c.cs != Some(true))).unwrap_or(false),
             italic_cs: c.italic_cs.or(c.italic.filter(|_| c.cs != Some(true))).unwrap_or(false),
+=======
+            bold_cs: c.bold_cs.or(c.bold).unwrap_or(false),
+            italic_cs: c.italic_cs.or(c.italic).unwrap_or(false),
+            combine: c.east_asian_layout.as_ref().filter(|l| l.combine == Some(true)).map(|l| l.combine_brackets.unwrap_or(CombineBrackets::Round)),
+>>>>>>> theirs
         }
     }
     /// The formatting complex-script text in this run is drawn with: the complex-script font,
