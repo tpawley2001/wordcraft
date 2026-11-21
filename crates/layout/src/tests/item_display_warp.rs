@@ -326,3 +326,76 @@ fn a_turned_warped_box_turns_its_bent_text_with_it() {
     same_art(items, &whole).unwrap();
     assert_eq!(visible_box_glyphs(items, "Your Text Here"), 0, "the bent text isn't also drawn flat");
 }
+
+/// The text of the glyph runs inside every `Draw::Turned` of `draws`, also inside clips and
+/// rotations and nested turns.
+fn turned_text(draws: &[Draw]) -> String {
+    fn walk(draws: &[Draw], inside: bool, out: &mut String) {
+        for d in draws {
+            match d {
+                Draw::Turned { items, .. } => walk(items, true, out),
+                Draw::Clip { items, .. } | Draw::Rotated { items, .. } => walk(items, inside, out),
+                Draw::Glyphs { text, alpha, .. } if inside && *alpha > 0.0 => out.push_str(text),
+                _ => {}
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(draws, false, &mut out);
+    out
+}
+
+/// [`wordart`] bent by `warp` over "Your Text", floating and turned 30°, its story also holding a
+/// one-cell table whose cell runs top to bottom with "Side" in it. The box is turned because a
+/// turned box's lines, cell lines included, are drawn together with the box (a straight box's
+/// turned cell is drawn on its own, in the cell's clip).
+fn wordart_with_turned_cell(warp: &str) -> Document {
+    let (mut d, id) = wordart(warp, &["Your Text"]);
+    let mut t = wordcraft_doc::Table::new(1, 1, 120.0);
+    let props = CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..CharProps::default() };
+    if let Some(cell) = t.rows.get_mut(0).and_then(|r| r.cells.get_mut(0)) {
+        cell.props.text_direction = wordcraft_doc::props::TextDirection::Down;
+        cell.blocks = vec![para_block(Paragraph::with_text("Side", props))];
+    }
+    if let Some(p) = d.parts.get_mut(&id) {
+        p.blocks.push(std::sync::Arc::new(wordcraft_doc::Block::Table(t)));
+    }
+    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    for o in &mut p.objects {
+        if let InlineObject::Shape { story: Some(s), h, float, .. } = o
+            && *s == id
+        {
+            // Tall enough for the cell under the paragraph.
+            *h = 200.0;
+            *float = wordcraft_doc::para::Float { wrap: wordcraft_doc::para::Wrap::Square, x: 20.0, y: 20.0, rot: 30.0, ..Default::default() };
+        }
+    }
+    d
+}
+
+/// Guard: the same box without a warp draws its vertical cell as turned lines.
+#[test]
+fn an_unwarped_box_draws_its_turned_cell_text() {
+    let d = wordart_with_turned_cell("textNoShape");
+    let l = lay(&d);
+    let whole = page_display(&d, &l.pages[0], &Default::default());
+    assert!(turned_text(&whole).contains("Side"), "setup: the cell's text is drawn turned");
+}
+
+/// Review of #5302: a warped box whose story also holds a table cell with vertical text keeps that
+/// cell's turned lines, on the page and item by item, while the rest of its text is bent.
+#[test]
+fn a_warped_box_keeps_its_turned_cell_text() {
+    let d = wordart_with_turned_cell("textArchUp");
+    let l = lay(&d);
+    let page = &l.pages[0];
+    let whole = page_display(&d, page, &Default::default());
+    let draws = one_by_one(&d, page);
+    assert!(!art_boxes(&whole).is_empty(), "the paragraph is still bent");
+    assert!(turned_text(&whole).contains("Side"), "the page draws the vertical cell text");
+    assert!(turned_text(&draws).contains("Side"), "item by item draws the vertical cell text");
+    let bent: Vec<&Draw> =
+        draws.iter().filter(|dr| matches!(dr, Draw::Rotated { items, .. } if items.iter().any(|i| matches!(i, Draw::Art { .. })))).collect();
+    let [Draw::Rotated { items, .. }] = bent[..] else { panic!("the bent text is drawn turned once: {}", bent.len()) };
+    same_art(items, &whole).unwrap();
+}

@@ -494,7 +494,8 @@ struct BoxWarp {
 
 /// The text of a warped text box at `rect`: its lines' letters as outlines bent by `warp`, the
 /// box's text stretched over the frame inside its margins (as WordArt is). Underlines, marks and
-/// other decorations are left out; a warp that is drawn flat leaves the text as it is.
+/// other decorations are left out; a warp that is drawn flat leaves the text as it is. Items the
+/// warp doesn't bend, such as a vertical table cell's turned lines, are drawn as laid out.
 struct WarpedText<'doc, 'opts, 'lines, 'placed, 'authors, 'author_doc> {
     doc: &'doc Document,
     lines: &'lines [&'placed Placed],
@@ -514,6 +515,7 @@ fn warped_text(input: WarpedText<'_, '_, '_, '_, '_, '_>, out: &mut Vec<Draw>) {
     // The letters: runs with effects as they are, plain runs from their glyphs.
     let mut arts: Vec<(BezPath, Box<wordcraft_doc::wordart::TextEffects>, Rgb, f32)> = Vec::new();
     let mut hidden = Vec::new();
+    let mut kept = Vec::new();
     for d in &raw {
         match d {
             Draw::Art { path, fx, color, alpha, .. } => arts.push((path.clone(), fx.clone(), *color, *alpha)),
@@ -527,6 +529,8 @@ fn warped_text(input: WarpedText<'_, '_, '_, '_, '_, '_>, out: &mut Vec<Draw>) {
                 }
                 hidden.push(g);
             }
+            // Not bent (a vertical cell's turned lines, turned objects): kept as laid out.
+            Draw::Turned { .. } | Draw::Rotated { .. } => kept.push(d.clone()),
             _ => {}
         }
     }
@@ -544,6 +548,7 @@ fn warped_text(input: WarpedText<'_, '_, '_, '_, '_, '_>, out: &mut Vec<Draw>) {
             out.push(Draw::Art { path: fit * path, fx, color, alpha, text_bg: None });
         }
         out.extend(hidden);
+        out.extend(kept);
         return;
     }
     let fitted = src.and_then(|b| crate::wordart::Warp::new(warp, frame, (b.height() / b.width().max(1e-3)) as f32).map(|w| (b, w)));
@@ -556,6 +561,7 @@ fn warped_text(input: WarpedText<'_, '_, '_, '_, '_, '_>, out: &mut Vec<Draw>) {
         out.push(Draw::Art { path: crate::wordart::warp_path(&path, src, &w), fx, color, alpha, text_bg: None });
     }
     out.extend(hidden);
+    out.extend(kept);
 }
 
 /// The automatic colour of the bars beside changed lines.
