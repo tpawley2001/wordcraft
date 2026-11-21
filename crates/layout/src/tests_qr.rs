@@ -91,7 +91,7 @@ fn format_and_version_information_words() {
 
 #[test]
 fn matrix_has_finders_timing_and_dark_module() {
-    for (data, level, version) in [("01234567", EcLevel::M, 1u8), ("https://example.com", EcLevel::M, 2), ("HELLO WORLD", EcLevel::H, 1)] {
+    for (data, level, version) in [("01234567", EcLevel::M, 1u8), ("https://example.com", EcLevel::M, 2), ("HELLO WORLD", EcLevel::H, 2)] {
         let qr = encode_qr(data, level).unwrap();
         let v = usize::from(version);
         assert_eq!((qr.version, qr.level), (version, level), "{data}");
@@ -114,5 +114,52 @@ fn matrix_has_finders_timing_and_dark_module() {
         }
         assert!(qr.dark(8, 4 * v + 9), "{data} dark module");
         assert!(!qr.dark(n, 0));
+    }
+}
+
+#[test]
+fn alphanumeric_and_numeric_capacity_at_version_1() {
+    // ISO 18004 Table 7: 1-H holds 10 alphanumeric characters or 17 digits; 1-L holds 25 and 41.
+    let cases = [
+        ("HELLO WORL", EcLevel::H, 1),
+        ("HELLO WORLD", EcLevel::H, 2),
+        ("ABCDEFGHIJKLMNOPQRSTUVWXY", EcLevel::L, 1),
+        ("ABCDEFGHIJKLMNOPQRSTUVWXYZ", EcLevel::L, 2),
+    ];
+    for (data, level, want) in cases {
+        assert_eq!(codewords(data, level).map(|(v, _)| v), Ok(want), "{data} at {level:?}");
+    }
+    assert_eq!(codewords(&"1".repeat(17), EcLevel::H).map(|(v, _)| v), Ok(1));
+    assert_eq!(codewords(&"1".repeat(18), EcLevel::H).map(|(v, _)| v), Ok(2));
+    assert_eq!(codewords(&"1".repeat(41), EcLevel::L).map(|(v, _)| v), Ok(1));
+    assert_eq!(codewords(&"1".repeat(42), EcLevel::L).map(|(v, _)| v), Ok(2));
+}
+
+#[test]
+fn large_versions_carry_version_information_and_alignment_patterns() {
+    let qr = encode_qr(&"7".repeat(1000), EcLevel::H).unwrap();
+    assert!(qr.version >= 7);
+    let n = qr.size;
+    let bits = version_bits(qr.version);
+    for i in 0..18 {
+        let want = (bits >> i) & 1 == 1;
+        assert_eq!(qr.dark(n - 11 + i % 3, i / 3), want, "top-right version bit {i}");
+        assert_eq!(qr.dark(i / 3, n - 11 + i % 3), want, "bottom-left version bit {i}");
+    }
+    // The alignment pattern nearest the bottom-right corner, centred 7 modules in.
+    let c = n - 7;
+    assert!(qr.dark(c, c) && !qr.dark(c + 1, c) && qr.dark(c + 2, c + 2));
+}
+
+#[test]
+fn format_information_is_drawn_for_the_chosen_mask() {
+    let qr = encode_qr("HELLO WORLD", EcLevel::Q).unwrap();
+    let bits = format_bits(qr.level, qr.mask);
+    let n = qr.size;
+    for i in 0..8 {
+        assert_eq!(qr.dark(n - 1 - i, 8), (bits >> i) & 1 == 1, "format bit {i}");
+    }
+    for i in 8..15 {
+        assert_eq!(qr.dark(8, n - 15 + i), (bits >> i) & 1 == 1, "format bit {i}");
     }
 }
