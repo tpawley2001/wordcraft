@@ -137,3 +137,29 @@ fn code39_lower_case_is_upper_cased() {
     let upper = encode_linear("ABC-12", BarcodeKind::Code39, &o).unwrap();
     assert_eq!(lower.modules, upper.modules);
 }
+
+#[test]
+fn every_code128_symbol_is_eleven_modules() {
+    let o = LinearOptions::default();
+    // One character between start and check: start + char + check + stop (13) = 46 modules.
+    for c in ' '..='~' {
+        let got = encode_linear(&c.to_string(), BarcodeKind::Code128, &o).unwrap();
+        assert_eq!(got.modules.len(), 46, "{c:?}");
+    }
+}
+
+#[test]
+fn fixed_check_digits_and_lengths() {
+    let fix = LinearOptions { fix_check_digit: true, start_stop: false };
+    let plain = LinearOptions::default();
+    // UPC-E with a wrong check digit: refused, or replaced under \x.
+    assert_eq!(encode_linear("01234560", BarcodeKind::UpcE, &plain).err(), Some(BarcodeError::BadCheckDigit));
+    assert_eq!(encode_linear("01234560", BarcodeKind::UpcE, &fix).map(|l| l.text), Ok("01234565".to_string()));
+    // EAN-8 fixed under \x matches the computed symbol.
+    let fixed = encode_linear("96385075", BarcodeKind::Ean8, &fix).unwrap();
+    assert_eq!(fixed, encode_linear("9638507", BarcodeKind::Ean8, &plain).unwrap());
+    // Too many digits stay a length error even under \x.
+    assert_eq!(encode_linear("49012345678941", BarcodeKind::Ean13, &fix).err(), Some(BarcodeError::BadLength));
+    // Code 39 without start/stop refuses `*` in the data.
+    assert_eq!(encode_linear("A*B", BarcodeKind::Code39, &plain).err(), Some(BarcodeError::BadCharacter));
+}
