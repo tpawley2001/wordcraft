@@ -193,6 +193,10 @@ fn thread_of(s: &Session, id: u32) -> Vec<u32> {
 pub(super) fn delete_comment(s: &mut Session, v: &Value) -> CmdResult {
     validate_comment_id(v)?;
     let ids: Vec<u32> = if p::bool(v, "all").unwrap_or(false) {
+        // Delete All Comments Shown: No Markup shows no comment, so nothing goes.
+        if p::bool(v, "shown").unwrap_or(false) && !s.view.show_markup {
+            return Ok(json!({"deleted": []}));
+        }
         s.doc.comments.keys().copied().collect()
     } else {
         let id = p::u64(v, "id").map(|x| x as u32).or_else(|| comment_at_caret(s)).ok_or_else(|| CmdError::Params("no comment here".into()))?;

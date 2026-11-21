@@ -306,7 +306,7 @@ pub fn split(
     swatch: Option<Color32>,
     menu: impl FnOnce(&mut Ui, &mut WordApp),
 ) -> Response {
-    split_button(ui, app, icon, tip, action, SplitLook { swatch, labeled: false }, menu)
+    split_button(ui, app, icon, tip, action, SplitLook { swatch, label: None }, menu)
 }
 
 /// A [`split`] button with its label beside the icon and the arrow on the same row, also in a
@@ -322,15 +322,33 @@ pub fn split_labeled(
 ) -> Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        split_button(ui, app, icon, label, action, SplitLook { swatch, labeled: true }, menu)
+        split_button(ui, app, icon, label, action, SplitLook { swatch, label: Some(label) }, menu)
+    })
+    .inner
+}
+
+/// A [`split_labeled`] button whose tip (and accessible name) differs from its label, as
+/// Review › Comments › Delete, whose tip is "Delete Comment".
+pub fn split_labeled_tip(
+    ui: &mut Ui,
+    app: &mut WordApp,
+    icon: &str,
+    label: &str,
+    tip: &str,
+    action: ButtonAction<'_>,
+    menu: impl FnOnce(&mut Ui, &mut WordApp),
+) -> Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        split_button(ui, app, icon, tip, action, SplitLook { swatch: None, label: Some(label) }, menu)
     })
     .inner
 }
 
 /// A split button's look beyond its icon: the colour bar under it, and its name beside it.
-struct SplitLook {
+struct SplitLook<'a> {
     swatch: Option<Color32>,
-    labeled: bool,
+    label: Option<&'a str>,
 }
 
 fn split_button(
@@ -339,7 +357,7 @@ fn split_button(
     icon: &str,
     tip: &str,
     action: ButtonAction<'_>,
-    look: SplitLook,
+    look: SplitLook<'_>,
     menu: impl FnOnce(&mut Ui, &mut WordApp),
 ) -> Response {
     let ButtonAction { id, params, checked } = action;
@@ -347,8 +365,10 @@ fn split_button(
     let t = Tokens::get(ui.ctx());
     let on = enabled(app, id);
     // A compact group (#662) shows only the icon, as `small` does; the tooltip keeps the name.
-    let label = (look.labeled && !crate::ribbon_fit::compact(ui.ctx()))
-        .then(|| ui.painter().layout_no_wrap(tip.to_string(), regular(11.5), if on { t.text } else { t.text_disabled }));
+    let label = look
+        .label
+        .filter(|_| !crate::ribbon_fit::compact(ui.ctx()))
+        .map(|l| ui.painter().layout_no_wrap(tl!(l).to_string(), regular(11.5), if on { t.text } else { t.text_disabled }));
     let text_w = label.as_ref().map_or(0.0, |g| g.size().x + 6.0);
     // What a compact group gives back, so the ribbon can plan it before drawing it compact.
     crate::ribbon_fit::add_saving(ui.ctx(), text_w);

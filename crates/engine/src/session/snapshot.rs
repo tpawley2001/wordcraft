@@ -18,6 +18,7 @@ impl Session {
         self.bib_style = doc_bib_style(&doc);
         self.doc = doc;
         self.doc.ensure_nonempty();
+        crate::cmd::controls::bound::refresh(&mut self.doc);
         self.password = None;
         self.read_only = false;
         self.file_name = None;
