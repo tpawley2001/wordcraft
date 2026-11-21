@@ -49,6 +49,7 @@ use nav::nav;
 use nav::{nav_heading, nav_headings, visible_headings};
 use reveal::reveal;
 use selection::selection;
+pub(crate) use side::StyleCache;
 use side::{clipboard, styles};
 pub(crate) use state::float_rect;
 #[cfg(test)]

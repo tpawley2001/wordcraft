@@ -234,6 +234,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-20: The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
 - 2026-11-20: Text from File in desktop command search and customized toolbar/ribbon buttons asks for a document, then inserts it at the selection. Cancel, unavailable-host fallback, protection and stale-document replies use the existing file-dialog workflow. Explicit-path commands and the browser transport retain their behavior (#4721).
 - 2026-11-20: P0801: File › New shows each personal template as a preview of its first page, as in Word: the page is laid out in a separate session (the open document, its undo and selection are untouched), only tiles in view are drawn, at most one per frame, and previews are cached until the file changes or Refresh; a template that can't be read, is encrypted, too large or invalid keeps the template icon (from storytold/wordcraft#4319). Readiness estimates unchanged.
 - 2026-11-20: P0793: Insert and Update Table of Contents find TC fields in one pass over each paragraph's objects, so a file with many bookmarks no longer stalls (12,000 bookmarks took 1.4 s per update); field order, kind and level filters and entry offsets are unchanged (#3614, from storytold/wordcraft#4719). Readiness estimates unchanged.
@@ -1435,6 +1436,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it. |
 | 2026-11-20 | trivial | Text from File requests the existing desktop picker from command search and customized buttons, with Cancel, fallback, document-identity and protection controls (#4721); import behavior and readiness estimates unchanged |
 | 2026-10-29 | trivial | Manage Styles reports each style's own typed character and paragraph properties for automation (#4835); the short description and style-editing semantics are unchanged. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | P0707: progress log: Restrict Editing opens only matched permission ranges; table column ranges kept and enforced (#5150) |

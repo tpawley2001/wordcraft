@@ -291,6 +291,9 @@ stories, duplicate/unanchored entries, document switches and window ownership. T
 card layout and row drawing are retained. Cold enumeration complexity, virtualization,
 balloons and the other panes remain separate. Readiness estimates are unchanged; native
 desktop interaction and Microsoft Word are not covered by these headless checks.
+
+The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
+
 ## Revision history
 
 > 2026-11-20 · trivial · P0801: File › New shows each personal template as a preview of its first page, as in Word: the page is laid out in a separate session (the open document, its undo and selection are untouched), only tiles in view are drawn, at most one per frame, and previews are cached until the file changes or Refresh; a template that can't be read, is encrypted, too large or invalid keeps the template icon (from storytold/wordcraft#4319). Readiness estimates unchanged.
@@ -379,6 +382,7 @@ desktop interaction and Microsoft Word are not covered by these headless checks.
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it. |
 | 2026-11-20 | trivial | Text from File requests the existing desktop picker from command search and customized buttons, with Cancel, fallback, document-identity and protection controls (#4721); import behavior and readiness estimates unchanged |
 | 2026-11-20 | trivial | Select Text with Similar Formatting (`select.similar`, #4834, from storytold/wordcraft#4856) selects only the first matching run instead of everything from the first match to the last, so a following Bold, Italic or Delete no longer changes the differently formatted text between matches. Word selects every match at once; until multi-part selections exist, the result keeps `runs` and adds `ranges`, every match in document order as positions in the unedited document, for `select.range` (apply destructive edits in reverse order). Readiness estimates unchanged. |
 | 2026-11-20 | trivial | P0793: Insert and Update Table of Contents find TC fields in one pass over each paragraph's objects, so a paragraph with many unrelated bookmarks no longer makes TC discovery quadratic; field order, the `\f` kind and `\l` level filters and entry offsets are unchanged (#3614, from storytold/wordcraft#4719). Readiness estimates unchanged. |

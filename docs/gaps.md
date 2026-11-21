@@ -336,6 +336,9 @@ Use Normal style for bulleted or numbered lists (File › Options › Advanced) 
 
 Manage Styles automation (#4835) can inspect each listed style's own `CharProps` and `ParaProps` through `props`, beside the short `format` summary. Inherited defaults stay absent. The objects use the existing `styles.modify` patch schema; they are not resolved formatting or complete style definitions. Summary expansion, unknown-key validation and the broader style gaps remain open. Readiness estimates are unchanged.
 
+The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
+
+
 ## Revision history
 
 > 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
@@ -506,6 +509,7 @@ Manage Styles automation (#4835) can inspect each listed style's own `CharProps`
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it. |
 | 2026-11-20 | trivial | Text from File requests the existing desktop picker from command search and customized buttons, with Cancel, fallback, document-identity and protection controls (#4721); import behavior and readiness estimates unchanged |
 | 2026-11-20 | trivial | #4 narrowed: a cell's empty end mark pushed below the floating table it anchors adds no line unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell (#5458); readiness estimates unchanged |
 | 2026-11-20 | trivial | #4 narrowed: a start-aligned, non-floating table nested in a cell of an older-mode document keeps its edge at its cell's text, offset by its indent and half its left border, as in mode 15 (measured in Word for Windows, modes 14 and 15), so its own cell margin insets its text; a floating one placed without horizontal alignment still moves out by its margin (unverified in Word), centre- or end-aligned ones follow their alignment (#5443); gap still open |
