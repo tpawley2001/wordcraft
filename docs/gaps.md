@@ -908,6 +908,7 @@ The Styles pane builds its ordered, translated style list once per change and re
 | 2026-11-15 | trivial | P0611: File › Options › Advanced › Editing › Use Ctrl+Click to follow hyperlink (`ui.ctrlClickFollowsLinks`, on by default): cleared, a plain click on a link in the text follows it and the hover tip says "Click to follow link"; a drag or Shift+click still selects; linked pictures and shapes keep Ctrl/⌘+click. Readiness estimates unchanged. |
 | 2026-11-16 | trivial | #24: Ctrl+Alt+K runs AutoFormat Now (Linux/Windows; no default key on macOS), #5893. Readiness unchanged |
 | 2026-11-20 | trivial | P0791: Next/Previous Footnote and Endnote and the Document Inspector walk a paragraph's objects once (#3614, from #4714, #4682); reports and removals unchanged; readiness estimates unchanged |
+| 2026-11-20 | trivial | P0824: a table of contents entry shows its heading with tracked deletions left out and insertions in, as in Word (#4535, from #4635); a linked TOC finds its next `_Toc` bookmark number once per rebuild (#3614, from #4625); readiness estimates unchanged |
 | 2026-10-28 | trivial | Comments pane reuses ordered card metadata and anchors across unchanged repaints, keyed by document identity/revision and owned by each window. Comment edits, replies, resolve/delete, body edits and history refresh the list; draft fields and card actions remain live (#4679, Comments list portion of #3636). |
 
 ## Layout validation fonts
