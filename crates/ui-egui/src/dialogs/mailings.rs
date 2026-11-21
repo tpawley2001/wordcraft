@@ -554,7 +554,7 @@ impl WordFieldForm {
         let fields = app.session.merge.headers.clone();
         WordFieldForm {
             rule: rule.to_string(),
-            bookmarks: super::bookmark_names(&app.session.doc, false, false),
+            bookmarks: super::bookmarks::bookmark_names(&app.session.doc, false, false),
             field: fields.first().cloned().unwrap_or_default(),
             fields,
             op: "=".into(),
