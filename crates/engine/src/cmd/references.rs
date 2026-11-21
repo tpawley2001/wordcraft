@@ -31,7 +31,6 @@ pub use fields::{
     BOOKMARK_SELF_REFERENCE, CHAPTER_SEPARATORS, NO_BOOKMARK_NAME, OutputContext, REFERENCE_NOT_FOUND, output_fields, output_fields_in,
     refresh_date_fields, seq_format, update_fields, update_fields_after_insert, update_fields_in, update_seq,
 };
-pub(crate) use fields::{page_at, page_formats, page_label, page_text};
 pub(crate) use includetext::update_source;
 pub(crate) use link::update_link_at;
 pub(super) use notes::note_options;

@@ -2,12 +2,11 @@
 //! a category, and Mark All), Insert Table of Authorities (one `TOA` table per category) and the
 //! entries Update Table builds for each.
 
-use super::generated::{page_of, update_generated};
+use super::generated::update_generated;
 use super::{
     Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, Value, delete_selection, json,
     p, sel_result, sort_key,
 };
-use crate::cmd::references::page_formats;
 
 /// Word's style for table of authorities entries, which a table read from Word already uses.
 pub(super) const TOA_ENTRY_STYLE: &str = "TableofAuthorities";
@@ -289,14 +288,14 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             }
         }
     }
-    let formats = page_formats(s);
+    let numbers = crate::cmd::PageNumbers::new(s);
     for (ta, pos) in &marks {
         let long = match ta.arg('l') {
             Some(l) => Some(l.to_string()).filter(|l| pages.contains_key(l)),
             None => ta.arg('s').and_then(|short| long_of_short.get(short).cloned()),
         };
         let Some(long) = long else { continue };
-        let page = page_of(s, &formats, pos);
+        let page = (numbers.page(pos).map_or(0, |p| p.0), numbers.text(pos));
         if let Some(list) = pages.get_mut(&long)
             && !list.iter().any(|(i, _)| *i == page.0)
         {
