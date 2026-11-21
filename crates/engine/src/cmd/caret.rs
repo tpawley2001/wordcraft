@@ -1,7 +1,9 @@
 //! Caret movement and selection.
 
 use serde_json::Value;
-use wordcraft_doc::{Pos, StoryRef};
+use wordcraft_doc::math_edit::MathPos;
+use wordcraft_doc::para::OBJ;
+use wordcraft_doc::{InlineObject, Pos, StoryRef};
 use wordcraft_layout::ViewMode;
 
 use super::{parse_pos, sel_result};
@@ -201,6 +203,12 @@ fn lr(s: &mut Session, v: &Value, is_left: bool) -> CmdResult {
             return sel_result(s);
         }
     }
+    if !ext
+        && !s.math_left
+        && let Some(r) = into_equation(s, is_left)
+    {
+        return r;
+    }
     let to = if is_left { left(s, &from) } else { right(s, &from) };
     // Text a collapsed heading hides is skipped (#1745).
     let to = shown_pos(s, &from, to, false);
@@ -209,6 +217,22 @@ fn lr(s: &mut Session, v: &Value, is_left: bool) -> CmdResult {
     s.caret_upstream = !is_left && at_wrap_end(s, &to);
     apply(s, to, ext);
     sel_result(s)
+}
+
+/// Left/Right onto an equation opens it, at its end from the right and at its start from the
+/// left, as in Word (#4138). Leaving it puts the caret on the far side, so the same arrow then
+/// moves on instead of going back in. A caret.left/right that itself left an equation (sent
+/// while editing one) moves on too.
+fn into_equation(s: &mut Session, is_left: bool) -> Option<CmdResult> {
+    let f = s.sel.focus.clone();
+    let off = if is_left { f.off.checked_sub(OBJ.len_utf8())? } else { f.off };
+    if !matches!(s.doc.para_at(&f)?.object_at(off), Some(InlineObject::Equation { .. })) {
+        return None;
+    }
+    s.sel = Selection::caret(Pos { off, ..f });
+    s.goal_x = None;
+    s.pending = None;
+    Some(super::equation::edit_at(s, (!is_left).then(MathPos::default)))
 }
 
 /// Left/Right in bidirectional text: one caret position to the left or right on the screen.
