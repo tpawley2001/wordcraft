@@ -1,3 +1,4 @@
+mod autotext_fields;
 mod comment_ids;
 mod date_fields;
 mod doc_ole_objects;

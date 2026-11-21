@@ -1495,6 +1495,11 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 }
                 // The text of another local file, read only here, on an explicit update.
                 "INCLUDETEXT" => updates.push((k, super::includetext::include_text(s, instr))),
+                // The named AutoText entry's text; GLOSSARY is the same field.
+                "AUTOTEXT" | "GLOSSARY" => updates.push((k, super::autotext::autotext_result(s, instr))),
+                "AUTOTEXTLIST" => updates.push((k, super::autotext::autotext_list_result(instr))),
+                // Converter data and printer instructions: nothing shows.
+                "PRIVATE" | "PRINT" => updates.push((k, String::new())),
                 // A link to a saved Word document: its source as it is now. A link that can't be
                 // followed keeps its stored result; an equal result is not touched.
                 "LINK" => updates.extend(super::link::new_simple_result(s, &mut sources, o).map(|r| (k, r))),
