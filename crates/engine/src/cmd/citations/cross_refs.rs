@@ -1,5 +1,4 @@
 use super::{CharProps, CmdError, CmdResult, Document, InlineObject, Paragraph, Pos, Selection, Session, StoryRef, Value, delete_selection, json, p};
-use crate::cmd::references::page_label;
 use wordcraft_doc::para::NoteKind;
 
 const MARK: usize = wordcraft_doc::para::OBJ.len_utf8();
@@ -59,7 +58,7 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     let result = match show {
         // The page the target's text starts on (after its leading page breaks), as its footer
         // shows it.
-        "page" => page_label(s, &Pos { off: leading_breaks(&s.doc, &pos), ..pos.clone() }),
+        "page" => crate::cmd::PageNumbers::new(s).text(&Pos { off: leading_breaks(&s.doc, &pos), ..pos.clone() }),
         "number" => text.split(':').next().unwrap_or(&text).trim().to_string(),
         "aboveBelow" => above_below(s, &pos),
         _ if to == "bookmark" => crate::cmd::references::bookmark_text(&s.doc, &text).unwrap_or_default(),
@@ -147,7 +146,7 @@ fn note_cross_ref(s: &mut Session, v: &Value, kind: NoteKind) -> CmdResult {
     let what = if kind == NoteKind::Footnote { "footnote" } else { "endnote" };
     let t = targets.into_iter().find(|t| t.mark == target || t.listing == target).ok_or_else(|| CmdError::Params(format!("no {what} `{target}`")))?;
     let result = match show {
-        "page" => page_label(s, &t.pos),
+        "page" => crate::cmd::PageNumbers::new(s).text(&t.pos),
         "aboveBelow" => above_below(s, &t.pos),
         _ => t.mark.clone(),
     };

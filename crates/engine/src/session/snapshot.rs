@@ -90,6 +90,7 @@ impl Session {
             file_name: _,
             // The custom dictionary file, like the file path: host wiring, not an edit.
             user_dict_path: _,
+            default_user_dict_path: _,
             dirty,
             // Whether the document was opened read-only: session state, not an edit.
             read_only: _,
@@ -162,6 +163,8 @@ impl Session {
             ime_state_revision: _,
             ime_state_seen: _,
             ime_edit_outcome: _,
+            ime_dispatch_active: _,
+            ime_nested_outcome: _,
             #[cfg(any(test, feature = "test-support"))]
                 ime_state_exhausted: _,
             pending_ime_application_change: _,
@@ -177,6 +180,7 @@ impl Session {
             editing_lang: _,
             // Equation editing mode, like `view`: not part of the document or its history.
             math: _,
+            math_left: _,
             math_latex: _,
             math_normal_text: _,
             // The save password, like the file path: not an edit to the document.
