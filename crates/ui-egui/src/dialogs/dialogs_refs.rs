@@ -61,6 +61,12 @@ pub enum RefsDialog {
     Index(IndexForm),
     MarkEntry(MarkForm),
     MarkCitation(CitationForm),
+    /// Mark Citation › Category… (Edit Category); Mark Citation's form comes back on OK and Cancel.
+    EditCategory {
+        form: EditCategoryForm,
+        #[serde(skip)]
+        citation: Box<CitationForm>,
+    },
     /// Insert Table of Authorities.
     Authorities(AuthoritiesForm),
     Toc(TocForm),
@@ -105,6 +111,7 @@ impl RefsDialog {
             RefsDialog::Index(_) => "index",
             RefsDialog::MarkEntry(_) => "markEntry",
             RefsDialog::MarkCitation(_) => "markCitation",
+            RefsDialog::EditCategory { .. } => "editCategory",
             RefsDialog::Authorities(_) => "tableOfAuthorities",
             RefsDialog::Toc(_) => "toc",
             RefsDialog::TocOptions { .. } => "tocOptions",
@@ -129,6 +136,7 @@ impl RefsDialog {
             RefsDialog::Index(_) => "Index",
             RefsDialog::MarkEntry(_) => "Mark Index Entry",
             RefsDialog::MarkCitation(_) => "Mark Citation",
+            RefsDialog::EditCategory { .. } => "Edit Category",
             RefsDialog::Authorities(_) => "Table of Authorities",
             RefsDialog::Toc(_) => "Table of Contents",
             RefsDialog::TocOptions { .. } => "Table of Contents Options",

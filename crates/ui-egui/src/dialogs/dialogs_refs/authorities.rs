@@ -1,4 +1,4 @@
-use super::citation::CATEGORIES;
+use super::citation::shown_category_names;
 use super::common::{LEADERS, choice, leader_char, sample};
 use super::shell::{Next, go};
 use super::{CitationForm, RefsDialog, Serialize, Ui, Value, WordApp, buttons, json, vec2};
@@ -29,12 +29,9 @@ impl AuthoritiesForm {
     }
 }
 
-/// A category's name as the list shows it: All, the seven named ones, then 8–16.
-fn category_name(c: u64) -> String {
-    if c == 0 {
-        return tl!("All").to_string();
-    }
-    CATEGORIES.get(c.saturating_sub(1) as usize).map_or_else(|| c.to_string(), |n| tl!(n).to_string())
+/// The category list's names: All, then the 16 categories as Mark Citation names them.
+fn category_list(app: &WordApp) -> Vec<String> {
+    std::iter::once(tl!("All").to_string()).chain(shown_category_names(app)).collect()
 }
 
 /// Draws the preview, category list, Use passim, Keep original formatting and tab leader, jumps
@@ -54,10 +51,11 @@ pub(super) fn authorities_ui(app: &mut WordApp, ui: &mut Ui, f: &mut Authorities
         ui.add_space(10.0);
         ui.vertical(|ui| {
             let category_label = ui.label(tl!("Category:"));
+            let names = category_list(app);
             egui::ScrollArea::vertical().id_salt("toa_cat").max_height(140.0).show(ui, |ui| {
                 ui.set_min_width(180.0);
-                for c in 0..=16 {
-                    ui.selectable_value(&mut f.category, c, category_name(c)).labelled_by(category_label.id);
+                for (c, name) in (0..=16u64).zip(names) {
+                    ui.selectable_value(&mut f.category, c, name).labelled_by(category_label.id);
                 }
             });
         });
