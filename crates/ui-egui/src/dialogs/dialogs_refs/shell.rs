@@ -1,7 +1,7 @@
 use super::authorities::{AuthoritiesForm, authorities_ui};
 use super::auto_caption::auto_caption_ui;
 use super::caption::{CaptionForm, caption_ui, new_label_ui, numbering_ui};
-use super::citation::{CitationForm, citation_ui};
+use super::citation::{CitationForm, citation_ui, edit_category_ui};
 use super::cross_ref::{CrossRefForm, cross_ref_ui};
 use super::index::{IndexForm, MarkForm, index_ui, mark_ui};
 use super::sources::{SourceForm, source_ui, sources_ui};
@@ -38,6 +38,7 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, d: &mut RefsDialog) -> bool {
         RefsDialog::Index(f) => index_ui(app, ui, f),
         RefsDialog::MarkEntry(f) => mark_ui(app, ui, f),
         RefsDialog::MarkCitation(f) => citation_ui(app, ui, f),
+        RefsDialog::EditCategory { form, citation } => edit_category_ui(app, ui, form, citation),
         RefsDialog::Authorities(f) => authorities_ui(app, ui, f),
         RefsDialog::Toc(f) => toc_ui(app, ui, f),
         RefsDialog::TocOptions { form, was } => toc_options_ui(app, ui, form, was),
