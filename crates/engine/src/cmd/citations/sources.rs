@@ -358,3 +358,10 @@ fn refresh_citations(s: &mut Session) -> Result<(), CmdError> {
     }
     Ok(())
 }
+
+/// The tag References › Insert Citation › Add New Placeholder… offers: `Placeholder1`, or the
+/// first `PlaceholderN` no source of `doc` uses.
+pub fn next_placeholder_tag(doc: &Document) -> String {
+    let _ = doc;
+    String::new() // stub: the task fills this in
+}
