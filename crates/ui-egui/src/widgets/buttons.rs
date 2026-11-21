@@ -36,28 +36,20 @@ pub fn enabled(app: &WordApp, id: &str) -> bool {
 
 /// A ribbon button's background: the pressed, checked or hover fill, then the focus ring.
 pub(crate) fn bg(ui: &Ui, r: Rect, resp: &Response, checked: bool, t: &Tokens) {
-<<<<<<< ours
     bg_if(ui, r, resp, checked, t, true);
 }
 
-/// Paints a button background with an optional hover/press response. Disabled ribbon commands
-/// pass `false` so their visual state cannot imply that they are interactive.
+/// Paints a button background with an optional hover/press response, then the focus ring.
+/// Disabled ribbon commands pass `false` so their visual state cannot imply that they are
+/// interactive.
 pub(crate) fn bg_if(ui: &Ui, r: Rect, resp: &Response, checked: bool, t: &Tokens, on: bool) {
     let hover = ui.ctx().animate_bool_responsive(resp.id.with("hover"), resp.hovered() && on);
     let fill = if resp.is_pointer_button_down_on() && on {
-        t.pressed
-    } else if checked {
-        t.checked
-    } else if hover > 0.0 {
-        Color32::TRANSPARENT.lerp_to_gamma(t.hover, hover)
-=======
-    let fill = if resp.is_pointer_button_down_on() {
         Some(t.pressed)
     } else if checked {
         Some(t.checked)
-    } else if resp.hovered() {
-        Some(t.hover)
->>>>>>> theirs
+    } else if hover > 0.0 {
+        Some(Color32::TRANSPARENT.lerp_to_gamma(t.hover, hover))
     } else {
         None
     };

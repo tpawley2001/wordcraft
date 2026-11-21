@@ -530,6 +530,8 @@ impl Tokens {
             t.border_strong = Color32::from_rgb(0x6F, 0x8D, 0xA0);
             t.input_border = Color32::from_rgb(0x8F, 0xA7, 0xB6);
             t.accent_text = BRASS_BRIGHT;
+            // The near-black ring vanishes on the navy band: near-white there, as the text is.
+            t.focus = Color32::from_rgb(0xF2, 0xF2, 0xF2);
         }
         t
     }
@@ -1311,8 +1313,6 @@ mod tests {
                 ("hover", t.hover),
                 ("pressed", t.pressed),
                 ("checked", t.checked),
-                ("title bar", t.title_bar),
-                ("tab strip", t.tab_strip),
                 ("status bar", t.status_bar),
                 ("panel", t.panel),
                 ("menu", t.menu),
@@ -1322,6 +1322,22 @@ mod tests {
                 let r = contrast(t.focus, bg);
                 assert!(r >= 3.0, "dark={}: focus ring on {name} is {r:.2}:1", t.dark);
             }
+            // The title bar and the tab strip are drawn with the band palette.
+            let b = t.band();
+            let band_fills = [
+                ("title bar", t.title_bar),
+                ("tab strip", t.tab_strip),
+                ("band ribbon", b.ribbon),
+                ("band hover", b.hover),
+                ("band pressed", b.pressed),
+                ("band checked", b.checked),
+                ("band input", b.input),
+            ];
+            for (name, bg) in band_fills {
+                let r = contrast(b.focus, bg);
+                assert!(r >= 3.0, "dark={}: focus ring on the {name} is {r:.2}:1", t.dark);
+            }
+            assert!(contrast(b.focus, b.accent) > 1.5, "dark={}: the band's focus ring looks like the accent", t.dark);
             assert!(contrast(t.focus, t.accent) > 1.5, "dark={}: the focus ring looks like the accent", t.dark);
             // The side bar's selected row is white at 46/255 over the bar.
             let selected = t.nav.lerp_to_gamma(egui::Color32::WHITE, 46.0 / 255.0);

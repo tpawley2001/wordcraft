@@ -216,13 +216,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                             let (share_size, share_text) =
                                 if plan.buttons < 2 { (((share_w + 36.0).max(74.0), 24.0), true) } else { ((30.0, 24.0), false) };
                             let (r, resp) = ui.allocate_exact_size(vec2(share_size.0, share_size.1), Sense::click());
-<<<<<<< ours
                             ui.painter().rect_filled(r, 4.0, if resp.hovered() { t.accent_hover } else { t.accent });
-=======
-                            ui.painter().rect_filled(r, 4.0, if resp.hovered() { t.accent_text } else { t.accent });
                             // Outside the accent fill.
                             focus_ring_with(ui, r.expand(3.0), &resp, 7, t.focus);
->>>>>>> theirs
                             let rtl = crate::rtl::on();
                             let icon_x = if share_text { crate::rtl::lead_x(rtl, r, 14.0) } else { r.center().x };
                             icons::paint(

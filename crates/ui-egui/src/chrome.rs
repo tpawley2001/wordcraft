@@ -4,12 +4,8 @@ use egui::{Align2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 use wordcraft_doc::{PartKind, StoryRef};
 
-<<<<<<< ours
 use crate::theme::{Tokens, TypeRung, fit_text, paint_text, regular, semibold, text_width};
-=======
-use crate::theme::{Tokens, TypeRung, fit_text, medium, paint_text, regular, semibold, text_width};
 use crate::widgets::{FOCUS_RING_W, focus_ring, focus_ring_with};
->>>>>>> theirs
 use crate::{StatusCount, StatusCounts, WordApp, icons};
 
 pub(crate) mod status_items;
@@ -466,34 +462,7 @@ pub fn title_bar(app: &mut WordApp, ui: &mut Ui) {
                             let _ = app.run("ui.backstage", json!({"value": true, "page": "options", "pane": "general"}));
                         }
                         ui.add_space(8.0);
-<<<<<<< ours
                         search_box(app, ui, control_h, fit.search);
-=======
-                        if app.ui.show_discord {
-                            let (r, resp) = ui.allocate_exact_size(vec2(84.0, 22.0), Sense::click());
-                            ui.painter().rect_filled(r, 11.0, if resp.hovered() { t.accent_text } else { t.accent });
-                            focus_ring_with(ui, r.expand(3.0), &resp, 14, t.focus);
-                            icons::paint(
-                                ui.painter(),
-                                Rect::from_center_size(pos2(crate::rtl::lead_x(rtl, r, 13.0), r.center().y), vec2(14.0, 14.0)),
-                                "discord",
-                                t.on_accent,
-                                t.on_accent,
-                            );
-                            ui.painter().text(
-                                pos2(crate::rtl::lead_x(rtl, r, 24.0), r.center().y),
-                                crate::rtl::lead_center(rtl),
-                                tl!("Discord"),
-                                medium(11.5),
-                                t.on_accent,
-                            );
-                            if resp.on_hover_text(tl!("Join the ArtCraft community on Discord")).clicked() {
-                                let _ = app.run("ui.discord", json!({}));
-                            }
-                            ui.add_space(8.0);
-                        }
-                        search_box(app, ui, control_h);
->>>>>>> theirs
                         right_start = if rtl { ui.min_rect().max.x } else { ui.min_rect().min.x };
                     });
                 })
@@ -1107,21 +1076,14 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         // A fixed width for three digits plus a small reserve, so the controls to the
                         // left don't shift as the percentage gains or loses digits (#1975).
                         let zslot = text_width(ui.painter(), "000%", &zfont, ztrack, t.text_dim) + 4.0;
-<<<<<<< ours
                         if shown(app, StatusItem::Zoom) {
                             let (zr, zresp) = ui.allocate_exact_size(vec2(zw.max(zslot) + 1.0, TypeRung::Caption.line_height()), Sense::click());
                             paint_text(ui.painter(), pos2(zr.max.x - 1.0, zr.min.y), Align2::RIGHT_TOP, &ztxt, &zfont, ztrack, t.text_dim);
+                            focus_ring_with(ui, zr.expand(2.0), &zresp, 3, t.focus);
                             status_items::customize_menu(app, &zresp);
                             if zresp.clicked() && !reading {
                                 let _ = app.run("ui.dialog", json!({ "name": "zoom" }));
                             }
-=======
-                        let (zr, zresp) = ui.allocate_exact_size(vec2(zw.max(zslot) + 1.0, TypeRung::Caption.line_height()), Sense::click());
-                        paint_text(ui.painter(), pos2(zr.max.x - 1.0, zr.min.y), Align2::RIGHT_TOP, &ztxt, &zfont, ztrack, t.text_dim);
-                        focus_ring_with(ui, zr.expand(2.0), &zresp, 3, t.focus);
-                        if zresp.clicked() && !reading {
-                            let _ = app.run("ui.dialog", json!({ "name": "zoom" }));
->>>>>>> theirs
                         }
                         // The slider grows to the right in every language, so the buttons stay at its
                         // ends: plus on the right. This cluster fills from the far end inwards.
@@ -1159,7 +1121,6 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         if shown(app, StatusItem::Zoom) || shown(app, StatusItem::ZoomSlider) {
                             ui.add_space(10.0);
                         }
-<<<<<<< ours
                         if shown(app, StatusItem::ViewShortcuts) {
                             let mode = app.session.view.mode;
                             let read = app.session.view.read_mode;
@@ -1174,33 +1135,13 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                                 } else if resp.hovered() {
                                     ui.painter().rect_filled(r, 3.0, t.hover);
                                 }
+                                focus_ring_with(ui, r, &resp, 3, t.focus);
                                 icons::paint(ui.painter(), r.shrink(3.0), icon, t.icon, t.accent);
                                 resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
                                 status_items::customize_menu(app, &resp);
                                 if resp.on_hover_text(name).clicked() {
                                     let _ = app.run(id, json!({}));
                                 }
-=======
-                        ui.add_space(10.0);
-                        let mode = app.session.view.mode;
-                        let read = app.session.view.read_mode;
-                        for (icon, id, name, on) in [
-                            ("webLayout", "view.webLayout", tl!("Web Layout"), mode == wordcraft_layout::ViewMode::Web),
-                            ("printLayout", "view.printLayout", tl!("Print Layout"), mode == wordcraft_layout::ViewMode::Print && !read),
-                            ("readMode", "view.readMode", tl!("Read Mode"), read),
-                        ] {
-                            let (r, resp) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::click());
-                            if on {
-                                ui.painter().rect_filled(r, 3.0, t.checked);
-                            } else if resp.hovered() {
-                                ui.painter().rect_filled(r, 3.0, t.hover);
-                            }
-                            focus_ring_with(ui, r, &resp, 3, t.focus);
-                            icons::paint(ui.painter(), r.shrink(3.0), icon, t.icon, t.accent);
-                            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, on, name));
-                            if resp.on_hover_text(name).clicked() {
-                                let _ = app.run(id, json!({}));
->>>>>>> theirs
                             }
                             ui.add_space(8.0);
                         }
