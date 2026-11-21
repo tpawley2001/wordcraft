@@ -356,6 +356,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-21 · trivial · P0874: Update Field takes the user's answers for FILLIN and ASK (`references.updateFields` `answers`, the `\d` default without one, `null` for Cancel, which keeps the result) and lists the prompts it reached; ASK gives its bookmark name the answer as SET does, so later REF fields show it. Printing and export don't prompt. Follow-up: the prompt dialog in the UI. Readiness estimates unchanged.
+
 > 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
 
 > 2026-11-16 · trivial · P0696: DOCX saves preserve page-border offsetFrom, display and zOrder, including omitted display/zOrder and the text default for an omitted offsetFrom (from #3077). Synthetic round-trip coverage; layout and readiness estimates unchanged.

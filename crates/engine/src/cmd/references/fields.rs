@@ -1,4 +1,5 @@
 use super::numbers::{body_bookmark_paths, para_numbers, ref_number};
+use super::prompts::{Answer, Prompts};
 use super::properties::{
     BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
@@ -1253,7 +1254,13 @@ fn noteref_mark(doc: &wordcraft_doc::Document, at: &Pos, marks: &std::collection
 /// every part story, wherever the caret is (what printing needs). With `toc_pages_only` the table
 /// of contents keeps its entries and only its page numbers are updated ([`update_toc_pages`]).
 pub fn update_fields_in(s: &mut Session, all: bool, toc_pages_only: bool) -> Result<(), CmdError> {
-    update_fields_with(s, all, toc_pages_only, true)
+    update_fields_with(s, all, toc_pages_only, true, None)
+}
+
+/// [`update_fields_in`] as Update Field runs it: FILLIN and ASK fields take their answers from
+/// `prompts`, which records the prompts reached.
+pub(super) fn update_fields_answering(s: &mut Session, all: bool, toc_pages_only: bool, prompts: &mut Prompts) -> Result<(), CmdError> {
+    update_fields_with(s, all, toc_pages_only, true, Some(prompts))
 }
 
 /// A `DOCVARIABLE` field's result: the variable its first argument names (quoted, or the first
@@ -1275,7 +1282,7 @@ fn doc_variable_result(doc: &wordcraft_doc::Document, instr: &str) -> String {
 /// recounting on every insert would make it drift. A count field with no result yet (the one just
 /// inserted) is counted, so it shows its number at once, as in Word; Update Field recounts.
 pub fn update_fields_after_insert(s: &mut Session) -> Result<(), CmdError> {
-    update_fields_with(s, false, false, false)
+    update_fields_with(s, false, false, false, None)
 }
 
 /// The result of a `=` formula field: a table formula reads the cells around its own cell again;
@@ -1289,7 +1296,7 @@ fn formula_result(s: &Session, story: StoryRef, path: &Path, instr: &str) -> Str
     result.unwrap_or_else(|e| format!("!{e}"))
 }
 
-fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit: bool) -> Result<(), CmdError> {
+fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit: bool, mut prompts: Option<&mut Prompts>) -> Result<(), CmdError> {
     let caret_story = s.sel.focus.story;
     let in_body = all || caret_story == StoryRef::Body;
     if in_body {
@@ -1448,6 +1455,17 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         set.insert(n, v);
                     }
                 }
+                // ASK and FILLIN take the user's answer, only on Update Field (ECMA-376 §17.16.5.4,
+                // §17.16.5.20): ASK gives it to its name as SET does, FILLIN shows it.
+                "ASK" | "FILLIN" => match prompts.as_deref_mut().map(|pr| pr.ask(&name, instr)) {
+                    Some(Answer::Fillin(text)) => updates.push((k, text_result(instr, text))),
+                    Some(Answer::Ask(n, v)) => {
+                        if set.contains_key(&n) || set.len() < MAX_SET {
+                            set.insert(n, v);
+                        }
+                    }
+                    Some(Answer::Keep) | None => {}
+                },
                 // The summary properties; a quoted text after the name replaces the property.
                 "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" => {
                     if let Some(v) = new_property_value(instr) {
