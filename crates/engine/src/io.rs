@@ -59,6 +59,9 @@ pub struct ExportOptions {
     /// down beside a markup area with the comments in balloons (page images get the area too);
     /// HTML, Markdown and text copies end with the comments.
     pub markup: bool,
+    /// Without `markup`, PDFs and print jobs show the text before the changes (Display for
+    /// Review › Original) instead of the final text.
+    pub original: bool,
     /// With `markup`, show the comments (Track Changes Options › Comments).
     pub comments: bool,
     /// An `.xml` copy is a Word 2003 XML Document (WordprocessingML 2003) instead of a Word XML

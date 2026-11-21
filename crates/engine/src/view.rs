@@ -102,7 +102,12 @@ pub struct ViewState {
     #[serde(skip)]
     pub read_layout: crate::cmd::view::ReadLayout,
     pub dark_mode: bool,
+    /// Marks of tracked changes are drawn: All Markup, or Simple Markup's change bars. Kept with
+    /// `markup` by [`ViewState::set_markup`]; [`ViewState::markup_mode`] reads both.
     pub show_markup: bool,
+    /// Review › Display for Review.
+    #[serde(default)]
+    pub markup: Markup,
     pub track_changes_pane: bool,
     /// Check spelling and grammar as you type.
     pub proofing: bool,
@@ -281,6 +286,7 @@ impl Default for ViewState {
             read_layout: Default::default(),
             dark_mode: false,
             show_markup: true,
+            markup: Markup::All,
             track_changes_pane: false,
             proofing: true,
             numeral: NumeralMode::default(),
@@ -301,5 +307,79 @@ impl Default for ViewState {
             text_spacing: false,
             syllables: false,
         }
+    }
+}
+
+/// Review › Display for Review: how tracked changes are shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Markup {
+    /// The final text, with a red bar beside each changed line and comments as icons.
+    Simple,
+    /// Insertions and deletions both, marked; balloons as Track Changes Options set them.
+    #[default]
+    All,
+    /// The final text, no marks.
+    NoMarkup,
+    /// The text before the changes, no marks.
+    Original,
+}
+
+impl Markup {
+    /// Every mode, in Word's order.
+    pub const ALL: [Markup; 4] = [Markup::Simple, Markup::All, Markup::NoMarkup, Markup::Original];
+
+    /// The id `review.markup` takes and returns.
+    pub fn id(self) -> &'static str {
+        match self {
+            Markup::Simple => "simple",
+            Markup::All => "all",
+            Markup::NoMarkup => "noMarkup",
+            Markup::Original => "original",
+        }
+    }
+
+    /// The mode for `id`.
+    pub fn from_id(id: &str) -> Option<Markup> {
+        Markup::ALL.into_iter().find(|m| m.id() == id)
+    }
+
+    /// The name the Display for Review list shows.
+    pub fn label(self) -> &'static str {
+        match self {
+            Markup::Simple => "Simple Markup",
+            Markup::All => "All Markup",
+            Markup::NoMarkup => "No Markup",
+            Markup::Original => "Original",
+        }
+    }
+}
+
+impl ViewState {
+    /// The Display for Review mode. `show_markup` set off on its own (Show Markup) is No Markup,
+    /// unless Original is chosen; set on, it is All Markup unless Simple Markup is chosen.
+    pub fn markup_mode(&self) -> Markup {
+        match (self.show_markup, self.markup) {
+            (false, Markup::Original) => Markup::Original,
+            (false, _) => Markup::NoMarkup,
+            (true, Markup::Simple) => Markup::Simple,
+            (true, _) => Markup::All,
+        }
+    }
+
+    /// Choose the Display for Review mode.
+    pub fn set_markup(&mut self, m: Markup) {
+        self.markup = m;
+        self.show_markup = matches!(m, Markup::Simple | Markup::All);
+    }
+
+    /// Tracked deletions take no space: the final text (Simple Markup, No Markup).
+    pub fn hides_deleted(&self) -> bool {
+        matches!(self.markup_mode(), Markup::Simple | Markup::NoMarkup)
+    }
+
+    /// Tracked insertions take no space: the text before the changes (Original).
+    pub fn hides_inserted(&self) -> bool {
+        self.markup_mode() == Markup::Original
     }
 }

@@ -281,7 +281,7 @@ impl<'a> Shaped<'a> {
         let g = self.b.glyphs.len() as u32;
         // Word still prints the note of a hidden reference mark (and numbers it); a deleted
         // reference is gone from the final text, note and all.
-        let keeps_notes = !self.b.env.hide_deleted.hides(cx.env.doc, rc.del);
+        let keeps_notes = !self.b.env.hide_deleted.leaves_out(cx.env.doc, rc.ins, rc.del);
         for (i, c) in text.char_indices() {
             let mut note = None;
             if c == OBJ {
@@ -934,7 +934,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     // paragraph in the final text, or moved-away text marked Hidden) is gone: it takes no room.
     // So is one whose mark is hidden and whose text is empty or hidden too: Word shows nothing of
     // it, not even its list number, though the number is counted (#3982).
-    let mark_left_out = env.hide_deleted.hides(doc, mark_rc.del) || (mark_rc.hidden && !env.show_hidden);
+    let mark_left_out = env.hide_deleted.leaves_out(doc, mark_rc.ins, mark_rc.del) || (mark_rc.hidden && !env.show_hidden);
     // Zero-width markers (bookmarks, comment and permission ranges) don't count: a deleted
     // heading keeps its bookmark, and takes no room all the same.
     let gone = mark_left_out && nothing_shown(p, &left);
