@@ -19464,12 +19464,17 @@ fn retried_float_clears_header() {
 fn anchor_story(kind: wordcraft_doc::PartKind, before: f32, preceding: usize, float: wordcraft_doc::para::Float) -> DocLayout {
     use wordcraft_doc::props::LineSpacing;
     let mut d = Document::from_text("Body");
-    d.styles = wordcraft_doc::StyleSheet::empty();
-    d.styles.default_chr = wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..Default::default() };
-    d.styles.default_para =
+    d.styles = wordcraft_doc::StyleSheet::empty().into();
+    std::sync::Arc::make_mut(&mut d.styles).default_chr =
+        wordcraft_doc::CharProps { font: Some("Source Sans 3".into()), size: Some(10.0), ..Default::default() };
+    std::sync::Arc::make_mut(&mut d.styles).default_para =
         ParaProps { space_before: Some(before), space_after: Some(0.0), line_spacing: Some(LineSpacing::Exactly(12.0)), ..Default::default() };
-    d.styles.upsert(wordcraft_doc::Style { id: "AnchorBase".into(), name: "Anchor base".into(), ..Default::default() });
-    d.styles.upsert(wordcraft_doc::Style {
+    std::sync::Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
+        id: "AnchorBase".into(),
+        name: "Anchor base".into(),
+        ..Default::default()
+    });
+    std::sync::Arc::make_mut(&mut d.styles).upsert(wordcraft_doc::Style {
         id: "AnchorInherited".into(),
         name: "Anchor inherited".into(),
         based_on: Some("AnchorBase".into()),
