@@ -221,6 +221,14 @@ pub enum Dialog {
         /// Word's message when the column width is out of range.
         error: Option<String>,
     },
+    /// Home › Paragraph › Numbering › Set Numbering Value: the number the caret's list item
+    /// shows, the rest of the list counting on from it.
+    NumberingValue {
+        value: u32,
+        /// The number as opened: OK on an unchanged box changes nothing (a list numbered past
+        /// the box's 100000 keeps its numbers).
+        was: u32,
+    },
     PageSetup {
         top: f32,
         bottom: f32,
@@ -744,6 +752,7 @@ impl Dialog {
             Dialog::Find { tab: FindTab::GoTo, .. } => "goto",
             Dialog::Break { .. } => "break",
             Dialog::InsertTable { .. } => "insertTable",
+            Dialog::NumberingValue { .. } => "numberingValue",
             Dialog::PageSetup { .. } => "pageSetup",
             Dialog::Link { .. } => "link",
             Dialog::Bookmark { .. } => "bookmark",
@@ -983,12 +992,20 @@ impl Dialog {
                 notice: None,
                 focus: true,
             },
+<<<<<<< ours
             "insertTable" => {
                 // Remembered dimensions, else Word's 2 x 5 with Auto fixed columns.
                 let p = &app.session.prefs.insert_table;
                 let autofit = if matches!(p.autofit.as_str(), "contents" | "window") { p.autofit.clone() } else { "fixed".into() };
                 let col_width = if p.col_width.is_finite() && p.col_width > 0.0 { crate::options::length(p.col_width) } else { tl!("Auto").into() };
                 Dialog::InsertTable { rows: p.rows.clamp(1, 1000), cols: p.cols.clamp(1, 63), autofit, col_width, remember: p.remember, error: None }
+=======
+            "insertTable" => Dialog::InsertTable { rows: 2, cols: 5 },
+            "numberingValue" => {
+                let v = app.session.run("para.getNumberingValue", &json!({})).ok()?;
+                let value = v.get("value").and_then(Value::as_u64)?.min(100_000) as u32;
+                Dialog::NumberingValue { value, was: value }
+>>>>>>> theirs
             }
             "pageSetup" => {
                 let sp = wordcraft_engine::cmd::page::sect(&app.session);

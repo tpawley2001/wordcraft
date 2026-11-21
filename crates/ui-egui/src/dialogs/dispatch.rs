@@ -31,6 +31,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::CellMargins { .. } => cell_margins_arm(app, ui, d),
         Dialog::Break { kind } => crate::dialogs_insert::break_dialog(app, ui, kind),
         Dialog::InsertTable { .. } => insert_table_dialog(app, ui, d),
+        Dialog::NumberingValue { value, was } => numbering_value_dialog(app, ui, value, *was),
         Dialog::PageSetup { .. } => page_setup_dialog(app, ui, d),
         Dialog::Link { .. } => link_dialog(app, ui, d),
         Dialog::Bookmark { name, by_location, hidden, deleted } => bookmark(app, ui, name, by_location, hidden, deleted),
@@ -797,6 +798,7 @@ fn insert_table_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ok || cancel
 }
 
+<<<<<<< ours
 /// Insert Table's Fixed column width in points: 0 for Auto, `None` when it isn't a measurement
 /// from 0 to 22 in.
 fn insert_table_width(text: &str) -> Option<f32> {
@@ -806,6 +808,16 @@ fn insert_table_width(text: &str) -> Option<f32> {
     }
     let unit = crate::options::unit();
     crate::options::parse_length(text, unit).map(|n| n as f32 * unit.pt_per_unit()).filter(|pt| (0.0..=22.0 * 72.0).contains(pt))
+=======
+fn numbering_value_dialog(app: &mut WordApp, ui: &mut Ui, value: &mut u32, was: u32) -> bool {
+    let label = ui.label(tl!("Number this item:"));
+    ui.add(egui::DragValue::new(value).range(0..=100_000)).labelled_by(label.id);
+    let (ok, cancel) = buttons(ui, tl!("OK"));
+    if ok && *value != was {
+        let _ = app.run("para.setNumberingValue", json!({"value": *value}));
+    }
+    ok || cancel
+>>>>>>> theirs
 }
 
 /// A margin's number box, in the unit the interface measures in.

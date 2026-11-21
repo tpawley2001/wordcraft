@@ -19,10 +19,18 @@ mod styles;
 mod tabs_borders;
 mod tools;
 
+<<<<<<< ours
 use format::{align, asian_typography, collapsed, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
 pub use format::{cur as selection_para, drop_direct_indents, fmt, indent, outdent};
 pub use lists::{ListButtons, list_buttons, manage_list, style_description, touch_all};
 use lists::{continue_numbering, continue_numbering_enabled, list, restart_numbering};
+=======
+use format::{align, asian_typography, cur, direction, line_spacing, ls, set_align, set_props, tog};
+pub use format::{cur as selection_para, fmt, indent, outdent};
+pub(crate) use lists::restart_at;
+pub use lists::{ListButtons, list_buttons, manage_list, touch_all};
+use lists::{list, restart_numbering};
+>>>>>>> theirs
 pub(crate) use outline::{ensure_heading_style, set_heading};
 use outline::{move_paras, outline_step, sort};
 use style_pane::{pane_list, pane_options};
