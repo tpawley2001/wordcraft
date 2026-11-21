@@ -308,6 +308,11 @@ Small follow-ups from the 2026-10-25 field, table and AutoFormat batch (#4232):
 
 Ink replay, eraser picking, lasso selection and arrow-candidate discovery reuse the paragraph prefixes they have already scanned (#3614). Page item order, stroke geometry and saved data retain their behavior. This narrows the stability work; ink import fidelity, native pen input and broader corpus qualification remain open.
 MATH glyphs that reference the same construction now share its immutable variants and assembly data (#3630). Glyph mappings, values and the existing partial-record fallback stay unchanged. Repeated glyph IDs keep their last valid reference without retaining superseded constructions. Distinct overlapping constructions and assembly-only sharing remain separate.
+Bibliography generation includes the primary tag and each `\m` tag in a CITATION field,
+including quoted tags, with exact case-sensitive matching and first-citation deduplication
+(#4851). Primary citation refresh recognises quoted tags, case-insensitive field names and the page-switch argument through the same tokenizer. New citation instructions quote and escape special source tags, retaining their source identity through refresh and save/reopen. Legacy unquoted literal tags, including multiword tags, keep their full text up to the first switch without rewriting their instructions. Missing full tags retain cached citations; known decoded quoted tags retain their meaning. Multi-source inline citation rendering remains unsupported. Source-library imports
+and corporate-author preservation are separate.
+
 Recipient label generation (#4880) now includes all selected recipients across as many sheets as needed, retaining filtered/sorted order and the chosen product geometry. This fixes the one-sheet omission; Update Labels and Finish & Merge template behavior remain separate, and gap 21 remains open. Readiness estimates are unchanged.
 
 Legacy DOC compatibility (P0001): stale FAT end markers beyond EOF and garbage in unused directory entries are repaired on import; the writer and Word 6/95 gaps remain.
@@ -664,6 +669,7 @@ The Styles pane builds its ordered, translated style list once per change and re
 | 2026-10-29 | trivial | The print job's PDF omits link annotations, which the spooler refused to fit to the paper, so documents with links reach the printer (#4734); physical printer output remains to be validated; no ranked gap changed; readiness estimates unchanged |
 | 2026-10-31 | trivial | Synchronize the existing Proofing pane with main `eecbb8f`; preserve explicit-position lookup, implicit selection, navigation, undo and per-window state; fresh exact-SHA hosted validation pending, readiness unchanged |
 | 2026-10-30 | trivial | Synchronize the existing Proofing pane and navigation/selection/undo regressions with main `3b7f7ed`; new-SHA validation pending, readiness unchanged |
+| 2026-10-30 | trivial | Unquoted multiword citation tags keep their exact text up to the first switch instead of selecting a shorter source. Missing full tags retain cached citations; complete quoted arguments keep decoded precedence. Legacy page text keeps standalone backslashes. Synthetic refresh and repeated DOCX save/reopen regressions; readiness estimates unchanged. |
 | 2026-10-28 | trivial | Aligned copies retain their locked document coordinate during middle-button scrolling and can start on secondary selected objects; existing Ctrl and Shift selection behavior stays (#4764) |
 | 2026-10-28 | trivial | Ctrl/Command+Shift drags a selected floating object into an axis-aligned copy (#4764); synthetic Linux interaction and persistence controls, native desktop and Word untested; gap/readiness estimates unchanged |
 | 2026-10-28 | trivial | Connector object lookups retain the typed column-selection inputs on current main (#3631); readiness estimates unchanged |
@@ -690,6 +696,7 @@ The Styles pane builds its ordered, translated style list once per change and re
 | 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
 | 2026-10-22 | trivial | View windows: several open documents and Switch Windows in the engine |
 | 2026-10-25 | trivial | egui 0.37 migration: interface catalogs remain pinned by `craft-i18n.rev` (`9205108…`; 27 languages, English fallback); IME surrounding deletions and composition resets are implemented with regressions, but managed CI passed; native IME acceptance and native-speaker catalog review remain open; no gap or readiness change |
+| 2026-10-29 | trivial | Bibliographies include primary and secondary `\m` citation tags, including quoted tags, once in the existing style order. Primary citation refresh uses the same field-name, tag and page-argument tokenizer; multi-source inline rendering remains separate. Readiness estimates unchanged. |
 | 2026-10-17 | trivial | Gap 9 narrowed: Standard (Word 2007, AES-ECB) encrypted packages open with a password under any Word extension; AES headers in Word 97-2003 files are outside the public spec and refused with a clear message; estimate 3–5 → 0 h, since the remaining AES-in-`.doc` case is refused by design |
 | 2026-10-25 | trivial | Small follow-ups from the field, table and AutoFormat batch (#4232) |
 | 2026-10-25 | trivial | Highlight decisions include fully selected paragraph marks in whole cells and ordinary ranges, including empty paragraphs; partial text columns exclude unselected marks (#4085). |

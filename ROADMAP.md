@@ -772,7 +772,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 - 2026-10-20: A picture cropped to a sliver of its source (under 5% of an axis) is drawn at the size the file gives, on screen and in PDF: a header bar cropped to 2.7% of a page-sized WMF is no longer half as tall, so the name in the text box over it shows (#1899).
 - 2026-10-20: Headers and footers: closing them with Esc or Close Header and Footer puts the caret back where it was in the body, as Word does, instead of on page 1 (the view no longer jumps to the top of the document, #3331).
 - 2026-10-21: A document with many content controls saves in the time the controls take (#13): the writer looked for each paragraph's markers in the whole set of markers, once per paragraph, and compared every control with every other one to find the ones that clash, so a document with 32,000 controls took four seconds to save. Both are a lookup and a sweep now, and what is written does not change.
-- 2026-10-20: Restrict Editing: read only and comments-only protection grey out every edit in the ribbon when no exception lets the author edit, and tracked-changes protection greys out Accept and Reject, instead of buttons that look live and refuse when clicked.
+- 2026-10-20: Restrict Editing: read-only and comments-only protection grey out every edit in the ribbon when no exception lets the author edit, and tracked-changes protection greys out Accept and Reject, instead of buttons that look live and refuse when clicked.
 - 2026-10-20: Restrict Editing: with Filling in forms enforced, the Developer tab's content-control buttons and Properties grey out in the ribbon, their tooltips saying why, as in Word; before, they looked live and only refused when clicked.
 - 2026-10-20: The page tip shown while dragging the vertical scrollbar stays on one line; it broke into two or three lines ("Page 10 of" / "40") as the page number grew during the drag (#3341).
 - 2026-10-20: Layout: text in Apple's Times and Courier takes Times New Roman's and Courier New's single-line spacing, as in Word for Mac; in a corpus of 180 real manuscripts, the five set in Times no longer gain a page.
@@ -813,6 +813,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-11-01 | Markdown export: a list inside a block quote stays in the quote (`> - item`), its continuation lines included; it was read as quoted list paragraphs but written without `>`, so the list moved out of the quote on every save |
 | 2026-11-01 | Rulers: in a section of several text columns the horizontal ruler shades the space between each two columns like the margins (Print Layout, in the main text outside tables, with the selection in one section); dragging an edge of a space changes the spacing (equal columns stay equal, as in Word for Mac), one undo step per drag (#5197) |
 | 2026-11-03 | Insert › Object asks for a document (a file picker) and inserts its text where the caret is, as Text from File does, instead of doing nothing; scripts still pass `insert.object` a `path` (#4843, from storytold/wordcraft#4934) |
+| 2026-10-29 | Bibliographies discover all sources in multi-source CITATION fields and quoted tags (#4851). Existing source storage, style ordering and citation rendering are unchanged. |
 | 2026-10-29 | Window sizing falls back to the screen rectangle when the reported inner size is invalid, and an Equation symbol tooltip no longer repeats a missing glyph's name or code point |
 | 2026-10-29 | A NUL in a document title no longer reaches the native window title, which panicked on X11 (#3634): displayed titles and suggested file names drop NUL characters and fall back to the untitled name when empty; the stored title is unchanged |
 | 2026-10-30 | Paragraph dialog: Word's Special box (none, First line, Hanging) and By replace the signed First line box, so a hanging indent is set as Hanging by a positive length instead of a negative first-line indent. Picking a kind from (none) starts at 0.5", as Word does, and switching between First line and Hanging keeps By. A By typed in counts once committed, so the 0 of 0.25 doesn't turn Special to (none) mid-typing. |
@@ -1630,6 +1631,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-31 | trivial | Synchronize the existing Proofing pane with main `eecbb8f`; preserve explicit-position lookup, implicit selection, navigation, undo and per-window state; fresh exact-SHA hosted validation pending, readiness unchanged |
 | 2026-10-30 | trivial | Synchronize the existing Proofing pane and navigation/selection/undo regressions with main `3b7f7ed`; new-SHA validation pending, readiness unchanged |
 | 2026-10-31 | trivial | Progress log: Linux Read Aloud through Speech Dispatcher (#4576) |
+| 2026-10-30 | trivial | Unquoted multiword citation tags keep their exact text up to the first switch instead of selecting a shorter source. Missing full tags retain cached citations; complete quoted arguments keep decoded precedence. Legacy page text keeps standalone backslashes. Synthetic refresh and repeated DOCX save/reopen regressions; readiness estimates unchanged. |
 | 2026-10-28 | trivial | Aligned copies retain their locked document coordinate during middle-button scrolling and can start on secondary selected objects; existing Ctrl and Shift selection behavior stays (#4764) |
 | 2026-10-28 | trivial | Ctrl/Command+Shift drags a selected floating object into an axis-aligned copy (#4764); synthetic Linux interaction and persistence controls, native desktop and Word untested; gap/readiness estimates unchanged |
 | 2026-10-28 | trivial | Connector object lookups retain the typed column-selection inputs on current main (#3631); readiness estimates unchanged |
@@ -1662,6 +1664,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-28 | trivial | Bookmark removal/replacement and Go To span scans reuse the object iterator; link-target names use first-occurrence membership lookup. Synthetic scaling and command/persistence controls; no new limits or readiness change (#3614). |
 | 2026-10-28 | trivial | Field command enumeration uses one object pass (#3614); range-field order, offsets, actions, history and persistence retained; other scans and readiness estimates unchanged |
 | 2026-11-20 | trivial | Progress log: STYLEREF index checked against a document walk; pages without body paragraphs find their place by binary search (#3730) |
+| 2026-10-29 | trivial | Bibliographies include primary and secondary `\m` citation tags, including quoted tags, once in the existing style order. Primary citation refresh uses the same field-name, tag and page-argument tokenizer; multi-source inline rendering remains separate. Readiness estimates unchanged. |
+| 2026-10-30 | trivial | Citation refresh preserves legacy tags with quotes and unquoted multiword pages. New page and source-tag arguments are quoted and escaped. Missing sources retain cached citations. Readiness estimates unchanged. |
 | 2026-11-21 | trivial | Progress log: a recipient list over what it keeps is refused while it is read, so a hostile CSV is never built and then cut |
 | 2026-11-20 | trivial | Progress log: a keyboard focus ring on the drawn controls (#4495) |
 | 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
@@ -1728,7 +1732,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-20 | trivial | Progress log: a picture cropped to a sliver of its source is drawn at the size the file gives (#1899) |
 | 2026-10-20 | trivial | Progress log: Cuban and Peruvian Spanish table numbers use decimal points, matching their CLDR parent locale and existing region settings |
 | 2026-10-20 | trivial | Progress log: closing the header returns to the body selection (#3331) |
-| 2026-10-20 | trivial | Progress log: read only and comments-only protection grey out edits |
+| 2026-10-20 | trivial | Progress log: read-only and comments-only protection grey out edits |
 | 2026-10-20 | trivial | Progress log: forms protection greys out the Developer tab's control buttons and Properties |
 | 2026-10-20 | trivial | Progress log: the scrollbar page tip stays on one line (#3341) |
 | 2026-10-19 | trivial | Progress log: typing no longer stops after clicking Search (#2986) |
