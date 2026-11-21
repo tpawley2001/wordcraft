@@ -21,12 +21,7 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
                 ui,
                 app,
                 crate::widgets::MenuButtonOptions::new("addText", Some("Add Text"), "Add Text", false, "references.addText"),
-                |ui, app| {
-                    mi(ui, app, "Do Not Show in TOC", "references.addText", json!({"level": 0}));
-                    for l in 1..=3u64 {
-                        mi(ui, app, &format!("Level {l}"), "references.addText", json!({"level": l}));
-                    }
-                },
+                add_text_items,
             );
             small(
                 ui,
@@ -201,4 +196,14 @@ pub(super) fn zotero(app: &mut WordApp, ui: &mut Ui) {
         big(ui, app, "docPrefs", "Document\nPreferences", "ui.zotero.setDocPrefs", json!({}), false);
         big(ui, app, "unlinkCitations", "Unlink\nCitations", "ui.zotero.removeCodes", json!({}), false);
     });
+}
+
+/// References › Table of Contents › Add Text.
+/// The item for the caret paragraph's current level carries a check mark.
+pub(super) fn add_text_items(ui: &mut Ui, app: &mut WordApp) {
+    let current = u64::from(wordcraft_engine::cmd::references::toc_level(&app.session));
+    mi_check(ui, app, "Do Not Show in Table of Contents", current == 0, "references.addText", json!({"level": 0}));
+    for (l, label) in [(1u64, "Level 1"), (2, "Level 2"), (3, "Level 3")] {
+        mi_check(ui, app, label, current == l, "references.addText", json!({"level": l}));
+    }
 }

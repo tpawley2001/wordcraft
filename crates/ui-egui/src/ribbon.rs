@@ -568,6 +568,8 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_add_text_menu;
+#[cfg(test)]
 mod tests_align_menu;
 #[cfg(test)]
 mod tests_align_menu_states;

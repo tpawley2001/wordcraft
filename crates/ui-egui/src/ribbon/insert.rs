@@ -278,7 +278,12 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
         stack(ui, |ui| {
             small(ui, app, "signature", None, "Signature Line", crate::widgets::ButtonAction::new("insert.signatureLine", json!({}), false));
             small(ui, app, "dateTime", None, "Date & Time", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "dateTime"}), false));
-            small(ui, app, "object", None, "Object", crate::widgets::ButtonAction::new("insert.object", json!({}), false));
+            // Icon only, like its neighbours; the arrow on the same row keeps the stack's height.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let action = crate::widgets::ButtonAction::new("insert.object", json!({}), false);
+                crate::widgets::split(ui, app, "object", "Object", action, None, object_items);
+            });
         });
     });
     group(ui, "Symbols", None, app, |ui, app| {
@@ -332,6 +337,13 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
     }
     ui.separator();
     mi(ui, app, "Drop Cap Options…", "ui.dialog", json!({"name": "dropCap"}));
+}
+
+/// Insert › Text › Object's menu: the Object dialog, then Text from File (a file picker on the
+/// desktop when no path is given).
+pub(super) fn object_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "Object…", "insert.object", json!({}));
+    mi(ui, app, "Text from File…", "insert.textFromFile", json!({}));
 }
 
 /// The document's own entries in building-block gallery `gallery`, sorted by name, each running
