@@ -247,20 +247,31 @@ pub(super) fn layout(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-/// Layout › Line Numbers.
+/// Layout › Line Numbers: the caret section's numbering and the caret paragraph's suppression
+/// have check marks, as in Word.
 pub(super) fn line_numbers_items(ui: &mut Ui, app: &mut WordApp) {
-    for (l, v) in [("None", "none"), ("Continuous", "continuous"), ("Restart Each Page", "restartPage"), ("Restart Each Section", "restartSection")] {
-        mi(ui, app, l, "layout.lineNumbers", json!({"value": v}));
+    use wordcraft_doc::section::LineNumberRestart as R;
+    let current = wordcraft_engine::cmd::page::sect(&app.session).line_numbers.map(|l| l.restart);
+    for (l, v, on) in [
+        ("None", "none", current.is_none()),
+        ("Continuous", "continuous", current == Some(R::Continuous)),
+        ("Restart Each Page", "restartPage", current == Some(R::Page)),
+        ("Restart Each Section", "restartSection", current == Some(R::Section)),
+    ] {
+        mi_check(ui, app, l, on, "layout.lineNumbers", json!({"value": v}));
     }
+    // Word sets or clears `w:suppressLineNumbers` on every selected paragraph, from the caret's.
+    let suppressed = wordcraft_engine::cmd::para::selection_para(&app.session).suppress_line_numbers;
+    mi_check(ui, app, "Suppress for Current Paragraph", suppressed, "para.set", json!({"props": {"suppressLineNumbers": !suppressed}}));
     ui.separator();
     mi(ui, app, "Line Numbering Options…", "ui.dialog", json!({"name": "lineNumbers"}));
 }
 
-/// Layout › Hyphenation.
+/// Layout › Hyphenation, in Word's order, with the current setting checked.
 pub(super) fn hyphenation_items(ui: &mut Ui, app: &mut WordApp) {
     let hy = app.session.doc.settings.auto_hyphenation;
-    mi(ui, app, if hy { "✓ Automatic" } else { "Automatic" }, "layout.hyphenation", json!({"value": true}));
-    mi(ui, app, if hy { "None" } else { "✓ None" }, "layout.hyphenation", json!({"value": false}));
+    mi_check(ui, app, "None", !hy, "layout.hyphenation", json!({"value": false}));
+    mi_check(ui, app, "Automatic", hy, "layout.hyphenation", json!({"value": true}));
     mi(ui, app, "Manual…", "ui.dialog", json!({"name": "manualHyphenation"}));
     ui.separator();
     mi(ui, app, "Hyphenation Options…", "ui.dialog", json!({"name": "hyphenation"}));
