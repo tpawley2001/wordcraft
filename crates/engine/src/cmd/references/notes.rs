@@ -142,3 +142,5 @@ pub(super) fn note_refs(s: &Session, kind: Option<NoteKind>) -> Vec<Pos> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_nav;
