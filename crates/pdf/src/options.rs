@@ -53,6 +53,9 @@ pub struct PdfOptions {
     /// How [`export`] shows digits (the Numeral setting; callers resolve `System`, see
     /// [`NumeralMode::resolve`]). [`export_layout`] keeps the layout it is given.
     pub numeral: NumeralMode,
+    /// How tracked changes are marked (Track Changes Options): the insertion and deletion marks
+    /// and colours the screen shows (#5232). Default: marks as on screen, colours by author.
+    pub revisions: wordcraft_layout::display::MarkupOptions,
     /// Draw only what was filled into the legacy form fields, where the full page has it (Print
     /// only the data from a form, `w:printFormsData`): no other text, page colour, watermark,
     /// borders, shading or pictures. Print jobs only. Applies to the document's own pages: the
@@ -87,6 +90,7 @@ impl PdfOptions {
             dim_body: false,
             markup: self.include_markup,
             placeholders: false,
+            revisions: self.revisions.clone(),
             forms_data_only: self.forms_data_only,
             hide_drawings: !self.drawings,
             hide_highlight: !self.highlight,
@@ -99,6 +103,7 @@ impl PdfOptions {
     pub fn layout_options(&self) -> wordcraft_layout::LayoutOptions {
         wordcraft_layout::LayoutOptions {
             hide_deleted: !self.include_markup,
+            hide_marked: self.revisions.hidden_deletions(),
             comment_balloons: self.comments,
             numeral: self.numeral,
             output_page_refs: true,
@@ -126,6 +131,7 @@ impl Default for PdfOptions {
             paper: None,
             paper_substitution: None,
             numeral: NumeralMode::Arabic,
+            revisions: wordcraft_layout::display::MarkupOptions::default(),
             forms_data_only: false,
             background: true,
             drawings: true,
