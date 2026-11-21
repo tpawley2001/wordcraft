@@ -1,5 +1,5 @@
-use super::common::mi;
-use super::language::mi_check;
+use super::common::{mi, mi_if};
+use super::language::{mi_check, mi_check_if};
 use super::{Ui, WordApp, json, menu_button};
 
 #[cfg(test)]
@@ -133,14 +133,54 @@ pub(super) fn group_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     });
 }
 
-/// Arrange › Align: horizontal position relative to the margin (#3242 — a plain button ran
-/// `arrange.align` with no `value`, which always centers; a menu reaches Left and Right too).
+/// The Align menu's choice in effect for `picks` selected objects: what it checks, and the
+/// `relativeTo` its items send (`None`: leave it out, the engine's default). Align Selected
+/// Objects with one object falls back to the default, as it can't line up with itself.
+pub(crate) fn align_relative(choice: Option<crate::AlignTo>, picks: usize) -> (crate::AlignTo, Option<crate::AlignTo>) {
+    use crate::AlignTo;
+    let sent = choice.filter(|c| *c != AlignTo::Selected || picks > 1);
+    let shown = sent.unwrap_or(if picks > 1 { AlignTo::Selected } else { AlignTo::Margin });
+    (shown, sent)
+}
+
+/// Arrange › Align, as Word's menu: Align Left/Center/Right/Top/Middle/Bottom and Distribute
+/// Horizontally/Vertically, measured from the page, the margin or the selected objects (the
+/// checked one of the three choices below them), then Use Alignment Guides, View Gridlines and
+/// Grid Settings… (#3242: a plain button ran `arrange.align` with no `value`, which always centers).
 pub(super) fn align_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     menu_button(ui, app, crate::widgets::MenuButtonOptions::new("align", label, "Align", false, "arrange.align"), |ui, app| {
-        mi(ui, app, "Align Left", "arrange.align", json!({"value": "left"}));
-        mi(ui, app, "Align Center", "arrange.align", json!({"value": "center"}));
-        mi(ui, app, "Align Right", "arrange.align", json!({"value": "right"}));
+        use crate::AlignTo;
+        let picks = wordcraft_engine::cmd::objects::picked_objects(&app.session).len();
+        let (shown, sent) = align_relative(app.ui.align_to, picks);
+        let with_rel = |mut v: serde_json::Value| {
+            if let (Some(rel), Some(o)) = (sent, v.as_object_mut()) {
+                o.insert("relativeTo".into(), json!(rel.as_str()));
+            }
+            v
+        };
+        for (l, v) in [
+            ("Align Left", "left"),
+            ("Align Center", "center"),
+            ("Align Right", "right"),
+            ("Align Top", "top"),
+            ("Align Middle", "middle"),
+            ("Align Bottom", "bottom"),
+        ] {
+            mi(ui, app, l, "arrange.align", with_rel(json!({"value": v})));
+        }
         ui.separator();
+        // Spacing out evenly between the outermost of the selected objects needs a third.
+        let can_distribute = shown != AlignTo::Selected || picks >= 3;
+        mi_if(ui, app, "Distribute Horizontally", can_distribute, "arrange.distribute", with_rel(json!({"direction": "horizontal"})));
+        mi_if(ui, app, "Distribute Vertically", can_distribute, "arrange.distribute", with_rel(json!({"direction": "vertical"})));
+        ui.separator();
+        for (l, c) in [("Align to Page", AlignTo::Page), ("Align to Margin", AlignTo::Margin), ("Align Selected Objects", AlignTo::Selected)] {
+            let on = c != AlignTo::Selected || picks > 1;
+            mi_check_if(ui, app, l, shown == c, on, "ui.alignTo", json!({"value": c.as_str()}));
+        }
+        ui.separator();
+        let guides = app.ui.alignment_guides;
+        mi_check(ui, app, "Use Alignment Guides", guides, "ui.alignmentGuides", json!({"value": !guides}));
         mi_check(ui, app, "View Gridlines", app.session.view.gridlines, "view.gridlines", json!({}));
         mi(ui, app, "Grid Settings…", "ui.dialog", json!({"name": "gridSettings"}));
     });

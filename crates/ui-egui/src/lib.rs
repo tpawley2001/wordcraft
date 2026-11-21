@@ -276,6 +276,26 @@ pub fn count_in_unit(s: &str, unit: StatusCount) -> usize {
     }
 }
 
+/// What Arrange › Align lines objects up with: the page, the margin or the selected objects
+/// (`arrange.align`'s and `arrange.distribute`'s `relativeTo`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlignTo {
+    Page,
+    Margin,
+    Selected,
+}
+
+impl AlignTo {
+    /// The `relativeTo` value.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            AlignTo::Page => "page",
+            AlignTo::Margin => "margin",
+            AlignTo::Selected => "selected",
+        }
+    }
+}
+
 /// UI state that persists between runs (and that agents can read and set).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -431,6 +451,11 @@ pub struct UiState {
     /// File › Options › Advanced › Editing: moving a picture or shape snaps it to alignment
     /// guides (on by default; Alt moves freely).
     pub alignment_guides: bool,
+    /// Arrange › Align: Align to Page, Align to Margin or Align Selected Objects, which the menu's
+    /// align and distribute items follow (`ui.alignTo`). `None` is Word's default: the margin for
+    /// one object, the selected objects for two or more. Not saved.
+    #[serde(skip)]
+    pub align_to: Option<AlignTo>,
     /// File › Options › Advanced › Cut, copy, and paste › Insert/paste pictures as: the wrapping
     /// (an `arrange.wrap` value) a picture inserted or pasted in the app comes in with. "inline",
     /// In line with text, by default, as in Word; Wrap Text › Set as Default Layout sets it.
@@ -604,6 +629,7 @@ impl Default for UiState {
             recent_count: 12,
             mini_toolbar: true,
             alignment_guides: true,
+            align_to: None,
             pictures_as: "inline".into(),
             ctrl_click_follows_links: true,
             crop_marks: true,
