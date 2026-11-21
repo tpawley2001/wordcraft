@@ -2,6 +2,7 @@
 // craft-libs, which a dependency's tests can't share); its install helper resolves this parent import.
 use wordcraft_proof::cs::install_dictionary;
 mod czech_test_dict;
+mod display_for_review;
 
 use serde_json::json;
 use std::sync::Arc;
