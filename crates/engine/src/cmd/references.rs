@@ -10,6 +10,7 @@ use wordcraft_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, para_block}
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
+mod autotext;
 mod captions;
 mod conditional;
 mod fields;
