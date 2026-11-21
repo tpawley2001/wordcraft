@@ -14998,7 +14998,11 @@ fn footer_probe_keeps_numbers() {
                 let default = first.footers.default;
                 // Page 2 is even: with different odd and even pages it shows only an even footer (the
                 // section's own or the one it inherits), never the default one (Word, `even_header_missing`).
-                let second_footer = if even_odd { first.footers.even } else { doc.last_section.footers.default.or(default) };
+                let second_footer = if even_odd {
+                    first.footers.even
+                } else {
+                    doc.last_section.footers.default.or(default)
+                };
                 doc.para_mut(StoryRef::Body, &Path::top(1)).unwrap().section = Some(Box::new(first));
                 let mut cache = LayoutCache::new();
                 // Repeat with the same cache: cached equations still advance the live counter.
