@@ -567,3 +567,5 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_align_menu;
