@@ -1053,34 +1053,6 @@ pub fn update_fields(s: &mut Session) -> Result<(), CmdError> {
     update_fields_in(s, false, false)
 }
 
-/// Each section's page number format (`w:pgNumType w:fmt`), by section index.
-pub(crate) fn page_formats(s: &Session) -> Vec<NumFormat> {
-    s.doc.sections().into_iter().map(|(_, sec)| sec.page_num_format).collect()
-}
-
-/// The page holding `pos` in `l`: its index in the layout, its number, and its section's page
-/// number format (`formats` from [`page_formats`]). `None` when no page holds it.
-pub(crate) fn page_at<'a>(l: &'a wordcraft_layout::DocLayout, formats: &[NumFormat], pos: &Pos) -> Option<(usize, u32, NumFormat, &'a str)> {
-    let c = l.caret(pos)?;
-    let page = l.pages.get(c.page)?;
-    Some((c.page, page.number, formats.get(page.section).copied().unwrap_or_default(), &page.chapter))
-}
-
-/// A page number as the page's footer shows it (`ii` in a lowerRoman section), as the `PAGE`
-/// and `PAGEREF` fields write it without a `\*` switch.
-pub(crate) fn page_text(number: u32, fmt: NumFormat, chapter: &str) -> String {
-    wordcraft_layout::fields::page_label("", fmt, number, chapter)
-}
-
-/// The page number of the page holding `pos`, in its section's number format: what generated
-/// lists (TOC, index, tables of figures and authorities) and page cross-references write. Page
-/// "1" when no page holds it.
-pub(crate) fn page_label(s: &mut Session, pos: &Pos) -> String {
-    let formats = page_formats(s);
-    let l = s.layout();
-    page_at(&l, &formats, pos).map_or_else(|| "1".into(), |(_, n, fmt, chapter)| page_text(n, fmt, chapter))
-}
-
 /// Where `PAGEREF` reads bookmark `name` (starting at `pos`): a hidden `_Ref` bookmark from the
 /// start of a heading that starts with page breaks reads the page its text is on, as when its
 /// cross-reference was inserted.
@@ -1311,7 +1283,6 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         update_seq_of(s, Some(caret_story))?;
     }
     let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
-    let formats = page_formats(s);
     let marks = s.doc.bookmarks();
     // Where each body bookmark starts, for `\p` (above/below) and NOTEREF.
     let bookmark_at = bookmark_starts(&marks);
@@ -1319,11 +1290,14 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     let bookmark_names: std::collections::HashSet<String> =
         marks.iter().map(|(n, _)| n.clone()).chain(part_bookmarks(&s.doc).into_iter().map(|(n, _)| n)).collect();
     let mut note_marks = None;
+    // No layout when there's nothing to look up.
+    let page_numbers = (!marks.is_empty()).then(|| crate::cmd::PageNumbers::new(s));
     for (name, pos) in marks {
         let pos = bookmark_page_pos(&s.doc, &name, pos);
-        let l = s.layout();
-        let page_info =
-            page_at(&l, &formats, &pos).map_or((1, NumFormat::Decimal, String::new()), |(_, n, fmt, chapter)| (n, fmt, chapter.to_string()));
+        let page_info = page_numbers
+            .as_ref()
+            .and_then(|x| x.page(&pos))
+            .map_or((1, NumFormat::Decimal, String::new()), |(_, n, fmt, chapter)| (n, fmt, chapter.to_string()));
         pages.entry(name).or_insert(page_info);
     }
     let stories: Vec<StoryRef> =

@@ -700,8 +700,9 @@ pub fn default_lang(s: &Session) -> Option<String> {
 }
 
 /// Page numbers as the pages show them, from one layout: the number of the page a position is
-/// on in its section's number format (`ii` in front matter numbered in lower-case roman
-/// numerals). What a table of contents, an index or a page reference writes, as in Word.
+/// on, in its section's number format (`ii` in front matter numbered in lower-case roman
+/// numerals) with its chapter number when the section shows one. What a table of contents, an
+/// index, a table of figures or authorities and a page reference write, as in Word.
 pub(crate) struct PageNumbers {
     layout: std::sync::Arc<wordcraft_layout::DocLayout>,
     formats: Vec<wordcraft_doc::section::NumFormat>,
@@ -713,25 +714,23 @@ impl PageNumbers {
         PageNumbers { layout: s.layout(), formats }
     }
 
-    /// The page's number and its section's number format; page 1 in decimal where `pos` isn't
-    /// laid out.
-    pub(crate) fn at(&self, pos: &Pos) -> (u32, wordcraft_doc::section::NumFormat) {
-        let l = &self.layout;
-        l.caret(pos)
-            .and_then(|c| l.pages.get(c.page))
-            .map(|pg| (pg.number, self.formats.get(pg.section).copied().unwrap_or_default()))
-            .unwrap_or((1, wordcraft_doc::section::NumFormat::Decimal))
+    /// The page holding `pos`: its index in the layout, its number, its section's number format
+    /// and its chapter text. `None` when no page holds it.
+    pub(crate) fn page(&self, pos: &Pos) -> Option<(usize, u32, wordcraft_doc::section::NumFormat, &str)> {
+        let c = self.layout.caret(pos)?;
+        let pg = self.layout.pages.get(c.page)?;
+        Some((c.page, pg.number, self.formats.get(pg.section).copied().unwrap_or_default(), &pg.chapter))
     }
 
+    /// The page number as the page's footer shows it; "1" where `pos` isn't laid out.
     pub(crate) fn text(&self, pos: &Pos) -> String {
-        let (n, format) = self.at(pos);
-        format.format(n)
+        self.page(pos).map_or_else(|| "1".into(), |(_, n, format, chapter)| Self::label(n, format, chapter))
     }
 
-    /// Where the page `pos` is on comes in the document: page numbers can restart in a new
-    /// section, so a later page may have a smaller number.
-    pub(crate) fn index(&self, pos: &Pos) -> Option<usize> {
-        self.layout.caret(pos).map(|c| c.page)
+    /// Page `number` written in `format` after its `chapter` text, as `PAGE` and `PAGEREF` write
+    /// it without a `\*` switch.
+    pub(crate) fn label(number: u32, format: wordcraft_doc::section::NumFormat, chapter: &str) -> String {
+        wordcraft_layout::fields::page_label("", format, number, chapter)
     }
 }
 

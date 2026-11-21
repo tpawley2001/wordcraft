@@ -1,6 +1,6 @@
 use super::{
     Block, CharProps, CmdError, CmdResult, Counters, FieldCode, InlineObject, LevelSuffix, NumFormat, OBJ, Paragraph, Path, Pos, Selection, Session,
-    StoryRef, TabAlign, TabLeader, TabStop, Value, delete_selection, p, page_at, page_formats, page_text, sel_result,
+    StoryRef, TabAlign, TabLeader, TabStop, Value, delete_selection, p, sel_result,
 };
 
 /// A table-of-contents title is a heading, not document body: longer titles are rejected
@@ -561,16 +561,15 @@ pub fn update_toc(s: &mut Session) -> Result<(), CmdError> {
 type BookmarkPages = std::collections::HashMap<String, (u32, NumFormat, String)>;
 
 fn bookmark_pages(s: &mut Session) -> BookmarkPages {
-    let formats = page_formats(s);
     let marks = s.doc.bookmarks();
-    let l = s.layout();
+    let numbers = crate::cmd::PageNumbers::new(s);
     let mut pages = BookmarkPages::new();
     for (name, pos) in marks {
         if pages.contains_key(&name) {
             continue;
         }
         let pos = super::fields::bookmark_page_pos(&s.doc, &name, pos);
-        if let Some((_, n, fmt, chapter)) = page_at(&l, &formats, &pos) {
+        if let Some((_, n, fmt, chapter)) = numbers.page(&pos) {
             pages.insert(name, (n, fmt, chapter.to_string()));
         }
     }
@@ -649,21 +648,21 @@ pub fn update_toc_pages(s: &mut Session) -> Result<(), CmdError> {
     let f = FieldCode::parse(&instr);
     let pages = bookmark_pages(s);
     let marks: std::collections::HashMap<String, Path> = s.doc.bookmarks().into_iter().rev().map(|(n, p)| (n, p.path)).collect();
-    let formats = page_formats(s);
-    let l = s.layout();
+    let numbers = crate::cmd::PageNumbers::new(s);
     // The headings in document order: their path, text and page.
     let heads: Vec<(Path, String, Option<String>)> = toc_entries(s, &f)
         .into_iter()
         .map(|e| {
-            let page = page_at(&l, &formats, &Pos { story: StoryRef::Body, path: e.path.clone(), off: e.lead })
-                .map(|(_, n, fmt, chapter)| page_text(n, fmt, chapter));
+            let page = numbers
+                .page(&Pos { story: StoryRef::Body, path: e.path.clone(), off: e.lead })
+                .map(|(_, n, fmt, chapter)| crate::cmd::PageNumbers::label(n, fmt, chapter));
             (e.path, e.text, page)
         })
         .collect();
-    drop(l);
+    drop(numbers);
     let no_pages = f.has('n').then(|| f.arg('n').and_then(level_range).unwrap_or((1, 9)));
     let sep: Vec<char> = f.arg('p').unwrap_or("\t").chars().collect();
-    let page_of_mark = |name: &str| pages.get(name).map(|(n, fmt, chapter)| page_text(*n, *fmt, chapter));
+    let page_of_mark = |name: &str| pages.get(name).map(|(n, fmt, chapter)| crate::cmd::PageNumbers::label(*n, *fmt, chapter));
     let head_of_mark = |name: &str| marks.get(name).and_then(|path| heads.iter().position(|h| &h.0 == path));
     // Where matching by text goes on from: just after the heading the entry before matched.
     let mut cursor = 0usize;
@@ -807,12 +806,11 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
     };
     let no_pages = f.has('n').then(|| f.arg('n').and_then(level_range).unwrap_or((1, 9)));
     let sep = f.arg('p').map(str::to_string).unwrap_or_else(|| "\t".into());
-    let formats = page_formats(s);
     for pass in 0..2 {
         // Pass 1 lays out with the entries in place, so headings below the TOC sit `entries.len()`
         // blocks further down and their pages account for the TOC's own length.
         s.touch();
-        let l = s.layout();
+        let numbers = crate::cmd::PageNumbers::new(s);
         if pass == 1 {
             // Replace the page numbers now that the entries exist.
             for _ in 0..entries.len() {
@@ -827,8 +825,7 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
             {
                 *top = top.saturating_add(u32::try_from(shift).unwrap_or(u32::MAX));
             }
-            let page = page_at(&l, &formats, &Pos { story: StoryRef::Body, path: target, off: e.lead })
-                .map_or_else(|| "1".into(), |(_, n, fmt, chapter)| page_text(n, fmt, chapter));
+            let page = numbers.text(&Pos { story: StoryRef::Body, path: target, off: e.lead });
             let show_page = no_pages.is_none_or(|(a, b)| !(a..=b).contains(&(e.level + 1)));
             let link = links.get(k).cloned().flatten();
             // With a bookmark to point at, the page number is a `PAGEREF` field, as Word writes

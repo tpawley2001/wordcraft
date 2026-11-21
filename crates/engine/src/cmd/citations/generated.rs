@@ -6,9 +6,8 @@ use super::{
     Block, CharProps, CmdError, CmdResult, Document, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, TabAlign, TabLeader,
     TabStop, Value, delete_selection, heading_letter, p, sel_result, sort_key,
 };
-use crate::cmd::references::{bookmark_para, page_at, page_formats, page_text};
+use crate::cmd::references::bookmark_para;
 use std::sync::Arc;
-use wordcraft_doc::section::NumFormat;
 
 /// The TOC field for `references.tableOfFigures` (ECMA-376 §17.16.5.68): `\c "<label>"` lists the
 /// captions that label's SEQ field numbers, `\a "<label>"` lists them without their label and
@@ -466,13 +465,6 @@ fn add_entry_style(s: &mut Session) {
     }
 }
 
-/// The page holding `pos`: its index in the layout (to order and deduplicate by) and its number
-/// in its section's format (`ii`), as the list writes it. Page "1" (index 0) when no page holds it.
-fn page_of(s: &mut Session, formats: &[NumFormat], pos: &Pos) -> (usize, String) {
-    let l = s.layout();
-    page_at(&l, formats, pos).map_or_else(|| (0, "1".into()), |(i, n, fmt, chapter)| (i, page_text(n, fmt, chapter)))
-}
-
 /// Entry paragraphs for a generated list, including caption links when requested.
 fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> {
     if kind.starts_with("BIBLIOGRAPHY") {
@@ -536,9 +528,11 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
             v
         }
     };
-    let formats = page_formats(s);
+    // Each page's index in the layout (to order and deduplicate by) and its number in its
+    // section's format (`ii`), as the list writes it; page "1" (index 0) when no page holds it.
+    let numbers = crate::cmd::PageNumbers::new(s);
     for (i, pos) in positions.iter().enumerate() {
-        let pg = page_of(s, &formats, pos);
+        let pg = numbers.page(pos).map_or_else(|| (0, "1".into()), |(i, n, fmt, chapter)| (i, crate::cmd::PageNumbers::label(n, fmt, chapter)));
         if let Some(x) = with_pages.get_mut(i) {
             x.1 = pg;
         }
