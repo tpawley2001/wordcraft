@@ -2799,6 +2799,102 @@ fn shift_right_at_the_end_of_a_cell_selects_the_cell_first() {
     assert_eq!(shift_right(&mut s), Some(((1, 1), (0, 0))));
 }
 
+/// Left or Right as the canvas sends it: while an equation is edited the arrows move inside it
+/// (`equation.move`, as ui-egui's `equation_key` does); otherwise they run the command bound to the
+/// key, with Shift extending the selection.
+fn arrow(s: &mut Session, key: &str) {
+    if s.math.is_some() {
+        run(s, "equation.move", json!({"dir": if key == "Left" { "left" } else { "right" }}));
+        return;
+    }
+    let (key, extend) = key.strip_prefix("Shift+").map_or((key, false), |k| (k, true));
+    let id = s.registry.by_shortcut(key).map(|c| c.id).unwrap_or_else(|| panic!("nothing bound to {key}"));
+    run(s, id, if extend { json!({"extend": true}) } else { json!({}) });
+}
+
+/// The equation being edited and the caret in it.
+fn editing(s: &Session) -> Option<(Pos, wordcraft_doc::math_edit::MathPos)> {
+    s.math.as_ref().map(|m| (m.at.clone(), m.pos.clone()))
+}
+
+/// Presses `key` until the caret is out of the equation (at most 10 times).
+fn arrow_out(s: &mut Session, key: &str) {
+    for _ in 0..10 {
+        if s.math.is_none() {
+            return;
+        }
+        arrow(s, key);
+    }
+    panic!("{key} didn't leave the equation");
+}
+
+/// "a", an equation `x+y`, "b"; or with `n` equations side by side.
+fn equations_between_a_and_b(n: usize) -> Session {
+    let mut s = typed("ab");
+    for _ in 0..n {
+        run(&mut s, "caret.set", json!({"pos": Pos::body(0, 1)}));
+        run(&mut s, "insert.equation", json!({"linear": "x+y", "edit": false}));
+    }
+    s
+}
+
+#[test]
+fn left_and_right_keys_step_into_and_out_of_an_equation() {
+    use wordcraft_doc::math_edit::{MathPos, units};
+    let e = wordcraft_doc::para::OBJ.len_utf8();
+    let end = MathPos::new(Vec::new(), units(&wordcraft_doc::math::parse_linear("x+y")));
+    let mut s = equations_between_a_and_b(1);
+    // Right from "a|" opens the equation at its start; leaving it past its end puts the caret
+    // after it, so the next Right goes on over "b".
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 1)}));
+    arrow(&mut s, "Right");
+    assert_eq!(editing(&s), Some((Pos::body(0, 1), MathPos::default())));
+    arrow_out(&mut s, "Right");
+    assert_eq!(s.sel.focus, Pos::body(0, 1 + e));
+    arrow(&mut s, "Right");
+    assert_eq!((editing(&s), s.sel.focus.clone()), (None, Pos::body(0, 2 + e)));
+    // Left over "b", then into the equation at its end; out past its start, then on over "a".
+    arrow(&mut s, "Left");
+    assert_eq!((editing(&s), s.sel.focus.clone()), (None, Pos::body(0, 1 + e)));
+    arrow(&mut s, "Left");
+    assert_eq!(editing(&s), Some((Pos::body(0, 1), end)));
+    arrow_out(&mut s, "Left");
+    assert_eq!(s.sel.focus, Pos::body(0, 1));
+    arrow(&mut s, "Left");
+    assert_eq!((editing(&s), s.sel.focus.clone()), (None, Pos::body(0, 0)));
+    // Shift+Right selects over the equation as one character, as before.
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 1)}));
+    arrow(&mut s, "Shift+Right");
+    assert_eq!((editing(&s), s.sel.anchor.clone(), s.sel.focus.clone()), (None, Pos::body(0, 1), Pos::body(0, 1 + e)));
+    // With text selected, Left and Right only collapse the selection, even when its moving end is
+    // next to the equation.
+    arrow(&mut s, "Left");
+    assert_eq!((editing(&s), s.sel.anchor.clone(), s.sel.focus.clone()), (None, Pos::body(0, 1), Pos::body(0, 1)));
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
+    arrow(&mut s, "Shift+Right");
+    arrow(&mut s, "Right");
+    assert_eq!((editing(&s), s.sel.anchor.clone(), s.sel.focus.clone()), (None, Pos::body(0, 1), Pos::body(0, 1)));
+}
+
+#[test]
+fn right_out_of_an_equation_steps_into_the_one_beside_it() {
+    let e = wordcraft_doc::para::OBJ.len_utf8();
+    let mut s = equations_between_a_and_b(2);
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 1)}));
+    arrow(&mut s, "Right");
+    assert_eq!(editing(&s).map(|(at, _)| at), Some(Pos::body(0, 1)), "into the first one");
+    arrow_out(&mut s, "Right");
+    assert_eq!(s.sel.focus, Pos::body(0, 1 + e), "between the two equations");
+    arrow(&mut s, "Right");
+    assert_eq!(editing(&s), Some((Pos::body(0, 1 + e), wordcraft_doc::math_edit::MathPos::default())), "into the second one");
+    arrow_out(&mut s, "Right");
+    arrow(&mut s, "Left");
+    assert_eq!(editing(&s).map(|(at, _)| at), Some(Pos::body(0, 1 + e)), "Left goes back into the second one");
+    arrow_out(&mut s, "Left");
+    arrow(&mut s, "Left");
+    assert_eq!(editing(&s).map(|(at, _)| at), Some(Pos::body(0, 1)), "then into the first");
+}
+
 #[test]
 fn two_initial_capitals_are_corrected() {
     let s = typed("the WOrd and THe end, not IDs or CDs. TV is fine ");
@@ -3930,6 +4026,90 @@ fn typing_1_dot_in_a_heading_keeps_the_heading_style() {
         assert!(got[0].0.is_some(), "{style}: a list");
         assert_eq!(got[0].1, style);
     }
+}
+
+/// The labels shown, paragraph by paragraph.
+fn labels(s: &mut Session) -> Vec<Option<String>> {
+    numbers(s).into_iter().map(|x| x.0).collect()
+}
+
+fn want(labels: &[Option<&str>]) -> Vec<Option<String>> {
+    labels.iter().map(|l| l.map(str::to_string)).collect()
+}
+
+/// `1.` `One`, Enter twice to leave the list, `Between`, Enter, `Two`, then Numbering: `Two`
+/// continues the list above as 2. past the plain paragraph, and so does `Three` (#5245).
+#[test]
+fn numbering_after_a_plain_paragraph_continues_the_list_above() {
+    let mut s = typed(
+        "1. One
+
+Between
+Two",
+    );
+    run(&mut s, "para.numbering", json!({}));
+    typ(
+        &mut s,
+        "
+
+Also
+Three",
+    );
+    run(&mut s, "para.numbering", json!({}));
+    assert_eq!(labels(&mut s), want(&[Some("1."), None, Some("2."), None, Some("3.")]));
+}
+
+/// Across a gap the plain Numbering button continues only a 1. 2. 3. list, not an a) list above
+/// it; a heading numbered by its style in between is the nearest list, so the numbering after
+/// it starts again (#5245).
+#[test]
+fn numbering_across_a_gap_needs_a_matching_list_and_stops_at_a_numbered_heading() {
+    let mut s = typed(
+        "a) Letter
+
+Between
+Plain",
+    );
+    run(&mut s, "para.numbering", json!({}));
+    assert_eq!(labels(&mut s), want(&[Some("a)"), None, Some("1.")]));
+
+    let mut s = typed(
+        "1. One
+
+Heading",
+    );
+    run(&mut s, "list.multilevelPreset", json!({"preset": "headings"}));
+    typ(
+        &mut s, "
+Two",
+    );
+    run(&mut s, "para.normal", json!({}));
+    run(&mut s, "para.numbering", json!({"kind": "numbered"}));
+    assert_eq!(labels(&mut s), want(&[Some("1."), Some("1"), Some("1.")]));
+}
+
+/// Restart at 1 on an item past a plain paragraph numbers it 1. and the rest of its list
+/// counts on from there, past paragraphs in between (#5245).
+#[test]
+fn restart_at_1_carries_the_rest_of_the_list() {
+    let mut s = typed(
+        "1. One
+
+Between
+Two",
+    );
+    run(&mut s, "para.numbering", json!({}));
+    typ(
+        &mut s,
+        "
+
+Also
+Three",
+    );
+    run(&mut s, "para.numbering", json!({}));
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [2], "off": 0}}));
+    run(&mut s, "para.restartNumbering", json!({}));
+    assert_eq!(labels(&mut s), want(&[Some("1."), None, Some("1."), None, Some("2.")]));
 }
 
 // Backspace and Delete on selected tables, rows and columns (Word for Mac, #1844).
@@ -5748,4 +5928,235 @@ fn enter_in_a_drop_cap_paragraph_makes_a_normal_paragraph() {
         assert_eq!(second.drop_cap_distance, None, "{position}");
         assert_eq!(second.drop_cap_font, None, "{position}");
     }
+}
+
+#[test]
+fn hangul_canonical_nfc_nfd_find_replace_and_select_text() {
+    let nfd = "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}";
+    let nfc = "한글";
+    assert_eq!((nfd.len(), nfc.len()), (18, 6));
+
+    // (a) Document holds NFD Hangul (18 bytes) and query is NFC (6 bytes).
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": format!("앞 {nfd} 뒤 {nfd}")}));
+    run(&mut s, "caret.docStart", json!({}));
+    let found = s.run("edit.find", &json!({"text": nfc})).unwrap();
+    assert_eq!(found["count"], 2);
+    assert_eq!(found["matches"][0]["start"]["off"], 4);
+    assert_eq!(found["matches"][0]["end"]["off"], 22);
+    assert_eq!(s.selected_text(), nfd);
+
+    run(&mut s, "select.text", json!({"text": nfc, "occurrence": 2}));
+    assert_eq!(s.sel.ordered(), (Pos::body(0, 27), Pos::body(0, 45)));
+    assert_eq!(s.selected_text(), nfd);
+
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "edit.find", json!({"text": nfc}));
+    let rep1 = s.run("edit.replace", &json!({"text": nfc, "with": "워드"})).unwrap();
+    assert_eq!(rep1["remaining"], 1);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), format!("앞 워드 뒤 {nfd}"));
+    let rep_all = s.run("edit.replaceAll", &json!({"text": nfc, "with": "문서"})).unwrap();
+    assert_eq!(rep_all["replaced"], 1);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "앞 워드 뒤 문서");
+
+    // Vice versa: document holds NFC Hangul (6 bytes) and query is NFD (18 bytes).
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": "MACOS 한글 테스트 한글"}));
+    run(&mut s, "caret.docStart", json!({}));
+    let found = s.run("edit.find", &json!({"text": nfd})).unwrap();
+    assert_eq!(found["count"], 2);
+    assert_eq!(found["matches"][0]["start"]["off"], 6);
+    assert_eq!(found["matches"][0]["end"]["off"], 12);
+    assert_eq!(s.selected_text(), nfc);
+
+    // Case-insensitive Latin combined with canonical Hangul.
+    let mixed_q = format!("macos {nfd}");
+    assert_eq!(s.run("edit.find", &json!({"text": mixed_q})).unwrap()["count"], 1);
+
+    run(&mut s, "select.text", json!({"text": nfd, "occurrence": 2}));
+    assert_eq!(s.selected_text(), nfc);
+    let rep_all = s.run("edit.replaceAll", &json!({"text": nfd, "with": "워드"})).unwrap();
+    assert_eq!(rep_all["replaced"], 2);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "MACOS 워드 테스트 워드");
+}
+
+#[test]
+fn hangul_mixed_nfc_nfd_replace_all_preserves_offsets_and_runs() {
+    use wordcraft_doc::{CharProps, Paragraph, Run};
+    let mixed = "한\u{1100}\u{1173}\u{11AF}";
+    assert_eq!(mixed.len(), 12);
+
+    // Single-run and multi-occurrence mixed NFC+NFD replacement.
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": format!("{mixed} 편집기와 \u{1112}\u{1161}\u{11AB}글 문서")}));
+    let r = s.run("edit.replaceAll", &json!({"text": "한글", "with": "워드"})).unwrap();
+    assert_eq!(r["replaced"], 2);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "워드 편집기와 워드 문서");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.plain_text(StoryRef::Body), format!("{mixed} 편집기와 \u{1112}\u{1161}\u{11AB}글 문서"));
+
+    // Split across two styled runs mid-syllable (`"한ᄀ"` bold + `"ᅳᆯ 문서"` italic).
+    let mut doc = wordcraft_doc::Document::new();
+    let p = doc.para_mut(StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap();
+    *p = Paragraph {
+        text: "한\u{1100}\u{1173}\u{11AF} 문서".into(),
+        runs: vec![
+            Run { len: "한\u{1100}".len(), props: CharProps { bold: Some(true), ..Default::default() } },
+            Run { len: "\u{1173}\u{11AF} 문서".len(), props: CharProps { italic: Some(true), ..Default::default() } },
+        ],
+        ..Paragraph::default()
+    };
+    let mut s = Session::new(doc);
+    let r = s.run("edit.replaceAll", &json!({"text": "한글", "with": "워드"})).unwrap();
+    assert_eq!(r["replaced"], 1);
+    let after = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    assert_eq!(after.text, "워드 문서");
+    assert_eq!(after.runs.iter().map(|r| r.len).sum::<usize>(), after.text.len());
+    assert_eq!(after.props_of_char(0).bold, Some(true));
+    assert_eq!(after.props_of_char("워드 ".len()).italic, Some(true));
+}
+
+#[test]
+fn hangul_lv_query_never_matches_lvt_syllable_prefix() {
+    let nfd_han = "\u{1112}\u{1161}\u{11AB}";
+    let partial_han = "\u{D558}\u{11AB}";
+    let nfd_ha = "\u{1112}\u{1161}";
+
+    for body in ["한", nfd_han, partial_han, &format!("한 {nfd_han} {partial_han}")] {
+        for q in ["하", nfd_ha] {
+            let mut s = self::s();
+            run(&mut s, "document.setText", json!({"text": body}));
+            assert_eq!(s.run("edit.find", &json!({"text": q})).unwrap()["count"], 0, "find body={body:?} q={q:?}");
+            assert!(s.run("select.text", &json!({"text": q})).is_err(), "select.text body={body:?} q={q:?}");
+            let r = s.run("edit.replaceAll", &json!({"text": q, "with": "나"})).unwrap();
+            assert_eq!(r["replaced"], 0, "replaceAll body={body:?} q={q:?}");
+            assert_eq!(s.doc.plain_text(StoryRef::Body), body);
+        }
+    }
+
+    // When both `한`/`한` and genuine `하`/`하` appear, only `하`/`하` match.
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": format!("{nfd_han}하 한 {nfd_ha}")}));
+    for q in ["하", nfd_ha] {
+        assert_eq!(s.run("edit.find", &json!({"text": q})).unwrap()["count"], 2, "q={q:?}");
+    }
+    run(&mut s, "select.text", json!({"text": "하", "occurrence": 1}));
+    assert_eq!(s.selected_text(), "하");
+    run(&mut s, "select.text", json!({"text": "하", "occurrence": 2}));
+    assert_eq!(s.selected_text(), nfd_ha);
+    let r = s.run("edit.replaceAll", &json!({"text": nfd_ha, "with": "호"})).unwrap();
+    assert_eq!(r["replaced"], 2);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), format!("{nfd_han}호 한 호"));
+}
+
+#[test]
+fn hangul_wildcard_search_respects_decomposed_syllables() {
+    let nfd_gan = "\u{1100}\u{1161}\u{11AB}";
+    let mixed_ganada = "\u{1100}\u{1161}나다";
+    let nfd_ganada = "\u{1100}\u{1161}\u{1102}\u{1161}\u{1103}\u{1161}";
+
+    // `가*` and `가?` must NOT match `간` (`간`).
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": nfd_gan}));
+    for q in ["가*", "가?", "가*다"] {
+        assert_eq!(s.run("edit.find", &json!({"text": q, "wildcards": true})).unwrap()["count"], 0, "q={q}");
+    }
+
+    // `가*`, `가?`, and `가*다` DO match `가나다` and all-NFD `가나다`.
+    for body in [mixed_ganada, nfd_ganada] {
+        let mut s = self::s();
+        run(&mut s, "document.setText", json!({"text": body}));
+        for q in ["가*", "가?", "가*다"] {
+            let found = s.run("edit.find", &json!({"text": q, "wildcards": true})).unwrap();
+            assert_eq!(found["count"], 1, "body={body:?} q={q}");
+        }
+    }
+
+    // Special codes `^$` (any letter) and `^?` (any character) treat an NFD Hangul syllable as one unit.
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": nfd_gan}));
+    let letter = s.run("edit.find", &json!({"text": "^$"})).unwrap();
+    assert_eq!(letter["count"], 1);
+    assert_eq!((letter["matches"][0]["start"]["off"].clone(), letter["matches"][0]["end"]["off"].clone()), (json!(0), json!(9)));
+    let any = s.run("edit.find", &json!({"text": "^?"})).unwrap();
+    // `^?` also finds the last paragraph mark, as measured in Word (find_caret_word.rs).
+    assert_eq!(any["count"], 2);
+    assert_eq!((any["matches"][0]["start"]["off"].clone(), any["matches"][0]["end"]["off"].clone()), (json!(0), json!(9)));
+}
+
+#[test]
+fn hangul_nfd_wildcards_quantifiers_classes_specials_and_replace_tokens() {
+    use crate::cmd::find_pattern::{self, Opts};
+
+    // `compile("하", &Opts::default())` emits `"하"` and does not match raw NFD `"한"`.
+    let compiled = find_pattern::compile("하", &Opts::default()).unwrap();
+    assert_eq!(compiled.pattern, "하");
+    assert!(!regex::Regex::new(&compiled.pattern).unwrap().is_match("\u{1112}\u{1161}\u{11AB}"));
+
+    // Wildcard `"가*하"` matches NFD `"가한하"` (`0..21`).
+    let nfd_gahanha = "\u{1100}\u{1161}\u{1112}\u{1161}\u{11AB}\u{1112}\u{1161}";
+    let mut s = self::s();
+    run(&mut s, "document.setText", json!({"text": nfd_gahanha}));
+    let found = s.run("edit.find", &json!({"text": "가*하", "wildcards": true})).unwrap();
+    assert_eq!(found["count"], 1);
+    assert_eq!((found["matches"][0]["start"]["off"].clone(), found["matches"][0]["end"]["off"].clone()), (json!(0), json!(21)));
+
+    // Wildcard quantifiers `"하@"` and `"하{1,2}"` on NFD `"하한"` match `"하"` (`0..6`).
+    let nfd_hahan = "\u{1112}\u{1161}\u{1112}\u{1161}\u{11AB}";
+    run(&mut s, "document.setText", json!({"text": nfd_hahan}));
+    for q in ["하@", "하{1,2}"] {
+        let found = s.run("edit.find", &json!({"text": q, "wildcards": true})).unwrap();
+        assert_eq!(found["count"], 1, "q={q}");
+        assert_eq!((found["matches"][0]["start"]["off"].clone(), found["matches"][0]["end"]["off"].clone()), (json!(0), json!(6)), "q={q}");
+    }
+
+    // `^?^?^?`, `^$^$^$` (`wildcards: false`) and `???` (`wildcards: true`) do not match 1-syllable NFD `"한"`.
+    let nfd_han = "\u{1112}\u{1161}\u{11AB}";
+    run(&mut s, "document.setText", json!({"text": nfd_han}));
+    for q in ["^?^?^?", "^$^$^$"] {
+        assert_eq!(s.run("edit.find", &json!({"text": q, "wildcards": false})).unwrap()["count"], 0, "q={q}");
+    }
+    assert_eq!(s.run("edit.find", &json!({"text": "???", "wildcards": true})).unwrap()["count"], 0);
+
+    // Wildcard character classes `[하]`, `[\u{1112}\u{1161}]`, `[가-나]`, and `[!하]` on NFD.
+    let nfd_ha = "\u{1112}\u{1161}";
+    let nfd_ga = "\u{1100}\u{1161}";
+    run(&mut s, "document.setText", json!({"text": nfd_ha}));
+    for q in ["[하]", "[\u{1112}\u{1161}]"] {
+        let found = s.run("edit.find", &json!({"text": q, "wildcards": true})).unwrap();
+        assert_eq!(found["count"], 1, "q={q:?}");
+        assert_eq!((found["matches"][0]["start"]["off"].clone(), found["matches"][0]["end"]["off"].clone()), (json!(0), json!(6)));
+    }
+    assert_eq!(s.run("edit.find", &json!({"text": "[!하]", "wildcards": true})).unwrap()["count"], 0);
+    run(&mut s, "document.setText", json!({"text": nfd_ga}));
+    let found = s.run("edit.find", &json!({"text": "[가-나]", "wildcards": true})).unwrap();
+    assert_eq!(found["count"], 1);
+    assert_eq!((found["matches"][0]["start"]["off"].clone(), found["matches"][0]["end"]["off"].clone()), (json!(0), json!(6)));
+    run(&mut s, "document.setText", json!({"text": nfd_han}));
+    let found = s.run("edit.find", &json!({"text": "[!하]", "wildcards": true})).unwrap();
+    assert_eq!(found["count"], 1);
+    assert_eq!((found["matches"][0]["start"]["off"].clone(), found["matches"][0]["end"]["off"].clone()), (json!(0), json!(9)));
+
+    // `edit.replaceAll` with `[^&]` and `\1` preserves exact original NFD/NFC bytes across mixed emoji + NFD + NFC.
+    let nfd_hangul = "\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}\u{11AF}";
+    let mixed_doc = format!("😀 {nfd_hangul}과 한\u{1100}\u{1173}\u{11AF}과 한글 🚀");
+    run(&mut s, "document.setText", json!({"text": mixed_doc}));
+    let rep = s.run("edit.replaceAll", &json!({"text": "한글", "with": "[^&]"})).unwrap();
+    assert_eq!(rep["replaced"], 3);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), format!("😀 [{nfd_hangul}]과 [한\u{1100}\u{1173}\u{11AF}]과 [한글] 🚀"));
+
+    run(&mut s, "document.setText", json!({"text": format!("🎯 {nfd_hangul}")}));
+    let rep_grp = s.run("edit.replaceAll", &json!({"text": "(한)(글)", "with": "<\\2:\\1>", "wildcards": true})).unwrap();
+    assert_eq!(rep_grp["replaced"], 1);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "🎯 <\u{1100}\u{1173}\u{11AF}:\u{1112}\u{1161}\u{11AB}>");
+
+    // `regex: true` matches canonically equivalent NFC and NFD Hangul and preserves exact group spans.
+    run(&mut s, "document.setText", json!({"text": format!("버전 {nfd_hangul}2026 및 한글2027")}));
+    assert_eq!(s.run("edit.find", &json!({"text": "하+", "regex": true})).unwrap()["count"], 0);
+    let rx = s.run("edit.find", &json!({"text": "\u{1112}\u{1161}\u{11AB}글\\d+", "regex": true})).unwrap();
+    assert_eq!(rx["count"], 2);
+    assert_eq!((rx["matches"][0]["start"]["off"].clone(), rx["matches"][0]["end"]["off"].clone()), (json!(7), json!(29)));
+    let rep_rx = s.run("edit.replaceAll", &json!({"text": "(한글)(\\d+)", "with": "[\\2:\\1]", "regex": true})).unwrap();
+    assert_eq!(rep_rx["replaced"], 2);
+    assert_eq!(s.doc.plain_text(StoryRef::Body), format!("버전 [2026:{nfd_hangul}] 및 [2027:한글]"));
 }

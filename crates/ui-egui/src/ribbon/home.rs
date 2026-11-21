@@ -64,7 +64,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Font", Some("format.fontDialog"), app, |ui, app| {
         stack(ui, |ui| {
             crate::widgets::row(ui, |ui| {
-                let font = st.get("font").and_then(Value::as_str).unwrap_or("").to_string();
+                let font = st.get("fontShown").and_then(Value::as_str).unwrap_or("").to_string();
                 let warning = app.font_box_warning(&font);
                 let font = app.previews.font_shown(&font);
                 let fams = app.previews.families();
@@ -235,6 +235,9 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         ui.separator();
                         mi(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
                         mi(ui, app, "Continue Numbering", "para.continueNumbering", json!({}));
+                        // Only an item that shows a number has one to set.
+                        let numbered = wordcraft_engine::cmd::lists::caret_number(&app.session).is_some();
+                        ui.add_enabled_ui(numbered, |ui| mi(ui, app, "Set Numbering Value…", "ui.dialog", json!({"name": "numberingValue"})));
                         mi(ui, app, "None", "para.numbering", json!({"off": true}));
                         ui.separator();
                         mi(ui, app, "Define New Number Format…", "para.defineNumber", json!({}));

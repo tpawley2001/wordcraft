@@ -12,6 +12,7 @@
 pub mod brand;
 pub mod catalog;
 pub mod cmd;
+pub mod custom_dict;
 pub(crate) mod doc_state;
 pub mod file_access;
 pub mod font_embed;

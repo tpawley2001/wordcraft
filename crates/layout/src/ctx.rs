@@ -24,6 +24,7 @@ pub(crate) enum Pass {
 pub(crate) struct Ctx<'a> {
     pub(crate) doc: &'a Document,
     pub(crate) numbering: wordcraft_doc::numbering::NumberingIndex<'a>,
+    pub(crate) styles: wordcraft_doc::resolve::StyleResolver<'a>,
     pub(crate) cache: &'a mut LayoutCache,
     pub(crate) opts: &'a LayoutOptions,
     pub(crate) counters: Counters,
@@ -250,12 +251,11 @@ impl Ctx<'_> {
             read_line_spacing: None,
             text_spacing: false,
             grid: para::Grid::default(),
-            fit_objects: false,
             fitted: &[],
             draft_font: None,
             font_substitutes: &self.opts.font_substitutes,
         };
-        let pl = Arc::new(para::layout_para(&p, &env));
+        let pl = Arc::new(para::layout_para_with_styles(&p, &env, &self.styles));
         self.numbers.insert(n, pl.clone());
         pl
     }
@@ -266,7 +266,7 @@ impl Ctx<'_> {
     pub(crate) fn has_label(&self, p: &Paragraph) -> bool {
         p.props
             .numbering
-            .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
+            .or_else(|| self.styles.resolve_para(&p.props).numbering)
             .filter(|n| n.num != 0)
             .is_some_and(|n| self.numbering.shows_label(n.num, n.level))
     }
@@ -275,7 +275,7 @@ impl Ctx<'_> {
     pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
         p.props
             .numbering
-            .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
+            .or_else(|| self.styles.resolve_para(&p.props).numbering)
             .filter(|n| n.num != 0 && self.numbering.shows_label(n.num, n.level))
             .map(|n| n.num)
     }
@@ -306,7 +306,10 @@ impl Ctx<'_> {
     }
 
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {
-        let n = p.props.numbering.or_else(|| self.doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
+        if deleted_away(self.doc, self.hide_deleted, p) {
+            return None;
+        }
+        let n = p.props.numbering.or_else(|| self.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
         self.counters.next_label_indexed(&self.numbering, n.num, n.level)
     }
 
@@ -329,9 +332,10 @@ impl Ctx<'_> {
         }
         self.cache.misses += 1;
         let typing = key.typing;
-        let pl = Arc::new(para::layout_para(
+        let pl = Arc::new(para::layout_para_with_styles(
             p,
             &self.para_env(ParaEnvInput { width, label, table, exclusions, eq_number, typing_word: typing, fitted: &fitted }),
+            &self.styles,
         ));
         self.cache.paras.insert(key, pl.clone());
         pl
@@ -362,9 +366,10 @@ impl Ctx<'_> {
             return Some(pl.clone());
         }
         self.cache.misses += 1;
-        let pl = Arc::new(para::layout_para(
+        let pl = Arc::new(para::layout_para_with_styles(
             p,
             &self.para_env(ParaEnvInput { width, label, table: None, exclusions: &[], eq_number, typing_word: None, fitted: &[] }),
+            &self.styles,
         ));
         self.cache.paras.insert(key, pl.clone());
         Some(pl)
@@ -390,9 +395,10 @@ impl Ctx<'_> {
         }
         self.cache.misses += 1;
         let typing = key.typing;
-        let m = measure(&para::layout_para(
+        let m = measure(&para::layout_para_with_styles(
             p,
             &self.para_env(ParaEnvInput { width, label, table, exclusions: &[], eq_number, typing_word: typing, fitted: &fitted }),
+            &self.styles,
         ));
         self.cache.measures.insert(key, m);
         m
@@ -473,7 +479,6 @@ impl Ctx<'_> {
             read_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing.map(f32::to_bits) } else { None },
             text_spacing: self.opts.view == ViewMode::Read && self.opts.read_text_spacing,
             grid: self.grid.key(),
-            fit: self.boxes.inside(),
             fitted: if fitted.is_empty() { 0 } else { hash_of(&format!("{fitted:?}")) },
             hide_deleted: self.hide_deleted,
             sref: if self.fields.styleref.is_some() && styleref::has_styleref(p) { self.fields.styleref_key(p) } else { 0 },
@@ -516,7 +521,6 @@ impl Ctx<'_> {
             read_line_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing } else { None },
             text_spacing: self.opts.view == ViewMode::Read && self.opts.read_text_spacing,
             grid: self.grid,
-            fit_objects: self.boxes.inside(),
             fitted,
             draft_font: self.opts.draft_font(),
             font_substitutes: &self.opts.font_substitutes,
@@ -530,6 +534,13 @@ pub(crate) fn with_pct_base<T>(ctx: &mut Ctx, base: Option<f32>, f: impl FnOnce(
     let out = f(ctx);
     ctx.pct_base = before;
     out
+}
+
+/// Whether `p`'s text and paragraph mark are all a deletion `hide` leaves out: the paragraph is
+/// gone, as if the deletion were accepted, so it isn't counted in its list (#4861). A paragraph
+/// whose mark is only hidden is still counted (#3982).
+pub(crate) fn deleted_away(doc: &Document, hide: HideDeleted, p: &Paragraph) -> bool {
+    hide.hides(doc, p.mark.del) && p.runs.iter().all(|r| r.len == 0 || hide.hides(doc, r.props.del))
 }
 
 #[cfg(test)]
@@ -585,6 +596,7 @@ mod tests {
         let mut ctx = Ctx {
             doc: &doc,
             numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
+            styles: wordcraft_doc::resolve::StyleResolver::new(&doc.styles),
             cache: &mut cache,
             opts: &opts,
             counters: Default::default(),

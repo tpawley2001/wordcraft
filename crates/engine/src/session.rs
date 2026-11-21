@@ -81,6 +81,9 @@ pub struct Session {
     /// `None`, so an agent's words stay in memory and never change the person's dictionary.
     /// Add to Dictionary and File › Options › Proofing save through it (#40).
     pub user_dict_path: Option<std::path::PathBuf>,
+    /// The default user dictionary path wired up by the host (usually `custom-dictionary.txt` in
+    /// the settings directory), used when [`Prefs::custom_dictionary`] is reset to auto (#5840).
+    pub default_user_dict_path: Option<std::path::PathBuf>,
     pub clipboard: Option<Fragment>,
     /// Where the clipboard's copy was taken from, for Paste Special > Paste link. App-wide like
     /// the clipboard: not saved, not part of undo.
@@ -186,6 +189,10 @@ pub struct Session {
     ime_state_seen: Option<ImeCaretState>,
     /// The current command's explicit IME effect classification.
     ime_edit_outcome: ImeEditOutcome,
+    /// Whether a dispatch is active; nested calls preserve their parent's local classification.
+    ime_dispatch_active: bool,
+    /// Successful nested effects in the current dispatch, separate from its handler's outcome.
+    ime_nested_outcome: Option<ImeEditOutcome>,
     /// Simulation of a globally exhausted IME revision allocator for front-end producer tests.
     /// Only [`Self::exhaust_ime_state_revision`] sets it; production builds do not compile it,
     /// and it only makes receipt classification fail closed.
@@ -252,6 +259,9 @@ pub struct Session {
     pub editing_lang: Option<String>,
     /// Editing inside an equation: which one and the caret in it.
     pub math: Option<MathEdit>,
+    /// The running command left the equation being edited before it ran (see [`Session::run`]),
+    /// so Left/Right don't open the equation the caret now sits next to (#4138).
+    pub(crate) math_left: bool,
     /// Equations are typed in LaTeX rather than the linear format.
     pub math_latex: bool,
     /// Text typed into equations is normal (non-math) text.

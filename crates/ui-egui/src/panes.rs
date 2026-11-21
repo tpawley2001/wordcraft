@@ -26,6 +26,7 @@ mod selection;
 mod side;
 mod state;
 
+pub(crate) use nav::snippet_text;
 pub(crate) use state::lenient_width;
 
 #[cfg(test)]
@@ -44,6 +45,7 @@ pub(crate) use host::{KeyRegion, key_region};
 pub(crate) use host::{dock_command, overlay_open};
 pub(crate) use inspector::describe_props;
 use inspector::inspector;
+pub(crate) use nav::HeadingCache;
 use nav::nav;
 #[cfg(test)]
 use nav::{nav_heading, nav_headings, visible_headings};

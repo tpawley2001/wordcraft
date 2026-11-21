@@ -129,11 +129,12 @@ pub fn specs() -> Vec<CommandSpec> {
                 return Ok(json!({"exported": false}));
             };
             let path = if path.to_ascii_lowercase().ends_with(".pdf") { path.to_string() } else { format!("{path}.pdf") };
-            let opts = export_options(s, v);
+            let mut opts = export_options(s, v);
+            opts.pdfa = pdfa_param(v)?;
             crate::io::save_path_with(std::path::Path::new(&path), &s.doc, None, &opts).map_err(CmdError::Failed)?;
-            Ok(json!({"path": path, "markup": opts.markup}))
+            Ok(json!({"path": path, "markup": opts.markup, "pdfa": opts.pdfa.map(wordcraft_pdf::PdfA::id)}))
         })
-        .params(r#"{"path": string, "markup"?: bool (Print Markup: tracked changes marked up and each page scaled down beside the comments in balloons; default file.printMarkup), "strict"?: bool (refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport)}"#)
+        .params(r#"{"path": string, "markup"?: bool (Print Markup: tracked changes marked up and each page scaled down beside the comments in balloons; default file.printMarkup), "strict"?: bool (refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport), "pdfa"?: "2b" | "2u" | "3b" (PDF/A archival PDF, checked as it is written; a document that can't conform fails with the reason)} → {"path", "markup", "pdfa"}"#)
         .pure(),
         CommandSpec::new("file.exportPng", "Export Page as PNG", "File › Export", export_png)
             .params(r#"{"path": string, "page"?: n (1-based), "scale"?: px per pt, "markup"?: bool (the page with its comments in balloons beside it; default file.printMarkup), "strict"?: bool (refuse, writing nothing, if a character on the page can't be drawn or a picture is missing; see file.strictReport)}"#)
@@ -150,7 +151,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("file.printPdf", "Print to PDF", "File › Print", crate::print::print_pdf_to_file)
             .params(
-                r#"{"path": string, "pagesPerSheet"?: 1 | 2 | 4 | 6 | 9 | 16 | "booklet" | "bookletReverse", "range"?: "all" | "current" | "selection" (the pages the selection touches) | "selectedText" (Print Selection: only the selected text, without headers and footers) | "custom", "pages"?: "1-3,5" (implies custom), "what"?: "document" (default) | "properties" | "markup" | "styles" | "autotext" | "keys" (File › Print › Document Info: that report prints instead), "parity"?: "all" | "odd" | "even", "copies"?: 1-999, "collate"?: bool (default true), "printerPaper"?: string (paper name; absent/null/empty: unknown), "scaleA4Letter"?: bool (overrides Options; scales only between A4 and Letter unless paper is explicit), "paper"?: "none" | "Letter" | "Legal" | "A4" | … (a Layout › Size name: scale every page to this paper, centred; the document keeps its size), "updateLinks"?: bool (update links to other files first; default: File › Options › Display › Update linked data before printing)}"#,
+                r#"{"path": string, "pagesPerSheet"?: 1 | 2 | 4 | 6 | 9 | 16 | "booklet" | "bookletReverse", "range"?: "all" | "current" | "selection" (the pages the selection touches) | "selectedText" (Print Selection: only the selected text, without headers and footers) | "custom", "pages"?: "1-3,5" (implies custom), "what"?: "document" (default) | "properties" | "markup" | "styles" | "autotext" | "keys" (File › Print › Document Info: that report prints instead), "parity"?: "all" | "odd" | "even", "copies"?: 1-999, "collate"?: bool (default true), "printerPaper"?: string (paper name; absent/null/empty: unknown), "scaleA4Letter"?: bool (overrides Options; scales only between A4 and Letter unless paper is explicit), "paper"?: "none" | "Letter" | "Legal" | "A4" | … (a Layout › Size name: scale every page to this paper, centred; the document keeps its size), "updateLinks"?: bool (update links to other files first; default: File › Options › Display › Update linked data before printing), "compress"?: bool (default true: compress the PDF's content streams; false writes the same pages uncompressed, which is larger)}"#,
             )
             .pure(),
         CommandSpec::new("file.print", "Print", "File", |s, _| {
@@ -675,9 +676,11 @@ pub fn export_options(s: &Session, v: &Value) -> crate::io::ExportOptions {
         comments: markup && s.prefs.markup.comments,
         word2003: p::str(v, "format") == Some(FORMAT_WORD_2003),
         numeral: s.view.numeral.resolve(crate::session::system_locale()),
+        revisions: s.prefs.markup.clone(),
         strict: p::bool(v, "strict").unwrap_or(false),
         font_substitutes: s.prefs.font_substitutes.clone(),
         txt: txt_options(v),
+        pdfa: None,
     }
 }
 
@@ -745,7 +748,10 @@ fn strict_report(s: &mut Session, v: &Value) -> CmdResult {
             if l.pages.get(page).is_none() {
                 return Err(CmdError::Params(format!("no page {}", page + 1)));
             }
-            crate::strict::strict_report(&s.doc, &l, &crate::strict::png_display(), Some(page..=page), wordcraft_layout::StrictOutput::Png)
+            // The page image `file.exportPng` writes: the printed page, tracked changes marked as
+            // Track Changes Options mark them.
+            let display = crate::io_ext::page_image_options(&opts).display;
+            crate::strict::strict_report(&s.doc, &l, &display, Some(page..=page), wordcraft_layout::StrictOutput::Png)
         }
         None => {
             let out = super::references::output_fields_in(&s.doc, Some(&s.output_context()));
@@ -753,6 +759,18 @@ fn strict_report(s: &mut Session, v: &Value) -> CmdResult {
         }
     };
     Ok(report.to_json())
+}
+
+/// `file.exportPdf`'s `pdfa`: absent or null for a plain PDF, else a PDF/A level id.
+fn pdfa_param(v: &Value) -> Result<Option<wordcraft_pdf::PdfA>, CmdError> {
+    let Some(level) = v.get("pdfa").filter(|l| !l.is_null()) else { return Ok(None) };
+    match level.as_str().and_then(wordcraft_pdf::PdfA::parse) {
+        Some(level) => Ok(Some(level)),
+        None => {
+            let ids: Vec<String> = wordcraft_pdf::PdfA::ALL.iter().map(|l| format!("\"{}\"", l.id())).collect();
+            Err(CmdError::Params(format!("`pdfa` is one of {}", ids.join(", "))))
+        }
+    }
 }
 
 fn export_png(s: &mut Session, v: &Value) -> CmdResult {
@@ -764,11 +782,13 @@ fn export_png(s: &mut Session, v: &Value) -> CmdResult {
     let page = crate::p::page_index(p::u64(v, "page").unwrap_or(1));
     let strict = p::bool(v, "strict").unwrap_or(false);
     let scale = p::f32(v, "scale").unwrap_or(2.0).clamp(0.1, 8.0);
-    let l = s.export_layout_with(export_options(s, v).markup);
+    let export = export_options(s, v);
+    let l = s.export_layout_with(export.markup);
     let pg = l.pages.get(page).ok_or_else(|| CmdError::Params(format!("no page {}", page + 1)))?;
     // A page image is the printed page: headers and footers at full strength. Dimming them is
-    // the on-screen cue while editing the body, not part of the page.
-    let opts = wordcraft_render::RenderOptions { display: crate::strict::png_display(), ..Default::default() };
+    // the on-screen cue while editing the body, not part of the page. Tracked changes are marked
+    // as Track Changes Options mark them on screen.
+    let opts = crate::io_ext::page_image_options(&export);
     if !path.to_ascii_lowercase().ends_with(".png") {
         return Err(CmdError::Params("path must end in .png".into()));
     }

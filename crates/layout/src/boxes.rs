@@ -349,7 +349,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
                 let cell = table.map(|t| &t.para);
-                let (above, below) = (joined(ctx.doc, blocks, i, i.checked_sub(1), cell), joined(ctx.doc, blocks, i, Some(i + 1), cell));
+                let (above, below) = (joined(&ctx.styles, blocks, i, i.checked_sub(1), cell), joined(&ctx.styles, blocks, i, Some(i + 1), cell));
                 let excl_mark = excl.len();
                 // Objects placed from a line after the first start at that line (#3978): placed
                 // again once the lines are known, and the text laid out around them there, until
@@ -789,16 +789,24 @@ pub(crate) const BOX_INSET_X: f32 = 7.2;
 #[cfg(test)]
 pub(crate) const BOX_INSET_Y: f32 = 3.6;
 
+/// [`fit_box_past`] with no margin past `height`: only the half point of slack.
+#[cfg(test)]
+pub(crate) fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
+    fit_box_past(items, height, 0.0)
+}
+
 /// Keep what fits in a box `height` tall (items relative to its top): lines whose text doesn't fit
 /// are dropped (whole lines; one that only partly fits too) and so is anything starting below.
 /// Text, and the shading and borders cut to match it, may use the `margin` past `height`; what
 /// stays whole may not, or it would run on past the box. The half point of slack is for the inner
 /// edge only: text may not run past the box's own edge.
 /// The first line always stays, so even a tiny box shows the start of its text.
-pub(crate) fn fit_box(items: Vec<Placed>, height: f32, margin: f32) -> Vec<Placed> {
+pub(crate) fn fit_box_past(items: Vec<Placed>, height: f32, margin: f32) -> Vec<Placed> {
     let whole = height + 0.5;
     let limit = whole.max(height + margin);
-    let mut out = Vec::with_capacity(items.len());
+    // Sized to what is kept, not to `items`: a box showing a few lines of a long story keeps
+    // no room for the rest of it.
+    let mut out = Vec::new();
     let mut kept_line = false;
     for it in items {
         if let Some(r) = it.turned_bounds() {
@@ -849,15 +857,26 @@ pub(crate) fn fit_box(items: Vec<Placed>, height: f32, margin: f32) -> Vec<Place
 /// Word joins neighbouring paragraphs with the same borders and indents into one box: the top
 /// border goes above the first of them only, the bottom one below the last, and the shading and
 /// side borders run on through the space between them (`table`: the cell's paragraph properties).
-fn border_group(doc: &Document, a: &Paragraph, b: &Paragraph, table: Option<&wordcraft_doc::props::ParaProps>) -> bool {
-    let (a, b) = (doc.styles.resolve_para_in(&a.props, table), doc.styles.resolve_para_in(&b.props, table));
+fn border_group(
+    styles: &wordcraft_doc::resolve::StyleResolver<'_>,
+    a: &Paragraph,
+    b: &Paragraph,
+    table: Option<&wordcraft_doc::props::ParaProps>,
+) -> bool {
+    let (a, b) = (styles.resolve_para_in(&a.props, table), styles.resolve_para_in(&b.props, table));
     a.borders.is_some() && a.borders == b.borders && a.indent_left == b.indent_left && a.indent_right == b.indent_right
 }
 
 /// Whether paragraph `i` of `blocks` and the one at `j` are of one border group.
-pub(crate) fn joined(doc: &Document, blocks: &Blocks, i: usize, j: Option<usize>, table: Option<&wordcraft_doc::props::ParaProps>) -> bool {
+pub(crate) fn joined(
+    styles: &wordcraft_doc::resolve::StyleResolver<'_>,
+    blocks: &Blocks,
+    i: usize,
+    j: Option<usize>,
+    table: Option<&wordcraft_doc::props::ParaProps>,
+) -> bool {
     match (blocks.get(i).map(|b| &**b), j.and_then(|j| blocks.get(j)).map(|b| &**b)) {
-        (Some(Block::Para(a)), Some(Block::Para(b))) => border_group(doc, a, b, table),
+        (Some(Block::Para(a)), Some(Block::Para(b))) => border_group(styles, a, b, table),
         _ => false,
     }
 }

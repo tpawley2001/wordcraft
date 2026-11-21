@@ -5,17 +5,17 @@ use super::grid::{auto_space, snap_chars, widen_balanced_spaces};
 use super::justify::hyphenation_points;
 use super::lines::{break_lines, takes_room};
 use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
-use super::proof::{ProofRun, is_list_item, proof_issues};
+use super::proof::{ProofRun, proof_issues};
 use wordcraft_fonts::ShapeContext;
 
 use super::{
-    Arc, COLUMN_BREAK, CharProps, Document, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout,
-    Paragraph, ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
+    Arc, COLUMN_BREAK, CharProps, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout, Paragraph,
+    ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
 };
 
 /// A run's formatting resolved in the paragraph's style and table.
 struct Resolver<'a> {
-    doc: &'a Document,
+    styles: &'a wordcraft_doc::resolve::StyleResolver<'a>,
     style: Option<&'a str>,
     table: Option<&'a CharProps>,
     draft_font: Option<(&'a str, f32)>,
@@ -25,7 +25,7 @@ struct Resolver<'a> {
 
 impl Resolver<'_> {
     fn char(&self, c: &CharProps) -> Arc<ResolvedChar> {
-        let mut rc = self.doc.styles.resolve_char_in(self.style, self.table, c);
+        let mut rc = self.styles.resolve_char_in(self.style, self.table, c);
         // The draft font replaces every font and size; the rest of the formatting stays.
         if let Some((name, size)) = self.draft_font {
             rc.font = name.to_string();
@@ -127,9 +127,9 @@ fn is_special(c: char) -> bool {
 }
 
 /// The paragraph's formatting: its style's, the table's and the list level's indents.
-fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
+fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) -> ResolvedPara {
     let doc = env.doc;
-    let mut rp = doc.styles.resolve_para_spaced(&p.props, env.table.map(|t| &t.para), !doc.settings.sum_paragraph_spacing);
+    let mut rp = styles.resolve_para_spaced(&p.props, env.table.map(|t| &t.para), !doc.settings.sum_paragraph_spacing);
     if let Some(spacing) = env.read_line_spacing.filter(|s| s.is_finite() && (1.0..=2.0).contains(s)) {
         rp.line_spacing = wordcraft_doc::props::LineSpacing::Multiple(spacing);
     }
@@ -143,9 +143,9 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
     }
     // Indents in characters are measured in the paragraph mark's font size.
     if rp.indent_chars.iter().any(|c| *c != 0.0) {
-        rp.set_char_unit(doc.styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size);
+        rp.set_char_unit(styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size);
     }
-    list_indents(&mut rp, p, env);
+    list_indents(&mut rp, p, env, styles);
     div_indents(&mut rp, doc);
     // ODF (XSL's box model): padding takes room whether or not a side has a border.
     if doc.settings.odf.is_some() {
@@ -184,12 +184,12 @@ fn odf_padding(rp: &mut ResolvedPara) {
 /// List level indents apply unless the paragraph sets its own, or, for a list from the style,
 /// the style giving the list (or one based on it) does (`indents_over_list`). A paragraph
 /// that switches its style's list off (`num: 0`) drops the styles' indents, as Word does.
-fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv) {
+fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) {
     let own_left = p.props.indent_left.is_some() || p.props.indent_left_chars.is_some_and(|c| c != 0.0);
     let own_first = p.props.indent_first.is_some() || p.props.indent_first_chars.is_some_and(|c| c != 0.0);
     if let Some((_, lvl)) = &env.label {
         let (style_left, style_first) =
-            if p.props.numbering.is_some() { (false, false) } else { env.doc.styles.indents_over_list(p.props.style.as_deref().unwrap_or("Normal")) };
+            if p.props.numbering.is_some() { (false, false) } else { styles.indents_over_list(p.props.style.as_deref().unwrap_or("Normal")) };
         if !own_left && !style_left {
             rp.indent_left = lvl.indent;
         }
@@ -441,7 +441,7 @@ impl<'a> Shaped<'a> {
             && !float.hidden
         {
             // A picture wider than the line keeps its size, as in Word: it runs past
-            // the margin and the page edge clips it (see `ParaEnv::fit_objects`).
+            // the margin and the page edge clips it (in a text box, the box's edge: #2459).
             let maxw = (env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(18.0);
             let h = env.fitted.iter().find(|(i, _)| *i == k).map_or(saved_h, |(_, h)| *h);
             // A horizontal rule takes its whole line; display draws it at its share. Measured for
@@ -456,17 +456,16 @@ impl<'a> Shaped<'a> {
                 _ => w,
             };
             let (w, h) = (w.clamp(1.0, 4000.0), h.clamp(1.0, 4000.0));
-            let s = if env.fit_objects && w > maxw { maxw / w } else { 1.0 };
             // The line makes room for effects (shadows) around the picture too, and
             // for a rotated one's bounds, as Word does.
             let [el, et, er, eb] = float.effect_extent();
-            let (px, py) = float.line_pad(w * s, h * s, env.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT);
-            let tall = h * s + et + eb + 2.0 * py;
+            let (px, py) = float.line_pad(w, h, env.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT);
+            let tall = h + et + eb + 2.0 * py;
             // Lowered further than its height, its top stays on the baseline while the line
             // reaches as far down as the lowering (Word, measured: a 6 pt picture lowered 30 pt
             // makes a 30 pt line); `obj_h` is then negative. Word's positions run to 1584 pt.
             let raise = if raise.is_finite() { raise.clamp(-1584.0, 1584.0) } else { 0.0 };
-            self.b.clusters.push(slot.cluster(ClKind::Object(k), w * s + el + er + 2.0 * px, (tall + raise, -raise)));
+            self.b.clusters.push(slot.cluster(ClKind::Object(k), w + el + er + 2.0 * px, (tall + raise, -raise)));
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
         }
@@ -798,12 +797,17 @@ fn shown_text(cx: &Cx) -> Option<String> {
 
 /// Lay out one paragraph.
 pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
+    layout_para_with_styles(p, env, &wordcraft_doc::resolve::StyleResolver::linear(&env.doc.styles))
+}
+
+/// [`layout_para`] with the style lookups of one layout pass.
+pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) -> ParaLayout {
     #[cfg(test)]
     crate::test_fonts();
     let doc = env.doc;
-    let rp = paragraph_props(p, env);
+    let rp = paragraph_props(p, env, styles);
     let res = Resolver {
-        doc,
+        styles,
         style: p.props.style.as_deref(),
         table: env.table.map(|t| &t.chr),
         draft_font: env.draft_font,
@@ -884,7 +888,18 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         joined_cluster_starts,
         has_page_fields,
         notes,
-        issues: env.proofing.map(|o| proof_issues(p, &runs, &o, env.typing_word, is_list_item(doc, p))).unwrap_or_default(),
+        issues: env
+            .proofing
+            .map(|o| {
+                proof_issues(
+                    p,
+                    &runs,
+                    &o,
+                    env.typing_word,
+                    p.props.numbering.or_else(|| styles.resolve_para(&p.props).numbering).is_some_and(|n| n.num != 0),
+                )
+            })
+            .unwrap_or_default(),
         drop_cap,
         hyph_after: Vec::new(),
         no_line_start: Vec::new(),
