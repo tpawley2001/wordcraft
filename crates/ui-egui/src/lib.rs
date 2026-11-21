@@ -275,7 +275,6 @@ pub fn count_in_unit(s: &str, unit: StatusCount) -> usize {
     }
 }
 
-/// UI state that persists between runs (and that agents can read and set).
 /// What Arrange › Align lines objects up with: the page, the margin or the selected objects
 /// (`arrange.align`'s and `arrange.distribute`'s `relativeTo`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -296,6 +295,7 @@ impl AlignTo {
     }
 }
 
+/// UI state that persists between runs (and that agents can read and set).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct UiState {
