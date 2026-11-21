@@ -106,6 +106,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"pos"?: "right|left|top|bottom|none"} (no pos: switch the legend on or off)"#)
         .when(has_chart),
         CommandSpec::new("chart.dataLabels", "Data Labels", "Chart Design › Chart Layouts › Add Chart Element", |s, v| {
+            p::check_switch(v)?;
             let on = p::bool(v, "on").or_else(|| p::bool(v, "value"));
             edit(s, move |c| {
                 c.data_labels = on.unwrap_or(!c.data_labels);

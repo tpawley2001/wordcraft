@@ -139,7 +139,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"path": string}"#)
         .pure(),
         CommandSpec::new("file.autosave", "AutoSave", "Quick Access Toolbar", |s, v| {
-            s.autosave = p::bool(v, "value").unwrap_or(!s.autosave);
+            s.autosave = p::toggle(v, s.autosave)?;
             Ok(json!({"value": s.autosave}))
         })
         .pure(),
@@ -343,13 +343,15 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"lang": "en-US|en-GB|pl-PL|nl-NL|…" (BCP 47)} — only the saved default proofing language, what future blank documents are written in, as Options › Language › Set as default does; the open document, the selection and the undo history don't change. Returns {"preferred": tag}."#)
             .pure(),
         CommandSpec::new("review.showMarkup", "Show Markup", "Review › Tracking", |s, v| {
-            s.view.show_markup = p::bool(v, "value").unwrap_or(!s.view.show_markup);
+            s.view.show_markup = p::toggle(v, s.view.show_markup)?;
             s.relayout();
             Ok(json!({"value": s.view.show_markup}))
         })
         .pure(),
         CommandSpec::new("review.editor", "Editor", "Home › Editor", |s, v| s.run("review.spelling", v)).pure(),
-        CommandSpec::new("select.similar", "Select Text with Similar Formatting", "Home › Editing › Select", select_similar).pure(),
+        CommandSpec::new("select.similar", "Select Text with Similar Formatting", "Home › Editing › Select", select_similar)
+            .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects only the first matching run in the current story; ranges refer to the original document; use select.range on each range, applying destructive edits in reverse document order"#)
+            .pure(),
         CommandSpec::new("select.extend", "Extend Selection", "Editing › Selection", crate::cmd::caret::extend_selection)
             .params(r#"{"on"?: bool} — the first press turns extend mode on (the arrow keys then extend); each further press grows the selection: word, sentence, paragraph, section, document. `on: false` ends the mode and keeps the selection."#)
             .key("F8")

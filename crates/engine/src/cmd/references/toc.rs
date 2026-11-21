@@ -121,11 +121,14 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
     let mut counters = Counters::default();
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+        // A paragraph deleted as a whole under Track Changes is gone once accepted: it takes no
+        // number, so the headings after it keep theirs (#4535).
+        let gone = p.mark.del.is_some() && p.final_text().is_empty();
         let number = p
             .props
             .numbering
             .or_else(|| s.doc.styles.resolve_para(&p.props).numbering)
-            .filter(|n| n.num != 0)
+            .filter(|n| n.num != 0 && !gone)
             .and_then(|n| counters.next_label(&s.doc.numbering, n.num, n.level))
             .filter(|(label, def)| !label.is_empty() && !matches!(def.format, NumFormat::Bullet | NumFormat::None))
             .map(|(label, def)| match def.suffix {
@@ -154,14 +157,20 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
             (a..=b).contains(&l).then_some(l)
         });
         if let Some(l) = by_style.or(by_outline).or(if hidden { None } else { by_heading }) {
-            let t = p.plain_text().replace(['\u{000C}', '\n', '\t'], " ").trim().to_string();
+            // The heading as it reads with its tracked changes accepted (#4535).
+            let t = p.final_text().replace(['\u{000C}', '\n', '\t'], " ").trim().to_string();
             if !t.is_empty() {
                 let text = number.map_or_else(|| t.clone(), |n| format!("{n}{t}"));
                 v.push(TocEntry { path: path.clone(), level: l - 1, text, lead });
             }
         }
         if let Some(id) = &tc {
+            // A TC field in tracked-deleted text is gone once accepted, like the text (#4535).
+            let deleted = p.deleted_ranges();
             for (off, object) in p.objects_with_offsets() {
+                if deleted.iter().any(|r| r.contains(&off)) {
+                    continue;
+                }
                 let InlineObject::Field { instr, .. } = object else { continue };
                 let c = FieldCode::parse(instr);
                 if c.name != "TC" {
@@ -492,15 +501,21 @@ fn replace_toc_above_break(s: &mut Session, v: &Value, start: usize, tabs: &[(St
 /// A hidden `_Toc` bookmark around the heading at body block `i` (after its leading page breaks),
 /// reusing one already there; its name.
 pub(crate) fn toc_bookmark(s: &mut Session, i: usize, lead: usize) -> Result<String, CmdError> {
-    bookmark_heading(s, &Path::top(i), lead)
+    bookmark_heading(s, &Path::top(i), lead, &mut None)
 }
 
-pub(crate) fn bookmark_heading(s: &mut Session, path: &Path, lead: usize) -> Result<String, CmdError> {
-    bookmark_para(s, StoryRef::Body, path, lead)
+pub(crate) fn bookmark_heading(s: &mut Session, path: &Path, lead: usize, next_toc: &mut Option<u64>) -> Result<String, CmdError> {
+    bookmark_para_counted(s, StoryRef::Body, path, lead, next_toc)
 }
 
 /// [`bookmark_heading`] for a paragraph of `story`: the body, or a text box anchored there.
 pub(crate) fn bookmark_para(s: &mut Session, story: StoryRef, path: &Path, lead: usize) -> Result<String, CmdError> {
+    bookmark_para_counted(s, story, path, lead, &mut None)
+}
+
+/// [`bookmark_para`] with the next free `_Toc` number found once per rebuild (#3614): `next_toc`
+/// starts `None` and the first new bookmark fills it.
+fn bookmark_para_counted(s: &mut Session, story: StoryRef, path: &Path, lead: usize, next_toc: &mut Option<u64>) -> Result<String, CmdError> {
     const MARK: usize = wordcraft_doc::para::OBJ.len_utf8();
     let para = s.doc.para(story, path).ok_or_else(|| CmdError::Failed("heading is gone".into()))?;
     if let Some(InlineObject::BookmarkStart { name }) = para.object_at(lead)
@@ -508,8 +523,11 @@ pub(crate) fn bookmark_para(s: &mut Session, story: StoryRef, path: &Path, lead:
     {
         return Ok(name.clone());
     }
-    let next =
-        s.doc.bookmarks().iter().filter_map(|(n, _)| n.strip_prefix("_Toc").and_then(|d| d.parse::<u64>().ok())).max().unwrap_or(0).saturating_add(1);
+    // One scan for the whole rebuild, only if a heading needs a new bookmark. Reused marks
+    // leave the counter alone; Insert Link starts its own allocation with no cached value.
+    let next = next_toc.get_or_insert_with(|| {
+        s.doc.bookmarks().iter().filter_map(|(n, _)| n.strip_prefix("_Toc").and_then(|d| d.parse::<u64>().ok())).max().unwrap_or(0).saturating_add(1)
+    });
     let name = format!("_Toc{next:09}");
     let end = para.len();
     let props = CharProps::default();
@@ -528,6 +546,7 @@ pub(crate) fn bookmark_para(s: &mut Session, story: StoryRef, path: &Path, lead:
     };
     shift(&mut s.sel.anchor);
     shift(&mut s.sel.focus);
+    *next = next.saturating_add(1);
     Ok(name)
 }
 
@@ -776,10 +795,11 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
     let entries = toc_entries(s, &f);
     let links: Vec<Option<String>> = if f.has('h') {
         let mut v = Vec::new();
+        let mut next_toc = None;
         for e in &entries {
             // TC fields link to their paragraph's start.
             let lead = s.doc.para(StoryRef::Body, &e.path).map_or(0, |p| p.text.bytes().take_while(|b| *b == 0x0C).count());
-            v.push(Some(format!("#{}", bookmark_heading(s, &e.path, lead)?)));
+            v.push(Some(format!("#{}", bookmark_heading(s, &e.path, lead, &mut next_toc)?)));
         }
         v
     } else {

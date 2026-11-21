@@ -1,21 +1,24 @@
 use super::{CharProps, CmdError, CmdResult, InlineObject, Pos, Selection, Session, StoryRef, Value, json, p, sel_result};
+use std::collections::HashSet;
+
+#[cfg(test)]
+mod tests;
 
 /// What a link can point to inside the document (Insert › Link › Place in This Document): the top
 /// of the document, its headings (body block, level, text) and its bookmarks, without the hidden
-/// ones (names starting with `_`), plus distinct body e-mail link targets in document order, and
-/// the ScreenTip of the link at the selection (`screenTip`, "" when none).
+/// ones (names starting with `_`), plus distinct body e-mail link targets in document order
+/// (`emails`, left out when there are none), and the ScreenTip of the link at the selection
+/// (`screenTip`, left out when there is none).
 pub(super) fn link_targets(s: &mut Session, _: &Value) -> CmdResult {
     let headings: Vec<Value> = crate::cmd::references::headings(s)
         .into_iter()
         .map(|(block, level, text, _)| json!({"block": block, "level": level, "text": text}))
         .collect();
-    let mut bookmarks: Vec<String> = Vec::new();
-    for (name, _) in s.doc.bookmarks() {
-        if !name.starts_with('_') && !bookmarks.contains(&name) {
-            bookmarks.push(name);
-        }
-    }
-    let mut seen = std::collections::HashSet::new();
+    let starts = s.doc.bookmarks();
+    let mut seen_names = HashSet::new();
+    let bookmarks: Vec<&str> =
+        starts.iter().map(|(name, _)| name.as_str()).filter(|name| !name.starts_with('_') && seen_names.insert(*name)).collect();
+    let mut seen = HashSet::new();
     let mut emails = Vec::new();
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(para) = s.doc.para(StoryRef::Body, &path) else { continue };
@@ -30,7 +33,15 @@ pub(super) fn link_targets(s: &mut Session, _: &Value) -> CmdResult {
             emails.push(json!({"address": address, "subject": subject.map(|(_, value)| decode_subject(value)).unwrap_or_default()}));
         }
     }
-    Ok(json!({"top": true, "headings": headings, "bookmarks": bookmarks, "emails": emails, "screenTip": selected_link_tip(s)}))
+    let mut targets = json!({"top": true, "headings": headings, "bookmarks": bookmarks});
+    if !emails.is_empty() {
+        targets["emails"] = json!(emails);
+    }
+    let tip = selected_link_tip(s);
+    if !tip.is_empty() {
+        targets["screenTip"] = json!(tip);
+    }
+    Ok(targets)
 }
 
 /// Accept the URI scheme case-insensitively, without slicing inside a UTF-8 character.
@@ -302,8 +313,8 @@ pub fn bookmark_span(doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> 
     let from = Pos { off: start.off.saturating_add(wordcraft_doc::para::OBJ.len_utf8()), ..start.clone() };
     let end = doc.para_paths(start.story).into_iter().skip_while(|p| *p != start.path).find_map(|path| {
         let para = doc.para(start.story, &path)?;
-        let off = para.object_offsets().into_iter().find(|o| {
-            (path != start.path || *o > start.off) && matches!(para.object_at(*o), Some(InlineObject::BookmarkEnd { name: n }) if n == name)
+        let off = para.objects_with_offsets().find_map(|(off, object)| {
+            ((path != start.path || off > start.off) && matches!(object, InlineObject::BookmarkEnd { name: n } if n == name)).then_some(off)
         })?;
         Some(Pos { story: start.story, path, off })
     });
@@ -321,13 +332,13 @@ fn remove_bookmark(s: &mut Session, name: &str) -> Result<bool, CmdError> {
         for path in s.doc.para_paths(story) {
             let Some(p) = s.doc.para(story, &path) else { continue };
             let mut marks = Vec::new();
-            for off in p.object_offsets() {
-                match p.object_at(off) {
-                    Some(InlineObject::BookmarkStart { name: n }) if n == name => {
+            for (off, object) in p.objects_with_offsets() {
+                match object {
+                    InlineObject::BookmarkStart { name: n } if n == name => {
                         found = true;
                         marks.push(off);
                     }
-                    Some(InlineObject::BookmarkEnd { name: n }) if n == name => marks.push(off),
+                    InlineObject::BookmarkEnd { name: n } if n == name => marks.push(off),
                     _ => {}
                 }
             }
