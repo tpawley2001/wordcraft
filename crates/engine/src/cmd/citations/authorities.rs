@@ -4,8 +4,8 @@
 
 use super::generated::update_generated;
 use super::{
-    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, Value, delete_selection, json,
-    p, sel_result, sort_key,
+    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, TabAlign, TabStop, Value,
+    delete_selection, json, p, sel_result, sort_key,
 };
 
 /// Word's style for table of authorities entries, which a table read from Word already uses.
@@ -181,6 +181,9 @@ pub(super) fn mark_all(s: &mut Session, long: &str, short: &str, selected: (&Pos
 /// `TOA \h \c "n"` (and `\p`), which Update Table fills with the category's name and entries.
 pub(super) fn insert_authorities(s: &mut Session, v: &Value) -> CmdResult {
     let passim = p::bool(v, "passim").unwrap_or(true);
+    // Keep original formatting (on by default) off is the field's `\f` switch.
+    let keep_formatting = p::bool(v, "keepFormatting").unwrap_or(true);
+    let leader = crate::cmd::references::leader(p::str(v, "tabLeader").unwrap_or("dot"));
     let wanted = p::u64(v, "category").unwrap_or(0).min(16) as u32;
     let mut categories: Vec<u32> = if wanted > 0 {
         vec![wanted]
@@ -210,17 +213,23 @@ pub(super) fn insert_authorities(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Failed("lists go in the main text".into()));
     }
     add_toa_heading_style(s);
+    add_toa_entry_style(s);
     // At the start of a paragraph the tables go in before it; elsewhere it is split there.
     let i = if at.off == 0 || s.doc.para_at(&at).is_some_and(|p| p.is_empty()) { at.path.last() } else { s.doc.split_paragraph(&at)?.path.last() };
     for (k, c) in categories.into_iter().enumerate() {
         let mut head = Paragraph::new().styled(TOA_HEADING_STYLE);
-        let instr = format!("TOA \\h \\c \"{c}\"{}", if passim { " \\p" } else { "" });
+        let instr = format!("TOA \\h \\c \"{c}\"{}{}", if passim { " \\p" } else { "" }, if keep_formatting { "" } else { " \\f" });
         head.insert_object(
             0,
             InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None },
             &CharProps::default(),
         )?;
-        s.doc.insert_block(StoryRef::Body, &Path::top(i + k), Block::Para(head))?;
+        s.doc.insert_block(StoryRef::Body, &Path::top(i + 2 * k), Block::Para(head))?;
+        // A placeholder entry carries the chosen tab leader through the rebuild, which keeps the
+        // leader of a table's first entry.
+        let mut seed = Paragraph::new().styled(TOA_ENTRY_STYLE);
+        seed.props.tabs = Some(vec![TabStop { pos: 0.0, align: TabAlign::Right, leader }]);
+        s.doc.insert_block(StoryRef::Body, &Path::top(i + 2 * k + 1), Block::Para(seed))?;
     }
     update_generated(s)?;
     sel_result(s)
