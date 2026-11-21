@@ -4,7 +4,11 @@ use super::*;
 fn app() -> WordApp {
     let mut doc = wordcraft_doc::Document::from_text("Original paragraph.");
     for i in 0..256 {
-        doc.styles.styles.push(wordcraft_doc::Style { id: format!("custom-{i}"), name: format!("Custom {i}"), ..Default::default() });
+        std::sync::Arc::make_mut(&mut doc.styles).styles.push(wordcraft_doc::Style {
+            id: format!("custom-{i}"),
+            name: format!("Custom {i}"),
+            ..Default::default()
+        });
     }
     let mut app = WordApp::new(wordcraft_engine::Session::new(doc), crate::Services::default());
     app.restrict.formatting = true;
@@ -46,7 +50,7 @@ fn restrict_pane_reuses_unchanged_style_list() {
 fn restrict_pane_keeps_stable_order_filtering_and_fallback_names() {
     use wordcraft_doc::{Document, Style, StyleKind};
     let mut doc = Document::new();
-    doc.styles.styles = [
+    std::sync::Arc::make_mut(&mut doc.styles).styles = [
         ("chr", "alpha", StyleKind::Character, false),
         ("para", "Alpha", StyleKind::Paragraph, false),
         ("Blank name", "", StyleKind::Paragraph, false),
@@ -111,7 +115,7 @@ fn restrict_pane_initial_allowed_styles_keep_first_id_lock_semantics() {
     let ctx = egui::Context::default();
     crate::theme::install_fonts(&ctx);
     let mut app = app();
-    app.session.doc.styles.styles = [("same", "Alpha", true), ("same", "Beta", false), ("free", "Free", false)]
+    std::sync::Arc::make_mut(&mut app.session.doc.styles).styles = [("same", "Alpha", true), ("same", "Beta", false), ("free", "Free", false)]
         .into_iter()
         .map(|(id, name, locked)| wordcraft_doc::Style { id: id.into(), name: name.into(), locked, ..Default::default() })
         .collect();
