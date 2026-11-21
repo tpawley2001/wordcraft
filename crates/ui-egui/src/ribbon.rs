@@ -569,3 +569,5 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 mod tests;
 #[cfg(test)]
 mod tests_line_numbers_menu;
+#[cfg(test)]
+mod tests_select_menu;
