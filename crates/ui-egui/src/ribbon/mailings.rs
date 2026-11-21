@@ -46,11 +46,16 @@ pub(super) fn mailings(app: &mut WordApp, ui: &mut Ui) {
         big(ui, app, "greetingLine", "Greeting\nLine", "mailings.greetingLine", json!({}), false);
         big(ui, app, "mergeField", "Insert Merge\nField", "mailings.insertField", json!({}), false);
         stack(ui, |ui| {
-            // The merge rules the engine knows; If and Skip Record If ask for their condition.
+            // Word's nine rules, in its order; the ones with "…" ask for their input.
             menu_button(ui, app, crate::widgets::MenuButtonOptions::new("rules", Some("Rules"), "Rules", false, "mailings.rules"), |ui, app| {
+                mi(ui, app, "Ask…", "mailings.rules", json!({"rule": "ASK"}));
+                mi(ui, app, "Fill-in…", "mailings.rules", json!({"rule": "FILLIN"}));
                 mi(ui, app, "If…Then…Else…", "mailings.rules", json!({"rule": "IF"}));
                 mi(ui, app, "Merge Record #", "mailings.rules", json!({"rule": "MERGEREC"}));
+                mi(ui, app, "Merge Sequence #", "mailings.rules", json!({"rule": "MERGESEQ"}));
                 mi(ui, app, "Next Record", "mailings.rules", json!({"rule": "NEXT"}));
+                mi(ui, app, "Next Record If…", "mailings.rules", json!({"rule": "NEXTIF"}));
+                mi(ui, app, "Set Bookmark…", "mailings.rules", json!({"rule": "SET"}));
                 mi(ui, app, "Skip Record If…", "mailings.rules", json!({"rule": "SKIPIF"}));
             });
             small(

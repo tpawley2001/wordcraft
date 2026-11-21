@@ -1000,6 +1000,8 @@ mod tests_dialog_tabs;
 mod tests_math_autocorrect;
 #[cfg(test)]
 mod tests_merge_rules_more;
+#[cfg(test)]
+mod tests_merge_rules_prompts;
 
 #[cfg(test)]
 mod tests;

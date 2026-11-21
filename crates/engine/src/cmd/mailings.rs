@@ -15,6 +15,7 @@ mod filter;
 mod labels;
 mod merge;
 mod recipients;
+mod rules;
 
 #[cfg(test)]
 use filter::compare_cells;
@@ -28,6 +29,7 @@ pub use merge::{merge_range, refresh};
 use merge::{mergefield_name, placeholder};
 use recipients::recipients;
 pub use recipients::{CsvLimits, MAX_CELLS, MAX_FIELDS, MAX_TEXT_BYTES, RECIPIENT_EXTENSIONS, RECIPIENT_LIMITS, is_spreadsheet_name, parse_csv};
+pub use rules::RULE_OPS;
 
 /// The mail-merge data source and preview state (lives in the session, not the document).
 #[derive(Clone, Debug, Default)]
@@ -150,25 +152,10 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"format"?: string, "alt"?: string}"#),
         CommandSpec::new("mailings.rules", "Rules", "Mailings › Write & Insert Fields", |s, v| {
-            let rule = p::str(v, "rule").unwrap_or("NEXT").to_ascii_uppercase();
-            let instr = match rule.as_str() {
-                "IF" => format!(
-                    "IF {{ MERGEFIELD {} }} = {} {} {}",
-                    field_arg(p::str(v, "field").unwrap_or("Field")),
-                    quoted(p::str(v, "value").unwrap_or("")),
-                    quoted(p::str(v, "then").unwrap_or("")),
-                    quoted(p::str(v, "else").unwrap_or(""))
-                ),
-                "SKIPIF" | "NEXTIF" => {
-                    format!("{rule} {{ MERGEFIELD {} }} = {}", field_arg(p::str(v, "field").unwrap_or("Field")), quoted(p::str(v, "value").unwrap_or("")))
-                }
-                "MERGEREC" => "MERGEREC".into(),
-                "MERGESEQ" => "MERGESEQ".into(),
-                _ => "NEXT".into(),
-            };
+            let instr = rules::rule_code(v)?;
             insert_field(s, &instr, "")
         })
-        .params(r#"{"rule": "IF|SKIPIF|NEXTIF|NEXT|MERGEREC|MERGESEQ", "field"?, "value"?, "then"?, "else"?}"#),
+        .params(r#"{"rule": "ASK|FILLIN|IF|MERGEREC|MERGESEQ|NEXT|NEXTIF|SET|SKIPIF", "field"? (IF, NEXTIF, SKIPIF: the merge field compared), "op"?: "=|<>|<|>|<=|>=|isBlank|isNotBlank" (default =; the blank tests ignore `value`), "value"? (the text compared to; SET: the bookmark's value), "then"?, "else"? (IF), "bookmark"? (ASK, SET: required, a valid bookmark name), "prompt"?, "default"?, "once"?: bool (ASK, FILLIN: the prompt, the \d default and \o)}"#),
         CommandSpec::new("mailings.matchFields", "Match Fields", "Mailings › Write & Insert Fields", |s, _| {
             Ok(json!({"fields": s.merge.headers, "address": address_map(&s.merge.headers)}))
         })
