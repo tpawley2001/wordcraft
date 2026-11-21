@@ -502,3 +502,17 @@ fn recipient_filter(ui: &mut Ui, fields: &[String], filter: &mut RecipientFilter
         }
     });
 }
+
+/// The open field prompt box (FILLIN or ASK on Update Field, or right after inserting one): its
+/// prompt and the text in its box. `None` when no prompt box is open.
+pub fn field_prompt(app: &WordApp) -> Option<(String, String)> {
+    let _ = app;
+    todo!("P0883")
+}
+
+/// Answers the open field prompt box: `Some(text)` puts `text` in the box and presses OK, `None`
+/// presses Cancel. The next prompt box opens, or the update runs after the last one.
+pub fn answer_field_prompt(app: &mut WordApp, answer: Option<&str>) {
+    let _ = (app, answer);
+    todo!("P0883")
+}

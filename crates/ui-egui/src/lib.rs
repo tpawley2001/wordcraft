@@ -998,6 +998,8 @@ pub(crate) fn rust_sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 mod tests_dialog_tabs;
 #[cfg(test)]
 mod tests_math_autocorrect;
+#[cfg(test)]
+mod tests_merge_rules_more;
 
 #[cfg(test)]
 mod tests;

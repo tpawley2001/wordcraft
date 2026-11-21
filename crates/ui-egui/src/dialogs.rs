@@ -54,7 +54,7 @@ use font::{east_asian_char, font_props};
 #[cfg(test)]
 use forms::custom_value_preview;
 pub use forms::{CellMarginsForm, CustomPropertiesForm, TableForm, table_grid_picker};
-pub use mailings::{ADDRESS_PARTS, FilterRow, NEW_LIST_FIELDS, RecipientFilter, recipient_table, rule_params};
+pub use mailings::{ADDRESS_PARTS, FilterRow, NEW_LIST_FIELDS, RecipientFilter, answer_field_prompt, field_prompt, recipient_table, rule_params};
 #[cfg(test)]
 pub(crate) use mailings::{hold_rows, merge_order, recipient_list, visible_recipients};
 pub(crate) use page_setup::PAPER_LABELS;
