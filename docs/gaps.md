@@ -339,6 +339,9 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-21 · trivial · P0881: fields depth: DISPLAYBARCODE draws its barcode or QR Code as an inline symbol on screen, in print and PDF, at Word's sizes (`\h` `\s` `\r` `\t`); MERGEBARCODE becomes one when merged. NW7 and JPPOST are not drawn yet (an error says so). Readiness estimates unchanged.
+
+> 2026-11-21 · trivial · P0873: Update Field fills AUTOTEXT and GLOSSARY with the named AutoText entry (exact name, any case; Word's error text when missing) and AUTOTEXTLIST with its text; PRIVATE and PRINT show nothing. Follow-up: the AUTOTEXT result is plain text (no character formatting from the entry, paragraphs joined by line breaks). Readiness estimates unchanged.
 > 2026-11-21 · trivial · P0874: Update Field takes the user's answers for FILLIN and ASK (`references.updateFields` `answers`, the `\d` default without one, `null` for Cancel, which keeps the result) and lists the prompts it reached; ASK gives its bookmark name the answer as SET does, so later REF fields show it. Printing and export don't prompt. Follow-up: the prompt dialog in the UI. Readiness estimates unchanged.
 
 > 2026-11-21 · trivial · P0873: Update Field fills AUTOTEXT and GLOSSARY with the named AutoText entry (exact name, any case; Word's error text when missing) and AUTOTEXTLIST with its text; PRIVATE and PRINT show nothing. Follow-up: the AUTOTEXT result is plain text (no character formatting from the entry, paragraphs joined by line breaks). Readiness estimates unchanged.

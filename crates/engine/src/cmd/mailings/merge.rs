@@ -248,6 +248,18 @@ enum Act {
     Next,
     /// A true SKIPIF: drop this merged document and go on with the next record.
     Skip,
+    /// MERGEBARCODE: the field becomes this DISPLAYBARCODE field, with the record's data.
+    Barcode(String),
+}
+
+/// The DISPLAYBARCODE field a `MERGEBARCODE FieldName TYPE switches` field becomes for `row`:
+/// the field's value, quoted, in place of its name.
+fn merge_barcode(s: &Session, t: &str, row: usize) -> Option<String> {
+    let rest = t.get(keyword(t).len()..)?;
+    let words = super::super::references::spanned_words(rest);
+    let (name, _, span) = words.first()?;
+    let data = value(s, row, name).replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!("DISPLAYBARCODE \"{data}\"{}", rest.get(span.end..).unwrap_or("")))
 }
 
 /// The merge field a rule tests: the name in its first nested field, if that is a MERGEFIELD.
@@ -299,6 +311,7 @@ fn act(s: &Session, instr: &str, row: usize, seq: usize) -> Option<Act> {
         "GREETINGLINE" => Act::Text(greeting(s, row, &FieldCode::parse(t))),
         "MERGEREC" => Act::Text(row.saturating_add(1).to_string()),
         "MERGESEQ" => Act::Text(seq.to_string()),
+        "MERGEBARCODE" => merge_barcode(s, t, row).map_or(Act::Text(String::new()), Act::Barcode),
         "NEXT" => Act::Next,
         "NEXTIF" if condition(s, t, row).0 => Act::Next,
         "SKIPIF" if condition(s, t, row).0 => Act::Skip,
@@ -321,6 +334,10 @@ pub(super) fn placeholder(instr: &str) -> Option<String> {
         "ADDRESSBLOCK" => Some("«AddressBlock»".into()),
         "GREETINGLINE" => Some("«GreetingLine»".into()),
         "NEXT" | "NEXTIF" | "SKIPIF" | "MERGEREC" | "MERGESEQ" => Some(String::new()),
+        "MERGEBARCODE" => Some(format!(
+            "«{}»",
+            field_words(instr.trim().get("MERGEBARCODE".len()..).unwrap_or("")).into_iter().next().map(|(n, _)| n).unwrap_or_default()
+        )),
         "IF" if rule_field(instr).is_some() => Some(String::new()),
         _ => None,
     }
@@ -364,6 +381,11 @@ pub fn refresh(s: &mut Session) {
                                     cur = cur.saturating_add(1).min(last);
                                     String::new()
                                 }
+                                // Previewed, the symbol isn't drawn: the field shows its data.
+                                Some(Act::Barcode(code)) => wordcraft_layout::barcode_draw::displaybarcode_code(&code)
+                                    .and_then(|c| super::super::references::field_words(c).into_iter().next())
+                                    .map(|(d, _)| d)
+                                    .unwrap_or_default(),
                                 Some(Act::Skip) | None => String::new(),
                             },
                         ))
@@ -558,17 +580,26 @@ fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, s
         match std::sync::Arc::make_mut(b) {
             Block::Para(p) => {
                 let mut repl = Vec::new();
-                for (off, object) in p.objects_with_offsets() {
+                let mut barcodes = Vec::new();
+                for (k, (off, object)) in p.objects_with_offsets().enumerate() {
                     let InlineObject::Field { instr, .. } = object else { continue };
                     let row = if *cur < end { *cur } else { s.merge.rows.len() };
                     match act(s, instr, row, seq) {
                         Some(Act::Text(t)) => repl.push((off, t)),
+                        Some(Act::Barcode(code)) => barcodes.push((k, code)),
                         Some(Act::Next) => {
                             *cur = cur.saturating_add(1).min(end);
                             repl.push((off, String::new()));
                         }
                         Some(Act::Skip) => return false,
                         None => {}
+                    }
+                }
+                // A merged barcode stays a field, now a DISPLAYBARCODE with the record's data.
+                for (k, code) in barcodes {
+                    if let Some(InlineObject::Field { instr, result, .. }) = p.objects.get_mut(k) {
+                        *instr = code;
+                        result.clear();
                     }
                 }
                 for (off, val) in repl.into_iter().rev() {
