@@ -345,6 +345,7 @@ impl WordApp {
             start_screen: _,
             print_backgrounds: _,
             update_fields_before_print: _,
+            pinch_zoom: _,
             dictionary: _,
             font_download_notice: _,
             // Where each task pane sits, and their order.

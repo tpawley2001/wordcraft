@@ -341,8 +341,13 @@ fn display(app: &mut WordApp, ui: &mut Ui) {
     }
     numeral_picker(app, ui);
     ui.add_space(8.0);
+<<<<<<< ours
     section(ui, "Status bar");
     status_count_picker(app, ui);
+=======
+    section(ui, "Touchpad");
+    ui.checkbox(&mut app.ui.pinch_zoom, tl!("Pinch to zoom (two fingers)"));
+>>>>>>> theirs
     ui.add_space(8.0);
     section(ui, "Printing");
     flag(app, ui, "Print drawings created in Word", "printDrawings", app.session.prefs.print_drawings);
