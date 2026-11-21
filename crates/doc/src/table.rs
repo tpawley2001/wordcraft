@@ -784,6 +784,22 @@ mod tests {
         assert_eq!(para1.props.indent_left, Some(8.0));
     }
 
+    /// A tracked paragraph-property change on the source paragraph is not carried into the
+    /// new row: the new paragraph has the formatting but no revision.
+    #[test]
+    fn insert_row_drops_tracked_paragraph_change() {
+        let mut t = Table::new(1, 1, 100.0);
+        let mut p = Paragraph::new();
+        p.props.space_after = Some(6.0);
+        p.props.fmt_change = crate::props::PropChange::boxed(0, crate::props::ParaProps::default());
+        t.rows[0].cells[0].blocks = vec![para_block(p)];
+        t.insert_row(0, 0);
+        let para = t.rows[0].cells[0].blocks[0].as_para().expect("new cell holds a paragraph");
+        assert_eq!(para.props.space_after, Some(6.0));
+        assert!(para.props.fmt_change.is_none());
+        assert!(t.rows[1].cells[0].blocks[0].as_para().is_some_and(|q| q.props.fmt_change.is_some()), "the source keeps its revision");
+    }
+
     #[test]
     fn row_col_ops() {
         let mut t = Table::new(2, 2, 200.0);
