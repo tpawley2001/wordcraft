@@ -1884,7 +1884,6 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
                 read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
                 text_spacing: ctx.opts.view == ViewMode::Read && ctx.opts.read_text_spacing,
                 grid: ctx.grid,
-                fit_objects: false,
                 fitted: &[],
                 draft_font: ctx.opts.draft_font(),
                 font_substitutes: &ctx.opts.font_substitutes,

@@ -345,7 +345,6 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
                 read_line_spacing: None,
                 text_spacing: false,
                 grid: crate::para::Grid::default(),
-                fit_objects: false,
                 fitted: &[],
                 draft_font: None,
                 font_substitutes: &font_substitutes,

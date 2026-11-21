@@ -454,7 +454,6 @@ mod label_spacing_tests {
             numeral: crate::NumeralMode::default(),
             read_line_spacing: None,
             text_spacing: false,
-            fit_objects: false,
             fitted: &[],
             draft_font: None,
             font_substitutes: &font_substitutes,
