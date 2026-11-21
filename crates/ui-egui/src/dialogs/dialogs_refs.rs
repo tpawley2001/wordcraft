@@ -139,3 +139,5 @@ impl RefsDialog {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_toa_dialog;

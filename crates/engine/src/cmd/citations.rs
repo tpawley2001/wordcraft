@@ -93,3 +93,5 @@ pub fn specs() -> Vec<CommandSpec> {
 mod tests;
 #[cfg(test)]
 mod tests_figures_options;
+#[cfg(test)]
+mod tests_toa_dialog;
