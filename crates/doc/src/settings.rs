@@ -106,11 +106,23 @@ pub fn div_margins(divs: &[WebDiv], id: &str) -> Option<(f32, f32)> {
 /// hold but a save keeps ([`APP_KEPT_PROPS`]): UTF-8 `name\tvalue` lines. Shared by the DOCX and
 /// RTF code. Not a package part: WordCraft's own bookkeeping.
 pub const APP_KEPT: &str = "wordcraft:app.kept";
-/// The `docProps/app.xml` properties carried over from the file. Counts (pages, lines,
-/// characters, editing time) and the producing application's version are not: they describe
-/// the file Word saved, not the one WordCraft writes.
+/// The `docProps/app.xml` properties carried over from the file, the total editing time
+/// (`TotalTime`, which EDITTIME shows) among them. Counts (pages, lines, characters) and the
+/// producing application's version are not: they describe the file Word saved, not the one
+/// WordCraft writes.
 pub const APP_KEPT_PROPS: &[&str] =
-    &["Template", "Manager", "Company", "HyperlinkBase", "ScaleCrop", "LinksUpToDate", "SharedDoc", "HyperlinksChanged"];
+    &["Template", "Manager", "Company", "TotalTime", "HyperlinkBase", "ScaleCrop", "LinksUpToDate", "SharedDoc", "HyperlinksChanged"];
+
+/// A total editing time in whole minutes (`TotalTime`, ECMA-376 Part 1 §22.2.2.27; RTF `\edmins`)
+/// as the kept properties hold it: an unsigned decimal integer, ASCII digits only once trimmed.
+/// `None` for an empty, negative or otherwise invalid value (Office allows no negative time).
+pub fn total_editing_minutes(value: &str) -> Option<u32> {
+    let v = value.trim();
+    if v.is_empty() || !v.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    v.parse().ok()
+}
 
 /// Document properties (File › Info).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
