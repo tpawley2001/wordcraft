@@ -19,7 +19,7 @@ mod render;
 mod sources;
 mod styles;
 
-use authorities::{insert_authorities, mark_citation};
+use authorities::{insert_authorities, mark_citation, next_citation};
 use cross_refs::cross_ref;
 pub(crate) use cross_refs::leading_breaks;
 pub use cross_refs::{caption_labels, ref_targets};
@@ -70,6 +70,9 @@ pub fn specs() -> Vec<CommandSpec> {
                 r#"{"long"?: string (the citation as the table lists it; default: the selected text), "short"?: string (default: the long citation), "category"?: 1-16 (1 Cases, 2 Statutes, 3 Other Authorities, 4 Rules, 5 Treatises, 6 Regulations, 7 Constitutional Provisions; default 1), "all"?: bool (Mark All: also every other place the long or short citation appears, exactly as typed; at most 1000 marks, `capped` in the result says more were left), "entry"?: string (same as long)}"#,
             )
             .key(super::non_mac("Alt+Shift+I")),
+        CommandSpec::new("references.nextCitation", "Next Citation", "References › Table of Authorities", next_citation).params(
+            r#"{} → {"found": true, "text": string} with the next citation-like text after the selection selected (in re, v., Id., , supra, Ibid, , infra, Cong., Sess., §, a year 18xx or 19xx before ")", or a short citation a long-citation mark defines where it isn't marked yet; case-insensitive, main text only, no wrap) or {"found": false} with the selection kept"#,
+        ),
         CommandSpec::new("references.tableOfAuthorities", "Insert Table of Authorities", "References › Table of Authorities", insert_authorities)
             .params(r#"{"category"?: 0-16 (0, the default: All, one table per category that has citations, as Word inserts them), "passim"?: bool (Use passim: five pages or more read "passim"; default true)}"#),
         CommandSpec::new("references.updateAuthorities", "Update Table", "References › Table of Authorities", |s, _| {
