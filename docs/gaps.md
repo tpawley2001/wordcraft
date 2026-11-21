@@ -941,6 +941,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 | 2026-11-16 | trivial | #24: Ctrl+Alt+K runs AutoFormat Now (Linux/Windows; no default key on macOS), #5893. Readiness unchanged |
 | 2026-11-20 | trivial | P0791: Next/Previous Footnote and Endnote and the Document Inspector walk a paragraph's objects once (#3614, from #4714, #4682); reports and removals unchanged; readiness estimates unchanged |
 | 2026-11-20 | trivial | P0824: a table of contents entry shows its heading with tracked deletions left out and insertions in, as in Word (#4535, from #4635); a linked TOC finds its next `_Toc` bookmark number once per rebuild (#3614, from #4625); readiness estimates unchanged |
+| 2026-11-21 | trivial | P0877: RD fields: Update Table on a table of contents, index, table of authorities or of figures adds the entries of the documents RD fields name (relative paths from the document's folder, `\f` or not; at most 64 files; unreadable ones skipped), with the pages they have in their own layout. Still missing: a hyperlinked TOC (`\h`) entry from such a document has no link (Word links it to that file). Readiness unchanged |
 | 2026-10-28 | trivial | Comments pane reuses ordered card metadata and anchors across unchanged repaints, keyed by document identity/revision and owned by each window. Comment edits, replies, resolve/delete, body edits and history refresh the list; draft fields and card actions remain live (#4679, Comments list portion of #3636). |
 
 ## Layout validation fonts

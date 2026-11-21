@@ -262,18 +262,15 @@ pub(super) fn toa_category(f: &FieldCode) -> u32 {
 pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     let f = FieldCode::parse(kind);
     let category = toa_category(&f);
-    let mut marks: Vec<(FieldCode, Pos)> = Vec::new();
-    for (story, path) in s.doc.body_para_paths() {
-        let Some(p) = s.doc.para(story, &path) else { continue };
-        for off in p.object_offsets() {
-            if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
-                let ta = FieldCode::parse(instr);
-                if ta.name == "TA" {
-                    marks.push((ta, Pos { story, path: path.clone(), off }));
-                }
-            }
-        }
-    }
+    // The TA fields of the body, then of the documents RD fields name, each with its page.
+    let mut marks = ta_marks(s, 0);
+    let mut base = marks.1;
+    crate::cmd::rd::each_referenced(s, |sub| {
+        let (theirs, count) = ta_marks(sub, base);
+        marks.0.extend(theirs);
+        base = base.saturating_add(count);
+    });
+    let marks = marks.0;
     // The table's long citations, and the long citation each short one stands for.
     // Each page as (its place in the layout, its number as its footer shows it).
     let mut pages: std::collections::HashMap<String, Vec<(usize, String)>> = Default::default();
@@ -288,14 +285,12 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             }
         }
     }
-    let numbers = crate::cmd::PageNumbers::new(s);
-    for (ta, pos) in &marks {
+    for (ta, page) in marks {
         let long = match ta.arg('l') {
             Some(l) => Some(l.to_string()).filter(|l| pages.contains_key(l)),
             None => ta.arg('s').and_then(|short| long_of_short.get(short).cloned()),
         };
         let Some(long) = long else { continue };
-        let page = (numbers.page(pos).map_or(0, |p| p.0), numbers.text(pos));
         if let Some(list) = pages.get_mut(&long)
             && !list.iter().any(|(i, _)| *i == page.0)
         {
@@ -320,4 +315,24 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             (format!("{long}{entry_sep}{numbers}"), false)
         })
         .collect()
+}
+
+/// The TA fields of `s`'s body, each with its page: its place in the layout after `base` (so
+/// pages of different documents stay apart) and its number. Also the number of pages laid out.
+fn ta_marks(s: &mut Session, base: usize) -> (Vec<(FieldCode, (usize, String))>, usize) {
+    let mut marks: Vec<(FieldCode, Pos)> = Vec::new();
+    for (story, path) in s.doc.body_para_paths() {
+        let Some(p) = s.doc.para(story, &path) else { continue };
+        for off in p.object_offsets() {
+            if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
+                let ta = FieldCode::parse(instr);
+                if ta.name == "TA" {
+                    marks.push((ta, Pos { story, path: path.clone(), off }));
+                }
+            }
+        }
+    }
+    let numbers = crate::cmd::PageNumbers::new(s);
+    let marks = marks.into_iter().map(|(ta, pos)| (ta, (base.saturating_add(numbers.page(&pos).map_or(0, |p| p.0)), numbers.text(&pos)))).collect();
+    (marks, numbers.count())
 }
