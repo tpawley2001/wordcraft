@@ -36,7 +36,7 @@ pub use fields::{
 pub(crate) use includetext::update_source;
 pub(crate) use link::update_link_at;
 pub(super) use notes::note_options;
-use notes::{note, note_refs};
+use notes::{go_to_note, note};
 pub(crate) use properties::bookmark_text_at;
 pub use properties::{NO_DOC_PROPERTY_NAME, UNKNOWN_DOC_PROPERTY, bookmark_text, date_picture};
 #[cfg(test)]
@@ -92,16 +92,12 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(json!({"converted": n}))
         })
         .params(r#"{"to": "endnote" (footnotes become endnotes) | "footnote" (endnotes become footnotes) | "swap"}"#),
-        CommandSpec::new("references.nextFootnote", "Next Footnote", "References › Footnotes", |s, _| {
-            let caret = s.sel.focus.clone();
-            let refs = note_refs(s, Some(NoteKind::Footnote));
-            if let Some(p) = refs.iter().find(|p| **p > caret).or(refs.first()) {
-                s.sel = Selection::caret(p.clone());
-            }
-            sel_result(s)
-        })
-        .key(super::non_mac("Alt+Shift+> / Alt+Shift+."))
-        .pure(),
+        CommandSpec::new("references.nextFootnote", "Next Footnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Footnote, true))
+            .key(super::non_mac("Alt+Shift+> / Alt+Shift+."))
+            .pure(),
+        CommandSpec::new("references.previousFootnote", "Previous Footnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Footnote, false)).pure(),
+        CommandSpec::new("references.nextEndnote", "Next Endnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Endnote, true)).pure(),
+        CommandSpec::new("references.previousEndnote", "Previous Endnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Endnote, false)).pure(),
         CommandSpec::new("references.notes", "Show Notes", "References › Footnotes", |s, _| {
             let mut out = Vec::new();
             for (id, part) in &s.doc.parts {
