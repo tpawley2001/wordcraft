@@ -257,7 +257,6 @@ pub fn bookmark_text(doc: &wordcraft_doc::Document, name: &str) -> Option<String
     bookmark_text_at(doc, name, &start)
 }
 
-<<<<<<< ours
 /// Does the bookmark `name` that starts at `start` end in the paragraph it starts in?
 pub(super) fn bookmark_ends_in_its_paragraph(doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> bool {
     doc.para(start.story, &start.path).is_some_and(|para| {
@@ -268,18 +267,9 @@ pub(super) fn bookmark_ends_in_its_paragraph(doc: &wordcraft_doc::Document, name
 }
 
 /// [`bookmark_text`] for the bookmark `name` that starts at `start`, for a caller that has
-/// looked the document's bookmarks up once.
+/// looked the document's bookmarks up once. Reads the document as it is now, field results
+/// included.
 pub(crate) fn bookmark_text_at(doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> Option<String> {
-    let para = doc.para(start.story, &start.path)?;
-    let end = para
-        .object_offsets()
-        .into_iter()
-        .find(|o| *o > start.off && matches!(para.object_at(*o), Some(InlineObject::BookmarkEnd { name: n }) if n == name))
-        .unwrap_or(para.len());
-    Some(doc.copy_range(start, &Pos { off: end, ..start.clone() }).plain_text().trim().to_string())
-=======
-/// Read a previously found bookmark from the current document, including updated field results.
-pub(super) fn bookmark_text_at(doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> Option<String> {
     BookmarkTextIndex::default().text_at(doc, name, start)
 }
 
@@ -388,6 +378,7 @@ mod tests {
                     dirty: false,
                     code: false,
                     form: String::new(),
+                    code_paras: None,
                 },
                 end("Target"),
             ],
@@ -458,10 +449,15 @@ mod tests {
     /// Indexed reads match the fragment reader for object values, offsets and malformed storage.
     #[test]
     fn indexed_bookmark_text_matches_fragment_text_for_objects_and_malformed_storage() {
-        let field =
-            InlineObject::Field {
-                instr: "TITLE".into(), result: "  field β  ".into(), locked: false, dirty: false, code: true, form: String::new()
-            };
+        let field = InlineObject::Field {
+            instr: "TITLE".into(),
+            result: "  field β  ".into(),
+            locked: false,
+            dirty: false,
+            code: true,
+            form: String::new(),
+            code_paras: None,
+        };
         let objects = vec![
             end("Target"),
             InlineObject::ControlStart { control: Box::default() },
@@ -523,7 +519,15 @@ mod tests {
             format!("{OBJ}{OBJ}{OBJ}"),
             vec![
                 start("Target"),
-                InlineObject::Field { instr: "TITLE".into(), result: "Old".into(), locked: false, dirty: true, code: false, form: String::new() },
+                InlineObject::Field {
+                    instr: "TITLE".into(),
+                    result: "Old".into(),
+                    locked: false,
+                    dirty: true,
+                    code: false,
+                    form: String::new(),
+                    code_paras: None,
+                },
                 end("Target"),
             ],
         ))];
@@ -537,5 +541,4 @@ mod tests {
         assert_eq!(index.paragraphs.len(), 1);
         assert_eq!(index.text_at(&d, "Target", &Pos::body(1, 0)), None);
     }
->>>>>>> theirs
 }

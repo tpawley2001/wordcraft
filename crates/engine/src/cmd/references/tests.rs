@@ -262,6 +262,7 @@ fn update_fields_ref_many_bookmarks_is_not_quadratic() {
                 dirty: true,
                 code: false,
                 form: String::new(),
+                code_paras: None,
             },
             &CharProps::default(),
         )
@@ -302,6 +303,7 @@ fn update_fields_ref_dense_targets_is_not_quadratic() {
                 dirty: true,
                 code: false,
                 form: String::new(),
+                code_paras: None,
             });
         }
         for p in [&mut targets, &mut refs] {
@@ -348,6 +350,7 @@ fn update_fields_ref_first_bookmark_and_live_results() {
         dirty: true,
         code: false,
         form: String::new(),
+        code_paras: None,
     };
     let para = |objects: Vec<InlineObject>| {
         let mut p = Paragraph::default();
@@ -376,9 +379,10 @@ fn update_fields_ref_first_bookmark_and_live_results() {
     let before = s.doc.clone();
     let selection = s.sel.clone();
     s.run("references.updateFields", &json!({})).unwrap();
+    // A REF to a bookmark that is gone shows Word's error text, not its old result.
     assert_eq!(
         fields(&s).into_iter().map(|(_, r)| r).take(5).collect::<Vec<_>>(),
-        ["Old title", "Fresh title", "FRESH TITLE", "keep missing", "above"]
+        ["Old title", "Fresh title", "FRESH TITLE", REFERENCE_NOT_FOUND, "above"]
     );
     assert_eq!(s.sel, selection);
     let updated = s.doc.clone();
@@ -412,7 +416,15 @@ fn update_fields_ref_parts_and_unclosed_bookmarks() {
         header
             .insert_object(
                 header.len(),
-                InlineObject::Field { instr: instr.into(), result: result.into(), locked, dirty: true, code: false, form: String::new() },
+                InlineObject::Field {
+                    instr: instr.into(),
+                    result: result.into(),
+                    locked,
+                    dirty: true,
+                    code: false,
+                    form: String::new(),
+                    code_paras: None,
+                },
                 &CharProps::default(),
             )
             .unwrap();
@@ -432,7 +444,8 @@ fn update_fields_ref_parts_and_unclosed_bookmarks() {
             _ => None,
         })
         .collect();
-    assert_eq!(got, [("αβ 中 tail", false), ("", false), ("keep", true), ("locked", true)]);
+    // The REF to a missing bookmark shows Word's error text and is no longer stale.
+    assert_eq!(got, [("αβ 中 tail", false), ("", false), (REFERENCE_NOT_FOUND, false), ("locked", true)]);
 }
 
 /// A document with a body AUTHOR field and a header holding AUTHOR, NUMWORDS and a locked TITLE,
