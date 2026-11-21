@@ -4,8 +4,8 @@
 
 use super::generated::update_generated;
 use super::{
-    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Selection, Session, SortKey, StoryRef, TabAlign, TabStop, Value,
-    delete_selection, json, p, sel_result, sort_key,
+    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Selection, Session, SortKey, StoryRef, TabAlign, TabStop,
+    Value, delete_selection, json, p, sel_result, sort_key,
 };
 
 /// Word's style for table of authorities entries, which a table read from Word already uses.
