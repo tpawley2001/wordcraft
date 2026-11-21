@@ -57,6 +57,7 @@ mod doc_note_separators_docx;
 mod doc_row_borders_docx;
 mod doc_row_end_anchor_docx;
 mod doc_turned_cell_docx;
+mod cjk;
 mod documents;
 mod email_links;
 mod embed_field_update;

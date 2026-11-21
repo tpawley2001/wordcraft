@@ -20,6 +20,7 @@ mod button_switches;
 mod caps_one_to_one;
 mod cell_floats;
 mod char_border_room;
+mod cjk;
 mod column_break_line;
 mod column_top_float;
 mod columns_line_numbers_word;
