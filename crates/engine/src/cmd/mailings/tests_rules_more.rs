@@ -31,7 +31,10 @@ fn rules_insert_word_field_codes() {
         (json!({"rule": "NEXTIF", "field": "City", "op": "<>", "value": "London"}), r#"NEXTIF { MERGEFIELD City } <> "London""#),
         (json!({"rule": "SKIPIF", "field": "City", "op": "isBlank", "value": "ignored"}), r#"SKIPIF { MERGEFIELD City } = """#),
         (json!({"rule": "SKIPIF", "field": "City", "op": "isNotBlank"}), r#"SKIPIF { MERGEFIELD City } <> """#),
-        (json!({"rule": "IF", "field": "Age", "op": ">=", "value": "18", "then": "Adult", "else": "Minor"}), r#"IF { MERGEFIELD Age } >= "18" "Adult" "Minor""#),
+        (
+            json!({"rule": "IF", "field": "Age", "op": ">=", "value": "18", "then": "Adult", "else": "Minor"}),
+            r#"IF { MERGEFIELD Age } >= "18" "Adult" "Minor""#,
+        ),
         (json!({"rule": "IF", "field": "Age", "op": "<", "value": "18", "then": "Minor", "else": ""}), r#"IF { MERGEFIELD Age } < "18" "Minor" """#),
         (json!({"rule": "NEXTIF", "field": "Age", "op": "<=", "value": "3"}), r#"NEXTIF { MERGEFIELD Age } <= "3""#),
         (json!({"rule": "SKIPIF", "field": "Age", "op": ">", "value": "3"}), r#"SKIPIF { MERGEFIELD Age } > "3""#),
