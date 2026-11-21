@@ -56,6 +56,17 @@ pub struct Prefs {
     pub wrap_to_window: bool,
     /// File › Options › Advanced › Cut, copy, and paste › Use smart cut and paste (on).
     pub smart_cut_paste: bool,
+    /// File › Options › Advanced › Cut, copy, and paste › Pasting within the same document: what
+    /// a plain Paste does with a copy from the document it lands in (Keep Source Formatting).
+    #[serde(deserialize_with = "lenient_paste_default")]
+    pub paste_within: PasteDefault,
+    /// Pasting between documents: a copy from another open document (Keep Source Formatting).
+    #[serde(deserialize_with = "lenient_paste_default")]
+    pub paste_between: PasteDefault,
+    /// Pasting from other programs: whatever another program put on the clipboard (Keep Source
+    /// Formatting).
+    #[serde(deserialize_with = "lenient_paste_default")]
+    pub paste_other: PasteDefault,
     /// Its Settings › Adjust sentence and word spacing automatically (on): with both on,
     /// deleting, cutting or pasting a word fixes the spaces around it.
     pub paste_adjust_word_spacing: bool,
@@ -217,6 +228,9 @@ impl Default for Prefs {
             always_create_backup: false,
             wrap_to_window: false,
             smart_cut_paste: true,
+            paste_within: PasteDefault::KeepSource,
+            paste_between: PasteDefault::KeepSource,
+            paste_other: PasteDefault::KeepSource,
             paste_adjust_word_spacing: true,
             confirm_conversions: false,
             typing_replaces_selection: true,
@@ -275,6 +289,43 @@ fn lenient_font_substitutes<'de, D: serde::Deserializer<'de>>(d: D) -> Result<wo
         _ => None,
     });
     Ok(wordcraft_layout::FontSubstitutes::from_pairs(pairs))
+}
+
+/// What a plain Paste does with the clipboard (File › Options › Advanced › Cut, copy, and paste).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PasteDefault {
+    /// Keep Source Formatting: the pasted text keeps the formatting it carries.
+    #[default]
+    KeepSource,
+    /// Merge Formatting: it takes the destination's formatting, keeping its emphasis.
+    Merge,
+    /// Keep Text Only: plain text, formatted like the text where it lands.
+    TextOnly,
+}
+
+impl PasteDefault {
+    /// Every choice, in the order the Options page lists them.
+    pub const ALL: [PasteDefault; 3] = [PasteDefault::KeepSource, PasteDefault::Merge, PasteDefault::TextOnly];
+
+    /// Its `file.options` value.
+    pub fn code(self) -> &'static str {
+        match self {
+            PasteDefault::KeepSource => "keepSource",
+            PasteDefault::Merge => "merge",
+            PasteDefault::TextOnly => "textOnly",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<PasteDefault> {
+        PasteDefault::ALL.into_iter().find(|d| d.code() == code)
+    }
+}
+
+/// A damaged saved paste choice loads as Keep Source Formatting without discarding the others.
+fn lenient_paste_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<PasteDefault, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_str().and_then(PasteDefault::from_code).unwrap_or_default())
 }
 
 /// Read a saved Space between sentences, one space when it isn't one of the choices.

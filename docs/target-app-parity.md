@@ -62,7 +62,7 @@ full parity for the area.
 
 | Area | Weight | Parity | Was (2026-10-06) | Hours | Evidence and what's missing |
 |---|---|---|---|---|---|
-| Typing, selection, clipboard, undo, find/replace | 12 | 85% | 85% | 8–12 | Typing parity pinned by `tests/typing.rs` ([typing-parity.md](typing-parity.md)). Paste Special (#235), Advanced Find (#234) and Column Selection (#237) landed; Clipboard pane still missing (PR #264 open). |
+| Typing, selection, clipboard, undo, find/replace | 12 | 85% | 85% | 8–12 | Typing parity pinned by `tests/typing.rs` ([typing-parity.md](typing-parity.md)). Paste Special (#235), Advanced Find (#234) and Column Selection (#237) landed; File › Options › Advanced sets what a plain Paste does within the same document, between documents and from other programs (Keep Source Formatting, Merge Formatting, Keep Text Only), and Home › Paste › Set Default Paste… opens it; Clipboard pane still missing (PR #264 open). |
 | Character and paragraph formatting | 11 | 82% | 85% | 8–12 | Nearly every property, Font/Paragraph dialogs, character border, Phonetic Guide (#288), Enclose Characters (#297). Kerning for fonts and OpenType Features (ligatures, number spacing and forms, stylistic sets, contextual alternates) in the Font dialog. Missing: Asian Typography. |
 | Styles and themes | 8 | 74% | 75% | 8–12 | Gallery, pane, create/modify, style sets, themes. Style Inspector landed (#236). Missing: Manage Styles (#270 open), style separators, linked-style edge cases; Word ships 11 Quick Style sets plus dozens of themes, we ship our own smaller set. |
 | Lists | 6 | 78% | 75% | 5–8 | Bullets, numbering, multilevel, restart, `w:lvlOverride` levels (#134), Word's list AutoFormat and Enter/Backspace behaviour. Missing: Define New Multilevel List dialog depth, list styles, legal numbering edge cases. |
@@ -299,6 +299,7 @@ can be used without committing Word output.
 | 2026-10-11 | trivial | Insert › Chart (#409): charts row updated, catalog 408/439; no percentage change |
 | 2026-10-11 | trivial | Accessibility 35% → 50%: Alt Text pane for every object and tables, decorative flag, deeper checker with an Accessibility pane (#386); weight 1, headline unchanged |
 | 2026-11-01 | trivial | References: Mark Table of Contents Entry (Alt+Shift+O) inserts a hidden TC field that `references.toc` with `tcFields` lists; no percentage change |
+| 2026-11-21 | trivial | Typing/clipboard row: default paste per source (within the same document, between documents, from other programs) in File › Options › Advanced, and Home › Paste › Set Default Paste…; no percentage change |
 | 2026-11-20 | trivial | References: table of contents entries leave out a heading's tracked deletions (#4535); linked TOCs number new `_Toc` bookmarks once per rebuild (#3614); no percentage change |
 | 2026-10-11 | trivial | References: Caption, Index, Mark Entry, Custom Table of Contents and Create/Edit Source dialogs, with the field switches they write honoured on update (#402); no percentage change |
 | 2026-10-11 | trivial | Move tracking (#400): Review row updated; no percentage change |

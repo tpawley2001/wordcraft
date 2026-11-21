@@ -96,6 +96,7 @@ impl Session {
             read_only: _,
             clipboard: _,
             clipboard_link: _,
+            clipboard_source: _,
             // Like the clipboard: what the next paste can make a move of.
             pending_move: _,
             clipboard_text: _,

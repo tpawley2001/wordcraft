@@ -109,6 +109,7 @@ impl Session {
             read_only,
             clipboard: None,
             clipboard_link: None,
+            clipboard_source: None,
             pending_move,
             clipboard_text: String::new(),
             clipboard_html: String::new(),

@@ -276,6 +276,7 @@ impl Session {
             default_user_dict_path: _,
             clipboard: _,
             clipboard_link: _,
+            clipboard_source: _,
             clipboard_text: _,
             clipboard_html: _,
             clipboard_rtf: _,
