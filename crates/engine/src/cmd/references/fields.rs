@@ -1387,6 +1387,11 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         updates.extend(super::conditional::result(instr, code_paras.as_deref()).map(|text| (k, text)));
                     }
                 }
+                "COMPARE" => {
+                    if let InlineObject::Field { code_paras, .. } = o {
+                        updates.extend(super::compare::result(instr, code_paras.as_deref()).map(|text| (k, text)));
+                    }
+                }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
                 // A font with no symbol table here keeps a stored result its code gives no character for.
                 "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_field_text(instr, result))),
