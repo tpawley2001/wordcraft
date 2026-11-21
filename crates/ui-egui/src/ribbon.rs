@@ -574,4 +574,6 @@ mod tests_align_menu_states;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
+mod tests_review_menus;
+#[cfg(test)]
 mod tests_select_menu;
