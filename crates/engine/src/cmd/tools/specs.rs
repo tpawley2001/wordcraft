@@ -10,16 +10,8 @@ use super::{
     Block, CharProps, CmdError, CommandSpec, InlineObject, NumRef, Paragraph, Selection, StoryRef, Value, delete_selection, json, p, para_block,
     sel_result,
 };
-<<<<<<< ours
 use std::sync::Arc;
-=======
-use crate::cmd::insert::MAX_TABLE_ROWS;
-use crate::cmd::mailings::{CsvLimits, MAX_TEXT_BYTES};
 use wordcraft_doc::table::MAX_COLS;
-
-/// What a spreadsheet table keeps: the columns and rows an inserted table has.
-const TABLE_LIMITS: CsvLimits = CsvLimits { fields: MAX_COLS, cells: MAX_TABLE_ROWS * MAX_COLS, text: MAX_TEXT_BYTES };
->>>>>>> theirs
 
 /// Builds the tools, review, file and insertion command table: Repeat and macros; AutoCorrect,
 /// keyboard and ribbon customization and search; Compare, accessibility, inspection, protection,
@@ -236,23 +228,10 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"path": string (the document whose text is inserted; the app's button asks for it with a file picker)}"#),
         CommandSpec::new("insert.spreadsheet", "Spreadsheet Table", "Insert › Tables", |s, v| {
-<<<<<<< ours
             let rows = spreadsheet_rows(v)?;
-            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, 63);
+            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, MAX_COLS);
             let style = p::str(v, "style").unwrap_or("GridTable1Light");
             s.run("insert.table", &json!({"rows": rows.len().max(1), "cols": cols, "style": style}))?;
-=======
-            let csv = p::str(v, "csv").unwrap_or("A,B,C\n1,2,3\n4,5,6");
-            let rows = crate::cmd::mailings::parse_csv(csv, &TABLE_LIMITS)
-                .map_err(|e| CmdError::Failed(format!("{e}; a table holds at most {MAX_TABLE_ROWS} rows of {MAX_COLS} columns")))?;
-            // A table holds so many rows: a longer list would lose its records quietly, because
-            // the table the command inserts is shorter than the list.
-            if rows.len() > MAX_TABLE_ROWS {
-                return Err(CmdError::Failed(format!("a table holds at most {MAX_TABLE_ROWS} rows")));
-            }
-            let cols = rows.iter().map(Vec::len).max().unwrap_or(1).clamp(1, MAX_COLS);
-            s.run("insert.table", &json!({"rows": rows.len().max(1), "cols": cols, "style": "GridTable1Light"}))?;
->>>>>>> theirs
             let Some((tp, _, _)) = s.sel.focus.path.cell() else { return sel_result(s) };
             let t = s.doc.table_mut(s.sel.focus.story, &tp)?;
             for (r, row) in rows.iter().enumerate() {

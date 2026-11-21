@@ -32,15 +32,11 @@ pub struct CsvLimits {
 }
 
 /// Parse CSV (RFC 4180-ish: quotes, doubled quotes, commas/semicolons/tabs).
-<<<<<<< ours
-pub fn parse_csv(text: &str) -> Vec<Vec<String>> {
-=======
 ///
 /// The limits are kept while the list is read, not after it: a record wider than
 /// `limits.fields`, a list of more than `limits.cells` cells, or more than `limits.text` bytes
 /// of cell text is refused, rather than built and then cut.
 pub fn parse_csv(text: &str, limits: &CsvLimits) -> Result<Vec<Vec<String>>, CmdError> {
->>>>>>> theirs
     let sep = csv_separator(text);
     let mut rows = Vec::new();
     let mut row = Vec::new();
@@ -177,12 +173,12 @@ fn table_from_rows(fields: Option<&Vec<Value>>, arr: &[Value]) -> Result<(Vec<St
 
 /// Skip unquoted blank prefix lines only when a text recipient list has a header.
 /// Headerless lists and the shared CSV reader keep whitespace records.
-fn recipient_csv(text: &str, headers: bool) -> Vec<Vec<String>> {
+fn recipient_csv(text: &str, headers: bool) -> Result<Vec<Vec<String>>, CmdError> {
     let prefix = text
         .split_inclusive(['\n', '\r'])
         .take_while(|line| headers && line.trim().is_empty())
         .fold(0_usize, |bytes, line| bytes.saturating_add(line.len()));
-    parse_csv(text.get(prefix..).unwrap_or_default())
+    parse_csv(text.get(prefix..).unwrap_or_default(), &RECIPIENT_LIMITS)
 }
 
 pub(super) fn recipients(s: &mut Session, v: &Value) -> CmdResult {
@@ -191,11 +187,7 @@ pub(super) fn recipients(s: &mut Session, v: &Value) -> CmdResult {
         table_from_rows(v.get("fields").and_then(Value::as_array), arr)?
     } else {
         let all = if let Some(c) = p::str(v, "csv") {
-<<<<<<< ours
-            recipient_csv(c, p::bool(v, "headers").unwrap_or(true))
-=======
-            parse_csv(c, &RECIPIENT_LIMITS)?
->>>>>>> theirs
+            recipient_csv(c, p::bool(v, "headers").unwrap_or(true))?
         } else {
             let (bytes, ext) = if let Some(d) = p::str(v, "data") {
                 let b = crate::cmd::insert::base64_decode(d.trim()).ok_or_else(|| CmdError::Params("`data` isn't valid base64".into()))?;
@@ -252,11 +244,7 @@ pub(super) fn recipients(s: &mut Session, v: &Value) -> CmdResult {
                 sheet = json!(chosen);
                 rows
             } else {
-<<<<<<< ours
-                recipient_csv(&decode(&bytes, v)?, p::bool(v, "headers").unwrap_or(true))
-=======
-                parse_csv(&decode(&bytes, v)?, &RECIPIENT_LIMITS)?
->>>>>>> theirs
+                recipient_csv(&decode(&bytes, v)?, p::bool(v, "headers").unwrap_or(true))?
             }
         };
         header_split(all, p::bool(v, "headers").unwrap_or(true))?

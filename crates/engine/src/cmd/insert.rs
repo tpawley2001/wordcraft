@@ -22,16 +22,10 @@ pub use items::{
     format_date_parts_in,
 };
 use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
-<<<<<<< ours
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
-pub use objects::{base64_decode, base64_encode};
-pub(crate) use objects::{check_picture_size, image_ext, picture};
-=======
-use links::{bookmark, delete_bookmark, link, link_targets};
-pub use links::{bookmark_name_ok, bookmark_range, bookmark_span};
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
->>>>>>> theirs
+pub(crate) use objects::{check_picture_size, image_ext, picture};
 use objects::{icon, shape, table, text_box};
 
 /// Insert Style Separator (Word's Ctrl+Alt+Enter): split the paragraph at the caret unless the
