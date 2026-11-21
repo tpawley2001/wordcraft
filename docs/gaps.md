@@ -259,6 +259,8 @@ Normal Find and Replace now match a keyboard apostrophe against straight and typ
 
 ## By kind
 
+Text from File now collects a path through the existing desktop document picker when run from command search or a customized button (#4721). Cancel leaves the document unchanged. This closes that UI-dispatch gap; file-format depth and readiness estimates remain unchanged.
+
 List toggles now recognise numbering inherited from paragraph styles (related to #3459). This closes that command-level case; the broader issue and readiness estimates are unchanged. See [typing-parity.md](typing-parity.md) for the original-fixture and round-trip coverage.
 
 Sample-text formulas on Enter (#1067) are implemented: `=rand()` and `=lorem()`,
@@ -504,6 +506,7 @@ Manage Styles automation (#4835) can inspect each listed style's own `CharProps`
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | Text from File requests the existing desktop picker from command search and customized buttons, with Cancel, fallback, document-identity and protection controls (#4721); import behavior and readiness estimates unchanged |
 | 2026-11-20 | trivial | #4 narrowed: a cell's empty end mark pushed below the floating table it anchors adds no line unless it shows a number or bullet, shading or a border, or its float was raised above text before it in the cell (#5458); readiness estimates unchanged |
 | 2026-11-20 | trivial | #4 narrowed: a start-aligned, non-floating table nested in a cell of an older-mode document keeps its edge at its cell's text, offset by its indent and half its left border, as in mode 15 (measured in Word for Windows, modes 14 and 15), so its own cell margin insets its text; a floating one placed without horizontal alignment still moves out by its margin (unverified in Word), centre- or end-aligned ones follow their alignment (#5443); gap still open |
 | 2026-10-29 | trivial | Manage Styles reports each style's own typed character and paragraph properties for automation (#4835); the short description and style-editing semantics are unchanged. Readiness estimates unchanged. |
