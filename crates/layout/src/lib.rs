@@ -598,6 +598,11 @@ thread_local! {
     static WIDTH_RELAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
+/// Whether a wrap area reaches into the reserved bottom-margin band.
+fn footer_band_overlap(rect: Rect, sect: &SectionProps) -> bool {
+    rect.bottom() > sect.page_h - sect.margin_bottom && rect.y < sect.page_h
+}
+
 #[cfg(test)]
 mod break_overflow_controls;
 #[cfg(test)]

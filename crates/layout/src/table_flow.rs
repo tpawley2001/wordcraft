@@ -1,5 +1,5 @@
 use super::boxes::{BoxInput, clear_of_float_tables, layout_box};
-use super::ctx::{Ctx, with_pct_base};
+use super::ctx::{Ctx, with_pct_base, with_pin};
 use super::floats::{WrapArea, align_in, body_wraps};
 use super::flow::again;
 use super::headers::{header_frame_wraps, header_items_cap, header_table_areas, placed_cost, starts_section};
@@ -8,8 +8,8 @@ use super::page::{PageBuilder, PageFrame, page_frame};
 use super::placed::Placed;
 use super::{Anchor, Arc, Counters, HeightRule, Path, Rect, StoryRef, TableFloat, ViewMode, WrapText, table};
 
-/// Footer page tables wrap only the intersecting body lines, which resume below them.
-pub(crate) fn footer_table_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea> {
+/// Footer tables and mid-page drawings let body flow resume below them.
+pub(crate) fn footer_body_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea> {
     if pb.web || ctx.opts.view == ViewMode::Read {
         return Vec::new();
     }
@@ -49,14 +49,21 @@ pub(crate) fn footer_table_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapAre
     let areas = again(ctx, 0, |ctx| {
         with_pct_base(ctx, base, |ctx| {
             let story = StoryRef::Part(id);
-            let h = layout_box(ctx, BoxInput::other(story, &blocks, sect.text_width(), 0, None)).height;
+            let (h, ..) =
+                with_pin(ctx, id, sect, page.number, None, |ctx| layout_box(ctx, BoxInput::other(story, &blocks, sect.text_width(), 0, None)).height);
             let y = sect.page_h - sect.footer - h;
             let frame = PageFrame { sect, margin_top: None, origin: (x, y), number: page.number, mirror: ctx.mirror };
-            let mut areas = layout_box(ctx, BoxInput::other(story, &blocks, sect.text_width(), 0, Some(frame))).page_table_wraps;
+            let (positioned, _, _, pinned) =
+                with_pin(ctx, id, sect, page.number, None, |ctx| layout_box(ctx, BoxInput::other(story, &blocks, sect.text_width(), 0, Some(frame))));
+            let mut areas = positioned.page_table_wraps;
+            areas.extend(positioned.exclusions.into_iter().filter(|(_, top_bottom, ..)| *top_bottom));
             for (rect, ..) in &mut areas {
                 rect.x += x;
                 rect.y += y;
             }
+            // Pinned bounds are already on the page. Reserved-band drawings cap it instead.
+            areas.extend(pinned);
+            areas.retain(|(rect, top_bottom, ..)| !*top_bottom || !super::footer_band_overlap(*rect, sect));
             areas
         })
     });
@@ -432,12 +439,12 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                     room < -0.01 || !row_can_start(ctx.doc, next, laid, room, page_height)
                 });
             // A row another row follows needs room for the border below it too (measured in Word).
-            if pb.y + cur.height + cur.edge <= pb.bottom + 0.01 && !defer_kept {
+            if pb.y + cur.height + cur.edge <= free_bottom + 0.01 && !defer_kept {
                 break;
             }
             // An at-least row with less room than its minimum moves on whole, unless nothing
             // is above it on this page (moving on would gain nothing).
-            let room = pb.bottom - pb.y;
+            let room = free_bottom - pb.y;
             // Its first part on a page that already holds something leaves no cell empty
             // (#4272): moving on can give the cell room there.
             let first_part = rest.is_none() && !pb.at_top() && !fresh && !under_top_headers;
@@ -458,8 +465,13 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 }
                 // Like Word, a row that does not fit on an empty page, or under the header rows
                 // repeated there, is placed anyway and runs into the bottom margin.
-                None if pb.at_top() || fresh => break,
+                None if free_bottom >= pb.bottom - 0.01 && (pb.at_top() || fresh) => break,
                 None => {}
+            }
+            if free_bottom < pb.bottom - 0.01 {
+                // A footer drawing interrupts this page, not the remaining table rows.
+                pb.y = below(&footer_areas, free_bottom, x0, x1);
+                continue;
             }
             pb.advance(block, body_top);
             let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);

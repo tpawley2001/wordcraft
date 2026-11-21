@@ -3,7 +3,7 @@ use super::ctx::Ctx;
 use super::headers::header_frame_wraps;
 use super::page::{PageBuilder, PageFrame};
 use super::placed::Placed;
-use super::table_flow::footer_table_wraps;
+use super::table_flow::footer_body_wraps;
 use super::{
     Anchor, Arc, CharProps, Document, Float, FloatAlign, HashMap, HideDeleted, InlineObject, Level, LineEnd, ParaLayout, Paragraph, Path, Point,
     Rect, Spin, StoryRef, TextDirection, Wrap, WrapText, contour, display, para, textbox,
@@ -1113,6 +1113,9 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 {
                     pin.behind.extend(behind);
                     pin.front.extend(front);
+                    if let Some(area @ (_, true, ..)) = wrap_area(rect, float, None) {
+                        pin.top_bottom.push(area);
+                    }
                 }
                 continue;
             }
