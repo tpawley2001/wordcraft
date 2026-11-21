@@ -431,6 +431,15 @@ impl WordApp {
         self.autosave_block().filter(|b| *b != AutoSaveBlock::NotSavedHere || self.read_from != self.session.path)
     }
 
+    /// [`Self::set_autosave`], with a refusal also shown on the status line.
+    pub(super) fn set_autosave_reporting(&mut self, params: &Value) -> Result<Value, String> {
+        let r = self.set_autosave(params);
+        if let Err(e) = &r {
+            self.status(e.clone());
+        }
+        r
+    }
+
     /// `file.autosave` (the AutoSave switch, and scripts): `value` turns AutoSave on or off;
     /// without it, it toggles what the switch shows. Turning it on for a document AutoSave can't
     /// cover is an error that says why, instead of a switch that is on but saves nothing (#196).

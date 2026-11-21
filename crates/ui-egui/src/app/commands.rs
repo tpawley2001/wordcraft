@@ -200,11 +200,7 @@ impl WordApp {
             return Err(e.into());
         }
         if id == "file.autosave" {
-            let r = self.set_autosave(&params);
-            if let Err(e) = &r {
-                self.status(e.clone());
-            }
-            return r;
+            return self.set_autosave_reporting(&params);
         }
         if let Some(r) = table_pen::toggle(self, id, &params) {
             return r;
