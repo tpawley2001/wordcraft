@@ -1614,6 +1614,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-31 | trivial | P0004: `.doc` header/footer imports omit one trailing guard paragraph while preserving intentional empty paragraphs and single-mark stories; readiness unchanged ([MS-DOC] §2.8.25 Plcfhdd) |
 | 2026-11-02 | trivial | Progress log: the right-to-left fallback font no longer depends on what was laid out before (#4300) |
 | 2026-11-16 | trivial | Progress log: VML rectangles and text boxes filled with a picture (#3788) |
+| 2026-11-21 | trivial | Header/footer drawings positioned from their paragraph start before its space before, drawn and moved; unrotated right alignment includes the right effect extent (#2733); readiness estimates unchanged. |
 | 2026-11-01 | trivial | Progress log: arrowheads keep their kind, width and length and are drawn at Word's sizes |
 | 2026-11-01 | trivial | Progress log: columns for selected text draw their line between (#5178) |
 | 2026-10-31 | trivial | Progress log: a Word 365 .doc in Aptos opens in Aptos (#5066); readiness unchanged |

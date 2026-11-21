@@ -352,6 +352,8 @@ Finish & Merge keeps unchanged paragraphs and table subtrees shared between reci
 
 Restrict Editing reuses its window-owned ordered paragraph and character style list across unchanged repaints. Document edits, Undo/Redo and replacement refresh the list; translated labels remain live. Checkbox and enforcement membership checks use an index while preserving the ordered selection, filtering, All/None, cancellation and protection behavior. Other panes, permissions scans, balloons, the Table Styles gallery and list virtualization remain separate (#4693, Restrict Editing portion of #3636). Readiness estimates are unchanged.
 The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
+Header and footer drawings positioned from their paragraph start at the paragraph's top before its space before, where drawn and where moved; one moved to where it already is keeps its paragraph (#2733). An unrotated right-aligned drawing includes its right effect extent. Page- and line-relative positions, nested anchors and rotated alignment are unchanged.
+
 ## Revision history
 
 > 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
@@ -652,6 +654,7 @@ The Styles pane builds its ordered, translated style list once per change and re
 | 2026-10-31 | trivial | `.doc` Word 6.0/95 files open with text, paragraphs and basic character formatting (per-font code pages); gap #14 narrowed to the writer and Word 6/95 formatting depth |
 | 2026-11-01 | trivial | Preserve table rows and cells inside selected alternate-content branches (#5219); readiness estimates unchanged. |
 | 2026-11-01 | trivial | Arrowheads keep their kind, width and length (DrawingML `a:headEnd`/`a:tailEnd` `type`/`w`/`len`, VML `startarrow`/`endarrow` with `…arrowwidth`/`…arrowlength`), read and written back, and are drawn 2, 3 or 5 times the line's width long and wide (small, medium, large), a line under 2 points as a 2-point one, as measured in Word for Windows; every kind is still drawn as a triangle; no ranked gap changed; readiness estimates unchanged |
+| 2026-11-21 | trivial | Header/footer drawings positioned from their paragraph start before its space before, drawn and moved; unrotated right alignment includes the right effect extent (#2733); readiness estimates unchanged. |
 | 2026-10-31 | trivial | The .doc reader's default font is the stylesheet's standard font, not the font table's first entry (#5066); no ranked gap changed; readiness estimates unchanged |
 | 2026-11-01 | trivial | A middle or bottom cell of a row split across pages lines up on the first page; no ranked gap changed; readiness estimates unchanged |
 | 2026-11-01 | trivial | Tab leader dots spaced and placed as in Word; no ranked gap changed; readiness estimates unchanged |

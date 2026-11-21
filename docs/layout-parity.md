@@ -446,6 +446,7 @@ tall at `tblpY=12000` sits on the bottom edge; three with `tblOverlap=never` sit
 side by side, each right of the last; with overlap allowed they share one place; two header
 stamps with `tblOverlap=never` lie over each other. A third footer stamp that does not fit
 across is hidden in Word and drawn cut off at the page edge here.
+Header and footer drawings positioned from their paragraph start at the paragraph's top before its space before, where drawn and where moved; one moved to where it already is keeps its paragraph (#2733). An unrotated right-aligned drawing includes its right effect extent. Page- and line-relative positions, nested anchors and rotated alignment are unchanged.
 
 ## Validation fonts
 
@@ -724,6 +725,7 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 | 2026-11-03 | trivial | An empty paragraph after a document's leading floating table takes no space before, as Word's PDFs of docxide-pdf's `leading-empty-before-float` cases show (the paragraph beside the table); below a full-width one it loses it too, untested; paragraphs with text, later pages and columns keep it (`layout::tests::float_top`) |
 | 2026-11-02 | trivial | Right-to-left text: the fallback font for Hebrew and Arabic no longer depends on which fonts were loaded before, per character and per run (#4300) |
 | 2026-11-03 | trivial | TOC: a numbered entry whose style has no stop for the tab after its number gets a left stop 11 pt past the number, so its title follows the number and its page number stays on the line at the right margin (#4185) |
+| 2026-11-21 | trivial | Header/footer drawings positioned from their paragraph start before its space before, drawn and moved; unrotated right alignment includes the right effect extent (#2733); readiness estimates unchanged. |
 | 2026-11-01 | trivial | Columns: the line between them runs from the section's top on the page to the bottom of its tallest column; a continuous section mid-page gets its line (#5178) |
 | 2026-10-31 | trivial | A table row that would leave a cell empty on a page that already holds something (its inline picture or first line runs past the room) moves on whole instead of leaving the other cells' text beside the empty cell; an at-least row grown by its picture no longer splits off the picture (#4272) |
 | 2026-11-01 | trivial | A cell aligned to the middle or bottom of a row split across pages is aligned within the part left on the page when its text fits there, and starts at the top of the cell otherwise, as measured in Word |
