@@ -572,8 +572,7 @@ fn badge_on(p: &egui::Painter, ctx: &egui::Context, rect: Rect, letter: &str) {
     if count == 0 || count > 4 {
         return;
     }
-<<<<<<< ours
-    let t = Tokens::get(ui.ctx());
+    let t = Tokens::get(ctx);
     let compact = rect.height() <= COMPACT_H;
     let font = semibold(if count > 3 || (compact && count > 1) {
         8.5
@@ -582,15 +581,8 @@ fn badge_on(p: &egui::Painter, ctx: &egui::Context, rect: Rect, letter: &str) {
     } else {
         10.0
     });
-    let width = ui.ctx().fonts_mut(|f| f.layout_no_wrap(letter.to_string(), font.clone(), t.on_accent).size().x);
-    let r = badge_rect(rect, width);
-    let p = ui.painter();
-=======
-    let t = Tokens::get(ctx);
-    let font = semibold(if count > 3 { 8.5 } else { 10.0 });
     let width = ctx.fonts_mut(|f| f.layout_no_wrap(letter.to_string(), font.clone(), t.on_accent).size().x);
-    let r = Rect::from_min_size(rect.min + Vec2::new(2.0, 1.0), Vec2::new((width + 4.0).max(15.0), 15.0));
->>>>>>> theirs
+    let r = badge_rect(rect, width);
     p.rect_filled(r, CornerRadius::same(3), t.accent);
     p.rect_stroke(r, CornerRadius::same(3), Stroke::new(1.0, t.menu), egui::StrokeKind::Inside);
     p.text(r.center(), Align2::CENTER_CENTER, letter, font, t.on_accent);
@@ -928,13 +920,9 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context, ui: &mut Ui) {
         return;
     }
     let cmds: Vec<(Rect, String)> = ui.data(|d| d.get_temp::<Vec<(Rect, String)>>(rects_id())).unwrap_or_default();
-<<<<<<< ours
     // After the start of a two-letter badge only the badges it can still complete show.
     let prefix = app.ui.keytip_prefix.clone();
-    let cmds = cmds.into_iter().filter(|(_, l)| app.ui.keytips != Phase::Commands || l.starts_with(&prefix));
-    for (r, l) in tabs.into_iter().chain(cmds) {
-        badge(ui, r, &l);
-=======
+    let cmds: Vec<(Rect, String)> = cmds.into_iter().filter(|(_, l)| app.ui.keytips != Phase::Commands || l.starts_with(&prefix)).collect();
     // Badges sit on the ribbon. In Focus the ribbon is dropped over the page in its own area above
     // the window's layer, so the window's painter would put them underneath it: paint on that
     // area's layer instead (#1678).
@@ -989,7 +977,6 @@ pub(crate) fn slim_bar_badges(app: &WordApp, window: Rect, avoid: &[Rect]) -> Ve
         }
         out.push((r, letter.to_string()));
         x += w + 3.0;
->>>>>>> theirs
     }
     out
 }

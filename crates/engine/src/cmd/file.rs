@@ -101,6 +101,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // to undo; it marks the document as changed itself.
         // Word's "(Read-Only)": the document can be edited, but Save can't overwrite its file.
         CommandSpec::new("file.readOnly", "Read Only", "File › Info › Protect Document", |s, v| {
+            p::check_switch(v)?;
             if let Some(on) = p::bool(v, "value") {
                 s.read_only = on;
             }

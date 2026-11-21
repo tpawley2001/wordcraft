@@ -11,7 +11,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("format.reveal", "Reveal Formatting", "Home › Styles › Reveal Formatting", |s, _| Ok(reveal(s))).pure(),
         CommandSpec::new("view.revealFormattingPane", "Reveal Formatting", "Home › Styles", |s, v| {
-            s.view.reveal_formatting_pane = p::bool(v, "value").unwrap_or(!s.view.reveal_formatting_pane);
+            s.view.reveal_formatting_pane = p::toggle(v, s.view.reveal_formatting_pane)?;
             let mut out = reveal(s);
             if let Value::Object(m) = &mut out {
                 m.insert("pane".into(), json!(s.view.reveal_formatting_pane));
@@ -22,14 +22,14 @@ pub fn specs() -> Vec<CommandSpec> {
         .key("Shift+F1")
         .pure(),
         CommandSpec::new("view.revealCompare", "Compare to another selection", "Home › Styles › Reveal Formatting", |s, v| {
-            let on = p::bool(v, "value").unwrap_or(s.view.reveal_compare.is_none());
+            let on = p::switch(v, s.view.reveal_compare.is_none())?;
             s.view.reveal_compare = if on { Some(s.sel.clone()) } else { None };
             Ok(reveal(s))
         })
         .params(r#"{"value"?: bool (compare with the selection where it was turned on; absent toggles)}"#)
         .pure(),
         CommandSpec::new("view.revealStyleSource", "Distinguish style source", "Home › Styles › Reveal Formatting", |s, v| {
-            s.view.reveal_style_source = p::bool(v, "value").unwrap_or(!s.view.reveal_style_source);
+            s.view.reveal_style_source = p::toggle(v, s.view.reveal_style_source)?;
             Ok(reveal(s))
         })
         .params(r#"{"value"?: bool (tag each font and paragraph entry with its source; absent toggles)}"#)

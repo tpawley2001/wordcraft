@@ -279,7 +279,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // Styles pane › Disable Linked Styles: a linked style then always applies as a paragraph
         // style, never as its character half on part of a paragraph.
         CommandSpec::new("styles.disableLinked", "Disable Linked Styles", "Home › Styles", |s, v| {
-            let on = p::bool(v, "value").unwrap_or(!s.view.disable_linked_styles);
+            let on = p::toggle(v, s.view.disable_linked_styles)?;
             s.view.disable_linked_styles = on;
             Ok(json!({"value": on}))
         })

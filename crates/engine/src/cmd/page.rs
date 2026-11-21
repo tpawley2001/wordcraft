@@ -66,7 +66,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"value": "nextPage|continuous|evenPage|oddPage|nextColumn"} (the break type of every section the selection touches, as Vertical alignment does; DOCX `w:type` ST_SectionMark; anything else is refused)"#),
         CommandSpec::new("layout.suppressEndnotes", "Suppress Endnotes", "Layout › Page Setup › Layout", |s, v| {
-            let on = p::bool(v, "value").unwrap_or(sect(s).no_endnote != Some(true));
+            let on = p::switch(v, sect(s).no_endnote != Some(true))?;
             // Off is no `w:noEndnote` at all, as Word writes after unticking the box.
             with_sect(s, |x| x.no_endnote = on.then_some(true))
         })

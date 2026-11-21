@@ -153,10 +153,10 @@ pub fn specs() -> Vec<CommandSpec> {
         // Immersive Reader: its own view and tab (View › Immersive). Its settings are screen only
         // and work whether it is open or not.
         CommandSpec::new("view.immersive", "Immersive Reader", "View › Immersive", |s, v| {
-            let on = p::bool(v, "value").unwrap_or(!s.view.immersive);
+            let on = p::toggle(v, s.view.immersive)?;
             set_immersive(s, on)
         })
-        .params(r#"{"value"?: bool} — no value toggles. Opening leaves Read Mode, Focus and Full Screen View; the view under it (Print Layout, Web Layout, Draft, Outline) is kept for Close."#)
+        .params(r#"{"value"?: bool} — no value toggles. Opening leaves Read Mode and Full Screen View (Focus stays on); the view under it (Print Layout, Web Layout, Draft, Outline, or Read Mode) is kept for Close."#)
         .pure(),
         CommandSpec::new("view.closeImmersive", "Close Immersive Reader", "Immersive Reader › Close", |s, _| set_immersive(s, false)).pure(),
         CommandSpec::new("view.immersiveColumnWidth", "Column Width", "Immersive Reader › Immersive Reader", immersive_column_width)
@@ -269,7 +269,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         // Word's Selection Pane (Layout › Arrange), a side pane listing the body's drawings.
         CommandSpec::new("view.selectionPane", "Selection Pane", "Layout › Arrange", |s, v| {
-            s.view.selection_pane = p::bool(v, "value").unwrap_or(!s.view.selection_pane);
+            s.view.selection_pane = p::toggle(v, s.view.selection_pane)?;
             Ok(json!({"pane": s.view.selection_pane}))
         })
         .params(r#"{"value"?: bool (show/hide the pane)}"#)
@@ -306,7 +306,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("view.syncScroll", "Synchronous Scrolling", "View › Window", |s, v| {
             let Some(with) = s.windows.side_by_side else { return Err(CmdError::Disabled("turn on View Side by Side first".into())) };
-            s.windows.sync_scroll = p::bool(v, "value").unwrap_or(!s.windows.sync_scroll);
+            s.windows.sync_scroll = p::toggle(v, s.windows.sync_scroll)?;
             s.ui_requests.push(json!({"windows": "syncScroll", "with": with, "value": s.windows.sync_scroll}));
             Ok(json!({"value": s.windows.sync_scroll}))
         })
@@ -427,7 +427,7 @@ fn pick_window(s: &Session, v: &Value) -> Result<u64, CmdError> {
 /// View Side by Side: on with a window (left this one, right that one, scrolling together), or
 /// off.
 fn side_by_side(s: &mut Session, v: &Value) -> CmdResult {
-    let on = p::bool(v, "value").unwrap_or(s.windows.side_by_side.is_none() || v.get("window").is_some());
+    let on = p::switch(v, s.windows.side_by_side.is_none() || v.get("window").is_some())?;
     if !on {
         if let Some(id) = s.windows.side_by_side.take() {
             s.ui_requests.push(json!({"windows": "sideBySide", "off": id}));
@@ -470,6 +470,7 @@ fn mode(s: &mut Session, m: ViewMode, read: bool) -> CmdResult {
     s.view.read_mode = read;
     // Read Mode and the other views close Immersive Reader.
     s.view.immersive = false;
+    s.view.immersive_from_read = false;
     s.relayout();
     Ok(json!({"mode": m, "readMode": read}))
 }
@@ -521,11 +522,16 @@ fn read_line_spacing(s: &mut Session, v: &Value) -> CmdResult {
 
 /// Opens or closes Immersive Reader. Opening leaves Read Mode, Focus and Full Screen View and
 /// keeps `mode`, the view Close goes back to.
+/// Opens or closes Immersive Reader. It replaces Read Mode and Full Screen View, the other ways
+/// of reading; Focus is a screen state, not a view, and stays on under it. Closing goes back to
+/// Read Mode when that was the view it was opened from.
 fn set_immersive(s: &mut Session, on: bool) -> CmdResult {
-    if on {
+    if on && !s.view.immersive {
+        s.view.immersive_from_read = s.view.read_mode;
         s.view.read_mode = false;
-        s.view.focus_mode = false;
         s.view.full_screen_view = false;
+    } else if !on && s.view.immersive {
+        s.view.read_mode = std::mem::take(&mut s.view.immersive_from_read);
     }
     s.view.immersive = on;
     Ok(json!({"value": on}))

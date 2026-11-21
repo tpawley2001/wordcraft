@@ -28,22 +28,6 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
-<<<<<<< ours
-        // Ctrl+Y keeps Redo in the source editor; an empty document has no action to repeat.
-        // The engine still reports unavailable Repeat to programmatic callers.
-        if id == "edit.repeatOrRedo" {
-            if self.session.md_source.is_some() {
-                return crate::md_source::undo(self, true);
-            }
-            if !self.session.can_redo() && self.session.last_command.is_none() {
-                return Ok(json!({}));
-            }
-        }
-        // While Markdown Source is open, Undo and Redo work on its typing, as Ctrl+Z does there.
-        if matches!(id, "edit.undo" | "edit.redo") && self.session.md_source.is_some() {
-            return crate::md_source::undo(self, id == "edit.redo");
-        }
-=======
         let chrome = self.chrome_shape();
         let r = self.run_command(id, params);
         self.after_chrome_change(chrome);
@@ -71,7 +55,20 @@ impl WordApp {
     }
 
     fn run_command(&mut self, id: &str, params: Value) -> Result<Value, String> {
->>>>>>> theirs
+        // Ctrl+Y keeps Redo in the source editor; an empty document has no action to repeat.
+        // The engine still reports unavailable Repeat to programmatic callers.
+        if id == "edit.repeatOrRedo" {
+            if self.session.md_source.is_some() {
+                return crate::md_source::undo(self, true);
+            }
+            if !self.session.can_redo() && self.session.last_command.is_none() {
+                return Ok(json!({}));
+            }
+        }
+        // While Markdown Source is open, Undo and Redo work on its typing, as Ctrl+Z does there.
+        if matches!(id, "edit.undo" | "edit.redo") && self.session.md_source.is_some() {
+            return crate::md_source::undo(self, id == "edit.redo");
+        }
         // Comment text still being typed is written first, so a save or export has it and a
         // close, New or Open counts it as a change (#1348). A draft the document refuses is not
         // part of it: saving and exporting go on without it (the refusal stays on the status
@@ -223,20 +220,6 @@ impl WordApp {
     }
 
     fn execute_command(&mut self, id: &str, params: Value) -> Result<Value, String> {
-        // A pending Change Picture only survives until the next action (#147).
-        if !matches!(id, "ui.changePicture" | "picture.change" | "insert.picture") {
-            self.change_picture_target = None;
-        }
-        if !matches!(id, "ui.openRecipientList" | "mailings.recipients") {
-            self.recipient_list_pending = false;
-        }
-        // No document open (#1129): only the commands that open or create one, Help, and the
-        // settings work.
-        if !self.has_document() && !works_without_document(id) {
-            let e = tl!("No document is open. Create a document or open one first.").to_string();
-            self.status(e.clone());
-            return Err(e);
-        }
         if let Some(r) = self.ui_command(id, &params) {
             return r;
         }
@@ -265,107 +248,7 @@ impl WordApp {
         }
         // Web: saving and exporting become downloads.
         if self.services.download.is_some() && matches!(id, "file.save" | "file.saveAs" | "file.exportPdf" | "file.exportPng") {
-<<<<<<< ours
-            // A read-only document can't overwrite its own file: Save goes to Save As.
-            if id == "file.save"
-                && self.session.read_only
-                && params.get("path").and_then(Value::as_str).is_none_or(|p| self.session.path.as_deref() == Some(std::path::Path::new(p)))
-            {
-                return Err("the document is open read-only: save it under another name (Save As)".into());
-            }
-            let name = params.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| self.web_save_name(id));
-            // Inspect only the suffix bytes: no full-name allocation or UTF-8 slicing.
-            let has_pdf_suffix = name.as_bytes().last_chunk::<4>().is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".pdf"));
-            let name = if id == "file.exportPdf" && !has_pdf_suffix { format!("{name}.pdf") } else { name };
-            // A save with a password encrypts this and later saves (`file.save`'s `password`).
-            if matches!(id, "file.save" | "file.saveAs")
-                && let Some(pw) = params.get("password").filter(|v| !v.is_null())
-            {
-                if !wordcraft_engine::io::can_encrypt(&name) || pw.as_str().is_none_or(str::is_empty) {
-                    return Err("only Word documents (.docx, .docm, .dotx, .dotm) and OpenDocument text files (.odt, .ott) can be saved with a password, and it can't be empty".into());
-                }
-                self.session.run("file.encrypt", &json!({"password": pw})).map_err(|e| e.to_string())?;
-            }
-            // Like a failed native save, a failed serialization or delivery keeps the save stamps.
-            let before_stamp = (
-                self.session.doc.settings.zoom,
-                self.session.doc.core.last_modified_by.clone(),
-                self.session.doc.core.created.clone(),
-                self.session.doc.core.modified.clone(),
-                self.session.doc.core.revision,
-            );
-            // A save is a save, download or not: advance the revision and modified stamp (#262).
-            if matches!(id, "file.save" | "file.saveAs") {
-                self.session.stamp_save();
-            }
-            // Word documents are encrypted with the document's password, if it has one.
-            let password =
-                if matches!(id, "file.save" | "file.saveAs") { self.session.password.as_ref().map(wordcraft_engine::Password::as_str) } else { None };
-            let opts = wordcraft_engine::cmd::file::export_options(&self.session, &params);
-            let bytes = match wordcraft_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    (
-                        self.session.doc.settings.zoom,
-                        self.session.doc.core.last_modified_by,
-                        self.session.doc.core.created,
-                        self.session.doc.core.modified,
-                        self.session.doc.core.revision,
-                    ) = before_stamp;
-                    return Err(error);
-                }
-            };
-            // A ticket left over from an earlier call isn't this save's.
-            let saves = self.services.async_saves.clone();
-            if let Some(saves) = &saves {
-                let _ = saves.take_started();
-            }
-            // An export is a copy, and so is a save in a format that doesn't keep everything (a
-            // page image, plain text): the document itself still has unsaved changes.
-            let marked_saved = matches!(id, "file.save" | "file.saveAs") && keeps_everything(&name);
-            // Save As tells the host page the document is now this file, which it only is when the
-            // save marks it saved. A Save under a name the page never sent (an untitled document,
-            // an imported .doc saved as .docx) is a new file too, never an overwrite.
-            let opened_name = self.session.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
-            let new_file = id == "file.saveAs" || opened_name.as_deref() != Some(name.as_str());
-            let delivered = match (&self.services.host_save, &self.services.download) {
-                (Some(host), _) => host(&name, &bytes, marked_saved && new_file),
-                (None, Some(download)) => download(&name, &bytes),
-                (None, None) => Ok(()),
-            };
-            if let Err(e) = delivered {
-                (
-                    self.session.doc.settings.zoom,
-                    self.session.doc.core.last_modified_by,
-                    self.session.doc.core.created,
-                    self.session.doc.core.modified,
-                    self.session.doc.core.revision,
-                ) = before_stamp;
-                let msg = i18n::fmt(tl!("Couldn't download {name}: {error}"), &[("name", &name), ("error", &e)]);
-                log::error!("download of {name} failed: {e}");
-                self.status(msg.clone());
-                return Err(msg);
-            }
-            if marked_saved {
-                self.session.dirty = false;
-                // Saving a read-only document under another name makes an ordinary document.
-                self.session.read_only = false;
-                // The host page keeps the file under this name now, as a desktop save would.
-                if self.services.host_save.is_some() {
-                    self.session.path = Some(std::path::PathBuf::from(&name));
-                }
-            }
-            // The browser's picker writes the file later (#1315): until it says how that went,
-            // the document's save isn't confirmed.
-            if let Some(ticket) = saves.as_ref().and_then(async_saves::AsyncSaves::take_started) {
-                let document = self.session.document_id();
-                self.saves_in_flight.push(SaveInFlight { ticket, name: name.clone(), document, marked_saved });
-                return Ok(json!({"downloaded": name, "bytes": bytes.len(), "pendingSave": ticket}));
-            }
-            return Ok(json!({"downloaded": name, "bytes": bytes.len()}));
-=======
             return self.web_save(id, &params);
->>>>>>> theirs
         }
         let document = self.session.document_id();
         let body_epoch = self.session.ime_body_epoch();
@@ -456,8 +339,17 @@ impl WordApp {
     /// Web: a save or export becomes a download (or the host page's save), since the browser has
     /// no file path to write. Returns the command's result.
     fn web_save(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        // A read-only document can't overwrite its own file: Save goes to Save As.
+        if id == "file.save"
+            && self.session.read_only
+            && params.get("path").and_then(Value::as_str).is_none_or(|p| self.session.path.as_deref() == Some(std::path::Path::new(p)))
+        {
+            return Err("the document is open read-only: save it under another name (Save As)".into());
+        }
         let name = params.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| self.web_save_name(id));
-        let name = if id == "file.exportPdf" && !name.ends_with(".pdf") { format!("{name}.pdf") } else { name };
+        // Inspect only the suffix bytes: no full-name allocation or UTF-8 slicing.
+        let has_pdf_suffix = name.as_bytes().last_chunk::<4>().is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".pdf"));
+        let name = if id == "file.exportPdf" && !has_pdf_suffix { format!("{name}.pdf") } else { name };
         // A save with a password encrypts this and later saves (`file.save`'s `password`).
         if matches!(id, "file.save" | "file.saveAs")
             && let Some(pw) = params.get("password").filter(|v| !v.is_null())
@@ -467,6 +359,14 @@ impl WordApp {
             }
             self.session.run("file.encrypt", &json!({"password": pw})).map_err(|e| e.to_string())?;
         }
+        // Like a failed native save, a failed serialization or delivery keeps the save stamps.
+        let before_stamp = (
+            self.session.doc.settings.zoom,
+            self.session.doc.core.last_modified_by.clone(),
+            self.session.doc.core.created.clone(),
+            self.session.doc.core.modified.clone(),
+            self.session.doc.core.revision,
+        );
         // A save is a save, download or not: advance the revision and modified stamp (#262).
         if matches!(id, "file.save" | "file.saveAs") {
             self.session.stamp_save();
@@ -475,7 +375,19 @@ impl WordApp {
         let password =
             if matches!(id, "file.save" | "file.saveAs") { self.session.password.as_ref().map(wordcraft_engine::Password::as_str) } else { None };
         let opts = wordcraft_engine::cmd::file::export_options(&self.session, params);
-        let bytes = wordcraft_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts)?;
+        let bytes = match wordcraft_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                (
+                    self.session.doc.settings.zoom,
+                    self.session.doc.core.last_modified_by,
+                    self.session.doc.core.created,
+                    self.session.doc.core.modified,
+                    self.session.doc.core.revision,
+                ) = before_stamp;
+                return Err(error);
+            }
+        };
         // A ticket left over from an earlier call isn't this save's.
         let saves = self.services.async_saves.clone();
         if let Some(saves) = &saves {
@@ -495,6 +407,13 @@ impl WordApp {
             (None, None) => Ok(()),
         };
         if let Err(e) = delivered {
+            (
+                self.session.doc.settings.zoom,
+                self.session.doc.core.last_modified_by,
+                self.session.doc.core.created,
+                self.session.doc.core.modified,
+                self.session.doc.core.revision,
+            ) = before_stamp;
             let msg = i18n::fmt(tl!("Couldn't download {name}: {error}"), &[("name", &name), ("error", &e)]);
             log::error!("download of {name} failed: {e}");
             self.status(msg.clone());
@@ -502,6 +421,8 @@ impl WordApp {
         }
         if marked_saved {
             self.session.dirty = false;
+            // Saving a read-only document under another name makes an ordinary document.
+            self.session.read_only = false;
             // The host page keeps the file under this name now, as a desktop save would.
             if self.services.host_save.is_some() {
                 self.session.path = Some(std::path::PathBuf::from(&name));

@@ -90,7 +90,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{} → {"words", "characters", "paragraphs", "sentences", "syllables", "passiveCount", "passiveSentences" (whole percent, integers), "sentencesPerParagraph", "wordsPerSentence", "charactersPerWord", "fleschReadingEase", "fleschKincaidGrade" (unrounded): the selection, else the main text}"#)
             .pure(),
         CommandSpec::new("review.showReadability", "Show readability statistics", "File › Options › Proofing", |s, v| {
-            s.prefs.show_readability = p::bool(v, "value").unwrap_or(!s.prefs.show_readability);
+            s.prefs.show_readability = p::toggle(v, s.prefs.show_readability)?;
             Ok(json!({"value": s.prefs.show_readability}))
         })
         .params(r#"{"value"?: bool (omit to toggle)}"#)

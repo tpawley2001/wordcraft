@@ -139,11 +139,15 @@ pub struct ViewState {
     #[serde(default)]
     pub full_screen: bool,
     /// View › Immersive Reader: the text alone in one reading column, with the Immersive Reader
-    /// tab. Never on together with Read Mode, Focus or Full Screen View; `mode` keeps the view
-    /// Close Immersive Reader goes back to. This and the Immersive Reader settings below are
-    /// screen only: never saved in the document and never an undo step.
+    /// tab. Never on together with Read Mode or Full Screen View; Focus, a screen state, stays on
+    /// under it. `mode` (and [`Self::immersive_from_read`]) keep the view Close Immersive Reader
+    /// goes back to. This and the Immersive Reader settings below are screen only: never saved in
+    /// the document and never an undo step.
     #[serde(default)]
     pub immersive: bool,
+    /// Immersive Reader was opened from Read Mode, so closing it goes back to Read Mode.
+    #[serde(skip)]
+    pub immersive_from_read: bool,
     /// Immersive Reader › Column Width.
     #[serde(default)]
     pub immersive_column_width: crate::cmd::view::ImmersiveColumnWidth,
@@ -289,6 +293,7 @@ impl Default for ViewState {
             design_mode: false,
             full_screen: false,
             immersive: false,
+            immersive_from_read: false,
             immersive_column_width: Default::default(),
             immersive_window: default_web_width(),
             immersive_page_color: no_page_color(),

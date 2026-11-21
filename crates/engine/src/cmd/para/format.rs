@@ -83,6 +83,7 @@ pub(super) fn tog(s: &mut Session, v: &Value, get: fn(&ParaProps) -> Option<bool
 /// paragraph and returns the resolved flags at the caret.
 /// "Collapsed by default" (#1745): the stored flag, on the selected headings only.
 pub(super) fn collapsed(s: &mut Session, v: &Value) -> CmdResult {
+    p::check_switch(v)?;
     let on = p::bool(v, "value").unwrap_or_else(|| !cur(s).collapsed);
     let story = s.sel.focus.story;
     for path in super::super::selected_paths(s) {
