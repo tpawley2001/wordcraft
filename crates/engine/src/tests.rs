@@ -120,6 +120,7 @@ mod output_set_ref;
 mod output_set_ref_unbookmarked;
 mod para_sort_case;
 mod para_sort_keys;
+mod paste_defaults;
 mod paste_link;
 mod paste_link_failures;
 mod paste_special_results;
