@@ -15759,6 +15759,7 @@ fn ctrl_y_custom_keymap_and_conflict_kept() {
 mod draft_wrap;
 mod chart_axis_titles;
 mod normal_style_lists;
+mod rd_field;
 /// #5616: Copy Formatting's formatting stays for every Paste Formatting, as in Word; it doesn't
 /// arm the one-shot Format Painter brush.
 #[test]
