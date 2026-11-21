@@ -11,7 +11,9 @@ use super::page_setup::{
     page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
-use super::paragraph::{OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special};
+use super::paragraph::{
+    BODY_LEVEL, OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special,
+};
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
 
@@ -386,6 +388,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         tab,
         asian,
         opts,
+        collapsed,
         mixed,
         ..
     } = d
@@ -425,14 +428,14 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                     });
                     combo.response.labelled_by(align_label.id);
                 });
-                // Greyed for a built-in heading, whose level comes from its style.
-                ui.add_enabled_ui(!*outline_fixed, |ui| {
-                    ui.horizontal(|ui| {
+                ui.horizontal(|ui| {
+                    // Greyed for a built-in heading, whose level comes from its style.
+                    ui.add_enabled_ui(!*outline_fixed, |ui| {
                         let outline_label = ui.label(tl!("Outline level:"));
                         let blank = mixed.contains("outlineLevel");
                         let shown = if blank { "" } else { OUTLINE_LEVELS.get(outline_entry(*outline)).map_or("", |l| tl!(l)) };
                         let combo = craft_ui::ComboBox::from_id_salt("para_outline").selected_text(shown).show_ui(ui, |ui| {
-                            for (level, l) in std::iter::once(9u8).chain(0..9).zip(OUTLINE_LEVELS) {
+                            for (level, l) in std::iter::once(BODY_LEVEL).chain(0..BODY_LEVEL).zip(OUTLINE_LEVELS) {
                                 if ui.selectable_label(!blank && *outline == level, tl!(l)).clicked() {
                                     *outline = level;
                                     mixed.remove("outlineLevel");
@@ -441,6 +444,9 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         });
                         combo.response.labelled_by(outline_label.id);
                     });
+                    // "Collapsed by default" beside it, greyed for body text, as in Word (#1745).
+                    let heading = *outline < BODY_LEVEL && !mixed.contains("outlineLevel");
+                    ui.add_enabled_ui(heading, |ui| para_check(ui, collapsed, tl!("Collapsed by default"), "collapsed", mixed));
                 });
             });
             crate::widgets::section(ui, tl!("Indentation"), |ui| {
@@ -993,7 +999,7 @@ fn page_gutter_position_combo(ui: &mut Ui, top: &mut bool, mirror: bool, label: 
 }
 
 fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    let Dialog::Link { url, text, kind, email, subject, targets, pick, focus, tip, tip_opened, tip_edit } = d else {
+    let Dialog::Link { url, text, kind, email, subject, targets, pick, focus, tip, tip_opened, tip_edit, edit, fixed_text } = d else {
         return false;
     };
     // Enter and Escape belong to Set Hyperlink ScreenTip while it is open above this dialog.
@@ -1016,7 +1022,7 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     crate::rtl::Table::new("lnk").columns(2).show(ui, |t| {
         t.row(|r| {
             let label = r.cell(|ui| ui.label(tl!("Text to display:")));
-            r.cell(|ui| ui.text_edit_singleline(text).labelled_by(label.id));
+            r.cell(|ui| ui.add_enabled(!*fixed_text, egui::TextEdit::singleline(text)).labelled_by(label.id));
         });
         if *kind == super::LinkKind::Web {
             t.row(|r| {
@@ -1115,27 +1121,27 @@ fn link_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let (ok, cancel) = if tip_open { (false, false) } else { (ok, cancel) };
     screen_tip_modal(ui, tip, tip_edit);
     if ok {
+        // On a link, OK changes that link (Edit Hyperlink) instead of adding one inside it.
+        let id = if *edit { "insert.editLink" } else { "insert.link" };
         let mut params = if *kind == super::LinkKind::Place {
-            let Some((mut params, _)) = pick.clone() else { return false };
-            if !text.is_empty() {
-                params["text"] = json!(text);
-            }
+            let Some((params, _)) = pick.clone() else { return false };
             params
         } else if *kind == super::LinkKind::Email {
-            let mut params = json!({"email": email, "subject": subject});
-            if !text.is_empty() {
-                params["text"] = json!(text);
-            }
-            params
+            json!({"email": email, "subject": subject})
         } else {
-            json!({"url": url, "text": text})
+            json!({"url": url})
         };
+        // A link holding a picture or field keeps its text; a new link to a place or an e-mail
+        // address with no text shows its target.
+        if !*fixed_text && (*kind == super::LinkKind::Web || !text.is_empty()) {
+            params["text"] = json!(text);
+        }
         // Sent only when changed, so a stored tip is kept as it is; a tip cleared here is sent as
         // empty and clears the link's tip.
         if tip != tip_opened {
             params["screenTip"] = json!(tip);
         }
-        let _ = app.run("insert.link", params);
+        let _ = app.run(id, params);
     }
     ok || cancel
 }
@@ -2435,6 +2441,8 @@ mod email_link_tests {
         let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
         app.run("ui.language", json!({"value": "en"})).unwrap();
         app.run("insert.link", json!({"email": "ann@example.com", "subject": "Café & plans", "text": "Ann"})).unwrap();
+        // Off the link, so the dialog adds a new one rather than editing "Ann".
+        app.run("text.insert", json!({"text": " "})).unwrap();
         app.run("ui.dialog", json!({"name": "link"})).unwrap();
         let mut h = egui_kittest::Harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
             |ui, app: &mut WordApp| {

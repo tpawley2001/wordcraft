@@ -312,6 +312,29 @@ fn json_round_trip() {
     assert_eq!(back.para(StoryRef::Body, &Path::top(0)).unwrap().runs[0].props.bold, Some(true));
 }
 
+/// "Collapsed by default" (#1745): stored only when set, so older files (without it) load and
+/// files without folded headings don't change; a style can carry it too.
+#[test]
+fn collapsed_flag_is_optional_in_json_and_resolves() {
+    let mut p = Paragraph::with_text("Intro", CharProps::default());
+    let plain = serde_json::to_string(&p).unwrap();
+    assert!(!plain.contains("collapsed"), "{plain}");
+    let old: Paragraph = serde_json::from_str(&plain).unwrap();
+    assert_eq!(old.props.collapsed, None);
+    p.props.collapsed = Some(true);
+    let json = serde_json::to_string(&p).unwrap();
+    assert!(json.contains(r#""collapsed":true"#), "{json}");
+    let back: Paragraph = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.props.collapsed, Some(true));
+    let s = StyleSheet::builtin();
+    assert!(s.resolve_para(&back.props).collapsed);
+    assert!(!s.resolve_para(&old.props).collapsed);
+    // Direct formatting overrides a style's flag.
+    let mut base = ParaProps { collapsed: Some(true), ..ParaProps::default() };
+    base.overlay(&ParaProps { collapsed: Some(false), ..ParaProps::default() });
+    assert_eq!(base.collapsed, Some(false));
+}
+
 #[test]
 fn ensure_nonempty_repairs() {
     let mut d = Document::new();
@@ -745,7 +768,7 @@ fn deleting_across_many_lone_control_markers_is_not_quadratic() {
 #[test]
 fn control_markers_kept_are_sorted() {
     // `delete_range` groups the kept markers by paragraph and binary-searches each group, so
-    // `kept_control_markers` must hand them over sorted and without repeats (review of #3874).
+    // `kept_markers` must hand them over sorted and without repeats (review of #3874).
     let start = || InlineObject::ControlStart { control: Box::default() };
     let mut d = Document::from_text("before");
     // Controls open and close across paragraphs: 1 closes the one 0 opens, 3 the one 2 opens…
@@ -756,7 +779,7 @@ fn control_markers_kept_are_sorted() {
     d.body.push(Arc::new(Block::Para(Paragraph::with_text("after", CharProps::default()))));
     let w = para::OBJ.len_utf8();
     for (a, b) in [(Pos::body(2, w), Pos::body(11, w)), (Pos::body(1, w), Pos::body(12, w)), (Pos::body(3, w), Pos::body(8, 0))] {
-        let kept = d.kept_control_markers(&a, &b);
+        let kept = d.kept_markers(&a, &b);
         assert!(!kept.is_empty(), "{a:?}..{b:?}");
         assert!(kept.windows(2).all(|p| p[0] < p[1]), "sorted, no repeats: {kept:?}");
     }

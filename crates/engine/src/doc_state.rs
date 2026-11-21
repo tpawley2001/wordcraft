@@ -118,6 +118,12 @@ pub struct FindState {
     /// Matches from the last search: (start, end).
     #[serde(skip)]
     pub results: Vec<(Pos, Pos)>,
+    /// Revision and stories of `results`; absent when Navigation has cleared its results.
+    #[serde(skip)]
+    pub results_revision: Option<(u64, Vec<StoryRef>)>,
+    /// Original absolute bounds of a selection-limited Advanced Find.
+    #[serde(skip)]
+    pub results_selection: Option<(Pos, Pos)>,
     pub current: usize,
     /// Reading Highlight: mark every match of `query` in the body.
     pub highlight: bool,
@@ -175,6 +181,11 @@ pub(super) struct Undo {
     /// The column block or whole cells the selection was (undoing brings the selection back as
     /// it was).
     pub(super) column: Option<ColumnBlock>,
+    /// The equation being edited and the caret in it, so Undo puts the caret back too.
+    pub(super) math: Option<(Pos, wordcraft_doc::math_edit::MathPos)>,
+    /// The equation editing session the step was taken in, so leaving the equation can fold
+    /// its steps into one.
+    pub(super) math_session: Option<u64>,
 }
 
 /// The number of edit locations Go Back cycles through (Word: four).

@@ -128,8 +128,8 @@ pub(crate) struct PageBuilder<'a> {
     /// columns are balanced (compatibility mode below 15, see `balance_columns`).
     pub(crate) pins: Vec<Pin>,
     /// The bottom of the body text above a line that stays on this page without counting for the
-    /// footnote area (a page break on a line of its own kept at the foot of a full page): the
-    /// notes go below this, not below that line.
+    /// footnote area (a page break on a line of its own, or the empty mark closing a section,
+    /// kept at the foot of a full page): the notes go below this, not below that line.
     pub(crate) mark_floor: Option<f32>,
     /// A footnote reference has been placed on the current page (not the rest of a note
     /// continued from the page before): see `pass::starts_after_notes`.

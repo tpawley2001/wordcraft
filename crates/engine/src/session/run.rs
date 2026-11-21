@@ -417,6 +417,24 @@ impl Session {
             }
         }
         self.clamp_selection();
+        // A command that puts the selection into text a collapsed heading hides opens
+        // the fold (#1745; Word for Mac's Find does): Find, Go To, `select.text`,
+        // `caret.set`, paste. Select All leaves folds alone (Select All + Delete deletes
+        // the hidden text, as in Word); Undo and Redo put the document back as it was.
+        if self.sel != *sel_before
+            && !matches!(id, "edit.undo" | "edit.undoTo" | "edit.redo" | "select.all")
+            && crate::cmd::outline::selection_hidden(self)
+        {
+            if !spec.mutates {
+                // Its own undo step, which folds the text again.
+                let at = std::mem::replace(&mut self.sel, sel_before.clone());
+                self.checkpoint("Expand Heading");
+                self.sel = at;
+            }
+            if crate::cmd::outline::show_selection(self) {
+                self.touch();
+            }
+        }
         let mut ime_outcome = self.ime_edit_outcome;
         if ime_outcome.content_changed {
             ime_outcome.state_changed = true;
@@ -443,8 +461,9 @@ impl Session {
             self.hf_return = Some(sel_before.clone());
         }
         // A selection command that moves the insertion point ends the typing group, like
-        // caret movement: typing, Select, typing are two undo steps (#419).
-        if !spec.mutates && self.sel != *sel_before {
+        // caret movement: typing, Select, typing are two undo steps (#419). So does a move of
+        // the equation caret, which leaves `sel` on the equation.
+        if !spec.mutates && (self.sel != *sel_before || self.current_ime_caret_state() != ime_caret_before) {
             self.typing_open = false;
         }
         if spec.mutates && !no_op && !matches!(id, "edit.undo" | "edit.redo" | "edit.repeatOrRedo") {

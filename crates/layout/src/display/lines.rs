@@ -576,21 +576,47 @@ fn word_spans(pl: &ParaLayout, line: &crate::para::Line, (k0, k1): (usize, usize
     words
 }
 
+/// Whether comment `id` starts in a paragraph of `story` before `path`.
+fn comment_starts_before(doc: &Document, story: StoryRef, path: &Path, id: u32) -> bool {
+    doc.para_paths(story)
+        .into_iter()
+        .take_while(|p| p != path)
+        .filter_map(|p| doc.para(story, &p))
+        .any(|para| para.objects.iter().any(|o| matches!(o, InlineObject::CommentStart { id: cid } if *cid == id)))
+}
+
 fn comment_backgrounds(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
     let Some(para) = ctx.para.filter(|_| ctx.opts.markup && ctx.opts.revisions.comments) else { return };
-    let mut open: Option<usize> = None;
+    // Starts still open in this paragraph, by comment id. Only comments the document has are
+    // shaded, and an end shades from the paragraph start only when its start is in an earlier
+    // paragraph: an end left alone (its start deleted or never there) shades nothing (#3504).
+    let mut open: Vec<(u32, usize)> = Vec::new();
     let mut ranges = Vec::new();
-    for off in para.object_offsets() {
-        match para.object_at(off) {
-            Some(InlineObject::CommentStart { .. }) => open = open.or(Some(off)),
-            Some(InlineObject::CommentEnd { .. }) => ranges.push((open.take().unwrap_or(0), off)),
+    for (off, o) in para.objects_with_offsets() {
+        match o {
+            InlineObject::CommentStart { id } if ctx.doc.comments.contains_key(id) => open.push((*id, off)),
+            InlineObject::CommentEnd { id } if ctx.doc.comments.contains_key(id) => {
+                if let Some(k) = open.iter().position(|(i, _)| i == id) {
+                    let (_, start) = open.remove(k);
+                    ranges.push((start, off));
+                } else if comment_starts_before(ctx.doc, ctx.story, ctx.path, *id) {
+                    ranges.push((0, off));
+                }
+            }
             _ => {}
         }
     }
-    if let Some(start) = open {
-        ranges.push((start, para.len()));
-    }
+    ranges.extend(open.into_iter().map(|(_, start)| (start, para.len())));
+    // Overlapping comments shade their union once.
+    ranges.sort_unstable();
+    let mut merged: Vec<(usize, usize)> = Vec::new();
     for (start, end) in ranges {
+        match merged.last_mut() {
+            Some(last) if start <= last.1 => last.1 = last.1.max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    for (start, end) in merged {
         if end <= ctx.line.start || start >= ctx.line.stop {
             continue;
         }
