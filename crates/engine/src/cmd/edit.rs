@@ -314,6 +314,7 @@ pub(crate) fn selection_fragment_in(s: &Session, doc: &wordcraft_doc::Document) 
 /// #816) and as RTF for the host to put on the system clipboard too, so other programs keep the
 /// formatting; and for a copy of one equation alone, its MathML (#1297).
 pub(crate) fn copy_result(s: &mut Session) -> Value {
+<<<<<<< ours
     (s.clipboard_html, s.clipboard_rtf) = match &s.clipboard {
         Some(f) => {
             // The source document's pictures go along as data: URIs, so a paste into another
@@ -324,6 +325,15 @@ pub(crate) fn copy_result(s: &mut Session) -> Value {
             (wordcraft_formats::html::export_fragment(&d, lists), rtf)
         }
         None => (String::new(), String::new()),
+=======
+    s.clipboard_html = match &s.clipboard {
+        Some(f) => {
+            let mut document = f.to_document();
+            document.media.clone_from(&s.doc.media);
+            wordcraft_formats::html::export_fragment(&document)
+        }
+        None => String::new(),
+>>>>>>> theirs
     };
     let mut r = json!({"text": s.clipboard_text});
     for (k, v) in [("html", &s.clipboard_html), ("rtf", &s.clipboard_rtf)] {

@@ -103,6 +103,7 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
     None
 }
 
+<<<<<<< ours
 /// Said when the text comes after another document or window was brought forward.
 pub(crate) const CANCELLED: &str = "the paste was cancelled: another document or window is active";
 
@@ -262,6 +263,15 @@ pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, rt
             ctx.copy_text(String::new());
         }
         return false;
+=======
+/// Put a copy on the system clipboard: its HTML beside the text (the formatting, #1523, and
+/// equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host can
+/// set it, else the text through egui. egui sets its text at the end of the frame, which would
+/// replace the HTML, so only one of them runs.
+pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, mathml: &str) {
+    if text.is_empty() && html.is_empty() {
+        return;
+>>>>>>> theirs
     }
     if !(html.is_empty() && rtf.is_empty()) && app.services.set_clipboard_rich.as_ref().is_some_and(|f| f(text, html, rtf, mathml)) {
         return true;
@@ -561,6 +571,33 @@ mod tests {
         a.run("edit.paste", json!({})).unwrap();
         assert_eq!(first_para(&a), "notes.txt");
         assert_eq!(a.session.doc.media.len(), 0);
+    }
+
+    #[test]
+    fn copying_a_picture_includes_its_pixels_in_the_html() {
+        let mut a = app(Services::default());
+        let png = crate::paste_picture::png_from_rgba(4, 4, vec![200; 64]).unwrap();
+        a.run("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(&png)})).unwrap();
+        let copied = a.run("edit.copy", json!({})).unwrap();
+        let html = copied["html"].as_str().unwrap();
+        assert!(html.contains("data:image/png;base64,"), "{html}");
+    }
+
+    #[test]
+    fn rich_only_copy_keeps_its_html_on_the_system_clipboard() {
+        let got = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, String)>::new()));
+        let sink = got.clone();
+        let a = app(Services {
+            set_clipboard_html: Some(Box::new(move |html, text, _| {
+                sink.borrow_mut().push((html.to_string(), text.to_string()));
+                true
+            })),
+            ..Default::default()
+        });
+        let ctx = egui::Context::default();
+        let html = "<p><img src=\"data:image/png;base64,test\"></p>";
+        put(&a, &ctx, "", html, "");
+        assert_eq!(*got.borrow(), vec![(html.to_string(), String::new())]);
     }
 
     #[test]
