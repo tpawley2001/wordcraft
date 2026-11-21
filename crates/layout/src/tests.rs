@@ -22,6 +22,7 @@ mod button_switches;
 mod cache_retention;
 mod caps_one_to_one;
 mod cell_floats;
+mod advance_field;
 mod char_border_room;
 mod cjk;
 mod column_break_line;
