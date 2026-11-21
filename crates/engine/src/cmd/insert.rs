@@ -21,7 +21,7 @@ pub use items::{
     DropCapState, default_date_picture, drop_cap_state, format_date, format_date_at, format_date_field_in, format_date_in, format_date_parts,
     format_date_parts_in,
 };
-use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, symbol};
+use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, remove_page_numbers, symbol};
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
@@ -104,6 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title"}"#),
         CommandSpec::new("insert.footer", "Footer", "Insert › Header & Footer", |s, v| header_footer(s, v, false)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|pageNumber"}"#),
         CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
+        CommandSpec::new("insert.removePageNumbers", "Remove Page Numbers", "Insert › Header & Footer", remove_page_numbers).params("{}"),
         // Pure: going into an existing header/footer changes nothing; one the page doesn't have yet
         // is made by the mutating `insert.createHeader`/`insert.createFooter` (undoable, refused in
         // a protected document).
@@ -206,3 +207,5 @@ pub fn specs() -> Vec<CommandSpec> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_remove_page_numbers;
