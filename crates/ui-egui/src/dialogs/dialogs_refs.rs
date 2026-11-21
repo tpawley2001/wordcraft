@@ -92,6 +92,10 @@ pub enum RefsDialog {
         selected: Option<usize>,
     },
     Source(Box<SourceForm>),
+    /// Insert Citation › Add New Placeholder…: the tag of a source to fill in later.
+    PlaceholderName {
+        tag: String,
+    },
 }
 
 impl RefsDialog {
@@ -115,6 +119,7 @@ impl RefsDialog {
             RefsDialog::Sources { .. } => "sourceManager",
             RefsDialog::Source(f) if f.edit => "editSource",
             RefsDialog::Source(_) => "createSource",
+            RefsDialog::PlaceholderName { .. } => "placeholderName",
         }
     }
 
@@ -139,6 +144,7 @@ impl RefsDialog {
             RefsDialog::Sources { .. } => "Source Manager",
             RefsDialog::Source(f) if f.edit => "Edit Source",
             RefsDialog::Source(_) => "Create Source",
+            RefsDialog::PlaceholderName { .. } => "Placeholder Name",
         }
     }
 }

@@ -725,3 +725,42 @@ fn cross_reference_dialog_refers_to_footnotes() {
     a.run("insert.crossReference", f.params().unwrap()).unwrap();
     assert!(instrs(&a).iter().any(|i| i.starts_with("NOTEREF _Ref") && !i.contains("\\h")), "{:?}", instrs(&a));
 }
+
+/// Add New Placeholder…: OK cites a new tag-only source once; a second OK with a tag a source
+/// already has cites that source and adds none.
+#[test]
+fn the_placeholder_dialog_adds_a_source_only_for_a_new_tag() {
+    use egui_kittest::kittest::Queryable;
+    let ok_once = |a: WordApp| -> WordApp {
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(1440.0, 900.0))
+            .with_context_setup(|ctx| ctx.set_fonts(crate::theme::font_definitions(false, false)))
+            .build_ui_state(
+                |ui, app: &mut WordApp| {
+                    let ctx = ui.ctx().clone();
+                    app.logic(&ctx);
+                    app.ui(ui);
+                },
+                a,
+            );
+        h.run_steps(3);
+        h.get_by_label("OK").click();
+        h.run_steps(3);
+        h.into_state()
+    };
+    let mut a = app("Claim ");
+    a.run("caret.docEnd", json!({})).unwrap();
+    a.run("ui.dialog", json!({"name": "placeholderName"})).unwrap();
+    let mut a = ok_once(a);
+    assert_eq!(a.session.doc.sources.iter().map(|s| s.tag.as_str()).collect::<Vec<_>>(), ["Placeholder1"]);
+    a.run("ui.dialog", json!({"name": "placeholderName"})).unwrap();
+    if let Some(Dialog::Refs(d)) = &mut a.dialog
+        && let RefsDialog::PlaceholderName { tag } = &mut **d
+    {
+        assert_eq!(tag, "Placeholder2", "the next free tag");
+        *tag = " Placeholder1 ".into();
+    }
+    let a = ok_once(a);
+    assert_eq!(a.session.doc.sources.len(), 1, "the existing source is cited");
+    assert_eq!(instrs(&a).iter().filter(|i| i.contains("Placeholder1")).count(), 2);
+}
