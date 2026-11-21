@@ -15,6 +15,39 @@ pub(super) const SHAPE_TILES: [(&str, &str); 9] = [
     ("Heart", "heart"),
 ];
 
+/// Insert › Quick Parts › Document Property, in Word's order: the menu name and the
+/// `insert.documentProperty` property, `None` for the cover-page properties (not yet offered).
+pub(super) const DOCUMENT_PROPERTIES: [(&str, Option<&str>); 15] = [
+    ("Abstract", None),
+    ("Author", Some("author")),
+    ("Category", Some("category")),
+    ("Comments", Some("comments")),
+    ("Company", Some("company")),
+    ("Company Address", None),
+    ("Company E-mail", None),
+    ("Company Fax", None),
+    ("Company Phone", None),
+    ("Keywords", Some("keywords")),
+    ("Manager", Some("manager")),
+    ("Publish Date", None),
+    ("Status", Some("status")),
+    ("Subject", Some("subject")),
+    ("Title", Some("title")),
+];
+
+/// The Document Property submenu: each entry inserts a content control bound to the property;
+/// the cover-page properties are shown, disabled.
+pub(super) fn document_property_menu(ui: &mut Ui, app: &mut WordApp) {
+    for (label, property) in DOCUMENT_PROPERTIES {
+        match property {
+            Some(p) => mi(ui, app, label, "insert.documentProperty", json!({"property": p})),
+            None => {
+                ui.add_enabled_ui(false, |ui| mi(ui, app, label, "insert.documentProperty", json!({})));
+            }
+        }
+    }
+}
+
 /// Shapes per row of the Insert › Shapes grid.
 const SHAPE_TILES_PER_ROW: usize = 5;
 
@@ -196,6 +229,7 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                             mi(ui, app, "Save Selection to AutoText Gallery…", "ui.dialog", json!({"name": "newAutoText"}));
                         });
                     });
+                    ui.menu_button(tl!("Document Property"), |ui| document_property_menu(ui, app));
                     mi(ui, app, "Field…", "ui.dialog", json!({"name": "field"}));
                     ui.separator();
                     mi(ui, app, "Building Blocks Organizer…", "ui.dialog", json!({"name": "buildingBlocks"}));

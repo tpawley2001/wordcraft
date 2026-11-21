@@ -171,7 +171,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"id"?: n (an open document, see view.switchWindows; default the active one), "force"?: bool (discard unsaved changes; without it a document with unsaved changes is an error and stays open)} → {"closed": id, "active": id, "documents": [{"id", "title", "path", "dirty", "active"}]}; closing the last document leaves a new blank one"#)
             .pure(),
         CommandSpec::new("file.properties", "Properties", "File › Info", properties)
-            .params(r#"{"title"?, "subject"?, "author"?, "keywords"?, "comments"?, "category"?, "status"?, "custom"?: {name: string | {"value": string, "type"?: "text" | "number" | "date" | "yesno" (default text), "linkTarget"?: string | null} | null (removes)}}; a number is a whole number in i32 (stored vt:i4) or any other finite number (vt:r8), a date is YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ (vt:filetime), yes/no is true/false/yes/no (vt:bool); text values and bookmark targets are at most 1 MiB; a string keeps an existing target, an object replaces it (omitted/null target unlinks)"#),
+            .params(r#"{"title"?, "subject"?, "author"?, "keywords"?, "comments"?, "category"?, "status"?, "company"?, "manager"?, "custom"?: {name: string | {"value": string, "type"?: "text" | "number" | "date" | "yesno" (default text), "linkTarget"?: string | null} | null (removes)}}; a number is a whole number in i32 (stored vt:i4) or any other finite number (vt:r8), a date is YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ (vt:filetime), yes/no is true/false/yes/no (vt:bool); text values and bookmark targets are at most 1 MiB; a string keeps an existing target, an object replaces it (omitted/null target unlinks)"#),
         CommandSpec::new("file.info", "Info", "File", info).pure(),
         // Mark as Final: the `_MarkAsFinal` custom property (vt:bool true) and Status `Final`.
         // While it is set the document takes no edits (`protect::greyed_out`); it is not
@@ -837,6 +837,11 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
     set_summary(&mut c.description, &mut f.description, "comments");
     set(&mut c.category, "category");
     set(&mut c.content_status, "status");
+    for (k, name) in [("company", "Company"), ("manager", "Manager")] {
+        if let Some(x) = p::str(v, k) {
+            crate::cmd::controls::bound::set_kept_app_property(&mut s.doc, name, x);
+        }
+    }
     if let Some(custom) = v.get("custom") {
         let Some(m) = custom.as_object() else {
             return Err(CmdError::Params("`custom` must be an object of name → text, linked text value, or null".into()));
