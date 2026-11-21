@@ -110,9 +110,9 @@ pub(super) fn group(s: &mut Session, _: &Value) -> CmdResult {
             let mut obj = obj.clone();
             obj.set_size(cw, ch);
             if let Some(f) = obj.float_mut() {
-                // Each member keeps its own alt text.
-                let alt = std::mem::take(&mut f.alt);
-                *f = Float { alt, ..Float::default() };
+                // Each member keeps its own alt text and name.
+                let (alt, name) = (std::mem::take(&mut f.alt), std::mem::take(&mut f.name));
+                *f = Float { alt, name, ..Float::default() };
                 f.set_spin(spin);
             }
             GroupChild { x: x - x0, y: y - y0, obj }
@@ -122,6 +122,8 @@ pub(super) fn group(s: &mut Session, _: &Value) -> CmdResult {
     let mut float = found.first().and_then(|(o, _)| o.frame()).map(|(_, _, f)| Float { alt: Default::default(), ..f.clone() }).unwrap_or_default();
     float.set_spin(Spin::default());
     let grouped = InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None, picture_fill: false };
+    // Grouped again by hand or by Regroup: an Ungroup they came from is forgotten.
+    forget(s, &picks);
     // Take the members out, last first so the earlier positions hold, and put the group where
     // the first one was.
     let len = wordcraft_doc::para::OBJ.len_utf8();
@@ -176,9 +178,15 @@ pub(super) fn ungroup(s: &mut Session, _: &Value) -> CmdResult {
             // Grown to its smallest size about its centre, so it stays centred where it was.
             let (x, y) = (x - (mw - cw) / 2.0, y - (mh - ch) / 2.0);
             if let Some(f) = c.float_mut() {
-                // Each member keeps its own alt text; the group's placement is shared out.
-                let alt = std::mem::take(&mut f.alt);
-                *f = Float { x: (float.x + x).clamp(-MAX_OFFSET, MAX_OFFSET), y: (float.y + y).clamp(-MAX_OFFSET, MAX_OFFSET), alt, ..float.clone() };
+                // Each member keeps its own alt text and name; the group's placement is shared out.
+                let (alt, name) = (std::mem::take(&mut f.alt), std::mem::take(&mut f.name));
+                *f = Float {
+                    x: (float.x + x).clamp(-MAX_OFFSET, MAX_OFFSET),
+                    y: (float.y + y).clamp(-MAX_OFFSET, MAX_OFFSET),
+                    alt,
+                    name,
+                    ..float.clone()
+                };
                 f.set_spin(spin);
             }
             c
@@ -197,6 +205,143 @@ pub(super) fn ungroup(s: &mut Session, _: &Value) -> CmdResult {
     }
     let first = placed.first().cloned().unwrap_or(pos);
     s.sel = Selection { anchor: first.clone(), focus: Pos { off: first.off + len, ..first } };
+    remember(s, &placed);
     s.also_selected = placed.into_iter().skip(1).collect();
     sel_result(s)
+}
+
+/// How many Ungroups Regroup remembers.
+const MAX_UNGROUPED: usize = 16;
+
+/// The objects one Ungroup took out of a group, for Group › Regroup: each one as Ungroup placed
+/// it, and where. They are found again by what they are, since typing elsewhere shifts where
+/// they are anchored but not the objects; the place only tells identical copies apart.
+#[derive(Clone, Debug)]
+pub(crate) struct Ungrouped {
+    members: Vec<(Pos, InlineObject)>,
+}
+
+/// Remember the members an Ungroup just placed at `placed`.
+fn remember(s: &mut Session, placed: &[Pos]) {
+    let members: Vec<(Pos, InlineObject)> =
+        placed.iter().filter_map(|p| s.doc.para_at(p).and_then(|q| q.object_at(p.off)).map(|o| (p.clone(), o.clone()))).collect();
+    if members.len() < 2 {
+        return;
+    }
+    s.ungrouped.push(Ungrouped { members });
+    let extra = s.ungrouped.len().saturating_sub(MAX_UNGROUPED);
+    s.ungrouped.drain(..extra);
+}
+
+/// The same object, but for where it is placed (moved after the Ungroup).
+fn same_but_place(a: &InlineObject, b: &InlineObject) -> bool {
+    let (Some((_, _, fa)), Some((_, _, fb))) = (a.frame(), b.frame()) else { return false };
+    if (fa.x, fa.y) == (fb.x, fb.y) {
+        return a == b;
+    }
+    let mut b = b.clone();
+    if let Some(f) = b.float_mut() {
+        (f.x, f.y) = (fa.x, fa.y);
+    }
+    *a == b
+}
+
+/// Where the members of `set` that are still in the document are now. Each one is matched to
+/// an object that is the same (preferring the one at the remembered place), then those left to
+/// an object that is the same but moved.
+fn members_now(s: &Session, set: &Ungrouped) -> Vec<Pos> {
+    let Some(story) = set.members.first().map(|(p, _)| p.story) else { return Vec::new() };
+    let objects: Vec<(Pos, &InlineObject)> = s
+        .doc
+        .para_paths(story)
+        .into_iter()
+        .filter_map(|path| s.doc.para(story, &path).map(|p| (path, p)))
+        .flat_map(|(path, p)| {
+            p.objects_with_offsets()
+                .filter(|(_, o)| o.is_drawing())
+                .map(move |(off, o)| (Pos { story, path: path.clone(), off }, o))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let mut taken = vec![false; objects.len()];
+    let mut found: Vec<Option<usize>> = vec![None; set.members.len()];
+    for pass in 0..2 {
+        for (k, (was, obj)) in set.members.iter().enumerate() {
+            if found.get(k).copied().flatten().is_some() {
+                continue;
+            }
+            let pick = objects
+                .iter()
+                .enumerate()
+                .filter(|(i, (_, o))| !taken.get(*i).copied().unwrap_or(true) && if pass == 0 { *o == obj } else { same_but_place(obj, o) })
+                .min_by_key(|(_, (p, _))| p != was)
+                .map(|(i, _)| i);
+            if let Some(i) = pick {
+                if let Some(t) = taken.get_mut(i) {
+                    *t = true;
+                }
+                if let Some(f) = found.get_mut(k) {
+                    *f = Some(i);
+                }
+            }
+        }
+    }
+    found.into_iter().flatten().filter_map(|i| objects.get(i).map(|(p, _)| p.clone())).collect()
+}
+
+/// The newest remembered Ungroup one of `picks` came out of, with where its members are now.
+fn set_of(s: &Session, picks: &[Pos]) -> Option<(usize, Vec<Pos>)> {
+    s.ungrouped.iter().enumerate().rev().find_map(|(k, set)| {
+        let now = members_now(s, set);
+        picks.iter().any(|p| now.contains(p)).then_some((k, now))
+    })
+}
+
+/// Forget the Ungroups any of `picks` came out of.
+fn forget(s: &mut Session, picks: &[Pos]) {
+    while let Some((k, _)) = set_of(s, picks) {
+        if k < s.ungrouped.len() {
+            s.ungrouped.remove(k);
+        } else {
+            break;
+        }
+    }
+}
+
+/// Why Regroup is off, if it is: no selected object came out of a remembered group that still
+/// has two members.
+pub(super) fn can_regroup(s: &Session) -> Option<&'static str> {
+    const OFF: &str = "select an object that Ungroup took out of a group";
+    if s.ungrouped.is_empty() {
+        return Some(OFF);
+    }
+    match set_of(s, &picked_objects(s)) {
+        Some((_, now)) if now.len() >= 2 => None,
+        _ => Some(OFF),
+    }
+}
+
+/// Group the objects an Ungroup took out of a group again, from any one of them selected
+/// (Layout › Arrange › Group › Regroup): those still on the selected one's page, as Group would
+/// with them all selected.
+pub(super) fn regroup(s: &mut Session, v: &Value) -> CmdResult {
+    let picks = picked_objects(s);
+    let off = || CmdError::Disabled("select an object that Ungroup took out of a group".into());
+    let (_, now) = set_of(s, &picks).ok_or_else(off)?;
+    let first = picks.iter().find(|p| now.contains(p)).cloned().ok_or_else(off)?;
+    let layout = s.layout();
+    let page = layout.object(&first, s.page_hint).map(|h| h.page);
+    let members: Vec<Pos> = now.into_iter().filter(|p| layout.object(p, s.page_hint).map(|h| h.page) == page).collect();
+    if members.len() < 2 {
+        return Err(CmdError::Disabled("fewer than two of the objects that were in the group are left".into()));
+    }
+    let (sel, also) = (s.sel.clone(), std::mem::take(&mut s.also_selected));
+    let len = wordcraft_doc::para::OBJ.len_utf8();
+    s.sel = Selection { anchor: first.clone(), focus: Pos { off: first.off + len, ..first.clone() } };
+    s.also_selected = members.into_iter().filter(|p| *p != first).collect();
+    let r = group(s, v);
+    if r.is_err() {
+        (s.sel, s.also_selected) = (sel, also);
+    }
+    r
 }

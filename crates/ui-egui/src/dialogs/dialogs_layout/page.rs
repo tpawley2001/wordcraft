@@ -24,6 +24,11 @@ pub struct SizeForm {
     /// The original size before the crop, and a bitmap's pixels, as shown.
     pub uncropped: Option<(f32, f32)>,
     pub pixels: Option<(u32, u32)>,
+    /// The turn, degrees clockwise (0–360 as read), and the one the dialog opened with; an
+    /// object in line with text can't turn (`turns` off).
+    pub rotation: f32,
+    pub start_rotation: f32,
+    pub turns: bool,
     /// What the form was read from (see [`seen`]).
     #[serde(skip)]
     seen: Seen,
@@ -52,6 +57,8 @@ impl SizeForm {
             _ => None,
         };
         let original = wordcraft_engine::cmd::objects::cropped_original_size(&app.session, &o);
+        let turns = crate::widgets::enabled(app, "arrange.rotation");
+        let rotation = if turns { fl.spin().deg } else { 0.0 };
         Some(SizeForm {
             at,
             width: w,
@@ -62,6 +69,9 @@ impl SizeForm {
             original,
             uncropped: full.map(|f| (f.w, f.h)),
             pixels: full.and_then(|f| f.pixels),
+            rotation,
+            start_rotation: rotation,
+            turns,
             seen: seen(&o),
         })
     }
@@ -133,6 +143,19 @@ impl SizeForm {
     pub fn params(&self) -> Value {
         json!({"width": self.width, "height": self.height, "lockAspect": false, "aspectLocked": self.lock})
     }
+
+    /// OK: the size and, when it was changed, the rotation, as one undo step. False (with the
+    /// reason in the status bar) when either is refused.
+    pub fn apply(&self, app: &mut WordApp) -> bool {
+        if !run(app, "picture.size", self.params()) {
+            return false;
+        }
+        if self.turns && self.rotation != self.start_rotation {
+            app.session.join_next_undo();
+            return run(app, "arrange.rotation", json!({"degrees": self.rotation}));
+        }
+        true
+    }
 }
 
 /// The Size dialog; returns true to close it.
@@ -176,6 +199,21 @@ pub(super) fn size_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SizeForm) -> bool 
             });
         });
     });
+    crate::widgets::section(ui, tl!("Rotate"), |ui| {
+        ui.add_enabled_ui(f.turns, |ui| {
+            crate::rtl::Table::new("size_rotate").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+                t.row(|r| {
+                    let name = r.cell(|ui| ui.label(tl!("Rotation:")));
+                    let mut v = f.rotation;
+                    let field =
+                        egui::DragValue::new(&mut v).speed(1.0).range(-3600.0..=3600.0).clamp_existing_to_range(false).suffix("°").max_decimals(1);
+                    if r.cell(|ui| ui.add(field.update_while_editing(false)).labelled_by(name.id).changed()) && v != f.rotation {
+                        f.rotation = v;
+                    }
+                });
+            });
+        });
+    });
     crate::widgets::section(ui, tl!("Scale"), |ui| {
         let (sw, sh) = f.scale();
         crate::rtl::Table::new("size_scale").columns(4).spacing(vec2(10.0, 6.0)).show(ui, |t| {
@@ -211,7 +249,7 @@ pub(super) fn size_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SizeForm) -> bool 
     }
     let (ok, cancel) = buttons(ui, "OK", true);
     if ok {
-        return run(app, "picture.size", f.params());
+        return f.apply(app);
     }
     cancel
 }

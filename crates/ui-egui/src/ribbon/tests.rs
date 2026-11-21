@@ -363,6 +363,15 @@ three",
     assert!(!enabled(&a, "arrange.group"), "one group: nothing to group");
     assert_eq!(group_menu_command(&a), "arrange.ungroup");
     assert!(menu_enabled(&a, group_menu_command(&a)), "the menu reaches Ungroup");
+    // Ungrouped, one of the objects alone keeps the menu on for Regroup.
+    a.run("arrange.ungroup", json!({})).unwrap();
+    a.run("select.collapse", json!({"end": true})).unwrap();
+    assert!(!menu_enabled(&a, group_menu_command(&a)), "nothing selected");
+    a.run("arrange.selectObject", json!({"index": 0})).unwrap();
+    assert_eq!(group_menu_command(&a), "arrange.regroup");
+    assert!(menu_enabled(&a, group_menu_command(&a)), "the menu reaches Regroup");
+    a.run("arrange.regroup", json!({})).unwrap();
+    assert_eq!(group_menu_command(&a), "arrange.ungroup", "grouped again");
 }
 
 /// #1206: Margins, Orientation, Size and Columns mark the caret section's setting, as Word
