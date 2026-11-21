@@ -2463,7 +2463,7 @@ fn paste_special_external_formats_do_not_offer_an_older_copy() {
     }
     // Headless/internal paste and a matching system copy still keep the original fragment.
     for params in [json!({}), json!({"text": "old post"})] {
-        assert_eq!(crate::cmd::paste::available(&s, &params), ["formatted", "text"]);
+        assert_eq!(crate::cmd::paste::available(&s, &params), ["formatted", "text", "unicode"]);
     }
 }
 
