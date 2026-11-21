@@ -24,6 +24,7 @@ pub(crate) enum Pass {
 pub(crate) struct Ctx<'a> {
     pub(crate) doc: &'a Document,
     pub(crate) numbering: wordcraft_doc::numbering::NumberingIndex<'a>,
+    pub(crate) styles: wordcraft_doc::resolve::StyleResolver<'a>,
     pub(crate) cache: &'a mut LayoutCache,
     pub(crate) opts: &'a LayoutOptions,
     pub(crate) counters: Counters,
@@ -252,7 +253,7 @@ impl Ctx<'_> {
             draft_font: None,
             font_substitutes: &self.opts.font_substitutes,
         };
-        let pl = Arc::new(para::layout_para(&p, &env));
+        let pl = Arc::new(para::layout_para_with_styles(&p, &env, &self.styles));
         self.numbers.insert(n, pl.clone());
         pl
     }
@@ -263,7 +264,7 @@ impl Ctx<'_> {
     pub(crate) fn has_label(&self, p: &Paragraph) -> bool {
         p.props
             .numbering
-            .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
+            .or_else(|| self.styles.resolve_para(&p.props).numbering)
             .filter(|n| n.num != 0)
             .is_some_and(|n| self.numbering.shows_label(n.num, n.level))
     }
@@ -272,7 +273,7 @@ impl Ctx<'_> {
     pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
         p.props
             .numbering
-            .or_else(|| self.doc.styles.resolve_para(&p.props).numbering)
+            .or_else(|| self.styles.resolve_para(&p.props).numbering)
             .filter(|n| n.num != 0 && self.numbering.shows_label(n.num, n.level))
             .map(|n| n.num)
     }
@@ -306,7 +307,7 @@ impl Ctx<'_> {
         if deleted_away(self.doc, self.hide_deleted, p) {
             return None;
         }
-        let n = p.props.numbering.or_else(|| self.doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
+        let n = p.props.numbering.or_else(|| self.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
         self.counters.next_label_indexed(&self.numbering, n.num, n.level)
     }
 
@@ -329,9 +330,10 @@ impl Ctx<'_> {
         }
         self.cache.misses += 1;
         let typing = key.typing;
-        let pl = Arc::new(para::layout_para(
+        let pl = Arc::new(para::layout_para_with_styles(
             p,
             &self.para_env(ParaEnvInput { width, label, table, exclusions, eq_number, typing_word: typing, fitted: &fitted }),
+            &self.styles,
         ));
         self.cache.paras.insert(key, pl.clone());
         pl
@@ -362,9 +364,10 @@ impl Ctx<'_> {
             return Some(pl.clone());
         }
         self.cache.misses += 1;
-        let pl = Arc::new(para::layout_para(
+        let pl = Arc::new(para::layout_para_with_styles(
             p,
             &self.para_env(ParaEnvInput { width, label, table: None, exclusions: &[], eq_number, typing_word: None, fitted: &[] }),
+            &self.styles,
         ));
         self.cache.paras.insert(key, pl.clone());
         Some(pl)
@@ -390,9 +393,10 @@ impl Ctx<'_> {
         }
         self.cache.misses += 1;
         let typing = key.typing;
-        let m = measure(&para::layout_para(
+        let m = measure(&para::layout_para_with_styles(
             p,
             &self.para_env(ParaEnvInput { width, label, table, exclusions: &[], eq_number, typing_word: typing, fitted: &fitted }),
+            &self.styles,
         ));
         self.cache.measures.insert(key, m);
         m
@@ -592,6 +596,7 @@ mod tests {
         let mut ctx = Ctx {
             doc: &doc,
             numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
+            styles: wordcraft_doc::resolve::StyleResolver::new(&doc.styles),
             cache: &mut cache,
             opts: &opts,
             counters: Default::default(),

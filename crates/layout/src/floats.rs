@@ -622,7 +622,7 @@ fn anchor_floats_but(
     // Moving a wrapped object can move its anchor to another line: placed again until the lines
     // stop moving it ([`settle_line_drops`]).
     if placing && p.objects.iter().filter_map(floating).any(|(_, _, f)| f.v_rel == Anchor::Line) {
-        let joined_above = joined(ctx.doc, &ctx.doc.body, block, block.checked_sub(1), None);
+        let joined_above = joined(&ctx.styles, &ctx.doc.body, block, block.checked_sub(1), None);
         let bottom = pb.bottom;
         let measure = |pl: &ParaLayout| {
             let room = if joined_above { 0.0 } else { Edges::own(pl, 0, pl.lines.len()).top };
