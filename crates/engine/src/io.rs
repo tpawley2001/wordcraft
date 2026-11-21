@@ -64,6 +64,7 @@ pub struct ExportOptions {
     /// An `.xml` copy is a Word 2003 XML Document (WordprocessingML 2003) instead of a Word XML
     /// Document (Flat OPC): `format: "wordml2003"` on the save commands.
     pub word2003: bool,
+<<<<<<< ours
     /// How digits look in PDFs and page images (the Numeral setting, `System` resolved).
     pub numeral: wordcraft_layout::NumeralMode,
     /// A PDF or page image is written only if nothing in it is silently missing (a character no
@@ -76,6 +77,10 @@ pub struct ExportOptions {
     /// A plain-text file's encoding, line ends and character substitution (Word's File
     /// Conversion dialog); `None` writes UTF-8 with CRLF line ends as before.
     pub txt: Option<wordcraft_formats::txt::TxtSaveOptions>,
+=======
+    /// A `.pdf` copy is PDF/A at this level (`pdfa: "2b"` on `file.exportPdf`).
+    pub pdfa: Option<wordcraft_pdf::PdfA>,
+>>>>>>> theirs
 }
 
 /// A document password: wiped from memory when dropped, never printed (`Debug` shows `***`).
