@@ -773,6 +773,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-10-31 | trivial | Preserve recipient columns after an unquoted whitespace-only prefix in a headered CSV (#4249); keep quoted headers, headerless whitespace records and shared CSV parsing. |
 | 2026-10-31 | trivial | Integrate complete-record recipient CSV delimiter detection (#4249) with current main; preserve leading blank-line detection (#5042), original regressions and readiness estimates. |
 | 2026-11-16 | A VML rectangle or text box filled with a picture (`v:fill type="frame"`, a letterhead logo or page background) is drawn with it as in Word: its fill colour under the picture, its outline and text over it, also as a `v:group` member; it was drawn as an empty white box |
+| 2026-10-22 | A picture or shape in a header, footer or table cell placed relative to its paragraph or line is measured from the paragraph's top above its space before, as in the body and in Word (a letterhead logo stood 36 pt too low) |
 | 2026-10-28 | **Arabic diacritic editing (#4757):** Backspace removes the last stored Arabic combining mark, so its base letter can stay while the mark is replaced. Caret movement and forward Delete keep their cluster rules. Synthetic command, history, protection and native/DOCX fresh-reopen checks; no native Word comparison or readiness change. |
 | 2026-10-29 | Insert › Shapes shows the basic shapes as a grid of code-drawn icon tiles, each with an accessible name and tooltip, instead of a text list (#4349) |
 | 2026-11-03 | A password-protected file named on the command line (double-clicked in the file manager) asks for its password when the first blank document was replaced because File › Options chose a region; the window now follows that replacement at once, so the first frame no longer takes it for a document switch and drops the Password box (#5299) |
@@ -1560,6 +1561,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-31 | trivial | P0004: `.doc` header/footer imports omit one trailing guard paragraph while preserving intentional empty paragraphs and single-mark stories; readiness unchanged ([MS-DOC] §2.8.25 Plcfhdd) |
 | 2026-11-02 | trivial | Progress log: the right-to-left fallback font no longer depends on what was laid out before (#4300) |
 | 2026-11-16 | trivial | Progress log: VML rectangles and text boxes filled with a picture (#3788) |
+| 2026-10-22 | trivial | Progress log: objects in headers, footers and cells placed above their paragraph's space before, line-relative ones too (the 2026-10-23 review follow-up had kept those at the text top) |
 | 2026-11-01 | trivial | Progress log: arrowheads keep their kind, width and length and are drawn at Word's sizes |
 | 2026-11-01 | trivial | Progress log: columns for selected text draw their line between (#5178) |
 | 2026-10-31 | trivial | Progress log: a Word 365 .doc in Aptos opens in Aptos (#5066); readiness unchanged |
