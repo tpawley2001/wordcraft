@@ -14965,6 +14965,7 @@ fn footer_probe_keeps_numbers() {
                             dirty: false,
                             code: false,
                             form: String::new(),
+                            code_paras: None,
                         },
                         &Default::default(),
                     )
@@ -17629,7 +17630,7 @@ fn pinned_footer_reserves_body() {
     for wrap in [Wrap::TopAndBottom, Wrap::BehindText, Wrap::InFrontOfText, Wrap::Square] {
         for (even_odd, title, start, distance) in [(false, false, 1, 0.0), (true, false, 2, 8.0), (true, true, 2, 8.0)] {
             let mut doc = Document::new();
-            doc.styles.default_chr.font = Some(WRAP_TEST_FONT.into());
+            Arc::make_mut(&mut doc.styles).default_chr.font = Some(WRAP_TEST_FONT.into());
             doc.settings.even_odd_headers = even_odd;
             doc.last_section.title_page = title;
             doc.last_section.page_num_start = Some(start);
@@ -17723,7 +17724,7 @@ enum FooterBodyFlow {
 fn footer_drawing_doc(place: FooterDrawingPlace, flow: FooterBodyFlow, wrap: Wrap, y: f32) -> Document {
     use wordcraft_doc::props::LineSpacing;
     let mut doc = Document::new();
-    doc.styles.default_chr.font = Some(WRAP_TEST_FONT.into());
+    Arc::make_mut(&mut doc.styles).default_chr.font = Some(WRAP_TEST_FONT.into());
     let paragraphs: Vec<_> = (0..24)
         .map(|i| {
             let mut p = Paragraph::with_text(&format!("Midpage control {i}"), Default::default());

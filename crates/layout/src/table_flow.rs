@@ -418,12 +418,18 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             let cur = rest.as_ref().unwrap_or(row);
             // Each row clears exclusions, including after repeated headers.
             below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, cur.height);
+            // A footer's top-and-bottom drawing on the page stops rows above it; they go on below it.
+            let (x0, x1) = (pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
+            let footer_areas: Vec<_> = footer_body_wraps(ctx, pb).into_iter().filter(|(_, top_bottom, ..)| *top_bottom).collect();
+            pb.y = below(&footer_areas, pb.y, x0, x1);
+            let free_bottom =
+                footer_areas.iter().filter(|(r, ..)| r.y > pb.y + 0.01 && r.x < x1 && r.right() > x0).map(|(r, ..)| r.y).fold(pb.bottom, f32::min);
             // A fitting kept row follows the next row when that row cannot start below it.
             // Move only the prefix's start; an oversized follower cannot separate its kept rows.
             // A run that does not fit moves on even when longer than a page: its rows then split
             // from the top of the next page.
             let defer_kept = run_start
-                && pb.y + cur.height <= pb.bottom + 0.01
+                && pb.y + cur.height <= free_bottom + 0.01
                 && !pb.web
                 && !pb.at_top()
                 && !fresh
@@ -435,7 +441,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                     }
                     let (Some(next), Some(laid)) = (t.rows.get(end), tl.rows.get(end)) else { return false };
                     let page_height = pb.bottom - body_top - repeated_height;
-                    let room = pb.bottom - pb.y - height;
+                    let room = free_bottom - pb.y - height;
                     room < -0.01 || !row_can_start(ctx.doc, next, laid, room, page_height)
                 });
             // A row another row follows needs room for the border below it too (measured in Word).

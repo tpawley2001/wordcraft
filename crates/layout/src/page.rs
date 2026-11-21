@@ -1,6 +1,7 @@
 use super::boxes::{BoxInput, box_rules, layout_box};
 use super::ctx::{Ctx, with_pin};
 use super::floats::{EarlyFloats, WrapArea};
+use super::flow::again;
 use super::notes::{NOTE_SEP_W, NoteBox, NoteSeps, sep_rise, sep_weight, v_span};
 use super::para::ClKind;
 use super::placed::Placed;
@@ -469,7 +470,7 @@ impl PageBuilder<'_> {
         let s = self.sect;
         self.number = self.restart_at.take().unwrap_or_else(|| self.number.saturating_add(1));
         let (w, h) = if self.web { (s.page_w, f32::MAX / 4.0) } else { (s.page_w, s.page_h) };
-        let bottom = self.body_bottom(body_top);
+        let bottom = self.body_bottom(body_top, self.number);
         let body = Rect::new(s.text_left(self.mirror), body_top, s.text_width(), (bottom - body_top).max(36.0));
         let mut decor = Vec::new();
         if !self.web {
@@ -572,10 +573,12 @@ impl PageBuilder<'_> {
     }
     /// The bottom of the body on a page started with its body at `body_top`: a footer taller than
     /// the bottom margin pushes it up (Word: no gap), leaving it at least a little room.
-    fn body_bottom(&self, body_top: f32) -> f32 {
+    fn body_bottom(&self, body_top: f32, number: u32) -> f32 {
         // ODF keeps the footer's spacing above a footer too tall for the bottom margin.
         let gap = if self.sect.footer_gap.is_finite() { self.sect.footer_gap.clamp(0.0, 1584.0) } else { 0.0 };
-        (self.sect.page_h - self.sect.margin_bottom).min((self.foot_top - gap).max(body_top + 36.0))
+        // Page `number`'s footer: the even pages' one when it differs.
+        let foot_top = if number.is_multiple_of(2) { self.even_foot_top } else { self.foot_top };
+        (self.sect.page_h - self.sect.margin_bottom).min((foot_top - gap).max(body_top + 36.0))
     }
     /// Whether the text now ends where the current page's footer starts: a footer taller than the
     /// bottom margin pushed the page's body up ([`Self::body_bottom`]) and nothing (balanced

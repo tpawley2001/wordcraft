@@ -378,11 +378,11 @@ fn section_tops(ctx: &mut Ctx, hf: &HfLinks, (si, sect): (usize, &SectionProps),
     } else {
         with_pct_base(ctx, fb(feet.first), |c| foot_top_for(c, sect, feet.first))
     };
-    let even_foot = if fixed || !ctx.doc.settings.even_odd_headers || feet.even.or(feet.default) == feet.default {
+    // Even pages show the even footer only (none when the section has none), as drawn.
+    let even_foot = if fixed || !ctx.doc.settings.even_odd_headers || feet.even == feet.default {
         foot
     } else {
-        let id = feet.even.or(feet.default);
-        with_pct_base(ctx, fb(id), |c| foot_top_for(c, sect, id))
+        with_pct_base(ctx, fb(feet.even), |c| foot_top_for(c, sect, feet.even))
     };
     Tops { body, first, foot, first_foot, even_foot }
 }
@@ -459,9 +459,8 @@ fn end_previous_section<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLink
     let (ph, pf) = (hf.heads.set(si - 1), hf.feet.set(si - 1));
     let top = body_top_for(ctx, prev, ph.default);
     pb.foot_top = foot_top_for(ctx, prev, pf.default);
-    let even_id = if ctx.doc.settings.even_odd_headers { pf.even.or(pf.default) } else { pf.default };
-    let base = hf.defining_width(true, si - 1, even_id);
-    pb.even_foot_top = if even_id == pf.default { pb.foot_top } else { with_pct_base(ctx, base, |c| foot_top_for(c, prev, even_id)) };
+    // The blank page shows no footer: its parity picks nothing.
+    pb.even_foot_top = pb.foot_top;
     pb.new_page(block, top);
     if let Some(page) = pb.pages.last_mut() {
         page.blank = true;
