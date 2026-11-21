@@ -473,6 +473,11 @@ fn ime_commit(app: &mut WordApp, text: String) {
 
 /// A key press the canvas handles (shortcut, ink, objects, clipboard keys).
 fn key_press(app: &mut WordApp, ctx: &egui::Context, key: Key, modifiers: Modifiers) {
+    // Escape leaves Select Objects (Home › Select).
+    if key == Key::Escape && app.canvas.select_objects {
+        let _ = app.run("ui.selectObjects", json!({"value": false}));
+        return;
+    }
     if key == Key::Escape && app.session.painter_armed() {
         app.session.clear_painter();
         return;
@@ -641,6 +646,10 @@ pub(super) fn leave_full_screen(app: &mut WordApp, ctx: &egui::Context, key: Key
 /// around the insertion itself: a transformation the engine performs (AutoCorrect, AutoFormat)
 /// makes the frame [`egui::ImeChangeCause::Other`] instead.
 fn type_text(app: &mut WordApp, text: &str, ime: bool) {
+    // Typing leaves Select Objects (Home › Select); the text is typed as usual.
+    if app.canvas.select_objects {
+        let _ = app.run("ui.selectObjects", json!({"value": false}));
+    }
     let before = ime.then(|| ime_stamp(app));
     // Where the text lands, so a quote can be checked against what the engine actually inserted.
     let start = app.session.sel.ordered().0;
