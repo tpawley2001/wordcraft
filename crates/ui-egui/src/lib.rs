@@ -826,6 +826,8 @@ pub struct WordApp {
     pub(crate) comment_cache: panes::CommentCache,
     /// The Styles pane's translated list, owned by this window.
     pub(crate) style_cache: panes::StyleCache,
+    /// The drawn window's Navigation heading list, dropped with its window state.
+    pub(crate) heading_cache: panes::HeadingCache,
     styled: bool,
     /// The CJK face order the installed UI fonts use (Chinese first, or Japanese first).
     fonts_hans: bool,
