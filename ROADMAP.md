@@ -227,6 +227,8 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 6. Formatting revisions and content controls (8–12 h); native printing (6–10 h); dialog depth
    (20–30 h).
 
+Finish & Merge keeps unchanged paragraphs and table subtrees shared between recipients (#3731). Merge fields and rules, per-letter headers, saved content and existing limits retain their behavior; output-size budgeting remains open. Readiness estimates are unchanged.
+
 ## Progress log
 
 - 2026-11-20: P0801: File › New shows each personal template as a preview of its first page, as in Word: the page is laid out in a separate session (the open document, its undo and selection are untouched), only tiles in view are drawn, at most one per frame, and previews are cached until the file changes or Refresh; a template that can't be read, is encrypted, too large or invalid keeps the template icon (from storytold/wordcraft#4319). Readiness estimates unchanged.
@@ -930,6 +932,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 | 2026-10-29 | Print Markup discovers comment balloon anchors in one forward paragraph-object walk; anchor positions, filtering and the existing cap stay unchanged (#3614) |
 | 2026-10-26 | Spelling & Grammar opens a right-side Proofing task pane observed in Word for Windows: sentence context, directly clickable suggestion cards and ignore/dictionary actions. Current-story traversal and stale-target checks are retained. Right-click keeps its compact menu. |
 | 2026-10-22 | Documents that keep content in another format (`w:altChunk`: a web page, RTF, text or another Word document, as generators and mail-merge tools write them) show it where it stands, as Word does, instead of leaving it out; one such file in the docxide-pdf corpus opened as an empty page and now matches Word's 8 pages. `.mht` web archives open, and web pages open the way Word opens them (style sheets, paragraph margins, Times New Roman, single lines, automatic spacing). Insert › Text from File keeps the inserted file's pictures |
+| 2026-10-28 | Finish & Merge keeps unchanged paragraphs and table subtrees shared between recipients (#3731). Merge fields and rules, per-letter headers, saved content and existing limits retain their behavior; output-size budgeting remains open. |
 | 2026-10-18 | Explicit New/Open keeps the requested document visible when startup recovery discovery finishes; older copies stay available. Recover uses the regular theme. See docs/recovery.md. |
 | 2026-10-15 | A floating picture or shape in a table cell set to align centre or bottom no longer lands half its height above its line (#1887); it starts at the anchor line |
 | 2026-10-26 | View › Window across the native windows (#322): Arrange All, View Side by Side, Synchronous Scrolling |

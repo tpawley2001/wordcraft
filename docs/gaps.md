@@ -326,6 +326,8 @@ Use Normal style for bulleted or numbered lists (File › Options › Advanced) 
 
 Manage Styles automation (#4835) can inspect each listed style's own `CharProps` and `ParaProps` through `props`, beside the short `format` summary. Inherited defaults stay absent. The objects use the existing `styles.modify` patch schema; they are not resolved formatting or complete style definitions. Summary expansion, unknown-key validation and the broader style gaps remain open. Readiness estimates are unchanged.
 
+Finish & Merge keeps unchanged paragraphs and table subtrees shared between recipients (#3731). Merge fields and rules, per-letter headers, saved content and existing limits retain their behavior; output-size budgeting remains open. Readiness estimates are unchanged.
+
 ## Revision history
 
 > 2026-11-16 · trivial · P0713: DOCX: a part keeping more than 8,388,608 XML attributes (8 Mi, the order of the 8,000,000-element cap) or 64 MiB of attribute names and values is refused with a limit error instead of filling memory (#4299, from storytold/wordcraft#4320). Readiness estimates unchanged.
@@ -652,6 +654,7 @@ Manage Styles automation (#4835) can inspect each listed style's own `CharProps`
 | 2026-10-26 | trivial | Integrate #4249 with current-main CSV helpers, preserving logical-record detection, existing recipient limits and refusal behavior. |
 | 2026-10-25 | trivial | Recipient CSV delimiter detection reads the first complete record, including quoted line breaks and doubled quotes; separator ties and cell parsing remain unchanged. Original parser and CLI import/save/reopen checks; readiness estimates unchanged. |
 | 2026-11-20 | trivial | Gap 20: STYLEREF pages without body paragraphs find their place by binary search; the style index is checked against a document walk (#3730). Readiness unchanged. |
+| 2026-10-28 | trivial | Finish & Merge keeps unchanged paragraphs and table subtrees shared between recipients (#3731). Merge fields and rules, per-letter headers, saved content and existing limits retain their behavior; output-size budgeting remains open. Readiness estimates unchanged. |
 | 2026-10-22 | trivial | View windows: several open documents and Switch Windows in the engine |
 | 2026-10-25 | trivial | egui 0.37 migration: interface catalogs remain pinned by `craft-i18n.rev` (`9205108…`; 27 languages, English fallback); IME surrounding deletions and composition resets are implemented with regressions, but managed CI passed; native IME acceptance and native-speaker catalog review remain open; no gap or readiness change |
 | 2026-10-17 | trivial | Gap 9 narrowed: Standard (Word 2007, AES-ECB) encrypted packages open with a password under any Word extension; AES headers in Word 97-2003 files are outside the public spec and refused with a clear message; estimate 3–5 → 0 h, since the remaining AES-in-`.doc` case is refused by design |
