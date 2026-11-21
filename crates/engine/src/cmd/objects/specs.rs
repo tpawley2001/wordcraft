@@ -239,9 +239,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 f.h_rel = wordcraft_doc::para::Anchor::Margin;
                 f.v_rel = wordcraft_doc::para::Anchor::Margin;
                 (f.h_align, f.v_align) = (None, None);
-                let (tw, th) = (sect.text_width(), sect.text_height());
-                let col = if preset.ends_with("Left") { 0.0 } else if preset.ends_with("Right") { tw - size.0 } else { (tw - size.0) / 2.0 };
-                let row = if preset.starts_with("top") { 0.0 } else if preset.starts_with("bottom") { th - size.1 } else { (th - size.1) / 2.0 };
+                let (col, row) = super::preset_offsets(&preset, size, (sect.text_width(), sect.text_height()));
                 f.x = x.unwrap_or(col);
                 f.y = y.unwrap_or(row);
             })

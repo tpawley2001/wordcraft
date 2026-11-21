@@ -69,6 +69,69 @@ pub(super) fn wrap_menu(ui: &mut Ui, app: &mut WordApp) {
     });
 }
 
+/// Arrange › Position: Word's gallery, In Line with Text and the nine With Text Wrapping places.
+pub(super) fn position_menu(ui: &mut Ui, app: &mut WordApp) {
+    menu_button(ui, app, crate::widgets::MenuButtonOptions::new("position", Some("Position"), "Position", true, "arrange.position"), position_items);
+}
+
+/// The nine With Text Wrapping places, top row first: `arrange.position`'s preset and the name
+/// the item's tooltip and assistive technology give.
+const POSITION_PLACES: [(&str, &str); 9] = [
+    ("topLeft", "Position in Top Left with Square Text Wrapping"),
+    ("topCenter", "Position in Top Center with Square Text Wrapping"),
+    ("topRight", "Position in Top Right with Square Text Wrapping"),
+    ("middleLeft", "Position in Middle Left with Square Text Wrapping"),
+    ("middleCenter", "Position in Middle Center with Square Text Wrapping"),
+    ("middleRight", "Position in Middle Right with Square Text Wrapping"),
+    ("bottomLeft", "Position in Bottom Left with Square Text Wrapping"),
+    ("bottomCenter", "Position in Bottom Center with Square Text Wrapping"),
+    ("bottomRight", "Position in Bottom Right with Square Text Wrapping"),
+];
+
+/// The Position gallery's items, the one the selected object matches checked.
+pub(super) fn position_items(ui: &mut Ui, app: &mut WordApp) {
+    let current = wordcraft_engine::cmd::objects::position_preset(&app.session);
+    ui.label(egui::RichText::new(tl!("In Line with Text")).small().weak());
+    mi_check(ui, app, "In Line with Text", current == Some("inline"), "arrange.wrap", json!({"wrap": "inline"}));
+    ui.label(egui::RichText::new(tl!("With Text Wrapping")).small().weak());
+    let enabled = crate::widgets::enabled(app, "arrange.position");
+    crate::rtl::grid(ui, egui::Grid::new("positionPlaces").spacing(egui::vec2(4.0, 4.0)), |ui| {
+        for (i, (preset, name)) in POSITION_PLACES.into_iter().enumerate() {
+            let checked = current == Some(preset);
+            let resp = ui.add_enabled(enabled, egui::Button::new("").selected(checked).min_size(egui::vec2(40.0, 40.0)));
+            let label = tl!(name);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, label));
+            paint_place(ui, resp.rect, i, enabled);
+            if resp.on_hover_text(label).clicked() {
+                crate::widgets::run_from_ribbon(app, "arrange.position", json!({"preset": preset}));
+                ui.close();
+            }
+            if i % 3 == 2 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
+/// A page with text lines and a filled square where place `i` (0..9, top row first) puts the
+/// object.
+fn paint_place(ui: &Ui, r: egui::Rect, i: usize, enabled: bool) {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let p = ui.painter();
+    let ink = if enabled { t.text_dim } else { t.text_disabled };
+    let page = egui::Rect::from_center_size(r.center(), egui::vec2(26.0, 32.0));
+    p.rect_stroke(page, 0.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
+    let inner = page.shrink(4.0);
+    for k in 0..6 {
+        let y = inner.top() + 1.0 + k as f32 * (inner.height() - 2.0) / 5.0;
+        p.line_segment([egui::pos2(inner.left(), y), egui::pos2(inner.right(), y)], egui::Stroke::new(1.0, ink.gamma_multiply(0.5)));
+    }
+    let size = egui::vec2(8.0, 8.0);
+    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+    let min = inner.min + egui::vec2(col * (inner.width() - size.x) / 2.0, row * (inner.height() - size.y) / 2.0);
+    p.rect_filled(egui::Rect::from_min_size(min, size), 0.0, if enabled { t.accent } else { t.text_disabled });
+}
+
 pub(super) fn rotate_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     menu_button(ui, app, crate::widgets::MenuButtonOptions::new("rotate", label, "Rotate", false, "arrange.rotate"), |ui, app| {
         mi(ui, app, "Rotate Right 90°", "arrange.rotate", json!({"direction": "right"}));
