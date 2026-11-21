@@ -568,11 +568,11 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_bibliography_menu;
-#[cfg(test)]
 mod tests_align_menu;
 #[cfg(test)]
 mod tests_align_menu_states;
+#[cfg(test)]
+mod tests_bibliography_menu;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
