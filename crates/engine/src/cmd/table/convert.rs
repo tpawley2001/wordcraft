@@ -499,6 +499,13 @@ pub(super) fn from_text(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 pub(super) fn quick_table(s: &mut Session, v: &Value) -> CmdResult {
+    if let Some(name) = p::str(v, "entry") {
+        // A Tables gallery entry, inserted with its own behaviour like any building block.
+        let e = crate::cmd::tools::gallery_entry(&s.doc, name, "tbls").ok_or_else(|| CmdError::Params(format!("no Quick Tables entry `{name}`")))?;
+        let (frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+        crate::cmd::tools::insert_with_behavior(s, &frag, &behavior)?;
+        return sel_result(s);
+    }
     let kind = p::str(v, "kind").unwrap_or("tabular");
     let data: Vec<Vec<&str>> = match kind {
         "calendar" => {

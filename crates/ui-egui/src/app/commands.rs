@@ -792,6 +792,33 @@ impl WordApp {
         Ok(json!({"draftFont": self.ui.draft_font, "name": self.ui.draft_font_name, "size": self.ui.draft_font_size}))
     }
 
+    /// `ui.dialog`: opens dialog `name`, on the part, gallery or page size its params ask for.
+    fn run_ui_dialog(&mut self, p: &Value) -> Value {
+        let s = |k: &str| p.get(k).and_then(Value::as_str);
+        self.dialog = dialogs::Dialog::open(s("name").unwrap_or(""), self);
+        // New / Modify Table Style can open on a part (`"part": "firstRow"`…).
+        if let Some(dialogs::Dialog::TableStyle { region, .. }) = &mut self.dialog
+            && let Some(part) = s("part").and_then(wordcraft_engine::cmd::table_style::part_named)
+        {
+            *region = dialogs_table_style::part_index(part);
+        }
+        // Save Selection to Header / Footer / Quick Tables Gallery… opens Create New
+        // Building Block on that gallery.
+        if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
+            && s("name") == Some("newBuildingBlock")
+            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls"))
+        {
+            form.gallery = gallery.to_string();
+        }
+        // Layout › Size › More Paper Sizes… on a custom page opens Page Setup on Custom size.
+        if let Some(dialogs::Dialog::PageSetup { paper_custom, .. }) = &mut self.dialog
+            && p.get("custom").and_then(Value::as_bool) == Some(true)
+        {
+            *paper_custom = true;
+        }
+        json!({"dialog": self.dialog.as_ref().map(|d| d.name())})
+    }
+
     pub(crate) fn ui_command(&mut self, id: &str, p: &Value) -> Option<Result<Value, String>> {
         let s = |k: &str| p.get(k).and_then(Value::as_str);
         Some(Ok(match id {
@@ -833,22 +860,7 @@ impl WordApp {
                 self.colors = Some(d);
                 json!({"dialog": "colors"})
             }
-            "ui.dialog" => {
-                self.dialog = dialogs::Dialog::open(s("name").unwrap_or(""), self);
-                // New / Modify Table Style can open on a part (`"part": "firstRow"`…).
-                if let Some(dialogs::Dialog::TableStyle { region, .. }) = &mut self.dialog
-                    && let Some(part) = s("part").and_then(wordcraft_engine::cmd::table_style::part_named)
-                {
-                    *region = dialogs_table_style::part_index(part);
-                }
-                // Layout › Size › More Paper Sizes… on a custom page opens Page Setup on Custom size.
-                if let Some(dialogs::Dialog::PageSetup { paper_custom, .. }) = &mut self.dialog
-                    && p.get("custom").and_then(Value::as_bool) == Some(true)
-                {
-                    *paper_custom = true;
-                }
-                json!({"dialog": self.dialog.as_ref().map(|d| d.name())})
-            }
+            "ui.dialog" => self.run_ui_dialog(p),
             "ui.closeDialog" => {
                 self.dialog = None;
                 self.colors = None;
