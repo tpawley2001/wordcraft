@@ -50,4 +50,12 @@ mod tests_align_selected;
 #[cfg(test)]
 mod tests_lock_aspect;
 #[cfg(test)]
+mod tests_position_menu;
+#[cfg(test)]
 mod tests_wrap_points;
+
+/// The Position gallery item the selected object matches: "inline", one of `arrange.position`'s
+/// presets, or None. (Stub: the task implements it.)
+pub fn position_preset(_s: &Session) -> Option<&'static str> {
+    None
+}
