@@ -971,6 +971,99 @@ fn entry_tabs(s: &Session, props: &wordcraft_doc::ParaProps, text: &str, right: 
     tabs
 }
 
+/// Word's Manual Table: a table of contents typed by hand, not a field. Each entry is its
+/// placeholder text, a tab and a page number, in the TOC style of its level.
+const MANUAL_TOC: [(u8, &str); 6] = [
+    (1, "Type chapter title (level 1)\t1"),
+    (2, "Type chapter title (level 2)\t2"),
+    (3, "Type chapter title (level 3)\t3"),
+    (1, "Type chapter title (level 1)\t4"),
+    (2, "Type chapter title (level 2)\t5"),
+    (3, "Type chapter title (level 3)\t6"),
+];
+
+/// A table-of-contents entry style, `TOC1` to `TOC9`.
+fn is_entry_style(style: Option<&str>) -> bool {
+    style.and_then(|st| st.strip_prefix("TOC")).is_some_and(|n| n.len() == 1 && n.bytes().all(|c| (b'1'..=b'9').contains(&c)))
+}
+
+/// A table of contents with no field (Word's Manual Table, or a gallery entry like it): a TOC
+/// Heading paragraph and the `TOC1`–`TOC9` paragraphs right after it, first and last block. Only
+/// when the body has no field table; a TOC Heading with no entries after it is not a table.
+fn manual_toc_range(s: &Session) -> Option<(usize, usize)> {
+    if toc_range(s).is_some() {
+        return None;
+    }
+    let body = &s.doc.body;
+    body.iter().enumerate().find_map(|(i, b)| {
+        let head = b.as_para()?;
+        if head.props.style.as_deref() != Some("TOCHeading") || toc_field(head).is_some() {
+            return None;
+        }
+        let entries = body.iter().skip(i + 1).take_while(|b| b.as_para().is_some_and(|p| is_entry_style(p.props.style.as_deref()))).count();
+        (entries > 0).then_some((i, i + entries))
+    })
+}
+
+/// `references.removeToc`: the field table, or else a manual one. Where it was, if there was one.
+pub(super) fn remove_any_toc(s: &mut Session) -> Result<Option<usize>, CmdError> {
+    if let Some((start, end)) = toc_range(s) {
+        return remove_toc(s, start, end).map(Some);
+    }
+    let Some((start, end)) = manual_toc_range(s) else { return Ok(None) };
+    for i in (start..=end).rev() {
+        s.doc.remove_block(StoryRef::Body, &Path::top(i))?;
+    }
+    Ok(Some(start))
+}
+
+/// Puts `blocks` in the body as the document's table of contents: where an existing table was
+/// (which they replace), or else before the caret's paragraph. The caret stays on its text.
+fn insert_toc_blocks(s: &mut Session, blocks: Vec<Block>) -> CmdResult {
+    let at = match remove_any_toc(s)? {
+        Some(i) => {
+            s.clamp_selection();
+            i.min(s.doc.body.len())
+        }
+        None => {
+            let at = delete_selection(s)?;
+            if at.story != StoryRef::Body || at.path.depth() > 0 {
+                return Err(CmdError::Failed("a table of contents goes in the main text".into()));
+            }
+            at.path.last()
+        }
+    };
+    let n = blocks.len();
+    for (k, b) in blocks.into_iter().enumerate() {
+        s.doc.insert_block(StoryRef::Body, &Path::top(at.saturating_add(k)), b)?;
+    }
+    for pos in [&mut s.sel.anchor, &mut s.sel.focus] {
+        if pos.story == StoryRef::Body && pos.path.depth() == 0 && pos.path.last() >= at {
+            pos.path = Path::top(pos.path.last().saturating_add(n));
+        }
+    }
+    s.clamp_selection();
+    sel_result(s)
+}
+
+/// `references.manualToc`: Word's Manual Table, titled `Table of Contents`.
+pub(super) fn insert_manual_toc(s: &mut Session, _: &Value) -> CmdResult {
+    let mut blocks = vec![Block::Para(Paragraph::with_text("Table of Contents", CharProps::default()).styled("TOCHeading"))];
+    for (level, text) in MANUAL_TOC {
+        blocks.push(Block::Para(Paragraph::with_text(text, CharProps::default()).styled(&format!("TOC{level}"))));
+    }
+    insert_toc_blocks(s, blocks)
+}
+
+/// `references.toc {"entry": name}`: the document's Table of Contents gallery entry of that name.
+fn insert_toc_entry(s: &mut Session, name: &str) -> CmdResult {
+    let e = crate::cmd::tools::gallery_entry(&s.doc, name, "tblOfContents")
+        .ok_or_else(|| CmdError::Params(format!("no Table of Contents gallery entry `{name}`")))?;
+    let blocks: Vec<Block> = e.blocks.iter().map(|b| (**b).clone()).collect();
+    range_toc_to_field(s)?;
+    insert_toc_blocks(s, blocks)
+}
+
 #[cfg(test)]
 mod discovery_tests {
     use super::*;
@@ -1085,97 +1178,4 @@ mod discovery_tests {
         assert_eq!(toc_entries(&s, &code).len(), 2);
         assert!(toc_entries(&s, &FieldCode::parse("TOC \\o \"1-3\"")).is_empty());
     }
-}
-
-/// Word's Manual Table: a table of contents typed by hand, not a field. Each entry is its
-/// placeholder text, a tab and a page number, in the TOC style of its level.
-const MANUAL_TOC: [(u8, &str); 6] = [
-    (1, "Type chapter title (level 1)\t1"),
-    (2, "Type chapter title (level 2)\t2"),
-    (3, "Type chapter title (level 3)\t3"),
-    (1, "Type chapter title (level 1)\t4"),
-    (2, "Type chapter title (level 2)\t5"),
-    (3, "Type chapter title (level 3)\t6"),
-];
-
-/// A table-of-contents entry style, `TOC1` to `TOC9`.
-fn is_entry_style(style: Option<&str>) -> bool {
-    style.and_then(|st| st.strip_prefix("TOC")).is_some_and(|n| n.len() == 1 && n.bytes().all(|c| (b'1'..=b'9').contains(&c)))
-}
-
-/// A table of contents with no field (Word's Manual Table, or a gallery entry like it): a TOC
-/// Heading paragraph and the `TOC1`–`TOC9` paragraphs right after it, first and last block. Only
-/// when the body has no field table; a TOC Heading with no entries after it is not a table.
-fn manual_toc_range(s: &Session) -> Option<(usize, usize)> {
-    if toc_range(s).is_some() {
-        return None;
-    }
-    let body = &s.doc.body;
-    body.iter().enumerate().find_map(|(i, b)| {
-        let head = b.as_para()?;
-        if head.props.style.as_deref() != Some("TOCHeading") || toc_field(head).is_some() {
-            return None;
-        }
-        let entries = body.iter().skip(i + 1).take_while(|b| b.as_para().is_some_and(|p| is_entry_style(p.props.style.as_deref()))).count();
-        (entries > 0).then_some((i, i + entries))
-    })
-}
-
-/// `references.removeToc`: the field table, or else a manual one. Where it was, if there was one.
-pub(super) fn remove_any_toc(s: &mut Session) -> Result<Option<usize>, CmdError> {
-    if let Some((start, end)) = toc_range(s) {
-        return remove_toc(s, start, end).map(Some);
-    }
-    let Some((start, end)) = manual_toc_range(s) else { return Ok(None) };
-    for i in (start..=end).rev() {
-        s.doc.remove_block(StoryRef::Body, &Path::top(i))?;
-    }
-    Ok(Some(start))
-}
-
-/// Puts `blocks` in the body as the document's table of contents: where an existing table was
-/// (which they replace), or else before the caret's paragraph. The caret stays on its text.
-fn insert_toc_blocks(s: &mut Session, blocks: Vec<Block>) -> CmdResult {
-    let at = match remove_any_toc(s)? {
-        Some(i) => {
-            s.clamp_selection();
-            i.min(s.doc.body.len())
-        }
-        None => {
-            let at = delete_selection(s)?;
-            if at.story != StoryRef::Body || at.path.depth() > 0 {
-                return Err(CmdError::Failed("a table of contents goes in the main text".into()));
-            }
-            at.path.last()
-        }
-    };
-    let n = blocks.len();
-    for (k, b) in blocks.into_iter().enumerate() {
-        s.doc.insert_block(StoryRef::Body, &Path::top(at.saturating_add(k)), b)?;
-    }
-    for pos in [&mut s.sel.anchor, &mut s.sel.focus] {
-        if pos.story == StoryRef::Body && pos.path.depth() == 0 && pos.path.last() >= at {
-            pos.path = Path::top(pos.path.last().saturating_add(n));
-        }
-    }
-    s.clamp_selection();
-    sel_result(s)
-}
-
-/// `references.manualToc`: Word's Manual Table, titled `Table of Contents`.
-pub(super) fn insert_manual_toc(s: &mut Session, _: &Value) -> CmdResult {
-    let mut blocks = vec![Block::Para(Paragraph::with_text("Table of Contents", CharProps::default()).styled("TOCHeading"))];
-    for (level, text) in MANUAL_TOC {
-        blocks.push(Block::Para(Paragraph::with_text(text, CharProps::default()).styled(&format!("TOC{level}"))));
-    }
-    insert_toc_blocks(s, blocks)
-}
-
-/// `references.toc {"entry": name}`: the document's Table of Contents gallery entry of that name.
-fn insert_toc_entry(s: &mut Session, name: &str) -> CmdResult {
-    let e = crate::cmd::tools::gallery_entry(&s.doc, name, "tblOfContents")
-        .ok_or_else(|| CmdError::Params(format!("no Table of Contents gallery entry `{name}`")))?;
-    let blocks: Vec<Block> = e.blocks.iter().map(|b| (**b).clone()).collect();
-    range_toc_to_field(s)?;
-    insert_toc_blocks(s, blocks)
 }
