@@ -104,7 +104,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("insert.deleteBookmark", "Delete Bookmark", "Insert › Links", delete_bookmark).params(r#"{"name": string}"#),
         CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title", "entry"?: "name of a Headers gallery building block"}"#),
         CommandSpec::new("insert.footer", "Footer", "Insert › Header & Footer", |s, v| header_footer(s, v, false)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|pageNumber", "entry"?: "name of a Footers gallery building block"}"#),
-        CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
+        CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|margins|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
         CommandSpec::new("insert.removePageNumbers", "Remove Page Numbers", "Insert › Header & Footer", remove_page_numbers).params("{}"),
         // Pure: going into an existing header/footer changes nothing; one the page doesn't have yet
         // is made by the mutating `insert.createHeader`/`insert.createFooter` (undoable, refused in
@@ -210,5 +210,9 @@ pub fn specs() -> Vec<CommandSpec> {
 mod tests;
 #[cfg(test)]
 mod tests_cover_page;
+#[cfg(test)]
+mod tests_page_margins;
+#[cfg(test)]
+mod tests_page_margins_layout;
 #[cfg(test)]
 mod tests_remove_page_numbers;

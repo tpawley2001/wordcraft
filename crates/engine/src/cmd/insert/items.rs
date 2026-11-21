@@ -5,12 +5,19 @@ use super::{
     delete_selection, json, p, para_block, sel_result, type_text, type_text_with_lang,
 };
 use std::collections::BTreeSet;
+use wordcraft_doc::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap};
 use wordcraft_doc::{ControlKind, Path, Pos};
 
 fn story_has_page_field(doc: &wordcraft_doc::Document, story: StoryRef, except: Option<usize>) -> bool {
     let Some(blocks) = doc.story(story) else { return false };
     let mut seen = BTreeSet::from([story]);
-    let mut pending: Vec<&Block> = blocks.iter().enumerate().filter(|(i, _)| Some(*i) != except).map(|(_, b)| &**b).collect();
+    // The Page Margins box is the menu's own and sits beside a Top of Page number, as in Word.
+    let mut pending: Vec<&Block> = blocks
+        .iter()
+        .enumerate()
+        .filter(|(i, b)| Some(*i) != except && !matches!(&***b, Block::Para(para) if is_menu_margin_number(doc, para)))
+        .map(|(_, b)| &**b)
+        .collect();
     while let Some(block) = pending.pop() {
         let para = match block {
             Block::Para(para) => para,
@@ -102,6 +109,140 @@ fn is_menu_page_number(existing: &Paragraph, style: &str) -> bool {
     })
 }
 
+/// Width and height of the Page Margins box, points.
+const MARGIN_BOX: (f32, f32) = (36.0, 28.0);
+
+/// The floating text box Page Margins puts in the header: no fill or outline, in front of text,
+/// centred in the left or right margin area and on the page (ECMA-376 §20.4.2.10, §20.4.2.11).
+fn margin_box_shape(side: Anchor, story: u32) -> InlineObject {
+    let float = Float {
+        wrap: Wrap::InFrontOfText,
+        h_rel: side,
+        h_align: Some(FloatAlign::Center),
+        v_rel: Anchor::Page,
+        v_align: Some(FloatAlign::Center),
+        ..Float::default()
+    };
+    InlineObject::Shape {
+        kind: ShapeKind::TextBox,
+        w: MARGIN_BOX.0,
+        h: MARGIN_BOX.1,
+        fill: None,
+        stroke: None,
+        stroke_width: 0.75,
+        float,
+        story: Some(story),
+        freeform: None,
+        effects: Default::default(),
+        extra: Default::default(),
+    }
+}
+
+/// The Page Margins box's own story: one centred paragraph holding a PAGE field.
+fn margin_box_paragraph() -> Result<Paragraph, CmdError> {
+    let mut para = Paragraph::new();
+    para.props.align = Some(Align::Center);
+    para.insert_object(0, page_field(), &CharProps::default())?;
+    Ok(para)
+}
+
+fn page_field() -> InlineObject {
+    InlineObject::Field { instr: "PAGE".into(), result: "1".into(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None }
+}
+
+/// The header paragraph holding a Page Margins box.
+fn margin_number_paragraph(side: Anchor, story: u32) -> Result<Paragraph, CmdError> {
+    let mut para = Paragraph::new().styled("Header");
+    para.insert_object(0, margin_box_shape(side, story), &CharProps::default())?;
+    Ok(para)
+}
+
+/// The text box id of `existing` when it is a header paragraph Page Margins made: exactly the
+/// menu's box (left or right) holding exactly the menu's PAGE paragraph, whatever the field's
+/// cached result and the paragraph marks. A user's own text box never matches.
+fn menu_margin_box(doc: &wordcraft_doc::Document, existing: &Paragraph) -> Option<u32> {
+    let [InlineObject::Shape { story: Some(id), float, .. }] = existing.objects.as_slice() else { return None };
+    let side = float.h_rel;
+    if !matches!(side, Anchor::LeftMargin | Anchor::RightMargin) {
+        return None;
+    }
+    let mut para = margin_number_paragraph(side, *id).ok()?;
+    para.mark = existing.mark.clone();
+    if *existing != para {
+        return None;
+    }
+    let part = doc.parts.get(id).filter(|part| part.kind == PartKind::TextBox)?;
+    let [block] = part.blocks.as_slice() else { return None };
+    let Block::Para(inner) = &**block else { return None };
+    let mut expected = margin_box_paragraph().ok()?;
+    expected.mark = inner.mark.clone();
+    copy_page_number_results(&mut expected, inner);
+    (*inner == expected).then_some(*id)
+}
+
+fn is_menu_margin_number(doc: &wordcraft_doc::Document, existing: &Paragraph) -> bool {
+    menu_margin_box(doc, existing).is_some()
+}
+
+/// Insert › Page Number › Page Margins: the page number in a text box in the left or right margin,
+/// anchored in the section's header so every page shows it. A box the menu put there before (either
+/// side) is replaced; the header's other paragraphs stay.
+fn margin_page_number(s: &mut Session, side: Anchor) -> CmdResult {
+    let id = hf_part(s, true);
+    let story = StoryRef::Part(id);
+    let blocks = s.doc.story(story).ok_or_else(|| CmdError::Failed("header is missing".into()))?;
+    let old: Vec<(usize, u32, Paragraph)> = blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| match &**b {
+            Block::Para(para) => menu_margin_box(&s.doc, para).map(|box_id| (i, box_id, para.clone())),
+            Block::Table(_) => None,
+        })
+        .collect();
+    // Keep the old box's cached number so the change does not flash "1".
+    let mut inner = margin_box_paragraph()?;
+    if let Some(cached) = old.first().and_then(|(_, box_id, _)| s.doc.parts.get(box_id)).and_then(|part| part.blocks.first())
+        && let Block::Para(cached) = &**cached
+    {
+        copy_page_number_results(&mut inner, cached);
+    }
+    let box_id = s.doc.try_add_part(PartKind::TextBox, vec![para_block(inner)])?;
+    let mut para = margin_number_paragraph(side, box_id)?;
+    let blocks = s.doc.story_mut(story)?;
+    if let Some((at, _, existing)) = old.first() {
+        para.mark = existing.mark.clone();
+        let mut gone = old.iter().map(|(i, ..)| *i).peekable();
+        let mut index = 0usize;
+        blocks.retain(|_| {
+            let keep = gone.peek() != Some(&index) || index == *at;
+            if gone.peek() == Some(&index) {
+                gone.next();
+            }
+            index += 1;
+            keep
+        });
+        let block = blocks.get_mut(*at).ok_or_else(|| CmdError::Failed("page-number paragraph is missing".into()))?;
+        *block = para_block(para);
+    } else {
+        // An untouched Header placeholder makes way, as Top of Page does.
+        if let [block] = blocks.as_slice()
+            && let Block::Para(existing) = &**block
+        {
+            let mut placeholder = Paragraph::new().styled("Header");
+            placeholder.mark = existing.mark.clone();
+            if *existing == placeholder {
+                para.mark = existing.mark.clone();
+                blocks.clear();
+            }
+        }
+        blocks.push(para_block(para));
+    }
+    for (_, old_id, _) in &old {
+        s.doc.parts.remove(old_id);
+    }
+    Ok(json!({"story": id}))
+}
+
 /// Insert › Page Number › Remove Page Numbers: take away the paragraphs the Page Number menu put
 /// into the caret section's headers and footers (each slot the section shows). A PAGE field among
 /// the user's own text stays, as in Word. Returns `{"removed": N}`.
@@ -135,12 +276,28 @@ pub(super) fn remove_page_numbers(s: &mut Session, _v: &Value) -> CmdResult {
     for (id, style) in parts {
         let story = StoryRef::Part(id);
         let Some(blocks) = s.doc.story(story) else { continue };
-        let matches: Vec<bool> = blocks.iter().map(|b| matches!(&**b, Block::Para(para) if is_menu_page_number(para, style))).collect();
+        let mut boxes = Vec::new();
+        let matches: Vec<bool> = blocks
+            .iter()
+            .map(|b| {
+                let Block::Para(para) = &**b else { return false };
+                if style == "Header"
+                    && let Some(box_id) = menu_margin_box(&s.doc, para)
+                {
+                    boxes.push(box_id);
+                    return true;
+                }
+                is_menu_page_number(para, style)
+            })
+            .collect();
         let count = matches.iter().filter(|m| **m).count();
         if count == 0 {
             continue;
         }
         removed += count;
+        for box_id in boxes {
+            s.doc.parts.remove(&box_id);
+        }
         let blocks = s.doc.story_mut(story)?;
         let mut last_mark = None;
         let mut flags = matches.into_iter();
@@ -170,15 +327,11 @@ pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
         _ => Align::Center,
     };
     let x_of_y = p::str(v, "format").is_some_and(|f| f.contains("of"));
-    let field = InlineObject::Field {
-        instr: "PAGE".into(),
-        result: "1".into(),
-        locked: false,
-        dirty: false,
-        code: false,
-        form: String::new(),
-        code_paras: None,
-    };
+    let field = page_field();
+    if position == "margins" {
+        let side = if p::str(v, "align") == Some("left") { Anchor::LeftMargin } else { Anchor::RightMargin };
+        return margin_page_number(s, side);
+    }
     if position == "current" {
         let props = s.typing_props();
         let at = delete_selection(s)?;
