@@ -842,3 +842,66 @@ fn picture_in_box_keeps_its_size_with_test_fonts() {
     crate::test_fonts();
     super::box_picture_keeps_its_size();
 }
+
+/// The clip rects (outermost first) a `w` × `h` rectangle shape is drawn in, if it is drawn.
+fn clips_around(draws: &[display::Draw], w: f32, h: f32) -> Option<Vec<Rect>> {
+    for d in draws {
+        match d {
+            display::Draw::Shape { rect, kind: wordcraft_doc::para::ShapeKind::Rectangle, .. }
+                if (rect.w - w).abs() < 0.1 && (rect.h - h).abs() < 0.1 =>
+            {
+                return Some(Vec::new());
+            }
+            display::Draw::Clip { rect, items } => {
+                if let Some(mut found) = clips_around(items, w, h) {
+                    found.insert(0, *rect);
+                    return Some(found);
+                }
+            }
+            display::Draw::Figure { draws: items, .. } | display::Draw::Turned { items, .. } | display::Draw::Rotated { items, .. } => {
+                if let Some(found) = clips_around(items, w, h) {
+                    return Some(found);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// A text box cuts its text off at its edges, as Word does: a 400 pt picture kept at its size in
+/// a 144 × 72 pt box is drawn inside a clip that is the box's frame, not across the page. A body
+/// picture wider than the page is not clipped by any box.
+#[test]
+fn picture_in_box_is_clipped_to_the_box() {
+    crate::test_fonts();
+    let mut d = Document::from_text("Before");
+    let id = text_box(&mut d, 0, "", 144.0, 72.0, TextBody::default());
+    if let Some(part) = d.parts.get_mut(&id)
+        && let Some(Block::Para(p)) = part.blocks.get_mut(0).map(Arc::make_mut)
+    {
+        p.insert_object(0, super::picture(400.0, 100.0, Default::default()), &Default::default()).unwrap();
+    }
+    let l = lay(&d);
+    let frame = l.pages[0]
+        .items
+        .iter()
+        .find_map(|it| match it {
+            Placed::Object { rect, text_box: Some(t), .. } if *t == id => Some(*rect),
+            _ => None,
+        })
+        .expect("the box");
+    assert!((frame.w - 144.0).abs() < 0.1 && (frame.h - 72.0).abs() < 0.1, "{frame:?}");
+    let draws = display::page_display(&d, &l.pages[0], &Default::default());
+    let clips = clips_around(&draws, 400.0, 100.0).expect("the picture, at its size");
+    assert_eq!(clips.last(), Some(&frame), "clipped to the box: {clips:?}");
+
+    let mut body = Document::from_text("");
+    if let Some(Block::Para(p)) = body.body.get_mut(0).map(Arc::make_mut) {
+        p.insert_object(0, super::picture(1000.0, 100.0, Default::default()), &Default::default()).unwrap();
+    }
+    let l = lay(&body);
+    let draws = display::page_display(&body, &l.pages[0], &Default::default());
+    let clips = clips_around(&draws, 1000.0, 100.0).expect("the body picture, at its size");
+    assert!(clips.iter().all(|c| c.w >= l.pages[0].w - 0.1), "no box clips a body picture: {clips:?}");
+}

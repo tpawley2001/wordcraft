@@ -772,7 +772,7 @@ Imported Word 97–2003 `.doc`/`.dot` files now ask for a supported DOCX target 
 - 2026-10-15: Find opens Navigation on Results; editing the query restores Results after manual Headings/Pages navigation. Typed and selected-text searches retain document contents (#2096).
 
 | Date | What landed |
-| 2026-11-21 | Layout: an inline picture or drawing in a text box keeps the size it declares instead of shrinking to the box's line, as in Word (from storytold/wordcraft#2459) |
+| 2026-11-21 | Layout: an inline picture or drawing in a text box keeps the size it declares instead of shrinking to the box's line, cut off at the box's edges, as in Word (from storytold/wordcraft#2459) |
 | 2026-11-20 | Pagination: a page break followed by thousands of bookmarks no longer slows layout (12,000 bookmark pairs: ~1.5 s to PDF before, ~0.11 s after) (#3614) |
 | 2026-11-20 | Narrow windows (#5886): the window can be made 600 pt wide (was 760 pt), enabling split-window layout and edge tiling on Wayland/GNOME and 1280 pt screens; the title bar's search box narrows, then shows its magnifier alone, and status-bar texts (page, word count, language, Track Changes, Overtype and the items chosen in Customize Status Bar) stop before Focus, the views and the zoom, left out or shortened ("…" for the language) instead of drawn over them |
 | 2026-11-19 | Collapsible headings (#1745): a heading marked "Collapsed by default" (Paragraph dialog, a fold arrow beside it in the margin, or right-click › Expand or Collapse Heading) hides what is under it up to the next heading of its level or higher, on screen, in PDF and in print; the arrow keys skip the hidden text; saved as Word's `w15:collapsed` |
