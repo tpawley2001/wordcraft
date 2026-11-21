@@ -2114,7 +2114,7 @@ fn hanging_content(pl: &ParaLayout) -> Option<(f32, f32)> {
                 if first_line {
                     // A fixed tab bounds the whole prefix, independently of word splits.
                     tab_min = tab_min.max(line + first);
-                } else if !first_line {
+                } else {
                     later_min = later_min.max(line + left);
                 }
                 true
