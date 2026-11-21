@@ -499,10 +499,11 @@ impl Matrix {
         let n = self.size;
         for y in 0..n {
             for x in 0..n {
-                if !self.is_function(x, y) && mask_hit(mask, x, y) {
-                    if let Some(m) = self.dark.get_mut(y * n + x) {
-                        *m = !*m;
-                    }
+                if !self.is_function(x, y)
+                    && mask_hit(mask, x, y)
+                    && let Some(m) = self.dark.get_mut(y * n + x)
+                {
+                    *m = !*m;
                 }
             }
         }
@@ -547,10 +548,7 @@ impl Matrix {
         }
         let total = n * n;
         let dark = self.dark.iter().filter(|&&d| d).count();
-        if total > 0 {
-            score += (20 * dark).abs_diff(10 * total) / total * 10;
-        }
-        score
+        score + (20 * dark).abs_diff(10 * total).checked_div(total).unwrap_or(0) * 10
     }
 }
 
