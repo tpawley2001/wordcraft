@@ -3,7 +3,7 @@
 //! moves whole rows or splits them between lines (`split_row`).
 
 use wordcraft_doc::numbering::Counters;
-use wordcraft_doc::props::{Align, Border, Borders, HeightRule, Rgb, TextDirection, VAlign, VMerge};
+use wordcraft_doc::props::{Align, Border, Borders, HeightRule, Rgb, TableFloat, TextDirection, TextFrame, VAlign, VMerge};
 use wordcraft_doc::styles::{PartSet, TablePart, TableStyleProps};
 use wordcraft_doc::{Block, Blocks, Cell, Paragraph, Row, StoryRef, Table};
 use wordcraft_geom::Rect;
@@ -258,9 +258,9 @@ const EMPTY_TEXT: f32 = 12.0;
 
 /// What one paragraph needs: the longest run of text without a break opportunity (`min`) and
 /// its longest line when nothing wraps (`max`), indents included.
-fn measure_para(p: &wordcraft_doc::Paragraph, env: &crate::para::ParaEnv) -> (f32, f32) {
+fn measure_para(p: &wordcraft_doc::Paragraph, env: &crate::para::ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) -> (f32, f32) {
     use crate::para::ClKind;
-    let pl = crate::para::layout_para(p, env);
+    let pl = crate::para::layout_para_with_styles(p, env, styles);
     if let Some(widths) = hanging_content(&pl) {
         return widths;
     }
@@ -308,6 +308,7 @@ fn measure_para(p: &wordcraft_doc::Paragraph, env: &crate::para::ParaEnv) -> (f3
 /// after [`MEASURE_BUDGET`] paragraphs the remaining rows are skipped.
 pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f32, f32)> {
     use wordcraft_doc::Block;
+    let styles = wordcraft_doc::resolve::StyleResolver::new(&doc.styles);
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
     let margins_def = default_margins(t, style.as_ref());
     let ncols = grid_cols(t).clamp(1, wordcraft_doc::table::MAX_COLS);
@@ -344,7 +345,6 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
                 read_line_spacing: None,
                 text_spacing: false,
                 grid: crate::para::Grid::default(),
-                fit_objects: false,
                 fitted: &[],
                 draft_font: None,
                 font_substitutes: &font_substitutes,
@@ -358,7 +358,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
                                 break 'rows;
                             }
                             budget -= 1;
-                            let (a, b) = measure_para(p, &env);
+                            let (a, b) = measure_para(p, &env, &styles);
                             min = min.max(a);
                             max = max.max(b);
                         }
@@ -686,6 +686,57 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
     TableFrame { ncols, colx, acc, total, margins_def, tborders, rtl, x }
 }
 
+/// The text frame a table stands in: every paragraph in its cells carries the frame (`w:framePr`,
+/// the same position on each; adjacent paragraphs with identical frame properties form one frame,
+/// ECMA-376 Part 1 §17.3.1.11), and the whole table is placed where the frame says. `None` for a floating table, or unless each paragraph directly in its cells has
+/// a frame at the first one's position.
+pub(crate) fn text_frame(ctx: &Ctx, t: &Table) -> Option<TextFrame> {
+    if t.props.float.is_some() {
+        return None;
+    }
+    let same = |a: &TextFrame, b: &TextFrame| {
+        (a.h_anchor.as_str(), a.v_anchor.as_str(), a.x_align.as_deref(), a.y_align.as_deref())
+            == (b.h_anchor.as_str(), b.v_anchor.as_str(), b.x_align.as_deref(), b.y_align.as_deref())
+            && (a.x - b.x).abs() < 0.01
+            && (a.y - b.y).abs() < 0.01
+    };
+    let mut first: Option<TextFrame> = None;
+    for p in t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks).filter_map(|b| b.as_para()) {
+        let fr = ctx.styles.resolve_para(&p.props).frame?;
+        match &first {
+            Some(f) if !same(f, &fr) => return None,
+            Some(_) => {}
+            None => first = Some(fr),
+        }
+    }
+    first
+}
+
+/// Where a table floats: its own floating position, or the text frame it stands in.
+pub(crate) fn float(ctx: &Ctx, t: &Table) -> Option<TableFloat> {
+    t.props.float.or_else(|| text_frame(ctx, t).map(|fr| crate::boxes::frame_table_float(&fr)))
+}
+
+/// Before Word 2013 layout (compatibility mode 15) a floating table's offset places the first
+/// cell's text, so its edge sits a cell margin further out. The same goes for the offset of the
+/// text frame a table stands in: in Word for Windows' print of a framed table in mode 11 the first
+/// cell's text starts at the frame's offset, in mode 15 the table's border does.
+pub(crate) fn legacy_offset(ctx: &Ctx, t: &Table) -> f32 {
+    if ctx.doc.settings.compat_mode < 15 && float(ctx, t).is_some() { first_cell_left_margin(ctx, t) } else { 0.0 }
+}
+
+/// The area text keeps clear of around a floating table, as its frame wraps text: none for a
+/// frame text runs over (`w:wrap="none"`), above and below only for one text isn't beside
+/// (`notBeside`), and around it otherwise.
+pub(crate) fn float_wrap(ctx: &Ctx, t: &Table, area: Rect) -> Option<crate::floats::WrapArea> {
+    let wrap = text_frame(ctx, t).map(|fr| fr.wrap);
+    match wrap.as_deref() {
+        Some("none") => None,
+        Some("notBeside") => Some((area, true, None, wordcraft_doc::para::WrapText::BothSides, true)),
+        _ => Some((area, false, None, wordcraft_doc::para::WrapText::BothSides, true)),
+    }
+}
+
 /// Whether `row` is left out of the layout: it is itself a tracked deletion (`w:trPr/w:del`)
 /// and deletions are hidden. Only the row's own mark does that; deleted text in its cells
 /// leaves an empty row.
@@ -706,7 +757,7 @@ fn hidden_row_content(ctx: &Ctx, row: &Row, depth: usize) -> bool {
     if depth > MAX_HIDDEN_DEPTH {
         return false;
     }
-    let hidden = |c: &wordcraft_doc::props::CharProps, style: Option<&str>| ctx.doc.styles.resolve_char(style, c).hidden;
+    let hidden = |c: &wordcraft_doc::props::CharProps, style: Option<&str>| ctx.styles.resolve_char(style, c).hidden;
     let para_hidden = |p: &Paragraph| {
         let style = p.props.style.as_deref();
         hidden(&p.mark, style) && p.run_ranges().all(|(r, c)| r.is_empty() || hidden(c, style))
@@ -776,10 +827,15 @@ pub(crate) fn shown<'t>(ctx: &Ctx, t: &'t Table) -> std::borrow::Cow<'t, Table> 
 /// ([`shown_rows`]); cell paths and [`Placed::Cell`] rows still name the document's rows.
 /// `in_cell`: the table is nested in a table cell.
 pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, in_cell: bool) -> TableLayout {
-    match shown_rows(ctx, t) {
+    // In a text frame, the frame places the table: its cells' paragraphs run with their text.
+    let outer = ctx.in_framed_table;
+    ctx.in_framed_table = outer || text_frame(ctx, t).is_some();
+    let layout = match shown_rows(ctx, t) {
         Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, (depth, in_cell)),
         None => layout_shown(ctx, story, t, &[], path, avail, (depth, in_cell)),
-    }
+    };
+    ctx.in_framed_table = outer;
+    layout
 }
 
 /// The document's index of laid-out row `ri`: `map` holds them when rows were left out.
@@ -1984,7 +2040,7 @@ fn blocks_content(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, text: Option<
 
 /// The list level `p` is in, for its indents (without counting it: measuring isn't laying out).
 fn list_level(ctx: &Ctx, p: &Paragraph) -> Option<wordcraft_doc::numbering::Level> {
-    let n = p.props.numbering.or_else(|| ctx.doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
+    let n = p.props.numbering.or_else(|| ctx.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
     ctx.numbering.level(n.num, n.level).cloned()
 }
 

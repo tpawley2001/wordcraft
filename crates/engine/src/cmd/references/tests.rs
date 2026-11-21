@@ -1626,7 +1626,8 @@ fn document_date_fields_accept_offsets_and_fractions_and_keep_locked_results() {
     }
     s.doc.core.created = "2024-03-15T14:30:45.123+02:30".into();
     s.doc.core.last_printed = "2024-03-15T08:00:45.987-04:00".into();
-    let unix = 1_710_504_045;
+    // Word keeps these times to the minute: the 45 seconds show as 00.
+    let unix = 1_710_504_000;
     let expected = crate::cmd::insert::format_date_at("yyyy-MM-dd HH:mm:ss", unix, crate::cmd::local_offset_secs(unix));
     s.run("references.updateFields", &json!({})).unwrap();
     assert!(fields(&s).iter().all(|(_, result)| result == &expected));

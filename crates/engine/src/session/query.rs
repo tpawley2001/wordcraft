@@ -134,12 +134,12 @@ impl Session {
         self.find.highlights.as_ref().map(|(.., v)| v.as_slice()).unwrap_or(&[])
     }
 
-    /// Whether the markup area beside the page can show balloons: markup shown in Print Layout
+    /// Whether the markup area beside the page can show balloons: All Markup in Print Layout
     /// (not Read Mode or pages side by side), comments not listed in the Comments pane instead,
     /// and Track Changes Options not set to show every revision inline.
     pub fn balloons_shown(&self) -> bool {
         let v = &self.view;
-        v.show_markup
+        v.markup_mode() == crate::view::Markup::All
             && !v.comments_pane
             && !v.read_mode
             && !v.multi_page
@@ -165,7 +165,13 @@ impl Session {
     /// header and footer fields ([`crate::cmd::references::output_fields_in`]).
     pub fn output_context(&self) -> crate::cmd::references::OutputContext {
         let (file_name, file_path) = self.resolved_filenames();
-        crate::cmd::references::OutputContext { file_name, file_path, user_name: self.author.clone(), user_initials: self.user_initials() }
+        crate::cmd::references::OutputContext {
+            file_name,
+            file_path,
+            user_name: self.author.clone(),
+            user_initials: self.user_initials(),
+            user_address: self.prefs.mailing_address.clone(),
+        }
     }
 
     /// The document's file name and full path for fields (`FILENAME`) and layout context.

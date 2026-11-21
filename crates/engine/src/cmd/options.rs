@@ -11,6 +11,8 @@ pub const PANES: [&str; 8] = ["general", "display", "proofing", "save", "languag
 
 /// Longest initials kept, in characters.
 pub const MAX_INITIALS_CHARS: usize = 9;
+/// Longest mailing address taken, in characters.
+pub const MAX_MAILING_ADDRESS_CHARS: usize = 4096;
 /// Longest folder path (dictionaries, user templates) taken, in characters.
 const MAX_FOLDER_CHARS: usize = 4096;
 /// Longest word the custom dictionary takes, in characters.
@@ -23,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("file.options", "Options", "File", options)
             .params(
-                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "insertKeyOvertype"?: bool, "insertKeyPaste"?: bool, "overtype"?: bool, "normalStyleForLists"?: bool (bulleted and numbered lists keep the Normal style instead of List Paragraph), "autoWordSelection"?: bool (a mouse drag into another word selects whole words), "smartParagraphSelection"?: bool (a drag over a whole paragraph takes its mark), "smartCursoring"?: bool (after scrolling the caret out of view, an arrow key puts it on the page in view), "promptUpdateStyle"?: bool (reapplying a paragraph style to reformatted paragraphs asks whether to update the style or reapply it), "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool}, "checkSpelling"?: bool, "markGrammar"?: bool, "printProperties"?: bool, "printBackground"?: bool (print the page color and picture), "printDrawings"?: bool (print shapes, text boxes, Decorative Text and drawing canvases), "printHiddenText"?: bool, "printFieldCodes"?: bool, "printFormsData"?: bool (this document: print only the data from its form fields), "printReverse"?: bool, "printUpdateLinks"?: bool (update links to other files before printing), "printScaleA4Letter"?: bool (default true; scale between A4 and Letter printer paper), "printDuplexFront"?: bool, "printDuplexBack"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "spacesBetweenSentences"?: "one|two|dontCheck" (grammar: how many spaces may follow a sentence's end), "alwaysCreateBackup"?: bool, "wrapToWindow"?: bool (Draft and Outline wrap to the window, not the margins), "confirmConversions"?: bool (ask for a plain-text file's encoding before opening it, as Word's File Conversion on open), "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
+                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "mailingAddress"?: string (Advanced › General › Mailing address, which USERADDRESS shows; lines separated by \n, at most 4096 characters), "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "insertKeyOvertype"?: bool, "insertKeyPaste"?: bool, "overtype"?: bool, "normalStyleForLists"?: bool (bulleted and numbered lists keep the Normal style instead of List Paragraph), "autoWordSelection"?: bool (a mouse drag into another word selects whole words), "smartParagraphSelection"?: bool (a drag over a whole paragraph takes its mark), "smartCursoring"?: bool (after scrolling the caret out of view, an arrow key puts it on the page in view), "promptUpdateStyle"?: bool (reapplying a paragraph style to reformatted paragraphs asks whether to update the style or reapply it), "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool}, "checkSpelling"?: bool, "markGrammar"?: bool, "printProperties"?: bool, "printBackground"?: bool (print the page color and picture), "printDrawings"?: bool (print shapes, text boxes, Decorative Text and drawing canvases), "printHiddenText"?: bool, "printFieldCodes"?: bool, "printFormsData"?: bool (this document: print only the data from its form fields), "printReverse"?: bool, "printUpdateLinks"?: bool (update links to other files before printing), "printScaleA4Letter"?: bool (default true; scale between A4 and Letter printer paper), "printDuplexFront"?: bool, "printDuplexBack"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "spacesBetweenSentences"?: "one|two|dontCheck" (grammar: how many spaces may follow a sentence's end), "alwaysCreateBackup"?: bool, "wrapToWindow"?: bool (Draft and Outline wrap to the window, not the margins), "confirmConversions"?: bool (ask for a plain-text file's encoding before opening it, as Word's File Conversion on open), "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
             )
             .pure(),
         CommandSpec::new("text.overtype", "Overtype", "File › Options › Advanced", |s, v| {
@@ -118,6 +120,53 @@ fn words_param(v: &Value, k: &str) -> Result<Vec<String>, CmdError> {
     Ok(out)
 }
 
+/// The initials and mailing address a `file.options` call sets.
+struct UserInfo {
+    initials: Option<String>,
+    mailing_address: Option<String>,
+}
+
+impl UserInfo {
+    fn changes(&self) -> bool {
+        self.initials.is_some() || self.mailing_address.is_some()
+    }
+
+    fn apply(self, s: &mut Session) {
+        if let Some(i) = self.initials {
+            s.initials = i;
+        }
+        if let Some(a) = self.mailing_address {
+            s.prefs.mailing_address = a;
+        }
+    }
+}
+
+/// The `initials` param: trimmed, without control characters, at most [`MAX_INITIALS_CHARS`].
+/// `None` without one.
+fn initials_param(v: &Value) -> Result<Option<String>, CmdError> {
+    match v.get("initials") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(i)) => Ok(Some(i.trim().chars().filter(|c| !c.is_control()).take(MAX_INITIALS_CHARS).collect())),
+        Some(_) => Err(CmdError::Params("`initials` must be a string".into())),
+    }
+}
+
+/// The `mailingAddress` param: its lines separated by `\n`, at most
+/// [`MAX_MAILING_ADDRESS_CHARS`] characters. `None` without one.
+fn mailing_address_param(v: &Value) -> Result<Option<String>, CmdError> {
+    match v.get("mailingAddress") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(a)) => {
+            let a = a.replace("\r\n", "\n").replace('\r', "\n");
+            if a.chars().count() > MAX_MAILING_ADDRESS_CHARS {
+                return Err(CmdError::Params(format!("`mailingAddress` takes at most {MAX_MAILING_ADDRESS_CHARS} characters")));
+            }
+            Ok(Some(a))
+        }
+        Some(_) => Err(CmdError::Params("`mailingAddress` must be a string".into())),
+    }
+}
+
 /// Open File › Options (or change settings programmatically via `file.options`).
 fn options(s: &mut Session, v: &Value) -> CmdResult {
     let pane = match p::str(v, "pane") {
@@ -131,11 +180,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(n)) => Some(n.clone()),
         Some(_) => return Err(CmdError::Params("`author` must be a string".into())),
     };
-    let initials = match v.get("initials") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(i)) => Some(i.trim().chars().filter(|c| !c.is_control()).take(MAX_INITIALS_CHARS).collect::<String>()),
-        Some(_) => return Err(CmdError::Params("`initials` must be a string".into())),
-    };
+    let user = UserInfo { initials: initials_param(v)?, mailing_address: mailing_address_param(v)? };
     let units = match v.get("units") {
         None | Some(Value::Null) => None,
         // `auto` forgets the choice: lengths follow the region again (#838).
@@ -201,7 +246,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     let remove = words_param(v, "removeWords")?;
 
     let setting = author.is_some()
-        || initials.is_some()
+        || user.changes()
         || units.is_some()
         || region.is_some()
         || folder.is_some()
@@ -217,9 +262,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(name) = author {
         super::file::set_author(s, &json!({"name": name}))?;
     }
-    if let Some(i) = initials {
-        s.initials = i;
-    }
+    user.apply(s);
     if let Some(u) = units {
         s.prefs.units = u;
     }
@@ -337,6 +380,7 @@ pub fn current(s: &Session) -> Value {
     v["wrapToWindow"] = json!(pr.wrap_to_window);
     v["spacesBetweenSentences"] = json!(pr.sentence_spaces.code());
     v["customDictionary"] = json!(pr.custom_dictionary);
+    v["mailingAddress"] = json!(pr.mailing_address);
     v
 }
 

@@ -60,7 +60,7 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
                 let Some(p) = app.session.doc.para_at(a) else { continue };
                 let from = p.clamp(a.off.saturating_sub(30));
                 let to = p.clamp((b.off + 40).min(p.len()));
-                let (pre, hit, post) = (shown(p, (from, a.off), &fields), shown(p, (a.off, b.off), &fields), shown(p, (b.off, to), &fields));
+                let (pre, hit, post) = (snippet_text(p, (from, a.off), &fields), snippet_text(p, (a.off, b.off), &fields), snippet_text(p, (b.off, to), &fields));
                 let mut job = egui::text::LayoutJob::default();
                 let fmt = |c| egui::TextFormat { font_id: regular(12.0), color: c, ..Default::default() };
                 job.append(&pre, 0.0, fmt(ui.visuals().text_color()));
@@ -114,25 +114,33 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-/// Paragraph `p`'s text from byte `a` to `b` as a search result reads it: a field shows the
-/// text Find matched (#5552), not its object character. The paragraph's objects are walked once.
-fn shown(p: &wordcraft_doc::Paragraph, (a, b): (usize, usize), fields: &wordcraft_engine::cmd::fields::FieldShow) -> String {
+/// Paragraph `p`'s text from byte `a` to `b` as a one-line Results snippet, as plain text reads
+/// it: a field shows the text Find matched (#5552), another inline object the text it
+/// contributes (an equation its linear form, a ruby its base), and an object with no text (a
+/// picture, found by `^g`) a blank, so it still separates its neighbours and its hit stays marked.
+/// Every control character (line, page and column breaks, tabs) becomes a space, so none reaches
+/// the font as a box and the row never splits.
+pub(crate) fn snippet_text(p: &wordcraft_doc::Paragraph, (a, b): (usize, usize), fields: &wordcraft_engine::cmd::fields::FieldShow) -> String {
+    use wordcraft_doc::InlineObject;
     use wordcraft_doc::para::OBJ;
     let Some(t) = p.text.get(a..b) else { return String::new() };
-    if !t.contains(OBJ) {
-        return t.to_string();
-    }
     let mut out = String::with_capacity(t.len());
+    let push = |out: &mut String, s: &str| out.extend(s.chars().map(|c| if c.is_control() { ' ' } else { c }));
+    if !t.contains(OBJ) {
+        push(&mut out, t);
+        return out;
+    }
     let mut at = a;
     for (off, o) in p.objects_with_offsets().skip_while(|(off, _)| *off < a).take_while(|(off, _)| *off < b) {
-        out.push_str(p.text.get(at..off).unwrap_or(""));
-        match fields.text(o) {
-            Some(r) => out.push_str(&r),
-            None => out.push(OBJ),
-        }
+        push(&mut out, p.text.get(at..off).unwrap_or(""));
+        let text = match o {
+            InlineObject::Field { .. } => fields.text(o).unwrap_or_default(),
+            _ => o.plain_text().to_string(),
+        };
+        push(&mut out, if text.is_empty() { " " } else { &text });
         at = off + OBJ.len_utf8();
     }
-    out.push_str(p.text.get(at..b).unwrap_or(""));
+    push(&mut out, p.text.get(at..b).unwrap_or(""));
     out
 }
 
@@ -466,8 +474,9 @@ mod tests {
     }
 
     /// A Navigation result shows what Find matched in a field: a legacy drop-down's selected
-    /// entry even when its cached result is empty, its code in braces while codes show, and the
-    /// object character for a field that shows no searchable text (a SET).
+    /// entry even when its cached result is empty, its code in braces while codes show, and a
+    /// blank (not the object character, drawn as a box) for a field that shows no searchable
+    /// text (a SET).
     #[test]
     fn a_result_shows_the_field_text_find_matched() {
         let mut d = Document::from_text("from  to");
@@ -484,15 +493,58 @@ mod tests {
         d.insert_object(&Pos::body(0, 8), field("SET Code \"COD\"", "COD", ""), &Default::default()).unwrap();
         d.insert_object(&Pos::body(0, 5), field("FORMDROPDOWN", "", form), &Default::default()).unwrap();
         let mut s = wordcraft_engine::Session::new(d);
-        let obj = wordcraft_doc::para::OBJ;
         let read = |s: &wordcraft_engine::Session| {
             let fields = wordcraft_engine::cmd::fields::FieldShow::of(s, StoryRef::Body);
             let p = s.doc.para(StoryRef::Body, &Path::top(0)).unwrap();
-            super::shown(p, (0, p.text.len()), &fields)
+            super::snippet_text(p, (0, p.text.len()), &fields)
         };
-        assert_eq!(read(&s), format!("from Graz to{obj}"));
+        assert_eq!(read(&s), "from Graz to ");
         s.view.field_codes = true;
         assert_eq!(read(&s), "from { FORMDROPDOWN } to{ SET Code \"COD\" }");
+    }
+
+    /// Results snippets read as one line of plain text: breaks and tabs are spaces, an object
+    /// shows its text, and a textless one (a picture) keeps a blank so a `^g` hit stays marked
+    /// (storytold/wordcraft#4028).
+    #[test]
+    fn results_snippet_has_no_control_characters_or_line_breaks() {
+        use wordcraft_doc::para::OBJ;
+        use wordcraft_doc::{CharProps, Paragraph};
+        let s = wordcraft_engine::Session::new(Document::from_text(""));
+        let fields = wordcraft_engine::cmd::fields::FieldShow::of(&s, StoryRef::Body);
+        let snip = |p: &Paragraph, a: usize, b: usize| super::snippet_text(p, (a, b), &fields);
+
+        let p = Paragraph::with_text("one\ntwo\u{c}three\u{e}four\tfive", CharProps::default());
+        assert_eq!(snip(&p, 0, p.len()), "one two three four five");
+        assert_eq!(snip(&p, 4, 7), "two");
+        assert_eq!(snip(&p, 0, 0), "", "an empty slice stays empty");
+
+        let opaque = |text: &str| InlineObject::Opaque { format: "docx".into(), xml: String::new(), text: text.into() };
+        let mut p = Paragraph::with_text("", CharProps::default());
+        p.text = format!("a{OBJ}b{OBJ}c");
+        p.objects = vec![opaque("X\nY"), opaque("Z")];
+        let second = 1 + OBJ.len_utf8() + 1;
+        assert_eq!(snip(&p, 0, p.len()), "aX YbZc");
+        assert_eq!(snip(&p, 1, 1 + OBJ.len_utf8()), "X Y");
+        assert_eq!(snip(&p, second, p.len()), "Zc", "the object counted is the one at the slice, not the paragraph's first");
+        p.objects[0] = opaque("");
+        assert_eq!(snip(&p, 1, 1 + OBJ.len_utf8()), " ", "a textless object keeps a blank for its highlight");
+        assert_eq!(snip(&p, 0, p.len()), "a bZc");
+        assert!(!snip(&p, 0, p.len()).chars().any(|c| c == OBJ || c.is_control()));
+
+        let mut p = Paragraph::with_text("", CharProps::default());
+        p.text = format!("x{OBJ}y");
+        let field = InlineObject::Field {
+            instr: "QUOTE".into(),
+            result: "東京\u{b}".into(),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+            code_paras: None,
+        };
+        p.objects = vec![field];
+        assert_eq!(snip(&p, 0, p.len()), "x東京 y", "a field shows its result");
     }
 }
 

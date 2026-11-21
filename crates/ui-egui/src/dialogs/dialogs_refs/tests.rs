@@ -205,6 +205,23 @@ fn mark_citation_dialog_marks_long_and_short_citations() {
     );
 }
 
+/// Next Citation selects the next citation-like text and refills the long and short citation
+/// with it; at the end it says there are no more.
+#[test]
+fn next_citation_refills_the_mark_citation_form() {
+    let mut a = app("Intro.\nSee Doe v. Roe there.");
+    a.run("caret.docStart", json!({})).unwrap();
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(mut f) = form(&a) else { panic!() };
+    f.category = 3;
+    f.next_citation(&mut a);
+    assert_eq!((f.long.as_str(), f.short.as_str(), f.category), ("v.", "v.", 3));
+    assert!(f.message.is_empty(), "{}", f.message);
+    f.next_citation(&mut a);
+    assert_eq!(f.long, "v.", "the form keeps the last citation");
+    assert!(!f.message.is_empty(), "says nothing more was found");
+}
+
 /// #402: Mark Entry opens with the selection; Insert Index opens with Word's defaults and
 /// reads the index back; both write their switches.
 #[test]
@@ -707,4 +724,65 @@ fn cross_reference_dialog_refers_to_footnotes() {
     f.hyperlink = false;
     a.run("insert.crossReference", f.params().unwrap()).unwrap();
     assert!(instrs(&a).iter().any(|i| i.starts_with("NOTEREF _Ref") && !i.contains("\\h")), "{:?}", instrs(&a));
+}
+
+fn engine_category(a: &mut WordApp, n: u64) -> String {
+    let v = a.run("references.categories", json!({})).unwrap();
+    let list = v["categories"].as_array().unwrap();
+    let row = list.iter().find(|c| c["category"] == n).unwrap();
+    row["name"].as_str().unwrap().to_string()
+}
+
+/// Category… opens Edit Category on Mark Citation's category, with its name in Replace with.
+#[test]
+fn edit_category_opens_on_the_mark_citation_category() {
+    let mut a = app("Doe v. Roe.");
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(f) = form(&a) else { panic!() };
+    let e = EditCategoryForm::read(&a, &f);
+    assert_eq!((e.picked, e.replace_with.as_str(), e.names.len()), (1, "Cases", 16));
+    assert_eq!((e.names[6].as_str(), e.names[7].as_str(), e.names[15].as_str()), ("Constitutional Provisions", "8", "16"));
+}
+
+/// Replace then OK renames the category for the engine and for Mark Citation's list.
+#[test]
+fn edit_category_replace_and_ok_renames() {
+    let mut a = app("Doe v. Roe.");
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(f) = form(&a) else { panic!() };
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(8);
+    assert_eq!(e.replace_with, "8");
+    e.replace_with = "Ordinances".into();
+    e.replace();
+    assert_eq!(e.names[7], "Ordinances");
+    assert_eq!(engine_category(&mut a, 8), "8", "not saved before OK");
+    e.apply(&mut a);
+    assert_eq!(engine_category(&mut a, 8), "Ordinances");
+    assert_eq!(category_names(&a)[7], "Ordinances");
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(1);
+    e.replace_with = "Case Law".into();
+    e.replace();
+    e.apply(&mut a);
+    assert_eq!(category_names(&a)[0], "Case Law", "the Insert Table of Authorities list uses the same names");
+}
+
+/// Cancel (dropping the form) keeps the names; a blank Replace with changes nothing.
+#[test]
+fn edit_category_cancel_and_blank_replace_keep_names() {
+    let mut a = app("Doe v. Roe.");
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(f) = form(&a) else { panic!() };
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(2);
+    e.replace_with = "Laws".into();
+    e.replace();
+    drop(e);
+    assert_eq!(engine_category(&mut a, 2), "Statutes");
+    let mut e = EditCategoryForm::read(&a, &f);
+    e.pick(3);
+    e.replace_with = "   ".into();
+    e.replace();
+    assert_eq!(e.names[2], "Other Authorities");
 }

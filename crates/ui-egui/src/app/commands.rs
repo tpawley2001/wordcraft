@@ -1423,6 +1423,7 @@ fn input_dialog_references(id: &str, params: &Value) -> Option<&'static str> {
         "references.caption" if no_settings(params) => Some("caption"),
         "references.index" if no_settings(params) => Some("index"),
         "references.tableOfFigures" if no_settings(params) => Some("tableOfFigures"),
+        "references.tableOfAuthorities" if no_settings(params) => Some("tableOfAuthorities"),
         "references.markEntry" if !has_value(params, "entry") => Some("markEntry"),
         // Mark Citation without a citation shows its dialog, as Word does.
         "references.markCitation" if !has_value(params, "long") && !has_value(params, "entry") => Some("markCitation"),

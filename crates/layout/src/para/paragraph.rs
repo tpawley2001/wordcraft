@@ -5,17 +5,17 @@ use super::grid::{auto_space, snap_chars, widen_balanced_spaces};
 use super::justify::hyphenation_points;
 use super::lines::{break_lines, takes_room};
 use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
-use super::proof::{ProofRun, is_list_item, proof_issues};
+use super::proof::{ProofRun, proof_issues};
 use wordcraft_fonts::ShapeContext;
 
 use super::{
-    Arc, COLUMN_BREAK, CharProps, Document, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout,
-    Paragraph, ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
+    Arc, COLUMN_BREAK, CharProps, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout, Paragraph,
+    ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
 };
 
 /// A run's formatting resolved in the paragraph's style and table.
 struct Resolver<'a> {
-    doc: &'a Document,
+    styles: &'a wordcraft_doc::resolve::StyleResolver<'a>,
     style: Option<&'a str>,
     table: Option<&'a CharProps>,
     draft_font: Option<(&'a str, f32)>,
@@ -25,7 +25,7 @@ struct Resolver<'a> {
 
 impl Resolver<'_> {
     fn char(&self, c: &CharProps) -> Arc<ResolvedChar> {
-        let mut rc = self.doc.styles.resolve_char_in(self.style, self.table, c);
+        let mut rc = self.styles.resolve_char_in(self.style, self.table, c);
         // The draft font replaces every font and size; the rest of the formatting stays.
         if let Some((name, size)) = self.draft_font {
             rc.font = name.to_string();
@@ -77,6 +77,7 @@ impl Slot {
             obj_h,
             obj_d,
             dot: false,
+            warichu: false,
         }
     }
 }
@@ -91,6 +92,8 @@ struct Shaped<'a> {
     drop_cap_w: f32,
     maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     check_boxes: Vec<usize>,
+    /// DISPLAYBARCODE fields drawn as symbols: object index and symbol.
+    barcodes: Vec<(usize, Arc<crate::barcode_draw::BarcodeSymbol>)>,
     /// Offsets of the legacy form fields laid out as forms (not as their codes), ascending.
     forms: Vec<usize>,
     /// Offsets of the other fields (results or codes), with whether the code was put on grey.
@@ -102,6 +105,8 @@ struct Shaped<'a> {
     ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// Cluster indexes of the markers that end a field.
     field_ends: Vec<usize>,
+    /// ADVANCE fields: their marker clusters' indexes and moves, in order.
+    advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
     eq_counter: u32,
     /// The byte ranges of runs left out of the layout, in order, adjacent runs merged.
     left: Vec<std::ops::Range<usize>>,
@@ -127,9 +132,9 @@ fn is_special(c: char) -> bool {
 }
 
 /// The paragraph's formatting: its style's, the table's and the list level's indents.
-fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
+fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) -> ResolvedPara {
     let doc = env.doc;
-    let mut rp = doc.styles.resolve_para_spaced(&p.props, env.table.map(|t| &t.para), !doc.settings.sum_paragraph_spacing);
+    let mut rp = styles.resolve_para_spaced(&p.props, env.table.map(|t| &t.para), !doc.settings.sum_paragraph_spacing);
     if let Some(spacing) = env.read_line_spacing.filter(|s| s.is_finite() && (1.0..=2.0).contains(s)) {
         rp.line_spacing = wordcraft_doc::props::LineSpacing::Multiple(spacing);
     }
@@ -143,9 +148,9 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv) -> ResolvedPara {
     }
     // Indents in characters are measured in the paragraph mark's font size.
     if rp.indent_chars.iter().any(|c| *c != 0.0) {
-        rp.set_char_unit(doc.styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size);
+        rp.set_char_unit(styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size);
     }
-    list_indents(&mut rp, p, env);
+    list_indents(&mut rp, p, env, styles);
     div_indents(&mut rp, doc);
     // ODF (XSL's box model): padding takes room whether or not a side has a border.
     if doc.settings.odf.is_some() {
@@ -184,12 +189,12 @@ fn odf_padding(rp: &mut ResolvedPara) {
 /// List level indents apply unless the paragraph sets its own, or, for a list from the style,
 /// the style giving the list (or one based on it) does (`indents_over_list`). A paragraph
 /// that switches its style's list off (`num: 0`) drops the styles' indents, as Word does.
-fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv) {
+fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) {
     let own_left = p.props.indent_left.is_some() || p.props.indent_left_chars.is_some_and(|c| c != 0.0);
     let own_first = p.props.indent_first.is_some() || p.props.indent_first_chars.is_some_and(|c| c != 0.0);
     if let Some((_, lvl)) = &env.label {
         let (style_left, style_first) =
-            if p.props.numbering.is_some() { (false, false) } else { env.doc.styles.indents_over_list(p.props.style.as_deref().unwrap_or("Normal")) };
+            if p.props.numbering.is_some() { (false, false) } else { styles.indents_over_list(p.props.style.as_deref().unwrap_or("Normal")) };
         if !own_left && !style_left {
             rp.indent_left = lvl.indent;
         }
@@ -238,6 +243,7 @@ impl<'a> Shaped<'a> {
             drop_cap_w: 0.0,
             maths: Vec::new(),
             check_boxes: Vec::new(),
+            barcodes: Vec::new(),
             forms: Vec::new(),
             fields: Vec::new(),
             note_seps: Vec::new(),
@@ -246,6 +252,7 @@ impl<'a> Shaped<'a> {
             displays: Vec::new(),
             ptabs: Vec::new(),
             field_ends: Vec::new(),
+            advances: Vec::new(),
             eq_counter,
             left: Vec::new(),
             bare: Vec::new(),
@@ -281,7 +288,7 @@ impl<'a> Shaped<'a> {
         let g = self.b.glyphs.len() as u32;
         // Word still prints the note of a hidden reference mark (and numbers it); a deleted
         // reference is gone from the final text, note and all.
-        let keeps_notes = !self.b.env.hide_deleted.hides(cx.env.doc, rc.del);
+        let keeps_notes = !self.b.env.hide_deleted.leaves_out(cx.env.doc, rc.ins, rc.del);
         for (i, c) in text.char_indices() {
             let mut note = None;
             if c == OBJ {
@@ -325,6 +332,20 @@ impl<'a> Shaped<'a> {
             let style = self.b.style(rc, None, false);
             let slot = Slot { start: range.start + i, end: range.start + i + c.len_utf8(), style, g: self.b.glyphs.len() as u32 };
             self.special(cx, c, slot, (rc, props));
+        }
+        // 割注 (`w:eastAsianLayout/@w:combine`): the whole run at half size, on two sub-lines inside
+        // one line. A run holding a tab, break or object is left as ordinary text (its pieces
+        // would need brackets of their own); Word's dialog applies the setting to plain text.
+        // Word ignores the setting on a run whose direction is not its paragraph's (Microsoft's
+        // notes on ISO 29500 §17.3.2.10); runs in an equation are laid out by the math layout and
+        // never come here.
+        if seg == 0
+            && let Some(brackets) = rc.combine
+            && rc.rtl == cx.rp.bidi
+            && !text.chars().any(|c| matches!(c, '\t' | LINE_BREAK | PAGE_BREAK | COLUMN_BREAK | OBJ | '\r'))
+            && self.b.shape_warichu(text, range.start, rc, (brackets, &break_positions(text, cx.rp, false)), &mut self.rubies)
+        {
+            return;
         }
         if let Some(s) = text.get(seg..) {
             self.b.shape_around(s, range.start + seg, rc, None, Dir::Para, ShapeContext { before, after: around.after });
@@ -441,7 +462,7 @@ impl<'a> Shaped<'a> {
             && !float.hidden
         {
             // A picture wider than the line keeps its size, as in Word: it runs past
-            // the margin and the page edge clips it (see `ParaEnv::fit_objects`).
+            // the margin and the page edge clips it (in a text box, the box's edge: #2459).
             let maxw = (env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(18.0);
             let h = env.fitted.iter().find(|(i, _)| *i == k).map_or(saved_h, |(_, h)| *h);
             // A horizontal rule takes its whole line; display draws it at its share. Measured for
@@ -456,17 +477,16 @@ impl<'a> Shaped<'a> {
                 _ => w,
             };
             let (w, h) = (w.clamp(1.0, 4000.0), h.clamp(1.0, 4000.0));
-            let s = if env.fit_objects && w > maxw { maxw / w } else { 1.0 };
             // The line makes room for effects (shadows) around the picture too, and
             // for a rotated one's bounds, as Word does.
             let [el, et, er, eb] = float.effect_extent();
-            let (px, py) = float.line_pad(w * s, h * s, env.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT);
-            let tall = h * s + et + eb + 2.0 * py;
+            let (px, py) = float.line_pad(w, h, env.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT);
+            let tall = h + et + eb + 2.0 * py;
             // Lowered further than its height, its top stays on the baseline while the line
             // reaches as far down as the lowering (Word, measured: a 6 pt picture lowered 30 pt
             // makes a 30 pt line); `obj_h` is then negative. Word's positions run to 1584 pt.
             let raise = if raise.is_finite() { raise.clamp(-1584.0, 1584.0) } else { 0.0 };
-            self.b.clusters.push(slot.cluster(ClKind::Object(k), w * s + el + er + 2.0 * px, (tall + raise, -raise)));
+            self.b.clusters.push(slot.cluster(ClKind::Object(k), w + el + er + 2.0 * px, (tall + raise, -raise)));
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
         }
@@ -494,12 +514,16 @@ impl<'a> Shaped<'a> {
             }
             self.fields.push((slot.start, grey));
             self.b.shape_atomic(&field_code_text(instr), slot.start, slot.end, &Arc::new(shaded));
+        } else if let Some(moves) = crate::fields::advance_moves(instr) {
+            // ADVANCE shows nothing: it moves the text after it, as the lines are broken.
+            self.advances.push((self.b.clusters.len(), moves));
+            self.bare_marker(slot);
         } else if *locked && crate::fields::field_name(instr) == "PAGEREF" {
             // A locked page reference keeps its result, as Word prints and exports it.
             self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
-            self.field_result(cx, (instr, result, *locked), slot, rc);
+            self.field_result(cx, k, (instr, result, *locked), slot, rc);
         }
     }
 
@@ -514,8 +538,12 @@ impl<'a> Shaped<'a> {
         self.check_boxes.push(k);
     }
 
-    fn field_result(&mut self, cx: &Cx, (instr, result, locked): (&str, &str, bool), slot: Slot, rc: &Arc<ResolvedChar>) {
+    fn field_result(&mut self, cx: &Cx, k: usize, (instr, result, locked): (&str, &str, bool), slot: Slot, rc: &Arc<ResolvedChar>) {
         let (start, end) = (slot.start, slot.end);
+        if let Some(code) = crate::barcode_draw::displaybarcode_code(instr) {
+            self.barcode(k, code, slot, rc);
+            return;
+        }
         match wordcraft_doc::eq::parse_overstrike(instr) {
             Some(o) => overstrike(&mut self.b, &o, instr, start, end, rc, &mut self.enclosures),
             None if let Some(eq) = wordcraft_doc::eq::parse_eq(instr) => {
@@ -531,6 +559,23 @@ impl<'a> Shaped<'a> {
                 } else {
                     self.b.shape_atomic(&t, start, end, &linked(rc, instr));
                 }
+            }
+        }
+    }
+
+    /// A DISPLAYBARCODE field: its symbol as one inline object of the symbol's box, standing on
+    /// the baseline like a picture; or, when the code can't be drawn, Word's error text in bold.
+    fn barcode(&mut self, k: usize, code: &str, slot: Slot, rc: &Arc<ResolvedChar>) {
+        match crate::barcode_draw::barcode_symbol(code) {
+            Ok(sym) => {
+                let (w, h) = (sym.width_pt.clamp(1.0, 4000.0), sym.height_pt.clamp(1.0, 4000.0));
+                self.b.clusters.push(slot.cluster(ClKind::Object(k), w, (h, 0.0)));
+                self.barcodes.push((k, Arc::new(sym)));
+            }
+            Err(text) => {
+                let mut bold = (**rc).clone();
+                bold.bold = true;
+                self.b.shape_atomic(text, slot.start, slot.end, &Arc::new(bold));
             }
         }
     }
@@ -798,12 +843,17 @@ fn shown_text(cx: &Cx) -> Option<String> {
 
 /// Lay out one paragraph.
 pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
+    layout_para_with_styles(p, env, &wordcraft_doc::resolve::StyleResolver::linear(&env.doc.styles))
+}
+
+/// [`layout_para`] with the style lookups of one layout pass.
+pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) -> ParaLayout {
     #[cfg(test)]
     crate::test_fonts();
     let doc = env.doc;
-    let rp = paragraph_props(p, env);
+    let rp = paragraph_props(p, env, styles);
     let res = Resolver {
-        doc,
+        styles,
         style: p.props.style.as_deref(),
         table: env.table.map(|t| &t.chr),
         draft_font: env.draft_font,
@@ -818,6 +868,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         clusters: Vec::new(),
         levels,
         shown: Vec::new(),
+        force_face: None,
         substituted: Vec::new(),
         boxes: Vec::new(),
         unicode_text: false,
@@ -857,6 +908,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         drop_cap_w,
         maths,
         check_boxes,
+        barcodes,
         forms,
         fields,
         note_seps,
@@ -865,6 +917,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         displays,
         ptabs,
         field_ends,
+        advances,
         left,
         runs,
         ..
@@ -884,7 +937,18 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         joined_cluster_starts,
         has_page_fields,
         notes,
-        issues: env.proofing.map(|o| proof_issues(p, &runs, &o, env.typing_word, is_list_item(doc, p))).unwrap_or_default(),
+        issues: env
+            .proofing
+            .map(|o| {
+                proof_issues(
+                    p,
+                    &runs,
+                    &o,
+                    env.typing_word,
+                    p.props.numbering.or_else(|| styles.resolve_para(&p.props).numbering).is_some_and(|n| n.num != 0),
+                )
+            })
+            .unwrap_or_default(),
         drop_cap,
         hyph_after: Vec::new(),
         no_line_start: Vec::new(),
@@ -892,6 +956,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         drop_cap_w,
         maths,
         check_boxes,
+        barcodes,
         forms,
         fields,
         note_seps,
@@ -899,6 +964,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
         displays,
         ptabs,
         field_ends,
+        advances,
         left_out: Vec::new(),
         enclosures,
         auto_space,
@@ -919,7 +985,7 @@ pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     // paragraph in the final text, or moved-away text marked Hidden) is gone: it takes no room.
     // So is one whose mark is hidden and whose text is empty or hidden too: Word shows nothing of
     // it, not even its list number, though the number is counted (#3982).
-    let mark_left_out = env.hide_deleted.hides(doc, mark_rc.del) || (mark_rc.hidden && !env.show_hidden);
+    let mark_left_out = env.hide_deleted.leaves_out(doc, mark_rc.ins, mark_rc.del) || (mark_rc.hidden && !env.show_hidden);
     // Zero-width markers (bookmarks, comment and permission ranges) don't count: a deleted
     // heading keeps its bookmark, and takes no room all the same.
     let gone = mark_left_out && nothing_shown(p, &left);

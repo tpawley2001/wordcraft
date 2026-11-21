@@ -35,7 +35,7 @@ impl Session {
     }
 
     /// Initialise session defaults while sharing the immutable command registry with previews.
-    pub(super) fn with_registry(doc: Document, registry: Arc<Registry>) -> Self {
+    pub(crate) fn with_registry(doc: Document, registry: Arc<Registry>) -> Self {
         let DocState {
             doc,
             sel,
@@ -172,6 +172,7 @@ impl Session {
             merge,
             ui_requests: Vec::new(),
             math,
+            math_left: false,
             math_latex: false,
             math_normal_text: false,
             also_selected,

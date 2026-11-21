@@ -1,4 +1,5 @@
 use super::numbers::{body_bookmark_paths, para_numbers, ref_number};
+use super::prompts::Prompts;
 use super::properties::{
     BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
@@ -14,16 +15,35 @@ use wordcraft_layout::hit::ObjectHit;
 #[cfg(test)]
 pub(super) use super::properties::BODY_RECOUNTS;
 
-/// Core date fields keep their cached result when the property cannot identify an instant.
+/// The picture CREATEDATE, SAVEDATE and PRINTDATE use when the field has no `\@` picture: the
+/// date and the time, as Word shows them (en-US).
+const DOCUMENT_TIME_PICTURE: &str = "M/d/yyyy h:mm:ss AM/PM";
+
+/// Date fields keep their cached result when the property cannot identify an instant.
 /// `default_picture` is used when the field has no `\@` picture.
 fn document_date_result(instr: &str, value: &str, default_picture: &str) -> Option<String> {
     let date = chrono::DateTime::parse_from_rfc3339(value).ok()?;
     let unix = u64::try_from(date.timestamp()).ok()?;
-    let picture = date_picture(instr).unwrap_or_else(|| default_picture.into());
-    Some(text_result(instr, crate::cmd::insert::format_date_at(&picture, unix, crate::cmd::local_offset_secs(unix))))
+    Some(date_result_at(instr, unix, default_picture))
 }
 
-/// The result Update Field gives a CREATEDATE, NUMWORDS, NUMCHARS, REVNUM or DOCPROPERTY field
+/// The result of a CREATEDATE, SAVEDATE or PRINTDATE field for the instant `value`. Word keeps
+/// these times to the minute (its DTTM date-time, [MS-DOC] 2.9.65, has no seconds), so the
+/// seconds always show `00`; with no `\@` picture the field shows the date and the time.
+/// `None` (keep the cached result) when `value` names no instant.
+fn document_time_result(instr: &str, value: &str) -> Option<String> {
+    let date = chrono::DateTime::parse_from_rfc3339(value).ok()?;
+    let unix = u64::try_from(date.timestamp()).ok()?;
+    Some(date_result_at(instr, unix - unix % 60, DOCUMENT_TIME_PICTURE))
+}
+
+/// `instr`'s `\@` picture (or `default_picture`) applied to `unix` in local time.
+fn date_result_at(instr: &str, unix: u64, default_picture: &str) -> String {
+    let picture = date_picture(instr).unwrap_or_else(|| default_picture.into());
+    text_result(instr, crate::cmd::insert::format_date_at(&picture, unix, crate::cmd::local_offset_secs(unix)))
+}
+
+/// The result Update Field gives a CREATEDATE, NUMWORDS, NUMCHARS, REVNUM, EDITTIME or DOCPROPERTY field
 /// (DOCPROPERTY <name>: a custom property first, then a built-in one, #1798), reading `core` for
 /// the properties and `counts` for the body's counts. `None` keeps the stored result.
 fn document_info_result(
@@ -34,10 +54,15 @@ fn document_info_result(
     instr: &str,
 ) -> Option<String> {
     match name {
-        "CREATEDATE" => document_date_result(instr, &core.created, "M/d/yyyy"),
+        "CREATEDATE" => document_time_result(instr, &core.created),
         "NUMWORDS" => Some(count_text(instr, counts.words(doc))),
         "NUMCHARS" => Some(count_text(instr, counts.non_white_chars(doc))),
         "REVNUM" => Some(count_text(instr, core.revision as usize)),
+        // The kept total editing time in minutes (`TotalTime`), 0 with none; `\#` as DOCPROPERTY counts.
+        "EDITTIME" => {
+            let minutes = wordcraft_doc::total_editing_minutes(&super::properties::kept_app_property(doc, "TotalTime")).unwrap_or(0);
+            Some(super::properties::doc_property_count(instr, minutes as usize))
+        }
         "DOCPROPERTY" => doc_property_result(doc, core, counts, |value: &str, pic: &str| document_date_result(instr, value, pic), instr),
         _ => None,
     }
@@ -695,7 +720,7 @@ fn changed(doc: &wordcraft_doc::Document, mut results: Vec<FieldResult>) -> Vec<
 }
 
 /// What output needs from the session to fill session-bound fields in headers and footers
-/// (FILENAME, USERNAME, USERINITIALS); see [`output_fields_in`].
+/// (FILENAME, USERNAME, USERINITIALS, USERADDRESS); see [`output_fields_in`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct OutputContext {
     /// The document's file name (`FILENAME`).
@@ -706,6 +731,8 @@ pub struct OutputContext {
     pub user_name: String,
     /// The user's initials (`USERINITIALS`).
     pub user_initials: String,
+    /// The user's mailing address (`USERADDRESS`), lines separated by `\n`.
+    pub user_address: String,
 }
 
 /// The document as Word prints and exports it (PDF, print jobs, page images). Laying a document
@@ -784,7 +811,7 @@ fn printdate_results(doc: &wordcraft_doc::Document) -> Vec<FieldResult> {
             for (k, o) in p.objects.iter().enumerate() {
                 let InlineObject::Field { instr, locked: false, .. } = o else { continue };
                 if matches!(wordcraft_layout::fields::field_name(instr).as_str(), "PRINTDATE" | "SAVEDATE")
-                    && let Some(result) = document_date_result(instr, &now, "M/d/yyyy")
+                    && let Some(result) = document_time_result(instr, &now)
                 {
                     out.push((story, path.clone(), k, result));
                 }
@@ -918,10 +945,10 @@ fn fresh_if_condition(
 /// The fresh results output shows for the unlocked fields in every header and footer (each
 /// section's default, first-page and even-page ones, table cells included): the summary
 /// properties and LASTSAVEDBY, DATE and TIME, a QUOTE of one quoted text, and NUMWORDS,
-/// NUMCHARS, REVNUM, CREATEDATE and DOCPROPERTY (but `Pages`), and INFO of one of these
+/// NUMCHARS, REVNUM, EDITTIME, CREATEDATE and DOCPROPERTY (but `Pages`), and INFO of one of these
 /// properties, each as Update Field in that header would store it (Word's PDF export shows them
 /// current, measured with Microsoft 365 Word). With the session's `ctx`, FILENAME, USERNAME,
-/// USERINITIALS and DOCVARIABLE too ([`session_result`]). A summary property field that gives
+/// USERINITIALS, USERADDRESS and DOCVARIABLE too ([`session_result`]). A summary property field that gives
 /// the property a new value keeps its result: output never changes a property. Every other field
 /// keeps what it shows.
 fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>) -> Vec<FieldResult> {
@@ -960,7 +987,7 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     "QUOTE" => quote_literal(instr).map(|text| text_result(instr, text)),
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
-                    "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "DOCPROPERTY" => {
+                    "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
                         document_info_result(doc, &doc.core, &mut counts, &name, instr)
                     }
                     _ => ctx.and_then(|ctx| session_result(doc, ctx, &name, instr)),
@@ -979,26 +1006,33 @@ fn info_property(instr: &str) -> Option<(String, &str)> {
     let name = wordcraft_layout::fields::field_name(rest);
     matches!(
         name.as_str(),
-        "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" | "LASTSAVEDBY" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "CREATEDATE"
+        "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" | "LASTSAVEDBY" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "CREATEDATE"
     )
     .then_some((name, rest))
 }
 
 /// What output shows for a header or footer field that reads the session: FILENAME, USERNAME,
-/// USERINITIALS (one with a quoted text keeps its result: output changes no setting) and
+/// USERINITIALS, USERADDRESS (one with a quoted text keeps its result: output changes no setting) and
 /// DOCVARIABLE (empty, not the error text, when the variable is not defined). `None` keeps the
 /// stored result.
 fn session_result(doc: &wordcraft_doc::Document, ctx: &OutputContext, name: &str, instr: &str) -> Option<String> {
     let text = match name {
         "FILENAME" if has_switch(instr, 'p') => ctx.file_path.clone(),
         "FILENAME" => ctx.file_name.clone(),
-        "USERNAME" | "USERINITIALS" if new_property_value(instr).is_some() => return None,
+        "USERNAME" | "USERINITIALS" | "USERADDRESS" if new_property_value(instr).is_some() => return None,
         "USERNAME" => ctx.user_name.clone(),
         "USERINITIALS" => ctx.user_initials.clone(),
+        "USERADDRESS" => return Some(address_result(instr, &ctx.user_address)),
         "DOCVARIABLE" => return Some(doc.doc_var(&doc_property_arg(instr)?).map_or_else(String::new, |v| text_result(instr, v.to_string()))),
         _ => return None,
     };
     Some(text_result(instr, text))
+}
+
+/// A USERADDRESS result: the address with its `\*` formats, each line ending in a line break
+/// as ADDRESSBLOCK's lines do.
+fn address_result(instr: &str, address: &str) -> String {
+    text_result(instr, address.replace("\r\n", "\n").replace(['\r', '\n'], "\u{b}"))
 }
 
 /// A `QUOTE "text"` result: one quoted argument, optionally with a date picture.
@@ -1034,7 +1068,7 @@ pub(super) fn has_switch(instr: &str, sw: char) -> bool {
 
 /// Update fields of the story being edited, as Word's F9 does: dates, REF/PAGEREF, the document
 /// information fields (TITLE, SUBJECT, AUTHOR, KEYWORDS, COMMENTS, LASTSAVEDBY, REVNUM, NUMWORDS,
-/// NUMCHARS, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
+/// NUMCHARS, EDITTIME, FILENAME, DOCPROPERTY, DOCVARIABLE) in the body, or in the header, footer, note or text box the
 /// caret is in (the body's fields stay as they are then). Citations and TOC are body-only, so they
 /// run only when the caret is in the body; SEQ and LISTNUM numbering runs in the body and, for its
 /// own fields, in a text box anchored there (not in headers, footers or notes).
@@ -1223,7 +1257,13 @@ fn noteref_mark(doc: &wordcraft_doc::Document, at: &Pos, marks: &std::collection
 /// every part story, wherever the caret is (what printing needs). With `toc_pages_only` the table
 /// of contents keeps its entries and only its page numbers are updated ([`update_toc_pages`]).
 pub fn update_fields_in(s: &mut Session, all: bool, toc_pages_only: bool) -> Result<(), CmdError> {
-    update_fields_with(s, all, toc_pages_only, true)
+    update_fields_with(s, all, toc_pages_only, true, None)
+}
+
+/// [`update_fields_in`] as Update Field runs it: FILLIN and ASK fields take their answers from
+/// `prompts`, which records the prompts reached.
+pub(super) fn update_fields_answering(s: &mut Session, all: bool, toc_pages_only: bool, prompts: &mut Prompts) -> Result<(), CmdError> {
+    update_fields_with(s, all, toc_pages_only, true, Some(prompts))
 }
 
 /// A `DOCVARIABLE` field's result: the variable its first argument names (quoted, or the first
@@ -1245,7 +1285,7 @@ fn doc_variable_result(doc: &wordcraft_doc::Document, instr: &str) -> String {
 /// recounting on every insert would make it drift. A count field with no result yet (the one just
 /// inserted) is counted, so it shows its number at once, as in Word; Update Field recounts.
 pub fn update_fields_after_insert(s: &mut Session) -> Result<(), CmdError> {
-    update_fields_with(s, false, false, false)
+    update_fields_with(s, false, false, false, None)
 }
 
 /// The result of a `=` formula field: a table formula reads the cells around its own cell again;
@@ -1259,7 +1299,12 @@ fn formula_result(s: &Session, story: StoryRef, path: &Path, instr: &str) -> Str
     result.unwrap_or_else(|e| format!("!{e}"))
 }
 
-fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit: bool) -> Result<(), CmdError> {
+/// The Update Field result of an IF or COMPARE field; `None` keeps the stored result.
+fn condition_result(name: &str, instr: &str, code: Option<&wordcraft_doc::para::CodeParas>) -> Option<String> {
+    if name == "COMPARE" { super::compare::result(instr, code) } else { super::conditional::result(instr, code) }
+}
+
+fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit: bool, mut prompts: Option<&mut Prompts>) -> Result<(), CmdError> {
     let caret_story = s.sel.focus.story;
     let in_body = all || caret_story == StoryRef::Body;
     if in_body {
@@ -1344,9 +1389,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
             }
             let name = wordcraft_layout::fields::field_name(instr);
             match name.as_str() {
-                "IF" => {
+                "IF" | "COMPARE" => {
                     if let InlineObject::Field { code_paras, .. } = o {
-                        updates.extend(super::conditional::result(instr, code_paras.as_deref()).map(|text| (k, text)));
+                        updates.extend(condition_result(&name, instr, code_paras.as_deref()).map(|text| (k, text)));
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
@@ -1359,13 +1404,13 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 }
                 // After Insert › Field only a count field with no result yet (the new one) is counted.
                 "DOCPROPERTY" if !explicit && shows_text_count(o) => {}
-                "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "DOCPROPERTY" => {
+                "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
                     let counts = if name == "DOCPROPERTY" { counts_before.as_mut().unwrap_or(&mut counts) } else { &mut counts };
                     updates.extend(document_info_result(&s.doc, &core, counts, &name, instr).map(|text| (k, text)));
                 }
-                "PRINTDATE" => updates.extend(document_date_result(instr, &core.last_printed, "M/d/yyyy").map(|text| (k, text))),
+                "PRINTDATE" => updates.extend(document_time_result(instr, &core.last_printed).map(|text| (k, text))),
                 // When the document was last saved, in local time; not "now".
-                "SAVEDATE" => updates.extend(document_date_result(instr, &core.modified, "M/d/yyyy").map(|text| (k, text))),
+                "SAVEDATE" => updates.extend(document_time_result(instr, &core.modified).map(|text| (k, text))),
                 "REF" | "PAGEREF" | "NOTEREF" => {
                     let f = FieldCode::parse(instr);
                     let target = f.args.first().map(|s| s.split('\\').next().unwrap_or("").trim_matches('"')).unwrap_or("");
@@ -1420,6 +1465,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         set.insert(n, v);
                     }
                 }
+                // ASK and FILLIN take the user's answer, only on Update Field (ECMA-376 §17.16.5.4,
+                // §17.16.5.20): ASK gives it to its name as SET does, FILLIN shows it.
+                "ASK" | "FILLIN" => updates.extend(prompts.as_deref_mut().and_then(|pr| pr.answer(&name, instr, &mut set)).map(|t| (k, t))),
                 // The summary properties; a quoted text after the name replaces the property.
                 "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" => {
                     if let Some(v) = new_property_value(instr) {
@@ -1438,6 +1486,12 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     };
                     updates.push((k, text_result(instr, v)));
                 }
+                // The user's mailing address (File › Options › Advanced); a quoted text after the
+                // name is shown instead, and the option is kept.
+                "USERADDRESS" => {
+                    let v = new_property_value(instr).unwrap_or_else(|| s.prefs.mailing_address.clone());
+                    updates.push((k, address_result(instr, &v)));
+                }
                 // DOCVARIABLE <name>: the document variable (names ignore case), or Word's error text.
                 "DOCVARIABLE" => updates.extend(explicit.then(|| (k, doc_variable_result(&s.doc, instr)))),
                 "FILENAME" => {
@@ -1447,6 +1501,11 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 }
                 // The text of another local file, read only here, on an explicit update.
                 "INCLUDETEXT" => updates.push((k, super::includetext::include_text(s, instr))),
+                // The named AutoText entry's text; GLOSSARY is the same field.
+                "AUTOTEXT" | "GLOSSARY" => updates.push((k, super::autotext::autotext_result(s, instr))),
+                "AUTOTEXTLIST" => updates.push((k, super::autotext::autotext_list_result(instr))),
+                // Converter data and printer instructions: nothing shows.
+                "PRIVATE" | "PRINT" => updates.push((k, String::new())),
                 // A link to a saved Word document: its source as it is now. A link that can't be
                 // followed keeps its stored result; an equal result is not touched.
                 "LINK" => updates.extend(super::link::new_simple_result(s, &mut sources, o).map(|r| (k, r))),
@@ -1506,11 +1565,9 @@ fn update_body_toc(s: &mut Session, pages_only: bool) -> Result<(), CmdError> {
 /// last-saved time (`core.modified`, in local time), as Word shows on open; one whose property
 /// names no instant keeps its stored result.
 ///
-/// Only those two. `CREATEDATE`, `SAVEDATE` and `PRINTDATE` record when something happened and
-/// are not "now" on open (PRINTDATE and SAVEDATE are at output, see [`output_fields`]); `REF`, `PAGEREF`, `TOC` and citations are refreshed on an explicit update
-/// Only those three. `CREATEDATE` and `PRINTDATE` keep their stored result (PRINTDATE shows the
-/// output time at output, see [`output_fields`]); `REF`, `PAGEREF`, `TOC` and citations are refreshed on an explicit update
-/// (`fields.updateAll`) and not on open, again as Word does. A field carrying `w:fldLock` keeps
+/// Only those three. `CREATEDATE` and `PRINTDATE` keep their stored result (PRINTDATE and
+/// SAVEDATE show the output time at output, see [`output_fields`]); `REF`, `PAGEREF`, `TOC` and
+/// citations are refreshed on an explicit update (`fields.updateAll`) and not on open, again as Word does. A field carrying `w:fldLock` keeps
 /// its stored result, which is what the lock is for.
 pub fn refresh_date_fields(doc: &mut wordcraft_doc::Document) {
     let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(doc.parts.keys().copied().map(StoryRef::Part)).collect();
@@ -1522,7 +1579,7 @@ pub fn refresh_date_fields(doc: &mut wordcraft_doc::Document) {
                 let InlineObject::Field { instr, locked: false, .. } = o else { continue };
                 let name = wordcraft_layout::fields::field_name(instr);
                 if name == "SAVEDATE" {
-                    updates.extend(document_date_result(instr, &doc.core.modified, "M/d/yyyy").map(|text| (k, text)));
+                    updates.extend(document_time_result(instr, &doc.core.modified).map(|text| (k, text)));
                     continue;
                 }
                 if !matches!(name.as_str(), "DATE" | "TIME") {
@@ -1558,7 +1615,7 @@ fn default_picture(name: &str, lang: Option<&str>) -> String {
     if name == "TIME" { "h:mm am/pm".into() } else { crate::cmd::insert::default_date_picture(lang).into() }
 }
 /// Most names SET fields give values.
-const MAX_SET: usize = 10_000;
+pub(super) const MAX_SET: usize = 10_000;
 
 /// A SET field's name (lower case: names are a bookmark's, which ignore case) and value.
 fn set_args(instr: &str) -> Option<(String, String)> {

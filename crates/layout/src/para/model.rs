@@ -270,6 +270,10 @@ pub struct Cluster {
     pub obj_d: f32,
     /// The cluster is a decimal separator (decimal tabs align on it).
     pub dot: bool,
+    /// 割注 (`w:eastAsianLayout/@w:combine`): the run's text set on two half-size sub-lines in one
+    /// line. `obj_h`/`obj_d` hold the run's full-size line ascent and descent there, so the line
+    /// keeps its normal height; the line cannot break inside the cluster.
+    pub warichu: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -535,9 +539,6 @@ pub struct ParaEnv<'a> {
     pub text_spacing: bool,
     /// The section's document grid (`Grid::default()`: none).
     pub grid: Grid,
-    /// Shrink inline drawings wider than the line to fit it: in text boxes, which don't clip what
-    /// runs past their sides. Elsewhere such a drawing keeps its size and the page edge clips it.
-    pub fit_objects: bool,
     /// Heights of the paragraph's inline text boxes that resize to fit their text, by object
     /// index: they take these instead of their saved heights.
     pub fitted: &'a [(usize, f32)],

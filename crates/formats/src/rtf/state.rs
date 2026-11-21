@@ -131,6 +131,8 @@ pub(super) struct InfoMore {
     pub(super) manager: String,
     pub(super) company: String,
     pub(super) hyperlink_base: String,
+    /// `\edminsN`: the total editing time in minutes, kept as `docProps/app.xml`'s TotalTime.
+    pub(super) edit_minutes: Option<u32>,
     pub(super) revision: u32,
     pub(super) props: Vec<wordcraft_doc::CustomProp>,
     /// The user property being read: its name, `\proptypeN`, value and linked bookmark.

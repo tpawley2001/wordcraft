@@ -723,6 +723,7 @@ impl Session {
             // Repeated pages would repeat the structure tree's entries too.
             tagged: plan.copies <= 1,
             include_markup: markup.markup,
+            original: markup.original,
             comments: markup.comments,
             paper,
             paper_substitution,

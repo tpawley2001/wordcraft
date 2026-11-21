@@ -1,6 +1,7 @@
+use super::authorities::{AuthoritiesForm, authorities_ui};
 use super::auto_caption::auto_caption_ui;
 use super::caption::{CaptionForm, caption_ui, new_label_ui, numbering_ui};
-use super::citation::{CitationForm, citation_ui};
+use super::citation::{CitationForm, citation_ui, edit_category_ui};
 use super::cross_ref::{CrossRefForm, cross_ref_ui};
 use super::index::{IndexForm, MarkForm, index_ui, mark_ui};
 use super::sources::{SourceForm, source_ui, sources_ui};
@@ -8,7 +9,7 @@ use super::toc::{FiguresForm, TocForm, figures_options_ui, figures_ui, toc_optio
 use super::{RefsDialog, Ui, WordApp};
 
 /// The dialog `ui.dialog` opens by `name`: `caption`, `crossReference`, `index`, `markEntry`,
-/// `markCitation`, `toc`, `tableOfFigures`, `sourceManager` or `createSource` (which inserts a
+/// `markCitation`, `tableOfAuthorities`, `toc`, `tableOfFigures`, `sourceManager` or `createSource` (which inserts a
 /// citation of the new source).
 pub fn open(name: &str, app: &WordApp) -> Option<RefsDialog> {
     Some(match name {
@@ -17,6 +18,7 @@ pub fn open(name: &str, app: &WordApp) -> Option<RefsDialog> {
         "index" => RefsDialog::Index(IndexForm::read(app)),
         "markEntry" => RefsDialog::MarkEntry(MarkForm::read(app)),
         "markCitation" => RefsDialog::MarkCitation(CitationForm::read(app)),
+        "tableOfAuthorities" => RefsDialog::Authorities(AuthoritiesForm::read(app)),
         "toc" => RefsDialog::Toc(TocForm::read(app)),
         "tableOfFigures" => RefsDialog::Figures(FiguresForm::read(app)),
         "sourceManager" => RefsDialog::Sources { selected: None },
@@ -36,6 +38,8 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, d: &mut RefsDialog) -> bool {
         RefsDialog::Index(f) => index_ui(app, ui, f),
         RefsDialog::MarkEntry(f) => mark_ui(app, ui, f),
         RefsDialog::MarkCitation(f) => citation_ui(app, ui, f),
+        RefsDialog::EditCategory { form, citation } => edit_category_ui(app, ui, form, citation),
+        RefsDialog::Authorities(f) => authorities_ui(app, ui, f),
         RefsDialog::Toc(f) => toc_ui(app, ui, f),
         RefsDialog::TocOptions { form, was } => toc_options_ui(app, ui, form, was),
         RefsDialog::TocStyles { form, level } => toc_styles_ui(app, ui, form, level),

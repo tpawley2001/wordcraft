@@ -134,10 +134,9 @@ fn wrapped_japanese_line_does_not_end_with_opening_bracket() {
     assert_eq!(heads.first(), Some(&'「'), "kinsoku on: 「 starts the next line");
 }
 
-/// `w:eastAsianLayout` (warichū / tate-chū-yoko) is stored but not applied in layout yet.
-/// When layout lands, this test should assert distinct geometry for `combine` / `vert` runs.
+/// `w:eastAsianLayout/@w:combine` (warichū) changes the run's geometry (the `combine_*` tests in
+/// `tests.rs` pin it to Word's); tate-chū-yoko (`vert`) is not laid out yet.
 #[test]
-#[ignore = "verified gap: layout ignores CharProps::east_asian_layout (see docs/cjk-typography-audit.md)"]
 fn east_asian_layout_combine_should_alter_line_geometry() {
     let mut d = Document::from_text("本文二行の注続き");
     let start = "本文".len();

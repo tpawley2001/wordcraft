@@ -79,8 +79,10 @@ fn savedate_without_a_picture_shows_todays_date() {
     let doc = body_with(field("SAVEDATE", "1/1/2001", false));
     let out = output_fields(&doc).expect("the stale SAVEDATE changes on output");
     let today = Local::now().date_naive();
-    let want = format!("{}/{}/{}", today.month(), today.day(), today.year());
-    assert_eq!(results(&out, StoryRef::Body), [want]);
+    // Word shows the date and the time (M/d/yyyy h:mm:ss AM/PM) when there is no picture.
+    let want = format!("{}/{}/{} ", today.month(), today.day(), today.year());
+    let got = results(&out, StoryRef::Body);
+    assert!(got[0].starts_with(&want) && (got[0].ends_with(":00 AM") || got[0].ends_with(":00 PM")), "{got:?}");
 }
 
 #[test]

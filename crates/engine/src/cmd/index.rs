@@ -274,8 +274,18 @@ struct Node {
 }
 
 /// Every XE entry in the body with its page (or page range), grouped by entry and sorted in the
-/// order of language `lang` (Polish files `Łódź` between `L` and `M`).
+/// order of language `lang` (Polish files `Łódź` between `L` and `M`). The entries of the
+/// documents RD fields name join them, with the pages they have in their own documents.
 fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> {
+    let mut tree = BTreeMap::new();
+    let mut base = collect_into(s, lang, &mut tree, 0);
+    super::rd::each_referenced(s, |sub| base = base.saturating_add(collect_into(sub, lang, &mut tree, base)));
+    tree
+}
+
+/// Adds the XE entries of `s`'s body to `tree`, their pages' layout indexes after `base` (so
+/// pages of different documents stay apart); returns the number of pages `s` lays out.
+fn collect_into(s: &mut Session, lang: Option<&str>, tree: &mut BTreeMap<Vec<SortKey>, Node>, base: usize) -> usize {
     let mut marks: Vec<(FieldCode, Pos)> = Vec::new();
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
@@ -290,8 +300,11 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
     }
     let pages = super::PageNumbers::new(s);
     // A page's index in the layout and its number as its footer shows it (`ii`).
-    let page =
-        |pos: &Pos| pages.page(pos).map_or_else(|| (0, "1".to_string()), |(i, n, fmt, chapter)| (i, super::PageNumbers::label(n, fmt, chapter)));
+    let page = |pos: &Pos| {
+        pages
+            .page(pos)
+            .map_or_else(|| (base, "1".to_string()), |(i, n, fmt, chapter)| (base.saturating_add(i), super::PageNumbers::label(n, fmt, chapter)))
+    };
     let bookmark_end = |name: &str| {
         s.doc.para_paths(StoryRef::Body).into_iter().find_map(|path| {
             let p = s.doc.para(StoryRef::Body, &path)?;
@@ -300,7 +313,6 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
         })
     };
     let starts = s.doc.bookmarks();
-    let mut tree: BTreeMap<Vec<SortKey>, Node> = BTreeMap::new();
     for (f, pos) in marks {
         let text = f.args.first().cloned().unwrap_or_default();
         let levels: Vec<String> = text.split(':').map(|x| x.trim().to_string()).filter(|x| !x.is_empty()).take(9).collect();
@@ -335,7 +347,7 @@ fn collect(s: &mut Session, lang: Option<&str>) -> BTreeMap<Vec<SortKey>, Node> 
             None => node.pages.push(r),
         }
     }
-    tree
+    pages.count()
 }
 
 /// Text runs of one index line.

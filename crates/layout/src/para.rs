@@ -7,7 +7,7 @@ use std::sync::Arc;
 use wordcraft_doc::math::MathJc;
 use wordcraft_doc::numbering::{Level, LevelSuffix};
 use wordcraft_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, RubyAlign, SOFT_HYPHEN, WrapText};
-use wordcraft_doc::props::{Align, CharProps, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
+use wordcraft_doc::props::{Align, CharProps, CombineBrackets, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
 use wordcraft_doc::resolve::{ResolvedChar, ResolvedPara};
 use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::{Document, Paragraph};
@@ -43,7 +43,7 @@ pub use chars::{
 };
 #[cfg(test)]
 pub(crate) use chars::{ligature_features, number_and_set_features, remap_range, thai_run_face};
-pub use grid::{Exclusion, Grid, is_east_asian};
+pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
 #[cfg(test)]
 use lines::break_lines;
 pub(crate) use lines::takes_room;
@@ -52,6 +52,7 @@ pub use model::{CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, Lin
 #[cfg(test)]
 pub(crate) use paragraph::glue_objects;
 pub use paragraph::layout_para;
+pub(crate) use paragraph::layout_para_with_styles;
 #[cfg(test)]
 pub(crate) use paragraph::word_widths;
 pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text};
@@ -100,6 +101,8 @@ pub struct ParaLayout {
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// The legacy check boxes among its objects (inline objects' indexes).
     pub check_boxes: Vec<usize>,
+    /// DISPLAYBARCODE fields drawn as symbols (inline objects' indexes), each sized as its box.
+    pub barcodes: Vec<(usize, Arc<crate::barcode_draw::BarcodeSymbol>)>,
     /// The paragraph offsets (ascending) of the legacy form fields laid out as forms rather than
     /// as their field codes: their clusters are what Form Field Shading draws on grey.
     pub forms: Vec<usize>,
@@ -119,6 +122,10 @@ pub struct ParaLayout {
     pub ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// The markers that end a field (laid out as zero-width marker clusters): cluster indexes, in order.
     pub field_ends: Vec<usize>,
+    /// ADVANCE fields (laid out as zero-width marker clusters): cluster index and the field's
+    /// moves, in cluster order. The line breaker moves the text after each along the line and up
+    /// or down ([`crate::fields::AdvanceMove`]); a `\y` move is the page flow's.
+    pub advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
     /// Byte ranges of the text laid out as nothing ([`left_out`]): hidden text that is not shown,
     /// tracked deletions in the final text. Resolved as laid out, table formatting included.
     pub left_out: Vec<std::ops::Range<usize>>,
@@ -164,6 +171,7 @@ impl ParaLayout {
             bytes(&self.hyph_after),
             bytes(&self.bidi_levels),
             bytes(&self.maths),
+            bytes(&self.barcodes),
             bytes(&self.rubies),
             bytes(&self.displays),
             bytes(&self.ptabs),
@@ -453,7 +461,6 @@ mod label_spacing_tests {
             numeral: crate::NumeralMode::default(),
             read_line_spacing: None,
             text_spacing: false,
-            fit_objects: false,
             fitted: &[],
             draft_font: None,
             font_substitutes: &font_substitutes,

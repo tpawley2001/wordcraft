@@ -1,12 +1,15 @@
 //! Style resolution: document defaults → paragraph style chain → character style chain → direct
 //! formatting, into concrete values for layout.
 
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::props::{
-    Align, Border, Borders, CharProps, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline, VertAlign,
+    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline,
+    VertAlign,
 };
-use crate::styles::{StyleKind, StyleSheet};
+use crate::styles::{Style, StyleKind, StyleSheet, list_indents, style_chain};
 
 /// Automatic (HTML-style) paragraph spacing, points: what Word for Windows gives `w:beforeAutospacing`
 /// and `w:afterAutospacing` at any font size (measured).
@@ -93,6 +96,11 @@ pub struct ResolvedChar {
     pub size_cs: f32,
     pub bold_cs: bool,
     pub italic_cs: bool,
+    /// Two lines in one (`w:eastAsianLayout/@w:combine`, 割注): the run is set on two half-size
+    /// sub-lines inside one line, with these brackets around both. `None` = ordinary text; no
+    /// `combineBrackets` means no brackets (Word).
+    #[serde(default)]
+    pub combine: Option<CombineBrackets>,
 }
 
 impl ResolvedChar {
@@ -153,6 +161,13 @@ impl ResolvedChar {
             // `w:szCs` (#4197).
             bold_cs: c.bold_cs.or(c.bold.filter(|_| c.cs != Some(true))).unwrap_or(false),
             italic_cs: c.italic_cs.or(c.italic.filter(|_| c.cs != Some(true))).unwrap_or(false),
+            // Word ignores two lines in one on a run that also has fit text (Microsoft's notes on
+            // ISO 29500 §17.3.2.10). Without `combineBrackets` there are no brackets.
+            combine: c
+                .east_asian_layout
+                .as_ref()
+                .filter(|l| l.combine == Some(true) && c.fit_text.is_none())
+                .map(|l| l.combine_brackets.unwrap_or(CombineBrackets::None)),
         }
     }
     /// The formatting complex-script text in this run is drawn with: the complex-script font,
@@ -413,7 +428,105 @@ impl StyleSheet {
 
     /// Paragraph properties after defaults and the style chain (without direct formatting).
     pub fn para_style_props(&self, style: &str) -> (ParaProps, CharProps) {
-        self.para_style_props_over(style, self.effective_default_para(), self.effective_default_chr())
+        StyleResolver::linear(self).para_style_props(style)
+    }
+
+    /// What a table style's paragraph formatting `table` changes for a paragraph with `p`, once
+    /// the paragraph style chain is applied over it (ECMA-376 §17.7.2): each property it gives
+    /// that the chain doesn't set. Formats without table styles state these directly.
+    pub fn table_para_patch(&self, p: &ParaProps, table: &ParaProps) -> ParaProps {
+        StyleResolver::linear(self).table_para_patch(p, table)
+    }
+
+    /// What a table style's run formatting `table` changes for a run of character style
+    /// `run_style` in a paragraph of style `para_style`, once the paragraph and character style
+    /// chains are applied over it (ECMA-376 §17.7.2).
+    pub fn table_char_patch(&self, para_style: Option<&str>, run_style: Option<&str>, table: &CharProps) -> CharProps {
+        StyleResolver::linear(self).table_char_patch(para_style, run_style, table)
+    }
+
+    /// Resolve a paragraph's properties.
+    pub fn resolve_para(&self, p: &ParaProps) -> ResolvedPara {
+        StyleResolver::linear(self).resolve_para(p)
+    }
+
+    /// Resolve a paragraph's properties; `table` is the paragraph formatting of the table style of
+    /// the table the paragraph is in. The order is that of ECMA-376 §17.7.2: document defaults, the
+    /// table style, the paragraph style chain, direct formatting. So the table style replaces
+    /// document defaults (Table Grid's single spacing beats the defaults' 8 pt after), but any
+    /// property the paragraph style chain sets, Normal included, beats the table style.
+    pub fn resolve_para_in(&self, p: &ParaProps, table: Option<&ParaProps>) -> ResolvedPara {
+        StyleResolver::linear(self).resolve_para_in(p, table)
+    }
+
+    /// [`Self::resolve_para_in`] for layout, given whether the document uses automatic (HTML-style)
+    /// paragraph spacing (see [`StyleResolver::resolve_para_spaced`]).
+    pub fn resolve_para_spaced(&self, p: &ParaProps, table: Option<&ParaProps>, html_auto_spacing: bool) -> ResolvedPara {
+        StyleResolver::linear(self).resolve_para_spaced(p, table, html_auto_spacing)
+    }
+
+    /// Resolve character formatting for a run in a paragraph of style `para_style`.
+    pub fn resolve_char(&self, para_style: Option<&str>, c: &CharProps) -> ResolvedChar {
+        StyleResolver::linear(self).resolve_char(para_style, c)
+    }
+
+    /// Resolve character formatting for a run in a paragraph of style `para_style`; `table` is the
+    /// run formatting of the table style (with the cell's conditional formatting) of the table the
+    /// paragraph is in. Order: document defaults, the table style, the paragraph style chain, the
+    /// character style chain, direct formatting (ECMA-376 §17.7.2).
+    pub fn resolve_char_in(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> ResolvedChar {
+        StyleResolver::linear(self).resolve_char_in(para_style, table, c)
+    }
+}
+
+/// Style resolution for an immutable sheet. Build once for repeated layout lookups.
+/// The index borrows the sheet, so edits cannot leave it stale. Duplicate IDs keep the first
+/// definition, just as [`StyleSheet::get`] does; nothing is reordered or serialized.
+pub struct StyleResolver<'a> {
+    sheet: &'a StyleSheet,
+    index: Option<HashMap<&'a str, &'a Style>>,
+}
+
+impl<'a> StyleResolver<'a> {
+    /// A resolver with a style-ID index, for many lookups in one sheet.
+    pub fn new(sheet: &'a StyleSheet) -> Self {
+        let mut index = HashMap::with_capacity(sheet.styles.len());
+        for style in &sheet.styles {
+            index.entry(style.id.as_str()).or_insert(style);
+        }
+        Self { sheet, index: Some(index) }
+    }
+
+    /// Resolve one-off calls without allocating an index.
+    pub fn linear(sheet: &'a StyleSheet) -> Self {
+        Self { sheet, index: None }
+    }
+
+    /// The style sheet this resolves against.
+    pub fn sheet(&self) -> &'a StyleSheet {
+        self.sheet
+    }
+
+    /// Style `id` (the first definition when the id repeats), as [`StyleSheet::get`].
+    pub fn get(&self, id: &str) -> Option<&'a Style> {
+        match &self.index {
+            Some(index) => index.get(id).copied(),
+            None => self.sheet.get(id),
+        }
+    }
+
+    fn chain(&self, id: &str) -> Vec<&'a Style> {
+        style_chain(id, |id| self.get(id))
+    }
+
+    /// Style indents that override a list level, as in [`StyleSheet::indents_over_list`].
+    pub fn indents_over_list(&self, id: &str) -> (bool, bool) {
+        list_indents(&self.chain(id))
+    }
+
+    /// Paragraph properties after defaults and the style chain (without direct formatting).
+    pub fn para_style_props(&self, style: &str) -> (ParaProps, CharProps) {
+        self.para_style_props_over(style, self.sheet.effective_default_para(), self.sheet.effective_default_chr())
     }
 
     /// The paragraph style chain of `style` applied over `pp` / `cp`. A style the document doesn't
@@ -444,10 +557,10 @@ impl StyleSheet {
     /// that the chain doesn't set. Formats without table styles state these directly.
     pub fn table_para_patch(&self, p: &ParaProps, table: &ParaProps) -> ParaProps {
         let style = p.style.clone().unwrap_or_else(|| "Normal".into());
-        let mut with = self.effective_default_para();
+        let mut with = self.sheet.effective_default_para();
         with.overlay(&ParaProps { style: None, ..table.clone() });
         let (with, _) = self.para_style_props_over(&style, with, CharProps::default());
-        let (without, _) = self.para_style_props_over(&style, self.effective_default_para(), CharProps::default());
+        let (without, _) = self.para_style_props_over(&style, self.sheet.effective_default_para(), CharProps::default());
         diff_patch(&with, &without)
     }
 
@@ -466,9 +579,9 @@ impl StyleSheet {
             }
             cp
         };
-        let mut with = self.effective_default_chr();
+        let mut with = self.sheet.effective_default_chr();
         with.overlay(&CharProps { style: None, ..table.clone() });
-        diff_patch(&chain(with), &chain(self.effective_default_chr()))
+        diff_patch(&chain(with), &chain(self.sheet.effective_default_chr()))
     }
 
     /// Resolve a paragraph's properties.
@@ -492,7 +605,7 @@ impl StyleSheet {
     /// `before_auto` / `after_auto` are off so no HTML spacing rule applies to it.
     pub fn resolve_para_spaced(&self, p: &ParaProps, table: Option<&ParaProps>, html_auto_spacing: bool) -> ResolvedPara {
         let style = p.style.clone().unwrap_or_else(|| "Normal".into());
-        let mut defaults = self.effective_default_para();
+        let mut defaults = self.sheet.effective_default_para();
         if let Some(t) = table {
             defaults.overlay(&ParaProps { style: None, ..t.clone() });
         }
@@ -527,7 +640,7 @@ impl StyleSheet {
     /// paragraph is in. Order: document defaults, the table style, the paragraph style chain, the
     /// character style chain, direct formatting (ECMA-376 §17.7.2).
     pub fn resolve_char_in(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> ResolvedChar {
-        let mut defaults = self.effective_default_chr();
+        let mut defaults = self.sheet.effective_default_chr();
         if let Some(t) = table {
             defaults.overlay(&CharProps { style: None, ..t.clone() });
         }
@@ -557,6 +670,9 @@ fn diff_patch<T: Serialize + serde::de::DeserializeOwned + Default>(with: &T, wi
     let patch: serde_json::Map<String, serde_json::Value> = w.into_iter().filter(|(k, v)| o.get(k) != Some(v)).collect();
     serde_json::from_value(serde_json::Value::Object(patch)).unwrap_or_default()
 }
+
+#[cfg(test)]
+mod indexed_tests;
 
 #[cfg(test)]
 mod tests {

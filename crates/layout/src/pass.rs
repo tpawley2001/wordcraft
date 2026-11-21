@@ -81,6 +81,7 @@ fn new_ctx<'a>(
     Ctx {
         doc,
         numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
+        styles: wordcraft_doc::resolve::StyleResolver::new(&doc.styles),
         cache,
         opts,
         hide_deleted: opts.hides_deleted(StoryRef::Body),
@@ -123,6 +124,7 @@ fn new_ctx<'a>(
         header_tables: HashMap::new(),
         footer_wraps: HashMap::new(),
         pin: None,
+        in_framed_table: false,
         floats_above: HashMap::new(),
         hf: Arc::new(HfLinks::new(doc.sections())),
         alphas: Default::default(),

@@ -35,6 +35,8 @@ impl AddListOnShared for Arc<wordcraft_doc::Numbering> {
 }
 
 pub mod balloons;
+pub mod barcode;
+pub mod barcode_draw;
 mod contour;
 pub mod display;
 pub mod fields;
@@ -43,6 +45,7 @@ pub mod kinsoku;
 pub mod math;
 pub mod outline;
 pub mod para;
+pub mod qr;
 pub mod styleref;
 mod table;
 mod textbox;
@@ -86,7 +89,7 @@ mod table_flow;
 
 #[cfg(test)]
 use boxes::{BOX_INSET_X, BOX_INSET_Y};
-use boxes::{BoxInput, BoxLayout, Edges, fit_box, layout_box, push_para};
+use boxes::{BoxInput, BoxLayout, Edges, fit_box_past, layout_box, push_para};
 pub use cache::LayoutCache;
 use cache::{MAX_PAGE_REF_PASSES, MAX_TOTAL_PASSES, Totals};
 #[cfg(test)]
@@ -222,6 +225,9 @@ pub struct LayoutOptions {
     pub show_hidden: bool,
     /// Final text ("No Markup"): tracked deletions take no space and draw nothing.
     pub hide_deleted: bool,
+    /// Original (Display for Review): tracked insertions, moved-to text included, take no space
+    /// and draw nothing; deletions stay as plain text (with `hide_deleted` off).
+    pub hide_inserted: bool,
     /// Tracked deletions that take no space and draw nothing although markup is shown: those
     /// Track Changes Options mark Hidden (deletions, or moved-away text). `hide_deleted` and
     /// `deletions_in_balloons` leave every deletion out whatever this says.
@@ -438,23 +444,31 @@ impl LayoutOptions {
 
     /// Which tracked deletions in `story` take no space and draw nothing.
     pub fn hides_deleted(&self, story: StoryRef) -> HideDeleted {
-        if self.hide_deleted || (self.deletions_in_balloons && story == StoryRef::Body) { HideDeleted::ALL } else { self.hide_marked }
+        let hide = if self.hide_deleted || (self.deletions_in_balloons && story == StoryRef::Body) { HideDeleted::ALL } else { self.hide_marked };
+        HideDeleted { inserted: self.hide_inserted, ..hide }
     }
 }
 
 /// Which tracked deletions are left out of the layout: ordinary ones, and the text a tracked
-/// move took away (the source of a move, `w:moveFrom`).
+/// move took away (the source of a move, `w:moveFrom`); and, for the Original view, whether
+/// tracked insertions are.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct HideDeleted {
     pub plain: bool,
     pub moved_from: bool,
+    /// Tracked insertions (moved-to text too) are left out: the text before the changes.
+    pub inserted: bool,
 }
 
 impl HideDeleted {
-    pub const ALL: HideDeleted = HideDeleted { plain: true, moved_from: true };
-    /// Whether any deletion is left out.
+    pub const ALL: HideDeleted = HideDeleted { plain: true, moved_from: true, inserted: false };
+    /// Whether any deletion (or insertion) is left out.
     pub fn any(self) -> bool {
-        self.plain || self.moved_from
+        self.plain || self.moved_from || self.inserted
+    }
+    /// Whether text inserted by revision `ins` and deleted by `del` is left out.
+    pub fn leaves_out(self, doc: &Document, ins: Option<u32>, del: Option<u32>) -> bool {
+        (self.inserted && ins.is_some()) || self.hides(doc, del)
     }
     /// Whether text deleted by revision `del` (`None`: not deleted) is left out.
     pub fn hides(self, doc: &Document, del: Option<u32>) -> bool {
@@ -622,6 +636,10 @@ mod legacy_outdent_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_barcode;
+#[cfg(test)]
+mod tests_barcode_draw;
+#[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]
 mod tests_section_marks;
@@ -629,3 +647,5 @@ mod tests_section_marks;
 mod unequal_columns_tests;
 #[cfg(test)]
 mod wp_justification_tests;
+#[cfg(test)]
+mod wrapped_tab_tests;

@@ -292,7 +292,7 @@ pub(super) fn doc_property_names_pages(instr: &str) -> bool {
 
 /// The value of an extended property the file stored and the model keeps as is
 /// ([`wordcraft_doc::APP_KEPT`]): `Company`, `Manager`, `HyperlinkBase`. Empty when there is none.
-fn kept_app_property(doc: &wordcraft_doc::Document, name: &str) -> String {
+pub(super) fn kept_app_property(doc: &wordcraft_doc::Document, name: &str) -> String {
     let Some(bytes) = doc.passthrough.get(wordcraft_doc::APP_KEPT) else { return String::new() };
     let text = String::from_utf8_lossy(bytes);
     text.lines().filter_map(|l| l.split_once('\t')).find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, v)| v.to_string()).unwrap_or_default()
@@ -300,7 +300,7 @@ fn kept_app_property(doc: &wordcraft_doc::Document, name: &str) -> String {
 
 /// A `\#` numeric picture applied to a count, then the capitalization switches; else
 /// [`count_text`] (the `\*` number formats).
-fn doc_property_count(instr: &str, n: usize) -> String {
+pub(super) fn doc_property_count(instr: &str, n: usize) -> String {
     let (_, switch) = crate::cmd::table_formula::split_switch(instr);
     match switch.and_then(crate::cmd::table_formula::picture_of) {
         Some(picture) => text_result(instr, crate::cmd::table_formula::format_picture(n as f64, &picture)),

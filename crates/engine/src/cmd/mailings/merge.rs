@@ -248,6 +248,18 @@ enum Act {
     Next,
     /// A true SKIPIF: drop this merged document and go on with the next record.
     Skip,
+    /// MERGEBARCODE: the field becomes this DISPLAYBARCODE field, with the record's data.
+    Barcode(String),
+}
+
+/// The DISPLAYBARCODE field a `MERGEBARCODE FieldName TYPE switches` field becomes for `row`:
+/// the field's value, quoted, in place of its name.
+fn merge_barcode(s: &Session, t: &str, row: usize) -> Option<String> {
+    let rest = t.get(keyword(t).len()..)?;
+    let words = super::super::references::spanned_words(rest);
+    let (name, _, span) = words.first()?;
+    let data = value(s, row, name).replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!("DISPLAYBARCODE \"{data}\"{}", rest.get(span.end..).unwrap_or("")))
 }
 
 /// The merge field a rule tests: the name in its first nested field, if that is a MERGEFIELD.
@@ -287,8 +299,9 @@ fn keyword(instr: &str) -> String {
     instr.split_whitespace().next().unwrap_or("").to_ascii_uppercase()
 }
 
-/// Evaluate a merge-related field for a record (None = not a merge field).
-fn act(s: &Session, instr: &str, row: usize) -> Option<Act> {
+/// Evaluate a merge-related field for a record (None = not a merge field). `seq` is the number
+/// MERGESEQ shows: how many records this merge has merged so far, counting this one.
+fn act(s: &Session, instr: &str, row: usize, seq: usize) -> Option<Act> {
     let t = instr.trim();
     if let Some(n) = mergefield_name(t) {
         return Some(Act::Text(wordcraft_layout::fields::apply_case_switch(t, value(s, row, &n))));
@@ -297,6 +310,8 @@ fn act(s: &Session, instr: &str, row: usize) -> Option<Act> {
         "ADDRESSBLOCK" => Act::Text(formatted_address(s, row, &FieldCode::parse(t))),
         "GREETINGLINE" => Act::Text(greeting(s, row, &FieldCode::parse(t))),
         "MERGEREC" => Act::Text(row.saturating_add(1).to_string()),
+        "MERGESEQ" => Act::Text(seq.to_string()),
+        "MERGEBARCODE" => merge_barcode(s, t, row).map_or(Act::Text(String::new()), Act::Barcode),
         "NEXT" => Act::Next,
         "NEXTIF" if condition(s, t, row).0 => Act::Next,
         "SKIPIF" if condition(s, t, row).0 => Act::Skip,
@@ -318,7 +333,11 @@ pub(super) fn placeholder(instr: &str) -> Option<String> {
     match keyword(instr).as_str() {
         "ADDRESSBLOCK" => Some("«AddressBlock»".into()),
         "GREETINGLINE" => Some("«GreetingLine»".into()),
-        "NEXT" | "NEXTIF" | "SKIPIF" | "MERGEREC" => Some(String::new()),
+        "NEXT" | "NEXTIF" | "SKIPIF" | "MERGEREC" | "MERGESEQ" => Some(String::new()),
+        "MERGEBARCODE" => Some(format!(
+            "«{}»",
+            field_words(instr.trim().get("MERGEBARCODE".len()..).unwrap_or("")).into_iter().next().map(|(n, _)| n).unwrap_or_default()
+        )),
         "IF" if rule_field(instr).is_some() => Some(String::new()),
         _ => None,
     }
@@ -338,6 +357,8 @@ fn header_footer_ids(doc: &Document) -> Vec<u32> {
 pub fn refresh(s: &mut Session) {
     let preview = s.merge.preview && !s.merge.rows.is_empty();
     let last = s.merge.rows.len();
+    // MERGESEQ as if the previewed record were merged on its own from the first record.
+    let seq = s.merge.record.saturating_add(1);
     for story in merge_stories(&s.doc) {
         let mut cur = s.merge.record;
         for path in s.doc.para_paths(story) {
@@ -354,12 +375,17 @@ pub fn refresh(s: &mut Session) {
                         }
                         Some((
                             k,
-                            match act(s, instr, cur) {
+                            match act(s, instr, cur, seq) {
                                 Some(Act::Text(t)) => t,
                                 Some(Act::Next) => {
                                     cur = cur.saturating_add(1).min(last);
                                     String::new()
                                 }
+                                // Previewed, the symbol isn't drawn: the field shows its data.
+                                Some(Act::Barcode(code)) => wordcraft_layout::barcode_draw::displaybarcode_code(&code)
+                                    .and_then(|c| super::super::references::field_words(c).into_iter().next())
+                                    .map(|(d, _)| d)
+                                    .unwrap_or_default(),
                                 Some(Act::Skip) | None => String::new(),
                             },
                         ))
@@ -426,7 +452,9 @@ pub(super) fn finish(s: &mut Session, v: &Value) -> CmdResult {
         let mut body = s.doc.body.clone();
         let record = start;
         let mut cur = start;
-        let keep = merge_blocks(s, &mut body, &mut cur, to, 0);
+        // MERGESEQ: the copies kept so far, counting this one (a skipped record doesn't count).
+        let seq = count.saturating_add(1);
+        let keep = merge_blocks(s, &mut body, &mut cur, to, seq, 0);
         start = cur.saturating_add(1);
         if !keep {
             continue;
@@ -442,7 +470,7 @@ pub(super) fn finish(s: &mut Session, v: &Value) -> CmdResult {
                 }
                 let mut blocks = part.blocks.clone();
                 let mut c = record;
-                merge_blocks(s, &mut blocks, &mut c, to, 0);
+                merge_blocks(s, &mut blocks, &mut c, to, seq, 0);
                 out.parts.insert(next_id, Part { kind: part.kind, blocks, body: part.body });
                 map.push((*id, next_id));
                 next_id += 1;
@@ -495,7 +523,7 @@ pub(super) fn finish(s: &mut Session, v: &Value) -> CmdResult {
         for id in &hf {
             if let Some(part) = out.parts.get_mut(id) {
                 let mut c = row;
-                merge_blocks(s, &mut part.blocks, &mut c, to, 0);
+                merge_blocks(s, &mut part.blocks, &mut c, to, 1, 0);
             }
         }
     }
@@ -538,9 +566,9 @@ fn has_merge_fields(blocks: &[std::sync::Arc<Block>], depth: usize) -> bool {
 }
 
 /// Replace the merge fields in `blocks` by their text, in document order, starting with record
-/// `*cur`. NEXT moves `*cur` on (records from `end` on are blank). Returns false when a SKIPIF
-/// drops this merged document.
-fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, depth: usize) -> bool {
+/// `*cur`. NEXT moves `*cur` on (records from `end` on are blank); MERGESEQ shows `seq` throughout.
+/// Returns false when a SKIPIF drops this merged document.
+fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, seq: usize, depth: usize) -> bool {
     if depth > MAX_DEPTH {
         return true;
     }
@@ -552,17 +580,26 @@ fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, d
         match std::sync::Arc::make_mut(b) {
             Block::Para(p) => {
                 let mut repl = Vec::new();
-                for (off, object) in p.objects_with_offsets() {
+                let mut barcodes = Vec::new();
+                for (k, (off, object)) in p.objects_with_offsets().enumerate() {
                     let InlineObject::Field { instr, .. } = object else { continue };
                     let row = if *cur < end { *cur } else { s.merge.rows.len() };
-                    match act(s, instr, row) {
+                    match act(s, instr, row, seq) {
                         Some(Act::Text(t)) => repl.push((off, t)),
+                        Some(Act::Barcode(code)) => barcodes.push((k, code)),
                         Some(Act::Next) => {
                             *cur = cur.saturating_add(1).min(end);
                             repl.push((off, String::new()));
                         }
                         Some(Act::Skip) => return false,
                         None => {}
+                    }
+                }
+                // A merged barcode stays a field, now a DISPLAYBARCODE with the record's data.
+                for (k, code) in barcodes {
+                    if let Some(InlineObject::Field { instr, result, .. }) = p.objects.get_mut(k) {
+                        *instr = code;
+                        result.clear();
                     }
                 }
                 for (off, val) in repl.into_iter().rev() {
@@ -573,7 +610,7 @@ fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, d
             }
             Block::Table(t) => {
                 for c in t.rows.iter_mut().flat_map(|r| &mut r.cells) {
-                    if !merge_blocks(s, &mut c.blocks, cur, end, depth + 1) {
+                    if !merge_blocks(s, &mut c.blocks, cur, end, seq, depth + 1) {
                         return false;
                     }
                 }

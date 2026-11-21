@@ -235,12 +235,73 @@ fn dimming(opts: &DisplayOptions) -> (f32, f32) {
 }
 
 fn body_change_bars(doc: &Document, page: &Page, items: &[Placed], opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
-    if !opts.forms_data_only
-        && opts.markup
-        && (opts.revisions.insertions_deletions || opts.revisions.formatting)
-        && opts.revisions.changed_lines != ChangeBar::None
-    {
+    if opts.forms_data_only {
+        return;
+    }
+    let kinds = opts.revisions.insertions_deletions || opts.revisions.formatting;
+    if opts.simple_markup {
+        // Simple Markup: a red bar beside every changed line, wherever Changed lines are set
+        // (outside when they are off), and an icon in the margin for each comment.
+        let mut m = opts.revisions.clone();
+        if m.changed_lines == ChangeBar::None {
+            m.changed_lines = ChangeBar::Outside;
+        }
+        m.changed_lines_color = Some(SIMPLE_MARKUP_BAR);
+        if kinds {
+            change_bars(doc, page, items, &m, alpha, out);
+        }
+        if m.comments {
+            comment_icons(doc, page, items, alpha, out);
+        }
+    } else if opts.markup && kinds && opts.revisions.changed_lines != ChangeBar::None {
         change_bars(doc, page, items, &opts.revisions, alpha, out);
+    }
+}
+
+/// The colour of Simple Markup's bars beside changed lines.
+pub const SIMPLE_MARKUP_BAR: Rgb = Rgb(0xFF, 0x00, 0x00);
+
+/// The colour of Simple Markup's comment icon.
+const COMMENT_ICON: Rgb = Rgb(0x60, 0x60, 0x60);
+
+/// Simple Markup's comment icons: a small speech bubble in the right margin beside each body line
+/// where a comment starts, instead of the comment's balloon.
+fn comment_icons(doc: &Document, page: &Page, items: &[Placed], alpha: f32, out: &mut Vec<Draw>) {
+    let x = page.body.right() + 6.0;
+    for it in items {
+        let Placed::Lines { story, path, para: pl, l0, l1, y, turn, .. } = it else { continue };
+        if turn.is_turned() {
+            continue;
+        }
+        let Some(para) = doc.para(*story, path) else { continue };
+        let starts: Vec<usize> = para
+            .objects_with_offsets()
+            .filter(|(_, o)| matches!(o, InlineObject::CommentStart { id } if doc.comments.contains_key(id)))
+            .map(|(off, _)| off)
+            .collect();
+        if starts.is_empty() {
+            continue;
+        }
+        let Some(first) = pl.lines.get(*l0) else { continue };
+        // The line each comment starts on: the last line of the paragraph starting at or before it.
+        let start_of = |li: usize| pl.lines.get(li).and_then(|l| pl.clusters.get(l.c0)).map_or(usize::MAX, |c| c.start);
+        let mut lines: Vec<usize> = starts.iter().map(|&o| (0..pl.lines.len()).rev().find(|&li| start_of(li) <= o).unwrap_or(0)).collect();
+        lines.dedup();
+        // Only those placed here: the rest of the paragraph may be on another page.
+        for li in lines.into_iter().filter(|li| (*l0..*l1).contains(li)) {
+            let Some(line) = pl.lines.get(li) else { continue };
+            comment_icon(x, y + (line.top - first.top) + 1.0, alpha, out);
+        }
+    }
+}
+
+/// A speech bubble 10 pt wide and 8 pt high with its tail at the bottom left, its top left at (x, y).
+fn comment_icon(x: f32, y: f32, alpha: f32, out: &mut Vec<Draw>) {
+    let (w, h) = (10.0, 7.0);
+    let pts = [(x, y), (x + w, y), (x + w, y + h), (x + 4.0, y + h), (x + 1.5, y + h + 2.5), (x + 2.0, y + h), (x, y + h), (x, y)];
+    for pair in pts.windows(2) {
+        let [(x0, y0), (x1, y1)] = pair else { continue };
+        out.push(Draw::Line { x0: *x0, y0: *y0, x1: *x1, y1: *y1, width: 0.75, color: COMMENT_ICON, stroke: Stroke::Solid, alpha, text_bg: None });
     }
 }
 
@@ -260,6 +321,7 @@ fn stories_display(
     for items in stories {
         let warps = warped_boxes(doc, items);
         let frames = text_frames(items, opts.straight_text_box);
+        let boxes = text_frames(items, None);
         let mut spun_frames: Vec<usize> = Vec::new();
         let own;
         let clips = match shared {
@@ -324,7 +386,20 @@ fn stories_display(
                             super::objects::spun(*spin, *rect, inner, out);
                         }
                     }
-                    None => item(doc, it, opts, authors, a, out),
+                    // An unturned text box cuts its text off at its edges, as Word does: an
+                    // inline picture wider than the box keeps its size and is clipped there.
+                    None => match box_clip(&boxes, it) {
+                        Some(rect) => {
+                            let mut inner = Vec::new();
+                            item(doc, it, opts, authors, a, &mut inner);
+                            if inner.iter().any(|d| sticks_out(d, rect)) {
+                                out.push(Draw::Clip { rect, items: inner });
+                            } else {
+                                out.extend(inner);
+                            }
+                        }
+                        None => item(doc, it, opts, authors, a, out),
+                    },
                 },
             }
         }
@@ -380,14 +455,38 @@ fn straightened<'a>(it: &'a Placed, straight: &[wordcraft_doc::Pos]) -> std::bor
 /// Which of `frames` the text box line `it` was laid out in, if that frame is turned: of the
 /// frames showing its story, the one it is in (or nearest, for a line on an edge).
 fn turned_frame(frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<usize> {
+    let k = nearest_frame(frames, it)?;
+    frames.get(k).is_some_and(|(.., spin)| !spin.is_identity()).then_some(k)
+}
+
+/// The frame among `frames` a text box line `it` was laid out in: the nearest of its story's.
+fn nearest_frame(frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<usize> {
     let Placed::Lines { story: StoryRef::Part(id), x, y, .. } = it else { return None };
     let away = |r: &Rect| {
         let dx = (r.x - x).max(x - r.right()).max(0.0);
         let dy = (r.y - y).max(y - r.bottom()).max(0.0);
         dx * dx + dy * dy
     };
-    let (k, _) = frames.iter().enumerate().filter(|(_, (s, ..))| s == id).min_by(|(_, (_, a, _)), (_, (_, b, _))| away(a).total_cmp(&away(b)))?;
-    frames.get(k).is_some_and(|(.., spin)| !spin.is_identity()).then_some(k)
+    frames.iter().enumerate().filter(|(_, (s, ..))| s == id).min_by(|(_, (_, a, _)), (_, (_, b, _))| away(a).total_cmp(&away(b))).map(|(k, _)| k)
+}
+
+/// Whether `d` draws a picture or shape reaching past `frame` (a text box's): only then is its
+/// line clipped, so text that fits draws as it did.
+fn sticks_out(d: &Draw, frame: Rect) -> bool {
+    match d {
+        Draw::Image { rect, .. } | Draw::Shape { rect, .. } => {
+            rect.x < frame.x - 0.5 || rect.y < frame.y - 0.5 || rect.right() > frame.right() + 0.5 || rect.bottom() > frame.bottom() + 0.5
+        }
+        Draw::Figure { draws: items, .. } | Draw::Rotated { items, .. } | Draw::Turned { items, .. } => items.iter().any(|d| sticks_out(d, frame)),
+        _ => false,
+    }
+}
+
+/// The area to clip text box line `it` to: its box's frame, when the box is not turned (`frames`
+/// from [`text_frames`] with nothing drawn straight). Word cuts a box's text off at its edges.
+fn box_clip(frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<Rect> {
+    let (_, rect, spin) = frames.get(nearest_frame(frames, it)?)?;
+    (spin.is_identity() && rect.w.is_finite() && rect.h.is_finite()).then_some(*rect)
 }
 
 /// One object drawn alone, as its page draws it: the picture, shape or group `o` in `rect` (its

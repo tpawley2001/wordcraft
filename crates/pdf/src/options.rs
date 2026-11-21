@@ -88,6 +88,9 @@ pub struct PdfOptions {
     pub tagged: bool,
     /// Show tracked changes as markup (coloured, underlined / struck through).
     pub include_markup: bool,
+    /// Without markup, the text before the changes (Display for Review › Original): tracked
+    /// deletions as plain text, insertions left out. Off: the final text.
+    pub original: bool,
     /// Print Markup's comments: each page is scaled down to make room on its right for the
     /// comments in balloons joined to their anchors (Word's "Document showing markup").
     pub comments: bool,
@@ -145,6 +148,7 @@ impl PdfOptions {
             dim_header: false,
             dim_body: false,
             markup: self.include_markup,
+            original: self.shows_original(),
             placeholders: false,
             revisions: self.revisions.clone(),
             forms_data_only: self.forms_data_only,
@@ -154,11 +158,17 @@ impl PdfOptions {
         }
     }
 
+    /// Whether the pages show the text before the changes: [`Self::original`] without markup.
+    pub fn shows_original(&self) -> bool {
+        self.original && !self.include_markup
+    }
+
     /// How [`crate::export`] lays a document out for these options. Page references in the body
     /// show their bookmarks' pages, as Word's export fills them in.
     pub fn layout_options(&self) -> wordcraft_layout::LayoutOptions {
         wordcraft_layout::LayoutOptions {
-            hide_deleted: !self.include_markup,
+            hide_deleted: !self.include_markup && !self.original,
+            hide_inserted: self.shows_original(),
             hide_marked: self.revisions.hidden_deletions(),
             comment_balloons: self.comments,
             numeral: self.numeral,
@@ -181,6 +191,7 @@ impl Default for PdfOptions {
             author: None,
             tagged: true,
             include_markup: false,
+            original: false,
             comments: false,
             compress: true,
             links: true,
