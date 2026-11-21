@@ -120,6 +120,53 @@ fn words_param(v: &Value, k: &str) -> Result<Vec<String>, CmdError> {
     Ok(out)
 }
 
+/// The initials and mailing address a `file.options` call sets.
+struct UserInfo {
+    initials: Option<String>,
+    mailing_address: Option<String>,
+}
+
+impl UserInfo {
+    fn changes(&self) -> bool {
+        self.initials.is_some() || self.mailing_address.is_some()
+    }
+
+    fn apply(self, s: &mut Session) {
+        if let Some(i) = self.initials {
+            s.initials = i;
+        }
+        if let Some(a) = self.mailing_address {
+            s.prefs.mailing_address = a;
+        }
+    }
+}
+
+/// The `initials` param: trimmed, without control characters, at most [`MAX_INITIALS_CHARS`].
+/// `None` without one.
+fn initials_param(v: &Value) -> Result<Option<String>, CmdError> {
+    match v.get("initials") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(i)) => Ok(Some(i.trim().chars().filter(|c| !c.is_control()).take(MAX_INITIALS_CHARS).collect())),
+        Some(_) => Err(CmdError::Params("`initials` must be a string".into())),
+    }
+}
+
+/// The `mailingAddress` param: its lines separated by `\n`, at most
+/// [`MAX_MAILING_ADDRESS_CHARS`] characters. `None` without one.
+fn mailing_address_param(v: &Value) -> Result<Option<String>, CmdError> {
+    match v.get("mailingAddress") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(a)) => {
+            let a = a.replace("\r\n", "\n").replace('\r', "\n");
+            if a.chars().count() > MAX_MAILING_ADDRESS_CHARS {
+                return Err(CmdError::Params(format!("`mailingAddress` takes at most {MAX_MAILING_ADDRESS_CHARS} characters")));
+            }
+            Ok(Some(a))
+        }
+        Some(_) => Err(CmdError::Params("`mailingAddress` must be a string".into())),
+    }
+}
+
 /// Open File › Options (or change settings programmatically via `file.options`).
 fn options(s: &mut Session, v: &Value) -> CmdResult {
     let pane = match p::str(v, "pane") {
@@ -133,22 +180,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(n)) => Some(n.clone()),
         Some(_) => return Err(CmdError::Params("`author` must be a string".into())),
     };
-    let initials = match v.get("initials") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(i)) => Some(i.trim().chars().filter(|c| !c.is_control()).take(MAX_INITIALS_CHARS).collect::<String>()),
-        Some(_) => return Err(CmdError::Params("`initials` must be a string".into())),
-    };
-    let mailing_address = match v.get("mailingAddress") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(a)) => {
-            let a = a.replace("\r\n", "\n").replace('\r', "\n");
-            if a.chars().count() > MAX_MAILING_ADDRESS_CHARS {
-                return Err(CmdError::Params(format!("`mailingAddress` takes at most {MAX_MAILING_ADDRESS_CHARS} characters")));
-            }
-            Some(a)
-        }
-        Some(_) => return Err(CmdError::Params("`mailingAddress` must be a string".into())),
-    };
+    let user = UserInfo { initials: initials_param(v)?, mailing_address: mailing_address_param(v)? };
     let units = match v.get("units") {
         None | Some(Value::Null) => None,
         // `auto` forgets the choice: lengths follow the region again (#838).
@@ -214,8 +246,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     let remove = words_param(v, "removeWords")?;
 
     let setting = author.is_some()
-        || initials.is_some()
-        || mailing_address.is_some()
+        || user.changes()
         || units.is_some()
         || region.is_some()
         || folder.is_some()
@@ -231,12 +262,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(name) = author {
         super::file::set_author(s, &json!({"name": name}))?;
     }
-    if let Some(i) = initials {
-        s.initials = i;
-    }
-    if let Some(a) = mailing_address {
-        s.prefs.mailing_address = a;
-    }
+    user.apply(s);
     if let Some(u) = units {
         s.prefs.units = u;
     }
