@@ -209,17 +209,22 @@ impl Session {
 
     /// [`Session::export_layout_with`] of `doc`, this document as it is output.
     pub(crate) fn export_layout_of(&self, doc: &Document, markup: bool) -> Arc<DocLayout> {
-        self.output_layout_of(doc, markup, false, false)
+        self.output_layout_of(doc, markup, false, false, false)
     }
 
     /// Output layout with print visibility independent of the screen's display settings.
-    pub(crate) fn output_layout_of(&self, doc: &Document, markup: bool, show_hidden: bool, field_codes: bool) -> Arc<DocLayout> {
+    /// `final_text` leaves tracked deletions out (a print job without markup, as Word's "No
+    /// Markup"); with markup, deletions Track Changes Options mark Hidden take no space, as on
+    /// screen.
+    pub(crate) fn output_layout_of(&self, doc: &Document, markup: bool, show_hidden: bool, field_codes: bool, final_text: bool) -> Arc<DocLayout> {
         let (fn_name, fn_path) = self.resolved_filenames();
         let opts = LayoutOptions {
             view: ViewMode::Print,
             show_hidden,
             field_codes,
+            hide_deleted: final_text,
             comment_balloons: markup && self.prefs.markup.comments,
+            hide_marked: self.prefs.markup.hidden_deletions(),
             numeral: self.view.numeral.resolve(SYSTEM_LOCALE.get().map(String::as_str)),
             filename: Some(Arc::from(fn_name.as_str())),
             filepath: Some(Arc::from(fn_path.as_str())),
