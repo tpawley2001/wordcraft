@@ -7,6 +7,7 @@ use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, CombineBrackets,
 use wordcraft_doc::section::{DocGrid, DocGridType};
 use wordcraft_doc::{Pos, Table};
 
+mod advance_field;
 mod autofit_preferred;
 mod autospace;
 mod autospace_legacy_lists;

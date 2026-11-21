@@ -1184,6 +1184,50 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// ADVANCE fields' `\y` moves: a line holding one is placed with its top that far from the
+    /// page's top, and the lines after it follow at their pitch (Word). A place above where the
+    /// line already is changes nothing. The first line of the piece being placed moves the page's
+    /// place down; a later one moves down with the lines after it. A line that wouldn't fit there
+    /// goes on to the next page, unless the page is fresh: then the move is dropped, so the line is
+    /// placed and nothing loops.
+    fn advance_down(&mut self, pb: &mut PageBuilder, top_room: f32) {
+        if pb.web || !self.pl.advances.iter().any(|(_, m)| m.iter().any(|m| matches!(m, crate::fields::AdvanceMove::Y(_)))) {
+            return;
+        }
+        let l0 = self.l0;
+        for k in l0..self.n() {
+            let Some(line) = self.pl.lines.get(k) else { break };
+            let Some(want) = self
+                .pl
+                .advances
+                .iter()
+                .filter(|(c, _)| (line.c0..line.c1).contains(c))
+                .flat_map(|(_, m)| m.iter())
+                .filter_map(|m| if let crate::fields::AdvanceMove::Y(y) = m { Some(*y) } else { None })
+                .reduce(f32::max)
+            else {
+                continue;
+            };
+            let Some(first) = self.pl.lines.get(l0) else { break };
+            let lead = if l0 == 0 { first.top.max(0.0) + top_room } else { 0.0 };
+            let at = pb.y + lead + (line.top - first.top);
+            let delta = want - at;
+            if delta <= 0.01 || (want + line.height > pb.bottom + 0.01 && pb.fresh()) {
+                continue;
+            }
+            if k == l0 {
+                pb.y += delta;
+            } else {
+                let pl = Arc::make_mut(&mut self.pl);
+                for l in pl.lines.iter_mut().skip(k) {
+                    l.top += delta;
+                    l.baseline += delta;
+                }
+                pl.height += delta;
+            }
+        }
+    }
+
     /// The room a top-and-bottom late float placed with this piece takes above its first line,
     /// when the piece starts after a page or column break (`w:br`): the text after the break
     /// starts below the object anchored there (Word). `height` is the first line's.
@@ -1461,6 +1505,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         f.relay_pages(ctx, pb);
         // What is laid out for these lines from here (their footnotes) is on this page.
         ctx.fields.page = pb.number;
+        f.advance_down(pb, rooms.top);
         // A paragraph's first line may start below its top (pushed down by a floating object).
         let Some(first) = f.pl.lines.get(f.l0) else { break };
         let lead = if f.l0 == 0 { first.top.max(0.0) + rooms.top } else { f.below_late(pb, first.height) };
