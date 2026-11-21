@@ -353,8 +353,11 @@ fn format_date_parts_checked(
             i += 5;
             continue;
         }
+        // Day and year letters group in either case (`Yyyy`, `Dd`); other letters only with
+        // the same letter (`M` months, `m` minutes).
+        let same = |x: char| x == c || (matches!(c, 'd' | 'D' | 'y' | 'Y') && x.eq_ignore_ascii_case(&c));
         let mut n = 1;
-        while chars.get(i + n) == Some(&c) {
+        while chars.get(i + n).copied().is_some_and(same) {
             n += 1;
         }
         if c == 'a' {
@@ -595,6 +598,7 @@ pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     let start = s.doc.start_of(StoryRef::Body);
     let at = s.doc.split_paragraph(&start)?;
     let _ = at;
+    super::super::outline::open_for_insert(s, &start, frag.blocks.len());
     s.doc.insert_fragment(&start, &frag)?;
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
     sel_result(s)

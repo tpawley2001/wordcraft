@@ -1,6 +1,10 @@
 # Typing parity with Word
 
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
+
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged)
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged; earlier: P0765: Paste: a table pasted over a selection of table cells (cells copied from a spreadsheet, say) fills those cells from the top-left one, adding rows below as needed, as Word's Overwrite Cells does, instead of nesting a small table in the first cell; a caret in one cell still nests the table, and Merge Formatting overwrites the same way (from storytold/wordcraft#5738). Readiness estimates unchanged; earlier: P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged)
+> **Last updated:** 2026-11-20 · **Change:** trivial (P0788: deleting a selection that holds the start of a comment or bookmark but not its end keeps it on the text left, and a comment end with no start is not shaded (#3504, from storytold/wordcraft#3529). Readiness estimates unchanged; earlier: Decrease Font Size: the revision row moves to the top of its table and the font-size section says a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674)
 
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged; earlier: P0712: a named function keeps its argument's visible parentheses through equation build-up, conversion and DOCX save, as in Word, #4674. Readiness estimates unchanged; earlier: P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged)
 
@@ -13,7 +17,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** trivial (File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** minor (German text: smart quotes „…“ / «…» when typing and in AutoFormat Now, the apostrophe ’, and German abbreviations and ordinals that don't end a sentence, #735, from storytold/wordcraft#2664; earlier: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -102,6 +106,27 @@ formatting use the existing editing primitives. Tests: `sample_text_formulas_exp
 `sample_text_invalid_parameters_use_defaults`, `sample_text_requires_an_exact_paragraph_and_caret_at_end`,
 `sample_text_preserves_typing_and_paragraph_formatting`, `sample_text_replacement_tracks_changes`.
 
+## Collapsed headings (#1745)
+
+A heading (a paragraph with an outline level) can be "Collapsed by default" (Paragraph dialog,
+`para.collapsed`, the fold arrow beside it, or the heading context menu): it then hides everything
+after it up to the next heading of its level or higher. Word-checked in Word for Mac 16.113.4
+(2026-10-15 and 2026-10-16) unless marked.
+
+| Keys | Word's result | Test |
+|---|---|---|
+| End, Right at the end of a collapsed heading, then `X` | the caret goes to the start of the next heading shown: `XNext` | `arrows_skip_what_a_collapsed_heading_hides` |
+| Left at the start of that heading; Down/Up, Ctrl+Down/Up, Word Right, Shift+Right across the fold | skip the hidden text both ways, Left landing at the heading's end even when the last hidden paragraph is empty (WordCraft; Word for Mac checked for Right only) | `arrows_skip_what_a_collapsed_heading_hides`, `left_across_a_collapsed_heading_fold_ending_in_an_empty_paragraph_lands_at_its_end` |
+| Typing at the end of a collapsed heading | the heading stays collapsed | `typing_at_the_end_of_a_collapsed_heading_keeps_it_collapsed` |
+| Enter at the end of a collapsed heading | only expands it: no new paragraph, the caret stays at the heading's end; the next Enter splits as usual | `enter_at_the_end_of_a_collapsed_heading_only_expands_it` |
+| Delete at the end of a collapsed heading | the first press only expands it; the second joins the next paragraph | `delete_at_the_end_of_a_collapsed_heading_first_expands_it` |
+| Backspace at the start of the paragraph after a fold | the first press only expands the heading; the second joins | `backspace_after_a_collapsed_heading_first_expands_it` |
+| Find landing in hidden text | expands the heading to show the match. WordCraft does the same for Go To, `select.text` and `caret.set` (not checked in Word); Undo folds it again (Word's Undo doesn't restore the folded display; ours does) | `find_and_selection_commands_open_a_collapsed_heading` |
+| Pasting paragraphs at the end of a collapsed heading | WordCraft: the heading opens first, so the pasted text and the caret show (not checked in Word) | `pasting_paragraphs_into_a_collapsed_heading_opens_it` |
+| Select All, Delete | deletes the hidden text too | — |
+
+Outline view shows collapsed headings expanded, as in Word.
+
 ## Lists
 
 Bullets and Numbering decide whether to toggle off from the selected paragraphs' effective numbering, including numbering inherited from a paragraph style or its `basedOn` chain. An explicit `numId=0` override remains unlisted until a list is applied. The effective list level and any level override determine the list kind, including an explicitly requested gallery kind. Toggling preserves custom styles, including a ListParagraph style that supplies numbering, list definitions and paragraphs outside the selection. A directly applied list still clears the automatic ListParagraph style. Original command and DOCX round-trip tests cover this narrow case related to #3459; it is not a new Word UI measurement. Tests: `toggle_style_inherited_list_off_preserves_other_paragraphs_and_round_trips`, `explicit_list_off_override_is_not_toggled_off_again`, `list_toggle_uses_effective_level_and_override`, `list_paragraph_style_survives_inherited_toggle_off`, `direct_list_toggle_still_clears_the_automatic_list_paragraph_style`.
@@ -187,6 +212,7 @@ Windows/Linux keys are given first, macOS second.
 
 | Keys | Word's result | Test |
 |---|---|---|
+| Delete or Backspace over a selection holding the start of a comment (or bookmark) but not its end | the comment stays on the text left: its range now starts where the deletion was. A selection holding both ends removes the anchor; a comment end left with no start shades nothing (#3504, from storytold/wordcraft#3529) | `deleting_first_line_of_commented_paragraph_keeps_comment_on_remainder` |
 | Enter (Return) on a selected picture or shape, inline or floating | nothing: the object stays, still selected, and no paragraph is added, however many times it is pressed (Word for Mac, observed 2026-10-24; #4126). On a selected text box, Enter puts the caret in its text | `enter_on_a_selected_picture_does_nothing` |
 | Shift+Enter (⇧Return), Insert › Page Break (⌘Return) on a selected picture or shape | the break goes in front of it (in front of a content control around it) and the object stays selected: each Shift+Enter moves an inline picture down a line (with a floating picture, the text after its anchor), and a page break moves it to the next page (Word for Mac, observed 2026-10-24; #4126). A column break does the same (not observed) | `a_break_on_a_selected_picture_goes_in_front_of_it`, `a_break_on_a_picture_in_a_picture_control_keeps_the_picture_selected` |
 | select text right to left (from its end), type | the new text takes the first selected character's formatting (font, size…), as with a selection made left to right; not the text's before it (#2879) | `typing_over_backward_selection_keeps_its_font` |
@@ -243,6 +269,25 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
   a lone space, the start of a paragraph, a tab, a selection typed over and a third space are left
   as typed; Undo puts the two spaces back (`double_space_adds_a_period_when_asked`, #2848). Not
   observed in Word; Word for Mac follows the macOS setting.
+- German text (the run's language, else its style's, the document default or the editing
+  language, as for the replacement list, #735): smart quotes are „…“ and ‚…‘, in Swiss and
+  Liechtenstein German «…» and ‹…›; a single quote after a letter or digit is the apostrophe ’
+  (`geht’s`) unless it closes an open ‚; a letter typed right after such a closing ‘ (Swiss ›)
+  makes it the apostrophe, so `'Wie geht's?'` gives ‚Wie geht’s?‘; with Track Changes on only
+  inside the author's own tracked insertion, because the swap itself isn't tracked. Whether a ‚ is open is decided
+  within the paragraph; a quote left open at Enter doesn't carry into the next one. German abbreviations (`z.B.`, `bzw.`, `vgl.`, `ggf.`,
+  `usw.`, …) and ordinal numbers (`3.`) don't end a sentence; a German one deleted from the
+  exceptions (`deleteException`) ends one again. A full stop inside closing quotes ends a
+  sentence in German and Swiss text too (`„Hallo.“ Danach`, `«Hallo.» Danach`). A language
+  set at the caret applies to the next quote, and `de-Latn-CH` counts as Swiss. A German sentence
+  that starts with a quote is capitalised at its first letter (`„hallo“` → `„Hallo“`; English keeps
+  `“hello”` as typed, not yet compared with Word), and
+  TWo INitial CApitals is corrected inside „…“ and «…»; empty quotes are „“ and «». Word itself was not observed for
+  this; the quotes are the Duden's and the Swiss conventions
+  AutoFormat Now (Ctrl+Alt+K) converts straight quotes the same way
+  (`smart_quotes_follow_the_texts_language`, `german_abbreviations_and_ordinals_dont_end_sentences`,
+  `german_quotes_capitalise_and_fix_two_initial_capitals`, `autoformat_now_uses_german_quotes_in_german_text`;
+  from storytold/wordcraft#2664).
 - Correct TWo INitial CApitals: a finished word of three or more letters with two capitals and
   the rest lowercase loses its second capital (`WOrd`→`Word`, `TEh`→`The`); not the exceptions
   (`IDs`, `CDs`, `PCs`, `TVs`, … plus the user's, `tools.autocorrect {"addInitialCapsException"}`)
@@ -655,6 +700,19 @@ doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would
   cap, a commit at 64 KiB): larger hostile events are ignored rather than painted or inserted
   (`oversized_ime_events_are_ignored`).
 
+## Equations
+
+| Keys | Word's result | Test |
+|---|---|---|
+| in an equation, `1/2` Space `x^2` Space | ½x²: what follows a built fraction, root, script or bar is its own item, not part of the denominator ⁴ | `text_after_a_built_fraction_stays_outside_it`, `a_trailing_operand_keeps_the_item_after_it` |
+| in an equation, `y`, then a stacked fraction 1 over 2, then `+3` Space | y·½+3: text before an inserted fraction or pre-script stays outside it, not part of the numerator or base. The linear form writes a space in front (`y 1/2+3`) | `text_before_an_inserted_fraction_stays_outside_it`, `any_two_items_read_back_as_written` |
+| in an equation, type, ← (or any arrow), type, ⌘Z | Undo takes back only the typing after the arrow, as a caret move or selection does in body text (#419); not re-observed in Word inside an equation | `moving_the_equation_caret_ends_the_typing_step` |
+| in an equation, type until it builds up, ⌘Z | Undo takes back only the build-up: the text comes back as typed with the caret after it, and the next ⌘Z removes the typing before it. After leaving the equation, one ⌘Z takes back its whole edit | `undo_takes_back_one_build_up_at_a_time`, `text_typed_after_a_build_up_in_one_command_joins_its_undo_step`, `one_command_with_several_build_ups_undoes_them_one_at_a_time`, `autocorrect_and_build_up_on_one_space_undo_separately` |
+
+⁴ Reported by a user comparing with Word for Windows side by side; not re-observed on the
+Mac reference here. The linear form writes such a structure with a space after it
+(`1/2 x^2`) so it reads back the same.
+
 ## Known gaps
 
 - Web (#1480): Chrome has been seen moving the caret of eframe's hidden text field to its
@@ -729,7 +787,9 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 ## Revision history
 
+> 2026-11-20 · trivial · P0788: deleting a selection that holds the start of a comment or bookmark but not its end keeps it on the text left, and a comment end with no start is not shaded (#3504, from storytold/wordcraft#3529). Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged.
+> 2026-11-20 · trivial · P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged.
 > 2026-11-16 · trivial · Track Changes: a paragraph break pasted over tracked text gets its own insertion and not the deletion of the mark it split, so Accept All keeps the pasted paragraphs and Reject All restores the originals (#4530).
 > 2026-11-16 · trivial · P0650: Enter keeps a selected picture or shape; line, page and column breaks go before it and keep it selected (#4126, from storytold/wordcraft#4188). Readiness estimates unchanged.
@@ -755,6 +815,10 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-14 | trivial | P0513: title and sentence case preserve words in capitals in selections containing lowercase letters and follow Word’s word and sentence boundaries. |
 | 2026-11-15 | trivial | Enter in a paragraph with a drop cap: the new paragraph gets no drop cap (#6788); synthetic coverage, offset 0 unchanged and not compared with Word |
 | 2026-11-15 | trivial | Paste Formatting row: Ctrl/Cmd+Shift+V pastes the picked-up formatting, else text only; Ctrl/Cmd+Shift+C no longer arms the Format Painter (#1537, #4943); the chord's V release never pastes again (Shift up first); web text paste relies on the browser sending its paired Paste event, and the formatting paste drops that event only within about a second |
+| 2026-11-20 | minor | German text from storytold/wordcraft#2664: German quotes, apostrophe, abbreviations and ordinals; AutoFormat Now also uses the text's language for quotes (#735) |
+| 2026-11-08 | trivial | German text (#735 review): with Track Changes on, a provisional ‘ becomes the apostrophe only inside the author's own tracked insertion; the input method is told the text changed (from storytold/wordcraft#2664) |
+| 2026-10-31 | trivial | German text (#735 review): a sentence ends inside “ ‘ » ›; a language set at the caret picks the next quote; deleted German exceptions are honoured; `de-Latn-CH` is Swiss; a German sentence starting with a quote is capitalised inside it; TWo INitial CApitals works inside „…“ and «…»; empty quotes close („“, «»); an earlier English ‘…’ doesn't close a German ‚; an apostrophe inside ‚…‘ (‚Wie geht’s?‘) (from storytold/wordcraft#2664) |
+| 2026-10-31 | minor | German text: smart quotes „…“ and ‚…‘ (Swiss «…» and ‹…›), apostrophe ’ after a letter; German abbreviations and ordinal numbers don't end a sentence (#735) (from storytold/wordcraft#2664) |
 | 2026-11-04 | trivial | Ctrl+K on a selection: a changed Text to display replaces the selected text before it is linked |
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
 | 2026-11-06 | trivial | AutoFormat Now (Ctrl+Alt+K): quotes, dashes and typed list labels in existing text, one undo step |
@@ -809,6 +873,8 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-10-16 | trivial | Smart quotes in Hebrew follow logical order; ” (not gershayim) in acronyms, as Word does (#1670) |
 | 2026-10-15 | trivial | Paste: plain text from another program pastes as Keep Text Only does. Every line takes the formatting of the paragraph it lands in (a right-to-left paragraph stays right-to-left), and empty lines stay empty paragraphs |
 | 2026-10-15 | trivial | Spelling as you type: the word being typed, apostrophes and hyphens included, is not marked until the caret leaves it; F7 and the Spelling pane still report it (#1552) |
+| 2026-11-19 | minor | Collapsed headings Word-checked (#1745 fix round 1): Enter, Delete and Backspace next to a fold only expand it first; Find (and Go To, `select.text`, `caret.set`, paste) opens the fold |
+| 2026-11-19 | minor | Collapsed headings (#1745): Right from the end of a collapsed heading goes to the next heading shown (Word for Mac); the arrows skip the hidden text both ways; typing at the heading's end doesn't expand it; Enter in it expands it (WordCraft's choice) |
 | 2026-10-14 | trivial | Shift+Delete cuts the selection, and does nothing without one, on macOS and Linux too, as in Word for Windows (#1669); Shift+Backspace already erased (#707) |
 | 2026-10-13 | trivial | Select All then Delete or Backspace removes a table the document starts with (#1198) |
 | 2026-10-12 | trivial | Editing keys: Down and Up from the start of a line beside a table go into it instead of skipping it (#1007) |

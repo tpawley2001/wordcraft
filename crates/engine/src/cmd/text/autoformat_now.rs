@@ -3,7 +3,7 @@
 //! labels — over the paragraphs the selection touches, or the whole body (including table
 //! cells) when it is collapsed. The command is one undo step.
 
-use super::autoformat::{list_kind, make_list_item, smart_quote};
+use super::autoformat::{list_kind, make_list_item, quote_pairs, smart_quote};
 use super::{CmdResult, ListKind, OBJ, Path, Pos, Selection, Session, StoryRef, Value, sel_result};
 use wordcraft_doc::{InlineObject, RevisionKind};
 
@@ -196,16 +196,35 @@ fn text_edits(s: &Session, para: &wordcraft_doc::Paragraph, path: &Path, mut dep
     let mut edits = Vec::new();
     // The previous visible character as it will read afterwards, for opening/closing quotes.
     let mut prev: Option<char> = None;
+    // Whether a single opening quote of the text's language (German ‚) is still open, so a ' after a
+    // letter closes it rather than being an apostrophe.
+    let mut open_single = false;
     let mut k = 0;
     while let Some(&(i, c)) = chars.get(k) {
+        // The quotes follow the language of the text (#735), as typing does.
+        // Only quote marks need it, so other characters skip the style lookup.
+        let quote = ac.smart_quotes && "\"'\u{201C}\u{201D}\u{2018}\u{2019}\u{201E}\u{201A}\u{00AB}\u{00BB}\u{2039}\u{203A}".contains(c);
+        let lang = if quote { crate::cmd::tools::para_lang(s, para, i) } else { None };
+        let (_, single) = quote_pairs(lang.as_deref());
+        // A ' between two letters is the apostrophe even inside ‚…‘ (‚Wie geht’s?‘), as typing
+        // makes it once the next letter comes.
+        let inside_word = c == '\'' && prev.is_some_and(char::is_alphanumeric) && ch(k + 1).is_some_and(char::is_alphanumeric);
         if ok(k)
             && ac.smart_quotes
-            && let Some(q) = smart_quote(prev, c)
+            && let Some(q) = smart_quote(prev, c, lang.as_deref(), open_single && !inside_word)
         {
             edits.push(edit(i, i + 1, q));
             prev = q.chars().next();
+            open_single = if q == single.0 { true } else { open_single && q != single.1 };
             k += 1;
             continue;
+        }
+        if quote && !hidden.get(k).copied().unwrap_or(false) {
+            if single.0.starts_with(c) {
+                open_single = true;
+            } else if single.1.starts_with(c) {
+                open_single = false;
+            }
         }
         if ok(k) && ac.dashes && c == '-' {
             let double = ch(k + 1) == Some('-') && ok(k + 1) && ch(k + 2) != Some('-');

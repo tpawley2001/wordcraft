@@ -7,6 +7,25 @@ pub(super) fn has_picture(s: &Session) -> Option<&'static str> {
     }
 }
 
+/// The media key of the one picture Save as Picture acts on: the picture in the selection, or
+/// just before a collapsed caret. A selection holding more than one picture (or a shape beside
+/// it) is refused, so a drag across the page can't silently save the first of several.
+pub(super) fn save_picture_target(s: &Session) -> Option<(Pos, String)> {
+    match selected_all(s, 2).as_slice() {
+        [(pos, InlineObject::Image { media, .. })] => Some((pos.clone(), media.clone())),
+        _ => None,
+    }
+}
+
+pub(super) fn has_save_picture(s: &Session) -> Option<&'static str> {
+    if save_picture_target(s).is_some() { None } else { Some("select one picture first") }
+}
+
+/// The media key of the picture Save as Picture would write, for the suggested file name.
+pub fn save_picture_media(s: &Session) -> Option<String> {
+    save_picture_target(s).map(|(_, media)| media)
+}
+
 pub(super) fn has_object(s: &Session) -> Option<&'static str> {
     if selected(s).is_some() { None } else { Some("select a picture or shape first") }
 }
@@ -135,7 +154,7 @@ pub fn selected_all(s: &Session, max: usize) -> Vec<(Pos, InlineObject)> {
     let paths = if a == b { vec![a.path.clone()] } else { s.doc.paths_between(&a, &b) };
     for path in paths {
         let Some(p) = s.doc.para(story, &path) else { continue };
-        for off in p.object_offsets() {
+        for (off, o) in p.objects_with_offsets() {
             let inside = if a == b {
                 off + wordcraft_doc::para::OBJ.len_utf8() == a.off || off == a.off
             } else {
@@ -144,7 +163,7 @@ pub fn selected_all(s: &Session, max: usize) -> Vec<(Pos, InlineObject)> {
             if !inside {
                 continue;
             }
-            if let Some(o) = p.object_at(off).filter(|o| o.is_drawing()) {
+            if o.is_drawing() {
                 out.push((Pos { story, path: path.clone(), off }, o.clone()));
                 if out.len() >= max {
                     return out;
@@ -292,8 +311,8 @@ pub(crate) fn all_objects(s: &Session) -> Vec<(Pos, InlineObject)> {
     let mut v = Vec::new();
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
-        for off in p.object_offsets() {
-            if let Some(o) = p.object_at(off).filter(|o| o.is_drawing()) {
+        for (off, o) in p.objects_with_offsets() {
+            if o.is_drawing() {
                 v.push((Pos { story: StoryRef::Body, path: path.clone(), off }, o.clone()));
             }
         }

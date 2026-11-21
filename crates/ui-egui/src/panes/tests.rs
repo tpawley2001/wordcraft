@@ -2,6 +2,94 @@ use super::{Content, Pane};
 use craft_ui::panes::PaneContent;
 use egui::vec2;
 
+/// Editing before a Navigation hit must not leave the old byte range highlighted (#4891).
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn navigation_results_follow_edits_without_moving_the_caret() {
+    use serde_json::json;
+    use wordcraft_doc::{Document, Pos, StoryRef};
+
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(Document::from_text("identity and identity")), crate::Services::default());
+    app.run("view.navigationPane", json!({"value": true})).unwrap();
+    app.run("edit.find", json!({"text": "identity"})).unwrap();
+    app.ui.nav_tab = "results".into();
+    let mut h = pane_harness(app);
+    h.state_mut().run("caret.set", json!({"pos": Pos::body(0, 0)})).unwrap();
+    h.state_mut().run("text.insert", json!({"text": "Earlier words "})).unwrap();
+    let selection = h.state().session.sel.clone();
+    let undo = h.state().session.undo_depth();
+    let revision = h.state().session.rev();
+    h.run_steps(3);
+    let s = &h.state().session;
+    assert_eq!(s.find.results.len(), 2);
+    for (a, b) in &s.find.results {
+        assert_eq!(a.story, StoryRef::Body);
+        assert_eq!(s.doc.para_at(a).unwrap().text.get(a.off..b.off), Some("identity"));
+    }
+    assert_eq!(s.sel, selection, "refresh must not select the first hit again");
+    assert_eq!(s.undo_depth(), undo, "refresh is not an edit");
+    assert_eq!(s.rev(), revision, "refresh does not invalidate layout");
+    h.state_mut().run("edit.undo", json!({})).unwrap();
+    h.run_steps(2);
+    assert_eq!(h.state().session.find.results.iter().map(|(a, _)| a.off).collect::<Vec<_>>(), [0, 13]);
+    h.state_mut().run("edit.redo", json!({})).unwrap();
+    h.run_steps(2);
+    assert_eq!(h.state().session.find.results.iter().map(|(a, _)| a.off).collect::<Vec<_>>(), [14, 27]);
+    let qid = h.state().window_id("nav_query");
+    h.ctx.data_mut(|d| d.insert_temp(qid, "identity".to_string()));
+    h.state_mut().nav_search_focus = true;
+    h.run_steps(2);
+    press(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+    assert!(h.state().session.find.results.is_empty());
+    h.state_mut().run("text.insert", json!({"text": "identity"})).unwrap();
+    h.run_steps(2);
+    assert!(h.state().session.find.results.is_empty(), "cleared Navigation results stay cleared after edits");
+}
+
+/// Replace keeps selection-limited and explicitly cleared Navigation results (#4891).
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn navigation_keeps_its_scope_and_cleared_state_after_replacement() {
+    use serde_json::json;
+    use wordcraft_doc::{Document, Pos};
+
+    for clear in [false, true] {
+        let mut app = crate::WordApp::new(wordcraft_engine::Session::new(Document::from_text("cat cat cat")), crate::Services::default());
+        app.run("view.navigationPane", json!({"value": true})).unwrap();
+        app.run("select.range", json!({"anchor": Pos::body(0, 4), "focus": Pos::body(0, 7)})).unwrap();
+        app.run("edit.advancedFind", json!({"text": "cat", "in": "selection"})).unwrap();
+        app.ui.nav_tab = "results".into();
+        let mut h = pane_harness(app);
+        h.run_steps(3);
+        assert_eq!(h.state().session.find.results.len(), 1);
+        if clear {
+            let qid = h.state().window_id("nav_query");
+            h.ctx.data_mut(|d| d.insert_temp(qid, "cat".to_string()));
+            h.state_mut().nav_search_focus = true;
+            h.run_steps(2);
+            press(&mut h, egui::Key::Backspace, egui::Modifiers::NONE);
+            assert!(h.state().session.find.results.is_empty());
+            assert!(h.state().session.find.results_revision.is_none());
+        }
+        let result = h.state_mut().run("edit.replace", json!({"with": "dog"})).unwrap();
+        assert_eq!(result["remaining"], 2);
+        let selection = h.state().session.sel.clone();
+        let revision = h.state().session.rev();
+        let undo = h.state().session.undo_depth();
+        h.run_steps(3);
+        assert!(h.state().session.find.results.is_empty(), "Navigation must not show either out-of-scope match");
+        assert_eq!(h.state().session.sel, selection);
+        assert_eq!(h.state().session.rev(), revision);
+        assert_eq!(h.state().session.undo_depth(), undo);
+        h.state_mut().run("edit.undo", json!({})).unwrap();
+        h.run_steps(2);
+        assert_eq!(h.state().session.find.results.len(), if clear { 0 } else { 1 });
+        h.state_mut().run("edit.redo", json!({})).unwrap();
+        h.run_steps(2);
+        assert!(h.state().session.find.results.is_empty());
+    }
+}
+
 /// #1902: Clipboard Delete returns focus to the document like paste does.
 #[test]
 #[cfg(not(target_arch = "wasm32"))]
@@ -68,6 +156,76 @@ fn f6_past_the_last_pane_types_into_the_document() {
     h.input_mut().events.push(egui::Event::Text("typed".into()));
     h.run_steps(2);
     assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body).trim(), "typed");
+}
+
+/// The Pages tab shows each page as a picture, the caret's page outlined; a click on one goes
+/// to that page. Thumbnails are drawn a couple a frame, and only for pages in the pane's view.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn pages_tab_shows_page_thumbnails_that_go_to_their_page() {
+    use egui_kittest::kittest::Queryable;
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("One")), crate::Services::default());
+    for text in ["Two", "Three"] {
+        app.run("insert.pageBreak", serde_json::json!({})).unwrap();
+        app.run("text.insert", serde_json::json!({"text": text})).unwrap();
+    }
+    app.run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+    app.ui.nav_tab = "pages".into();
+    let mut h = pane_harness(app);
+    h.run_steps(4);
+    assert_eq!(h.state_mut().session.layout().pages.len(), 3);
+    let drawn = h.state().canvas.thumbnail_pages();
+    assert!(drawn.starts_with(&[0, 1]), "the pages in the pane's view have their pictures: {drawn:?}");
+    assert_eq!(h.state().session.page_hint, 2, "the caret is on the last page");
+    assert!(h.query_by_label("Page 3").is_some());
+
+    h.get_by_label("Page 1").click();
+    h.run_steps(4);
+    assert_eq!(h.state().session.page_hint, 0, "a click goes to its page");
+
+    // An edit leaves the pictures in place until they are drawn again.
+    h.state_mut().run("text.insert", serde_json::json!({"text": "Edited "})).unwrap();
+    h.run_steps(4);
+    assert_eq!(h.state().canvas.thumbnail_pages(), drawn);
+}
+
+/// The Pages tab keeps thumbnails only for pages near its view, however many pages were drawn
+/// before, and drops them all once the tab or the pane closes.
+#[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn page_thumbnails_are_kept_near_the_view_and_dropped_when_the_tab_closes() {
+    let mut app = crate::WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("1")), crate::Services::default());
+    for n in 2..=40 {
+        app.run("insert.pageBreak", serde_json::json!({})).unwrap();
+        app.run("text.insert", serde_json::json!({"text": n.to_string()})).unwrap();
+    }
+    app.run("view.navigationPane", serde_json::json!({"value": true})).unwrap();
+    app.ui.nav_tab = "pages".into();
+    let mut h = pane_harness(app);
+    let layout = h.state_mut().session.layout();
+    assert_eq!(layout.pages.len(), 40);
+    // Pictures of every page, as scrolling through the whole document would leave them.
+    let ctx = h.ctx.clone();
+    let mut budget = usize::MAX;
+    for i in 0..layout.pages.len() {
+        crate::canvas::page_thumbnail(h.state_mut(), &ctx, &layout, i, 60.0, &mut budget);
+    }
+    assert_eq!(h.state().canvas.thumbnail_pages().len(), 40);
+    h.run_steps(2);
+    let kept = h.state().canvas.thumbnail_pages();
+    assert!(kept.contains(&0) && kept.len() < 40, "only pages near the view keep theirs: {kept:?}");
+    assert!(kept.iter().all(|&i| i <= 10 + super::nav::THUMBNAILS_KEPT), "{kept:?}");
+
+    h.state_mut().ui.nav_tab = "headings".into();
+    h.run_steps(2);
+    assert!(h.state().canvas.thumbnail_pages().is_empty(), "the Headings tab drops them");
+
+    h.state_mut().ui.nav_tab = "pages".into();
+    h.run_steps(4);
+    assert!(!h.state().canvas.thumbnail_pages().is_empty());
+    h.state_mut().run("view.navigationPane", serde_json::json!({"value": false})).unwrap();
+    h.run_steps(2);
+    assert!(h.state().canvas.thumbnail_pages().is_empty(), "closing the pane drops them");
 }
 
 fn pane_harness(app: crate::WordApp) -> egui_kittest::Harness<'static, crate::WordApp> {

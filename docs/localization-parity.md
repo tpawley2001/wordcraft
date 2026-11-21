@@ -2,7 +2,7 @@
 
 > **Last updated:** 2026-11-16 · **Change:** minor (P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged.)
 
-> **Last updated:** 2026-11-16 · **Change:** minor (text is shaped in its run's language, so fonts draw their forms for it: Serbian and Macedonian italic б, г, д, п, т, #5068; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
+> **Last updated:** 2026-11-20 · **Change:** trivial (table sort and formulas read Latin American currency signs: `R$`, `US$`, `Arg$`, `CUP$`, `RD$`, `MX$`, `C$` may touch the number, while `Bs.`/`Bs`/`Bs.S`, `S/.`/`S/`, `$U`, `Q` and `L` are words of their own, as Word 16.0 reads them, from storytold/wordcraft#3552); previously minor (text is shaped in its run's language, so fonts draw their forms for it: Serbian and Macedonian italic б, г, д, п, т, #5068; earlier: P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged)
 
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-06 · **Change:** minor (Bosnian interface: `bs` in the language list, `bs-BA` system locales, catalog in storytold/craft-i18n); previously trivial (Arabic: the Home tab's Styles gallery reads from the right, its arrows at the left (#5566); readiness unchanged); previously trivial (table sort and formulas read the Panamanian balboa's `B/.` around a number (`B/. 1,250.50`, `1,250.50 B/.`), as Word does, matched only at the ends of the text so `1/.5` stays a fraction); previously trivial (Arabic: the dialogs of the mirrored Arabic interface read right to left: label-and-field rows, tables (list columns, the Models table), tile galleries and the Add/Remove arrows follow the reading direction, through one `rtl::Table` helper that draws exactly as before in English; no ranked gap closed, readiness estimates unchanged); previously minor (Options › Language redesign: Your languages, Add a language…, Set as default; the Dictionaries folder moved from Proofing); previously trivial (Language packs: the missing-pack bar works on a fresh install and counts the caret's language); previously trivial (Language lists: every installed and available Language pack's language can be chosen in Set Proofing Language, installed ones in Review › Language and the status bar; craft-i18n.rev at 9d6d54d: region names and the Language (Region) template in 35 locales, craft-i18n#145); previously trivial (craft-i18n.rev at cde4900: rows for Options › Language, the missing-pack bar and 28 Language pack language names in 35 locales, craft-i18n#136); previously trivial (craft-proof pin: French elision suggestions first, ca-ES-valencia reads the ca-valencia pack); previously minor (Arabic `ar` interface: craft-i18n catalog, mirrored shell, font fallback, #1195; 28 languages); previously trivial (Language packs: language-packs-2 is published and pinned: 75 packs, adding Danish, German (Germany, Austria, Switzerland), Esperanto, Estonian, Persian, Croatian, Hungarian, Norwegian (Bokmål, Nynorsk), Dutch and Swedish (Sweden, Finland)); previously trivial (Language packs: language-packs-1 is published and pinned, 61 packs; the language requests it covers); previously minor (Language packs: languages beyond English install their spelling dictionary and hyphenation as a pack from File › Options › Language or the missing-pack bar; the default build embeds English Language data only) · **Target:** Microsoft Word (Microsoft 365) for Mac 16.113.4
 
@@ -224,15 +224,20 @@ Romanian, Estonian, Latvian, Lithuanian, Slovenian, Icelandic and Vietnamese (`c
 a hand-written per-language alphabet table; full CLDR collation is not used). Table sort and
 table formulas read numbers with the language's decimal and group separators (`1 250,50` in
 Polish, `1.250,50` in German, `1,250.50` in English) and write formula results with its decimal
-separator (`crates/doc/src/locale_number.rs`). Cuban and Peruvian Spanish (`es-CU`, `es-PE`) use
-decimal points (`1,234.50`), matching the existing region settings and CLDR's Latin American
-Spanish parent locale; `cuban_and_peruvian_numbers_use_decimal_points` covers parsing and result
-formatting. Currency signs and short currency words around the number are ignored, as Word
-ignores them: a single-character sign may touch the number (`$1,250`, `1 250,00 zł`, `PLN 12`)
-while the Panamanian balboa's `B/.` is a word of its own (`B/. 1,250.50`, `1,250.50 B/.`, as
-observed in Word; `B/.1,250.50` and `B/ 1,250.50` are not numbers). Because `B/.` carries a slash
-and a full stop, it is matched only at the ends of the text, so `1/.5` and `1,250.50/2` are not
-read as balboa amounts. Interface lists (styles, fonts) still sort by code point.
+separator (`crates/doc/src/locale_number.rs`). Currency signs and short currency words around the
+number are ignored as Word ignores them: single-character signs may touch the number (`$1,250`,
+`1 250,00 zł`, `PLN 12`), and so may the Latin American dollar signs `R$`, `US$`, `Arg$`, `CUP$`,
+`RD$`, `MX$` and `C$` (`R$1,250.50`). The multi-character words `Bs.`/`Bs`/`Bs.S`, `S/.`, `$U`, `Q`,
+`L` and the Panamanian balboa's `B/.` are a word of their own (`Bs. 1,250.50`, `Q 1,250.50`,
+`B/. 1,250.50`, `1,250.50 B/.`, as observed in Word 16.0; `B/.1,250.50` and `B/ 1,250.50` are not
+numbers), and `S/` is also accepted as CLDR writes the Peruvian sol. ISO codes (`ARS`, `BOB`,
+`BRL`, … `VES`, plus `PAB`) were already read as three-letter currency words. Numbers follow the
+region as well as the language: `es-MX`, `es-PA`, `es-PE` and `es-CU` write `1,250.50`, while
+`es-AR`, `es-BO`, `es-CL`, `es-CO`, `es-CR`, `es-PY`, `es-UY`, `es-VE` and `pt-BR` write
+`1.250,50`; whole amounts without cents (`R$ 1.250`, `S/. 1,250`) read as integers, and whole
+results show no decimals. Because `B/.` carries a slash and a full stop, it is matched only at
+the ends of the text, so `1/.5` and `1,250.50/2` are not read as balboa amounts. Interface lists
+(styles, fonts) still sort by code point.
 
 Russian (`ru`) sorting keeps ё with е (a secondary diaeresis difference), before ж. Composed and decomposed ё and й have the same keys and index headings; the stored text is unchanged. Tests cover Russian locale aliases, case, representative words and these two canonical pairs. This is a narrow Cyrillic correction, not full Unicode normalization or CLDR collation. Ordering reference: [Unicode CLDR Russian collation chart](https://unicode.org/cldr/charts/42/collation/ru.html).
 
@@ -279,9 +284,9 @@ Where the region comes from:
 Runs without preferences (`WORDCRAFT_NO_PREFS`) stay `en-US` unless `WORDCRAFT_REGION` is set, so
 agents and screenshots give the same result on every machine. The decimal separator belongs to
 the language's own number format (CLDR): a decimal-comma language uses a comma everywhere except
-where CLDR says otherwise (`de-CH`), and English, whose `en-XX` locales follow the territory, uses a
-comma in decimal-comma territories (`en-DE`, `en-PL`). Other decimal-point languages keep the point
-in any territory (`ja-PL` is `2.54 cm`), as CLDR's fallback to the language gives.
+where CLDR says otherwise (`de-CH`, `es-PE`, `es-CU`), and English, whose `en-XX` locales follow
+the territory, uses a comma in decimal-comma territories (`en-DE`, `en-PL`). Other decimal-point
+languages keep the point in any territory (`ja-PL` is `2.54 cm`), as CLDR's fallback to the language gives.
 
 Templates (Letter, Resume, Report) keep their own size. Not yet: Word's "Default paper size"
 preference of its own, and Word's locale-specific Normal margins (2,5 cm in some regions;
@@ -301,6 +306,7 @@ WordCraft keeps 2,54 cm).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-20 | trivial | Latin American currency signs in table numbers: `R$`, `US$`, `Arg$`, `CUP$`, `RD$`, `MX$` and `C$` may touch the number; `Bs.`/`Bs`/`Bs.S`, `S/.`/`S/`, `$U`, `Q` and `L` are words of their own, as Word 16.0 reads them. Regional separators follow CLDR (`es-PE` and `es-CU` write `1,250.50`), and whole amounts without cents (`R$ 1.250`, `S/. 1,250`) read as integers; ISO codes already worked (#3550, from storytold/wordcraft#3552) |
 | 2026-11-16 | minor | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |
 | 2026-11-16 | minor | Text is shaped in its run's language (`w:lang`): fonts' forms for the language (OpenType `locl`) are drawn, e.g. Serbian italic б, г, д, п, т instead of the Russian ones, also in the bundled Source Serif 4 (#5068) |
 | 2026-11-15 | trivial | P0628: Find and Replace preserves current formatting, field and special-code searches while adding exact-by-default Match Diacritics, Match Kashida and Match Alef Hamza options. Cleared options fold normal searches and map replacements to whole original characters; wildcard and regex matching stay exact. Readiness estimates unchanged. |

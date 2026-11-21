@@ -787,17 +787,52 @@ pub(crate) fn typing_pos(s: &Session, p: &Pos) -> Pos {
     // The ids of the matched ranges this author may edit; a marker with one of them moves the
     // caret unless its own range is a column range that doesn't cover this paragraph's cell.
     // What may actually change is checked after the command ([`outside_unchanged`]).
-    let marks = EditableMarks::of(&s.doc, &s.author);
-    let editable: HashSet<u32> = marks.ranges.iter().map(|r| r.id).collect();
-    let covers = |i: usize| marks.ranges.get(i).is_some_and(|r| s.doc.perm_covers(r, &p.path));
+    // Pairing is document wide (a range can start in one paragraph and end in another), but only
+    // the ranges with a marker in this paragraph can move the caret, so only those are kept: no
+    // per-range map over the whole document on every keystroke.
     let w = OBJ.len_utf8();
+    let here = |q: &Pos| q.story == p.story && q.path == p.path;
+    // The ids of this paragraph's markers; a marker may pair with one in another paragraph.
+    let ids: HashSet<u32> = para
+        .objects
+        .iter()
+        .filter_map(|o| match o {
+            InlineObject::PermStart { id, .. } | InlineObject::PermEnd { id } => Some(*id),
+            _ => None,
+        })
+        .collect();
+    let mut editable: HashSet<u32> = HashSet::new();
+    let mut local: Vec<PermRange> = Vec::new();
+    for r in s.doc.perm_ranges().into_iter().filter(|r| editable_by(r, &s.author)) {
+        if ids.contains(&r.id) {
+            editable.insert(r.id);
+        }
+        if here(&r.start) || here(&r.end) {
+            local.push(r);
+        }
+    }
+    // The range whose start (end) marker is at an offset of this paragraph, keyed by offset only;
+    // a later range replaces an earlier one at the same marker, as in [`EditableMarks`].
+    let mut starts: HashMap<usize, usize> = HashMap::new();
+    let mut ends: HashMap<usize, usize> = HashMap::new();
+    for (i, r) in local.iter().enumerate() {
+        if here(&r.start) {
+            starts.insert(r.start.off.saturating_sub(w), i);
+        }
+        if here(&r.end) {
+            ends.insert(r.end.off, i);
+        }
+    }
+    let start_at = |off: usize| starts.get(&off).copied();
+    let end_at = |off: usize| ends.get(&off).copied();
+    let covers = |i: usize| local.get(i).is_some_and(|r| s.doc.perm_covers(r, &p.path));
     // Count the preceding objects once. Each adjacent marker can then use the matching
     // object directly, forwards for starts and backwards for ends, even with short storage.
     let index = before.chars().filter(|c| *c == OBJ).count();
     let mut off = p.off;
     for (ch, object) in after.chars().zip(para.objects.iter().skip(index)) {
         let opens = matches!(object, InlineObject::PermStart { id, .. } if editable.contains(id));
-        if ch != OBJ || !opens || !marks.start_at(p.story, &p.path, off).is_none_or(covers) {
+        if ch != OBJ || !opens || !start_at(off).is_none_or(covers) {
             break;
         }
         off += w;
@@ -808,7 +843,7 @@ pub(crate) fn typing_pos(s: &Session, p: &Pos) -> Pos {
     if let Some(objects) = para.objects.get(..index) {
         for (ch, object) in before.chars().rev().zip(objects.iter().rev()) {
             let closes = matches!(object, InlineObject::PermEnd { id } if editable.contains(id));
-            if ch != OBJ || !closes || !marks.end_at(p.story, &p.path, off.saturating_sub(w)).is_none_or(covers) {
+            if ch != OBJ || !closes || !end_at(off.saturating_sub(w)).is_none_or(covers) {
                 break;
             }
             off = off.saturating_sub(w);

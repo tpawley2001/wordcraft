@@ -96,6 +96,31 @@ fn run_fallback_is_cached_per_char_set() {
 }
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn an_emoji_sequence_prefers_a_colour_emoji_face() {
+    let db = FontDb::global();
+    let colour = crate::COLOR_EMOJI.iter().find(|f| db.face(f, "Regular").family.eq_ignore_ascii_case(f)).copied();
+    let Some(colour) = colour else {
+        eprintln!("skipped: no colour emoji font installed");
+        return;
+    };
+    let primary = db.face(FALLBACK_FAMILY, "Regular");
+    // "1️⃣": the keycap is the digit and the enclosing mark; the variation selector takes no
+    // glyph of its own, so a face that maps the two characters draws it as one emoji.
+    let keycap: Vec<char> = "1\u{FE0F}\u{20E3}".chars().collect();
+    let face = db.color_emoji_face(&keycap, primary.id(), false, false).expect("a colour emoji face");
+    assert!(face.family.eq_ignore_ascii_case(colour), "{} is not {colour}", face.family);
+    assert!(face.covers('1') && face.covers('\u{20E3}'));
+    // The variation selector neither chooses a face nor disqualifies one.
+    assert_eq!(
+        db.fallback_for_run(&['1', '\u{FE0F}'], primary.id(), false, false).map(|f| f.id()),
+        db.fallback_for_run(&['1'], primary.id(), false, false).map(|f| f.id())
+    );
+    // A text-presentation cluster is not an emoji sequence and keeps the ordinary fallback.
+    assert!(!crate::emoji_sequence(&"\u{2764}\u{FE0E}".chars().collect::<Vec<_>>()));
+}
+
+#[test]
 fn screen_hinting_puts_horizontal_edges_on_whole_pixels_and_moves_nothing_sideways() {
     let db = FontDb::global();
     let face = db.face(FALLBACK_FAMILY, "Regular");

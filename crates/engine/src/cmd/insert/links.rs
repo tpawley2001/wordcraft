@@ -105,24 +105,32 @@ fn place_target(s: &mut Session, v: &Value) -> Result<Option<(String, String)>, 
     Ok(None)
 }
 
-pub(super) fn link(s: &mut Session, v: &Value) -> CmdResult {
-    let (url, label) = match p::str(v, "url") {
-        Some(url) => (url.to_string(), url.to_string()),
-        None if p::str(v, "email").is_some() => {
-            let target = email_target(p::req_str(v, "email")?, p::str(v, "subject").unwrap_or_default())?;
-            (target.clone(), target)
-        }
-        None => match place_target(s, v)? {
-            Some(t) => t,
-            None => {
-                s.push_ui_request(json!({"open": "link"}));
-                return sel_result(s);
-            }
-        },
-    };
+/// The address and the default text of a link from `url`, `email` (with `subject`) or a place in
+/// this document (see [`place_target`]); None when none is given.
+fn link_target(s: &mut Session, v: &Value) -> Result<Option<(String, String)>, CmdError> {
+    if let Some(url) = p::str(v, "url") {
+        return Ok(Some((url.to_string(), url.to_string())));
+    }
+    if p::str(v, "email").is_some() {
+        let target = email_target(p::req_str(v, "email")?, p::str(v, "subject").unwrap_or_default())?;
+        return Ok(Some((target.clone(), target)));
+    }
+    place_target(s, v)
+}
+
+fn check_url(url: &str) -> Result<(), CmdError> {
     if url.is_empty() || url.len() > 4096 {
         return Err(CmdError::Params("`url` must be non-empty and at most 4096 UTF-8 bytes".into()));
     }
+    Ok(())
+}
+
+pub(super) fn link(s: &mut Session, v: &Value) -> CmdResult {
+    let Some((url, label)) = link_target(s, v)? else {
+        s.push_ui_request(json!({"open": "link"}));
+        return sel_result(s);
+    };
+    check_url(&url)?;
     let tip = screen_tip(v)?;
     let style = Some("Hyperlink".to_string());
     if s.sel.is_collapsed() {
@@ -194,13 +202,16 @@ pub fn selected_link_tip(s: &Session) -> String {
         .to_string()
 }
 
+/// What can't stand in one line of text: breaks, and pictures or fields.
+const NOT_ONE_LINE: [char; 7] = {
+    use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, OBJ, PAGE_BREAK};
+    [LINE_BREAK, '\r', '\u{2029}', '\u{b}', PAGE_BREAK, COLUMN_BREAK, OBJ]
+};
+
 /// The `text` to retype a selection with before linking it: only when it differs from the selected
 /// text and both fit in one line of one paragraph without pictures or fields, outside any field's
 /// result. Otherwise (as Word shows `<<Selection in Document>>`) the selection keeps its text.
 fn retyped_text(s: &Session, v: &Value) -> Option<String> {
-    use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, OBJ, PAGE_BREAK};
-    /// What can't stand in one line of text: breaks, and pictures or fields.
-    const NOT_ONE_LINE: [char; 7] = [LINE_BREAK, '\r', '\u{2029}', '\u{b}', PAGE_BREAK, COLUMN_BREAK, OBJ];
     let text = p::str(v, "text").filter(|t| !t.is_empty() && t.len() <= 4096)?;
     if text.contains(NOT_ONE_LINE) {
         return None;
@@ -221,32 +232,6 @@ fn retyped_text(s: &Session, v: &Value) -> Option<String> {
     Some(text.to_string())
 }
 
-/// The contiguous same-target link at the caret, within its paragraph. At a boundary the
-/// character to the right wins; the preceding character supplies a link when the right isn't
-/// linked (including the end of the paragraph). Character formatting does not split a link.
-fn caret_link(s: &Session) -> Option<(Pos, Pos)> {
-    let at = &s.sel.focus;
-    let p = s.doc.para_at(at)?;
-    if !p.text.is_char_boundary(at.off) {
-        return None;
-    }
-    let off = if at.off < p.len() && p.props_of_char(at.off).link.is_some() { at.off } else { p.text.get(..at.off)?.char_indices().next_back()?.0 };
-    let target = p.props_of_char(off).link.as_deref()?;
-    let (mut start, mut end) = (0, None);
-    for (range, props) in p.run_ranges() {
-        if props.link.as_deref() == Some(target) {
-            if range.end > off {
-                end = Some(range.end);
-            }
-        } else if end.is_some() {
-            break;
-        } else {
-            start = range.end;
-        }
-    }
-    Some((Pos { off: start, ..at.clone() }, Pos { off: end?, ..at.clone() }))
-}
-
 /// Whether the selection contains a hyperlink, or the collapsed caret is on one.
 pub fn has_link(s: &Session) -> bool {
     // A column edits its row pieces, not the stream between its selection corners.
@@ -262,7 +247,7 @@ pub fn has_link(s: &Session) -> bool {
         });
     }
     if s.sel.is_collapsed() {
-        return caret_link(s).is_some();
+        return link_at_selection(s).is_some();
     }
     let (a, b) = s.sel.ordered();
     s.doc.paths_between(&a, &b).into_iter().any(|path| {
@@ -282,7 +267,7 @@ pub(super) fn remove_link(s: &mut Session, _: &Value) -> CmdResult {
         }
     };
     if s.sel.is_collapsed() {
-        if let Some((a, b)) = caret_link(s) {
+        if let Some(LinkSpan { from: a, to: b, .. }) = link_at_selection(s) {
             // Check the expanded link, including any locked content beyond the caret's word.
             super::super::controls::check_edit(s, &a, &b)?;
             s.doc.format_range(&a, &b, &unlink)?;
@@ -389,6 +374,96 @@ pub(super) fn bookmark(s: &mut Session, v: &Value) -> CmdResult {
     if !name.starts_with('_') {
         s.last_bookmark = Some(name);
     }
+    sel_result(s)
+}
+
+/// A link the caret is on or the selection lies inside: all of it, however its formatting splits
+/// it, within one paragraph.
+pub struct LinkSpan {
+    pub url: String,
+    /// What it shows, without any picture or field in it.
+    pub text: String,
+    /// It holds a picture or field, so its text can't be retyped as plain text.
+    pub has_objects: bool,
+    from: Pos,
+    to: Pos,
+}
+
+/// The link to edit (Word's Edit Hyperlink, #4974), or to remove at a caret. At a caret the
+/// character after it counts first, then the one before, so the end of a link is still on it. A
+/// selection must lie inside one link. Character formatting does not split a link.
+pub fn link_at_selection(s: &Session) -> Option<LinkSpan> {
+    let (a, b) = s.sel.ordered();
+    if a.story != b.story || a.path != b.path {
+        return None;
+    }
+    let p = s.doc.para_at(&a)?;
+    if !p.text.is_char_boundary(a.off) || !p.text.is_char_boundary(b.off) {
+        return None;
+    }
+    let linked = |off: usize| p.props_of_char(off).link.is_some();
+    let off = if a.off < p.len() && linked(a.off) {
+        a.off
+    } else if a == b {
+        p.text.get(..a.off)?.char_indices().next_back()?.0
+    } else {
+        return None;
+    };
+    let url = p.props_of_char(off).link.clone()?;
+    let (mut start, mut end) = (0, None);
+    for (range, props) in p.run_ranges() {
+        if props.link.as_deref() == Some(url.as_str()) {
+            if range.end > off {
+                end = Some(range.end);
+            }
+        } else if end.is_some() {
+            break;
+        } else {
+            start = range.end;
+        }
+    }
+    let end = end.filter(|e| b.off <= *e)?;
+    let shown = p.text.get(start..end)?;
+    Some(LinkSpan {
+        text: shown.replace(wordcraft_doc::para::OBJ, ""),
+        has_objects: shown.contains(wordcraft_doc::para::OBJ),
+        url,
+        from: Pos { off: start, ..a.clone() },
+        to: Pos { off: end, ..a },
+    })
+}
+
+/// Point the link at the caret somewhere else, and retype its text when `text` differs. The rest
+/// of its formatting stays.
+pub(super) fn edit_link(s: &mut Session, v: &Value) -> CmdResult {
+    let none = || CmdError::Params("no link at the caret".into());
+    link_at_selection(s).ok_or_else(none)?;
+    let tip = screen_tip(v)?;
+    // A heading's new `_Toc` bookmark can move the link, so it's read again after this.
+    let (url, label) = link_target(s, v)?.ok_or_else(|| CmdError::Params("a target is required".into()))?;
+    check_url(&url)?;
+    let span = link_at_selection(s).ok_or_else(none)?;
+    let text = p::str(v, "text").map(|t| if t.is_empty() { label.as_str() } else { t }).filter(|t| *t != span.text);
+    let (mut from, mut to) = (span.from, span.to);
+    crate::cmd::controls::check_edit(s, &from, &to)?;
+    if let Some(text) = text {
+        if span.has_objects || text.contains(NOT_ONE_LINE) || text.len() > 4096 {
+            return Err(CmdError::Params("this text can't replace the link's".into()));
+        }
+        let first = s.doc.para_at(&from).map(|p| p.props_of_char(from.off).clone());
+        s.sel = Selection { anchor: from.clone(), focus: to };
+        s.pending = first;
+        crate::cmd::paste_text(s, text)?;
+        to = s.sel.focus.clone();
+        from = Pos { off: to.off.saturating_sub(text.len()), ..to.clone() };
+        s.pending = Some(CharProps::default());
+    }
+    s.doc.format_range(&from, &to, &|c| {
+        c.link = Some(url.clone());
+        if let Some(tip) = &tip {
+            c.link_tip = tip.clone();
+        }
+    })?;
     sel_result(s)
 }
 

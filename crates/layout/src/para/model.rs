@@ -153,11 +153,27 @@ impl StyleRun {
     /// or subscript's line at the full font size and leaves out its raise or drop; only a
     /// `w:position` raise or lowering counts (Word for Mac: an 11pt subscript beside 11pt text
     /// keeps the 12.675pt line, and a line of 24pt subscript is as tall as plain 24pt text).
+    /// The shift moves both edges: a wholly shifted line is no taller than plain text while the
+    /// lowering stays within the text's ascent and the raise within its descent, and only unshifted
+    /// text beside it keeps the room the shift leaves (docxide-pdf `shifted-text-position`).
+    /// shortcut: on a `w:textAlignment="top"` line Word grows by the drop less the font's external
+    /// leading (docxide-pdf `czech_municipal_grant_form`); add that once layout uses the text
+    /// alignment DOCX now keeps (`ParaProps::text_alignment`, #5498; laid out by #4864).
     pub fn line_extent(&self) -> (f32, f32) {
         let draw = self.rc.draw_size();
         let k = if draw > 0.0 { self.rc.size / draw } else { 1.0 };
-        let raise = self.rc.position;
-        let (mut a, mut d) = (self.ascent * k + raise.max(0.0), self.descent * k + (-raise).max(0.0));
+        self.boxed(self.shifted(self.ascent * k, self.descent * k))
+    }
+
+    /// [`Self::line_extent`] without the run's `w:position` raise or lowering.
+    pub fn unshifted_line_extent(&self) -> (f32, f32) {
+        let draw = self.rc.draw_size();
+        let k = if draw > 0.0 { self.rc.size / draw } else { 1.0 };
+        self.boxed((self.ascent * k, self.descent * k))
+    }
+
+    /// The text box `(a, d)` with the room emphasis marks and a run border add around it.
+    fn boxed(&self, (mut a, mut d): (f32, f32)) -> (f32, f32) {
         // Emphasis marks sit above the characters (or below), and the line makes room for them
         // (see `display::lines::emphasis_mark`).
         let size = if self.rc.size.is_finite() { self.rc.size.clamp(0.0, 1638.0) } else { 0.0 };
@@ -194,6 +210,12 @@ impl StyleRun {
         }
         let size = if self.rc.size.is_finite() { self.rc.size.clamp(0.0, 1638.0) } else { 0.0 };
         size * 0.2875
+    }
+
+    /// `asc` and `desc` moved by the run's `w:position` raise (negative: lowering).
+    pub fn shifted(&self, asc: f32, desc: f32) -> (f32, f32) {
+        let raise = self.rc.position;
+        ((asc + raise).max(0.0), (desc - raise).max(0.0))
     }
 }
 
