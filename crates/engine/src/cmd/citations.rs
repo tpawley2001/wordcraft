@@ -19,7 +19,7 @@ mod render;
 mod sources;
 mod styles;
 
-use authorities::{insert_authorities, mark_citation};
+use authorities::{categories, edit_category, insert_authorities, mark_citation};
 use cross_refs::cross_ref;
 pub(crate) use cross_refs::leading_breaks;
 pub use cross_refs::{caption_labels, ref_targets};
@@ -67,7 +67,7 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         CommandSpec::new("references.markCitation", "Mark Citation", "References › Table of Authorities", mark_citation)
             .params(
-                r#"{"long"?: string (the citation as the table lists it; default: the selected text), "short"?: string (default: the long citation), "category"?: 1-16 (1 Cases, 2 Statutes, 3 Other Authorities, 4 Rules, 5 Treatises, 6 Regulations, 7 Constitutional Provisions; default 1), "all"?: bool (Mark All: also every other place the long or short citation appears, exactly as typed; at most 1000 marks, `capped` in the result says more were left), "entry"?: string (same as long)}"#,
+                r#"{"long"?: string (the citation as the table lists it; default: the selected text), "short"?: string (default: the long citation), "category"?: 1-16 (1 Cases, 2 Statutes, 3 Other Authorities, 4 Rules, 5 Treatises, 6 Regulations, 7 Constitutional Provisions (names as `references.categories` lists them); default 1), "all"?: bool (Mark All: also every other place the long or short citation appears, exactly as typed; at most 1000 marks, `capped` in the result says more were left), "entry"?: string (same as long)}"#,
             )
             .key(super::non_mac("Alt+Shift+I")),
         CommandSpec::new("references.tableOfAuthorities", "Insert Table of Authorities", "References › Table of Authorities", insert_authorities)
@@ -78,6 +78,12 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         CommandSpec::new("insert.crossReference", "Cross-reference", "Insert › Links", cross_ref)
             .params(r#"{"to": "heading|bookmark|figure|table|equation|footnote|endnote|label:<Name> (a caption label of your own)", "target": string (text / name / number; a note's mark as shown), "show"?: "text|page|number|aboveBelow" | "formattedNumber" (footnotes and endnotes), "hyperlink"?: bool (default true: the field's \h switch)} or {"to"} without "target" to list targets"#),
+        CommandSpec::new("references.editCategory", "Edit Category", "References › Table of Authorities", edit_category)
+            .params(
+                r#"{"category": 1-16, "name"?: string (Replace with; spaces tidied, at most 255 characters), "reset"?: bool (back to Word's name)} → {"category", "name"} — a per-user preference; the document keeps the number"#,
+            )
+            .pure(),
+        CommandSpec::new("references.categories", "Citation Categories", "References › Table of Authorities", categories).pure(),
         CommandSpec::new("references.noteOptions", "Footnote and Endnote", "References › Footnotes", super::references::note_options).params(
             r#"{"kind"?: "footnote|endnote", "pos"?: "pageBottom|beneathText" (footnotes) | "sectEnd|docEnd" (endnotes), "numFmt"?: "decimal|lowerRoman|upperRoman|lowerLetter|upperLetter|…", "numStart"?: 1-32767, "numRestart"?: "continuous|eachSect|eachPage" (each page: footnotes only), "scope"?: "document|section", "footnoteFormat"?: …, "endnoteFormat"?: …} — no settings: the options in effect at the caret"#,
         ),
