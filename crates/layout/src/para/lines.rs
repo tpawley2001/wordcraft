@@ -91,17 +91,14 @@ struct Breaker<'e> {
     skipped: usize,
     /// A left tab past the right indent that wrapped to start the next line.
     wrapped_tab: Option<usize>,
-<<<<<<< ours
     /// Below compatibility mode 15 a tab that starts at the right edge, where a custom stop put
     /// the text, goes on to the next stop past the edge and the rest of the line overflows
     /// instead of wrapping (see [`Scan::tab`]).
     tab_overflow: bool,
-=======
     /// Before Word 2013 mode, tabs keep counting their stops behind a float (see `Scan::tab`).
     tabs_behind_floats: bool,
     /// Where tabs that ran behind a float left the text: the next span's line starts there.
     carry: Option<f32>,
->>>>>>> theirs
 }
 
 /// One line being broken: where it is, and what has been put on it.
@@ -358,8 +355,9 @@ impl<'e> Breaker<'e> {
             row_first: 0,
             skipped: 0,
             wrapped_tab: None,
-<<<<<<< ours
             tab_overflow: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
+            tabs_behind_floats: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
+            carry: None,
         }
     }
 
@@ -383,10 +381,6 @@ impl<'e> Breaker<'e> {
         let start = if self.lines.is_empty() { reach } else { top };
         if start > 0.0 {
             self.restart(start, |e| e.intersects_row(top, h, h, lo, hi));
-=======
-            tabs_behind_floats: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
-            carry: None,
->>>>>>> theirs
         }
     }
 
@@ -1281,9 +1275,36 @@ impl Scan {
         if ptab.is_none()
             && stop.pos > self.right_edge + 0.01
             && stop.align == TabAlign::Left
+            && self.right_edge < bk.base_right - 0.01
+            && bk.tabs_behind_floats
+            && bk.row_rest.back().is_some_and(|s| stop.pos < s.1 - 0.01)
+            // Something that takes room comes before it (not just a float's anchor).
+            && (self.c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room))
+        {
+            // A float cuts the line short before the stop and the row goes on past
+            // it, and past the stop. Before Word 2013 mode the tab still goes to its
+            // stop, behind the float, and the text after it goes on in the next span,
+            // from there at the earliest; in Word 2013 mode it starts the next span
+            // and goes to the first stop there (below). One Word PDF for each mode; the
+            // mode deciding it is inferred (they also differ in header against body).
+            if let Some(c) = pl.clusters.get_mut(j) {
+                c.adv = 0.0;
+            }
+            self.x = stop.pos.max(self.x);
+            self.behind_float = Some(self.x);
+            self.last_break = Some(j);
+            self.j += 1;
+            return false;
+        }
+        if ptab.is_none()
+            && stop.pos > self.right_edge + 0.01
+            && stop.align == TabAlign::Left
             && self.x < self.right_edge - 0.01
             && next_set_tab(self.x, &rp.tabs, bk.hanging_at).is_none()
             && !text_follows(pl, j)
+            // Not where a float cuts the line short and the row goes on past it to the stop:
+            // that edge is not the right indent (below).
+            && !(self.right_edge < bk.base_right - 0.01 && bk.row_rest.back().is_some_and(|s| stop.pos < s.1 - 0.01))
         {
             // A default stop past the right indent with no text after the tab: like Word, the
             // tab ends at the right indent instead of wrapping, and only the next tab wraps
@@ -1294,27 +1315,6 @@ impl Scan {
             return false;
         }
         if ptab.is_none() && stop.pos > self.right_edge + 0.01 && stop.align == TabAlign::Left {
-            if self.right_edge < bk.base_right - 0.01
-                && bk.tabs_behind_floats
-                && bk.row_rest.back().is_some_and(|s| stop.pos < s.1 - 0.01)
-                // Something that takes room comes before it (not just a float's anchor).
-                && (self.c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room))
-            {
-                // A float cuts the line short before the stop and the row goes on past
-                // it, and past the stop. Before Word 2013 mode the tab still goes to its
-                // stop, behind the float, and the text after it goes on in the next span,
-                // from there at the earliest; in Word 2013 mode it starts the next span
-                // and goes to the first stop there (below). One Word PDF for each mode; the
-                // mode deciding it is inferred (they also differ in header against body).
-                if let Some(c) = pl.clusters.get_mut(j) {
-                    c.adv = 0.0;
-                }
-                self.x = stop.pos.max(self.x);
-                self.behind_float = Some(self.x);
-                self.last_break = Some(j);
-                self.j += 1;
-                return false;
-            }
             // Not when only markers (a bookmark, say) are before it: the line is empty.
             if has_content(pl, self.c0, j) {
                 // Tab past the right indent wraps: like Word, it starts the next line
