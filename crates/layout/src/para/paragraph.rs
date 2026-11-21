@@ -327,13 +327,17 @@ impl<'a> Shaped<'a> {
             let slot = Slot { start: range.start + i, end: range.start + i + c.len_utf8(), style, g: self.b.glyphs.len() as u32 };
             self.special(cx, c, slot, (rc, props));
         }
-        // 割注 (`w:eastAsianLayout/@w:combine`): the whole run on two half-size sub-lines inside
+        // 割注 (`w:eastAsianLayout/@w:combine`): the whole run at half size, on two sub-lines inside
         // one line. A run holding a tab, break or object is left as ordinary text (its pieces
         // would need brackets of their own); Word's dialog applies the setting to plain text.
+        // Word ignores the setting on a run whose direction is not its paragraph's (Microsoft's
+        // notes on ISO 29500 §17.3.2.10); runs in an equation are laid out by the math layout and
+        // never come here.
         if seg == 0
             && let Some(brackets) = rc.combine
+            && rc.rtl == cx.rp.bidi
             && !text.chars().any(|c| matches!(c, '\t' | LINE_BREAK | PAGE_BREAK | COLUMN_BREAK | OBJ | '\r'))
-            && self.b.shape_warichu(text, range.start, rc, brackets)
+            && self.b.shape_warichu(text, range.start, rc, (brackets, &break_positions(text, cx.rp, false)), &mut self.rubies)
         {
             return;
         }
