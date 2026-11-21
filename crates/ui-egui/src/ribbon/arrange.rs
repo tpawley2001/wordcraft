@@ -2,6 +2,9 @@ use super::common::mi;
 use super::language::mi_check;
 use super::{Ui, WordApp, json, menu_button};
 
+#[cfg(test)]
+mod tests_pictures_as;
+
 /// Word's text wrapping styles in menu order: label, model value, `arrange.wrap` parameter.
 pub(crate) const WRAP_STYLES: [(&str, wordcraft_doc::para::Wrap, &str); 7] = {
     use wordcraft_doc::para::Wrap;
