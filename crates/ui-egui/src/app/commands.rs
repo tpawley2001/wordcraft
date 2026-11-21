@@ -148,6 +148,9 @@ impl WordApp {
         if let (Ok(_), Some(name)) = (&r, applied) {
             push_recent_font(&mut self.ui.recent_fonts, &name);
         }
+        if id == "insert.picture" {
+            self.wrap_inserted_picture(&r);
+        }
         if matches!(id, "insert.picture" | "insert.icon") {
             self.select_inserted_picture(&r);
         }
@@ -1137,6 +1140,20 @@ impl WordApp {
                     Some(_) => return Some(Err("`value` must be true or false".into())),
                 }
                 json!({"alignmentGuides": self.ui.alignment_guides})
+            }
+            "ui.picturesAs" => {
+                // File › Options › Advanced › Insert/paste pictures as: `value` is an
+                // `arrange.wrap` style for pictures inserted or pasted in the app; no value reads it.
+                match p.get("value") {
+                    None => {}
+                    Some(v) => match v.as_str().and_then(crate::ribbon::wrap_style_value) {
+                        Some(v) => self.ui.pictures_as = v.into(),
+                        None => {
+                            return Some(Err("`value` must be inline, square, tight, through, topAndBottom, behindText or inFrontOfText".into()));
+                        }
+                    },
+                }
+                json!({"picturesAs": self.ui.pictures_as})
             }
             "ui.ctrlClickFollowsLinks" => {
                 // File › Options › Advanced › Editing › Use Ctrl+Click to follow hyperlink:

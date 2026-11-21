@@ -19,10 +19,22 @@ pub(crate) const WRAP_STYLES: [(&str, wordcraft_doc::para::Wrap, &str); 7] = {
     ]
 };
 
-/// The Wrap Text menu for the selected picture, shape or text box: the seven styles (the
-/// current one checked), then Move with Text / Fix Position on Page for a floating one. The
-/// canvas context menu shows it; the ribbon's Wrap Text button can share it.
+/// The `arrange.wrap` value `v` names, or `None` when it names no wrapping style.
+pub(crate) fn wrap_style_value(v: &str) -> Option<&'static str> {
+    WRAP_STYLES.iter().map(|(_, _, value)| *value).find(|value| *value == v)
+}
+
+/// The Wrap Text menu for the selected picture, shape or text box, as the canvas context menu
+/// shows it: [`wrap_style_items`], then Set as Default Layout.
 pub(crate) fn wrap_text_items(ui: &mut Ui, app: &mut WordApp) {
+    wrap_style_items(ui, app);
+    ui.separator();
+    set_as_default_layout(ui, app);
+}
+
+/// The seven styles (the current one checked), then Move with Text / Fix Position on Page for a
+/// floating object.
+fn wrap_style_items(ui: &mut Ui, app: &mut WordApp) {
     use wordcraft_engine::cmd::objects::{moves_with_text, selected};
     let state = selected(&app.session).and_then(|(_, o)| o.frame().map(|(_, _, f)| (f.wrap, moves_with_text(f))));
     let wrap = state.map(|(w, _)| w);
@@ -36,26 +48,34 @@ pub(crate) fn wrap_text_items(ui: &mut Ui, app: &mut WordApp) {
     mi_check(ui, app, "Fix Position on Page", with_text == Some(false), "arrange.moveWithText", json!({"value": false}));
 }
 
-/// Arrange › Rotate: turn 90° either way or flip (the angle and mirroring, not the pixels).
-/// Arrange › Wrap Text: how the selected object sits in the text, and (Square, Tight, Through)
-/// which of its sides text flows on.
-pub(super) fn wrap_menu(ui: &mut Ui, app: &mut WordApp) {
-    let (wrap, side) = wordcraft_engine::cmd::objects::selected(&app.session)
-        .and_then(|(_, o)| o.frame().map(|(_, _, f)| (f.wrap, f.wrap_text)))
-        .unwrap_or_default();
-    menu_button(ui, app, crate::widgets::MenuButtonOptions::new("wrapText", Some("Wrap\nText"), "Wrap Text", true, "arrange.wrapText"), |ui, app| {
-        use wordcraft_doc::para::{Wrap, WrapText};
-        for (l, w, v) in [
-            ("In Line with Text", Wrap::Inline, "inline"),
-            ("Square", Wrap::Square, "square"),
-            ("Tight", Wrap::Tight, "tight"),
-            ("Through", Wrap::Through, "through"),
-            ("Top and Bottom", Wrap::TopAndBottom, "topAndBottom"),
-            ("Behind Text", Wrap::BehindText, "behindText"),
-            ("In Front of Text", Wrap::InFrontOfText, "inFrontOfText"),
-        ] {
-            mi_check(ui, app, l, wrap == w, "arrange.wrap", json!({"wrap": v}));
+/// Wrap Text › Set as Default Layout: the selected picture's wrapping becomes File › Options ›
+/// Advanced › Insert/paste pictures as (`ui.picturesAs`), as in Word. Off without a picture.
+fn set_as_default_layout(ui: &mut Ui, app: &mut WordApp) {
+    use wordcraft_doc::para::InlineObject;
+    let value = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, o @ InlineObject::Image { .. })) => {
+            o.frame().and_then(|(_, _, f)| WRAP_STYLES.iter().find(|(_, w, _)| *w == f.wrap).map(|(_, _, v)| *v))
         }
+        _ => None,
+    };
+    let resp = ui.add_enabled(value.is_some(), egui::Button::new(tl!("Set as Default Layout")).min_size(egui::vec2(200.0, 0.0)));
+    if resp.clicked()
+        && let Some(v) = value
+    {
+        if let Err(e) = app.run("ui.picturesAs", json!({"value": v})) {
+            app.status(e);
+        }
+        ui.close();
+    }
+}
+
+/// Arrange › Wrap Text: how the selected object sits in the text, Move with Text or Fix Position
+/// on Page, (Square, Tight, Through) which of its sides text flows on, and Set as Default Layout.
+pub(super) fn wrap_menu(ui: &mut Ui, app: &mut WordApp) {
+    let side = wordcraft_engine::cmd::objects::selected(&app.session).and_then(|(_, o)| o.frame().map(|(_, _, f)| f.wrap_text)).unwrap_or_default();
+    menu_button(ui, app, crate::widgets::MenuButtonOptions::new("wrapText", Some("Wrap\nText"), "Wrap Text", true, "arrange.wrapText"), |ui, app| {
+        use wordcraft_doc::para::WrapText;
+        wrap_style_items(ui, app);
         ui.separator();
         ui.menu_button(tl!("Wrap Text Sides"), |ui| {
             crate::rtl::root(ui, |ui| {
@@ -69,9 +89,12 @@ pub(super) fn wrap_menu(ui: &mut Ui, app: &mut WordApp) {
                 }
             })
         });
+        ui.separator();
+        set_as_default_layout(ui, app);
     });
 }
 
+/// Arrange › Rotate: turn 90° either way or flip (the angle and mirroring, not the pixels).
 pub(super) fn rotate_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     menu_button(ui, app, crate::widgets::MenuButtonOptions::new("rotate", label, "Rotate", false, "arrange.rotate"), |ui, app| {
         mi(ui, app, "Rotate Right 90°", "arrange.rotate", json!({"direction": "right"}));
