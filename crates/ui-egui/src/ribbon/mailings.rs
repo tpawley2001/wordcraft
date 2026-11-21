@@ -13,20 +13,7 @@ pub(super) fn mailings(app: &mut WordApp, ui: &mut Ui) {
             ui,
             app,
             crate::widgets::MenuButtonOptions::new("mailMerge", Some("Start Mail\nMerge"), "Start Mail Merge", true, "mailings.start"),
-            |ui, app| {
-                let kind = app.session.merge.kind.clone();
-                for (label, k) in [
-                    ("Letters", "letters"),
-                    ("E-mail Messages", "emails"),
-                    ("Envelopes", "envelopes"),
-                    ("Labels", "labels"),
-                    ("Directory", "directory"),
-                    ("Normal Word Document", "normal"),
-                ] {
-                    let current = kind == k || (k == "normal" && kind.is_empty());
-                    mi_check(ui, app, label, current, "mailings.start", json!({"kind": k}));
-                }
-            },
+            start_mail_merge_items,
         );
         // The command needs data, so the button offers the two ways to give it (#240).
         menu_button(
@@ -121,5 +108,28 @@ fn record_box(ui: &mut Ui, app: &mut WordApp) {
         if ui.input(|i| i.key_pressed(egui::Key::Enter)) && text.trim() != shown {
             let _ = app.run("mailings.goToRecord", json!({"record": text.trim()}));
         }
+    }
+}
+
+/// Mailings › Start Mail Merge: the kinds of merge document, the current one checked.
+pub(super) fn start_mail_merge_items(ui: &mut Ui, app: &mut WordApp) {
+    let kind = app.session.merge.kind.clone();
+    for (label, k) in [
+        ("Letters", "letters"),
+        ("E-mail Messages", "emails"),
+        ("Envelopes", "envelopes"),
+        ("Labels", "labels"),
+        ("Directory", "directory"),
+        ("Normal Word Document", "normal"),
+    ] {
+        let current = kind == k || (k == "normal" && kind.is_empty());
+        mi_check(ui, app, label, current, "mailings.start", json!({"kind": k}));
+    }
+}
+
+impl WordApp {
+    /// The open Mail Merge wizard's step (1-6); None while its pane is closed (stub: the task implements it).
+    pub fn mail_merge_wizard_step(&self) -> Option<u8> {
+        None
     }
 }
