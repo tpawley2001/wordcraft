@@ -376,7 +376,40 @@ fn proofing(app: &mut WordApp, ui: &mut Ui) {
     sentence_spaces_picker(app, ui);
     ui.add_space(8.0);
     section(ui, "Custom dictionary");
+    custom_dictionary_file(app, ui);
     custom_dictionary(app, ui);
+}
+
+/// The custom dictionary file (#5840): a file like Word's CUSTOM.DIC that Add to Dictionary
+/// writes to, instead of `custom-dictionary.txt` in the settings folder. The typed path is applied
+/// only on Apply or Enter, so a half-typed path never becomes the file new words go to.
+fn custom_dictionary_file(app: &mut WordApp, ui: &mut Ui) {
+    let saved = app.session.prefs.custom_dictionary.clone().unwrap_or_default();
+    let id = egui::Id::unique("options_custom_dictionary_file");
+    let mut file = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| saved.clone());
+    let file_label = ui.label(tl!("Dictionary file:")).id;
+    ui.horizontal(|ui| {
+        let r = ui
+            .add(egui::TextEdit::singleline(&mut file).desired_width(320.0).hint_text(tl!("Not set: custom-dictionary.txt in the settings folder")))
+            .labelled_by(file_label);
+        let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let changed = file.trim() != saved;
+        if ui.add_enabled(changed, egui::Button::new(tl!("Apply"))).clicked() || (enter && changed) {
+            let value = if file.trim().is_empty() { "auto" } else { file.trim() };
+            match app.run("file.options", json!({"customDictionary": value})) {
+                // Shown as saved (`~/` expanded).
+                Ok(_) => file = app.session.prefs.custom_dictionary.clone().unwrap_or_default(),
+                Err(e) => app.status(e),
+            }
+        }
+        if ui.add_enabled(!saved.is_empty(), egui::Button::new(tl!("Clear"))).clicked()
+            && app.run("file.options", json!({"customDictionary": "auto"})).is_ok()
+        {
+            file.clear();
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, file));
+    note(ui, "A word list such as CUSTOM.DIC, one word per line (UTF-8 or UTF-16). New words are added to it.");
 }
 
 /// Grammar's Space between sentences (#5648): one space, two, or not checked.
@@ -1211,6 +1244,8 @@ fn numeral_picker(app: &mut WordApp, ui: &mut Ui) {
 }
 
 #[cfg(test)]
+// The test file is kept as it was received from the upstream PR (it has a double blank line).
+#[rustfmt::skip]
 mod tests;
 
 /// General › ScreenTip style: Word's three choices for the hints over ribbon and toolbar controls.

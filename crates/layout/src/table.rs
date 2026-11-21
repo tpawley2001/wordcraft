@@ -261,6 +261,9 @@ const EMPTY_TEXT: f32 = 12.0;
 fn measure_para(p: &wordcraft_doc::Paragraph, env: &crate::para::ParaEnv) -> (f32, f32) {
     use crate::para::ClKind;
     let pl = crate::para::layout_para(p, env);
+    if let Some(widths) = hanging_content(&pl) {
+        return widths;
+    }
     let rp = &pl.rp;
     let indents = rp.indent_left.max(0.0) + rp.indent_right.max(0.0) + rp.indent_first.max(0.0);
     let (mut word, mut min) = (0.0f32, 0.0f32);
@@ -1982,7 +1985,7 @@ fn blocks_content(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, text: Option<
 /// The list level `p` is in, for its indents (without counting it: measuring isn't laying out).
 fn list_level(ctx: &Ctx, p: &Paragraph) -> Option<wordcraft_doc::numbering::Level> {
     let n = p.props.numbering.or_else(|| ctx.doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
-    ctx.doc.numbering.level(n.num, n.level).cloned()
+    ctx.numbering.level(n.num, n.level).cloned()
 }
 
 /// A width to lay a paragraph out in so that only its own line breaks end lines.
@@ -1990,6 +1993,9 @@ const UNBOUNDED: f32 = 100_000.0;
 
 /// A paragraph's longest word and longest line (between line breaks), indents included.
 fn para_content(pl: &ParaLayout) -> (f32, f32) {
+    if let Some(widths) = hanging_content(pl) {
+        return widths;
+    }
     let indents = pl.rp.indent_left.max(0.0) + pl.rp.indent_right.max(0.0) + pl.rp.indent_first.max(0.0);
     let (mut word, mut line, mut spaces) = (0.0f32, 0.0f32, 0.0f32);
     let (mut lo, mut hi) = (0.0f32, 0.0f32);
@@ -2073,6 +2079,81 @@ fn pin_no_wrap(grid: &mut [f32], pins: &[Option<f32>], total: f32) {
     }
 }
 
+/// Intrinsic widths when the first line starts somewhere other than the positive left indent.
+/// A short label can fit entirely on that line. For longer text, try each break opportunity:
+/// the prefix stays at the first-line origin and the remaining words need the later-line origin.
+/// Numbered paragraphs and positional tabs retain their existing measurement; positional stops
+/// depend on the measuring width, so their advances cannot bound a fixed content prefix.
+fn hanging_content(pl: &ParaLayout) -> Option<(f32, f32)> {
+    let rp = &pl.rp;
+    if (rp.indent_left >= 0.0 && rp.indent_first >= 0.0) || pl.label.is_some() || rp.numbering.is_some_and(|n| n.num != 0) || !pl.ptabs.is_empty() {
+        return None;
+    }
+    let left = rp.indent_left.max(0.0);
+    let first = (rp.indent_left + rp.indent_first).max(0.0);
+    let right = rp.indent_right.max(0.0);
+    // Only the first explicit line can use the first-line origin. Its breakable fragments
+    // store (width, end of prefix); a reverse pass considers all splits in linear time.
+    let mut words = Vec::new();
+    let (mut word, mut line, mut spaces) = (0.0f32, 0.0f32, 0.0f32);
+    let (mut later_min, mut tab_min, mut max) = (0.0f32, 0.0f32, 0.0f32);
+    let mut first_line = true;
+    let clusters = pl.clusters.iter().map(|c| (c.kind, c.adv, c.break_after));
+    for (kind, adv, break_after) in clusters.chain(std::iter::once((ClKind::LineBreak, 0.0, false))) {
+        let adv = if adv.is_finite() { adv.clamp(0.0, UNBOUNDED) } else { 0.0 };
+        let hard_break = matches!(kind, ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak);
+        let boundary = match kind {
+            ClKind::Space => {
+                spaces += adv;
+                true
+            }
+            ClKind::Tab => {
+                // A tab endpoint occupies the prefix even when no text follows it.
+                line += spaces + adv;
+                spaces = 0.0;
+                if first_line {
+                    // A fixed tab bounds the whole prefix, independently of word splits.
+                    tab_min = tab_min.max(line + first);
+                } else {
+                    later_min = later_min.max(line + left);
+                }
+                true
+            }
+            ClKind::Marker => false,
+            ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak => true,
+            _ => {
+                word += adv;
+                line += spaces + adv;
+                spaces = 0.0;
+                break_after
+            }
+        };
+        if boundary && word > 0.0 {
+            if first_line {
+                words.push((word, line));
+            } else {
+                later_min = later_min.max(word + left);
+            }
+            word = 0.0;
+        }
+        if hard_break {
+            if line > 0.0 {
+                max = max.max(line + if first_line { first } else { left });
+            }
+            (line, spaces) = (0.0, 0.0);
+            first_line = false;
+        }
+    }
+    let mut min = words.last().map_or(0.0, |&(_, end)| end + first);
+    let mut remaining = 0.0f32;
+    for (a, b) in words.iter().zip(words.iter().skip(1)).rev() {
+        remaining = remaining.max(b.0 + left);
+        min = min.min((a.1 + first).max(remaining));
+    }
+    let min = min.max(later_min).max(tab_min);
+    Some((min + right, max.max(min) + right))
+}
+
 /// Whether nothing in `t` asks for a width (its own or any cell's): its columns then follow
 /// their content alone.
 fn is_automatic(t: &Table) -> bool {
@@ -2084,26 +2165,79 @@ fn cells_automatic(t: &Table) -> bool {
     t.rows.iter().all(|r| r.cells.iter().all(|c| c.props.width.is_none() && c.props.width_pct.is_none()))
 }
 
-/// Consistent cell widths replace a stale grid without changing the table's total width.
-/// Conflicting widths, spans and percentages need the full shared-grid algorithm.
+/// Consistent cell boundaries replace a stale grid without changing its total width.
+/// Every boundary must be declared; missing or conflicting preferences keep the grid.
 fn apply_cell_widths(t: &Table, grid: &mut [f32]) {
-    let Some(first) = t.rows.first() else { return };
-    if first.cells.len() != grid.len() {
+    const WIDTH_EPSILON: f32 = 0.01;
+    let total: f32 = grid.iter().sum();
+    if grid.is_empty() || !total.is_finite() {
         return;
     }
-    let widths: Option<Vec<f32>> = first.cells.iter().map(|c| c.props.width.filter(|w| w.is_finite() && *w > 0.0)).collect();
-    let Some(widths) = widths else { return };
-    let total: f32 = widths.iter().sum();
-    if !total.is_finite() || (total - grid.iter().sum::<f32>()).abs() > 0.01 {
-        return;
+    let mut edges = vec![None; grid.len() + 1];
+    edges[0] = Some(0.0);
+    edges[grid.len()] = Some(total);
+    for row in &t.rows {
+        let Some(pct_total) = rounded_pct_total(row, grid.len()) else { return };
+        let (mut g, mut x) = (0usize, 0.0f32);
+        for cell in &row.cells {
+            let width = match (cell.props.width_pct, cell.props.width) {
+                (Some(pct), _) => total * pct / pct_total,
+                (_, Some(width)) => width,
+                _ => return,
+            };
+            if !width.is_finite() || width <= 0.0 {
+                return;
+            }
+            if cell.props.width_pct.is_some()
+                && cell.props.width.is_some_and(|absolute| !absolute.is_finite() || (absolute - width).abs() > WIDTH_EPSILON)
+            {
+                return;
+            }
+            g = g.saturating_add(cell.span());
+            x += width;
+            let Some(edge) = edges.get_mut(g) else { return };
+            if !x.is_finite() || edge.is_some_and(|previous: f32| (previous - x).abs() > WIDTH_EPSILON) {
+                return;
+            }
+            if edge.is_none() {
+                *edge = Some(x);
+            }
+        }
+        if g != grid.len() {
+            return;
+        }
     }
-    if t.rows.iter().any(|r| {
-        r.cells.len() != grid.len()
-            || r.cells.iter().zip(&widths).any(|(c, w)| c.span() != 1 || c.props.width_pct.is_some() || c.props.width != Some(*w))
-    }) {
+    let widths: Option<Vec<f32>> = edges.windows(2).map(|pair| Some(pair[1]? - pair[0]?)).collect();
+    let Some(widths) = widths.filter(|widths| widths.iter().all(|w| *w > 0.0)) else { return };
+    // A grid Word wrote from these percentages is within its rounding of them and is kept
+    // exactly, as `apply_pct_widths` keeps it (#6575).
+    let rounding = 0.05 + total * 0.0002;
+    let pct = t.rows.iter().any(|r| r.cells.iter().any(|c| c.props.width_pct.is_some()));
+    if pct && grid.iter().zip(&widths).all(|(g, w)| (g - w).abs() <= rounding) {
         return;
     }
     grid.copy_from_slice(&widths);
+}
+
+// Word retains a complete percentage row rounded down by one OOXML fiftieth-percent unit.
+// Normalize that remainder before solving shared boundaries; real conflicts still reject the row.
+fn rounded_pct_total(row: &Row, columns: usize) -> Option<f32> {
+    const PERCENT_TOTAL: f64 = 100.0;
+    const OOXML_PCT_UNIT: f64 = 1.0 / 50.0;
+    if row.cells.iter().fold(0usize, |n, c| n.saturating_add(c.span())) != columns {
+        return Some(PERCENT_TOTAL as f32);
+    }
+    let total = row.cells.iter().try_fold((0.0, 0.0), |(sum, error), cell| {
+        let pct = cell.props.width_pct.filter(|p| p.is_finite() && *p > 0.0)?;
+        // Only the representation error of the supplied f32 values may cross the unit bound.
+        let step = if pct.next_up().is_finite() { f64::from(pct.next_up()) - f64::from(pct) } else { f64::from(pct) - f64::from(pct.next_down()) };
+        Some((sum + f64::from(pct), error + step / 2.0))
+    });
+    match total {
+        Some((sum, error)) if PERCENT_TOTAL - sum > error && PERCENT_TOTAL - sum <= OOXML_PCT_UNIT + error => Some(sum as f32),
+        Some((sum, error)) if (PERCENT_TOTAL - sum).abs() > error => None,
+        _ => Some(PERCENT_TOTAL as f32),
+    }
 }
 
 /// The preferred width of every grid column, when each row has one cell per column, each with a
@@ -2490,5 +2624,253 @@ mod width_tests {
         let mut grid = [30.0, 40.0, 50.0];
         autofit(&mut grid, &[(10.0, 10.0), (20.0, 20.0), (30.0, 30.0)], &table, 120.0, 0.0, None);
         assert_eq!(grid, [30.0, 40.0, 50.0]);
+    }
+}
+
+#[cfg(test)]
+mod cell_width_tests {
+    use super::*;
+
+    fn merged_width_table() -> Table {
+        let mut table = Table::new(3, 4, 400.0);
+        let rows = [vec![(4, 400.0)], vec![(2, 150.0), (1, 200.0), (1, 50.0)], vec![(1, 60.0), (1, 90.0), (2, 250.0)]];
+        for (row, widths) in table.rows.iter_mut().zip(rows) {
+            row.cells.truncate(widths.len());
+            for (cell, (span, width)) in row.cells.iter_mut().zip(widths) {
+                cell.props.span = span;
+                cell.props.width = Some(width);
+            }
+        }
+        table
+    }
+
+    #[test]
+    fn merged_rows_replace_stale_grid() {
+        let table = merged_width_table();
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [60.0, 90.0, 200.0, 50.0]);
+    }
+
+    #[test]
+    fn percent_rows_replace_grid() {
+        let mut table = merged_width_table();
+        for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+            cell.props.width_pct = cell.props.width.map(|width| width / 4.0);
+            cell.props.width = None;
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [60.0, 90.0, 200.0, 50.0]);
+
+        table.rows[1].cells[0].props.width_pct = None;
+        table.rows[1].cells[0].props.width = Some(150.0);
+        grid.copy_from_slice(&table.grid);
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [60.0, 90.0, 200.0, 50.0]);
+    }
+
+    fn rounded_width_table() -> Table {
+        let mut table = Table::new(3, 6, 468.0);
+        table.grid = vec![25.0, 25.0, 30.0, 300.0, 44.0, 44.0];
+        for row in &mut table.rows {
+            for (cell, pct) in row.cells.iter_mut().zip([18.58, 7.28, 16.04, 18.36, 17.38, 22.34]) {
+                cell.props.width = None;
+                cell.props.width_pct = Some(pct);
+            }
+        }
+        table
+    }
+
+    #[test]
+    fn rounded_percent_rows_fit() {
+        for total in [468.0, 422.05, 1584.0] {
+            let table = rounded_width_table();
+            let mut grid: Vec<_> = table.grid.iter().map(|width| width * total / 468.0).collect();
+            apply_cell_widths(&table, &mut grid);
+            for (width, pct) in grid.iter().zip([18.58, 7.28, 16.04, 18.36, 17.38, 22.34]) {
+                assert!((width - total * pct / 99.98).abs() < 0.01, "{grid:?}");
+            }
+            assert!((grid.iter().sum::<f32>() - total).abs() < 0.01);
+        }
+    }
+
+    #[test]
+    fn rounded_spans_share_edges() {
+        let mut table = rounded_width_table();
+        table.rows[0].cells.remove(1);
+        table.rows[0].cells[0].props.span = 2;
+        table.rows[0].cells[0].props.width_pct = Some(25.86);
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert!((grid[0] - 468.0 * 18.58 / 99.98).abs() < 0.01);
+        assert!((grid[1] - 468.0 * 7.28 / 99.98).abs() < 0.01);
+    }
+
+    #[test]
+    fn rounding_has_one_unit_limit() {
+        for (first, expected) in [
+            (18.58, Some(99.98)),
+            (18.5801, Some(99.9801)),
+            (18.599998, Some(100.0)),
+            (18.57999, None),
+            (18.5799, None),
+            (18.56, None),
+            (18.62, None),
+        ] {
+            let mut table = rounded_width_table();
+            table.rows[0].cells[0].props.width_pct = Some(first);
+            let total = rounded_pct_total(&table.rows[0], 6);
+            assert_eq!(total.is_some(), expected.is_some(), "first {first}: {total:?}");
+            if let (Some(actual), Some(expected)) = (total, expected) {
+                assert!((actual - expected).abs() < 0.00002, "first {first}: {actual} != {expected}");
+            }
+        }
+    }
+
+    #[test]
+    fn mixed_preferences_must_agree() {
+        for offset in [0.0, 2.0, f32::NAN] {
+            let mut table = rounded_width_table();
+            table.rows[0].cells[0].props.width = Some(468.0 * 18.58 / 99.98 + offset);
+            let mut grid = table.grid.clone();
+            apply_cell_widths(&table, &mut grid);
+            if offset == 0.0 {
+                assert!((grid[0] - 468.0 * 18.58 / 99.98).abs() < 0.01);
+            } else {
+                assert_eq!(grid, table.grid, "conflicting or invalid absolute width keeps the grid");
+            }
+        }
+    }
+
+    #[test]
+    fn overfull_percent_rows_keep_grid() {
+        for total in [1.0, 100.0, 468.0, 1000.0] {
+            let mut table = Table::new(2, 2, total);
+            for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                cell.props.width = None;
+                cell.props.width_pct = Some(50.001);
+            }
+            let mut grid = table.grid.clone();
+            apply_cell_widths(&table, &mut grid);
+            assert_eq!(grid, table.grid, "width {total}");
+        }
+    }
+
+    #[test]
+    fn percent_roundoff_keeps_widths() {
+        let mut table = Table::new(2, 3, 468.0);
+        // A stale grid, so replacing it shows (one within rounding of the shares is kept).
+        table.grid = vec![100.0, 168.0, 200.0];
+        let percentages = [33.34, 33.32, 33.34];
+        for row in &mut table.rows {
+            for (cell, pct) in row.cells.iter_mut().zip(percentages) {
+                cell.props.width = None;
+                cell.props.width_pct = Some(pct);
+            }
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        for (width, pct) in grid.iter().zip(percentages) {
+            assert!((width - 468.0 * pct / 100.0).abs() < 0.0001, "{grid:?}");
+        }
+        assert_ne!(grid, table.grid);
+    }
+
+    /// #6575: a grid Word wrote from the same percentages stays exactly as written.
+    #[test]
+    fn percent_rows_keep_matching_grid() {
+        let mut table = Table::new(2, 3, 300.0);
+        table.grid = vec![99.95, 100.05, 100.0];
+        for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+            cell.props.width = None;
+        }
+        for row in &mut table.rows {
+            for (cell, pct) in row.cells.iter_mut().zip([33.32, 33.34, 33.34]) {
+                cell.props.width_pct = Some(pct);
+            }
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, table.grid);
+    }
+
+    /// A gridSpan=2 cell's right edge is shared with the percentage cells of the other rows.
+    #[test]
+    fn spanned_percent_row_keeps_boundary() {
+        let mut table = Table::new(2, 3, 300.0);
+        table.grid = vec![10.0, 10.0, 280.0];
+        table.rows[0].cells.truncate(2);
+        table.rows[0].cells[0].props.span = 2;
+        for (row, pcts) in table.rows.iter_mut().zip([vec![60.0, 40.0], vec![20.0, 40.0, 40.0]]) {
+            for (cell, pct) in row.cells.iter_mut().zip(pcts) {
+                cell.props.width = None;
+                cell.props.width_pct = Some(pct);
+            }
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        let spanned = grid[0] + grid[1];
+        assert!((spanned - 180.0).abs() < 0.01 && (grid[0] - 60.0).abs() < 0.01, "{grid:?}");
+        assert!((grid.iter().sum::<f32>() - 300.0).abs() < 0.01, "{grid:?}");
+    }
+
+    /// A row of 101% is not normalised: the grid is left to the other width rules.
+    #[test]
+    fn percent_row_over_100_keeps_grid() {
+        let mut table = Table::new(1, 3, 300.0);
+        table.grid = vec![50.0, 100.0, 150.0];
+        for (cell, pct) in table.rows[0].cells.iter_mut().zip([33.0, 34.0, 34.0]) {
+            cell.props.width = None;
+            cell.props.width_pct = Some(pct);
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, table.grid);
+    }
+
+    #[test]
+    fn rounding_keeps_conflict_guard() {
+        for case in 0..8 {
+            let mut table = rounded_width_table();
+            match case {
+                0 => table.rows[1].cells[0].props.width_pct = Some(18.56),
+                1 => table.rows[1].cells[0].props.width_pct = Some(18.60),
+                2 => table.rows[1].cells[0].props.width_pct = Some(f32::NAN),
+                3 => table.rows[1].cells[0].props.width_pct = None,
+                4 => table.rows[1].cells[0].props.width_pct = Some(0.0),
+                5 => table.rows[1].cells[0].props.span = 2,
+                6 => {
+                    table.rows[1].cells[0].props.width_pct = Some(19.58);
+                    table.rows[1].cells[3].props.width_pct = Some(17.36);
+                }
+                _ => table.rows.iter_mut().for_each(|row| row.cells[0].props.width_pct = Some(18.5799)),
+            }
+            let mut grid = table.grid.clone();
+            apply_cell_widths(&table, &mut grid);
+            assert_eq!(grid, table.grid, "case {case}");
+        }
+    }
+
+    #[test]
+    fn uncertain_widths_keep_grid() {
+        for case in 0..7 {
+            let mut table = merged_width_table();
+            match case {
+                0 => {
+                    table.rows[2].cells[1].props.width = Some(95.0);
+                    table.rows[2].cells[2].props.width = Some(245.0);
+                }
+                1 => table.rows[2].cells[1].props.width = None,
+                2 => table.rows[2].cells[1].props.width_pct = Some(20.0),
+                3 => table.rows.truncate(2),
+                4 => table.rows[2].cells[1].props.span = 2,
+                5 => table.rows[2].cells[1].props.width = Some(0.0),
+                _ => table.rows[2].cells[1].props.width = Some(f32::NAN),
+            }
+            let mut grid = table.grid.clone();
+            apply_cell_widths(&table, &mut grid);
+            assert_eq!(grid, table.grid, "case {case}");
+        }
     }
 }

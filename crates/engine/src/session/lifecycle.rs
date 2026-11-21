@@ -22,7 +22,7 @@ impl Session {
         let name = path.to_string_lossy();
         if let Err(e) = crate::file_access::check_read(&name)
             .and_then(|()| crate::file_access::check_write(&name))
-            .and_then(|()| wordcraft_proof::save_user_dictionary(path, removed).map_err(|e| e.to_string()))
+            .and_then(|()| crate::custom_dict::save_custom_dictionary(path, removed))
         {
             log::warn!("custom dictionary: save failed: {e}");
         }
@@ -41,6 +41,7 @@ impl Session {
             sel,
             view,
             pending,
+            pending_at,
             path,
             file_name,
             dirty,
@@ -97,11 +98,13 @@ impl Session {
             pending,
             pending_accent: None,
             composed_at: None,
+            pending_at,
             last_highlight: wordcraft_doc::props::Highlight::Yellow,
             last_bookmark: None,
             path,
             file_name,
             user_dict_path: None,
+            default_user_dict_path: None,
             dirty,
             read_only,
             clipboard: None,
@@ -145,6 +148,8 @@ impl Session {
             ime_state_revision: None,
             ime_state_seen: None,
             ime_edit_outcome: ImeEditOutcome::default(),
+            ime_dispatch_active: false,
+            ime_nested_outcome: None,
             #[cfg(any(test, feature = "test-support"))]
             ime_state_exhausted: false,
             pending_ime_application_change: false,
@@ -167,6 +172,7 @@ impl Session {
             merge,
             ui_requests: Vec::new(),
             math,
+            math_left: false,
             math_latex: false,
             math_normal_text: false,
             also_selected,

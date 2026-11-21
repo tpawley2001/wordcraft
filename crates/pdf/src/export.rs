@@ -3,8 +3,8 @@ use super::metadata::metadata;
 use super::options::{PdfError, PdfOptions};
 use super::paint::{clamp_side, ok, rect_path};
 use super::{
-    DocLayout, Document, FillRule, HashMap, HashSet, KrillaError, LayoutCache, Page, PageSettings, Rect, Size, Transform, WriteError, Writer,
-    imposition, krilla, layout, write,
+    DocLayout, Document, FillRule, HashMap, HashSet, KrillaError, LayoutCache, Page, PageSettings, PdfVersion, Rect, Size, Transform, WriteError,
+    Writer, imposition, krilla, layout, write,
 };
 
 /// Lay out `doc` and write it as PDF. Without markup the layout is the final text: tracked
@@ -147,7 +147,12 @@ fn write_attempt<'a>(
         }
     }
     let [destinations, mut appendix_destinations] = destinations;
-    let settings = krilla::SerializeSettings { compress_content_streams: opts.compress, enable_tagging: opts.tagged, ..Default::default() };
+    let configuration = match opts.pdfa {
+        Some(level) => write::configuration(PdfVersion::Pdf17, Some(level.archival()))?,
+        None => Default::default(),
+    };
+    let settings =
+        krilla::SerializeSettings { compress_content_streams: opts.compress, enable_tagging: opts.tagged, configuration, ..Default::default() };
     let language = doc.styles.default_chr.lang.clone().filter(|l| !l.is_empty() && l.is_ascii());
     let mut writer = Writer::new_with_language(settings, metadata(doc, opts), language);
     let pdf = writer.document_mut();
@@ -239,6 +244,7 @@ fn write_attempt<'a>(
                     None => Err(PdfError::Write(format!("a font could not be embedded ({msg})"))),
                 }
             }
+            KrillaError::Validation(errors) => Err(ex.conformance_error(errors.iter().map(|(e, _)| e))),
             error => Err(PdfError::Write(format!("{error:?}"))),
         },
         Err(error) => Err(error.into()),

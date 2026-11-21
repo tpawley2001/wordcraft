@@ -1,5 +1,12 @@
 use super::{Counters, Document, LevelSuffix, NumFormat, Path, Pos, StoryRef, Stroke, Tokens, Ui, WordApp, json, regular, semibold, vec2};
 
+type HeadingList = std::sync::Arc<Vec<(Path, u8, String)>>;
+#[derive(Default)]
+pub(crate) struct HeadingCache {
+    stamp: Option<(u64, u64)>,
+    items: HeadingList,
+}
+
 /// Draws the Navigation pane: search box and tabs, page list, find results and heading outline.
 pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
     let qid = app.window_id("nav_query");
@@ -71,7 +78,7 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
         }
         _ => {
             let caret = app.session.sel.focus.clone();
-            let items = nav_headings(&app.session.doc);
+            let items = cached_headings(app);
             let current = items.iter().rposition(|(path, ..)| *path <= caret.path);
             if items.is_empty() {
                 ui.label(egui::RichText::new(tl!("Create an interactive outline of your document.\n\nIt's a great way to keep track of where you are or quickly move your content around.\n\nTo get started, go to the Home tab and apply Heading styles to the headings in your document.")).weak());
@@ -81,18 +88,21 @@ pub(super) fn nav(app: &mut WordApp, ui: &mut Ui) {
             let collapsed_flags: Vec<bool> = items.iter().enumerate().map(|(i, (p, _, _))| has_children[i] && app.ui.nav_collapsed.contains(p)).collect();
             let levels: Vec<u8> = items.iter().map(|(_, lv, _)| *lv).collect();
             let visible = visible_headings(&levels, &collapsed_flags);
-            for (i, (path, lv, txt)) in items.into_iter().enumerate() {
+            let parents: Vec<Path> = items.iter().zip(&has_children).filter(|(_, c)| **c).map(|((p, ..), _)| p.clone()).collect();
+            for (i, (path, lv, txt)) in items.iter().enumerate() {
                 if !visible[i] {
                     continue;
                 }
                 let collapsed = collapsed_flags[i];
-                let (toggle, r) = nav_heading(ui, lv, &txt, current == Some(i), has_children[i].then_some(collapsed));
+                let (toggle, r) = nav_heading(ui, *lv, txt, current == Some(i), has_children[i].then_some(collapsed));
+                // Right-click, as in Word's Navigation pane (#3573).
+                r.context_menu(|ui| heading_menu(app, ui, path, &parents));
                 if toggle {
-                    if !app.ui.nav_collapsed.remove(&path) {
-                        app.ui.nav_collapsed.insert(path);
+                    if !app.ui.nav_collapsed.remove(path) {
+                        app.ui.nav_collapsed.insert(path.clone());
                     }
                 } else if r.clicked() {
-                    let _ = app.run("caret.set", json!({"pos": Pos { story: StoryRef::Body, path, off: 0 }}));
+                    let _ = app.run("caret.set", json!({"pos": Pos { story: StoryRef::Body, path: path.clone(), off: 0 }}));
                     // Align the chosen heading's page immediately against this pane, rather
                     // than the indeterminate minimum movement from scroll_to_rect.
                     app.canvas.nav_to_caret = true;
@@ -179,6 +189,59 @@ fn page_thumbnails(app: &mut WordApp, ui: &mut egui::Ui) {
     }
 }
 
+/// A heading's right-click menu: Delete removes the heading with everything under it
+/// (`outline.deleteSubtree`), and Expand All / Collapse All open or fold every heading that has
+/// headings under it. A heading inside a table has no subtree to delete.
+fn heading_menu(app: &mut WordApp, ui: &mut Ui, path: &Path, parents: &[Path]) {
+    ui.set_min_width(180.0);
+    let block = (path.0.len() == 1).then(|| path.0.first().copied()).flatten();
+    let deletable = block.is_some() && crate::widgets::enabled(app, "outline.deleteSubtree");
+    if ui.add_enabled(deletable, crate::rtl::menu_item(ui, tl!("Delete"), "", 0.0)).clicked() {
+        if let Some(b) = block {
+            let len = app.session.doc.body.len();
+            if app.run("outline.deleteSubtree", json!({"block": b})).is_ok() {
+                let removed = len.saturating_sub(app.session.doc.body.len());
+                shift_collapsed(&mut app.ui.nav_collapsed, b, removed);
+            }
+        }
+        ui.close();
+    }
+    ui.separator();
+    if ui.add_enabled(!app.ui.nav_collapsed.is_empty(), crate::rtl::menu_item(ui, tl!("Expand All"), "", 0.0)).clicked() {
+        app.ui.nav_collapsed.clear();
+        ui.close();
+    }
+    if ui.add_enabled(parents.iter().any(|p| !app.ui.nav_collapsed.contains(p)), crate::rtl::menu_item(ui, tl!("Collapse All"), "", 0.0)).clicked() {
+        app.ui.nav_collapsed.extend(parents.iter().cloned());
+        ui.close();
+    }
+}
+
+/// Collapsed headings are kept by where they are, so after a deletion took out `removed` body
+/// blocks from block `start` on, the ones taken out are forgotten and the ones after move up.
+pub(super) fn shift_collapsed(collapsed: &mut std::collections::HashSet<Path>, start: u32, removed: usize) {
+    let Ok(removed) = u32::try_from(removed) else {
+        collapsed.clear();
+        return;
+    };
+    if removed == 0 {
+        return;
+    }
+    let end = start.saturating_add(removed);
+    *collapsed = std::mem::take(collapsed)
+        .into_iter()
+        .filter_map(|mut p| {
+            let first = p.0.first_mut()?;
+            if *first >= end {
+                *first -= removed;
+            } else if *first >= start {
+                return None;
+            }
+            Some(p)
+        })
+        .collect();
+}
+
 /// Which headings the pane shows: those under a collapsed heading (every following heading
 /// of a deeper level) are hidden (#1997).
 pub(super) fn visible_headings(levels: &[u8], collapsed: &[bool]) -> Vec<bool> {
@@ -196,9 +259,23 @@ pub(super) fn visible_headings(levels: &[u8], collapsed: &[bool]) -> Vec<bool> {
         .collect()
 }
 
+/// The window owns one heading list, so other viewports cannot evict it and closing the
+/// window drops it. Document identity/revision changes replace its contents.
+fn cached_headings(app: &mut WordApp) -> HeadingList {
+    let stamp = (app.session.document_id(), app.session.rev());
+    let cache = &mut app.heading_cache;
+    if cache.stamp != Some(stamp) {
+        cache.items = std::sync::Arc::new(nav_headings(&app.session.doc));
+        cache.stamp = Some(stamp);
+    }
+    cache.items.clone()
+}
+
 /// The body's headings (paragraphs with an outline level) in document order, as (path, level,
 /// text). A numbered heading starts with the number it shows (`2.1 Method`), as in Word.
 pub(super) fn nav_headings(doc: &Document) -> Vec<(Path, u8, String)> {
+    #[cfg(test)]
+    HEADING_BUILDS.with(|n| n.set(n.get() + 1));
     // Every numbered paragraph advances the list counters, headings or not.
     let mut counters = Counters::default();
     let mut items = Vec::new();
@@ -228,6 +305,90 @@ pub(super) fn nav_headings(doc: &Document) -> Vec<(Path, u8, String)> {
     items
 }
 
+/// A piece of a heading label: plain text, or one emoji presentation sequence (`⚖️`, a keycap,
+/// a joined emoji, a flag) that a colour emoji font draws as a whole.
+#[derive(Debug, PartialEq)]
+enum NavSegment<'t> {
+    Text(String),
+    Emoji(&'t str),
+}
+
+/// Splits a heading label into text runs and emoji presentation sequences, cluster by cluster.
+/// Text presentation (`❤︎`, U+FE0E) and a lone emoji stay text.
+fn nav_label_segments(text: &str) -> Vec<NavSegment<'_>> {
+    let mut segments = Vec::new();
+    let mut run = String::new();
+    let starts = wordcraft_doc::cluster::cluster_starts(text);
+    for (i, start) in starts.iter().copied().enumerate() {
+        let end = starts.get(i + 1).copied().unwrap_or(text.len());
+        let cluster = text.get(start..end).unwrap_or("");
+        let chars: Vec<char> = cluster.chars().collect();
+        if wordcraft_fonts::emoji_sequence(&chars) {
+            if !run.is_empty() {
+                segments.push(NavSegment::Text(std::mem::take(&mut run)));
+            }
+            segments.push(NavSegment::Emoji(cluster));
+        } else {
+            run.push_str(cluster);
+        }
+    }
+    if !run.is_empty() {
+        segments.push(NavSegment::Text(run));
+    }
+    segments
+}
+
+/// The heading's label as atoms: a colour emoji sequence is drawn from the system emoji font as
+/// an image (the interface fonts are monochrome, so the outline used to show a box or a black-
+/// and-white glyph where the page showed colour), the rest stays text. Without a colour emoji
+/// font the sequence stays text, as before. Ends with a grow atom.
+fn nav_label_atoms<'a>(ui: &mut Ui, text: &str, level: u8) -> egui::Atoms<'a> {
+    let font = if level == 0 { semibold(12.5) } else { regular(12.5) };
+    let px = 14;
+    let mut atoms: Vec<egui::Atom<'a>> = Vec::new();
+    let mut run = String::new();
+    let flush = |run: &mut String, atoms: &mut Vec<egui::Atom<'a>>| {
+        if !run.is_empty() {
+            atoms.push(egui::Atom::from(egui::RichText::new(std::mem::take(run)).font(font.clone())));
+        }
+    };
+    for segment in nav_label_segments(text) {
+        match segment {
+            NavSegment::Text(t) => run.push_str(&t),
+            NavSegment::Emoji(cluster) => match nav_emoji_image(ui, cluster, px) {
+                Some(image) => {
+                    flush(&mut run, &mut atoms);
+                    atoms.push(image.into());
+                }
+                None => run.push_str(cluster),
+            },
+        }
+    }
+    flush(&mut run, &mut atoms);
+    atoms.push(egui::Atom::grow());
+    egui::Atoms::from(atoms)
+}
+
+/// The colour image of an emoji sequence, rasterised once per (sequence, size) and cached on the
+/// context, a miss included; `None` when no colour emoji font draws it.
+fn nav_emoji_image<'a>(ui: &mut Ui, cluster: &str, px: u32) -> Option<egui::Image<'a>> {
+    type Cached = Option<(egui::TextureHandle, egui::Vec2)>;
+    let key = egui::Id::unique(("nav_emoji", cluster, px));
+    let cached = match ui.data(|d| d.get_temp::<Cached>(key)) {
+        Some(cached) => cached,
+        None => {
+            let made = wordcraft_render::emoji_image(cluster, px).map(|image| {
+                let size = vec2(image.width as f32, image.height as f32);
+                let pixels = egui::ColorImage::from_rgba_unmultiplied([image.width as usize, image.height as usize], &image.rgba);
+                (ui.ctx().load_texture(format!("nav_emoji/{cluster}/{px}"), pixels, egui::TextureOptions::LINEAR), size)
+            });
+            ui.data_mut(|d| d.insert_temp(key, made.clone()));
+            made
+        }
+    };
+    cached.map(|(tex, size)| egui::Image::new((tex.id(), size)))
+}
+
 /// Constrain each heading to the available pane width so long document text cannot
 /// enlarge the panel. A heading too long for the width wraps onto further lines — a word
 /// wider than the pane is broken too — and the row grows with it, so the label reads whole
@@ -249,14 +410,17 @@ pub(super) fn nav_heading(ui: &mut Ui, level: u8, text: &str, selected: bool, co
             ui.painter().add(egui::Shape::convex_polygon(pts, col, Stroke::NONE));
             toggled = tri.clicked();
         }
-        let label = egui::RichText::new(text).font(if level == 0 { semibold(12.5) } else { regular(12.5) });
+        let atoms = nav_label_atoms(ui, text, level);
         let width = ui.available_width();
         let r = ui.add(
             // The trailing grow atom takes the spare width, so the text starts flush left
             // under its parent instead of centred, as in Word (#1199). A minimum height
             // keeps short headings on one row; a wrapped one becomes as tall as it needs.
-            egui::Button::selectable(selected, (label, egui::Atom::grow())).wrap().min_size(vec2(width, ui.spacing().interact_size.y)),
+            egui::Button::selectable(selected, atoms).wrap().min_size(vec2(width, ui.spacing().interact_size.y)),
         );
+        // An emoji drawn as an image has no text, so the row is named with the whole heading.
+        let enabled = ui.is_enabled();
+        r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, text));
         (toggled, r)
     })
     .inner
@@ -265,6 +429,41 @@ pub(super) fn nav_heading(ui: &mut Ui, level: u8, text: &str, selected: bool, co
 #[cfg(test)]
 mod tests {
     use wordcraft_doc::{Document, InlineObject, Path, Pos, StoryRef};
+
+    /// A heading with a colour emoji shows it as an image atom, because the interface fonts are
+    /// monochrome; a plain heading stays text (plus the trailing grow atom). Skips the image
+    /// half when the platform has no colour emoji font.
+    #[test]
+    fn nav_labels_draw_colour_emoji_as_images() {
+        let has_colour = wordcraft_fonts::FontDb::global()
+            .fallback_for('\u{2696}', u32::MAX)
+            .is_some_and(|f| wordcraft_fonts::COLOR_EMOJI.contains(&f.family.as_str()));
+        egui::__run_test_ui(|ui| {
+            let plain = super::nav_label_atoms(ui, "Base legal", 0);
+            assert_eq!(plain.len(), 2, "text + grow: {plain:?}");
+            if has_colour {
+                let marked = super::nav_label_atoms(ui, "\u{2696}\u{FE0F} Base legal", 0);
+                assert_eq!(marked.len(), 3, "image + text + grow: {marked:?}");
+            }
+        });
+    }
+
+    /// The Navigation pane's row for a heading `1️⃣ Topic` splits into the keycap emoji and the
+    /// text after it; text presentation (U+FE0E) stays text.
+    #[test]
+    fn a_keycap_heading_splits_into_an_emoji_and_its_text() {
+        use super::NavSegment;
+        use wordcraft_doc::{CharProps, Paragraph, para_block};
+        let mut d = Document::new();
+        let para = |text: &str, style: &str| para_block(Paragraph::with_text(text, CharProps::default()).styled(style));
+        d.body = vec![para("1\u{FE0F}\u{20E3} Topic", "Heading1"), para("Body", "Normal")];
+        let headings = super::nav_headings(&d);
+        let [(_, _, label)] = headings.as_slice() else { panic!("one heading: {headings:?}") };
+        let segments = super::nav_label_segments(label);
+        assert_eq!(segments, vec![NavSegment::Emoji("1\u{FE0F}\u{20E3}"), NavSegment::Text(" Topic".into())]);
+        let text = super::nav_label_segments("\u{2764}\u{FE0E} Topic");
+        assert!(text.iter().all(|s| matches!(s, NavSegment::Text(_))), "{text:?}");
+    }
 
     /// A Navigation result shows what Find matched in a field: a legacy drop-down's selected
     /// entry even when its cached result is empty, its code in braces while codes show, and the
@@ -294,5 +493,202 @@ mod tests {
         assert_eq!(read(&s), format!("from Graz to{obj}"));
         s.view.field_codes = true;
         assert_eq!(read(&s), "from { FORMDROPDOWN } to{ SET Code \"COD\" }");
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static HEADING_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+mod cache_tests {
+    use super::*;
+    use wordcraft_doc::{CharProps, Paragraph, para_block};
+    use wordcraft_engine::Session;
+
+    /// Build an original one-heading document with independent per-window state.
+    fn app() -> WordApp {
+        let mut doc = Document::new();
+        doc.body = vec![para_block(Paragraph::with_text("First heading", CharProps::default()).styled("Heading1"))];
+        WordApp::new(Session::new(doc), crate::Services::default())
+    }
+
+    /// Draw the Navigation pane in the root viewport and return its visible text.
+    fn paint(ctx: &egui::Context, app: &mut WordApp) -> Vec<String> {
+        paint_viewport(ctx, app, egui::ViewportId::ROOT)
+    }
+
+    /// Draw one viewport without applying texture changes, retaining the app state across passes.
+    fn paint_viewport(ctx: &egui::Context, app: &mut WordApp, viewport_id: egui::ViewportId) -> Vec<String> {
+        let mut input =
+            egui::RawInput { viewport_id, screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, vec2(400.0, 600.0))), ..Default::default() };
+        input.viewports.entry(viewport_id).or_default();
+        let out = ctx.run_ui(input, |ui| nav(app, ui));
+        let text = out
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t.galley.job.text.clone()),
+                _ => None,
+            })
+            .collect();
+        out.drop_without_applying_deltas();
+        text
+    }
+
+    /// Unchanged repaints and caret movement reuse the list while showing the heading.
+    #[test]
+    fn navigation_repaints_do_not_rebuild_headings() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        HEADING_BUILDS.with(|n| n.set(0));
+        for _ in 0..4 {
+            assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading"));
+        }
+        assert_eq!(HEADING_BUILDS.with(|n| n.get()), 1, "unchanged repaints reuse the heading list");
+        app.session.run("caret.docEnd", &json!({})).unwrap();
+        paint(&ctx, &mut app);
+        assert_eq!(HEADING_BUILDS.with(|n| n.get()), 1, "moving the caret does not rebuild document headings");
+    }
+
+    /// Alternating real window states build one list per window rather than evicting each other.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn navigation_alternating_windows_reuse_their_own_heading_lists() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        let first = app.windows.shown();
+        app.new_window();
+        let second = app.windows.shown();
+        assert_ne!(first, second);
+        HEADING_BUILDS.with(|n| n.set(0));
+        for _ in 0..4 {
+            for key in [first, second] {
+                assert!(app.enter_window(key));
+                assert!(paint_viewport(&ctx, &mut app, egui::ViewportId::from_hash_of(key)).iter().any(|t| t == "First heading"));
+            }
+        }
+        assert_eq!(HEADING_BUILDS.with(|n| n.get()), 2, "each window builds once across alternating viewport passes");
+    }
+
+    /// Closing a parked window releases its list while the other window and egui remain alive.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn navigation_heading_cache_is_dropped_with_its_window() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        paint(&ctx, &mut app);
+        let first = app.windows.shown();
+        let weak = std::sync::Arc::downgrade(&app.heading_cache.items);
+        app.new_window();
+        assert_eq!(app.window_count(), 2);
+        assert!(weak.upgrade().is_some(), "the parked window owns its list");
+        app.close_window(first);
+        assert_eq!(app.window_count(), 1);
+        assert!(weak.upgrade().is_none(), "the closed window releases its list while egui stays alive");
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading"));
+    }
+
+    /// Text, numbering, style and Undo/Redo changes refresh the visible heading labels.
+    #[test]
+    fn navigation_headings_refresh_after_edits_styles_numbering_and_history() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        paint(&ctx, &mut app);
+        app.session.run("caret.docEnd", &json!({})).unwrap();
+        app.session.run("text.insert", &json!({"text": " edited", "raw": true})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading edited"));
+        app.session.run("edit.undo", &json!({})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading"));
+        app.session.run("edit.redo", &json!({})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading edited"));
+        app.session.run("para.numbering", &json!({"value": true})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "1. First heading edited"));
+        app.session.run("edit.undo", &json!({})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading edited"));
+        app.session.run("styles.modify", &json!({"style": "Heading1", "para": {"outlineLevel": 9}})).unwrap();
+        assert!(!paint(&ctx, &mut app).iter().any(|t| t == "First heading edited"), "a style edit can remove a heading");
+        app.session.run("edit.undo", &json!({})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading edited"));
+    }
+
+    /// The heading menu's Delete changes the document, so the next frame drops the deleted
+    /// heading and Undo brings it back; folding every heading changes no text and reuses the list.
+    #[test]
+    fn navigation_headings_refresh_after_a_heading_delete_and_reuse_after_folding() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        app.session.doc.body.push(para_block(Paragraph::with_text("Child heading", CharProps::default()).styled("Heading2")));
+        app.session.doc.body.push(para_block(Paragraph::with_text("Last heading", CharProps::default()).styled("Heading1")));
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Child heading"));
+        HEADING_BUILDS.with(|n| n.set(0));
+        app.ui.nav_collapsed.insert(Path(vec![0]));
+        assert!(!paint(&ctx, &mut app).iter().any(|t| t == "Child heading"), "Collapse All folds the child away");
+        app.ui.nav_collapsed.clear();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Child heading"), "Expand All shows it again");
+        assert_eq!(HEADING_BUILDS.with(|n| n.get()), 0, "folding and opening headings reuse the list");
+        app.run("outline.deleteSubtree", json!({"block": 1})).unwrap();
+        let shown = paint(&ctx, &mut app);
+        assert!(!shown.iter().any(|t| t == "Child heading"), "the deleted heading is gone on the next frame");
+        assert!(shown.iter().any(|t| t == "Last heading"));
+        app.run("edit.undo", json!({})).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Child heading"), "Undo brings the heading back");
+    }
+
+    /// Document identity and replacement invalidate headings even when revisions coincide.
+    #[test]
+    fn navigation_headings_follow_document_replacement_and_switches() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let mut app = app();
+        let first = app.session.document_id();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading"));
+        let mut second = Document::new();
+        second.body = vec![para_block(Paragraph::with_text("Other heading", CharProps::default()).styled("Heading1"))];
+        let other = app.session.add_document(second.clone());
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Other heading"));
+        app.session.switch_document(first).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "First heading"));
+        app.session.switch_document(other).unwrap();
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Other heading"));
+        app.session.set_document(Document::new());
+        assert!(!paint(&ctx, &mut app).iter().any(|t| t == "Other heading"));
+        app.session.set_document(second);
+        assert!(paint(&ctx, &mut app).iter().any(|t| t == "Other heading"));
+    }
+
+    /// Cached rows retain live child visibility and click-to-caret targets after collapse changes.
+    #[test]
+    #[cfg(not(target_arch = "wasm32"))]
+    fn navigation_cached_headings_keep_collapse_and_click_targets_live() {
+        use egui_kittest::kittest::Queryable;
+        let mut app = app();
+        app.session.doc.body.push(para_block(Paragraph::with_text("Child heading", CharProps::default()).styled("Heading2")));
+        app.session.doc.body.push(para_block(Paragraph::with_text("Last heading", CharProps::default()).styled("Heading1")));
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(400.0, 600.0))
+            .with_context_setup(crate::theme::install_fonts)
+            .build_ui_state(|ui, app: &mut WordApp| nav(app, ui), app);
+        h.run_steps(4);
+        h.get_by_label("Child heading").click();
+        h.run_steps(2);
+        assert_eq!(h.state().session.sel.focus.path, Path(vec![1]));
+        h.state_mut().ui.nav_collapsed.insert(Path(vec![0]));
+        h.run_steps(2);
+        assert!(h.query_by_label("Child heading").is_none());
+        h.get_by_label("Last heading").click();
+        h.run_steps(2);
+        assert_eq!(h.state().session.sel.focus.path, Path(vec![2]));
+        h.state_mut().ui.nav_collapsed.clear();
+        h.run_steps(2);
+        h.get_by_label("Child heading").click();
+        h.run_steps(2);
+        assert_eq!(h.state().session.sel.focus.path, Path(vec![1]));
     }
 }

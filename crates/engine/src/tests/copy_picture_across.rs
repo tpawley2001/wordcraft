@@ -45,3 +45,25 @@ fn a_copy_without_its_pictures_pastes_them_from_the_clipboard_html() {
     run(&mut b, "edit.paste", json!({"text": r["text"], "html": r["html"]}));
     assert!(has_bytes(&b, &png), "{:?}", b.doc.media.keys().collect::<Vec<_>>());
 }
+
+/// Only the picture selected in a line of text, as Word's Ctrl+C on a selected picture: the
+/// copy's HTML carries the picture's bytes, and pasting that HTML alone into a new document
+/// (no fragment, no text, as from another program) gives the same picture (#5033).
+#[test]
+fn a_picture_copied_on_its_own_pastes_from_its_html_with_its_bytes() {
+    let mut a = s();
+    run(&mut a, "text.insert", json!({"text": "before after"}));
+    run(&mut a, "caret.set", json!({"pos": {"block": 0, "off": 6}}));
+    let png = tiny_png();
+    run(&mut a, "insert.picture", json!({"data": crate::cmd::insert::base64_encode(&png)}));
+    run(&mut a, "select.range", json!({"anchor": {"block": 0, "off": 6}, "focus": {"block": 0, "off": 6 + '\u{FFFC}'.len_utf8()}}));
+    let r = run(&mut a, "edit.copy", json!({}));
+    let html = r["html"].as_str().unwrap_or_default();
+    let encoded = crate::cmd::insert::base64_encode(&png);
+    assert!(html.contains(&format!("data:image/png;base64,{encoded}")), "{html}");
+    assert!(!html.contains("before") && !html.contains("after"), "only the picture is copied: {html}");
+    let mut b = s();
+    b.clipboard = None;
+    run(&mut b, "edit.paste", json!({"text": "", "html": html}));
+    assert!(has_bytes(&b, &png), "{:?}", b.doc.media.keys().collect::<Vec<_>>());
+}

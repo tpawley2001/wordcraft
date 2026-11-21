@@ -28,6 +28,33 @@ impl WordApp {
     /// Close, Envelopes, Labels and Finish & Merge on a document with unsaved changes first ask
     /// Save / Don't Save / Cancel, and the command runs once that is answered (`ui.saveChanges`).
     pub fn run(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        let chrome = self.chrome_shape();
+        let r = self.run_command(id, params);
+        self.after_chrome_change(chrome);
+        r
+    }
+
+    /// What hides chrome, as one comparable value: the screen state and whether the ribbon is
+    /// collapsed.
+    pub(crate) fn chrome_shape(&self) -> (crate::chrome::Screen, bool) {
+        (crate::chrome::Screen::of(&self.session.view), self.ui.ribbon_collapsed)
+    }
+
+    /// A command that hides chrome — Focus, Full Screen View, or collapsing the ribbon — takes the
+    /// text field the keyboard was in with it. egui keeps the focus on a widget that is no longer
+    /// drawn, so every key afterwards goes nowhere (#1678). Give the keyboard back to the page, as
+    /// a click on the chrome does (#1093); a dialog, the File page or the page keeps its own.
+    fn after_chrome_change(&mut self, before: (crate::chrome::Screen, bool)) {
+        if self.chrome_shape() == before || self.dialog.is_some() || self.colors.is_some() || self.ui.backstage {
+            return;
+        }
+        let Some(ctx) = self.ctx.clone() else { return };
+        if ctx.text_edit_focused() {
+            self.hand_keyboard_to_the_page(&ctx);
+        }
+    }
+
+    fn run_command(&mut self, id: &str, params: Value) -> Result<Value, String> {
         // Ctrl+Y keeps Redo in the source editor; an empty document has no action to repeat.
         // The engine still reports unavailable Repeat to programmatic callers.
         if id == "edit.repeatOrRedo" {
@@ -186,6 +213,13 @@ impl WordApp {
         if let Some(error) = self.document_required_error(id) {
             return Err(error);
         }
+        let chrome = self.chrome_shape();
+        let r = self.execute_command(id, params);
+        self.after_chrome_change(chrome);
+        r
+    }
+
+    fn execute_command(&mut self, id: &str, params: Value) -> Result<Value, String> {
         if let Some(r) = self.ui_command(id, &params) {
             return r;
         }
@@ -200,7 +234,7 @@ impl WordApp {
             return Err(e.into());
         }
         if id == "file.autosave" {
-            return self.set_autosave(&params);
+            return self.set_autosave_reporting(&params);
         }
         if let Some(r) = table_pen::toggle(self, id, &params) {
             return r;
@@ -214,103 +248,7 @@ impl WordApp {
         }
         // Web: saving and exporting become downloads.
         if self.services.download.is_some() && matches!(id, "file.save" | "file.saveAs" | "file.exportPdf" | "file.exportPng") {
-            // A read-only document can't overwrite its own file: Save goes to Save As.
-            if id == "file.save"
-                && self.session.read_only
-                && params.get("path").and_then(Value::as_str).is_none_or(|p| self.session.path.as_deref() == Some(std::path::Path::new(p)))
-            {
-                return Err("the document is open read-only: save it under another name (Save As)".into());
-            }
-            let name = params.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| self.web_save_name(id));
-            // Inspect only the suffix bytes: no full-name allocation or UTF-8 slicing.
-            let has_pdf_suffix = name.as_bytes().last_chunk::<4>().is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".pdf"));
-            let name = if id == "file.exportPdf" && !has_pdf_suffix { format!("{name}.pdf") } else { name };
-            // A save with a password encrypts this and later saves (`file.save`'s `password`).
-            if matches!(id, "file.save" | "file.saveAs")
-                && let Some(pw) = params.get("password").filter(|v| !v.is_null())
-            {
-                if !wordcraft_engine::io::can_encrypt(&name) || pw.as_str().is_none_or(str::is_empty) {
-                    return Err("only Word documents (.docx, .docm, .dotx, .dotm) and OpenDocument text files (.odt, .ott) can be saved with a password, and it can't be empty".into());
-                }
-                self.session.run("file.encrypt", &json!({"password": pw})).map_err(|e| e.to_string())?;
-            }
-            // Like a failed native save, a failed serialization or delivery keeps the save stamps.
-            let before_stamp = (
-                self.session.doc.settings.zoom,
-                self.session.doc.core.last_modified_by.clone(),
-                self.session.doc.core.created.clone(),
-                self.session.doc.core.modified.clone(),
-                self.session.doc.core.revision,
-            );
-            // A save is a save, download or not: advance the revision and modified stamp (#262).
-            if matches!(id, "file.save" | "file.saveAs") {
-                self.session.stamp_save();
-            }
-            // Word documents are encrypted with the document's password, if it has one.
-            let password =
-                if matches!(id, "file.save" | "file.saveAs") { self.session.password.as_ref().map(wordcraft_engine::Password::as_str) } else { None };
-            let opts = wordcraft_engine::cmd::file::export_options(&self.session, &params);
-            let bytes = match wordcraft_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts) {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    (
-                        self.session.doc.settings.zoom,
-                        self.session.doc.core.last_modified_by,
-                        self.session.doc.core.created,
-                        self.session.doc.core.modified,
-                        self.session.doc.core.revision,
-                    ) = before_stamp;
-                    return Err(error);
-                }
-            };
-            // A ticket left over from an earlier call isn't this save's.
-            let saves = self.services.async_saves.clone();
-            if let Some(saves) = &saves {
-                let _ = saves.take_started();
-            }
-            // An export is a copy, and so is a save in a format that doesn't keep everything (a
-            // page image, plain text): the document itself still has unsaved changes.
-            let marked_saved = matches!(id, "file.save" | "file.saveAs") && keeps_everything(&name);
-            // Save As tells the host page the document is now this file, which it only is when the
-            // save marks it saved. A Save under a name the page never sent (an untitled document,
-            // an imported .doc saved as .docx) is a new file too, never an overwrite.
-            let opened_name = self.session.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
-            let new_file = id == "file.saveAs" || opened_name.as_deref() != Some(name.as_str());
-            let delivered = match (&self.services.host_save, &self.services.download) {
-                (Some(host), _) => host(&name, &bytes, marked_saved && new_file),
-                (None, Some(download)) => download(&name, &bytes),
-                (None, None) => Ok(()),
-            };
-            if let Err(e) = delivered {
-                (
-                    self.session.doc.settings.zoom,
-                    self.session.doc.core.last_modified_by,
-                    self.session.doc.core.created,
-                    self.session.doc.core.modified,
-                    self.session.doc.core.revision,
-                ) = before_stamp;
-                let msg = i18n::fmt(tl!("Couldn't download {name}: {error}"), &[("name", &name), ("error", &e)]);
-                log::error!("download of {name} failed: {e}");
-                self.status(msg.clone());
-                return Err(msg);
-            }
-            if marked_saved {
-                self.session.dirty = false;
-                // Saving a read-only document under another name makes an ordinary document.
-                self.session.read_only = false;
-                // The host page keeps the file under this name now, as a desktop save would.
-                if self.services.host_save.is_some() {
-                    self.session.path = Some(std::path::PathBuf::from(&name));
-                }
-            }
-            // The browser's picker writes the file later (#1315): until it says how that went,
-            // the document's save isn't confirmed.
-            if let Some(ticket) = saves.as_ref().and_then(async_saves::AsyncSaves::take_started) {
-                let document = self.session.document_id();
-                self.saves_in_flight.push(SaveInFlight { ticket, name: name.clone(), document, marked_saved });
-                return Ok(json!({"downloaded": name, "bytes": bytes.len(), "pendingSave": ticket}));
-            }
-            return Ok(json!({"downloaded": name, "bytes": bytes.len()}));
+            return self.web_save(id, &params);
         }
         let document = self.session.document_id();
         let body_epoch = self.session.ime_body_epoch();
@@ -362,13 +300,8 @@ impl WordApp {
             self.recovery_seen = true;
             self.sync_document();
         }
-        // An explicit save to the document's own file lets AutoSave keep writing there.
-        if let Ok(v) = &r
-            && matches!(id, "file.save" | "file.saveAs")
-            && v.get("saved").and_then(Value::as_bool) == Some(true)
-            && v.get("path").and_then(Value::as_str).map(std::path::Path::new) == self.session.path.as_deref()
-        {
-            self.autosave_path = self.session.path.clone();
+        if let Ok(v) = &r {
+            self.note_file_on_disk(id, &params, v);
         }
         // A Markdown file edited in the formatted view was written out again, not kept as it was.
         if let Ok(v) = &r
@@ -385,6 +318,9 @@ impl WordApp {
             if self.autosave_path.as_ref() == Some(&old) {
                 self.autosave_path = self.session.path.clone();
             }
+            if self.read_from.as_ref() == Some(&old) {
+                self.read_from = self.session.path.clone();
+            }
             let old = old.to_string_lossy();
             self.ui.recent.retain(|r| *r != old);
         }
@@ -396,6 +332,108 @@ impl WordApp {
             self.status(e.clone());
         }
         r
+    }
+
+    /// Web: a save or export becomes a download (or the host page's save), since the browser has
+    /// no file path to write. Returns the command's result.
+    fn web_save(&mut self, id: &str, params: &Value) -> Result<Value, String> {
+        // A read-only document can't overwrite its own file: Save goes to Save As.
+        if id == "file.save"
+            && self.session.read_only
+            && params.get("path").and_then(Value::as_str).is_none_or(|p| self.session.path.as_deref() == Some(std::path::Path::new(p)))
+        {
+            return Err("the document is open read-only: save it under another name (Save As)".into());
+        }
+        let name = params.get("path").and_then(Value::as_str).map(str::to_string).unwrap_or_else(|| self.web_save_name(id));
+        // Inspect only the suffix bytes: no full-name allocation or UTF-8 slicing.
+        let has_pdf_suffix = name.as_bytes().last_chunk::<4>().is_some_and(|suffix| suffix.eq_ignore_ascii_case(b".pdf"));
+        let name = if id == "file.exportPdf" && !has_pdf_suffix { format!("{name}.pdf") } else { name };
+        // A save with a password encrypts this and later saves (`file.save`'s `password`).
+        if matches!(id, "file.save" | "file.saveAs")
+            && let Some(pw) = params.get("password").filter(|v| !v.is_null())
+        {
+            if !wordcraft_engine::io::can_encrypt(&name) || pw.as_str().is_none_or(str::is_empty) {
+                return Err("only Word documents (.docx, .docm, .dotx, .dotm) and OpenDocument text files (.odt, .ott) can be saved with a password, and it can't be empty".into());
+            }
+            self.session.run("file.encrypt", &json!({"password": pw})).map_err(|e| e.to_string())?;
+        }
+        // Like a failed native save, a failed serialization or delivery keeps the save stamps.
+        let before_stamp = (
+            self.session.doc.settings.zoom,
+            self.session.doc.core.last_modified_by.clone(),
+            self.session.doc.core.created.clone(),
+            self.session.doc.core.modified.clone(),
+            self.session.doc.core.revision,
+        );
+        // A save is a save, download or not: advance the revision and modified stamp (#262).
+        if matches!(id, "file.save" | "file.saveAs") {
+            self.session.stamp_save();
+        }
+        // Word documents are encrypted with the document's password, if it has one.
+        let password =
+            if matches!(id, "file.save" | "file.saveAs") { self.session.password.as_ref().map(wordcraft_engine::Password::as_str) } else { None };
+        let opts = wordcraft_engine::cmd::file::export_options(&self.session, params);
+        let bytes = match wordcraft_engine::io::save_bytes_with(&name, &self.session.doc, password, &opts) {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                (
+                    self.session.doc.settings.zoom,
+                    self.session.doc.core.last_modified_by,
+                    self.session.doc.core.created,
+                    self.session.doc.core.modified,
+                    self.session.doc.core.revision,
+                ) = before_stamp;
+                return Err(error);
+            }
+        };
+        // A ticket left over from an earlier call isn't this save's.
+        let saves = self.services.async_saves.clone();
+        if let Some(saves) = &saves {
+            let _ = saves.take_started();
+        }
+        // An export is a copy, and so is a save in a format that doesn't keep everything (a
+        // page image, plain text): the document itself still has unsaved changes.
+        let marked_saved = matches!(id, "file.save" | "file.saveAs") && keeps_everything(&name);
+        // Save As tells the host page the document is now this file, which it only is when the
+        // save marks it saved. A Save under a name the page never sent (an untitled document,
+        // an imported .doc saved as .docx) is a new file too, never an overwrite.
+        let opened_name = self.session.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string());
+        let new_file = id == "file.saveAs" || opened_name.as_deref() != Some(name.as_str());
+        let delivered = match (&self.services.host_save, &self.services.download) {
+            (Some(host), _) => host(&name, &bytes, marked_saved && new_file),
+            (None, Some(download)) => download(&name, &bytes),
+            (None, None) => Ok(()),
+        };
+        if let Err(e) = delivered {
+            (
+                self.session.doc.settings.zoom,
+                self.session.doc.core.last_modified_by,
+                self.session.doc.core.created,
+                self.session.doc.core.modified,
+                self.session.doc.core.revision,
+            ) = before_stamp;
+            let msg = i18n::fmt(tl!("Couldn't download {name}: {error}"), &[("name", &name), ("error", &e)]);
+            log::error!("download of {name} failed: {e}");
+            self.status(msg.clone());
+            return Err(msg);
+        }
+        if marked_saved {
+            self.session.dirty = false;
+            // Saving a read-only document under another name makes an ordinary document.
+            self.session.read_only = false;
+            // The host page keeps the file under this name now, as a desktop save would.
+            if self.services.host_save.is_some() {
+                self.session.path = Some(std::path::PathBuf::from(&name));
+            }
+        }
+        // The browser's picker writes the file later (#1315): until it says how that went,
+        // the document's save isn't confirmed.
+        if let Some(ticket) = saves.as_ref().and_then(async_saves::AsyncSaves::take_started) {
+            let document = self.session.document_id();
+            self.saves_in_flight.push(SaveInFlight { ticket, name: name.clone(), document, marked_saved });
+            return Ok(json!({"downloaded": name, "bytes": bytes.len(), "pendingSave": ticket}));
+        }
+        Ok(json!({"downloaded": name, "bytes": bytes.len()}))
     }
 
     /// Web: store a font added from bytes, or forget the removed ones ([`Services::store_font`]).
@@ -425,6 +463,23 @@ impl WordApp {
     /// User commands can ask for a supported Save As target or an opening password (#55).
     /// Scripts and agents use [`WordApp::execute`], which never opens these dialogs.
     pub(crate) fn execute_user(&mut self, id: &str, params: Value) -> Result<Value, String> {
+        // Desktop Search and customized ribbon buttons have no path to pass yet (#4721).
+        // Scripts still use `execute`, and an explicit path keeps the engine's validation.
+        #[cfg(not(target_arch = "wasm32"))]
+        if id == "insert.textFromFile"
+            && (params.is_null() || params.as_object().is_some_and(|fields| fields.is_empty()))
+            && self.services.open_async.is_none()
+            && self.has_document()
+            && self.session.why_disabled(id).is_none()
+        {
+            let document = self.session.document_id();
+            return match self
+                .ask_file(file_dialogs::FileDialogRequest::Open { purpose: "document".into() }, file_dialogs::AfterPick::TextFromFile { document })
+            {
+                file_dialogs::Asked::Done(r) => r,
+                file_dialogs::Asked::Pending | file_dialogs::Asked::Busy => Ok(json!({"pending": "textFromFile"})),
+            };
+        }
         // Legacy Word files are import-only (#2445). Only a user's implicit Save asks for
         // a supported target; scripts and explicitly supplied paths keep their normal errors.
         if id == "file.save"
@@ -499,6 +554,25 @@ impl WordApp {
             self.ui.backstage = false;
         }
         r
+    }
+
+    /// Which file on disk the document is in, after `file.save`, `file.saveAs` or `file.open`.
+    fn note_file_on_disk(&mut self, id: &str, params: &Value, v: &Value) {
+        // An explicit save to the document's own file lets AutoSave keep writing there.
+        if matches!(id, "file.save" | "file.saveAs")
+            && v.get("saved").and_then(Value::as_bool) == Some(true)
+            && v.get("path").and_then(Value::as_str).map(std::path::Path::new) == self.session.path.as_deref()
+        {
+            self.autosave_path = self.session.path.clone();
+            self.read_from = self.session.path.clone();
+        }
+        // A file read from disk may have AutoSave turned on for it; one opened from bytes only
+        // names a file it never read.
+        // `file.open` without a path only asks for the picker, and `data` that isn't a string is
+        // ignored (the file is read from disk).
+        if id == "file.open" && params.get("path").and_then(Value::as_str).is_some() && v.get("alreadyOpen").and_then(Value::as_bool) == Some(false) {
+            self.read_from = if params.get("data").and_then(Value::as_str).is_some() { None } else { self.session.path.clone() };
+        }
     }
 
     fn after_command(&mut self, id: &str) {
@@ -820,12 +894,13 @@ impl WordApp {
             }
             "ui.focusRibbon" => {
                 // Focus's "⋯" (#1678): `value` true drops the ribbon down over the page, false
-                // puts it away; no value toggles it. Outside Focus there is no ribbon to drop:
-                // it stays put away.
-                let focus = chrome::Screen::of(&self.session.view) == chrome::Screen::Focus;
+                // puts it away; no value toggles it. Both screen states can drop it — keytips use
+                // it in Full Screen View, which has no "⋯" of its own. In the usual window there
+                // is no ribbon to drop: it stays put away.
+                let droppable = chrome::Screen::of(&self.session.view) != chrome::Screen::Normal;
                 match p.get("value") {
-                    None => self.focus_ribbon = focus && !self.focus_ribbon,
-                    Some(Value::Bool(on)) => self.focus_ribbon = focus && *on,
+                    None => self.focus_ribbon = droppable && !self.focus_ribbon,
+                    Some(Value::Bool(on)) => self.focus_ribbon = droppable && *on,
                     Some(_) => return Some(Err("`value` must be true or false".into())),
                 }
                 json!({"focusRibbon": self.focus_ribbon})
@@ -1349,6 +1424,8 @@ fn input_dialog_references(id: &str, params: &Value) -> Option<&'static str> {
         "references.index" if no_settings(params) => Some("index"),
         "references.tableOfFigures" if no_settings(params) => Some("tableOfFigures"),
         "references.markEntry" if !has_value(params, "entry") => Some("markEntry"),
+        // Mark Citation without a citation shows its dialog, as Word does.
+        "references.markCitation" if !has_value(params, "long") && !has_value(params, "entry") => Some("markCitation"),
         "references.sources" if no_settings(params) => Some("sourceManager"),
         "references.citation" if !has_value(params, "tag") && !has_value(params, "source") => Some("createSource"),
         _ => None,
@@ -1423,6 +1500,13 @@ pub(crate) fn works_without_document(id: &str) -> bool {
             | "view.marks"
             | "view.ruler"
             | "view.numeral"
+            // The screen states must always be leavable: with no document open they are still the
+            // way out of a full-screen empty window (#1678).
+            | "view.focus"
+            | "view.fullScreenView"
+            | "view.fullScreen"
+            // And the bar's own "⋯" must work there too: it is how the ribbon comes back.
+            | "ui.focusRibbon"
             | "ui.tab"
             | "ui.backstage"
             | "ui.dialog"

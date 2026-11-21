@@ -299,6 +299,7 @@ can be used without committing Word output.
 | 2026-10-11 | trivial | Insert › Chart (#409): charts row updated, catalog 408/439; no percentage change |
 | 2026-10-11 | trivial | Accessibility 35% → 50%: Alt Text pane for every object and tables, decorative flag, deeper checker with an Accessibility pane (#386); weight 1, headline unchanged |
 | 2026-11-01 | trivial | References: Mark Table of Contents Entry (Alt+Shift+O) inserts a hidden TC field that `references.toc` with `tcFields` lists; no percentage change |
+| 2026-11-20 | trivial | References: table of contents entries leave out a heading's tracked deletions (#4535); linked TOCs number new `_Toc` bookmarks once per rebuild (#3614); no percentage change |
 | 2026-10-11 | trivial | References: Caption, Index, Mark Entry, Custom Table of Contents and Create/Edit Source dialogs, with the field switches they write honoured on update (#402); no percentage change |
 | 2026-10-11 | trivial | Move tracking (#400): Review row updated; no percentage change |
 | 2026-10-11 | trivial | Footnotes and endnotes: Footnote and Endnote dialog, options per section (position, format, start, restart each section/page), convert notes (#385); no percentage change |

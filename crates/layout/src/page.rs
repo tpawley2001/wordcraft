@@ -55,6 +55,13 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) restart_at: Option<u32>,
     /// Wrap areas of floating objects on this page (see [`wrap_area`]).
     pub(crate) excl: Vec<WrapArea>,
+    /// Wrap zones pre-seeded for a page redo (#1158), keyed by page index: the page at that
+    /// index lays out with them known from the start. A seed for a page not reached yet stays
+    /// for it; one whose page has passed is dropped. Empty in normal flow.
+    pub(crate) seed: Option<(usize, Vec<WrapArea>)>,
+    /// Wrap areas of each page finished inside the current block, with its index, so an anchor
+    /// that crosses a page can still replay the page it started on (#1158).
+    pub(crate) cleared_wraps: Vec<(usize, Vec<WrapArea>)>,
     /// Wrap areas of the floating tables on this page, which others may not overlap.
     pub(crate) float_tables: Vec<Rect>,
     /// Line numbering counter.
@@ -449,16 +456,41 @@ impl PageBuilder<'_> {
         self.page_valign = wordcraft_doc::section::PageVAlign::Top;
         self.flush_notes();
     }
+    /// Records the current page's wrap areas for tests (#1158).
+    #[cfg(test)]
+    pub(crate) fn record_wraps(&self) {
+        if let Some(page) = self.pages.len().checked_sub(1) {
+            let rects = self.excl.iter().map(|a| a.0).collect();
+            crate::PAGE_WRAPS.with(|w| w.borrow_mut().insert(page, rects));
+        }
+    }
     pub(crate) fn new_page(&mut self, first_block: usize, body_top: f32) {
         self.break_pending = false;
         self.finish_page();
         self.beneath = self.sect_beneath;
+        #[cfg(test)]
+        self.record_wraps();
+        if !self.excl.is_empty()
+            && let Some(page) = self.pages.len().checked_sub(1)
+        {
+            self.cleared_wraps.push((page, self.excl.clone()));
+        }
         self.excl.clear();
         // Floats placed above their anchors further down this page are known from its start.
         let early = self.early;
         self.excl.extend(early.get(&self.pages.len()).into_iter().flatten().map(|(_, _, a)| a.clone()));
         let page = self.pages.len();
         self.excl.extend(self.pins.iter().filter(|p| p.page == page).map(|p| p.area.clone()));
+        // A page redo's pre-seeded zones (#1158): the page at `target` lays out with them known
+        // from the start. `page` is the index of the page about to be pushed, so a block that
+        // spans several pages seeds the one the redo meant, not merely the first it makes.
+        if let Some((target, zones)) = self.seed.take() {
+            if target == page {
+                self.excl.extend(zones);
+            } else if target > page {
+                self.seed = Some((target, zones));
+            }
+        }
         self.seeded = self.excl.len();
         self.float_tables.clear();
         if self.sect.line_numbers.as_ref().is_some_and(|l| l.restart == wordcraft_doc::section::LineNumberRestart::Page) {

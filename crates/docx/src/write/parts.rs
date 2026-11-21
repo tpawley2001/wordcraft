@@ -73,6 +73,8 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         toc_field: None,
         toc_begin_here: false,
         toc_end_here: false,
+        toa_open_here: false,
+        toa_end_here: false,
         inline_controls: Vec::new(),
         code_splits: Vec::new(),
         code_marks: Vec::new(),

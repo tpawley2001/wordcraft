@@ -123,6 +123,74 @@ fn manual_breaks_start_new_lines() {
 }
 
 #[test]
+fn manual_breaks_keep_their_boundary_under_every_operator_placement() {
+    crate::test_fonts();
+    for brk_bin in [BrkBin::Before, BrkBin::After, BrkBin::Repeat] {
+        let mp = MathProps { brk_bin, ..Default::default() };
+        for carrier in [false, true] {
+            // The second case shares a boundary with an automatic break after `=`.
+            for (prefix, tail) in [("a=b", "+c"), ("a=", "c")] {
+                for alignment in [0, 1] {
+                    let mut nodes = vec![MNode::Run(MRun::new(prefix))];
+                    if carrier {
+                        nodes.push(MNode::Run(MRun { brk: Some(alignment), ..Default::default() }));
+                        nodes.push(MNode::Run(MRun::new(tail)));
+                    } else {
+                        nodes.push(MNode::Run(MRun { brk: Some(alignment), ..MRun::new(tail) }));
+                    }
+                    let m = lay_in(&Math { nodes, ..Default::default() }, "", true, 400.0, &mp);
+                    let ls = lines(&m);
+                    let text: Vec<String> = ls
+                        .iter()
+                        .map(|(_, gs)| gs.iter().map(|g| g.1.as_str()).collect::<String>().replace('𝑎', "a").replace('𝑏', "b").replace('𝑐', "c"))
+                        .collect();
+                    assert_eq!(text, [prefix, tail], "{brk_bin:?}, carrier={carrier}, alignment={alignment}");
+                    let expected = if alignment == 0 { mp.wrap_indent } else { ls[0].1.iter().find(|g| g.1 == "=").unwrap().0 };
+                    assert!((ls[1].1[0].0 - expected).abs() < 0.01, "{ls:?}");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn empty_break_run_before_structure_starts_new_line() {
+    crate::test_fonts();
+    let mp = MathProps::default();
+    for alignment in [0, 1] {
+        let mut nodes = vec![MNode::Run(MRun::new("a=b")), MNode::Run(MRun { brk: Some(alignment), ..Default::default() })];
+        nodes.extend(parse_linear("(c)"));
+        assert!(matches!(nodes.last(), Some(MNode::Delim { .. })));
+        let ls = lines(&lay_in(&Math { nodes, ..Default::default() }, "", true, 400.0, &mp));
+        assert_eq!(ls.len(), 2, "{ls:?}");
+        let expected = if alignment == 0 { mp.wrap_indent } else { ls[0].1.iter().find(|g| g.1 == "=").unwrap().0 };
+        assert_eq!(ls[1].1[0].1, "(");
+        assert!((ls[1].1[0].0 - expected).abs() < 0.01, "{ls:?}");
+    }
+}
+
+#[test]
+fn built_fraction_manual_break_has_no_cross_line_gap() {
+    use wordcraft_doc::math_edit::{MathPos, build_up, units};
+    crate::test_fonts();
+    let mp = MathProps::default();
+    for latex in [false, true] {
+        for alignment in [0, 1] {
+            let input = if latex { r"\frac{c}{d}" } else { "c/d" };
+            let mut nodes = vec![MNode::Run(MRun::new("a=")), MNode::Run(MRun { brk: Some(alignment), ..MRun::new(input) })];
+            let caret = MathPos::new(vec![], units(&nodes));
+            let caret = build_up(&mut nodes, &caret, latex).expect("complete fraction builds");
+            assert!(nodes.iter().any(|n| matches!(n, MNode::Frac { .. })));
+            let m = lay_in(&Math { nodes, ..Default::default() }, "", true, 400.0, &mp);
+            let end = m.slot(&[], caret.off).unwrap();
+            let start = m.slots.iter().find(|s| s.path.is_empty() && s.off == 2 && (s.y - end.y).abs() < 0.01).unwrap();
+            let expected = if alignment == 0 { mp.wrap_indent } else { lines(&m)[0].1.iter().find(|g| g.1 == "=").unwrap().0 };
+            assert!((start.x - expected).abs() < 0.01, "fraction at {}, expected {expected}", start.x);
+        }
+    }
+}
+
+#[test]
 fn short_display_equations_stay_on_one_line() {
     crate::test_fonts();
     let mp = MathProps::default();

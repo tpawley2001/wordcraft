@@ -44,11 +44,13 @@ pub(crate) use host::{KeyRegion, key_region};
 pub(crate) use host::{dock_command, overlay_open};
 pub(crate) use inspector::describe_props;
 use inspector::inspector;
+pub(crate) use nav::HeadingCache;
 use nav::nav;
 #[cfg(test)]
 use nav::{nav_heading, nav_headings, visible_headings};
 use reveal::reveal;
 use selection::selection;
+pub(crate) use side::StyleCache;
 use side::{clipboard, styles};
 pub(crate) use state::float_rect;
 #[cfg(test)]

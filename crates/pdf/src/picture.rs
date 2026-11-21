@@ -106,23 +106,35 @@ fn path_from(b: &kurbo::BezPath) -> Option<Path> {
 /// compresses them (Flate), and `Exporter::image` embeds one picture with the same corrections
 /// once. Corrected or not, a picture goes through the same size checks and decode, so it never
 /// fails here only because it has corrections.
+#[cfg(test)]
 pub(crate) fn load_image(data: &Arc<Vec<u8>>, fx: PicFx) -> Option<Image> {
+    load_image_interpolated(data, fx, true)
+}
+
+/// [`load_image`], with a passed-through JPEG marked for interpolation only when `interpolate`
+/// (PDF/A forbids asking viewers to interpolate images).
+pub(crate) fn load_image_interpolated(data: &Arc<Vec<u8>>, fx: PicFx, interpolate: bool) -> Option<Image> {
     // The shared probe also charges what the decoder holds beside its output (#3644).
     if !wordcraft_geom::picture::probe(data).is_ok_and(|p| p.fits(wordcraft_geom::MAX_DECODED_BYTES)) {
         return None;
     }
-    load_image_within(data, fx, wordcraft_geom::MAX_DECODED_BYTES)
+    decode_image(data, fx, wordcraft_geom::MAX_DECODED_BYTES, interpolate)
 }
 
 /// [`load_image`] with an explicit RGBA byte budget (a small one in tests).
+#[cfg(test)]
 pub(crate) fn load_image_within(data: &Arc<Vec<u8>>, fx: PicFx, budget: u64) -> Option<Image> {
+    decode_image(data, fx, budget, true)
+}
+
+fn decode_image(data: &Arc<Vec<u8>>, fx: PicFx, budget: u64, interpolate: bool) -> Option<Image> {
     let fmt = image::guess_format(data).ok()?;
     // The decision to draw or not is the shared one (`wordcraft_geom::picture`), the one strict
     // export checks with.
     let dec = wordcraft_geom::picture::decode_for_drawing(data, budget, MAX_IMAGE_SIDE).ok()?;
     let (w, h) = (dec.width(), dec.height());
     if !fx.changes_pixels() && fmt == image::ImageFormat::Jpeg && matches!(dec.color(), image::ColorType::L8 | image::ColorType::Rgb8) {
-        return Image::from_jpeg(data.clone().into(), true).ok();
+        return Image::from_jpeg(data.clone().into(), interpolate).ok();
     }
     let mut px = dec.into_rgba8().into_raw();
     fx.apply_rgba(&mut px);

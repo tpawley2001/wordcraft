@@ -32,12 +32,14 @@ struct ElsewhereContext {
 
 impl Session {
     fn leave_math_for_command(&mut self, id: &str) {
+        self.math_left = false;
         if self.math.is_some()
             && (id.starts_with("text.") || id.starts_with("caret.") || id.starts_with("select.") || id.starts_with("edit.paste"))
             && let Some(m) = self.math.take()
         {
             let off = m.at.off + wordcraft_doc::para::OBJ.len_utf8();
             self.sel = Selection::caret(Pos { off, ..m.at });
+            self.math_left = true;
         }
     }
 
@@ -84,13 +86,51 @@ impl Session {
     /// control channel). Mutating commands are undoable; a failed command leaves the document as
     /// it was; a panic inside a command becomes an error.
     pub fn run(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
+        let parent_active = std::mem::replace(&mut self.ime_dispatch_active, true);
+        let parent_outcome = std::mem::take(&mut self.ime_edit_outcome);
+        let parent_nested = self.ime_nested_outcome.take();
+        let result = self.run_dispatch(id, params);
+        let outcome = self.ime_edit_outcome;
+        self.ime_dispatch_active = parent_active;
+        self.ime_nested_outcome = parent_nested;
+        if parent_active {
+            self.ime_edit_outcome = parent_outcome;
+            // Failed children roll back their edits. Read-only/no-op children contribute no
+            // effect and must not invalidate the parent's otherwise direct classification.
+            if result.is_ok() && (outcome.content_changed || outcome.state_changed || outcome.transformed || outcome.selection_changed) {
+                self.ime_nested_outcome = Some(match parent_nested {
+                    Some(previous) => Self::merge_ime_outcomes(previous, outcome),
+                    None => outcome,
+                });
+            }
+        }
+        result
+    }
+
+    /// One dispatch: the pre-command hooks, then [`Self::run_command`].
+    fn run_dispatch(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
         crate::cmd::move_text::before_command(self, id);
         if self.md_source.is_some()
             && let Some(mutates) = self.registry.get(id).map(|spec| spec.mutates)
         {
             crate::cmd::md_source::before_command(self, id, mutates)?;
         }
-        self.run_command(id, params)
+        // Formatting Backspace carried over is for typing where the character was deleted: a
+        // caret the front end moved itself (a click elsewhere) has left it behind (#6518).
+        self.drop_stale_carried();
+        let carried_before = self.pending_at.clone().map(|at| (self.pending.clone(), at));
+        // The formatting waiting at the caret is not part of the document snapshot a failed
+        // command is rolled back to: put it back here, so a refused edit (a Backspace into a
+        // locked content control) leaves it as it was.
+        let document_before = self.document_id;
+        let waiting_before = (self.pending.clone(), self.pending_at.clone());
+        let result = self.run_command(id, params);
+        if result.is_ok() {
+            self.settle_carried(carried_before);
+        } else if self.document_id == document_before {
+            (self.pending, self.pending_at) = waiting_before;
+        }
+        result
     }
 
     /// Dispatches `id` through the command registry with transactional rollback on failure,
@@ -327,6 +367,19 @@ impl Session {
         result
     }
 
+    /// After a command, formatting Backspace carried over stays only where typing would use it
+    /// (#6518). One the command left alone is dropped if the caret is elsewhere now (a paste,
+    /// Find, Go To); one it changed (Bold, a hyperlink's end) is for the caret it left.
+    fn settle_carried(&mut self, before: Option<(Option<CharProps>, Pos)>) {
+        if let Some((pending, at)) = before
+            && self.pending_at.as_ref() == Some(&at)
+            && self.pending != pending
+        {
+            self.pending_at = Some(self.sel.focus.clone());
+        }
+        self.drop_stale_carried();
+    }
+
     fn finish_success(&mut self, context: SuccessContext<'_>) {
         let SuccessContext {
             id,
@@ -436,6 +489,9 @@ impl Session {
             }
         }
         let mut ime_outcome = self.ime_edit_outcome;
+        if let Some(nested) = self.ime_nested_outcome {
+            ime_outcome = Self::merge_ime_outcomes(ime_outcome, nested);
+        }
         if ime_outcome.content_changed {
             ime_outcome.state_changed = true;
         }
