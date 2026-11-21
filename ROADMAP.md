@@ -81,7 +81,6 @@
 > **Last updated:** 2026-11-08 · **Change:** trivial (P0120: `.doc` field anchors keep the first nonempty cached result run’s formatting, including hidden, bold and size; empty results keep the begin character’s formatting. Readiness estimates unchanged; earlier: P0125: Office 2016 waterfall and box & whisker charts use regular 14 pt titles, a default light grey frame with explicit line overrides, and about ten value-axis intervals in 1/2/5 steps. Classic charts unchanged; readiness estimates unchanged)
 
 > **Last reviewed:** 2026-10-31 · **Last updated:** 2026-11-12 · **Change:** minor (added layout.fitOnePage and its Layout › Page Setup ribbon button to condense a multi-page document by one page while preserving typography hierarchy; earlier: #3398: persistent screen paper colors; parity estimates unchanged; earlier: #3693: additional Delete Previous Sentence command and shortcut; Word-parity estimates unchanged)
-> **Clipboard update:** 2026-11-11 · Paste Special no longer offers an older internal copy when an external picture, HTML or RTF payload has no text. Readiness estimates unchanged.
 > **CLI path update:** 2026-11-04 · Options before a non-Unicode input filename no longer make the CLI reject that filename; text option values still require Unicode; `run --file` and `run --script` retain native paths. No ranked gap or readiness estimate changes.
 > **Floating anchor row segments:** 2026-11-07 · A floating anchor after a manual page/column break counts visible content on the far side of the same wrapped row. Marker-only cover anchors retain their previous-page rule. Synthetic picture spacing, placement and history controls; no new native Word measurement. Readiness estimates unchanged.
 
@@ -1406,7 +1405,6 @@ MATH glyphs that reference the same construction now share its immutable variant
 > 2026-11-08 · P0119: `.doc` Dop95/Dop97 sums paragraph spacing; Dop2000 and later use the stored HTML auto-spacing flag. Readiness estimates unchanged.
 > 2026-11-08 · P0118: Drop Cap None overrides an inherited style cap; Dropped and In margin with `keep` preserve resolved lines, distance and font (#4144). Readiness estimates unchanged.
 
-> 2026-11-11 · Clipboard source selection: external non-text payloads cannot revive an older copy in Paste Special.
 > 2026-11-08 · Progress log: `convert --strict` refuses a PDF or PNG that would silently lack a character or a picture (#6005).
 >
 > 2026-11-08 · Progress log: turned inline pictures without a recorded effect extent keep their line to the frame, as in Word.

@@ -171,8 +171,12 @@ pub fn specs() -> Vec<CommandSpec> {
     )]
 }
 
-/// WordCraft's copy is current only if the supplied clipboard still matches it.
+/// WordCraft's copy, while it is still what the clipboard holds: the front end hasn't said another
+/// program owns it, and the supplied text matches the copy's. Paste and Paste Special both ask this.
 fn own_copy<'a>(s: &'a Session, v: &Value) -> Option<&'a Fragment> {
+    if !owns_clipboard(v) {
+        return None;
+    }
     let f = s.clipboard.as_ref()?;
     match p::str(v, "text") {
         Some(t) if f.clipboard_text() == t.replace("\r\n", "\n") => Some(f),
@@ -210,19 +214,7 @@ fn owns_clipboard(v: &Value) -> bool {
 fn source(s: &Session, v: &Value, fmt: &str) -> Option<String> {
     let non_empty = |t: String| if t.is_empty() { None } else { Some(t) };
     match fmt {
-<<<<<<< ours
-        "formatted" if owns_clipboard(v) => {
-            let f = s.clipboard.as_ref()?;
-            // System clipboard text that isn't our own copy means someone else copied since.
-            match p::str(v, "text") {
-                Some(t) if f.clipboard_text() != t.replace("\r\n", "\n") => None,
-                _ => Some(String::new()),
-            }
-        }
-        "formatted" => None,
-=======
         "formatted" => own_copy(s, v).map(|_| String::new()),
->>>>>>> theirs
         "rtf" => p::str(v, "rtf").map(str::to_string).or_else(|| clip_text(s, v).filter(|t| looks_like_rtf(t))).and_then(non_empty),
         "html" => p::str(v, "html").map(str::to_string).or_else(|| clip_text(s, v).filter(|t| looks_like_html(t))).and_then(non_empty),
         "picture" => p::str(v, "picture").map(str::to_string).and_then(non_empty),
@@ -608,18 +600,11 @@ pub fn paste_content(s: &mut Session, v: &Value) -> Result<Pasted, CmdError> {
 
 fn clipboard_content(s: &mut Session, v: &Value) -> Result<Pasted, CmdError> {
     let text = p::str(v, "text").map(|t| t.replace("\r\n", "\n"));
-<<<<<<< ours
-    if owns_clipboard(v)
-        && let Some(f) = &s.clipboard
-        && text.as_ref().is_none_or(|t| f.clipboard_text() == *t)
-        && (text.is_some() || (p::str(v, "html").is_none() && p::str(v, "rtf").is_none()))
+    if let Some(f) = own_copy(s, v)
         // A copy from another document whose pictures it doesn't carry: the HTML on the system
         // clipboard has them as data: URIs, so that is pasted instead.
         && (f.carries_its_media() || !f.has_missing_media(&s.doc))
     {
-=======
-    if let Some(f) = own_copy(s, v) {
->>>>>>> theirs
         return Ok(Pasted::Fragment(f.clone()));
     }
     if let Some(f) = rich_fragment(s, v) {
