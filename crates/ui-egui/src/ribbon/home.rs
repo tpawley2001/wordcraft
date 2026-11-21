@@ -391,11 +391,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                 mi(ui, app, "Go To…", "ui.dialog", json!({"name": "goto"}));
             });
             small(ui, app, "replace", Some("Replace"), "Replace", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "replace"}), false));
-            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("select", Some("Select"), "Select", false, "select.all"), |ui, app| {
-                mi(ui, app, "Select All", "select.all", json!({}));
-                mi(ui, app, "Select Paragraph", "select.paragraph", json!({}));
-                mi(ui, app, "Select Sentence", "select.sentence", json!({}));
-            });
+            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("select", Some("Select"), "Select", false, "select.all"), select_items);
         });
     });
     group(ui, "Voice", None, app, |ui, app| {
@@ -404,4 +400,23 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Editor", None, app, |ui, app| {
         big(ui, app, "editor", "Editor", "review.spelling", json!({}), false);
     });
+}
+
+/// Home › Editing › Select.
+pub(super) fn select_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "Select All", "select.all", json!({}));
+    mi(ui, app, "Select Paragraph", "select.paragraph", json!({}));
+    mi(ui, app, "Select Sentence", "select.sentence", json!({}));
+}
+
+impl WordApp {
+    /// Whether Home › Select › Select Objects is on (stub: the task implements the mode).
+    pub fn select_objects_mode(&self) -> bool {
+        false
+    }
+
+    /// Turns Select Objects mode on or off (stub: the task implements the mode).
+    pub fn set_select_objects_mode(&mut self, on: bool) {
+        let _ = on;
+    }
 }
