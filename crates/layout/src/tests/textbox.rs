@@ -834,3 +834,11 @@ fn embedded_shape_quarter_turn() {
         assert!(drawn.iter().any(|it| matches!(it, display::Draw::Rotated { spin: s, .. } if *s == spin)));
     }
 }
+
+/// An inline picture in a text box keeps its declared size when the box is narrower (Word lets
+/// it run past the box's margins) — with the test fonts, as layout tests use.
+#[test]
+fn picture_in_box_keeps_its_size_with_test_fonts() {
+    crate::test_fonts();
+    super::box_picture_keeps_its_size();
+}

@@ -403,22 +403,7 @@ impl Ctx<'_> {
             if float.wrap != Wrap::Inline || float.rot != 0.0 {
                 continue;
             }
-<<<<<<< ours
             if let Some(h) = self.fitted_height(*id, *w) {
-=======
-            // Measure and cache at the width stored by paragraph layout.
-            let w = w.clamp(1.0, 4000.0);
-            let key = (*id, w.to_bits());
-            let h = match self.fitted.get(&key) {
-                Some(h) => *h,
-                None => {
-                    let h = textbox::fitted_height(self, *id, w);
-                    self.fitted.insert(key, h);
-                    h
-                }
-            };
-            if let Some(h) = h {
->>>>>>> theirs
                 out.push((k, h));
             }
         }

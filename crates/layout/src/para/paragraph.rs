@@ -441,7 +441,8 @@ impl<'a> Shaped<'a> {
             && !float.hidden
         {
             // A picture wider than the line keeps its size, as in Word: it runs past
-            // the margin and the page edge clips it.
+            // the margin and the page edge clips it, in a text box too (#2459).
+            let maxw = (env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(18.0);
             let h = env.fitted.iter().find(|(i, _)| *i == k).map_or(saved_h, |(_, h)| *h);
             // A horizontal rule takes its whole line; display draws it at its share. Measured for
             // a table column (an unbounded line) a share of its line asks for no width, following
@@ -458,18 +459,13 @@ impl<'a> Shaped<'a> {
             // The line makes room for effects (shadows) around the picture too, and
             // for a rotated one's bounds, as Word does.
             let [el, et, er, eb] = float.effect_extent();
-<<<<<<< ours
-            let (px, py) = float.line_pad(w * s, h * s, env.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT);
-            let tall = h * s + et + eb + 2.0 * py;
+            let (px, py) = float.line_pad(w, h, env.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT);
+            let tall = h + et + eb + 2.0 * py;
             // Lowered further than its height, its top stays on the baseline while the line
             // reaches as far down as the lowering (Word, measured: a 6 pt picture lowered 30 pt
             // makes a 30 pt line); `obj_h` is then negative. Word's positions run to 1584 pt.
             let raise = if raise.is_finite() { raise.clamp(-1584.0, 1584.0) } else { 0.0 };
-            self.b.clusters.push(slot.cluster(ClKind::Object(k), w * s + el + er + 2.0 * px, (tall + raise, -raise)));
-=======
-            let (px, py) = float.spin_pad(w, h);
-            self.push(slot, ClKind::Object(k), w + el + er + 2.0 * px, h + et + eb + 2.0 * py);
->>>>>>> theirs
+            self.b.clusters.push(slot.cluster(ClKind::Object(k), w + el + er + 2.0 * px, (tall + raise, -raise)));
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
         }
