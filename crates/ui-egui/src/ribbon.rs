@@ -571,3 +571,5 @@ mod tests;
 mod tests_line_numbers_menu;
 #[cfg(test)]
 mod tests_select_menu;
+#[cfg(test)]
+mod tests_toc_menu;

@@ -45,12 +45,12 @@ pub use properties::{NO_DOC_PROPERTY_NAME, UNKNOWN_DOC_PROPERTY, bookmark_text, 
 use toc::cached_toc_tabs;
 pub(crate) use toc::{bookmark_para, headings, toc_bookmark};
 pub use toc::{caret_in_toc, leader, level_range, toc_blocks, toc_instr, update_toc, update_toc_pages};
-use toc::{insert_toc, remove_toc, toc_range};
+use toc::{insert_manual_toc, insert_toc, remove_any_toc};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("references.toc", "Table of Contents", "References › Table of Contents", insert_toc).params(
-            r#"{"levels"?: 1-9, "title"?: string (at most 1024 characters), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "hyperlinks"?: bool, "headingStyles"?: bool, "outlineLevels"?: bool, "tcFields"?: bool, "styleLevels"?: {style name: 1-9}} (replaces an existing table; {} updates it)"#,
+            r#"{"levels"?: 1-9, "title"?: string (at most 1024 characters), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "hyperlinks"?: bool, "headingStyles"?: bool, "outlineLevels"?: bool, "tcFields"?: bool, "styleLevels"?: {style name: 1-9}, "entry"?: string (the document's Table of Contents gallery entry of that name, instead of the settings)} (replaces an existing table; {} updates it)"#,
         ),
         CommandSpec::new("references.updateToc", "Update Table", "References › Table of Contents", |s, v| {
             if p::bool(v, "pageNumbersOnly").unwrap_or(false) {
@@ -62,12 +62,12 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"pageNumbersOnly"?: bool (keep the entries as they are and update only their page numbers; default: rebuild the entire table)}"#),
         CommandSpec::new("references.removeToc", "Remove Table of Contents", "References › Table of Contents", |s, _| {
-            if let Some((start, end)) = toc_range(s) {
-                remove_toc(s, start, end)?;
+            if remove_any_toc(s)?.is_some() {
                 s.clamp_selection();
             }
             sel_result(s)
         }),
+        CommandSpec::new("references.manualToc", "Manual Table", "References › Table of Contents", insert_manual_toc),
         CommandSpec::new("references.addText", "Add Text", "References › Table of Contents", |s, v| {
             let level = p::u64(v, "level").unwrap_or(0).min(9) as u8;
             super::para::fmt(s, &|pp| pp.outline_level = if level == 0 { Some(9) } else { Some(level - 1) })
