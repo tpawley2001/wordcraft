@@ -205,6 +205,23 @@ fn mark_citation_dialog_marks_long_and_short_citations() {
     );
 }
 
+/// Next Citation selects the next citation-like text and refills the long and short citation
+/// with it; at the end it says there are no more.
+#[test]
+fn next_citation_refills_the_mark_citation_form() {
+    let mut a = app("Intro.\nSee Doe v. Roe there.");
+    a.run("caret.docStart", json!({})).unwrap();
+    a.run("references.markCitation", json!({})).unwrap();
+    let RefsDialog::MarkCitation(mut f) = form(&a) else { panic!() };
+    f.category = 3;
+    f.next_citation(&mut a);
+    assert_eq!((f.long.as_str(), f.short.as_str(), f.category), ("v.", "v.", 3));
+    assert!(f.message.is_empty(), "{}", f.message);
+    f.next_citation(&mut a);
+    assert_eq!(f.long, "v.", "the form keeps the last citation");
+    assert!(!f.message.is_empty(), "says nothing more was found");
+}
+
 /// #402: Mark Entry opens with the selection; Insert Index opens with Word's defaults and
 /// reads the index back; both write their switches.
 #[test]

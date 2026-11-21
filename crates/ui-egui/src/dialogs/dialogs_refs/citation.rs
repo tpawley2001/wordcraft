@@ -25,6 +25,21 @@ impl CitationForm {
         CitationForm { short: long.clone(), long, category: 1, message: String::new() }
     }
 
+    /// Next Citation: selects the next citation-like text (`references.nextCitation`) and takes
+    /// it as the long and the short citation, keeping the category; says so when there is none.
+    pub fn next_citation(&mut self, app: &mut WordApp) {
+        match app.run("references.nextCitation", json!({})) {
+            Ok(v) if v.get("found").and_then(Value::as_bool) == Some(true) => {
+                let read = CitationForm::read(app);
+                self.long = read.long;
+                self.short = read.short;
+                self.message.clear();
+            }
+            Ok(_) => self.message = tl!("No more citations found.").to_string(),
+            Err(e) => self.message = e,
+        }
+    }
+
     /// `references.markCitation` parameters (`all` for Mark All).
     pub fn params(&self, all: bool) -> Value {
         json!({"long": self.long.trim(), "short": self.short.trim(), "category": self.category, "all": all})
@@ -80,6 +95,9 @@ pub(super) fn citation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CitationForm) 
                     Ok(_) => tl!("Citation marked.").to_string(),
                     Err(e) => e,
                 };
+            }
+            if ui.button(tl!("Next Citation")).clicked() {
+                f.next_citation(app);
             }
         });
     });

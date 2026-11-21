@@ -230,6 +230,30 @@ pub(super) fn insert_with_behavior(s: &mut Session, frag: &Fragment, behavior: &
     Ok(())
 }
 
+/// Every AutoText entry F3 and the AUTOTEXT field can use: the document's own entries in the
+/// AutoText gallery, then this session's, each with its name, content and insert behaviour.
+fn auto_text_entries(s: &Session) -> Vec<(String, Fragment, String)> {
+    let mut found: Vec<(String, Fragment, String)> = s
+        .doc
+        .glossary
+        .iter()
+        .filter(|e| e.gallery == wordcraft_doc::AUTO_TEXT_GALLERY)
+        .map(|e| {
+            let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
+            let media = s.doc.media_of_blocks(&blocks);
+            (e.name.clone(), Fragment { blocks, parts: Default::default(), media }, behavior_of(e).to_string())
+        })
+        .collect();
+    found.extend(s.building_blocks.iter().map(|(n, f)| (n.clone(), f.clone(), "content".to_string())));
+    found
+}
+
+/// The AutoText entry named exactly `name` (ignoring case), as F3 finds entries.
+pub(crate) fn find_auto_text(s: &Session, name: &str) -> Option<Fragment> {
+    let lower = name.to_lowercase();
+    auto_text_entries(s).into_iter().find(|(n, ..)| n.to_lowercase() == lower).map(|(_, f, _)| f)
+}
+
 /// F3 (`insert.autoTextByName`): the word before the caret becomes the AutoText entry with that
 /// name, or the only one whose name starts with it.
 pub(super) fn auto_text_by_name(s: &mut Session, _: &Value) -> CmdResult {
@@ -245,25 +269,7 @@ pub(super) fn auto_text_by_name(s: &mut Session, _: &Value) -> CmdResult {
     if word.is_empty() || word.contains(wordcraft_doc::para::OBJ) {
         return Err(none());
     }
-    // AutoText: the document's own entries and this session's.
-    let mut found: Vec<(String, Fragment, String)> = s
-        .doc
-        .glossary
-        .iter()
-        .filter(|e| e.gallery == wordcraft_doc::AUTO_TEXT_GALLERY)
-        .map(|e| {
-            (
-                e.name.clone(),
-                {
-                    let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
-                    let media = s.doc.media_of_blocks(&blocks);
-                    Fragment { blocks, parts: Default::default(), media }
-                },
-                behavior_of(e).to_string(),
-            )
-        })
-        .collect();
-    found.extend(s.building_blocks.iter().map(|(n, f)| (n.clone(), f.clone(), "content".to_string())));
+    let found = auto_text_entries(s);
     let lower = word.to_lowercase();
     let pick = match found.iter().position(|(n, ..)| n.to_lowercase() == lower) {
         Some(i) => Some(i),

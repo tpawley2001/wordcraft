@@ -4,8 +4,8 @@
 
 use super::generated::update_generated;
 use super::{
-    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, TabAlign, TabStop, Value,
-    delete_selection, json, p, sel_result, sort_key,
+    Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Selection, Session, SortKey, StoryRef, TabAlign, TabStop,
+    Value, delete_selection, json, p, sel_result, sort_key,
 };
 
 /// Word's style for table of authorities entries, which a table read from Word already uses.
@@ -376,4 +376,73 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             (format!("{long}{entry_sep}{numbers}"), false)
         })
         .collect()
+}
+
+/// What Next Citation looks for, as Microsoft lists it (KB Q105894), matched without regard to
+/// ASCII case and inside words too. The year pattern and unmarked short citations are added by
+/// [`next_citation`].
+const CITATION_TERMS: [&str; 9] = ["in re", "v.", "Id.", ", supra", "Ibid", ", infra", "Cong.", "Sess.", "\u{a7}"];
+
+/// The byte length of a citation-like match starting at `at` in `text`, the longest there:
+/// one of [`CITATION_TERMS`], a year 18xx or 19xx right before `)`, or one of `shorts`.
+fn citation_at(text: &str, at: usize, shorts: &[String]) -> Option<usize> {
+    let rest = text.get(at..)?;
+    let starts = |t: &str| rest.get(..t.len()).is_some_and(|h| h.eq_ignore_ascii_case(t));
+    let year = match rest.as_bytes() {
+        [b'1', b'8' | b'9', c, d, b')', ..] if c.is_ascii_digit() && d.is_ascii_digit() => Some(5),
+        _ => None,
+    };
+    CITATION_TERMS
+        .iter()
+        .map(|t| t.to_string())
+        .chain(shorts.iter().cloned())
+        .filter(|t| !t.is_empty() && starts(t))
+        .map(|t| t.len())
+        .chain(year)
+        .max()
+}
+
+/// Mark Citation's Next Citation: selects the next citation-like text in the main text after the
+/// selection (see [`citation_at`]); a short citation counts only where no `TA` mark naming it
+/// follows it. Nothing found: the selection stays and `found` is false; there is no wrap.
+pub(super) fn next_citation(s: &mut Session, _: &Value) -> CmdResult {
+    let paths = s.doc.para_paths(StoryRef::Body);
+    // The short citations long-citation marks define.
+    let mut shorts: Vec<String> = Vec::new();
+    for path in &paths {
+        for o in s.doc.para(StoryRef::Body, path).map(|p| p.objects.as_slice()).unwrap_or_default() {
+            if let InlineObject::Field { instr, .. } = o {
+                let f = FieldCode::parse(instr);
+                if f.name == "TA"
+                    && f.arg('l').is_some()
+                    && let Some(short) = f.arg('s').map(str::trim).filter(|x| !x.is_empty() && !shorts.iter().any(|y| y == x))
+                {
+                    shorts.push(short.to_string());
+                }
+            }
+        }
+    }
+    let (_, end) = s.sel.ordered();
+    let first = if end.story == StoryRef::Body { paths.iter().position(|p| *p == end.path).unwrap_or(0) } else { 0 };
+    for path in paths.iter().skip(first) {
+        let Some(p) = s.doc.para(StoryRef::Body, path) else { continue };
+        let from = if end.story == StoryRef::Body && end.path == *path { end.off } else { 0 };
+        let marked = |at: usize, len: usize| {
+            let name = p.text.get(at..at + len).unwrap_or_default();
+            matches!(p.object_at(at + len), Some(InlineObject::Field { instr, .. })
+                if { let f = FieldCode::parse(instr); f.name == "TA" && [f.arg('s'), f.arg('l')].into_iter().flatten().any(|n| n.trim().eq_ignore_ascii_case(name)) })
+        };
+        let found = p.text.char_indices().map(|(at, _)| at).filter(|at| *at >= from).find_map(|at| {
+            // A short citation already marked there doesn't count; a list term still might.
+            let plain = citation_at(&p.text, at, &[]);
+            let short = citation_at(&p.text, at, &shorts).filter(|len| Some(*len) != plain && !marked(at, *len));
+            short.max(plain).map(|len| (at, len))
+        });
+        if let Some((at, len)) = found {
+            let path = path.clone();
+            s.set_selection(Selection { anchor: Pos::new(StoryRef::Body, path.clone(), at), focus: Pos::new(StoryRef::Body, path, at + len) });
+            return Ok(json!({"found": true, "text": s.selected_text()}));
+        }
+    }
+    Ok(json!({"found": false}))
 }
