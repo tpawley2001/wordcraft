@@ -258,3 +258,5 @@ fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
 mod tests;
 #[cfg(test)]
 mod tests_rules_more;
+#[cfg(test)]
+mod tests_update_labels;
