@@ -277,3 +277,9 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
     ui.separator();
     mi(ui, app, "Drop Cap Options…", "ui.dialog", json!({"name": "dropCap"}));
 }
+
+/// Insert › Text › Object's menu (stub: the task fills it in and puts it on the Object button).
+#[allow(dead_code)]
+pub(super) fn object_items(ui: &mut Ui, app: &mut WordApp) {
+    let _ = (ui, app);
+}

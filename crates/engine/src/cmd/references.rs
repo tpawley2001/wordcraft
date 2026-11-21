@@ -289,3 +289,10 @@ mod conditional_empty_nested_tests;
 mod tests;
 #[cfg(test)]
 mod tests_ref_scaling;
+
+/// The Table of Contents level of the paragraph at the selection's focus: 0 for body text,
+/// 1-9 for a heading level (stub: the task fills it in).
+pub fn toc_level(s: &Session) -> u8 {
+    let _ = s;
+    0
+}
