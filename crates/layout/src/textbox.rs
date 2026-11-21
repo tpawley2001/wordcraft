@@ -14,7 +14,7 @@ use wordcraft_doc::props::{TextDirection, TextVert, VAlign};
 use wordcraft_doc::{Block, Blocks, Path, StoryRef, TextBody};
 use wordcraft_geom::Rect;
 
-use crate::{BoxInput, Ctx, Placed, fit_box, layout_box};
+use crate::{BoxInput, Ctx, Placed, fit_box_past, layout_box};
 
 /// Linked text boxes for one layout, worked out when a linked box is first laid out.
 #[derive(Default)]
@@ -121,7 +121,7 @@ pub(crate) fn box_items(ctx: &mut Ctx, id: u32, rect: Rect, depth: usize) -> Vec
             ctx.boxes.leave();
             // Text past the box's edge is hidden, as in Word; a box that resizes to fit its text
             // shows it all (#743).
-            if body.auto_fit { inner } else { fit_box(inner, across, far_margin(&body)) }
+            if body.auto_fit { inner } else { fit_box_past(inner, across, far_margin(&body)) }
         }
     };
     place(items, &body, rect, across)
@@ -318,12 +318,6 @@ fn flow(ctx: &mut Ctx, chain: &[u32], depth: usize) -> Vec<Vec<Placed>> {
         // Past the work cap the box takes the nearest layout in its direction: the widest line length
         // that fits it, else the narrowest. The first box in a direction is laid out (one more
         // layout for each of the few directions at most).
-<<<<<<< ours
-        let near = || layouts.iter().filter(|((_, v), _)| *v == key.1).min_by_key(|((k, _), _)| (*k > key.0, k.abs_diff(key.0)));
-        let kept = layouts.iter().find(|(k, _)| *k == key).or_else(|| if work >= flow_work_cap() { near() } else { None });
-        let items = match kept {
-            Some((_, items)) => items.clone(),
-=======
         let near = || {
             layouts
                 .iter()
@@ -332,24 +326,18 @@ fn flow(ctx: &mut Ctx, chain: &[u32], depth: usize) -> Vec<Vec<Placed>> {
                 .min_by_key(|(_, ((k, _), _))| (*k > key.0, k.abs_diff(key.0)))
                 .map(|(i, _)| i)
         };
-        let kept = layouts.iter().position(|(k, _)| *k == key).or_else(|| if layouts.len() >= MAX_FLOW_WIDTHS { near() } else { None });
+        let kept = layouts.iter().position(|(k, _)| *k == key).or_else(|| if work >= flow_work_cap() { near() } else { None });
         let at = match kept {
             Some(at) => at,
->>>>>>> theirs
             None => {
                 (ctx.counters, ctx.eq_count) = (snap.0.clone(), snap.1);
                 let items = lay(ctx, head, &blocks, len, body.vert, depth);
                 after.get_or_insert_with(|| (ctx.counters.clone(), ctx.eq_count));
-<<<<<<< ours
                 #[cfg(test)]
                 FLOW_LAYOUTS.with(|c| c.set(c.get().saturating_add(1)));
                 work = work.saturating_add(flow_work(&items).max(floor));
-                layouts.push((key, items.clone()));
-                items
-=======
                 layouts.push((key, items));
                 layouts.len() - 1
->>>>>>> theirs
             }
         };
         // The shared layout is read in place: a box copies only the items from its own top
@@ -433,7 +421,7 @@ pub(crate) fn from_y(items: &[Placed], top: f32) -> Vec<Placed> {
     out
 }
 
-/// What fits in `across` and the `margin` past it (see [`fit_box`]), and where the text left
+/// What fits in `across` and the `margin` past it (see [`fit_box_past`]), and where the text left
 /// over starts.
 fn fit_flow(items: Vec<Placed>, across: f32, margin: f32) -> (Vec<Placed>, Option<Cut>) {
     let limit = (across + 0.5).max(across + margin);
@@ -457,5 +445,5 @@ fn fit_flow(items: Vec<Placed>, across: f32, margin: f32) -> (Vec<Placed>, Optio
             kept_line = true;
         }
     }
-    (fit_box(items, across, margin), cut.map(|(_, c)| c))
+    (fit_box_past(items, across, margin), cut.map(|(_, c)| c))
 }
