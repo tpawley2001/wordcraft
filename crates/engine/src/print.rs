@@ -583,6 +583,7 @@ impl Session {
             markup.markup,
             p::bool(v, "hiddenText").unwrap_or(self.prefs.print_hidden_text),
             p::bool(v, "fieldCodes").unwrap_or(self.prefs.print_field_codes),
+            !markup.markup,
         )
     }
 
@@ -616,7 +617,7 @@ impl Session {
             )));
         }
         let doc = report_document(&self.doc, &lines);
-        let lay = self.output_layout_of(&doc, false, false, false);
+        let lay = self.output_layout_of(&doc, false, false, false, false);
         Ok(Some((doc, lay)))
     }
 
@@ -668,6 +669,7 @@ impl Session {
             markup.markup,
             p::bool(v, "hiddenText").unwrap_or(self.prefs.print_hidden_text),
             p::bool(v, "fieldCodes").unwrap_or(self.prefs.print_field_codes),
+            !markup.markup,
         );
         Ok(Some((doc, lay)))
     }
@@ -725,6 +727,9 @@ impl Session {
             paper,
             paper_substitution,
             links,
+            numeral: markup.numeral,
+            revisions: markup.revisions.clone(),
+            compress: p::bool(v, "compress").unwrap_or(true),
             // Print only the data from a form (File › Options › Advanced): the document's own
             // setting; a Document Info report prints in full.
             forms_data_only: report.is_none() && self.doc.settings.print_forms_data,
@@ -761,7 +766,7 @@ impl Session {
             return Ok(None);
         }
         let doc = report_document(&self.doc, &lines);
-        let lay = self.output_layout_of(&doc, false, false, false);
+        let lay = self.output_layout_of(&doc, false, false, false, false);
         Ok(Some((doc, lay)))
     }
 }
