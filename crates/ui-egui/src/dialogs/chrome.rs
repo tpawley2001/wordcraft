@@ -238,6 +238,8 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::FieldCode { .. } => "Edit Field Code",
         Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "Skip Record If",
         Dialog::MergeRule { .. } => "If…Then…Else",
+        Dialog::WordField(f) => f.title(),
+        Dialog::FieldPrompt(_) => crate::brand::APP_NAME,
         Dialog::MatchFields { .. } => "Match Fields",
         Dialog::CheckErrors { .. } => "Check for Errors",
         Dialog::TableProperties { .. } => "Table Properties",
@@ -327,6 +329,12 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
             // back to it, as its Cancel button does (#2786).
             if back_to_bullet(app, &mut d) {
                 return;
+            }
+            // On a field prompt box it is Cancel: the next box shows, or the update runs.
+            if let Dialog::FieldPrompt(f) = &mut d
+                && !f.answer(app, None)
+            {
+                close = false;
             }
         }
         // A file browser it opened (Attach…, Browse…) stays above it.

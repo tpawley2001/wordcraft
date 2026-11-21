@@ -99,6 +99,10 @@ struct Breaker<'e> {
     tabs_behind_floats: bool,
     /// Where tabs that ran behind a float left the text: the next span's line starts there.
     carry: Option<f32>,
+    /// Clusters an ADVANCE field raised or lowered, with the style each had before (see
+    /// [`Breaker::raise_after_advances`]), and the raised styles made: (style, raise bits, new style).
+    raised: Vec<(usize, u32)>,
+    raised_styles: Vec<(u32, u32, u32)>,
 }
 
 /// One line being broken: where it is, and what has been put on it.
@@ -366,6 +370,8 @@ impl<'e> Breaker<'e> {
             tab_overflow: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
             tabs_behind_floats: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
             carry: None,
+            raised: Vec::new(),
+            raised_styles: Vec::new(),
         }
     }
 
@@ -609,6 +615,7 @@ impl<'e> Breaker<'e> {
             sc.end = LineEnd::Para;
         }
         let (c1, j, hyphen) = self.settle_clusters(pl, &mut sc);
+        self.raise_after_advances(pl, (sc.c0, c1));
         let v = self.measure(pl, (sc.c0, c1));
         self.align(pl, &mut sc, c1);
         let start = pl.clusters.get(sc.c0).map(|c| c.start).unwrap_or(pl.text_len);
@@ -646,6 +653,56 @@ impl<'e> Breaker<'e> {
         self.skipped = 0;
         self.i = j;
         end
+    }
+
+    /// ADVANCE fields' `\u` and `\d` moves: the text after the field, to the end of the line,
+    /// is raised or lowered as by a character position (`w:position`), so the line grows on that
+    /// side and the next line keeps its pitch below it (Word). Each line starts on the baseline
+    /// again. A cluster laid out on another line before (a Keep-lines-together restart) gets its
+    /// own style back first.
+    fn raise_after_advances(&mut self, pl: &mut ParaLayout, (c0, c1): (usize, usize)) {
+        if pl.advances.is_empty() {
+            return;
+        }
+        let mut down = 0.0f32;
+        for k in c0..c1 {
+            if let Ok(i) = pl.advances.binary_search_by_key(&k, |a| a.0)
+                && let Some((_, moves)) = pl.advances.get(i)
+            {
+                for m in moves {
+                    if let crate::fields::AdvanceMove::Down(n) = m {
+                        down = (down + n).clamp(-1584.0, 1584.0);
+                    }
+                }
+            }
+            let Some((style, kind)) = pl.clusters.get(k).map(|c| (c.style, c.kind)) else { continue };
+            let orig = self.raised.iter().find(|r| r.0 == k).map_or(style, |r| r.1);
+            let want = if down == 0.0 || kind == ClKind::Marker { orig } else { self.raised_style(pl, orig, -down) };
+            if want != style {
+                if !self.raised.iter().any(|r| r.0 == k) {
+                    self.raised.push((k, style));
+                }
+                if let Some(c) = pl.clusters.get_mut(k) {
+                    c.style = want;
+                }
+            }
+        }
+    }
+
+    /// Style `style` raised by `raise` points more (negative: lowered), made once.
+    fn raised_style(&mut self, pl: &mut ParaLayout, style: u32, raise: f32) -> u32 {
+        if let Some(r) = self.raised_styles.iter().find(|r| r.0 == style && r.1 == raise.to_bits()) {
+            return r.2;
+        }
+        let Some(mut st) = pl.styles.get(style as usize).cloned() else { return style };
+        let Ok(new) = u32::try_from(pl.styles.len()) else { return style };
+        let mut rc = (*st.rc).clone();
+        rc.position += raise;
+        st.rc = Arc::new(rc);
+        st.shift += raise;
+        pl.styles.push(st);
+        self.raised_styles.push((style, raise.to_bits(), new));
+        new
     }
 
     /// The line's clusters up to `c1` (at least one, so the paragraph progresses) with an x each
@@ -710,7 +767,11 @@ impl<'e> Breaker<'e> {
             let mut plain = None;
             let mut unmarked = None;
             let mut unroomed = None;
-            let (a, d) = if check_box {
+            let (a, d) = if c.warichu {
+                // 割注: its two half-size sub-lines sit in a normal line, which keeps the
+                // run's full-size height (Word does not grow the line for them).
+                (c.obj_h, c.obj_d)
+            } else if check_box {
                 // Word sizes a line by a legacy check box as by text of the box's size (measured
                 // with Arial at 10 and 20 pt: a 20 pt box's line is 23 pt, times the spacing).
                 // The box is drawn on the unshifted baseline, so the line still holds all of it.
@@ -1237,8 +1298,41 @@ impl Scan {
                 true
             }
             ClKind::Tab => self.tab(bk, pl),
+            ClKind::Marker if pl.advances.binary_search_by_key(&self.j, |a| a.0).is_ok() => self.advance(bk, pl, c),
             _ => self.cluster(bk, pl, &c),
         }
+    }
+
+    /// An ADVANCE field's marker: its `\r`, `\l` and `\x` moves, in order, put the text
+    /// after it further along the line or back over the text before (Word lets them overlap).
+    /// A move past the line's right edge wraps the text after the field to the next line, where
+    /// the move is dropped. True when the line ends before it.
+    fn advance(&mut self, bk: &mut Breaker, pl: &mut ParaLayout, mut c: Cluster) -> bool {
+        let mut x = self.x;
+        if let Ok(i) = pl.advances.binary_search_by_key(&self.j, |a| a.0)
+            && let Some((_, moves)) = pl.advances.get(i)
+        {
+            for m in moves {
+                match *m {
+                    crate::fields::AdvanceMove::Right(n) => x += n,
+                    crate::fields::AdvanceMove::X(n) => x = n,
+                    _ => {}
+                }
+            }
+        }
+        let mut dx = x - self.x;
+        if dx > 0.0 && x > self.right_edge + 0.01 {
+            if (self.c0..self.j).any(|k| pl.clusters.get(k).is_some_and(takes_room)) {
+                self.wrap(bk, pl);
+                return true;
+            }
+            dx = 0.0;
+        }
+        c.adv = dx;
+        if let Some(cl) = pl.clusters.get_mut(self.j) {
+            cl.adv = dx;
+        }
+        self.cluster(bk, pl, &c)
     }
 
     /// A tab: its stop, and the room to it. True when the line ends before it.

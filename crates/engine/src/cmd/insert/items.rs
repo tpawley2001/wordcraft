@@ -85,6 +85,83 @@ fn copy_page_number_results(to: &mut Paragraph, from: &Paragraph) {
     }
 }
 
+/// Whether `existing` is a paragraph the Page Number menu made in a `style` (Header or Footer)
+/// story: Left, Center or Right, plain or "Page X of Y", whatever its paragraph mark and cached
+/// field results. Any other text, object, switch or formatting makes it the user's own.
+fn is_menu_page_number(existing: &Paragraph, style: &str) -> bool {
+    let Some(align @ (Align::Left | Align::Center | Align::Right)) = existing.props.align else { return false };
+    [false, true].into_iter().any(|x_of_y| {
+        page_number_paragraph(style, align, x_of_y).is_ok_and(|mut p| {
+            if p.objects.len() != existing.objects.len() {
+                return false;
+            }
+            p.mark = existing.mark.clone();
+            copy_page_number_results(&mut p, existing);
+            *existing == p
+        })
+    })
+}
+
+/// Insert › Page Number › Remove Page Numbers: take away the paragraphs the Page Number menu put
+/// into the caret section's headers and footers (each slot the section shows). A PAGE field among
+/// the user's own text stays, as in Word. Returns `{"removed": N}`.
+pub(super) fn remove_page_numbers(s: &mut Session, _v: &Value) -> CmdResult {
+    let section = crate::cmd::page::hf_section_of_focus(s);
+    let mut parts: Vec<(u32, &'static str)> = Vec::new();
+    {
+        let sections = s.doc.sections();
+        // A slot a section leaves unset shows the nearest earlier section's (linked to previous).
+        let shown = |pick: fn(&wordcraft_doc::SectionProps) -> Option<u32>| {
+            sections.iter().take(section.saturating_add(1)).rev().find_map(|(_, sp)| pick(sp))
+        };
+        let slots: [(fn(&wordcraft_doc::SectionProps) -> Option<u32>, &'static str); 6] = [
+            (|sp| sp.headers.default, "Header"),
+            (|sp| sp.headers.first, "Header"),
+            (|sp| sp.headers.even, "Header"),
+            (|sp| sp.footers.default, "Footer"),
+            (|sp| sp.footers.first, "Footer"),
+            (|sp| sp.footers.even, "Footer"),
+        ];
+        for (pick, style) in slots {
+            if let Some(id) = shown(pick)
+                && s.doc.parts.contains_key(&id)
+                && !parts.iter().any(|(p, _)| *p == id)
+            {
+                parts.push((id, style));
+            }
+        }
+    }
+    let mut removed = 0usize;
+    for (id, style) in parts {
+        let story = StoryRef::Part(id);
+        let Some(blocks) = s.doc.story(story) else { continue };
+        let matches: Vec<bool> = blocks.iter().map(|b| matches!(&**b, Block::Para(para) if is_menu_page_number(para, style))).collect();
+        let count = matches.iter().filter(|m| **m).count();
+        if count == 0 {
+            continue;
+        }
+        removed += count;
+        let blocks = s.doc.story_mut(story)?;
+        let mut last_mark = None;
+        let mut flags = matches.into_iter();
+        blocks.retain(|b| {
+            let gone = flags.next().unwrap_or(false);
+            if gone && let Block::Para(para) = &**b {
+                last_mark = Some(para.mark.clone());
+            }
+            !gone
+        });
+        if blocks.is_empty() {
+            let mut para = Paragraph::new().styled(style);
+            if let Some(mark) = last_mark {
+                para.mark = mark;
+            }
+            blocks.push(para_block(para));
+        }
+    }
+    Ok(json!({"removed": removed}))
+}
+
 pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
     let position = p::str(v, "position").unwrap_or("bottom");
     let align = match p::str(v, "align").unwrap_or("center") {
@@ -121,20 +198,7 @@ pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
         let generated = s.doc.story(story).and_then(|blocks| {
             blocks.iter().enumerate().find_map(|(i, block)| {
                 let Block::Para(existing) = &**block else { return None };
-                let Some(align @ (Align::Left | Align::Center | Align::Right)) = existing.props.align else { return None };
-                [false, true]
-                    .into_iter()
-                    .any(|x_of_y| {
-                        page_number_paragraph(style, align, x_of_y).is_ok_and(|mut p| {
-                            if p.objects.len() != existing.objects.len() {
-                                return false;
-                            }
-                            p.mark = existing.mark.clone();
-                            copy_page_number_results(&mut p, existing);
-                            *existing == p
-                        })
-                    })
-                    .then_some((i, existing))
+                is_menu_page_number(existing, style).then_some((i, existing))
             })
         });
         // More than one PAGE makes ownership ambiguous, including in tables or anchored text

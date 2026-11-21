@@ -195,6 +195,7 @@ pub fn strict_report(
 pub(crate) fn pdf_options(opts: &ExportOptions) -> wordcraft_pdf::PdfOptions {
     wordcraft_pdf::PdfOptions {
         include_markup: opts.markup,
+        original: opts.original,
         comments: opts.markup && opts.comments,
         numeral: opts.numeral,
         revisions: opts.revisions.clone(),

@@ -954,3 +954,29 @@ fn envelope_options_preserve_existing_styles_and_validate_before_new_document() 
     assert_eq!((f.x, f.y), (22.0, 0.0));
     assert_eq!((f.h_space, f.v_space, f.wrap.as_str()), (9.0, 0.0, "around"));
 }
+
+/// Finish & Merge turns a MERGEBARCODE field into a DISPLAYBARCODE field with each record's data,
+/// which the layout draws as the symbol; outside a merge it shows its «Field» placeholder.
+#[test]
+fn mergebarcode_becomes_a_displaybarcode_with_the_records_data() {
+    let mut s = Session::new(Document::new());
+    s.run("mailings.recipients", &json!({"rows": [{"Code": "490123456789"}, {"Code": "4512345678906"}]})).unwrap();
+    s.run("mailings.start", &json!({"kind": "directory"})).unwrap();
+    s.run("insert.field", &json!({"instr": r"MERGEBARCODE Code JAN13 \t", "result": ""})).unwrap();
+    s.run("mailings.preview", &json!({"value": false})).unwrap();
+    assert_eq!(s.doc.plain_text(StoryRef::Body), "«Code»");
+    s.run("mailings.finish", &json!({})).unwrap();
+    let instrs: Vec<String> = s
+        .doc
+        .para_paths(StoryRef::Body)
+        .iter()
+        .filter_map(|p| s.doc.para(StoryRef::Body, p))
+        .flat_map(|p| p.objects.iter())
+        .filter_map(|o| if let InlineObject::Field { instr, .. } = o { Some(instr.clone()) } else { None })
+        .collect();
+    assert_eq!(instrs, [r#"DISPLAYBARCODE "490123456789" JAN13 \t"#, r#"DISPLAYBARCODE "4512345678906" JAN13 \t"#]);
+    for i in &instrs {
+        let code = wordcraft_layout::barcode_draw::displaybarcode_code(i).unwrap();
+        assert!(wordcraft_layout::barcode_draw::barcode_symbol(code).is_ok(), "{i}");
+    }
+}

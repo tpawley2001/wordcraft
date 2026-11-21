@@ -50,10 +50,10 @@ Columns: model · DOCX I/O · layout · rendering.
 | Enclose characters | ✅ | ✅ | ✅ | ✅ | |
 | Document grid | ✅ | ✅ | partial | ✅ | |
 | Tate-chū-yoko (`w:eastAsianLayout/@w:vert`) | ✅ | ✅ | ❌ | ❌ | stored for round trip; layout never reads it |
-| Warichū (`w:eastAsianLayout/@w:combine`) | ✅ | ✅ | ❌ | ❌ | same |
+| Warichū (`w:eastAsianLayout/@w:combine`) | ✅ | ✅ | ✅ | ✅ | half-size text split at a break opportunity, brackets full size |
 | Emphasis marks, jidori, furiwake, kanbun marks | ❌ | ❌ | ❌ | ❌ | no model |
 
-**Verified.** No code under `crates/layout` reads `CharProps::east_asian_layout`, so warichū and tate-chū-yoko text is laid out as ordinary runs. The DOCX round trip is covered by `crates/docx/tests/it/east_asian_layout.rs`. The layout gap is recorded as an `#[ignore]`d test (`east_asian_layout_combine_should_alter_line_geometry`); it currently asserts only that warichū changes cluster advances, and should be tightened when layout lands. There is no equivalent test yet for tate-chū-yoko.
+**Verified.** Warichū is laid out as in Microsoft 365 Word (measured 2026-11-21): the run at half size, broken at the first line-break opportunity that leaves the upper sub-line at least half the width (an unbreakable Latin word stays one half-size line on the baseline), no brackets unless `combineBrackets` asks, and the brackets at full size on the baseline around both sub-lines; the line does not grow. Word's exceptions apply: a run with fit text or of another direction than its paragraph is ordinary text. Tests: the `combine_*` tests in `crates/layout/src/tests.rs`. Tate-chū-yoko is still laid out as an ordinary run, with no test yet. The DOCX round trip is covered by `crates/docx/tests/it/east_asian_layout.rs`.
 
 ## 5. Not covered here
 
@@ -66,7 +66,7 @@ Columns: model · DOCX I/O · layout · rendering.
 Each is its own change with its own tests; none is part of the change that added this document.
 
 1. Apply `overflowPunct` / `topLinePunct` in layout.
-2. Lay out tate-chū-yoko, then warichū.
+2. Lay out tate-chū-yoko (warichū is done).
 3. Request `vert` / `vrt2` for upright text in vertical sections.
 4. Wire custom kinsoku lists into `kinsoku::apply`.
 5. Pass `lang_ea` to the shaper.

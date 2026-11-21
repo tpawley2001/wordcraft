@@ -3,14 +3,17 @@ use super::page::PageFrame;
 use super::*;
 use wordcraft_doc::fill::Fill;
 use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, ParaProps, TextDirection};
+use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, CombineBrackets, EastAsianLayout, ParaProps, TextDirection};
+use wordcraft_doc::section::{DocGrid, DocGridType};
 use wordcraft_doc::{Pos, Table};
 
+mod advance_field;
 mod autofit_preferred;
 mod autospace;
 mod autospace_legacy_lists;
 mod balance_pinned_floats;
 mod balance_sbcs_spaces;
+mod barcode_field;
 mod bidi;
 mod blank_side_page;
 mod border_band;
@@ -1352,7 +1355,7 @@ fn a_megabyte_long_word_lays_out_quickly() {
 
 /// A cluster with the given advance and kind, for the tests that measure a word by hand.
 fn word_cluster(kind: para::ClKind, adv: f32, break_after: bool) -> para::Cluster {
-    para::Cluster { start: 0, end: 1, adv, kind, style: 0, g0: 0, g1: 1, break_after, obj_h: 0.0, obj_d: 0.0, dot: false }
+    para::Cluster { start: 0, end: 1, adv, kind, style: 0, g0: 0, g1: 1, break_after, obj_h: 0.0, obj_d: 0.0, dot: false, warichu: false }
 }
 
 /// A word that a negative advance makes narrower still fits beside a float: the width of a word
@@ -16645,9 +16648,9 @@ fn a_paragraph_left_out_whole_takes_no_room() {
     assert!((three_top(&d, &fin, 2) - without).abs() < 0.01, "no blank line in the final text");
     assert!(three_top(&d, &LayoutOptions::default(), 2) > without + 1.0, "with markup it keeps its line");
     // Only moved-away text hidden: an ordinary deletion keeps its line.
-    let moves = LayoutOptions { hide_marked: HideDeleted { plain: false, moved_from: true }, ..Default::default() };
+    let moves = LayoutOptions { hide_marked: HideDeleted { plain: false, moved_from: true, inserted: false }, ..Default::default() };
     assert!(three_top(&d, &moves, 2) > without + 1.0);
-    let plain = LayoutOptions { hide_marked: HideDeleted { plain: true, moved_from: false }, ..Default::default() };
+    let plain = LayoutOptions { hide_marked: HideDeleted { plain: true, moved_from: false, inserted: false }, ..Default::default() };
     assert!((three_top(&d, &plain, 2) - without).abs() < 0.01);
 }
 
@@ -18846,6 +18849,523 @@ fn layout_cache_invalidates_on_changed_filepath() {
     let l_b = layout(&doc, &mut cache, &opts_b);
     let text_b = shown(&l_b);
     assert_eq!(text_b, "/path/two/a.docx", "second layout with same cache shows /path/two/a.docx");
+}
+
+/// 割注 (`w:eastAsianLayout/@w:combine`, two lines in one). Before it was applied, the text ran
+/// on one line at full size; now a combined run is one cluster whose text sits at half size on two
+/// sub-lines inside the line's own height, with full-size brackets on the baseline before and
+/// after both.
+fn east_asian_doc(text: &str, size: f32, combine: Option<bool>, brackets: Option<CombineBrackets>) -> Document {
+    let chr = wordcraft_doc::CharProps {
+        size: Some(size),
+        east_asian_layout: combine.map(|c| EastAsianLayout { combine: Some(c), combine_brackets: brackets, ..Default::default() }),
+        ..Default::default()
+    };
+    let mut d = Document::new();
+    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, chr))];
+    d
+}
+
+fn warichu_doc(text: &str, size: f32, brackets: Option<CombineBrackets>) -> Document {
+    east_asian_doc(text, size, Some(true), brackets)
+}
+
+fn only_para(l: &DocLayout) -> &para::ParaLayout {
+    l.pages[0]
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Placed::Lines { para, .. } => Some(&**para),
+            _ => None,
+        })
+        .expect("a laid out paragraph")
+}
+
+#[test]
+fn combine_sets_a_run_on_two_half_size_lines_inside_one_line() {
+    let plain = lay(&east_asian_doc("abc de", 20.0, None, None));
+    let combined = lay(&warichu_doc("abc de", 20.0, Some(CombineBrackets::Round)));
+    let p = only_para(&plain);
+    let c = only_para(&combined);
+    assert_eq!(p.clusters.len(), 6, "without combine every letter keeps its own cluster");
+    assert_eq!(c.clusters.len(), 1, "the run is one cluster: {:?}", c.clusters.iter().map(|c| (c.start, c.end, c.adv)).collect::<Vec<_>>());
+    let w = &c.clusters[0];
+    assert!(w.warichu && w.obj_h > w.obj_d, "the cluster carries the run's full line metrics: {w:?}");
+    assert_eq!((w.start, w.end), (0, 6));
+    let half = c.styles[w.style as usize].size;
+    assert!((half - 10.0).abs() < 0.01, "half the run's size: {half}");
+    // The line keeps its full height: Word does not grow it for 割注.
+    assert!((c.lines[0].height - p.lines[0].height).abs() < 0.01, "line height {} against {}", c.lines[0].height, p.lines[0].height);
+    // One line, not both sub-lines end to end.
+    let plain_width = p.lines[0].xs.last().copied().unwrap_or(0.0);
+    assert!(w.adv < plain_width * 0.75, "one line wide: {} against {}", w.adv, plain_width);
+    assert!(w.adv > 20.0, "the letters and brackets still take room: {}", w.adv);
+    // The upper line's "abc " above the baseline, the lower line's "de" below (the line breaks at
+    // the space, as Word does). The brackets are drawn apart, at full size on the baseline.
+    assert_eq!(c.glyphs.len(), 6, "5 letters and the space: {:?}", c.glyphs.iter().map(|g| (g.dx, g.dy)).collect::<Vec<_>>());
+    assert!(c.glyphs[..4].iter().all(|g| g.dy > 0.0), "the upper half stands up: {:?}", c.glyphs.iter().map(|g| g.dy).collect::<Vec<_>>());
+    assert!(c.glyphs[4..].iter().all(|g| g.dy < 0.0));
+    let up = &c.glyphs[..3];
+    let low = &c.glyphs[4..6];
+    assert!((up[0].dx - low[0].dx).abs() < 0.01, "both sub-lines start after the opening bracket: {} {}", up[0].dx, low[0].dx);
+    assert!(up.windows(2).all(|g| g[1].dx > g[0].dx) && low.windows(2).all(|g| g[1].dx > g[0].dx), "each sub-line reads along the line");
+    let brackets = c.rubies.iter().find(|r| r.cluster == 0).expect("the brackets");
+    assert_eq!(brackets.glyphs.len(), 2, "( and ): {:?}", brackets.glyphs);
+    assert!(brackets.glyphs.iter().all(|(st, g)| g.dy == 0.0 && (c.styles[*st as usize].size - 20.0).abs() < 0.01), "full size on the baseline");
+    assert!(brackets.glyphs[0].1.dx < up[0].dx, "the opening bracket comes first");
+    assert!(brackets.glyphs[1].1.dx > up[2].dx && brackets.glyphs[1].1.dx > low[1].dx, "the closing bracket follows both lines");
+    // Extraction keeps the run's order: brackets are not in the run's text, the halves are in order.
+    let (_, shown_text, ranges) = c.shown.first().expect("the 割注 text is recorded for display");
+    assert_eq!(shown_text, "abc de");
+    let extracted: String = (0..6).map(|i| shown_text[ranges[i].clone()].to_string()).collect();
+    assert_eq!(extracted, "abc de", "{ranges:?}");
+    // Atomic: carets stop before and after the notation; a click on either end lands there.
+    assert_eq!(c.line_offsets(0), vec![0, 6], "no caret stop inside the two lines");
+    let (left, right) = (c.x_of(0, 0).unwrap(), c.x_of(0, 6).unwrap());
+    assert!(right > left + 20.0, "{left}..{right}");
+    assert_eq!(c.off_at_x(0, left + 1.0), 0);
+    assert_eq!(c.off_at_x(0, right - 1.0), 6);
+    // The plain run still lays out one full-size glyph per letter.
+    assert!((p.styles[0].size - 20.0).abs() < 0.01);
+}
+
+#[test]
+fn combine_brackets_are_none_by_default_round_or_square() {
+    // (letters with their sub-line offset, bracket glyphs)
+    let glyphs = |brackets: Option<CombineBrackets>| -> (Vec<f32>, Vec<u32>) {
+        let l = lay(&warichu_doc("ab c", 20.0, brackets));
+        let c = only_para(&l);
+        let marks = c.rubies.iter().flat_map(|r| r.glyphs.iter().map(|(_, g)| g.gid)).collect();
+        (c.glyphs.iter().map(|g| g.dy).collect(), marks)
+    };
+    let round = glyphs(Some(CombineBrackets::Round));
+    let square = glyphs(Some(CombineBrackets::Square));
+    let none = glyphs(Some(CombineBrackets::None));
+    assert_eq!((round.1.len(), square.1.len(), none.1.len()), (2, 2, 0), "two brackets, or none");
+    assert_ne!(round.1[0], square.1[0], "round and square brackets are different glyphs");
+    assert!(none.0.iter().all(|dy| *dy != 0.0), "without brackets the letters still take two lines");
+    // No brackets is what a combine without a bracket setting gets (measured in Word).
+    let default = glyphs(None);
+    assert!(default.1.is_empty(), "a combine with no bracket setting has no brackets");
+    assert_eq!(default.0, none.0);
+}
+
+#[test]
+fn combine_splits_at_grapheme_boundaries() {
+    // Two words where the first starts with two characters (e + combining acute): the upper line
+    // takes the first word, the lower the second, and the split never cuts the grapheme.
+    let d = warichu_doc("e\u{301}ab cd", 20.0, None);
+    let l = lay(&d);
+    let c = only_para(&l);
+    assert_eq!(c.clusters.len(), 1);
+    let (_, _, ranges) = c.shown.first().expect("shown text");
+    assert!(ranges.iter().all(|r| r.start != 1 && r.start != 2), "the combining mark stays with its base: {ranges:?}");
+    // The upper line holds bytes 0..6 (é a b and the space), the lower c and d.
+    for (k, g) in c.glyphs.iter().enumerate() {
+        let r = ranges.get(k).cloned().unwrap_or(0..0);
+        if r.start == 4 {
+            assert!(g.dy > 0.0, "b is on the upper line");
+        }
+        if r.start == 6 {
+            assert!(g.dy < 0.0, "c is on the lower line");
+        }
+    }
+}
+
+#[test]
+fn combine_off_is_ordinary_text() {
+    let plain = lay(&east_asian_doc("abcde", 20.0, None, None));
+    let off = lay(&east_asian_doc("abcde", 20.0, Some(false), Some(CombineBrackets::Round)));
+    let (p, o) = (only_para(&plain), only_para(&off));
+    assert_eq!(o.clusters.len(), 5, "combine=false keeps one cluster per letter");
+    assert!(!o.clusters.iter().any(|c| c.warichu));
+    assert_eq!(p.lines.len(), o.lines.len());
+    assert_eq!(
+        p.clusters.iter().map(|c| (c.start, c.end, c.adv)).collect::<Vec<_>>(),
+        o.clusters.iter().map(|c| (c.start, c.end, c.adv)).collect::<Vec<_>>()
+    );
+}
+
+#[test]
+fn combine_run_in_vertical_text_is_one_column_of_two_sub_lines() {
+    let text = "日本語の注";
+    let mut d = warichu_doc(text, 20.0, Some(CombineBrackets::Round));
+    d.last_section.text_direction = TextDirection::Down;
+    let l = lay(&d);
+    let Placed::Lines { para, turn: TextDirection::Down, .. } =
+        l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })).expect("a turned paragraph")
+    else {
+        panic!("a vertical section turns its lines")
+    };
+    assert!(para.clusters.first().is_some_and(|c| c.warichu), "{:?}", para.clusters.iter().map(|c| (c.start, c.end, c.warichu)).collect::<Vec<_>>());
+    assert_eq!(para.clusters.len(), 1);
+    // The two sub-lines are two small columns across the line, so the notation still fits the
+    // column: one line, its full height, and a caret that lies across it.
+    let start = l.caret(&Pos::body(0, 0)).unwrap();
+    let end = l.caret(&Pos::body(0, text.len())).unwrap();
+    assert!(start.width > 5.0 && start.height <= 0.01, "the caret lies across the vertical line: {start:?}");
+    assert!(end.top > start.top + 20.0, "the notation runs down the page: {start:?} {end:?}");
+    assert_eq!(para.line_offsets(0), vec![0, text.len()]);
+    let (x0, x1) = (para.x_of(0, 0).unwrap(), para.x_of(0, text.len()).unwrap());
+    assert_eq!(para.off_at_x(0, x0 + 0.5), 0);
+    assert_eq!(para.off_at_x(0, x1 - 0.5), text.len());
+}
+
+#[test]
+fn combine_keeps_the_run_text_in_order_in_the_display_list() {
+    use crate::display;
+    let d = warichu_doc("abcde", 20.0, Some(CombineBrackets::Round));
+    let l = lay(&d);
+    let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
+    let (text, glyphs, ranges) = items
+        .iter()
+        .find_map(|i| match i {
+            display::Draw::Glyphs { text, glyphs, ranges, .. } if text == "abcde" => Some((text.clone(), glyphs.len(), ranges.clone())),
+            _ => None,
+        })
+        .expect("the 割注 text is drawn as one run");
+    assert_eq!((glyphs, ranges.len()), (5, 5), "the letters");
+    let extracted: String = ranges.iter().map(|r| text[r.clone()].to_string()).collect();
+    assert_eq!(extracted, "abcde", "copy and PDF extraction keep the run's order: {ranges:?}");
+    // The brackets are drawn apart, at the run's full size.
+    let marks = items.iter().find_map(|i| match i {
+        display::Draw::Glyphs { text, glyphs, size, .. } if text == "()" => Some((glyphs.len(), *size)),
+        _ => None,
+    });
+    assert_eq!(marks, Some((2, 20.0)), "one bracket pair at full size");
+}
+
+#[test]
+fn combine_with_one_grapheme_keeps_the_character() {
+    // A one-grapheme run has no split point: it is all upper sub-line, the lower one empty. It
+    // must still be laid out (it used to be dropped from the paragraph entirely).
+    let l = lay(&warichu_doc("あ", 20.0, Some(CombineBrackets::Round)));
+    let c = only_para(&l);
+    assert_eq!(c.clusters.len(), 1, "{:?}", c.clusters.iter().map(|c| (c.start, c.end, c.adv)).collect::<Vec<_>>());
+    let w = &c.clusters[0];
+    assert!(w.warichu, "the run is one combined cluster");
+    assert!(w.adv > 0.0, "the character still takes room: {}", w.adv);
+    assert_eq!((w.start, w.end), (0, "あ".len()));
+    // The character and both brackets are drawn, and its text extracts in order.
+    assert_eq!(c.glyphs.len(), 1, "{:?}", c.glyphs.iter().map(|g| (g.gid, g.dx, g.dy)).collect::<Vec<_>>());
+    assert_eq!(c.rubies.iter().map(|r| r.glyphs.len()).sum::<usize>(), 2, "both brackets");
+    let (_, shown, ranges) = c.shown.first().expect("the 割注 text is recorded for display");
+    assert_eq!(shown, "あ");
+    let extracted: String = ranges.iter().map(|r| shown[r.clone()].to_string()).collect();
+    assert_eq!(extracted, "あ", "{ranges:?}");
+    assert_eq!(c.line_offsets(0), vec![0, "あ".len()], "no caret stop inside the notation");
+}
+
+#[test]
+fn combine_on_a_character_grid_takes_cells_from_its_combined_advance() {
+    // The 割注 cluster's style is half size, so sizing its cells by style would shorten a long
+    // notation under the text after it; whole cells come from the cluster's combined advance.
+    let text = "日本語の割注文書です";
+    let mut d = warichu_doc(text, 20.0, Some(CombineBrackets::Round));
+    d.last_section.doc_grid = Some(DocGrid { kind: DocGridType::Lines, line_pitch: 18.0, char_space: 0 });
+    let size = para::Grid::of(&d, &d.last_section).font_size;
+    let plain = lay(&d);
+    let natural = only_para(&plain).clusters[0].adv;
+    d.last_section.doc_grid =
+        Some(DocGrid { kind: DocGridType::LinesAndChars, line_pitch: 18.0, char_space: DocGrid::char_space_for(size + 2.5, size) });
+    let pitch = d.last_section.grid_char_pitch(size).expect("a character grid");
+    let l = lay(&d);
+    let c = only_para(&l);
+    let w = &c.clusters[0];
+    assert!(w.warichu, "the run is one combined cluster");
+    assert!(natural > pitch * 1.5, "the notation is wider than one cell: {natural} against {pitch}");
+    assert!(w.adv >= natural - 0.01, "the grid keeps the notation's whole width: {} against {natural}", w.adv);
+    let cells = w.adv / pitch;
+    assert!((cells - cells.round()).abs() < 1e-3, "the notation takes whole cells: {cells}");
+}
+
+#[test]
+fn combine_halves_the_complex_script_size_too() {
+    // Arabic is shaped through `ResolvedChar::complex()`, which reads `size_cs`: the half-size
+    // sub-lines must halve that too, not only `size`, or the complex-script glyphs stay at the
+    // full complex-script size inside them.
+    let text = "مرحبا";
+    let chr = wordcraft_doc::CharProps {
+        size: Some(20.0),
+        size_cs: Some(16.0),
+        east_asian_layout: Some(EastAsianLayout { combine: Some(true), combine_brackets: Some(CombineBrackets::None), ..Default::default() }),
+        ..Default::default()
+    };
+    let mut d = Document::new();
+    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, chr))];
+    let l = lay(&d);
+    let c = only_para(&l);
+    assert_eq!(c.clusters.len(), 1, "{:?}", c.clusters.iter().map(|c| (c.start, c.end, c.warichu)).collect::<Vec<_>>());
+    let w = &c.clusters[0];
+    assert!(w.warichu, "the run is one combined cluster");
+    let size = c.styles[w.style as usize].size;
+    assert!((size - 8.0).abs() < 0.01, "half of the complex-script size: {size}");
+}
+
+#[test]
+fn combine_uses_ordinary_text_when_its_pieces_would_mix_faces() {
+    // A combined cluster draws all its glyphs with one face. Here the run's East Asian font puts
+    // the upper letter in a different face from the Latin lower letter. The same happens when no
+    // fallback face covers a script mix: the pieces fall into different faces. The run must then
+    // stay ordinary text, each character in its own face, instead of drawing the lower line with
+    // the upper line's face and glyph ids.
+    let db = wordcraft_fonts::FontDb::global();
+    let resolve = |f: &str| wordcraft_fonts::word::resolve(f, false, false);
+    let mut fonts: Vec<(String, wordcraft_fonts::FaceRef)> = db
+        .east_asian_families()
+        .into_iter()
+        .map(|f| (f.clone(), resolve(&f)))
+        .filter(|(_, r)| !r.substituted && r.face.covers('日') && r.face.covers('a'))
+        .map(|(f, r)| (f, r.face))
+        .collect();
+    fonts.sort_by_key(|(_, f)| f.id());
+    fonts.dedup_by_key(|(_, f)| f.id());
+    let (Some((latin_family, latin)), Some((asian_family, asian))) = (fonts.first(), fonts.get(1)) else {
+        eprintln!("skipped: needs two installed East Asian families covering Latin too");
+        return;
+    };
+    let chr = wordcraft_doc::CharProps {
+        font: Some(latin_family.clone()),
+        font_ea: Some(asian_family.clone()),
+        size: Some(20.0),
+        east_asian_layout: Some(EastAsianLayout { combine: Some(true), combine_brackets: Some(CombineBrackets::None), ..Default::default() }),
+        ..Default::default()
+    };
+    let text = "日a";
+    let mut d = Document::new();
+    d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, chr))];
+    let l = lay(&d);
+    let c = only_para(&l);
+    assert!(
+        c.clusters.iter().all(|cl| !cl.warichu),
+        "ordinary text, not one cluster drawn in the upper letter's face: {:?}",
+        c.clusters.iter().map(|cl| (cl.start, cl.end, cl.warichu)).collect::<Vec<_>>()
+    );
+    let face = |ch: char| {
+        let cl =
+            c.clusters.iter().find(|cl| text.get(cl.start..cl.end).and_then(|t| t.chars().next()) == Some(ch)).expect("a cluster for the letter");
+        c.styles[cl.style as usize].face
+    };
+    assert_eq!(face('日').id(), asian.id(), "the Japanese letter keeps the East Asian face");
+    assert_eq!(face('a').id(), latin.id(), "the Latin letter keeps the run's own face");
+}
+
+/// A combined cluster keeps the upper piece's style, so its pieces must also draw at one size: a
+/// Latin piece is shaped at `size` and a complex-script one at `size_cs`, and if those differ,
+/// drawing the lower sub-line with the upper piece's style would draw it at the wrong size. Such a
+/// run stays ordinary text, each letter keeping its own size; with `size_cs` equal to `size` it
+/// combines.
+#[test]
+fn combine_uses_ordinary_text_when_its_pieces_draw_at_different_sizes() {
+    let Some(family) = ["DejaVu Sans", "Liberation Sans", "Open Sans", "Noto Sans Hebrew", "Arial", "Tahoma"].into_iter().find(|f| {
+        let r = wordcraft_fonts::word::resolve(f, false, false);
+        !r.substituted && r.face.covers('a') && r.face.covers('א')
+    }) else {
+        eprintln!("skipped: needs an installed font covering Latin and Hebrew");
+        return;
+    };
+    let chr = |size_cs: f32| wordcraft_doc::CharProps {
+        font: Some(family.into()),
+        font_cs: Some(family.into()),
+        size: Some(20.0),
+        size_cs: Some(size_cs),
+        east_asian_layout: Some(EastAsianLayout { combine: Some(true), combine_brackets: Some(CombineBrackets::None), ..Default::default() }),
+        ..Default::default()
+    };
+    let text = "aא";
+    let layout = |size_cs: f32| {
+        let mut d = Document::new();
+        d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text(text, chr(size_cs)))];
+        lay(&d)
+    };
+    // The Latin letter at 20 pt, the Hebrew one at `size_cs` 10: one half size for both would draw
+    // the Latin letter at the Hebrew letter's size, so the run stays ordinary text.
+    let mixed = layout(10.0);
+    let c = only_para(&mixed);
+    assert!(
+        c.clusters.iter().all(|cl| !cl.warichu),
+        "ordinary text, not one cluster drawn at the upper piece's size: {:?}",
+        c.clusters.iter().map(|cl| (cl.start, cl.end, cl.warichu)).collect::<Vec<_>>()
+    );
+    let size_of = |ch: char| {
+        let cl =
+            c.clusters.iter().find(|cl| text.get(cl.start..cl.end).and_then(|t| t.chars().next()) == Some(ch)).expect("a cluster for the letter");
+        c.styles[cl.style as usize].size
+    };
+    assert!((size_of('a') - 20.0).abs() < 0.01, "the Latin letter keeps the run's size");
+    assert!((size_of('א') - 10.0).abs() < 0.01, "the Hebrew letter keeps the complex-script size");
+    // Same face and the same drawing size (half of 20 for both): one combined cluster.
+    let same = layout(20.0);
+    let c = only_para(&same);
+    assert_eq!(c.clusters.len(), 1, "{:?}", c.clusters.iter().map(|cl| (cl.start, cl.end, cl.warichu)).collect::<Vec<_>>());
+    let w = &c.clusters[0];
+    assert!(w.warichu, "the run combines");
+    let half = c.styles[w.style as usize].size;
+    assert!((half - 10.0).abs() < 0.01, "half the run's size: {half}");
+}
+
+/// Word's two lines in one, measured in Microsoft 365 Word: 12 pt runs, `AAA ` + the combined run
+/// + ` ZZZ`, the run combined or not.
+fn combine_between(font: &str, combined: &str, brackets: Option<CombineBrackets>, combine: bool) -> DocLayout {
+    let plain = wordcraft_doc::CharProps { font: Some(font.into()), font_ea: Some(font.into()), size: Some(12.0), ..Default::default() };
+    let comb = wordcraft_doc::CharProps {
+        east_asian_layout: Some(EastAsianLayout { combine: Some(combine), combine_brackets: brackets, ..Default::default() }),
+        ..plain.clone()
+    };
+    let mut p = wordcraft_doc::Paragraph::with_text("AAA ", plain.clone());
+    p.append(wordcraft_doc::Paragraph::with_text(combined, comb));
+    p.append(wordcraft_doc::Paragraph::with_text(" ZZZ", plain));
+    let mut d = Document::new();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    lay(&d)
+}
+
+/// What a combined run laid out to, with x relative to the run's start.
+#[derive(Debug)]
+struct CombinedRun {
+    /// Each character's glyph: the character, its size, x and baseline offset (up positive).
+    chars: Vec<(char, f32, f32, f32)>,
+    /// Each bracket glyph: its size, x and baseline offset.
+    brackets: Vec<(f32, f32, f32)>,
+    /// Where the text after the run starts.
+    after: f32,
+}
+
+fn combined_run(l: &DocLayout, text: &str) -> CombinedRun {
+    let pl = only_para(l);
+    let k = pl.clusters.iter().position(|c| c.warichu).expect("a combined cluster");
+    let c = &pl.clusters[k];
+    let (start, end) = (c.start, c.end);
+    assert_eq!((start, end), (4, 4 + text.len()), "the combined cluster is the whole run");
+    let x0 = pl.x_of(0, start).expect("the run's x");
+    let size = pl.styles[c.style as usize].size;
+    let (_, shown, ranges) = pl.shown.iter().find(|s| s.0 == k).expect("the run's text");
+    let chars = (c.g0 as usize..c.g1 as usize)
+        .map(|gi| {
+            let g = pl.glyphs[gi];
+            let ch = shown[ranges[gi - c.g0 as usize].clone()].chars().next().unwrap_or(' ');
+            (ch, size, g.dx, g.dy)
+        })
+        .filter(|(ch, ..)| !ch.is_whitespace())
+        .collect();
+    let brackets =
+        pl.rubies.iter().filter(|r| r.cluster == k).flat_map(|r| r.glyphs.iter().map(|(st, g)| (pl.styles[*st as usize].size, g.dx, g.dy))).collect();
+    CombinedRun { chars, brackets, after: pl.x_of(0, end).expect("the x after the run") - x0 }
+}
+
+/// The table's runs are in MS Mincho, whose Japanese characters are all one 12 pt cell wide. The
+/// test fonts draw them with whatever face stands in, also one width each: the plain run's
+/// advance per character at 12 pt, which scales the table's positions.
+const MINCHO: &str = "MS Mincho";
+
+fn mincho_cell() -> f32 {
+    let l = combine_between(MINCHO, "日本語のテキスト", None, false);
+    let pl = only_para(&l);
+    let cell = (pl.x_of(0, 4 + "日本語の".len()).unwrap() - pl.x_of(0, 4).unwrap()) / 4.0;
+    let next = pl.x_of(0, 4 + "日本語のテキスト".len()).unwrap() - pl.x_of(0, 4 + "日本語の".len()).unwrap();
+    assert!(cell > 1.0 && near(next, cell * 4.0), "the characters are one width each: {cell} {next}");
+    cell
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 0.5
+}
+
+/// Case A: 8 Japanese characters, no `combineBrackets`. No brackets; 6 pt text, 日本語の on the
+/// upper line 6.12 pt above the baseline and テキスト on the lower one 1.80 pt below, both from x
+/// 0; the run takes 24 pt (four 6 pt characters: four half cells).
+#[test]
+fn combine_without_brackets_splits_japanese_into_two_half_size_lines() {
+    let half = mincho_cell() / 2.0;
+    let r = combined_run(&combine_between(MINCHO, "日本語のテキスト", None, true), "日本語のテキスト");
+    assert!(r.brackets.is_empty(), "no brackets without combineBrackets: {r:?}");
+    assert_eq!(r.chars.len(), 8, "{r:?}");
+    for (i, &(ch, size, x, dy)) in r.chars.iter().enumerate() {
+        assert!(near(size, 6.0), "half size: {r:?}");
+        let (line, col) = (i / 4, (i % 4) as f32);
+        assert_eq!(ch, "日本語のテキスト".chars().nth(i).unwrap_or(' '));
+        assert!(near(x, col * half), "{ch} at {x}, not {}: {r:?}", col * half);
+        let want = if line == 0 { 6.12 } else { -1.80 };
+        assert!(near(dy, want), "{ch} on the {} line: {dy}", if line == 0 { "upper" } else { "lower" });
+    }
+    assert!(near(r.after, 4.0 * half), "the run is one sub-line wide: {r:?}");
+}
+
+/// Case B: the same run with `combineBrackets="round"`: one full-size pair on the main baseline,
+/// ( at 0, the lines after it, ) after the lines, the text after ) after that.
+#[test]
+fn combine_round_brackets_enclose_both_lines_at_full_size() {
+    let half = mincho_cell() / 2.0;
+    let r = combined_run(&combine_between(MINCHO, "日本語のテキスト", Some(CombineBrackets::Round), true), "日本語のテキスト");
+    assert_eq!(r.brackets.len(), 2, "one pair: {r:?}");
+    let (open, close) = (r.brackets[0], r.brackets[1]);
+    assert!(near(open.0, 12.0) && near(close.0, 12.0), "full size: {r:?}");
+    assert!(open.2 == 0.0 && close.2 == 0.0, "on the main baseline: {r:?}");
+    assert!(near(open.1, 0.0), "( first: {r:?}");
+    // The bracket's own width in this font (6 pt in MS Mincho).
+    let w = r.chars[0].2;
+    assert!(w > 1.0 && near(r.chars[4].2, w), "both lines start after (: {r:?}");
+    assert!(near(close.1, w + 4.0 * half), ") after the lines: {r:?}");
+    assert!(r.after > close.1 + 1.0 && near(r.after - close.1, w), "the text after follows ): {r:?}");
+}
+
+/// Case C: 7 characters: the upper line takes the extra one (日本語テ above, キスト below).
+#[test]
+fn combine_gives_the_upper_line_the_extra_character() {
+    let half = mincho_cell() / 2.0;
+    let r = combined_run(&combine_between(MINCHO, "日本語テキスト", None, true), "日本語テキスト");
+    let upper: String = r.chars.iter().filter(|c| c.3 > 0.0).map(|c| c.0).collect();
+    let lower: String = r.chars.iter().filter(|c| c.3 < 0.0).map(|c| c.0).collect();
+    assert_eq!((upper.as_str(), lower.as_str()), ("日本語テ", "キスト"), "{r:?}");
+    assert!(near(r.after, 4.0 * half), "{r:?}");
+}
+
+/// Case D (and E): one Latin word has no place to break, so it stays one half-size line on the
+/// main baseline, each letter where the plain run has it, halved; brackets still go around it.
+#[test]
+fn combine_keeps_one_latin_word_on_one_half_size_line() {
+    let font = "Arial";
+    let plain = combine_between(font, "ABCDEFGH", None, false);
+    let pl = only_para(&plain);
+    let plain_x: Vec<f32> = (4..12).map(|o| pl.x_of(0, o).unwrap() - pl.x_of(0, 4).unwrap()).collect();
+    let plain_w = pl.x_of(0, 12).unwrap() - pl.x_of(0, 4).unwrap();
+    assert!(pl.clusters.iter().all(|c| !c.warichu) && plain_w > 40.0, "case E: plain 12 pt letters, {plain_w}");
+    let r = combined_run(&combine_between(font, "ABCDEFGH", None, true), "ABCDEFGH");
+    assert_eq!(r.chars.len(), 8, "{r:?}");
+    for (&(ch, size, x, dy), px) in r.chars.iter().zip(&plain_x) {
+        assert!(near(size, 6.0) && dy == 0.0, "{ch}: half size on the main baseline: {r:?}");
+        assert!(near(x, px / 2.0), "{ch} at {x}, not {}", px / 2.0);
+    }
+    assert!(near(r.after, plain_w / 2.0), "{r:?}");
+    for (brackets, n) in [(CombineBrackets::Round, 2), (CombineBrackets::Square, 2)] {
+        let r = combined_run(&combine_between(font, "ABCDEFGH", Some(brackets), true), "ABCDEFGH");
+        assert_eq!(r.brackets.len(), n, "{r:?}");
+        let w = r.chars[0].2;
+        assert!(r.brackets.iter().all(|b| near(b.0, 12.0) && b.2 == 0.0), "full size on the baseline: {r:?}");
+        assert!(r.chars.iter().all(|c| c.3 == 0.0), "{r:?}");
+        assert!(near(r.brackets[0].1, 0.0) && near(r.brackets[1].1, w + plain_w / 2.0), "around the letters: {r:?}");
+    }
+}
+
+/// Word ignores two lines in one on a run with fit text, and on a run whose direction differs from
+/// its paragraph's: the run is laid out as ordinary text.
+#[test]
+fn combine_is_ignored_with_fit_text_or_another_direction() {
+    let with = |f: &dyn Fn(&mut wordcraft_doc::CharProps)| {
+        let mut chr = wordcraft_doc::CharProps {
+            size: Some(20.0),
+            east_asian_layout: Some(EastAsianLayout { combine: Some(true), combine_brackets: Some(CombineBrackets::Round), ..Default::default() }),
+            ..Default::default()
+        };
+        f(&mut chr);
+        let mut d = Document::new();
+        d.body = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("ab cd", chr))];
+        let l = lay(&d);
+        only_para(&l).clusters.iter().any(|c| c.warichu)
+    };
+    assert!(with(&|_| {}), "the control combines");
+    assert!(!with(&|c| c.fit_text = Some(wordcraft_doc::props::FitText { width: 40.0, id: None })), "fit text wins");
+    assert!(!with(&|c| c.rtl = Some(true)), "a right-to-left run in a left-to-right paragraph");
 }
 
 /// Keep with next takes the same 0.01 pt of slack as the other fit checks: a kept paragraph and

@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::props::{
-    Align, Border, Borders, CharProps, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline, VertAlign,
+    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline,
+    VertAlign,
 };
 use crate::styles::{Style, StyleKind, StyleSheet, list_indents, style_chain};
 
@@ -95,6 +96,11 @@ pub struct ResolvedChar {
     pub size_cs: f32,
     pub bold_cs: bool,
     pub italic_cs: bool,
+    /// Two lines in one (`w:eastAsianLayout/@w:combine`, 割注): the run is set on two half-size
+    /// sub-lines inside one line, with these brackets around both. `None` = ordinary text; no
+    /// `combineBrackets` means no brackets (Word).
+    #[serde(default)]
+    pub combine: Option<CombineBrackets>,
 }
 
 impl ResolvedChar {
@@ -155,6 +161,13 @@ impl ResolvedChar {
             // `w:szCs` (#4197).
             bold_cs: c.bold_cs.or(c.bold.filter(|_| c.cs != Some(true))).unwrap_or(false),
             italic_cs: c.italic_cs.or(c.italic.filter(|_| c.cs != Some(true))).unwrap_or(false),
+            // Word ignores two lines in one on a run that also has fit text (Microsoft's notes on
+            // ISO 29500 §17.3.2.10). Without `combineBrackets` there are no brackets.
+            combine: c
+                .east_asian_layout
+                .as_ref()
+                .filter(|l| l.combine == Some(true) && c.fit_text.is_none())
+                .map(|l| l.combine_brackets.unwrap_or(CombineBrackets::None)),
         }
     }
     /// The formatting complex-script text in this run is drawn with: the complex-script font,

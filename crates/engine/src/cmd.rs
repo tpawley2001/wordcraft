@@ -39,6 +39,7 @@ pub mod para;
 pub mod paste;
 pub mod phonetic;
 pub mod protect;
+pub(crate) mod rd;
 pub mod references;
 pub mod reveal;
 pub mod review;
@@ -730,6 +731,11 @@ impl PageNumbers {
         let c = self.layout.caret(pos)?;
         let pg = self.layout.pages.get(c.page)?;
         Some((c.page, pg.number, self.formats.get(pg.section).copied().unwrap_or_default(), &pg.chapter))
+    }
+
+    /// The number of pages laid out.
+    pub(crate) fn count(&self) -> usize {
+        self.layout.pages.len()
     }
 
     /// The page number as the page's footer shows it; "1" where `pos` isn't laid out.
