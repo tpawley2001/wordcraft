@@ -50,4 +50,6 @@ mod tests_align_selected;
 #[cfg(test)]
 mod tests_lock_aspect;
 #[cfg(test)]
+mod tests_stacking;
+#[cfg(test)]
 mod tests_wrap_points;
