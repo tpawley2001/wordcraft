@@ -784,10 +784,18 @@ pub(crate) const BOX_INSET_Y: f32 = 3.6;
 /// stays whole may not, or it would run on past the box. The half point of slack is for the inner
 /// edge only: text may not run past the box's own edge.
 /// The first line always stays, so even a tiny box shows the start of its text.
+<<<<<<< ours
 pub(crate) fn fit_box(items: Vec<Placed>, height: f32, margin: f32) -> Vec<Placed> {
     let whole = height + 0.5;
     let limit = whole.max(height + margin);
     let mut out = Vec::with_capacity(items.len());
+=======
+pub(crate) fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
+    let limit = height + 0.5;
+    // Sized to what is kept, not to `items`: a box showing a few lines of a long story keeps
+    // no room for the rest of it.
+    let mut out = Vec::new();
+>>>>>>> theirs
     let mut kept_line = false;
     for it in items {
         if let Some(r) = it.turned_bounds() {
