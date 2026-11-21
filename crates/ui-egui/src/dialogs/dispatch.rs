@@ -657,6 +657,8 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                             0 => crate::i18n::fmt(tl!("All done. We made {count} replacements."), &[("count", &count("replaced").to_string())]),
                             _ => wordcraft_engine::cmd::edit::replace_all_message(count("replaced"), count("skippedInFields")),
                         });
+                        // The box reports it, as in Word: no second copy in the status bar.
+                        app.status_msg = None;
                     }
                     Err(e) => *message = e,
                 }
