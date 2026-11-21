@@ -134,11 +134,7 @@ pub fn specs() -> Vec<CommandSpec> {
             crate::io::save_path_with(std::path::Path::new(&path), &s.doc, None, &opts).map_err(CmdError::Failed)?;
             Ok(json!({"path": path, "markup": opts.markup, "pdfa": opts.pdfa.map(wordcraft_pdf::PdfA::id)}))
         })
-<<<<<<< ours
-        .params(r#"{"path": string, "markup"?: bool (Print Markup: tracked changes marked up and each page scaled down beside the comments in balloons; default file.printMarkup), "strict"?: bool (refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport)}"#)
-=======
-        .params(r#"{"path": string, "markup"?: bool (Print Markup: tracked changes marked up and each page scaled down beside the comments in balloons; default file.printMarkup), "pdfa"?: "2b" | "2u" | "3b" (PDF/A archival PDF, checked as it is written; a document that can't conform fails with the reason)} → {"path", "markup", "pdfa"}"#)
->>>>>>> theirs
+        .params(r#"{"path": string, "markup"?: bool (Print Markup: tracked changes marked up and each page scaled down beside the comments in balloons; default file.printMarkup), "strict"?: bool (refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport), "pdfa"?: "2b" | "2u" | "3b" (PDF/A archival PDF, checked as it is written; a document that can't conform fails with the reason)} → {"path", "markup", "pdfa"}"#)
         .pure(),
         CommandSpec::new("file.exportPng", "Export Page as PNG", "File › Export", export_png)
             .params(r#"{"path": string, "page"?: n (1-based), "scale"?: px per pt, "markup"?: bool (the page with its comments in balloons beside it; default file.printMarkup), "strict"?: bool (refuse, writing nothing, if a character on the page can't be drawn or a picture is missing; see file.strictReport)}"#)
@@ -679,11 +675,11 @@ pub fn export_options(s: &Session, v: &Value) -> crate::io::ExportOptions {
         markup,
         comments: markup && s.prefs.markup.comments,
         word2003: p::str(v, "format") == Some(FORMAT_WORD_2003),
-<<<<<<< ours
         numeral: s.view.numeral.resolve(crate::session::system_locale()),
         strict: p::bool(v, "strict").unwrap_or(false),
         font_substitutes: s.prefs.font_substitutes.clone(),
         txt: txt_options(v),
+        pdfa: None,
     }
 }
 
@@ -759,9 +755,6 @@ fn strict_report(s: &mut Session, v: &Value) -> CmdResult {
         }
     };
     Ok(report.to_json())
-=======
-        pdfa: None,
-    }
 }
 
 /// `file.exportPdf`'s `pdfa`: absent or null for a plain PDF, else a PDF/A level id.
@@ -774,7 +767,6 @@ fn pdfa_param(v: &Value) -> Result<Option<wordcraft_pdf::PdfA>, CmdError> {
             Err(CmdError::Params(format!("`pdfa` is one of {}", ids.join(", "))))
         }
     }
->>>>>>> theirs
 }
 
 fn export_png(s: &mut Session, v: &Value) -> CmdResult {
