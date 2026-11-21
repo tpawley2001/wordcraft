@@ -14996,8 +14996,10 @@ fn footer_probe_keeps_numbers() {
                     }
                 }
                 let default = first.footers.default;
+                // Page 2 is even: with different odd and even pages it shows only an even footer (the
+                // section's own or the one it inherits), never the default one (Word, `even_header_missing`).
                 let second_footer = if even_odd {
-                    first.footers.even.or(doc.last_section.footers.default).or(default)
+                    first.footers.even
                 } else {
                     doc.last_section.footers.default.or(default)
                 };
