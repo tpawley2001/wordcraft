@@ -281,11 +281,44 @@ fn load_prefs_from(app: &mut WordApp, prefs: Option<&std::path::Path>, dict: Opt
         app.apply_prefs(ui);
     }
     if let Some(p) = dict {
-        wordcraft_proof::load_user_dictionary(&p);
-        app.session.user_dict_path = Some(p);
+        load_user_dictionary(&mut app.session, p);
     }
     // As `prefs()` gives them back, so a setting nobody touched compares equal at exit.
     serde_json::to_value(app.prefs()).ok()
+}
+
+/// Load the custom dictionary into the spell checker (#40, #5840). `default_path` is
+/// `custom-dictionary.txt` in the settings folder.
+///
+/// A custom dictionary file the saved preferences name (File › Options › Proofing) that reads is
+/// the source of truth and the file new words go to. If it is missing or unreadable, the default
+/// file is read for spelling only and nothing becomes the write target, so a new word never goes
+/// to the default file while the setting still names the custom one. With no custom file set,
+/// the default file is read and written.
+fn load_user_dictionary(session: &mut Session, default_path: std::path::PathBuf) {
+    session.default_user_dict_path = Some(default_path.clone());
+    let custom = session.prefs.custom_dictionary.as_ref().map(std::path::PathBuf::from);
+    if let Some(p) = &custom {
+        if p.is_file() {
+            match wordcraft_engine::custom_dict::load_custom_dictionary_replacing(p) {
+                Ok(_) => {
+                    session.user_dict_path = Some(p.clone());
+                    return;
+                }
+                Err(e) => log::warn!("custom dictionary: failed to load '{}': {e}", p.display()),
+            }
+        } else {
+            log::warn!("custom dictionary: '{}' is not a regular file", p.display());
+        }
+        if default_path.is_file()
+            && let Err(e) = wordcraft_engine::custom_dict::load_custom_dictionary_replacing(&default_path)
+        {
+            log::warn!("default dictionary: failed to load '{}': {e}", default_path.display());
+        }
+        return;
+    }
+    wordcraft_proof::load_user_dictionary(&default_path);
+    session.user_dict_path = Some(default_path);
 }
 
 /// Fonts the user added (#582) live in `fonts` in the settings folder: load them, and store fonts
