@@ -99,6 +99,9 @@ pub(crate) struct Ctx<'a> {
     /// Each footnote's previous and next footnote in document order, built from `fields.notes`
     /// when a footnote is first laid out ([`crate::notes::footnote_box`]).
     pub(crate) footnote_seq: Option<Arc<HashMap<u32, (Option<u32>, Option<u32>)>>>,
+    /// While a table standing in a text frame is laid out ([`crate::table::text_frame`]): its cells'
+    /// paragraphs carry the frame, which places the table, not each paragraph.
+    pub(crate) in_framed_table: bool,
 }
 
 struct ParaEnvInput<'a> {
@@ -608,6 +611,7 @@ mod tests {
             hide_deleted: opts.hides_deleted(StoryRef::Body),
             turned_cell: None,
             turned_depth: 0,
+            in_framed_table: false,
             uses_totals: false,
             track_totals: false,
             pct_base: None,
