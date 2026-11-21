@@ -129,6 +129,7 @@ mod notes_overflow_last_line;
 mod numeral;
 mod page_break_after_hanging_leading;
 mod pages;
+mod pct_cell_rounding;
 mod pct_table_legacy_width;
 mod picture_glue;
 mod picture_glue_touching;

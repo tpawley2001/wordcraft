@@ -2127,9 +2127,15 @@ fn apply_cell_widths(t: &Table, grid: &mut [f32]) {
         }
     }
     let widths: Option<Vec<f32>> = edges.windows(2).map(|pair| Some(pair[1]? - pair[0]?)).collect();
-    if let Some(widths) = widths.filter(|widths| widths.iter().all(|w| *w > 0.0)) {
-        grid.copy_from_slice(&widths);
+    let Some(widths) = widths.filter(|widths| widths.iter().all(|w| *w > 0.0)) else { return };
+    // A grid Word wrote from these percentages is within its rounding of them and is kept
+    // exactly, as `apply_pct_widths` keeps it (#6575).
+    let rounding = 0.05 + total * 0.0002;
+    let pct = t.rows.iter().any(|r| r.cells.iter().any(|c| c.props.width_pct.is_some()));
+    if pct && grid.iter().zip(&widths).all(|(g, w)| (g - w).abs() <= rounding) {
+        return;
     }
+    grid.copy_from_slice(&widths);
 }
 
 // Word retains a complete percentage row rounded down by one OOXML fiftieth-percent unit.
@@ -2673,6 +2679,8 @@ mod cell_width_tests {
     #[test]
     fn percent_roundoff_keeps_widths() {
         let mut table = Table::new(2, 3, 468.0);
+        // A stale grid, so replacing it shows (one within rounding of the shares is kept).
+        table.grid = vec![100.0, 168.0, 200.0];
         let percentages = [33.34, 33.32, 33.34];
         for row in &mut table.rows {
             for (cell, pct) in row.cells.iter_mut().zip(percentages) {
@@ -2686,6 +2694,58 @@ mod cell_width_tests {
             assert!((width - 468.0 * pct / 100.0).abs() < 0.0001, "{grid:?}");
         }
         assert_ne!(grid, table.grid);
+    }
+
+    /// #6575: a grid Word wrote from the same percentages stays exactly as written.
+    #[test]
+    fn percent_rows_keep_matching_grid() {
+        let mut table = Table::new(2, 3, 300.0);
+        table.grid = vec![99.95, 100.05, 100.0];
+        for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+            cell.props.width = None;
+        }
+        for row in &mut table.rows {
+            for (cell, pct) in row.cells.iter_mut().zip([33.32, 33.34, 33.34]) {
+                cell.props.width_pct = Some(pct);
+            }
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, table.grid);
+    }
+
+    /// A gridSpan=2 cell's right edge is shared with the percentage cells of the other rows.
+    #[test]
+    fn spanned_percent_row_keeps_boundary() {
+        let mut table = Table::new(2, 3, 300.0);
+        table.grid = vec![10.0, 10.0, 280.0];
+        table.rows[0].cells.truncate(2);
+        table.rows[0].cells[0].props.span = 2;
+        for (row, pcts) in table.rows.iter_mut().zip([vec![60.0, 40.0], vec![20.0, 40.0, 40.0]]) {
+            for (cell, pct) in row.cells.iter_mut().zip(pcts) {
+                cell.props.width = None;
+                cell.props.width_pct = Some(pct);
+            }
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        let spanned = grid[0] + grid[1];
+        assert!((spanned - 180.0).abs() < 0.01 && (grid[0] - 60.0).abs() < 0.01, "{grid:?}");
+        assert!((grid.iter().sum::<f32>() - 300.0).abs() < 0.01, "{grid:?}");
+    }
+
+    /// A row of 101% is not normalised: the grid is left to the other width rules.
+    #[test]
+    fn percent_row_over_100_keeps_grid() {
+        let mut table = Table::new(1, 3, 300.0);
+        table.grid = vec![50.0, 100.0, 150.0];
+        for (cell, pct) in table.rows[0].cells.iter_mut().zip([33.0, 34.0, 34.0]) {
+            cell.props.width = None;
+            cell.props.width_pct = Some(pct);
+        }
+        let mut grid = table.grid.clone();
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, table.grid);
     }
 
     #[test]
