@@ -150,6 +150,10 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
             |ui, app| {
                 mi(ui, app, "Top of Page", "insert.pageNumber", json!({"position": "top", "align": "right"}));
                 mi(ui, app, "Bottom of Page", "insert.pageNumber", json!({"position": "bottom", "align": "center"}));
+                ui.menu_button(tl!("Page Margins"), |ui| {
+                    mi(ui, app, "Left", "insert.pageNumber", json!({"position": "margins", "align": "left"}));
+                    mi(ui, app, "Right", "insert.pageNumber", json!({"position": "margins", "align": "right"}));
+                });
                 mi(ui, app, "Page X of Y", "insert.pageNumber", json!({"position": "bottom", "format": "x of y"}));
                 mi(ui, app, "Current Position", "insert.pageNumber", json!({"position": "current"}));
                 mi(ui, app, "Format Page Numbers…", "ui.dialog", json!({"name": "pageNumbers"}));
