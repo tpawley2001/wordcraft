@@ -815,8 +815,18 @@ pub fn table_style_tile(ui: &mut Ui, app: &mut WordApp, style: &str) -> Response
     resp
 }
 
+/// A style tile's right-click menu, as in Word. (Stub: the task fills it.)
+#[allow(dead_code)] // stub until the task wires it into the tile's context menu
+pub(crate) fn style_tile_menu(_ui: &mut Ui, _app: &mut WordApp, _id: &str) {}
+
+/// Create a Style, Clear Formatting and Apply Styles… under the open gallery. (Stub: the task fills it.)
+#[allow(dead_code)] // stub until the task wires it into the drop-down
+pub(crate) fn style_gallery_footer(_ui: &mut Ui, _app: &mut WordApp) {}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_style_gallery_menus;
 #[test]
 fn font_preview_rows_are_centred_on_the_drawn_text() {
     let ink = egui::Color32::BLACK;
