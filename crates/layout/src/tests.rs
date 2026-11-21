@@ -11034,7 +11034,15 @@ fn chart_text_the_font_lacks_is_drawn_in_a_fallback_face() {
 
 /// The draws with figures opened up.
 fn flat(draws: Vec<display::Draw>) -> Vec<display::Draw> {
-    draws.into_iter().flat_map(|x| if let display::Draw::Figure { draws, .. } = x { draws } else { vec![x] }).collect()
+    // A text box's lines are drawn in a clip at the box's edges: look inside it too.
+    draws
+        .into_iter()
+        .flat_map(|x| match x {
+            display::Draw::Figure { draws, .. } => draws,
+            display::Draw::Clip { items, .. } => flat(items),
+            x => vec![x],
+        })
+        .collect()
 }
 
 #[test]
