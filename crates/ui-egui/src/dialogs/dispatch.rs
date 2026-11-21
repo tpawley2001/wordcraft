@@ -798,7 +798,6 @@ fn insert_table_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ok || cancel
 }
 
-<<<<<<< ours
 /// Insert Table's Fixed column width in points: 0 for Auto, `None` when it isn't a measurement
 /// from 0 to 22 in.
 fn insert_table_width(text: &str) -> Option<f32> {
@@ -808,7 +807,9 @@ fn insert_table_width(text: &str) -> Option<f32> {
     }
     let unit = crate::options::unit();
     crate::options::parse_length(text, unit).map(|n| n as f32 * unit.pt_per_unit()).filter(|pt| (0.0..=22.0 * 72.0).contains(pt))
-=======
+}
+
+/// Set Numbering Value: the number for the caret's list item; OK on a changed number sets it.
 fn numbering_value_dialog(app: &mut WordApp, ui: &mut Ui, value: &mut u32, was: u32) -> bool {
     let label = ui.label(tl!("Number this item:"));
     ui.add(egui::DragValue::new(value).range(0..=100_000)).labelled_by(label.id);
@@ -817,7 +818,6 @@ fn numbering_value_dialog(app: &mut WordApp, ui: &mut Ui, value: &mut u32, was: 
         let _ = app.run("para.setNumberingValue", json!({"value": *value}));
     }
     ok || cancel
->>>>>>> theirs
 }
 
 /// A margin's number box, in the unit the interface measures in.

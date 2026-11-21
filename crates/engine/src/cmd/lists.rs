@@ -36,20 +36,17 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("list.get", "List Definition", "Home › Paragraph › Multilevel List", get)
             .params(r#"{"num"?: non-negative 32-bit JSON integer list id (default: the caret's list)} → {"num", "levels": [as list.define]}"#)
             .pure(),
-<<<<<<< ours
         CommandSpec::new("list.adjustIndents", "Adjust List Indents", "Home › Paragraph › Numbering", adjust_indents).params(
             r#"{"numberPosition"?: pt, "textIndent"?: pt, "follow"?: "tab|space|nothing", "tabAt"?: pt | null} — changes the caret's level of the caret's list (fields left out keep the level's values; `tabAt: null` removes the tab stop) → {"num", "level"}"#,
         ),
         CommandSpec::new("list.indents", "Adjust List Indents", "Home › Paragraph › Multilevel List", indents).params(
             r#"{"num": list id, "level": 0-8, "alignedAt"?: pt (the number's position), "indentAt"?: pt (the text's indent)} — moves that one level of the list: its definition changes and every paragraph at that level follows, as clicking a number or bullet and dragging the ruler does in Word (#4282)"#,
         ),
-=======
         CommandSpec::new("para.getNumberingValue", "Numbering Value", "Home › Paragraph › Numbering", |s, _| {
             Ok(json!({"value": caret_number(s)}))
         })
         .params(r#"{} → {"value": the number the caret's list item shows, null outside a numbered list}"#)
         .pure(),
->>>>>>> theirs
         CommandSpec::new("list.multilevelPreset", "Multilevel List Library", "Home › Paragraph › Multilevel List", preset).params(
             r#"{"preset": "headings" (1 / 1.1 / 1.1.1) | "article" (Article I. / Section 1.01 / (a)) | "outlineHeadings" (I. / A. / 1.) | "chapter" (Chapter 1, lower levels unnumbered)} — a new list whose nine levels are linked to Heading 1–9: every paragraph in those styles is numbered, selected paragraphs already in a Heading style keep it, and any other selected paragraph becomes Heading 1 (the first level)"#,
         ),

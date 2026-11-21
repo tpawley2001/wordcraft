@@ -459,7 +459,8 @@ mod tests {
     }
 
     /// Paragraphs `texts`, with the ones `numbered` picks made a numbered list each run of them
-    /// apart (the way a person does: Numbering on the first item of each run).
+    /// apart (the way a person does: Numbering on the first item of each run, and Restart at 1
+    /// on a later run, as Numbering continues the list above past plain paragraphs, #5245).
     fn document(texts: &[&str], numbered: &[bool]) -> Session {
         let mut s = Session::new(Document::new());
         for (i, t) in texts.iter().enumerate() {
@@ -472,6 +473,9 @@ mod tests {
             }
             if numbered[i] && (i == 0 || !numbered[i - 1]) {
                 s.run("para.numbering", &json!({"kind": "numbered"})).unwrap();
+                if numbered[..i].contains(&true) {
+                    s.run("para.restartNumbering", &json!({})).unwrap();
+                }
             }
             s.run("text.insert", &json!({"text": t})).unwrap();
         }

@@ -234,13 +234,10 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         }
                         ui.separator();
                         mi(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
-<<<<<<< ours
                         mi(ui, app, "Continue Numbering", "para.continueNumbering", json!({}));
-=======
                         // Only an item that shows a number has one to set.
                         let numbered = wordcraft_engine::cmd::lists::caret_number(&app.session).is_some();
                         ui.add_enabled_ui(numbered, |ui| mi(ui, app, "Set Numbering Value…", "ui.dialog", json!({"name": "numberingValue"})));
->>>>>>> theirs
                         mi(ui, app, "None", "para.numbering", json!({"off": true}));
                         ui.separator();
                         mi(ui, app, "Define New Number Format…", "para.defineNumber", json!({}));
