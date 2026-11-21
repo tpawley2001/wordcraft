@@ -1,5 +1,6 @@
 # Typing parity with Word
 
+<<<<<<< ours
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged)
@@ -18,6 +19,9 @@
 
 
 > **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** minor (German text: smart quotes „…“ / «…» when typing and in AutoFormat Now, the apostrophe ’, and German abbreviations and ordinals that don't end a sentence, #735, from storytold/wordcraft#2664; earlier: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+=======
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-10-20 · **Change:** trivial (multi-paragraph rich paste keeps the first paragraph's source formatting, #3303; a slash opening a word travels whole to the next line, #2963; previously trivial: typing over a selection takes the first selected character's formatting, also when the selection was made right to left, #2879; previously trivial: Turkish and Azerbaijani case mapping in AutoCorrect, #1923; previously trivial: smart quotes in Hebrew pinned: logical order, ” in acronyms as in Word, #1670; previously trivial: Backspace on a selected table, rows or columns deletes them, Delete clears them, #1844; previously trivial: typed text takes its direction from its own letters, #1543; previously trivial: an input method's request to erase text around the caret is honoured, so web typing in Cyrillic and other non-Latin text no longer repeats, #1480; previously trivial: `-->` AutoCorrect replacement, #2223; previously trivial: a heading-list preset keeps Heading styles and makes other paragraphs Heading 1, as in Word, #1793; previously trivial: numbered headings: a heading-linked Multilevel List numbers new headings by their style; numbering keeps a heading a heading, #1793; previously trivial: reversing an automatic capital adds an exception, #1857; previously trivial: smart quotes open after guillemets and low quotes and nest; previously trivial: Enter on an empty list item numbered by its paragraph style moves it up a level, #2143; previously trivial: Backspace after a section break and Delete before it remove the break, also on the last paragraph, #2127; previously trivial: a table inserted in right-to-left text is right to left, so Tab moves left, #2634; previously trivial: Shift+Delete cuts the selection on every platform, #1669; previously trivial: Select All then Delete removes a table the document starts with, #1198; previously trivial: Alt+numpad character codes, #961; previously trivial: Down and Up from a line start beside a table go into it, #1007; previously trivial: sample-text formulas on Enter, #1067; previously trivial: Track Changes: Accept All after a tracked delete from a paragraph end keeps the next paragraph; Reject All after typing into an empty paragraph keeps it (#864); previously minor: Correct TWo INitial CApitals, cAPS LOCK and table-cell capitals, #544; previously trivial: complex-script caret and Backspace, #604; Move Paragraph Up/Down, Promote/Demote, Go Back and Alt+X keys, #343) · **Target:** Microsoft Word (Microsoft 365) for Mac 16.113.4
+>>>>>>> theirs
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -172,6 +176,8 @@ key changes nothing, and the document is not marked edited. The gap was found by
 audit, which measured WordCraft's own history.
 
 ## Paste
+
+Formatted paste (#3303): when several paragraphs are pasted, the first keeps the source paragraph formatting, including its inherited font size, just as the following paragraphs do. This is covered by the synthetic HTML command regression `pasted_html_keeps_first_paragraph_character_formatting`, for Paste and Paste Special into empty or nonempty Normal paragraphs, with Undo/Redo. No new black-box Word comparison was made.
 
 | Keys | Word's result | Test |
 |---|---|---|
@@ -804,6 +810,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+<<<<<<< ours
 | 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. |
 | 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |
@@ -857,6 +864,9 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-10-16 | trivial | AltGr on Linux (Wayland) types ś, ł, ż… instead of opening KeyTips: the modifiers event without Alt that follows the Right Alt key no longer reads as Alt let go, and a bare AltGr tap doesn't open KeyTips (#2388) |
 | 2026-10-20 | trivial | AutoFormat As You Type: optional "Add a period with double-space" (off by default), undoable (#2848) |
 | 2026-10-15 | trivial | Three-column header/footer preset: first-cell caret, Tab navigation, independent formatting and undo/redo regression coverage (#2197) |
+=======
+| 2026-10-20 | trivial | Rich paste keeps the first paragraph's source formatting when several paragraphs are inserted; synthetic HTML command regression for #3303, including Paste Special and Undo/Redo |
+>>>>>>> theirs
 | 2026-10-18 | trivial | Typing over a selection takes the first selected character's formatting, also when the selection was made right to left (#2879) |
 | 2026-10-17 | trivial | A table inserted in a right-to-left paragraph is a right-to-left table, so Tab moves to the cell on the left (#2634) |
 | 2026-10-15 | trivial | Backspace after a section break and Delete before it remove the break, also one on the last paragraph's mark; the text takes the following section's setup and keeps the headers it showed (#2127) |

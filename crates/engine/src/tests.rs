@@ -146,6 +146,7 @@ mod table_row_column_ends;
 mod table_sort_keys;
 mod symbol_field_update;
 mod accent_compose;
+mod paste_first_para_style;
 mod ctrl_g_goes_to;
 mod table_edge_extend_keys;
 mod alignment_tab;
