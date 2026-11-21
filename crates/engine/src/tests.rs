@@ -15,6 +15,7 @@ use crate::{Session, cmd};
 mod page_break_caret;
 mod replace_all_stories;
 mod autonum_fields;
+mod document_property_controls;
 mod copy_html_list;
 mod copy_picture_across;
 mod autonum_heading_rule;

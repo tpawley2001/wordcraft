@@ -30,7 +30,9 @@ impl Session {
 
     /// Start an editing session at the document beginning with empty history and
     /// default view, preferences and a yellow highlighter independent of document undo.
-    pub fn new(doc: Document) -> Self {
+    pub fn new(mut doc: Document) -> Self {
+        // Content controls bound to a document property show the property (Word refreshes them on open).
+        crate::cmd::controls::bound::refresh(&mut doc);
         Self::with_registry(doc, Arc::new(crate::cmd::registry()))
     }
 

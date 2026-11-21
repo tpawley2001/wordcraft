@@ -402,6 +402,13 @@ impl Session {
             if let Some((before, ..)) = before_doc {
                 crate::cmd::fmt_revisions::record(self, id, before);
             }
+            // Content controls bound to a document property follow the property, and the
+            // property follows an edited one (Undo and Redo put back both as they were).
+            if let Some((before, ..)) = before_doc
+                && !matches!(id, "edit.undo" | "edit.undoTo" | "edit.redo")
+            {
+                crate::cmd::controls::bound::after_command(self, before);
+            }
             self.doc.ensure_nonempty();
             self.doc.prune_text_boxes();
             // Whether the command left the document, the selection and the formatting

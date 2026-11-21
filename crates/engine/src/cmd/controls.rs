@@ -17,6 +17,8 @@ use wordcraft_doc::styles::{Style, StyleKind};
 use wordcraft_doc::{InlineObject, Pos, StoryRef};
 
 use super::{delete_selection, sel_result};
+
+pub mod bound;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 const LOC: &str = "Developer › Controls";
@@ -67,6 +69,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"control"?: tag or title, "at"?: pos, "index"?: number, "value"?: string, "text"?: string}"#),
         CommandSpec::new("developer.setDate", "Set Date", LOC, set_date).params(r#"{"control"?: tag or title, "at"?: pos, "date": "YYYY-MM-DD"}"#),
         CommandSpec::new("developer.removeControl", "Remove Content Control", LOC, remove_control).params(r#"{"control"?: tag or title, "at"?: pos}"#),
+        CommandSpec::new("insert.documentProperty", "Document Property", "Insert › Text › Quick Parts", bound::insert_document_property).params(
+            r#"{"property": "author" | "category" | "comments" | "company" | "keywords" | "manager" | "status" | "subject" | "title"} (a plain text content control bound to the property: it shows the property, and editing either changes both)"#,
+        ),
     ]
 }
 
@@ -173,9 +178,9 @@ fn placeholder_style_id(doc: &wordcraft_doc::Document) -> String {
 }
 
 /// The placeholder style, added to the document when it hasn't one.
-fn ensure_placeholder_style(s: &mut Session) {
-    if s.doc.styles.get(&placeholder_style_id(&s.doc)).is_none() {
-        Arc::make_mut(&mut s.doc.styles).styles.push(Style {
+fn ensure_placeholder_style(doc: &mut wordcraft_doc::Document) {
+    if doc.styles.get(&placeholder_style_id(doc)).is_none() {
+        Arc::make_mut(&mut doc.styles).styles.push(Style {
             id: PLACEHOLDER_STYLE.into(),
             name: PLACEHOLDER_STYLE_NAME.into(),
             kind: StyleKind::Character,
@@ -190,8 +195,13 @@ fn ensure_placeholder_style(s: &mut Session) {
 
 /// Formatting for placeholder text based on `base`.
 fn placeholder_props(s: &mut Session, base: &CharProps) -> CharProps {
-    ensure_placeholder_style(s);
-    CharProps { style: Some(placeholder_style_id(&s.doc)), link: None, ..base.clone() }
+    placeholder_props_in(&mut s.doc, base)
+}
+
+/// [`placeholder_props`] for a document outside a session.
+fn placeholder_props_in(doc: &mut wordcraft_doc::Document, base: &CharProps) -> CharProps {
+    ensure_placeholder_style(doc);
+    CharProps { style: Some(placeholder_style_id(doc)), link: None, ..base.clone() }
 }
 
 /// `base` without the placeholder style (for real content), whatever its localized id.
@@ -272,13 +282,15 @@ fn set_content(s: &mut Session, r: &ControlRange, text: &str, props: &CharProps)
 
 /// The formatting of a control's content (its first character's), without placeholder styling.
 fn content_base(s: &Session, r: &ControlRange) -> CharProps {
+    content_base_in(&s.doc, r)
+}
+
+/// [`content_base`] for a document outside a session.
+fn content_base_in(doc: &wordcraft_doc::Document, r: &ControlRange) -> CharProps {
     let a = r.content_start();
-    let props = s
-        .doc
-        .para_at(&a)
-        .map(|p| if r.is_empty() { p.props_of_char(r.start.off).clone() } else { p.props_of_char(a.off).clone() })
-        .unwrap_or_default();
-    content_props(&s.doc, &props)
+    let props =
+        doc.para_at(&a).map(|p| if r.is_empty() { p.props_of_char(r.start.off).clone() } else { p.props_of_char(a.off).clone() }).unwrap_or_default();
+    content_props(doc, &props)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -432,7 +444,12 @@ fn check_nesting(s: &Session, a: &Pos, b: &Pos, adds: usize) -> Result<(), CmdEr
 }
 
 fn insert(s: &mut Session, v: &Value, kind: ControlKind) -> CmdResult {
-    let mut ctl = ContentControl::new(kind);
+    insert_control(s, v, ContentControl::new(kind))
+}
+
+/// Insert `ctl` (given a fresh id) at the selection: around it, or at the caret with its
+/// placeholder or value.
+fn insert_control(s: &mut Session, v: &Value, mut ctl: ContentControl) -> CmdResult {
     ctl.id = Some(new_id(s));
     if let Some(t) = short(v, "title") {
         ctl.title = t;
