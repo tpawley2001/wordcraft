@@ -304,12 +304,8 @@ impl WordApp {
             scroll_speed: _,
             touchpad_scroll_speed: _,
             nav_pane: _,
-<<<<<<< ours
             pirate_speak: _,
-=======
             show_formatting_marks: _,
-            show_discord: _,
->>>>>>> theirs
             author: _,
             window: _,
             language: _,

@@ -327,8 +327,8 @@ pub struct UiState {
     /// View › Navigation Pane: open or closed as the person left it, kept between runs (#2526).
     /// The session owns it while running (see [`WordApp::prefs`]).
     pub nav_pane: bool,
-    /// View › Show/Hide ¶ is a user preference, not a document edit.
-    #[serde(default)]
+    /// View › Show/Hide ¶ is a user preference, not a document edit. Saved with [`UiState::marks`]
+    /// (the same setting) under a second key; either one turns the marks on at the next launch.
     pub show_formatting_marks: bool,
     /// Where the Styles pane sits (#1756). The session owns it while running (see [`WordApp::prefs`]).
     #[serde(deserialize_with = "lenient_styles_pane_dock")]
