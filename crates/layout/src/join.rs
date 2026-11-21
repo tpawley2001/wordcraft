@@ -56,6 +56,9 @@ struct Source {
     /// Its byte range and inline object range in the joined paragraph.
     bytes: (usize, usize),
     objects: (usize, usize),
+    /// Its text and mark are all a hidden deletion ([`crate::ctx::deleted_away`]): the list label
+    /// goes with the first source after it that is not (#4861).
+    gone: bool,
 }
 
 /// The document as laid out with the joins made, and where each joined paragraph came from.
@@ -196,7 +199,13 @@ fn join_blocks(doc: &Document, blocks: &Blocks, prefix: &[u32], depth: usize, mo
                 let Some(host_path) = path(host) else { break };
                 let chain: Vec<(Path, &Paragraph)> = (i..=j).filter_map(|k| Some((path(k)?, para(k)?))).collect();
                 let (joined, sources) = match kind {
-                    Kind::Deleted => join_chain(&chain),
+                    Kind::Deleted => {
+                        let (joined, mut sources) = join_chain(&chain);
+                        for (s, (_, p)) in sources.iter_mut().zip(&chain) {
+                            s.gone = crate::ctx::deleted_away(doc, HideDeleted::ALL, p);
+                        }
+                        (joined, sources)
+                    }
                     Kind::Hidden => join_hidden(doc, &chain),
                 };
                 let slots = out.get_or_insert_with(|| blocks.clone());
@@ -250,7 +259,7 @@ fn join_chain(chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
         text.push_str(&p.text);
         runs.extend(p.runs.iter().cloned());
         objects.extend(p.objects.iter().cloned());
-        sources.push(Source { path: path.clone(), bytes: (b0, text.len()), objects: (o0, objects.len()) });
+        sources.push(Source { path: path.clone(), bytes: (b0, text.len()), objects: (o0, objects.len()), gone: false });
     }
     let joined = Paragraph {
         text,
@@ -330,12 +339,17 @@ impl Joins {
     /// Each source's view of joined layout `pl` with its first and last joined line.
     fn views(&self, sources: &[Source], pl: &ParaLayout) -> Vec<Option<(Arc<ParaLayout>, usize, usize)>> {
         let n = sources.len();
+        // The list label goes with the first source not deleted away whole (#4861).
+        let head = sources.iter().position(|s| !s.gone).unwrap_or(0);
         sources
             .iter()
             .enumerate()
             .map(|(k, s)| {
                 let share = crate::para::Share { bytes: s.bytes, objects: s.objects, first: k == 0, last: k + 1 == n };
-                pl.share_view(share).map(|(v, f)| {
+                pl.share_view(share).map(|(mut v, f)| {
+                    if head != 0 {
+                        v.label = if k == head { pl.label.clone() } else { None };
+                    }
                     let t = f + v.lines.len().saturating_sub(1);
                     (Arc::new(v), f, t)
                 })
