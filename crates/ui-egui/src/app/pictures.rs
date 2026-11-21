@@ -24,6 +24,19 @@ impl WordApp {
         }
     }
 
+    /// `ui.picturesAs`, File › Options › Advanced › Insert/paste pictures as: `value` is an
+    /// `arrange.wrap` style for pictures inserted or pasted in the app; no value reads it. Any
+    /// other value is an error and keeps the setting.
+    pub(crate) fn pictures_as(&mut self, p: &Value) -> Result<Value, String> {
+        if let Some(v) = p.get("value") {
+            let Some(v) = v.as_str().and_then(crate::ribbon::wrap_style_value) else {
+                return Err("`value` must be inline, square, tight, through, topAndBottom, behindText or inFrontOfText".into());
+            };
+            self.ui.pictures_as = v.into();
+        }
+        Ok(json!({"picturesAs": self.ui.pictures_as}))
+    }
+
     /// File › Options › Advanced › Insert/paste pictures as: the picture the person just inserted
     /// or pasted (`r`) takes that wrapping, in the insert's undo step, so one Undo takes it away.
     /// The caret stays where the insert left it. Scripts running the engine directly keep
