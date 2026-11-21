@@ -744,11 +744,11 @@ fn select_nth_in_story(s: &Session, needle: &str, n: usize, story: StoryRef) -> 
     let mut count = 0;
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
-        for (i, _) in p.text.match_indices(needle) {
+        for (start, end) in super::find_pattern::canonical_match_ranges(&p.text, needle) {
             count += 1;
             if count == n {
-                let anchor = Pos { story, path: path.clone(), off: i };
-                let focus = Pos { story, path, off: i + needle.len() };
+                let anchor = Pos { story, path: path.clone(), off: start };
+                let focus = Pos { story, path, off: end };
                 return Ok((Some(Selection { anchor, focus }), count));
             }
         }
