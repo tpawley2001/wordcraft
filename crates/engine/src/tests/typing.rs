@@ -5547,7 +5547,8 @@ fn hangul_wildcard_search_respects_decomposed_syllables() {
     assert_eq!(letter["count"], 1);
     assert_eq!((letter["matches"][0]["start"]["off"].clone(), letter["matches"][0]["end"]["off"].clone()), (json!(0), json!(9)));
     let any = s.run("edit.find", &json!({"text": "^?"})).unwrap();
-    assert_eq!(any["count"], 1);
+    // `^?` also finds the last paragraph mark, as measured in Word (find_caret_word.rs).
+    assert_eq!(any["count"], 2);
     assert_eq!((any["matches"][0]["start"]["off"].clone(), any["matches"][0]["end"]["off"].clone()), (json!(0), json!(9)));
 }
 
