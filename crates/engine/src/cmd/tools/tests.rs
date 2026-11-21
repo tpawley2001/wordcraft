@@ -906,7 +906,6 @@ fn inspect_removals_work_when_the_document_does_not_track_changes() {
     assert!(text.contains("Visible text."), "{text}");
 }
 
-<<<<<<< ours
 /// #3518: every run and paragraph mark of a story, as (story, path, lang, noProof) rows.
 fn proofing_rows(s: &Session) -> Vec<(StoryRef, Option<String>, Option<bool>)> {
     let stories = std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k)));
@@ -1052,7 +1051,8 @@ fn language_document_scope_is_refused_under_protection() {
         assert!(s.doc == before, "{mode}: nothing changed");
         assert!(s.prefs.detect_language, "{mode}: the detect preference is untouched");
     }
-=======
+}
+
 /// A CSV too wide or too long for a table is refused, not cut.
 #[test]
 fn insert_spreadsheet_refuses_a_csv_a_table_cannot_hold() {
@@ -1072,5 +1072,4 @@ fn insert_spreadsheet_refuses_a_csv_a_table_cannot_hold() {
     s.run("insert.spreadsheet", &json!({"csv": ok})).unwrap();
     let ok = "value\n".repeat(MAX_TABLE_ROWS);
     s.run("insert.spreadsheet", &json!({"csv": ok})).unwrap();
->>>>>>> theirs
 }
