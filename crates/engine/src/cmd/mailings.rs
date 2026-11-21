@@ -163,11 +163,12 @@ pub fn specs() -> Vec<CommandSpec> {
                     format!("{rule} {{ MERGEFIELD {} }} = {}", field_arg(p::str(v, "field").unwrap_or("Field")), quoted(p::str(v, "value").unwrap_or("")))
                 }
                 "MERGEREC" => "MERGEREC".into(),
+                "MERGESEQ" => "MERGESEQ".into(),
                 _ => "NEXT".into(),
             };
             insert_field(s, &instr, "")
         })
-        .params(r#"{"rule": "IF|SKIPIF|NEXTIF|NEXT|MERGEREC", "field"?, "value"?, "then"?, "else"?}"#),
+        .params(r#"{"rule": "IF|SKIPIF|NEXTIF|NEXT|MERGEREC|MERGESEQ", "field"?, "value"?, "then"?, "else"?}"#),
         CommandSpec::new("mailings.matchFields", "Match Fields", "Mailings › Write & Insert Fields", |s, _| {
             Ok(json!({"fields": s.merge.headers, "address": address_map(&s.merge.headers)}))
         })

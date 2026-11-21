@@ -99,6 +99,9 @@ pub(crate) struct Ctx<'a> {
     /// Each footnote's previous and next footnote in document order, built from `fields.notes`
     /// when a footnote is first laid out ([`crate::notes::footnote_box`]).
     pub(crate) footnote_seq: Option<Arc<HashMap<u32, (Option<u32>, Option<u32>)>>>,
+    /// While a table standing in a text frame is laid out ([`crate::table::text_frame`]): its cells'
+    /// paragraphs carry the frame, which places the table, not each paragraph.
+    pub(crate) in_framed_table: bool,
 }
 
 struct ParaEnvInput<'a> {
@@ -248,7 +251,6 @@ impl Ctx<'_> {
             read_line_spacing: None,
             text_spacing: false,
             grid: para::Grid::default(),
-            fit_objects: false,
             fitted: &[],
             draft_font: None,
             font_substitutes: &self.opts.font_substitutes,
@@ -477,7 +479,6 @@ impl Ctx<'_> {
             read_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing.map(f32::to_bits) } else { None },
             text_spacing: self.opts.view == ViewMode::Read && self.opts.read_text_spacing,
             grid: self.grid.key(),
-            fit: self.boxes.inside(),
             fitted: if fitted.is_empty() { 0 } else { hash_of(&format!("{fitted:?}")) },
             hide_deleted: self.hide_deleted,
             sref: if self.fields.styleref.is_some() && styleref::has_styleref(p) { self.fields.styleref_key(p) } else { 0 },
@@ -520,7 +521,6 @@ impl Ctx<'_> {
             read_line_spacing: if self.opts.view == ViewMode::Read { self.opts.read_line_spacing } else { None },
             text_spacing: self.opts.view == ViewMode::Read && self.opts.read_text_spacing,
             grid: self.grid,
-            fit_objects: self.boxes.inside(),
             fitted,
             draft_font: self.opts.draft_font(),
             font_substitutes: &self.opts.font_substitutes,
@@ -611,6 +611,7 @@ mod tests {
             hide_deleted: opts.hides_deleted(StoryRef::Body),
             turned_cell: None,
             turned_depth: 0,
+            in_framed_table: false,
             uses_totals: false,
             track_totals: false,
             pct_base: None,

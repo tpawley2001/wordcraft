@@ -74,7 +74,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{} → {"found": true, "text": string} with the next citation-like text after the selection selected (in re, v., Id., , supra, Ibid, , infra, Cong., Sess., §, a year 18xx or 19xx before ")", or a short citation a long-citation mark defines where it isn't marked yet; case-insensitive, main text only, no wrap) or {"found": false} with the selection kept"#,
         ),
         CommandSpec::new("references.tableOfAuthorities", "Insert Table of Authorities", "References › Table of Authorities", insert_authorities)
-            .params(r#"{"category"?: 0-16 (0, the default: All, one table per category that has citations, as Word inserts them), "passim"?: bool (Use passim: five pages or more read "passim"; default true)}"#),
+            .params(r#"{"category"?: 0-16 (0, the default: All, one table per category that has citations, as Word inserts them), "passim"?: bool (Use passim: five pages or more read "passim"; default true), "keepFormatting"?: bool (Keep original formatting; default true, false writes the field's \f switch), "tabLeader"?: "dot|hyphen|underscore|none" (the entries' leader; default dot)}"#),
         CommandSpec::new("references.updateAuthorities", "Update Table", "References › Table of Authorities", |s, _| {
             update_generated(s)?;
             sel_result(s)
@@ -98,3 +98,5 @@ mod tests;
 mod tests_figures_options;
 #[cfg(test)]
 mod tests_next_citation;
+#[cfg(test)]
+mod tests_toa_dialog;
