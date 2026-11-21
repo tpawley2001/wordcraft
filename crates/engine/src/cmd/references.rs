@@ -11,6 +11,7 @@ use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 mod captions;
+mod compare;
 mod conditional;
 mod fields;
 mod includetext;
@@ -273,6 +274,8 @@ impl FieldCode {
     }
 }
 
+#[cfg(test)]
+mod compare_tests;
 #[cfg(test)]
 mod conditional_empty_nested_tests;
 #[cfg(test)]
