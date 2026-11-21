@@ -3,6 +3,12 @@ use super::language::language_menu;
 use super::{Ui, WordApp, big, big_toggle, group, json, menu_button, small};
 
 pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
+    // The ribbon row is already horizontal; anywhere else (a test drawing the tab on its own)
+    // the groups still sit side by side, as on the ribbon.
+    if ui.layout().is_horizontal() { review_groups(app, ui) } else { crate::rtl::horizontal_top(ui, |ui| review_groups(app, ui)).inner }
+}
+
+fn review_groups(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Proofing", None, app, |ui, app| {
         big(ui, app, "spelling", "Spelling &\nGrammar", "review.spelling", json!({}), false);
         stack(ui, |ui| {
@@ -30,13 +36,20 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Comments", None, app, |ui, app| {
         big(ui, app, "newComment", "New\nComment", "review.newComment", json!({}), false);
         stack(ui, |ui| {
-            small(
+            // A split button, as in Word: the icon deletes the comment at the caret, the arrow
+            // offers the whole-document deletes.
+            crate::widgets::split_labeled_tip(
                 ui,
                 app,
                 "deleteComment",
-                Some("Delete"),
+                "Delete",
                 "Delete Comment",
                 crate::widgets::ButtonAction::new("review.deleteComment", json!({}), false),
+                |ui, app| {
+                    mi(ui, app, "Delete", "review.deleteComment", json!({}));
+                    mi(ui, app, "Delete All Comments Shown", "review.deleteComment", json!({"all": true, "shown": true}));
+                    mi(ui, app, "Delete All Comments in Document", "review.deleteComment", json!({"all": true}));
+                },
             );
             small(
                 ui,
@@ -120,7 +133,11 @@ pub(super) fn review(app: &mut WordApp, ui: &mut Ui) {
         });
     });
     group(ui, "Compare", None, app, |ui, app| {
-        big(ui, app, "compare", "Compare", "review.compare", json!({}), false);
+        // A menu, as in Word: Compare… and Combine… open their dialogs.
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("compare", Some("Compare"), "Compare", true, "review.compare"), |ui, app| {
+            mi(ui, app, "Compare…", "ui.dialog", json!({"name": "compare"}));
+            mi(ui, app, "Combine…", "ui.dialog", json!({"name": "combine"}));
+        });
     });
     group(ui, "Protect", None, app, |ui, app| {
         big(ui, app, "blockAuthors", "Block\nAuthors", "review.blockAuthors", json!({}), false);

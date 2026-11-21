@@ -401,6 +401,7 @@ and Microsoft Word were not tested; readiness estimates are unchanged.
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-21 | trivial | P0894: Review › Comments › Delete is a split button, as in Word: the icon deletes the comment at the caret, the arrow offers Delete, Delete All Comments Shown (none under No Markup; `review.deleteComment` `{"all": true, "shown": true}`) and Delete All Comments in Document; Review › Compare is a menu with Compare… and Combine…. Readiness estimates unchanged. |
 | 2026-11-21 | trivial | Home › Font: at a caret inside a word the Font and Size boxes and Bold/Italic… show the character before the caret; the Font box shows the East Asian font in CJK text (#1418). Readiness estimates unchanged. |
 | 2026-11-21 | trivial | P0848: a two-finger touchpad or touch-screen pinch zooms the document, always, as in Word: by the pinch's factor, around the page point under the fingers, within 10%–500% (from storytold/wordcraft#5681, without its Options setting). Readiness estimates unchanged. |
 | 2026-11-20 | trivial | P0836: AutoSave switch on a file only opened in this window shows off and turns AutoSave on for it (#3307); new, lossy-format, browser and opened-from-bytes documents stay blocked; `file.autosave` refuses a non-boolean `value` (from storytold/wordcraft#4207) |
