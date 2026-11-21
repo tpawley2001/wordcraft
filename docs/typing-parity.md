@@ -653,8 +653,8 @@ doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would
   replacement, both deletion units, equation exit before or within the batch, unchanged text
   and Undo history, and fresh input (`keys::tests::ime_interrupted_body_preedit_drops_queued_replacement_before_mutation`,
   `ime_interrupted_equation_preedit_drops_queued_body_replacement`,
-  `ime_interrupted_preedit_does_not_suppress_fresh_input`). Their managed validation is pending;
-  this does not claim native input-method acceptance or identify untagged events across frames.
+  `ime_interrupted_preedit_does_not_suppress_fresh_input`). Their managed synthetic validation has passed; native input-method traces remain pending.
+  Synthetic results do not establish native acceptance or identify untagged events across frames.
 - An accepted IME commit earns an `InputMethod` receipt only when the engine inserted exactly the
   committed text. A single quote the engine leaves as typed (smart quotes off) is the input
   method's own change; a smart quote or AutoCorrect replacement is `Other`
@@ -805,6 +805,8 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 > 2026-11-14 · trivial · P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged.
 
 > 2026-11-14 · trivial · P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged.
+
+> 2026-11-21 · trivial · P0843: an input method's delete-around-the-caret request (bytes or characters, before or after the caret) is refused when it would remove text hidden by a tracked deletion or one end of a content control without the other; a macro run through the input method keeps its steps' content, state and AutoCorrect effects without counting as one direct IME edit (from storytold/wordcraft#4342). Readiness estimates unchanged.
 
 | Date | Change | Summary |
 |---|---|---|
