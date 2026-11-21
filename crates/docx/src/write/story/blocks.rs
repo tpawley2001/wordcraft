@@ -1,9 +1,5 @@
-<<<<<<< ours
 use super::grid::saved_grid;
-use super::toc::written_toc_span;
-=======
 use super::toc::{toa_spans, written_toc_span};
->>>>>>> theirs
 use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, Table, W, Writer, tblpr, tcpr, trpr, twips};
 use wordcraft_doc::props::CellProps;
 

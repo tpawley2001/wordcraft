@@ -1,9 +1,5 @@
-<<<<<<< ours
-use super::cross_refs::{caption_label, is_caption};
-=======
 use super::authorities::{TOA_ENTRY_STYLE, add_toa_entry_style, is_toa, toa_entries, toa_heading};
-use super::cross_refs::caption_label;
->>>>>>> theirs
+use super::cross_refs::{caption_label, is_caption};
 use super::render::entry;
 use super::sources::bib_order;
 use super::styles::style;
@@ -357,14 +353,13 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
     let mut any_toa = false;
     let mut i = 0;
     while i < s.doc.body.len() {
-<<<<<<< ours
         // A list held as a field around its entries (as Word and ODT files hold them): made the
         // field's own paragraph, as WordCraft inserts one, its old entries rebuilt below.
         // What follows its closing field end, and its first paragraph's properties and section
         // break, are the document's and stay.
         // (The field it is made: what comes before it in its paragraph may hold other fields.)
         let mut converted = None;
-        if let Some((instr, start, last, end)) = wrapped_list(s, i) {
+        if let Some((instr, start, last, end)) = wrapped_list(s, i).filter(|w| !toa_only || is_toa(&w.0)) {
             // The entries between its first and last paragraphs go.
             for _ in i.saturating_add(1)..last {
                 s.doc.remove_block(StoryRef::Body, &Path::top(i + 1))?;
@@ -409,11 +404,7 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
             }
         }
         let kind = converted.or_else(|| s.doc.body.get(i).and_then(|b| b.as_para()).and_then(list_kind));
-        let Some(kind) = kind else {
-=======
-        let kind = s.doc.body.get(i).and_then(|b| b.as_para()).and_then(list_kind);
         let Some(kind) = kind.filter(|k| !toa_only || is_toa(k)) else {
->>>>>>> theirs
             i += 1;
             continue;
         };
@@ -428,11 +419,7 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
         // result, in the field's own paragraph: the rebuilt entries replace it, keeping its leader.
         let toa = is_toa(&kind);
         let mut saved_leader = None;
-<<<<<<< ours
-        if figures_of(&kind).is_some()
-=======
-        if (figures_label(&kind).is_some() || toa)
->>>>>>> theirs
+        if (figures_of(&kind).is_some() || toa)
             && let Ok(p) = s.doc.para_mut(StoryRef::Body, &Path::top(i))
         {
             let leader = p.props.tabs.as_ref().and_then(|t| t.last()).map(|t| t.leader);
@@ -440,11 +427,7 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
             for o in &mut p.objects {
                 if let InlineObject::Field { instr, result, .. } = o
                     && !result.is_empty()
-<<<<<<< ours
-                    && figures_of(instr).is_some()
-=======
-                    && (figures_label(instr).is_some() || is_toa(instr))
->>>>>>> theirs
+                    && (figures_of(instr).is_some() || is_toa(instr))
                 {
                     result.clear();
                     cleared = true;
@@ -483,28 +466,19 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
         while is_entry(s.doc.body.get(i + 1).map(|b| &**b)) {
             s.doc.remove_block(StoryRef::Body, &Path::top(i + 1))?;
         }
-<<<<<<< ours
-        let lines = entries_for(s, &kind)?;
-        let width = crate::cmd::page::sect(s).text_width();
-        for (k, mut para) in lines.into_iter().enumerate() {
-            if para.plain_text().contains('\t') {
-=======
         if toa {
             toa_heading(s, i, &kind)?;
         }
         // Pages are read from the layout: lay out the document as it is now, without the old
         // entries, or each mark would be looked up a paragraph off.
         s.touch();
-        let lines = entries_for(s, &kind);
+        let lines = entries_for(s, &kind)?;
         let width = crate::cmd::page::sect(s).text_width();
-        for (k, (text, hanging)) in lines.into_iter().enumerate() {
-            let mut para = Paragraph::with_text(&text, CharProps::default()).styled(entry_style);
-            if hanging {
-                para.props.indent_left = Some(36.0);
-                para.props.indent_first = Some(-36.0);
+        for (k, mut para) in lines.into_iter().enumerate() {
+            if toa {
+                para.props.style = Some(entry_style.to_string());
             }
-            if text.contains('\t') {
->>>>>>> theirs
+            if para.plain_text().contains('\t') {
                 para.props.tabs = Some(vec![TabStop { pos: width - 0.5, align: TabAlign::Right, leader }]);
             }
             s.doc.insert_block(StoryRef::Body, &Path::top(i + 1 + k), Block::Para(para))?;
@@ -534,21 +508,16 @@ fn add_entry_style(s: &mut Session) {
 
 /// The page holding `pos`: its index in the layout (to order and deduplicate by) and its number
 /// in its section's format (`ii`), as the list writes it. Page "1" (index 0) when no page holds it.
-fn page_of(s: &mut Session, formats: &[NumFormat], pos: &Pos) -> (usize, String) {
+pub(super) fn page_of(s: &mut Session, formats: &[NumFormat], pos: &Pos) -> (usize, String) {
     let l = s.layout();
     page_at(&l, formats, pos).map_or_else(|| (0, "1".into()), |(i, n, fmt, chapter)| (i, page_text(n, fmt, chapter)))
 }
 
-<<<<<<< ours
 /// Entry paragraphs for a generated list, including caption links when requested.
 fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> {
-=======
-/// Entry lines (text, hanging indent) for a generated list.
-fn entries_for(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     if is_toa(kind) {
-        return toa_entries(s, kind);
+        return Ok(toa_entries(s, kind).into_iter().map(|(text, hanging)| plain_entry(text, hanging)).collect());
     }
->>>>>>> theirs
     if kind.starts_with("BIBLIOGRAPHY") {
         let st = style(&s.bib_style);
         return Ok(bib_order(&s.doc, st, crate::cmd::default_lang(s))

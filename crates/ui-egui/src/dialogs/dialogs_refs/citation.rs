@@ -34,22 +34,27 @@ impl CitationForm {
 /// Draws the long citation, category and short citation, with Mark and Mark All running
 /// `references.markCitation`.
 pub(super) fn citation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CitationForm) -> Next {
-    egui::Grid::new("ta").num_columns(2).spacing(vec2(10.0, 6.0)).show(ui, |ui| {
-        let long_label = ui.label(tl!("Long citation:"));
-        ui.add(egui::TextEdit::multiline(&mut f.long).desired_rows(3).desired_width(320.0)).labelled_by(long_label.id);
-        ui.end_row();
-        let category_label = ui.label(tl!("Category:"));
-        let name = |c: u64| CATEGORIES.get(c.saturating_sub(1) as usize).map_or_else(|| c.to_string(), |n| tl!(n).to_string());
-        let combo = craft_ui::ComboBox::from_id_salt("ta_cat").selected_text(name(f.category)).width(200.0).show_ui(ui, |ui| {
-            for c in 1..=16 {
-                ui.selectable_value(&mut f.category, c, name(c));
-            }
+    crate::rtl::Table::new("ta").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+        t.row(|r| {
+            let long_label = r.cell(|ui| ui.label(tl!("Long citation:")));
+            r.cell(|ui| ui.add(egui::TextEdit::multiline(&mut f.long).desired_rows(3).desired_width(320.0)).labelled_by(long_label.id));
         });
-        combo.response.labelled_by(category_label.id);
-        ui.end_row();
-        let short_label = ui.label(tl!("Short citation:"));
-        ui.add(egui::TextEdit::singleline(&mut f.short).desired_width(320.0)).labelled_by(short_label.id);
-        ui.end_row();
+        t.row(|r| {
+            let category_label = r.cell(|ui| ui.label(tl!("Category:")));
+            let name = |c: u64| CATEGORIES.get(c.saturating_sub(1) as usize).map_or_else(|| c.to_string(), |n| tl!(n).to_string());
+            r.cell(|ui| {
+                let combo = craft_ui::ComboBox::from_id_salt("ta_cat").selected_text(name(f.category)).width(200.0).show_ui(ui, |ui| {
+                    for c in 1..=16 {
+                        ui.selectable_value(&mut f.category, c, name(c));
+                    }
+                });
+                combo.response.labelled_by(category_label.id)
+            });
+        });
+        t.row(|r| {
+            let short_label = r.cell(|ui| ui.label(tl!("Short citation:")));
+            r.cell(|ui| ui.add(egui::TextEdit::singleline(&mut f.short).desired_width(320.0)).labelled_by(short_label.id));
+        });
     });
     if !f.message.is_empty() {
         ui.label(egui::RichText::new(&f.message).small());
@@ -57,7 +62,7 @@ pub(super) fn citation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CitationForm) 
     let mut close = false;
     ui.add_space(8.0);
     ui.horizontal(|ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
             if ui.button(tl!("Close")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
                 close = true;
             }

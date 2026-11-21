@@ -7,6 +7,7 @@ use super::{
     Block, CharProps, CmdError, CmdResult, FieldCode, InlineObject, Paragraph, Path, Pos, Session, SortKey, StoryRef, Value, delete_selection, json,
     p, sel_result, sort_key,
 };
+use crate::cmd::references::page_formats;
 
 /// Word's style for table of authorities entries, which a table read from Word already uses.
 pub(super) const TOA_ENTRY_STYLE: &str = "TableofAuthorities";
@@ -15,7 +16,7 @@ pub(super) const TOA_ENTRY_STYLE: &str = "TableofAuthorities";
 /// a 12 pt hanging indent for a citation that takes more than one line.
 pub(super) fn add_toa_entry_style(s: &mut Session) {
     if s.doc.styles.get(TOA_ENTRY_STYLE).is_none() {
-        s.doc.styles.upsert(wordcraft_doc::Style {
+        std::sync::Arc::make_mut(&mut s.doc.styles).upsert(wordcraft_doc::Style {
             id: TOA_ENTRY_STYLE.into(),
             name: "Table of Authorities".into(),
             kind: wordcraft_doc::StyleKind::Paragraph,
@@ -74,7 +75,10 @@ pub(super) fn toa_category_name(c: u32) -> String {
 /// Mac's Update Table leaves a mark formatted hidden out of the table (observed in Word for Mac
 /// 16.114: "No table of authorities entries found." until the hidden formatting was removed).
 pub(super) fn ta_field(instr: String) -> (InlineObject, CharProps) {
-    (InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new() }, CharProps::default())
+    (
+        InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None },
+        CharProps::default(),
+    )
 }
 
 /// The most short-citation marks one Mark All adds: a one-character citation would otherwise
@@ -214,7 +218,7 @@ pub(super) fn insert_authorities(s: &mut Session, v: &Value) -> CmdResult {
         let instr = format!("TOA \\h \\c \"{c}\"{}", if passim { " \\p" } else { "" });
         head.insert_object(
             0,
-            InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new() },
+            InlineObject::Field { instr, result: String::new(), locked: false, dirty: false, code: false, form: String::new(), code_paras: None },
             &CharProps::default(),
         )?;
         s.doc.insert_block(StoryRef::Body, &Path::top(i + k), Block::Para(head))?;
@@ -229,7 +233,7 @@ const TOA_HEADING_STYLE: &str = "TOAHeading";
 /// Add Word's TOA Heading style if the document doesn't have it: bold, 12 pt, 6 pt before.
 fn add_toa_heading_style(s: &mut Session) {
     if s.doc.styles.get(TOA_HEADING_STYLE).is_none() {
-        s.doc.styles.upsert(wordcraft_doc::Style {
+        std::sync::Arc::make_mut(&mut s.doc.styles).upsert(wordcraft_doc::Style {
             id: TOA_HEADING_STYLE.into(),
             name: "TOA Heading".into(),
             kind: wordcraft_doc::StyleKind::Paragraph,
@@ -260,19 +264,20 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     let f = FieldCode::parse(kind);
     let category = toa_category(&f);
     let mut marks: Vec<(FieldCode, Pos)> = Vec::new();
-    for path in s.doc.para_paths(StoryRef::Body) {
-        let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+    for (story, path) in s.doc.body_para_paths() {
+        let Some(p) = s.doc.para(story, &path) else { continue };
         for off in p.object_offsets() {
             if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
                 let ta = FieldCode::parse(instr);
                 if ta.name == "TA" {
-                    marks.push((ta, Pos { story: StoryRef::Body, path: path.clone(), off }));
+                    marks.push((ta, Pos { story, path: path.clone(), off }));
                 }
             }
         }
     }
     // The table's long citations, and the long citation each short one stands for.
-    let mut pages: std::collections::HashMap<String, Vec<u32>> = Default::default();
+    // Each page as (its place in the layout, its number as its footer shows it).
+    let mut pages: std::collections::HashMap<String, Vec<(usize, String)>> = Default::default();
     let mut long_of_short: std::collections::HashMap<String, String> = Default::default();
     for (ta, _) in &marks {
         if let Some(long) = ta.arg('l').filter(|l| !l.trim().is_empty())
@@ -284,30 +289,35 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             }
         }
     }
+    let formats = page_formats(s);
     for (ta, pos) in &marks {
         let long = match ta.arg('l') {
             Some(l) => Some(l.to_string()).filter(|l| pages.contains_key(l)),
             None => ta.arg('s').and_then(|short| long_of_short.get(short).cloned()),
         };
         let Some(long) = long else { continue };
-        let page = page_of(s, pos);
+        let page = page_of(s, &formats, pos);
         if let Some(list) = pages.get_mut(&long)
-            && !list.contains(&page)
+            && !list.iter().any(|(i, _)| *i == page.0)
         {
             list.push(page);
         }
     }
     let lang = crate::cmd::default_lang(s);
-    let mut sorted: Vec<(SortKey, String, Vec<u32>)> = pages.into_iter().map(|(long, list)| (sort_key(&long, lang.as_deref()), long, list)).collect();
+    let mut sorted: Vec<(SortKey, String, Vec<(usize, String)>)> =
+        pages.into_iter().map(|(long, list)| (sort_key(&long, lang.as_deref()), long, list)).collect();
     sorted.sort_by(|a, b| (&a.0, &a.1).cmp(&(&b.0, &b.1)));
     let entry_sep = f.arg('e').unwrap_or("\t");
     let page_sep = f.arg('l').unwrap_or(", ");
     sorted
         .into_iter()
         .map(|(_, long, mut list)| {
-            list.sort_unstable();
-            let numbers =
-                if f.has('p') && list.len() >= 5 { "passim".to_string() } else { list.iter().map(u32::to_string).collect::<Vec<_>>().join(page_sep) };
+            list.sort_by_key(|(i, _)| *i);
+            let numbers = if f.has('p') && list.len() >= 5 {
+                "passim".to_string()
+            } else {
+                list.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(page_sep)
+            };
             (format!("{long}{entry_sep}{numbers}"), false)
         })
         .collect()

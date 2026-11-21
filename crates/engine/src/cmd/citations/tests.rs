@@ -609,6 +609,7 @@ fn update_table_replaces_a_table_word_built() {
             dirty: false,
             code: false,
             form: String::new(),
+            code_paras: None,
         },
         &CharProps::default(),
     )
@@ -696,7 +697,15 @@ fn update_table_replaces_an_older_wordcraft_table_of_authorities() {
     let end = head.len();
     head.insert_object(
         end,
-        InlineObject::Field { instr: "TOA".into(), result: String::new(), locked: false, dirty: false, code: false, form: String::new() },
+        InlineObject::Field {
+            instr: "TOA".into(),
+            result: String::new(),
+            locked: false,
+            dirty: false,
+            code: false,
+            form: String::new(),
+            code_paras: None,
+        },
         &CharProps::default(),
     )
     .unwrap();

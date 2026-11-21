@@ -1,18 +1,9 @@
-<<<<<<< ours
 //! References dialogs (#402): Caption (with New Label, Numbering and AutoCaption), Cross-reference (#916),
-//! Index and Mark Index Entry, Custom Table of Contents (with Options and the TOC styles), Table of
-//! Figures (#3013), and the Source Manager with Create / Edit Source. Each fills a form from the
-//! session and ends in a command (`references.caption`, `insert.crossReference`, `references.index`,
-//! `references.markEntry`, `references.toc`, `references.tableOfFigures`, `references.sources`,
-//! `references.citation`), so
-=======
-//! References dialogs (#402): Caption (with New Label and Numbering), Cross-reference (#916),
 //! Index and Mark Index Entry, Mark Citation, Custom Table of Contents (with Options and the TOC
 //! styles), Table of Figures (#3013), and the Source Manager with Create / Edit Source. Each fills a
 //! form from the session and ends in a command (`references.caption`, `insert.crossReference`,
 //! `references.index`, `references.markEntry`, `references.markCitation`, `references.toc`,
 //! `references.tableOfFigures`, `references.sources`, `references.citation`), so
->>>>>>> theirs
 //! agents get the same result without the dialog. Shown through [`crate::dialogs::Dialog::Refs`].
 
 use egui::{Sense, Ui, vec2};

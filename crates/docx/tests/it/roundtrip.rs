@@ -3396,6 +3396,7 @@ fn table_of_authorities_field_ignores_a_text_box_and_the_paragraphs_after() {
             dirty: false,
             code: false,
             form: String::new(),
+            code_paras: None,
         },
         &CharProps::default(),
     )
@@ -3447,6 +3448,7 @@ fn table_of_authorities_field_spans_its_entries() {
             dirty: false,
             code: false,
             form: String::new(),
+            code_paras: None,
         },
         &CharProps::default(),
     )
