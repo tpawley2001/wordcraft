@@ -153,6 +153,7 @@ mod ctrl_g_goes_to;
 mod table_edge_extend_keys;
 mod alignment_tab;
 mod cross_ref_missing;
+mod fillin_ask_fields;
 mod cross_ref_self;
 mod cross_ref_notes;
 mod table_conversion;
