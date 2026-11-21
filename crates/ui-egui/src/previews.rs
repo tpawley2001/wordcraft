@@ -641,9 +641,6 @@ pub fn style_gallery(app: &mut WordApp, ui: &mut Ui, state: &Value) {
     let t = Tokens::get(ui.ctx());
     let current = state.get("style").and_then(Value::as_str).unwrap_or("Normal").to_string();
     let styles: Vec<(String, String)> = app.session.doc.styles.gallery().iter().map(|s| (s.id.clone(), crate::i18n::style_name(s))).collect();
-    let rev = app.session.rev();
-    let skey = app.previews.styles_key(&app.session.doc, rev);
-    let ppp = ui.ctx().pixels_per_point();
     let start_id = app.window_id("gallery_start");
     let start = ui.data(|d| d.get_temp::<usize>(start_id)).unwrap_or(0).min(styles.len().saturating_sub(1));
     // A compact ribbon group (#662, #1285) trims the gallery to fewer tiles before it folds.
@@ -656,56 +653,7 @@ pub fn style_gallery(app: &mut WordApp, ui: &mut Ui, state: &Value) {
     for (k, (id, name)) in styles.iter().skip(start).take(visible).enumerate() {
         let x = crate::rtl::lead_left(rtl, area, 3.0 + k as f32 * 76.0, 74.0);
         let r = Rect::from_min_size(pos2(x, area.min.y + 3.0), vec2(74.0, area.height() - 6.0));
-        let resp = ui.interact(r, ui.scope_id().with(("style_tile", id)), Sense::click());
-        let active = *id == current;
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, name));
-        if active {
-            ui.painter().rect(r, 3.0, t.checked, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
-        } else if resp.hovered() {
-            ui.painter().rect_filled(r, 3.0, t.hover);
-        }
-        crate::widgets::focus_ring_with(ui, r, &resp, 3, t.focus);
-        let lang = crate::i18n::current().code();
-        let dark_page = app.session.view.dark_mode;
-        let key = format!("style:{id}:{skey}:{ppp}:{lang}:{dark_page}");
-        let doc = &app.session.doc;
-        let tex = app.previews.get_or(ui.ctx(), &key, || {
-            // Sample letters in the interface's script (`АаБбВвГг` in Russian).
-            let mut p = Paragraph::with_text(tl!("AaBbCcDd"), CharProps::default()).styled(id);
-            p.props.space_before = Some(0.0);
-            p.props.align = Some(wordcraft_doc::Align::Left);
-            // Keep hanging indents (bullets) but start the first line at the tile's left edge.
-            let first = doc.styles.resolve_para(&p.props).indent_first;
-            p.props.indent_left = Some(if first.is_finite() { (-first).max(0.0) } else { 0.0 });
-            p.props.borders = None;
-            p.props.shading = None;
-            style_snippet(doc, p, 220.0, 30.0, ppp, 1.0, dark_page)
-        });
-        if let Some(h) = tex {
-            let sz = h.size_vec2() / ppp;
-            let ir = Rect::from_min_size(pos2(r.min.x + 3.0, r.min.y + 4.0), sz.min(vec2(68.0, 32.0)));
-            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2((ir.width() / sz.x).min(1.0), (ir.height() / sz.y).min(1.0)));
-            ui.painter().with_clip_rect(r).image(h.id(), ir, uv, preview_tint(&t, dark_page));
-        }
-        let mut job = egui::text::LayoutJob::single_section(name.clone(), egui::TextFormat::simple(regular(10.5), t.text));
-        job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 6.0);
-        let galley = ui.painter().layout_job(job);
-        let label_pos = pos2(r.center().x - galley.size().x / 2.0, r.max.y - 9.0 - galley.size().y / 2.0);
-        ui.painter().with_clip_rect(r).galley(label_pos, galley, t.text);
-        // Right-click a tile: the same style actions as the Styles pane.
-        resp.context_menu(|ui| {
-            if ui.button(tl!("Update to Match Selection")).clicked() {
-                let _ = app.run("styles.updateToMatch", json!({"style": id}));
-                ui.close();
-            }
-            if ui.button(tl!("Modify…")).clicked() {
-                app.dialog = crate::dialogs::Dialog::modify_style(app, id);
-                ui.close();
-            }
-        });
-        if resp.on_hover_text(name).clicked() {
-            crate::dialogs::apply_style_clicked(app, id);
-        }
+        style_tile(app, ui, r, id, name, &current);
     }
     // Scroll arrows and "more".
     let ax = crate::rtl::lead_left(!rtl, area, 2.0, 14.0);
@@ -715,22 +663,92 @@ pub fn style_gallery(app: &mut WordApp, ui: &mut Ui, state: &Value) {
         let br = Rect::from_min_size(pos2(ar.min.x, ar.min.y + thirds * i as f32), vec2(ar.width(), thirds));
         let resp = ui.interact(br, ui.scope_id().with(("gal_arrow", i)), Sense::click());
         if *delta == 0 {
-            // "More" opens the Styles pane: named for it, for screen readers.
-            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("Styles Pane")));
+            resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tl!("More")));
         }
         if resp.hovered() {
             ui.painter().rect_filled(br, 2.0, t.hover);
         }
         crate::widgets::focus_ring_with(ui, br, &resp, 2, t.focus);
         crate::icons::paint(ui.painter(), br.shrink(2.0), icon, t.icon, t.accent);
-        if resp.clicked() {
-            if *delta == 0 {
-                let _ = app.run("view.stylesPane", json!({"value": true}));
-            } else {
-                let n = if *delta < 0 { start.saturating_sub(visible) } else { (start + visible).min(styles.len().saturating_sub(1)) };
-                ui.data_mut(|d| d.insert_temp(start_id, n));
-            }
+        if *delta == 0 {
+            // "More" drops the whole gallery open under the ribbon, with Word's footer; the
+            // group's dialog launcher still opens the Styles pane. Escape or a click outside
+            // closes it.
+            let popup = crate::rtl::menu(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside);
+            popup.show(|ui| {
+                style_gallery_tiles(app, ui, &styles, &current);
+                ui.separator();
+                style_gallery_footer(ui, app);
+            });
+        } else if resp.clicked() {
+            let n = if *delta < 0 { start.saturating_sub(visible) } else { (start + visible).min(styles.len().saturating_sub(1)) };
+            ui.data_mut(|d| d.insert_temp(start_id, n));
         }
+    }
+}
+
+/// Tiles per row in the dropped-open Styles gallery.
+const STYLE_DROP_COLUMNS: usize = 6;
+
+/// Every gallery style's tile, wrapped into rows, for the dropped-open gallery.
+fn style_gallery_tiles(app: &mut WordApp, ui: &mut Ui, styles: &[(String, String)], current: &str) {
+    let rtl = crate::rtl::flows(ui);
+    for row in styles.chunks(STYLE_DROP_COLUMNS) {
+        let (area, _) = ui.allocate_exact_size(vec2(STYLE_DROP_COLUMNS as f32 * 76.0, crate::widgets::CONTENT_H - 6.0), Sense::hover());
+        for (k, (id, name)) in row.iter().enumerate() {
+            let x = crate::rtl::lead_left(rtl, area, k as f32 * 76.0, 74.0);
+            let r = Rect::from_min_size(pos2(x, area.min.y), vec2(74.0, area.height()));
+            style_tile(app, ui, r, id, name, current);
+        }
+    }
+}
+
+/// One Styles gallery tile in `r`: the style's sample, its name, and its right-click menu; a click
+/// applies the style.
+fn style_tile(app: &mut WordApp, ui: &mut Ui, r: Rect, id: &str, name: &str, current: &str) {
+    let t = Tokens::get(ui.ctx());
+    let skey = app.previews.styles_key(&app.session.doc, app.session.rev());
+    let ppp = ui.ctx().pixels_per_point();
+    let resp = ui.interact(r, ui.scope_id().with(("style_tile", id)), Sense::click());
+    let active = id == current;
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, name));
+    if active {
+        ui.painter().rect(r, 3.0, t.checked, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(r, 3.0, t.hover);
+    }
+    crate::widgets::focus_ring_with(ui, r, &resp, 3, t.focus);
+    let lang = crate::i18n::current().code();
+    let dark_page = app.session.view.dark_mode;
+    let key = format!("style:{id}:{skey}:{ppp}:{lang}:{dark_page}");
+    let doc = &app.session.doc;
+    let tex = app.previews.get_or(ui.ctx(), &key, || {
+        // Sample letters in the interface's script (`АаБбВвГг` in Russian).
+        let mut p = Paragraph::with_text(tl!("AaBbCcDd"), CharProps::default()).styled(id);
+        p.props.space_before = Some(0.0);
+        p.props.align = Some(wordcraft_doc::Align::Left);
+        // Keep hanging indents (bullets) but start the first line at the tile's left edge.
+        let first = doc.styles.resolve_para(&p.props).indent_first;
+        p.props.indent_left = Some(if first.is_finite() { (-first).max(0.0) } else { 0.0 });
+        p.props.borders = None;
+        p.props.shading = None;
+        style_snippet(doc, p, 220.0, 30.0, ppp, 1.0, dark_page)
+    });
+    if let Some(h) = tex {
+        let sz = h.size_vec2() / ppp;
+        let ir = Rect::from_min_size(pos2(r.min.x + 3.0, r.min.y + 4.0), sz.min(vec2(68.0, 32.0)));
+        let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2((ir.width() / sz.x).min(1.0), (ir.height() / sz.y).min(1.0)));
+        ui.painter().with_clip_rect(r).image(h.id(), ir, uv, preview_tint(&t, dark_page));
+    }
+    let mut job = egui::text::LayoutJob::single_section(name.to_string(), egui::TextFormat::simple(regular(10.5), t.text));
+    job.wrap = egui::text::TextWrapping::truncate_at_width(r.width() - 6.0);
+    let galley = ui.painter().layout_job(job);
+    let label_pos = pos2(r.center().x - galley.size().x / 2.0, r.max.y - 9.0 - galley.size().y / 2.0);
+    ui.painter().with_clip_rect(r).galley(label_pos, galley, t.text);
+    // Right-click a tile: Word's style actions.
+    resp.context_menu(|ui| style_tile_menu(ui, app, id));
+    if resp.on_hover_text(name).clicked() {
+        crate::dialogs::apply_style_clicked(app, id);
     }
 }
 
@@ -815,13 +833,47 @@ pub fn table_style_tile(ui: &mut Ui, app: &mut WordApp, style: &str) -> Response
     resp
 }
 
-/// A style tile's right-click menu, as in Word. (Stub: the task fills it.)
-#[allow(dead_code)] // stub until the task wires it into the tile's context menu
-pub(crate) fn style_tile_menu(_ui: &mut Ui, _app: &mut WordApp, _id: &str) {}
+/// A style tile's right-click menu, as in Word: Update <style> to Match Selection, Modify…,
+/// Rename… and Remove from Style Gallery.
+pub(crate) fn style_tile_menu(ui: &mut Ui, app: &mut WordApp, id: &str) {
+    let Some(name) = app.session.doc.styles.get(id).map(crate::i18n::style_name) else {
+        return;
+    };
+    let update = crate::i18n::fmt(tl!("Update {style} to Match Selection"), &[("style", &name)]);
+    if ui.button(update).clicked() {
+        let _ = app.run("styles.updateToMatch", json!({"style": id}));
+        ui.close();
+    }
+    if ui.button(tl!("Modify…")).clicked() {
+        app.dialog = crate::dialogs::Dialog::modify_style(app, id);
+        ui.close();
+    }
+    if ui.button(tl!("Rename…")).clicked() {
+        app.dialog = Some(crate::dialogs::Dialog::RenameStyle { id: id.to_string(), name, message: String::new(), focus: true });
+        ui.close();
+    }
+    if ui.button(tl!("Remove from Style Gallery")).clicked() {
+        let _ = app.run("styles.addToGallery", json!({"style": id, "value": false}));
+        ui.close();
+    }
+}
 
-/// Create a Style, Clear Formatting and Apply Styles… under the open gallery. (Stub: the task fills it.)
-#[allow(dead_code)] // stub until the task wires it into the drop-down
-pub(crate) fn style_gallery_footer(_ui: &mut Ui, _app: &mut WordApp) {}
+/// Create a Style, Clear Formatting and Apply Styles… under the open gallery, as in Word.
+pub(crate) fn style_gallery_footer(ui: &mut Ui, app: &mut WordApp) {
+    if ui.button(tl!("Create a Style")).clicked() {
+        app.dialog = crate::dialogs::Dialog::open("newStyle", app);
+        ui.close();
+    }
+    // `format.clear` also makes the paragraph Normal, as Word's item does.
+    if ui.button(tl!("Clear Formatting")).clicked() {
+        let _ = app.run("format.clear", json!({}));
+        ui.close();
+    }
+    if ui.button(tl!("Apply Styles…")).clicked() {
+        let _ = app.run("styles.apply", json!({}));
+        ui.close();
+    }
+}
 
 #[cfg(test)]
 mod tests;

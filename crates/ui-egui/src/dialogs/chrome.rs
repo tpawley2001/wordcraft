@@ -213,6 +213,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Phonetic { .. } => "Phonetic Guide",
         Dialog::NewStyle { .. } => "Create New Style",
         Dialog::ModifyStyle { .. } | Dialog::UpdateStylePrompt { .. } => "Modify Style",
+        Dialog::RenameStyle { .. } => "Rename Style",
         Dialog::ManageStyles { .. } => "Manage Styles",
         Dialog::TableStyle { id: None, .. } => "New Table Style",
         Dialog::TableStyle { .. } => "Modify Table Style",
