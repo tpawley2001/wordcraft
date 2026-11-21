@@ -85,7 +85,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("insert.shape", "Shapes", "Insert › Illustrations", shape)
             .params(r#"{"kind": "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|straightConnector|elbowConnector|curvedConnector", "width"?: pt, "height"?: pt, "fill"?: "RRGGBB", "stroke"?: "RRGGBB", "arrow"?: "none"|"start"|"end"|"both" (lines and connectors; glue a connector's ends with shape.connect)}"#),
         CommandSpec::new("insert.textBox", "Text Box", "Insert › Text", text_box)
-            .params(r#"{"text"?: string, "width"?: pt, "height"?: pt}"#)
+            .params(r#"{"text"?: string, "width"?: pt, "height"?: pt, "preset"?: "simple" (Simple Text Box: 252 × 72 pt, floating, centred in the column, square wrap, its placeholder text selected), "entry"?: "name of a Text Boxes gallery building block (gallery txtBox), inserted with its own behaviour"}"#)
             .when(|s| {
                 // As in Word: no text box inside a text box.
                 matches!(s.sel.focus.story, StoryRef::Part(id) if s.doc.parts.get(&id).is_some_and(|p| p.kind == PartKind::TextBox))

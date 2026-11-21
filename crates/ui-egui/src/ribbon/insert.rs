@@ -174,7 +174,17 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
         );
     });
     group(ui, "Text", None, app, |ui, app| {
-        big(ui, app, "textBox", "Text\nBox", "insert.textBox", json!({}), false);
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("textBox", Some("Text\nBox"), "Text Box", true, "insert.textBox"), |ui, app| {
+            ui.label(tl!("Built-In"));
+            mi(ui, app, "Simple Text Box", "insert.textBox", json!({"preset": "simple"}));
+            gallery_entries(ui, app, "txtBox", "insert.textBox");
+            ui.separator();
+            mi(ui, app, "Draw Text Box", "insert.textBox", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Text Box Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "txtBox"}))
+            });
+        });
         stack(ui, |ui| {
             menu_button(
                 ui,

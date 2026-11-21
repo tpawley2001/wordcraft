@@ -3101,13 +3101,15 @@ fn select_browse_object_opens_the_palette_and_a_click_sets_the_object() {
     assert_eq!(h.state_mut().session.run("nav.selectBrowseObject", &json!({})).unwrap()["current"], "heading");
 }
 
-/// Save Selection to Header / Footer / Quick Tables Gallery… open Create New Building Block on
+/// Save Selection to Header / Footer / Quick Tables / Text Box Gallery… open Create New Building Block on
 /// that gallery; without one it stays Quick Parts.
 #[test]
 fn save_selection_to_a_gallery_opens_on_that_gallery() {
     let mut app = app_with("Kind regards");
     app.run("select.text", json!({"text": "Kind regards"})).unwrap();
-    for (gallery, want) in [(json!("hdrs"), "hdrs"), (json!("ftrs"), "ftrs"), (json!("tbls"), "tbls"), (Value::Null, "docParts")] {
+    for (gallery, want) in
+        [(json!("hdrs"), "hdrs"), (json!("ftrs"), "ftrs"), (json!("tbls"), "tbls"), (json!("txtBox"), "txtBox"), (Value::Null, "docParts")]
+    {
         app.run("ui.dialog", json!({"name": "newBuildingBlock", "gallery": gallery})).unwrap();
         let Some(Dialog::NewBuildingBlock { form }) = &app.dialog else { panic!("Create New Building Block opens") };
         assert_eq!(form.gallery, want);
