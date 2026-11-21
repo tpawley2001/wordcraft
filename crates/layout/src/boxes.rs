@@ -7,13 +7,8 @@ use super::page::PageFrame;
 use super::placed::Placed;
 use super::table_flow::below;
 use super::{
-<<<<<<< ours
     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
     Wrap, WrapText, display, para, table,
-=======
-    Anchor, Arc, Block, Blocks, Border, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, SectionProps, StoryRef, TableFloat,
-    TextDirection, Wrap, WrapText, para, table,
->>>>>>> theirs
 };
 
 /// Cell identity is independent of optional table-style formatting.
@@ -350,8 +345,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
                 // Bordered paragraphs: room for their borders, those of a group joined in one box.
                 let cell = table.map(|t| &t.para);
-<<<<<<< ours
-                let (above, below) = (joined(ctx.doc, blocks, i, i.checked_sub(1), cell), joined(ctx.doc, blocks, i, Some(i + 1), cell));
+                let (above, below) = (joined(&ctx.styles, blocks, i, i.checked_sub(1), cell), joined(&ctx.styles, blocks, i, Some(i + 1), cell));
                 let excl_mark = excl.len();
                 // Objects placed from a line after the first start at that line (#3978): placed
                 // again once the lines are known, and the text laid out around them there, until
@@ -423,9 +417,6 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 };
                 let first = place(&HashMap::new());
                 settle_line_drops(first, place);
-=======
-                let (above, below) = (joined(&ctx.styles, blocks, i, i.checked_sub(1), cell), joined(&ctx.styles, blocks, i, Some(i + 1), cell));
->>>>>>> theirs
                 let mut edges = Edges::own(&pl, 0, pl.lines.len());
                 if above {
                     edges.top = 0.0;

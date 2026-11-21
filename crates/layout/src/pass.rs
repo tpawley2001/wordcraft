@@ -80,11 +80,8 @@ fn new_ctx<'a>(
     });
     Ctx {
         doc,
-<<<<<<< ours
         numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
-=======
         styles: wordcraft_doc::resolve::StyleResolver::new(&doc.styles),
->>>>>>> theirs
         cache,
         opts,
         hide_deleted: opts.hides_deleted(StoryRef::Body),

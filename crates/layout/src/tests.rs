@@ -20123,10 +20123,10 @@ fn style_chain_document(paragraphs: usize) -> Document {
     use wordcraft_doc::styles::Style;
     let mut d = Document::new();
     for i in 0..16 * paragraphs {
-        d.styles.styles.push(Style { id: format!("Unused{i}"), ..Default::default() });
+        Arc::make_mut(&mut d.styles).styles.push(Style { id: format!("Unused{i}"), ..Default::default() });
     }
     for i in 0..32 {
-        d.styles.styles.push(Style {
+        Arc::make_mut(&mut d.styles).styles.push(Style {
             id: format!("Chain{i}"),
             based_on: Some(if i == 0 { "Normal".into() } else { format!("Chain{}", i - 1) }),
             chr: CharProps { italic: (i == 0).then_some(true), ..Default::default() },
@@ -20208,7 +20208,7 @@ fn autofit_measurement_does_not_rescan_styles_per_paragraph() {
     let measure = |(d, table): &(Document, wordcraft_doc::Table)| crate::table::measure_table_columns(d, table);
     assert_style_work_scales("AutoFit style lookups", || drop(std::hint::black_box(measure(&small))), || drop(std::hint::black_box(measure(&big))));
     let measured = measure(&big);
-    big.0.styles.styles.retain(|style| !style.id.starts_with("Unused"));
+    Arc::make_mut(&mut big.0.styles).styles.retain(|style| !style.id.starts_with("Unused"));
     assert_eq!(measured, measure(&big));
     assert!(measured.iter().all(|(min, max)| *min > 0.0 && *max >= *min));
 }

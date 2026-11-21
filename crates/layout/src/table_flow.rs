@@ -225,7 +225,7 @@ pub(crate) fn kept_rows_room(
     // Cheap check before laying the table out: Word takes a row's keep flag from the first
     // paragraph of its first cell.
     let opens_kept = |row: &wordcraft_doc::Row| {
-        row.cells.first().and_then(|c| c.blocks.first()).and_then(|b| b.as_para()).is_some_and(|p| ctx.doc.styles.resolve_para(&p.props).keep_next)
+        row.cells.first().and_then(|c| c.blocks.first()).and_then(|b| b.as_para()).is_some_and(|p| ctx.styles.resolve_para(&p.props).keep_next)
     };
     if first == 0 && !t.rows.first().is_some_and(opens_kept) {
         return None;
@@ -302,7 +302,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     // Word does (and as an ODT table starting a page opens). Before the table is laid out, so
     // its cells' fields (PAGE) are those of the page it lands on.
     let first = t.rows.first().and_then(|r| r.cells.first()).and_then(|c| c.blocks.first()).and_then(|b| b.as_para());
-    if t.props.float.is_none() && !pb.at_top() && !pb.web && first.is_some_and(|p| ctx.doc.styles.resolve_para(&p.props).page_break_before) {
+    if t.props.float.is_none() && !pb.at_top() && !pb.web && first.is_some_and(|p| ctx.styles.resolve_para(&p.props).page_break_before) {
         pb.new_page(block, body_top);
         ctx.fields.page = pb.number;
     }

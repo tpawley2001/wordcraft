@@ -410,10 +410,21 @@ impl StyleSheet {
 
     /// Paragraph properties after defaults and the style chain (without direct formatting).
     pub fn para_style_props(&self, style: &str) -> (ParaProps, CharProps) {
-<<<<<<< ours
-        self.para_style_props_over(style, self.effective_default_para(), self.effective_default_chr())
-=======
         StyleResolver::linear(self).para_style_props(style)
+    }
+
+    /// What a table style's paragraph formatting `table` changes for a paragraph with `p`, once
+    /// the paragraph style chain is applied over it (ECMA-376 §17.7.2): each property it gives
+    /// that the chain doesn't set. Formats without table styles state these directly.
+    pub fn table_para_patch(&self, p: &ParaProps, table: &ParaProps) -> ParaProps {
+        StyleResolver::linear(self).table_para_patch(p, table)
+    }
+
+    /// What a table style's run formatting `table` changes for a run of character style
+    /// `run_style` in a paragraph of style `para_style`, once the paragraph and character style
+    /// chains are applied over it (ECMA-376 §17.7.2).
+    pub fn table_char_patch(&self, para_style: Option<&str>, run_style: Option<&str>, table: &CharProps) -> CharProps {
+        StyleResolver::linear(self).table_char_patch(para_style, run_style, table)
     }
 
     /// Resolve a paragraph's properties.
@@ -428,6 +439,12 @@ impl StyleSheet {
     /// property the paragraph style chain sets, Normal included, beats the table style.
     pub fn resolve_para_in(&self, p: &ParaProps, table: Option<&ParaProps>) -> ResolvedPara {
         StyleResolver::linear(self).resolve_para_in(p, table)
+    }
+
+    /// [`Self::resolve_para_in`] for layout, given whether the document uses automatic (HTML-style)
+    /// paragraph spacing (see [`StyleResolver::resolve_para_spaced`]).
+    pub fn resolve_para_spaced(&self, p: &ParaProps, table: Option<&ParaProps>, html_auto_spacing: bool) -> ResolvedPara {
+        StyleResolver::linear(self).resolve_para_spaced(p, table, html_auto_spacing)
     }
 
     /// Resolve character formatting for a run in a paragraph of style `para_style`.
@@ -453,6 +470,7 @@ pub struct StyleResolver<'a> {
 }
 
 impl<'a> StyleResolver<'a> {
+    /// A resolver with a style-ID index, for many lookups in one sheet.
     pub fn new(sheet: &'a StyleSheet) -> Self {
         let mut index = HashMap::with_capacity(sheet.styles.len());
         for style in &sheet.styles {
@@ -466,11 +484,21 @@ impl<'a> StyleResolver<'a> {
         Self { sheet, index: None }
     }
 
-    fn chain(&self, id: &str) -> Vec<&Style> {
-        style_chain(id, |id| match &self.index {
+    /// The style sheet this resolves against.
+    pub fn sheet(&self) -> &'a StyleSheet {
+        self.sheet
+    }
+
+    /// Style `id` (the first definition when the id repeats), as [`StyleSheet::get`].
+    pub fn get(&self, id: &str) -> Option<&'a Style> {
+        match &self.index {
             Some(index) => index.get(id).copied(),
             None => self.sheet.get(id),
-        })
+        }
+    }
+
+    fn chain(&self, id: &str) -> Vec<&'a Style> {
+        style_chain(id, |id| self.get(id))
     }
 
     /// Style indents that override a list level, as in [`StyleSheet::indents_over_list`].
@@ -480,8 +508,7 @@ impl<'a> StyleResolver<'a> {
 
     /// Paragraph properties after defaults and the style chain (without direct formatting).
     pub fn para_style_props(&self, style: &str) -> (ParaProps, CharProps) {
-        self.para_style_props_over(style, self.sheet.default_para.clone(), self.sheet.default_chr.clone())
->>>>>>> theirs
+        self.para_style_props_over(style, self.sheet.effective_default_para(), self.sheet.effective_default_chr())
     }
 
     /// The paragraph style chain of `style` applied over `pp` / `cp`. A style the document doesn't
@@ -512,10 +539,10 @@ impl<'a> StyleResolver<'a> {
     /// that the chain doesn't set. Formats without table styles state these directly.
     pub fn table_para_patch(&self, p: &ParaProps, table: &ParaProps) -> ParaProps {
         let style = p.style.clone().unwrap_or_else(|| "Normal".into());
-        let mut with = self.effective_default_para();
+        let mut with = self.sheet.effective_default_para();
         with.overlay(&ParaProps { style: None, ..table.clone() });
         let (with, _) = self.para_style_props_over(&style, with, CharProps::default());
-        let (without, _) = self.para_style_props_over(&style, self.effective_default_para(), CharProps::default());
+        let (without, _) = self.para_style_props_over(&style, self.sheet.effective_default_para(), CharProps::default());
         diff_patch(&with, &without)
     }
 
@@ -534,9 +561,9 @@ impl<'a> StyleResolver<'a> {
             }
             cp
         };
-        let mut with = self.effective_default_chr();
+        let mut with = self.sheet.effective_default_chr();
         with.overlay(&CharProps { style: None, ..table.clone() });
-        diff_patch(&chain(with), &chain(self.effective_default_chr()))
+        diff_patch(&chain(with), &chain(self.sheet.effective_default_chr()))
     }
 
     /// Resolve a paragraph's properties.
@@ -560,11 +587,7 @@ impl<'a> StyleResolver<'a> {
     /// `before_auto` / `after_auto` are off so no HTML spacing rule applies to it.
     pub fn resolve_para_spaced(&self, p: &ParaProps, table: Option<&ParaProps>, html_auto_spacing: bool) -> ResolvedPara {
         let style = p.style.clone().unwrap_or_else(|| "Normal".into());
-<<<<<<< ours
-        let mut defaults = self.effective_default_para();
-=======
-        let mut defaults = self.sheet.default_para.clone();
->>>>>>> theirs
+        let mut defaults = self.sheet.effective_default_para();
         if let Some(t) = table {
             defaults.overlay(&ParaProps { style: None, ..t.clone() });
         }
@@ -599,11 +622,7 @@ impl<'a> StyleResolver<'a> {
     /// paragraph is in. Order: document defaults, the table style, the paragraph style chain, the
     /// character style chain, direct formatting (ECMA-376 §17.7.2).
     pub fn resolve_char_in(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> ResolvedChar {
-<<<<<<< ours
-        let mut defaults = self.effective_default_chr();
-=======
-        let mut defaults = self.sheet.default_chr.clone();
->>>>>>> theirs
+        let mut defaults = self.sheet.effective_default_chr();
         if let Some(t) = table {
             defaults.overlay(&CharProps { style: None, ..t.clone() });
         }

@@ -45,10 +45,10 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
         // is laid out as nothing at all (#3982).
         let mut y_left = y;
         if p.section.is_some()
-            && (ctx.opts.show_hidden || !ctx.doc.styles.resolve_char(p.props.style.as_deref(), &p.mark).hidden)
+            && (ctx.opts.show_hidden || !ctx.styles.resolve_char(p.props.style.as_deref(), &p.mark).hidden)
             && !pb.at_top()
             && let Some(above) = prev.as_mut()
-            && drops_space_after(ctx, above, &ctx.doc.styles.resolve_para(&p.props), ctx.label_num(p))
+            && drops_space_after(ctx, above, &ctx.styles.resolve_para(&p.props), ctx.label_num(p))
         {
             y_left -= above.2;
             above.2 = 0.0;
@@ -314,11 +314,7 @@ impl<'a> Flow<'a> {
         // Floating objects anchored here join the page's wrap areas before the text is laid out; if
         // the paragraph then starts somewhere else (another column or page, or contextual spacing
         // drops its space before), they are placed again there.
-<<<<<<< ours
-        let space_before = ctx.doc.styles.resolve_para_spaced(&p.props, None, !ctx.doc.settings.sum_paragraph_spacing).space_before;
-=======
-        let space_before = ctx.styles.resolve_para(&p.props).space_before;
->>>>>>> theirs
+        let space_before = ctx.styles.resolve_para_spaced(&p.props, None, !ctx.doc.settings.sum_paragraph_spacing).space_before;
         let excl_mark = pb.excl.len();
         let guess = pb.y + space_before;
         let label = ctx.next_label(p);
@@ -1618,7 +1614,7 @@ fn next_section_takes_break_page(ctx: &Ctx, pb: &PageBuilder, block: usize) -> b
         && ctx.quiet_marks.binary_search(&next).is_ok()
         && para(block).is_some_and(|p| p.section.is_none())
         && para(next).is_some_and(|mark| {
-            mark.section.is_some() && only_markers(mark, 0..mark.text.len()) && !ctx.doc.styles.resolve_para(&mark.props).page_break_before
+            mark.section.is_some() && only_markers(mark, 0..mark.text.len()) && !ctx.styles.resolve_para(&mark.props).page_break_before
         })
 }
 
@@ -1742,13 +1738,8 @@ fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::Resolv
     if after <= 0.0 {
         return 0.0;
     }
-<<<<<<< ours
     if let Some(Block::Para(next)) = ctx.next_shown(block).and_then(|b| ctx.doc.body.get(b)).map(|b| &**b) {
-        let nrp = ctx.doc.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
-=======
-    if let Some(Block::Para(next)) = ctx.doc.body.get(block + 1).map(|b| &**b) {
-        let nrp = ctx.styles.resolve_para(&next.props);
->>>>>>> theirs
+        let nrp = ctx.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
         if nrp.style == rp.style && rp.contextual_spacing {
             return 0.0;
         }
@@ -1768,7 +1759,7 @@ fn space_after_over_next(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::R
     if ctx.doc.settings.sum_paragraph_spacing {
         return after;
     }
-    (after - ctx.doc.styles.resolve_para(&next.props).space_before.max(0.0)).max(0.0)
+    (after - ctx.styles.resolve_para(&next.props).space_before.max(0.0)).max(0.0)
 }
 
 /// The room the paragraphs after `block` need on the page for keep with next: enough of the
@@ -1777,7 +1768,6 @@ fn space_after_over_next(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::R
 /// of a three-line one under that control (two would leave a widow), or all
 /// of it under keep lines together — or all of it and what it keeps with in turn when it is
 /// kept with the next too (a chain moves together in Word). Word carries a kept heading over
-<<<<<<< ours
 /// when the paragraph after it cannot start on the page (#966). A table needs a fixed start, or
 /// with `page` (the height of an empty column) the rows the table flow moves on together with
 /// its first row: a paragraph kept with the table goes with them (Word).
@@ -1794,60 +1784,18 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Count
                 let pl = para_ahead(ctx, p, width, counters);
                 // Its border room, unless it joins the paragraph before (or after) in one box.
                 let own = Edges::own(&pl, 0, pl.lines.len());
-                let top = if joined(ctx.doc, &ctx.doc.body, next, Some(at), None) { 0.0 } else { own.top };
+                let top = if joined(&ctx.styles, &ctx.doc.body, next, Some(at), None) { 0.0 } else { own.top };
                 // A link holding a page or column break ends the chain at its break line: what
                 // follows starts a new page or column anyway (Word).
                 if let Some(h) = up_to_break(&pl) {
                     return room + pl.rp.space_before + top + h;
                 }
                 if pl.rp.keep_next && links + 1 < MAX_CHAIN_AHEAD {
-                    let bottom = if joined(ctx.doc, &ctx.doc.body, next, ctx.next_shown(next), None) { 0.0 } else { own.bottom };
+                    let bottom = if joined(&ctx.styles, &ctx.doc.body, next, ctx.next_shown(next), None) { 0.0 } else { own.bottom };
                     room += pl.rp.space_before + top + pl.height + bottom + pl.rp.space_after;
                     at = next;
                     continue;
                 }
-=======
-/// when the paragraph after it cannot start on the page (#966).
-fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, depth: usize, counters: &mut Counters) -> f32 {
-    match ctx.doc.body.get(block + 1).map(|b| &**b) {
-        Some(Block::Para(p)) => {
-            // Keep list indents and label metrics without consuming the document counters.
-            let rp = ctx.styles.resolve_para(&p.props);
-            let label =
-                p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label(&ctx.doc.numbering, n.num, n.level));
-            let pl = match ctx.para_ahead(p, width, label.clone()) {
-                Some(pl) => pl,
-                None => {
-                    let env = para::ParaEnv {
-                        doc: ctx.doc,
-                        width,
-                        label,
-                        fields: &ctx.fields,
-                        show_hidden: ctx.opts.show_hidden,
-                        field_codes: ctx.opts.field_codes,
-                        hide_deleted: ctx.opts.hides_deleted(StoryRef::Body),
-                        table: None,
-                        proofing: None,
-                        typing_word: None,
-                        numeral: ctx.opts.numeral,
-                        exclusions: &[],
-                        eq_number: ctx.eq_count,
-                        read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
-                        grid: ctx.grid,
-                        fit_objects: false,
-                        fitted: &[],
-                    };
-                    Arc::new(para::layout_para_with_styles(p, &env, &ctx.styles))
-                }
-            };
-            // Its border room, unless it joins the paragraph before (or after) in one box.
-            let own = Edges::own(&pl, 0, pl.lines.len());
-            let top = if joined(&ctx.styles, &ctx.doc.body, block + 1, Some(block), None) { 0.0 } else { own.top };
-            if pl.rp.keep_next && depth < 8 {
-                let bottom = if joined(&ctx.styles, &ctx.doc.body, block + 1, Some(block + 2), None) { 0.0 } else { own.bottom };
-                pl.rp.space_before + top + pl.height + bottom + pl.rp.space_after + next_first_line(ctx, block + 1, width, depth + 1, counters)
-            } else {
->>>>>>> theirs
                 // The room this one needs to start on the page with the kept paragraph before
                 // it (#966).
                 let to = |k: usize| match (pl.lines.first(), pl.lines.get(k)) {
@@ -1896,19 +1844,19 @@ fn chain_link(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Counters, 
     let Some(Block::Para(p)) = ctx.doc.body.get(block).map(|b| &**b) else { return None };
     let pl = para_ahead(ctx, p, width, counters);
     let own = Edges::own(&pl, 0, pl.lines.len());
-    let top = if block > 0 && joined(ctx.doc, &ctx.doc.body, block, Some(block - 1), None) { 0.0 } else { own.top };
+    let top = if block > 0 && joined(&ctx.styles, &ctx.doc.body, block, Some(block - 1), None) { 0.0 } else { own.top };
     let before = if first { 0.0 } else { pl.rp.space_before };
     if let Some(h) = up_to_break(&pl) {
         return Some((before + top + h, true));
     }
-    let bottom = if joined(ctx.doc, &ctx.doc.body, block, Some(block + 1), None) { 0.0 } else { own.bottom };
+    let bottom = if joined(&ctx.styles, &ctx.doc.body, block, Some(block + 1), None) { 0.0 } else { own.bottom };
     Some((before + top + pl.height + bottom + pl.rp.space_after, false))
 }
 
 /// Body paragraph `p` laid out ahead of the flow, for keep with next.
 fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters) -> Arc<ParaLayout> {
     // Keep list indents and label metrics without consuming the document counters.
-    let rp = ctx.doc.styles.resolve_para(&p.props);
+    let rp = ctx.styles.resolve_para(&p.props);
     let label = p.props.numbering.or(rp.numbering).filter(|n| n.num != 0).and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
     match ctx.para_ahead(p, width, label.clone()) {
         Some(pl) => pl,
@@ -1935,7 +1883,7 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
                 draft_font: ctx.opts.draft_font(),
                 font_substitutes: &ctx.opts.font_substitutes,
             };
-            Arc::new(para::layout_para(p, &env))
+            Arc::new(para::layout_para_with_styles(p, &env, &ctx.styles))
         }
     }
 }
