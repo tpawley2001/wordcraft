@@ -19567,7 +19567,9 @@ fn header_anchor_other_origins() {
             let float = Float { wrap: Wrap::Square, v_rel: anchor, y: 5.0, ..Default::default() };
             let layout = anchor_story(wordcraft_doc::PartKind::Header, before, 0, float);
             let rect = shapes(&layout.pages[0].header)[0];
-            let expected = if anchor == Anchor::Page { 5.0 } else { 41.0 + before };
+            // Word (M365, measured 11-21): a line-anchored drawing in a header with space before sits
+            // from the paragraph's top, before that spacing, as a paragraph-anchored one does (41 pt).
+            let expected = if anchor == Anchor::Page { 5.0 } else { 41.0 };
             assert_eq!(rect.y, expected, "before={before} anchor={anchor:?}");
         }
     }
@@ -19592,7 +19594,8 @@ fn footer_anchor_other_origins() {
             let float = Float { wrap: Wrap::Square, v_rel: anchor, y: 5.0, ..Default::default() };
             let layout = anchor_story(wordcraft_doc::PartKind::Footer, before, 0, float);
             let rect = shapes(&layout.pages[0].footer)[0];
-            let expected = if anchor == Anchor::Page { 5.0 } else { 749.0 };
+            // The same rule as the header (measured there): from the paragraph's top, before its spacing.
+            let expected = if anchor == Anchor::Page { 5.0 } else { 749.0 - before };
             assert_eq!(rect.y, expected, "before={before} anchor={anchor:?}");
         }
     }
