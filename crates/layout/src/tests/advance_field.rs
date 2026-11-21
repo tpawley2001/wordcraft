@@ -39,7 +39,7 @@ fn draws(paras: &[(&str, &[(usize, &str)])]) -> (Vec<Draw>, f32) {
             p.text.push_str(text);
             p.runs.push(Run { len: text.len(), props: props() });
             let mut fields = fields.to_vec();
-            fields.sort_by(|a, b| b.0.cmp(&a.0));
+            fields.sort_by_key(|f| std::cmp::Reverse(f.0));
             for (at, instr) in fields {
                 p.insert_object(at, field(&format!("ADVANCE {instr}")), &props()).unwrap();
             }

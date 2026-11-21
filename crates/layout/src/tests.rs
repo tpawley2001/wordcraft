@@ -6,6 +6,7 @@ use wordcraft_doc::para::InlineObject;
 use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, ParaProps, TextDirection};
 use wordcraft_doc::{Pos, Table};
 
+mod advance_field;
 mod autofit_preferred;
 mod autospace;
 mod autospace_legacy_lists;
@@ -22,7 +23,6 @@ mod button_switches;
 mod cache_retention;
 mod caps_one_to_one;
 mod cell_floats;
-mod advance_field;
 mod char_border_room;
 mod cjk;
 mod column_break_line;
