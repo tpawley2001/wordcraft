@@ -182,6 +182,7 @@ audit, which measured WordCraft's own history.
 | … with empty lines, or a line break at the end | each empty line is an empty paragraph with that formatting too, in a list an empty item. The text takes the formatting before the caret (bold there makes it bold) ² | `plain_text_paste_keeps_empty_lines_as_paragraphs`, `plain_text_paste_keeps_an_empty_paragraph_in_a_list` |
 | Paste Formatting (Ctrl/⌘+Shift+V) | pastes the formatting picked up with Ctrl/⌘+Shift+C (or the Format Painter) onto the selection, again on every press until the next Ctrl/⌘+Shift+C or Format Painter pick replaces it; the target keeps its own hyperlink and tracked-change marks. With no formatting picked up it pastes the clipboard as Keep Text Only, as in Word for Windows, so the text takes the formatting where it lands. Ctrl/⌘+Shift+C does not arm the Format Painter brush. On the web the browser's paired Paste event after the key is dropped; with no formatting copied the text comes from that event, so a browser that sends none leaves no text paste there; with formatting copied the event is dropped only if it arrives within about a second of the key, a later one pastes its text too. On desktop the chord's V release (Shift may go up first) never pastes a second time | ui-egui `mod_shift_v_released_shift_first_pastes_once`, `ctrl_shift_c_and_v_copy_and_paste_formatting_not_text`, `ctrl_shift_v_without_copied_formatting_pastes_text_only`, `a_paste_event_after_mod_shift_v_pasted_formatting_is_ignored`; engine `a_caret_paste_formatting_keeps_the_targets_link_and_tracked_marks`, `a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks` |
 | Paste (⌘V) of whole paragraphs with the caret in front of the first word of a paragraph bookmarked whole (a heading's hidden _Toc/_Ref bookmark) | the pasted paragraphs go in front of the bookmarks: the paragraph keeps them and the pasted paragraphs take none. Pasting inside one paragraph is unchanged | doc `pasted_paragraphs_leave_the_bookmarks_that_start_a_paragraph`; engine `pasting_in_front_of_a_bookmarked_paragraph_leaves_its_bookmark` |
+| Paste (⌘V) of several formatted paragraphs (two HTML Heading 2 paragraphs, say) into a paragraph with its own style | the first pasted paragraph brings its paragraph mark, so it keeps the source's paragraph formatting (Heading 2) like the ones after it, instead of taking the destination's style; a single run of text with no paragraph mark still takes the destination's style | engine `pasted_html_keeps_first_paragraph_character_formatting` |
 
 ² From Microsoft's description of the paste options: Word offers no options for text without
 formatting, and Keep Text Only gives text the style of the paragraph where it is pasted and the
@@ -652,8 +653,8 @@ doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would
   replacement, both deletion units, equation exit before or within the batch, unchanged text
   and Undo history, and fresh input (`keys::tests::ime_interrupted_body_preedit_drops_queued_replacement_before_mutation`,
   `ime_interrupted_equation_preedit_drops_queued_body_replacement`,
-  `ime_interrupted_preedit_does_not_suppress_fresh_input`). Their managed validation is pending;
-  this does not claim native input-method acceptance or identify untagged events across frames.
+  `ime_interrupted_preedit_does_not_suppress_fresh_input`). Their managed synthetic validation has passed; native input-method traces remain pending.
+  Synthetic results do not establish native acceptance or identify untagged events across frames.
 - An accepted IME commit earns an `InputMethod` receipt only when the engine inserted exactly the
   committed text. A single quote the engine leaves as typed (smart quotes off) is the input
   method's own change; a smart quote or AutoCorrect replacement is `Other`
@@ -805,8 +806,11 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 > 2026-11-14 · trivial · P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged.
 
+> 2026-11-21 · trivial · P0843: an input method's delete-around-the-caret request (bytes or characters, before or after the caret) is refused when it would remove text hidden by a tracked deletion or one end of a content control without the other; a macro run through the input method keeps its steps' content, state and AutoCorrect effects without counting as one direct IME edit (from storytold/wordcraft#4342). Readiness estimates unchanged.
+
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-21 | trivial | Paste of several formatted paragraphs: the first keeps its source paragraph formatting instead of the destination's style, as in Word (#3303, from storytold/wordcraft#3319) |
 | 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. |
 | 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
 | 2026-11-16 | trivial | P0666: with Track Changes on, Delete Rows and Delete Table mark each row a tracked deletion (`w:trPr/w:del`) under the text's revision; Accept removes the rows (and a table left without rows), Reject keeps them, and Accept on a selection takes a row's deletion only when the selection covers the row or the caret is in it, as in Word (#4647). Readiness estimates unchanged. |

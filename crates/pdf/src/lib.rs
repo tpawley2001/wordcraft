@@ -13,6 +13,10 @@
 //! - **Interactive:** link annotations for hyperlinked runs (URLs and internal `#bookmark`
 //!   links) and a document outline built from the headings (outline levels).
 //! - **Metadata:** title, author, subject, keywords, language, creation date.
+//! - **PDF/A (optional):** [`PdfOptions::pdfa`] writes PDF/A-2b, 2u or 3b: krilla adds the XMP
+//!   identification, the sRGB output intent and ICC-based colour, and checks what it can (fonts
+//!   embedded and licensed for embedding, no `.notdef` glyph, no interpolated images…). A document
+//!   that can't conform fails with [`PdfError::Conformance`] instead of writing a PDF that claims to.
 //! - **Tagged PDF (best effort):** one structure element per paragraph (`H1`–`H6` for headings,
 //!   `P` otherwise), `Figure` for pictures with their alt text; headers, footers, decorations and
 //!   the watermark are artifacts.
@@ -31,6 +35,7 @@ use std::sync::Arc;
 use craft_pdf::write::{self, Metadata, WriteError, Writer, backend as krilla};
 use krilla::annotation::{Annotation, LinkAnnotation, Target};
 use krilla::color::rgb;
+use krilla::configure::{Archival, PdfVersion, ValidationError};
 use krilla::destination::XyzDestination;
 use krilla::error::KrillaError;
 use krilla::geom::{Path, PathBuilder, Point, Size, Transform};
@@ -74,7 +79,7 @@ use exporter::Exporter;
 use glyphs::{baseline, cluster_ends, left_to_right, split_clusters, visual_order};
 #[cfg(test)]
 use metadata::{civil, parse_iso};
-pub use options::{PdfError, PdfOptions, WATERMARK_MAX_CHARS};
+pub use options::{PdfA, PdfError, PdfOptions, WATERMARK_MAX_CHARS};
 #[cfg(test)]
 use paint::shape_path;
 #[cfg(test)]

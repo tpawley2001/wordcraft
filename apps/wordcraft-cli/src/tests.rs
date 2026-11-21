@@ -92,6 +92,23 @@ fn convert_rejects_malformed_format_options_before_file_access() {
 }
 
 #[test]
+fn convert_pdfa_writes_an_archival_pdf() {
+    let dir = std::env::temp_dir().join(format!("wordcraft-cli-pdfa-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let input = dir.join("in.txt");
+    std::fs::write(&input, "Archived from the command line.").unwrap();
+    let (i, out) = (input.to_string_lossy().into_owned(), dir.join("out.pdf").to_string_lossy().into_owned());
+    assert!(run(&args(&["convert", &i, "--pdfa", "2b", &out])).is_ok());
+    let raw = String::from_utf8_lossy(&std::fs::read(&out).unwrap()).into_owned();
+    assert!(raw.contains("<pdfaid:part>2</pdfaid:part>") && raw.contains("<pdfaid:conformance>B</pdfaid:conformance>"));
+    let docx = dir.join("out.docx").to_string_lossy().into_owned();
+    assert!(run(&args(&["convert", &i, &docx, "--pdfa", "2b"])).is_err_and(|e| e.to_string().contains("--pdfa")));
+    assert!(run(&args(&["convert", &i, &out, "--pdfa", "9z"])).is_err_and(|e| e.to_string().contains("pdfa")));
+    assert!(run(&args(&["convert", &i, &out, "--pdfa"])).is_err_and(|e| e.to_string().contains("--pdfa")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn help_or_h_after_a_subcommand_asks_for_the_usage() {
     for cmd in SUBCOMMANDS {
         assert!(wants_help(cmd, &args(&["in.docx", "--help"])), "{cmd}");
