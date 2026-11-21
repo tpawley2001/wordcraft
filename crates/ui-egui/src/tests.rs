@@ -6324,6 +6324,21 @@ fn view_preferences_survive_a_restart() {
     assert!(old.session.view.ruler && !old.session.view.gridlines && old.session.view.table_gridlines && !old.session.view.marks);
 }
 
+/// #4264: Show/Hide ¶ is a viewing setting: toggling it adds no undo step, and a `ui.json`
+/// that holds it only under `showFormattingMarks` still shows the marks at the next launch.
+#[test]
+fn formatting_marks_toggle_is_not_an_edit_and_either_key_restores_it() {
+    let mut a = app();
+    let depth = a.session.undo_depth();
+    a.run("view.marks", serde_json::json!({"value": true})).unwrap();
+    assert_eq!(a.session.undo_depth(), depth, "no undo step");
+    assert!(!a.session.dirty, "the document stays unchanged");
+
+    let mut b = app();
+    b.apply_prefs(UiState::from_json(br#"{"showFormattingMarks": true}"#).unwrap());
+    assert!(b.session.view.marks);
+}
+
 /// #2526: the Navigation pane stays as the person left it at the next launch, and a
 /// `ui.json` from before the setting leaves it closed.
 #[test]

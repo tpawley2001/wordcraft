@@ -27,6 +27,8 @@ impl WordApp {
         ui.gridlines = self.session.view.gridlines;
         ui.table_gridlines = self.session.view.table_gridlines;
         ui.marks = self.session.view.marks;
+        // Also under the key the upstream change used, so a `ui.json` read by either keeps ¶.
+        ui.show_formatting_marks = self.session.view.marks;
         ui.styles_pane_dock = self.session.view.styles_pane_dock;
         ui.check_spelling = self.session.view.proofing;
         ui.keyboard = self.session.keymap.clone();
@@ -88,7 +90,16 @@ impl WordApp {
         self.session.view.ruler = self.ui.ruler;
         self.session.view.gridlines = self.ui.gridlines;
         self.session.view.table_gridlines = self.ui.table_gridlines;
-        self.session.view.marks = self.ui.marks;
+        // Show/Hide ¶ is one application-wide setting, as in Word: `marks` is its key, and
+        // `showFormattingMarks` (written alongside it) also turns it on. The layout shows or hides
+        // the marks, so it is redone when the setting changes.
+        let marks = self.ui.marks || self.ui.show_formatting_marks;
+        self.ui.marks = marks;
+        self.ui.show_formatting_marks = marks;
+        if self.session.view.marks != marks {
+            self.session.view.marks = marks;
+            self.session.relayout();
+        }
         self.session.view.styles_pane_dock = self.ui.styles_pane_dock;
         self.session.view.proofing = self.ui.check_spelling;
         self.session.prefs.check_spelling = self.ui.check_spelling;

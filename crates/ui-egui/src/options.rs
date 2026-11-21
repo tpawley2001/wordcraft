@@ -1211,6 +1211,8 @@ fn numeral_picker(app: &mut WordApp, ui: &mut Ui) {
 }
 
 #[cfg(test)]
+// The test file is kept as it was received from the upstream PR (it has a double blank line).
+#[rustfmt::skip]
 mod tests;
 
 /// General › ScreenTip style: Word's three choices for the hints over ribbon and toolbar controls.
