@@ -11,6 +11,9 @@ use super::{
 };
 use wordcraft_layout::hit::ObjectHit;
 
+#[cfg(test)]
+pub(super) use super::properties::BODY_RECOUNTS;
+
 /// Core date fields keep their cached result when the property cannot identify an instant.
 /// `default_picture` is used when the field has no `\@` picture.
 fn document_date_result(instr: &str, value: &str, default_picture: &str) -> Option<String> {
@@ -22,27 +25,27 @@ fn document_date_result(instr: &str, value: &str, default_picture: &str) -> Opti
 
 /// The result Update Field gives a CREATEDATE, NUMWORDS, NUMCHARS, REVNUM or DOCPROPERTY field
 /// (DOCPROPERTY <name>: a custom property first, then a built-in one, #1798), reading `core` for
-/// the properties and `counts` for DOCPROPERTY's body counts. `None` keeps the stored result.
+/// the properties and `counts` for the body's counts. `None` keeps the stored result.
 fn document_info_result(
     doc: &wordcraft_doc::Document,
     core: &wordcraft_doc::CoreProps,
-    counts: &BodyCounts,
+    counts: &mut BodyCounts,
     name: &str,
     instr: &str,
 ) -> Option<String> {
     match name {
         "CREATEDATE" => document_date_result(instr, &core.created, "M/d/yyyy"),
-        "NUMWORDS" => Some(count_text(instr, doc.word_count())),
-        "NUMCHARS" => Some(count_text(instr, doc.plain_text(StoryRef::Body).chars().filter(|c| !c.is_whitespace()).count())),
+        "NUMWORDS" => Some(count_text(instr, counts.words(doc))),
+        "NUMCHARS" => Some(count_text(instr, counts.non_white_chars(doc))),
         "REVNUM" => Some(count_text(instr, core.revision as usize)),
         "DOCPROPERTY" => doc_property_result(doc, core, counts, |value: &str, pic: &str| document_date_result(instr, value, pic), instr),
         _ => None,
     }
 }
 
-/// The body counts DOCPROPERTY fields show, when a field among `paths` is a DOCPROPERTY field;
-/// the layout is taken only when one names `Pages`.
-fn doc_property_counts(s: &mut Session, paths: &[(StoryRef, Path)]) -> BodyCounts {
+/// `None` when no field among `paths` is a DOCPROPERTY field, else the laid-out page count when
+/// one names `Pages` (the layout is taken only then).
+fn doc_property_pages(s: &mut Session, paths: &[(StoryRef, Path)]) -> Option<Option<usize>> {
     let instrs = || {
         paths.iter().filter_map(|(st, p)| s.doc.para(*st, p)).flat_map(|p| p.objects.iter()).filter_map(|o| match o {
             InlineObject::Field { instr, locked: false, .. } => Some(instr.as_str()),
@@ -50,23 +53,10 @@ fn doc_property_counts(s: &mut Session, paths: &[(StoryRef, Path)]) -> BodyCount
         })
     };
     if !instrs().any(|i| wordcraft_layout::fields::field_name(i) == "DOCPROPERTY") {
-        return BodyCounts::default();
+        return None;
     }
     let needs_pages = instrs().any(doc_property_names_pages);
-    let pages = needs_pages.then(|| s.layout().pages.len());
-    BodyCounts::of(&s.doc, pages)
-}
-
-/// Does the paragraph hold an unlocked DOCPROPERTY field naming one of the body's text counts?
-fn paragraph_has_text_count(p: &Paragraph) -> bool {
-    p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, locked: false, .. } if doc_property_names_text_count(instr)))
-}
-
-/// Update Field takes the body's text counts again before a paragraph that holds a count field.
-fn recount_text(doc: &wordcraft_doc::Document, p: &Paragraph, explicit: bool, counts: &mut BodyCounts) {
-    if explicit && paragraph_has_text_count(p) {
-        *counts = BodyCounts::of(doc, counts.pages);
-    }
+    Some(needs_pages.then(|| s.layout().pages.len()))
 }
 
 /// Is the object a DOCPROPERTY field naming one of the body's text counts that already shows a
@@ -937,8 +927,8 @@ fn fresh_if_condition(
 fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputContext>) -> Vec<FieldResult> {
     use wordcraft_doc::PartKind;
     let mut out = Vec::new();
-    // DOCPROPERTY's body counts, taken once when a field needs them.
-    let mut counts = None;
+    // The body's counts, each taken once when a field needs it (no result is written here).
+    let mut counts = BodyCounts::new(None);
     for (id, part) in &doc.parts {
         if !matches!(part.kind, PartKind::Header | PartKind::Footer) {
             continue;
@@ -971,8 +961,7 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
                     "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "DOCPROPERTY" => {
-                        let counts = counts.get_or_insert_with(|| BodyCounts::of(doc, None));
-                        document_info_result(doc, &doc.core, counts, &name, instr)
+                        document_info_result(doc, &doc.core, &mut counts, &name, instr)
                     }
                     _ => ctx.and_then(|ctx| session_result(doc, ctx, &name, instr)),
                 };
@@ -1230,67 +1219,6 @@ fn noteref_mark(doc: &wordcraft_doc::Document, at: &Pos, marks: &std::collection
     None
 }
 
-/// Counts are shared by this update only. Results are written a paragraph at a time, so a
-/// later paragraph must see the changed text of an earlier one. Numbering and paragraph
-/// structure do not change in this loop; only the paragraph's plain-text contribution does.
-#[derive(Default)]
-struct FieldCounts {
-    words: Option<usize>,
-    chars: Option<usize>,
-}
-
-#[cfg(test)]
-std::thread_local! {
-    // Each test observes only recounts performed on its own thread.
-    pub(super) static BODY_RECOUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
-}
-
-impl FieldCounts {
-    /// Count the body once, when this update first needs NUMWORDS.
-    fn words(&mut self, doc: &wordcraft_doc::Document) -> usize {
-        *self.words.get_or_insert_with(|| {
-            #[cfg(test)]
-            BODY_RECOUNTS.with(|counts| {
-                let (words, chars) = counts.get();
-                counts.set((words.saturating_add(1), chars));
-            });
-            doc.word_count()
-        })
-    }
-
-    /// Count non-whitespace body characters once, on the first NUMCHARS field.
-    fn chars(&mut self, doc: &wordcraft_doc::Document) -> usize {
-        *self.chars.get_or_insert_with(|| {
-            #[cfg(test)]
-            BODY_RECOUNTS.with(|counts| {
-                let (words, chars) = counts.get();
-                counts.set((words, chars.saturating_add(1)));
-            });
-            doc.plain_text(StoryRef::Body).chars().filter(|c| !c.is_whitespace()).count()
-        })
-    }
-
-    /// Measure only the paragraph contributions needed by initialized counts.
-    fn paragraph(&self, para: &Paragraph) -> (usize, usize) {
-        if self.words.is_none() && self.chars.is_none() {
-            return (0, 0);
-        }
-        let text = para.plain_text();
-        (self.words.map_or(0, |_| wordcraft_doc::count_words(&text)), self.chars.map_or(0, |_| text.chars().filter(|c| !c.is_whitespace()).count()))
-    }
-
-    /// Keep initialized totals current after writing one body's paragraph results.
-    fn replace_paragraph(&mut self, before: (usize, usize), para: &Paragraph) {
-        let after = self.paragraph(para);
-        if let Some(words) = &mut self.words {
-            *words = words.saturating_sub(before.0).saturating_add(after.0);
-        }
-        if let Some(chars) = &mut self.chars {
-            *chars = chars.saturating_sub(before.1).saturating_add(after.1);
-        }
-    }
-}
-
 /// [`update_fields`], or with `all` the whole document: the body (with SEQ, citations and TOC) and
 /// every part story, wherever the caret is (what printing needs). With `toc_pages_only` the table
 /// of contents keeps its entries and only its page numbers are updated ([`update_toc_pages`]).
@@ -1376,7 +1304,6 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     // The document properties as the fields read and set them (`SUBJECT "New subject"`): a field
     // after one that sets a property shows the new value.
     let mut core = s.doc.core.clone();
-<<<<<<< ours
     // Build each body lookup once, only when a supported numeric REF needs it.
     let mut numbers = None;
     let mut bookmark_paths = None;
@@ -1384,9 +1311,13 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     // SET <name> "<text>" (ECMA-376 §17.16.5.58): the values it gives, which REF <name> shows; a
     // REF before the SET shows the last value set, as Word's bookmark does after an update.
     let last_set = set_values(s, &paths);
-    // DOCPROPERTY's counts (Words, Pages ...) of the body as it is before this pass changes it;
-    // the text counts are taken again for each paragraph with a count field (below).
-    let mut counts = doc_property_counts(s, &paths);
+    // The body's counts (NUMWORDS, NUMCHARS, DOCPROPERTY Words ...), each taken once when a field
+    // first needs it and kept current as each body paragraph's results are written, so a field sees
+    // the results written before its paragraph. `Pages` stays as taken.
+    let doc_property_pages = doc_property_pages(s, &paths);
+    let mut counts = BodyCounts::new(doc_property_pages.flatten());
+    // After Insert › Field, DOCPROPERTY's counts are of the body as it is before this pass.
+    let mut counts_before = doc_property_pages.filter(|_| !explicit).map(|pages| BodyCounts::of(&s.doc, pages));
     let mut set: std::collections::HashMap<String, String> = Default::default();
     // A REF inside its own bookmark gets its error first, so a REF to that bookmark elsewhere
     // shows the bookmark's text with the error in it, wherever it stands.
@@ -1397,17 +1328,10 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     // the text itself is read when each field is updated, so it shows earlier results written.
     let mut bookmark_text = BookmarkTextIndex::default();
     for (story, path) in paths {
-=======
-    let mut counts = FieldCounts::default();
-    for (story, path) in stories.into_iter().flat_map(|st| s.doc.para_paths(st).into_iter().map(move |p| (st, p))).collect::<Vec<_>>() {
->>>>>>> theirs
         let Some(p) = s.doc.para(story, &path) else { continue };
         if !p.objects.iter().any(|o| matches!(o, InlineObject::Field { .. })) {
             continue;
         }
-        // Word takes a count when it updates the field: the fields before it already show their
-        // new results, this one and those after it their stored ones. `Pages` stays as taken.
-        recount_text(&s.doc, p, explicit, &mut counts);
         let mut updates: Vec<(usize, String)> = Vec::new();
         let offsets: Vec<usize> = p.objects_with_offsets().map(|(off, _)| off).collect();
         for (k, o) in p.objects.iter().enumerate() {
@@ -1436,7 +1360,8 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 // After Insert › Field only a count field with no result yet (the new one) is counted.
                 "DOCPROPERTY" if !explicit && shows_text_count(o) => {}
                 "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "DOCPROPERTY" => {
-                    updates.extend(document_info_result(&s.doc, &core, &counts, &name, instr).map(|text| (k, text)));
+                    let counts = if name == "DOCPROPERTY" { counts_before.as_mut().unwrap_or(&mut counts) } else { &mut counts };
+                    updates.extend(document_info_result(&s.doc, &core, counts, &name, instr).map(|text| (k, text)));
                 }
                 "PRINTDATE" => updates.extend(document_date_result(instr, &core.last_printed, "M/d/yyyy").map(|text| (k, text))),
                 // When the document was last saved, in local time; not "now".
@@ -1503,7 +1428,6 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     updates.push((k, text_result(instr, summary_property(&core, &name).to_string())));
                 }
                 "LASTSAVEDBY" => updates.push((k, text_result(instr, core.last_modified_by.clone()))),
-<<<<<<< ours
                 // The user's name and initials (File › Options › General); a quoted text after
                 // the name is shown instead.
                 "USERNAME" | "USERINITIALS" => {
@@ -1513,18 +1437,6 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         None => s.user_initials(),
                     };
                     updates.push((k, text_result(instr, v)));
-=======
-                "NUMWORDS" => updates.push((k, count_text(instr, counts.words(&s.doc)))),
-                "NUMCHARS" => updates.push((k, count_text(instr, counts.chars(&s.doc)))),
-                "REVNUM" => updates.push((k, count_text(instr, core.revision as usize))),
-                // DOCPROPERTY <name>: a custom property first, then a built-in one (#1798).
-                "DOCPROPERTY" => {
-                    if let Some(name) = doc_property_arg(instr)
-                        && let Some(v) = doc_property(&s.doc, &core, &name)
-                    {
-                        updates.push((k, text_result(instr, v)));
-                    }
->>>>>>> theirs
                 }
                 // DOCVARIABLE <name>: the document variable (names ignore case), or Word's error text.
                 "DOCVARIABLE" => updates.extend(explicit.then(|| (k, doc_variable_result(&s.doc, instr)))),

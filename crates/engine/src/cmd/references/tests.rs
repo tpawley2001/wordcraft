@@ -728,7 +728,15 @@ fn many_document_count_fields_do_not_rescan_the_body() {
         let mut p = Paragraph::new();
         p.insert_object(
             0,
-            InlineObject::Field { instr: "NUMWORDS".into(), result: "stale".into(), locked: false, dirty: true, code: false, form: String::new() },
+            InlineObject::Field {
+                instr: "NUMWORDS".into(),
+                result: "stale".into(),
+                locked: false,
+                dirty: true,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
             &wordcraft_doc::CharProps::default(),
         )
         .unwrap();
@@ -760,7 +768,15 @@ fn many_document_character_count_fields_do_not_rescan_the_body() {
         let mut p = Paragraph::new();
         p.insert_object(
             0,
-            InlineObject::Field { instr: "NUMCHARS".into(), result: "stale".into(), locked: false, dirty: true, code: false, form: String::new() },
+            InlineObject::Field {
+                instr: "NUMCHARS".into(),
+                result: "stale".into(),
+                locked: false,
+                dirty: true,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
             &wordcraft_doc::CharProps::default(),
         )
         .unwrap();
@@ -792,7 +808,15 @@ fn document_count_fields_follow_paragraph_updates() {
         let p = doc.para_mut(StoryRef::Body, &Path::top(block)).unwrap();
         p.insert_object(
             p.len(),
-            InlineObject::Field { instr: instr.into(), result: result.into(), locked: false, dirty: true, code: false, form: String::new() },
+            InlineObject::Field {
+                instr: instr.into(),
+                result: result.into(),
+                locked: false,
+                dirty: true,
+                code: false,
+                form: String::new(),
+                code_paras: None,
+            },
             &wordcraft_doc::CharProps::default(),
         )
         .unwrap();
