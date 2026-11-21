@@ -84,6 +84,29 @@ impl Session {
     /// control channel). Mutating commands are undoable; a failed command leaves the document as
     /// it was; a panic inside a command becomes an error.
     pub fn run(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
+        let parent_active = std::mem::replace(&mut self.ime_dispatch_active, true);
+        let parent_outcome = std::mem::take(&mut self.ime_edit_outcome);
+        let parent_nested = self.ime_nested_outcome.take();
+        let result = self.run_dispatch(id, params);
+        let outcome = self.ime_edit_outcome;
+        self.ime_dispatch_active = parent_active;
+        self.ime_nested_outcome = parent_nested;
+        if parent_active {
+            self.ime_edit_outcome = parent_outcome;
+            // Failed children roll back their edits. Read-only/no-op children contribute no
+            // effect and must not invalidate the parent's otherwise direct classification.
+            if result.is_ok() && (outcome.content_changed || outcome.state_changed || outcome.transformed || outcome.selection_changed) {
+                self.ime_nested_outcome = Some(match parent_nested {
+                    Some(previous) => Self::merge_ime_outcomes(previous, outcome),
+                    None => outcome,
+                });
+            }
+        }
+        result
+    }
+
+    /// One dispatch: the pre-command hooks, then [`Self::run_command`].
+    fn run_dispatch(&mut self, id: &str, params: &Value) -> Result<Value, CmdError> {
         crate::cmd::move_text::before_command(self, id);
         if self.md_source.is_some()
             && let Some(mutates) = self.registry.get(id).map(|spec| spec.mutates)
@@ -436,6 +459,9 @@ impl Session {
             }
         }
         let mut ime_outcome = self.ime_edit_outcome;
+        if let Some(nested) = self.ime_nested_outcome {
+            ime_outcome = Self::merge_ime_outcomes(ime_outcome, nested);
+        }
         if ime_outcome.content_changed {
             ime_outcome.state_changed = true;
         }

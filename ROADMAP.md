@@ -1434,7 +1434,6 @@ MATH glyphs that reference the same construction now share its immutable variant
 >
 > 2026-10-27 · Technical synchronization: existing Proofing pane hooks and regression tests follow the extracted engine/UI modules on main `436d444`; compact context menus remain upstream. New-SHA validation is pending; readiness unchanged.
 >
-- 2026-10-25: IME surrounding deletion refuses ranges crossing hidden tracked deletions or unpaired content-control markers. Nested command outcomes retain earlier content, state and automatic transformations without certifying a multi-command transaction as one direct edit. Synthetic regression tests cover these cases; native input-method traces remain pending.
 > 2026-10-23 · cu20we review follow-up: Only paragraph-relative box floats use the pre-spacing origin. Line-relative floats and page/margin fallbacks in cells and text boxes keep the text-top origin. Synthetic controls compare zero and 24 pt space-before across all four box contexts. New cap conversion helpers and regression tests document their contracts; readiness estimates unchanged.
 
 | Date | Change | Summary |

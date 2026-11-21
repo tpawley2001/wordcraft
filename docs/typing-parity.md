@@ -18,7 +18,6 @@
 
 
 > **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** minor (German text: smart quotes „…“ / «…» when typing and in AutoFormat Now, the apostrophe ’, and German abbreviations and ordinals that don't end a sentence, #735, from storytold/wordcraft#2664; earlier: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
-IME surrounding deletion refuses ranges crossing hidden tracked deletions or unpaired content-control markers. Nested command outcomes retain earlier content, state and automatic transformations without certifying a multi-command transaction as one direct edit. Synthetic regression tests cover these cases; native input-method traces remain pending.
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -805,7 +804,8 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 > 2026-11-14 · trivial · P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged.
 
 > 2026-11-14 · trivial · P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged.
-- 2026-10-25: IME surrounding deletion refuses ranges crossing hidden tracked deletions or unpaired content-control markers. Nested command outcomes retain earlier content, state and automatic transformations without certifying a multi-command transaction as one direct edit. Synthetic regression tests cover these cases; native input-method traces remain pending.
+
+> 2026-11-21 · trivial · P0843: an input method's delete-around-the-caret request (bytes or characters, before or after the caret) is refused when it would remove text hidden by a tracked deletion or one end of a content control without the other; a macro run through the input method keeps its steps' content, state and AutoCorrect effects without counting as one direct IME edit (from storytold/wordcraft#4342). Readiness estimates unchanged.
 
 | Date | Change | Summary |
 |---|---|---|
