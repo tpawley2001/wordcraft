@@ -103,7 +103,6 @@ pub(crate) fn fill(app: &mut WordApp, id: &str, params: &mut Value) -> Option<Re
     None
 }
 
-<<<<<<< ours
 /// Said when the text comes after another document or window was brought forward.
 pub(crate) const CANCELLED: &str = "the paste was cancelled: another document or window is active";
 
@@ -263,15 +262,6 @@ pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, rt
             ctx.copy_text(String::new());
         }
         return false;
-=======
-/// Put a copy on the system clipboard: its HTML beside the text (the formatting, #1523, and
-/// equations as MathML, #816; a lone equation in the MathML formats too, #1297) when the host can
-/// set it, else the text through egui. egui sets its text at the end of the frame, which would
-/// replace the HTML, so only one of them runs.
-pub(crate) fn put(app: &WordApp, ctx: &egui::Context, text: &str, html: &str, mathml: &str) {
-    if text.is_empty() && html.is_empty() {
-        return;
->>>>>>> theirs
     }
     if !(html.is_empty() && rtf.is_empty()) && app.services.set_clipboard_rich.as_ref().is_some_and(|f| f(text, html, rtf, mathml)) {
         return true;
@@ -588,7 +578,7 @@ mod tests {
         let got = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, String)>::new()));
         let sink = got.clone();
         let a = app(Services {
-            set_clipboard_html: Some(Box::new(move |html, text, _| {
+            set_clipboard_rich: Some(Box::new(move |text, html, _rtf, _mathml| {
                 sink.borrow_mut().push((html.to_string(), text.to_string()));
                 true
             })),
@@ -596,7 +586,7 @@ mod tests {
         });
         let ctx = egui::Context::default();
         let html = "<p><img src=\"data:image/png;base64,test\"></p>";
-        put(&a, &ctx, "", html, "");
+        assert!(put(&a, &ctx, "", html, "", ""), "the host took the copy");
         assert_eq!(*got.borrow(), vec![(html.to_string(), String::new())]);
     }
 
