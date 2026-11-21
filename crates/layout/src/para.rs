@@ -43,7 +43,7 @@ pub use chars::{
 };
 #[cfg(test)]
 pub(crate) use chars::{ligature_features, number_and_set_features, remap_range, thai_run_face};
-pub use grid::{Exclusion, Grid, is_east_asian};
+pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
 #[cfg(test)]
 use lines::break_lines;
 pub(crate) use lines::takes_room;
