@@ -237,6 +237,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-21: P0866: Layout: a left tab whose text doesn't fit after its stop goes to the next line with that text and takes the first stop there, as in Word (it used to end the line and leave the text at the margin); a tab at a hanging indent's stop, a leading tab, and a tab whose word wouldn't fit after the next line's first stop stay (#2531, from storytold/wordcraft#2552).
 - 2026-11-21: Each linked text box reads the story's shared layout in place. A box copies the items from its own top down, so only the first box copies the whole layout, and each box keeps room only for the text it shows (from storytold/wordcraft#5454). Readiness unchanged.
 - 2026-11-21: Proofing: a freestanding custom dictionary file such as Word's CUSTOM.DIC (UTF-8, or UTF-16 with BOM) can be the custom dictionary: `file.options` `customDictionary` and File › Options › Proofing › Dictionary file; Add to Dictionary writes to it, keeping its encoding and lines, and a refused file changes no other option (from storytold/wordcraft#5899). Readiness unchanged.
 - 2026-11-21: P0846: CJK regression tests, no behaviour change: caret and Backspace move by whole kana, Han, supplementary-plane ideographs and ideographic variation sequences; kinsoku keeps 。 off a line start and 「 off a line end exactly at the wrap point (each test first checks the line would break there with kinsoku off); notes in `docs/cjk-typography-audit.md` (from storytold/wordcraft#4962).
