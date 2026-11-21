@@ -81,15 +81,22 @@ impl Ctx {
         }
         let mut seg = 0usize;
         let mut u = u0;
+        let mut pending_break = None;
         for (i, n) in a.iter().enumerate() {
             self.nodes += 1;
             if self.nodes > MAX_NODES {
                 break;
             }
             let path = self.path.clone();
+            let first = out.len();
             match n {
                 MNode::Run(r) => {
-                    let first = out.len();
+                    // An empty break carrier adds no atom: its break goes to the next atom,
+                    // a structure's included.
+                    pending_break = r.brk.or(pending_break);
+                    if r.text.is_empty() {
+                        continue;
+                    }
                     for part in self.run_atoms(r, st, u, &path) {
                         match part {
                             RunPart::Atom(b) => out.push((b, seg)),
@@ -98,9 +105,6 @@ impl Ctx {
                                 out.push((b, seg));
                             }
                         }
-                    }
-                    if let Some((b, _)) = out.get_mut(first) {
-                        b.brk = r.brk;
                     }
                     u += r.text.chars().count();
                 }
@@ -130,6 +134,9 @@ impl Ctx {
                     out.push((b, seg));
                     u += 1;
                 }
+            }
+            if let Some((b, _)) = out.get_mut(first) {
+                b.brk = pending_break.take();
             }
         }
         out
