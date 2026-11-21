@@ -87,6 +87,7 @@ Exact line spacing keeps the run font baseline around tall equations; automatic 
 With multiple spacing at or above single, a line holding an inline equation taller than its text is as tall as at single spacing plus (multiple - 1) times the text's line height, as Word lays it out; the equation's own height is not multiplied. Synthetic control: `layout::tests::math_line_multiple`.
 
 Raised or lowered text (`w:position`) under multiple spacing above single adds only the unshifted text height times the extra spacing. Its shift grows the line once, with the baseline unchanged. Synthetic controls: `layout::tests::position_multiple_spacing` (single, 1.5, double and triple spacing). Mixed 24 pt raised text beside 12 pt text remains unqualified.
+
 Equation model cleanup (`math_edit::tidy`) and successful UnicodeMath/LaTeX build-up keep
 manual-break boundaries and `m:alnAt` positions; ordinary following text can still join a
 continuation run. An empty break-carrying run retains a boundary before a newly built structure
@@ -103,7 +104,7 @@ leftover break-only runs. Synthetic regressions:
 Explicit breaks take precedence over `m:brkBin`: before, after and repeated-operator settings
 apply only to automatic wrapping. The manual boundary stays before its run or the next atom after
 an empty carrier, and suppresses a coincident automatic operator repeat. Synthetic regression
-`layout::math::tests::manual_breaks_start_new_lines` covers both representations, all three
+`layout::math::tests::manual_breaks_keep_their_boundary_under_every_operator_placement` covers both representations, all three
 settings, indentation and operator alignment. Existing automatic-wrap controls remain unchanged.
 
 ## Checklist
