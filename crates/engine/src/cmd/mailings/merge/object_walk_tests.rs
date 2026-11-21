@@ -44,7 +44,7 @@ fn merge_discovery_scales_with_unrelated_markers() {
     let measure = |input: &Blocks, n| {
         let mut blocks = input.clone();
         let mut row = 0;
-        let steps = wordcraft_doc::work::count(|| assert!(merge_blocks(&s, &mut blocks, &mut row, 2, 0)));
+        let steps = wordcraft_doc::work::count(|| assert!(merge_blocks(&s, &mut blocks, &mut row, 2, 1, 0)));
         let Block::Para(p) = &*blocks[0] else { panic!() };
         assert_eq!(p.text, format!("Adaé{}漢", OBJ.to_string().repeat(n)));
         assert_eq!(p.objects.len(), n);
@@ -73,7 +73,7 @@ fn merge_discovery_keeps_unicode_rules_and_mismatched_objects() {
     // The surplus SKIPIF has no text marker and must not run.
     let mut blocks = vec![para_block(p)];
     let mut row = 0;
-    assert!(merge_blocks(&s, &mut blocks, &mut row, 2, 0));
+    assert!(merge_blocks(&s, &mut blocks, &mut row, 2, 1, 0));
     let Block::Para(p) = &*blocks[0] else { panic!() };
     assert_eq!(p.text, format!("é{OBJ}|Ada||Bo|{OBJ}|{OBJ}漢"));
     assert_eq!(row, 1);
@@ -84,7 +84,7 @@ fn merge_discovery_keeps_unicode_rules_and_mismatched_objects() {
     let mut p = raw_paragraph(&format!("é{OBJ}漢{OBJ}"), CharProps::default());
     p.objects = vec![field("MERGEFIELD Name")];
     let mut blocks = vec![para_block(p)];
-    assert!(merge_blocks(&s, &mut blocks, &mut 0, 2, 0));
+    assert!(merge_blocks(&s, &mut blocks, &mut 0, 2, 1, 0));
     let Block::Para(p) = &*blocks[0] else { panic!() };
     assert_eq!(p.text, format!("éAda漢{OBJ}"));
     assert!(p.objects.is_empty());

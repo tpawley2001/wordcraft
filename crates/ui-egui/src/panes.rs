@@ -26,6 +26,7 @@ mod selection;
 mod side;
 mod state;
 
+pub(crate) use nav::snippet_text;
 pub(crate) use state::lenient_width;
 
 #[cfg(test)]

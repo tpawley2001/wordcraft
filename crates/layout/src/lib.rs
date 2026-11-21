@@ -35,6 +35,7 @@ impl AddListOnShared for Arc<wordcraft_doc::Numbering> {
 }
 
 pub mod balloons;
+pub mod barcode;
 mod contour;
 pub mod display;
 pub mod fields;
@@ -43,6 +44,7 @@ pub mod kinsoku;
 pub mod math;
 pub mod outline;
 pub mod para;
+pub mod qr;
 pub mod styleref;
 mod table;
 mod textbox;
@@ -86,7 +88,7 @@ mod table_flow;
 
 #[cfg(test)]
 use boxes::{BOX_INSET_X, BOX_INSET_Y};
-use boxes::{BoxInput, BoxLayout, Edges, fit_box, layout_box, push_para};
+use boxes::{BoxInput, BoxLayout, Edges, fit_box_past, layout_box, push_para};
 pub use cache::LayoutCache;
 use cache::{MAX_PAGE_REF_PASSES, MAX_TOTAL_PASSES, Totals};
 #[cfg(test)]
@@ -622,6 +624,8 @@ mod legacy_outdent_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_barcode;
+#[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]
 mod tests_section_marks;
@@ -629,3 +633,5 @@ mod tests_section_marks;
 mod unequal_columns_tests;
 #[cfg(test)]
 mod wp_justification_tests;
+#[cfg(test)]
+mod wrapped_tab_tests;

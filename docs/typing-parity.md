@@ -15,7 +15,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-21 · **Change:** minor (Numbering continues the matching list above past plain paragraphs; Restart at 1 and Set Numbering Value carry the rest of the list, #5245; earlier: German text: smart quotes „…“ / «…» when typing and in AutoFormat Now, the apostrophe ’, and German abbreviations and ordinals that don't end a sentence, #735, from storytold/wordcraft#2664; earlier: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-21 · **Change:** minor (Numbering continues the matching list above past plain paragraphs; Restart at 1 and Set Numbering Value carry the rest of the list, #5245; earlier: German text: smart quotes „…“ / «…» when typing and in AutoFormat Now, the apostrophe ’, and German abbreviations and ordinals that don't end a sentence, #735, from storytold/wordcraft#2664; earlier: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -704,6 +704,16 @@ doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would
 - Pre-edit and commit sizes are bounded (the visible window at 4000 bytes, a pre-edit at the same
   cap, a commit at 64 KiB): larger hostile events are ignored rather than painted or inserted
   (`oversized_ime_events_are_ignored`).
+- Canonical NFC/NFD Hangul equivalence (#5239): `edit.find`, `edit.replace`, `edit.replaceAll`
+  (plain, special codes `^$`/`^?`, wildcards `?`/`*` and regular expressions) and `select.text`
+  match precomposed Hangul syllables (`U+AC00..=U+D7A3`, NFC) and conjoining Jamo sequences
+  (`L+V+T?`, macOS APFS filenames, Finder or PDF paste, and mixed NFC+NFD runs) canonically and
+  return exact UTF-8 byte spans in the paragraph without letting an `LV` query (`하` / `하`) match
+  the prefix of an `LVT` syllable (`한` / `한`) (`hangul_canonical_nfc_nfd_find_replace_and_select_text`,
+  `hangul_mixed_nfc_nfd_replace_all_preserves_offsets_and_runs`,
+  `hangul_lv_query_never_matches_lvt_syllable_prefix`,
+  `hangul_wildcard_search_respects_decomposed_syllables`,
+  `hangul_nfd_wildcards_quantifiers_classes_specials_and_replace_tokens`).
 
 ## Equations
 
@@ -772,6 +782,14 @@ the existing word-at-caret/pending-typing targets retain their behavior. Each
 command is one Undo step and still obeys editing protection and the 1–1638 pt
 limits. Original-fixture engine and Linux CLI/headless UI save/reopen checks cover
 this correction; native Windows interaction and Microsoft Word remain untested.
+
+## Formatting at the caret
+
+Tests are in `crates/engine/src/tests.rs`.
+
+| Keys | Word's result | Test |
+|---|---|---|
+| ⌘B / Font / Size with the caret inside a word | the whole word takes it (Word's default "Select entire word"); at a word start, just after a word or between spaces only typed text does. The Font, Size and Bold… controls show the character before the caret, not blank when the word is mixed | `tests::collapsed_caret_inside_a_word_still_formats_the_whole_word`, `tests::collapsed_caret_state_is_the_run_at_the_caret_not_the_whole_word` |
 
 ## Empty paragraph removal
 
@@ -847,6 +865,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-01 | minor | English spelling by dialect from SCOWL 2026: typed British, Canadian and Australian text, modern words and ordinals pinned (#40, #520, #1281, #1045; CP2) |
 | 2026-10-31 | minor | #3693: Delete Previous Sentence command and keyboard dispatch, with sentence/paragraph/cell, selection, undo and tracking regressions. Additional WordCraft behavior; Word-parity estimates unchanged. |
 | 2026-10-31 | trivial | Shift+End on a paragraph's last line selects its mark, and Shift+Home after a selection that ends past a mark goes to that line's start. Home and End collapse a selection to the start of the line where it starts and the end of the line where it ends. Typing over a selection that ends with a mark keeps it, and so do Delete and Backspace when the selection starts inside a paragraph. Checked in Word for Windows. Known gap: Delete from mid-paragraph to mid-paragraph |
+| 2026-11-02 | trivial | Canonical NFC/NFD Hangul matching in `edit.find`, `edit.replace`, `edit.replaceAll` (including wildcards, quantifiers, character classes and capture tokens) and `select.text` without splitting `LVT` syllables (#5239). |
 | 2026-10-29 | trivial | Relative font-size commands preserve mixed sizes in the selection (#4903); existing button steps and one-point shortcuts are unchanged; readiness estimates unchanged |
 | 2026-10-28 | trivial | Highlighting at a caret leaves the word alone and sets the colour for what is typed next (#4086). |
 | 2026-10-28 | trivial | Arabic Backspace removes one combining mark and keeps its base letter (#4757); stored mark order, caret/forward-Delete and other-script behavior retained; original synthetic command/history/protection/save-reopen checks, no native Word comparison; readiness estimates unchanged |
@@ -889,6 +908,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-10-15 | trivial | Spelling as you type: the word being typed, apostrophes and hyphens included, is not marked until the caret leaves it; F7 and the Spelling pane still report it (#1552) |
 | 2026-11-19 | minor | Collapsed headings Word-checked (#1745 fix round 1): Enter, Delete and Backspace next to a fold only expand it first; Find (and Go To, `select.text`, `caret.set`, paste) opens the fold |
 | 2026-11-19 | minor | Collapsed headings (#1745): Right from the end of a collapsed heading goes to the next heading shown (Word for Mac); the arrows skip the hidden text both ways; typing at the heading's end doesn't expand it; Enter in it expands it (WordCraft's choice) |
+| 2026-11-21 | trivial | Ribbon Font/Size/Bold show the character before a collapsed caret, and a toggle there follows it; the Font box shows the East Asian font in CJK text (#1418) |
 | 2026-10-14 | trivial | Shift+Delete cuts the selection, and does nothing without one, on macOS and Linux too, as in Word for Windows (#1669); Shift+Backspace already erased (#707) |
 | 2026-10-13 | trivial | Select All then Delete or Backspace removes a table the document starts with (#1198) |
 | 2026-10-12 | trivial | Editing keys: Down and Up from the start of a line beside a table go into it instead of skipping it (#1007) |

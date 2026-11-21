@@ -8,7 +8,7 @@ use super::placed::Placed;
 use super::table_flow::below;
 use super::{
     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
-    Wrap, WrapText, display, para, table,
+    Wrap, display, para, table,
 };
 
 /// Cell identity is independent of optional table-style formatting.
@@ -155,23 +155,25 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
     if frame.is_none()
         && !in_cell
         && matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer))
-        && t.props.float.is_some_and(|f| f.v_rel == Anchor::Page)
+        && table::float(ctx, t).is_some_and(|f| f.v_rel == Anchor::Page)
     {
         return false;
     }
     let layout = table::layout_table(ctx, story, t, path, width, depth + 1, in_cell);
-    let (tx, ty) = match t.props.float {
+    let table_float = table::float(ctx, t);
+    let (tx, ty) = match table_float {
         Some(float) => {
             // Unverified in Word: a floating table nested in a cell still moves out by its margin, unlike
             // an inline one (`table_frame`); left alone until a document shows otherwise.
             let legacy = (ctx.doc.settings.compat_mode < 15).then(|| table::first_cell_left_margin(ctx, t));
             let in_footer = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::Footer));
             let (rect, area) = box_float_table_rect(frame, width, *y, &layout, &float, (legacy, in_footer), float_tables);
-            exclusions.push((area, false, None, WrapText::BothSides, true));
+            let wrap = table::float_wrap(ctx, t, area);
+            exclusions.extend(wrap.clone());
             float_tables.push(area);
             table_areas.push(area);
             if float.v_rel == Anchor::Page {
-                page_table_wraps.push((area, false, None, WrapText::BothSides, true));
+                page_table_wraps.extend(wrap);
             }
             (rect.x, rect.y)
         }
@@ -186,7 +188,7 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
         }
         row_y += row.height;
     }
-    if t.props.float.is_none() {
+    if table_float.is_none() {
         *y = row_y;
         *previous_after = 0.0;
         *previous_style = None;
@@ -253,8 +255,10 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let mut prev_style: Option<(String, bool)> = None;
     let mut last_top = 0.0f32;
     // Word has no frames in a text box: a framed paragraph there (its style's frame, usually)
-    // runs with the box's text (#2357).
-    let frames = !matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
+    // runs with the box's text (#2357). In a table standing in a frame, the frame places the
+    // table and its cells' paragraphs run with their text.
+    let frames = !ctx.in_framed_table
+        && !matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
     // Word, before Word 2013 (compatibility mode below 15): a Top and Bottom object anchored in a
     // header or footer doesn't move that header's or footer's own lines of text (they run as if it
     // were in front of the text); it still counts for where the body starts. From mode 15 the
@@ -608,6 +612,13 @@ fn natural_width(pl: &ParaLayout) -> f32 {
 }
 
 /// A text frame's placement as a floating object's (`w:framePr` → anchors, alignment, wrap).
+/// A table in a text frame floats where the frame says ([`table::text_frame`]).
+pub(crate) fn frame_table_float(fr: &wordcraft_doc::props::TextFrame) -> TableFloat {
+    let f = frame_float(fr);
+    let (h, v) = (fr.h_space, fr.v_space);
+    TableFloat { h_rel: f.h_rel, v_rel: f.v_rel, x: f.x, y: f.y, h_align: f.h_align, v_align: f.v_align, dist: [h, v, h, v], overlap: true }
+}
+
 fn frame_float(fr: &wordcraft_doc::props::TextFrame) -> Float {
     let anchor = |a: &str, text: Anchor| match a {
         "page" => Anchor::Page,
@@ -778,16 +789,24 @@ pub(crate) const BOX_INSET_X: f32 = 7.2;
 #[cfg(test)]
 pub(crate) const BOX_INSET_Y: f32 = 3.6;
 
+/// [`fit_box_past`] with no margin past `height`: only the half point of slack.
+#[cfg(test)]
+pub(crate) fn fit_box(items: Vec<Placed>, height: f32) -> Vec<Placed> {
+    fit_box_past(items, height, 0.0)
+}
+
 /// Keep what fits in a box `height` tall (items relative to its top): lines whose text doesn't fit
 /// are dropped (whole lines; one that only partly fits too) and so is anything starting below.
 /// Text, and the shading and borders cut to match it, may use the `margin` past `height`; what
 /// stays whole may not, or it would run on past the box. The half point of slack is for the inner
 /// edge only: text may not run past the box's own edge.
 /// The first line always stays, so even a tiny box shows the start of its text.
-pub(crate) fn fit_box(items: Vec<Placed>, height: f32, margin: f32) -> Vec<Placed> {
+pub(crate) fn fit_box_past(items: Vec<Placed>, height: f32, margin: f32) -> Vec<Placed> {
     let whole = height + 0.5;
     let limit = whole.max(height + margin);
-    let mut out = Vec::with_capacity(items.len());
+    // Sized to what is kept, not to `items`: a box showing a few lines of a long story keeps
+    // no room for the rest of it.
+    let mut out = Vec::new();
     let mut kept_line = false;
     for it in items {
         if let Some(r) = it.turned_bounds() {

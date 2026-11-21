@@ -52,7 +52,10 @@ fn createdate_uses_words_default_picture() {
     let mut s = with_field("CREATEDATE");
     s.doc.core.created = "2024-03-15T12:00:00Z".into();
     update(&mut s);
-    assert_eq!(result(&s), "3/15/2024");
+    // Word's default shows the date and the time (`M/d/yyyy h:mm:ss AM/PM`), to the minute.
+    let got = result(&s);
+    let time = got.strip_prefix("3/15/2024 ").unwrap_or_else(|| panic!("{got}"));
+    assert!(time.ends_with(":00 AM") || time.ends_with(":00 PM"), "{got}");
 }
 
 #[test]

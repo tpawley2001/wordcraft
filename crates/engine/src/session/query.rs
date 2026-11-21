@@ -165,7 +165,13 @@ impl Session {
     /// header and footer fields ([`crate::cmd::references::output_fields_in`]).
     pub fn output_context(&self) -> crate::cmd::references::OutputContext {
         let (file_name, file_path) = self.resolved_filenames();
-        crate::cmd::references::OutputContext { file_name, file_path, user_name: self.author.clone(), user_initials: self.user_initials() }
+        crate::cmd::references::OutputContext {
+            file_name,
+            file_path,
+            user_name: self.author.clone(),
+            user_initials: self.user_initials(),
+            user_address: self.prefs.mailing_address.clone(),
+        }
     }
 
     /// The document's file name and full path for fields (`FILENAME`) and layout context.

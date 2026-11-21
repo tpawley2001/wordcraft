@@ -345,13 +345,15 @@ fn extended_properties_are_kept_without_words_counts_and_personal_ones_follow_th
     let a = make("");
     for kept in [
         "<Template>Normal.dotm</Template>",
+        // Word keeps the total editing time (EDITTIME shows it).
+        "<TotalTime>42</TotalTime>",
         "<Company>Firma</Company>",
         "<Manager>M</Manager>",
         "<HyperlinkBase>https://example.com/</HyperlinkBase>",
     ] {
         assert!(a.contains(kept), "{kept}: {a}");
     }
-    for gone in ["Pages", "Characters", "Lines", "TotalTime", "AppVersion", "Microsoft Office Word", "40000"] {
+    for gone in ["Pages", "Characters", "Lines", "AppVersion", "Microsoft Office Word", "40000"] {
         assert!(!a.contains(gone), "{gone}: {a}");
     }
     assert!(a.contains("<Application>WordCraft</Application>"));

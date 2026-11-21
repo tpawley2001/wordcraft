@@ -43,7 +43,7 @@ pub use chars::{
 };
 #[cfg(test)]
 pub(crate) use chars::{ligature_features, number_and_set_features, remap_range, thai_run_face};
-pub use grid::{Exclusion, Grid, is_east_asian};
+pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
 #[cfg(test)]
 use lines::break_lines;
 pub(crate) use lines::takes_room;
@@ -454,7 +454,6 @@ mod label_spacing_tests {
             numeral: crate::NumeralMode::default(),
             read_line_spacing: None,
             text_spacing: false,
-            fit_objects: false,
             fitted: &[],
             draft_font: None,
             font_substitutes: &font_substitutes,

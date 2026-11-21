@@ -5,7 +5,7 @@ use super::{Serialize, Ui, Value, WordApp, json, vec2};
 // Mark Citation
 
 /// Mark Citation's categories, as Word lists them (8–16 have no name).
-const CATEGORIES: [&str; 7] = ["Cases", "Statutes", "Other Authorities", "Rules", "Treatises", "Regulations", "Constitutional Provisions"];
+pub(super) const CATEGORIES: [&str; 7] = ["Cases", "Statutes", "Other Authorities", "Rules", "Treatises", "Regulations", "Constitutional Provisions"];
 
 /// The Mark Citation dialog's fields: the long citation (as the table lists it, from the
 /// selection), the short one (what Mark All also looks for) and the category.
@@ -23,6 +23,21 @@ impl CitationForm {
     pub fn read(app: &WordApp) -> CitationForm {
         let long = app.session.selected_text().split_whitespace().collect::<Vec<_>>().join(" ");
         CitationForm { short: long.clone(), long, category: 1, message: String::new() }
+    }
+
+    /// Next Citation: selects the next citation-like text (`references.nextCitation`) and takes
+    /// it as the long and the short citation, keeping the category; says so when there is none.
+    pub fn next_citation(&mut self, app: &mut WordApp) {
+        match app.run("references.nextCitation", json!({})) {
+            Ok(v) if v.get("found").and_then(Value::as_bool) == Some(true) => {
+                let read = CitationForm::read(app);
+                self.long = read.long;
+                self.short = read.short;
+                self.message.clear();
+            }
+            Ok(_) => self.message = tl!("No more citations found.").to_string(),
+            Err(e) => self.message = e,
+        }
     }
 
     /// `references.markCitation` parameters (`all` for Mark All).
@@ -80,6 +95,9 @@ pub(super) fn citation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CitationForm) 
                     Ok(_) => tl!("Citation marked.").to_string(),
                     Err(e) => e,
                 };
+            }
+            if ui.button(tl!("Next Citation")).clicked() {
+                f.next_citation(app);
             }
         });
     });

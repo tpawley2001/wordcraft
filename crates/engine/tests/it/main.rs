@@ -1,3 +1,4 @@
+mod autotext_fields;
 mod comment_ids;
 mod date_fields;
 mod doc_ole_objects;
@@ -8,6 +9,7 @@ mod docproperty_builtin;
 mod docproperty_unknown;
 mod docx_to_rtf_cell_margins;
 mod drop_cap_indents;
+mod edittime_field;
 mod html_div_margins;
 mod index_automark;
 mod list_tab_clear_docx;

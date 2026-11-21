@@ -260,6 +260,7 @@ fn stories_display(
     for items in stories {
         let warps = warped_boxes(doc, items);
         let frames = text_frames(items, opts.straight_text_box);
+        let boxes = text_frames(items, None);
         let mut spun_frames: Vec<usize> = Vec::new();
         let own;
         let clips = match shared {
@@ -324,7 +325,20 @@ fn stories_display(
                             super::objects::spun(*spin, *rect, inner, out);
                         }
                     }
-                    None => item(doc, it, opts, authors, a, out),
+                    // An unturned text box cuts its text off at its edges, as Word does: an
+                    // inline picture wider than the box keeps its size and is clipped there.
+                    None => match box_clip(&boxes, it) {
+                        Some(rect) => {
+                            let mut inner = Vec::new();
+                            item(doc, it, opts, authors, a, &mut inner);
+                            if inner.iter().any(|d| sticks_out(d, rect)) {
+                                out.push(Draw::Clip { rect, items: inner });
+                            } else {
+                                out.extend(inner);
+                            }
+                        }
+                        None => item(doc, it, opts, authors, a, out),
+                    },
                 },
             }
         }
@@ -380,14 +394,38 @@ fn straightened<'a>(it: &'a Placed, straight: &[wordcraft_doc::Pos]) -> std::bor
 /// Which of `frames` the text box line `it` was laid out in, if that frame is turned: of the
 /// frames showing its story, the one it is in (or nearest, for a line on an edge).
 fn turned_frame(frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<usize> {
+    let k = nearest_frame(frames, it)?;
+    frames.get(k).is_some_and(|(.., spin)| !spin.is_identity()).then_some(k)
+}
+
+/// The frame among `frames` a text box line `it` was laid out in: the nearest of its story's.
+fn nearest_frame(frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<usize> {
     let Placed::Lines { story: StoryRef::Part(id), x, y, .. } = it else { return None };
     let away = |r: &Rect| {
         let dx = (r.x - x).max(x - r.right()).max(0.0);
         let dy = (r.y - y).max(y - r.bottom()).max(0.0);
         dx * dx + dy * dy
     };
-    let (k, _) = frames.iter().enumerate().filter(|(_, (s, ..))| s == id).min_by(|(_, (_, a, _)), (_, (_, b, _))| away(a).total_cmp(&away(b)))?;
-    frames.get(k).is_some_and(|(.., spin)| !spin.is_identity()).then_some(k)
+    frames.iter().enumerate().filter(|(_, (s, ..))| s == id).min_by(|(_, (_, a, _)), (_, (_, b, _))| away(a).total_cmp(&away(b))).map(|(k, _)| k)
+}
+
+/// Whether `d` draws a picture or shape reaching past `frame` (a text box's): only then is its
+/// line clipped, so text that fits draws as it did.
+fn sticks_out(d: &Draw, frame: Rect) -> bool {
+    match d {
+        Draw::Image { rect, .. } | Draw::Shape { rect, .. } => {
+            rect.x < frame.x - 0.5 || rect.y < frame.y - 0.5 || rect.right() > frame.right() + 0.5 || rect.bottom() > frame.bottom() + 0.5
+        }
+        Draw::Figure { draws: items, .. } | Draw::Rotated { items, .. } | Draw::Turned { items, .. } => items.iter().any(|d| sticks_out(d, frame)),
+        _ => false,
+    }
+}
+
+/// The area to clip text box line `it` to: its box's frame, when the box is not turned (`frames`
+/// from [`text_frames`] with nothing drawn straight). Word cuts a box's text off at its edges.
+fn box_clip(frames: &[(u32, Rect, Spin)], it: &Placed) -> Option<Rect> {
+    let (_, rect, spin) = frames.get(nearest_frame(frames, it)?)?;
+    (spin.is_identity() && rect.w.is_finite() && rect.h.is_finite()).then_some(*rect)
 }
 
 /// One object drawn alone, as its page draws it: the picture, shape or group `o` in `rect` (its
