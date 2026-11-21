@@ -938,6 +938,12 @@ impl Reader {
             self.info_more.revision = value.max(0).unsigned_abs();
             return true;
         }
+        // `\edminsN` (`{\edmins17}` or bare in the information group): the total editing time in
+        // minutes, kept as DOCX `TotalTime`. A negative time is not a valid one and is dropped.
+        if word == "edmins" && self.info_depth.is_some_and(|d| self.depth() >= d) {
+            self.info_more.edit_minutes = u32::try_from(value).ok();
+            return true;
+        }
         let kept_info = self.in_info()
             && matches!(
                 word,
