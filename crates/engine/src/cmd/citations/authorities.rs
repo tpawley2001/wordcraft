@@ -35,7 +35,7 @@ pub(super) fn toa_heading(s: &mut Session, i: usize, kind: &str) -> Result<(), C
     if !f.has('h') || category == 0 {
         return Ok(());
     }
-    let name = toa_category_name(category);
+    let name = toa_category_name(&s.prefs, category);
     let p = s.doc.para_mut(StoryRef::Body, &Path::top(i))?;
     let text: String = p.text.chars().filter(|c| *c != wordcraft_doc::para::OBJ).collect();
     if text == name {
@@ -55,8 +55,9 @@ pub(super) fn toa_heading(s: &mut Session, i: usize, kind: &str) -> Result<(), C
     Ok(())
 }
 
-/// Word's names for table of authorities categories 1–7 (Mark Citation's list); 8–16 have none.
-pub(super) fn toa_category_name(c: u32) -> String {
+/// Word's names for table of authorities categories 1–7 (Mark Citation's list); 8–16 have none
+/// and show their number.
+fn default_category_name(c: u32) -> String {
     match c {
         1 => "Cases",
         2 => "Statutes",
@@ -68,6 +69,52 @@ pub(super) fn toa_category_name(c: u32) -> String {
         n => return n.to_string(),
     }
     .to_string()
+}
+
+/// The name category `c` shows in Mark Citation's list and as its table's heading: the user's
+/// rename (Edit Category) if there is one, else Word's.
+pub(super) fn toa_category_name(prefs: &crate::Prefs, c: u32) -> String {
+    match prefs.toa_categories.get(&c) {
+        Some(name) if (1..=16).contains(&c) => name.clone(),
+        _ => default_category_name(c),
+    }
+}
+
+/// Longest category name Edit Category keeps, in characters.
+const MAX_CATEGORY_NAME: usize = 255;
+
+/// A name as Edit Category's Replace with box takes it: control characters become spaces,
+/// whitespace runs one space, trimmed, at most [`MAX_CATEGORY_NAME`] characters.
+fn clean_category_name(raw: &str) -> String {
+    let spaced: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let joined = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    joined.chars().take(MAX_CATEGORY_NAME).collect::<String>().trim_end().to_string()
+}
+
+/// Edit Category (Mark Citation › Category…): rename citation category 1–16, or with `reset` give
+/// it back Word's name. A per-user preference: the document is not changed.
+pub(super) fn edit_category(s: &mut Session, v: &Value) -> CmdResult {
+    let category = p::u64(v, "category").filter(|n| (1..=16).contains(n)).ok_or_else(|| CmdError::Params("category must be 1-16".into()))? as u32;
+    if v.get("reset").and_then(Value::as_bool).unwrap_or(false) {
+        s.prefs.toa_categories.remove(&category);
+    } else {
+        let name = clean_category_name(p::str(v, "name").unwrap_or(""));
+        if name.is_empty() {
+            return Err(CmdError::Params("name must not be empty (or give \"reset\": true)".into()));
+        }
+        if name == default_category_name(category) {
+            s.prefs.toa_categories.remove(&category);
+        } else {
+            s.prefs.toa_categories.insert(category, name);
+        }
+    }
+    Ok(json!({"category": category, "name": toa_category_name(&s.prefs, category)}))
+}
+
+/// Citation Categories: the 16 categories with the names Mark Citation lists.
+pub(super) fn categories(s: &mut Session, _: &Value) -> CmdResult {
+    let list: Vec<Value> = (1..=16).map(|c| json!({"category": c, "name": toa_category_name(&s.prefs, c)})).collect();
+    Ok(json!({"categories": list}))
 }
 
 /// A citation-mark field: a `TA` field with no result, so nothing shows. Not hidden text: Word for
@@ -271,18 +318,15 @@ pub(super) fn toa_category(f: &FieldCode) -> u32 {
 pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
     let f = FieldCode::parse(kind);
     let category = toa_category(&f);
-    let mut marks: Vec<(FieldCode, Pos)> = Vec::new();
-    for (story, path) in s.doc.body_para_paths() {
-        let Some(p) = s.doc.para(story, &path) else { continue };
-        for off in p.object_offsets() {
-            if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
-                let ta = FieldCode::parse(instr);
-                if ta.name == "TA" {
-                    marks.push((ta, Pos { story, path: path.clone(), off }));
-                }
-            }
-        }
-    }
+    // The TA fields of the body, then of the documents RD fields name, each with its page.
+    let mut marks = ta_marks(s, 0);
+    let mut base = marks.1;
+    crate::cmd::rd::each_referenced(s, |sub| {
+        let (theirs, count) = ta_marks(sub, base);
+        marks.0.extend(theirs);
+        base = base.saturating_add(count);
+    });
+    let marks = marks.0;
     // The table's long citations, and the long citation each short one stands for.
     // Each page as (its place in the layout, its number as its footer shows it).
     let mut pages: std::collections::HashMap<String, Vec<(usize, String)>> = Default::default();
@@ -297,14 +341,12 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             }
         }
     }
-    let numbers = crate::cmd::PageNumbers::new(s);
-    for (ta, pos) in &marks {
+    for (ta, page) in marks {
         let long = match ta.arg('l') {
             Some(l) => Some(l.to_string()).filter(|l| pages.contains_key(l)),
             None => ta.arg('s').and_then(|short| long_of_short.get(short).cloned()),
         };
         let Some(long) = long else { continue };
-        let page = (numbers.page(pos).map_or(0, |p| p.0), numbers.text(pos));
         if let Some(list) = pages.get_mut(&long)
             && !list.iter().any(|(i, _)| *i == page.0)
         {
@@ -329,6 +371,26 @@ pub(super) fn toa_entries(s: &mut Session, kind: &str) -> Vec<(String, bool)> {
             (format!("{long}{entry_sep}{numbers}"), false)
         })
         .collect()
+}
+
+/// The TA fields of `s`'s body, each with its page: its place in the layout after `base` (so
+/// pages of different documents stay apart) and its number. Also the number of pages laid out.
+fn ta_marks(s: &mut Session, base: usize) -> (Vec<(FieldCode, (usize, String))>, usize) {
+    let mut marks: Vec<(FieldCode, Pos)> = Vec::new();
+    for (story, path) in s.doc.body_para_paths() {
+        let Some(p) = s.doc.para(story, &path) else { continue };
+        for off in p.object_offsets() {
+            if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
+                let ta = FieldCode::parse(instr);
+                if ta.name == "TA" {
+                    marks.push((ta, Pos { story, path: path.clone(), off }));
+                }
+            }
+        }
+    }
+    let numbers = crate::cmd::PageNumbers::new(s);
+    let marks = marks.into_iter().map(|(ta, pos)| (ta, (base.saturating_add(numbers.page(&pos).map_or(0, |p| p.0)), numbers.text(&pos)))).collect();
+    (marks, numbers.count())
 }
 
 /// What Next Citation looks for, as Microsoft lists it (KB Q105894), matched without regard to

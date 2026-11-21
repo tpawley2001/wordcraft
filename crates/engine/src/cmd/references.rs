@@ -12,6 +12,7 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 mod autotext;
 mod captions;
+mod compare;
 mod conditional;
 mod fields;
 mod includetext;
@@ -189,7 +190,7 @@ pub fn field_words(instr: &str) -> Vec<(String, bool)> {
 }
 
 /// [`field_words`] with each word's byte range in `instr` (quotes included).
-fn spanned_words(instr: &str) -> Vec<(String, bool, std::ops::Range<usize>)> {
+pub(crate) fn spanned_words(instr: &str) -> Vec<(String, bool, std::ops::Range<usize>)> {
     let mut words = Vec::new();
     let mut chars = instr.char_indices().peekable();
     while let Some(&(start, c)) = chars.peek() {
@@ -291,6 +292,8 @@ impl FieldCode {
     }
 }
 
+#[cfg(test)]
+mod compare_tests;
 #[cfg(test)]
 mod conditional_empty_nested_tests;
 #[cfg(test)]

@@ -1316,6 +1316,11 @@ pub(super) fn update_stories(s: &Session, all: bool) -> Vec<StoryRef> {
     if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![s.sel.focus.story] }
 }
 
+/// The Update Field result of an IF or COMPARE field; `None` keeps the stored result.
+fn condition_result(name: &str, instr: &str, code: Option<&wordcraft_doc::para::CodeParas>) -> Option<String> {
+    if name == "COMPARE" { super::compare::result(instr, code) } else { super::conditional::result(instr, code) }
+}
+
 fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit: bool, mut prompts: Option<&mut Prompts>) -> Result<(), CmdError> {
     let caret_story = s.sel.focus.story;
     let in_body = all || caret_story == StoryRef::Body;
@@ -1399,9 +1404,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
             }
             let name = wordcraft_layout::fields::field_name(instr);
             match name.as_str() {
-                "IF" => {
+                "IF" | "COMPARE" => {
                     if let InlineObject::Field { code_paras, .. } = o {
-                        updates.extend(super::conditional::result(instr, code_paras.as_deref()).map(|text| (k, text)));
+                        updates.extend(condition_result(&name, instr, code_paras.as_deref()).map(|text| (k, text)));
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),

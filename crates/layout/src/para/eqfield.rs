@@ -410,5 +410,6 @@ pub(super) fn eq_field(
         obj_h: bx.asc.max(0.0),
         obj_d: bx.desc.max(0.0),
         dot: false,
+        warichu: false,
     });
 }
