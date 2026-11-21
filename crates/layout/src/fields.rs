@@ -108,6 +108,59 @@ pub fn field_name(instr: &str) -> String {
     instr.split_whitespace().next().unwrap_or("").trim_start_matches('=').to_ascii_uppercase()
 }
 
+/// One move of an ADVANCE field (ECMA-376 Part 1 §17.16.5.3), points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AdvanceMove {
+    /// `\r` (and `\l`, negated): along the line, right positive.
+    Right(f32),
+    /// `\d` (and `\u`, negated): down, positive down.
+    Down(f32),
+    /// `\x`: to this distance from the column's left edge.
+    X(f32),
+    /// `\y`: the line to this distance from the page's top edge.
+    Y(f32),
+}
+
+/// The largest distance an ADVANCE moves by or to, points (22 in, Word's largest page).
+const ADVANCE_LIMIT: f32 = 1584.0;
+
+/// The moves of an ADVANCE field, in the order its switches give them; `None` for other fields.
+/// A switch's value may follow it with or without a space (`\r 72`, `\r72`); a switch without a
+/// number is left out.
+pub fn advance_moves(instr: &str) -> Option<Vec<AdvanceMove>> {
+    if field_name(instr) != "ADVANCE" {
+        return None;
+    }
+    let mut words = instr.split_whitespace().skip(1).peekable();
+    let mut moves = Vec::new();
+    while let Some(w) = words.next() {
+        let Some(sw) = w.strip_prefix('\\') else { continue };
+        let mut chars = sw.chars();
+        let Some(kind) = chars.next().map(|c| c.to_ascii_lowercase()) else { continue };
+        let rest = chars.as_str();
+        let value = if rest.is_empty() {
+            match words.peek() {
+                Some(v) if !v.starts_with('\\') => words.next().unwrap_or_default(),
+                _ => continue,
+            }
+        } else {
+            rest
+        };
+        let Ok(n) = value.trim_matches('"').parse::<f32>() else { continue };
+        let n = if n.is_finite() { n.clamp(-ADVANCE_LIMIT, ADVANCE_LIMIT) } else { continue };
+        moves.push(match kind {
+            'r' => AdvanceMove::Right(n),
+            'l' => AdvanceMove::Right(-n),
+            'd' => AdvanceMove::Down(n),
+            'u' => AdvanceMove::Down(-n),
+            'x' => AdvanceMove::X(n),
+            'y' => AdvanceMove::Y(n),
+            _ => continue,
+        });
+    }
+    Some(moves)
+}
+
 /// REF's hyperlink switch links its cached result without updating that result.
 pub(crate) fn reference_link(instr: &str) -> Option<String> {
     let (name, args) = instr.trim_start().split_once(char::is_whitespace)?;
