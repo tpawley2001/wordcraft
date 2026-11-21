@@ -540,7 +540,7 @@ pub(crate) fn with_pct_base<T>(ctx: &mut Ctx, base: Option<f32>, f: impl FnOnce(
 /// gone, as if the deletion were accepted, so it isn't counted in its list (#4861). A paragraph
 /// whose mark is only hidden is still counted (#3982).
 pub(crate) fn deleted_away(doc: &Document, hide: HideDeleted, p: &Paragraph) -> bool {
-    hide.hides(doc, p.mark.del) && p.runs.iter().all(|r| r.len == 0 || hide.hides(doc, r.props.del))
+    hide.leaves_out(doc, p.mark.ins, p.mark.del) && p.runs.iter().all(|r| r.len == 0 || hide.leaves_out(doc, r.props.ins, r.props.del))
 }
 
 #[cfg(test)]

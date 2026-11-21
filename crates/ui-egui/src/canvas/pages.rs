@@ -11,7 +11,7 @@ pub(super) fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>, hint
     // A page drawn unhinted mid-zoom must not pass for the hinted page (see [`hint_pages`]).
     hinted.hash(&mut h);
     let v = &app.session.view;
-    (v.marks, app.session.prefs.marks, v.show_markup, v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
+    (v.marks, app.session.prefs.marks, v.markup_mode(), v.dark_mode, wordcraft_render::DARK_PAPER, v.hide_ink, v.draw.replay).hash(&mut h);
     (v.read_mode, v.read_page_color, app.session.prefs.paper_color).hash(&mut h);
     (app.ui.picture_placeholders, app.session.doc.settings.do_not_shade_form_data).hash(&mut h);
     (app.ui.show_highlight, app.ui.show_drawings, app.ui.show_backgrounds).hash(&mut h);
@@ -499,7 +499,12 @@ pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_re
     opts.display.marks = app.session.view.marks;
     opts.display.always = app.session.prefs.marks;
     opts.display.placeholders = true;
-    opts.display.markup = app.session.view.show_markup;
+    // Display for Review: All Markup marks the changes; Simple Markup draws bars beside them;
+    // Original shows the deleted text plain.
+    let mode = app.session.view.markup_mode();
+    opts.display.markup = mode == wordcraft_engine::Markup::All;
+    opts.display.simple_markup = mode == wordcraft_engine::Markup::Simple;
+    opts.display.original = mode == wordcraft_engine::Markup::Original;
     // Ink Replay draws the ink itself, stroke by stroke, over pages without it.
     opts.display.hide_ink = app.session.view.hide_ink || app.session.view.draw.replay;
     opts.display.revisions = app.session.prefs.markup.clone();

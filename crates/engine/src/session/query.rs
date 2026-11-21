@@ -134,12 +134,12 @@ impl Session {
         self.find.highlights.as_ref().map(|(.., v)| v.as_slice()).unwrap_or(&[])
     }
 
-    /// Whether the markup area beside the page can show balloons: markup shown in Print Layout
+    /// Whether the markup area beside the page can show balloons: All Markup in Print Layout
     /// (not Read Mode or pages side by side), comments not listed in the Comments pane instead,
     /// and Track Changes Options not set to show every revision inline.
     pub fn balloons_shown(&self) -> bool {
         let v = &self.view;
-        v.show_markup
+        v.markup_mode() == crate::view::Markup::All
             && !v.comments_pane
             && !v.read_mode
             && !v.multi_page
