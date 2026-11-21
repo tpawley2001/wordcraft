@@ -1091,6 +1091,8 @@ impl WordApp {
             }
             // Mailings › Select Recipients › Use an Existing List…: pick a CSV/TSV/text file and
             // load it as the mail-merge recipients. Opens system UI, like `ui.openFileDialog`.
+            // Mailings › Start Mail Merge › Step-by-Step Mail Merge Wizard…: the Mail Merge pane.
+            "ui.mailMergeWizard" => return Some(self.mail_merge_wizard_command(p)),
             "ui.openRecipientList" => {
                 self.pick_recipient_list();
                 json!({"pending": self.recipient_list_pending})

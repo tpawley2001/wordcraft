@@ -117,19 +117,13 @@ pub(super) fn start_mail_merge_items(ui: &mut Ui, app: &mut WordApp) {
     for (label, k) in [
         ("Letters", "letters"),
         ("E-mail Messages", "emails"),
-        ("Envelopes", "envelopes"),
-        ("Labels", "labels"),
+        ("Envelopes…", "envelopes"),
+        ("Labels…", "labels"),
         ("Directory", "directory"),
         ("Normal Word Document", "normal"),
     ] {
         let current = kind == k || (k == "normal" && kind.is_empty());
         mi_check(ui, app, label, current, "mailings.start", json!({"kind": k}));
     }
-}
-
-impl WordApp {
-    /// The open Mail Merge wizard's step (1-6); None while its pane is closed (stub: the task implements it).
-    pub fn mail_merge_wizard_step(&self) -> Option<u8> {
-        None
-    }
+    mi(ui, app, "Step-by-Step Mail Merge Wizard…", "ui.mailMergeWizard", json!({}));
 }
