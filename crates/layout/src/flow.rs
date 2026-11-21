@@ -1184,9 +1184,6 @@ impl<'a> Flow<'a> {
         }
     }
 
-    /// The room a top-and-bottom late float placed with this piece takes above its first line,
-    /// when the piece starts after a page or column break (`w:br`): the text after the break
-    /// starts below the object anchored there (Word). `height` is the first line's.
     /// ADVANCE fields' `\y` moves: a line holding one is placed with its top that far from the
     /// page's top, and the lines after it follow at their pitch (Word). A place above where the
     /// line already is changes nothing. The first line of the piece being placed moves the page's
@@ -1231,6 +1228,9 @@ impl<'a> Flow<'a> {
         }
     }
 
+    /// The room a top-and-bottom late float placed with this piece takes above its first line,
+    /// when the piece starts after a page or column break (`w:br`): the text after the break
+    /// starts below the object anchored there (Word). `height` is the first line's.
     fn below_late(&self, pb: &PageBuilder, height: f32) -> f32 {
         let after_break =
             self.l0.checked_sub(1).and_then(|k| self.pl.lines.get(k)).is_some_and(|l| matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak));
