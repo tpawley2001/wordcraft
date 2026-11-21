@@ -1,4 +1,4 @@
-use super::{NumeralMode, WriteError, imposition};
+use super::{Archival, NumeralMode, WriteError, imposition};
 
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum PdfError {
@@ -8,6 +8,60 @@ pub enum PdfError {
     BadPage(usize),
     #[error("PDF writing failed: {0}")]
     Write(String),
+    /// The document can't be written in the requested PDF/A conformance level (why, readably).
+    #[error("{0}")]
+    Conformance(String),
+}
+
+/// A PDF/A conformance level (ISO 19005). Level A (2a, 3a) is not offered: it requires a complete
+/// logical structure (lists, tables, reading order) beyond the best-effort tagging written here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PdfA {
+    /// PDF/A-2b (ISO 19005-2, basic): the visual appearance is preserved.
+    A2b,
+    /// PDF/A-2u: 2b, and every glyph maps to Unicode text.
+    A2u,
+    /// PDF/A-3b (ISO 19005-3, basic): as 2b, with embedded files allowed (none are written).
+    A3b,
+}
+
+impl PdfA {
+    /// Every level, in the order they are listed to people.
+    pub const ALL: [PdfA; 3] = [PdfA::A2b, PdfA::A2u, PdfA::A3b];
+
+    /// The short id used by commands and the CLI: `2b`, `2u`, `3b`.
+    pub fn id(self) -> &'static str {
+        match self {
+            PdfA::A2b => "2b",
+            PdfA::A2u => "2u",
+            PdfA::A3b => "3b",
+        }
+    }
+
+    /// The display name: `PDF/A-2b`…
+    pub fn name(self) -> &'static str {
+        match self {
+            PdfA::A2b => "PDF/A-2b",
+            PdfA::A2u => "PDF/A-2u",
+            PdfA::A3b => "PDF/A-3b",
+        }
+    }
+
+    /// Parse `2b`, `A-2b`, `PDF/A-2b`… (any case, surrounding spaces ignored).
+    pub fn parse(s: &str) -> Option<PdfA> {
+        let s = s.trim().to_ascii_lowercase();
+        let s = s.strip_prefix("pdf/a").or_else(|| s.strip_prefix("pdfa")).or_else(|| s.strip_prefix('a')).unwrap_or(&s);
+        let s = s.strip_prefix('-').unwrap_or(s);
+        PdfA::ALL.into_iter().find(|level| level.id() == s)
+    }
+
+    pub(crate) fn archival(self) -> Archival {
+        match self {
+            PdfA::A2b => Archival::A2_B,
+            PdfA::A2u => Archival::A2_U,
+            PdfA::A3b => Archival::A3_B,
+        }
+    }
 }
 
 impl From<WriteError> for PdfError {
@@ -74,6 +128,8 @@ pub struct PdfOptions {
     /// interface language (`None`: Word's English "Error! Bookmark not defined."). [`export_layout`]
     /// keeps the layout it is given.
     pub bookmark_error: Option<std::sync::Arc<str>>,
+    /// Write PDF/A (validated by krilla); `None` = plain PDF 1.7.
+    pub pdfa: Option<PdfA>,
 }
 
 /// How many characters of the watermark text the PDF draws.
@@ -137,6 +193,7 @@ impl Default for PdfOptions {
             drawings: true,
             highlight: true,
             bookmark_error: None,
+            pdfa: None,
         }
     }
 }

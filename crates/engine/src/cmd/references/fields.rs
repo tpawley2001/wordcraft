@@ -1,6 +1,6 @@
 use super::numbers::{body_bookmark_paths, para_numbers, ref_number};
 use super::properties::{
-    BodyCounts, bookmark_ends_in_its_paragraph, bookmark_text, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
+    BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
     text_result,
 };
@@ -1310,6 +1310,17 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
         // (a box anchored elsewhere gets no results); headers, footers and notes don't number them.
         update_seq_of(s, Some(caret_story))?;
     }
+    let stories: Vec<StoryRef> =
+        if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![caret_story] };
+    // Only PAGEREF reads page information: keep its pre-update snapshot when one is there, without
+    // finding every bookmark's page when no PAGEREF is updated.
+    let needs_pages = stories.iter().any(|&story| {
+        s.doc.para_paths(story).iter().any(|path| {
+            s.doc.para(story, path).is_some_and(|p| {
+                p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if wordcraft_layout::fields::field_name(instr) == "PAGEREF"))
+            })
+        })
+    });
     let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
     let formats = page_formats(s);
     let marks = s.doc.bookmarks();
@@ -1319,15 +1330,13 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     let bookmark_names: std::collections::HashSet<String> =
         marks.iter().map(|(n, _)| n.clone()).chain(part_bookmarks(&s.doc).into_iter().map(|(n, _)| n)).collect();
     let mut note_marks = None;
-    for (name, pos) in marks {
+    for (name, pos) in marks.into_iter().filter(|_| needs_pages) {
         let pos = bookmark_page_pos(&s.doc, &name, pos);
         let l = s.layout();
         let page_info =
             page_at(&l, &formats, &pos).map_or((1, NumFormat::Decimal, String::new()), |(_, n, fmt, chapter)| (n, fmt, chapter.to_string()));
         pages.entry(name).or_insert(page_info);
     }
-    let stories: Vec<StoryRef> =
-        if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![caret_story] };
     let range_stories = stories.clone();
     // The document properties as the fields read and set them (`SUBJECT "New subject"`): a field
     // after one that sets a property shows the new value.
@@ -1348,6 +1357,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     let mut ranges = mark_self_references(&mut s.doc, &paths)?;
     // LINK sources read during this update, each file once.
     let mut sources = super::link::Sources::default();
+    // Where bookmark ends lie in the paragraphs textual REFs read, found once for this update;
+    // the text itself is read when each field is updated, so it shows earlier results written.
+    let mut bookmark_text = BookmarkTextIndex::default();
     for (story, path) in paths {
         let Some(p) = s.doc.para(story, &path) else { continue };
         if !p.objects.iter().any(|o| matches!(o, InlineObject::Field { .. })) {
@@ -1417,7 +1429,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                             let paths = bookmark_paths.get_or_insert_with(|| body_bookmark_paths(&s.doc));
                             paths.get(target).and_then(|tp| ref_number(numbers, tp, from, sw))
                         } else {
-                            let text = bookmark_text(&s.doc, target);
+                            let text = bookmark_at.get(target).and_then(|start| bookmark_text.text_at(&s.doc, target, start));
                             if text.as_ref().is_none_or(String::is_empty) {
                                 let key = target.to_lowercase();
                                 set.get(&key).or_else(|| last_set.get(&key)).cloned().or(text)

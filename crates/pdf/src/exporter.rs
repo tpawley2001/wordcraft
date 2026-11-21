@@ -1,14 +1,14 @@
 use super::export::Fit;
 use super::glyphs::{baseline, cluster_ends, glyph_id, glyph_outlines, left_to_right, split_clusters, visual_order};
-use super::options::{PdfError, PdfOptions};
+use super::options::{PdfA, PdfError, PdfOptions};
 use super::paint::{append_path, fill, grown, norm, ok, paint_fill, pdf_line_cap, rect_path, shape_effects, shape_path};
-use super::picture::{Vector, build_vector, load_image, paint_of, vector_picture};
+use super::picture::{Vector, build_vector, load_image_interpolated, paint_of, vector_picture};
 use super::tags::{ListPlace, PendingItem, Role, TagEntry, figure_alt, graphic_alt, holds_picture, holds_text, list_group, list_numbering};
 use super::{
     Annotation, Arc, Artifact, ArtifactType, ClKind, ContentTag, DocLayout, DocPath, Document, Draw, FaceRef, Fill, FillRule, Font, HashMap, HashSet,
     Identifier, Image, InlineObject, ItemDisplay, KrillaGlyph, LineCap, LineEnd, LineJoin, LineStyle, LinkAnnotation, ListNumbering, MissingWidths,
     Node, NonZeroU16, Outline, OutlineNode, Page, PathBuilder, Placed, Point, Rect, Rgb, ShapeKind, Size, SpanTag, StoryRef, Stroke, StrokeDash,
-    Surface, Tag, TagGroup, TagKind, TagTree, Target, Transform, WriteError, XyzDestination, krilla, rgb, with_advances, write,
+    Surface, Tag, TagGroup, TagKind, TagTree, Target, Transform, ValidationError, WriteError, XyzDestination, krilla, rgb, with_advances, write,
 };
 use wordcraft_doc::picfx::PicFx;
 
@@ -60,6 +60,63 @@ pub(crate) struct Exporter<'a> {
 }
 
 impl Exporter<'_> {
+    /// The face a krilla font was made from, by name.
+    fn font_name(&self, font: &Font) -> String {
+        match self.fonts.values().find(|(_, f)| f.as_ref() == Some(font)) {
+            Some((face, _)) => format!("{} {}", face.family, face.style),
+            None => "a font".to_string(),
+        }
+    }
+
+    /// Why krilla's PDF/A validation failed, readably: each distinct problem once, the first few.
+    pub(crate) fn conformance_error<'e>(&self, errors: impl Iterator<Item = &'e ValidationError>) -> PdfError {
+        const SHOWN: usize = 5;
+        let mut seen = Vec::new();
+        let mut total = 0usize;
+        for error in errors {
+            let line = self.describe(error);
+            if !seen.contains(&line) {
+                total = total.saturating_add(1);
+                if seen.len() < SHOWN {
+                    seen.push(line);
+                }
+            }
+        }
+        let level = self.opts.pdfa.map_or("PDF/A", PdfA::name);
+        let mut msg = format!("the document can't be saved as {level}: {}", seen.join("; "));
+        if total > seen.len() {
+            msg.push_str(&format!(" (and {} more)", total - seen.len()));
+        }
+        PdfError::Conformance(msg)
+    }
+
+    fn describe(&self, error: &ValidationError) -> String {
+        let text = |t: &str| t.chars().take(40).collect::<String>();
+        match error {
+            ValidationError::ContainsNotDefGlyph(font, _, t) => {
+                format!("{} has no glyph for \"{}\"", self.font_name(font), text(t))
+            }
+            ValidationError::NoCodepointMapping(font, glyph, _) => {
+                format!("glyph {} of {} has no Unicode text", glyph.to_u32(), self.font_name(font))
+            }
+            ValidationError::InvalidCodepointMapping(font, _, c, _) | ValidationError::UnicodePrivateArea(font, _, c, _) => {
+                format!("{} maps a glyph to the invalid or private-use character U+{:04X}", self.font_name(font), u32::from(*c))
+            }
+            ValidationError::RestrictedLicense(font) => format!("the licence of {} does not allow embedding it", self.font_name(font)),
+            ValidationError::MissingCMYKProfile => "a CMYK colour needs a CMYK colour profile".to_string(),
+            ValidationError::MissingDocumentDate => "the document has no creation date".to_string(),
+            ValidationError::ImageInterpolation(_) => "a picture asks for interpolation".to_string(),
+            ValidationError::ContainsPostScript(_) => "a gradient needs PostScript".to_string(),
+            ValidationError::TooLongString => "a text string is longer than 32,767 bytes".to_string(),
+            ValidationError::TooLongName => "a name (a font name, say) is longer than 127 bytes".to_string(),
+            ValidationError::TooManyIndirectObjects => "the document has too many objects".to_string(),
+            ValidationError::TooHighQNestingLevel => "graphics are nested too deeply".to_string(),
+            ValidationError::EmbeddedPDF(_) => "an embedded PDF can't be checked".to_string(),
+            ValidationError::EmbeddedFile(..) => "an embedded file is not allowed".to_string(),
+            other => format!("{other:?}"),
+        }
+    }
+
     /// The embedded font for `face`; with `missing`, a copy of it whose glyphs declare the missing
     /// font's widths the layout spaced them by (see [`Self::missing_advances`]). A face drawn both
     /// as itself and as a stand-in is two PDF fonts.
@@ -178,7 +235,9 @@ impl Exporter<'_> {
         if let Some(i) = self.images.get(&cache_key) {
             return i.clone();
         }
-        let img = self.doc.media.get(key).and_then(|d| load_image(d, fx));
+        // PDF/A forbids asking viewers to interpolate images.
+        let interpolate = self.opts.pdfa.is_none();
+        let img = self.doc.media.get(key).and_then(|d| load_image_interpolated(d, fx, interpolate));
         if img.is_none() {
             log::warn!("PDF: picture `{key}` could not be decoded");
         }

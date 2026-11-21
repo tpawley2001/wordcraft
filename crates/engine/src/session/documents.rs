@@ -273,6 +273,7 @@ impl Session {
             // Names the document it belongs to, so it never applies to another one.
             review_style: _,
             user_dict_path: _,
+            default_user_dict_path: _,
             clipboard: _,
             clipboard_link: _,
             clipboard_text: _,
@@ -313,6 +314,8 @@ impl Session {
             ime_state_revision: _,
             ime_state_seen: _,
             ime_edit_outcome: _,
+            ime_dispatch_active: _,
+            ime_nested_outcome: _,
             #[cfg(any(test, feature = "test-support"))]
                 ime_state_exhausted: _,
             pending_ime_application_change: _,

@@ -2089,6 +2089,71 @@ fn ctrl_wheel_zoom_does_not_scroll_the_document() {
     }
 }
 
+/// Upstream #5681: a two-finger pinch (egui's `Event::Zoom`, which winit sends for touchpad and
+/// touch-screen pinches) zooms the document as in Word, always: by the pinch's factor, anchored
+/// on the page point under the fingers, and within the 10%-500% zoom range.
+#[test]
+fn pinch_zooms_the_document_around_the_pointer() {
+    for animations in [false, true] {
+        let ctx = egui::Context::default();
+        let system = std::rc::Rc::new(std::cell::Cell::new(Some(animations)));
+        let mut a = app_with_system_animations(&system);
+        a.run("text.insert", json!({"text": "lorem ipsum dolor sit amet consectetur ".repeat(1200)})).unwrap();
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 800.0));
+        let mut t = 0.0;
+        let mut frame = |a: &mut WordApp, events: Vec<egui::Event>| {
+            t += 1.0 / 60.0;
+            let input = egui::RawInput { events, time: Some(t), screen_rect: Some(screen), ..Default::default() };
+            ctx.run_ui(input, |ui| {
+                a.logic(ui.ctx());
+                a.ui(ui);
+            })
+            .drop_without_applying_deltas();
+        };
+        let settle = |a: &mut WordApp, frame: &mut dyn FnMut(&mut WordApp, Vec<egui::Event>)| {
+            for _ in 0..10 {
+                frame(a, Vec::new());
+            }
+        };
+        settle(&mut a, &mut frame);
+        let pointer = a.canvas.canvas_rect.unwrap().center() + egui::vec2(30.0, 40.0);
+        frame(&mut a, vec![egui::Event::PointerMoved(pointer)]);
+        settle(&mut a, &mut frame);
+        let pct = |a: &WordApp| crate::chrome::status_items::zoom_percent(a);
+        assert_eq!(pct(&a), 100.0, "starts at 100% (animations {animations})");
+        let layout = a.session.layout();
+        let under = |a: &WordApp| canvas::page_at(&a.canvas.page_rects, &a.canvas.page_bands, &layout, a.canvas.scale, pointer).unwrap();
+        // The page point under the fingers, and where on screen it is drawn after a pinch.
+        let (page, x, y) = under(&a);
+        let drawn = |a: &WordApp| a.canvas.page_rects[page].min + egui::vec2(x, y) * a.canvas.scale;
+        assert!((drawn(&a) - pointer).length() < 1.0);
+
+        frame(&mut a, vec![egui::Event::Zoom(2.0)]);
+        settle(&mut a, &mut frame);
+        assert_eq!(pct(&a), 200.0, "a 2x pinch doubles the zoom (animations {animations})");
+        let off = drawn(&a) - pointer;
+        assert!(
+            (off.x.abs() < 1.0 || a.canvas.scroll_offset.x == 0.0) && off.y.abs() < 1.0,
+            "the page point stays under the fingers (animations {animations}): off by {off:?}"
+        );
+
+        frame(&mut a, vec![egui::Event::Zoom(0.5)]);
+        settle(&mut a, &mut frame);
+        assert_eq!(pct(&a), 100.0, "a 0.5x pinch halves the zoom (animations {animations})");
+
+        for _ in 0..6 {
+            frame(&mut a, vec![egui::Event::Zoom(2.0)]);
+            settle(&mut a, &mut frame);
+        }
+        assert_eq!(pct(&a), 500.0, "pinching out stops at the largest zoom (animations {animations})");
+        for _ in 0..8 {
+            frame(&mut a, vec![egui::Event::Zoom(0.5)]);
+            settle(&mut a, &mut frame);
+        }
+        assert_eq!(pct(&a), 10.0, "pinching in stops at the smallest zoom (animations {animations})");
+    }
+}
+
 /// Issue #688: dragging a selection past the viewport's bottom edge scrolls on, and the
 /// selection keeps growing as the content moves under the stationary pointer.
 #[test]
@@ -6112,6 +6177,98 @@ fn autosave_is_unavailable_in_the_browser() {
     assert!(err.contains("browser"), "{err}");
 }
 
+/// #3307: an opened file isn't rewritten until the user says so, but the switch says so
+/// without Save As: turning it on lets AutoSave write the file.
+#[test]
+fn turning_autosave_on_covers_a_file_only_opened_here() {
+    let dir = scratch("autosave-opened");
+    let path = dir.join("report.docx");
+    let mut a = typed();
+    a.run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+    let mut b = app();
+    b.run("file.open", json!({"path": path.to_string_lossy()})).unwrap();
+    assert_eq!(b.autosave_block(), Some(AutoSaveBlock::NotSavedHere));
+    assert_eq!(b.autosave_switch_block(), None, "the switch lifts it itself");
+    b.run("text.insert", json!({"text": "Opened "})).unwrap();
+    b.autosave_tick(now_ms() + 10_000.0);
+    assert!(b.session.dirty, "opening alone never rewrites the file");
+    assert!(b.run("file.autosave", json!({"value": "false"})).is_err());
+    assert!(!b.autosaves(), "a value that isn't a bool grants nothing");
+    assert_eq!(b.run("file.autosave", json!({})).unwrap(), json!({"value": true}));
+    assert!(b.autosaves());
+    b.autosave_tick(now_ms() + 20_000.0);
+    assert!(!b.session.dirty, "AutoSave wrote the opened file");
+    assert!(b.run("file.autosave", json!({"value": false})).is_ok());
+    assert!(!b.autosaves());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `file.open` with `data` only names the file: the switch mustn't let AutoSave write a file of
+/// that name, which may hold something else entirely.
+#[test]
+fn the_autosave_switch_refuses_a_document_opened_from_bytes() {
+    let dir = scratch("autosave-bytes");
+    let path = dir.join("other.docx");
+    let mut a = typed();
+    a.run("file.save", json!({"path": path.to_string_lossy()})).unwrap();
+    let on_disk = std::fs::read(&path).unwrap();
+    let mut b = app();
+    let data = wordcraft_engine::cmd::insert::base64_encode(&on_disk);
+    b.execute("file.open", json!({"path": path.to_string_lossy(), "data": data})).unwrap();
+    assert_eq!(b.autosave_block(), Some(AutoSaveBlock::NotSavedHere));
+    assert_eq!(b.autosave_switch_block(), Some(AutoSaveBlock::NotSavedHere), "the switch shows the block");
+    assert!(b.run("file.autosave", json!({"value": true})).is_err());
+    b.status_msg = None;
+    let err = b.run("file.autosave", json!({})).unwrap_err();
+    assert!(b.status_msg.as_ref().is_some_and(|(m, _)| *m == err), "the status bar says why: {:?}", b.status_msg);
+    b.run("text.insert", json!({"text": "Bytes "})).unwrap();
+    b.autosave_tick(now_ms() + 10_000.0);
+    assert!(b.session.dirty);
+    assert_eq!(std::fs::read(&path).unwrap(), on_disk, "the named file is untouched");
+    // Open without a path only asks for the picker: it isn't a read of the shown file.
+    b.services.pick_open = Some(Box::new(|_| None));
+    b.run("file.open", json!({"path": null})).unwrap();
+    assert!(b.run("file.autosave", json!({"value": true})).is_err(), "the picker request grants nothing");
+    // A `data` that isn't a string is ignored and the file is read from disk.
+    let mut c = app();
+    c.run("file.open", json!({"path": path.to_string_lossy(), "data": null})).unwrap();
+    assert!(c.run("file.autosave", json!({"value": true})).is_ok(), "read from disk");
+    // Saving is still the way: then AutoSave covers the file.
+    b.run("file.save", json!({})).unwrap();
+    assert!(b.autosaves());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// AutoSave turned off in one document stays off there when another document turns it on: the
+/// preference is shared, but each document's go-ahead is its own.
+#[test]
+fn autosave_turned_off_stays_off_when_another_document_turns_it_on() {
+    let dir = scratch("autosave-two");
+    let (first_path, second_path) = (dir.join("first.docx"), dir.join("second.docx"));
+    let mut c = typed();
+    c.run("file.save", json!({"path": second_path.to_string_lossy()})).unwrap();
+    let mut a = typed();
+    a.run("file.save", json!({"path": first_path.to_string_lossy()})).unwrap();
+    let first = a.session.document_id();
+    let saved = std::fs::read(&first_path).unwrap();
+    assert!(a.autosaves());
+    a.run("file.autosave", json!({"value": false})).unwrap();
+    a.run("file.open", json!({"path": second_path.to_string_lossy()})).unwrap();
+    assert_ne!(a.session.document_id(), first, "the second file opens beside the first");
+    a.run("file.autosave", json!({"value": true})).unwrap();
+    assert!(a.autosaves());
+    a.show_document(first).unwrap();
+    assert!(!a.autosaves(), "the first document's switch is still off");
+    a.run("text.insert", json!({"text": "Later "})).unwrap();
+    a.autosave_tick(now_ms() + 10_000.0);
+    assert!(a.session.dirty);
+    assert_eq!(std::fs::read(&first_path).unwrap(), saved, "the first file is untouched");
+    // Turned back on, it covers the file it was saved to without another save.
+    a.run("file.autosave", json!({"value": true})).unwrap();
+    assert!(a.autosaves());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Cancelling the Open picker (Mod+O) left the document as it was but turned AutoSave off.
 #[test]
 fn cancelling_open_keeps_autosave() {
@@ -6230,6 +6387,21 @@ fn view_preferences_survive_a_restart() {
     let mut old = app();
     old.apply_prefs(UiState::from_json(br#"{"navPane": true}"#).unwrap());
     assert!(old.session.view.ruler && !old.session.view.gridlines && old.session.view.table_gridlines && !old.session.view.marks);
+}
+
+/// #4264: Show/Hide ¶ is a viewing setting: toggling it adds no undo step, and a `ui.json`
+/// that holds it only under `showFormattingMarks` still shows the marks at the next launch.
+#[test]
+fn formatting_marks_toggle_is_not_an_edit_and_either_key_restores_it() {
+    let mut a = app();
+    let depth = a.session.undo_depth();
+    a.run("view.marks", serde_json::json!({"value": true})).unwrap();
+    assert_eq!(a.session.undo_depth(), depth, "no undo step");
+    assert!(!a.session.dirty, "the document stays unchanged");
+
+    let mut b = app();
+    b.apply_prefs(UiState::from_json(br#"{"showFormattingMarks": true}"#).unwrap());
+    assert!(b.session.view.marks);
 }
 
 /// #2526: the Navigation pane stays as the person left it at the next launch, and a

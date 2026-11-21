@@ -17,7 +17,7 @@ const USAGE: &str = "\
 wordcraft-cli — WordCraft from the command line
 
 USAGE:
-  wordcraft-cli convert <in> <out> [--markup] [--update-fields] [--strict] [--format wordml2003|flatopc]
+  wordcraft-cli convert <in> <out> [--markup] [--update-fields] [--strict] [--format wordml2003|flatopc] [--pdfa 2b|2u|3b]
                                               convert between formats (docx, doc [read], pdf, odt, rtf, html, md, tex, txt, json, png,
                                               xml); --update-fields refreshes unlocked fields before saving,
                                               in the body, headers, footers, footnotes and endnotes
@@ -28,7 +28,8 @@ USAGE:
                                               tracked changes in pdf/png, a comment list in html/md/txt;
                                               --strict (pdf or png output only) writes nothing and exits 3
                                               if a character can't be drawn or a picture is missing or
-                                              undecodable; the report is on stderr, with one JSON line
+                                              undecodable; the report is on stderr, with one JSON line;
+                                              --pdfa: a .pdf is PDF/A (archival) at that level
   wordcraft-cli info <file>                   pages, words, paragraphs, properties (JSON)
   wordcraft-cli text <file>                   plain text
   wordcraft-cli inspect <file>                document structure (JSON)
@@ -328,6 +329,7 @@ const CONVERT_OPTIONS: &[OptionSpec] = &[
     OptionSpec { name: "--format", takes_value: true },
     OptionSpec { name: "--update-fields", takes_value: false },
     OptionSpec { name: "--strict", takes_value: false },
+    OptionSpec { name: "--pdfa", takes_value: true },
     OptionSpec { name: "--password", takes_value: true },
     OptionSpec { name: "--password-file", takes_value: true },
 ];
@@ -488,6 +490,13 @@ fn run_convert(rest: &[String], open: impl Fn(&str, Option<&str>) -> Result<Sess
         OptionArg::MissingValue => return Err("convert: --format requires a value".into()),
         OptionArg::Value(value) => Some(value),
     };
+    // `--pdfa 2b` makes a PDF/A; an archival copy asked for must never quietly be a plain PDF.
+    let pdfa = match find_option_arg(rest, "--pdfa") {
+        OptionArg::Absent => None,
+        OptionArg::Duplicate => return Err("convert: duplicate --pdfa option".into()),
+        OptionArg::MissingValue => return Err("convert: --pdfa requires a level (2b, 2u or 3b)".into()),
+        OptionArg::Value(value) => Some(value),
+    };
     let paths = positionals(rest, CONVERT_OPTIONS);
     let (i, o) = (paths.first().ok_or_else(missing_argument)?.to_string(), paths.get(1).ok_or_else(missing_argument)?.to_string());
     let markup = rest.iter().any(|a| a == "--markup");
@@ -497,12 +506,17 @@ fn run_convert(rest: &[String], open: impl Fn(&str, Option<&str>) -> Result<Sess
     if strict && !(to_png || o.to_ascii_lowercase().ends_with(".pdf")) {
         return Err("convert: --strict needs a .pdf or .png output".into());
     }
+    if pdfa.is_some() && !o.to_ascii_lowercase().ends_with(".pdf") {
+        return Err("convert: --pdfa needs a .pdf output".into());
+    }
     let password = password_from(rest)?;
     let mut s = open(&i, password.as_deref())?;
     if rest.iter().any(|a| a == "--update-fields") {
         update_fields(&mut s)?;
     }
-    let r = if to_png {
+    let r = if let Some(level) = pdfa {
+        s.run("file.exportPdf", &json!({"path": o, "markup": markup, "strict": strict, "pdfa": level}))
+    } else if to_png {
         s.run("file.exportPng", &json!({"path": o, "page": 1, "markup": markup, "strict": strict}))
     } else {
         let mut params = json!({"path": o, "markup": markup, "strict": strict});

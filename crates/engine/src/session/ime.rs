@@ -7,6 +7,18 @@ impl Session {
         self.ime_edit_outcome
     }
 
+    /// Combine nested effects without certifying the transaction as one directly classified edit.
+    pub(super) fn merge_ime_outcomes(first: ImeEditOutcome, second: ImeEditOutcome) -> ImeEditOutcome {
+        ImeEditOutcome {
+            // Effects from multiple dispatches cannot certify one direct IME edit.
+            classified: false,
+            content_changed: first.content_changed || second.content_changed,
+            state_changed: first.state_changed || second.state_changed,
+            transformed: first.transformed || second.transformed,
+            selection_changed: first.selection_changed || second.selection_changed,
+        }
+    }
+
     /// Set the effect classification from a command handler. [`Session::run`] fills
     /// `selection_changed` and enforces the content/state invariant after the command.
     pub(crate) fn set_ime_edit_outcome(&mut self, outcome: ImeEditOutcome) {

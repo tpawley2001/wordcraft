@@ -257,3 +257,5 @@ impl FieldCode {
 mod conditional_empty_nested_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ref_scaling;
