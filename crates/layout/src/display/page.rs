@@ -235,12 +235,73 @@ fn dimming(opts: &DisplayOptions) -> (f32, f32) {
 }
 
 fn body_change_bars(doc: &Document, page: &Page, items: &[Placed], opts: &DisplayOptions, alpha: f32, out: &mut Vec<Draw>) {
-    if !opts.forms_data_only
-        && opts.markup
-        && (opts.revisions.insertions_deletions || opts.revisions.formatting)
-        && opts.revisions.changed_lines != ChangeBar::None
-    {
+    if opts.forms_data_only {
+        return;
+    }
+    let kinds = opts.revisions.insertions_deletions || opts.revisions.formatting;
+    if opts.simple_markup {
+        // Simple Markup: a red bar beside every changed line, wherever Changed lines are set
+        // (outside when they are off), and an icon in the margin for each comment.
+        let mut m = opts.revisions.clone();
+        if m.changed_lines == ChangeBar::None {
+            m.changed_lines = ChangeBar::Outside;
+        }
+        m.changed_lines_color = Some(SIMPLE_MARKUP_BAR);
+        if kinds {
+            change_bars(doc, page, items, &m, alpha, out);
+        }
+        if m.comments {
+            comment_icons(doc, page, items, alpha, out);
+        }
+    } else if opts.markup && kinds && opts.revisions.changed_lines != ChangeBar::None {
         change_bars(doc, page, items, &opts.revisions, alpha, out);
+    }
+}
+
+/// The colour of Simple Markup's bars beside changed lines.
+pub const SIMPLE_MARKUP_BAR: Rgb = Rgb(0xFF, 0x00, 0x00);
+
+/// The colour of Simple Markup's comment icon.
+const COMMENT_ICON: Rgb = Rgb(0x60, 0x60, 0x60);
+
+/// Simple Markup's comment icons: a small speech bubble in the right margin beside each body line
+/// where a comment starts, instead of the comment's balloon.
+fn comment_icons(doc: &Document, page: &Page, items: &[Placed], alpha: f32, out: &mut Vec<Draw>) {
+    let x = page.body.right() + 6.0;
+    for it in items {
+        let Placed::Lines { story, path, para: pl, l0, l1, y, turn, .. } = it else { continue };
+        if turn.is_turned() {
+            continue;
+        }
+        let Some(para) = doc.para(*story, path) else { continue };
+        let starts: Vec<usize> = para
+            .objects_with_offsets()
+            .filter(|(_, o)| matches!(o, InlineObject::CommentStart { id } if doc.comments.contains_key(id)))
+            .map(|(off, _)| off)
+            .collect();
+        if starts.is_empty() {
+            continue;
+        }
+        let Some(first) = pl.lines.get(*l0) else { continue };
+        // The line each comment starts on: the last line of the paragraph starting at or before it.
+        let start_of = |li: usize| pl.lines.get(li).and_then(|l| pl.clusters.get(l.c0)).map_or(usize::MAX, |c| c.start);
+        let mut lines: Vec<usize> = starts.iter().map(|&o| (0..pl.lines.len()).rev().find(|&li| start_of(li) <= o).unwrap_or(0)).collect();
+        lines.dedup();
+        // Only those placed here: the rest of the paragraph may be on another page.
+        for li in lines.into_iter().filter(|li| (*l0..*l1).contains(li)) {
+            let Some(line) = pl.lines.get(li) else { continue };
+            comment_icon(x, y + (line.top - first.top) + 1.0, alpha, out);
+        }
+    }
+}
+
+/// A speech bubble 10 pt wide and 8 pt high with its tail at the bottom left, its top left at (x, y).
+fn comment_icon(x: f32, y: f32, alpha: f32, out: &mut Vec<Draw>) {
+    let (w, h) = (10.0, 7.0);
+    let pts = [(x, y), (x + w, y), (x + w, y + h), (x + 4.0, y + h), (x + 1.5, y + h + 2.5), (x + 2.0, y + h), (x, y + h), (x, y)];
+    for pair in pts.windows(2) {
+        let [(x0, y0), (x1, y1)] = pair else { continue };
+        out.push(Draw::Line { x0: *x0, y0: *y0, x1: *x1, y1: *y1, width: 0.75, color: COMMENT_ICON, stroke: Stroke::Solid, alpha, text_bg: None });
     }
 }
 

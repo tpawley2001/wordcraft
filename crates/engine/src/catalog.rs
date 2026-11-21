@@ -266,6 +266,9 @@ References|Table of Contents|Remove Table of Contents|references.removeToc
 References|Footnotes|Insert Footnote|references.footnote
 References|Footnotes|Insert Endnote|references.endnote
 References|Footnotes|Next Footnote|references.nextFootnote
+References|Footnotes|Previous Footnote|references.previousFootnote
+References|Footnotes|Next Endnote|references.nextEndnote
+References|Footnotes|Previous Endnote|references.previousEndnote
 References|Footnotes|Show Notes|references.notes
 References|Footnotes|Footnote Options|references.noteOptions
 References|Research|Researcher|references.researcher

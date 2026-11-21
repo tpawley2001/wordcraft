@@ -62,7 +62,7 @@ pub(super) fn result(instr: &str, code: Option<&CodeParas>) -> Option<String> {
 
 /// Match only the right operand's `*` and `?`, with Unicode characters and no recursion.
 /// Regex compilation and execution are bounded by the regex crate's existing limits.
-fn wildcard(text: &str, pattern: &str) -> bool {
+pub(super) fn wildcard(text: &str, pattern: &str) -> bool {
     let mut expression = String::from("\\A(?:");
     for part in pattern.split_inclusive(['*', '?']) {
         match part.chars().next_back() {

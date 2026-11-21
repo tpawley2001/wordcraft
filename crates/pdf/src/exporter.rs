@@ -497,7 +497,9 @@ impl Exporter<'_> {
     /// without markup, tracked deletions.
     fn title_text(&self, p: &wordcraft_doc::Paragraph, pl: &wordcraft_layout::para::ParaLayout) -> String {
         let mut dropped = pl.left_out.clone();
-        if !self.opts.include_markup {
+        if self.opts.shows_original() {
+            dropped.extend(p.run_ranges().filter(|(_, c)| c.ins.is_some()).map(|(r, _)| r));
+        } else if !self.opts.include_markup {
             dropped.extend(p.deleted_ranges());
         }
         p.text_without(&dropped)

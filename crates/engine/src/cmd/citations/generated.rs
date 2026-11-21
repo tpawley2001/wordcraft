@@ -580,6 +580,20 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
             x.1 = pg;
         }
     }
+    // The entries of the documents RD fields name follow, with their own pages (no links).
+    let mut base = numbers.count();
+    crate::cmd::rd::each_referenced(s, |sub| {
+        let marks: Vec<(String, Pos)> = match &figures {
+            Some(fig) => figure_marks(&sub.doc, fig, bare),
+            None => mark_fields(&sub.doc, kind),
+        };
+        let theirs = crate::cmd::PageNumbers::new(sub);
+        with_pages.extend(marks.into_iter().map(|(e, pos)| {
+            let pg = theirs.page(&pos).map_or_else(|| (0, "1".into()), |(i, n, fmt, chapter)| (i, crate::cmd::PageNumbers::label(n, fmt, chapter)));
+            (e, (base.saturating_add(pg.0), pg.1))
+        }));
+        base = base.saturating_add(theirs.count());
+    });
     if figures.is_some() {
         // `\n` without page numbers; `\p` the separator before them (a tab by default).
         let sep = f.arg('p').unwrap_or("\t");
@@ -637,6 +651,24 @@ fn entries_for(s: &mut Session, kind: &str) -> Result<Vec<Paragraph>, CmdError> 
         out.push(if kind.starts_with("INDEX") { (format!("{e}, {list}"), true) } else { (format!("{e}\t{list}"), false) });
     }
     Ok(out.into_iter().map(|(text, hanging)| plain_entry(text, hanging)).collect())
+}
+
+/// The XE (for an index) or TA fields of `doc`'s body, with the entry text they mark.
+fn mark_fields(doc: &Document, kind: &str) -> Vec<(String, Pos)> {
+    let want = if kind.starts_with("INDEX") { "XE" } else { "TA" };
+    let mut marks = Vec::new();
+    for (story, path) in doc.body_para_paths() {
+        let Some(p) = doc.para(story, &path) else { continue };
+        for off in p.object_offsets() {
+            if let Some(InlineObject::Field { instr, .. }) = p.object_at(off) {
+                let t = instr.trim_start();
+                if t.starts_with(want) {
+                    marks.push((t.split('"').nth(1).unwrap_or("").to_string(), Pos { story, path: path.clone(), off }));
+                }
+            }
+        }
+    }
+    marks
 }
 
 fn plain_entry(text: String, hanging: bool) -> Paragraph {

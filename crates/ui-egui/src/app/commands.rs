@@ -91,6 +91,10 @@ impl WordApp {
             self.pick_object();
             return Ok(json!({"pending": "insertObject"}));
         }
+        // Update Field asks for each FILLIN and ASK it reaches first, as Word does.
+        if let Some(r) = dialogs::ask_before_update(self, id, &params) {
+            return r;
+        }
         // A button whose command needs input the user hasn't given yet opens its dialog (#240).
         if let Some(name) = input_dialog(id, &params)
             && widgets::enabled(self, id)
@@ -150,6 +154,12 @@ impl WordApp {
         }
         if matches!(id, "insert.picture" | "insert.icon") {
             self.select_inserted_picture(&r);
+        }
+        // A FILLIN or ASK just inserted through Rules asks its question at once, as in Word.
+        if let Ok(v) = &r
+            && let Some(pending) = dialogs::ask_new_field(self, id, v)
+        {
+            return Ok(pending);
         }
         // User proofing opens the persistent task pane; scripts keep structured results.
         // Right-click and Shift+F10 retain their compact suggestions menu.
@@ -792,6 +802,33 @@ impl WordApp {
         Ok(json!({"draftFont": self.ui.draft_font, "name": self.ui.draft_font_name, "size": self.ui.draft_font_size}))
     }
 
+    /// `ui.dialog`: opens dialog `name`, on the part, gallery or page size its params ask for.
+    fn run_ui_dialog(&mut self, p: &Value) -> Value {
+        let s = |k: &str| p.get(k).and_then(Value::as_str);
+        self.dialog = dialogs::Dialog::open(s("name").unwrap_or(""), self);
+        // New / Modify Table Style can open on a part (`"part": "firstRow"`…).
+        if let Some(dialogs::Dialog::TableStyle { region, .. }) = &mut self.dialog
+            && let Some(part) = s("part").and_then(wordcraft_engine::cmd::table_style::part_named)
+        {
+            *region = dialogs_table_style::part_index(part);
+        }
+        // Save Selection to Header / Footer / Quick Tables Gallery… opens Create New
+        // Building Block on that gallery.
+        if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
+            && s("name") == Some("newBuildingBlock")
+            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls"))
+        {
+            form.gallery = gallery.to_string();
+        }
+        // Layout › Size › More Paper Sizes… on a custom page opens Page Setup on Custom size.
+        if let Some(dialogs::Dialog::PageSetup { paper_custom, .. }) = &mut self.dialog
+            && p.get("custom").and_then(Value::as_bool) == Some(true)
+        {
+            *paper_custom = true;
+        }
+        json!({"dialog": self.dialog.as_ref().map(|d| d.name())})
+    }
+
     pub(crate) fn ui_command(&mut self, id: &str, p: &Value) -> Option<Result<Value, String>> {
         let s = |k: &str| p.get(k).and_then(Value::as_str);
         Some(Ok(match id {
@@ -833,22 +870,7 @@ impl WordApp {
                 self.colors = Some(d);
                 json!({"dialog": "colors"})
             }
-            "ui.dialog" => {
-                self.dialog = dialogs::Dialog::open(s("name").unwrap_or(""), self);
-                // New / Modify Table Style can open on a part (`"part": "firstRow"`…).
-                if let Some(dialogs::Dialog::TableStyle { region, .. }) = &mut self.dialog
-                    && let Some(part) = s("part").and_then(wordcraft_engine::cmd::table_style::part_named)
-                {
-                    *region = dialogs_table_style::part_index(part);
-                }
-                // Layout › Size › More Paper Sizes… on a custom page opens Page Setup on Custom size.
-                if let Some(dialogs::Dialog::PageSetup { paper_custom, .. }) = &mut self.dialog
-                    && p.get("custom").and_then(Value::as_bool) == Some(true)
-                {
-                    *paper_custom = true;
-                }
-                json!({"dialog": self.dialog.as_ref().map(|d| d.name())})
-            }
+            "ui.dialog" => self.run_ui_dialog(p),
             "ui.closeDialog" => {
                 self.dialog = None;
                 self.colors = None;
@@ -1128,6 +1150,7 @@ impl WordApp {
                 }
                 json!({"caretAnimation": self.ui.caret_animation})
             }
+            "ui.selectObjects" => return Some(self.select_objects_command(p)),
             "ui.alignmentGuides" => {
                 // File › Options › Advanced › Editing: `value` true or false turns snapping to
                 // alignment guides while moving pictures and shapes on or off; no value reads it.
@@ -1343,8 +1366,9 @@ fn asks_update_toc(app: &WordApp, id: &str, params: &Value) -> bool {
 
 /// The dialog a user-run command opens when it lacks the input it needs (scripts and agents get
 /// the command's own error or default instead): Select Recipients and Edit Recipient List without
-/// data, Insert Merge Field without a field, Find Recipient without text, the If and Skip
-/// Record If rules (or Rules with no rule at all) without a field, Finish & Merge and Print
+/// data, Insert Merge Field without a field, Find Recipient without text, the If, Skip
+/// Record If and Next Record If rules (or Rules with no rule at all) without a field, Ask and Set
+/// Bookmark without a bookmark, Fill-in without a prompt, Finish & Merge and Print
 /// Documents without records, Table Properties without settings, Symbol and Field without a
 /// character or code, and Enclose Characters without a shape.
 fn input_dialog(id: &str, params: &Value) -> Option<&'static str> {
@@ -1368,6 +1392,10 @@ fn input_dialog_mailings(id: &str, params: &Value) -> Option<&'static str> {
         "mailings.rules" if !has_value(params, "field") => match params.get("rule").and_then(Value::as_str).map(str::to_ascii_uppercase).as_deref() {
             None | Some("IF") => Some("ruleIf"),
             Some("SKIPIF") => Some("ruleSkipIf"),
+            Some("NEXTIF") => Some("ruleNextIf"),
+            Some("ASK") if !has_value(params, "bookmark") => Some("ruleAsk"),
+            Some("SET") if !has_value(params, "bookmark") => Some("ruleSet"),
+            Some("FILLIN") if !has_value(params, "prompt") => Some("ruleFillin"),
             _ => None,
         },
         "mailings.recipients" if !["csv", "path", "data", "rows"].into_iter().any(|key| has_value(params, key)) => Some("recipientList"),
