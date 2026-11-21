@@ -5,7 +5,7 @@ use super::{Serialize, Ui, Value, WordApp, json, vec2};
 // Mark Citation
 
 /// Mark Citation's categories, as Word lists them (8–16 have no name).
-const CATEGORIES: [&str; 7] = ["Cases", "Statutes", "Other Authorities", "Rules", "Treatises", "Regulations", "Constitutional Provisions"];
+pub(super) const CATEGORIES: [&str; 7] = ["Cases", "Statutes", "Other Authorities", "Rules", "Treatises", "Regulations", "Constitutional Provisions"];
 
 /// The Mark Citation dialog's fields: the long citation (as the table lists it, from the
 /// selection), the short one (what Mark All also looks for) and the category.

@@ -1,8 +1,8 @@
 //! References dialogs (#402): Caption (with New Label, Numbering and AutoCaption), Cross-reference (#916),
-//! Index and Mark Index Entry, Mark Citation, Custom Table of Contents (with Options and the TOC
+//! Index and Mark Index Entry, Mark Citation, Table of Authorities, Custom Table of Contents (with Options and the TOC
 //! styles), Table of Figures (#3013), and the Source Manager with Create / Edit Source. Each fills a
 //! form from the session and ends in a command (`references.caption`, `insert.crossReference`,
-//! `references.index`, `references.markEntry`, `references.markCitation`, `references.toc`,
+//! `references.index`, `references.markEntry`, `references.markCitation`, `references.tableOfAuthorities`, `references.toc`,
 //! `references.tableOfFigures`, `references.sources`, `references.citation`), so
 //! agents get the same result without the dialog. Shown through [`crate::dialogs::Dialog::Refs`].
 
@@ -18,6 +18,7 @@ use crate::dialogs::{Dialog, buttons};
 use crate::file_dialogs::{AfterPick, Asked, FileDialogRequest};
 use crate::theme::{Tokens, semibold};
 
+mod authorities;
 mod auto_caption;
 mod caption;
 mod citation;
@@ -28,6 +29,7 @@ mod shell;
 mod sources;
 mod toc;
 
+pub use authorities::AuthoritiesForm;
 pub use auto_caption::{AutoCaptionForm, AutoCaptionRow};
 pub use caption::CaptionForm;
 pub use citation::CitationForm;
@@ -59,6 +61,8 @@ pub enum RefsDialog {
     Index(IndexForm),
     MarkEntry(MarkForm),
     MarkCitation(CitationForm),
+    /// Insert Table of Authorities.
+    Authorities(AuthoritiesForm),
     Toc(TocForm),
     /// Table of Contents › Options…; `was` comes back on Cancel.
     TocOptions {
@@ -101,6 +105,7 @@ impl RefsDialog {
             RefsDialog::Index(_) => "index",
             RefsDialog::MarkEntry(_) => "markEntry",
             RefsDialog::MarkCitation(_) => "markCitation",
+            RefsDialog::Authorities(_) => "tableOfAuthorities",
             RefsDialog::Toc(_) => "toc",
             RefsDialog::TocOptions { .. } => "tocOptions",
             RefsDialog::TocStyles { .. } => "tocStyles",
@@ -124,6 +129,7 @@ impl RefsDialog {
             RefsDialog::Index(_) => "Index",
             RefsDialog::MarkEntry(_) => "Mark Index Entry",
             RefsDialog::MarkCitation(_) => "Mark Citation",
+            RefsDialog::Authorities(_) => "Table of Authorities",
             RefsDialog::Toc(_) => "Table of Contents",
             RefsDialog::TocOptions { .. } => "Table of Contents Options",
             RefsDialog::TocStyles { .. } => "Table of Contents Styles",
