@@ -73,6 +73,12 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                     mi(ui, app, "Tabular List", "table.quick", json!({"kind": "tabular"}));
                     mi(ui, app, "Matrix", "table.quick", json!({"kind": "matrix"}));
                     mi(ui, app, "Calendar", "table.quick", json!({"kind": "calendar"}));
+                    gallery_entries(ui, app, "tbls", "table.quick");
+                    ui.separator();
+                    let selected = !app.session.sel.is_collapsed();
+                    ui.add_enabled_ui(selected, |ui| {
+                        mi(ui, app, "Save Selection to Quick Tables Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tbls"}))
+                    });
                 })
             });
         });
@@ -131,17 +137,27 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
             mi(ui, app, "Blank", "insert.header", json!({"preset": "blank"}));
             mi(ui, app, "Blank (Three Columns)", "insert.header", json!({"preset": "blankThree"}));
             mi(ui, app, "Document Title", "insert.header", json!({"preset": "title"}));
+            gallery_entries(ui, app, "hdrs", "insert.header");
             ui.separator();
             mi(ui, app, "Edit Header", "insert.editHeader", json!({}));
             mi(ui, app, "Remove Header", "insert.removeHeader", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Header Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "hdrs"}))
+            });
         });
         menu_button(ui, app, crate::widgets::MenuButtonOptions::new("footer", Some("Footer"), "Footer", true, "insert.footer"), |ui, app| {
             mi(ui, app, "Blank", "insert.footer", json!({"preset": "blank"}));
             mi(ui, app, "Blank (Three Columns)", "insert.footer", json!({"preset": "blankThree"}));
             mi(ui, app, "Page Number", "insert.footer", json!({"preset": "pageNumber"}));
+            gallery_entries(ui, app, "ftrs", "insert.footer");
             ui.separator();
             mi(ui, app, "Edit Footer", "insert.editFooter", json!({}));
             mi(ui, app, "Remove Footer", "insert.removeFooter", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Footer Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "ftrs"}))
+            });
         });
         menu_button(
             ui,
@@ -275,4 +291,18 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
     }
     ui.separator();
     mi(ui, app, "Drop Cap Options…", "ui.dialog", json!({"name": "dropCap"}));
+}
+
+/// The document's own entries in building-block gallery `gallery`, sorted by name, each running
+/// `cmd` with its name (`{"entry": name}`).
+fn gallery_entries(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str) {
+    let mut names: Vec<String> = app.session.doc.glossary.iter().filter(|e| e.gallery == gallery).map(|e| e.name.clone()).collect();
+    names.sort_by_cached_key(|n| n.to_lowercase());
+    names.dedup();
+    for name in names {
+        if ui.button(&name).clicked() {
+            crate::widgets::run_from_ribbon(app, cmd, json!({"entry": name}));
+            ui.close();
+        }
+    }
 }

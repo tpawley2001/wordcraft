@@ -95,6 +95,20 @@ fn behavior_of(e: &BuildingBlock) -> &str {
     e.behaviors.first().map(String::as_str).unwrap_or("content")
 }
 
+/// The document's building block `name` in `gallery` (exactly that gallery), as an insert menu
+/// finds its entries.
+pub(crate) fn gallery_entry<'a>(doc: &'a wordcraft_doc::Document, name: &str, gallery: &str) -> Option<&'a BuildingBlock> {
+    doc.glossary.iter().find(|e| e.name == name && e.gallery == gallery)
+}
+
+/// A building block's content as a fragment to insert, with the pictures it shows, and the
+/// behaviour it is inserted with.
+pub(crate) fn entry_fragment(doc: &wordcraft_doc::Document, e: &BuildingBlock) -> (Fragment, String) {
+    let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
+    let media = doc.media_of_blocks(&blocks);
+    (Fragment { blocks, parts: Default::default(), media }, behavior_of(e).to_string())
+}
+
 /// `insert.buildingBlocks`: list the document's building blocks, and create, modify, delete or
 /// insert one.
 pub(super) fn organizer(s: &mut Session, v: &Value) -> CmdResult {
@@ -123,11 +137,18 @@ pub(super) fn organizer(s: &mut Session, v: &Value) -> CmdResult {
         s.doc.glossary.remove(i);
     } else if let Some(i) = index_param(s, v, "insert")? {
         let e = s.doc.glossary.get(i).ok_or_else(|| CmdError::Params(format!("no building block {i}")))?;
-        let behavior = behavior_of(e).to_string();
-        let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
-        let media = s.doc.media_of_blocks(&blocks);
-        let frag = Fragment { blocks, parts: Default::default(), media };
-        insert_with_behavior(s, &frag, &behavior)?;
+        let (frag, behavior) = entry_fragment(&s.doc, e);
+        let gallery = e.gallery.clone();
+        // Headers and Footers entries go into the section's header or footer, as from their menus.
+        match gallery.as_str() {
+            "hdrs" => {
+                crate::cmd::insert::entry_into_hf(s, frag, true)?;
+            }
+            "ftrs" => {
+                crate::cmd::insert::entry_into_hf(s, frag, false)?;
+            }
+            _ => insert_with_behavior(s, &frag, &behavior)?,
+        }
     }
     Ok(json!({ "entries": entries(s) }))
 }
@@ -171,7 +192,7 @@ fn entries(s: &Session) -> Vec<Value> {
 /// Insert `frag` in place of the selection the way a building block's `behavior` asks: inline
 /// (`content`), as paragraphs of its own (`p`), or on a page of its own (`pg`). The caret ends
 /// after it.
-pub(super) fn insert_with_behavior(s: &mut Session, frag: &Fragment, behavior: &str) -> Result<(), CmdError> {
+pub(crate) fn insert_with_behavior(s: &mut Session, frag: &Fragment, behavior: &str) -> Result<(), CmdError> {
     let at = delete_selection(s)?;
     // Several paragraphs at a collapsed heading open it, so they don't land out of sight (#1745).
     super::super::outline::open_for_insert(s, &at, frag.blocks.len());
@@ -239,9 +260,8 @@ fn auto_text_entries(s: &Session) -> Vec<(String, Fragment, String)> {
         .iter()
         .filter(|e| e.gallery == wordcraft_doc::AUTO_TEXT_GALLERY)
         .map(|e| {
-            let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
-            let media = s.doc.media_of_blocks(&blocks);
-            (e.name.clone(), Fragment { blocks, parts: Default::default(), media }, behavior_of(e).to_string())
+            let (frag, behavior) = entry_fragment(&s.doc, e);
+            (e.name.clone(), frag, behavior)
         })
         .collect();
     found.extend(s.building_blocks.iter().map(|(n, f)| (n.clone(), f.clone(), "content".to_string())));

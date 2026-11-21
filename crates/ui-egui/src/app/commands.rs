@@ -841,6 +841,14 @@ impl WordApp {
                 {
                     *region = dialogs_table_style::part_index(part);
                 }
+                // Save Selection to Header / Footer / Quick Tables Gallery… opens Create New
+                // Building Block on that gallery.
+                if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
+                    && s("name") == Some("newBuildingBlock")
+                    && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls"))
+                {
+                    form.gallery = gallery.to_string();
+                }
                 // Layout › Size › More Paper Sizes… on a custom page opens Page Setup on Custom size.
                 if let Some(dialogs::Dialog::PageSetup { paper_custom, .. }) = &mut self.dialog
                     && p.get("custom").and_then(Value::as_bool) == Some(true)

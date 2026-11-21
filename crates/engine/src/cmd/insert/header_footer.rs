@@ -66,7 +66,31 @@ fn three_column_hf(s: &mut Session, style: &str) -> wordcraft_doc::Blocks {
     vec![std::sync::Arc::new(Block::Table(table)), para_block(Paragraph::new().styled(style))]
 }
 
+/// Puts a Headers (or Footers) gallery entry's content in place of the caret section's header
+/// (or footer), its paragraphs styled as stored, with the caret at its start; the story's id.
+pub(crate) fn entry_into_hf(s: &mut Session, frag: wordcraft_doc::edit::Fragment, header: bool) -> Result<u32, CmdError> {
+    let id = hf_part(s, header);
+    let style = if header { "Header" } else { "Footer" };
+    let mut blocks: wordcraft_doc::Blocks = frag.blocks.into_iter().map(std::sync::Arc::new).collect();
+    // A story ends in a paragraph, so one that ends in a table can still be typed after.
+    if !blocks.last().is_some_and(|b| matches!(&**b, Block::Para(_))) {
+        blocks.push(para_block(Paragraph::new().styled(style)));
+    }
+    // The entry's pictures (`frag.media`) are the document's own, so they show in the header too.
+    s.doc.set_story(StoryRef::Part(id), blocks)?;
+    s.sel = Selection::caret(s.doc.start_of(StoryRef::Part(id)));
+    Ok(id)
+}
+
 pub(super) fn header_footer(s: &mut Session, v: &Value, header: bool) -> CmdResult {
+    if let Some(name) = p::str(v, "entry") {
+        let gallery = if header { "hdrs" } else { "ftrs" };
+        let e = crate::cmd::tools::gallery_entry(&s.doc, name, gallery)
+            .ok_or_else(|| CmdError::Params(format!("no {} gallery entry `{name}`", if header { "Headers" } else { "Footers" })))?;
+        let (frag, _) = crate::cmd::tools::entry_fragment(&s.doc, e);
+        let id = entry_into_hf(s, frag, header)?;
+        return Ok(json!({"story": id}));
+    }
     let id = hf_part(s, header);
     let style = if header { "Header" } else { "Footer" };
     if let Some(text) = p::str(v, "text") {
