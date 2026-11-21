@@ -3490,7 +3490,16 @@ fn pdfa_sample() -> Document {
     let n = p.len();
     p.insert_object(
         n,
-        InlineObject::Image { media: key, w: 40.0, h: 40.0, alt: "photo".into(), float: Default::default(), crop: [0.0; 4], fx: Default::default(), ole: None },
+        InlineObject::Image {
+            media: key,
+            w: 40.0,
+            h: 40.0,
+            alt: "photo".into(),
+            float: Default::default(),
+            crop: [0.0; 4],
+            fx: Default::default(),
+            ole: None,
+        },
         &CharProps::default(),
     )
     .unwrap();
