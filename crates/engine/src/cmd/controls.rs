@@ -505,6 +505,59 @@ fn insert(s: &mut Session, v: &Value, kind: ControlKind) -> CmdResult {
     sel_result(s)
 }
 
+/// Wraps the paragraphs from `a`'s to `b`'s (same block list) in the block-level control `ctl`,
+/// for commands that place a building block (Insert › Cover Page).
+pub(crate) fn wrap_blocks(s: &mut Session, kind: ControlKind, a: &Pos, b: &Pos) -> Result<(), CmdError> {
+    insert_block(s, ContentControl::new(kind), a, b).map(|_| ())
+}
+
+/// The first top-level body block control placed from the `gallery` building block gallery
+/// (`w:docPartObj`), as Word's Cover Page menu finds its cover page.
+pub(crate) fn gallery_block(s: &Session, gallery: &str) -> Option<ControlRange> {
+    s.doc.control_ranges(StoryRef::Body).into_iter().find(|r| {
+        r.depth == 0
+            && r.start.path.0.len() == 1
+            && r.end.path.0.len() == 1
+            && matches!(&r.control.kind, ControlKind::Gallery { list: false, gallery: g, .. } if g == gallery)
+    })
+}
+
+/// Deletes the top-level block control `r` with all its content, unless its lock forbids it.
+/// Whole paragraphs and tables go; text before or after it in a paragraph it starts or ends in
+/// stays. Returns the body block index where it was.
+pub(crate) fn delete_block_control(s: &mut Session, r: &ControlRange) -> Result<usize, CmdError> {
+    if !r.control.lock.can_delete() {
+        return Err(locked(s, CANT_DELETE));
+    }
+    let story = r.start.story;
+    let (first, last) = (r.start.path.last(), r.end.path.last());
+    let end_len = s.doc.para(story, &r.end.path).map(|p| p.len()).unwrap_or(0);
+    let after_end = r.end.off + OBJ.len_utf8();
+    if r.start.off != 0 || after_end != end_len {
+        // Shares a paragraph with other text: take out the range, which joins what's left.
+        s.doc.delete_range(&r.start, &Pos { off: after_end, ..r.end.clone() })?;
+        return Ok(first);
+    }
+    let blocks = s.doc.story_mut(story)?;
+    if first > last || last >= blocks.len() {
+        return Err(CmdError::Failed("the content control isn't in the document".into()));
+    }
+    // A section the control's last paragraph ends stays, in an empty paragraph.
+    let keep = blocks.get(last).and_then(|b| b.as_para()).and_then(|p| p.section.clone()).map(|section| {
+        let mut p = wordcraft_doc::Paragraph::new();
+        p.section = Some(section);
+        p
+    });
+    blocks.drain(first..=last);
+    if let Some(p) = keep {
+        blocks.insert(first, Arc::new(wordcraft_doc::Block::Para(p)));
+    }
+    if blocks.is_empty() {
+        blocks.push(Arc::new(wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::new())));
+    }
+    Ok(first)
+}
+
 /// A block-level control around the paragraphs from `a`'s to `b`'s (same block list).
 fn insert_block(s: &mut Session, mut ctl: ContentControl, a: &Pos, b: &Pos) -> CmdResult {
     let story = a.story;

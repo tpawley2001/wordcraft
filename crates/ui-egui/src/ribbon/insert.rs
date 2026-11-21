@@ -54,6 +54,8 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new("coverPage", Some("Cover Page"), "Cover Page", false, "insert.coverPage"),
                 |ui, app| {
                     mi(ui, app, "Studio cover", "insert.coverPage", json!({}));
+                    ui.separator();
+                    mi(ui, app, "Remove Current Cover Page", "insert.removeCoverPage", json!({}));
                 },
             );
             small(ui, app, "blankPage", Some("Blank Page"), "Blank Page", crate::widgets::ButtonAction::new("insert.blankPage", json!({}), false));

@@ -896,3 +896,19 @@ fn pasting_in_front_of_a_bookmarked_paragraph_leaves_its_bookmark() {
     let order: Vec<String> = s.doc.plain_text(StoryRef::Body).lines().map(str::to_owned).collect();
     assert_eq!(order, [lines[0], lines[0], lines[1], lines[3], lines[2], lines[4]], "the paste lands in front of the paragraph");
 }
+
+/// A cover page whose control can't be deleted (`w:lock sdtLocked`) is neither removed nor
+/// replaced; the document stays as it was.
+#[test]
+fn a_locked_cover_page_is_not_removed_or_replaced() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Body text"));
+    s.run("insert.coverPage", &json!({"title": "Kept"})).unwrap();
+    let body = s.doc.story_mut(StoryRef::Body).unwrap();
+    let Some(Block::Para(p)) = body.first_mut().map(Arc::make_mut) else { panic!("no first paragraph") };
+    let Some(InlineObject::ControlStart { control }) = p.objects.first_mut() else { panic!("no cover control") };
+    control.lock = wordcraft_doc::control::ControlLock::SdtLocked;
+    let before = s.doc.clone();
+    assert!(s.run("insert.removeCoverPage", &json!({})).is_err());
+    assert!(s.run("insert.coverPage", &json!({"title": "New"})).is_err());
+    assert!(s.doc == before);
+}
