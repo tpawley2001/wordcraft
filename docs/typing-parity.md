@@ -17,7 +17,7 @@
 > **Last updated:** 2026-11-14 · **Change:** trivial (P0513: Change Case preserves words in capitals and follows Word’s word and sentence boundaries; earlier: P0516: underline shortcuts and exclusive font effects follow Word; earlier: P0514: Ctrl+Space and Clear All Formatting keep highlighting; Ctrl+Space also removes the character style and Ctrl+Q a directly applied bullet or number, as measured in Word. Readiness estimates unchanged. Earlier: P0511: Select Sentence, F8 and Delete Previous Sentence recognize closing quotes/brackets, tabs, line breaks and terminator runs. Readiness estimates unchanged)
 
 
-> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** trivial (File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
+> **Last reviewed:** 2026-10-11 · **Last updated:** 2026-11-20 · **Change:** minor (German text: smart quotes „…“ / «…» when typing and in AutoFormat Now, the apostrophe ’, and German abbreviations and ordinals that don't end a sentence, #735, from storytold/wordcraft#2664; earlier: File › Options › Proofing › Space between sentences: one space, two spaces or don't check, so two spaces after a sentence need not be marked, #5648; earlier: AutoFormat Now tracks a dash or list label that is only partly the author's own insertion, so Reject All restores the original; earlier: committing an input method's composition puts the caret after the text without a glide back from the marked text; earlier: in a table Ctrl+Shift+Enter splits it and Alt+Shift+Up/Down move whole rows; earlier: Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt; earlier: AutoFormat Now under Track Changes records a tracked deletion and insertion, skips locked content controls and labels inside field results)
 
 What Word does when you type, observed black-box (same keystrokes typed into Word and
 WordCraft, results read back paragraph by paragraph) and pinned by tests in
@@ -269,6 +269,25 @@ no-break space, a figure space or an ideographic space (`autocorrect_finds_the_w
   a lone space, the start of a paragraph, a tab, a selection typed over and a third space are left
   as typed; Undo puts the two spaces back (`double_space_adds_a_period_when_asked`, #2848). Not
   observed in Word; Word for Mac follows the macOS setting.
+- German text (the run's language, else its style's, the document default or the editing
+  language, as for the replacement list, #735): smart quotes are „…“ and ‚…‘, in Swiss and
+  Liechtenstein German «…» and ‹…›; a single quote after a letter or digit is the apostrophe ’
+  (`geht’s`) unless it closes an open ‚; a letter typed right after such a closing ‘ (Swiss ›)
+  makes it the apostrophe, so `'Wie geht's?'` gives ‚Wie geht’s?‘; with Track Changes on only
+  inside the author's own tracked insertion, because the swap itself isn't tracked. Whether a ‚ is open is decided
+  within the paragraph; a quote left open at Enter doesn't carry into the next one. German abbreviations (`z.B.`, `bzw.`, `vgl.`, `ggf.`,
+  `usw.`, …) and ordinal numbers (`3.`) don't end a sentence; a German one deleted from the
+  exceptions (`deleteException`) ends one again. A full stop inside closing quotes ends a
+  sentence in German and Swiss text too (`„Hallo.“ Danach`, `«Hallo.» Danach`). A language
+  set at the caret applies to the next quote, and `de-Latn-CH` counts as Swiss. A German sentence
+  that starts with a quote is capitalised at its first letter (`„hallo“` → `„Hallo“`; English keeps
+  `“hello”` as typed, not yet compared with Word), and
+  TWo INitial CApitals is corrected inside „…“ and «…»; empty quotes are „“ and «». Word itself was not observed for
+  this; the quotes are the Duden's and the Swiss conventions
+  AutoFormat Now (Ctrl+Alt+K) converts straight quotes the same way
+  (`smart_quotes_follow_the_texts_language`, `german_abbreviations_and_ordinals_dont_end_sentences`,
+  `german_quotes_capitalise_and_fix_two_initial_capitals`, `autoformat_now_uses_german_quotes_in_german_text`;
+  from storytold/wordcraft#2664).
 - Correct TWo INitial CApitals: a finished word of three or more letters with two capitals and
   the rest lowercase loses its second capital (`WOrd`→`Word`, `TEh`→`The`); not the exceptions
   (`IDs`, `CDs`, `PCs`, `TVs`, … plus the user's, `tools.autocorrect {"addInitialCapsException"}`)
@@ -796,6 +815,10 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 | 2026-11-14 | trivial | P0513: title and sentence case preserve words in capitals in selections containing lowercase letters and follow Word’s word and sentence boundaries. |
 | 2026-11-15 | trivial | Enter in a paragraph with a drop cap: the new paragraph gets no drop cap (#6788); synthetic coverage, offset 0 unchanged and not compared with Word |
 | 2026-11-15 | trivial | Paste Formatting row: Ctrl/Cmd+Shift+V pastes the picked-up formatting, else text only; Ctrl/Cmd+Shift+C no longer arms the Format Painter (#1537, #4943); the chord's V release never pastes again (Shift up first); web text paste relies on the browser sending its paired Paste event, and the formatting paste drops that event only within about a second |
+| 2026-11-20 | minor | German text from storytold/wordcraft#2664: German quotes, apostrophe, abbreviations and ordinals; AutoFormat Now also uses the text's language for quotes (#735) |
+| 2026-11-08 | trivial | German text (#735 review): with Track Changes on, a provisional ‘ becomes the apostrophe only inside the author's own tracked insertion; the input method is told the text changed (from storytold/wordcraft#2664) |
+| 2026-10-31 | trivial | German text (#735 review): a sentence ends inside “ ‘ » ›; a language set at the caret picks the next quote; deleted German exceptions are honoured; `de-Latn-CH` is Swiss; a German sentence starting with a quote is capitalised inside it; TWo INitial CApitals works inside „…“ and «…»; empty quotes close („“, «»); an earlier English ‘…’ doesn't close a German ‚; an apostrophe inside ‚…‘ (‚Wie geht’s?‘) (from storytold/wordcraft#2664) |
+| 2026-10-31 | minor | German text: smart quotes „…“ and ‚…‘ (Swiss «…» and ‹…›), apostrophe ’ after a letter; German abbreviations and ordinal numbers don't end a sentence (#735) (from storytold/wordcraft#2664) |
 | 2026-11-04 | trivial | Ctrl+K on a selection: a changed Text to display replaces the selected text before it is linked |
 | 2026-11-07 | trivial | Removing an already-empty paragraph preserves the following paragraph properties, mark and inline formatting. Delete, Backspace, selected marks, outline/TOC, DOCX and Undo/Redo have synthetic coverage (Leaf #152); no new Word or native acceptance run. |
 | 2026-11-06 | trivial | AutoFormat Now (Ctrl+Alt+K): quotes, dashes and typed list labels in existing text, one undo step |

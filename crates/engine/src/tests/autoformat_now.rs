@@ -55,6 +55,25 @@ fn only_the_selected_paragraph_changes() {
     assert_eq!(texts(&s), ["\"one\"", "\u{201C}two\u{201D}"]);
 }
 
+#[test]
+fn autoformat_now_uses_german_quotes_in_german_text() {
+    // German text (#735): quotes become „…“ and ‚…‘, an apostrophe after a letter is ’ and the ‚
+    // still open closes as ‘; Swiss German gets «…»; English text keeps “…”.
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Er sagt \"Haus\" und 'geht's'\n\"Haus\"\n\"house\""));
+    let paths = s.doc.para_paths(StoryRef::Body);
+    for (i, lang) in [(0, "de-DE"), (1, "de-CH")] {
+        let len = s.doc.para(StoryRef::Body, &paths[i]).unwrap().text.len();
+        s.sel = Selection { anchor: Pos::new(StoryRef::Body, paths[i].clone(), 0), focus: Pos::new(StoryRef::Body, paths[i].clone(), len) };
+        run(&mut s, "review.language", json!({"lang": lang}));
+    }
+    run(&mut s, "caret.docStart", json!({}));
+    run(&mut s, "format.autoFormatNow", json!({}));
+    assert_eq!(
+        texts(&s),
+        ["Er sagt \u{201E}Haus\u{201C} und \u{201A}geht\u{2019}s\u{2018}", "\u{00AB}Haus\u{00BB}", "\u{201C}house\u{201D}"]
+    );
+}
+
 // ---- PR #5893 review ----------------------------------------------------------------------
 
 /// The paragraphs' text without their tracked deletions.
