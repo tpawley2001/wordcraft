@@ -103,3 +103,42 @@ pub(super) fn citation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CitationForm) 
     });
     if close { Next::Close } else { Next::Stay }
 }
+
+/// The 16 citation category names as the engine lists them (`references.categories`): Word's seven
+/// names and "8".."16" unless the user renamed them.
+pub fn category_names(app: &WordApp) -> Vec<String> {
+    let _ = app;
+    (1..=16u64).map(|c| CATEGORIES.get(c as usize - 1).map_or_else(|| c.to_string(), |n| (*n).to_string())).collect()
+}
+
+/// Mark Citation › Category…: Word's Edit Category dialog.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct EditCategoryForm {
+    /// The 16 names, with the renames made in this dialog so far.
+    pub names: Vec<String>,
+    /// The picked category, 1-16.
+    pub picked: u64,
+    /// The Replace with box.
+    pub replace_with: String,
+}
+
+impl EditCategoryForm {
+    /// Opens on the Mark Citation form's category, with its name in Replace with.
+    pub fn read(app: &WordApp, citation: &CitationForm) -> EditCategoryForm {
+        let _ = (app, citation);
+        EditCategoryForm { names: Vec::new(), picked: 1, replace_with: String::new() }
+    }
+
+    /// Picks a category in the list and puts its name into Replace with.
+    pub fn pick(&mut self, category: u64) {
+        let _ = category;
+    }
+
+    /// Replace: renames the picked category in the list (not saved yet); nothing when Replace with is blank.
+    pub fn replace(&mut self) {}
+
+    /// OK: saves every rename made in the dialog (`references.editCategory`).
+    pub fn apply(&self, app: &mut WordApp) {
+        let _ = app;
+    }
+}

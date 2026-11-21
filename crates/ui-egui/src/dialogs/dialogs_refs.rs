@@ -32,7 +32,7 @@ mod toc;
 pub use authorities::AuthoritiesForm;
 pub use auto_caption::{AutoCaptionForm, AutoCaptionRow};
 pub use caption::CaptionForm;
-pub use citation::CitationForm;
+pub use citation::{CitationForm, EditCategoryForm, category_names};
 pub use cross_ref::CrossRefForm;
 #[cfg(test)]
 use cross_ref::ref_types;
