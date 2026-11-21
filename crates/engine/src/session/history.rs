@@ -39,14 +39,32 @@ impl Session {
     /// Record `doc`/`sel` as their own undo step after the fact and close the typing group, so
     /// Undo right after an automatic change (AutoFormat, AutoCorrect) reverts only that change.
     pub fn push_undo(&mut self, label: &str, doc: Document, sel: Selection) {
-        self.push_step(Undo { label: label.to_string(), doc, sel, pending: self.pending.clone(), pending_at: self.pending_at.clone(), column: None, math: None, math_session: None });
+        self.push_step(Undo {
+            label: label.to_string(),
+            doc,
+            sel,
+            pending: self.pending.clone(),
+            pending_at: self.pending_at.clone(),
+            column: None,
+            math: None,
+            math_session: None,
+        });
     }
 
     /// [`Self::push_undo`] for an equation being edited: Undo puts its caret back at `pos`.
     pub fn push_math_undo(&mut self, label: &str, doc: Document, sel: Selection, pos: MathPos) {
         let math = self.math.as_ref().map(|m| (m.at.clone(), pos));
         let math_session = self.math_session();
-        self.push_step(Undo { label: label.to_string(), doc, sel, pending: self.pending.clone(), pending_at: self.pending_at.clone(), column: None, math, math_session });
+        self.push_step(Undo {
+            label: label.to_string(),
+            doc,
+            sel,
+            pending: self.pending.clone(),
+            pending_at: self.pending_at.clone(),
+            column: None,
+            math,
+            math_session,
+        });
     }
 
     fn push_step(&mut self, step: Undo) {
