@@ -2,6 +2,7 @@ use super::generated::update_generated;
 use super::render::{authors, cite, corporate};
 use super::styles::{CiteStyle, Order, style};
 use super::{CmdError, CmdResult, Document, InlineObject, Selection, Session, Source, StoryRef, Value, delete_selection, json, p, sort_key};
+use crate::cmd::references::{field_arg, quoted};
 
 /// The tag a new source gets, as Word makes it: the first three letters of the first author's
 /// name and the last two digits of the year (`Smi20`), with `1`, `2`… added while it is taken.
@@ -142,9 +143,8 @@ pub(super) fn citation(s: &mut Session, v: &Value) -> CmdResult {
     let n = number_of(&s.doc, &bib_order(&s.doc, st, crate::cmd::default_lang(s)), &tag);
     let props = s.typing_props();
     let at = delete_selection(s)?;
-    let quoted_tag = tag.chars().any(|c| c.is_whitespace() || c == '"' || c == '\\').then(|| quote_field_arg(&tag));
-    let tag_arg = quoted_tag.as_deref().unwrap_or(&tag);
-    let instr = if pages.is_empty() { format!("CITATION {tag_arg}") } else { format!("CITATION {tag_arg} \\p {}", quote_field_arg(&pages)) };
+    let tag_arg = field_arg(&tag);
+    let instr = if pages.is_empty() { format!("CITATION {tag_arg}") } else { format!("CITATION {tag_arg} \\p {}", quoted(&pages)) };
     let end = s.doc.insert_object(
         &at,
         InlineObject::Field {
@@ -166,10 +166,6 @@ pub(super) fn citation(s: &mut Session, v: &Value) -> CmdResult {
     Ok(json!({"tag": tag}))
 }
 
-fn quote_field_arg(value: &str) -> String {
-    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
-}
-
 /// The end of a complete quoted argument, using FieldCode's escape rules.
 fn quoted_argument_end(value: &str) -> Option<usize> {
     let mut chars = value.strip_prefix('"')?.char_indices().peekable();
@@ -180,7 +176,7 @@ fn quoted_argument_end(value: &str) -> Option<usize> {
                 let rest = value.get(end..)?;
                 return rest.chars().next().is_none_or(char::is_whitespace).then_some(end);
             }
-            '\\' if matches!(chars.peek(), Some((_, '"' | '\\'))) => {
+            '\\' => {
                 chars.next();
             }
             _ => {}
@@ -211,7 +207,7 @@ fn citation_code(instr: &str, source_tags: &std::collections::HashSet<String>) -
         let raw = rest.get(..switch.map_or(rest.len(), |(at, _)| at)).unwrap_or(rest).trim_end();
         if raw.chars().any(char::is_whitespace) {
             let Some(tail) = rest.get(raw.len()..) else { return field };
-            return super::FieldCode::parse(&format!("CITATION {}{tail}", quote_field_arg(raw)));
+            return super::FieldCode::parse(&format!("CITATION {}{tail}", quoted(raw)));
         }
     }
     let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
@@ -226,7 +222,7 @@ fn citation_code(instr: &str, source_tags: &std::collections::HashSet<String>) -
         return field;
     }
     let Some(tail) = rest.get(end..) else { return field };
-    super::FieldCode::parse(&format!("CITATION {}{tail}", quote_field_arg(raw)))
+    super::FieldCode::parse(&format!("CITATION {}{tail}", quoted(raw)))
 }
 
 /// The tag and `\p` pages of a CITATION field instruction.
@@ -317,7 +313,6 @@ pub fn update_citations(s: &mut Session) -> Result<(), CmdError> {
 fn refresh_citations(s: &mut Session) -> Result<(), CmdError> {
     let st = style(&s.bib_style);
     let order = bib_order(&s.doc, st, crate::cmd::default_lang(s));
-<<<<<<< ours
     // Native data can repeat tags: keep the first source record and, independently, the first
     // bibliography position with that tag. Own the keys so paragraph writes don't borrow sources.
     let fallback = order.len().saturating_add(1);
@@ -333,9 +328,7 @@ fn refresh_citations(s: &mut Session) -> Result<(), CmdError> {
             *number = n.saturating_add(1);
         }
     }
-=======
     let source_tags: std::collections::HashSet<String> = s.doc.sources.iter().map(|source| source.tag.clone()).collect();
->>>>>>> theirs
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
         let updates: Vec<(usize, String)> = p
@@ -344,16 +337,10 @@ fn refresh_citations(s: &mut Session) -> Result<(), CmdError> {
             .enumerate()
             .filter_map(|(k, o)| match o {
                 InlineObject::Field { instr, .. } => {
-<<<<<<< ours
-                    let (tag, pages) = citation_field(instr)?;
-                    let &(i, number) = by_tag.get(tag)?;
-                    let src = s.doc.sources.get(i)?;
-                    Some((k, cite(src, st.name, number, pages)))
-=======
                     let (tag, pages) = citation_field(instr, &source_tags)?;
-                    let src = s.doc.sources.iter().find(|x| x.tag == tag)?;
-                    Some((k, cite(src, st.name, number_of(&s.doc, &order, &tag), &pages)))
->>>>>>> theirs
+                    let &(i, number) = by_tag.get(&tag)?;
+                    let src = s.doc.sources.get(i)?;
+                    Some((k, cite(src, st.name, number, &pages)))
                 }
                 _ => None,
             })

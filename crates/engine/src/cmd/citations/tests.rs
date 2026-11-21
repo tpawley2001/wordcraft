@@ -100,6 +100,7 @@ fn legacy_literal_citation_tags_keep_their_sources_and_pages() {
                         dirty: false,
                         code: false,
                         form: String::new(),
+                        code_paras: None,
                     },
                     &CharProps::default(),
                 )
@@ -136,6 +137,7 @@ fn legacy_literal_citation_tags_keep_their_sources_and_pages() {
                 dirty: false,
                 code: false,
                 form: String::new(),
+                code_paras: None,
             },
             &CharProps::default(),
         )
@@ -192,6 +194,7 @@ fn missing_legacy_literal_citation_tags_keep_their_cached_results() {
                     dirty: false,
                     code: false,
                     form: String::new(),
+                    code_paras: None,
                 },
                 &CharProps::default(),
             )
@@ -224,6 +227,7 @@ fn missing_quoted_source_does_not_match_a_literal_prefix() {
                     dirty: false,
                     code: false,
                     form: String::new(),
+                    code_paras: None,
                 },
                 &CharProps::default(),
             )
@@ -277,6 +281,7 @@ fn citation_refresh_recognizes_field_names_and_quoted_primary_tags() {
                 dirty: false,
                 code: false,
                 form: String::new(),
+                code_paras: None,
             },
             &CharProps::default(),
         )
@@ -314,6 +319,10 @@ fn citation_refresh_recognizes_field_names_and_quoted_primary_tags() {
         "(Writer, 2023, p. 12 \\)",
         r"(Writer, 2023, p. \ index)",
         r"(Writer, 2023, p. 12 \ \ index)",
+        "Original cached citation",
+        "Original cached citation",
+        // Not a citation: Update Fields gives a REF without its bookmark Word's error text.
+        crate::cmd::references::REFERENCE_NOT_FOUND,
     ];
     for (index, (instr, result)) in fields.iter().enumerate() {
         assert_eq!(*instr, instructions[index]);
@@ -359,6 +368,7 @@ fn bibliography_discovers_secondary_citation_sources() {
         dirty: false,
         code: false,
         form: String::new(),
+        code_paras: None,
     };
     d.insert_object(&at, field.clone(), &CharProps::default()).unwrap();
     d.settings.bib_style = Some("IEEE".into());
@@ -406,6 +416,7 @@ fn bibliography_discovers_quoted_citation_tags() {
                 dirty: false,
                 code: false,
                 form: String::new(),
+                code_paras: None,
             },
             &CharProps::default(),
         )

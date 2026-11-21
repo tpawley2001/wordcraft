@@ -154,15 +154,10 @@ fn mark_toc_entry(s: &mut Session, v: &Value) -> CmdResult {
 
 /// A field instruction split into its name, positional arguments and switches (ECMA-376
 /// §17.16.1): `TOC \o "1-3" \h` → name `TOC`, switches `o` = `1-3` and `h`. Quoted text stays
-<<<<<<< ours
 /// whole (without the quotes; a backslash inside it makes the next character literal, as in Word:
 /// `\"` is a quote, `\\` a backslash, `\*` an asterisk). A switch takes the word after it as its
-/// argument unless that word is another switch.
-=======
-/// whole (without the quotes; `\"` and `\\` inside it are a quote and a backslash). A switch
-/// takes the word after it as its argument unless that word is another switch. Legacy
-/// unquoted `CITATION \p` pages extend to the next switch, as older insertions wrote them.
->>>>>>> theirs
+/// argument unless that word is another switch. Legacy unquoted `CITATION \p` pages extend to the
+/// next switch, as older insertions wrote them.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FieldCode {
     pub name: String,
@@ -171,67 +166,40 @@ pub struct FieldCode {
     pub switches: Vec<(char, Option<String>)>,
 }
 
-<<<<<<< ours
 /// A field instruction's words, each with whether it was quoted (see [`FieldCode`]).
 pub fn field_words(instr: &str) -> Vec<(String, bool)> {
-    let mut words: Vec<(String, bool)> = Vec::new();
-    let mut chars = instr.chars().peekable();
-    while let Some(&c) = chars.peek() {
+    spanned_words(instr).into_iter().map(|(w, quoted, _)| (w, quoted)).collect()
+}
+
+/// [`field_words`] with each word's byte range in `instr` (quotes included).
+fn spanned_words(instr: &str) -> Vec<(String, bool, std::ops::Range<usize>)> {
+    let mut words = Vec::new();
+    let mut chars = instr.char_indices().peekable();
+    while let Some(&(start, c)) = chars.peek() {
         if c.is_whitespace() {
             chars.next();
         } else if c == '"' {
             chars.next();
             let mut w = String::new();
-            while let Some(c) = chars.next() {
+            while let Some((_, c)) = chars.next() {
                 match c {
                     '"' => break,
-                    '\\' if chars.peek().is_some() => w.extend(chars.next()),
+                    '\\' if chars.peek().is_some() => w.extend(chars.next().map(|(_, c)| c)),
                     c => w.push(c),
                 }
             }
-            words.push((w, true));
+            words.push((w, true, start..chars.peek().map_or(instr.len(), |(i, _)| *i)));
         } else {
             let mut w = String::new();
-            while let Some(&c) = chars.peek() {
+            while let Some(&(_, c)) = chars.peek() {
                 if c.is_whitespace() || (c == '"' && !w.is_empty()) {
                     break;
                 }
                 w.push(c);
                 chars.next();
-=======
-impl FieldCode {
-    pub fn parse(instr: &str) -> FieldCode {
-        let mut words = Vec::new();
-        let mut chars = instr.char_indices().peekable();
-        while let Some(&(start, c)) = chars.peek() {
-            if c.is_whitespace() {
-                chars.next();
-            } else if c == '"' {
-                chars.next();
-                let mut w = String::new();
-                while let Some((_, c)) = chars.next() {
-                    match c {
-                        '"' => break,
-                        '\\' if matches!(chars.peek(), Some((_, '"' | '\\'))) => w.extend(chars.next().map(|(_, c)| c)),
-                        c => w.push(c),
-                    }
-                }
-                words.push((w, true, start..chars.peek().map_or(instr.len(), |(i, _)| *i)));
-            } else {
-                let mut w = String::new();
-                while let Some(&(_, c)) = chars.peek() {
-                    if c.is_whitespace() || (c == '"' && !w.is_empty()) {
-                        break;
-                    }
-                    w.push(c);
-                    chars.next();
-                }
-                words.push((w, false, start..chars.peek().map_or(instr.len(), |(i, _)| *i)));
->>>>>>> theirs
             }
-            words.push((w, false));
+            words.push((w, false, start..chars.peek().map_or(instr.len(), |(i, _)| *i)));
         }
-<<<<<<< ours
     }
     words
 }
@@ -257,18 +225,12 @@ pub fn field_arg(s: &str) -> String {
 
 impl FieldCode {
     pub fn parse(instr: &str) -> FieldCode {
-        let mut words = field_words(instr).into_iter().peekable();
-        let mut f =
-            FieldCode { name: words.next().map(|(w, _)| w.trim_start_matches('=').to_ascii_uppercase()).unwrap_or_default(), ..Default::default() };
-        while let Some((w, quoted)) = words.next() {
-=======
-        let mut words = words.into_iter().peekable();
+        let mut words = spanned_words(instr).into_iter().peekable();
         let mut f = FieldCode {
             name: words.next().map(|(w, _, _)| w.trim_start_matches('=').to_ascii_uppercase()).unwrap_or_default(),
             ..Default::default()
         };
         while let Some((w, quoted, _)) = words.next() {
->>>>>>> theirs
             let sw = if quoted { None } else { w.strip_prefix('\\').and_then(|r| r.chars().next()) };
             match sw {
                 Some(c) => {
