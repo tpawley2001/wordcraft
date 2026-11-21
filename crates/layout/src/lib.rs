@@ -36,6 +36,7 @@ impl AddListOnShared for Arc<wordcraft_doc::Numbering> {
 
 pub mod balloons;
 pub mod barcode;
+pub mod barcode_draw;
 mod contour;
 pub mod display;
 pub mod fields;
@@ -624,6 +625,8 @@ mod legacy_outdent_tests;
 mod tests;
 #[cfg(test)]
 mod tests_barcode;
+#[cfg(test)]
+mod tests_barcode_draw;
 #[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]
