@@ -334,6 +334,7 @@ impl WordApp {
             recent_count: _,
             mini_toolbar: _,
             alignment_guides: _,
+            align_to: _,
             ctrl_click_follows_links: _,
             crop_marks: _,
             show_highlight: _,

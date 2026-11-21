@@ -1193,8 +1193,9 @@ fn align_menu_ends_with_view_gridlines_and_grid_settings() {
     let item = |label: &'static str| By::new().label_contains(label);
     let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
     a.run("insert.picture", json!({"data": png_data()})).unwrap();
+    // Tall enough for the whole menu (Word's: six aligns, two distributes, three choices, three more).
     let mut h = egui_kittest::Harness::builder()
-        .with_size(egui::vec2(300.0, 300.0))
+        .with_size(egui::vec2(300.0, 520.0))
         .build_ui_state(|ui, app: &mut crate::WordApp| align_menu(ui, app, None), a);
     h.run();
     h.get(item("Align")).click();

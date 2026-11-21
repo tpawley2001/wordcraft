@@ -1138,6 +1138,20 @@ impl WordApp {
                 }
                 json!({"alignmentGuides": self.ui.alignment_guides})
             }
+            "ui.alignTo" => {
+                // Arrange › Align › Align to Page / Margin / Selected Objects: what the menu's
+                // align and distribute items measure from; `default` goes back to Word's (the
+                // margin for one object, the others for several); no value reads it.
+                match p.get("value").map(|v| v.as_str()) {
+                    None => {}
+                    Some(Some("page")) => self.ui.align_to = Some(crate::AlignTo::Page),
+                    Some(Some("margin")) => self.ui.align_to = Some(crate::AlignTo::Margin),
+                    Some(Some("selected")) => self.ui.align_to = Some(crate::AlignTo::Selected),
+                    Some(Some("default")) => self.ui.align_to = None,
+                    Some(_) => return Some(Err("`value` must be page, margin, selected or default".into())),
+                }
+                json!({"alignTo": self.ui.align_to.map_or("default", crate::AlignTo::as_str)})
+            }
             "ui.ctrlClickFollowsLinks" => {
                 // File › Options › Advanced › Editing › Use Ctrl+Click to follow hyperlink:
                 // `value` true (the default) or false; no value reads it. Off, a plain click on a
