@@ -2552,7 +2552,6 @@ fn zero_width_connector_dashes() {
 fn image_budget_is_checked_from_the_header() {
     let data = Arc::new(png());
     // The decoded image and its RGBA conversion are charged: two buffers at peak.
-<<<<<<< ours
     assert!(load_image_within(&data, PicFx::default(), 1024).is_some());
     assert!(load_image_within(&data, PicFx::default(), 1023).is_none());
     // 16-bit RGBA decodes to 8 bytes a pixel, alive with its RGBA8 conversion: 12 bytes a pixel.
@@ -2562,19 +2561,11 @@ fn image_budget_is_checked_from_the_header() {
     let wide = Arc::new(wide);
     assert!(load_image_within(&wide, PicFx::default(), 1024).is_none(), "two RGBA8 buffers' worth is not enough for RGBA16");
     assert!(load_image_within(&wide, PicFx::default(), 1536).is_some());
-=======
-    assert!(load_image_within(&data, 1024, true).is_some());
-    assert!(load_image_within(&data, 1023, true).is_none());
->>>>>>> theirs
     // A header (valid CRC) claiming 30000x30000 with no pixel data reads fine, then the budget refuses it.
     let hdr = ihdr_only_png(30_000, 30_000);
     let dims = image::ImageReader::new(std::io::Cursor::new(hdr.as_slice())).with_guessed_format().unwrap().into_dimensions().unwrap();
     assert_eq!(dims, (30_000, 30_000));
-<<<<<<< ours
     assert!(load_image(&Arc::new(hdr), PicFx::default()).is_none());
-=======
-    assert!(load_image(&Arc::new(hdr), true).is_none());
->>>>>>> theirs
 }
 
 /// Scale to paper size (#2108): every page goes on the chosen paper, turned to the page's
@@ -2627,7 +2618,6 @@ fn pages_print_scaled_to_other_paper() {
         assert_eq!(size(&bytes), size(&plain));
     }
 }
-<<<<<<< ours
 
 /// #1500: gradient shape fills are exported as PDF shadings (axial and radial), and a
 /// transparent fill with its opacity.
@@ -3482,7 +3472,8 @@ fn a_heading_by_table_style_is_a_heading() {
     let tree = structure(&bytes);
     assert_eq!(tree.matches("H1").count(), 2, "{tree}");
     assert!(!tree.contains("LI"), "a numbered heading is no list item: {tree}");
-=======
+}
+
 fn jpeg() -> Vec<u8> {
     let img = image::RgbImage::from_fn(16, 16, |x, y| image::Rgb([(x * 15) as u8, 90, (y * 15) as u8]));
     let mut buf = Vec::new();
@@ -3596,5 +3587,4 @@ fn pdfa_missing_glyph_is_a_readable_error() {
             other => panic!("{level:?}: {other:?}"),
         }
     }
->>>>>>> theirs
 }
