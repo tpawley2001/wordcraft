@@ -85,6 +85,8 @@
 > **Floating anchor row segments:** 2026-11-07 · A floating anchor after a manual page/column break counts visible content on the far side of the same wrapped row. Marker-only cover anchors retain their previous-page rule. Synthetic picture spacing, placement and history controls; no new native Word measurement. Readiness estimates unchanged.
 
 > **Last updated:** 2026-11-07 · **Change:** trivial (P0116: DOCX saves always omit stale package thumbnails, including their relationships and content-type overrides (#3627); other kept parts still round-trip. Readiness estimates unchanged; earlier: P0115: Include chapter number in Page Number Format; numbered headings supply chapter prefixes in footers and generated page references (#3999). Readiness estimates unchanged; earlier: P0113: paragraph and character style shortcuts in Customize Keyboard’s Styles category and Modify Style › Format › Shortcut key; preferences persist the bindings and applying a style uses the existing undo path (#3910). New Style disables the shortcut item until creation. Readiness estimates unchanged)
+> **Equation nesting update:** 2026-11-20 · New equation edits refuse excessive structure nesting before it can produce an unreadable or truncated save (#3618). Empty arguments, native matrix/list containers and enclosing table cells count toward the budget. Refusal preserves the document, caret and history. Existing deeper trees can be made shallower; table/content-control reader limits and equation grammar remain separate.
+
 > **Bookmark performance update:** 2026-10-28 · Bookmark command scans use one ordered object walk for removal and span lookup. Place in This Document retains the first visible occurrence of each name using membership lookup. Names, order, selection, Undo/Redo, protection and saved content retain their behavior (#3614). Readiness estimates unchanged.
 > **Highlight update:** 2026-10-25 · Highlight shortcut toggles the last chosen colour off when the whole selection has it; explicit colour commands remain setters (#4085). Readiness estimates unchanged.
 
@@ -1624,6 +1626,7 @@ MATH glyphs that reference the same construction now share its immutable variant
 | 2026-10-28 | trivial | Bookmark removal/replacement and Go To span scans reuse the object iterator; link-target names use first-occurrence membership lookup. Synthetic scaling and command/persistence controls; no new limits or readiness change (#3614). |
 | 2026-10-28 | trivial | Field command enumeration uses one object pass (#3614); range-field order, offsets, actions, history and persistence retained; other scans and readiness estimates unchanged |
 | 2026-11-20 | trivial | Progress log: STYLEREF index checked against a document walk; pages without body paragraphs find their place by binary search (#3730) |
+| 2026-11-20 | trivial | Equation editing refuses excessive nesting with atomic command failure; empty slots, native matrix/list arrays and table context count (#3618). |
 | 2026-10-22 | trivial | Progress log: one native window per open document |
 | 2026-10-22 | trivial | Progress log: every open document keeps its own recovery copy |
 | 2026-10-22 | trivial | Progress log: several open documents in the desktop window |
