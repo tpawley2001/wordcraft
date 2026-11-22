@@ -7,17 +7,19 @@
 //! lines and scatters, each on the primary value axis or a secondary one on the right. Stock charts
 //! draw hi-low lines and up/down bars. Pie, doughnut and radar charts draw their first chart type
 //! alone; radar charts (standard, with markers or filled) as spokes, concentric grid polygons and
-//! one polygon per series. A chart of only other types (bubble, surface) draws a
+//! one polygon per series. Column, line and area charts draw their data table (`c:dTable`) under
+//! the plot, and the category axis where `c:crosses`/`c:crossesAt` puts it. A chart of only other types (bubble, surface) draws a
 //! placeholder: its frame, its title and the type it is. Text widths are estimated ([`CHAR_W`] em
 //! a character), so label places are approximate.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+use wordcraft_doc::fill::Fill;
 use wordcraft_doc::graphic::{GraphicItem, PathSeg, TextAlign};
 use wordcraft_doc::para::ShapeKind;
 use wordcraft_doc::props::Rgb;
 
-use super::drawing_color::{fill_colour, slot};
+use super::drawing_color::{fill as read_fill, fill_colour, slot};
 use crate::units::{int, measure};
 use crate::xml::El;
 
@@ -38,10 +40,10 @@ mod trendline;
 #[cfg(test)]
 use canvas::SWATCH;
 pub(super) use canvas::text_w;
-use canvas::{Rect, clip_text, legend, text};
+use canvas::{Look, Rect, clip_text, legend, text};
 #[cfg(test)]
 use format::{civil, excel_stamp, format_value};
-use model::{Axis, Group, Kind, Pos};
+use model::{Axis, DataTable, Group, Kind, Pos, TextProps};
 #[cfg(test)]
 use of_pie::of_pie_second;
 use of_pie::{OfPie, draw_of_pie};
@@ -120,7 +122,18 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
         if reverse {
             entries.reverse();
         }
-        area = legend(&mut out, &entries, pos, area, chart.text_size);
+        let look = chart.look(chart.legend_text);
+        match chart.legend_box {
+            // Placed by hand: drawn in its box over the chart, taking no room from the plot.
+            Some([x, y, bw, bh]) => {
+                let (bx, by) = (x * w, y * h);
+                let bw = if bw > 0.0 { bw * w } else { (w - bx - PAD).max(1.0) };
+                let bh = if bh > 0.0 { bh * h } else { (h - by - PAD).max(1.0) };
+                let side = if matches!(pos, Pos::Left | Pos::Right) { Pos::Left } else { Pos::Top };
+                legend(&mut out, &entries, side, Rect { x: bx, y: by, w: bw.max(1.0), h: bh.max(1.0) }, look);
+            }
+            None => area = legend(&mut out, &entries, pos, area, look),
+        }
     }
     match chart.kind {
         Kind::Pie if chart.of_pie.is_some() => draw_of_pie(&mut out, &chart, area),
@@ -188,6 +201,15 @@ fn unsupported_name(name: &str) -> &'static str {
     }
 }
 
+impl Chart {
+    /// How text with the properties `p` is drawn: what `p` leaves out comes from the chart's own
+    /// text properties, then the defaults (the chart's text size, regular, grey).
+    fn look(&self, p: TextProps) -> Look {
+        let p = p.or(self.text);
+        Look { size: p.size.unwrap_or(self.text_size), bold: p.bold.unwrap_or(false), color: p.color.unwrap_or(TEXT) }
+    }
+}
+
 struct Chart {
     /// The first chart type of the plot area: it picks the frame (pie, radar, scatter or bars
     /// across).
@@ -210,6 +232,16 @@ struct Chart {
     title: Option<String>,
     title_style: TitleStyle,
     legend: Option<Pos>,
+    /// Where the file puts the legend by hand (`c:legend/c:layout`): x, y, width and height as
+    /// fractions of the chart.
+    legend_box: Option<[f32; 4]>,
+    legend_text: TextProps,
+    /// The data table under the plot (`c:dTable`).
+    data_table: Option<DataTable>,
+    /// The plot area's own fill (`c:plotArea/c:spPr`), solid or gradient.
+    plot_fill: Option<Fill>,
+    /// The chart's own text properties (`c:txPr`): weight and colour (the size is `text_size`).
+    text: TextProps,
     /// Category axis (scatter: the x axis).
     cat: Axis,
     val: Axis,
@@ -255,6 +287,8 @@ mod errbar_tests;
 mod explode_tests;
 #[cfg(test)]
 mod log_axis_tests;
+#[cfg(test)]
+mod pull4507_port_tests;
 #[cfg(test)]
 mod pull4507_tests;
 #[cfg(test)]

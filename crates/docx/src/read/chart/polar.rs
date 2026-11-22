@@ -157,12 +157,15 @@ pub(super) fn label_of(s: &Series, i: usize) -> Option<String> {
     if s.labels != Some(true) {
         return None;
     }
-    let v = s.raw.get(i).copied().flatten()?;
-    let fmt = s.fmt.as_deref().filter(|f| !f.eq_ignore_ascii_case("General"));
-    Some(match fmt {
+    Some(value_text(s, s.raw.get(i).copied().flatten()?))
+}
+
+/// Value `v` of series `s` in the series' number format (a data label's or data table cell's text).
+pub(super) fn value_text(s: &Series, v: f64) -> String {
+    match s.fmt.as_deref().filter(|f| !f.eq_ignore_ascii_case("General")) {
         Some(f) => format_value(v, f, 1.0),
         None => general_value(v),
-    })
+    }
 }
 
 /// A value in the `General` format: whole numbers without decimals, others with up to six.
