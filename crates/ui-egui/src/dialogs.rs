@@ -733,6 +733,13 @@ pub enum Dialog {
     /// File › Info › Protect Document › Mark as Final: confirms marking the document as final,
     /// then marks it (`file.markAsFinal`) and saves it.
     MarkAsFinal,
+    /// Table Design › Table Styles › (right-click a style) Set as Default: the "Default Table
+    /// Style" question; "This document only" runs `table.setDefaultStyle`. `id` is the style's
+    /// id, `name` its display name.
+    DefaultTableStyle {
+        id: String,
+        name: String,
+    },
     /// File › Info › Check for Issues › Check Compatibility: `file.compatibility`'s findings and
     /// the Word version the document lays out like.
     Compatibility {
@@ -867,6 +874,7 @@ impl Dialog {
             Dialog::CustomProperties(..) => "customProperties",
             Dialog::ConvertDocument => "convertDocument",
             Dialog::MarkAsFinal => "markAsFinal",
+            Dialog::DefaultTableStyle { .. } => "defaultTableStyle",
             Dialog::FileConversion { .. } => "fileConversion",
             Dialog::Compatibility { .. } => "compatibilityChecker",
             Dialog::EditLinks { .. } => "editLinks",

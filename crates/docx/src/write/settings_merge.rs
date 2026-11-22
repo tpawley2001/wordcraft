@@ -43,6 +43,7 @@ const OWNED: &[&str] = &[
     "w:consecutiveHyphenLimit",
     "w:hyphenationZone",
     "w:doNotHyphenateCaps",
+    "w:defaultTableStyle",
     "w:evenAndOddHeaders",
     "w:drawingGridHorizontalSpacing",
     "w:drawingGridVerticalSpacing",

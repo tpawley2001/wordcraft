@@ -41,9 +41,17 @@ pub(super) fn table_design(app: &mut WordApp, ui: &mut Ui) {
             egui::ScrollArea::horizontal().max_width(420.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
                     for (_, id, name) in styles {
-                        if crate::previews::table_style_tile(ui, app, &id).on_hover_text(name).clicked() {
+                        let tile = crate::previews::table_style_tile(ui, app, &id).on_hover_text(name.as_str());
+                        if tile.clicked() {
                             let _ = app.run("table.style", json!({"style": id}));
                         }
+                        // Right-click: Set as Default (the document's default table style).
+                        tile.context_menu(|ui| {
+                            if ui.button(tl!("Set as Default")).clicked() {
+                                app.dialog = Some(crate::dialogs::Dialog::DefaultTableStyle { id: id.clone(), name: name.clone() });
+                                ui.close();
+                            }
+                        });
                     }
                 });
             })

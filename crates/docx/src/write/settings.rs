@@ -180,6 +180,10 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if !s.hyphenate_caps {
         w.empty("w:doNotHyphenateCaps", &[]);
     }
+    // CT_Settings order (§17.15.1.78): clickAndTypeStyle, defaultTableStyle, evenAndOddHeaders.
+    if let Some(id) = s.default_table_style.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        w.val("w:defaultTableStyle", id);
+    }
     if s.even_odd_headers {
         w.empty("w:evenAndOddHeaders", &[]);
     }
