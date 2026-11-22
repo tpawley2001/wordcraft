@@ -11,7 +11,7 @@ use kurbo::{Affine, BezPath, PathEl, Point, Shape};
 use wordcraft_doc::effects::{Shadow, ShadowCopy, ShadowExtra};
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::resolve::ResolvedChar;
-use wordcraft_doc::wordart::{TextEffects, TextFill, TextOutline, TextWarp};
+use wordcraft_doc::wordart::{GradPath, TextEffects, TextFill, TextOutline, TextWarp};
 use wordcraft_fonts::FaceRef;
 use wordcraft_geom::Rect;
 
@@ -55,6 +55,31 @@ fn bbox(path: &BezPath) -> Option<kurbo::Rect> {
     (b.x0.is_finite() && b.y0.is_finite() && b.x1.is_finite() && b.y1.is_finite()).then_some(b)
 }
 
+/// The paint of text fill `fill` over box `b` (the letters' bounds) at opacity `alpha`; `None`
+/// for no fill. A linear gradient runs across the box at its angle; a radial one from the box's
+/// centre to its farthest corner.
+pub fn fill_paint(fill: &TextFill, b: Rect, alpha: f32) -> Option<Paint> {
+    let b = kurbo::Rect::new(f64::from(b.x), f64::from(b.y), f64::from(b.x + b.w), f64::from(b.y + b.h));
+    let stops =
+        |stops: &[wordcraft_doc::wordart::GradStop]| stops.iter().map(|g| (g.pos / 100.0, g.color, alpha * (1.0 - g.transparency / 100.0))).collect();
+    let ctr = b.center();
+    match fill {
+        TextFill::None => None,
+        TextFill::Solid { color, transparency } => Some(Paint::Solid(*color, alpha * (1.0 - transparency / 100.0))),
+        TextFill::Gradient { stops: st, path: Some(GradPath::Circle), .. } => {
+            let r = (b.width().hypot(b.height()) / 2.0) as f32;
+            Some(Paint::Radial { c: (ctr.x as f32, ctr.y as f32), r: if r.is_finite() { r.max(0.0) } else { 0.0 }, stops: stops(st) })
+        }
+        TextFill::Gradient { stops: st, angle, path: None } => {
+            let (s, c) = (f64::from(*angle).to_radians().sin(), f64::from(*angle).to_radians().cos());
+            let d = (b.width() * c.abs() + b.height() * s.abs()) / 2.0;
+            let p0 = ((ctr.x - d * c) as f32, (ctr.y - d * s) as f32);
+            let p1 = ((ctr.x + d * c) as f32, (ctr.y + d * s) as f32);
+            Some(Paint::Linear { p0, p1, stops: stops(st) })
+        }
+    }
+}
+
 /// The layers that draw `path` (text outlines, page coordinates) with effects `fx` (sanitized
 /// here); `color` is the run's own colour (the fill when `fx` sets none), `alpha` an overall
 /// opacity.
@@ -64,24 +89,8 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
     let Some(b) = bbox(path) else { return Vec::new() };
     let mut out = Vec::new();
     let fill = fx.fill.clone().unwrap_or(TextFill::Solid { color, transparency: 0.0 });
-    let fill_paint = |path: &BezPath| -> Option<Paint> {
-        match &fill {
-            TextFill::None => None,
-            TextFill::Solid { color, transparency } => Some(Paint::Solid(*color, alpha * (1.0 - transparency / 100.0))),
-            TextFill::Gradient { stops, angle } => {
-                let b = bbox(path)?;
-                let (s, c) = (f64::from(*angle).to_radians().sin(), f64::from(*angle).to_radians().cos());
-                let d = (b.width() * c.abs() + b.height() * s.abs()) / 2.0;
-                let ctr = b.center();
-                let p0 = ((ctr.x - d * c) as f32, (ctr.y - d * s) as f32);
-                let p1 = ((ctr.x + d * c) as f32, (ctr.y + d * s) as f32);
-                Some(Paint::Linear {
-                    p0,
-                    p1,
-                    stops: stops.iter().map(|g| (g.pos / 100.0, g.color, alpha * (1.0 - g.transparency / 100.0))).collect(),
-                })
-            }
-        }
+    let paint_of = |path: &BezPath| {
+        bbox(path).and_then(|b| fill_paint(&fill, Rect { x: b.x0 as f32, y: b.y0 as f32, w: b.width() as f32, h: b.height() as f32 }, alpha))
     };
     let outline = fx.outline.and_then(|o| o.color.map(|c| (c, o.width.max(0.25), alpha * (1.0 - o.transparency / 100.0))));
     // A colour standing for the letters (shadows and reflections of hollow text use the outline's).
@@ -127,7 +136,7 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
             }
         }
     }
-    if let Some(p) = fill_paint(path) {
+    if let Some(p) = paint_of(path) {
         out.push(ArtLayer { path: path.clone(), paint: p, stroke: None, letters: true });
     }
     if let Some((c, w, a)) = outline {
@@ -481,7 +490,7 @@ mod tests {
         embolden(&mut glass, Rgb::BLACK, 20.0);
         assert_eq!(glass.outline, Some(TextOutline { color: Some(red), width: 20.0 * 0.03, transparency: 40.0 }));
         let stops = vec![wordcraft_doc::wordart::GradStop { pos: 0.0, color: red, transparency: 0.0 }];
-        let mut grad = TextEffects { fill: Some(TextFill::Gradient { stops, angle: 0.0 }), ..Default::default() };
+        let mut grad = TextEffects { fill: Some(TextFill::Gradient { stops, angle: 0.0, path: None }), ..Default::default() };
         embolden(&mut grad, red, 20.0);
         assert_eq!(grad.outline, None);
     }
