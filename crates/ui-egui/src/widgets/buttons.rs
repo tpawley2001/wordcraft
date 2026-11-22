@@ -209,6 +209,20 @@ pub struct SplitAction<'a> {
 /// label half (with the drop-down marker) opens `menu`. The halves highlight on their own, and
 /// the whole button is outlined while the pointer is over either.
 pub fn big_split(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, action: SplitAction<'_>, menu: impl FnOnce(&mut Ui, &mut WordApp)) {
+    big_split_toggle(ui, app, icon, label, action, false, menu);
+}
+
+/// [`big_split`] whose icon half is a toggle drawn on while `checked` (as Draw › Eraser while the
+/// eraser is in use).
+pub fn big_split_toggle(
+    ui: &mut Ui,
+    app: &mut WordApp,
+    icon: &str,
+    label: &str,
+    action: SplitAction<'_>,
+    checked: bool,
+    menu: impl FnOnce(&mut Ui, &mut WordApp),
+) {
     let SplitAction { id, params, tip, menu: menu_name } = action;
     let (label, tip, menu_name) = (tl!(label), tl!(tip), tl!(menu_name));
     let t = Tokens::get(ui.ctx());
@@ -227,10 +241,10 @@ pub fn big_split(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, action
         ui.painter().rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
     }
     if on {
-        bg(ui, top, &run, false, &t);
+        bg(ui, top, &run, checked, &t);
     }
     if menu_on {
-        bg(ui, bottom, &open, false, &t);
+        bg(ui, bottom, &open, checked, &t);
     }
     let (c, a) = if on { (t.icon, t.accent) } else { (t.text_disabled, t.text_disabled) };
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.min.y + BIG_ICON_Y), vec2(32.0, 32.0)), icon, c, a);
@@ -240,7 +254,13 @@ pub fn big_split(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, action
         label_line(ui, r.center().x, y, l, regular(11.5), if menu_on { t.text } else { t.text_disabled }, i + 1 == lines.len());
         y += LABEL_PITCH;
     }
-    run.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
+    run.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Button, on, tip);
+        if checked {
+            info.selected = Some(true);
+        }
+        info
+    });
     open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, menu_on, menu_name));
     let run = tooltip(app, run, tip, id);
     command_menu(&run, app, id);
