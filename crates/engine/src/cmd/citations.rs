@@ -88,7 +88,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("insert.crossReference", "Cross-reference", "Insert › Links", cross_ref)
-            .params(r#"{"to": "heading|bookmark|figure|table|equation|footnote|endnote|label:<Name> (a caption label of your own)", "target": string (text / name / number; a note's mark as shown), "show"?: "text|page|number|aboveBelow" | "formattedNumber" (footnotes and endnotes), "hyperlink"?: bool (default true: the field's \h switch)} or {"to"} without "target" to list targets"#),
+            .params(r#"{"to": "numbered|heading|bookmark|figure|table|equation|footnote|endnote|label:<Name> (a caption label of your own)", "target": string (text / name / number; a note's mark as shown; a numbered item as listed), "show"?: "text|page|number|aboveBelow" | "numberNoContext|numberFullContext" (numbered items, headings, bookmarks: number is the relative-context paragraph number, \r; no context \n; full context \w; for captions number is the label and number) | "formattedNumber" (footnotes and endnotes), "aboveBelow"?: bool (Include above/below, the \p switch: page and paragraph or note numbers only; default false), "hyperlink"?: bool (default true: the field's \h switch)} or {"to"} without "target" to list targets"#),
         CommandSpec::new("references.editCategory", "Edit Category", "References › Table of Authorities", edit_category)
             .params(
                 r#"{"category": 1-16, "name"?: string (Replace with; spaces tidied, at most 255 characters), "reset"?: bool (back to Word's name)} → {"category", "name"} — a per-user preference; the document keeps the number"#,

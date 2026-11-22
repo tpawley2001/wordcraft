@@ -133,3 +133,23 @@ pub(super) fn body_bookmark_paths(doc: &wordcraft_doc::Document) -> std::collect
     }
     paths
 }
+
+/// The numbered body paragraphs in document order, each with its list label as shown, trimmed
+/// (`2.1`): the Cross-reference dialog's Numbered item list.
+pub(crate) fn numbered_paras(doc: &wordcraft_doc::Document) -> Vec<(Path, String)> {
+    let numbers = para_numbers(doc);
+    doc.para_paths(StoryRef::Body)
+        .into_iter()
+        .filter_map(|path| {
+            let n = numbers.get(&path)?;
+            let label = n.labels.get(n.values.len().checked_sub(1)?)?.as_deref()?.trim().to_string();
+            (!label.is_empty()).then_some((path, label))
+        })
+        .collect()
+}
+
+/// The number a `REF \n`, `\r` or `\w` (`switch`) field in the body paragraph `from` shows for
+/// the body paragraph `target` ([`ref_number`]); `None` when the target has no number.
+pub(crate) fn para_ref_number(doc: &wordcraft_doc::Document, target: &Path, from: Option<&Path>, switch: char) -> Option<String> {
+    ref_number(&para_numbers(doc), target, from, switch)
+}

@@ -39,6 +39,23 @@ fn reads_before(doc: &Document, a: &Pos, b: &Pos) -> bool {
     if let (Some(x), Some(y)) = (key(a), key(b)) { x < y } else { a < b }
 }
 
+/// Whether a cross-reference type is a caption label (Equation, Figure, Table or one of the
+/// person's own): its `number` is "Only label and number".
+fn is_caption_type(to: &str) -> bool {
+    matches!(to, "figure" | "table" | "equation") || to.starts_with("label:")
+}
+
+/// The `REF` switch a paragraph-number `show` adds (ECMA-376 §17.16.5.51): `\r` relative
+/// context, `\n` no context, `\w` full context.
+fn number_switch(show: &str) -> Option<char> {
+    match show {
+        "number" => Some('r'),
+        "numberNoContext" => Some('n'),
+        "numberFullContext" => Some('w'),
+        _ => None,
+    }
+}
+
 pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     let to = p::str(v, "to").unwrap_or("heading");
     if let Some(kind) = note_kind(to) {
@@ -52,16 +69,42 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     if show == "formattedNumber" {
         return Err(CmdError::Params("`formattedNumber` is for footnotes and endnotes".into()));
     }
+    let caption = is_caption_type(to);
+    let known = if caption {
+        matches!(show, "text" | "number" | "page" | "aboveBelow")
+    } else {
+        matches!(show, "text" | "page" | "aboveBelow") || number_switch(show).is_some()
+    };
+    if !known {
+        return Err(CmdError::Params(format!("a {to} cross-reference can't show `{show}`")));
+    }
+    // The paragraph number a heading, bookmark or numbered item shows (captions keep their label
+    // and number).
+    let switch = if caption { None } else { number_switch(show) };
+    // Include above/below: for a page or paragraph number; ignored for the text and Above/below.
+    let include = p::bool(v, "aboveBelow").unwrap_or(false) && (show == "page" || switch.is_some());
     let hyperlink = p::bool(v, "hyperlink").unwrap_or(true);
     let find = |ts: Vec<(String, Pos)>| ts.into_iter().find(|(t, _)| t == target || t.starts_with(target));
     let (text, pos) = find(targets).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
-    let result = match show {
+    let mut result = match show {
         // The page the target's text starts on (after its leading page breaks), as its footer
-        // shows it.
-        "page" => crate::cmd::PageNumbers::new(s).text(&Pos { off: leading_breaks(&s.doc, &pos), ..pos.clone() }),
-        "number" => text.split(':').next().unwrap_or(&text).trim().to_string(),
+        // shows it. With Include above/below, Word's `PAGEREF \p`: "above" or "below" on the same
+        // page, else "on page N".
+        "page" => {
+            let pages = crate::cmd::PageNumbers::new(s);
+            let page = pages.text(&Pos { off: leading_breaks(&s.doc, &pos), ..pos.clone() });
+            if !include {
+                page
+            } else if pages.text(&s.sel.focus) == page {
+                above_below(s, &pos)
+            } else {
+                format!("on page {page}")
+            }
+        }
+        "number" if caption => text.split(':').next().unwrap_or(&text).trim().to_string(),
         "aboveBelow" => above_below(s, &pos),
         _ if to == "bookmark" => crate::cmd::references::bookmark_text(&s.doc, &text).unwrap_or_default(),
+        _ if to == "numbered" => s.doc.para(pos.story, &pos.path).map(|p| p.plain_text().trim().to_string()).unwrap_or_default(),
         _ => text.clone(),
     };
     let props = s.typing_props();
@@ -73,13 +116,29 @@ pub(super) fn cross_ref(s: &mut Session, v: &Value) -> CmdResult {
     } else {
         // Deleting the selection can move paragraphs: look the target up again.
         let (_, pos) = find(ref_targets(s, to)).ok_or_else(|| CmdError::Params(format!("no {to} `{target}`")))?;
-        ref_bookmark(s, &pos, show == "number", at)?
+        ref_bookmark(s, &pos, caption && show == "number", at)?
     };
+    if let Some(sw) = switch {
+        // What the field evaluates to from where it goes: the target paragraph's number, or
+        // nothing when it has none.
+        let target_pos = s.doc.bookmarks().into_iter().find(|(n, _)| *n == name).map(|(_, p)| p);
+        let from = (at.story == StoryRef::Body).then_some(&at.path);
+        result = target_pos
+            .filter(|t| t.story == StoryRef::Body)
+            .and_then(|t| {
+                let n = crate::cmd::references::para_ref_number(&s.doc, &t.path, from, sw)?;
+                Some((n, t))
+            })
+            .map(|(n, t)| if include { format!("{n} {}", if reads_before(&s.doc, &t, &at) { "above" } else { "below" }) } else { n })
+            .unwrap_or_default();
+    }
     // Above/below keeps its `\p` switch, so Update Field shows "above" or "below" again
-    // (ECMA-376 §17.16.5.51), not the target's text.
-    let instr = match show {
-        "page" => instruction("PAGEREF", &name, "", hyperlink),
-        "aboveBelow" => instruction("REF", &name, "\\p", hyperlink),
+    // (ECMA-376 §17.16.5.51), not the target's text. A number switch comes first, then `\p`.
+    let p_switch = if include { "\\p" } else { "" };
+    let instr = match (show, switch) {
+        ("page", _) => instruction("PAGEREF", &name, p_switch, hyperlink),
+        ("aboveBelow", _) => instruction("REF", &name, "\\p", hyperlink),
+        (_, Some(sw)) => instruction("REF", &name, format!("\\{sw} {p_switch}").trim_end(), hyperlink),
         _ => instruction("REF", &name, "", hyperlink),
     };
     let end = s.doc.insert_object(
@@ -142,12 +201,26 @@ fn note_cross_ref(s: &mut Session, v: &Value, kind: NoteKind) -> CmdResult {
     if !matches!(show, "number" | "formattedNumber" | "page" | "aboveBelow") {
         return Err(CmdError::Params(format!("a note cross-reference can't show `{show}`")));
     }
+    let include = p::bool(v, "aboveBelow").unwrap_or(false) && show != "aboveBelow";
     let hyperlink = p::bool(v, "hyperlink").unwrap_or(true);
     let what = if kind == NoteKind::Footnote { "footnote" } else { "endnote" };
     let t = targets.into_iter().find(|t| t.mark == target || t.listing == target).ok_or_else(|| CmdError::Params(format!("no {what} `{target}`")))?;
     let result = match show {
-        "page" => crate::cmd::PageNumbers::new(s).text(&t.pos),
+        // With Include above/below, Word's `PAGEREF \p`: "above" or "below" on the same page,
+        // else "on page N".
+        "page" => {
+            let pages = crate::cmd::PageNumbers::new(s);
+            let page = pages.text(&t.pos);
+            if !include {
+                page
+            } else if pages.text(&s.sel.focus) == page {
+                above_below(s, &t.pos)
+            } else {
+                format!("on page {page}")
+            }
+        }
         "aboveBelow" => above_below(s, &t.pos),
+        _ if include => format!("{} {}", t.mark, above_below(s, &t.pos)),
         _ => t.mark.clone(),
     };
     let mut props = s.typing_props();
@@ -160,11 +233,13 @@ fn note_cross_ref(s: &mut Session, v: &Value, kind: NoteKind) -> CmdResult {
     let pos =
         note_targets(s, kind).into_iter().find(|n| n.id == t.id).map(|n| n.pos).ok_or_else(|| CmdError::Params(format!("no {what} `{target}`")))?;
     let (name, at) = note_bookmark(s, &pos, at)?;
+    // Include above/below adds `\p` after the other switches.
+    let p_switch = if include { "\\p" } else { "" };
     let instr = match show {
-        "page" => instruction("PAGEREF", &name, "", hyperlink),
-        "formattedNumber" => instruction("NOTEREF", &name, "\\f", hyperlink),
+        "page" => instruction("PAGEREF", &name, p_switch, hyperlink),
+        "formattedNumber" => instruction("NOTEREF", &name, format!("\\f {p_switch}").trim_end(), hyperlink),
         "aboveBelow" => instruction("NOTEREF", &name, "\\p", hyperlink),
-        _ => instruction("NOTEREF", &name, "", hyperlink),
+        _ => instruction("NOTEREF", &name, p_switch, hyperlink),
     };
     let end = s.doc.insert_object(
         &at,
@@ -297,6 +372,15 @@ pub fn ref_targets(s: &Session, to: &str) -> Vec<(String, Pos)> {
                 .filter(|(_, _, label)| !want.is_empty() && label.as_deref() == Some(want))
                 .map(|(text, pos, _)| (text, pos))
                 .collect();
+        }
+        // Numbered paragraphs (a list label shown, through a heading style too): `<label> <text>`.
+        "numbered" => {
+            for (path, label) in crate::cmd::references::numbered_paras(&s.doc) {
+                if let Some(p) = s.doc.para(StoryRef::Body, &path) {
+                    let listing = format!("{label} {}", p.plain_text().trim()).trim_end().to_string();
+                    targets.push((listing, Pos { story: StoryRef::Body, path, off: 0 }));
+                }
+            }
         }
         "figure" | "table" | "equation" => {
             let label = match to {
