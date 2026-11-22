@@ -34,6 +34,7 @@ const OWNED: &[&str] = &[
     "w:stylePaneSortMethod",
     "w:trackRevisions",
     "w:doNotTrackMoves",
+    "w:doNotTrackFormatting",
     "w:documentProtection",
     "w:autoFormatOverride",
     "w:styleLockTheme",

@@ -497,12 +497,67 @@ fn beta_people_without_contacts(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// VML `opacity` for a transparency in percent.
+fn vml_opacity(transparency: f32) -> String {
+    let t = if transparency.is_finite() { transparency.clamp(0.0, 100.0) } else { 0.0 };
+    format!("{:.4}", (100.0 - t) / 100.0)
+}
+
+/// The `v:fill` attributes of a gradient page background: `type="gradient"` at its angle (VML's
+/// runs counter-clockwise from a top-to-bottom blend), or `gradientRadial` out from its focus,
+/// its end colours in `color`/`color2` and every stop in `colors` when there are more than two.
+/// `None` when the gradient has fewer than two stops.
+fn page_gradient_attrs(g: &wordcraft_doc::fill::Gradient) -> Option<Vec<(&'static str, String)>> {
+    use wordcraft_doc::fill::{Fill, GradientKind};
+    let Some(Fill::Gradient(g)) = Fill::Gradient(std::sync::Arc::new(g.clone())).sanitized() else { return None };
+    let (first, last) = (g.stops.first()?, g.stops.last()?);
+    let hex = |c: wordcraft_doc::props::Rgb| format!("#{}", c.hex());
+    let mut fa = Vec::new();
+    match g.kind {
+        GradientKind::Linear { angle, .. } => {
+            fa.push(("type", "gradient".to_string()));
+            fa.push(("color", hex(first.color)));
+            fa.push(("color2", hex(last.color)));
+            let vml = (90.0 - angle).rem_euclid(360.0);
+            let vml = if vml > 180.0 { vml - 360.0 } else { vml };
+            fa.push(("angle", format!("{}", vml.round())));
+        }
+        GradientKind::Path { focus: [l, t, r, b], .. } => {
+            fa.push(("type", "gradientRadial".to_string()));
+            fa.push(("color", hex(first.color)));
+            fa.push(("color2", hex(last.color)));
+            let (x, y) = ((l + 100.0 - r) / 200.0, (t + 100.0 - b) / 200.0);
+            fa.push(("focusposition", format!("{:.4},{:.4}", x.clamp(0.0, 1.0), y.clamp(0.0, 1.0))));
+        }
+    }
+    if g.stops.len() > 2 {
+        let colors: Vec<String> = g.stops.iter().map(|s| format!("{:.4} {}", s.pos / 100.0, hex(s.color))).collect();
+        fa.push(("colors", colors.join(";")));
+    }
+    if first.transparency > 0.0 {
+        fa.push(("opacity", vml_opacity(first.transparency)));
+    }
+    if last.transparency > 0.0 {
+        fa.push(("o:opacity2", vml_opacity(last.transparency)));
+    }
+    Some(fa)
+}
+
 fn write_document_body(doc: &Document, wr: &mut Writer<'_>, rels: &mut PartRels, ns_refs: &[(&str, &str)]) -> (Vec<u8>, (usize, usize)) {
     let mut w = W::new();
     w.open("w:document", ns_refs);
     let pic = doc.settings.page_picture.as_ref().filter(|p| wr.media_files.contains_key(&p.media) && doc.media.contains_key(&p.media));
-    if pic.is_some() || doc.settings.page_color.is_some() {
-        let color = doc.settings.page_color.map(|c| c.hex());
+    let grad = doc.settings.page_gradient.as_ref().and_then(page_gradient_attrs);
+    let pat = doc.settings.page_pattern.as_ref().map(|p| p.sanitized());
+    // `w:color` is also what older readers show for a gradient (its first colour) or a pattern
+    // (its back colour).
+    let color = doc
+        .settings
+        .page_color
+        .or_else(|| doc.settings.page_gradient.as_ref().and_then(|g| g.stops.first()).map(|s| s.color))
+        .or_else(|| pat.as_ref().map(|p| p.back))
+        .map(|c| c.hex());
+    if pic.is_some() || grad.is_some() || pat.is_some() || color.is_some() {
         let attrs: Vec<(&str, &str)> = color.iter().map(|c| ("w:color", c.as_str())).collect();
         w.open("w:background", &attrs);
         if let Some(p) = pic
@@ -519,6 +574,20 @@ fn write_document_body(doc: &Document, wr: &mut Writer<'_>, rels: &mut PartRels,
             }
             if !p.title.is_empty() {
                 fa.push(("o:title", &p.title));
+            }
+            w.empty("v:fill", &fa);
+            w.close("v:background");
+        } else if let Some(fa) = &grad {
+            w.open("v:background", &[("id", "_x0000_s1025"), ("o:bwmode", "white")]);
+            let fa: Vec<(&str, &str)> = fa.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            w.empty("v:fill", &fa);
+            w.close("v:background");
+        } else if let Some(p) = &pat {
+            w.open("v:background", &[("id", "_x0000_s1025"), ("o:bwmode", "white")]);
+            let (fore, back, opacity) = (format!("#{}", p.fore.hex()), format!("#{}", p.back.hex()), vml_opacity(p.transparency));
+            let mut fa: Vec<(&str, &str)> = vec![("type", "pattern"), ("pattern", p.preset.as_str()), ("color", &fore), ("color2", &back)];
+            if p.transparency > 0.0 {
+                fa.push(("opacity", &opacity));
             }
             w.empty("v:fill", &fa);
             w.close("v:background");

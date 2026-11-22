@@ -106,6 +106,7 @@ mod text_effect_shadow_transform;
 mod text_whitespace;
 mod thumbnail;
 mod toc_ranges;
+mod track_formatting_setting;
 mod twips_wrap;
 mod undefined_style;
 mod vml_picture_fills;

@@ -15,6 +15,8 @@ use wordcraft_doc::{Pos, StoryRef};
 use crate::{Session, cmd};
 
 mod page_break_caret;
+mod format_background;
+mod page_fill_pull5991;
 mod replace_all_stories;
 mod multisel_similar;
 mod autonum_fields;
@@ -70,6 +72,7 @@ mod doc_turned_cell_docx;
 mod cjk;
 mod documents;
 mod email_links;
+mod mail_duplicates;
 mod embed_field_update;
 mod document_dates;
 mod docvariable_field;

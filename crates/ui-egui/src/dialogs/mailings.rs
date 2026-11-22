@@ -707,10 +707,14 @@ fn recipient_list_body(
         }
     });
     ui.add_space(4.0);
-    let toggle = egui::Button::new(tl!("Filter and Sort")).selected(filter.open);
-    if ui.add(toggle).clicked() {
-        filter.open = !filter.open;
-    }
+    let mut find_duplicates = false;
+    ui.horizontal(|ui| {
+        let toggle = egui::Button::new(tl!("Filter and Sort")).selected(filter.open);
+        if ui.add(toggle).clicked() {
+            filter.open = !filter.open;
+        }
+        find_duplicates = ui.button(tl!("Find duplicates…")).clicked();
+    });
     if filter.open {
         recipient_filter(ui, fields, filter);
     }
@@ -726,13 +730,26 @@ fn recipient_list_body(
         ui.label(egui::RichText::new(message.as_str()).color(Tokens::get(ui.ctx()).red));
     }
     let (ok, cancel) = buttons(ui, tl!("OK"));
-    if !ok {
+    if !ok && !find_duplicates {
         return cancel;
     }
-    let r = recipient_table(fields, rows).map_err(|e| tl!(e).to_string()).and_then(|params| app.load_recipients(params));
+    // An unchanged list isn't loaded again, so the records left out of the merge stay out.
+    let m = &app.session.merge;
+    let unchanged = !m.headers.is_empty() && *fields == m.headers && *rows == m.source;
+    let r = if unchanged {
+        Ok(Value::Null)
+    } else {
+        recipient_table(fields, rows).map_err(|e| tl!(e).to_string()).and_then(|params| app.load_recipients(params))
+    };
     // A new list starts unfiltered; the dialog's filter and sort apply to it.
-    let r = r.and_then(|_| if filter.is_empty() { Ok(Value::Null) } else { app.run("mailings.filterRecipients", filter.params(fields)) });
+    let r =
+        r.and_then(|_| if filter.is_empty() && !unchanged { Ok(Value::Null) } else { app.run("mailings.filterRecipients", filter.params(fields)) });
     match r {
+        // Find duplicates… works on the list as applied; Edit Recipient List shows again after.
+        Ok(_) if find_duplicates => {
+            let _ = app.run("ui.dialog", json!({"name": "findDuplicates"}));
+            true
+        }
         Ok(_) => true,
         Err(e) => {
             *message = e;
