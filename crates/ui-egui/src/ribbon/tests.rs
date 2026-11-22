@@ -1633,3 +1633,31 @@ fn stacking_order_menus_list_words_items_in_order() {
         assert!(ys.windows(2).all(|w| w[0] < w[1]), "{labels:?} top to bottom: {ys:?}");
     }
 }
+
+/// Arrange › Position is Word's gallery: choosing a place moves the object there and that place
+/// is then the one checked; In Line with Text puts it back in the text.
+#[test]
+fn position_gallery_places_the_object_and_checks_its_place() {
+    use super::arrange::position_items;
+    use egui::accesskit::Toggled;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::from_text("one")), crate::Services::default());
+    a.run("insert.shape", json!({"kind": "rectangle", "width": 100, "height": 50})).unwrap();
+    a.run("arrange.wrap", json!({"wrap": "inline"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(400.0, 400.0)).build_ui_state(position_items, a);
+    h.run_steps(2);
+    let toggled = |h: &egui_kittest::Harness<'_, WordApp>, label: &str| {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, label).accesskit_node().toggled()
+    };
+    let bottom_right = "Position in Bottom Right with Square Text Wrapping";
+    assert_eq!(toggled(&h, "In Line with Text"), Some(Toggled::True));
+    assert_eq!(toggled(&h, bottom_right), Some(Toggled::False));
+    h.get_by_label(bottom_right).click();
+    h.run_steps(2);
+    assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("bottomRight"));
+    assert_eq!(toggled(&h, bottom_right), Some(Toggled::True));
+    assert_eq!(toggled(&h, "In Line with Text"), Some(Toggled::False));
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "In Line with Text").click();
+    h.run_steps(2);
+    assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("inline"));
+}
