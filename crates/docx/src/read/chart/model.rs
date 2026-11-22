@@ -68,6 +68,49 @@ pub(super) struct Group {
     pub(super) stock: Stock,
     /// Drawn with depth (`c:bar3DChart`, `c:line3DChart`, `c:area3DChart`).
     pub(super) depth: Option<Depth>,
+    /// How empty cells are shown (`c:dispBlanksAs`), as this chart type supports it.
+    pub(super) blanks: Blanks,
+}
+
+/// How a line or scatter series shows an empty cell (`c:dispBlanksAs`, ECMA-376 Part 1 §21.2.2.42).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Blanks {
+    /// The line breaks at the empty point.
+    Gap,
+    /// The line joins the points either side of the empty one.
+    Span,
+    /// The empty point is drawn at 0.
+    Zero,
+}
+
+impl Blanks {
+    /// The method `kind` with `grouping` uses when the chart asks for `asked` (`None`: no
+    /// `c:dispBlanksAs`; `Some(None)`: the element without a value, which the schema reads as zero).
+    /// A method the chart type does not support falls back to that type's default.
+    pub(super) fn resolve(asked: Option<Option<&str>>, kind: Kind, grouping: Grouping) -> Blanks {
+        let stacked = grouping != Grouping::Clustered;
+        let default = if stacked && matches!(kind, Kind::Line | Kind::Area) { Blanks::Zero } else { Blanks::Gap };
+        let want = match asked {
+            None => return default,
+            Some(None | Some("zero")) => Blanks::Zero,
+            Some(Some("gap")) => Blanks::Gap,
+            Some(Some("span")) => Blanks::Span,
+            Some(Some(_)) => return default,
+        };
+        let supported = match (kind, want) {
+            (_, Blanks::Zero) => true,
+            (Kind::Line | Kind::Area, _) if stacked => false,
+            (Kind::Line | Kind::Scatter | Kind::Radar | Kind::Stock, _) => true,
+            (Kind::Bar | Kind::Pie | Kind::Doughnut | Kind::Area, Blanks::Gap) => true,
+            _ => false,
+        };
+        if supported { want } else { default }
+    }
+
+    /// Whether empty points of a series of `kind` are drawn at 0 (line and scatter series only).
+    pub(super) fn zero_fills(self, kind: Kind) -> bool {
+        self == Blanks::Zero && matches!(kind, Kind::Line | Kind::Scatter)
+    }
 }
 
 /// How a 3-D bar, line or area chart type lays its series out along the depth axis.
