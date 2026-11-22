@@ -236,6 +236,10 @@ struct Chart {
 }
 
 #[cfg(test)]
+mod axis_interval_tests;
+#[cfg(test)]
+mod axis_order_tests;
+#[cfg(test)]
 mod axis_title_tests;
 #[cfg(test)]
 mod blanks_tests;
@@ -249,6 +253,8 @@ mod chartex_tests;
 mod combo_tests;
 #[cfg(test)]
 mod errbar_tests;
+#[cfg(test)]
+mod explode_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
