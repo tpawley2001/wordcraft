@@ -211,7 +211,6 @@ impl Chart {
     }
 }
 
-/// Whether a `c:barChart` draws bars across (`c:barDir` = `bar`), not columns.
 /// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
 /// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
 fn pad_series(g: &mut Group, n: usize) {
@@ -229,6 +228,7 @@ fn pad_series(g: &mut Group, n: usize) {
     }
 }
 
+/// Whether a `c:barChart` draws bars across (`c:barDir` = `bar`), not columns.
 fn bar_across(ty: &El) -> bool {
     ty.child("c:barDir").and_then(|d| d.attr("val")) == Some("bar")
 }
