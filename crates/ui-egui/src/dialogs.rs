@@ -40,7 +40,7 @@ use bookmarks::bookmark_at_caret;
 use bookmarks::bookmark_names;
 pub use chrome::show;
 pub(crate) use chrome::{
-    block_behind, buttons, cancel_key_pressed, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses, release_keyboard,
+    block_behind, buttons, cancel_key_pressed, color_field, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses, release_keyboard,
 };
 pub(crate) use dispatch::search_results;
 pub(crate) use find::swallow_shortcut_text;
@@ -554,6 +554,16 @@ pub enum Dialog {
         then: String,
         els: String,
     },
+    /// Mailings › Address Block: Insert Address Block (name format, company, postal address,
+    /// country/region, preview).
+    AddressBlock {
+        form: Box<mailings::AddressBlockForm>,
+    },
+    /// Mailings › Greeting Line: Insert Greeting Line (salutation, name, punctuation, the greeting
+    /// for invalid names, preview).
+    GreetingLine {
+        form: Box<mailings::GreetingLineForm>,
+    },
     /// Mailings › Rules › Ask…, Fill-in…, Set Bookmark… and Next Record If…: Insert Word Field.
     WordField(Box<mailings::WordFieldForm>),
     /// The prompt box of a FILLIN or ASK field, on Update Field or right after one is inserted.
@@ -697,6 +707,8 @@ pub enum Dialog {
     },
     /// Line Numbers, Hyphenation, Language, Envelopes and Labels (#407).
     Layout(Box<crate::dialogs_layout::LayoutDialog>),
+    /// Design › Customize Colors… and Customize Fonts… (#1869).
+    Themes(Box<crate::dialogs_themes::ThemeDialog>),
     /// File › Info › Properties › Advanced Properties › Custom: the document's custom
     /// properties (#2982).
     CustomProperties(Box<CustomPropertiesForm>),
@@ -809,6 +821,8 @@ impl Dialog {
             Dialog::FieldCode { .. } => "editFieldCode",
             Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "ruleSkipIf",
             Dialog::MergeRule { .. } => "ruleIf",
+            Dialog::AddressBlock { .. } => "addressBlock",
+            Dialog::GreetingLine { .. } => "greetingLine",
             Dialog::WordField(f) => f.name(),
             Dialog::FieldPrompt(_) => "fieldPrompt",
             Dialog::MatchFields { .. } => "matchFields",
@@ -842,6 +856,7 @@ impl Dialog {
             Dialog::EditLinks { .. } => "editLinks",
             Dialog::FontSubstitution { .. } => "fontSubstitution",
             Dialog::Layout(d) => d.name(),
+            Dialog::Themes(d) => d.name(),
         }
     }
 
@@ -882,6 +897,9 @@ impl Dialog {
         }
         if let Some(d) = crate::dialogs_layout::open(name, app) {
             return Some(Dialog::Layout(Box::new(d)));
+        }
+        if let Some(d) = crate::dialogs_themes::open(name, app) {
+            return Some(Dialog::Themes(Box::new(d)));
         }
         if matches!(name, "compare" | "combine" | "autoCorrect" | "restrictEditing") {
             return crate::dialogs_review::open(name, app).map(|d| Dialog::Review(Box::new(d)));
@@ -1224,6 +1242,8 @@ impl Dialog {
                     els: String::new(),
                 }
             }
+            "addressBlock" => Dialog::AddressBlock { form: Box::default() },
+            "greetingLine" => Dialog::GreetingLine { form: Box::default() },
             "ruleAsk" | "ruleFillin" | "ruleSet" | "ruleNextIf" => {
                 let rule = match name {
                     "ruleAsk" => "ASK",
@@ -1340,6 +1360,7 @@ pub mod dialogs_ribbon;
 pub mod dialogs_smart_art;
 pub mod dialogs_table_style;
 pub mod dialogs_templates;
+pub mod dialogs_themes;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -1360,6 +1381,8 @@ mod tests_font_spacing;
 mod tests_font_underline;
 #[cfg(test)]
 mod tests_insert_table;
+#[cfg(test)]
+mod tests_mailing_blocks;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]

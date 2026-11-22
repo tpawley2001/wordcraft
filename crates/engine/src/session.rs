@@ -84,6 +84,12 @@ pub struct Session {
     /// The default user dictionary path wired up by the host (usually `custom-dictionary.txt` in
     /// the settings directory), used when [`Prefs::custom_dictionary`] is reset to auto (#5840).
     pub default_user_dict_path: Option<std::path::PathBuf>,
+    /// The themes folder, if the host wired one up ([`Session::load_custom_themes`]): where custom
+    /// colour and font sets and saved themes are kept. `None` (headless sessions, tests, the web)
+    /// keeps them in memory only.
+    pub themes_dir: Option<std::path::PathBuf>,
+    /// Custom colour sets, font sets and themes (Design › Colors, Fonts, Themes; #1869).
+    pub custom_themes: crate::cmd::themes::CustomThemes,
     pub clipboard: Option<Fragment>,
     /// Where the clipboard's copy was taken from, for Paste Special > Paste link. App-wide like
     /// the clipboard: not saved, not part of undo.

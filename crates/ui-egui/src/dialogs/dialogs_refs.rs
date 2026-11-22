@@ -160,4 +160,6 @@ impl RefsDialog {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_list_formats;
+#[cfg(test)]
 mod tests_toa_dialog;
