@@ -121,3 +121,35 @@ fn caret_samples_soft_edge_bands() {
         }
     }
 }
+
+#[test]
+fn bevel_lights_the_top_left_and_shades_the_bottom_right() {
+    let shape = |bevel: Option<wordcraft_doc::effects::Bevel>, w: f32| Draw::Shape {
+        rect: Rect::new(4.0, 4.0, w, w),
+        kind: ShapeKind::Rectangle,
+        fill: Some(wordcraft_layout::display::Paint::Solid(RED, 1.0)),
+        stroke: None,
+        stroke_width: 0.0,
+        dash: Vec::new(),
+        cap: Default::default(),
+        corner: None,
+        effects: ShapeEffects { bevel, ..Default::default() },
+    };
+    let plain = image(shape(None, 24.0));
+    let bevelled = image(shape(Some(wordcraft_doc::effects::Bevel::default()), 24.0));
+    let sum = |p: [u8; 4]| p.iter().take(3).map(|v| u32::from(*v)).sum::<u32>();
+    // Near the top and left edges: lighter; near the bottom and right: darker; the middle and
+    // the outside as without a bevel.
+    for (x, y) in [(64, 18), (18, 64)] {
+        assert!(sum(bevelled.pixel(x, y)) > sum(plain.pixel(x, y)), "lighter at {x},{y}");
+    }
+    for (x, y) in [(64, 110), (110, 64)] {
+        assert!(sum(bevelled.pixel(x, y)) < sum(plain.pixel(x, y)), "darker at {x},{y}");
+    }
+    assert_eq!(bevelled.pixel(64, 64), plain.pixel(64, 64));
+    assert_eq!(bevelled.pixel(4, 64), plain.pixel(4, 64));
+    // Nothing to draw, no panic.
+    let _ = image(shape(Some(wordcraft_doc::effects::Bevel::default()), 0.0));
+    let none = wordcraft_doc::effects::Bevel { width: 0.0, ..Default::default() };
+    assert_eq!(image(shape(Some(none), 24.0)).pixels, plain.pixels);
+}

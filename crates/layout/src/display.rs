@@ -135,7 +135,8 @@ pub enum Draw {
         /// Alternating dash/space lengths in page points; empty means solid.
         dash: Vec<f32>,
         cap: wordcraft_doc::connector::LineCap,
-        /// Shadow, glow and soft edges (drawn with [`wordcraft_doc::effects::bands`]).
+        /// Shadow, glow, soft edges (drawn with [`wordcraft_doc::effects::bands`]) and bevel
+        /// ([`wordcraft_doc::effects::bevel_bands`]).
         effects: wordcraft_doc::effects::ShapeEffects,
         /// A rounded rectangle's corner ([`wordcraft_doc::connector::ShapeExtra::corner`]).
         corner: Option<u32>,
