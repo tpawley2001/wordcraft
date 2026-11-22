@@ -257,9 +257,8 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(_) => return Err(CmdError::Params("`marks` must be an object of true/false".into())),
     }
     let check_spelling = bool_param(v, "checkSpelling")?;
-    // Per document (`w:printFormsData`), not a preference.
-    let forms_data = bool_param(v, "printFormsData")?;
-    let postscript = bool_param(v, "printPostScriptOverText")?;
+    // Per document (`w:printFormsData`, `w:printPostScriptOverText`), not preferences.
+    let doc_flags = [bool_param(v, "printFormsData")?, bool_param(v, "printPostScriptOverText")?];
     let sentence_spaces = match v.get("spacesBetweenSentences") {
         None | Some(Value::Null) => None,
         Some(x) => Some(
@@ -282,8 +281,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         || !flag_values.is_empty()
         || !mark_values.is_empty()
         || check_spelling.is_some()
-        || forms_data.is_some()
-        || postscript.is_some()
+        || doc_flags.iter().any(Option::is_some)
         || sentence_spaces.is_some()
         || !paste_values.is_empty()
         || !add.is_empty()
@@ -321,18 +319,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     for (f, b) in mark_values {
         *f(&mut s.prefs.marks) = b;
     }
-    if let Some(b) = forms_data
-        && b != s.doc.settings.print_forms_data
-    {
-        s.doc.settings.print_forms_data = b;
-        s.dirty = true;
-    }
-    if let Some(b) = postscript
-        && b != s.doc.settings.print_postscript_over_text
-    {
-        s.doc.settings.print_postscript_over_text = b;
-        s.dirty = true;
-    }
+    set_document_flags(s, doc_flags);
     if let Some(b) = check_spelling {
         s.view.proofing = b;
         s.prefs.check_spelling = b;
@@ -363,6 +350,20 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         o.insert("opened".into(), json!(!setting));
     }
     Ok(r)
+}
+
+/// Set the document's print settings (Print only the data from a form, Print PostScript over
+/// text); a change marks the document changed.
+fn set_document_flags(s: &mut Session, [forms_data, postscript]: [Option<bool>; 2]) {
+    let settings = &mut s.doc.settings;
+    for (new, old) in [(forms_data, &mut settings.print_forms_data), (postscript, &mut settings.print_postscript_over_text)] {
+        if let Some(b) = new
+            && b != *old
+        {
+            *old = b;
+            s.dirty = true;
+        }
+    }
 }
 
 /// The settings `file.options` reads and sets.
