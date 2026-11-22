@@ -581,7 +581,11 @@ mod tests_citation_menu;
 #[cfg(test)]
 mod tests_cover_bib_galleries;
 #[cfg(test)]
+mod tests_glow_variations;
+#[cfg(test)]
 mod tests_line_numbers_menu;
+#[cfg(test)]
+mod tests_link_menu;
 #[cfg(test)]
 mod tests_merge_field_menu;
 #[cfg(test)]

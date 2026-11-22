@@ -169,9 +169,10 @@ pub(super) fn link_text_box(s: &mut Session, v: &Value) -> CmdResult {
 /// Most shapes one `shape.effects` changes.
 const MAX_EFFECT_SHAPES: usize = 10_000;
 
-/// `shape.effects`: set or clear the shadow, glow, soft edges and bevel of the selected shapes.
+/// `shape.effects`: set or clear the shadow, reflection, glow, soft edges and bevel of the selected shapes.
 pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     use wordcraft_doc::effects::{Bevel, BevelPreset, Glow, Shadow, ShapeEffects};
+    use wordcraft_doc::wordart::Reflection;
     let color = |o: &Value| p::str(o, "color").and_then(Rgb::parse);
     // Each change is `None` (leave as it is) or `Some(new value)`.
     let shadow: Option<Option<Shadow>> = match v.get("shadow") {
@@ -211,6 +212,25 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             ))
         }
         Some(_) => return Err(CmdError::Params("`glow`: a size in points, an object or null".into())),
+    };
+    let reflection: Option<Option<Reflection>> = match v.get("reflection") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(id)) if id == "none" => Some(None),
+        Some(Value::String(id)) => Some(Some(Reflection::preset(id).ok_or_else(|| CmdError::Params(format!("unknown reflection preset `{id}`")))?)),
+        Some(o @ Value::Object(_)) => {
+            let d = Reflection::default();
+            Some(Some(
+                Reflection {
+                    transparency: p::f32(o, "transparency").unwrap_or(d.transparency),
+                    size: p::f32(o, "size").unwrap_or(d.size),
+                    distance: p::f32(o, "distance").unwrap_or(d.distance),
+                    blur: p::f32(o, "blur").unwrap_or(d.blur),
+                }
+                .sanitized(),
+            ))
+        }
+        Some(_) => return Err(CmdError::Params("`reflection`: a preset name, an object or null".into())),
     };
     let soft: Option<Option<f32>> = match v.get("softEdge") {
         None => None,
@@ -258,6 +278,9 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
                 }
                 if let Some(x) = soft {
                     e.soft_edge = x;
+                }
+                if let Some(x) = reflection {
+                    e.reflection = x;
                 }
                 if let Some(x) = bevel {
                     e.bevel = x;

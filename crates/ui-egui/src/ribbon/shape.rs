@@ -97,7 +97,7 @@ pub(super) fn shape_format(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new(
                     "shapeEffects",
                     Some("Shape Effects"),
-                    "Shadow, glow, soft edges and bevel",
+                    "Shadow, reflection, glow, soft edges and bevel",
                     false,
                     "shape.effects",
                 ),
@@ -227,7 +227,7 @@ pub(super) fn alt_text_group(ui: &mut Ui, app: &mut WordApp) {
 }
 
 /// Shape Format › Shape Effects: Shadow, Glow and Soft Edges, each with presets and a "No …" entry.
-fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
+pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
     ui.menu_button(tl!("Shadow"), |ui| {
         mi(ui, app, "No Shadow", "shape.effects", json!({"shadow": null}));
         ui.separator();
@@ -235,11 +235,25 @@ fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rg
             mi(ui, app, label, "shape.effects", json!({"shadow": id}));
         }
     });
+    ui.menu_button(tl!("Reflection"), |ui| {
+        mi(ui, app, "No Reflection", "shape.effects", json!({"reflection": "none"}));
+        ui.separator();
+        ui.label(tl!("Reflection Variations"));
+        // Word's 3×3 grid: tight, half and full reflection, each touching, 4 pt and 8 pt away.
+        for row in wordcraft_doc::wordart::REFLECTION_PRESETS.chunks(3) {
+            ui.horizontal(|ui| {
+                for (id, label) in row {
+                    mi(ui, app, label, "shape.effects", json!({"reflection": id}));
+                }
+            });
+        }
+    });
     ui.menu_button(tl!("Glow"), |ui| {
         mi(ui, app, "No Glow", "shape.effects", json!({"glow": null}));
         ui.separator();
-        for size in [5.0, 8.0, 11.0, 18.0] {
-            mi(ui, app, &format!("{size} pt"), "shape.effects", json!({"glow": size}));
+        if let Some(g) = crate::wordart_menus::glow_variations(ui, theme) {
+            crate::widgets::run_from_ribbon(app, "shape.effects", crate::wordart_menus::glow_params(g));
+            ui.close();
         }
         ui.separator();
         ui.menu_button(tl!("Glow Colors"), |ui| {

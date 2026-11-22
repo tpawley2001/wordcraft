@@ -1,5 +1,5 @@
 //! Shape effects (DrawingML `a:effectLst`, ECMA-376 Part 1 §20.1.8): an outer shadow, a glow and
-//! soft edges. Lengths are points, angles degrees, transparencies percent (0 = opaque).
+//! soft edges, and a reflection. Lengths are points, angles degrees, transparencies percent (0 = opaque).
 //!
 //! Renderers approximate the blurs with [`bands`]: a few copies of the shape's silhouette, grown
 //! or shrunk by steps and overlaid with partial opacity, so the screen and PDF output (which has
@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::props::Rgb;
+use crate::wordart::Reflection;
 
 /// Largest blur radius, points.
 pub const MAX_BLUR: f32 = 100.0;
@@ -29,6 +30,9 @@ pub struct ShapeEffects {
     /// Soft-edge radius, points: the shape fades out over this distance inside its outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_edge: Option<f32>,
+    /// A mirror image of the shape below it, fading out (`a:reflection`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<Reflection>,
     /// Top bevel (DrawingML `a:sp3d/a:bevelT`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bevel: Option<Bevel>,
@@ -285,9 +289,25 @@ impl Glow {
     }
 }
 
+/// Glow Variations' rows, top to bottom (points).
+pub const GLOW_VARIATION_SIZES: [f32; 4] = [5.0, 8.0, 11.0, 18.0];
+
+impl Glow {
+    /// One Glow Variations cell: `color` (a theme accent) at `size` pt, 60% transparent.
+    pub fn variation(color: Rgb, size: f32) -> Glow {
+        Glow { color, size, transparency: 60.0 }.sanitized()
+    }
+}
+
+/// A Glow Variations cell's tooltip: `Glow: 8 point; Accent color 2` (`accent` is 1-based; whole
+/// sizes print without decimals).
+pub fn glow_variation_tip(size: f32, accent: usize) -> String {
+    format!("Glow: {size} point; Accent color {accent}")
+}
+
 impl ShapeEffects {
     pub fn is_empty(&self) -> bool {
-        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none() && self.bevel.is_none()
+        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none() && self.reflection.is_none() && self.bevel.is_none()
     }
     /// Finite, in range; zero-size glows, soft edges and bevels dropped.
     pub fn sanitized(self) -> ShapeEffects {
@@ -295,6 +315,7 @@ impl ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
+            reflection: self.reflection.map(Reflection::sanitized),
             bevel: self.bevel.map(Bevel::sanitized).filter(|b| b.width > 0.0 || b.height > 0.0),
         }
     }
