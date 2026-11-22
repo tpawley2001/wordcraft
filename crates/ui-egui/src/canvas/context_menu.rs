@@ -168,8 +168,12 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     numbering_items(app, ui);
     link_items(app, ui);
     item(ui, app, "New Comment", "review.newComment", json!({}));
-    if !wordcraft_engine::cmd::fields::selected(&app.session).is_empty() {
+    let fields = wordcraft_engine::cmd::fields::selected(&app.session);
+    if !fields.is_empty() {
         ui.separator();
+        if fields.iter().any(|f| wordcraft_engine::cmd::references::FieldCode::parse(&f.instr).name == "CITATION") {
+            item(ui, app, tl!("Edit Citation…"), "ui.dialog", json!({"name": "editCitation"}));
+        }
         item(ui, app, tl!("Update Field"), "references.updateFields", json!({}));
         item(ui, app, tl!("Edit Field…"), "fields.setCode", json!({}));
         item(ui, app, tl!("Toggle Field Codes"), "fields.toggleCode", json!({}));

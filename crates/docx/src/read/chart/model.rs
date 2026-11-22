@@ -389,6 +389,12 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// Whether negative bars are drawn inverted (`c:invertIfNegative` on a solid or automatic fill).
+    pub(super) invert: bool,
+    /// Word 2010's fill of inverted bars (`c14:invertSolidFillFmt`); white without it.
+    pub(super) invert_fill: Option<Rgb>,
+    /// Per-point `c:dPt/c:invertIfNegative`, overriding the series' flag for that point.
+    pub(super) point_invert: Vec<Option<bool>>,
     /// `c:smooth`: the line is drawn as a curve through the points.
     pub(super) smooth: bool,
     /// Pie slice explosion (`c:explosion`) of each point, percent of the radius: the point's
