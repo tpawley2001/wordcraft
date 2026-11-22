@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-22 · trivial · P0963: #7: Format Page Numbers lists Word's six number formats in Word's order, with `- 1 -, - 2 -, - 3 -, …` (`w:pgNumType w:fmt="numberInDash"`, ECMA-376 Part 1 §17.6.12); a section's own format outside the list shows as a seventh entry with its own sample and OK keeps it; `layout.pageNumberFormat` refuses an unknown format name. Readiness estimates unchanged
+
 > 2026-11-22 · trivial · P0935: #13 narrowed: charts from Word draw axes in reverse order (`c:scaling/c:orientation` `maxMin`, ECMA-376 Part 1 §21.2.2.130): categories right to left (bars: the first at the top), values hanging from the top or growing leftwards, a scatter's larger x on the left; the other axis's labels move to the reversed axis's low end. The category label interval (`c:tickLblSkip`) labels every n-th category from the first, and the tick mark interval (`c:tickMarkSkip`) spaces the category gridlines (no category tick marks are drawn yet). 3-D charts are still drawn forwards. Readiness estimates unchanged.
 
 > 2026-11-21 · trivial · P0930: #13: a Word chart's trendlines draw their equation and R² label (`c:dispEq`, `c:dispRSqr`, on when absent) with Word's numbers, or the label's own text, and list in the legend under Word's names. Readiness estimates unchanged

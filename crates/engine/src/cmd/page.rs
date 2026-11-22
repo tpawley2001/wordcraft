@@ -88,7 +88,10 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("layout.pageNumberFormat", "Format Page Numbers", "Insert › Header & Footer › Page Number", |s, v| {
-            let fmt = p::str(v, "format").map(wordcraft_doc::section::NumFormat::from_ooxml);
+            let fmt = p::str(v, "format").map(|name| {
+                wordcraft_doc::section::NumFormat::ALL.into_iter().find(|f| f.ooxml() == name)
+                    .ok_or_else(|| CmdError::Params("unknown format".into()))
+            }).transpose()?;
             let chapter = match v.get("chapterStyle") {
                 None => None,
                 Some(Value::Null) => Some(None),
@@ -114,7 +117,7 @@ pub fn specs() -> Vec<CommandSpec> {
             })
         })
         .params(
-            r#"{"format"?: "decimal|lowerRoman|upperRoman|lowerLetter|upperLetter", "start"?: n | null, "chapterStyle"?: 1-9 | null, "chapterSeparator"?: "hyphen|period|colon|emDash|enDash"} ("start" left out: the numbering keeps its start; null: the pages number on from the section before; a number: numbering starts there)"#,
+            r#"{"format"?: "decimal|numberInDash|lowerLetter|upperLetter|lowerRoman|upperRoman" or any other ST_NumberFormat name, "start"?: n | null, "chapterStyle"?: 1-9 | null, "chapterSeparator"?: "hyphen|period|colon|emDash|enDash"} ("start" left out: the numbering keeps its start; null: the pages number on from the section before; a number: numbering starts there)"#,
         ),
         CommandSpec::new("layout.documentGrid", "Document Grid", "Layout › Page Setup › Document Grid", document_grid).params(
             r#"{"type"?: "none|lines|linesAndChars|snapToChars", "linesPerPage"?: n (sets the line pitch from the text height), "charsPerLine"?: n (sets the character pitch from the text width), "linePitch"?: pt, "charSpace"?: n (4096ths of a point added to the default font size: the character pitch)} — left out stays as it is; returns the grid with its lines per page and characters per line"#,

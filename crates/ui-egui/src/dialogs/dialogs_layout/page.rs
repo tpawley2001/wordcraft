@@ -308,9 +308,10 @@ impl PageNumbersForm {
     }
 }
 
-/// Page number formats: OOXML name and a sample (not translated).
-const PAGE_NUMBER_FORMATS: [(&str, &str); 5] = [
+/// Word's page number formats, in Word's order: OOXML name and a sample (not translated).
+const PAGE_NUMBER_FORMATS: [(&str, &str); 6] = [
     ("decimal", "1, 2, 3, …"),
+    ("numberInDash", "- 1 -, - 2 -, - 3 -, …"),
     ("lowerLetter", "a, b, c, …"),
     ("upperLetter", "A, B, C, …"),
     ("lowerRoman", "i, ii, iii, …"),
@@ -320,8 +321,14 @@ const PAGE_NUMBER_FORMATS: [(&str, &str); 5] = [
 /// The Number format list for a section whose format is `current` (OOXML name): Word's six
 /// formats in Word's order, then `current` with its own sample if it isn't one of them.
 pub(crate) fn page_number_formats(current: &str) -> Vec<(String, String)> {
-    let _ = current;
-    PAGE_NUMBER_FORMATS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()
+    let mut list: Vec<(String, String)> = PAGE_NUMBER_FORMATS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect();
+    if !list.iter().any(|(v, _)| v == current)
+        && let Some(f) = wordcraft_doc::section::NumFormat::ALL.into_iter().find(|f| f.ooxml() == current)
+    {
+        let sample = (1..=3).map(|n| f.format(n)).collect::<Vec<_>>().join(", ");
+        list.push((current.to_string(), format!("{sample}, …")));
+    }
+    list
 }
 
 pub(super) fn page_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut PageNumbersForm) -> bool {
