@@ -87,6 +87,8 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FindRecipient { .. } => find_recipient_dialog(app, ui, d),
         Dialog::MergeRecords { .. } => merge_records_dialog(app, ui, d),
         Dialog::MergeRule { .. } => merge_rule_dialog(app, ui, d),
+        Dialog::AddressBlock { form } => super::mailings::address_block_dialog(app, ui, form),
+        Dialog::GreetingLine { form } => super::mailings::greeting_line_dialog(app, ui, form),
         Dialog::WordField(f) => word_field_dialog(app, ui, f),
         Dialog::FieldPrompt(f) => field_prompt_dialog(app, ui, f),
         Dialog::MatchFields { .. } => match_fields_dialog(ui, d),

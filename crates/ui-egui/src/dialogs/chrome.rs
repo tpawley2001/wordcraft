@@ -239,6 +239,8 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::FieldCode { .. } => "Edit Field Code",
         Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "Skip Record If",
         Dialog::MergeRule { .. } => "If…Then…Else",
+        Dialog::AddressBlock { .. } => "Insert Address Block",
+        Dialog::GreetingLine { .. } => "Insert Greeting Line",
         Dialog::WordField(f) => f.title(),
         Dialog::FieldPrompt(_) => crate::brand::APP_NAME,
         Dialog::MatchFields { .. } => "Match Fields",
