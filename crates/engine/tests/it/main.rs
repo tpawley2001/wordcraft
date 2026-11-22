@@ -37,6 +37,7 @@ mod toc_page_numbers_only;
 mod vml_picture_fill;
 
 mod custom_labels;
+mod font_gradient;
 mod print_section_ranges;
 mod ref_paragraph_numbers;
 mod saved_view;
