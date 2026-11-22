@@ -44,7 +44,7 @@ fn defaults_keep_source_formatting_everywhere() {
         assert_eq!(r[k], "keepSource", "{k} in {r}");
     }
     run(&mut s, "edit.paste", json!({}));
-    assert_eq!(s.doc.plain_text(wordcraft_doc::StoryRef::Body), "Alpha betaAlpha");
+    assert_eq!(s.doc.plain_text(wordcraft_doc::StoryRef::Body), "Alpha beta Alpha", "smart cut and paste adds the space, as in Word");
     let (bold, font) = last_char_look(&s);
     assert!(bold);
     assert_eq!(font.as_deref(), COURIER);
