@@ -188,6 +188,7 @@ impl Writer<'_> {
             }
         }
         effect_list(w, effects);
+        bevel_3d(w, effects);
         w.close("wps:spPr");
         // Its text, within the same bounds layout shows boxes inside boxes with. A box linked
         // from another (Create Link) shows the rest of that box's text: it names the chain and
@@ -453,7 +454,7 @@ fn text_warp(w: &mut W, warp: &wordcraft_doc::wordart::TextWarp) {
 
 fn effect_list(w: &mut W, effects: &ShapeEffects) {
     let fx = effects.sanitized();
-    if fx.is_empty() {
+    if fx.shadow.is_none() && fx.glow.is_none() && fx.soft_edge.is_none() && fx.inner_shadow.is_none() && fx.reflection.is_none() {
         return;
     }
     let color = |w: &mut W, c: Rgb, transparency: f32| {
@@ -526,6 +527,31 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
         w.empty("a:softEdge", &[("rad", &emu(r))]);
     }
     w.close("a:effectLst");
+}
+
+/// A shape's top bevel: `a:scene3d` (a front camera and a light from the top, which Word needs
+/// to light the bevel) then `a:sp3d/a:bevelT` (ECMA-376 §20.1.4.1.26, §20.1.5.12), the schema
+/// defaults (76200 EMU, circle) left out. Nothing without a bevel.
+fn bevel_3d(w: &mut W, effects: &ShapeEffects) {
+    let Some(b) = effects.sanitized().bevel else { return };
+    w.open("a:scene3d", &[]);
+    w.empty("a:camera", &[("prst", "orthographicFront")]);
+    w.empty("a:lightRig", &[("rig", "threePt"), ("dir", "t")]);
+    w.close("a:scene3d");
+    let (bw, bh) = (emu(b.width), emu(b.height));
+    let mut attrs: Vec<(&str, &str)> = Vec::new();
+    if bw != "76200" {
+        attrs.push(("w", &bw));
+    }
+    if bh != "76200" {
+        attrs.push(("h", &bh));
+    }
+    if b.preset != wordcraft_doc::effects::BevelPreset::Circle {
+        attrs.push(("prst", b.preset.id()));
+    }
+    w.open("a:sp3d", &[]);
+    w.empty("a:bevelT", &attrs);
+    w.close("a:sp3d");
 }
 
 fn xfrm(w: &mut W, (x, y): (f32, f32), cw: f32, ch: f32, spin: wordcraft_geom::Spin) {

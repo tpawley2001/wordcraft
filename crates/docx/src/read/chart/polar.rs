@@ -13,7 +13,12 @@ pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     if !(total > 0.0 && total.is_finite() && r >= 1.0) {
         return;
     }
-    let (cx, cy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64);
+    // Exploded slices (c:explosion, percent of the radius) move out along their bisector; the
+    // pie shrinks so the farthest one still fits.
+    let explode = |i: usize| f64::from(s.explosion.get(i).copied().unwrap_or(0)) / 100.0;
+    let most = vals.iter().enumerate().filter(|(_, v)| **v > 0.0).map(|(i, _)| explode(i)).fold(0.0, f64::max);
+    let r = if most > 0.0 { r / (1.0 + most) } else { r };
+    let (pcx, pcy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64);
     let inner = if c.kind == Kind::Doughnut { r * c.hole as f64 } else { 0.0 };
     let mut a = c.first_angle.to_radians();
     let mut labels = Vec::new();
@@ -22,16 +27,27 @@ pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             continue;
         }
         let b = a + v / total * TAU;
+        let (cx, cy) = if explode(i) > 0.0 { polar(pcx, pcy, explode(i) * r, (a + b) / 2.0) } else { (pcx, pcy) };
+        // An exploded slice's arcs meet at its bisector, so the outline has a vertex there.
+        let sweep = |segs: &mut Vec<PathSeg>, rad: f64, from: f64, to: f64| {
+            if explode(i) > 0.0 {
+                let m = (from + to) / 2.0;
+                arc(segs, (cx, cy, rad), from, m);
+                arc(segs, (cx, cy, rad), m, to);
+            } else {
+                arc(segs, (cx, cy, rad), from, to);
+            }
+        };
         let mut segs = Vec::new();
         if inner > 0.0 {
             segs.push(pt(polar(cx, cy, r, a)));
-            arc(&mut segs, (cx, cy, r), a, b);
+            sweep(&mut segs, r, a, b);
             segs.push(line_to(polar(cx, cy, inner, b)));
-            arc(&mut segs, (cx, cy, inner), b, a);
+            sweep(&mut segs, inner, b, a);
         } else {
             segs.push(pt((cx, cy)));
             segs.push(line_to(polar(cx, cy, r, a)));
-            arc(&mut segs, (cx, cy, r), a, b);
+            sweep(&mut segs, r, a, b);
         }
         segs.push(PathSeg::Close);
         fill(out, segs, c.point_colour(grp, 0, i));
