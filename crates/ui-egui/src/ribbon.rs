@@ -618,6 +618,8 @@ mod tests_merge_field_menu;
 #[cfg(test)]
 mod tests_page_number_menu;
 #[cfg(test)]
+mod tests_perspective_shadow;
+#[cfg(test)]
 mod tests_quick_tables;
 #[cfg(test)]
 mod tests_review_menus;

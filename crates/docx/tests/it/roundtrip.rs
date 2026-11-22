@@ -144,6 +144,7 @@ fn every_char_prop_round_trips() {
                 distance: 3.0,
                 angle: 45.0,
                 rot_with_shape: false,
+                ..Default::default()
             }),
             shadow_extra: None,
             glow: Some(wordcraft_doc::effects::Glow { color: Rgb(0x0F, 0x9E, 0xD5), size: 5.0, transparency: 40.0 }),
@@ -1457,6 +1458,7 @@ fn groups_round_trip() {
                 distance: 3.0,
                 angle: 135.0,
                 rot_with_shape: false,
+                ..Default::default()
             }),
             glow: None,
             soft_edge: Some(2.5),
@@ -2320,7 +2322,15 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
 fn shape_effects_round_trip() {
     use wordcraft_doc::effects::{Glow, Shadow, ShapeEffects};
     let effects = ShapeEffects {
-        shadow: Some(Shadow { color: Rgb(0x20, 0x30, 0x40), transparency: 60.0, blur: 4.0, distance: 3.0, angle: 135.0, rot_with_shape: false }),
+        shadow: Some(Shadow {
+            color: Rgb(0x20, 0x30, 0x40),
+            transparency: 60.0,
+            blur: 4.0,
+            distance: 3.0,
+            angle: 135.0,
+            rot_with_shape: false,
+            ..Default::default()
+        }),
         glow: Some(Glow { color: Rgb(0xC0, 0x50, 0x10), size: 8.0, transparency: 40.0 }),
         soft_edge: Some(2.5),
         reflection: Some(wordcraft_doc::wordart::Reflection { transparency: 50.0, size: 55.0, distance: 4.0, blur: 0.5 }),

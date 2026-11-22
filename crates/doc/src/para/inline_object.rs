@@ -5,6 +5,7 @@ use super::{CharProps, Deserialize, Serialize};
 /// An inline object anchored at a U+FFFC in the paragraph text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+// The Shape variant grows with each DrawingML effect it keeps; boxing it would touch every match.
 #[allow(clippy::large_enum_variant)]
 pub enum InlineObject {
     Image {

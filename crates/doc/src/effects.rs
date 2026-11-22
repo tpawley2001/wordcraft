@@ -14,6 +14,10 @@ use crate::wordart::Reflection;
 pub const MAX_BLUR: f32 = 100.0;
 /// Largest shadow distance, points.
 pub const MAX_DISTANCE: f32 = 200.0;
+/// Largest shadow scale, percent either way (`sx`, `sy`).
+pub const MAX_SHADOW_SCALE_PERCENT: f32 = 10_000.0;
+/// Largest shadow skew, degrees either way (`kx`, `ky`).
+pub const MAX_SHADOW_SKEW: f32 = 89.0;
 /// Largest glow size, points.
 pub const MAX_GLOW: f32 = 150.0;
 /// Largest soft-edge radius, points.
@@ -128,12 +132,135 @@ pub struct Shadow {
     pub distance: f32,
     pub angle: f32,
     pub rot_with_shape: bool,
+    /// Horizontal and vertical scale, percent (`sx`, `sy`; negative mirrors). 100 = unscaled.
+    pub scale_x: f32,
+    pub scale_y: f32,
+    /// Horizontal and vertical skew, degrees (`kx`, `ky`).
+    pub skew_x: f32,
+    pub skew_y: f32,
+    /// The point of the shape's box the scale and skew are anchored at (`algn`); `None` = derived
+    /// from the offset when written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<ShadowAlign>,
 }
+
+/// `ST_RectAlignment` (ECMA-376 Part 1 §20.1.10.53): where a shadow's scale and skew are anchored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShadowAlign {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    #[default]
+    Bottom,
+    BottomRight,
+}
+
+impl ShadowAlign {
+    const ALL: [(ShadowAlign, &'static str); 9] = [
+        (ShadowAlign::TopLeft, "tl"),
+        (ShadowAlign::Top, "t"),
+        (ShadowAlign::TopRight, "tr"),
+        (ShadowAlign::Left, "l"),
+        (ShadowAlign::Center, "ctr"),
+        (ShadowAlign::Right, "r"),
+        (ShadowAlign::BottomLeft, "bl"),
+        (ShadowAlign::Bottom, "b"),
+        (ShadowAlign::BottomRight, "br"),
+    ];
+    /// From an `algn` value.
+    pub fn from_ooxml(s: &str) -> Option<Self> {
+        Self::ALL.iter().find(|(_, v)| *v == s).map(|(a, _)| *a)
+    }
+    /// The `algn` value.
+    pub fn to_ooxml(self) -> &'static str {
+        Self::ALL.iter().find(|(a, _)| *a == self).map_or("b", |(_, v)| v)
+    }
+    /// The anchor as fractions of the box from its centre (x right, y down; -0.5..0.5).
+    pub fn origin(self) -> [f32; 2] {
+        use ShadowAlign::*;
+        let x = match self {
+            TopLeft | Left | BottomLeft => -0.5,
+            Top | Center | Bottom => 0.0,
+            TopRight | Right | BottomRight => 0.5,
+        };
+        let y = match self {
+            TopLeft | Top | TopRight => -0.5,
+            Left | Center | Right => 0.0,
+            BottomLeft | Bottom | BottomRight => 0.5,
+        };
+        [x, y]
+    }
+    /// The anchor a writer derives from a shadow's offset `(dx, dy)` (y down) when none is set:
+    /// the side the shadow falls away from.
+    pub fn derived(dx: f32, dy: f32) -> ShadowAlign {
+        let eps = 0.01;
+        let col = if dx > eps {
+            0
+        } else if dx < -eps {
+            2
+        } else {
+            1
+        };
+        let row = if dy > eps {
+            0
+        } else if dy < -eps {
+            2
+        } else {
+            1
+        };
+        [
+            [ShadowAlign::TopLeft, ShadowAlign::Top, ShadowAlign::TopRight],
+            [ShadowAlign::Left, ShadowAlign::Center, ShadowAlign::Right],
+            [ShadowAlign::BottomLeft, ShadowAlign::Bottom, ShadowAlign::BottomRight],
+        ][row][col]
+    }
+}
+
+/// Word's Perspective shadow presets (id, label), in its menu order.
+pub const PERSPECTIVE_SHADOW_PRESETS: [(&str, &str); 5] = [
+    ("perspectiveUpperLeft", "Perspective: Upper Left"),
+    ("perspectiveUpperRight", "Perspective: Upper Right"),
+    ("perspectiveBelow", "Perspective: Below"),
+    ("perspectiveLowerLeft", "Perspective: Lower Left"),
+    ("perspectiveLowerRight", "Perspective: Lower Right"),
+];
+
+type PerspectiveRow = (&'static str, f32, f32, f32, f32, f32, f32, ShadowAlign, f32);
+
+/// The Perspective presets' values, one row per id: blur pt, distance pt, direction deg, scale x %,
+/// scale y %, skew x deg, anchor, transparency %. All are black with `rotWithShape="0"`.
+///
+/// Upper Left is measured from a Word document (`blurRad="76200" dir="13500000" sy="23000"
+/// kx="1200000" algn="br"`, alpha 20000); the other four are not verified against Word yet.
+const PERSPECTIVE_SHADOW_VALUES: [PerspectiveRow; 5] = [
+    ("perspectiveUpperLeft", 6.0, 0.0, 225.0, 100.0, 23.0, 20.0, ShadowAlign::BottomRight, 80.0),
+    ("perspectiveUpperRight", 6.0, 0.0, 315.0, 100.0, 23.0, -20.0, ShadowAlign::BottomLeft, 80.0),
+    ("perspectiveBelow", 12.0, 25.0, 90.0, 90.0, -19.0, 0.0, ShadowAlign::Bottom, 85.0),
+    ("perspectiveLowerLeft", 6.0, 1.0, 135.0, 100.0, -23.0, 13.34, ShadowAlign::BottomLeft, 80.0),
+    ("perspectiveLowerRight", 6.0, 1.0, 45.0, 100.0, -23.0, -13.34, ShadowAlign::BottomRight, 80.0),
+];
 
 impl Default for Shadow {
     /// "Offset: Bottom Right".
     fn default() -> Self {
-        Shadow { color: Rgb::BLACK, transparency: 60.0, blur: 4.0, distance: 3.0, angle: 45.0, rot_with_shape: false }
+        Shadow {
+            color: Rgb::BLACK,
+            transparency: 60.0,
+            blur: 4.0,
+            distance: 3.0,
+            angle: 45.0,
+            rot_with_shape: false,
+            scale_x: 100.0,
+            scale_y: 100.0,
+            skew_x: 0.0,
+            skew_y: 0.0,
+            align: None,
+        }
     }
 }
 
@@ -183,7 +310,23 @@ impl Shadow {
             "offsetTopRight" => 315.0,
             "offsetRight" => 0.0,
             "offsetCenter" => return Some(Shadow { distance: 0.0, blur: 5.0, ..d }),
-            _ => return None,
+            _ => {
+                let &(_, blur, distance, angle, scale_x, scale_y, skew_x, align, transparency) =
+                    PERSPECTIVE_SHADOW_VALUES.iter().find(|row| row.0 == id)?;
+                return Some(Shadow {
+                    color: Rgb::BLACK,
+                    transparency,
+                    blur,
+                    distance,
+                    angle,
+                    rot_with_shape: false,
+                    scale_x,
+                    scale_y,
+                    skew_x,
+                    skew_y: 0.0,
+                    align: Some(align),
+                });
+            }
         };
         Some(Shadow { angle, ..d })
     }
@@ -197,6 +340,11 @@ impl Shadow {
             distance: clamp(self.distance, 0.0, MAX_DISTANCE, 0.0),
             angle: if angle.is_finite() && angle < 360.0 { angle } else { 0.0 },
             rot_with_shape: self.rot_with_shape,
+            scale_x: clamp(self.scale_x, -MAX_SHADOW_SCALE_PERCENT, MAX_SHADOW_SCALE_PERCENT, 100.0),
+            scale_y: clamp(self.scale_y, -MAX_SHADOW_SCALE_PERCENT, MAX_SHADOW_SCALE_PERCENT, 100.0),
+            skew_x: clamp(self.skew_x, -MAX_SHADOW_SKEW, MAX_SHADOW_SKEW, 0.0),
+            skew_y: clamp(self.skew_y, -MAX_SHADOW_SKEW, MAX_SHADOW_SKEW, 0.0),
+            align: self.align,
         }
     }
     /// The shadow's offset from the shape, points (x right, y down).
@@ -208,6 +356,38 @@ impl Shadow {
     /// Opacity 0..1.
     pub fn opacity(&self) -> f32 {
         1.0 - self.sanitized().transparency / 100.0
+    }
+    /// The anchor the scale and skew are applied about: [`Shadow::align`], or the one derived
+    /// from the offset.
+    pub fn anchor(&self) -> ShadowAlign {
+        let (dx, dy) = self.offset();
+        self.align.unwrap_or(ShadowAlign::derived(dx, dy))
+    }
+    /// The scale and skew as a [`ShadowTransform`] (the one Word 2007 WordArt's perspective
+    /// shadow is drawn with), applied before the offset; `None` when the shadow is neither scaled
+    /// nor skewed. Scale goes first, then the skew (`kx`: `x' = x + tan(kx)·(y - anchor)`, y down).
+    pub fn transform(&self) -> Option<ShadowTransform> {
+        let s = self.sanitized();
+        if s.scale_x == 100.0 && s.scale_y == 100.0 && s.skew_x == 0.0 && s.skew_y == 0.0 {
+            return None;
+        }
+        let (sx, sy) = (s.scale_x / 100.0, s.scale_y / 100.0);
+        let (tx, ty) = (s.skew_x.to_radians().tan(), s.skew_y.to_radians().tan());
+        // y-down [[sx, tx·sy], [ty·sx, sy]] in VML's y-up terms (see `ShadowTransform`).
+        let t = ShadowTransform { matrix: [sx, -tx * sy, -ty * sx, sy], origin: s.anchor().origin() };
+        ShadowExtra { second: None, transform: Some(t) }.sanitized().and_then(|e| e.transform)
+    }
+}
+
+impl ShadowTransform {
+    /// The y-down affine `[a, b, c, d, e, f]` (`x' = a·x + c·y + e`, `y' = b·x + d·y + f`) of this
+    /// transform over the box `(x, y, w, h)`.
+    pub fn affine(&self, (x, y, w, h): (f64, f64, f64, f64)) -> [f64; 6] {
+        let [sxx, sxy, syx, syy] = self.matrix.map(f64::from);
+        let (a, b, c, d) = (sxx, -syx, -sxy, syy);
+        let ox = x + w / 2.0 + f64::from(self.origin[0]) * w;
+        let oy = y + h / 2.0 + f64::from(self.origin[1]) * h;
+        [a, b, c, d, ox - a * ox - c * oy, oy - b * ox - d * oy]
     }
 }
 
@@ -316,8 +496,13 @@ impl ShapeEffects {
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
-    /// bottom), points — what `wp:effectExtent` records.
+    /// bottom), points — what `wp:effectExtent` records. A scaled or skewed shadow's reach
+    /// depends on the shape's size: see [`ShapeEffects::extent_in`].
     pub fn extent(&self) -> [f32; 4] {
+        self.extent_in(0.0, 0.0)
+    }
+    /// [`ShapeEffects::extent`] for a shape `w` by `h` points, including a shadow's scale and skew.
+    pub fn extent_in(&self, w: f32, h: f32) -> [f32; 4] {
         let e = self.sanitized();
         let mut out = [0.0f32; 4];
         if let Some(g) = e.glow {
@@ -326,7 +511,18 @@ impl ShapeEffects {
         if let Some(s) = e.shadow {
             let (dx, dy) = s.offset();
             let r = s.blur / 2.0;
-            let reach = [r - dx, r - dy, r + dx, r + dy];
+            let (w, h) = (clamp(w, 0.0, 1e5, 0.0), clamp(h, 0.0, 1e5, 0.0));
+            // The transformed box's reach past the frame on each side.
+            let mut spill = [0.0f32; 4];
+            if let Some(t) = s.transform() {
+                let m = t.affine((0.0, 0.0, f64::from(w), f64::from(h)));
+                let corners = [(0.0, 0.0), (f64::from(w), 0.0), (0.0, f64::from(h)), (f64::from(w), f64::from(h))]
+                    .map(|(x, y)| ((m[0] * x + m[2] * y + m[4]) as f32, (m[1] * x + m[3] * y + m[5]) as f32));
+                for (x, y) in corners {
+                    spill = [spill[0].max(-x), spill[1].max(-y), spill[2].max(x - w), spill[3].max(y - h)];
+                }
+            }
+            let reach = [r - dx + spill[0], r - dy + spill[1], r + dx + spill[2], r + dy + spill[3]];
             for (o, v) in out.iter_mut().zip(reach) {
                 *o = o.max(v.max(0.0));
             }
@@ -389,7 +585,16 @@ mod tests {
 
     #[test]
     fn hostile_numbers_are_clamped() {
-        let s = Shadow { color: Rgb::BLACK, transparency: f32::NAN, blur: 1e9, distance: -4.0, angle: -90.0, rot_with_shape: false }.sanitized();
+        let s = Shadow {
+            color: Rgb::BLACK,
+            transparency: f32::NAN,
+            blur: 1e9,
+            distance: -4.0,
+            angle: -90.0,
+            rot_with_shape: false,
+            ..Default::default()
+        }
+        .sanitized();
         assert_eq!((s.transparency, s.blur, s.distance, s.angle), (60.0, MAX_BLUR, 0.0, 270.0));
         let e = ShapeEffects {
             shadow: None,

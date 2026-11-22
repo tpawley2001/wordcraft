@@ -1031,6 +1031,7 @@ fn vml_text_effects<'a>(
             distance: dx.hypot(dy),
             angle: dy.atan2(dx).to_degrees().rem_euclid(360.0),
             rot_with_shape: false,
+            ..Default::default()
         });
     }
     TextEffects { fill: Some(fill), outline, shadow, shadow_extra, ..TextEffects::default() }.sanitized()
