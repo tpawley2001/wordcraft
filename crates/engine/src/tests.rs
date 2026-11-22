@@ -42,6 +42,7 @@ mod date_picture_word;
 mod insert_table_autofit;
 mod table_autofit_word;
 mod insert_table_remember;
+mod table_default_style;
 mod drop_cap_from_style;
 mod define_number_format;
 mod define_number_size_underline;

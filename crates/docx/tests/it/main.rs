@@ -21,6 +21,7 @@ mod core_dates;
 mod custom_note_marks;
 mod custom_xml;
 mod default_size;
+mod default_table_style;
 mod deleted_rows_tracked;
 mod doc_vars;
 mod drawing_payload;
