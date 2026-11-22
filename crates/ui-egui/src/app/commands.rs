@@ -830,11 +830,11 @@ impl WordApp {
         {
             *region = dialogs_table_style::part_index(part);
         }
-        // Save Selection to Header / Footer / Quick Tables / Table of Contents Gallery… opens Create New
-        // Building Block on that gallery.
+        // Save Selection to Header / Footer / Quick Tables / Text Box / Table of Contents / Cover Page / Bibliography
+        // Gallery… opens Create New Building Block on that gallery.
         if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
             && s("name") == Some("newBuildingBlock")
-            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls" | "txtBox" | "tblOfContents"))
+            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls" | "txtBox" | "tblOfContents" | "coverPg" | "bib"))
         {
             form.gallery = gallery.to_string();
         }

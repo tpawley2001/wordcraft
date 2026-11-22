@@ -87,8 +87,13 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new("coverPage", Some("Cover Page"), "Cover Page", false, "insert.coverPage"),
                 |ui, app| {
                     mi(ui, app, "Studio cover", "insert.coverPage", json!({}));
+                    gallery_entries(ui, app, "coverPg", "insert.coverPage");
                     ui.separator();
                     mi(ui, app, "Remove Current Cover Page", "insert.removeCoverPage", json!({}));
+                    let selected = !app.session.sel.is_collapsed();
+                    ui.add_enabled_ui(selected, |ui| {
+                        mi(ui, app, "Save Selection to Cover Page Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "coverPg"}))
+                    });
                 },
             );
             small(ui, app, "blankPage", Some("Blank Page"), "Blank Page", crate::widgets::ButtonAction::new("insert.blankPage", json!({}), false));

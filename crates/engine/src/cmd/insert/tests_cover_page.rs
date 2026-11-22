@@ -127,3 +127,32 @@ fn other_gallery_controls_are_not_cover_pages() {
     assert_eq!(run(&mut s, "insert.removeCoverPage", json!({}))["removed"], false);
     assert!(body(&s).contains("Contents"));
 }
+
+/// A Cover Pages gallery entry holding one paragraph of `text`, inserted with `behavior`.
+fn cover_entry(text: &str, behavior: &str) -> wordcraft_doc::BuildingBlock {
+    wordcraft_doc::BuildingBlock {
+        name: "Mine".into(),
+        gallery: "coverPg".into(),
+        category: "General".into(),
+        blocks: Document::from_text(text).body.to_vec(),
+        behaviors: vec![behavior.into()],
+        ..Default::default()
+    }
+}
+
+#[test]
+fn a_cover_entry_on_its_own_page_ends_in_a_page_break_and_is_one_cover_control() {
+    for (behavior, breaks) in [("pg", true), ("content", false)] {
+        let mut doc = Document::from_text("Body text");
+        doc.glossary = vec![cover_entry("Our cover", behavior)];
+        let mut s = Session::new(doc);
+        run(&mut s, "insert.coverPage", json!({"entry": "Mine"}));
+        let text = body(&s);
+        let cover = text.split("Body text").next().unwrap_or("");
+        assert_eq!(cover.contains('\u{000C}'), breaks, "{behavior}: {text:?}");
+        assert_eq!(covers(&s.doc), 1, "{behavior}");
+        // Remove Current Cover Page takes the entry and its page break away.
+        run(&mut s, "insert.removeCoverPage", json!({}));
+        assert_eq!(body(&s).trim_end(), "Body text", "{behavior}");
+    }
+}
