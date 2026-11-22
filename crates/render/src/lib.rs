@@ -1170,6 +1170,28 @@ fn shape_soft_edges(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, (rad,
     }
 }
 
+/// A bevel's lighting over the shape's fill, inside its outline (see
+/// [`wordcraft_doc::effects::bevel_bands`]).
+fn shape_bevel(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, bevel: wordcraft_doc::effects::Bevel) {
+    let bands = wordcraft_doc::effects::bevel_bands(bevel, geom.r.width() as f32, geom.r.height() as f32);
+    for b in bands {
+        let rr = geom.r.inflate(-f64::from(b.inset), -f64::from(b.inset));
+        if !(rr.width() > 0.0 && rr.height() > 0.0) {
+            continue;
+        }
+        let inner = shape_path(geom.kind, rr, geom.corner);
+        let mut band = inner.clone();
+        band.extend(shape_path(geom.kind, rr + kurbo::Vec2::new(f64::from(b.dx), f64::from(b.dy)), geom.corner));
+        ctx.push_clip_layer(&inner);
+        let c = if b.light { Rgb(0xFF, 0xFF, 0xFF) } else { Rgb(0, 0, 0) };
+        ctx.set_paint(color(fr.opts.ink(c), b.alpha));
+        ctx.set_fill_rule(peniko::Fill::EvenOdd);
+        ctx.fill_path(&band);
+        ctx.set_fill_rule(peniko::Fill::NonZero);
+        ctx.pop_layer();
+    }
+}
+
 fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     let Draw::Shape { rect, kind, fill, stroke, stroke_width, effects, corner, dash, cap } = it else { return };
     let r = kurbo_rect(rect);
@@ -1188,6 +1210,9 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     if let Some(f) = fill {
         set_paint(ctx, f, fr.opts);
         ctx.fill_path(&path);
+    }
+    if let (Some(b), true) = (fx.bevel, geom.can_fill) {
+        shape_bevel(ctx, fr, &geom, b);
     }
     if let Some(s) = stroke {
         ctx.set_paint(color(fr.opts.ink(*s), 1.0));

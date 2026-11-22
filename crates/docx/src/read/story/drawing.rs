@@ -4,6 +4,7 @@ use super::{
     StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
     shape_paint, u32_of,
 };
+use wordcraft_doc::effects::{Bevel, BevelPreset};
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
 pub(super) type DrawingLink = (String, Option<Box<str>>);
@@ -546,7 +547,9 @@ impl Reader<'_> {
         let (stroke, stroke_width) = (paint.stroke, paint.stroke_width);
         let fill = if kind.is_open() { None } else { paint.fill };
         let ln = sppr.and_then(|s| s.child("a:ln"));
-        let effects = sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default();
+        let mut effects = sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default();
+        effects.bevel = sppr.and_then(|s| s.child("a:sp3d")).and_then(top_bevel);
+        let effects = effects.sanitized();
         let story = match txbx {
             Some(t) if sc.story_depth < MAX_STORY_DEPTH => Some(self.read_textbox(sc, t, rels)),
             _ => None,
@@ -875,6 +878,15 @@ fn effect_list(l: &El) -> ShapeEffects {
     });
     let soft_edge = l.child("a:softEdge").map(|e| pt(e, "rad"));
     ShapeEffects { shadow, glow, soft_edge, ..Default::default() }.sanitized()
+}
+
+/// A shape's top bevel (`a:sp3d/a:bevelT`, ECMA-376 §20.1.5.12, §20.1.5.3): `w` and `h` default
+/// to 76200 EMU (6 pt), `prst` to circle (also for a value not in the gallery).
+fn top_bevel(sp3d: &El) -> Option<Bevel> {
+    let b = sp3d.child("a:bevelT")?;
+    let len = |n: &str| b.attr(n).and_then(|v| measure(v, 12_700.0)).unwrap_or(6.0);
+    let preset = b.attr("prst").and_then(BevelPreset::from_id).unwrap_or_default();
+    Some(Bevel { preset, width: len("w"), height: len("h") }.sanitized())
 }
 
 /// The colour inside an effect (`a:srgbClr`, `a:prstClr`, `a:sysClr`; theme colours aren't

@@ -160,3 +160,20 @@ fn soft_edge_keeps_effect_paint() {
         close(paints(shape(ShapeKind::Rectangle, transparency, ShapeEffects::default())).red_coverage((112.0, 112.0)), alpha);
     }
 }
+
+#[test]
+fn bevel_paints_light_and_shade_over_the_fill_under_the_outline() {
+    let tone = |p: &Paints, rgb: [u8; 3]| p.fills.iter().filter(|r| r.color[..3] == rgb).count();
+    let plain = paints(shape(ShapeKind::Rectangle, 0.0, ShapeEffects::default()));
+    assert_eq!(tone(&plain, [255, 255, 255]) + tone(&plain, [0, 0, 0]), 0, "no bevel, no lighting");
+    let effects = ShapeEffects { bevel: Some(wordcraft_doc::effects::Bevel::default()), ..Default::default() };
+    let mut item = shape(ShapeKind::Ellipse, 0.0, effects);
+    if let InlineObject::Shape { stroke, stroke_width, .. } = &mut item {
+        *stroke = Some(GREEN);
+        *stroke_width = 2.0;
+    }
+    let bevelled = paints(item);
+    assert!(tone(&bevelled, [255, 255, 255]) > 0 && tone(&bevelled, [0, 0, 0]) > 0);
+    close(bevelled.red_coverage((112.0, 112.0)), 1.0);
+    assert_eq!(bevelled.strokes.len(), 1, "the outline is drawn once");
+}

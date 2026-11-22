@@ -56,7 +56,7 @@ pub enum InlineObject {
         /// A freeform's geometry (`ShapeKind::Freeform`): its paths, or an ink stroke.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         freeform: Option<std::sync::Arc<crate::freeform::Freeform>>,
-        /// Shadow, glow and soft edges.
+        /// Shadow, glow, soft edges and bevel.
         #[serde(default, skip_serializing_if = "crate::effects::ShapeEffects::is_empty")]
         effects: crate::effects::ShapeEffects,
         /// Drawing id, text warp, connector ends and arrowheads.

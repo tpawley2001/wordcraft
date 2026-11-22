@@ -104,12 +104,12 @@ impl Default for Bevel {
 
 impl Bevel {
     /// A gallery preset by file id, 6 × 6 pt; `None` for an unknown id.
-    pub fn preset(_id: &str) -> Option<Bevel> {
-        None // stub: P0921
+    pub fn preset(id: &str) -> Option<Bevel> {
+        BevelPreset::from_id(id).map(|preset| Bevel { preset, ..Bevel::default() })
     }
     /// Finite, in range (0..=MAX_BEVEL).
     pub fn sanitized(self) -> Bevel {
-        self // stub: P0921
+        Bevel { preset: self.preset, width: clamp(self.width, 0.0, MAX_BEVEL, 6.0), height: clamp(self.height, 0.0, MAX_BEVEL, 6.0) }
     }
 }
 
@@ -287,15 +287,15 @@ impl Glow {
 
 impl ShapeEffects {
     pub fn is_empty(&self) -> bool {
-        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none()
+        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none() && self.bevel.is_none()
     }
-    /// Finite, in range; zero-size glows and soft edges dropped.
+    /// Finite, in range; zero-size glows, soft edges and bevels dropped.
     pub fn sanitized(self) -> ShapeEffects {
         ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
-            bevel: self.bevel,
+            bevel: self.bevel.map(Bevel::sanitized).filter(|b| b.width > 0.0 || b.height > 0.0),
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -316,6 +316,42 @@ impl ShapeEffects {
         }
         out.map(|v| (v * 100.0).round() / 100.0)
     }
+}
+
+/// One band of a bevel's lighting: the part of the outline shrunk by `inset` points (on every
+/// side) that the same shrunk outline moved by (`dx`, `dy`) does not cover, painted white
+/// (`light`) or black at opacity `alpha`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BevelBand {
+    pub inset: f32,
+    pub dx: f32,
+    pub dy: f32,
+    pub light: bool,
+    pub alpha: f32,
+}
+
+/// Bevel lighting from the top for a `w` × `h` point shape: inside its outline, a band `width`
+/// points wide (at most half the smaller side) lighter along edges facing up and left, darker
+/// along those facing down and right, fading to nothing at the band's inner edge. `height`
+/// scales the strength. One profile for every preset. Empty for a zero-size shape or bevel.
+pub fn bevel_bands(bevel: Bevel, w: f32, h: f32) -> Vec<BevelBand> {
+    let b = bevel.sanitized();
+    let side = clamp(w, 0.0, 1e6, 0.0).min(clamp(h, 0.0, 1e6, 0.0));
+    let width = b.width.min(side / 2.0);
+    let strength = (b.height / 6.0).min(1.5);
+    if width < 0.1 || strength <= 0.0 {
+        return Vec::new();
+    }
+    let n = (width.ceil() as usize).clamp(2, 12);
+    let step = width / n as f32;
+    let mut out = Vec::with_capacity(2 * n);
+    for k in 0..n {
+        let fade = 1.0 - k as f32 / n as f32;
+        let inset = step * k as f32;
+        out.push(BevelBand { inset, dx: step, dy: step, light: true, alpha: (0.4 * strength * fade).min(1.0) });
+        out.push(BevelBand { inset, dx: -step, dy: -step, light: false, alpha: (0.3 * strength * fade).min(1.0) });
+    }
+    out
 }
 
 /// Bands approximating a blurred edge: `(grow, alpha)` pairs. Each is a copy of the silhouette
@@ -359,6 +395,21 @@ mod tests {
         }
         assert_eq!(bands(0.0, 0.0, 0.5), vec![(0.0, 0.5)]);
         assert!(bands(f32::NAN, f32::INFINITY, f32::NAN).is_empty());
+    }
+
+    #[test]
+    fn bevel_bands_stay_inside_and_fade_inward() {
+        let b = bevel_bands(Bevel::default(), 100.0, 50.0);
+        assert!(!b.is_empty());
+        assert!(b.iter().all(|x| x.inset >= 0.0 && x.inset < 6.0 && (0.0..=1.0).contains(&x.alpha)));
+        let light: Vec<_> = b.iter().filter(|x| x.light).collect();
+        assert!(light.windows(2).all(|p| p[1].inset > p[0].inset && p[1].alpha < p[0].alpha), "fades inward");
+        assert!(light.iter().all(|x| x.dx > 0.0 && x.dy > 0.0), "light on the top and left edges");
+        // Capped at half the smaller side; nothing for no room or no bevel.
+        assert!(bevel_bands(Bevel { width: 500.0, ..Bevel::default() }, 10.0, 8.0).iter().all(|x| x.inset < 4.0));
+        assert!(bevel_bands(Bevel::default(), 0.0, 0.0).is_empty());
+        assert!(bevel_bands(Bevel { width: 0.0, ..Bevel::default() }, 50.0, 50.0).is_empty());
+        assert!(bevel_bands(Bevel::default(), f32::NAN, 50.0).is_empty());
     }
 
     #[test]
