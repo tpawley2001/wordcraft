@@ -89,6 +89,18 @@ fn write_font_embedding(w: &mut W, s: &wordcraft_doc::Settings) {
     }
 }
 
+/// The document's print settings, in CT_Settings order: `w:printPostScriptOverText`
+/// (§17.15.1.63, after `w:displayBackgroundShape`), then `w:printFormsData` (§17.15.1.67, after
+/// `w:printFractionalCharacterWidth` and before `w:embedTrueTypeFonts`).
+fn write_print_flags(w: &mut W, s: &wordcraft_doc::Settings) {
+    if s.print_postscript_over_text {
+        w.empty("w:printPostScriptOverText", &[]);
+    }
+    if s.print_forms_data {
+        w.empty("w:printFormsData", &[]);
+    }
+}
+
 /// `w:settings`, its children in the schema's order (CT_Settings is a sequence). `template_rel`
 /// is the id of the attached template's relationship, when there is one.
 pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, template_rel: Option<&str>) -> Vec<u8> {
@@ -112,14 +124,7 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.page_color.is_some() || s.page_picture.is_some() {
         w.empty("w:displayBackgroundShape", &[]);
     }
-    // §17.15.1.63, after `w:displayBackgroundShape` and before `w:printFractionalCharacterWidth`.
-    if s.print_postscript_over_text {
-        w.empty("w:printPostScriptOverText", &[]);
-    }
-    // §17.15.1.67, after `w:printFractionalCharacterWidth` and before `w:embedTrueTypeFonts`.
-    if s.print_forms_data {
-        w.empty("w:printFormsData", &[]);
-    }
+    write_print_flags(&mut w, s);
     write_font_embedding(&mut w, s);
     if s.mirror_margins {
         w.empty("w:mirrorMargins", &[]);
