@@ -189,10 +189,17 @@ fn note_line_is_not_pure_break() {
     assert_eq!(note_pages, [1]);
 }
 
+/// Microsoft 365 Word (compatibility mode 12), wordcheck 2026-11-21: a paragraph holding only a page break that has no room at the page foot starts the next page (#3198); a full page, then such a paragraph, then text = 3 pages, also after a table filling the page. This document's own .docx copy gave 4 pages there: landscape, landscape, portrait,
+/// landscape.
 #[test]
-fn first_pure_break_still_fits() {
+fn first_pure_break_without_room_moves_on() {
     let doc = document(Lead::Table, section(Paper::Landscape).text_height(), "\u{000C}");
-    assert_transition(&doc, &lay(&doc));
+    let laid = lay(&doc);
+    let landscape: Vec<_> = laid.pages.iter().map(|p| p.w > p.h).collect();
+    assert_eq!(landscape, [true, true, false, true]);
+    assert_eq!(laid.caret(&Pos::body(1, 0)).unwrap().page, 1, "the break's own paragraph starts page 2");
+    assert_eq!(laid.caret(&Pos::body(3, 0)).unwrap().page, 2);
+    assert_eq!(laid.caret(&Pos::body(4, 0)).unwrap().page, 3);
 }
 
 #[test]

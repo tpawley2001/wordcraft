@@ -173,9 +173,19 @@ fn move_object_once(s: &mut Session, pos: &Pos, page: usize, x: f32, y: f32, (w,
         } else {
             (anchor, on_page)
         };
+    // Lock anchor (Layout › Position › Options): a floating object keeps its paragraph wherever
+    // it is dropped, and is offset from there.
+    let locked = s
+        .doc
+        .para_at(pos)
+        .and_then(|q| q.object_at(pos.off))
+        .and_then(InlineObject::frame)
+        .is_some_and(|(_, _, f)| f.lock_anchor && f.wrap != Wrap::Inline);
+    let (anchor, on_page) = if locked { (pos.clone(), on_page && story != StoryRef::Body) } else { (anchor, on_page) };
     // Move its character to the anchor, unless it's already in that paragraph and drawn on this
     // page (one anchored on a later page of it is drawn there, #4250).
-    let at = if anchor.story == pos.story && anchor.path == pos.path && !on_page && layout.object(pos, page).is_some_and(|o| o.page == page) {
+    let at = if locked || anchor.story == pos.story && anchor.path == pos.path && !on_page && layout.object(pos, page).is_some_and(|o| o.page == page)
+    {
         pos.clone()
     } else {
         move_anchor(s, pos, anchor)?
@@ -208,7 +218,7 @@ fn move_object_once(s: &mut Session, pos: &Pos, page: usize, x: f32, y: f32, (w,
     s.touch();
     let layout = s.layout();
     let square = s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).and_then(InlineObject::frame).is_some_and(|(_, _, f)| f.wrap == Wrap::Square);
-    if !square || layout.object(&at, page).is_none_or(|o| o.page == page) {
+    if locked || !square || layout.object(&at, page).is_none_or(|o| o.page == page) {
         return Ok(at);
     }
     let top = layout.pages.get(page).map_or(0.0, |pg| pg.body.y);

@@ -58,6 +58,22 @@ pub struct Level {
     /// A Word 6/95 list level (`w:legacy`, §17.9.10); kept from the file, not laid out.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legacy: Option<LegacyLevel>,
+    /// A picture shown instead of the bullet character (Word's `w:lvlPicBulletId`, ECMA-376
+    /// §17.9.11); `text` stays the fallback when the picture can't be shown.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub picture: Option<PictureBullet>,
+}
+
+/// A picture bullet (`w:numPicBullet`, ECMA-376 §17.9.20).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PictureBullet {
+    /// Key of the picture in `Document::media`.
+    pub media: String,
+    /// The picture's own size in the file, points (0: not given). Word draws the bullet at the
+    /// label font's size, not at this size.
+    pub w: f32,
+    pub h: f32,
 }
 
 /// `w:legacy` on a list level: each attribute as the file gave it (`None`: absent). Space and
@@ -92,6 +108,7 @@ impl Default for Level {
             tplc: None,
             tentative: false,
             legacy: None,
+            picture: None,
         }
     }
 }

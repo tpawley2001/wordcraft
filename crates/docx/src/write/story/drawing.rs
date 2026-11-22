@@ -288,9 +288,9 @@ impl Writer<'_> {
                     ("simplePos", "0"),
                     ("relativeHeight", &self.z.to_string()),
                     ("behindDoc", behind),
-                    ("locked", "0"),
+                    ("locked", if float.lock_anchor { "1" } else { "0" }),
                     ("layoutInCell", if float.outside_cell { "0" } else { "1" }),
-                    ("allowOverlap", "1"),
+                    ("allowOverlap", if float.no_overlap { "0" } else { "1" }),
                 ],
             );
             w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
@@ -467,6 +467,18 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
         w.open("a:glow", &[("rad", &emu(g.size))]);
         color(w, g.color, g.transparency);
         w.close("a:glow");
+    }
+    // CT_EffectList order (§20.1.8.26): innerShdw comes after glow and before outerShdw.
+    if let Some(s) = fx.inner_shadow {
+        let (blur, dist) = (emu(s.blur), emu(s.distance));
+        let dir = n((s.angle * 60_000.0).round() as i64);
+        let mut attrs: Vec<(&str, &str)> = vec![("blurRad", &blur)];
+        if s.distance > 0.0 {
+            attrs.extend([("dist", dist.as_str()), ("dir", dir.as_str())]);
+        }
+        w.open("a:innerShdw", &attrs);
+        color(w, s.color, s.transparency);
+        w.close("a:innerShdw");
     }
     if let Some(s) = fx.shadow {
         let dir = n((s.angle * 60_000.0).round() as i64);

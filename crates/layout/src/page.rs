@@ -100,6 +100,9 @@ pub(crate) struct PageBuilder<'a> {
     /// Balancing columns: (page index, column height) — that page's columns end `height` below
     /// the top of the section on it.
     pub(crate) balance: Option<(usize, f32)>,
+    /// Balancing without the strict widow/orphan and keep rules of Word 2013's layout (#6821): the
+    /// last try when even the full column height does not hold the text with them.
+    pub(crate) relaxed: bool,
     /// The page with the last explicit column break.
     pub(crate) col_break_page: Option<usize>,
     /// Mirror margins are on ([`super::ctx::Ctx::mirror`]): the gutter stays on the inside.
@@ -728,8 +731,12 @@ pub(crate) fn body_top_for(ctx: &mut Ctx, sect: &SectionProps, header: Option<u3
         if let Some(cut) = super::headers::half_page_cut(&laid.items, StoryRef::Part(id), &blocks, sect.page_h) {
             super::headers::clip_header(&mut laid.items, StoryRef::Part(id), &blocks, cut);
         }
-        let drawn = drawn_extent(&laid.items, StoryRef::Part(id));
-        drawn.map_or(laid.height, |d| d.max(last_space_after_bottom(&laid.items, StoryRef::Part(id), blocks.len()).unwrap_or(0.0)))
+        let after = last_space_after_bottom(&laid.items, StoryRef::Part(id), blocks.len()).unwrap_or(0.0);
+        // Before Word 2013's layout a header's top and bottom objects count as `layout_box` found
+        // them (`BoxLayout::legacy_reach`, #6805), with the distance below them.
+        let legacy = crate::boxes::is_legacy_header(ctx, StoryRef::Part(id));
+        let drawn = drawn_extent(&laid.items, StoryRef::Part(id), (after, legacy));
+        drawn.map_or(laid.height, |d| d.max(after).max(laid.legacy_reach))
     });
     ctx.track_totals = track;
     // Word starts the body right below a header that reaches past the top margin, no gap;
@@ -764,10 +771,13 @@ fn last_space_after_bottom(items: &[Placed], story: StoryRef, blocks: usize) -> 
 /// in a header pushes the body down), and a line of only inline pictures that a float moved down
 /// reaches down to its baseline. Text frames don't count. Floating objects only count through the lines they move down,
 /// except a Top and Bottom one anchored in the header itself (not in its table cells): it moves
-/// no header lines, but the body starts below it. `None` for turned text, which this doesn't
-/// measure.
-pub(crate) fn drawn_extent(items: &[Placed], story: StoryRef) -> Option<f32> {
+/// no header lines, but the body starts below it, when it starts above the end of the header's
+/// text (`after`: where the space after its last paragraph ends; one set further down changes
+/// nothing, measured in Word, #6805), and not before Word 2013's layout (`legacy`), where
+/// `layout_box` measures them. `None` for turned text, which this doesn't measure.
+pub(crate) fn drawn_extent(items: &[Placed], story: StoryRef, (after, legacy): (f32, bool)) -> Option<f32> {
     let mut bottom = 0.0f32;
+    let mut objects = Vec::new();
     for it in items {
         match it {
             Placed::Lines { story: s, path, para, l0, l1, y, turn, .. } if *s == story => {
@@ -799,11 +809,15 @@ pub(crate) fn drawn_extent(items: &[Placed], story: StoryRef) -> Option<f32> {
             }
             Placed::Fill { rect, .. } => bottom = bottom.max(rect.bottom()),
             Placed::Rule { y0, y1, border, .. } if border.is_visible() => bottom = bottom.max(y0.max(*y1)),
-            Placed::Object { rect, spin, story: s, path, wrap: Wrap::TopAndBottom, .. } if *s == story && path.0.len() == 1 => {
-                bottom = bottom.max(spin.bounds(*rect).bottom());
+            Placed::Object { rect, spin, story: s, path, wrap: Wrap::TopAndBottom, .. } if *s == story && path.0.len() == 1 && !legacy => {
+                objects.push(spin.bounds(*rect));
             }
             _ => {}
         }
+    }
+    let text_end = bottom.max(after);
+    for r in objects.iter().filter(|r| r.y < text_end) {
+        bottom = bottom.max(r.bottom());
     }
     bottom.is_finite().then_some(bottom)
 }

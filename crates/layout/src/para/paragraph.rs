@@ -4,7 +4,7 @@ use super::chars::caps_char;
 use super::grid::{auto_space, snap_chars, widen_balanced_spaces};
 use super::justify::hyphenation_points;
 use super::lines::{break_lines, takes_room};
-use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
+use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
 use super::proof::{ProofRun, proof_issues};
 use wordcraft_fonts::ShapeContext;
 
@@ -726,6 +726,9 @@ fn list_label(cx: &Cx, b: &mut Builder, mark_style: u32) -> Option<Label> {
     let fixed = undrawable_bullet(text, lvl, &rc)
         .then(|| wordcraft_doc::numbering::default_bullet(usize::from(rp.numbering.map_or(0, |n| n.level))).to_string());
     let text: &str = fixed.as_deref().unwrap_or(text);
+    if let Some(size) = lvl.picture.as_ref().and_then(|pic| picture_bullet_size(cx.env.doc, pic, rc.size)) {
+        return Some(picture_label(b, &rc, lvl, size, mark_style));
+    }
     // A Symbol/Wingdings bullet (U+F0B7…) is drawn as its Unicode equivalent when the font
     // isn't installed (shaping maps it); the label's text reads as that character too.
     let shown = |t: &str| -> String { wordcraft_doc::symbol_fonts::map_text(&rc.font, t) };
@@ -755,7 +758,49 @@ fn list_label(cx: &Cx, b: &mut Builder, mark_style: u32) -> Option<Label> {
         }
         x += c.adv;
     }
-    Some(Label { text: shown(text), ascent, style, glyphs, runs, x: 0.0, width: x })
+    Some(Label { text: shown(text), ascent, style, glyphs, runs, x: 0.0, width: x, picture: None })
+}
+
+/// How tall Word draws a picture bullet against its label font's size: measured in Word's own
+/// PDFs, an 18 pt bullet is drawn about 15.3 pt tall, a 12 pt one about 10.2 pt, whatever the
+/// picture's own size.
+const PICTURE_BULLET_HEIGHT: f32 = 0.85;
+
+/// The size a picture bullet is drawn at for a label font of `font_size` points: tall in
+/// proportion to the font, as wide as its pixels' shape gives. `None` when the picture can't be
+/// read (missing, not a picture, no size), so the character bullet shows instead.
+fn picture_bullet_size(doc: &wordcraft_doc::Document, pic: &wordcraft_doc::numbering::PictureBullet, font_size: f32) -> Option<(f32, f32)> {
+    let bytes = doc.media.get(&pic.media)?;
+    let (pw, ph) = if wordcraft_metafile::is_metafile(bytes) {
+        let m = wordcraft_metafile::parse(bytes).ok().filter(wordcraft_metafile::Picture::has_size)?;
+        (m.width, m.height)
+    } else {
+        let p = wordcraft_geom::picture::probe(bytes).ok().filter(|p| p.fits(wordcraft_geom::MAX_DECODED_BYTES))?;
+        (p.width as f32, p.height as f32)
+    };
+    let h = (font_size * PICTURE_BULLET_HEIGHT).clamp(0.0, 1584.0);
+    let aspect = pw / ph;
+    (aspect.is_finite() && aspect > 0.0 && h > 0.0).then(|| (wordcraft_geom::finite((h * aspect).min(1584.0)), h))
+}
+
+/// A list label that shows the level's picture bullet (`size`, from [`picture_bullet_size`])
+/// instead of its characters; its style is the bullet character's, so the suffix space and
+/// decorations measure as they would for the character.
+fn picture_label(b: &mut Builder, rc: &Arc<ResolvedChar>, lvl: &wordcraft_doc::numbering::Level, (w, h): (f32, f32), mark_style: u32) -> Label {
+    let cl = shape_label(b, " ", rc, false);
+    let style = cl.clusters.first().map_or(mark_style, |c| c.style);
+    let ascent = b.styles.get(style as usize).map_or(0.0, |st| st.ascent + st.shift.max(0.0)).max(h);
+    let media = lvl.picture.as_ref().map(|p| p.media.clone()).unwrap_or_default();
+    Label {
+        text: lvl.text.clone(),
+        ascent,
+        style,
+        glyphs: Vec::new(),
+        runs: vec![LabelRun { style, glyphs: 0..0, text: String::new() }],
+        x: 0.0,
+        width: w,
+        picture: Some(LabelPicture { media, w, h }),
+    }
 }
 
 /// A list number's resolved formatting: the paragraph mark's (direct, style, character style)
@@ -1205,8 +1250,11 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
     // keeps a hyphen and a number together (LB25), and when a slash and a letter follow
     // ("Dataprotection-" / "/Secrecyviolation", #3408), where LB13 forbids a break before the
     // slash: add those positions back. Word keeps "fitness-/1589" whole, so a slash before a digit
-    // gains no break. Only U+002D is added here; a non-breaking hyphen (U+2011) and a minus sign
-    // (U+2212) stay unbreakable, and the other dashes keep their ordinary UAX #14 breaks.
+    // gains no break. Word also breaks between two hyphens in a row ("--------" is a ruled line
+    // that wraps at any hyphen), where UAX #14 keeps them together (LB21): without it a row of
+    // hyphens after a gap moves to the next line whole instead of filling the line first. Only
+    // U+002D is added here; a non-breaking hyphen (U+2011) and a minus sign (U+2212) stay
+    // unbreakable, and the other dashes keep their ordinary UAX #14 breaks.
     let hyphen_breaks: Vec<usize> = text
         .match_indices('-')
         .filter_map(|(pos, _)| {
@@ -1215,6 +1263,7 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
             match next.next() {
                 Some(n) if n.is_ascii_digit() => Some(i),
                 Some('/') => next.next().is_some_and(char::is_alphabetic).then_some(i),
+                Some('-') => Some(i),
                 _ => None,
             }
         })
