@@ -39,7 +39,6 @@ use arrange::align_menu;
 pub(crate) use arrange::{BRING_ITEMS, SEND_ITEMS, order_items, wrap_style_value, wrap_text_items};
 use charts::{chart_design, smart_art_design};
 pub(crate) use common::mi;
-#[cfg(test)]
 pub(crate) use common::size_menu;
 pub(crate) use common::weight_menu;
 use common::{custom_groups, edge_cue};
@@ -65,15 +64,18 @@ pub(crate) use language::{
 };
 pub(crate) use language::{display_name, language_list, language_name, same_language, tag_for_pack};
 use layout::layout;
+// File › Print offers the same Margins list as the Layout tab.
+pub(crate) use layout::margins_items;
 #[cfg(test)]
-use layout::{columns_items, margins_items, orientation_items};
+use layout::{columns_items, orientation_items};
 use mailings::mailings;
 use picture::picture_format;
 use references::{references, zotero};
 use review::{developer, help, review};
-#[cfg(test)]
-pub(crate) use shape::gradient_menu;
 use shape::shape_format;
+pub(crate) use shape::{EFFECT_MENUS, glow_items, reflection_items, shadow_items, soft_edge_items};
+#[cfg(test)]
+pub(crate) use shape::{effect_submenu, gradient_menu};
 use table::{table_design, table_layout};
 #[cfg(test)]
 use tabs::MIN_TAB_W;
@@ -617,6 +619,8 @@ mod tests_mail_merge_wizard;
 mod tests_merge_field_menu;
 #[cfg(test)]
 mod tests_page_number_menu;
+#[cfg(test)]
+mod tests_perspective_shadow;
 #[cfg(test)]
 mod tests_quick_tables;
 #[cfg(test)]

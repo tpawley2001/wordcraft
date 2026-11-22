@@ -2,6 +2,7 @@
 //! glow, shadow, reflection, text outline, text fill. Lengths are EMUs, angles 60000ths of a
 //! degree, percentages 1000ths of a percent.
 
+use wordcraft_doc::effects::ShadowAlign;
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::wordart::{GradPath, TextEffects, TextFill};
 
@@ -71,17 +72,24 @@ pub fn rpr_effects(w: &mut W, fx: &TextEffects) {
         w.close("w14:glow");
     }
     if let Some(s) = fx.shadow {
+        // Scale (1000ths of a percent), skew (60000ths of a degree) and the anchor, which is
+        // derived from the offset unless the shadow names one.
+        let (dx, dy) = s.offset();
+        let algn = s.align.unwrap_or(ShadowAlign::derived(dx, dy)).to_ooxml();
+        let scale = |v: f32| n((wordcraft_geom::finite(v) * 1000.0).round() as i64);
+        let skew = |v: f32| n((wordcraft_geom::finite(v) * 60_000.0).round() as i64);
+        let (sx, sy, kx, ky) = (scale(s.scale_x), scale(s.scale_y), skew(s.skew_x), skew(s.skew_y));
         w.open(
             "w14:shadow",
             &[
                 ("w14:blurRad", &len(s.blur)),
                 ("w14:dist", &len(s.distance)),
                 ("w14:dir", &ang(s.angle)),
-                ("w14:sx", "100000"),
-                ("w14:sy", "100000"),
-                ("w14:kx", "0"),
-                ("w14:ky", "0"),
-                ("w14:algn", "ctr"),
+                ("w14:sx", &sx),
+                ("w14:sy", &sy),
+                ("w14:kx", &kx),
+                ("w14:ky", &ky),
+                ("w14:algn", algn),
             ],
         );
         color(w, s.color, s.transparency);

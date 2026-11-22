@@ -1,5 +1,9 @@
 use super::chrome::buttons;
 use super::{Dialog, FilterOp, FilterRule, Sense, Serialize, SortKey, Tokens, Ui, Value, WordApp, json, vec2};
+use wordcraft_engine::cmd::mailings::{
+    ADDRESS_NAME_FORMATS, AddressBlockChoice, COUNTRY_CHOICES, GREETING_INVALID, GREETING_NAMES, GREETING_PUNCTUATION, GREETING_SALUTATIONS,
+    GreetingLineChoice,
+};
 
 /// The address parts Match Fields lists, with their keys in `mailings.matchFields`' `address`.
 pub const ADDRESS_PARTS: [(&str, &str); 9] = [
@@ -711,4 +715,206 @@ pub fn answer_field_prompt(app: &mut WordApp, answer: Option<&str>) {
     if !f.answer(app, answer.map(str::to_string)) {
         app.dialog = Some(Dialog::FieldPrompt(f));
     }
+}
+
+/// Mailings › Address Block: Word's Insert Address Block dialog. OK runs `mailings.addressBlock`
+/// with the choices; the preview shows the field for a recipient through `mailings.previewField`.
+#[derive(Clone, Debug, Serialize)]
+pub struct AddressBlockForm {
+    /// An index into `ADDRESS_NAME_FORMATS`.
+    pub name: usize,
+    pub company: bool,
+    pub postal: bool,
+    /// 0 never, 1 always, 2 only when different from `exclude`.
+    pub country: u8,
+    pub exclude: String,
+    pub destination: bool,
+    /// The recipient previewed, 1 = the first.
+    pub record: usize,
+}
+
+impl Default for AddressBlockForm {
+    fn default() -> Self {
+        let c = AddressBlockChoice::default();
+        AddressBlockForm {
+            name: c.name,
+            company: c.company,
+            postal: c.postal,
+            country: c.country,
+            // The home country/region, in the interface's language, as Word shows it.
+            exclude: tl!(c.exclude.as_str()).to_string(),
+            destination: c.destination,
+            record: 1,
+        }
+    }
+}
+
+impl AddressBlockForm {
+    pub fn choice(&self) -> AddressBlockChoice {
+        AddressBlockChoice {
+            name: self.name,
+            company: self.company,
+            postal: self.postal,
+            country: self.country,
+            exclude: self.exclude.clone(),
+            destination: self.destination,
+        }
+    }
+}
+
+/// Mailings › Greeting Line: Word's Insert Greeting Line dialog. OK runs `mailings.greetingLine`.
+#[derive(Clone, Debug, Serialize)]
+pub struct GreetingLineForm {
+    /// Indexes into `GREETING_SALUTATIONS`, `GREETING_NAMES`, `GREETING_PUNCTUATION` and
+    /// `GREETING_INVALID`.
+    pub salutation: usize,
+    pub name: usize,
+    pub punctuation: usize,
+    pub invalid: usize,
+    /// The recipient previewed, 1 = the first.
+    pub record: usize,
+}
+
+impl Default for GreetingLineForm {
+    fn default() -> Self {
+        let c = GreetingLineChoice::default();
+        GreetingLineForm { salutation: c.salutation, name: c.name, punctuation: c.punctuation, invalid: c.invalid, record: 1 }
+    }
+}
+
+impl GreetingLineForm {
+    pub fn choice(&self) -> GreetingLineChoice {
+        GreetingLineChoice { salutation: self.salutation, name: self.name, punctuation: self.punctuation, invalid: self.invalid }
+    }
+}
+
+/// A drop-down over one of the dialogs' lists (shown, text), named for screen readers.
+fn list_box(ui: &mut Ui, salt: &str, name: &str, list: &[(&'static str, &'static str)], at: &mut usize, width: f32) {
+    let shown = list.get(*at).map_or("", |(l, _)| l);
+    let combo = craft_ui::ComboBox::from_id_salt(salt).width(width).selected_text(tl!(shown)).show_ui(ui, |ui| {
+        for (i, (label, _)) in list.iter().enumerate() {
+            ui.selectable_value(at, i, tl!(label));
+        }
+    });
+    let name = name.to_string();
+    ui.ctx().accesskit_node_builder(combo.response.id, |n| n.set_label(name));
+}
+
+/// "Here is a preview from your recipient list:", the record arrows and the field's text for
+/// that recipient. Without a list the arrows are off and the preview empty.
+fn field_preview(app: &mut WordApp, ui: &mut Ui, code: &str, record: &mut usize) {
+    let count = app.session.merge.rows.len();
+    *record = (*record).clamp(1, count.max(1));
+    let label = ui.label(tl!("Here is a preview from your recipient list:"));
+    ui.horizontal(|ui| {
+        let back = ui.add_enabled(*record > 1, egui::Button::new("◀"));
+        let back_name = tl!("Previous recipient").to_string();
+        ui.ctx().accesskit_node_builder(back.id, |n| n.set_label(back_name));
+        if back.on_hover_text(tl!("Previous recipient")).clicked() {
+            *record -= 1;
+        }
+        let at = if count == 0 { String::new() } else { record.to_string() };
+        ui.label(at);
+        let next = ui.add_enabled(*record < count, egui::Button::new("▶"));
+        let next_name = tl!("Next recipient").to_string();
+        ui.ctx().accesskit_node_builder(next.id, |n| n.set_label(next_name));
+        if next.on_hover_text(tl!("Next recipient")).clicked() {
+            *record += 1;
+        }
+    });
+    let text = if count == 0 {
+        String::new()
+    } else {
+        app.session
+            .run("mailings.previewField", &json!({"code": code, "record": *record}))
+            .ok()
+            .and_then(|v| v.get("text").and_then(Value::as_str).map(str::to_string))
+            .unwrap_or_default()
+    };
+    let t = Tokens::get(ui.ctx());
+    egui::Frame::NONE.stroke(egui::Stroke::new(1.0, t.border)).inner_margin(6).show(ui, |ui| {
+        ui.set_width(360.0);
+        ui.set_min_height(72.0);
+        let shown = ui.add(egui::Label::new(text).wrap());
+        let _ = shown.labelled_by(label.id);
+    });
+}
+
+/// Match Fields…: shows which recipient-list field fills each part (in place of this dialog).
+fn match_fields_button(app: &mut WordApp, ui: &mut Ui) -> bool {
+    if ui.button(tl!("Match Fields…")).clicked() {
+        app.dialog = Dialog::report("mailings.matchFields", &app.session.run("mailings.matchFields", &json!({})).unwrap_or_default());
+        return true;
+    }
+    false
+}
+
+/// Insert Address Block. Returns true to close.
+pub(super) fn address_block_dialog(app: &mut WordApp, ui: &mut Ui, f: &mut AddressBlockForm) -> bool {
+    let name_label = ui.label(tl!("Insert recipient's name in this format:"));
+    let t = Tokens::get(ui.ctx());
+    egui::Frame::NONE.stroke(egui::Stroke::new(1.0, t.border)).inner_margin(4).show(ui, |ui| {
+        ui.set_width(232.0);
+        for (i, (label, _)) in ADDRESS_NAME_FORMATS.iter().enumerate() {
+            let r = ui.selectable_value(&mut f.name, i, tl!(label));
+            let _ = r.labelled_by(name_label.id);
+        }
+    });
+    ui.checkbox(&mut f.company, tl!("Insert company name"));
+    ui.checkbox(&mut f.postal, tl!("Insert postal address"));
+    ui.add_enabled_ui(f.postal, |ui| {
+        ui.indent("address_block_country", |ui| {
+            for (i, label) in COUNTRY_CHOICES.iter().enumerate() {
+                let i = u8::try_from(i).unwrap_or(0);
+                ui.radio_value(&mut f.country, i, tl!(label));
+            }
+            ui.indent("address_block_exclude", |ui| {
+                let r = ui.add_enabled(f.country == 2, egui::TextEdit::singleline(&mut f.exclude).desired_width(200.0));
+                let name = tl!("Only include the country/region if different than:").to_string();
+                ui.ctx().accesskit_node_builder(r.id, |n| n.set_label(name));
+            });
+            ui.checkbox(&mut f.destination, tl!("Format address according to the destination country/region"));
+        });
+    });
+    ui.add_space(6.0);
+    let choice = f.choice();
+    field_preview(app, ui, &choice.code(), &mut f.record);
+    ui.add_space(4.0);
+    if match_fields_button(app, ui) {
+        return true;
+    }
+    let (ok, cancel) = buttons(ui, tl!("OK"));
+    if ok {
+        let _ = app.run("mailings.addressBlock", choice.params());
+        return true;
+    }
+    cancel
+}
+
+/// Insert Greeting Line. Returns true to close.
+pub(super) fn greeting_line_dialog(app: &mut WordApp, ui: &mut Ui, f: &mut GreetingLineForm) -> bool {
+    let format = tl!("Greeting line format:").to_string();
+    ui.label(format.as_str());
+    ui.horizontal(|ui| {
+        list_box(ui, "greeting_salutation", &format!("{format} {}", tl!("salutation")), &GREETING_SALUTATIONS, &mut f.salutation, 90.0);
+        list_box(ui, "greeting_name", &format!("{format} {}", tl!("name")), &GREETING_NAMES, &mut f.name, 170.0);
+        list_box(ui, "greeting_punctuation", &format!("{format} {}", tl!("punctuation")), &GREETING_PUNCTUATION, &mut f.punctuation, 70.0);
+    });
+    ui.add_space(4.0);
+    let invalid = tl!("Greeting line for invalid recipient names:").to_string();
+    ui.label(invalid.as_str());
+    list_box(ui, "greeting_invalid", &invalid, &GREETING_INVALID, &mut f.invalid, 200.0);
+    ui.add_space(6.0);
+    let choice = f.choice();
+    field_preview(app, ui, &choice.code(), &mut f.record);
+    ui.add_space(4.0);
+    if match_fields_button(app, ui) {
+        return true;
+    }
+    let (ok, cancel) = buttons(ui, tl!("OK"));
+    if ok {
+        let _ = app.run("mailings.greetingLine", choice.params());
+        return true;
+    }
+    cancel
 }

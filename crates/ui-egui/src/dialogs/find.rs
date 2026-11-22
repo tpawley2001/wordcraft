@@ -242,6 +242,36 @@ pub(super) fn special_menu(ui: &mut Ui, extra: &FindExtra) -> Option<&'static st
     picked
 }
 
+/// The Find In ▾ menu beside Find Next: selects every match in the main document, or in the
+/// headers and footers when the document has any, as separate pieces (`edit.findSelectAll`).
+/// Sets `message` to how many it found, or the error.
+pub(super) fn find_in_menu(app: &mut WordApp, ui: &mut Ui, opts: &Value, message: &mut String) {
+    let has_hf = app.session.doc.parts.values().any(|p| matches!(p.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer));
+    let mut picked = None;
+    ui.menu_button(format!("{} ▾", tl!("Find In")), |ui| {
+        if ui.button(tl!("Main Document")).clicked() {
+            picked = Some("main");
+            ui.close();
+        }
+        if has_hf && ui.button(tl!("Headers and Footers")).clicked() {
+            picked = Some("headersFooters");
+            ui.close();
+        }
+    });
+    let Some(story) = picked else { return };
+    let mut v = opts.clone();
+    v["story"] = json!(story);
+    match app.run("edit.findSelectAll", v) {
+        Ok(r) => {
+            let count = r["count"].as_u64().unwrap_or(0).to_string();
+            *message = crate::i18n::fmt(tl!("Found {count} items matching this criterion."), &[("count", &count)]);
+            // The dialog reports it: no second copy in the status bar.
+            app.status_msg = None;
+        }
+        Err(e) => *message = e,
+    }
+}
+
 /// Highlight colours Format ▾ › Highlight offers: (value, label).
 const FORMAT_HIGHLIGHTS: &[(&str, &str)] = &[
     ("any", "Highlight"),

@@ -106,6 +106,7 @@ pub use dialogs::dialogs_ribbon;
 pub use dialogs::dialogs_smart_art;
 pub use dialogs::dialogs_table_style;
 pub use dialogs::dialogs_templates;
+pub use dialogs::dialogs_themes;
 pub use file_dialogs::{FileDialogAnswer, FileDialogRequest, open_filters};
 
 mod app;
@@ -1031,6 +1032,10 @@ pub(crate) fn rust_sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests_dialog_tabs;
+#[cfg(test)]
+mod tests_format_shape_effects;
+#[cfg(test)]
+mod tests_format_shape_options;
 #[cfg(test)]
 mod tests_math_autocorrect;
 #[cfg(test)]

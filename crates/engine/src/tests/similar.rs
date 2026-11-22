@@ -14,7 +14,7 @@ fn fixture() -> Session {
 }
 
 #[test]
-fn select_similar_selects_only_first_match_and_returns_every_range() {
+fn select_similar_selects_every_match_and_returns_every_range() {
     let mut s = fixture();
     let before = s.doc.clone();
     let result = run(&mut s, "select.similar", json!({}));
@@ -31,7 +31,7 @@ fn select_similar_selects_only_first_match_and_returns_every_range() {
     let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
     assert_eq!(p.props_of_char(6).italic, Some(true));
     assert_ne!(p.props_of_char(11).italic, Some(true), "gamma must stay plain");
-    assert_ne!(p.props_of_char(17).italic, Some(true), "other matches are returned, not selected");
+    assert_eq!(p.props_of_char(17).italic, Some(true), "every match is selected, as a separate piece");
     run(&mut s, "edit.undo", json!({}));
     assert!(s.doc.same_content(&before));
     run(&mut s, "edit.redo", json!({}));
@@ -51,9 +51,9 @@ fn select_similar_copy_and_delete_leave_nonmatching_text() {
     // Smart cut and paste (default on, as in Word) would also take a space; this test is about the ranges.
     run(&mut s, "file.options", json!({"smartCutPaste": false}));
     run(&mut s, "select.similar", json!({}));
-    assert_eq!(run(&mut s, "edit.copy", json!({}))["text"], "beta");
+    assert_eq!(run(&mut s, "edit.copy", json!({}))["text"], "beta\ndelta");
     run(&mut s, "text.delete", json!({}));
-    assert_eq!(text(&s), "alpha  gamma delta");
+    assert_eq!(text(&s), "alpha  gamma ");
     run(&mut s, "edit.undo", json!({}));
     assert_eq!(text(&s), "alpha beta gamma delta");
 }
@@ -102,11 +102,13 @@ fn select_similar_replaces_column_state_even_when_the_first_range_has_the_same_c
     s.column_mode = true;
     s.pending = Some(wordcraft_doc::props::CharProps { italic: Some(true), ..Default::default() });
     run(&mut s, "select.similar", json!({}));
-    assert!(s.column.is_none());
+    assert!(s.column.as_ref().is_some_and(|c| c.pieces.is_some()), "the old column block is replaced by the matches");
     assert!(!s.column_mode);
     assert!(s.pending.is_none());
     run(&mut s, "format.italic", json!({"value": true}));
-    assert_ne!(s.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(17).italic, Some(true));
+    let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    assert_eq!(p.props_of_char(17).italic, Some(true));
+    assert_ne!(p.props_of_char(11).italic, Some(true));
 }
 
 #[test]
