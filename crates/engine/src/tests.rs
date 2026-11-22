@@ -4,6 +4,7 @@ use wordcraft_proof::cs::install_dictionary;
 mod asian_layout;
 mod czech_test_dict;
 mod display_for_review;
+mod click_and_type;
 
 use serde_json::json;
 use std::sync::Arc;

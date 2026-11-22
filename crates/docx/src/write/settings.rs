@@ -180,6 +180,9 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if !s.hyphenate_caps {
         w.empty("w:doNotHyphenateCaps", &[]);
     }
+    if let Some(style) = s.click_and_type_style.as_deref().filter(|v| !v.is_empty()) {
+        w.val("w:clickAndTypeStyle", style);
+    }
     if s.even_odd_headers {
         w.empty("w:evenAndOddHeaders", &[]);
     }

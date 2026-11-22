@@ -202,6 +202,9 @@ pub struct CanvasState {
     /// A drag after a double-click, triple-click or Ctrl/⌘+click: the unit it extends by, the
     /// unit first selected, and the last position the pointer hit.
     unit_drag: Option<UnitDrag>,
+    /// The last double-click on empty page space placed the caret with Click and Type; its
+    /// release must not select a word.
+    click_and_type: bool,
     /// A plain single-click drag: where the press put the caret and the last position the
     /// pointer hit (character-precise), for automatic word and smart paragraph selection.
     plain_drag: Option<(Pos, Pos)>,
@@ -509,6 +512,7 @@ impl Default for CanvasState {
             link_press: None,
             hf_press_switched: false,
             unit_drag: None,
+            click_and_type: false,
             plain_drag: None,
             list_level: None,
             label_drag: None,
@@ -2400,6 +2404,8 @@ fn paint_composition(app: &mut WordApp, ctx: &egui::Context, painter: &egui::Pai
 mod tests;
 #[cfg(test)]
 mod tests_auto_word_select;
+#[cfg(test)]
+mod tests_click_and_type;
 #[cfg(test)]
 mod tests_ctrl_click_drag;
 #[cfg(test)]
