@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use wordcraft_doc::graphic::{GraphicItem, TextAlign};
 use wordcraft_doc::props::Rgb;
 
-use super::canvas::{Rect, clip_text, fill, legend, rect_segs, runs, seg, stroke, text, text_at, text_w, widest};
+use super::canvas::{Look, Rect, clip_text, fill, legend, rect_segs, runs, seg, stroke, text, text_at, text_w, widest};
 use super::model::Pos;
 use super::parse::truthy;
 use super::plot::{Scale, label};
@@ -262,7 +262,7 @@ fn chart_legend(out: &mut Vec<GraphicItem>, chart: &El, entries: &[(String, Rgb)
         Some("b") => Pos::Bottom,
         _ => Pos::Right,
     };
-    legend(out, entries, pos, area, size)
+    legend(out, entries, pos, area, Look::plain(size))
 }
 
 /// Office 2016 value axes use about ten intervals with steps of 1, 2 or 5 times a

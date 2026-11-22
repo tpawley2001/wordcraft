@@ -402,9 +402,39 @@ struct Line {
     bold: bool,
     align: TextAlign,
     font: Option<String>,
+    /// Line pitch, points.
+    lh: f32,
+    /// Space above the line (paragraph spacing), points.
+    gap: f32,
+    /// Left margin from the text box's edge, points (`marL`).
+    dx: f32,
+    /// A bullet character and its x from the text box's edge, on a paragraph's first line.
+    bullet: Option<(String, f32)>,
 }
 
-/// The text of a `dsp:txBody`: one item per (wrapped) line, stacked and centred in the text box.
+/// Largest paragraph or line spacing percentage accepted (1000%), in thousandths of a percent.
+const MAX_SPC_PCT: f64 = 1_000_000.0;
+/// Largest paragraph or line spacing in points accepted.
+const MAX_SPC_PT: f64 = 1584.0;
+
+/// A DrawingML spacing value (`a:lnSpc`, `a:spcBef`, `a:spcAft`, ECMA-376 Part 1 §21.1.2.2):
+/// `Ok(fraction)` for `a:spcPct` (thousandths of a percent, or a string such as "90%"),
+/// `Err(points)` for `a:spcPts` (hundredths of a point). `None` when absent or unreadable.
+fn spacing(e: Option<&El>) -> Option<Result<f32, f32>> {
+    let e = e?;
+    if let Some(v) = e.child("a:spcPct").and_then(|p| p.attr("val")) {
+        let pct = match v.trim().strip_suffix('%') {
+            Some(n) => n.trim().parse::<f64>().ok().filter(|f| f.is_finite()).map(|f| f * 1000.0),
+            None => int(v).map(|i| i as f64),
+        }?;
+        return Some(Ok((pct.clamp(0.0, MAX_SPC_PCT) / 100_000.0) as f32));
+    }
+    let pts = int(e.child("a:spcPts")?.attr("val")?)? as f64 / 100.0;
+    Some(Err(pts.clamp(0.0, MAX_SPC_PT) as f32))
+}
+
+/// The text of a `dsp:txBody`: one item per (wrapped) line, stacked in the text box at the
+/// paragraphs' line and paragraph spacing, anchored top, middle or bottom as `a:bodyPr` says.
 fn text(sp: &El, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, out: &mut Vec<GraphicItem>) {
     let Some(tb) = sp.child("dsp:txBody") else { return };
     let body = tb.child("a:bodyPr");
@@ -427,9 +457,13 @@ fn text(sp: &El, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, out
     let room = MAX_ITEMS.saturating_sub(out.len());
     let fallback = theme.get(if filled { 1 } else { 0 }).copied().unwrap_or(if filled { Rgb::WHITE } else { Rgb::BLACK });
     let font_ref = sp.child("dsp:style").and_then(|s| s.child("a:fontRef")).and_then(|f| color(f, theme));
+    // Space before the first paragraph and after the last only counts with `spcFirstLastPara`.
+    let first_last = body.and_then(|p| p.attr("spcFirstLastPara")).is_some_and(on);
     let mut lines: Vec<Line> = Vec::new();
+    // Items the lines and bullets take, and the space after the previous paragraph.
+    let (mut used, mut after) = (0usize, 0.0f32);
     for p in tb.children("a:p") {
-        if lines.len() >= room {
+        if used >= room {
             break;
         }
         let text: String = p.children("a:r").filter_map(|r| r.child("a:t")).map(|t| t.text()).collect();
@@ -445,7 +479,8 @@ fn text(sp: &El, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, out
         let size = base * scale * fit;
         let color = rpr.and_then(|r| r.child("a:solidFill")).and_then(|f| color(f, theme)).or(font_ref).unwrap_or(fallback);
         let bold = rpr.and_then(|r| r.attr("b")).is_some_and(on);
-        let align = match p.child("a:pPr").and_then(|q| q.attr("algn")) {
+        let ppr = p.child("a:pPr");
+        let align = match ppr.and_then(|q| q.attr("algn")) {
             Some("l" | "just" | "dist") => TextAlign::Left,
             Some("r") => TextAlign::Right,
             _ => TextAlign::Center,
@@ -455,25 +490,68 @@ fn text(sp: &El, xf: Xf, b: [f64; 4], theme: &[Rgb], filled: bool, fit: f32, out
             .and_then(|l| l.attr("typeface"))
             .filter(|t| !t.is_empty() && !t.starts_with('+'))
             .map(str::to_string);
-        for line in wrap(text, size, tw, room - lines.len()) {
-            lines.push(Line { text: line, size, color, bold, align, font: font.clone() });
+        // Spacing: a percentage of single spacing (the line) or of the font size (paragraphs).
+        let lh = match spacing(ppr.and_then(|q| q.child("a:lnSpc"))) {
+            Some(Ok(f)) => size * LINE * f,
+            Some(Err(pts)) => pts * fit,
+            None => size * LINE,
+        };
+        let para = |name: &str| match spacing(ppr.and_then(|q| q.child(name))) {
+            Some(Ok(f)) => size * f,
+            Some(Err(pts)) => pts * fit,
+            None => 0.0,
+        };
+        let (before, space_after) = (para("a:spcBef"), para("a:spcAft"));
+        let gap = if lines.is_empty() && !first_last { 0.0 } else { after + before };
+        after = space_after;
+        // A bullet character hangs at `marL + indent`; the text starts at `marL`.
+        let emu_pt = |name: &str| ppr.and_then(|q| emu(q, name)).map_or(0.0, |v| pt(v / EMU_PT * fit as f64));
+        let bullet = ppr
+            .filter(|q| q.child("a:buNone").is_none())
+            .and_then(|q| q.child("a:buChar"))
+            .and_then(|c| c.attr("char"))
+            .map(|c| c.chars().filter(|c| !c.is_control()).take(4).collect::<String>())
+            .filter(|c| !c.trim().is_empty() && used + 1 < room);
+        let (dx, bullet) = match bullet {
+            Some(c) => {
+                let marl = emu_pt("marL").clamp(0.0, tw.max(0.0));
+                (marl, Some((c, marl + emu_pt("indent"))))
+            }
+            None => (0.0, None),
+        };
+        let mut bullet = bullet;
+        let max = room - used - usize::from(bullet.is_some());
+        for (i, line) in wrap(text, size, tw - dx, max).into_iter().enumerate() {
+            let b = bullet.take();
+            used += 1 + usize::from(b.is_some());
+            lines.push(Line { text: line, size, color, bold, align, font: font.clone(), lh, gap: if i == 0 { gap } else { 0.0 }, dx, bullet: b });
         }
     }
-    let total: f32 = lines.iter().map(|l| l.size * LINE).sum();
-    let mut y = y0 + (th - total) / 2.0;
+    let trailing = if first_last { after } else { 0.0 };
+    let total: f32 = lines.iter().map(|l| l.gap + l.lh).sum::<f32>() + trailing;
+    let mut y = match body.and_then(|p| p.attr("anchor")) {
+        Some("t" | "just" | "dist") => y0,
+        Some("b") => y0 + th - total,
+        _ => y0 + (th - total) / 2.0,
+    };
     for l in lines {
-        let lh = l.size * LINE;
-        out.push(GraphicItem::Text {
-            rect: [x0, y, tw, lh],
-            text: l.text,
-            size: l.size,
-            color: l.color,
-            bold: l.bold,
-            align: l.align,
-            font: l.font,
-            rotation: 0.0,
-        });
-        y += lh;
+        y += l.gap;
+        let rect = [x0 + l.dx, y, (tw - l.dx).max(0.0), l.lh].map(|v| if v.is_finite() { v } else { 0.0 });
+        if let Some((c, bx)) = l.bullet {
+            let bw = text_w(&c, l.size);
+            out.push(GraphicItem::Text {
+                rect: [x0 + bx, rect[1], bw, l.lh].map(|v| if v.is_finite() { v } else { 0.0 }),
+                text: c,
+                size: l.size,
+                color: l.color,
+                bold: l.bold,
+                align: TextAlign::Left,
+                font: l.font.clone(),
+                rotation: 0.0,
+            });
+        }
+        out.push(GraphicItem::Text { rect, text: l.text, size: l.size, color: l.color, bold: l.bold, align: l.align, font: l.font, rotation: 0.0 });
+        y += l.lh;
     }
 }
 
@@ -554,6 +632,9 @@ impl Reader<'_> {
         diagram_items(&root, &theme, w, h, &mut image)
     }
 }
+
+#[cfg(test)]
+mod text_tests;
 
 #[cfg(test)]
 mod tests {

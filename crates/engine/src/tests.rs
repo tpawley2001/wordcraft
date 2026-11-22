@@ -14,6 +14,7 @@ use crate::{Session, cmd};
 
 mod page_break_caret;
 mod replace_all_stories;
+mod multisel_similar;
 mod autonum_fields;
 mod cover_page_properties;
 mod document_property_controls;
@@ -167,6 +168,7 @@ mod cross_ref_self;
 mod cross_ref_notes;
 mod table_conversion;
 mod similar;
+mod themes;
 mod typing;
 mod paragraph_mark_selection;
 mod view_split;

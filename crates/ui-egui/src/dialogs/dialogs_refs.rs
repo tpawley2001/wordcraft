@@ -162,4 +162,6 @@ mod tests;
 #[cfg(test)]
 mod tests_edit_citation;
 #[cfg(test)]
+mod tests_list_formats;
+#[cfg(test)]
 mod tests_toa_dialog;

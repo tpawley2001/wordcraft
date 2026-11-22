@@ -23,7 +23,10 @@
 //! Inside a Drawing Canvas, a press on a member picks that member (`select.member`, #2637): it
 //! gets the frame and handles, inside the canvas's frame, and is dragged, resized and turned on
 //! its own; a press in a text box member's text puts the caret there. The canvas itself is
-//! picked where no member is.
+//! picked where no member is. Shift or Ctrl/⌘+click on a member adds it to the picked ones or
+//! takes it out (`select.member` with `add`); a drag from an empty spot of the selected canvas
+//! draws a dashed rectangle and picks the members wholly inside it (`select.membersInRect`).
+//! Dragging one of several picked members moves them all.
 
 use egui::{Color32, Painter, Pos2, Rect, Ui};
 use serde_json::json;
@@ -44,6 +47,19 @@ const PREVIEW_OPACITY: u8 = 170;
 /// Arrow-key nudge, points (Ctrl/Alt: fine).
 const NUDGE: f32 = 6.0;
 const NUDGE_FINE: f32 = 1.0;
+
+/// A rectangle dragged inside the selected drawing canvas: the canvas, and where the drag
+/// started and is now, on the canvas's page (points) and on screen.
+pub struct MemberBand {
+    canvas: ObjectHit,
+    from: (f32, f32),
+    to: (f32, f32),
+    press: Pos2,
+    moved: bool,
+}
+
+/// A drag shorter than this (screen points either way) is a click, not a rectangle.
+const BAND_MIN_DRAG: f32 = 3.0;
 
 /// An object being dragged by its frame.
 pub struct ObjectDrag {
@@ -275,6 +291,10 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
     if let Some(taken) = crate::crop::pointer(app, ui, resp, pages, layout, scale, at) {
         return taken;
     }
+    if let Some(band) = app.canvas.member_band.take() {
+        member_band(app, ui, pages, layout, scale, at, band);
+        return true;
+    }
     if let Some(mut d) = app.canvas.obj_drag.take() {
         if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             return true; // cancelled: dropped without a change
@@ -418,6 +438,25 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, pages: &[Rect]
     if let Some(index) = object.member.filter(|_| pressed && !adding) {
         return press_member(app, layout, pages, scale, at, object, index, grab);
     }
+    let canvas_selected = wordcraft_engine::cmd::canvas::selected_canvas(&app.session).is_some_and(|(p, _)| p == object.pos());
+    // Inside the selected canvas, Shift or Ctrl/⌘+click adds a member to the picked ones or takes
+    // it out.
+    if let Some(index) = object.member.filter(|_| pressed && adding && canvas_selected && grab == Grab::Move) {
+        let _ = app.run("select.member", json!({"index": index, "add": true}));
+        return true;
+    }
+    // A press on an empty spot of the selected canvas: a drag from there picks the members in a
+    // rectangle; a click picks the canvas.
+    if pressed
+        && canvas_selected
+        && grab == Grab::Move
+        && object.member.is_none()
+        && pickable_canvas(app, &object).is_some()
+        && let Some((_, x, y)) = crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at).filter(|(p, ..)| *p == object.page)
+    {
+        app.canvas.member_band = Some(MemberBand { canvas: object, from: (x, y), to: (x, y), press: at, moved: false });
+        return true;
+    }
     // Adding to the selection takes the whole canvas.
     let object = match object.member {
         Some(_) => match layout.object(&object.pos(), object.page) {
@@ -527,9 +566,16 @@ fn press_member(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f3
         return true;
     }
     let pos = object.pos();
-    let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
-    let _ = app.run("select.range", json!({"anchor": pos, "focus": end}));
-    if app.run("select.member", json!({"index": index})).is_err() {
+    // One of several picked members: they stay picked (it first, so a drag moves them all as it moves).
+    let picked: Vec<usize> = wordcraft_engine::cmd::canvas::selected_members(&app.session).into_iter().map(|(i, _)| i).collect();
+    let pick = if picked.len() > 1 && picked.contains(&index) {
+        json!({"indices": std::iter::once(index).chain(picked.into_iter().filter(|&i| i != index)).collect::<Vec<_>>()})
+    } else {
+        let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
+        let _ = app.run("select.range", json!({"anchor": pos, "focus": end}));
+        json!({"index": index})
+    };
+    if app.run("select.member", pick).is_err() {
         return true;
     }
     let Some(o) = hit_object(app, &object) else { return true };
@@ -550,6 +596,34 @@ fn press_member(app: &mut WordApp, layout: &DocLayout, pages: &[Rect], scale: f3
         anchor_at: None,
     });
     true
+}
+
+/// The rectangle being dragged inside the selected canvas: it follows the pointer; on release
+/// it picks the members wholly inside it, or (a click) the canvas itself.
+fn member_band(app: &mut WordApp, ui: &Ui, pages: &[Rect], layout: &DocLayout, scale: f32, at: Pos2, mut band: MemberBand) {
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        return; // cancelled
+    }
+    if let Some((_, x, y)) = crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, at).filter(|(p, ..)| *p == band.canvas.page) {
+        band.to = (x, y);
+    }
+    band.moved |= (at.x - band.press.x).abs() >= BAND_MIN_DRAG || (at.y - band.press.y).abs() >= BAND_MIN_DRAG;
+    if ui.input(|i| i.pointer.primary_down()) {
+        app.canvas.member_band = Some(band);
+        return;
+    }
+    let pos = band.canvas.pos();
+    if !band.moved {
+        let end = Pos { off: pos.off + OBJ.len_utf8(), ..pos.clone() };
+        let _ = app.run("select.range", json!({"anchor": pos, "focus": end}));
+        return;
+    }
+    let Some(o) = pickable_canvas(app, &band.canvas) else { return };
+    let r = band.canvas.rect;
+    let (sx, sy) = o.group_scale(r.w, r.h);
+    let to_canvas = |(x, y): (f32, f32)| ((x - r.x) / sx.max(0.001), (y - r.y) / sy.max(0.001));
+    let ((x0, y0), (x1, y1)) = (to_canvas(band.from), to_canvas(band.to));
+    let _ = app.run("select.membersInRect", json!({"x0": x0, "y0": y0, "x1": x1, "y1": y1}));
 }
 
 /// The object a move has taken off its page (which page, and where it is in the document): the
@@ -930,9 +1004,45 @@ pub fn paint(app: &WordApp, painter: &Painter, t: &Tokens, layout: &DocLayout, p
             painter.image(tex.id(), to, uv, Color32::from_white_alpha(PREVIEW_OPACITY));
         }
         frame::paint(painter, t, to, d.drag.deg, false, false, false);
+        // The other picked canvas members move along with the one dragged.
+        if d.drag.grab == Grab::Move
+            && let Some(primary) = d.object.member
+            && let Some(canvas) = layout.object(&d.object.pos(), d.object.page)
+        {
+            let (dx, dy) = (d.drag.rect.x - d.drag.start.x, d.drag.rect.y - d.drag.start.y);
+            for (i, _) in wordcraft_engine::cmd::canvas::selected_members(&app.session) {
+                if i != primary
+                    && let Some(m) = member_hit(app, &canvas, i)
+                    && let Some(f) = screen(pages, scale, d.drag.to_page, wordcraft_geom::Rect::new(m.rect.x + dx, m.rect.y + dy, m.rect.w, m.rect.h))
+                {
+                    frame::paint_outline(painter, t, f, m.spin.deg);
+                }
+            }
+        }
         paint_guides(d, painter, t, layout, pages, scale);
         paint_drop_caret(d, painter, layout, pages, scale);
         return;
+    }
+    // The rectangle being dragged inside a canvas: a dashed outline.
+    if let Some(b) = app.canvas.member_band.as_ref().filter(|b| b.moved) {
+        let r = wordcraft_geom::Rect::new(b.from.0.min(b.to.0), b.from.1.min(b.to.1), (b.to.0 - b.from.0).abs(), (b.to.1 - b.from.1).abs());
+        if let Some(f) = screen(pages, scale, b.canvas.page, r) {
+            let corners = [f.left_top(), f.right_top(), f.right_bottom(), f.left_bottom(), f.left_top()];
+            painter.extend(egui::Shape::dashed_line(&corners, egui::Stroke::new(1.0, t.text), 4.0, 3.0));
+        }
+    }
+    // The canvas members picked along with the primary one: their frames and handles.
+    if let Some((pos, primary, _)) = wordcraft_engine::cmd::canvas::selected_member(&app.session)
+        && let Some(canvas) = layout.object(&pos, app.session.page_hint)
+    {
+        for (i, _) in wordcraft_engine::cmd::canvas::selected_members(&app.session) {
+            if i != primary
+                && let Some(m) = member_hit(app, &canvas, i)
+                && let Some(f) = screen(pages, scale, m.page, m.rect)
+            {
+                frame::paint(painter, t, f, m.spin.deg, false, true, false);
+            }
+        }
     }
     // The others selected along with it (Shift+click): their outlines.
     for p in &app.session.also_selected {

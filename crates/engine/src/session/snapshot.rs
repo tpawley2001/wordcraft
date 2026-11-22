@@ -93,6 +93,9 @@ impl Session {
             // The custom dictionary file, like the file path: host wiring, not an edit.
             user_dict_path: _,
             default_user_dict_path: _,
+            // Like the dictionary: the person's theme sets, not part of the document.
+            themes_dir: _,
+            custom_themes: _,
             dirty,
             // Whether the document was opened read-only: session state, not an edit.
             read_only: _,
