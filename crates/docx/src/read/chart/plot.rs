@@ -1,7 +1,7 @@
 use super::canvas::{Look, Rect, SWATCH, clip_text, fill, rect_segs, runs, seg, stroke, swatch, text_at_in, text_in, text_w, widest, wrap};
 use super::errbars;
 use super::format::format_value;
-use super::model::{AxisTitle, Crosses, DataLabel, DataTable, Group, Grouping, Kind, Series, TickPos};
+use super::model::{AxisTitle, Blanks, Crosses, DataLabel, DataTable, Group, Grouping, Kind, Series, TickMark, TickPos};
 use super::parse::{category_text, own_fill};
 use super::polar::{draw_data_labels, label_of, value_text};
 use super::stock::{draw_drop_lines, draw_stock};
@@ -505,6 +505,9 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         }
     }
     draw_axes(out, c, &g);
+    if depth.is_none() {
+        draw_tick_marks(out, c, &g, g2.as_ref(), &ax);
+    }
     draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar);
     if !c.val.deleted && c.val.tick_pos != TickPos::None {
         draw_value_labels(out, c, &g, &ax.vticks, &m, area);
@@ -705,6 +708,67 @@ fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
         };
         let (colour, width) = c.val.line_style.unwrap_or((AXIS, 0.75));
         stroke(out, segs, colour, width);
+    }
+}
+
+/// Length of a tick mark (a `cross` mark reaches this far on each side of the axis line).
+const TICK_LEN: f32 = 4.5;
+
+/// The axes' tick marks (`c:majorTickMark`, `c:minorTickMark`), in the axis line's colour and
+/// width: on the value axis at its ticks, on the secondary value axis at its own, on the category
+/// axis at its band edges (scatter: at its x ticks), minor marks where the minor gridlines go. A
+/// deleted axis or one without a line has none.
+fn draw_tick_marks(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: Option<&Frame>, ax: &Axes) {
+    let plot = g.plot;
+    let value_minor = |vs: Scale, log: Option<f64>| match log {
+        Some(base) => log_minor_ticks(vs, base),
+        None => minor_ticks(vs),
+    };
+    let v = &c.val;
+    if !v.deleted && v.line {
+        // Column charts: the axis on the left, "out" leftwards; bars across: along the bottom, "out" down.
+        let (at, out_dir) = if g.horiz { (plot.bottom(), 1.0) } else { (plot.x, -1.0) };
+        let major: Vec<f32> = ax.vticks.iter().map(|(t, _)| g.val(*t)).collect();
+        let minor: Vec<f32> = value_minor(ax.vs, ax.vlog).into_iter().map(|t| g.val(t)).collect();
+        tick_marks(out, !g.horiz, at, out_dir, v.major_tick, &major);
+        tick_marks(out, !g.horiz, at, out_dir, v.minor_tick, &minor);
+    }
+    if let (Some(g2), Some((vs, log, ticks)), Some(sec)) = (g2, &ax.sec, &c.sec)
+        && !sec.deleted
+        && sec.line
+    {
+        // Column charts: on the right, "out" rightwards; bars across: along the top, "out" up.
+        let (at, out_dir) = if g.horiz { (plot.y, -1.0) } else { (plot.right(), 1.0) };
+        let major: Vec<f32> = ticks.iter().map(|(t, _)| g2.val(*t)).collect();
+        let minor: Vec<f32> = value_minor(*vs, *log).into_iter().map(|t| g2.val(t)).collect();
+        tick_marks(out, !g.horiz, at, out_dir, sec.major_tick, &major);
+        tick_marks(out, !g.horiz, at, out_dir, sec.minor_tick, &minor);
+    }
+    let k = &c.cat;
+    if !k.deleted && k.line {
+        // Column charts: along the bottom, "out" down; bars across: on the left, "out" leftwards.
+        let (at, out_dir) = if g.horiz { (plot.x, -1.0) } else { (plot.bottom(), 1.0) };
+        let (major, minor): (Vec<f32>, Vec<f32>) = match ax.xs {
+            Some(xs) => (ax.xticks.iter().map(|(t, _)| g.scat_x(*t)).collect(), minor_ticks(xs).into_iter().map(|t| g.scat_x(t)).collect()),
+            None => (category_marks(g, false, k.mark_interval.map_or(1, |n| usize::try_from(n).unwrap_or(1))), category_marks(g, true, 1)),
+        };
+        tick_marks(out, g.horiz, at, out_dir, k.major_tick, &major);
+        tick_marks(out, g.horiz, at, out_dir, k.minor_tick, &minor);
+    }
+}
+
+/// Tick marks of `kind` at positions `along` an axis line at `at` (x of a `vertical` axis line,
+/// else y), "out" being the `out_dir` (-1 or 1) side of the line.
+fn tick_marks(out: &mut Vec<GraphicItem>, vertical: bool, at: f32, out_dir: f32, kind: TickMark, along: &[f32]) {
+    let (a, b) = match kind {
+        TickMark::None => return,
+        TickMark::Out => (at + out_dir * TICK_LEN, at),
+        TickMark::In => (at, at - out_dir * TICK_LEN),
+        TickMark::Cross => (at - TICK_LEN, at + TICK_LEN),
+    };
+    for &p in along {
+        let segs = if vertical { seg(a, p, b, p) } else { seg(p, a, p, b) };
+        stroke(out, segs, AXIS, 0.75);
     }
 }
 
@@ -914,8 +978,30 @@ fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &
         }
         labels.extend(b.label.take());
     }
+    if let Some((color, w)) = grp.ser_lines {
+        series_lines(out, &rects, g.horiz, color, w);
+    }
     trendline::draw(out, c, grp, g);
     errbars::draw_categories(out, grp, g, &rects);
+}
+
+/// Series lines of a stacked bar chart type: for each series, one line from the outer end of its
+/// segment in a bar to the same end of its segment in the next category's bar, between the facing
+/// edges of the two bars. `rects` come series by series, categories in order.
+fn series_lines(out: &mut Vec<GraphicItem>, rects: &[BarRect], horiz: bool, color: Rgb, w: f32) {
+    for pair in rects.windows(2) {
+        let [a, b] = pair else { continue };
+        if a.at.0 != b.at.0 || a.at.1.checked_add(1) != Some(b.at.1) {
+            continue;
+        }
+        if horiz {
+            let (ya, yb) = if b.y1 <= a.y0 { (a.y0, b.y1) } else { (a.y1, b.y0) };
+            stroke(out, seg(a.end, ya, b.end, yb), color, w);
+        } else {
+            let (xa, xb) = if b.x0 >= a.x1 { (a.x1, b.x0) } else { (a.x0, b.x1) };
+            stroke(out, seg(xa, a.end, xb, b.end), color, w);
+        }
+    }
 }
 
 /// One bar of a bar or column chart: its rectangle (the front face of a 3-D bar), colour, depth
@@ -931,6 +1017,8 @@ pub(super) struct BarRect {
     /// (series index, point index).
     pub(super) at: (usize, usize),
     pub(super) label: Option<DataLabel>,
+    /// Value-axis position of the bar's outer end, away from the base (a positive column's top).
+    pub(super) end: f32,
 }
 
 /// The bars of a bar chart type, series by series, in drawing order for a flat chart.
@@ -969,6 +1057,7 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
             };
             let a = g.band_start(i) + (band - group) / 2.0 + slot * thick * (1.0 - ov);
             let (p0, p1) = (g.val(v0), g.val(v1));
+            let end = p1;
             let (p0, p1) = (p0.min(p1), p0.max(p1));
             let (x0, y0, x1, y1) = if g.horiz { (p0, a, p1, a + thick) } else { (a, p0, a + thick, p1) };
             let label = label_of(s, i).map(|text| {
@@ -983,7 +1072,7 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
                 };
                 DataLabel { x, y, text, inside: stacked }
             });
-            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, at: (j, i), label });
+            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, at: (j, i), label, end });
         }
     }
     out
@@ -1005,12 +1094,18 @@ fn lines(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
                 }
             }
             if grp.kind != Kind::Stock || s.line {
-                stroke(out, runs(pts.into_iter()), c.series_colour(grp, j), s.line_w);
+                stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
             }
         }
     }
     trendline::draw(out, c, grp, g);
     errbars::draw_categories(out, grp, g, &[]);
+}
+
+/// A series' points as the line joins them: spanning empty cells leaves them out, so the points
+/// either side are joined; otherwise an empty cell breaks the line.
+pub(super) fn joined(pts: Vec<Option<(f32, f32)>>, blanks: Blanks) -> impl Iterator<Item = Option<(f32, f32)>> {
+    pts.into_iter().filter(move |p| blanks != Blanks::Span || p.is_some())
 }
 
 /// The points of each line series with values (by series index); stacked ones at the running
@@ -1096,7 +1191,7 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
             }
         }
         if s.line {
-            stroke(out, runs(pts.iter().copied()), c.series_colour(grp, j), s.line_w);
+            stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
             continue;
         }
         for (x, y) in pts.iter().flatten() {

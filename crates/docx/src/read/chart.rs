@@ -113,15 +113,24 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
         if chart.title_style.at.is_some() { placed = Some(item) } else { out.push(item) }
     }
     if let Some(pos) = chart.legend {
-        // Word lists bar series in the order they are drawn: reversed for clustered horizontal bars
-        // and for stacked columns with a vertical legend.
+        // Word lists a one-type chart's series in the order they are drawn: reversed for
+        // clustered horizontal bars, and, with a vertical legend, for stacked columns and stacked
+        // (or 100% stacked) lines and areas, so the top of the stack comes first. Other charts,
+        // horizontal legends of stacked lines and areas and combo charts keep file order.
         let vertical = matches!(pos, Pos::Left | Pos::Right);
-        let reverse =
-            chart.kind == Kind::Bar && chart.groups.len() == 1 && if chart.horizontal { !chart.stacked() } else { chart.stacked() && vertical };
-        let mut entries = chart.legend_entries();
-        if reverse {
-            entries.reverse();
-        }
+        let reverse = chart.groups.len() == 1
+            && match chart.kind {
+                Kind::Bar => {
+                    if chart.horizontal {
+                        !chart.stacked()
+                    } else {
+                        chart.stacked() && vertical
+                    }
+                }
+                Kind::Line | Kind::Area => chart.stacked() && vertical,
+                _ => false,
+            };
+        let entries = chart.legend_entries(reverse);
         let look = chart.look(chart.legend_text);
         match chart.legend_box {
             // Placed by hand: drawn in its box over the chart, taking no room from the plot.
@@ -274,6 +283,8 @@ mod axis_order_tests;
 #[cfg(test)]
 mod axis_title_tests;
 #[cfg(test)]
+mod blanks_tests;
+#[cfg(test)]
 mod chartex_box_tests;
 #[cfg(test)]
 mod chartex_polish_tests;
@@ -286,11 +297,15 @@ mod errbar_tests;
 #[cfg(test)]
 mod explode_tests;
 #[cfg(test)]
+mod legend_order_tests;
+#[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
 mod pull4507_port_tests;
 #[cfg(test)]
 mod pull4507_tests;
+#[cfg(test)]
+mod serlines_tests;
 #[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
@@ -298,6 +313,8 @@ mod tests;
 #[cfg(test)]
 #[allow(clippy::manual_contains)]
 mod three_d_tests;
+#[cfg(test)]
+mod tick_mark_tests;
 #[cfg(test)]
 mod treemap_tests;
 #[cfg(test)]

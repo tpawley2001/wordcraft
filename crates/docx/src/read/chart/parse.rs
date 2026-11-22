@@ -2,9 +2,10 @@ use std::collections::HashMap;
 
 use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Crosses, DataTable, Depth, Group, Grouping, Kind, Pos, Series, Stock, TextProps, TickPos};
+use super::model::{Axis, AxisTitle, Blanks, Crosses, DataTable, Depth, Group, Grouping, Kind, Pos, Series, Stock, TextProps, TickMark, TickPos};
 use super::of_pie::OfPie;
 use super::plot::label;
+use super::stock::outline;
 use super::three_d::View3d;
 use super::trendline;
 use super::{
@@ -48,6 +49,7 @@ impl Chart {
                 .collect()
         };
         let (cat, val, sec, axes) = chart_axes(plot, scatter, &tys, theme);
+        let blanks = chart.child("c:dispBlanksAs").map(|b| b.attr("val"));
         let (mut budget, mut left) = (MAX_CELLS, MAX_SERIES);
         let mut groups: Vec<Group> = Vec::new();
         for ((ty, k), secondary) in tys.iter().zip(axes) {
@@ -75,6 +77,8 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                ser_lines: ser_lines(ty, *k, grouping, theme),
+                blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
         if groups.is_empty() {
@@ -115,13 +119,7 @@ impl Chart {
         let data_table = data_table(plot, kind, horizontal, theme);
         let mut first = 0;
         for g in &mut groups {
-            for s in &mut g.series {
-                s.values.resize(n, None);
-                s.xs.resize(n, None);
-                if s.labels == Some(true) || data_table.is_some() {
-                    s.raw = s.values.clone();
-                }
-            }
+            pad_series(g, n, data_table.is_some());
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
             }
@@ -202,36 +200,64 @@ impl Chart {
         if self.vary { self.accent(i) } else { self.series_colour(g, j) }
     }
 
-    pub(super) fn legend_entries(&self) -> Vec<(String, Rgb)> {
+    /// The legend's entries, in file order, or last series first when `reverse`; a series'
+    /// trendline entries stay right after it either way.
+    pub(super) fn legend_entries(&self, reverse: bool) -> Vec<(String, Rgb)> {
         if matches!(self.kind, Kind::Pie | Kind::Doughnut) {
             let Some(g) = self.groups.first() else { return Vec::new() };
-            return self
+            let mut entries: Vec<(String, Rgb)> = self
                 .cats
                 .iter()
                 .enumerate()
                 .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(g, 0, i)))
                 .collect();
+            if reverse {
+                entries.reverse();
+            }
+            return entries;
         }
-        let mut entries: Vec<(i64, String, Rgb)> = self
+        // One run of entries per series: its own, then each drawn trendline's.
+        let mut runs: Vec<(i64, Vec<(String, Rgb)>)> = self
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
-            .flat_map(|(g, j, s)| {
+            .map(|(g, j, s)| {
                 let k = g.first + j;
                 let name = if s.name.is_empty() { format!("Series {}", k + 1) } else { s.name.clone() };
                 let colour = self.series_colour(g, j);
                 let order = s.order.unwrap_or(k as i64);
                 // Each drawn trendline follows its series, in its own line colour.
                 let trends = s.trendlines.iter().filter(|t| !t.hidden && trendline::drawn_in(g));
-                let trends = trends.map(|t| (order, trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
-                std::iter::once((order, name, colour)).chain(trends)
+                let trends = trends.map(|t| (trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
+                (order, std::iter::once((name, colour)).chain(trends).collect())
             })
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
-            entries.sort_by_key(|e| e.0);
+            runs.sort_by_key(|r| r.0);
         }
-        entries.into_iter().map(|(_, name, c)| (name, c)).collect()
+        if reverse {
+            runs.reverse();
+        }
+        runs.into_iter().flat_map(|(_, run)| run).collect()
+    }
+}
+
+/// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
+/// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
+/// `keep_raw`: the chart has a data table, which shows the values as the file has them.
+fn pad_series(g: &mut Group, n: usize, keep_raw: bool) {
+    let zero = g.blanks.zero_fills(g.kind);
+    for s in &mut g.series {
+        let len = s.values.len();
+        s.values.resize(n, None);
+        s.xs.resize(n, None);
+        if s.labels == Some(true) || keep_raw {
+            s.raw = s.values.clone();
+        }
+        if zero {
+            s.values.iter_mut().take(len).filter(|v| v.is_none()).for_each(|v| *v = Some(0.0));
+        }
     }
 }
 
@@ -518,6 +544,8 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
         },
         line_style: line_style(a.child("c:spPr"), theme),
         text: text_props(a, theme),
+        major_tick: a.child("c:majorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
+        minor_tick: a.child("c:minorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
     }
 }
 
@@ -742,4 +770,13 @@ fn rich_into(e: &El, s: &mut String) {
 
 pub(super) fn truthy(v: &str) -> bool {
     matches!(v.trim(), "1" | "true")
+}
+
+/// Series lines (`c:serLines`) of a stacked bar chart type: their colour and width. They join
+/// stacked segments only; clustered bars ignore them.
+fn ser_lines(ty: &El, kind: Kind, grouping: Grouping, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    if kind != Kind::Bar || grouping == Grouping::Clustered {
+        return None;
+    }
+    ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme))
 }

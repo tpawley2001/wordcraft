@@ -68,6 +68,51 @@ pub(super) struct Group {
     pub(super) stock: Stock,
     /// Drawn with depth (`c:bar3DChart`, `c:line3DChart`, `c:area3DChart`).
     pub(super) depth: Option<Depth>,
+    /// Colour and width of the series lines (`c:serLines`) of a stacked bar chart type, when drawn.
+    pub(super) ser_lines: Option<(Rgb, f32)>,
+    /// How empty cells are shown (`c:dispBlanksAs`), as this chart type supports it.
+    pub(super) blanks: Blanks,
+}
+
+/// How a line or scatter series shows an empty cell (`c:dispBlanksAs`, ECMA-376 Part 1 §21.2.2.42).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Blanks {
+    /// The line breaks at the empty point.
+    Gap,
+    /// The line joins the points either side of the empty one.
+    Span,
+    /// The empty point is drawn at 0.
+    Zero,
+}
+
+impl Blanks {
+    /// The method `kind` with `grouping` uses when the chart asks for `asked` (`None`: no
+    /// `c:dispBlanksAs`; `Some(None)`: the element without a value, which the schema reads as zero).
+    /// A method the chart type does not support falls back to that type's default.
+    pub(super) fn resolve(asked: Option<Option<&str>>, kind: Kind, grouping: Grouping) -> Blanks {
+        let stacked = grouping != Grouping::Clustered;
+        let default = if stacked && matches!(kind, Kind::Line | Kind::Area) { Blanks::Zero } else { Blanks::Gap };
+        let want = match asked {
+            None => return default,
+            Some(None | Some("zero")) => Blanks::Zero,
+            Some(Some("gap")) => Blanks::Gap,
+            Some(Some("span")) => Blanks::Span,
+            Some(Some(_)) => return default,
+        };
+        let supported = match (kind, want) {
+            (_, Blanks::Zero) => true,
+            (Kind::Line | Kind::Area, _) if stacked => false,
+            (Kind::Line | Kind::Scatter | Kind::Radar | Kind::Stock, _) => true,
+            (Kind::Bar | Kind::Pie | Kind::Doughnut | Kind::Area, Blanks::Gap) => true,
+            _ => false,
+        };
+        if supported { want } else { default }
+    }
+
+    /// Whether empty points of a series of `kind` are drawn at 0 (line and scatter series only).
+    pub(super) fn zero_fills(self, kind: Kind) -> bool {
+        self == Blanks::Zero && matches!(kind, Kind::Line | Kind::Scatter)
+    }
 }
 
 /// How a 3-D bar, line or area chart type lays its series out along the depth axis.
@@ -176,6 +221,10 @@ pub(super) struct Axis {
     pub(super) line_style: Option<(Rgb, f32)>,
     /// Its tick labels' text properties (`c:txPr`).
     pub(super) text: TextProps,
+    /// `c:majorTickMark` (§21.2.2.101): marks at the major ticks.
+    pub(super) major_tick: TickMark,
+    /// `c:minorTickMark` (§21.2.2.111): marks at the minor ticks.
+    pub(super) minor_tick: TickMark,
 }
 
 /// Where an axis crosses the other axis (ECMA-376 Part 1 §21.2.2.33, §21.2.2.34).
@@ -229,6 +278,32 @@ pub(super) struct DataTable {
     pub(super) text: TextProps,
     /// Colour and width of its borders.
     pub(super) line: (Rgb, f32),
+}
+
+/// Where an axis' tick marks sit against its line (ST_TickMark, §21.2.3.48).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TickMark {
+    #[default]
+    None,
+    /// Outside the plot area, towards the labels.
+    Out,
+    /// Inside the plot area.
+    In,
+    /// Across the axis line.
+    Cross,
+}
+
+impl TickMark {
+    /// A tick mark element: `cross` when it has no `val` (the schema default), no marks for an
+    /// unknown value.
+    pub(super) fn of(val: Option<&str>) -> TickMark {
+        match val.map(str::trim) {
+            None | Some("cross") => TickMark::Cross,
+            Some("out") => TickMark::Out,
+            Some("in") => TickMark::In,
+            Some(_) => TickMark::None,
+        }
+    }
 }
 
 pub(super) struct Series {

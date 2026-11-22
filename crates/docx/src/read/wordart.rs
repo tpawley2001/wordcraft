@@ -2,7 +2,7 @@
 //! `w14:shadow`, `w14:glow`, `w14:reflection`). Lengths are EMUs, angles 60000ths of a degree,
 //! percentages 1000ths of a percent.
 
-use wordcraft_doc::effects::{Glow, Shadow};
+use wordcraft_doc::effects::{Glow, Shadow, ShadowAlign};
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::wordart::{GradPath, GradStop, MAX_STOPS, Reflection, TextEffects, TextFill, TextOutline};
 
@@ -27,18 +27,28 @@ pub(crate) fn read(e: &El, theme: &[Rgb], fx: &mut TextEffects) -> bool {
         }
         "w14:shadow" => {
             let (color, transparency) = color(e, theme).unwrap_or((Rgb::BLACK, 60.0));
-            fx.shadow = Some(
-                Shadow {
-                    color,
-                    transparency,
-                    blur: emu(e, "w14:blurRad"),
-                    distance: emu(e, "w14:dist"),
-                    angle: angle(e, "w14:dir"),
-                    rot_with_shape: false,
-                    ..Default::default()
-                }
-                .sanitized(),
-            );
+            // `sx`, `sy`: 1000ths of a percent (absent = unscaled); `kx`, `ky`: 60000ths of a
+            // degree; `algn` absent or `none` = derived from the offset.
+            let num = |n: &str, scale: f32, dflt: f32| e.attr(n).and_then(int).map_or(dflt, |v| v as f32 / scale);
+            let s = Shadow {
+                color,
+                transparency,
+                blur: emu(e, "w14:blurRad"),
+                distance: emu(e, "w14:dist"),
+                angle: angle(e, "w14:dir"),
+                rot_with_shape: false,
+                scale_x: num("w14:sx", 1000.0, 100.0),
+                scale_y: num("w14:sy", 1000.0, 100.0),
+                skew_x: num("w14:kx", 60_000.0, 0.0),
+                skew_y: num("w14:ky", 60_000.0, 0.0),
+                align: None,
+            }
+            .sanitized();
+            // Keep the anchor only when it isn't the one the writer derives, so a shadow made here
+            // reopens equal.
+            let (dx, dy) = s.offset();
+            let align = e.attr("w14:algn").and_then(ShadowAlign::from_ooxml).filter(|a| *a != ShadowAlign::derived(dx, dy));
+            fx.shadow = Some(Shadow { align, ..s });
         }
         "w14:glow" => {
             let (color, transparency) = color(e, theme).unwrap_or((Glow::default().color, 60.0));
