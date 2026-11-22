@@ -73,6 +73,7 @@ mod docvariable_field;
 mod envelope_options;
 mod find_apostrophes;
 mod find_format;
+mod find_format_effects;
 mod fit_one_page;
 mod font_grow_steps_word;
 mod find_refresh;
