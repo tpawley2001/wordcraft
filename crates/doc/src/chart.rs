@@ -98,6 +98,82 @@ impl ChartType {
     pub fn is_across(self) -> bool {
         matches!(self, ChartType::Bar | ChartType::BarStacked)
     }
+
+    /// Stacked column and bar charts.
+    pub fn is_stacked(self) -> bool {
+        matches!(self, ChartType::ColumnStacked | ChartType::BarStacked)
+    }
+
+    /// Whether the chart can show a data table under its plot: column, bar, line and area charts.
+    pub fn takes_data_table(self) -> bool {
+        !self.is_round() && self != ChartType::Scatter
+    }
+
+    /// Whether the chart's series can have trendlines: unstacked column, bar, line, area and
+    /// scatter charts.
+    pub fn takes_trendline(self) -> bool {
+        !self.is_round() && !self.is_stacked()
+    }
+
+    /// Whether the chart can show drop lines: line and area charts.
+    pub fn takes_drop_lines(self) -> bool {
+        matches!(self, ChartType::Line | ChartType::Area)
+    }
+
+    /// Whether the chart can show high-low lines and up/down bars: line charts.
+    pub fn takes_high_low_lines(self) -> bool {
+        self == ChartType::Line
+    }
+}
+
+/// A data table under a chart's plot (Add Chart Element › Data Table).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DataTable {
+    /// With legend keys: each row starts with its series' key.
+    #[serde(default)]
+    pub keys: bool,
+}
+
+/// A series' trendline (Add Chart Element › Trendline).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Trendline {
+    Linear,
+    Exponential,
+    /// Linear, forecast forward two periods.
+    LinearForecast,
+    /// Two-period moving average.
+    MovingAverage,
+}
+
+impl Trendline {
+    pub const ALL: [Trendline; 4] = [Trendline::Linear, Trendline::Exponential, Trendline::LinearForecast, Trendline::MovingAverage];
+
+    /// The id commands use (`linear`, `movingAverage`…).
+    pub fn id(self) -> &'static str {
+        match self {
+            Trendline::Linear => "linear",
+            Trendline::Exponential => "exponential",
+            Trendline::LinearForecast => "linearForecast",
+            Trendline::MovingAverage => "movingAverage",
+        }
+    }
+
+    /// The kind an id names (any ASCII case).
+    pub fn from_id(id: &str) -> Option<Trendline> {
+        Trendline::ALL.into_iter().find(|t| t.id().eq_ignore_ascii_case(id.trim()))
+    }
+
+    /// The name shown for it.
+    pub fn label(self) -> &'static str {
+        match self {
+            Trendline::Linear => "Linear",
+            Trendline::Exponential => "Exponential",
+            Trendline::LinearForecast => "Linear Forecast",
+            Trendline::MovingAverage => "Moving Average",
+        }
+    }
 }
 
 /// Where a chart's legend sits.
@@ -135,6 +211,9 @@ pub struct ChartSeries {
     pub name: String,
     #[serde(default)]
     pub values: Vec<Option<f64>>,
+    /// Its trendline, if any. Charts that can't show one keep it, not drawn or saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trendline: Option<Trendline>,
 }
 
 /// Longest value axis number format code, bytes.
@@ -309,6 +388,18 @@ pub struct ChartSpec {
     pub axis_titles: AxisTitles,
     /// Gridlines. Pie and doughnut charts: kept, not drawn or saved.
     pub gridlines: Gridlines,
+    /// A data table under the plot. Pie, doughnut and scatter charts: kept, not drawn or saved.
+    #[serde(default)]
+    pub data_table: Option<DataTable>,
+    /// Drop lines (line and area charts; others keep it, not drawn or saved).
+    #[serde(default)]
+    pub drop_lines: bool,
+    /// High-low lines (line charts; others keep it, not drawn or saved).
+    #[serde(default)]
+    pub high_low_lines: bool,
+    /// Up/down bars (line charts with at least two series; others keep it, not drawn or saved).
+    #[serde(default)]
+    pub up_down_bars: bool,
 }
 
 /// A [`ChartSpec`] as stored. A chart saved before it had gridlines settings keeps the gridlines
@@ -334,6 +425,14 @@ struct SavedSpec {
     axis_titles: AxisTitles,
     #[serde(default)]
     gridlines: Option<Gridlines>,
+    #[serde(default)]
+    data_table: Option<DataTable>,
+    #[serde(default)]
+    drop_lines: bool,
+    #[serde(default)]
+    high_low_lines: bool,
+    #[serde(default)]
+    up_down_bars: bool,
 }
 
 impl From<SavedSpec> for ChartSpec {
@@ -348,6 +447,10 @@ impl From<SavedSpec> for ChartSpec {
             value_axis: s.value_axis,
             axis_titles: s.axis_titles,
             gridlines: s.gridlines.unwrap_or_else(|| Gridlines::for_kind(s.kind)),
+            data_table: s.data_table,
+            drop_lines: s.drop_lines,
+            high_low_lines: s.high_low_lines,
+            up_down_bars: s.up_down_bars,
         }
     }
 }
@@ -367,13 +470,20 @@ impl ChartSpec {
         ChartSpec {
             kind,
             categories: categories.into_iter().map(str::to_string).collect(),
-            series: series.into_iter().map(|(n, v)| ChartSeries { name: n.to_string(), values: v.into_iter().map(Some).collect() }).collect(),
+            series: series
+                .into_iter()
+                .map(|(n, v)| ChartSeries { name: n.to_string(), values: v.into_iter().map(Some).collect(), trendline: None })
+                .collect(),
             title: None,
             legend: Some(LegendPos::Bottom),
             data_labels: false,
             value_axis: ValueAxis::default(),
             axis_titles: AxisTitles::default(),
             gridlines: Gridlines::for_kind(kind),
+            data_table: None,
+            drop_lines: false,
+            high_low_lines: false,
+            up_down_bars: false,
         }
     }
 
@@ -412,6 +522,8 @@ impl ChartSpec {
             .map(|(i, name)| ChartSeries {
                 name: name.clone(),
                 values: self.series.iter().take(MAX_POINTS).map(|s| s.values.get(i).copied().flatten()).collect(),
+                // The series change, so their trendlines go.
+                trendline: None,
             })
             .collect();
         Ok(next.sanitized())
@@ -470,7 +582,11 @@ mod tests {
         let mut c = ChartSpec {
             categories: vec!["a".into(); MAX_POINTS + 10],
             series: (0..MAX_SERIES + 5)
-                .map(|i| ChartSeries { name: format!("{}\n{}", "x".repeat(400), i), values: vec![Some(f64::NAN), Some(f64::INFINITY), Some(1.0)] })
+                .map(|i| ChartSeries {
+                    name: format!("{}\n{}", "x".repeat(400), i),
+                    values: vec![Some(f64::NAN), Some(f64::INFINITY), Some(1.0)],
+                    trendline: None,
+                })
                 .collect(),
             title: Some("  ".into()),
             ..Default::default()
@@ -506,7 +622,7 @@ mod tests {
     fn short_categories_are_padded_to_the_longest_series() {
         let c = ChartSpec {
             categories: vec!["a".into()],
-            series: vec![ChartSeries { name: "s".into(), values: vec![Some(1.0), Some(2.0)] }],
+            series: vec![ChartSeries { name: "s".into(), values: vec![Some(1.0), Some(2.0)], trendline: None }],
             ..Default::default()
         }
         .sanitized();
