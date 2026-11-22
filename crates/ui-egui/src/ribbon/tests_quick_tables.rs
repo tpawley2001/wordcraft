@@ -1,5 +1,4 @@
 //! Insert › Table › Quick Tables lists Word's nine built-in tables in the gallery's order.
-use super::*;
 use egui_kittest::kittest::{NodeT, Queryable};
 use wordcraft_engine::Session;
 

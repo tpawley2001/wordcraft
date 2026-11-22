@@ -574,11 +574,11 @@ mod tests_align_menu;
 #[cfg(test)]
 mod tests_align_menu_states;
 #[cfg(test)]
-mod tests_quick_tables;
-#[cfg(test)]
 mod tests_bibliography_menu;
 #[cfg(test)]
 mod tests_line_numbers_menu;
+#[cfg(test)]
+mod tests_quick_tables;
 #[cfg(test)]
 mod tests_review_menus;
 #[cfg(test)]
