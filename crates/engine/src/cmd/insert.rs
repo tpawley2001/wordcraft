@@ -27,6 +27,7 @@ use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_lin
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
 pub(crate) use objects::{check_picture_size, image_ext, picture};
 use objects::{icon, shape, table, text_box};
+pub(crate) use objects::{picture_bytes, picture_natural_size};
 
 /// Insert Style Separator (Word's Ctrl+Alt+Enter): split the paragraph at the caret unless the
 /// caret is at its end, then hide the mark of the paragraph the caret was in (`w:vanish` and
