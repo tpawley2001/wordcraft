@@ -12,7 +12,9 @@ fn extents(s: &mut Session) -> Vec<(f32, f32, f32, f32)> {
         .iter()
         .map(|k| {
             let pts: Vec<[f32; 2]> = k.paths().into_iter().flatten().collect();
-            let f = |i: usize, max: bool| pts.iter().map(|p| p[i]).fold(if max { f32::MIN } else { f32::MAX }, |a, b| if max { a.max(b) } else { a.min(b) });
+            let f = |i: usize, max: bool| {
+                pts.iter().map(|p| p[i]).fold(if max { f32::MIN } else { f32::MAX }, |a, b| if max { a.max(b) } else { a.min(b) })
+            };
             (f(0, false), f(0, true), f(1, false), f(1, true))
         })
         .collect()
