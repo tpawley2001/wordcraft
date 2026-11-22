@@ -49,8 +49,28 @@ impl Scale {
 /// out to a step of 1, 2, 2.5, 5 or 10 times a power of ten (about seven steps). `min`/`max`
 /// from the file replace the ends. A `major` unit from the file (`c:majorUnit`) is the step, and
 /// an automatic end is rounded out to a multiple of it; one that would give more than
-/// [`MAX_TICKS`] steps (a hostile file) is ignored for the automatic step.
+/// [`MAX_TICKS`] steps (a hostile file) is ignored for the automatic step. The charts call
+/// [`nice_scale_fit`], which is this without the size of the axis.
+#[cfg(test)]
 pub(super) fn nice_scale(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>, major: Option<f64>) -> Scale {
+    nice_scale_fit(dlo, dhi, zero, min, max, major, None)
+}
+
+/// The room a value axis has: its length on the page and its tick-label font size, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct AxisFit {
+    pub(super) len_pt: f64,
+    pub(super) label_pt: f64,
+}
+
+/// Ticks at least this many label sizes apart, as Word spaces them (measured in its PDFs).
+const TICK_ROOM: f64 = 1.85;
+
+/// `nice_scale` with the automatic step picked from the room the axis has (`fit`), as Word
+/// picks it: the smallest step of 1, 2 or 5 times a power of ten whose ticks, with the ends
+/// rounded out to it, are at least [`TICK_ROOM`] label sizes apart along the axis. Without a
+/// usable `fit` (or with a `major` unit from the file) it is `nice_scale`.
+pub(super) fn nice_scale_fit(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>, major: Option<f64>, fit: Option<AxisFit>) -> Scale {
     let (dlo, dhi) = if dhi > dlo { (dlo, dhi) } else { (dlo, dlo + 1.0) };
     let span = dhi - dlo;
     // With zero, the ends reach it: all-negative data still starts its bars at zero.
@@ -66,29 +86,25 @@ pub(super) fn nice_scale(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: 
         let hi_r = if max.is_some() { hi } else { ((hi / step) - 1e-9).ceil() * step };
         (step.is_finite() && step > 0.0 && lo_r.is_finite() && hi_r.is_finite() && hi_r > lo_r).then_some(Scale { lo: lo_r, hi: hi_r, step })
     };
+    let within = |s: &Scale| (s.hi - s.lo) / s.step <= MAX_TICKS as f64 + 1e-9;
     if let Some(s) = major.filter(|m| m.is_finite() && *m > 0.0).and_then(ends)
-        && (s.hi - s.lo) / s.step <= MAX_TICKS as f64 + 1e-9
+        && within(&s)
     {
         return s;
+    }
+    let fit = fit.filter(|f| f.len_pt.is_finite() && f.len_pt > 0.0 && f.label_pt.is_finite() && f.label_pt > 0.0);
+    if let Some(f) = fit {
+        let room = TICK_ROOM * f.label_pt;
+        let first = 10f64.powf(((hi - lo) / 1000.0).log10().floor());
+        let steps = (0..10).flat_map(|k| [1.0, 2.0, 5.0].map(|m| m * first * 10f64.powi(k)));
+        if let Some(s) = steps.filter_map(ends).filter(within).find(|s| f.len_pt * s.step / (s.hi - s.lo) >= room) {
+            return s;
+        }
     }
     let raw = (hi - lo) / 7.5;
     let mag = 10f64.powf(raw.log10().floor());
     let step = [1.0, 2.0, 2.5, 5.0, 10.0].iter().map(|m| m * mag).find(|s| *s >= raw).unwrap_or(10.0 * mag);
     ends(step).unwrap_or(Scale { lo: 0.0, hi: 1.0, step: 0.2 })
-}
-
-/// The room a value axis has: its length on the page and its tick-label font size, in points.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct AxisFit {
-    pub(super) len_pt: f64,
-    pub(super) label_pt: f64,
-}
-
-/// [`nice_scale`] with the automatic step picked from the room the axis has (`fit`).
-/// TODO: stub; ignores `fit`.
-pub(super) fn nice_scale_fit(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>, major: Option<f64>, fit: Option<AxisFit>) -> Scale {
-    let _ = fit;
-    nice_scale(dlo, dhi, zero, min, max, major)
 }
 
 /// A logarithmic scale of base `base` for positive data `dlo..dhi`, as Word picks it: the ends
@@ -238,12 +254,26 @@ pub(super) struct Axes {
 }
 
 impl Axes {
-    pub(super) fn of(c: &Chart) -> Axes {
-        let (vs, vlog, vticks) = value_scale(c, false, &c.val, &c.val_fmt);
-        let sec = c.sec.as_ref().filter(|_| c.groups.iter().any(|g| g.secondary)).map(|a| value_scale(c, true, a, &c.sec_fmt));
+    /// The axes of chart `c` drawn on `plot`: the automatic steps fit the plot's size (see
+    /// [`nice_scale_fit`]); without `plot`, or for 3-D chart types, the size-free rule.
+    pub(super) fn of(c: &Chart, plot: Option<Rect>) -> Axes {
+        let plot = plot.filter(|_| c.groups.iter().all(|g| g.depth.is_none()));
+        let fs = f64::from(c.text_size);
+        // Word wants about twice the room across as up and down between tick labels.
+        let across = |p: Rect| AxisFit { len_pt: f64::from(p.w), label_pt: 2.0 * fs };
+        let val = plot.map(|p| if c.horizontal { across(p) } else { AxisFit { len_pt: f64::from(p.h), label_pt: fs } });
+        Axes::with(c, val, plot.map(across))
+    }
+
+    /// The axes of chart `c` with the room its value axes (`val`) and a scatter chart's x axis
+    /// (`x`) have.
+    pub(super) fn with(c: &Chart, val: Option<AxisFit>, x: Option<AxisFit>) -> Axes {
+        let (vs, vlog, vticks) = value_scale(c, false, &c.val, &c.val_fmt, val);
+        let sec = c.sec.as_ref().filter(|_| c.groups.iter().any(|g| g.secondary)).map(|a| value_scale(c, true, a, &c.sec_fmt, val));
         let xs = (c.kind == Kind::Scatter).then(|| {
+            // Like the y axis, the x axis reaches zero unless the data is a narrow band.
             let (xl, xh) = x_extent(c);
-            nice_scale(xl, xh, false, c.cat.min, c.cat.max, c.cat.major)
+            nice_scale_fit(xl, xh, !narrow(xl, xh), c.cat.min, c.cat.max, c.cat.major, x)
         });
         // Scatter x values show in the axis's own format, else their cache's (dates included).
         let xfmt = c
@@ -255,12 +285,17 @@ impl Axes {
         let xticks = xs.map(|s| s.ticks().into_iter().map(|t| (t, category_text(t, &xfmt, s.step, c.date1904))).collect()).unwrap_or_default();
         Axes { vs, vlog, vticks, xs, xticks, sec }
     }
+
+    /// Whether `other` has the same scales.
+    fn same_scales(&self, other: &Axes) -> bool {
+        self.vs == other.vs && self.xs == other.xs && self.sec.as_ref().map(|s| s.0) == other.sec.as_ref().map(|s| s.0)
+    }
 }
 
 /// The scale of the primary (or `secondary`) value axis `a` over the values of the chart types
 /// plotted on it, with its ticks in format `fmt` (divided by the axis' display unit), and the
 /// base when the axis is logarithmic (not for 100% stacked chart types).
-fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str) -> (Scale, Option<f64>, Vec<(f64, String)>) {
+fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str, fit: Option<AxisFit>) -> (Scale, Option<f64>, Vec<(f64, String)>) {
     let on = || c.groups.iter().filter(move |g| g.secondary == secondary);
     let (dlo, dhi) = extent(on(), c.n);
     let percent = on().any(|g| g.grouping == Grouping::Percent);
@@ -273,7 +308,7 @@ fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str) -> (Scale, Optio
     let (vmin, vmax, major) = if percent { (Some(0.0), Some(1.0), a.major) } else { (a.min, a.max, a.major) };
     // Lines and scatters don't need zero for a narrow range (1000..1050 stays on its own scale).
     let zero = !on().all(|g| matches!(g.kind, Kind::Line | Kind::Scatter | Kind::Stock)) || !narrow(dlo, dhi);
-    let vs = nice_scale(dlo, dhi, zero, vmin, vmax, major);
+    let vs = nice_scale_fit(dlo, dhi, zero, vmin, vmax, major, fit);
     let ticks = vs.ticks().into_iter().map(|t| (t, format_value(t / unit, fmt, vs.step / unit))).collect();
     (vs, None, ticks)
 }
@@ -376,9 +411,28 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             area.w -= room;
         }
     }
-    let ax = Axes::of(c);
-    let m = axis_margins(c, &ax, area);
-    let plot = Rect { x: area.x + m.left, y: area.y + m.top, w: area.w - m.left - m.right, h: area.h - m.top - m.bottom };
+    let layout = |ax: &Axes| {
+        let m = axis_margins(c, ax, area);
+        let plot = Rect { x: area.x + m.left, y: area.y + m.top, w: area.w - m.left - m.right, h: area.h - m.top - m.bottom };
+        (m, plot)
+    };
+    // The steps depend on the plot's size, which depends on the tick labels: lay out with the
+    // size-free scales, fit the scales to that plot, and refit once if the plot that gives
+    // changes them.
+    let ax = Axes::of(c, None);
+    let (_, plot) = layout(&ax);
+    if plot.w < 1.0 || plot.h < 1.0 {
+        return;
+    }
+    let ax = Axes::of(c, Some(plot));
+    let (m, plot) = layout(&ax);
+    let refit = Axes::of(c, Some(plot));
+    let (ax, m, plot) = if refit.same_scales(&ax) {
+        (ax, m, plot)
+    } else {
+        let (m, plot) = layout(&refit);
+        (refit, m, plot)
+    };
     if plot.w < 1.0 || plot.h < 1.0 {
         return;
     }

@@ -236,6 +236,8 @@ struct Chart {
 }
 
 #[cfg(test)]
+mod axis_fit_chart_tests;
+#[cfg(test)]
 mod axis_fit_tests;
 #[cfg(test)]
 mod axis_title_tests;

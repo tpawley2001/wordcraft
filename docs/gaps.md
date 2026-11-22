@@ -364,6 +364,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 > 2026-11-22 · trivial · P0931: #13 narrowed: error bars on charts from Word (fixed value, percentage, standard error, standard deviation, custom) are drawn with their end caps over line, column/bar, area and scatter series. Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0932: #13 narrowed: charts from Word draw logarithmic value axes (powers of the base, points at or below zero skipped) and display units (tick labels divided by the unit, its label when the file shows one). Readiness estimates unchanged.
+> 2026-11-22 · trivial · P0943: #13 narrowed: on charts from Word the automatic value-axis step (1, 2 or 5 times a power of ten) fits the plot's size and the tick-label size, as in Word: tall plots get finer ticks, short ones coarser (vertical and radar axes; bars across and scatter X by width). 3-D and log axes keep the old rule. Readiness estimates unchanged.
 
 > 2026-11-15 · trivial · P0623: #13 narrowed: trendlines on charts from Word (linear, exponential, logarithmic, power, polynomial, moving average) are drawn over line, column/bar and scatter series. Readiness estimates unchanged.
 
