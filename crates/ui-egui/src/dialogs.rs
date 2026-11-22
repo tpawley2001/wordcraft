@@ -1375,6 +1375,8 @@ mod tests_para_line;
 #[cfg(test)]
 mod tests_para_outline;
 #[cfg(test)]
+mod tests_para_text_alignment;
+#[cfg(test)]
 mod tests_paste_special_link;
 #[cfg(test)]
 mod tests_table_props;

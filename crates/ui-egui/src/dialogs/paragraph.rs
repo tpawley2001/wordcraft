@@ -101,6 +101,13 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     fields
 }
 
+/// Pick `value` (`"auto"`, `"top"`, `"center"`, `"baseline"` or `"bottom"`) in Asian Typography's
+/// Text alignment box, as picking it in the list does. Stub for the acceptance tests: not built yet.
+#[cfg(test)]
+pub(super) fn set_text_alignment(d: &mut Dialog, value: &str) {
+    let _ = (d, value);
+}
+
 /// The Line spacing box's entries, in Word's order: the index is the dialog's `line_rule`.
 pub(super) const LINE_RULES: [&str; 6] = ["Single", "1.5 lines", "Double", "At least", "Exactly", "Multiple"];
 pub(super) const LINE_AT_LEAST: u8 = 3;
