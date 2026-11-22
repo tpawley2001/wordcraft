@@ -498,6 +498,7 @@ Picture Format|Size|Crop|picture.crop
 Picture Format|Size|Size|picture.size
 Picture Format|Size|Rotation|arrange.rotation
 SmartArt Design|Create Graphic|Add Shape|smartArt.addShape
+SmartArt Design|Create Graphic|Add Bullet|smartArt.addBullet
 SmartArt Design|Create Graphic|Promote|smartArt.promote
 SmartArt Design|Create Graphic|Demote|smartArt.demote
 SmartArt Design|Create Graphic|Text Pane|smartArt.textPane
