@@ -7,14 +7,14 @@ use super::polar::{draw_data_labels, label_of};
 use super::stock::draw_stock;
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
-use super::{AXIS, Axis, Chart, El, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TEXT, TextAlign, fill_colour, measure};
+use super::{Axis, Chart, El, GAP, GraphicItem, LINE, Look, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TextAlign, fill_colour, measure};
 
 pub(super) fn label(s: &str) -> String {
     s.chars().take(MAX_LABEL).collect()
 }
 
-/// Chart area: the chart space's fill and border (white and borderless by default).
-pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h: f32) {
+/// Chart area: the chart space's fill and border (white by default, with the look's border).
+pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], look: Look, w: f32, h: f32) {
     let sp = space.child("c:spPr");
     let fill = match sp {
         Some(p) if p.child("a:noFill").is_some() => None,
@@ -22,7 +22,7 @@ pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w:
         None => Some(Rgb::WHITE),
     };
     let ln = sp.and_then(|p| p.child("a:ln"));
-    let stroke = ln.and_then(|l| fill_colour(l, theme));
+    let stroke = if sp.is_some() { ln.and_then(|l| fill_colour(l, theme)) } else { look.border };
     let stroke_width = ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 20.0);
     if fill.is_some() || stroke.is_some() {
         out.push(GraphicItem::Shape { rect: [0.0, 0.0, w, h], kind: ShapeKind::Rectangle, fill, stroke, stroke_width });
@@ -406,7 +406,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         }
     }
     draw_axes(out, c, &g);
-    draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar);
+    draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar, c.look.text);
     if !c.val.deleted {
         draw_value_labels(out, c, &g, &ax.vticks, Rect { w: m.left, ..area });
     }
@@ -418,18 +418,18 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             // Bars across: the axis runs along the top, its labels in a row above the plot, each
             // centred on its tick.
             if sec.line {
-                stroke(out, seg(plot.x, plot.y, plot.right(), plot.y), AXIS, 0.75);
+                stroke(out, seg(plot.x, plot.y, plot.right(), plot.y), c.look.axis, 0.75);
             }
             for (t, s) in ticks {
-                text_at(out, g2.val(*t), plot.y - GAP / 2.0 - lh, s, fs);
+                text_at(out, g2.val(*t), plot.y - GAP / 2.0 - lh, s, fs, c.look.text);
             }
         } else {
             if sec.line {
-                stroke(out, seg(plot.right(), plot.y, plot.right(), plot.bottom()), AXIS, 0.75);
+                stroke(out, seg(plot.right(), plot.y, plot.right(), plot.bottom()), c.look.axis, 0.75);
             }
             for (t, s) in ticks {
                 let r = Rect { x: plot.right() + GAP, y: g2.val(*t) - lh / 2.0, w: (m.right - GAP).max(0.0), h: lh };
-                text(out, r, s, fs, TextAlign::Left, false);
+                text(out, r, s, fs, TextAlign::Left, false, c.look.text);
             }
         }
     }
@@ -450,7 +450,16 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             let (cx, cy) = (disp_x + disp_lh / 2.0, plot.y + w / 2.0);
             (Rect { x: cx - w / 2.0, y: cy - disp_lh / 2.0, w, h: disp_lh }, s, 270.0)
         };
-        out.push(GraphicItem::Text { rect: r.arr(), text: s, size: fs, color: TEXT, bold: false, align: TextAlign::Center, font: None, rotation });
+        out.push(GraphicItem::Text {
+            rect: r.arr(),
+            text: s,
+            size: fs,
+            color: c.look.text,
+            bold: false,
+            align: TextAlign::Center,
+            font: None,
+            rotation,
+        });
     }
     if let Some(t) = v_title {
         // Turned to read bottom to top, left of the tick labels, centred on the plot's height.
@@ -564,14 +573,14 @@ fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
     let plot = g.plot;
     if !c.cat.deleted && c.cat.line {
         let segs = if g.horiz { seg(plot.x, plot.y, plot.x, plot.bottom()) } else { seg(plot.x, plot.bottom(), plot.right(), plot.bottom()) };
-        stroke(out, segs, AXIS, 0.75);
+        stroke(out, segs, c.look.axis, 0.75);
     }
     if let Some(color) = c.plot_border {
         stroke(out, rect_segs(plot.x, plot.y, plot.right(), plot.bottom()), color, 0.75);
     }
     if !c.val.deleted && c.val.line {
         let segs = if g.horiz { seg(plot.x, plot.bottom(), plot.right(), plot.bottom()) } else { seg(plot.x, plot.y, plot.x, plot.bottom()) };
-        stroke(out, segs, AXIS, 0.75);
+        stroke(out, segs, c.look.axis, 0.75);
     }
 }
 
@@ -582,9 +591,9 @@ fn draw_value_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ticks: &[
     for (t, s) in ticks {
         let p = g.val(*t);
         if g.horiz {
-            text_at(out, p, g.plot.bottom() + GAP / 2.0, s, fs);
+            text_at(out, p, g.plot.bottom() + GAP / 2.0, s, fs, c.look.text);
         } else {
-            text(out, Rect { x: margin.x, y: p - lh / 2.0, w: margin.w - GAP, h: lh }, s, fs, TextAlign::Right, false);
+            text(out, Rect { x: margin.x, y: p - lh / 2.0, w: margin.w - GAP, h: lh }, s, fs, TextAlign::Right, false, c.look.text);
         }
     }
 }
@@ -596,13 +605,13 @@ fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks
     let plot = g.plot;
     if c.kind == Kind::Scatter {
         for (t, s) in xticks {
-            text_at(out, g.scat_x(*t), plot.bottom() + GAP / 2.0, s, fs);
+            text_at(out, g.scat_x(*t), plot.bottom() + GAP / 2.0, s, fs, c.look.text);
         }
     } else if g.horiz {
         for (i, lines) in m.wrapped.iter().enumerate() {
             let top = g.band_start(i) + g.band() / 2.0 - lines.len() as f32 * lh / 2.0;
             for (k, s) in lines.iter().enumerate() {
-                text(out, Rect { x: area.x, y: top + k as f32 * lh, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false);
+                text(out, Rect { x: area.x, y: top + k as f32 * lh, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false, c.look.text);
             }
         }
     } else {
@@ -610,7 +619,7 @@ fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks
         for (i, lines) in m.wrapped.iter().enumerate().filter(|(i, _)| i % m.skip == 0) {
             for (k, s) in lines.iter().enumerate() {
                 let y = plot.bottom() + GAP / 2.0 + k as f32 * lh;
-                text(out, Rect { x: g.cat_x(i) - band / 2.0, y, w: band, h: lh }, s, fs, TextAlign::Center, false);
+                text(out, Rect { x: g.cat_x(i) - band / 2.0, y, w: band, h: lh }, s, fs, TextAlign::Center, false, c.look.text);
             }
         }
     }

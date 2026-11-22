@@ -135,7 +135,7 @@ pub(super) fn draw_of_pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         a = b;
     }
     if other <= 0.0 {
-        draw_data_labels(out, &labels, c.text_size, false);
+        draw_data_labels(out, &labels, c.text_size, false, c.look.text);
         return;
     }
     let (top_edge, bottom_edge) = (FRAC_PI_2 - o_span / 2.0, FRAC_PI_2 + o_span / 2.0);
@@ -175,7 +175,7 @@ pub(super) fn draw_of_pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             stroke(out, vec![pt(polar(cx1, cy, r1, edge)), line_to(end)], color, w);
         }
     }
-    draw_data_labels(out, &labels, c.text_size, false);
+    draw_data_labels(out, &labels, c.text_size, false, c.look.text);
 }
 
 /// A pie slice from angle `a` to `b` of the circle (`cx`, `cy`, `r`).

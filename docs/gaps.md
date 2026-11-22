@@ -364,6 +364,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 > 2026-11-22 · trivial · P0931: #13 narrowed: error bars on charts from Word (fixed value, percentage, standard error, standard deviation, custom) are drawn with their end caps over line, column/bar, area and scatter series. Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0932: #13 narrowed: charts from Word draw logarithmic value axes (powers of the base, points at or below zero skipped) and display units (tick labels divided by the unit, its label when the file shows one). Readiness estimates unchanged.
+> 2026-11-22 · trivial · P0942: #13 narrowed: charts from Word with no formatting of their own (no chart-space `c:spPr`/`c:txPr`, default chart style) are drawn in Word's automatic look: grey 0.75 pt border, gridlines and axes, black 10 pt text, bold titles; an empty chart title reads Chart Title (the series name for one series). Readiness estimates unchanged.
 
 > 2026-11-15 · trivial · P0623: #13 narrowed: trendlines on charts from Word (linear, exponential, logarithmic, power, polynomial, moving average) are drawn over line, column/bar and scatter series. Readiness estimates unchanged.
 

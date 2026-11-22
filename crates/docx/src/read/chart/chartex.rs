@@ -247,6 +247,7 @@ fn frame(space: &El, chart: &El, theme: &[Rgb], w: f32, h: f32) -> (Vec<GraphicI
             TITLE_SIZE,
             TextAlign::Center,
             false,
+            TEXT,
         );
         area = Rect { y: area.y + lh + PAD, h: (area.h - lh - PAD).max(1.0), ..area };
     }
@@ -262,7 +263,7 @@ fn chart_legend(out: &mut Vec<GraphicItem>, chart: &El, entries: &[(String, Rgb)
         Some("b") => Pos::Bottom,
         _ => Pos::Right,
     };
-    legend(out, entries, pos, area, size)
+    legend(out, entries, pos, area, size, TEXT)
 }
 
 /// Office 2016 value axes use about ten intervals with steps of 1, 2 or 5 times a
@@ -308,7 +309,7 @@ fn value_axis(out: &mut Vec<GraphicItem>, plot: &El, area: Rect, scale: &Scale, 
     }
     for (t, s) in ticks.iter().zip(&tick_text) {
         let r = Rect { x: area.x, y: y_on(plot_r, scale, *t) - lh / 2.0, w: left - GAP, h: lh };
-        text(out, r, s, size, TextAlign::Right, false);
+        text(out, r, s, size, TextAlign::Right, false, TEXT);
     }
     plot_r
 }
@@ -394,7 +395,7 @@ fn waterfall(space: &El, chart: &El, plot: &El, series: &El, theme: &[Rgb], w: f
     let bar_w = band / (1.0 + gap_width(plot, GAP_WIDTH));
     for (k, cat) in cats.iter().enumerate() {
         let cx = plot_r.x + band * (k as f32 + 0.5);
-        text_at(&mut out, cx, plot_r.bottom() + GAP, &clip_text(cat, band, size), size);
+        text_at(&mut out, cx, plot_r.bottom() + GAP, &clip_text(cat, band, size), size, TEXT);
     }
 
     let dl = series.child("cx:dataLabels").filter(|d| d.child("cx:visibility").and_then(|v| v.attr("value")).is_none_or(truthy));
@@ -420,7 +421,7 @@ fn waterfall(space: &El, chart: &El, plot: &El, series: &El, theme: &[Rgb], w: f
     }
     for (cx, y, s) in labels {
         let s = clip_text(&s, band.max(text_w("0", size)), size);
-        text_at(&mut out, cx, y, &s, size);
+        text_at(&mut out, cx, y, &s, size, TEXT);
     }
     Some(out)
 }
@@ -684,7 +685,7 @@ fn box_whisker(space: &El, chart: &El, plot: &El, region: &El, theme: &[Rgb], w:
     let box_w = band / (list.len().max(1) as f32 + gap);
     for (k, cat) in cats.iter().enumerate() {
         let cx = plot_r.x + band * (k as f32 + 0.5);
-        text_at(&mut out, cx, plot_r.bottom() + GAP, &clip_text(cat, band, size), size);
+        text_at(&mut out, cx, plot_r.bottom() + GAP, &clip_text(cat, band, size), size, TEXT);
     }
     let left_of = |c: usize, i: usize| -> f32 { plot_r.x + band * c as f32 + gap * box_w / 2.0 + box_w * i as f32 };
     let r = MARKER / 2.0;

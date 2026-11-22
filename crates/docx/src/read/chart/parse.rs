@@ -7,7 +7,7 @@ use super::of_pie::OfPie;
 use super::plot::label;
 use super::three_d::View3d;
 use super::trendline;
-use super::{Chart, El, FONT, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
+use super::{Chart, El, LINE_W, Look, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
 
 /// The most chart-type groups read from one plot area. A plot area holds each chart type at most
 /// once per axis group; this is far above any real file and bounds the work hostile ones cause.
@@ -27,6 +27,7 @@ impl Chart {
         let scatter = kind == Kind::Scatter;
         let horizontal = kind == Kind::Bar && bar_across(ty);
         let date1904 = space.child("c:date1904").is_some_and(|d| d.attr("val").is_none_or(truthy));
+        let look = Look::of(space);
         // Pie, doughnut and radar charts draw their first chart type alone; the others share the
         // frame with every chart type that fits it (scatters with scatters, bars across with bars
         // across, the rest together).
@@ -44,7 +45,7 @@ impl Chart {
                 .take(MAX_CHART_GROUPS)
                 .collect()
         };
-        let (cat, val, sec, axes) = chart_axes(plot, scatter, &tys, theme);
+        let (cat, val, sec, axes) = chart_axes(plot, scatter, &tys, theme, look);
         let (mut budget, mut left) = (MAX_CELLS, MAX_SERIES);
         let mut groups: Vec<Group> = Vec::new();
         for ((ty, k), secondary) in tys.iter().zip(axes) {
@@ -127,10 +128,8 @@ impl Chart {
         let val_fmt = axis_format(&val, groups.iter().filter(|g| !g.secondary));
         let sec_fmt = sec.as_ref().map_or_else(String::new, |a| axis_format(a, groups.iter().filter(|g| g.secondary)));
         let num = |n: &str| ty.child(n).and_then(|g| g.attr("val")).and_then(int);
-        let title = match groups.as_slice() {
-            [g] => title_of(chart, &g.series),
-            _ => title_of(chart, &[]),
-        };
+        let all: Vec<&Series> = groups.iter().flat_map(|g| &g.series).collect();
+        let title = title_of(chart, &all);
         let view = View3d::parse(chart, theme);
         let pie3d = ty.name == "c:pie3DChart";
         // A 3-D pie has no c:firstSliceAng: it starts at the view's rotation.
@@ -153,9 +152,10 @@ impl Chart {
             cat,
             val,
             sec,
-            text_size: text_size(space),
+            text_size: text_size(space, look),
             label_size: given_text_size(space).unwrap_or(trendline::LABEL_SIZE),
             size: (0.0, 0.0),
+            look,
             val_fmt,
             sec_fmt,
             date1904,
@@ -271,7 +271,8 @@ fn to_percent(series: &mut [Series], n: usize) {
 /// The category axis (scatter: the horizontal value axis) and the (primary) value axis of a plot
 /// area, the secondary value axis (that of the first chart type not on the primary one) and for
 /// each chart type whether it is on it.
-fn chart_axes(plot: &El, scatter: bool, tys: &[(&El, Kind)], theme: &[Rgb]) -> (Axis, Axis, Option<Axis>, Vec<bool>) {
+fn chart_axes(plot: &El, scatter: bool, tys: &[(&El, Kind)], theme: &[Rgb], look: Look) -> (Axis, Axis, Option<Axis>, Vec<bool>) {
+    let axis = |a: Option<&El>, theme: &[Rgb]| axis_in(a, theme, look);
     let vals_ax: Vec<&El> = plot.children("c:valAx").take(MAX_VAL_AXES).collect();
     let horiz_pos = |a: &&El| matches!(a.child("c:axPos").and_then(|p| p.attr("val")), Some("b" | "t"));
     let cat_el = plot.els().find(|e| matches!(e.name.as_str(), "c:catAx" | "c:dateAx"));
@@ -307,12 +308,16 @@ fn value_axis_of<'a>(by_id: &HashMap<&str, &'a El>, ty: &El) -> Option<&'a El> {
     ty.children("c:axId").take(MAX_AX_IDS).filter_map(|a| a.attr("val")).find_map(|id| by_id.get(id).copied())
 }
 
-/// The chart's title. An empty `c:title` shows the series name (Word's automatic title of a
-/// one-series chart) unless the automatic title is deleted.
-pub(super) fn title_of(chart: &El, series: &[Series]) -> Option<String> {
+/// The chart's title. An empty `c:title` shows Word's automatic title unless it is deleted: the
+/// series name of a one-series chart, else the placeholder "Chart Title".
+pub(super) fn title_of<S: std::borrow::Borrow<Series>>(chart: &El, series: &[S]) -> Option<String> {
     let auto_deleted = chart.child("c:autoTitleDeleted").and_then(|a| a.attr("val")).is_some_and(truthy);
-    let auto = if !auto_deleted && series.len() == 1 { series.first().map(|s| s.name.clone()).filter(|s| !s.is_empty()) } else { None };
-    chart.child("c:title").and_then(|t| title_text(t).or(auto))
+    let auto = || match series {
+        _ if auto_deleted => None,
+        [s] => Some(s.borrow().name.clone()).filter(|n| !n.is_empty()),
+        _ => Some("Chart Title".to_string()),
+    };
+    chart.child("c:title").and_then(|t| title_text(t).or_else(auto))
 }
 
 /// Whether a `c:dLbls` shows the values (`None` when there's none, or it doesn't say).
@@ -333,9 +338,9 @@ fn legend_pos(chart: &El) -> Option<Pos> {
     })
 }
 
-/// The chart's text size (its `c:txPr` default run size), points.
-pub(super) fn text_size(space: &El) -> f32 {
-    given_text_size(space).unwrap_or(FONT)
+/// The chart's text size (its `c:txPr` default run size, else the look's), points.
+pub(super) fn text_size(space: &El, look: Look) -> f32 {
+    given_text_size(space).unwrap_or(look.text_size)
 }
 
 /// The chart's `c:txPr` default run size, points, when the file sets one.
@@ -450,9 +455,16 @@ fn pts(cache: &El, cap: usize) -> Vec<Option<String>> {
     out
 }
 
+/// An axis in the modern look.
+#[cfg(test)]
 pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
+    axis_in(a, theme, Look::MODERN)
+}
+
+/// An axis as the file states it, with `look`'s defaults for what it leaves out.
+fn axis_in(a: Option<&El>, theme: &[Rgb], look: Look) -> Axis {
     let Some(a) = a else { return Axis { deleted: true, ..Default::default() } };
-    let (grid, grid_style) = gridlines(a.child("c:majorGridlines"), theme, GRID);
+    let (grid, grid_style) = gridlines(a.child("c:majorGridlines"), theme, look.grid);
     let (minor_grid, minor_style) = gridlines(a.child("c:minorGridlines"), theme, MINOR_GRID);
     let scaling = a.child("c:scaling");
     let num =
@@ -464,7 +476,7 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
         grid_style,
         minor_grid,
         minor_style,
-        title: a.child("c:title").map(|t| axis_title(t, theme)),
+        title: a.child("c:title").map(|t| axis_title(t, theme, look)),
         line: a.child("c:spPr").and_then(|p| p.child("a:ln")).and_then(|l| l.child("a:noFill")).is_none(),
         mid: a.child("c:crossBetween").and_then(|c| c.attr("val")) == Some("midCat"),
         min: num("c:min"),
@@ -510,9 +522,8 @@ fn disp_units(d: &El) -> (Option<f64>, Option<String>) {
 
 /// Default minor gridlines: text colour at 5 % on white.
 const MINOR_GRID: Rgb = Rgb(0xF2, 0xF2, 0xF2);
-/// Default axis title: 10 pt, not bold, in the chart text colour.
+/// Default axis title size (its colour and weight come from the chart's [`Look`]).
 const AXIS_TITLE_SIZE: f32 = 10.0;
-const AXIS_TITLE_COLOR: Rgb = super::TEXT;
 
 /// Whether gridlines `g` are drawn (present and their line not `a:noFill`) and their colour and
 /// width (`c:spPr/a:ln`, else `default` at 0.75 pt).
@@ -527,8 +538,8 @@ fn gridlines(g: Option<&El>, theme: &[Rgb], default: Rgb) -> (bool, (Rgb, f32)) 
 
 /// An axis's `c:title`: its text (Word's placeholder "Axis Title" when it has none) in the size,
 /// colour and weight of its first run, else of the paragraph's or the title's own `c:txPr`
-/// defaults, else 10 pt, not bold, grey.
-fn axis_title(t: &El, theme: &[Rgb]) -> AxisTitle {
+/// defaults, else 10 pt in the look's text colour and weight.
+fn axis_title(t: &El, theme: &[Rgb], look: Look) -> AxisTitle {
     let text = title_text(t).unwrap_or_else(|| "Axis Title".to_string());
     let rich = t.child("c:tx").and_then(|x| x.child("c:rich"));
     let props: Vec<&El> =
@@ -537,8 +548,8 @@ fn axis_title(t: &El, theme: &[Rgb]) -> AxisTitle {
             .flatten()
             .collect();
     let size = props.iter().find_map(|p| p.attr("sz")).and_then(int).map_or(AXIS_TITLE_SIZE, |v| (v as f32 / 100.0).clamp(6.0, 36.0));
-    let bold = props.iter().find_map(|p| p.attr("b")).is_some_and(truthy);
-    let color = props.iter().find_map(|p| fill_colour(p, theme)).unwrap_or(AXIS_TITLE_COLOR);
+    let bold = props.iter().find_map(|p| p.attr("b")).map_or(look.axis_title_bold, truthy);
+    let color = props.iter().find_map(|p| fill_colour(p, theme)).unwrap_or(look.text);
     AxisTitle { text, size, color, bold }
 }
 
