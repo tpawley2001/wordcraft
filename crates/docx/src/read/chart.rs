@@ -276,6 +276,8 @@ mod tests;
 #[allow(clippy::manual_contains)]
 mod three_d_tests;
 #[cfg(test)]
+mod tick_mark_tests;
+#[cfg(test)]
 mod treemap_tests;
 #[cfg(test)]
 mod trendline_label_tests;
