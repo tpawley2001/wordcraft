@@ -193,6 +193,7 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             sh.blur = p::f32(o, "blur").unwrap_or(sh.blur);
             sh.distance = p::f32(o, "distance").unwrap_or(sh.distance);
             sh.angle = p::f32(o, "angle").unwrap_or(sh.angle);
+            sh.rot_with_shape = p::bool(o, "rotWithShape").unwrap_or(sh.rot_with_shape);
             Some(Some(sh.sanitized()))
         }
         Some(_) => return Err(CmdError::Params("`shadow`: a preset name, an object or null".into())),

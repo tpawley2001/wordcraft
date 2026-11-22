@@ -71,9 +71,9 @@ use mailings::mailings;
 use picture::picture_format;
 use references::{references, zotero};
 use review::{developer, help, review};
-#[cfg(test)]
-pub(crate) use shape::gradient_menu;
 use shape::shape_format;
+#[cfg(test)]
+pub(crate) use shape::{EFFECT_MENUS, effect_submenu, glow_items, gradient_menu, reflection_items, shadow_items, soft_edge_items};
 use table::{table_design, table_layout};
 #[cfg(test)]
 use tabs::MIN_TAB_W;
