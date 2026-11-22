@@ -248,6 +248,8 @@ mod combo_tests;
 #[cfg(test)]
 mod errbar_tests;
 #[cfg(test)]
+mod legend_order_tests;
+#[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
 mod sunburst_tests;
