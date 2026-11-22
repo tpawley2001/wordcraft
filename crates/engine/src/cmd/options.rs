@@ -60,6 +60,23 @@ pub fn paste_defaults() -> [(&'static str, fn(&mut Prefs) -> &mut crate::prefs::
     [("pasteWithin", |p| &mut p.paste_within), ("pasteBetween", |p| &mut p.paste_between), ("pasteOther", |p| &mut p.paste_other)]
 }
 
+/// The default paste choices the params set.
+fn paste_params(v: &Value) -> Result<Vec<(fn(&mut Prefs) -> &mut crate::prefs::PasteDefault, crate::prefs::PasteDefault)>, CmdError> {
+    let mut out = Vec::new();
+    for (k, f) in paste_defaults() {
+        match v.get(k) {
+            None | Some(Value::Null) => {}
+            Some(x) => out.push((
+                f,
+                x.as_str()
+                    .and_then(crate::prefs::PasteDefault::from_code)
+                    .ok_or_else(|| CmdError::Params(format!("`{k}` is one of keepSource, merge, textOnly")))?,
+            )),
+        }
+    }
+    Ok(out)
+}
+
 /// The on/off settings by their `file.options` name.
 fn flags() -> [(&'static str, fn(&mut Prefs) -> &mut bool); 28] {
     [
@@ -247,18 +264,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
                 .ok_or_else(|| CmdError::Params("`spacesBetweenSentences` is one of one, two, dontCheck".into()))?,
         ),
     };
-    let mut paste_values = Vec::new();
-    for (k, f) in paste_defaults() {
-        match v.get(k) {
-            None | Some(Value::Null) => {}
-            Some(x) => paste_values.push((
-                f,
-                x.as_str()
-                    .and_then(crate::prefs::PasteDefault::from_code)
-                    .ok_or_else(|| CmdError::Params(format!("`{k}` is one of keepSource, merge, textOnly")))?,
-            )),
-        }
-    }
+    let paste_values = paste_params(v)?;
     let add = words_param(v, "addWords")?;
     let remove = words_param(v, "removeWords")?;
 
