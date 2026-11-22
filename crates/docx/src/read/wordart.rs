@@ -4,7 +4,7 @@
 
 use wordcraft_doc::effects::{Glow, Shadow};
 use wordcraft_doc::props::Rgb;
-use wordcraft_doc::wordart::{GradStop, MAX_STOPS, Reflection, TextEffects, TextFill, TextOutline};
+use wordcraft_doc::wordart::{GradPath, GradStop, MAX_STOPS, Reflection, TextEffects, TextFill, TextOutline};
 
 use crate::units::{int, measure};
 use crate::xml::El;
@@ -88,8 +88,10 @@ fn fill(e: &El, theme: &[Rgb]) -> Option<TextFill> {
                     Some(GradStop { pos, color, transparency })
                 })
                 .collect();
-            let angle = f.child("w14:lin").map_or(90.0, |l| angle(l, "w14:ang"));
-            TextFill::Gradient { stops, angle }.sanitized()
+            // Circle, rect and shape paths all shade out from the centre; we draw a circle.
+            let path = f.child("w14:path").map(|_| GradPath::Circle);
+            let angle = f.child("w14:lin").map_or(if path.is_some() { 0.0 } else { 90.0 }, |l| angle(l, "w14:ang"));
+            TextFill::Gradient { stops, angle, path }.sanitized()
         }
     }
 }

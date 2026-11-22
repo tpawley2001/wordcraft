@@ -134,6 +134,7 @@ fn every_char_prop_round_trips() {
                     wordcraft_doc::wordart::GradStop { pos: 100.0, color: Rgb(0xE9, 0x71, 0x32), transparency: 25.0 },
                 ],
                 angle: 90.0,
+                path: None,
             }),
             outline: Some(wordcraft_doc::wordart::TextOutline { color: Some(Rgb(0x0E, 0x28, 0x41)), width: 1.5, transparency: 0.0 }),
             shadow: Some(wordcraft_doc::effects::Shadow {

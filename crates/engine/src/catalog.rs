@@ -72,6 +72,7 @@ Home|Font|Text Effects Shadow|format.shadow
 Home|Font|Text Effects and Typography|format.textEffects
 Home|Font|Text Highlight Color|format.highlight
 Home|Font|Font Color|format.color
+Home|Font|Font Color Gradient|format.fontGradient
 Home|Font|Character Shading|format.shading
 Home|Font|Font Dialog|format.fontDialog
 Home|Font|Double Strikethrough|format.doubleStrikethrough

@@ -121,6 +121,66 @@ pub fn fill_menu(ui: &mut Ui, app: &mut WordApp, theme: &[Rgb]) {
     });
 }
 
+/// Home › Font Color › Gradient: No Gradient, then Light and Dark Variations of `base` (3 × 3
+/// each, in [`wordcraft_engine::cmd::wordart::GRADIENT_DIRECTIONS`]' order).
+pub fn font_gradient_menu(ui: &mut Ui, app: &mut WordApp, base: Rgb) {
+    use wordcraft_engine::cmd::wordart::{GRADIENT_DIRECTIONS, font_gradient_fill};
+    mi(ui, app, "No Gradient", "format.fontGradient", json!({"variation": "none"}));
+    for (variation, title) in [("light", "Light Variations"), ("dark", "Dark Variations")] {
+        ui.add_space(2.0);
+        ui.label(egui::RichText::new(crate::tl!(title)).small().weak());
+        crate::rtl::grid(ui, egui::Grid::new(("font-gradient", variation)).spacing(vec2(4.0, 4.0)), |ui| {
+            for (i, (id, tip, _)) in GRADIENT_DIRECTIONS.iter().enumerate() {
+                let fill = font_gradient_fill(base, variation == "dark", id);
+                if gradient_tile(ui, tip, fill.as_ref()) {
+                    crate::widgets::run_from_ribbon(
+                        app,
+                        "format.fontGradient",
+                        json!({"variation": variation, "direction": id, "color": base.hex()}),
+                    );
+                    ui.close();
+                }
+                if i % 3 == 2 {
+                    ui.end_row();
+                }
+            }
+        });
+    }
+}
+
+/// A 36 × 36 tile painted with text fill `fill`; true when clicked.
+fn gradient_tile(ui: &mut Ui, tip: &str, fill: Option<&TextFill>) -> bool {
+    const N: u32 = 12;
+    let t = Tokens::get(ui.ctx());
+    let (r, resp) = ui.allocate_exact_size(vec2(36.0, 36.0), Sense::click());
+    let inner = r.shrink(3.0);
+    let frame = wordcraft_geom::Rect { x: inner.min.x, y: inner.min.y, w: inner.width(), h: inner.height() };
+    if let Some(paint) = fill.and_then(|f| wordcraft_layout::wordart::fill_paint(f, frame, 1.0)) {
+        let mut mesh = egui::Mesh::default();
+        for j in 0..=N {
+            for i in 0..=N {
+                let q = pos2(inner.min.x + inner.width() * i as f32 / N as f32, inner.min.y + inner.height() * j as f32 / N as f32);
+                let (c, _) = paint.at(q.x, q.y);
+                mesh.colored_vertex(q, c32(c));
+            }
+        }
+        for j in 0..N {
+            for i in 0..N {
+                let k = j * (N + 1) + i;
+                mesh.add_triangle(k, k + 1, k + N + 1);
+                mesh.add_triangle(k + 1, k + N + 2, k + N + 1);
+            }
+        }
+        ui.painter().add(mesh);
+    }
+    let ring = if resp.hovered() { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.border) };
+    ui.painter().rect_stroke(inner, 0.0, ring, egui::StrokeKind::Outside);
+    crate::widgets::focus_ring_with(ui, r, &resp, 3, t.focus);
+    let name = crate::tl!(tip);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, name));
+    resp.on_hover_text(name).clicked()
+}
+
 /// Text Outline: automatic (none set), no outline, a colour, a weight.
 pub fn outline_menu(ui: &mut Ui, app: &mut WordApp, theme: &[Rgb], current: Option<(Rgb, f32)>) {
     mi(ui, app, "Automatic", "format.textEffects", json!({"outline": null}));
@@ -231,6 +291,36 @@ mod tests {
         let p = app.session.doc.para_at(&wordcraft_doc::Pos::body(para, 0))?;
         let fx = p.props_of_char(0).text_effects.as_deref()?;
         fx.outline.and_then(|o| o.color.map(|c| (c, o.width)))
+    }
+
+    /// Font Color › Gradient: No Gradient and both grids are labelled; a Dark Variations tile
+    /// applies a dark gradient of the button's colour.
+    #[test]
+    fn font_gradient_tiles_apply_their_variation() {
+        use egui_kittest::kittest::Queryable;
+        let mut a = WordApp::new(Session::new(wordcraft_doc::Document::from_text("Shaded")), crate::Services::default());
+        a.run("select.all", json!({})).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(egui::vec2(400.0, 500.0))
+            .build_ui_state(|ui, app: &mut WordApp| font_gradient_menu(ui, app, Rgb(0xC0, 0, 0)), a);
+        h.run_steps(2);
+        for label in ["No Gradient", "Light Variations", "Dark Variations"] {
+            assert!(h.query_by_label_contains(label).is_some(), "{label}");
+        }
+        let fill = |a: &WordApp| {
+            a.session.doc.para_at(&wordcraft_doc::Pos::body(0, 0)).and_then(|p| p.props_of_char(0).text_effects.clone().and_then(|fx| fx.fill))
+        };
+        // The second "Linear Up" tile is the dark one.
+        h.query_all_by_label("Linear Up").nth(1).expect("a dark Linear Up tile").click();
+        h.run_steps(2);
+        match fill(h.state()) {
+            Some(TextFill::Gradient { stops, angle, .. }) => {
+                assert_eq!(angle, 270.0);
+                assert!(stops.first().is_some_and(|s| s.color == Rgb(0xC0, 0, 0)), "dark variations start at the colour");
+                assert!(stops.last().is_some_and(|s| s.color.0 < 0xC0), "and end darker");
+            }
+            other => panic!("a gradient, got {other:?}"),
+        }
     }
 
     /// #3917 review: the Weight menu reads the outline where Text Outline applies, the selection,
