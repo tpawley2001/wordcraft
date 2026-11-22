@@ -6036,6 +6036,30 @@ fn ctrl_drag_adds_separate_pieces() {
     assert!(matches!(h.state().session.sel.focus.story, wordcraft_doc::StoryRef::Part(_)), "the header is not being edited");
     assert_eq!(pieces(&h), None);
 }
+/// #788: a release the mouse handler never saw (a double-click path, off the canvas) ends a
+/// Ctrl/⌘+drag too, so a later press doesn't add a piece from a stale start.
+#[test]
+fn an_unseen_release_ends_a_piece_drag() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "Alpha beta"})).unwrap();
+    a.run("select.text", json!({"text": "Alpha"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.step();
+    let m = super::input::MultiDrag::pressed(&h.state().session);
+    h.state_mut().canvas.multi_drag = Some(m);
+    h.state_mut().canvas.dragging = true;
+    h.step();
+    assert!(!h.state().canvas.dragging);
+    assert!(h.state().canvas.multi_drag.is_none(), "the piece drag ended with the drag");
+}
+
 /// #788: with text selected in page 1's own header (Different First Page), a Ctrl/⌘+double-
 /// click on page 2's header still goes there instead of adding a word.
 #[test]

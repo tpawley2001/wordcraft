@@ -45,6 +45,13 @@ pub(super) struct MultiDrag {
 }
 
 impl MultiDrag {
+    /// A Ctrl/⌘+press on the current selection that hasn't added a piece yet.
+    #[cfg(test)]
+    pub(super) fn pressed(s: &wordcraft_engine::Session) -> Self {
+        let start = s.sel.focus.clone();
+        Self { sel: s.sel.clone(), column: s.column.clone(), start: start.clone(), at: Pos2::ZERO, last: start, added: false, clicks: 1 }
+    }
+
     /// Put back the selection the piece is added to, clamped to the document as it is now; if
     /// the document changed under it, its pieces are dropped and only the clamped selection stays.
     fn restore(&self, s: &mut wordcraft_engine::Session) {

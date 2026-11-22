@@ -109,6 +109,31 @@ fn select_add(s: &mut Session, v: &Value) -> CmdResult {
     result(s)
 }
 
+/// Select `ranges` (ordered `(start, end)` pairs in one story) as separate pieces, as a search
+/// that selects every match does: sorted, those that overlap or touch merged, empty ones
+/// dropped; one piece left is an ordinary selection. The selection's corners are the first piece. No ranges leave the selection as it was.
+/// More than [`MAX_PIECES`] pieces or [`MAX_SEGMENTS`] segments is refused, changing nothing.
+pub(crate) fn set_pieces(s: &mut Session, ranges: Vec<(Pos, Pos)>) -> Result<(), CmdError> {
+    let ranges: Vec<(Pos, Pos)> = ranges.into_iter().filter(|(a, b)| a != b && a.story == b.story).collect();
+    let pieces = normalise(ranges);
+    if pieces.len() > MAX_PIECES {
+        return Err(CmdError::Params(format!("a selection holds at most {MAX_PIECES} pieces")));
+    }
+    let segments = if pieces.len() > 1 { segments(s, &pieces)? } else { Vec::new() };
+    // The selection proper is the first piece, as a search that stops at its first match leaves it.
+    let Some((first, end)) = pieces.first() else { return Ok(()) };
+    s.sel = Selection { anchor: first.clone(), focus: end.clone() };
+    s.column_mode = false;
+    s.goal_x = None;
+    s.pending = None;
+    s.column = if pieces.len() > 1 {
+        Some(ColumnBlock { sel: s.sel.clone(), anchor_x: 0.0, focus_x: 0.0, segments, cells: None, pieces: Some(pieces) })
+    } else {
+        None
+    };
+    Ok(())
+}
+
 /// Sort ordered pieces and merge those that overlap or touch.
 fn normalise(mut pieces: Vec<(Pos, Pos)>) -> Vec<(Pos, Pos)> {
     pieces.sort();

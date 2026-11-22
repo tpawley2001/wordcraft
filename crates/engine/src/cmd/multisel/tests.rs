@@ -357,3 +357,125 @@ fn multi_selection_left_with_one_piece_is_an_ordinary_selection() {
     assert_eq!(s.sel.ordered().0, Pos::body(0, 0));
 }
 
+/// "one" and "three" in "one two three" as two pieces.
+fn one_and_three() -> Session {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "one two three"}));
+    run(&mut s, "select.text", json!({"text": "one"}));
+    let r = add(&mut s, (0, 8), (0, 13));
+    assert_eq!(r["pieces"], json!(["one", "three"]));
+    s
+}
+
+fn pieces(s: &Session) -> Vec<String> {
+    s.selection_pieces().map(|p| p.iter().map(|(a, b)| s.doc.copy_range(a, b).plain_text()).collect()).unwrap_or_default()
+}
+
+#[test]
+fn multi_selection_tracked_case_change_keeps_the_pieces_on_the_words() {
+    let mut s = one_and_three();
+    // Track Changes on (the command itself would also move the caret).
+    s.doc.settings.track_changes = true;
+    run(&mut s, "format.changeCase", json!({"mode": "upper"}));
+    let shown = |s: &Session| {
+        s.selection_pieces()
+            .map(|p| {
+                p.iter()
+                    .map(|(a, b)| {
+                        let para = s.doc.para_at(a).unwrap();
+                        let t = &para.text;
+                        t.char_indices()
+                            .filter(|(i, _)| *i >= a.off && *i < b.off && para.props_of_char(*i).del.is_none())
+                            .map(|(_, c)| c)
+                            .collect::<String>()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default()
+    };
+    assert_eq!(shown(&s), ["ONE", "THREE"]);
+    // Deleting then tracks just those two words: " two " is left untouched.
+    run(&mut s, "text.delete", json!({}));
+    let para = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    let kept: String = para.text.char_indices().filter(|(i, _)| para.props_of_char(*i).del.is_none()).map(|(_, c)| c).collect();
+    assert_eq!(kept, " two ");
+}
+
+#[test]
+fn multi_selection_character_commands_take_every_piece() {
+    let char_at = |s: &Session, off: usize| s.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(off).clone();
+    // Language.
+    let mut s = one_and_three();
+    run(&mut s, "review.language", json!({"lang": "fr-FR"}));
+    assert_eq!(char_at(&s, 0).lang.as_deref(), Some("fr-FR"));
+    assert_eq!(char_at(&s, 10).lang.as_deref(), Some("fr-FR"));
+    assert_ne!(char_at(&s, 5).lang.as_deref(), Some("fr-FR"));
+    assert_eq!(pieces(&s), ["one", "three"]);
+    // Text fill and outline.
+    for (id, params) in [("wordArt.textFill", json!({"fill": "FF0000"})), ("wordArt.textOutline", json!({"color": "00FF00", "width": 1.0}))] {
+        let mut s = one_and_three();
+        let plain = char_at(&s, 5);
+        run(&mut s, id, params);
+        assert_ne!(char_at(&s, 0), plain, "{id}: first piece");
+        assert_ne!(char_at(&s, 10), plain, "{id}: second piece");
+        assert_eq!(char_at(&s, 5), plain, "{id}: text between");
+        assert_eq!(pieces(&s), ["one", "three"], "{id}");
+    }
+    // Clearing a formatting level in the Style Inspector.
+    let mut s = one_and_three();
+    run(&mut s, "format.bold", json!({"value": true}));
+    run(&mut s, "styles.inspectorClear", json!({"level": "characterFormatting"}));
+    assert_ne!(char_at(&s, 0).bold, Some(true));
+    assert_ne!(char_at(&s, 10).bold, Some(true));
+    assert_eq!(pieces(&s), ["one", "three"]);
+}
+
+#[test]
+fn multi_selection_multilevel_preset_skips_paragraphs_between_pieces() {
+    let mut s = multi_doc();
+    three_pieces(&mut s);
+    let before = s.doc.numbering.abstracts.len();
+    run(&mut s, "list.multilevelPreset", json!({"preset": "headings"}));
+    assert_eq!(s.doc.numbering.abstracts.len(), before + 1, "one list definition");
+    let style = |s: &Session, i: usize| s.doc.para_at(&Pos::body(i, 0)).unwrap().props.style.clone();
+    assert_eq!(style(&s, 0).as_deref(), Some("Heading1"));
+    assert_eq!(style(&s, 2).as_deref(), Some("Heading1"));
+    assert_ne!(style(&s, 1).as_deref(), Some("Heading1"), "the paragraph between the pieces is left alone");
+}
+
+#[test]
+fn select_add_across_stories_changes_nothing() {
+    let mut s = multi_doc();
+    run(&mut s, "insert.header", json!({"text": "Head"}));
+    let head = s.sel.focus.story;
+    assert_ne!(head, StoryRef::Body);
+    run(&mut s, "select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 3)}));
+    s.page_hint = 2;
+    let (sel, column) = (s.sel.clone(), s.column.clone());
+    let other = Pos { story: head, ..Pos::body(0, 2) };
+    assert!(s.run("select.add", &json!({"anchor": Pos::body(1, 0), "focus": other})).is_err());
+    assert_eq!(s.sel, sel);
+    assert_eq!(s.column, column);
+    assert_eq!(s.page_hint, 2);
+}
+
+#[test]
+fn find_in_headers_and_footers_selects_their_matches_only() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "cat in the body"}));
+    run(&mut s, "insert.header", json!({"text": "cat and cat"}));
+    let head = s.sel.focus.story;
+    run(&mut s, "caret.set", json!({"pos": Pos::body(0, 0)}));
+    let r = run(&mut s, "edit.findSelectAll", json!({"text": "cat", "story": "headersFooters"}));
+    assert_eq!(r["count"], 2);
+    assert_eq!(s.sel.focus.story, head);
+    run(&mut s, "format.bold", json!({"value": true}));
+    let bold =
+        |s: &Session, story: StoryRef, off: usize| s.doc.para_at(&Pos { story, ..Pos::body(0, 0) }).unwrap().props_of_char(off).bold == Some(true);
+    assert!(bold(&s, head, 0) && bold(&s, head, 9));
+    assert!(!bold(&s, head, 4), "text between the matches stays plain");
+    assert!(!bold(&s, StoryRef::Body, 0), "the main document is not searched");
+    let before = s.sel.clone();
+    assert!(s.run("edit.findSelectAll", &json!({"text": "cat", "story": "comments"})).is_err());
+    assert_eq!(s.sel, before);
+}
