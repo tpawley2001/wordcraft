@@ -114,14 +114,7 @@ impl Chart {
             for s in &mut g.series {
                 s.values.resize(n, None);
                 s.xs.resize(n, None);
-                if s.labels == Some(true) {
-                    s.raw = s.values.clone();
-                    s.label_total = s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).sum();
-                    let parts = std::iter::once(&s.label_parts).chain(s.point_labels.iter().flatten());
-                    if parts.into_iter().any(|p| p.cat_name == Some(true)) {
-                        s.label_cats = cats.clone();
-                    }
-                }
+                keep_label_data(s, &cats);
             }
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
@@ -321,6 +314,19 @@ fn show_values(d: Option<&El>) -> Option<bool> {
         return Some(false);
     }
     d.child("c:showVal").map(|v| v.attr("val").is_none_or(truthy))
+}
+
+/// Keeps what a labelled series' labels draw from: its values as the file has them, their sum
+/// (for percentages) and the category names when a label shows them.
+fn keep_label_data(s: &mut Series, cats: &[String]) {
+    if s.labels != Some(true) {
+        return;
+    }
+    s.raw = s.values.clone();
+    s.label_total = s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).sum();
+    if std::iter::once(&s.label_parts).chain(s.point_labels.iter().flatten()).any(|p| p.cat_name == Some(true)) {
+        s.label_cats = cats.to_vec();
+    }
 }
 
 /// The longest data label separator kept, in characters.

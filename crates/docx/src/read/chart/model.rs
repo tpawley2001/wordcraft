@@ -40,7 +40,7 @@ impl LabelParts {
 
     /// Whether a label made from these settings shows anything.
     pub(super) fn shows(&self) -> bool {
-        [self.ser_name, self.cat_name, self.val, self.percent].iter().any(|f| *f == Some(true))
+        [self.ser_name, self.cat_name, self.val, self.percent].contains(&Some(true))
     }
 }
 
