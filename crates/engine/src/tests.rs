@@ -68,6 +68,7 @@ mod doc_turned_cell_docx;
 mod cjk;
 mod documents;
 mod email_links;
+mod mail_duplicates;
 mod embed_field_update;
 mod document_dates;
 mod docvariable_field;
