@@ -173,6 +173,7 @@ mod view_split;
 mod word_alternate_keys;
 mod word_window_keys;
 mod button_fields;
+mod smart_art_add_shape;
 mod wordart;
 mod wordart_selection;
 mod page_number_formats_in_lists;
