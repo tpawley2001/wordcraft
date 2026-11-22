@@ -1633,6 +1633,12 @@ fn paint_file_and_tools(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(4.0, 12.0), (8.0, 16.0)], a);
             pen.line(&[(7.0, 13.0), (7.0, 12.0)]);
         }
+        // A toolbox: Developer › Legacy Tools.
+        "legacyTools" => {
+            pen.rect(3.0, 8.0, 17.0, 16.0, c);
+            pen.line(&[(7.5, 8.0), (7.5, 5.0), (12.5, 5.0), (12.5, 8.0)]);
+            pen.line_c(&[(3.0, 11.5), (17.0, 11.5)], a);
+        }
         _ => return false,
     }
     true

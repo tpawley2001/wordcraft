@@ -21,6 +21,7 @@ pub mod find_pattern;
 pub mod fmt_revisions;
 pub mod font;
 pub mod format;
+pub mod frames;
 pub mod hf;
 pub mod index;
 pub mod ink_shape;
@@ -83,6 +84,7 @@ pub fn registry() -> Registry {
     v.extend(font::specs());
     v.extend(phonetic::specs());
     v.extend(para::specs());
+    v.extend(frames::specs());
     v.extend(lists::specs());
     v.extend(inspector::specs());
     v.extend(reveal::specs());
