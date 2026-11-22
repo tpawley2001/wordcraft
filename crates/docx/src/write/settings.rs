@@ -112,6 +112,10 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.page_color.is_some() || s.page_picture.is_some() {
         w.empty("w:displayBackgroundShape", &[]);
     }
+    // §17.15.1.63, after `w:displayBackgroundShape` and before `w:printFractionalCharacterWidth`.
+    if s.print_postscript_over_text {
+        w.empty("w:printPostScriptOverText", &[]);
+    }
     // §17.15.1.67, after `w:printFractionalCharacterWidth` and before `w:embedTrueTypeFonts`.
     if s.print_forms_data {
         w.empty("w:printFormsData", &[]);

@@ -308,7 +308,8 @@ pub struct Settings {
     /// puts only what was filled into the legacy form fields on the paper, where the full page
     /// has it (for pre-printed forms). PDF export is unaffected.
     pub print_forms_data: bool,
-    /// TODO(P0958): w:printPostScriptOverText (ECMA-376 §17.15.1.63).
+    /// Print PostScript over text (`w:printPostScriptOverText`, ECMA-376 Part 1 §17.15.1.63; File ›
+    /// Options › Advanced). Read, saved and shown; like Word, printing does not act on it.
     pub print_postscript_over_text: bool,
     /// Embed fonts in the file (`w:embedTrueTypeFonts`, ECMA-376 Part 1 §17.8.3.8; File › Options ›
     /// Save): a .docx save writes the installed TrueType fonts the document uses into the package.
