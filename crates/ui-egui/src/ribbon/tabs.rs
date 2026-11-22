@@ -152,6 +152,10 @@ pub fn contextual_tabs(s: &wordcraft_engine::Session) -> Vec<&'static str> {
     if s.math.is_some() {
         tabs.push("Equation");
     }
+    // The caret in a header or footer.
+    if s.in_header_footer() {
+        tabs.push("Header & Footer");
+    }
     // Immersive Reader (next to File).
     if s.view.immersive {
         tabs.push("Immersive Reader");

@@ -1159,6 +1159,29 @@ fn shape_shadow_and_glow(ctx: &mut RenderContext, fr: &Frame, (geom, sw): (&Shap
     }
 }
 
+/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards (see
+/// [`wordcraft_layout::display::shape_reflection`]).
+fn shape_reflection(
+    ctx: &mut RenderContext,
+    fr: &Frame,
+    (geom, sw): (&ShapeGeom, f64),
+    look: (Option<&Paint>, Option<Rgb>),
+    r: &wordcraft_doc::wordart::Reflection,
+) {
+    let rect = wordcraft_geom::Rect::new(geom.r.x0 as f32, geom.r.y0 as f32, geom.r.width() as f32, geom.r.height() as f32);
+    let Some((m, paint)) = wordcraft_layout::display::shape_reflection(rect, look.0.filter(|_| geom.can_fill), look.1, r) else { return };
+    ctx.set_transform(fr.view * kurbo::Affine::new(m));
+    set_paint(ctx, &paint, fr.opts);
+    let path = shape_path(geom.kind, geom.r, geom.corner);
+    if geom.can_fill {
+        ctx.fill_path(&path);
+    } else {
+        ctx.set_stroke(kurbo::Stroke::new(sw));
+        ctx.stroke_path(&path);
+    }
+    ctx.set_transform(fr.view);
+}
+
 /// Soft edges: the fill fades out toward the outline (which fades with it).
 fn shape_soft_edges(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, (rad, f): (f32, &Paint)) {
     for (g, paint) in f.soft_bands(rad) {
@@ -1204,6 +1227,9 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     if !fx.is_empty() && (geom.can_fill || geom.stroked) {
         let sw = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) as f64 } else { 0.75 };
         shape_shadow_and_glow(ctx, fr, (&geom, sw), &fx);
+        if let Some(r) = fx.reflection {
+            shape_reflection(ctx, fr, (&geom, sw), (fill.as_ref(), *stroke), &r);
+        }
     }
     if let (Some(rad), Some(f), true) = (fx.soft_edge, fill, geom.can_fill) {
         shape_soft_edges(ctx, fr, &geom, (rad.min(rect.w.min(rect.h) / 2.0).max(0.0), f));

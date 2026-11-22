@@ -509,6 +509,27 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
         color(w, s.color, s.transparency);
         w.close("a:outerShdw");
     }
+    if let Some(r) = fx.reflection {
+        // A mirror image under the shape (§20.1.8.50): flipped (`sy` -100%), straight down
+        // (`dir` 90°), fading from `stA` at its top to `endA` at `endPos` of its height.
+        let st_a = n(((100.0 - r.transparency) * 1000.0).round() as i64);
+        let end_pos = n((r.size * 1000.0).round() as i64);
+        w.empty(
+            "a:reflection",
+            &[
+                ("blurRad", &emu(r.blur)),
+                ("stA", &st_a),
+                ("stPos", "0"),
+                ("endA", "300"),
+                ("endPos", &end_pos),
+                ("dist", &emu(r.distance)),
+                ("dir", "5400000"),
+                ("sy", "-100000"),
+                ("algn", "bl"),
+                ("rotWithShape", "0"),
+            ],
+        );
+    }
     if let Some(r) = fx.soft_edge {
         w.empty("a:softEdge", &[("rad", &emu(r))]);
     }
