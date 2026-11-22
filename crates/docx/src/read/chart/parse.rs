@@ -502,6 +502,7 @@ impl Series {
             xs = (1..=values.len()).map(|i| Some(i as f64)).collect();
         }
         let mut points = vec![None; values.len()];
+        let mut point_invert = vec![None; values.len()];
         let mut explosion = vec![explosion_of(ser).unwrap_or(0); values.len()];
         for dpt in ser.children("c:dPt") {
             let i = dpt.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok());
@@ -509,10 +510,17 @@ impl Series {
             if let Some(slot) = i.and_then(|i| points.get_mut(i)) {
                 *slot = c;
             }
+            if let Some(slot) = i.and_then(|i| point_invert.get_mut(i)) {
+                *slot = dpt.child("c:invertIfNegative").map(flag);
+            }
             if let (Some(e), Some(slot)) = (explosion_of(dpt), i.and_then(|i| explosion.get_mut(i))) {
                 *slot = e;
             }
         }
+        // Only a solid (or automatic) series fill inverts.
+        let solid = sp.is_none_or(|p| !p.els().any(|e| matches!(e.name.as_str(), "a:gradFill" | "a:pattFill" | "a:blipFill")));
+        let invert = solid && ser.child("c:invertIfNegative").is_some_and(flag);
+        let invert_fill = invert_colour(ser, theme);
         let labels = show_values(ser.child("c:dLbls"));
         let label_parts = ser.child("c:dLbls").map(label_parts).unwrap_or_default();
         let point_labels = point_label_parts(ser.child("c:dLbls"), values.len());
@@ -537,12 +545,33 @@ impl Series {
             label_total: 0.0,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            invert,
+            invert_fill,
+            point_invert,
             smooth,
             explosion,
             err_bars: errbars::parse(ser, theme),
             shading: sp.and_then(|p| p.child("a:gradFill")).and_then(|g| read_fill(g, theme, None)).filter(|f| matches!(f, Fill::Gradient(_))),
         }
     }
+}
+
+/// A boolean element's `val` (`xsd:boolean`, default true).
+fn flag(e: &El) -> bool {
+    e.attr("val").is_none_or(truthy)
+}
+
+/// Word 2010's colour for a series' negative bars: the solid fill of `c14:invertSolidFillFmt`
+/// in the series' extension `{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}` ([MS-ODRAWXML] 2.7.1.1).
+fn invert_colour(ser: &El, theme: &[Rgb]) -> Option<Rgb> {
+    ser.child("c:extLst")?
+        .children("c:ext")
+        .filter(|x| x.attr("uri").is_some_and(|u| u.trim().eq_ignore_ascii_case("{6F2FDCE9-48DA-4B69-8628-5D25D57E5C99}")))
+        .flat_map(|x| x.els())
+        .filter(|f| f.local() == "invertSolidFillFmt")
+        .flat_map(|f| f.els())
+        .filter(|p| p.local() == "spPr" && p.child("a:solidFill").is_some())
+        .find_map(|p| fill_colour(p, theme))
 }
 
 /// Largest pie slice explosion honoured, percent of the radius.
