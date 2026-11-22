@@ -23,6 +23,7 @@ use crate::xml::El;
 
 mod canvas;
 pub(crate) mod chartex;
+mod errbars;
 mod format;
 mod model;
 mod of_pie;
@@ -235,7 +236,13 @@ struct Chart {
 }
 
 #[cfg(test)]
+mod axis_interval_tests;
+#[cfg(test)]
+mod axis_order_tests;
+#[cfg(test)]
 mod axis_title_tests;
+#[cfg(test)]
+mod blanks_tests;
 #[cfg(test)]
 mod chartex_box_tests;
 #[cfg(test)]
@@ -244,6 +251,10 @@ mod chartex_polish_tests;
 mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
+#[cfg(test)]
+mod errbar_tests;
+#[cfg(test)]
+mod explode_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
