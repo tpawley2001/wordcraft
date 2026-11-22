@@ -72,11 +72,7 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
-                // Series lines join stacked segments only; clustered bars ignore them.
-                ser_lines: match (k, grouping) {
-                    (Kind::Bar, Grouping::Stacked | Grouping::Percent) => ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme)),
-                    _ => None,
-                },
+                ser_lines: ser_lines(ty, *k, grouping, theme),
             });
         }
         if groups.is_empty() {
@@ -568,4 +564,13 @@ fn rich_into(e: &El, s: &mut String) {
 
 pub(super) fn truthy(v: &str) -> bool {
     matches!(v.trim(), "1" | "true")
+}
+
+/// Series lines (`c:serLines`) of a stacked bar chart type: their colour and width. They join
+/// stacked segments only; clustered bars ignore them.
+fn ser_lines(ty: &El, kind: Kind, grouping: Grouping, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    if kind != Kind::Bar || grouping == Grouping::Clustered {
+        return None;
+    }
+    ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme))
 }
