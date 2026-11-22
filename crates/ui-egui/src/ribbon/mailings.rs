@@ -123,7 +123,16 @@ pub(super) fn start_mail_merge_items(ui: &mut Ui, app: &mut WordApp) {
         ("Normal Word Document", "normal"),
     ] {
         let current = kind == k || (k == "normal" && kind.is_empty());
-        mi_check(ui, app, label, current, "mailings.start", json!({"kind": k}));
+        let clicked = mi_check(ui, app, label, current, "mailings.start", json!({"kind": k}));
+        // Envelopes… and Labels… then open their options dialog, as Word does.
+        let dialog = match k {
+            "envelopes" => Some("mailings.envelopes"),
+            "labels" => Some("mailings.labels"),
+            _ => None,
+        };
+        if let Some(dialog) = dialog.filter(|_| clicked) {
+            crate::widgets::run_from_ribbon(app, dialog, json!({}));
+        }
     }
     mi(ui, app, "Step-by-Step Mail Merge Wizard…", "ui.mailMergeWizard", json!({}));
 }

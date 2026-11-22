@@ -569,3 +569,5 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 mod tests;
 #[cfg(test)]
 mod tests_mail_merge_wizard;
+#[cfg(test)]
+mod tests_start_mail_merge_dialogs;

@@ -50,6 +50,17 @@ pub fn step_name(n: u8, kind: &str) -> &'static str {
     }
 }
 
+/// Step 2's question, worded for the merge `kind` as `step_name` is.
+fn starting_document_question(kind: &str) -> &'static str {
+    match kind {
+        "labels" => "How do you want to set up your mailing labels?",
+        "envelopes" => "How do you want to set up your envelopes?",
+        "directory" => "How do you want to set up your directory?",
+        "emails" => "How do you want to set up your e-mail messages?",
+        _ => "How do you want to set up your letters?",
+    }
+}
+
 impl WordApp {
     /// The open Mail Merge wizard's step (1-6); None while its pane is closed.
     pub fn mail_merge_wizard_step(&self) -> Option<u8> {
@@ -102,7 +113,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         ui.add_space(4.0);
         match step {
             1 => kind_step(app, ui, &kind),
-            2 => starting_document_step(app, ui),
+            2 => starting_document_step(app, ui, &kind),
             3 => recipients_step(app, ui),
             4 => write_step(app, ui),
             5 => preview_step(app, ui),
@@ -122,8 +133,8 @@ fn kind_step(app: &mut WordApp, ui: &mut Ui, kind: &str) {
     }
 }
 
-fn starting_document_step(app: &mut WordApp, ui: &mut Ui) {
-    note(ui, "How do you want to set up your letters?");
+fn starting_document_step(app: &mut WordApp, ui: &mut Ui, kind: &str) {
+    note(ui, starting_document_question(kind));
     let _ = ui.radio(true, tl!("Use the current document"));
     ui.add_space(4.0);
     // Merging into another document is not supported: this opens it, to start its own merge.
@@ -345,5 +356,16 @@ mod tests {
         h.get_by_label("Next: Preview your letters").click();
         h.run_steps(2);
         assert_eq!(h.state().mail_merge_wizard_step(), Some(4));
+    }
+
+    /// Step 2 asks about the kind of merge document started, not always letters.
+    #[test]
+    fn step_two_is_worded_for_the_merge_kind() {
+        let mut h = harness();
+        h.state_mut().run("mailings.start", json!({"kind": "labels"})).unwrap();
+        h.state_mut().run("ui.mailMergeWizard", json!({"step": 2})).unwrap();
+        h.run_steps(2);
+        assert!(h.query_by_label("How do you want to set up your mailing labels?").is_some());
+        assert!(h.query_by_label("How do you want to set up your letters?").is_none());
     }
 }
