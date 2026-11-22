@@ -469,6 +469,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-22 · trivial · P0944: stacked and 100% stacked line and area charts from Word list a side legend top of the stack first, as Word does. Readiness estimates unchanged.
 > 2026-11-21 · trivial · P0930: trendlines on charts from Word draw their equation and R² label as Word does and get legend entries. Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0790: Styles: a new document's defaults and sized built-in styles (Title, the headings, Subtitle, Caption, Footnote Text, Endnote Text, the Title style set's 36 pt Title) carry a complex-script size equal to their size, written as `w:szCs`, so Word no longer shows right-to-left and other complex-script text at 10 pt; editing a style's size moves a linked (equal or unset) complex-script size with it and keeps a different one (#4197, from storytold/wordcraft#4479). Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0760: RTF: a font table entry's alternate name (`{\*\falt …}`) is read into the font alternates (trimmed; not empty, the font's own name or over 256 bytes; first per font; at most 2,000) and written back on save, so a missing font is drawn in its alternate as in Word. Readiness estimates unchanged.

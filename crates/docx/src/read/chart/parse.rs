@@ -2,9 +2,10 @@ use std::collections::HashMap;
 
 use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, LabelParts, LabelPos, Pos, Series, Stock};
+use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, LabelParts, LabelPos, Pos, Series, Stock, TickMark};
 use super::of_pie::OfPie;
 use super::plot::label;
+use super::stock::outline;
 use super::three_d::View3d;
 use super::trendline;
 use super::{Chart, El, FONT, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
@@ -75,6 +76,7 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                ser_lines: ser_lines(ty, *k, grouping, theme),
                 blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
@@ -188,36 +190,46 @@ impl Chart {
         if self.vary { self.accent(i) } else { self.series_colour(g, j) }
     }
 
-    pub(super) fn legend_entries(&self) -> Vec<(String, Rgb)> {
+    /// The legend's entries, in file order, or last series first when `reverse`; a series'
+    /// trendline entries stay right after it either way.
+    pub(super) fn legend_entries(&self, reverse: bool) -> Vec<(String, Rgb)> {
         if matches!(self.kind, Kind::Pie | Kind::Doughnut) {
             let Some(g) = self.groups.first() else { return Vec::new() };
-            return self
+            let mut entries: Vec<(String, Rgb)> = self
                 .cats
                 .iter()
                 .enumerate()
                 .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(g, 0, i)))
                 .collect();
+            if reverse {
+                entries.reverse();
+            }
+            return entries;
         }
-        let mut entries: Vec<(i64, String, Rgb)> = self
+        // One run of entries per series: its own, then each drawn trendline's.
+        let mut runs: Vec<(i64, Vec<(String, Rgb)>)> = self
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
-            .flat_map(|(g, j, s)| {
+            .map(|(g, j, s)| {
                 let k = g.first + j;
                 let name = if s.name.is_empty() { format!("Series {}", k + 1) } else { s.name.clone() };
                 let colour = self.series_colour(g, j);
                 let order = s.order.unwrap_or(k as i64);
                 // Each drawn trendline follows its series, in its own line colour.
                 let trends = s.trendlines.iter().filter(|t| !t.hidden && trendline::drawn_in(g));
-                let trends = trends.map(|t| (order, trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
-                std::iter::once((order, name, colour)).chain(trends)
+                let trends = trends.map(|t| (trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
+                (order, std::iter::once((name, colour)).chain(trends).collect())
             })
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
-            entries.sort_by_key(|e| e.0);
+            runs.sort_by_key(|r| r.0);
         }
-        entries.into_iter().map(|(_, name, c)| (name, c)).collect()
+        if reverse {
+            runs.reverse();
+        }
+        runs.into_iter().flat_map(|(_, run)| run).collect()
     }
 }
 
@@ -609,6 +621,8 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
         log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
         disp_unit,
         disp_label,
+        major_tick: a.child("c:majorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
+        minor_tick: a.child("c:minorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
     }
 }
 
@@ -742,4 +756,13 @@ fn rich_into(e: &El, s: &mut String) {
 
 pub(super) fn truthy(v: &str) -> bool {
     matches!(v.trim(), "1" | "true")
+}
+
+/// Series lines (`c:serLines`) of a stacked bar chart type: their colour and width. They join
+/// stacked segments only; clustered bars ignore them.
+fn ser_lines(ty: &El, kind: Kind, grouping: Grouping, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    if kind != Kind::Bar || grouping == Grouping::Clustered {
+        return None;
+    }
+    ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme))
 }
