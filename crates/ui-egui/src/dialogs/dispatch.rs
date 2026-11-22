@@ -29,6 +29,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Borders { form } => crate::dialogs_para::borders(app, ui, form),
         Dialog::Find { .. } => find_dialog(app, ui, d),
         Dialog::Enclose { .. } => enclose_dialog(app, ui, d),
+        Dialog::FitText { .. } | Dialog::TwoLinesInOne { .. } | Dialog::HorizontalInVertical { .. } => super::asian_layout::body(app, ui, d),
         Dialog::TableProperties { .. } => table_properties_dialog(app, ui, d),
         Dialog::CellMargins { .. } => cell_margins_arm(app, ui, d),
         Dialog::Break { kind } => crate::dialogs_insert::break_dialog(app, ui, kind),

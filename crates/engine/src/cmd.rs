@@ -1,6 +1,7 @@
 //! Command implementations, one module per area. Each module exposes `specs()`.
 
 pub mod accessibility;
+pub mod asian_layout;
 pub mod browse;
 pub mod canvas;
 pub mod caret;
@@ -80,6 +81,7 @@ pub fn registry() -> Registry {
     v.extend(move_text::specs());
     v.extend(paste::specs());
     v.extend(format::specs());
+    v.extend(asian_layout::specs());
     v.extend(font::specs());
     v.extend(phonetic::specs());
     v.extend(para::specs());
