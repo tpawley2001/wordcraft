@@ -48,7 +48,9 @@ pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
 use lines::break_lines;
 pub(crate) use lines::takes_room;
 pub(crate) use model::border_room;
-pub use model::{CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelRun, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout, StyleRun, VisCl};
+pub use model::{
+    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout, StyleRun, VisCl,
+};
 #[cfg(test)]
 pub(crate) use paragraph::glue_objects;
 pub use paragraph::layout_para;

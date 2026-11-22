@@ -456,6 +456,17 @@ pub struct Label {
     pub runs: Vec<LabelRun>,
     pub x: f32,
     pub width: f32,
+    /// A picture bullet drawn instead of the glyphs (which are then empty), sitting on the
+    /// baseline; `width` is its width.
+    pub picture: Option<LabelPicture>,
+}
+
+/// A list level's picture bullet as laid out: its media key and drawn size, points.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LabelPicture {
+    pub media: String,
+    pub w: f32,
+    pub h: f32,
 }
 
 /// Ruby text laid out over its base text's cluster.

@@ -313,7 +313,7 @@ remain uncommitted. Tolerance is 0.25 pt; this evidence covers Latin text with t
 and decimal labels, automatic single/1.25/double spacing, AtLeast controls, Exactly 24 pt,
 wrapped paragraphs and save/reopen. Regression tests inject the independently measured metrics
 so CI does not require those installed fonts. Inline pictures retain their existing height floor.
-Picture bullets are not implemented, and the private Linux Symbol substitution report has not
+Picture bullets are drawn in place of the bullet character (see the 2026-11-21 P0926 row); the private Linux Symbol substitution report has not
 been reproduced. Absolute baseline-leading placement remains the separate #108 contribution.
 This narrows gap #4 without raising the overall readiness estimate.
 
@@ -486,6 +486,7 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+> 2026-11-21 · trivial · P0926: list picture bullets (Define New Bullet › Picture; DOCX `w:numPicBullet`, `w:lvlPicBulletId`, ECMA-376 Part 1 §17.9.20, §17.9.11) open, draw on screen and in PDF in place of the bullet character, about 0.85 × the bullet font's size tall as measured in Word's PDFs, and are kept on save (VML, as every Word version reads). A picture that can't be read shows the level's bullet character. .doc and RTF picture bullets are not read yet. Readiness estimates unchanged.
 > 2026-11-21 · trivial · P0881: DISPLAYBARCODE fields (and MERGEBARCODE after Finish & Merge) are drawn as inline barcode and QR Code symbols at Word's measured sizes, with `\h`, `\s`, `\r`, `\q` and `\t`; codes Word can't draw show its error text in bold. Readiness estimates unchanged.
 > 2026-11-20 · trivial · P0835: paragraph and character style chains (`w:basedOn`, ECMA-376 Part 1 §17.7.4.3) are followed through a style-ID index built once per layout pass and once per explicit AutoFit measurement, instead of scanning every style for each lookup; 1,000 paragraphs over ~10,000 styles went from 64 s to 0.19 s. The first definition of a duplicate id, missing styles, cycles and the 32-style chain bound behave as before; layout is unchanged (#3615, from storytold/wordcraft#4627). Readiness estimates unchanged
 > 2026-11-20 · trivial · P0802: list labels look their definitions (`w:num`, `w:abstractNum`) up from an index built once per layout walk and STYLEREF pass instead of scanning them for each paragraph; 16,000 numbered paragraphs over 12,000 lists lay out in about a second. The first definition of a duplicate id still wins; labels and placement are unchanged (#3615, from storytold/wordcraft#4640). Readiness estimates unchanged
