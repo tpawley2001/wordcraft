@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock};
+use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock, TickMark};
 use super::of_pie::OfPie;
 use super::plot::label;
 use super::three_d::View3d;
@@ -477,6 +477,8 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
         log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
         disp_unit,
         disp_label,
+        major_tick: a.child("c:majorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
+        minor_tick: a.child("c:minorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
     }
 }
 

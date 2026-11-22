@@ -1,6 +1,6 @@
 use super::canvas::{Rect, clip_text, fill, rect_segs, runs, seg, stroke, text, text_at, text_w, widest, wrap};
 use super::format::format_value;
-use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series};
+use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series, TickMark};
 use super::parse::category_text;
 use super::polar::{draw_data_labels, label_of};
 use super::stock::draw_stock;
@@ -405,6 +405,9 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         }
     }
     draw_axes(out, c, &g);
+    if depth.is_none() {
+        draw_tick_marks(out, c, &g, g2.as_ref(), &ax);
+    }
     draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar);
     if !c.val.deleted {
         draw_value_labels(out, c, &g, &ax.vticks, Rect { w: m.left, ..area });
@@ -570,6 +573,67 @@ fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
     }
     if !c.val.deleted && c.val.line {
         let segs = if g.horiz { seg(plot.x, plot.bottom(), plot.right(), plot.bottom()) } else { seg(plot.x, plot.y, plot.x, plot.bottom()) };
+        stroke(out, segs, AXIS, 0.75);
+    }
+}
+
+/// Length of a tick mark (a `cross` mark reaches this far on each side of the axis line).
+const TICK_LEN: f32 = 4.5;
+
+/// The axes' tick marks (`c:majorTickMark`, `c:minorTickMark`), in the axis line's colour and
+/// width: on the value axis at its ticks, on the secondary value axis at its own, on the category
+/// axis at its band edges (scatter: at its x ticks), minor marks where the minor gridlines go. A
+/// deleted axis or one without a line has none.
+fn draw_tick_marks(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: Option<&Frame>, ax: &Axes) {
+    let plot = g.plot;
+    let value_minor = |vs: Scale, log: Option<f64>| match log {
+        Some(base) => log_minor_ticks(vs, base),
+        None => minor_ticks(vs),
+    };
+    let v = &c.val;
+    if !v.deleted && v.line {
+        // Column charts: the axis on the left, "out" leftwards; bars across: along the bottom, "out" down.
+        let (at, out_dir) = if g.horiz { (plot.bottom(), 1.0) } else { (plot.x, -1.0) };
+        let major: Vec<f32> = ax.vticks.iter().map(|(t, _)| g.val(*t)).collect();
+        let minor: Vec<f32> = value_minor(ax.vs, ax.vlog).into_iter().map(|t| g.val(t)).collect();
+        tick_marks(out, !g.horiz, at, out_dir, v.major_tick, &major);
+        tick_marks(out, !g.horiz, at, out_dir, v.minor_tick, &minor);
+    }
+    if let (Some(g2), Some((vs, log, ticks)), Some(sec)) = (g2, &ax.sec, &c.sec)
+        && !sec.deleted
+        && sec.line
+    {
+        // Column charts: on the right, "out" rightwards; bars across: along the top, "out" up.
+        let (at, out_dir) = if g.horiz { (plot.y, -1.0) } else { (plot.right(), 1.0) };
+        let major: Vec<f32> = ticks.iter().map(|(t, _)| g2.val(*t)).collect();
+        let minor: Vec<f32> = value_minor(*vs, *log).into_iter().map(|t| g2.val(t)).collect();
+        tick_marks(out, !g.horiz, at, out_dir, sec.major_tick, &major);
+        tick_marks(out, !g.horiz, at, out_dir, sec.minor_tick, &minor);
+    }
+    let k = &c.cat;
+    if !k.deleted && k.line {
+        // Column charts: along the bottom, "out" down; bars across: on the left, "out" leftwards.
+        let (at, out_dir) = if g.horiz { (plot.x, -1.0) } else { (plot.bottom(), 1.0) };
+        let (major, minor): (Vec<f32>, Vec<f32>) = match ax.xs {
+            Some(xs) => (ax.xticks.iter().map(|(t, _)| g.scat_x(*t)).collect(), minor_ticks(xs).into_iter().map(|t| g.scat_x(t)).collect()),
+            None => (category_marks(g, false), category_marks(g, true)),
+        };
+        tick_marks(out, g.horiz, at, out_dir, k.major_tick, &major);
+        tick_marks(out, g.horiz, at, out_dir, k.minor_tick, &minor);
+    }
+}
+
+/// Tick marks of `kind` at positions `along` an axis line at `at` (x of a `vertical` axis line,
+/// else y), "out" being the `out_dir` (-1 or 1) side of the line.
+fn tick_marks(out: &mut Vec<GraphicItem>, vertical: bool, at: f32, out_dir: f32, kind: TickMark, along: &[f32]) {
+    let (a, b) = match kind {
+        TickMark::None => return,
+        TickMark::Out => (at + out_dir * TICK_LEN, at),
+        TickMark::In => (at, at - out_dir * TICK_LEN),
+        TickMark::Cross => (at - TICK_LEN, at + TICK_LEN),
+    };
+    for &p in along {
+        let segs = if vertical { seg(a, p, b, p) } else { seg(p, a, p, b) };
         stroke(out, segs, AXIS, 0.75);
     }
 }
