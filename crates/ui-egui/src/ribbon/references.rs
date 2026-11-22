@@ -224,3 +224,19 @@ pub(super) fn toc_items(ui: &mut Ui, app: &mut WordApp) {
         mi(ui, app, "Save Selection to Table of Contents Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tblOfContents"}))
     });
 }
+
+// Stub until the Insert Citation menu uses it: drop the allow then.
+#[cfg_attr(not(test), allow(dead_code))]
+/// One source in the Insert Citation menu: the author line (bold) and the title/year line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CitationEntry {
+    pub tag: String,
+    pub author_line: String,
+    pub detail_line: String,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+/// The Insert Citation menu's entries for the document's sources, in Word's order.
+pub(super) fn citation_menu_entries(_doc: &wordcraft_doc::Document) -> Vec<CitationEntry> {
+    Vec::new()
+}
