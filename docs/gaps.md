@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-22 · trivial · P0979: #21 narrowed: a MERGEFIELD's `\@` date and `\#` numeric pictures format each record's value in Preview Results and Finish & Merge, as in Word, before its `\*` switches; a value that doesn't read as a date or number stays as it is (from storytold/wordcraft#2216). Readiness unchanged.
+
 > 2026-11-22 · trivial · P0963: #7: Format Page Numbers lists Word's six number formats in Word's order, with `- 1 -, - 2 -, - 3 -, …` (`w:pgNumType w:fmt="numberInDash"`, ECMA-376 Part 1 §17.6.12); a section's own format outside the list shows as a seventh entry with its own sample and OK keeps it; `layout.pageNumberFormat` refuses an unknown format name. Readiness estimates unchanged
 
 > 2026-11-22 · trivial · P0955: #13: diagrams from Word: line spacing, paragraph spacing, anchoring, bullets. Text in a diagram's saved drawing keeps its paragraphs' line spacing (`a:lnSpc`, a percentage such as "90000" or "90%", or exact points), space before and after (`a:spcBef`, `a:spcAft`, applied before the first and after the last paragraph only with `spcFirstLastPara`), top, middle or bottom anchoring (`a:bodyPr/@anchor`) and `a:buChar` bullets hanging at `marL` + `indent` (ECMA-376 Part 1 §21.1.2); it was always centred at single spacing. Readiness estimates unchanged
