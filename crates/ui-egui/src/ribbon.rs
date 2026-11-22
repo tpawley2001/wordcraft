@@ -579,3 +579,5 @@ mod tests_line_numbers_menu;
 mod tests_review_menus;
 #[cfg(test)]
 mod tests_select_menu;
+#[cfg(test)]
+mod tests_update_labels;

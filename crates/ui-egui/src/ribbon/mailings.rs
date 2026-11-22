@@ -66,6 +66,15 @@ pub(super) fn mailings(app: &mut WordApp, ui: &mut Ui) {
                 "Match Fields",
                 crate::widgets::ButtonAction::new("mailings.matchFields", json!({}), false),
             );
+            // Copies the first label into the others (labels merges only).
+            small(
+                ui,
+                app,
+                "labels",
+                Some("Update Labels"),
+                "Update Labels",
+                crate::widgets::ButtonAction::new("mailings.updateLabels", json!({}), false),
+            );
         });
     });
     group(ui, "Preview Results", None, app, |ui, app| {
