@@ -48,6 +48,7 @@ mod field_type_names;
 mod font_table;
 mod drop_cap;
 mod frames;
+mod frames_plus_one;
 mod header_guard;
 mod horizontal_rules;
 mod hps_pos;
