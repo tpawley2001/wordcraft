@@ -834,7 +834,7 @@ impl WordApp {
         // Building Block on that gallery.
         if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
             && s("name") == Some("newBuildingBlock")
-            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls"))
+            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls" | "txtBox"))
         {
             form.gallery = gallery.to_string();
         }

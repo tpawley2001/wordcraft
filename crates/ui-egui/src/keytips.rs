@@ -272,7 +272,7 @@ fn controls(tab: &str) -> Vec<Control> {
             m("Header", "insert.header"),
             m("Footer", "insert.footer"),
             m("Page Number", "insert.pageNumber"),
-            c("Text Box", "insert.textBox"),
+            m("Text Box", "insert.textBox"),
             c("Quick Parts", "insert.quickParts"),
             m("Decorative Text", "insert.wordArt"),
             m("Drop Cap", "insert.dropCap"),
