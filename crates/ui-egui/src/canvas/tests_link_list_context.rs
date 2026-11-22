@@ -10,6 +10,11 @@ use crate::table_resize::tests::{screen, steps};
 
 type H = egui_kittest::Harness<'static, WordApp>;
 
+/// The menu item named `label` (menu items' accessible names may end in a space).
+fn item<'a>(h: &'a H, label: &str) -> egui_kittest::Node<'a> {
+    h.get_by(|n| n.label().is_some_and(|x| x.trim() == label))
+}
+
 fn harness(a: WordApp) -> H {
     let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
         |ui, app: &mut WordApp| {
@@ -48,7 +53,7 @@ fn linked() -> WordApp {
 fn a_links_menu_lists_edit_open_copy_and_remove_in_words_order() {
     let mut h = harness(linked());
     right_click(&mut h, Pos::body(0, 11));
-    let y = |h: &H, label: &str| h.get_by_label(label).rect().center().y;
+    let y = |h: &H, label: &str| item(h, label).rect().center().y;
     let ys = ["Edit Hyperlink…", "Open Hyperlink", "Copy Hyperlink", "Remove Hyperlink"].map(|l| y(&h, l));
     assert!(ys.windows(2).all(|w| w[0] < w[1]), "top to bottom: {ys:?}");
 }
@@ -61,10 +66,10 @@ fn a_numbered_item_offers_set_numbering_value_after_continue_numbering() {
     a.run("caret.set", json!({"pos": {"block": 1, "off": 1}})).unwrap();
     let mut h = harness(a);
     right_click(&mut h, Pos::body(1, 1));
-    let cont = h.get_by_label("Continue Numbering").rect().center().y;
-    let set = h.get_by_label("Set Numbering Value…").rect().center().y;
+    let cont = item(&h, "Continue Numbering").rect().center().y;
+    let set = item(&h, "Set Numbering Value…").rect().center().y;
     assert!(cont < set, "Set Numbering Value… comes after Continue Numbering");
-    h.get_by_label("Set Numbering Value…").click();
+    item(&h, "Set Numbering Value…").click();
     steps(&mut h, 3);
     assert!(h.state().dialog.is_some(), "it opens the Set Numbering Value dialog");
 }
@@ -75,6 +80,6 @@ fn plain_text_has_no_link_or_numbering_items() {
     let mut h = harness(a);
     right_click(&mut h, Pos::body(0, 3));
     for l in ["Open Hyperlink", "Copy Hyperlink", "Set Numbering Value…"] {
-        assert!(h.query_by_label(l).is_none(), "{l} only shows where it applies");
+        assert!(h.query_by(|n| n.label().is_some_and(|x| x.trim() == l)).is_none(), "{l} only shows where it applies");
     }
 }
