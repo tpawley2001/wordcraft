@@ -90,3 +90,30 @@ fn plain_text_has_no_link_or_numbering_items() {
         assert!(!has(&h, l), "{l} only shows where it applies");
     }
 }
+
+/// Whether the open menu has an item `label` (its accessible name may add the shortcut).
+fn has_item(h: &H, label: &str) -> bool {
+    h.query_by(|n| n.label().is_some_and(|x| x.trim() == label || x.starts_with(&format!("{label} ")))).is_some()
+}
+
+/// Edit Citation… shows on a CITATION field's menu, above Update Field, and not on other fields.
+#[test]
+fn edit_citation_is_on_a_citations_menu_only() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("references.sources", json!({"add": {"tag": "Smi06", "kind": "book", "author": "Smith, John", "title": "Rivers", "year": "2006"}}))
+        .unwrap();
+    a.run("references.citation", json!({"tag": "Smi06"})).unwrap();
+    a.run("text.insert", json!({"text": " "})).unwrap();
+    a.run("insert.field", json!({"instr": "AUTHOR", "result": "Ada"})).unwrap();
+    let mut h = harness(a);
+    right_click(&mut h, Pos::body(0, 0));
+    assert!(has_item(&h, "Update Field"), "the citation's menu is open");
+    assert!(has_item(&h, "Edit Citation…"));
+    assert!(item(&h, "Edit Citation…").rect().center().y < h.get_by(|n| n.label().is_some_and(|x| x.starts_with("Update Field"))).rect().center().y);
+    h.key_press(egui::Key::Escape);
+    steps(&mut h, 2);
+    let at = h.state().session.doc.para(wordcraft_doc::StoryRef::Body, &wordcraft_doc::Path::top(0)).unwrap().len();
+    right_click(&mut h, Pos::body(0, at));
+    assert!(has_item(&h, "Update Field"), "the AUTHOR field's menu is open");
+    assert!(!has_item(&h, "Edit Citation…"));
+}

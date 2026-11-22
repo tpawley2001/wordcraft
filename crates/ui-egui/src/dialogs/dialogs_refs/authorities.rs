@@ -1,7 +1,9 @@
 use super::citation::shown_category_names;
-use super::common::{LEADERS, choice, leader_char, sample};
+use wordcraft_engine::cmd::references::list_formats::ListKind;
+
+use super::common::{LEADERS, LineLook, choice, formats_choice, leader_char, line_look, sample_looks};
 use super::shell::{Next, go};
-use super::{CitationForm, RefsDialog, Serialize, Ui, Value, WordApp, buttons, json, vec2};
+use super::{CitationForm, Dialog, RefsDialog, Serialize, Ui, Value, WordApp, buttons, json, vec2};
 
 // ---------------------------------------------------------------------------------------------
 // Table of Authorities
@@ -15,19 +17,24 @@ pub struct AuthoritiesForm {
     pub passim: bool,
     pub keep_formatting: bool,
     pub leader: String,
+    /// Formats: `template` or a named format.
+    pub format: String,
 }
 
 impl AuthoritiesForm {
     /// Word's defaults: All categories, Use passim and Keep original formatting checked, dots.
     pub fn read(_app: &WordApp) -> AuthoritiesForm {
-        AuthoritiesForm { category: 0, passim: true, keep_formatting: true, leader: "dot".into() }
+        AuthoritiesForm { category: 0, passim: true, keep_formatting: true, leader: "dot".into(), format: "template".into() }
     }
 
     /// `references.tableOfAuthorities` parameters.
     pub fn params(&self) -> Value {
-        json!({"category": self.category, "passim": self.passim, "keepFormatting": self.keep_formatting, "tabLeader": self.leader})
+        json!({"category": self.category, "passim": self.passim, "keepFormatting": self.keep_formatting, "tabLeader": self.leader, "format": self.format})
     }
 }
+
+/// Word's style for the entries of a table of authorities.
+const TOA_STYLE: &str = "TableofAuthorities";
 
 /// The category list's names: All, then the 16 categories as Mark Citation names them.
 fn category_list(app: &WordApp) -> Vec<String> {
@@ -46,7 +53,8 @@ pub(super) fn authorities_ui(app: &mut WordApp, ui: &mut Ui, f: &mut Authorities
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.label(tl!("Print Preview"));
-            sample(ui, &lines, true, leader_char(&f.leader));
+            let heading = line_look(app, ListKind::Authorities, &f.format, "TOAHeading");
+            sample_looks(ui, &lines, true, leader_char(&f.leader), &[heading, LineLook::default(), LineLook::default()]);
         });
         ui.add_space(10.0);
         ui.vertical(|ui| {
@@ -61,6 +69,11 @@ pub(super) fn authorities_ui(app: &mut WordApp, ui: &mut Ui, f: &mut Authorities
         });
     });
     ui.add_space(6.0);
+    if let Some(o) = formats_choice(ui, "toa_format", ListKind::Authorities, &mut f.format)
+        && let Some(l) = o.leader
+    {
+        f.leader = l.into();
+    }
     ui.checkbox(&mut f.passim, tl!("Use passim"));
     ui.checkbox(&mut f.keep_formatting, tl!("Keep original formatting"));
     ui.horizontal(|ui| {
@@ -70,8 +83,24 @@ pub(super) fn authorities_ui(app: &mut WordApp, ui: &mut Ui, f: &mut Authorities
     });
     ui.add_space(4.0);
     ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-    if ui.button(tl!("Mark Citation…")).clicked() {
+    let mut mark = false;
+    let mut modify = false;
+    ui.horizontal(|ui| {
+        mark = ui.button(tl!("Mark Citation…")).clicked();
+        // Modify… edits the Table of Authorities style, which only From template uses as it is;
+        // the style is there once the document has a table of authorities.
+        let can = f.format == "template" && app.session.doc.styles.get(TOA_STYLE).is_some();
+        modify = ui.add_enabled(can, egui::Button::new(tl!("Modify…"))).clicked();
+    });
+    if mark {
         return go(RefsDialog::MarkCitation(CitationForm::read(app)));
+    }
+    if modify && let Some(mut d) = Dialog::modify_style(app, TOA_STYLE) {
+        if let Dialog::ModifyStyle { resume, .. } = &mut d {
+            *resume = Some(Box::new(Dialog::Refs(Box::new(RefsDialog::Authorities(f.clone())))));
+        }
+        app.dialog = Some(d);
+        return Next::Close;
     }
     let (ok, cancel) = buttons(ui, tl!("OK"));
     if ok && let Err(e) = app.run("references.tableOfAuthorities", f.params()) {

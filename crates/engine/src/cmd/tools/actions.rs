@@ -235,7 +235,7 @@ fn document_entry(doc: &Document, name: &str, gallery: &str) -> Option<usize> {
     g.iter().position(|e| e.name == name && e.gallery == gallery).or_else(|| g.iter().position(|e| e.name == name))
 }
 
-/// Until separate selections are supported, select only the first match. Return every range
+/// Select every match as a separate piece, as Word does. Return every range
 /// so a caller can act on the matches without selecting the differently formatted text between.
 pub(super) fn select_similar(s: &mut Session, _: &Value) -> CmdResult {
     let f = s.sel.ordered().0;
@@ -252,13 +252,8 @@ pub(super) fn select_similar(s: &mut Session, _: &Value) -> CmdResult {
             }
         }
     }
-    if let Some(first) = ranges.first() {
-        s.sel = first.clone();
-        // The same corners can belong to an old column or table-cell selection.
-        s.column = None;
-        s.column_mode = false;
-        s.pending = None;
-    }
+    // Every match is a separate piece, as in Word (ranges that touch are one piece).
+    crate::cmd::multisel::set_pieces(s, ranges.iter().map(Selection::ordered).collect())?;
     Ok(json!({"runs": ranges.len(), "ranges": ranges}))
 }
 

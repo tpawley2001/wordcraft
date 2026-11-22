@@ -32,7 +32,7 @@ mod toc;
 pub use authorities::AuthoritiesForm;
 pub use auto_caption::{AutoCaptionForm, AutoCaptionRow};
 pub use caption::CaptionForm;
-pub use citation::{CitationForm, EditCategoryForm, category_names};
+pub use citation::{CitationForm, EditCategoryForm, EditCitationForm, category_names, edit_citation_ui};
 pub use cross_ref::CrossRefForm;
 #[cfg(test)]
 use cross_ref::ref_types;
@@ -159,5 +159,9 @@ impl RefsDialog {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_edit_citation;
+#[cfg(test)]
+mod tests_list_formats;
 #[cfg(test)]
 mod tests_toa_dialog;

@@ -34,13 +34,14 @@ mod page_setup;
 mod paragraph;
 pub mod style_pane_options;
 mod styles;
+pub mod text_effects;
 
 use bookmarks::bookmark_at_caret;
 #[cfg(test)]
 use bookmarks::bookmark_names;
 pub use chrome::show;
 pub(crate) use chrome::{
-    block_behind, buttons, cancel_key_pressed, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses, release_keyboard,
+    block_behind, buttons, cancel_key_pressed, color_field, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses, release_keyboard,
 };
 pub(crate) use dispatch::search_results;
 pub(crate) use find::swallow_shortcut_text;
@@ -136,6 +137,12 @@ pub enum Dialog {
         /// back to it unchanged.
         #[serde(skip)]
         bullet: Option<Box<crate::dialogs_bullet::DefineBulletForm>>,
+        /// Text Effects…: the Format Text Effects form its OK kept, applied with this dialog's
+        /// OK, and the one open above this dialog.
+        #[serde(skip)]
+        effects: Option<Box<text_effects::TextEffectsForm>>,
+        #[serde(skip)]
+        effects_edit: Option<Box<text_effects::TextEffectsForm>>,
     },
     Paragraph {
         /// Right-to-left reading order (Direction in Word's Paragraph dialog).
@@ -554,6 +561,16 @@ pub enum Dialog {
         then: String,
         els: String,
     },
+    /// Mailings › Address Block: Insert Address Block (name format, company, postal address,
+    /// country/region, preview).
+    AddressBlock {
+        form: Box<mailings::AddressBlockForm>,
+    },
+    /// Mailings › Greeting Line: Insert Greeting Line (salutation, name, punctuation, the greeting
+    /// for invalid names, preview).
+    GreetingLine {
+        form: Box<mailings::GreetingLineForm>,
+    },
     /// Mailings › Rules › Ask…, Fill-in…, Set Bookmark… and Next Record If…: Insert Word Field.
     WordField(Box<mailings::WordFieldForm>),
     /// The prompt box of a FILLIN or ASK field, on Update Field or right after one is inserted.
@@ -649,6 +666,11 @@ pub enum Dialog {
     TrackOptions {
         form: Box<crate::dialogs_lists::TrackForm>,
     },
+    /// Right-click a citation › Edit Citation: its pages and the Suppress Author, Year and Title
+    /// switches (`references.editCitation`).
+    EditCitation {
+        form: Box<crate::dialogs_refs::EditCitationForm>,
+    },
     /// Compare / Combine Documents and AutoCorrect Options ([`crate::dialogs_review`], #412).
     Review(Box<crate::dialogs_review::ReviewDialog>),
     /// AutoCorrect Options › Math AutoCorrect › Recognized Functions… (`tools.autocorrect`'s
@@ -697,6 +719,8 @@ pub enum Dialog {
     },
     /// Line Numbers, Hyphenation, Language, Envelopes and Labels (#407).
     Layout(Box<crate::dialogs_layout::LayoutDialog>),
+    /// Design › Customize Colors… and Customize Fonts… (#1869).
+    Themes(Box<crate::dialogs_themes::ThemeDialog>),
     /// File › Info › Properties › Advanced Properties › Custom: the document's custom
     /// properties (#2982).
     CustomProperties(Box<CustomPropertiesForm>),
@@ -809,6 +833,8 @@ impl Dialog {
             Dialog::FieldCode { .. } => "editFieldCode",
             Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "ruleSkipIf",
             Dialog::MergeRule { .. } => "ruleIf",
+            Dialog::AddressBlock { .. } => "addressBlock",
+            Dialog::GreetingLine { .. } => "greetingLine",
             Dialog::WordField(f) => f.name(),
             Dialog::FieldPrompt(_) => "fieldPrompt",
             Dialog::MatchFields { .. } => "matchFields",
@@ -824,6 +850,7 @@ impl Dialog {
             Dialog::DefineNumber { .. } => "defineNumber",
             Dialog::AdjustListIndents { .. } => "adjustListIndents",
             Dialog::TrackOptions { .. } => "trackChangesOptions",
+            Dialog::EditCitation { .. } => "editCitation",
             Dialog::Review(d) => d.name(),
             Dialog::RecognizedFunctions { .. } => "recognizedFunctions",
             Dialog::CustomizeKeyboard { .. } => "customizeKeyboard",
@@ -842,6 +869,7 @@ impl Dialog {
             Dialog::EditLinks { .. } => "editLinks",
             Dialog::FontSubstitution { .. } => "fontSubstitution",
             Dialog::Layout(d) => d.name(),
+            Dialog::Themes(d) => d.name(),
         }
     }
 
@@ -882,6 +910,9 @@ impl Dialog {
         }
         if let Some(d) = crate::dialogs_layout::open(name, app) {
             return Some(Dialog::Layout(Box::new(d)));
+        }
+        if let Some(d) = crate::dialogs_themes::open(name, app) {
+            return Some(Dialog::Themes(Box::new(d)));
         }
         if matches!(name, "compare" | "combine" | "autoCorrect" | "restrictEditing") {
             return crate::dialogs_review::open(name, app).map(|d| Dialog::Review(Box::new(d)));
@@ -933,6 +964,8 @@ impl Dialog {
                     contextual_alternates: st.get("contextualAlternates").and_then(Value::as_bool),
                     start: serde_json::Map::new(),
                     bullet: None,
+                    effects: None,
+                    effects_edit: None,
                 };
                 let props = font_props(&d);
                 if let Dialog::Font { start, .. } = &mut d {
@@ -1224,6 +1257,8 @@ impl Dialog {
                     els: String::new(),
                 }
             }
+            "addressBlock" => Dialog::AddressBlock { form: Box::default() },
+            "greetingLine" => Dialog::GreetingLine { form: Box::default() },
             "ruleAsk" | "ruleFillin" | "ruleSet" | "ruleNextIf" => {
                 let rule = match name {
                     "ruleAsk" => "ASK",
@@ -1260,6 +1295,13 @@ impl Dialog {
             "compatibilityChecker" => {
                 return Self::report("file.compatibility", &app.session.run("file.compatibility", &json!({})).unwrap_or_default());
             }
+            "editCitation" => match crate::dialogs_refs::EditCitationForm::read(app) {
+                Some(form) => Dialog::EditCitation { form: Box::new(form) },
+                None => {
+                    app.status(tl!("Put the caret in a citation first."));
+                    return None;
+                }
+            },
             "adjustListIndents" => match crate::dialogs_lists::IndentsForm::read(app) {
                 Some(form) => Dialog::AdjustListIndents { form: Box::new(form) },
                 None => {
@@ -1340,6 +1382,7 @@ pub mod dialogs_ribbon;
 pub mod dialogs_smart_art;
 pub mod dialogs_table_style;
 pub mod dialogs_templates;
+pub mod dialogs_themes;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -1353,6 +1396,8 @@ mod tests_define_number_size;
 #[cfg(test)]
 mod tests_define_number_size_typed;
 #[cfg(test)]
+mod tests_find_format;
+#[cfg(test)]
 mod tests_font_opentype;
 #[cfg(test)]
 mod tests_font_spacing;
@@ -1360,6 +1405,8 @@ mod tests_font_spacing;
 mod tests_font_underline;
 #[cfg(test)]
 mod tests_insert_table;
+#[cfg(test)]
+mod tests_mailing_blocks;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]
@@ -1378,6 +1425,8 @@ mod tests_para_outline;
 mod tests_paste_special_link;
 #[cfg(test)]
 mod tests_table_props;
+#[cfg(test)]
+mod tests_text_effects;
 #[cfg(test)]
 mod tests_zoom;
 
