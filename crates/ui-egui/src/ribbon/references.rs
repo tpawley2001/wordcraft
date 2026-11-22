@@ -8,13 +8,7 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
             ui,
             app,
             crate::widgets::MenuButtonOptions::new("toc", Some("Table of\nContents"), "Table of Contents", true, "references.toc"),
-            |ui, app| {
-                mi(ui, app, "Automatic Table 1 (3 levels)", "references.toc", json!({"levels": 3}));
-                mi(ui, app, "Automatic Table 2 (2 levels)", "references.toc", json!({"levels": 2, "title": "Table of Contents"}));
-                ui.separator();
-                mi(ui, app, "Custom Table of Contents…", "ui.dialog", json!({"name": "toc"}));
-                mi(ui, app, "Remove Table of Contents", "references.removeToc", json!({}));
-            },
+            toc_items,
         );
         stack(ui, |ui| {
             menu_button(
@@ -206,4 +200,22 @@ pub(super) fn add_text_items(ui: &mut Ui, app: &mut WordApp) {
     for (l, label) in [(1u64, "Level 1"), (2, "Level 2"), (3, "Level 3")] {
         mi_check(ui, app, label, current == l, "references.addText", json!({"level": l}));
     }
+}
+
+/// References › Table of Contents, in Word's order: the two automatic tables (both three levels,
+/// titled `Contents` and `Table of Contents`), Manual Table, the document's own Table of Contents
+/// gallery entries, then Custom…, Remove… and Save Selection to Table of Contents Gallery… (with a
+/// selection only).
+pub(super) fn toc_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "Automatic Table 1", "references.toc", json!({"levels": 3, "title": "Contents"}));
+    mi(ui, app, "Automatic Table 2", "references.toc", json!({"levels": 3, "title": "Table of Contents"}));
+    mi(ui, app, "Manual Table", "references.manualToc", json!({}));
+    super::insert::gallery_entries(ui, app, "tblOfContents", "references.toc");
+    ui.separator();
+    mi(ui, app, "Custom Table of Contents…", "ui.dialog", json!({"name": "toc"}));
+    mi(ui, app, "Remove Table of Contents", "references.removeToc", json!({}));
+    let selected = !app.session.sel.is_collapsed();
+    ui.add_enabled_ui(selected, |ui| {
+        mi(ui, app, "Save Selection to Table of Contents Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tblOfContents"}))
+    });
 }
