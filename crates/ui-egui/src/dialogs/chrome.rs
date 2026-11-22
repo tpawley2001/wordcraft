@@ -257,6 +257,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::DefineNumber { .. } => "Define New Number Format",
         Dialog::AdjustListIndents { .. } => "Adjust List Indents",
         Dialog::TrackOptions { .. } => "Track Changes Options",
+        Dialog::EditCitation { .. } => "Edit Citation",
         Dialog::Review(d) => d.title(),
         Dialog::RecognizedFunctions { .. } => "Recognized Math Functions",
         Dialog::CustomizeKeyboard { .. } => "Customize Keyboard",
