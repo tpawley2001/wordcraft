@@ -28,7 +28,7 @@
 
 use super::canvas::{Rect, fill, rect_segs, seg, stroke};
 use super::model::{DataLabel, Depth, Group};
-use super::plot::{BarRect, Frame, area_bands, area_labels, bar_rects, line_points};
+use super::plot::{BarRect, Frame, area_bands, area_labels, bar_rects, joined, line_points};
 use super::polar::{draw_data_labels, ellipse_arc, label_of, line_to, pt};
 use super::{Chart, El, FRAC_PI_2, GRID, GraphicItem, PathSeg, Rgb, TAU, fill_colour, int};
 
@@ -250,8 +250,9 @@ pub(super) fn lines_3d(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &F
         let col = c.series_colour(grp, j);
         let band = (s.line_w * 2.0).clamp(2.0, 8.0);
         let pts: Vec<Option<(f32, f32)>> = pts.into_iter().map(|q| q.map(|q| add(q, o))).collect();
+        let path: Vec<Option<(f32, f32)>> = joined(pts.clone(), grp.blanks).collect();
         let mut steps: Vec<((f32, f32), (f32, f32))> =
-            pts.windows(2).filter_map(|w| if let [Some(a), Some(b)] = w { Some((*a, *b)) } else { None }).collect();
+            path.windows(2).filter_map(|w| if let [Some(a), Some(b)] = w { Some((*a, *b)) } else { None }).collect();
         if e.0 < 0.0 {
             steps.reverse();
         }
