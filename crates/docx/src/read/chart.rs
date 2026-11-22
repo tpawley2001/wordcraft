@@ -2,7 +2,8 @@
 //!
 //! Bar and column (clustered, stacked or 100% stacked), line, area, stock, pie, doughnut and scatter
 //! charts, their 3-D variants (drawn with depth, [`three_d`]) and pie-of-pie / bar-of-pie charts
-//! ([`of_pie`]), with their values as data labels where `c:dLbls` shows them (`c:showVal`). The chart
+//! ([`of_pie`]), with data labels where `c:dLbls` shows them (series name, category name, value and, in pies,
+//! percentage, with the label's separator, number format, position and per-point `c:dLbl`). The chart
 //! types of a plot area (§21.2.2.145) share one frame (combo charts): areas drawn first, then bars,
 //! lines and scatters, each on the primary value axis or a secondary one on the right. Stock charts
 //! draw hi-low lines and up/down bars. Pie, doughnut and radar charts draw their first chart type
@@ -292,6 +293,10 @@ mod chartex_polish_tests;
 mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
+#[cfg(test)]
+mod data_label_pos_tests;
+#[cfg(test)]
+mod data_label_tests;
 #[cfg(test)]
 mod errbar_tests;
 #[cfg(test)]

@@ -11,6 +11,52 @@ pub(super) struct DataLabel {
     pub(super) inside: bool,
 }
 
+/// The settings of a `c:dLbls` or `c:dLbl` (ECMA-376 Part 1 §21.2.2.47-49): which parts a label
+/// shows, between which separator, in which number format and where. `None` = not said here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct LabelParts {
+    pub(super) ser_name: Option<bool>,
+    pub(super) cat_name: Option<bool>,
+    pub(super) val: Option<bool>,
+    pub(super) percent: Option<bool>,
+    pub(super) separator: Option<String>,
+    /// `c:numFmt` with `sourceLinked="0"`.
+    pub(super) fmt: Option<String>,
+    pub(super) pos: Option<LabelPos>,
+}
+
+impl LabelParts {
+    /// These settings over `base`: each one said here wins, the rest come from `base`.
+    pub(super) fn over(&self, base: &LabelParts) -> LabelParts {
+        LabelParts {
+            ser_name: self.ser_name.or(base.ser_name),
+            cat_name: self.cat_name.or(base.cat_name),
+            val: self.val.or(base.val),
+            percent: self.percent.or(base.percent),
+            separator: self.separator.clone().or_else(|| base.separator.clone()),
+            fmt: self.fmt.clone().or_else(|| base.fmt.clone()),
+            pos: self.pos.or(base.pos),
+        }
+    }
+
+    /// Whether a label made from these settings shows anything.
+    pub(super) fn shows(&self) -> bool {
+        [self.ser_name, self.cat_name, self.val, self.percent].contains(&Some(true))
+    }
+}
+
+/// `c:dLblPos` (ECMA-376 Part 1 §21.2.2.48).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LabelPos {
+    BestFit,
+    Center,
+    InsideEnd,
+    InsideBase,
+    OutsideEnd,
+    /// `l`, `r`, `t`, `b`: not allowed on bars or pies.
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Bar,
@@ -325,8 +371,17 @@ pub(super) struct Series {
     pub(super) fmt: Option<String>,
     /// Format code of the scatter x values' cache.
     pub(super) x_fmt: Option<String>,
-    /// Data labels on or off for this series (`c:dLbls` of its own), when it says.
+    /// Data labels on or off for this series (`c:dLbls` of its own), when it says; once the
+    /// chart is read, whether any of its points shows a label.
     pub(super) labels: Option<bool>,
+    /// What the series' data labels show (its own `c:dLbls`, then the chart type's).
+    pub(super) label_parts: LabelParts,
+    /// Per-point `c:dLbl` settings, indexed by point; empty when the series has none.
+    pub(super) point_labels: Vec<Option<LabelParts>>,
+    /// Category names for labels that show them (empty unless one does).
+    pub(super) label_cats: Vec<String>,
+    /// Sum of the series' drawn values (missing and negative ones count as 0), for percentages.
+    pub(super) label_total: f64,
     /// The values as the file has them, for data labels (`values` become shares in a 100%
     /// stacked chart); empty when the series shows no labels.
     pub(super) raw: Vec<Option<f64>>,

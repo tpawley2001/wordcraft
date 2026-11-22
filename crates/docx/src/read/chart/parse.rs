@@ -2,7 +2,9 @@ use std::collections::HashMap;
 
 use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Blanks, Crosses, DataTable, Depth, Group, Grouping, Kind, Pos, Series, Stock, TextProps, TickMark, TickPos};
+use super::model::{
+    Axis, AxisTitle, Blanks, Crosses, DataTable, Depth, Group, Grouping, Kind, LabelParts, LabelPos, Pos, Series, Stock, TextProps, TickMark, TickPos,
+};
 use super::of_pie::OfPie;
 use super::plot::label;
 use super::stock::outline;
@@ -58,8 +60,10 @@ impl Chart {
                 continue;
             }
             let type_labels = show_values(ty.child("c:dLbls"));
+            let type_parts = ty.child("c:dLbls").map(label_parts).unwrap_or_default();
             for s in &mut series {
                 s.labels = Some(s.labels.or(type_labels).unwrap_or(false));
+                resolve_labels(s, &type_parts, *k);
             }
             let num = |n: &str| ty.child(n).and_then(|g| g.attr("val")).and_then(int);
             let grouping = match ty.child("c:grouping").and_then(|g| g.attr("val")) {
@@ -119,7 +123,7 @@ impl Chart {
         let data_table = data_table(plot, kind, horizontal, theme);
         let mut first = 0;
         for g in &mut groups {
-            pad_series(g, n, data_table.is_some());
+            pad_series(g, n, &cats, data_table.is_some());
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
             }
@@ -246,13 +250,14 @@ impl Chart {
 /// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
 /// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
 /// `keep_raw`: the chart has a data table, which shows the values as the file has them.
-fn pad_series(g: &mut Group, n: usize, keep_raw: bool) {
+fn pad_series(g: &mut Group, n: usize, cats: &[String], keep_raw: bool) {
     let zero = g.blanks.zero_fills(g.kind);
     for s in &mut g.series {
         let len = s.values.len();
         s.values.resize(n, None);
         s.xs.resize(n, None);
-        if s.labels == Some(true) || keep_raw {
+        keep_label_data(s, cats);
+        if keep_raw {
             s.raw = s.values.clone();
         }
         if zero {
@@ -362,6 +367,100 @@ fn show_values(d: Option<&El>) -> Option<bool> {
     d.child("c:showVal").map(|v| v.attr("val").is_none_or(truthy))
 }
 
+/// Keeps what a labelled series' labels draw from: its values as the file has them, their sum
+/// (for percentages) and the category names when a label shows them.
+fn keep_label_data(s: &mut Series, cats: &[String]) {
+    if s.labels != Some(true) {
+        return;
+    }
+    s.raw = s.values.clone();
+    s.label_total = s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).sum();
+    if std::iter::once(&s.label_parts).chain(s.point_labels.iter().flatten()).any(|p| p.cat_name == Some(true)) {
+        s.label_cats = cats.to_vec();
+    }
+}
+
+/// The longest data label separator kept, in characters.
+const MAX_SEPARATOR: usize = 255;
+
+/// The settings of a `c:dLbls` or `c:dLbl`. A deleted one shows nothing. A flag without `val`
+/// means true.
+fn label_parts(d: &El) -> LabelParts {
+    let flag = |n: &str| d.child(n).map(|v| v.attr("val").is_none_or(truthy));
+    if d.child("c:delete").and_then(|e| e.attr("val")).is_some_and(truthy) {
+        let off = Some(false);
+        return LabelParts { ser_name: off, cat_name: off, val: off, percent: off, ..LabelParts::default() };
+    }
+    let fmt = d
+        .child("c:numFmt")
+        .filter(|f| !f.attr("sourceLinked").is_some_and(truthy))
+        .and_then(|f| f.attr("formatCode"))
+        .filter(|f| !f.is_empty() && f.len() <= MAX_FORMAT_CODE)
+        .map(str::to_string);
+    let pos = d.child("c:dLblPos").and_then(|p| p.attr("val")).map(|v| match v {
+        "bestFit" => LabelPos::BestFit,
+        "ctr" => LabelPos::Center,
+        "inEnd" => LabelPos::InsideEnd,
+        "inBase" => LabelPos::InsideBase,
+        "outEnd" => LabelPos::OutsideEnd,
+        _ => LabelPos::Other,
+    });
+    LabelParts {
+        ser_name: flag("c:showSerName"),
+        cat_name: flag("c:showCatName"),
+        val: flag("c:showVal"),
+        percent: flag("c:showPercent"),
+        separator: d.child("c:separator").map(|t| t.text().chars().take(MAX_SEPARATOR).collect()),
+        fmt,
+        pos,
+    }
+}
+
+/// The per-point label settings of a series' `c:dLbls` (`c:dLbl`), one per point (the first
+/// for an index wins; indexes past the series' points are ignored).
+fn point_label_parts(d: Option<&El>, points: usize) -> Vec<Option<LabelParts>> {
+    let Some(d) = d else { return Vec::new() };
+    let mut out: Vec<Option<LabelParts>> = Vec::new();
+    for l in d.children("c:dLbl") {
+        let Some(i) = l.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok()) else { continue };
+        if i >= points {
+            continue;
+        }
+        if out.is_empty() {
+            out.resize(points, None);
+        }
+        if let Some(slot) = out.get_mut(i).filter(|s| s.is_none()) {
+            *slot = Some(label_parts(l));
+        }
+    }
+    out
+}
+
+/// Settles what each of a series' labels shows: its own settings over the chart type's, each
+/// point's over the series', with the percentage only in pie and doughnut charts. Marks the
+/// series as labelled when any point shows a label.
+fn resolve_labels(s: &mut Series, type_parts: &LabelParts, kind: Kind) {
+    let pie = matches!(kind, Kind::Pie | Kind::Doughnut);
+    let fix = |p: &mut LabelParts| {
+        if !pie {
+            p.percent = Some(false);
+        }
+    };
+    let mut parts = s.label_parts.over(type_parts);
+    // The value flag keeps its own inheritance (a series' `c:delete` beats the chart type's).
+    parts.val = s.labels;
+    fix(&mut parts);
+    let mut any = parts.shows();
+    for p in s.point_labels.iter_mut().flatten() {
+        let mut q = p.over(&parts);
+        fix(&mut q);
+        any |= q.shows();
+        *p = q;
+    }
+    s.label_parts = parts;
+    s.labels = Some(any);
+}
+
 fn legend_pos(chart: &El) -> Option<Pos> {
     chart.child("c:legend").map(|l| match l.child("c:legendPos").and_then(|p| p.attr("val")).unwrap_or("r") {
         "l" => Pos::Left,
@@ -409,6 +508,8 @@ impl Series {
             }
         }
         let labels = show_values(ser.child("c:dLbls"));
+        let label_parts = ser.child("c:dLbls").map(label_parts).unwrap_or_default();
+        let point_labels = point_label_parts(ser.child("c:dLbls"), values.len());
         let order = ser.child("c:order").and_then(|e| e.attr("val")).and_then(int);
         Series {
             name,
@@ -423,6 +524,10 @@ impl Series {
             fmt,
             x_fmt,
             labels,
+            label_parts,
+            point_labels,
+            label_cats: Vec::new(),
+            label_total: 0.0,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
             explosion,
