@@ -227,7 +227,7 @@ pub(super) fn alt_text_group(ui: &mut Ui, app: &mut WordApp) {
 }
 
 /// Shape Format › Shape Effects: Shadow, Glow and Soft Edges, each with presets and a "No …" entry.
-fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
+pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
     ui.menu_button(tl!("Shadow"), |ui| {
         mi(ui, app, "No Shadow", "shape.effects", json!({"shadow": null}));
         ui.separator();
@@ -251,8 +251,9 @@ fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rg
     ui.menu_button(tl!("Glow"), |ui| {
         mi(ui, app, "No Glow", "shape.effects", json!({"glow": null}));
         ui.separator();
-        for size in [5.0, 8.0, 11.0, 18.0] {
-            mi(ui, app, &format!("{size} pt"), "shape.effects", json!({"glow": size}));
+        if let Some(g) = crate::wordart_menus::glow_variations(ui, theme) {
+            crate::widgets::run_from_ribbon(app, "shape.effects", crate::wordart_menus::glow_params(g));
+            ui.close();
         }
         ui.separator();
         ui.menu_button(tl!("Glow Colors"), |ui| {
