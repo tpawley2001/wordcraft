@@ -141,6 +141,7 @@ mod page_break_after_hanging_leading;
 mod pages;
 mod pct_cell_rounding;
 mod pct_table_legacy_width;
+mod picture_bullets;
 mod picture_glue;
 mod picture_glue_touching;
 mod picture_line_at_least;

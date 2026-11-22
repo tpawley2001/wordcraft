@@ -17,6 +17,7 @@ mod align;
 mod arrange;
 mod group;
 mod picture;
+mod position;
 mod select;
 mod shape;
 mod specs;
@@ -31,6 +32,7 @@ use group::ungroup;
 pub use picture::{OriginalSize, PictureLook, cropped_original_size, fit_size, original_size};
 #[cfg(test)]
 use picture::{clear_background, grown, picture_style};
+pub use position::position_state;
 #[cfg(test)]
 pub(crate) use select::all_objects;
 pub(crate) use select::{edit_obj, has_shape_or_canvas, styleable_targets};
@@ -53,6 +55,8 @@ mod tests_align_selected;
 mod tests_lock_aspect;
 #[cfg(test)]
 mod tests_position_menu;
+#[cfg(test)]
+mod tests_position_options;
 #[cfg(test)]
 mod tests_stacking;
 #[cfg(test)]

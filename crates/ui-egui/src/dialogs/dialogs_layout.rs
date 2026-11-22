@@ -3,13 +3,14 @@
 //! Language), Envelopes and Labels (Mailings › Create), Formula (Table Layout › Data, #1201)
 //! Sort (Table Layout › Data, #1200), Split Cells (Table Layout › Merge), Insert Cells and
 //! Delete Cells (Table Layout › Rows & Columns), Convert Text to Table
-//! (Insert › Table, #2592), Size (Picture Format › Size, #2573) and Format Page Numbers (Insert ›
+//! (Insert › Table, #2592), Size (Picture Format › Size, #2573), Layout's Position tab (Layout ›
+//! Arrange › Position › More Layout Options…) and Format Page Numbers (Insert ›
 //! Header & Footer › Page Number ▸ Format Page Numbers…, #1113). Each ends by running a
 //! command (`layout.lineNumbers`, `layout.hyphenation`, `layout.manualHyphenation` with
 //! `caret.set` and `text.optionalHyphen`, `review.language`, `mailings.envelopes`,
 //! `mailings.labels`, `table.formula`, `table.sort`, `table.split`, `table.insertCells`,
 //! `table.deleteCells`, `table.fromText`,
-//! `picture.size`, `layout.pageNumberFormat`), so scripts and agents get the same result without
+//! `picture.size`, `arrange.positionOptions`, `layout.pageNumberFormat`), so scripts and agents get the same result without
 //! the dialog. Grid and Guides (Layout › Align › Grid Settings…) runs `view.gridSettings` and
 //! `view.gridlines`. Shown through [`crate::dialogs::Dialog::Layout`].
 
@@ -28,6 +29,7 @@ use crate::theme::semibold;
 mod grid;
 mod page;
 mod para_sort;
+mod position;
 pub use para_sort::ParaSortForm;
 use para_sort::para_sort_ui;
 mod print;
@@ -39,6 +41,8 @@ pub use grid::GridSettingsForm;
 use grid::grid_settings_ui;
 pub use page::{PageNumbersForm, SizeForm};
 use page::{page_numbers_ui, size_ui};
+use position::position_ui;
+pub use position::{AxisForm, PositionForm, PositionOptions};
 #[cfg(test)]
 pub(crate) use print::envelope_label;
 #[cfg(test)]
@@ -72,6 +76,7 @@ pub enum LayoutDialog {
     TextToTable(TextToTableForm),
     TableToText(TableToTextForm),
     Size(SizeForm),
+    Position(Box<PositionForm>),
     PageNumbers(PageNumbersForm),
     TextDirection(TextDirectionForm),
     GridSettings(GridSettingsForm),
@@ -95,6 +100,7 @@ impl LayoutDialog {
             LayoutDialog::TextToTable(_) => "textToTable",
             LayoutDialog::TableToText(_) => "tableToText",
             LayoutDialog::Size(_) => "pictureSize",
+            LayoutDialog::Position(_) => "layoutPosition",
             LayoutDialog::PageNumbers(_) => "pageNumbers",
             LayoutDialog::TextDirection(_) => "textDirection",
             LayoutDialog::GridSettings(_) => "gridSettings",
@@ -119,6 +125,7 @@ impl LayoutDialog {
             LayoutDialog::TextToTable(_) => "Convert Text to Table",
             LayoutDialog::TableToText(_) => "Convert to Text",
             LayoutDialog::Size(_) => "Size",
+            LayoutDialog::Position(_) => "Layout",
             LayoutDialog::PageNumbers(_) => "Page Number Format",
             LayoutDialog::TextDirection(f) => f.title(),
             LayoutDialog::GridSettings(_) => "Grid and Guides",
@@ -144,6 +151,7 @@ pub fn open(name: &str, app: &mut WordApp) -> Option<LayoutDialog> {
         "textToTable" => LayoutDialog::TextToTable(TextToTableForm::read(app)?),
         "tableToText" => LayoutDialog::TableToText(TableToTextForm::read(app)?),
         "pictureSize" => LayoutDialog::Size(SizeForm::read(app)?),
+        "layoutPosition" => LayoutDialog::Position(Box::new(PositionForm::read(app)?)),
         "pageNumbers" => LayoutDialog::PageNumbers(PageNumbersForm::read(app)),
         "textDirection" => LayoutDialog::TextDirection(TextDirectionForm::new(app)),
         "gridSettings" => LayoutDialog::GridSettings(GridSettingsForm::read(app)),
@@ -169,6 +177,7 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, d: &mut LayoutDialog) -> bool {
         LayoutDialog::TextToTable(f) => text_to_table_ui(app, ui, f),
         LayoutDialog::TableToText(f) => table_to_text_ui(app, ui, f),
         LayoutDialog::Size(f) => size_ui(app, ui, f),
+        LayoutDialog::Position(f) => position_ui(app, ui, f),
         LayoutDialog::PageNumbers(f) => page_numbers_ui(app, ui, f),
         LayoutDialog::TextDirection(f) => text_direction_ui(app, ui, f),
         LayoutDialog::GridSettings(f) => grid_settings_ui(app, ui, f),

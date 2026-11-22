@@ -916,7 +916,20 @@ fn draw_label_and_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             }
             return draw_hyphen(ctx, out);
         }
-        for run in &label.runs {
+        if let Some(pic) = &label.picture {
+            // A picture bullet sits on the baseline, in place of the bullet character.
+            let rect = Rect::new(gx, ctx.base - pic.h, pic.w, pic.h);
+            out.push(Draw::Image {
+                rect,
+                media: pic.media.clone(),
+                crop: [0.0; 4],
+                alpha: ctx.alpha,
+                alt: String::new(),
+                fx: wordcraft_doc::picfx::PicFx::default(),
+                decorative: true,
+            });
+        }
+        for run in label.runs.iter().filter(|_| label.picture.is_none()) {
             let Some(style) = ctx.pl.styles.get(run.style as usize) else { continue };
             let color = del_color.unwrap_or_else(|| ctx.ink(&style.rc.color, fill));
             // Each deleted character shows as #.
