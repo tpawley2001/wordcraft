@@ -23,6 +23,7 @@ use crate::xml::El;
 
 mod canvas;
 pub(crate) mod chartex;
+mod errbars;
 mod format;
 mod model;
 mod of_pie;
