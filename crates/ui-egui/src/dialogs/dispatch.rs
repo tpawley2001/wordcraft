@@ -15,6 +15,7 @@ use super::page_setup::{
 };
 use super::paragraph::{
     BODY_LEVEL, OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special,
+    text_alignment_box,
 };
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
@@ -29,6 +30,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Borders { form } => crate::dialogs_para::borders(app, ui, form),
         Dialog::Find { .. } => find_dialog(app, ui, d),
         Dialog::Enclose { .. } => enclose_dialog(app, ui, d),
+        Dialog::FitText { .. } | Dialog::TwoLinesInOne { .. } | Dialog::HorizontalInVertical { .. } => super::asian_layout::body(app, ui, d),
         Dialog::TableProperties { .. } => table_properties_dialog(app, ui, d),
         Dialog::CellMargins { .. } => cell_margins_arm(app, ui, d),
         Dialog::Break { kind } => crate::dialogs_insert::break_dialog(app, ui, kind),
@@ -71,6 +73,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::DefineNumber { form } => super::define_number::define_number(app, ui, form),
         Dialog::AdjustListIndents { form } => crate::dialogs_lists::adjust_list_indents(app, ui, form),
         Dialog::TrackOptions { form } => crate::dialogs_lists::track_options(app, ui, form),
+        Dialog::EditCitation { form } => crate::dialogs_refs::edit_citation_ui(app, ui, form),
         Dialog::Review(d) => crate::dialogs_review::body(app, ui, d),
         Dialog::RecognizedFunctions { form, .. } => crate::dialogs_review::functions_ui(app, ui, form),
         Dialog::CustomizeKeyboard { form, .. } => crate::dialogs_keyboard::customize_keyboard(app, ui, form),
@@ -84,9 +87,12 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::StylePaneOptions { form } => super::style_pane_options::style_pane_options(app, ui, form),
         Dialog::CustomProperties(form) => custom_properties(app, ui, form),
         Dialog::Layout(d) => crate::dialogs_layout::body(app, ui, d),
+        Dialog::Themes(d) => crate::dialogs_themes::body(app, ui, d),
         Dialog::FindRecipient { .. } => find_recipient_dialog(app, ui, d),
         Dialog::MergeRecords { .. } => merge_records_dialog(app, ui, d),
         Dialog::MergeRule { .. } => merge_rule_dialog(app, ui, d),
+        Dialog::AddressBlock { form } => super::mailings::address_block_dialog(app, ui, form),
+        Dialog::GreetingLine { form } => super::mailings::greeting_line_dialog(app, ui, form),
         Dialog::WordField(f) => word_field_dialog(app, ui, f),
         Dialog::FieldPrompt(f) => field_prompt_dialog(app, ui, f),
         Dialog::MatchFields { .. } => match_fields_dialog(ui, d),
@@ -157,17 +163,25 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         num_form,
         stylistic_set,
         contextual_alternates,
+        bullet,
+        effects,
+        effects_edit,
         ..
     } = d
     else {
         return false;
     };
+    // Enter and Escape belong to Format Text Effects while it is open above this dialog.
+    let effects_open = effects_edit.is_some();
     let lined = underline_style(underline).is_some_and(|u| u != wordcraft_doc::props::Underline::None);
     let mut sample_props =
         font_sample_props(app, sample_paper(app), font, size, color, (*bold, *italic, lined, *strike), (*small_caps, *caps, *hidden), *spacing);
     font_sample_lines(&mut sample_props, underline, underline_color, *double_strike);
     // The sample is a few lines tall: a large raise or drop shows as the most it can.
     (sample_props.scale, sample_props.position) = (Some(scale.clamp(1.0, 600.0)), Some(position.clamp(-8.0, 8.0)));
+    if let Some(form) = effects_edit.as_deref().or(effects.as_deref()) {
+        sample_props.text_effects = form.preview().map(Box::new);
+    }
     crate::widgets::section(ui, "", |ui| {
         crate::rtl::Table::new("fontdlg").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
             // Word's two font boxes when East Asian text is in use: the Latin text font and
@@ -364,7 +378,18 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     crate::widgets::section(ui, tl!("Preview"), |ui| {
         font_sample_box(app, ui, sample_paper(app), &sample_props, (*sup, *sub), *hidden);
     });
-    let (ok, cancel) = buttons(ui, tl!("OK"));
+    ui.add_space(8.0);
+    // Text Effects… sits at the left of the button row, as in Word; a bullet has no text effects.
+    let (ok, cancel) = ui
+        .horizontal(|ui| {
+            if bullet.is_none() && ui.button(tl!("Text Effects…")).clicked() {
+                *effects_edit = Some(effects.clone().unwrap_or_else(|| Box::new(super::text_effects::TextEffectsForm::read(app))));
+            }
+            buttons(ui, tl!("OK"))
+        })
+        .inner;
+    let (ok, cancel) = if effects_open { (false, false) } else { (ok, cancel) };
+    super::text_effects::modal(app, ui, effects, effects_edit);
     if (ok || cancel) && super::font::hand_back_bullet(app, d, ok) {
         return true;
     }
@@ -393,6 +418,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         outline_fixed,
         tab,
         asian,
+        text_align,
         opts,
         collapsed,
         mixed,
@@ -516,6 +542,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 para_check(ui, de, tl!("Add space between Asian and Latin text"), "autoSpaceDE", mixed);
                 para_check(ui, dn, tl!("Add space between Asian text and numbers"), "autoSpaceDN", mixed);
             });
+            text_alignment_box(ui, text_align, mixed);
         }
     }
     ui.add_space(6.0);
@@ -683,6 +710,9 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 }
                 Err(e) => *message = e,
             }
+        }
+        if !replace_mode {
+            super::find::find_in_menu(app, ui, &opts, message);
         }
         if ui.button(tl!("Close")).clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             close = true;

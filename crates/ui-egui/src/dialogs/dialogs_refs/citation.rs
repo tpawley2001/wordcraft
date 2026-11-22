@@ -225,3 +225,62 @@ pub(super) fn edit_category_ui(app: &mut WordApp, ui: &mut Ui, f: &mut EditCateg
     }
     Next::Stay
 }
+
+// ---------------------------------------------------------------------------------------------
+// Edit Citation
+
+/// The longest Pages entry Edit Citation takes.
+const MAX_PAGES: usize = 255;
+
+/// Right-click a citation › Edit Citation: the pages added to it and the parts it leaves out
+/// (the CITATION field's `\p`, `\n`, `\y` and `\t` switches).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct EditCitationForm {
+    pub pages: String,
+    /// Suppress the author.
+    pub author: bool,
+    /// Suppress the year.
+    pub year: bool,
+    /// Suppress the title.
+    pub title: bool,
+    /// The cited source, as the field names it.
+    pub tag: String,
+}
+
+impl EditCitationForm {
+    /// The citation at the caret (`references.citationInfo`), or `None` when there is none.
+    pub fn read(app: &mut WordApp) -> Option<EditCitationForm> {
+        let v = app.session.run("references.citationInfo", &json!({})).ok()?;
+        let flag = |k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
+        Some(EditCitationForm { pages: text("pages"), author: flag("author"), year: flag("year"), title: flag("title"), tag: text("tag") })
+    }
+
+    /// `references.editCitation` parameters: all four values.
+    pub fn params(&self) -> Value {
+        json!({"pages": self.pages.trim(), "author": self.author, "year": self.year, "title": self.title})
+    }
+}
+
+/// Draws Edit Citation: Add (Pages) and Suppress (Author, Year, Title), with OK running
+/// `references.editCitation`. Returns whether the dialog closes.
+pub fn edit_citation_ui(app: &mut WordApp, ui: &mut Ui, f: &mut EditCitationForm) -> bool {
+    crate::widgets::section(ui, tl!("Add"), |ui| {
+        ui.horizontal(|ui| {
+            let pages_label = ui.label(tl!("Pages:"));
+            ui.add(egui::TextEdit::singleline(&mut f.pages).char_limit(MAX_PAGES).desired_width(200.0)).labelled_by(pages_label.id);
+        });
+    });
+    crate::widgets::section(ui, tl!("Suppress"), |ui| {
+        ui.horizontal(|ui| {
+            ui.checkbox(&mut f.author, tl!("Author"));
+            ui.checkbox(&mut f.year, tl!("Year"));
+            ui.checkbox(&mut f.title, tl!("Title"));
+        });
+    });
+    let (ok, cancel) = buttons(ui, tl!("OK"));
+    if ok && let Err(e) = app.run("references.editCitation", f.params()) {
+        app.status(e);
+    }
+    ok || cancel
+}

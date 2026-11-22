@@ -8,7 +8,7 @@ use wordcraft_doc::para::InlineObject;
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::wordart::GradStop;
 
-use super::objects::edit_obj;
+use super::objects::edit_each;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
 /// Most stops read from a command (the fill keeps at most `MAX_STOPS` after sanitizing).
@@ -40,7 +40,7 @@ fn shape_fill(s: &mut Session, v: &Value) -> CmdResult {
     }
     let mut last = Value::Null;
     for pos in &targets {
-        let o = edit_obj(s, pos, |o| {
+        let o = edit_each(s, pos, |o| {
             let slot = match o {
                 InlineObject::Shape { fill, .. } => fill,
                 o => match super::canvas::style_mut(o) {

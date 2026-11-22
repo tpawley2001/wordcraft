@@ -1,8 +1,8 @@
-use super::common::{graphic_size, stack};
+use super::common::{graphic_size, mi, stack};
 use super::language::mi_check;
 use super::{Rect, Sense, Stroke, Tokens, Ui, WordApp, big, group, json, menu_button, pos2, small, vec2};
 
-/// SmartArt Design: the selected graphic's items (Add Shape, Promote, Demote, Text Pane), its
+/// SmartArt Design: the selected graphic's items (Add Shape, Add Bullet, Promote, Demote, Text Pane), its
 /// layout (a gallery of previews), its colours and Reset.
 pub(super) fn smart_art_design(app: &mut WordApp, ui: &mut Ui) {
     use wordcraft_doc::smart_art::{SmartArtColors, SmartArtLayout};
@@ -11,9 +11,28 @@ pub(super) fn smart_art_design(app: &mut WordApp, ui: &mut Ui) {
     // The Text Pane's current item, else the last.
     let current = app.smart_art_item.filter(|i| *i < g.items.len());
     group(ui, "Create Graphic", None, app, |ui, app| {
-        big(ui, app, "addShape", "Add\nShape", "smartArt.addShape", current.map_or(json!({}), |i| json!({"after": i})), false);
+        let at = |position: &str| match current {
+            Some(i) => json!({"index": i, "position": position}),
+            None => json!({"position": position}),
+        };
+        // A split button, as in Word: the icon adds a shape after; the menu offers the four places.
+        let action = crate::widgets::SplitAction { id: "smartArt.addShape", params: at("after"), tip: "Add Shape After", menu: "Add Shape" };
+        crate::widgets::big_split(ui, app, "addShape", "Add\nShape", action, |ui, app| {
+            mi(ui, app, "Add Shape After", "smartArt.addShape", at("after"));
+            mi(ui, app, "Add Shape Before", "smartArt.addShape", at("before"));
+            mi(ui, app, "Add Shape Above", "smartArt.addShape", at("above"));
+            mi(ui, app, "Add Shape Below", "smartArt.addShape", at("below"));
+        });
         stack(ui, |ui| {
             let idx = current.map_or(json!({}), |i| json!({"index": i}));
+            small(
+                ui,
+                app,
+                "addBullet",
+                Some("Add Bullet"),
+                "Add Bullet",
+                crate::widgets::ButtonAction::new("smartArt.addBullet", idx.clone(), false),
+            );
             small(ui, app, "promote", Some("Promote"), "Promote", crate::widgets::ButtonAction::new("smartArt.promote", idx.clone(), false));
             small(ui, app, "demote", Some("Demote"), "Demote", crate::widgets::ButtonAction::new("smartArt.demote", idx, false));
             small(

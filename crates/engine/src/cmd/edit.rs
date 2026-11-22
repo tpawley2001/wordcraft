@@ -133,7 +133,10 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("edit.find", "Find", "Home › Editing", find)
             .key("Mod+F")
-            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "matchPrefix"?: bool, "matchSuffix"?: bool, "ignorePunct"?: bool, "ignoreSpace"?: bool, "matchDiacritics"?: bool (default true; false: é finds e, Hebrew points and Arabic harakat are skipped), "matchKashida"?: bool (default true; false skips the tatweel), "matchAlefHamza"?: bool (default true; false: أ إ آ ٱ find ا) — the three apply to a normal search, not wildcards or regex, "wildcards"?: bool, "special"?: bool (^p ^t ^# … codes, default true), "regex"?: bool, "format"?: {"bold"?, "italic"?, "underline"?: bool, "font"?: string, "size"?: pt, "color"?: "RRGGBB|auto", "highlight"?: name|"none", "style"?: name} | null (No Formatting; text may be empty to find by format alone), "replaceFormat"?: {same} | null}"#)
+            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "matchPrefix"?: bool, "matchSuffix"?: bool, "ignorePunct"?: bool, "ignoreSpace"?: bool, "matchDiacritics"?: bool (default true; false: é finds e, Hebrew points and Arabic harakat are skipped), "matchKashida"?: bool (default true; false skips the tatweel), "matchAlefHamza"?: bool (default true; false: أ إ آ ٱ find ا) — the three apply to a normal search, not wildcards or regex, "wildcards"?: bool, "special"?: bool (^p ^t ^# … codes, default true), "regex"?: bool, "format"?: {"bold"?, "italic"?, "underline"?: bool, "font"?: string, "size"?: pt, "color"?: "RRGGBB|auto", "highlight"?: name|"none", "style"?: name, "strikethrough"?, "doubleStrikethrough"?, "superscript"?, "subscript"?, "smallCaps"?, "allCaps"?, "hidden"?: bool, "alignment"?: "left|center|right|justify", "outlineLevel"?: 0 (Body Text)..9, "language"?: tag} | null (No Formatting; text may be empty to find by format alone), "replaceFormat"?: {same} | null}"#)
+            .pure(),
+        CommandSpec::new("edit.findSelectAll", "Find In", "Home › Editing › Find › Find In", find_select_all)
+            .params(r#"{"text"?: string, …options of edit.find, "story"?: "main" (default) | "headersFooters"} — selects every match in that story as separate pieces (edits and formatting then act on each, one undo step), as Word's Find In does. "headersFooters" takes the header or footer the caret is in, else the first one with a match; pieces are in one story, so matches in other headers and footers are counted in "inOtherStories", not selected. No match leaves the selection as it was. Returns {"count": n (matches selected), "inOtherStories"?: n}"#)
             .pure(),
         CommandSpec::new("edit.advancedFind", "Advanced Find", "Home › Editing › Find", advanced_find)
             .params(r#"{"text"?: string, …options of edit.find, "in"?: "main|selection", "highlight"?: bool}"#)
@@ -1098,6 +1101,52 @@ fn find(s: &mut Session, v: &Value) -> CmdResult {
         "count": s.find.results.len(),
         "matches": s.find.results.iter().take(200).map(|(a, b)| json!({"start": pos_json(a), "end": pos_json(b)})).collect::<Vec<_>>(),
     }))
+}
+
+/// The status line after Find In: how many matches it selected.
+pub fn find_in_message(count: usize) -> String {
+    format!("Found {count} items matching this criterion.")
+}
+
+/// Find and Replace › Find In: every match of Find what (with the current options) in the main
+/// document or in the headers and footers, selected as separate pieces, as in Word.
+fn find_select_all(s: &mut Session, v: &Value) -> CmdResult {
+    need_query(s, v)?;
+    let headers_footers = match p::str(v, "story").unwrap_or("main") {
+        "main" => false,
+        "headersFooters" => true,
+        other => return Err(CmdError::Params(format!("`story` is main or headersFooters, not `{other}`"))),
+    };
+    read_opts(s, v)?;
+    let (found, others) = if headers_footers {
+        use wordcraft_doc::PartKind;
+        let mut per_story = Vec::new();
+        for (id, part) in &s.doc.parts {
+            if matches!(part.kind, PartKind::Header | PartKind::Footer) {
+                let found = search(s, StoryRef::Part(*id))?;
+                if !found.is_empty() {
+                    per_story.push((StoryRef::Part(*id), found));
+                }
+            }
+        }
+        // The header or footer being edited, else the first with a match.
+        let at = per_story.iter().position(|(story, _)| *story == s.sel.focus.story).unwrap_or(0);
+        let others: usize = per_story.iter().enumerate().filter(|(i, _)| *i != at).map(|(_, (_, f))| f.len()).sum();
+        let found = if per_story.is_empty() { Vec::new() } else { per_story.swap_remove(at).1 };
+        (found, others)
+    } else {
+        (search(s, StoryRef::Body)?, 0)
+    };
+    let count = found.len();
+    super::multisel::set_pieces(s, found)?;
+    s.status = find_in_message(count);
+    let mut out = json!({"count": count});
+    if others > 0
+        && let Value::Object(m) = &mut out
+    {
+        m.insert("inOtherStories".into(), json!(others));
+    }
+    Ok(out)
 }
 
 /// Find in the classic dialog: every match in the body or the selection, optionally highlighted while you read.

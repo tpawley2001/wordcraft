@@ -2,22 +2,25 @@
 //!
 //! Bar and column (clustered, stacked or 100% stacked), line, area, stock, pie, doughnut and scatter
 //! charts, their 3-D variants (drawn with depth, [`three_d`]) and pie-of-pie / bar-of-pie charts
-//! ([`of_pie`]), with their values as data labels where `c:dLbls` shows them (`c:showVal`). The chart
+//! ([`of_pie`]), with data labels where `c:dLbls` shows them (series name, category name, value and, in pies,
+//! percentage, with the label's separator, number format, position and per-point `c:dLbl`). The chart
 //! types of a plot area (§21.2.2.145) share one frame (combo charts): areas drawn first, then bars,
 //! lines and scatters, each on the primary value axis or a secondary one on the right. Stock charts
 //! draw hi-low lines and up/down bars. Pie, doughnut and radar charts draw their first chart type
 //! alone; radar charts (standard, with markers or filled) as spokes, concentric grid polygons and
-//! one polygon per series. A chart of only other types (bubble, surface) draws a
+//! one polygon per series. Column, line and area charts draw their data table (`c:dTable`) under
+//! the plot, and the category axis where `c:crosses`/`c:crossesAt` puts it. A chart of only other types (bubble, surface) draws a
 //! placeholder: its frame, its title and the type it is. Text widths are estimated ([`CHAR_W`] em
 //! a character), so label places are approximate.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+use wordcraft_doc::fill::Fill;
 use wordcraft_doc::graphic::{GraphicItem, PathSeg, TextAlign};
 use wordcraft_doc::para::ShapeKind;
 use wordcraft_doc::props::Rgb;
 
-use super::drawing_color::{fill_colour, slot};
+use super::drawing_color::{fill as read_fill, fill_colour, slot};
 use crate::units::{int, measure};
 use crate::xml::El;
 
@@ -30,6 +33,7 @@ mod of_pie;
 mod parse;
 mod plot;
 mod polar;
+mod smooth;
 mod stock;
 mod sunburst;
 mod three_d;
@@ -38,10 +42,10 @@ mod trendline;
 #[cfg(test)]
 use canvas::SWATCH;
 pub(super) use canvas::text_w;
-use canvas::{Rect, clip_text, legend, text};
+use canvas::{Look, Rect, clip_text, legend, text_in};
 #[cfg(test)]
 use format::{civil, excel_stamp, format_value};
-use model::{Axis, Group, Kind, Pos};
+use model::{Axis, DataTable, Group, Kind, Pos, TextProps};
 #[cfg(test)]
 use of_pie::of_pie_second;
 use of_pie::{OfPie, draw_of_pie};
@@ -89,6 +93,55 @@ const TEXT: Rgb = Rgb(0x59, 0x59, 0x59);
 const GRID: Rgb = Rgb(0xD9, 0xD9, 0xD9);
 const AXIS: Rgb = Rgb(0xBF, 0xBF, 0xBF);
 
+/// The defaults a chart draws what has no formatting of its own in.
+///
+/// A chart space with its own `c:spPr` or `c:txPr` (Word 2010 and later write both) gets the
+/// modern look: grey text, light gridlines and axes, no border. One with neither and the default
+/// chart style (`c:style` absent or 2, ECMA-376 Part 1 §21.2.2.203) is drawn as Word draws it: in
+/// the style's automatic look, with black text, bold titles and a grey border, gridlines and axes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct ChartLook {
+    /// Chart text: tick labels, legend, titles.
+    text: Rgb,
+    grid: Rgb,
+    axis: Rgb,
+    /// Outline of the chart area when the chart space has no `c:spPr`.
+    border: Option<Rgb>,
+    /// Text size when the chart space sets none, points.
+    text_size: f32,
+    /// Chart title size when its run sets none, points.
+    title_size: f32,
+    /// Axis titles are bold unless their run says otherwise.
+    axis_title_bold: bool,
+}
+
+impl ChartLook {
+    const MODERN: ChartLook =
+        ChartLook { text: TEXT, grid: GRID, axis: AXIS, border: None, text_size: FONT, title_size: TITLE_SIZE, axis_title_bold: false };
+    /// Measured in Word's PDF of a chart with no formatting of its own.
+    const AUTOMATIC: ChartLook = ChartLook {
+        text: Rgb(0, 0, 0),
+        grid: AUTO_LINE,
+        axis: AUTO_LINE,
+        border: Some(AUTO_LINE),
+        text_size: 10.0,
+        title_size: 18.0,
+        axis_title_bold: true,
+    };
+
+    fn of(space: &El) -> ChartLook {
+        let own = space.child("c:spPr").is_some() || space.child("c:txPr").is_some();
+        let style = space
+            .child("c:style")
+            .or_else(|| space.children("mc:AlternateContent").find_map(|a| a.child("mc:Fallback")).and_then(|f| f.child("c:style")));
+        let default_style = style.is_none_or(|s| s.attr("val").is_some_and(|v| v.trim() == "2"));
+        if !own && default_style { ChartLook::AUTOMATIC } else { ChartLook::MODERN }
+    }
+}
+
+/// Lines and the chart area's outline of the automatic look.
+const AUTO_LINE: Rgb = Rgb(0x86, 0x86, 0x86);
+
 /// Items for a chart part, sized `w` x `h` points: a placeholder when only unsupported chart
 /// types are in it, empty when there's nothing to draw.
 pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<GraphicItem> {
@@ -101,12 +154,12 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
         return out;
     };
     chart.size = (w, h);
-    backdrop(&mut out, space, theme, w, h);
+    backdrop(&mut out, space, theme, chart.auto.border, w, h);
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     // A hand-placed title is drawn after the plot, so a filled pie or bar can't cover it.
     let mut placed = None;
     if let Some(t) = &chart.title {
-        let (item, rest) = title_block(t, chart.title_style, area, w, h);
+        let (item, rest) = title_block(t, chart.title_style, chart.auto, area, w, h);
         area = rest;
         if chart.title_style.at.is_some() { placed = Some(item) } else { out.push(item) }
     }
@@ -129,7 +182,18 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
                 _ => false,
             };
         let entries = chart.legend_entries(reverse);
-        area = legend(&mut out, &entries, pos, area, chart.text_size);
+        let look = chart.look(chart.legend_text);
+        match chart.legend_box {
+            // Placed by hand: drawn in its box over the chart, taking no room from the plot.
+            Some([x, y, bw, bh]) => {
+                let (bx, by) = (x * w, y * h);
+                let bw = if bw > 0.0 { bw * w } else { (w - bx - PAD).max(1.0) };
+                let bh = if bh > 0.0 { bh * h } else { (h - by - PAD).max(1.0) };
+                let side = if matches!(pos, Pos::Left | Pos::Right) { Pos::Left } else { Pos::Top };
+                legend(&mut out, &entries, side, Rect { x: bx, y: by, w: bw.max(1.0), h: bh.max(1.0) }, look);
+            }
+            None => area = legend(&mut out, &entries, pos, area, look),
+        }
     }
     match chart.kind {
         Kind::Pie if chart.of_pie.is_some() => draw_of_pie(&mut out, &chart, area),
@@ -146,8 +210,8 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
 /// chart (a doughnut's title in its hole), shifted back inside the chart if it would stick out.
 /// Returns the title and the room left for the plot: under the top line, as Word keeps it for a
 /// title that doesn't overlay the plot, or all of `area` for one that does.
-fn title_block(t: &str, style: TitleStyle, area: Rect, w: f32, h: f32) -> (GraphicItem, Rect) {
-    let size = style.size.unwrap_or(TITLE_SIZE);
+fn title_block(t: &str, style: TitleStyle, auto: ChartLook, area: Rect, w: f32, h: f32) -> (GraphicItem, Rect) {
+    let size = style.size.unwrap_or(auto.title_size);
     let lh = size * LINE;
     let (rect, align) = match style.at {
         Some((x, y)) => {
@@ -156,7 +220,7 @@ fn title_block(t: &str, style: TitleStyle, area: Rect, w: f32, h: f32) -> (Graph
         }
         None => (Rect { x: area.x, y: area.y, w: area.w, h: lh }, TextAlign::Center),
     };
-    let (color, bold) = (style.color.unwrap_or(TEXT), style.bold.unwrap_or(true));
+    let (color, bold) = (style.color.unwrap_or(auto.text), style.bold.unwrap_or(true));
     let item = GraphicItem::Text { rect: rect.arr(), text: t.to_string(), size, color, bold, align, font: None, rotation: 0.0 };
     let rest = if style.overlay { area } else { Rect { y: area.y + lh + PAD, h: (area.h - lh - PAD).max(1.0), ..area } };
     (item, rest)
@@ -173,19 +237,20 @@ fn placeholder(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h:
         return;
     }
     let Some(ty) = plot.els().find(|e| e.name.ends_with("Chart")) else { return };
-    backdrop(out, space, theme, w, h);
-    out.push(GraphicItem::Shape { rect: [0.0, 0.0, w, h], kind: ShapeKind::Rectangle, fill: None, stroke: Some(AXIS), stroke_width: 0.75 });
+    let auto = ChartLook::of(space);
+    backdrop(out, space, theme, auto.border, w, h);
+    out.push(GraphicItem::Shape { rect: [0.0, 0.0, w, h], kind: ShapeKind::Rectangle, fill: None, stroke: Some(auto.axis), stroke_width: 0.75 });
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     if let Some(t) = title_of(chart, &read_series(ty, false, theme)) {
-        let (item, rest) = title_block(&t, title_style(chart, theme), area, w, h);
+        let (item, rest) = title_block(&t, title_style(chart, theme), auto, area, w, h);
         out.push(item);
         area = rest;
     }
-    let size = text_size(space);
+    let size = text_size(space, auto);
     let lh = size * LINE;
     let msg = format!("{} (not supported yet)", unsupported_name(&ty.name));
     let line = Rect { x: area.x, y: area.y + ((area.h - lh) / 2.0).max(0.0), w: area.w, h: lh };
-    text(out, line, &clip_text(&msg, area.w, size), size, TextAlign::Center, false);
+    text_in(out, line, &clip_text(&msg, area.w, size), Look { size, bold: false, color: auto.text }, TextAlign::Center);
 }
 
 /// What a placeholder calls a chart type element WordCraft doesn't draw.
@@ -194,6 +259,15 @@ fn unsupported_name(name: &str) -> &'static str {
         "c:bubbleChart" => "Bubble chart",
         "c:surfaceChart" | "c:surface3DChart" => "Surface chart",
         _ => "Chart",
+    }
+}
+
+impl Chart {
+    /// How text with the properties `p` is drawn: what `p` leaves out comes from the chart's own
+    /// text properties, then the defaults (the chart's text size, regular, in its look's colour).
+    fn look(&self, p: TextProps) -> Look {
+        let p = p.or(self.text);
+        Look { size: p.size.unwrap_or(self.text_size), bold: p.bold.unwrap_or(false), color: p.color.unwrap_or(self.auto.text) }
     }
 }
 
@@ -219,6 +293,16 @@ struct Chart {
     title: Option<String>,
     title_style: TitleStyle,
     legend: Option<Pos>,
+    /// Where the file puts the legend by hand (`c:legend/c:layout`): x, y, width and height as
+    /// fractions of the chart.
+    legend_box: Option<[f32; 4]>,
+    legend_text: TextProps,
+    /// The data table under the plot (`c:dTable`).
+    data_table: Option<DataTable>,
+    /// The plot area's own fill (`c:plotArea/c:spPr`), solid or gradient.
+    plot_fill: Option<Fill>,
+    /// The chart's own text properties (`c:txPr`): weight and colour (the size is `text_size`).
+    text: TextProps,
     /// Category axis (scatter: the x axis).
     cat: Axis,
     val: Axis,
@@ -230,6 +314,8 @@ struct Chart {
     label_size: f32,
     /// The chart's width and height, points.
     size: (f32, f32),
+    /// The defaults for what has no formatting of its own.
+    auto: ChartLook,
     val_fmt: String,
     sec_fmt: String,
     /// Serial days count from 1904 (`c:date1904`), not 1900.
@@ -245,11 +331,17 @@ struct Chart {
 }
 
 #[cfg(test)]
+mod axis_fit_chart_tests;
+#[cfg(test)]
+mod axis_fit_tests;
+#[cfg(test)]
 mod axis_interval_tests;
 #[cfg(test)]
 mod axis_order_tests;
 #[cfg(test)]
 mod axis_title_tests;
+#[cfg(test)]
+mod bare_style_tests;
 #[cfg(test)]
 mod blanks_tests;
 #[cfg(test)]
@@ -261,13 +353,27 @@ mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
 #[cfg(test)]
+mod data_label_pos_tests;
+#[cfg(test)]
+mod data_label_tests;
+#[cfg(test)]
 mod errbar_tests;
 #[cfg(test)]
 mod explode_tests;
 #[cfg(test)]
+mod invert_tests;
+#[cfg(test)]
 mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;
+#[cfg(test)]
+mod pull4507_port_tests;
+#[cfg(test)]
+mod pull4507_tests;
+#[cfg(test)]
+mod serlines_tests;
+#[cfg(test)]
+mod smooth_tests;
 #[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
