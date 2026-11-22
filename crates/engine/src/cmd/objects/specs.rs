@@ -229,12 +229,14 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"value": bool}  (true: Move with Text, the floating object's vertical position follows its paragraph; false: Fix Position on Page. It stays where it is)"#)
             .when(|s| has_placeable(s).or_else(|| has_floating(s))),
         CommandSpec::new("arrange.position", "Position", "Layout › Arrange", |s, v| {
-            let preset = p::str(v, "preset").unwrap_or("middleCenter").to_string();
+            let named = p::str(v, "preset");
+            let preset = named.unwrap_or("middleCenter").to_string();
             let (x, y) = (p::f32(v, "x"), p::f32(v, "y"));
             let sect = crate::cmd::page::sect(s);
             let size = selected(s).map(|(_, o)| obj_size(&o)).unwrap_or((72.0, 72.0));
             with_float(s, |f| {
-                if f.wrap == Wrap::Inline {
+                // Word's nine presets are "with Square Text Wrapping".
+                if f.wrap == Wrap::Inline || named.is_some() {
                     f.wrap = Wrap::Square;
                 }
                 f.h_rel = wordcraft_doc::para::Anchor::Margin;
@@ -245,8 +247,11 @@ pub fn specs() -> Vec<CommandSpec> {
                 f.y = y.unwrap_or(row);
             })
         })
-        .params(r#"{"preset"?: "topLeft|topCenter|topRight|middleLeft|middleCenter|middleRight|bottomLeft|bottomCenter|bottomRight", "x"?: pt, "y"?: pt}"#)
+        .params(r#"{"preset"?: "topLeft|topCenter|topRight|middleLeft|middleCenter|middleRight|bottomLeft|bottomCenter|bottomRight", "x"?: pt, "y"?: pt}  (within the margins; a preset also sets Square wrapping, as Word's Position gallery does)"#)
         .when(has_placeable),
+        CommandSpec::new("arrange.positionOptions", "More Layout Options", "Layout › Arrange › Position", super::position::position_options)
+            .params(r#"{"horizontal"?: {"align": "left|center|right|inside|outside"} | {"x": pt}, "vertical"?: {"align": "top|center|bottom|inside|outside"} | {"y": pt}, each with "relativeTo"?: "margin|page|insideMargin|outsideMargin", across also "column|leftMargin|rightMargin", down also "paragraph|topMargin|bottomMargin" (default margin; paragraph takes `y` only); "moveWithText"?: bool, "lockAnchor"?: bool, "allowOverlap"?: bool, "layoutInCell"?: bool; "query"?: true}  (the Layout dialog's Position tab: what is left out stays as it is; an In Line with Text object floats with Square wrapping when given a position, and has no Options. moveWithText: the vertical position follows the paragraph (false: the page), keeping the object where it is. lockAnchor: dragging it keeps its anchor paragraph. allowOverlap is kept and saved, not laid out. The result's `options` reports all four; `query` only reports)"#)
+            .when(has_placeable),
         CommandSpec::new("arrange.bringForward", "Bring Forward", "Layout › Arrange", |s, _| restack(s, Step::Forward))
             .params("{}  (the selected floating objects one place up the stacking order of their story's floating objects; wrapping stays)")
             .when(has_stacked),
@@ -268,7 +273,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{}  (wrapping becomes Behind Text; the stacking order stays)")
             .when(has_placeable),
         CommandSpec::new("arrange.align", "Align", "Layout › Arrange", super::align::align)
-            .params(r#"{"value": "left|center|right|top|middle|bottom", "relativeTo"?: "margin|page|selected"}  (default: the margin for one object, the selected objects' bounding box for two or more)"#)
+            .params(r#"{"value": "left|center|right|top|middle|bottom|distributeHorizontally|distributeVertically", "relativeTo"?: "margin|page|selected"}  (`to` is taken for relativeTo too; default: the margin for one object, the selected objects' bounding box for two or more; selected needs two or more; the distribute values run arrange.distribute)"#)
             .when(has_placeable),
         CommandSpec::new("arrange.distribute", "Distribute", "Layout › Arrange › Align", super::align::distribute)
             .params(r#"{"direction": "horizontal|vertical", "relativeTo"?: "margin|page|selected"}  (equal gaps; selected (the default for two or more objects) keeps the first and last and needs three or more)"#)

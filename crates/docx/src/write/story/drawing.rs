@@ -288,9 +288,9 @@ impl Writer<'_> {
                     ("simplePos", "0"),
                     ("relativeHeight", &self.z.to_string()),
                     ("behindDoc", behind),
-                    ("locked", "0"),
+                    ("locked", if float.lock_anchor { "1" } else { "0" }),
                     ("layoutInCell", if float.outside_cell { "0" } else { "1" }),
-                    ("allowOverlap", "1"),
+                    ("allowOverlap", if float.no_overlap { "0" } else { "1" }),
                 ],
             );
             w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
