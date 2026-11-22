@@ -12,7 +12,7 @@ const H: f32 = 300.0;
 
 fn draw(plot: &str, legend: bool) -> Vec<GraphicItem> {
     let legend = if legend { r#"<c:legend><c:legendPos val="b"/></c:legend>"# } else { "" };
-    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea>{legend}</c:chart></c:chartSpace>"#);
+    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea>{legend}</c:chart><c:spPr/></c:chartSpace>"#);
     let space = crate::xml::parse(x.as_bytes()).unwrap();
     chart_items(&space, &THEME_COLORS, W, H)
 }
@@ -233,7 +233,7 @@ fn combo_line_on_a_secondary_axis_gets_its_own_scale_and_right_hand_labels() {
     }
     let right_edge = bars.iter().map(|b| b.3).fold(0.0f32, f32::max);
     let t = texts(&items);
-    assert!(t.iter().any(|(s, x)| s == "0.4" && *x > right_edge), "secondary labels right of the plot: {t:?}");
+    assert!(t.iter().any(|(s, x)| s == "0.40" && *x > right_edge), "secondary labels right of the plot: {t:?}");
     assert!(t.iter().any(|(s, x)| s == "400" && *x < bars[0].1), "primary labels stay on the left: {t:?}");
 }
 
@@ -480,13 +480,13 @@ fn horizontal_bar_combo_labels_its_secondary_axis_along_the_top() {
     let top = bars.iter().map(|b| b.2).fold(f32::INFINITY, f32::min);
     let bottom = bars.iter().map(|b| b.4).fold(f32::NEG_INFINITY, f32::max);
     let t = text_rects(&items);
-    let sec = t.iter().find(|(s, _)| s == "0.4").unwrap_or_else(|| panic!("secondary labels drawn: {t:?}")).1;
+    let sec = t.iter().find(|(s, _)| s == "0.40").unwrap_or_else(|| panic!("secondary labels drawn: {t:?}")).1;
     let pri = t.iter().find(|(s, _)| s == "400").unwrap_or_else(|| panic!("primary labels drawn: {t:?}")).1;
-    assert!(sec[1] + sec[3] <= top + 0.05, "0.4 above the bars: {sec:?} vs top {top}");
+    assert!(sec[1] + sec[3] <= top + 0.05, "0.40 above the bars: {sec:?} vs top {top}");
     assert!(pri[1] >= bottom - 0.05, "400 below the bars: {pri:?} vs bottom {bottom}");
     // Both maxima sit at the plot's right end.
     let (sc, pc) = (sec[0] + sec[2] / 2.0, pri[0] + pri[2] / 2.0);
-    assert!((sc - pc).abs() <= 1.0, "0.4 centred on the right end like 400: {sc} vs {pc}");
+    assert!((sc - pc).abs() <= 1.0, "0.40 centred on the right end like 400: {sc} vs {pc}");
 }
 
 #[test]

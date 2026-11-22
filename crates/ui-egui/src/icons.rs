@@ -407,6 +407,15 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(14.5, 10.5), (14.5, 17.5)], green);
             pen.line_c(&[(11.0, 14.0), (18.0, 14.0)], green);
         }
+        "addBullet" => {
+            // A bullet and, indented under it, a new sub-bullet.
+            pen.frect(2.5, 4.0, 5.0, 6.5, a);
+            pen.lines(7.5, 17.5, &[5.25]);
+            pen.frect(6.5, 9.0, 9.0, 11.5, a);
+            pen.lines(11.5, 17.5, &[10.25]);
+            pen.line_c(&[(14.5, 13.0), (14.5, 18.5)], green);
+            pen.line_c(&[(11.75, 15.75), (17.25, 15.75)], green);
+        }
         "promote" => {
             pen.lines(9.0, 17.5, &[5.0, 10.0, 15.0]);
             pen.line_c(&[(6.5, 7.5), (3.0, 10.0), (6.5, 12.5)], a);

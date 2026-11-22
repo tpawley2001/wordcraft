@@ -11,6 +11,7 @@ use super::references::{field_arg, field_words, quoted};
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
+mod blocks;
 mod filter;
 mod labels;
 mod merge;
@@ -18,6 +19,10 @@ mod recipients;
 mod rules;
 mod update_labels;
 
+pub use blocks::{
+    ADDRESS_NAME_DEFAULT, ADDRESS_NAME_FORMATS, AddressBlockChoice, COUNTRY_CHOICES, GREETING_INVALID, GREETING_NAME_DEFAULT, GREETING_NAMES,
+    GREETING_PUNCTUATION, GREETING_SALUTATIONS, GreetingLineChoice,
+};
 #[cfg(test)]
 use filter::compare_cells;
 pub use filter::{FilterOp, FilterRule, SortKey, select_records};
@@ -158,27 +163,31 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"field": string}"#)
         .key(super::non_mac("Alt+Shift+F")),
         CommandSpec::new("mailings.addressBlock", "Address Block", "Mailings › Write & Insert Fields", |s, v| {
-            let mut instr = "ADDRESSBLOCK".to_string();
-            if let Some(format) = p::str(v, "format") {
-                instr.push_str(&format!(" \\f {}", quoted(format)));
-            }
-            if let Some(country) = v.get("country") {
-                let country = country.as_u64().filter(|c| *c <= 2).ok_or_else(|| CmdError::Params("`country` must be 0, 1 or 2".into()))?;
-                instr.push_str(&format!(" \\c {country}"));
-            }
-            if let Some(exclude) = p::str(v, "exclude") {
-                instr.push_str(&format!(" \\e {}", quoted(exclude)));
-            }
+            let country = match v.get("country") {
+                Some(c) => Some(c.as_u64().filter(|c| *c <= 2).ok_or_else(|| CmdError::Params("`country` must be 0, 1 or 2".into()))?),
+                None => None,
+            };
+            let destination = v.get("destination").and_then(Value::as_bool).unwrap_or(false);
+            let instr = address_block_code(p::str(v, "format"), country, p::str(v, "exclude"), destination);
             insert_field(s, &instr, "«AddressBlock»")
         })
-        .params(r#"{"format"?: string, "country"?: 0|1|2, "exclude"?: string}"#),
+        .params(r#"{"format"?: string, "country"?: 0|1|2, "exclude"?: string, "destination"?: bool (\d: format the address by the destination country/region)}"#),
         CommandSpec::new("mailings.greetingLine", "Greeting Line", "Mailings › Write & Insert Fields", |s, v| {
-            let format = p::str(v, "format").unwrap_or("<<_BEFORE_ Dear >><<_TITLE0_ >><<_LAST0_>><<_AFTER_ ,>>");
-            let alt = p::str(v, "alt").unwrap_or("Dear Sir or Madam,");
-            let instr = format!("GREETINGLINE \\f {} \\l 1033 \\e {}", quoted(format), quoted(alt));
+            let instr = greeting_line_code(p::str(v, "format"), p::str(v, "alt"));
             insert_field(s, &instr, "«GreetingLine»")
         })
         .params(r#"{"format"?: string, "alt"?: string}"#),
+        CommandSpec::new("mailings.previewField", "Preview Address Block or Greeting Line", "Mailings › Write & Insert Fields", |s, v| {
+            let code = p::req_str(v, "code")?;
+            let record = match v.get("record") {
+                Some(r) => Some(r.as_u64().filter(|r| *r >= 1).ok_or_else(|| CmdError::Params("`record` must be a record number (1 = the first)".into()))?),
+                None => None,
+            };
+            let text = merge::preview_field(s, code, record)?;
+            Ok(json!({"text": text}))
+        })
+        .params(r#"{"code": string (an ADDRESSBLOCK or GREETINGLINE field code), "record"?: n (1 = the first; default: the previewed record)} (the text the field shows for that recipient; "" without a recipient list)"#)
+        .pure(),
         CommandSpec::new("mailings.rules", "Rules", "Mailings › Write & Insert Fields", |s, v| {
             let instr = rules::rule_code(v)?;
             insert_field(s, &instr, "")
@@ -263,6 +272,40 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// The greeting Word inserts when none is chosen: salutation, courtesy title and last name.
+pub const DEFAULT_GREETING_FORMAT: &str = "<<_BEFORE_ Dear >><<_TITLE0_ >><<_LAST0_>><<_AFTER_ ,>>";
+/// The greeting for a recipient whose name can't be used, when none is chosen.
+pub const DEFAULT_GREETING_ALT: &str = "Dear Sir or Madam,";
+
+/// The ADDRESSBLOCK field code for a name and address `format` (`\f`), country/region rule
+/// (`\c` 0 never, 1 always, 2 unless it is `exclude`, `\e`) and `destination` (`\d`: format the
+/// address the way the destination country/region does). Insert Address Block's preview and its
+/// OK build the same code here.
+pub(crate) fn address_block_code(format: Option<&str>, country: Option<u64>, exclude: Option<&str>, destination: bool) -> String {
+    let mut instr = "ADDRESSBLOCK".to_string();
+    if let Some(format) = format {
+        instr.push_str(&format!(" \\f {}", quoted(format)));
+    }
+    if let Some(country) = country {
+        instr.push_str(&format!(" \\c {country}"));
+    }
+    if let Some(exclude) = exclude {
+        instr.push_str(&format!(" \\e {}", quoted(exclude)));
+    }
+    if destination {
+        instr.push_str(" \\d");
+    }
+    instr
+}
+
+/// The GREETINGLINE field code for a greeting `format` and the greeting `alt` for recipients whose
+/// name can't be used (Word's defaults when either is missing).
+pub(crate) fn greeting_line_code(format: Option<&str>, alt: Option<&str>) -> String {
+    let format = format.unwrap_or(DEFAULT_GREETING_FORMAT);
+    let alt = alt.unwrap_or(DEFAULT_GREETING_ALT);
+    format!("GREETINGLINE \\f {} \\l 1033 \\e {}", quoted(format), quoted(alt))
+}
+
 /// The simple field the Write & Insert Fields commands insert: `instr`, showing `placeholder`.
 fn field_object(instr: &str, placeholder: &str) -> InlineObject {
     InlineObject::Field {
@@ -287,6 +330,8 @@ fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_dialog_codes;
 #[cfg(test)]
 mod tests_rules_more;
 #[cfg(test)]

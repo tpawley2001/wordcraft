@@ -21,6 +21,7 @@ const OWNED: &[&str] = &[
     "w:removePersonalInformation",
     "w:removeDateAndTime",
     "w:displayBackgroundShape",
+    "w:printPostScriptOverText",
     "w:printFormsData",
     "w:embedTrueTypeFonts",
     "w:embedSystemFonts",

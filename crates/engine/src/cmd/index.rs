@@ -25,8 +25,11 @@ pub fn specs() -> Vec<CommandSpec> {
         .key(super::non_mac("Alt+Shift+X")),
         CommandSpec::new("references.autoMark", "AutoMark…", "References › Index", auto_mark)
             .params(r#"{"path"?: string, "entries"?: [[text, entry], ...]} (exactly one; first table of the concordance file)"#),
-        CommandSpec::new("references.index", "Insert Index", "References › Index", insert_index).params(
-            r#"{"type"?: "indented|runIn", "columns"?: 1-4, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "headings"?: bool (letter headings)} (replaces an existing index's settings)"#,
+        CommandSpec::new("references.index", "Insert Index", "References › Index", |s, v| {
+            super::references::list_formats::with_format(s, v, super::references::list_formats::ListKind::Index, insert_index)
+        })
+        .params(
+            r#"{"type"?: "indented|runIn", "columns"?: 1-4, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "headings"?: bool (letter headings), "format"?: "template|classic|fancy|modern|bulleted|formal|simple" (Formats: a named one rewrites the Index Heading style; formal sets rightAlign and a dot leader, simple turns letter headings off, when those are absent; default template)} (replaces an existing index's settings)"#,
         ),
         CommandSpec::new("references.updateIndex", "Update Index", "References › Index", |s, _| {
             super::citations::update_generated(s)?;

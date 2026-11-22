@@ -206,8 +206,9 @@ pub fn submit(app: &mut crate::WordApp, params: &serde_json::Value) -> Result<se
         // the copies twice, and duplex could put the end of one copy behind the next.
         object.insert("copies".into(), json!(1));
     }
+    let skip_tracked = !app.session.prefs.print_tracked_fields;
     if app.ui.update_fields_before_print
-        && let Err(error) = app.session.run("references.updateFields", &json!({"all": true, "keepPrompts": true}))
+        && let Err(error) = app.session.run("references.updateFields", &json!({"all": true, "keepPrompts": true, "skipTracked": skip_tracked}))
     {
         log::warn!("updating fields before printing: {error}");
     }

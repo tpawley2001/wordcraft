@@ -29,6 +29,16 @@ pub struct Prefs {
     pub print_field_codes: bool,
     /// File › Options › Advanced › Print pages in reverse order (off).
     pub print_reverse: bool,
+    /// File › Options › Advanced › Allow fields containing tracked changes to update before
+    /// printing (on): off, the before-print field update leaves fields holding a tracked
+    /// insertion or deletion as they are.
+    pub print_tracked_fields: bool,
+    /// File › Options › Advanced › Use draft quality (off). Kept and shown; the PDF print path has
+    /// no draft mode, so output is the same.
+    pub print_draft: bool,
+    /// File › Options › Advanced › Print in background (on). Kept and shown; printing never blocks
+    /// editing either way. Not `print_background` (background colours and images).
+    pub print_in_background: bool,
     /// Scale A4 pages onto Letter printer paper and Letter pages onto A4 (print jobs only).
     pub print_scale_a4_letter: bool,
     /// File › Options › Display › Update linked data before printing (off): every link to another
@@ -218,6 +228,9 @@ impl Default for Prefs {
             print_hidden_text: false,
             print_field_codes: false,
             print_reverse: false,
+            print_tracked_fields: true,
+            print_draft: false,
+            print_in_background: true,
             print_scale_a4_letter: true,
             print_update_links: false,
             print_properties: false,

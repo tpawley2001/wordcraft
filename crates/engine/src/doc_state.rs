@@ -46,6 +46,9 @@ pub struct ColumnBlock {
     /// Set when the block is whole table cells (Select Cell, Row, Column or Table, or the mouse in
     /// a table's selection areas): one segment per paragraph of the cells.
     pub cells: Option<CellRange>,
+    /// Set when the selection is separate pieces of text (Ctrl+drag, `select.add`, #788): each
+    /// piece's `(start, end)`, sorted and apart; `segments` splits them at paragraph ends.
+    pub pieces: Option<Vec<(Pos, Pos)>>,
 }
 
 /// Whole table cells selected: rows `rows.0..=rows.1` and every cell of them that reaches into
@@ -162,6 +165,20 @@ pub struct FindFormat {
     pub highlight: Option<String>,
     /// A paragraph or character style name (or id).
     pub style: Option<String>,
+    /// Font effects (Word's Find Font check boxes): `Some(false)` is "Not Strikethrough".
+    pub strikethrough: Option<bool>,
+    pub double_strikethrough: Option<bool>,
+    pub superscript: Option<bool>,
+    pub subscript: Option<bool>,
+    pub small_caps: Option<bool>,
+    pub all_caps: Option<bool>,
+    pub hidden: Option<bool>,
+    /// The paragraph's alignment: `left`, `center`, `right` or `justify` (Find Paragraph).
+    pub alignment: Option<String>,
+    /// The paragraph's outline level: 0 = Body Text, 1..=9 = Level 1..9.
+    pub outline_level: Option<u8>,
+    /// The text's language, a BCP 47 tag (`fr-FR`), compared case-insensitively.
+    pub language: Option<String>,
 }
 
 impl FindFormat {
