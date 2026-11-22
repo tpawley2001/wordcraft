@@ -292,6 +292,11 @@ fn member(s: &mut Session, v: &Value) -> CmdResult {
     result(&o)
 }
 
+/// Whether command `id` picks canvas members (the pick stays after it, as it set it).
+pub(crate) fn picks_members(id: &str) -> bool {
+    matches!(id, "select.member" | "select.membersInRect")
+}
+
 /// `select.member`: pick a member of the selected canvas on its own, add one to (or take it out
 /// of) the picked ones, pick a set of them, or (`null`) the canvas again.
 fn select_member(s: &mut Session, v: &Value) -> CmdResult {
