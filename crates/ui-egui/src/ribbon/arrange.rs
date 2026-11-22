@@ -48,6 +48,33 @@ fn wrap_style_items(ui: &mut Ui, app: &mut WordApp) {
     mi_check(ui, app, "Fix Position on Page", with_text == Some(false), "arrange.moveWithText", json!({"value": false}));
 }
 
+/// Bring Forward's menu: one place up, to the front of the floating objects, in front of the
+/// text. The right-click menu's Bring to Front lists the same items, To Front first.
+pub(crate) const BRING_ITEMS: [(&str, &str); 3] =
+    [("Bring Forward", "arrange.bringForward"), ("Bring to Front", "arrange.bringToFront"), ("Bring in Front of Text", "arrange.bringInFrontOfText")];
+
+/// Send Backward's menu, as [`BRING_ITEMS`].
+pub(crate) const SEND_ITEMS: [(&str, &str); 3] =
+    [("Send Backward", "arrange.sendBackward"), ("Send to Back", "arrange.sendToBack"), ("Send Behind Text", "arrange.sendBehindText")];
+
+/// The items of a stacking-order menu, in `order` (indexes into `items`).
+pub(crate) fn order_items(ui: &mut Ui, app: &mut WordApp, items: &[(&str, &str); 3], order: [usize; 3]) {
+    for (label, id) in order.into_iter().filter_map(|i| items.get(i)) {
+        mi(ui, app, label, id, json!({}));
+    }
+}
+
+/// Arrange › Bring Forward and Send Backward: split buttons, one place up (down) the stacking
+/// order, with their menus.
+pub(super) fn order_buttons(ui: &mut Ui, app: &mut WordApp) {
+    for (icon, items) in [("bringForward", &BRING_ITEMS), ("sendBackward", &SEND_ITEMS)] {
+        let [(label, id), ..] = *items;
+        crate::widgets::split_labeled(ui, app, icon, label, crate::widgets::ButtonAction::new(id, json!({}), false), None, |ui, app| {
+            order_items(ui, app, items, [0, 1, 2])
+        });
+    }
+}
+
 /// Wrap Text › Set as Default Layout: the selected picture's wrapping becomes File › Options ›
 /// Advanced › Insert/paste pictures as (`ui.picturesAs`), as in Word. Off without a picture.
 fn set_as_default_layout(ui: &mut Ui, app: &mut WordApp) {
@@ -94,6 +121,69 @@ pub(super) fn wrap_menu(ui: &mut Ui, app: &mut WordApp) {
     });
 }
 
+/// Arrange › Position: Word's gallery, In Line with Text and the nine With Text Wrapping places.
+pub(super) fn position_menu(ui: &mut Ui, app: &mut WordApp) {
+    menu_button(ui, app, crate::widgets::MenuButtonOptions::new("position", Some("Position"), "Position", true, "arrange.position"), position_items);
+}
+
+/// The nine With Text Wrapping places, top row first: `arrange.position`'s preset and the name
+/// the item's tooltip and assistive technology give.
+const POSITION_PLACES: [(&str, &str); 9] = [
+    ("topLeft", "Position in Top Left with Square Text Wrapping"),
+    ("topCenter", "Position in Top Center with Square Text Wrapping"),
+    ("topRight", "Position in Top Right with Square Text Wrapping"),
+    ("middleLeft", "Position in Middle Left with Square Text Wrapping"),
+    ("middleCenter", "Position in Middle Center with Square Text Wrapping"),
+    ("middleRight", "Position in Middle Right with Square Text Wrapping"),
+    ("bottomLeft", "Position in Bottom Left with Square Text Wrapping"),
+    ("bottomCenter", "Position in Bottom Center with Square Text Wrapping"),
+    ("bottomRight", "Position in Bottom Right with Square Text Wrapping"),
+];
+
+/// The Position gallery's items, the one the selected object matches checked.
+pub(super) fn position_items(ui: &mut Ui, app: &mut WordApp) {
+    let current = wordcraft_engine::cmd::objects::position_preset(&app.session);
+    ui.label(egui::RichText::new(tl!("In Line with Text")).small().weak());
+    mi_check(ui, app, "In Line with Text", current == Some("inline"), "arrange.wrap", json!({"wrap": "inline"}));
+    ui.label(egui::RichText::new(tl!("With Text Wrapping")).small().weak());
+    let enabled = crate::widgets::enabled(app, "arrange.position");
+    crate::rtl::grid(ui, egui::Grid::new("positionPlaces").spacing(egui::vec2(4.0, 4.0)), |ui| {
+        for (i, (preset, name)) in POSITION_PLACES.into_iter().enumerate() {
+            let checked = current == Some(preset);
+            let resp = ui.add_enabled(enabled, egui::Button::new("").selected(checked).min_size(egui::vec2(40.0, 40.0)));
+            let label = tl!(name);
+            resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, checked, label));
+            paint_place(ui, resp.rect, i, enabled);
+            if resp.on_hover_text(label).clicked() {
+                crate::widgets::run_from_ribbon(app, "arrange.position", json!({"preset": preset}));
+                ui.close();
+            }
+            if i % 3 == 2 {
+                ui.end_row();
+            }
+        }
+    });
+}
+
+/// A page with text lines and a filled square where place `i` (0..9, top row first) puts the
+/// object.
+fn paint_place(ui: &Ui, r: egui::Rect, i: usize, enabled: bool) {
+    let t = crate::theme::Tokens::get(ui.ctx());
+    let p = ui.painter();
+    let ink = if enabled { t.text_dim } else { t.text_disabled };
+    let page = egui::Rect::from_center_size(r.center(), egui::vec2(26.0, 32.0));
+    p.rect_stroke(page, 0.0, egui::Stroke::new(1.0, ink), egui::StrokeKind::Inside);
+    let inner = page.shrink(4.0);
+    for k in 0..6 {
+        let y = inner.top() + 1.0 + k as f32 * (inner.height() - 2.0) / 5.0;
+        p.line_segment([egui::pos2(inner.left(), y), egui::pos2(inner.right(), y)], egui::Stroke::new(1.0, ink.gamma_multiply(0.5)));
+    }
+    let size = egui::vec2(8.0, 8.0);
+    let (col, row) = ((i % 3) as f32, (i / 3) as f32);
+    let min = inner.min + egui::vec2(col * (inner.width() - size.x) / 2.0, row * (inner.height() - size.y) / 2.0);
+    p.rect_filled(egui::Rect::from_min_size(min, size), 0.0, if enabled { t.accent } else { t.text_disabled });
+}
+
 /// Arrange › Rotate: turn 90° either way or flip (the angle and mirroring, not the pixels).
 pub(super) fn rotate_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     menu_button(ui, app, crate::widgets::MenuButtonOptions::new("rotate", label, "Rotate", false, "arrange.rotate"), |ui, app| {
@@ -101,6 +191,9 @@ pub(super) fn rotate_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
         mi(ui, app, "Rotate Left 90°", "arrange.rotate", json!({"direction": "left"}));
         mi(ui, app, "Flip Vertical", "arrange.rotate", json!({"direction": "flipVertical"}));
         mi(ui, app, "Flip Horizontal", "arrange.rotate", json!({"direction": "flipHorizontal"}));
+        ui.separator();
+        // The Size dialog, with its Rotation box (`picture.size` without settings opens it).
+        mi(ui, app, "More Rotation Options…", "picture.size", json!({}));
     });
 }
 
@@ -119,16 +212,25 @@ pub(super) fn rotation_field(ui: &mut Ui, app: &mut WordApp) {
 }
 
 /// The command the Group menu button follows: Ungroup while a group is selected (Group is off
-/// then, as one object has nothing to group), Group otherwise (#4229).
+/// then, as one object has nothing to group), Regroup while one object an Ungroup took out of a
+/// group is, Group otherwise (#4229).
 pub(super) fn group_menu_command(app: &WordApp) -> &'static str {
-    if crate::widgets::enabled(app, "arrange.ungroup") { "arrange.ungroup" } else { "arrange.group" }
+    if crate::widgets::enabled(app, "arrange.ungroup") {
+        "arrange.ungroup"
+    } else if !crate::widgets::enabled(app, "arrange.group") && crate::widgets::enabled(app, "arrange.regroup") {
+        "arrange.regroup"
+    } else {
+        "arrange.group"
+    }
 }
 
-/// Arrange › Group: Group (Shift+click objects to select several) and Ungroup.
+/// Arrange › Group: Group (Shift+click objects to select several), Regroup (an ungrouped group
+/// again, from any one of its objects) and Ungroup.
 pub(super) fn group_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     let id = group_menu_command(app);
     menu_button(ui, app, crate::widgets::MenuButtonOptions::new("group", label, "Group", false, id), |ui, app| {
         mi(ui, app, "Group", "arrange.group", json!({}));
+        mi(ui, app, "Regroup", "arrange.regroup", json!({}));
         mi(ui, app, "Ungroup", "arrange.ungroup", json!({}));
     });
 }

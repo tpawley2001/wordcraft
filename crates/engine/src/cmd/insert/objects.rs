@@ -323,8 +323,24 @@ pub(super) fn shape(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 pub(super) fn text_box(s: &mut Session, v: &Value) -> CmdResult {
-    let text = p::str(v, "text").unwrap_or("").to_string();
-    let w = p::f32(v, "width").unwrap_or(144.0).clamp(18.0, 2000.0);
+    if let Some(name) = p::str(v, "entry") {
+        // A Text Boxes gallery entry, inserted with its own behaviour like any building block.
+        let e = crate::cmd::tools::gallery_entry(&s.doc, name, "txtBox")
+            .ok_or_else(|| CmdError::Params(format!("no Text Boxes gallery entry `{name}`")))?;
+        let (frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+        crate::cmd::tools::insert_with_behavior(s, &frag, &behavior)?;
+        return sel_result(s);
+    }
+    // Simple Text Box: a floating box centred in the column, its placeholder selected.
+    let simple = match p::str(v, "preset") {
+        None => false,
+        Some("simple") => true,
+        Some(other) => return Err(CmdError::Params(format!("unknown text box preset `{other}`"))),
+    };
+    let default_text = if simple { "[Type the text of your text box here.]" } else { "" };
+    let text = p::str(v, "text").unwrap_or(default_text).to_string();
+    let default_w = if simple { 252.0 } else { 144.0 };
+    let w = p::f32(v, "width").unwrap_or(default_w).clamp(18.0, 2000.0);
     let h = p::f32(v, "height").unwrap_or(72.0).clamp(18.0, 2000.0);
     let id = s.doc.try_add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(&text, CharProps::default()))])?;
     let obj = InlineObject::Shape {
@@ -334,7 +350,19 @@ pub(super) fn text_box(s: &mut Session, v: &Value) -> CmdResult {
         fill: Some(wordcraft_doc::fill::Fill::solid(Rgb::WHITE)),
         stroke: Some(Rgb::BLACK),
         stroke_width: 0.75,
-        float: Float::default(),
+        float: if simple {
+            Float {
+                wrap: Wrap::Square,
+                h_rel: wordcraft_doc::para::Anchor::Column,
+                h_align: Some(wordcraft_doc::para::FloatAlign::Center),
+                v_rel: wordcraft_doc::para::Anchor::Paragraph,
+                y: 0.0,
+                v_align: None,
+                ..Float::default()
+            }
+        } else {
+            Float::default()
+        },
         story: Some(id),
         freeform: None,
         effects: Default::default(),
@@ -346,7 +374,9 @@ pub(super) fn text_box(s: &mut Session, v: &Value) -> CmdResult {
         let at = delete_selection(s)?;
         s.doc.insert_object(&at, obj, &props)?;
     }
-    // Like Word, type straight into the new box.
-    s.sel = Selection::caret(s.doc.end_of(StoryRef::Part(id)));
+    // Like Word, type straight into the new box; Simple Text Box selects its placeholder so
+    // typing replaces it.
+    let end = s.doc.end_of(StoryRef::Part(id));
+    s.sel = if simple { Selection { anchor: s.doc.start_of(StoryRef::Part(id)), focus: end } } else { Selection::caret(end) };
     Ok(json!({"story": id}))
 }

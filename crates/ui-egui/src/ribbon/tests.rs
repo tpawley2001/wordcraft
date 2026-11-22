@@ -363,6 +363,15 @@ three",
     assert!(!enabled(&a, "arrange.group"), "one group: nothing to group");
     assert_eq!(group_menu_command(&a), "arrange.ungroup");
     assert!(menu_enabled(&a, group_menu_command(&a)), "the menu reaches Ungroup");
+    // Ungrouped, one of the objects alone keeps the menu on for Regroup.
+    a.run("arrange.ungroup", json!({})).unwrap();
+    a.run("select.collapse", json!({"end": true})).unwrap();
+    assert!(!menu_enabled(&a, group_menu_command(&a)), "nothing selected");
+    a.run("arrange.selectObject", json!({"index": 0})).unwrap();
+    assert_eq!(group_menu_command(&a), "arrange.regroup");
+    assert!(menu_enabled(&a, group_menu_command(&a)), "the menu reaches Regroup");
+    a.run("arrange.regroup", json!({})).unwrap();
+    assert_eq!(group_menu_command(&a), "arrange.ungroup", "grouped again");
 }
 
 /// #1206: Margins, Orientation, Size and Columns mark the caret section's setting, as Word
@@ -1603,4 +1612,52 @@ fn the_document_property_menu_lists_the_properties_in_order() {
     h.run_steps(2);
     let ranges = h.state().session.doc.control_ranges(wordcraft_doc::StoryRef::Body);
     assert_eq!(ranges.iter().map(|r| r.control.title.as_str()).collect::<Vec<_>>(), ["Title"]);
+}
+
+/// #3775: Bring Forward's and Send Backward's menus list Word's three items each, in Word's order.
+#[test]
+fn stacking_order_menus_list_words_items_in_order() {
+    for (items, labels) in [
+        (super::BRING_ITEMS, ["Bring Forward", "Bring to Front", "Bring in Front of Text"]),
+        (super::SEND_ITEMS, ["Send Backward", "Send to Back", "Send Behind Text"]),
+    ] {
+        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        app.run("insert.shape", json!({"kind": "rectangle", "width": 40, "height": 40})).unwrap();
+        app.run("arrange.wrap", json!({"wrap": "square"})).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(300.0, 200.0))
+            .build_ui_state(move |ui, app: &mut WordApp| super::order_items(ui, app, &items, [0, 1, 2]), app);
+        h.run_steps(2);
+        let ys: Vec<Option<f32>> = labels.iter().map(|l| painted_text_rect(h.output(), l).map(|r| r.top())).collect();
+        assert!(ys.iter().all(Option::is_some), "{labels:?} are all drawn: {ys:?}");
+        assert!(ys.windows(2).all(|w| w[0] < w[1]), "{labels:?} top to bottom: {ys:?}");
+    }
+}
+
+/// Arrange › Position is Word's gallery: choosing a place moves the object there and that place
+/// is then the one checked; In Line with Text puts it back in the text.
+#[test]
+fn position_gallery_places_the_object_and_checks_its_place() {
+    use super::arrange::position_items;
+    use egui::accesskit::Toggled;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::from_text("one")), crate::Services::default());
+    a.run("insert.shape", json!({"kind": "rectangle", "width": 100, "height": 50})).unwrap();
+    a.run("arrange.wrap", json!({"wrap": "inline"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(400.0, 400.0)).build_ui_state(position_items, a);
+    h.run_steps(2);
+    let toggled = |h: &egui_kittest::Harness<'_, WordApp>, label: &str| {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, label).accesskit_node().toggled()
+    };
+    let bottom_right = "Position in Bottom Right with Square Text Wrapping";
+    assert_eq!(toggled(&h, "In Line with Text"), Some(Toggled::True));
+    assert_eq!(toggled(&h, bottom_right), Some(Toggled::False));
+    h.get_by_label(bottom_right).click();
+    h.run_steps(2);
+    assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("bottomRight"));
+    assert_eq!(toggled(&h, bottom_right), Some(Toggled::True));
+    assert_eq!(toggled(&h, "In Line with Text"), Some(Toggled::False));
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "In Line with Text").click();
+    h.run_steps(2);
+    assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("inline"));
 }
