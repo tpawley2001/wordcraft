@@ -209,6 +209,20 @@ pub struct SplitAction<'a> {
 /// label half (with the drop-down marker) opens `menu`. The halves highlight on their own, and
 /// the whole button is outlined while the pointer is over either.
 pub fn big_split(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, action: SplitAction<'_>, menu: impl FnOnce(&mut Ui, &mut WordApp)) {
+    big_split_toggle(ui, app, icon, label, action, false, menu);
+}
+
+/// [`big_split`] whose icon half is a toggle drawn on while `checked` (as Draw › Eraser while the
+/// eraser is in use).
+pub fn big_split_toggle(
+    ui: &mut Ui,
+    app: &mut WordApp,
+    icon: &str,
+    label: &str,
+    action: SplitAction<'_>,
+    checked: bool,
+    menu: impl FnOnce(&mut Ui, &mut WordApp),
+) {
     let SplitAction { id, params, tip, menu: menu_name } = action;
     let (label, tip, menu_name) = (tl!(label), tl!(tip), tl!(menu_name));
     let t = Tokens::get(ui.ctx());
@@ -227,10 +241,10 @@ pub fn big_split(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, action
         ui.painter().rect_stroke(r, CornerRadius::same(4), Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
     }
     if on {
-        bg(ui, top, &run, false, &t);
+        bg(ui, top, &run, checked, &t);
     }
     if menu_on {
-        bg(ui, bottom, &open, false, &t);
+        bg(ui, bottom, &open, checked, &t);
     }
     let (c, a) = if on { (t.icon, t.accent) } else { (t.text_disabled, t.text_disabled) };
     icons::paint(ui.painter(), Rect::from_center_size(pos2(r.center().x, r.min.y + BIG_ICON_Y), vec2(32.0, 32.0)), icon, c, a);
@@ -240,7 +254,13 @@ pub fn big_split(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, action
         label_line(ui, r.center().x, y, l, regular(11.5), if menu_on { t.text } else { t.text_disabled }, i + 1 == lines.len());
         y += LABEL_PITCH;
     }
-    run.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
+    run.widget_info(|| {
+        let mut info = egui::WidgetInfo::labeled(egui::Role::Button, on, tip);
+        if checked {
+            info.selected = Some(true);
+        }
+        info
+    });
     open.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, menu_on, menu_name));
     let run = tooltip(app, run, tip, id);
     command_menu(&run, app, id);
@@ -306,7 +326,7 @@ pub fn split(
     swatch: Option<Color32>,
     menu: impl FnOnce(&mut Ui, &mut WordApp),
 ) -> Response {
-    split_button(ui, app, icon, tip, action, SplitLook { swatch, labeled: false }, menu)
+    split_button(ui, app, icon, tip, action, SplitLook { swatch, label: None, arrow_named: false }, menu)
 }
 
 /// A [`split`] button with its label beside the icon and the arrow on the same row, also in a
@@ -322,15 +342,53 @@ pub fn split_labeled(
 ) -> Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        split_button(ui, app, icon, label, action, SplitLook { swatch, labeled: true }, menu)
+        split_button(ui, app, icon, label, action, SplitLook { swatch, label: Some(label), arrow_named: false }, menu)
     })
     .inner
 }
 
-/// A split button's look beyond its icon: the colour bar under it, and its name beside it.
-struct SplitLook {
+/// A [`split_labeled`] button whose tip (and accessible name) differs from its label, as
+/// Review › Comments › Delete, whose tip is "Delete Comment".
+pub fn split_labeled_tip(
+    ui: &mut Ui,
+    app: &mut WordApp,
+    icon: &str,
+    label: &str,
+    tip: &str,
+    action: ButtonAction<'_>,
+    menu: impl FnOnce(&mut Ui, &mut WordApp),
+) -> Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        split_button(ui, app, icon, tip, action, SplitLook { swatch: None, label: Some(label), arrow_named: false }, menu)
+    })
+    .inner
+}
+
+/// A [`split_labeled`] button whose arrow carries the button's own name, as Word names both parts
+/// of Insert › Link, so the arrow is found by the label it sits beside; its screen tip still
+/// says "… options".
+pub fn split_labeled_named_arrow(
+    ui: &mut Ui,
+    app: &mut WordApp,
+    icon: &str,
+    label: &str,
+    action: ButtonAction<'_>,
+    menu: impl FnOnce(&mut Ui, &mut WordApp),
+) -> Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        split_button(ui, app, icon, label, action, SplitLook { swatch: None, label: Some(label), arrow_named: true }, menu)
+    })
+    .inner
+}
+
+/// A split button's look beyond its icon: the colour bar under it, its name beside it, and
+/// whether the arrow's accessible name is the button's own (otherwise "… options").
+struct SplitLook<'a> {
     swatch: Option<Color32>,
-    labeled: bool,
+    label: Option<&'a str>,
+    arrow_named: bool,
 }
 
 fn split_button(
@@ -339,7 +397,7 @@ fn split_button(
     icon: &str,
     tip: &str,
     action: ButtonAction<'_>,
-    look: SplitLook,
+    look: SplitLook<'_>,
     menu: impl FnOnce(&mut Ui, &mut WordApp),
 ) -> Response {
     let ButtonAction { id, params, checked } = action;
@@ -347,8 +405,10 @@ fn split_button(
     let t = Tokens::get(ui.ctx());
     let on = enabled(app, id);
     // A compact group (#662) shows only the icon, as `small` does; the tooltip keeps the name.
-    let label = (look.labeled && !crate::ribbon_fit::compact(ui.ctx()))
-        .then(|| ui.painter().layout_no_wrap(tip.to_string(), regular(11.5), if on { t.text } else { t.text_disabled }));
+    let label = look
+        .label
+        .filter(|_| !crate::ribbon_fit::compact(ui.ctx()))
+        .map(|l| ui.painter().layout_no_wrap(tl!(l).to_string(), regular(11.5), if on { t.text } else { t.text_disabled }));
     let text_w = label.as_ref().map_or(0.0, |g| g.size().x + 6.0);
     // What a compact group gives back, so the ribbon can plan it before drawing it compact.
     crate::ribbon_fit::add_saving(ui.ctx(), text_w);
@@ -384,7 +444,8 @@ fn split_button(
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
     // The arrow opens the choices beside the button: it says whose, so it is not just "button"
     // (#3172).
-    aresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, &arrow_title));
+    let arrow_name = if look.arrow_named { tip.to_string() } else { arrow_title.clone() };
+    aresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, &arrow_name));
     if !on {
         return resp;
     }

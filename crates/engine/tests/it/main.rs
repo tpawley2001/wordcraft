@@ -22,8 +22,10 @@ mod odt_password;
 #[cfg(not(target_arch = "wasm32"))]
 mod odt_sections;
 mod odt_toc;
+mod quick_tables;
 mod read_layout;
 mod recovery_format;
+mod regroup;
 #[cfg(not(target_arch = "wasm32"))]
 mod rtf_sections;
 #[cfg(not(target_arch = "wasm32"))]
@@ -36,7 +38,11 @@ mod toc_page_numbers_only;
 mod vml_picture_fill;
 
 mod custom_labels;
+mod font_gradient;
 mod print_section_ranges;
 mod ref_paragraph_numbers;
 mod saved_view;
+mod shape_reflection;
 mod table_cell_options;
+mod text_box_menu;
+mod toc_gallery_menu;

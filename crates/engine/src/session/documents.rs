@@ -85,6 +85,7 @@ pub struct DocState {
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) recovery_slot: crate::recovery::Slot,
     pub(super) also_selected: Vec<Pos>,
+    pub(super) ungrouped: Vec<crate::cmd::objects::Ungrouped>,
     pub(super) column: Option<ColumnBlock>,
     pub(super) column_mode: bool,
     pub(super) extend_mode: bool,
@@ -146,6 +147,7 @@ impl DocState {
             #[cfg(not(target_arch = "wasm32"))]
             recovery_slot: Default::default(),
             also_selected: Vec::new(),
+            ungrouped: Vec::new(),
             column: None,
             column_mode: false,
             extend_mode: false,
@@ -259,6 +261,7 @@ impl Session {
             #[cfg(not(target_arch = "wasm32"))]
                 recovery_slot: _,
             also_selected: _,
+            ungrouped: _,
             column: _,
             column_mode: _,
             extend_mode: _,
@@ -276,6 +279,7 @@ impl Session {
             default_user_dict_path: _,
             clipboard: _,
             clipboard_link: _,
+            clipboard_source: _,
             clipboard_text: _,
             clipboard_html: _,
             clipboard_rtf: _,
@@ -376,6 +380,7 @@ impl Session {
             #[cfg(not(target_arch = "wasm32"))]
             recovery_slot,
             also_selected,
+            ungrouped,
             column,
             column_mode,
             extend_mode,
@@ -432,6 +437,7 @@ impl Session {
         #[cfg(not(target_arch = "wasm32"))]
         swap(&mut self.recovery_slot, recovery_slot);
         swap(&mut self.also_selected, also_selected);
+        swap(&mut self.ungrouped, ungrouped);
         swap(&mut self.column, column);
         swap(&mut self.column_mode, column_mode);
         swap(&mut self.extend_mode, extend_mode);

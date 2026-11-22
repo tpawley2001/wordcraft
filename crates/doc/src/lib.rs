@@ -20,6 +20,7 @@ pub mod cluster;
 pub mod collate;
 pub mod connector;
 pub mod control;
+pub mod cover;
 pub mod edit;
 pub mod effects;
 pub mod encoding;
@@ -62,6 +63,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 pub use control::{ContentControl, ControlKind, ControlLock, ControlRange, ControlWrap};
+pub use cover::CoverProps;
 pub use fields::FieldRange;
 pub use numbering::{ListKind, Numbering};
 pub use para::{InlineObject, Paragraph, Run};
@@ -124,6 +126,8 @@ pub struct Document {
     pub sources: Vec<Source>,
     /// Custom document properties, in file order.
     pub custom_props: Vec<CustomProp>,
+    /// The cover-page properties (Abstract, Company Address…, Publish Date).
+    pub cover: CoverProps,
     /// The document's own footnote separators and continuation notice.
     #[serde(skip_serializing_if = "NoteSeparators::is_empty")]
     pub footnote_separators: NoteSeparators,

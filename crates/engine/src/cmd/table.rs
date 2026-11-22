@@ -281,6 +281,6 @@ pub fn specs() -> Vec<CommandSpec> {
         )),
         CommandSpec::new("table.fromText", "Convert Text to Table", "Insert › Tables", from_text)
             .params(r#"{"separator"?: "tab|comma|paragraph|other", "char"?: string (with other), "columns"?: n, "autofit"?: "initial|fixed|contents|window", "width"?: pt (initial column width, 0 = Auto, at most 1584)}"#),
-        CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar|tabular|matrix"}"#),
+        CommandSpec::new("table.quick", "Quick Tables", "Insert › Tables", quick_table).params(r#"{"kind"?: "calendar1|calendar2|calendar3|calendar4|doubleTable|matrix|tabular|withSubheads1|withSubheads2 (calendar = calendar1; default tabular)", "entry"?: "name of a Tables gallery building block"}"#),
     ]
 }

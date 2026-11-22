@@ -8,6 +8,7 @@ use crate::dialogs::Dialog;
 use crate::{Services, WordApp};
 
 mod formula_number_format;
+mod label_options;
 
 fn app() -> WordApp {
     WordApp::new(Session::new(wordcraft_doc::Document::from_text("Dear Jo,\nThanks.")), Services::default())
@@ -912,6 +913,27 @@ fn size_dialog_scales_locks_and_resets_the_picture() {
     assert_eq!(selected_size(&a), (90.0, 15.0));
     a.run("edit.undo", json!({})).unwrap();
     assert_eq!(selected_size(&a), (60.0, 15.0), "one undo step");
+}
+
+/// Rotate › More Rotation Options…: the Size dialog shows the turn and OK applies a new turn and
+/// size together, one undo step.
+#[test]
+fn size_dialog_turns_and_sizes_in_one_step() {
+    let mut a = app();
+    a.run("insert.shape", json!({"kind": "rectangle", "width": 80, "height": 40})).unwrap();
+    a.run("arrange.wrap", json!({"wrap": "square"})).unwrap();
+    a.run("arrange.rotation", json!({"degrees": 30})).unwrap();
+    let turn = |a: &WordApp| wordcraft_engine::cmd::objects::selected(&a.session).and_then(|(_, o)| o.frame().map(|(_, _, f)| f.spin().deg));
+    let (w0, turn0) = (selected_size(&a).0, turn(&a));
+    a.run("picture.size", json!({})).unwrap();
+    let LayoutDialog::Size(mut f) = form(&mut a) else { panic!("size") };
+    assert!(f.turns && (f.rotation - 30.0).abs() < 0.01, "opens with the turn: {}", f.rotation);
+    f.rotation = 45.0;
+    f.set_width(w0 + 40.0);
+    assert!(f.apply(&mut a));
+    assert!(selected_size(&a).0 > w0 && turn(&a).is_some_and(|d| (d - 45.0).abs() < 0.01), "both applied");
+    a.run("edit.undo", json!({})).unwrap();
+    assert_eq!((selected_size(&a).0, turn(&a)), (w0, turn0), "one undo step");
 }
 
 /// #2573: a cropped picture's Reset is what the crop leaves of the original; a shape opens the

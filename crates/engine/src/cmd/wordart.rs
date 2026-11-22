@@ -8,8 +8,8 @@
 use serde_json::{Value, json};
 use wordcraft_doc::effects::{Glow, Shadow};
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, InlineObject, OBJ, ShapeKind, Wrap};
-use wordcraft_doc::props::{CharProps, Rgb};
-use wordcraft_doc::wordart::{GradStop, Reflection, TextEffects, TextFill, TextOutline, TextWarp, art_style};
+use wordcraft_doc::props::{CharProps, Rgb, TextColor};
+use wordcraft_doc::wordart::{GradPath, GradStop, Reflection, TextEffects, TextFill, TextOutline, TextWarp, art_style};
 use wordcraft_doc::{Paragraph, PartKind, Pos, StoryRef, para_block};
 
 use super::sel_result;
@@ -23,6 +23,9 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"text"?: string, "style"?: Decorative Text style id (see format.textEffects), "transform"?: "textArchUp"|"textArchDown"|"textCircle"|"textWave1"|… (a DrawingML preset text warp)}"#,
         ),
         CommandSpec::new("format.textEffects", "Text Effects", "Home › Font", text_effects).params(EFFECT_PARAMS),
+        CommandSpec::new("format.fontGradient", "Gradient", "Home › Font › Font Color", font_gradient).params(
+            r#"{"variation": "none"|"light"|"dark", "direction"?: "diagonalTopLeft"|"down"|"diagonalTopRight"|"right"|"fromCenter"|"left"|"diagonalBottomLeft"|"up"|"diagonalBottomRight" (required unless none), "color"?: "RRGGBB" (default: the selection's font colour, black when Automatic)}  (light: a tint half-way to white -> the colour; dark: the colour -> a shade half-way to black; none removes a gradient text fill)"#,
+        ),
         CommandSpec::new("wordArt.style", "Decorative Text Styles", "Shape Format › Decorative Text Styles", |s, v| {
             let id = p::req_str(v, "style")?;
             text_effects(s, &json!({"style": id}))
@@ -87,7 +90,7 @@ fn parse_fill(v: Option<&Value>) -> Result<Change<TextFill>, CmdError> {
                 let cols: Vec<Rgb> = cols.iter().filter_map(Value::as_str).filter_map(Rgb::parse).take(wordcraft_doc::wordart::MAX_STOPS).collect();
                 let n = cols.len().max(2) as f32 - 1.0;
                 let stops = cols.iter().enumerate().map(|(i, c)| GradStop { pos: 100.0 * i as f32 / n, color: *c, transparency: 0.0 }).collect();
-                Some(TextFill::Gradient { stops, angle: p::f32(o, "angle").unwrap_or(90.0) }.sanitized())
+                Some(TextFill::Gradient { stops, angle: p::f32(o, "angle").unwrap_or(90.0), path: None }.sanitized())
             }
             None => Some(Some(TextFill::Solid { color: color(o, "color").ok_or_else(bad)?, transparency: p::f32(o, "transparency").unwrap_or(0.0) })),
         },
@@ -215,6 +218,72 @@ fn text_effects(s: &mut Session, v: &Value) -> CmdResult {
         }
         if let Some(x) = reflection {
             fx.reflection = x;
+        }
+        let fx = fx.sanitized();
+        c.text_effects = (!fx.is_empty()).then(|| Box::new(fx));
+    };
+    apply(s, &f)
+}
+
+/// Home › Font Color › Gradient's directions, in the gallery's order: id, tooltip, linear angle
+/// (`None` = From Center, a radial gradient).
+pub const GRADIENT_DIRECTIONS: [(&str, &str, Option<f32>); 9] = [
+    ("diagonalTopLeft", "Linear Diagonal - Top Left to Bottom Right", Some(45.0)),
+    ("down", "Linear Down", Some(90.0)),
+    ("diagonalTopRight", "Linear Diagonal - Top Right to Bottom Left", Some(135.0)),
+    ("right", "Linear Right", Some(0.0)),
+    ("fromCenter", "From Center", None),
+    ("left", "Linear Left", Some(180.0)),
+    ("diagonalBottomLeft", "Linear Diagonal - Bottom Left to Top Right", Some(315.0)),
+    ("up", "Linear Up", Some(270.0)),
+    ("diagonalBottomRight", "Linear Diagonal - Bottom Right to Top Left", Some(225.0)),
+];
+
+/// `c` moved `f` of the way to `t`, per channel.
+fn mix(c: Rgb, t: Rgb, f: f32) -> Rgb {
+    let ch = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * f).round().clamp(0.0, 255.0) as u8;
+    Rgb(ch(c.0, t.0), ch(c.1, t.1), ch(c.2, t.2))
+}
+
+/// Home › Font Color › Gradient's fill: a light (`dark == false`) or dark variation of `base`
+/// in direction `direction` (an id of [`GRADIENT_DIRECTIONS`]); `None` for an unknown direction.
+pub fn font_gradient_fill(base: Rgb, dark: bool, direction: &str) -> Option<TextFill> {
+    let (_, _, angle) = GRADIENT_DIRECTIONS.iter().find(|(id, _, _)| *id == direction)?;
+    let (a, b) = if dark { (base, mix(base, Rgb::BLACK, 0.5)) } else { (mix(base, Rgb(0xFF, 0xFF, 0xFF), 0.5), base) };
+    let stops = vec![GradStop { pos: 0.0, color: a, transparency: 0.0 }, GradStop { pos: 100.0, color: b, transparency: 0.0 }];
+    Some(match angle {
+        Some(angle) => TextFill::Gradient { stops, angle: *angle, path: None },
+        None => TextFill::Gradient { stops, angle: 0.0, path: Some(GradPath::Circle) },
+    })
+}
+
+/// `format.fontGradient`: Home › Font Color › Gradient (No Gradient, Light and Dark Variations).
+fn font_gradient(s: &mut Session, v: &Value) -> CmdResult {
+    let variation = p::req_str(v, "variation")?;
+    let fill = match variation {
+        "none" => None,
+        "light" | "dark" => {
+            let direction = p::req_str(v, "direction")?;
+            let base = match p::str(v, "color") {
+                Some(c) => Rgb::parse(c).ok_or_else(|| CmdError::Params(format!("`color`: not a colour: `{c}`")))?,
+                None => match s.typing_props().color {
+                    Some(TextColor::Rgb(c)) => c,
+                    _ => Rgb::BLACK,
+                },
+            };
+            Some(
+                font_gradient_fill(base, variation == "dark", direction)
+                    .ok_or_else(|| CmdError::Params(format!("unknown gradient direction `{direction}`")))?,
+            )
+        }
+        other => return Err(CmdError::Params(format!("unknown gradient variation `{other}`: none, light or dark"))),
+    };
+    let f = |c: &mut CharProps| {
+        let mut fx = c.text_effects.take().map(|b| *b).unwrap_or_default();
+        match &fill {
+            Some(g) => fx.fill = Some(g.clone()),
+            None if matches!(fx.fill, Some(TextFill::Gradient { .. })) => fx.fill = None,
+            None => {}
         }
         let fx = fx.sanitized();
         c.text_effects = (!fx.is_empty()).then(|| Box::new(fx));

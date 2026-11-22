@@ -499,42 +499,42 @@ pub(super) fn from_text(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 pub(super) fn quick_table(s: &mut Session, v: &Value) -> CmdResult {
+    if let Some(name) = p::str(v, "entry") {
+        // A Tables gallery entry, inserted with its own behaviour like any building block.
+        let e = crate::cmd::tools::gallery_entry(&s.doc, name, "tbls").ok_or_else(|| CmdError::Params(format!("no Quick Tables entry `{name}`")))?;
+        let (frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+        crate::cmd::tools::insert_with_behavior(s, &frag, &behavior)?;
+        return sel_result(s);
+    }
     let kind = p::str(v, "kind").unwrap_or("tabular");
-    let data: Vec<Vec<&str>> = match kind {
-        "calendar" => {
-            let mut rows = vec![vec!["M", "T", "W", "T", "F", "S", "S"]];
-            let days = [
-                "", "", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19", "20", "21", "22",
-                "23", "24", "25", "26", "27", "28", "29", "30", "31", "", "", "",
-            ];
-            for ch in days.chunks(7) {
-                rows.push(ch.to_vec());
-            }
-            rows
-        }
-        "matrix" => vec![
-            vec!["", "Column A", "Column B", "Column C"],
-            vec!["Row 1", "1", "2", "3"],
-            vec!["Row 2", "4", "5", "6"],
-            vec!["Row 3", "7", "8", "9"],
-        ],
-        _ => vec![
-            vec!["Item", "Needed"],
-            vec!["Books", "1"],
-            vec!["Magazines", "3"],
-            vec!["Notebooks", "1"],
-            vec!["Paper pads", "1"],
-            vec!["Pens", "3"],
-            vec!["Pencils", "2"],
-        ],
-    };
+    let (data, style) = quick_table_data(kind).ok_or_else(|| CmdError::Params(format!("unknown Quick Tables kind `{kind}`")))?;
     let cols = data.iter().map(Vec::len).max().unwrap_or(1);
     let width = crate::cmd::page::sect(s).text_width();
     let mut t = Table::new(data.len(), cols, width);
-    t.props.style = Some(if kind == "calendar" { "GridTable1Light" } else { "GridTable4AccentBlue" }.into());
+    t.props.style = Some(style.into());
+    if kind == "doubleTable" && cols == 5 {
+        // A narrow empty column keeps the two lists apart.
+        let gap = (width * 0.04).max(6.0);
+        let w = ((width - gap) / 4.0).max(6.0);
+        t.grid = vec![w, w, gap, w, w];
+        for row in &mut t.rows {
+            for (c, cl) in row.cells.iter_mut().enumerate() {
+                cl.props.width = t.grid.get(c).copied();
+            }
+        }
+    }
     for (r, row) in data.iter().enumerate() {
+        let Some(tr) = t.rows.get_mut(r) else { continue };
+        if row.len() == 1 && cols > 1 {
+            // A subhead or title row: one cell across every column.
+            tr.cells.truncate(1);
+            if let Some(cl) = tr.cells.first_mut() {
+                cl.props.span = cols as u32;
+                cl.props.width = Some(t.grid.iter().sum());
+            }
+        }
         for (c, txt) in row.iter().enumerate() {
-            if let Some(cl) = t.rows.get_mut(r).and_then(|x| x.cells.get_mut(c)) {
+            if let Some(cl) = tr.cells.get_mut(c) {
                 cl.blocks = vec![para_block(Paragraph::with_text(txt, Default::default()))];
             }
         }
@@ -551,6 +551,84 @@ pub(super) fn quick_table(s: &mut Session, v: &Value) -> CmdResult {
     s.sel = Selection::caret(Pos { story, path: Path(first), off: 0 });
     let _ = StoryRef::Body;
     sel_result(s)
+}
+
+/// A month laid out a week per row: an optional title row, an optional weekday row, then `days`
+/// day numbers starting `offset` cells into the first week, padded to whole weeks.
+fn calendar_rows(title: Option<&str>, weekdays: Option<[&str; 7]>, offset: usize, days: usize) -> Vec<Vec<String>> {
+    let mut rows: Vec<Vec<String>> = Vec::new();
+    rows.extend(title.map(|t| vec![t.to_string()]));
+    rows.extend(weekdays.map(|w| w.iter().map(|d| d.to_string()).collect()));
+    let mut cells: Vec<String> = std::iter::repeat_n(String::new(), offset).chain((1..=days).map(|d| d.to_string())).collect();
+    cells.resize(cells.len().div_ceil(7) * 7, String::new());
+    rows.extend(cells.chunks(7).map(<[String]>::to_vec));
+    rows
+}
+
+/// Insert › Table › Quick Tables' built-in tables: each kind's rows (a one-cell row spans the
+/// table) and its table style, or None for an unknown kind.
+fn quick_table_data(kind: &str) -> Option<(Vec<Vec<String>>, &'static str)> {
+    let own = |rows: &[&[&str]]| rows.iter().map(|r| r.iter().map(|c| c.to_string()).collect()).collect::<Vec<Vec<String>>>();
+    let long = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    Some(match kind {
+        "calendar" | "calendar1" => (calendar_rows(Some("January"), Some(long), 2, 31), "GridTable4AccentOrange"),
+        "calendar2" => (calendar_rows(None, Some(["M", "T", "W", "T", "F", "S", "S"]), 4, 31), "GridTable1Light"),
+        "calendar3" => (calendar_rows(Some("March"), Some(["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]), 3, 31), "PlainTable1"),
+        "calendar4" => (calendar_rows(Some("April"), None, 1, 30), "GridTable4AccentPurple"),
+        "doubleTable" => (
+            own(&[
+                &["Fruit", "Price", "", "Vegetable", "Price"],
+                &["Apples", "2.10", "", "Carrots", "0.90"],
+                &["Pears", "2.40", "", "Leeks", "1.30"],
+                &["Plums", "3.00", "", "Onions", "0.80"],
+                &["Cherries", "4.50", "", "Peppers", "1.60"],
+            ]),
+            "ListTable3AccentGreen",
+        ),
+        "matrix" => (
+            own(&[&["", "Column A", "Column B", "Column C"], &["Row 1", "1", "2", "3"], &["Row 2", "4", "5", "6"], &["Row 3", "7", "8", "9"]]),
+            "GridTable4AccentBlue",
+        ),
+        "tabular" => (
+            own(&[
+                &["Item", "Needed"],
+                &["Books", "1"],
+                &["Magazines", "3"],
+                &["Notebooks", "1"],
+                &["Paper pads", "1"],
+                &["Pens", "3"],
+                &["Pencils", "2"],
+            ]),
+            "GridTable4AccentBlue",
+        ),
+        "withSubheads1" => (
+            own(&[
+                &["Class", "Room", "Students"],
+                &["Morning"],
+                &["Drawing", "A1", "18"],
+                &["Pottery", "B2", "12"],
+                &["Afternoon"],
+                &["Singing", "Hall", "30"],
+                &["Chess", "C4", "16"],
+                &["Weaving", "B1", "9"],
+            ]),
+            "ListTable3AccentBlue",
+        ),
+        "withSubheads2" => (
+            own(&[
+                &["Team", "Members", "Hours"],
+                &["North office"],
+                &["Design", "4", "120"],
+                &["Support", "6", "210"],
+                &["South office"],
+                &["Sales", "5", "160"],
+                &["Training", "3", "90"],
+                &["Total", "18", "580"],
+            ]),
+            "GridTable4AccentGreen",
+        ),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]

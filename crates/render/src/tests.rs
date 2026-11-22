@@ -260,6 +260,14 @@ fn shape_shadow_is_cast_offset_from_the_shape() {
     let img = draw(ShapeEffects { glow: Some(Glow { color: Rgb(255, 0, 0), size: 6.0, transparency: 0.0 }), ..Default::default() });
     let reddish = |x: u32, y: u32| matches!(img.pixel(x, y), [r, g, _, _] if r > 200 && g < 200);
     assert!(reddish(x1 + 2, (y0 + y1) / 2) && reddish(x0 - 2, (y0 + y1) / 2), "glow on both sides");
+    // A reflection: a faded blue mirror just under the shape, gone below its size.
+    let bluish = |img: &Rendered, y: u32| matches!(img.pixel((x0 + x1) / 2, y), [r, _, b, _] if b > 200 && r < 240);
+    assert!(!bluish(&plain, y1 + 3));
+    let r = wordcraft_doc::wordart::Reflection::preset("halfTouching").unwrap();
+    let img = draw(ShapeEffects { reflection: Some(r), ..Default::default() });
+    assert_eq!(blue(&img).0, x0, "the shape itself is unchanged");
+    assert!(bluish(&img, y1 + 3), "a reflection under the shape");
+    assert!(!bluish(&img, y1 + (y1 - y0) * 3 / 4), "faded out past its size");
 }
 
 /// #1500: gradient fills shade across the shape, circular ones from the centre out, and a
@@ -1782,4 +1790,38 @@ fn a_picture_too_large_to_decode_says_so_in_its_box() {
     let grid = placeholder_pixels(b"\x89PNG\r\n\x1a\njunk".to_vec());
     assert!(grid.iter().flatten().any(|p| *p == Some(false)), "a damaged picture keeps its grey placeholder");
     assert!(!grid.iter().flatten().any(|p| *p == Some(true)), "with no size message");
+}
+
+/// A picture bullet (DOCX `w:lvlPicBulletId`) paints the picture's pixels where the bullet goes,
+/// not the bullet character.
+#[test]
+fn a_picture_bullet_is_painted_in_place_of_the_bullet() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([220, 20, 40, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let mut d = Document::new();
+    d.media.insert("bullet.png".into(), Arc::new(png));
+    let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+    let numbering = Arc::make_mut(&mut d.numbering);
+    let aid = numbering.nums.iter().find(|n| n.id == num).unwrap().abstract_id;
+    let lvl = numbering.abstracts.iter_mut().find(|a| a.id == aid).and_then(|a| a.levels.first_mut()).unwrap();
+    lvl.chr.size = Some(18.0);
+    lvl.picture = Some(wordcraft_doc::numbering::PictureBullet { media: "bullet.png".into(), w: 11.25, h: 11.25 });
+    let mut p = wordcraft_doc::Paragraph::with_text("Item", wordcraft_doc::CharProps::default());
+    p.props.numbering = Some(wordcraft_doc::props::NumRef { num, level: 0 });
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let rect = page_display(&d, &l.pages[0], &Default::default())
+        .iter()
+        .find_map(|x| if let Draw::Image { rect, .. } = x { Some(*rect) } else { None })
+        .expect("the picture bullet is drawn");
+    let scale = 2.0;
+    let img = render_page(&d, &l.pages[0], scale, &RenderOptions::default());
+    let px = |x: f32, y: f32| {
+        let i = (((y * scale) as u32 * img.width + (x * scale) as u32) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    assert_eq!(px(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0), [220, 20, 40], "the picture's pixels where the bullet goes");
+    assert_eq!(px(rect.x + rect.w / 2.0, rect.y - 3.0), [255, 255, 255], "nothing above it");
 }

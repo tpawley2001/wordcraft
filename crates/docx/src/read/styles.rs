@@ -2,8 +2,9 @@ use super::{
     AbstractNum, DocxError, El, LegacyLevel, Level, LevelSuffix, Num, NumFormat, PartFormat, PropChange, Reader, RevisionKind, Style, StyleKind,
     StyleSheet, TablePart, TableStyleParts, VAlign, flag, int, props, tw, u32_of,
 };
-use crate::units::tw_i16;
+use crate::units::{MAX_LEN_PT, measure, tw_i16};
 use std::sync::Arc;
+use wordcraft_doc::numbering::PictureBullet;
 
 /// Built-in style names Word stores in lower case, and how the UI shows them.
 pub(crate) const LOWER_NAMES: &[(&str, &str)] = &[
@@ -337,6 +338,10 @@ impl Reader<'_> {
 
     pub(super) fn read_numbering(&mut self, path: &str) -> Result<(), DocxError> {
         let Some(root) = self.xml(path)? else { return Ok(()) };
+        let pictures = self.picture_bullets(&root, path);
+        let pic = |lv: &mut Level, l: &El| {
+            lv.picture = l.child_val("w:lvlPicBulletId").and_then(u32_of).and_then(|id| pictures.get(&id)).cloned();
+        };
         let mut abstracts = Vec::new();
         let mut links: Vec<(u32, String)> = Vec::new();
         for a in root.children("w:abstractNum").take(10_000) {
@@ -346,6 +351,7 @@ impl Reader<'_> {
                 let i = l.attr("w:ilvl").and_then(u32_of).unwrap_or(0) as usize;
                 if let Some(slot) = levels.get_mut(i) {
                     *slot = self.level(l, i);
+                    pic(slot, l);
                 }
             }
             if let Some(link) = a.child_val("w:numStyleLink") {
@@ -378,7 +384,9 @@ impl Reader<'_> {
                 }
                 // A whole level definition replaces the abstract list's for this list.
                 if let Some(l) = o.child("w:lvl") {
-                    level_overrides.push((lvl, self.level(l, lvl as usize)));
+                    let mut def = self.level(l, lvl as usize);
+                    pic(&mut def, l);
+                    level_overrides.push((lvl, def));
                 }
             }
             nums.push(Num { id, abstract_id: abs, start_overrides, level_overrides });
@@ -396,6 +404,27 @@ impl Reader<'_> {
         Arc::make_mut(&mut self.doc.numbering).nums = nums;
         Arc::make_mut(&mut self.doc.numbering).num_id_mac_at_cleanup = root.child_val("w:numIdMacAtCleanup").and_then(u32_of);
         Ok(())
+    }
+
+    /// The picture bullets of numbering part `path` (`w:numPicBullet`, ECMA-376 §17.9.20) by id:
+    /// a VML `w:pict` (`v:imagedata r:id`) or a DrawingML `w:drawing` (`a:blip r:embed`), the
+    /// latter also as an `mc:AlternateContent` choice with the VML as its fallback. The picture is
+    /// a relationship of the numbering part. One that is missing or not a picture format is left
+    /// out, so its levels keep their character bullet.
+    fn picture_bullets(&mut self, root: &El, path: &str) -> std::collections::HashMap<u32, PictureBullet> {
+        let mut out = std::collections::HashMap::new();
+        let mut rels = None;
+        for pb in root.children("w:numPicBullet").take(10_000) {
+            let Some(id) = pb.attr("w:numPicBulletId").and_then(u32_of) else { continue };
+            let Some((rid, w, h)) = picture_bullet_ref(pb) else { continue };
+            let rels = rels.get_or_insert_with(|| self.pkg.rels(path));
+            let Some(media) = self.media_for(rels, &rid) else { continue };
+            if !self.doc.media.get(&media).is_some_and(|b| picture_format(b)) {
+                continue;
+            }
+            out.entry(id).or_insert(PictureBullet { media, w, h });
+        }
+        out
     }
 
     fn level(&self, l: &El, i: usize) -> Level {
@@ -455,6 +484,44 @@ impl Reader<'_> {
         });
         lv
     }
+}
+
+/// The picture relationship id and own size (points, 0 when not given) of a `w:numPicBullet`.
+fn picture_bullet_ref(pb: &El) -> Option<(String, f32, f32)> {
+    let size = |v: Option<&str>, per_pt: f32| v.and_then(|v| measure(v, per_pt)).filter(|v| v.is_finite()).unwrap_or(0.0).clamp(0.0, MAX_LEN_PT);
+    let drawing = |d: &El| {
+        let blip = d.find("a:blip")?;
+        let rid = blip.attr("r:embed").filter(|r| !r.is_empty())?;
+        let ext = d.find("wp:extent");
+        Some((rid.to_string(), size(ext.and_then(|e| e.attr("cx")), 12_700.0), size(ext.and_then(|e| e.attr("cy")), 12_700.0)))
+    };
+    let vml = |p: &El| {
+        let data = p.find("v:imagedata")?;
+        let rid = data.attr("r:id").or_else(|| data.attr("o:relid")).filter(|r| !r.is_empty())?;
+        let style = p.find("v:shape").and_then(|s| s.attr("style")).unwrap_or("");
+        let css = |k: &str| style.split(';').filter_map(|d| d.split_once(':')).find(|(n, _)| n.trim().eq_ignore_ascii_case(k)).map(|(_, v)| v.trim());
+        Some((rid.to_string(), size(css("width"), 1.0), size(css("height"), 1.0)))
+    };
+    let direct = |e: &El| e.child("w:drawing").and_then(drawing).or_else(|| e.child("w:pict").and_then(vml));
+    direct(pb).or_else(|| {
+        let alt = pb.child("mc:AlternateContent")?;
+        alt.children("mc:Choice").find_map(direct).or_else(|| alt.child("mc:Fallback").and_then(direct))
+    })
+}
+
+/// Whether `bytes` start like a picture format a bullet can show (PNG, JPEG, GIF, BMP, TIFF,
+/// WMF, EMF).
+fn picture_format(bytes: &[u8]) -> bool {
+    bytes.starts_with(b"\x89PNG")
+        || bytes.starts_with(&[0xFF, 0xD8])
+        || bytes.starts_with(b"GIF8")
+        || bytes.starts_with(b"BM")
+        || bytes.starts_with(b"II*\0")
+        || bytes.starts_with(b"MM\0*")
+        || bytes.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A])
+        || bytes.starts_with(&[1, 0, 9, 0])
+        || bytes.starts_with(&[2, 0, 9, 0])
+        || bytes.get(40..44) == Some(b" EMF")
 }
 
 /// A level as the file defines it before its own elements: no indents (a level without `w:ind`

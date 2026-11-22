@@ -140,5 +140,41 @@ pub(super) fn note_refs(s: &Session, kind: Option<NoteKind>) -> Vec<Pos> {
     v
 }
 
+/// Next/Previous Footnote/Endnote: the caret to the next (`forward`) or previous reference mark
+/// of `kind` in the main text, wrapping round at the ends; nothing when there is none. From inside
+/// a note's own text the walk starts at that note's reference mark.
+pub(super) fn go_to_note(s: &mut Session, kind: NoteKind, forward: bool) -> CmdResult {
+    let refs = note_refs(s, Some(kind));
+    let start = match s.sel.focus.story {
+        StoryRef::Part(id) if s.doc.parts.get(&id).is_some_and(|p| matches!(p.kind, PartKind::Footnote | PartKind::Endnote)) => note_ref_of(s, id),
+        _ => Some(s.sel.focus.clone()),
+    };
+    let target = match (&start, forward) {
+        (Some(c), true) => refs.iter().find(|p| *p > c).or(refs.first()),
+        (Some(c), false) => refs.iter().rev().find(|p| *p < c).or(refs.last()),
+        (None, true) => refs.first(),
+        (None, false) => refs.last(),
+    };
+    if let Some(p) = target {
+        s.sel = Selection::caret(p.clone());
+    }
+    super::sel_result(s)
+}
+
+/// The main text's reference mark of note `id`, if it has one.
+fn note_ref_of(s: &Session, id: u32) -> Option<Pos> {
+    for path in s.doc.para_paths(StoryRef::Body) {
+        let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
+        for (off, object) in p.objects_with_offsets() {
+            if matches!(object, InlineObject::NoteRef { id: i, .. } if *i == id) {
+                return Some(Pos { story: StoryRef::Body, path: path.clone(), off });
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_nav;

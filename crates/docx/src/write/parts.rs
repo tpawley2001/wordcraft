@@ -2,7 +2,7 @@ use super::bibliography::{bibliography_props_xml, bibliography_xml};
 use super::settings::{
     ANONYMOUS_INITIALS, annotation_author, app_xml, core_xml, note_id_base, notes_part, settings_xml, theme_xml, write_comment_ids,
 };
-use super::styles::{numbering_xml, styles_xml};
+use super::styles::{numbering_xml, picture_bullets, styles_xml};
 use super::{
     BTreeMap, Blocks, CT_WML, Document, DocxError, Flavor, HashMap, MAX_VBA_RELATED, PartRels, VBA_PROJECT_PART, VBA_RELATED, W, Writer, embed,
     glossary, rt, settings_merge, watermark, xml,
@@ -174,7 +174,11 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
     push_part(&mut entries, &mut overrides, "word/styles.xml", styles_xml(&mut wr), &format!("{CT_WML}styles+xml"), PartRels::default());
     if !doc.numbering.nums.is_empty() || !doc.numbering.abstracts.is_empty() {
         rels.add(rt::NUMBERING, "numbering.xml", false);
-        push_part(&mut entries, &mut overrides, "word/numbering.xml", numbering_xml(doc), &format!("{CT_WML}numbering+xml"), PartRels::default());
+        let mut numbering_rels = PartRels::default();
+        let pictures = picture_bullets(doc, &wr.media_files, &mut numbering_rels);
+        wr.used_media.extend(pictures.iter().map(|(p, _)| p.media.clone()));
+        let xml = numbering_xml(doc, &pictures);
+        push_part(&mut entries, &mut overrides, "word/numbering.xml", xml, &format!("{CT_WML}numbering+xml"), numbering_rels);
     }
     rels.add(rt::SETTINGS, "settings.xml", false);
     // The attached template is an external relationship of the settings part (§17.15.1.6).
@@ -220,6 +224,7 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", crate::fit::PART), false);
         push_part(&mut entries, &mut overrides, crate::fit::PART, crate::fit::write(fit)?, "application/xml", PartRels::default());
     }
+    push_cover_store(doc, &mut wr.embeds, &mut rels, &mut entries, &mut overrides);
     // Parts of embedded objects and custom XML stores kept from the file.
     for (name, bytes, ct, prels) in std::mem::take(&mut wr.embeds.parts) {
         push_part(&mut entries, &mut overrides, &name, bytes, &ct, prels);
@@ -660,6 +665,41 @@ fn write_comments(
         rels.add(rt::COMMENTS_EX, "commentsExtended.xml", false);
         push_part(entries, overrides, "word/commentsExtended.xml", w.into_bytes(), &format!("{CT_WML}commentsExtended+xml"), PartRels::default());
         write_comment_ids(doc, comment_paras, entries, overrides, rels);
+    }
+}
+
+/// The cover-page properties store, related from the main document under free names, when a
+/// value is set or a control binds to it.
+fn push_cover_store(
+    doc: &Document,
+    embeds: &mut embed::EmbedWriter<'_>,
+    rels: &mut PartRels,
+    entries: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) {
+    if crate::cover::needed(doc) {
+        let names = embeds.fresh_set(&["customXml/item", "customXml/itemProps"], ".xml");
+        if let [item, props] = names.as_slice() {
+            rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", item), false);
+            let mut item_rels = PartRels::default();
+            item_rels.add(rt::CUSTOM_XML_PROPS, &crate::package::relative(item, props), false);
+            push_part(
+                entries,
+                overrides,
+                item,
+                crate::cover::store_xml(&doc.cover),
+                "application/vnd.openxmlformats-officedocument.customXml+xml",
+                item_rels,
+            );
+            push_part(
+                entries,
+                overrides,
+                props,
+                crate::cover::props_xml(&doc.cover),
+                "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+                PartRels::default(),
+            );
+        }
     }
 }
 

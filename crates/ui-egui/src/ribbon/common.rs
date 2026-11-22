@@ -247,8 +247,18 @@ pub(super) fn mi_icon(ui: &mut Ui, app: &mut WordApp, icon: &str, label: &str, i
 
 /// A menu item whose text is already in the interface language.
 pub(super) fn mi_text(ui: &mut Ui, app: &mut WordApp, text: &str, id: &str, params: Value) {
-    let sc = crate::widgets::shortcut_text(app, id);
     let enabled = crate::widgets::enabled(app, id);
+    mi_text_if(ui, app, text, enabled, id, params);
+}
+
+/// [`mi`] that is also off unless `on` (a condition the command itself doesn't know about).
+pub(super) fn mi_if(ui: &mut Ui, app: &mut WordApp, label: &str, on: bool, id: &str, params: Value) {
+    let enabled = on && crate::widgets::enabled(app, id);
+    mi_text_if(ui, app, tl!(label), enabled, id, params);
+}
+
+fn mi_text_if(ui: &mut Ui, app: &mut WordApp, text: &str, enabled: bool, id: &str, params: Value) {
+    let sc = crate::widgets::shortcut_text(app, id);
     let resp = ui.add_enabled(enabled, crate::rtl::menu_item(ui, text, &sc, 200.0));
     if resp.clicked() {
         crate::widgets::run_from_ribbon(app, id, params);

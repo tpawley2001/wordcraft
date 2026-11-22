@@ -169,9 +169,12 @@ pub(super) fn link_text_box(s: &mut Session, v: &Value) -> CmdResult {
 /// Most shapes one `shape.effects` changes.
 const MAX_EFFECT_SHAPES: usize = 10_000;
 
-/// `shape.effects`: set or clear the shadow, glow and soft edges of the selected shapes.
+/// `shape.effects`: set or clear the shadow, inner shadow, reflection, glow and soft edges of the
+/// selected shapes. As in Word's menu, a shape gets an outer or an inner shadow: setting one (or
+/// clearing the outer shadow, No Shadow) removes the other unless the same call sets it too.
 pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
-    use wordcraft_doc::effects::{Glow, Shadow, ShapeEffects};
+    use wordcraft_doc::effects::{Glow, InnerShadow, Shadow, ShapeEffects};
+    use wordcraft_doc::wordart::Reflection;
     let color = |o: &Value| p::str(o, "color").and_then(Rgb::parse);
     // Each change is `None` (leave as it is) or `Some(new value)`.
     let shadow: Option<Option<Shadow>> = match v.get("shadow") {
@@ -194,6 +197,34 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         }
         Some(_) => return Err(CmdError::Params("`shadow`: a preset name, an object or null".into())),
     };
+    let inner_preset = |id: &str| InnerShadow::preset(id).ok_or_else(|| CmdError::Params(format!("unknown inner shadow preset `{id}`")));
+    let mut inner: Option<Option<InnerShadow>> = match v.get("innerShadow") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(id)) if id == "none" => Some(None),
+        Some(Value::String(id)) => Some(Some(inner_preset(id)?)),
+        Some(o @ Value::Object(_)) => {
+            let mut sh = match p::str(o, "preset") {
+                Some(id) => inner_preset(id)?,
+                None => InnerShadow::default(),
+            };
+            sh.color = color(o).unwrap_or(sh.color);
+            sh.transparency = p::f32(o, "transparency").unwrap_or(sh.transparency);
+            sh.blur = p::f32(o, "blur").unwrap_or(sh.blur);
+            sh.distance = p::f32(o, "distance").unwrap_or(sh.distance);
+            sh.angle = p::f32(o, "angle").unwrap_or(sh.angle);
+            Some(Some(sh.sanitized()))
+        }
+        Some(_) => return Err(CmdError::Params("`innerShadow`: a preset name, an object or null".into())),
+    };
+    let mut shadow = shadow;
+    // One kind of shadow at a time, as Word's Shadow menu applies them.
+    if inner.is_none() && shadow.is_some() {
+        inner = Some(None);
+    }
+    if shadow.is_none() && matches!(inner, Some(Some(_))) {
+        shadow = Some(None);
+    }
     let glow: Option<Option<Glow>> = match v.get("glow") {
         None => None,
         Some(Value::Null) => Some(None),
@@ -211,6 +242,25 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             ))
         }
         Some(_) => return Err(CmdError::Params("`glow`: a size in points, an object or null".into())),
+    };
+    let reflection: Option<Option<Reflection>> = match v.get("reflection") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(id)) if id == "none" => Some(None),
+        Some(Value::String(id)) => Some(Some(Reflection::preset(id).ok_or_else(|| CmdError::Params(format!("unknown reflection preset `{id}`")))?)),
+        Some(o @ Value::Object(_)) => {
+            let d = Reflection::default();
+            Some(Some(
+                Reflection {
+                    transparency: p::f32(o, "transparency").unwrap_or(d.transparency),
+                    size: p::f32(o, "size").unwrap_or(d.size),
+                    distance: p::f32(o, "distance").unwrap_or(d.distance),
+                    blur: p::f32(o, "blur").unwrap_or(d.blur),
+                }
+                .sanitized(),
+            ))
+        }
+        Some(_) => return Err(CmdError::Params("`reflection`: a preset name, an object or null".into())),
     };
     let soft: Option<Option<f32>> = match v.get("softEdge") {
         None => None,
@@ -237,11 +287,17 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
                 if let Some(x) = shadow {
                     e.shadow = x;
                 }
+                if let Some(x) = inner {
+                    e.inner_shadow = x;
+                }
                 if let Some(x) = glow {
                     e.glow = x;
                 }
                 if let Some(x) = soft {
                     e.soft_edge = x;
+                }
+                if let Some(x) = reflection {
+                    e.reflection = x;
                 }
                 *effects = e.sanitized();
                 // Room around the shape for its shadow and glow, as Word's effect extent.

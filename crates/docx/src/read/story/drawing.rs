@@ -1,9 +1,10 @@
 use super::{
     AltText, Anchor, Arc, Blocks, CHARTEX_REL, CHARTEX_URI, ConnEnd, ContentTypes, El, Embedded, Float, FloatAlign, Glow, Graphic, GraphicItem,
-    GraphicKind, INK_REL, INK_URI, InlineObject, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra, ShapeKind,
-    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
-    shape_paint, u32_of,
+    GraphicKind, INK_REL, INK_URI, InlineObject, InnerShadow, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra,
+    ShapeKind, StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind,
+    rt, shape_paint, u32_of,
 };
+use wordcraft_doc::wordart::Reflection;
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
 pub(super) type DrawingLink = (String, Option<Box<str>>);
@@ -629,7 +630,7 @@ impl Reader<'_> {
         {
             let g = sppr.and_then(|s| s.child("a:prstGeom"));
             let adj = (1..=3).map(|k| g.and_then(|g| preset_adj(g, &format!("adj{k}")).or_else(|| if k == 1 { preset_adj(g, "adj") } else { None })));
-            extra.connector = wordcraft_doc::connector::ConnectorGeom::new(n, adj);
+            extra.connector = wordcraft_doc::connector::ConnectorGeom::new(n, adj).map(Box::new);
         }
         // Arrowheads: any end type but `none` (ECMA-376 §20.1.10.33) is drawn as a triangle of its
         // width and length.
@@ -874,7 +875,18 @@ fn effect_list(l: &El) -> ShapeEffects {
         Glow { color: color.unwrap_or(Glow::default().color), size: pt(e, "rad"), transparency }
     });
     let soft_edge = l.child("a:softEdge").map(|e| pt(e, "rad"));
-    ShapeEffects { shadow, glow, soft_edge }.sanitized()
+    // `a:innerShdw` (§20.1.8.40): `blurRad`, `dist` and `dir` all default to 0.
+    let inner_shadow = l.child("a:innerShdw").map(|e| {
+        let (color, transparency) = effect_color(e);
+        let angle = e.attr("dir").and_then(int).map(|v| (v.rem_euclid(21_600_000) as f32) / 60_000.0).unwrap_or(0.0);
+        InnerShadow { color: color.unwrap_or(Rgb::BLACK), transparency, blur: pt(e, "blurRad"), distance: pt(e, "dist"), angle }
+    });
+    // `a:reflection` (§20.1.8.50): absent `stA` and `endPos` are 100%.
+    let reflection = l.child("a:reflection").map(|e| {
+        let pct = |n: &str| e.attr(n).and_then(int).map(|v| v as f32 / 1000.0).unwrap_or(100.0);
+        Reflection { transparency: 100.0 - pct("stA"), size: pct("endPos"), distance: pt(e, "dist"), blur: pt(e, "blurRad") }
+    });
+    ShapeEffects { shadow, glow, soft_edge, inner_shadow, reflection }.sanitized()
 }
 
 /// The colour inside an effect (`a:srgbClr`, `a:prstClr`, `a:sysClr`; theme colours aren't

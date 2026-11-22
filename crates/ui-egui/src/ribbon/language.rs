@@ -558,6 +558,12 @@ fn same_proofing(a: &str, b: &str) -> bool {
 /// A menu item with a check mark when `checked` (the current choice of several).
 /// Returns whether it was clicked.
 pub(super) fn mi_check(ui: &mut Ui, app: &mut WordApp, label: &str, checked: bool, id: &str, params: Value) -> bool {
+    mi_check_if(ui, app, label, checked, true, id, params)
+}
+
+/// [`mi_check`] that is also off unless `on` (a condition the command itself doesn't know about).
+/// Returns whether it was clicked.
+pub(super) fn mi_check_if(ui: &mut Ui, app: &mut WordApp, label: &str, checked: bool, on: bool, id: &str, params: Value) -> bool {
     // A vector mark needs no font glyph; the empty atom keeps labels aligned.
     let mark = egui::Atom::paint(vec2(14.0, 14.0), move |ui, args| {
         if checked {
@@ -566,7 +572,7 @@ pub(super) fn mi_check(ui: &mut Ui, app: &mut WordApp, label: &str, checked: boo
             ui.painter().add(egui::Shape::line(points, egui::Stroke::new(1.5, args.fallback_text_color)));
         }
     });
-    let enabled = crate::widgets::enabled(app, id);
+    let enabled = on && crate::widgets::enabled(app, id);
     let resp = ui.add_enabled(enabled, egui::Button::new((mark, tl!(label))).selected(checked).min_size(vec2(200.0, 0.0)));
     if resp.clicked() {
         crate::widgets::run_from_ribbon(app, id, params);

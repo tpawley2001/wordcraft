@@ -1,7 +1,8 @@
 //! Drawing on the page with the Draw tab's pens, eraser and lasso, and Ink Replay. While a pen
 //! is in use, a drag draws a live stroke and its release commits it with `draw.stroke` (one
 //! command, one undo step); with the eraser, a click or drag over a stroke deletes it with
-//! `draw.erase` (one undo step per drag). With the lasso, a drag draws a loop whose release
+//! `draw.erase`, or with the Point Eraser cuts out the part under the pointer (one undo step per
+//! drag). With the lasso, a drag draws a loop whose release
 //! selects the ink inside (`draw.lasso`); dragging the selection moves it (`draw.lassoMove`),
 //! Delete deletes it and Esc lets it go. Select (or Esc) goes back to ordinary selection.
 //!

@@ -15,6 +15,8 @@ mod filter;
 mod labels;
 mod merge;
 mod recipients;
+mod rules;
+mod update_labels;
 
 #[cfg(test)]
 use filter::compare_cells;
@@ -28,6 +30,7 @@ pub use merge::{merge_range, refresh};
 use merge::{mergefield_name, placeholder};
 use recipients::recipients;
 pub use recipients::{CsvLimits, MAX_CELLS, MAX_FIELDS, MAX_TEXT_BYTES, RECIPIENT_EXTENSIONS, RECIPIENT_LIMITS, is_spreadsheet_name, parse_csv};
+pub use rules::RULE_OPS;
 
 /// The mail-merge data source and preview state (lives in the session, not the document).
 #[derive(Clone, Debug, Default)]
@@ -177,29 +180,16 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"format"?: string, "alt"?: string}"#),
         CommandSpec::new("mailings.rules", "Rules", "Mailings › Write & Insert Fields", |s, v| {
-            let rule = p::str(v, "rule").unwrap_or("NEXT").to_ascii_uppercase();
-            let instr = match rule.as_str() {
-                "IF" => format!(
-                    "IF {{ MERGEFIELD {} }} = {} {} {}",
-                    field_arg(p::str(v, "field").unwrap_or("Field")),
-                    quoted(p::str(v, "value").unwrap_or("")),
-                    quoted(p::str(v, "then").unwrap_or("")),
-                    quoted(p::str(v, "else").unwrap_or(""))
-                ),
-                "SKIPIF" | "NEXTIF" => {
-                    format!("{rule} {{ MERGEFIELD {} }} = {}", field_arg(p::str(v, "field").unwrap_or("Field")), quoted(p::str(v, "value").unwrap_or("")))
-                }
-                "MERGEREC" => "MERGEREC".into(),
-                "MERGESEQ" => "MERGESEQ".into(),
-                _ => "NEXT".into(),
-            };
+            let instr = rules::rule_code(v)?;
             insert_field(s, &instr, "")
         })
-        .params(r#"{"rule": "IF|SKIPIF|NEXTIF|NEXT|MERGEREC|MERGESEQ", "field"?, "value"?, "then"?, "else"?}"#),
+        .params(r#"{"rule": "ASK|FILLIN|IF|MERGEREC|MERGESEQ|NEXT|NEXTIF|SET|SKIPIF", "field"? (IF, NEXTIF, SKIPIF: the merge field compared), "op"?: "=|<>|<|>|<=|>=|isBlank|isNotBlank" (default =; the blank tests ignore `value`), "value"? (the text compared to; SET: the bookmark's value), "then"?, "else"? (IF), "bookmark"? (ASK, SET: required, a valid bookmark name), "prompt"?, "default"?, "once"?: bool (ASK, FILLIN: the prompt, the \d default and \o)}"#),
         CommandSpec::new("mailings.matchFields", "Match Fields", "Mailings › Write & Insert Fields", |s, _| {
             Ok(json!({"fields": s.merge.headers, "address": address_map(&s.merge.headers)}))
         })
         .pure(),
+        CommandSpec::new("mailings.updateLabels", "Update Labels", "Mailings › Write & Insert Fields", update_labels::update_labels)
+            .when(update_labels::labels_merge),
         CommandSpec::new("mailings.highlightFields", "Highlight Merge Fields", "Mailings › Write & Insert Fields", |s, v| {
             s.merge.highlight = p::toggle(v, s.merge.highlight)?;
             Ok(json!({"value": s.merge.highlight}))
@@ -273,22 +263,23 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// The simple field the Write & Insert Fields commands insert: `instr`, showing `placeholder`.
+fn field_object(instr: &str, placeholder: &str) -> InlineObject {
+    InlineObject::Field {
+        instr: instr.to_string(),
+        result: placeholder.to_string(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    }
+}
+
 fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
     let props = s.typing_props();
     let at = delete_selection(s)?;
-    let end = s.doc.insert_object(
-        &at,
-        InlineObject::Field {
-            instr: instr.to_string(),
-            result: placeholder.to_string(),
-            locked: false,
-            dirty: false,
-            code: false,
-            form: String::new(),
-            code_paras: None,
-        },
-        &props,
-    )?;
+    let end = s.doc.insert_object(&at, field_object(instr, placeholder), &props)?;
     s.sel = Selection::caret(end);
     refresh(s);
     sel_result(s)
@@ -296,3 +287,7 @@ fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_rules_more;
+#[cfg(test)]
+mod tests_update_labels;

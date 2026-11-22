@@ -29,8 +29,8 @@ pub(crate) use generated::generated_list;
 use generated::table_of_figures;
 pub use generated::{figures_instr, update_generated};
 pub use render::{cite, entry};
-pub use sources::update_citations;
 use sources::{citation, sources};
+pub use sources::{next_placeholder_tag, update_citations};
 pub use styles::{Cite, CiteStyle, Name, Names, Order, STYLES, find_style, style};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -53,11 +53,19 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"style": "APA|Chicago|GB/T 7714|GOST (name sort)|GOST (title sort)|Harvard (Anglia)|IEEE|ISO 690 (author-date)|ISO 690 (numerical)|MLA|SIST02|Turabian" (Word's style names work too)}"#,
         ),
         CommandSpec::new("references.bibliography", "Bibliography", "References › Citations & Bibliography", |s, v| {
+            if let Some(name) = p::str(v, "entry") {
+                // A Bibliographies gallery entry, inserted with its own behaviour like any building block.
+                let e = crate::cmd::tools::gallery_entry(&s.doc, name, "bib")
+                    .ok_or_else(|| CmdError::Params(format!("no Bibliographies entry `{name}`")))?;
+                let (frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+                crate::cmd::tools::insert_with_behavior(s, &frag, &behavior)?;
+                return sel_result(s);
+            }
             let title = p::str(v, "title").unwrap_or(style(&s.bib_style).bib_title).to_string();
             generated_list(s, "BIBLIOGRAPHY", &title)?;
             sel_result(s)
         })
-        .params(r#"{"title"?: string}"#),
+        .params(r#"{"title"?: string, "entry"?: "name of a Bibliographies gallery building block (inserted instead)"}"#),
         CommandSpec::new("references.tableOfFigures", "Insert Table of Figures", "References › Captions", table_of_figures).params(
             r#"{"label"?: "Figure|Table|Equation" or a caption label of your own, "includeLabel"?: bool, "hyperlinks"?: bool (default true), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "style"?: paragraph style name (list that style's paragraphs, `\t`), "entryFields"?: "A".."Z" (list the TC fields with that identifier, `\f`); with either, label and includeLabel are ignored}"#,
         ),

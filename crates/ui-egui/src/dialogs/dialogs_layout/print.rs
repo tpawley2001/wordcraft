@@ -210,7 +210,7 @@ pub struct CustomLabel {
 }
 
 impl CustomLabel {
-    fn from_product(p: &wordcraft_engine::cmd::mailings::LabelProduct) -> Self {
+    pub(super) fn from_product(p: &wordcraft_engine::cmd::mailings::LabelProduct) -> Self {
         let (page_width, page_height) = if p.paper == "A4" { (595.3, 841.9) } else { (612.0, 792.0) };
         Self {
             name: tl!("Custom label").into(),
@@ -315,6 +315,31 @@ pub struct LabelsForm {
     pub col: usize,
     /// One label per recipient (when a recipient list is loaded).
     pub recipients: bool,
+    /// The Label Options sheet, while it is open (Options…).
+    pub options: Option<LabelOptionsForm>,
+}
+
+/// Mailings › Labels › Options…: the product highlighted in the Label Options sheet.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LabelOptionsForm {
+    pub product: usize,
+}
+
+impl LabelOptionsForm {
+    /// Type, Height, Width and Page size of the highlighted product.
+    pub fn information(&self) -> Vec<(String, String)> {
+        let Some(p) = LABEL_PRODUCTS.get(self.product) else { return Vec::new() };
+        // Paper sizes in inches: Letter 8.5 × 11 in, A4 210 × 297 mm.
+        let (page_w, page_h) = if p.paper == "A4" { (210.0 / 25.4, 297.0 / 25.4) } else { (8.5, 11.0) };
+        let inches = |v: f64| format!("{}\"", with_decimal(format!("{}", (v * 100.0).round() / 100.0)));
+        let pt = |v: f32| inches(f64::from(v) / 72.0);
+        vec![
+            (tl!("Type").to_string(), product_kind(p.kind).to_string()),
+            (tl!("Height").to_string(), pt(p.height)),
+            (tl!("Width").to_string(), pt(p.width)),
+            (tl!("Page size").to_string(), format!("{} × {}", inches(page_w), inches(page_h))),
+        ]
+    }
 }
 
 impl LabelsForm {
@@ -328,7 +353,26 @@ impl LabelsForm {
             row: 1,
             col: 1,
             recipients: !app.session.merge.rows.is_empty(),
+            options: None,
         }
+    }
+
+    /// Options…: opens the Label Options sheet on the current product.
+    pub fn open_options(&mut self) {
+        self.options = Some(LabelOptionsForm { product: self.product });
+    }
+
+    /// Label Options › OK: the highlighted product becomes the label in use.
+    pub fn apply_options(&mut self) {
+        if let Some(o) = self.options.take() {
+            self.product = o.product;
+            self.custom = None;
+        }
+    }
+
+    /// Label Options › Cancel: the label in use stays.
+    pub fn cancel_options(&mut self) {
+        self.options = None;
     }
 
     /// `mailings.labels` parameters.
@@ -347,14 +391,19 @@ impl LabelsForm {
     }
 }
 
-/// `Address labels, 3 × 10, 2.625" × 1" (Letter)`.
-pub(super) fn product_label(i: usize) -> String {
-    let Some(p) = LABEL_PRODUCTS.get(i) else { return String::new() };
-    let kind = match p.kind {
+/// What a sheet's labels are for, as shown to the user.
+fn product_kind(kind: &str) -> &'static str {
+    match kind {
         "shipping" => tl!("Shipping labels"),
         "return" => tl!("Return address labels"),
         _ => tl!("Address labels"),
-    };
+    }
+}
+
+/// `Address labels, 3 × 10, 2.625" × 1" (Letter)`.
+pub(super) fn product_label(i: usize) -> String {
+    let Some(p) = LABEL_PRODUCTS.get(i) else { return String::new() };
+    let kind = product_kind(p.kind);
     // Inches on Letter, millimetres on A4, as the sheets are sold.
     let size = if p.paper == "A4" {
         let mm = |pt: f32| with_decimal(format!("{:.1}", pt * 25.4 / 72.0));
@@ -370,7 +419,91 @@ pub(super) fn product_label(i: usize) -> String {
     )
 }
 
+/// egui memory key for the custom label as it was when Label Options opened.
+const CUSTOM_BEFORE_OPTIONS: &str = "label_options_custom_before";
+
+/// The Label Options sheet: the product list, the highlighted product's information, Details…
+/// and New Label…. A custom label made here (Details…, New Label…) is kept by OK; picking a
+/// product in the list replaces it.
+fn label_options_ui(ui: &mut Ui, f: &mut LabelsForm) {
+    let Some(options) = &mut f.options else { return };
+    heading(ui, tl!("Label Options"));
+    let list = ui.label(tl!("Product number:"));
+    let mut picked = false;
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        egui::ScrollArea::vertical().id_salt("label_options_products").max_height(160.0).show(ui, |ui| {
+            ui.set_min_width(360.0);
+            for i in 0..LABEL_PRODUCTS.len() {
+                let on = f.custom.is_none() && options.product == i;
+                let r = ui.selectable_label(on, product_label(i)).labelled_by(list.id);
+                if on && r.gained_focus() {
+                    r.scroll_to_me(None);
+                }
+                if r.clicked() {
+                    options.product = i;
+                    picked = true;
+                }
+            }
+        });
+    });
+    if picked {
+        f.custom = None;
+    }
+    let info = LabelOptionsForm { product: options.product };
+    crate::widgets::section(ui, tl!("Label information"), |ui| {
+        if let Some(custom) = &f.custom {
+            let name = if custom.name.trim().is_empty() { tl!("Custom label").to_string() } else { custom.name.clone() };
+            ui.label(name);
+        } else {
+            crate::rtl::Table::new("label_options_information").columns(2).show(ui, |t| {
+                for (name, value) in info.information() {
+                    t.row(|r| {
+                        let n = r.cell(|ui| ui.label(name));
+                        r.cell(|ui| ui.label(value).labelled_by(n.id));
+                    });
+                }
+            });
+        }
+    });
+    ui.horizontal(|ui| {
+        if ui.button(tl!("Details…")).clicked() && f.custom.is_none() {
+            f.custom = LABEL_PRODUCTS.get(options.product).map(CustomLabel::from_product);
+        }
+        if ui.button(tl!("New Label…")).clicked() {
+            f.custom = LABEL_PRODUCTS.get(options.product).map(CustomLabel::from_product);
+        }
+    });
+    if let Some(custom) = &mut f.custom {
+        crate::widgets::section(ui, "", |ui| {
+            egui::CollapsingHeader::new(tl!("Label Details")).default_open(true).show(ui, |ui| custom.ui(ui));
+        });
+    }
+    let fits = f.custom.as_ref().is_none_or(CustomLabel::fits);
+    if !fits {
+        ui.label(tl!("The labels don't fit on the page."));
+    }
+    let (ok, cancel) = buttons(ui, tl!("OK"), fits);
+    let key = egui::Id::unique(CUSTOM_BEFORE_OPTIONS);
+    if ok {
+        if f.custom.is_some() {
+            // Details… / New Label…: the custom label is the label in use.
+            f.options = None;
+        } else {
+            f.apply_options();
+        }
+        ui.data_mut(|d| d.remove::<Option<CustomLabel>>(key));
+    } else if cancel {
+        f.cancel_options();
+        let before: Option<Option<CustomLabel>> = ui.data_mut(|d| d.remove_temp(key));
+        f.custom = before.flatten();
+    }
+}
+
 pub(super) fn labels_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LabelsForm) -> bool {
+    if f.options.is_some() {
+        label_options_ui(ui, f);
+        return false;
+    }
     let has_recipients = !app.session.merge.rows.is_empty();
     if has_recipients {
         ui.checkbox(&mut f.recipients, tl!("One label per recipient"));
@@ -379,31 +512,20 @@ pub(super) fn labels_ui(app: &mut WordApp, ui: &mut Ui, f: &mut LabelsForm) -> b
         ui.label(tl!("Address:"));
         ui.add(egui::TextEdit::multiline(&mut f.text).desired_rows(4).desired_width(340.0));
     });
-    ui.horizontal(|ui| {
-        ui.label(tl!("Label:"));
-        let selected = f.custom.as_ref().map_or_else(
+    crate::widgets::section(ui, tl!("Label"), |ui| {
+        let name = f.custom.as_ref().map_or_else(
             || product_label(f.product),
             |c| {
                 if c.name.trim().is_empty() { tl!("Custom label").into() } else { c.name.clone() }
             },
         );
-        craft_ui::ComboBox::from_id_salt("label_product").selected_text(selected).width(300.0).show_ui(ui, |ui| {
-            for i in 0..LABEL_PRODUCTS.len() {
-                if ui.selectable_label(f.custom.is_none() && f.product == i, product_label(i)).clicked() {
-                    f.product = i;
-                    f.custom = None;
-                }
-            }
-        });
-        if ui.button(tl!("New Label…")).clicked() {
-            f.custom = LABEL_PRODUCTS.get(f.product).map(CustomLabel::from_product);
+        ui.label(name);
+        if ui.button(tl!("Options…")).clicked() {
+            // Cancel in the sheet puts back the custom label it may have edited.
+            ui.data_mut(|d| d.insert_temp(egui::Id::unique(CUSTOM_BEFORE_OPTIONS), f.custom.clone()));
+            f.open_options();
         }
     });
-    if let Some(custom) = &mut f.custom {
-        crate::widgets::section(ui, "", |ui| {
-            egui::CollapsingHeader::new(tl!("Label Details")).default_open(true).show(ui, |ui| custom.ui(ui));
-        });
-    }
     let (rows, cols) = f.custom.as_ref().map_or_else(|| LABEL_PRODUCTS.get(f.product).map_or((1, 1), |p| (p.rows, p.cols)), |c| (c.rows, c.cols));
     crate::widgets::section(ui, tl!("Print"), |ui| {
         ui.radio_value(&mut f.single, false, tl!("Full page of the same label"));
@@ -462,7 +584,16 @@ mod custom_label_tests {
     #[test]
     fn custom_params_replace_product() {
         let custom = CustomLabel::from_product(&LABEL_PRODUCTS[0]);
-        let form = LabelsForm { text: "Address".into(), product: 0, custom: Some(custom.clone()), single: false, row: 1, col: 1, recipients: false };
+        let form = LabelsForm {
+            text: "Address".into(),
+            product: 0,
+            custom: Some(custom.clone()),
+            single: false,
+            row: 1,
+            col: 1,
+            recipients: false,
+            options: None,
+        };
         let params = form.params();
         assert!(params.get("product").is_none());
         assert_eq!(

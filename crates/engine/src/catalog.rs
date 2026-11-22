@@ -72,6 +72,7 @@ Home|Font|Text Effects Shadow|format.shadow
 Home|Font|Text Effects and Typography|format.textEffects
 Home|Font|Text Highlight Color|format.highlight
 Home|Font|Font Color|format.color
+Home|Font|Font Color Gradient|format.fontGradient
 Home|Font|Character Shading|format.shading
 Home|Font|Font Dialog|format.fontDialog
 Home|Font|Double Strikethrough|format.doubleStrikethrough
@@ -196,7 +197,7 @@ Insert|Header & Footer|Link to Previous|layout.linkToPrevious
 Insert|Text|Text Box|insert.textBox
 Insert|Text|Quick Parts|insert.quickParts
 Insert|Text|AutoText|insert.autoText
-Insert|Text|Document Property|insert.docProperty
+Insert|Text|Document Property|insert.documentProperty
 Insert|Text|Field|insert.field
 Insert|Text|WordArt|insert.wordArt
 Insert|Text|Drop Cap|insert.dropCap
@@ -251,12 +252,17 @@ Layout|Paragraph|Spacing|para.spacing
 Layout|Arrange|Position|arrange.position
 Layout|Arrange|Wrap Text|arrange.wrap
 Layout|Arrange|Bring Forward|arrange.bringForward
+Layout|Arrange|Bring to Front|arrange.bringToFront
+Layout|Arrange|Bring in Front of Text|arrange.bringInFrontOfText
 Layout|Arrange|Send Backward|arrange.sendBackward
+Layout|Arrange|Send to Back|arrange.sendToBack
+Layout|Arrange|Send Behind Text|arrange.sendBehindText
 Layout|Arrange|Selection Pane|arrange.selectionPane
 Layout|Arrange|Align|arrange.align
 Layout|Arrange|Distribute|arrange.distribute
 Layout|Arrange|Grid Settings|view.gridSettings
 Layout|Arrange|Group|arrange.group
+Layout|Arrange|Regroup|arrange.regroup
 Layout|Arrange|Rotate|arrange.rotate
 References|Table of Contents|Table of Contents|references.toc
 References|Table of Contents|Add Text|references.addText
@@ -266,6 +272,9 @@ References|Table of Contents|Remove Table of Contents|references.removeToc
 References|Footnotes|Insert Footnote|references.footnote
 References|Footnotes|Insert Endnote|references.endnote
 References|Footnotes|Next Footnote|references.nextFootnote
+References|Footnotes|Previous Footnote|references.previousFootnote
+References|Footnotes|Next Endnote|references.nextEndnote
+References|Footnotes|Previous Endnote|references.previousEndnote
 References|Footnotes|Show Notes|references.notes
 References|Footnotes|Footnote Options|references.noteOptions
 References|Research|Researcher|references.researcher
@@ -300,6 +309,7 @@ Mailings|Write & Insert Fields|Greeting Line|mailings.greetingLine
 Mailings|Write & Insert Fields|Insert Merge Field|mailings.insertField
 Mailings|Write & Insert Fields|Rules|mailings.rules
 Mailings|Write & Insert Fields|Match Fields|mailings.matchFields
+Mailings|Write & Insert Fields|Update Labels|mailings.updateLabels
 Mailings|Preview Results|Preview Results|mailings.preview
 Mailings|Preview Results|Next Record|mailings.next
 Mailings|Preview Results|Previous Record|mailings.previous
@@ -516,13 +526,25 @@ Shape Format|WordArt Styles|Text Effects Transform|wordArt.transform
 Shape Format|Text|Text Direction|shape.textDirection
 Shape Format|Text|Align Text|shape.alignText
 Shape Format|Text|Create Link|shape.link
+Header & Footer|Header & Footer|Header|insert.header
+Header & Footer|Header & Footer|Footer|insert.footer
+Header & Footer|Header & Footer|Page Number|insert.pageNumber
+Header & Footer|Insert|Date & Time|insert.dateTime
+Header & Footer|Insert|Document Info|insert.field
+Header & Footer|Insert|Quick Parts|insert.quickParts
+Header & Footer|Insert|Pictures|insert.picture
 Header & Footer|Navigation|Go to Header|insert.editHeader
 Header & Footer|Navigation|Go to Footer|insert.editFooter
 Header & Footer|Navigation|Previous Section|hf.previous
 Header & Footer|Navigation|Next Section|hf.next
+Header & Footer|Navigation|Link to Previous|layout.linkToPrevious
+Header & Footer|Options|Different First Page|layout.differentFirstPage
+Header & Footer|Options|Different Odd & Even Pages|layout.differentOddEven
 Header & Footer|Position|Header from Top|hf.position
+Header & Footer|Position|Footer from Bottom|hf.position
 Header & Footer|Position|Insert Alignment Tab|insert.alignmentTab
 Header & Footer|Options|Show Document Text|view.showDocumentText
+Header & Footer|Close|Close Header and Footer|insert.closeHeader
 Editing|Keyboard|Type Text|text.insert
 Editing|Keyboard|New Paragraph|text.newParagraph
 Editing|Keyboard|Line Break|text.lineBreak

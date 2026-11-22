@@ -1,4 +1,4 @@
-use super::arrange::{align_menu, group_menu, rotate_menu, wrap_menu};
+use super::arrange::{align_menu, group_menu, order_buttons, position_menu, rotate_menu, wrap_menu};
 use super::common::{mi, size_menu, stack};
 use super::language::mi_check;
 use super::{MeasureExt, Ui, WordApp, big, group, json, menu_button, small, vec2};
@@ -95,31 +95,13 @@ pub(super) fn layout(app: &mut WordApp, ui: &mut Ui) {
                 ui,
                 app,
                 crate::widgets::MenuButtonOptions::new("lineNumbers", Some("Line Numbers"), "Line Numbers", false, "layout.lineNumbers"),
-                |ui, app| {
-                    for (l, v) in [
-                        ("None", "none"),
-                        ("Continuous", "continuous"),
-                        ("Restart Each Page", "restartPage"),
-                        ("Restart Each Section", "restartSection"),
-                    ] {
-                        mi(ui, app, l, "layout.lineNumbers", json!({"value": v}));
-                    }
-                    ui.separator();
-                    mi(ui, app, "Line Numbering Options…", "ui.dialog", json!({"name": "lineNumbers"}));
-                },
+                line_numbers_items,
             );
-            let hy = app.session.doc.settings.auto_hyphenation;
             menu_button(
                 ui,
                 app,
                 crate::widgets::MenuButtonOptions::new("hyphenation", Some("Hyphenation"), "Hyphenation", false, "layout.hyphenation"),
-                |ui, app| {
-                    mi(ui, app, if hy { "✓ Automatic" } else { "Automatic" }, "layout.hyphenation", json!({"value": true}));
-                    mi(ui, app, if hy { "None" } else { "✓ None" }, "layout.hyphenation", json!({"value": false}));
-                    mi(ui, app, "Manual…", "ui.dialog", json!({"name": "manualHyphenation"}));
-                    ui.separator();
-                    mi(ui, app, "Hyphenation Options…", "ui.dialog", json!({"name": "hyphenation"}));
-                },
+                hyphenation_items,
             );
         });
         let fit_resp = big(ui, app, "fitOnePage", "Fit\nOne Page", "layout.fitOnePage", json!({}), false);
@@ -229,25 +211,10 @@ pub(super) fn layout(app: &mut WordApp, ui: &mut Ui) {
         });
     });
     group(ui, "Arrange", None, app, |ui, app| {
-        big(ui, app, "position", "Position", "arrange.position", json!({}), false);
+        position_menu(ui, app);
         wrap_menu(ui, app);
         stack(ui, |ui| {
-            small(
-                ui,
-                app,
-                "bringForward",
-                Some("Bring Forward"),
-                "Bring Forward",
-                crate::widgets::ButtonAction::new("arrange.bringForward", json!({}), false),
-            );
-            small(
-                ui,
-                app,
-                "sendBackward",
-                Some("Send Backward"),
-                "Send Backward",
-                crate::widgets::ButtonAction::new("arrange.sendBackward", json!({}), false),
-            );
+            order_buttons(ui, app);
             small(
                 ui,
                 app,
@@ -263,4 +230,34 @@ pub(super) fn layout(app: &mut WordApp, ui: &mut Ui) {
             rotate_menu(ui, app, None);
         });
     });
+}
+
+/// Layout › Line Numbers: the caret section's numbering and the caret paragraph's suppression
+/// have check marks, as in Word.
+pub(super) fn line_numbers_items(ui: &mut Ui, app: &mut WordApp) {
+    use wordcraft_doc::section::LineNumberRestart as R;
+    let current = wordcraft_engine::cmd::page::sect(&app.session).line_numbers.map(|l| l.restart);
+    for (l, v, on) in [
+        ("None", "none", current.is_none()),
+        ("Continuous", "continuous", current == Some(R::Continuous)),
+        ("Restart Each Page", "restartPage", current == Some(R::Page)),
+        ("Restart Each Section", "restartSection", current == Some(R::Section)),
+    ] {
+        mi_check(ui, app, l, on, "layout.lineNumbers", json!({"value": v}));
+    }
+    // Word sets or clears `w:suppressLineNumbers` on every selected paragraph, from the caret's.
+    let suppressed = wordcraft_engine::cmd::para::selection_para(&app.session).suppress_line_numbers;
+    mi_check(ui, app, "Suppress for Current Paragraph", suppressed, "para.set", json!({"props": {"suppressLineNumbers": !suppressed}}));
+    ui.separator();
+    mi(ui, app, "Line Numbering Options…", "ui.dialog", json!({"name": "lineNumbers"}));
+}
+
+/// Layout › Hyphenation, in Word's order, with the current setting checked.
+pub(super) fn hyphenation_items(ui: &mut Ui, app: &mut WordApp) {
+    let hy = app.session.doc.settings.auto_hyphenation;
+    mi_check(ui, app, "None", !hy, "layout.hyphenation", json!({"value": false}));
+    mi_check(ui, app, "Automatic", hy, "layout.hyphenation", json!({"value": true}));
+    mi(ui, app, "Manual…", "ui.dialog", json!({"name": "manualHyphenation"}));
+    ui.separator();
+    mi(ui, app, "Hyphenation Options…", "ui.dialog", json!({"name": "hyphenation"}));
 }

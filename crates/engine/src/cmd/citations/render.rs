@@ -118,6 +118,11 @@ pub fn cite(src: &Source, style_name: &str, n: usize, pages: &str) -> String {
     let lasts: Vec<&str> = au.iter().map(|a| a.0.as_str()).collect();
     let who = match (corporate(src), lasts.as_slice()) {
         (Some(c), _) => c.to_string(),
+        // A placeholder (only a tag, Add New Placeholder…) shows its tag in the brackets of an
+        // author style; a numbered style keeps its number.
+        (None, []) if src.title.trim().is_empty() && !src.tag.is_empty() && !matches!(st.cite, Cite::Number { .. }) => {
+            return placeholder(st.cite, &src.tag, pages);
+        }
         (None, []) => src.title.clone(),
         (None, [one]) => one.to_string(),
         (None, [first, ..]) if lasts.len() >= st.et_al_from.max(2) => format!("{first} et al."),
@@ -132,6 +137,15 @@ pub fn cite(src: &Source, style_name: &str, n: usize, pages: &str) -> String {
         Cite::Number { open, close, pages_sep: Some(sep) } if !pages.is_empty() => format!("{open}{n}{sep}{pages}{close}"),
         Cite::Number { open, close, .. } => format!("{open}{n}{close}"),
     }
+}
+
+/// The citation of a placeholder source in an author style: its tag in the brackets, with the pages.
+fn placeholder(c: Cite, tag: &str, pages: &str) -> String {
+    let sep = match c {
+        Cite::AuthorDate { pages_sep, .. } => pages_sep,
+        Cite::AuthorPage | Cite::Number { .. } => " ",
+    };
+    if pages.is_empty() { format!("({tag})") } else { format!("({tag}{sep}{pages})") }
 }
 
 /// GB/T 7714 document type code: M book, J journal article, R report, EB/OL web page, Z other;

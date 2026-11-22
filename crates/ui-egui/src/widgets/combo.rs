@@ -2,6 +2,13 @@ use super::buttons::{DROPDOWN, focus_ring_with, swatch_focus_ring};
 use super::tooltip::{keytip_badge, show_hint};
 use super::{Color32, CornerRadius, Rect, Response, Sense, Stroke, Tokens, Ui, icons, pos2, regular, vec2};
 
+/// The theme's Accent 1-6 (the entries [`color_grid`] shows as Accent 1-6); fewer when the theme
+/// has fewer.
+pub fn theme_accents(theme: &[wordcraft_doc::Rgb]) -> &[wordcraft_doc::Rgb] {
+    let accents = theme.get(4..).unwrap_or_default();
+    accents.get(..6).unwrap_or(accents)
+}
+
 /// Word's standard colour grid (theme colours + tints, standard colours). Returns a picked hex.
 pub fn color_grid(ui: &mut Ui, theme: &[wordcraft_doc::Rgb]) -> Option<String> {
     let mut picked = None;

@@ -70,6 +70,7 @@ impl Document {
             core: CoreProps::default(),
             sources: Vec::new(),
             custom_props: Vec::new(),
+            cover: crate::CoverProps::default(),
             footnote_separators: NoteSeparators::default(),
             endnote_separators: NoteSeparators::default(),
             media: BTreeMap::new(),
@@ -150,6 +151,7 @@ impl Document {
             core,
             sources,
             custom_props,
+            cover,
             footnote_separators,
             endnote_separators,
             media,
@@ -173,6 +175,7 @@ impl Document {
             core: other_core,
             sources: other_sources,
             custom_props: other_props,
+            cover: other_cover,
             footnote_separators: other_footnotes,
             endnote_separators: other_endnotes,
             media: other_media,
@@ -195,6 +198,7 @@ impl Document {
             && core == other_core
             && sources == other_sources
             && custom_props == other_props
+            && cover == other_cover
             && footnote_separators == other_footnotes
             && endnote_separators == other_endnotes
             && same_bytes(media, other_media)

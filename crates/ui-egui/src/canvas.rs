@@ -273,6 +273,10 @@ pub struct CanvasState {
     pub mini_dismissed: Option<wordcraft_engine::Selection>,
     /// A picture, shape or text box being dragged by its frame.
     pub(crate) obj_drag: Option<crate::objects::ObjectDrag>,
+    /// Home › Select › Select Objects mode is on ([`crate::select_objects`]).
+    pub(crate) select_objects: bool,
+    /// Select Objects: the rectangle being dragged, from where it was pressed to the pointer.
+    pub(crate) marquee: Option<(egui::Pos2, egui::Pos2)>,
     /// Crop mode (Picture Format › Crop) is on for the picture here (`crop`).
     pub(crate) crop: Option<wordcraft_doc::Pos>,
     /// A crop handle being dragged.
@@ -527,6 +531,8 @@ impl Default for CanvasState {
             context_issue: None,
             context_synonyms: None,
             obj_drag: None,
+            select_objects: false,
+            marquee: None,
             crop: None,
             crop_drag: None,
             ink: None,
@@ -1748,7 +1754,9 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         let on_page = |p| on_visible_page(&rects, &geo.bands, p);
         let drag_from_page = resp.dragged() && ui.input(|i| i.pointer.press_origin()).is_some_and(on_page);
         let off_page = !drag_from_page && !latest.is_some_and(on_page);
-        let fallback = if in_bar || off_page {
+        // Select Objects (Home › Select) shows the arrow over the text too: a click there picks
+        // objects, not a caret position.
+        let fallback = if in_bar || off_page || app.canvas.select_objects {
             egui::CursorIcon::Default
         } else if app.session.painter_armed() {
             egui::CursorIcon::Copy
@@ -1765,6 +1773,7 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
     crate::table_pen::cursor(app, ui, &resp);
     // Windows' I-beam is lost on white paper there: draw one that shows (#1746).
     if app.canvas.drawn_ibeam
+        && !app.canvas.select_objects
         && (resp.hovered() || resp.dragged())
         && let Some(p) = ui.input(|i| i.pointer.latest_pos())
     {
@@ -1834,6 +1843,7 @@ fn retain_textures(app: &mut WordApp, geo: &Geometry, n: usize, near: Rect, visi
 /// its own: only the active pane of a split window shows it.
 fn paint_object_overlays(app: &mut WordApp, ui: &Ui, painter: &egui::Painter, t: &Tokens, layout: &DocLayout, rects: &[Rect], scale: f32) {
     crate::objects::paint(app, painter, t, layout, rects, scale);
+    crate::select_objects::paint(app, painter, t);
     if !app.canvas.split.passive {
         crate::dialogs_smart_art::frame_button(app, ui.ctx(), layout, rects, scale, ui.clip_rect());
     }
@@ -2386,6 +2396,10 @@ mod tests_auto_word_select;
 mod tests_ctrl_click_drag;
 #[cfg(test)]
 mod tests_ctrl_click_links;
+#[cfg(test)]
+mod tests_link_list_context;
+#[cfg(test)]
+mod tests_link_menu_actions;
 #[cfg(test)]
 mod tests_rtl_gutter;
 #[cfg(test)]

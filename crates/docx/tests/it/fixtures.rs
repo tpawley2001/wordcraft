@@ -3242,7 +3242,7 @@ fn connector_presets_and_adjust_values_are_read_and_saved() {
             _ => None,
         });
     // the third connector (bentConnector3 at -30000) and the fourth (bentConnector2)
-    let raw = |preset, adj: Vec<i32>| Some(wordcraft_doc::connector::ConnectorGeom { preset, adj });
+    let raw = |preset, adj: Vec<i32>| Some(Box::new(wordcraft_doc::connector::ConnectorGeom { preset, adj }));
     shapes.nth(2).unwrap().connector = raw(2, vec![25000]);
     shapes.next().unwrap().connector = raw(9, vec![1, 2, 3, 4]);
     let bytes = wordcraft_docx::write(&edited).unwrap();

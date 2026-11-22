@@ -412,6 +412,63 @@ fn custom_dictionary_file(app: &mut WordApp, ui: &mut Ui) {
     note(ui, "A word list such as CUSTOM.DIC, one word per line (UTF-8 or UTF-16). New words are added to it.");
 }
 
+/// What a plain Paste does within the same document, between documents and from other programs.
+fn paste_default_pickers(app: &mut WordApp, ui: &mut Ui) {
+    use wordcraft_engine::PasteDefault;
+    let label = |d: PasteDefault| match d {
+        PasteDefault::KeepSource => "Keep Source Formatting (Default)",
+        PasteDefault::Merge => "Merge Formatting",
+        PasteDefault::TextOnly => "Keep Text Only",
+    };
+    let pr = &app.session.prefs;
+    let rows = [
+        ("Pasting within the same document:", "pasteWithin", pr.paste_within),
+        ("Pasting between documents:", "pasteBetween", pr.paste_between),
+        ("Pasting from other programs:", "pasteOther", pr.paste_other),
+    ];
+    for (text, key, current) in rows {
+        ui.horizontal(|ui| {
+            let text = ui.label(tl!(text));
+            let combo =
+                craft_ui::ComboBox::from_id_salt(("options_paste_default", key)).selected_text(tl!(label(current))).width(240.0).show_ui(ui, |ui| {
+                    for d in PasteDefault::ALL {
+                        if ui.selectable_label(current == d, tl!(label(d))).clicked() {
+                            set(app, json!({ key: d.code() }));
+                        }
+                    }
+                });
+            combo.response.labelled_by(text.id);
+        });
+    }
+}
+
+/// Cut, copy, and paste › Insert/paste pictures as: the wrapping a picture inserted or pasted in
+/// the app comes in with (`ui.picturesAs`), Word's seven choices in Word's order.
+fn pictures_as_picker(app: &mut WordApp, ui: &mut Ui) {
+    const CHOICES: [(&str, &str); 7] = [
+        ("In line with text", "inline"),
+        ("Square", "square"),
+        ("Tight", "tight"),
+        ("Through", "through"),
+        ("Top and bottom", "topAndBottom"),
+        ("Behind text", "behindText"),
+        ("In front of text", "inFrontOfText"),
+    ];
+    let current = app.ui.pictures_as.clone();
+    let shown = CHOICES.iter().find(|(_, v)| *v == current).map_or(CHOICES[0].0, |(l, _)| *l);
+    ui.horizontal(|ui| {
+        let text = ui.label(tl!("Insert/paste pictures as:"));
+        let combo = craft_ui::ComboBox::from_id_salt("options_pictures_as").selected_text(tl!(shown)).width(160.0).show_ui(ui, |ui| {
+            for (label, v) in CHOICES {
+                if ui.selectable_label(current == v, tl!(label)).clicked() {
+                    let _ = app.run("ui.picturesAs", json!({"value": v}));
+                }
+            }
+        });
+        combo.response.labelled_by(text.id);
+    });
+}
+
 /// Grammar's Space between sentences (#5648): one space, two, or not checked.
 fn sentence_spaces_picker(app: &mut WordApp, ui: &mut Ui) {
     use wordcraft_layout::SentenceSpaces;
@@ -881,6 +938,7 @@ fn advanced(app: &mut WordApp, ui: &mut Ui) {
     }
     ui.add_space(8.0);
     section(ui, "Cut, copy, and paste");
+    paste_default_pickers(app, ui);
     flag(app, ui, "Use smart cut and paste", "smartCutPaste", pr.smart_cut_paste);
     // Word keeps this under the Settings button; it only counts while smart cut and paste is on.
     ui.horizontal(|ui| {
@@ -889,6 +947,7 @@ fn advanced(app: &mut WordApp, ui: &mut Ui) {
             flag(app, ui, "Adjust sentence and word spacing automatically", "pasteAdjustWordSpacing", pr.paste_adjust_word_spacing);
         });
     });
+    pictures_as_picker(app, ui);
     if cfg!(all(unix, not(target_os = "macos"))) {
         ui.add_space(8.0);
         section(ui, "Linux display server");

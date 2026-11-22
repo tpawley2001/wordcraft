@@ -408,6 +408,29 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Read the first of `parts` that is a cover-page properties store.
+    pub(super) fn read_cover_stores(&mut self, parts: &[String]) {
+        for path in parts {
+            if self.read_cover_store(path) {
+                break;
+            }
+        }
+    }
+
+    /// Read the cover-page properties store at `path`, if it is one, with the item id its
+    /// properties part names. A malformed part is not one.
+    pub(super) fn read_cover_store(&mut self, path: &str) -> bool {
+        let Some(root) = self.pkg.get(path).and_then(crate::cover::store_root) else { return false };
+        crate::cover::read_values(&root, &mut self.doc.cover);
+        let props =
+            self.pkg.rels(path).list.into_iter().find(|r| !r.external && crate::package::rel_is(&r.kind, crate::package::rt::CUSTOM_XML_PROPS));
+        if let Some(id) = props.and_then(|r| self.pkg.get(&r.target)).and_then(crate::cover::item_id) {
+            self.doc.cover.item_id = id;
+        }
+        self.cover_read = true;
+        true
+    }
+
     pub(super) fn read_core(&mut self, path: &str) {
         // Word's DOCPROPERTY tells a summary property with no element (an error) from an empty
         // one (nothing): each is missing until its element is read, also without a core part.

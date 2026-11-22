@@ -217,10 +217,7 @@ pub(super) fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResul
             None => {
                 let e = document_entry(&s.doc, name, gallery).and_then(|i| s.doc.glossary.get(i));
                 let e = e.ok_or_else(|| CmdError::Params(format!("no Quick Part `{name}`")))?;
-                let blocks: Vec<_> = e.blocks.iter().map(|b| (**b).clone()).collect();
-                let media = s.doc.media_of_blocks(&blocks);
-                let frag = wordcraft_doc::edit::Fragment { blocks, parts: Default::default(), media };
-                (frag, e.behaviors.first().cloned().unwrap_or_default())
+                super::building_blocks::entry_fragment(&s.doc, e)
             }
         };
         super::building_blocks::insert_with_behavior(s, &frag, &behavior)?;
@@ -236,26 +233,6 @@ pub(super) fn quick_parts(s: &mut Session, v: &Value, gallery: &str) -> CmdResul
 fn document_entry(doc: &Document, name: &str, gallery: &str) -> Option<usize> {
     let g = &doc.glossary;
     g.iter().position(|e| e.name == name && e.gallery == gallery).or_else(|| g.iter().position(|e| e.name == name))
-}
-
-pub(super) fn hf_nav(s: &mut Session, dir: i32) -> CmdResult {
-    let StoryRef::Part(cur) = s.sel.focus.story else { return Err(CmdError::Disabled("edit a header or footer first".into())) };
-    let mut ids: Vec<u32> = Vec::new();
-    for (_, sect) in s.doc.sections() {
-        for id in [sect.headers.default, sect.headers.first, sect.headers.even, sect.footers.default, sect.footers.first, sect.footers.even]
-            .into_iter()
-            .flatten()
-        {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-    }
-    let i = ids.iter().position(|x| *x == cur).unwrap_or(0) as i32;
-    let n = ids.len().max(1) as i32;
-    let next = ids.get(((i + dir).rem_euclid(n)) as usize).copied().unwrap_or(cur);
-    s.sel = Selection::caret(s.doc.start_of(StoryRef::Part(next)));
-    sel_result(s)
 }
 
 /// Until separate selections are supported, select only the first match. Return every range

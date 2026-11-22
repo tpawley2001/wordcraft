@@ -229,7 +229,7 @@ fn line_draws(
     out: &mut Vec<Draw>,
 ) {
     use wordcraft_doc::connector::{connector_segs, end_direction};
-    match connector_segs(kind, rect.w, rect.h, extra.connector.as_ref()) {
+    match connector_segs(kind, rect.w, rect.h, extra.connector.as_deref()) {
         Some(segs) => {
             let segs = segs
                 .into_iter()
@@ -261,7 +261,7 @@ fn line_draws(
     let (start, end) = ((rect.x, rect.y), (rect.right(), rect.bottom()));
     for (on, tip, at_end, style) in [(extra.arrow_start, start, false, extra.start_style), (extra.arrow_end, end, true, extra.end_style)] {
         if on {
-            out.push(arrowhead(tip, end_direction(kind, rect.w, rect.h, at_end, extra.connector.as_ref()), stroke_width, style, color));
+            out.push(arrowhead(tip, end_direction(kind, rect.w, rect.h, at_end, extra.connector.as_deref()), stroke_width, style, color));
         }
     }
 }
@@ -489,10 +489,17 @@ pub(super) fn object_draws(o: &InlineObject, rect: Rect, outer: Spin, alpha: f32
 
 /// A shape's `effects` as drawn turned by `spin` (all the turns it is drawn inside): glows and
 /// soft edges turn with the shape, and so does a shadow's offset when it rotates with the shape
-/// (`rotWithShape`); one that doesn't keeps its direction on the page, so its angle is turned back.
+/// (`rotWithShape`); one that doesn't, and an inner shadow, keep their direction on the page, so
+/// their angle is turned back.
 pub(crate) fn effects_in(effects: wordcraft_doc::effects::ShapeEffects, spin: Spin) -> wordcraft_doc::effects::ShapeEffects {
     let mut e = effects;
     if let Some(s) = e.shadow.as_mut().filter(|s| !s.rot_with_shape && !spin.is_identity()) {
+        let a = s.angle.to_radians();
+        let (dx, dy) = spin.unapply(0.0, 0.0, a.cos(), a.sin());
+        s.angle = wordcraft_geom::normalize_degrees(dy.atan2(dx).to_degrees());
+    }
+    // Word's inner shadow presets keep their direction on the page too.
+    if let Some(s) = e.inner_shadow.as_mut().filter(|_| !spin.is_identity()) {
         let a = s.angle.to_radians();
         let (dx, dy) = spin.unapply(0.0, 0.0, a.cos(), a.sin());
         s.angle = wordcraft_geom::normalize_degrees(dy.atan2(dx).to_degrees());

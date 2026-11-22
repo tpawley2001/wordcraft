@@ -54,6 +54,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
             mi(ui, app, "Keep Text Only", "edit.pasteText", json!({}));
             mi(ui, app, "Merge Formatting", "edit.pasteMerge", json!({}));
             mi(ui, app, "Paste Special…", "edit.pasteSpecial", json!({}));
+            mi(ui, app, "Set Default Paste…", "file.options", json!({"pane": "advanced"}));
         });
         stack(ui, |ui| {
             small(ui, app, "cut", Some("Cut"), "Cut", crate::widgets::ButtonAction::new("edit.cut", json!({}), false));
@@ -147,6 +148,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                     let outline = crate::wordart_menus::current_outline(app);
                     ui.menu_button(tl!("Text Outline"), |ui| crate::wordart_menus::outline_menu(ui, app, &theme, outline));
                     crate::wordart_menus::effects_menu(ui, app, &theme, false);
+                    typography_menus(ui, app);
                     ui.separator();
                     mi(ui, app, "Outline", "format.outline", json!({}));
                     mi(ui, app, "Shadow", "format.shadow", json!({}));
@@ -178,6 +180,9 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         mi(ui, app, "Automatic", "format.color", json!({"color": "auto"}));
                         let theme = app.session.doc.settings.theme_colors.clone();
                         crate::colors::menu(ui, app, &theme, Target::cmd("format.color").remember(Remember::FontColor));
+                        ui.separator();
+                        let base = wordcraft_doc::Rgb::parse(&app.canvas.last_font_color).unwrap_or(wordcraft_doc::Rgb::BLACK);
+                        ui.menu_button(tl!("Gradient"), |ui| crate::wordart_menus::font_gradient_menu(ui, app, base));
                     },
                 );
             });
@@ -391,11 +396,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                 mi(ui, app, "Go To…", "ui.dialog", json!({"name": "goto"}));
             });
             small(ui, app, "replace", Some("Replace"), "Replace", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "replace"}), false));
-            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("select", Some("Select"), "Select", false, "select.all"), |ui, app| {
-                mi(ui, app, "Select All", "select.all", json!({}));
-                mi(ui, app, "Select Paragraph", "select.paragraph", json!({}));
-                mi(ui, app, "Select Sentence", "select.sentence", json!({}));
-            });
+            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("select", Some("Select"), "Select", false, "select.all"), select_items);
         });
     });
     group(ui, "Voice", None, app, |ui, app| {
@@ -403,5 +404,54 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
     });
     group(ui, "Editor", None, app, |ui, app| {
         big(ui, app, "editor", "Editor", "review.spelling", json!({}), false);
+    });
+}
+
+/// Home › Editing › Select: Word's items in Word's order, then WordCraft's Select Paragraph and
+/// Select Sentence. Select Objects is a mode, checked while on. As in Word, the menu shows no
+/// shortcuts (Ctrl+A, Alt+F10 are in the commands' tooltips elsewhere).
+pub(super) fn select_items(ui: &mut Ui, app: &mut WordApp) {
+    select_item(ui, app, "Select All", "select.all");
+    // The check mark is drawn, so it needs no font glyph.
+    let on = app.select_objects_mode();
+    super::language::mi_check(ui, app, "Select Objects", on, "ui.selectObjects", json!({"value": !on}));
+    select_item(ui, app, "Select All Text With Similar Formatting", "select.similar");
+    select_item(ui, app, "Selection Pane…", "view.selectionPane");
+    ui.separator();
+    select_item(ui, app, "Select Paragraph", "select.paragraph");
+    select_item(ui, app, "Select Sentence", "select.sentence");
+}
+
+/// A Select menu item: its label and command, without shortcut text.
+fn select_item(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str) {
+    let enabled = crate::widgets::enabled(app, id);
+    if ui.add_enabled(enabled, crate::rtl::menu_item(ui, tl!(label), "", 200.0)).clicked() {
+        crate::widgets::run_from_ribbon(app, id, json!({}));
+        ui.close();
+    }
+}
+
+/// Text Effects and Typography's Number Styles, Ligatures and Stylistic Sets submenus: each item sets
+/// the selection's OpenType features through `format.set`, the current one checked.
+fn typography_menus(ui: &mut Ui, app: &mut WordApp) {
+    use super::language::mi_check;
+    use super::typography::{contextual_alternates_item, ligature_items, number_style_items, stylistic_set_items};
+    let rows = |ui: &mut Ui, app: &mut WordApp, rows: Vec<(String, Value, bool)>| {
+        for (label, props, checked) in rows {
+            mi_check(ui, app, &label, checked, "format.set", json!({ "props": props }));
+        }
+    };
+    ui.menu_button(tl!("Number Styles"), |ui| rows(ui, app, number_style_items(&wordcraft_engine::cmd::format::state(&app.session))));
+    ui.menu_button(tl!("Ligatures"), |ui| rows(ui, app, ligature_items(&wordcraft_engine::cmd::format::state(&app.session))));
+    ui.menu_button(tl!("Stylistic Sets"), |ui| {
+        let state = wordcraft_engine::cmd::format::state(&app.session);
+        for (n, (label, props, checked)) in stylistic_set_items(&state).into_iter().enumerate() {
+            // "Stylistic Set {n}" is the catalog key; the row's English label is its fallback.
+            let shown = if n == 0 { label } else { crate::i18n::fmt(tl!("Stylistic Set {n}"), &[("n", &n.to_string())]) };
+            mi_check(ui, app, &shown, checked, "format.set", json!({ "props": props }));
+        }
+        ui.separator();
+        let (label, props, checked) = contextual_alternates_item(&state);
+        mi_check(ui, app, &label, checked, "format.set", json!({ "props": props }));
     });
 }

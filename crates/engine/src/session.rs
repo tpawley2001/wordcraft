@@ -36,7 +36,7 @@ use doc_state::{TypedWord, Undo, doc_bib_style};
 use ime_state::ImeCaretState;
 pub use locale::set_system_locale;
 pub(crate) use locale::system_locale;
-pub use prefs::Prefs;
+pub use prefs::{PasteDefault, Prefs};
 pub use query::blank_document;
 pub use snapshot_types::EditSnapshot;
 use snapshot_types::{LayoutSlots, RunSnapshot};
@@ -88,6 +88,10 @@ pub struct Session {
     /// Where the clipboard's copy was taken from, for Paste Special > Paste link. App-wide like
     /// the clipboard: not saved, not part of undo.
     pub clipboard_link: Option<crate::cmd::paste::ClipboardLink>,
+    /// [`Self::document_id`] of the document the clipboard's copy or cut came from, so a plain
+    /// Paste knows whether it pastes within the same document or between documents. App-wide like
+    /// the clipboard.
+    pub clipboard_source: Option<u64>,
     /// A tracked cut the next paste can turn into a move (see `cmd::moves`).
     pub pending_move: Option<crate::cmd::moves::PendingMove>,
     /// Plain text mirror of the clipboard (for the system clipboard).
@@ -279,6 +283,9 @@ pub struct Session {
     /// More pictures and shapes selected along with the one the selection holds (Shift+click),
     /// for Group. Cleared by any edit or selection change other than adding to it.
     pub also_selected: Vec<Pos>,
+    /// The objects the most recent Ungroups took out of their groups, newest last, for Group ›
+    /// Regroup. Session state: not saved, not part of undo.
+    pub(crate) ungrouped: Vec<crate::cmd::objects::Ungrouped>,
     /// The member of the selected Drawing Canvas picked on its own (#2637), which Shape Format,
     /// Delete, Copy and the frame act on; see [`crate::cmd::canvas::selected_member`]. Cleared by
     /// any selection change, caret movement or undo.

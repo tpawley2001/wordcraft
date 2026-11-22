@@ -5,7 +5,7 @@ use wordcraft_doc::edit::Fragment;
 use wordcraft_doc::{InlineObject, Pos, StoryRef};
 
 use super::{delete_selection, find_fold, find_pattern, pos_json, sel_result};
-use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
+use crate::{CmdError, CmdResult, CommandSpec, PasteDefault, Selection, Session, p};
 
 /// Browsers reserve Mod+Shift+C for their inspector. Keep the desktop binding, but
 /// advertise a web alternative through the same registry/keymap as every other command.
@@ -261,6 +261,7 @@ pub(crate) fn take_copy(s: &mut Session, f: Fragment) -> Value {
     let o = s.prefs.clipboard.clone();
     let collected = (s.view.clipboard_pane || o.collect_without_showing) && s.clip_history.push(&f, &s.clipboard_text);
     s.clipboard = Some(f);
+    s.clipboard_source = Some(s.document_id());
     // Only Copy of a plain text range says where it came from (see `copy`).
     s.clipboard_link = None;
     let mut r = copy_result(s);
@@ -423,10 +424,37 @@ fn insert_spike(s: &mut Session, _: &Value) -> CmdResult {
     sel_result(s)
 }
 
-/// Paste keeps the source formatting: our own copy while the system clipboard still holds it,
-/// else another program's HTML or RTF (#687). The system clipboard's text has none, so it pastes
-/// as Keep Text Only does.
+/// Paste does what File › Options › Advanced › Cut, copy, and paste says for where the clipboard's
+/// content came from: this document, another open document or another program. A picture alone
+/// always pastes as the picture.
 fn paste(s: &mut Session, v: &Value) -> CmdResult {
+    let choice = match super::paste::own_copy(s, v) {
+        Some(f) if f.plain_text().chars().all(|c| c == wordcraft_doc::para::OBJ || c.is_whitespace()) => PasteDefault::KeepSource,
+        // A copy whose source this session doesn't know counts as from this document.
+        Some(_) if s.clipboard_source.is_none_or(|d| d == s.document_id()) => s.prefs.paste_within,
+        Some(_) => s.prefs.paste_between,
+        None if ["text", "html", "rtf"].iter().all(|k| p::str(v, k).is_none_or(str::is_empty)) => PasteDefault::KeepSource,
+        // Keep Text Only needs the text: rich content without it keeps its formatting.
+        None if s.prefs.paste_other == PasteDefault::TextOnly && p::str(v, "text").is_none_or(str::is_empty) => PasteDefault::KeepSource,
+        None => s.prefs.paste_other,
+    };
+    match choice {
+        PasteDefault::KeepSource => paste_keep_source(s, v),
+        PasteDefault::TextOnly => paste_text(s, v),
+        PasteDefault::Merge => {
+            let start = s.sel.ordered().0;
+            if merge_into(s, v)? {
+                super::smart_space::after_paste(s, &start)?;
+            }
+            sel_result(s)
+        }
+    }
+}
+
+/// Keep Source Formatting: our own copy while the system clipboard still holds it, else another
+/// program's HTML or RTF (#687). The system clipboard's text has none, so it pastes as Keep Text
+/// Only does.
+fn paste_keep_source(s: &mut Session, v: &Value) -> CmdResult {
     let start = s.sel.ordered().0;
     match super::paste::paste_content(s, v)? {
         super::paste::Pasted::Fragment(frag) => {
@@ -443,12 +471,19 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
 
 /// Merge Formatting: the pasted text takes the destination's formatting, keeping its emphasis.
 fn paste_merge(s: &mut Session, v: &Value) -> CmdResult {
+    merge_into(s, v)?;
+    sel_result(s)
+}
+
+/// Paste with Merge Formatting; whether it went in as text (rather than over table cells).
+fn merge_into(s: &mut Session, v: &Value) -> Result<bool, CmdError> {
     let mut frag = super::paste::paste_fragment(s, v)?;
     super::paste::merge_formatting(s, &mut frag);
-    if !super::paste::overwrite_cells(s, &frag)? {
-        super::paste::insert(s, frag)?;
+    if super::paste::overwrite_cells(s, &frag)? {
+        return Ok(false);
     }
-    sel_result(s)
+    super::paste::insert(s, frag)?;
+    Ok(true)
 }
 
 /// Most items the Clipboard pane keeps.
@@ -569,7 +604,7 @@ fn clip_index(s: &Session, v: &Value) -> Result<usize, CmdError> {
 fn paste_clip(s: &mut Session, f: Fragment) -> CmdResult {
     let saved = s.clipboard.replace(f);
     let link = s.clipboard_link.take();
-    let r = paste(s, &json!({}));
+    let r = paste_keep_source(s, &json!({}));
     s.clipboard = saved;
     s.clipboard_link = link;
     r

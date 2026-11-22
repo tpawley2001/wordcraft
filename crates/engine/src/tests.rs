@@ -15,6 +15,8 @@ use crate::{Session, cmd};
 mod page_break_caret;
 mod replace_all_stories;
 mod autonum_fields;
+mod cover_page_properties;
+mod document_property_controls;
 mod copy_html_list;
 mod copy_picture_across;
 mod autonum_heading_rule;
@@ -22,6 +24,7 @@ mod auto_caption;
 mod autocorrect_symbols_word;
 mod math_autocorrect_word;
 mod indent_keys_word;
+mod add_text_levels;
 mod change_case_word;
 mod change_case_cycle;
 mod convert_text_spaces_word;
@@ -50,6 +53,9 @@ mod bidi;
 mod browse_object;
 mod table_keys;
 mod building_blocks;
+mod gallery_entries;
+mod page_number_entries;
+mod cover_bib_entries;
 mod clipboard_options;
 mod custom_prop_types;
 mod char_toggles_word;
@@ -119,6 +125,7 @@ mod output_set_ref;
 mod output_set_ref_unbookmarked;
 mod para_sort_case;
 mod para_sort_keys;
+mod paste_defaults;
 mod paste_link;
 mod paste_link_failures;
 mod paste_special_results;
@@ -9262,6 +9269,44 @@ fn shape_effects_apply_and_undo() {
     run(&mut s, "select.collapse", json!({"end": true}));
     run(&mut s, "text.insert", json!({"text": "x"}));
     assert!(s.run("shape.effects", &json!({"shadow": null})).is_err());
+}
+
+/// Shape Effects › Shadow: a shape has an outer or an inner shadow, as Word's menu applies them;
+/// No Shadow removes both, and each change is one undo step.
+#[test]
+fn shape_effects_inner_and_outer_shadows_replace_each_other() {
+    use wordcraft_doc::effects::{InnerShadow, Shadow};
+    let mut s = s();
+    run(&mut s, "insert.shape", json!({"kind": "rectangle"}));
+    let fx = |s: &Session| match cmd::objects::selected(s) {
+        Some((_, wordcraft_doc::InlineObject::Shape { effects, float, .. })) => (effects, float.effect),
+        o => panic!("{o:?}"),
+    };
+    run(&mut s, "shape.effects", json!({"shadow": "offsetBottomRight", "glow": 4}));
+    run(&mut s, "shape.effects", json!({"innerShadow": "insideBottom"}));
+    let (e, extent) = fx(&s);
+    assert_eq!(e.inner_shadow, InnerShadow::preset("insideBottom"));
+    assert!(e.shadow.is_none() && e.glow.is_some(), "{e:?}");
+    assert!(extent.iter().all(|v| *v <= e.glow.map_or(0.0, |g| g.size)), "an inner shadow needs no room outside: {extent:?}");
+    run(&mut s, "edit.undo", json!({}));
+    let (e, _) = fx(&s);
+    assert!(e.shadow.is_some() && e.inner_shadow.is_none(), "one undo step: {e:?}");
+    run(&mut s, "edit.redo", json!({}));
+    run(&mut s, "shape.effects", json!({"shadow": {"preset": "offsetTop", "blur": 2}}));
+    let (e, _) = fx(&s);
+    assert!(e.shadow.is_some() && e.inner_shadow.is_none(), "{e:?}");
+    run(&mut s, "shape.effects", json!({"innerShadow": {"color": "FF0000", "distance": 1e9, "angle": -90}}));
+    let i = fx(&s).0.inner_shadow.unwrap();
+    assert!(i.color == wordcraft_doc::props::Rgb(255, 0, 0) && i.distance <= wordcraft_doc::effects::MAX_DISTANCE && (0.0..360.0).contains(&i.angle), "{i:?}");
+    run(&mut s, "shape.effects", json!({"shadow": null}));
+    let (e, _) = fx(&s);
+    assert!(e.shadow.is_none() && e.inner_shadow.is_none(), "No Shadow removes both: {e:?}");
+    // Both in one call keep both (a file may have both).
+    run(&mut s, "shape.effects", json!({"shadow": "offsetLeft", "innerShadow": "insideCenter"}));
+    let (e, _) = fx(&s);
+    assert!(e.shadow == Shadow::preset("offsetLeft") && e.inner_shadow == InnerShadow::preset("insideCenter"));
+    assert!(s.run("shape.effects", &json!({"innerShadow": "offsetTop"})).is_err());
+    assert!(s.run("shape.effects", &json!({"innerShadow": 3})).is_err());
 }
 
 #[test]

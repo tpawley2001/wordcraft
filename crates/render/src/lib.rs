@@ -1159,6 +1159,29 @@ fn shape_shadow_and_glow(ctx: &mut RenderContext, fr: &Frame, (geom, sw): (&Shap
     }
 }
 
+/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards (see
+/// [`wordcraft_layout::display::shape_reflection`]).
+fn shape_reflection(
+    ctx: &mut RenderContext,
+    fr: &Frame,
+    (geom, sw): (&ShapeGeom, f64),
+    look: (Option<&Paint>, Option<Rgb>),
+    r: &wordcraft_doc::wordart::Reflection,
+) {
+    let rect = wordcraft_geom::Rect::new(geom.r.x0 as f32, geom.r.y0 as f32, geom.r.width() as f32, geom.r.height() as f32);
+    let Some((m, paint)) = wordcraft_layout::display::shape_reflection(rect, look.0.filter(|_| geom.can_fill), look.1, r) else { return };
+    ctx.set_transform(fr.view * kurbo::Affine::new(m));
+    set_paint(ctx, &paint, fr.opts);
+    let path = shape_path(geom.kind, geom.r, geom.corner);
+    if geom.can_fill {
+        ctx.fill_path(&path);
+    } else {
+        ctx.set_stroke(kurbo::Stroke::new(sw));
+        ctx.stroke_path(&path);
+    }
+    ctx.set_transform(fr.view);
+}
+
 /// Soft edges: the fill fades out toward the outline (which fades with it).
 fn shape_soft_edges(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, (rad, f): (f32, &Paint)) {
     for (g, paint) in f.soft_bands(rad) {
@@ -1168,6 +1191,30 @@ fn shape_soft_edges(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, (rad,
             ctx.fill_path(&shape_path(geom.kind, rr, geom.corner));
         }
     }
+}
+
+/// An inner shadow, over the fill and under the outline: bands of the region outside the shape's
+/// outline, moved by the shadow's offset, clipped to the outline. The bands mirror the outer
+/// shadow's (see [`wordcraft_doc::effects::inner_shadow_bands`]).
+fn shape_inner_shadow(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, sh: &wordcraft_doc::effects::InnerShadow) {
+    let r = geom.r;
+    let (dx, dy) = sh.offset();
+    let d = kurbo::Vec2::new(dx as f64, dy as f64);
+    let reach = f64::from(sh.blur + sh.distance) + 2.0;
+    let outer = r.inflate(reach, reach);
+    ctx.push_clip_layer(&shape_path(geom.kind, r, geom.corner));
+    ctx.set_fill_rule(peniko::Fill::EvenOdd);
+    for (g, a) in wordcraft_doc::effects::inner_shadow_bands(sh) {
+        ctx.set_paint(color(fr.opts.ink(sh.color), a));
+        let mut band = outer.to_path(0.1);
+        let hole = r.inflate(f64::from(g), f64::from(g)) + d;
+        if hole.width() > 0.0 && hole.height() > 0.0 {
+            band.extend(shape_path(geom.kind, hole, geom.corner));
+        }
+        ctx.fill_path(&band);
+    }
+    ctx.set_fill_rule(peniko::Fill::NonZero);
+    ctx.pop_layer();
 }
 
 fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
@@ -1180,14 +1227,23 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     if !fx.is_empty() && (geom.can_fill || geom.stroked) {
         let sw = if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) as f64 } else { 0.75 };
         shape_shadow_and_glow(ctx, fr, (&geom, sw), &fx);
+        if let Some(r) = fx.reflection {
+            shape_reflection(ctx, fr, (&geom, sw), (fill.as_ref(), *stroke), &r);
+        }
     }
     if let (Some(rad), Some(f), true) = (fx.soft_edge, fill, geom.can_fill) {
         shape_soft_edges(ctx, fr, &geom, (rad.min(rect.w.min(rect.h) / 2.0).max(0.0), f));
+        if let Some(sh) = fx.inner_shadow {
+            shape_inner_shadow(ctx, fr, &geom, &sh);
+        }
         return;
     }
     if let Some(f) = fill {
         set_paint(ctx, f, fr.opts);
         ctx.fill_path(&path);
+    }
+    if let (Some(sh), true) = (fx.inner_shadow, geom.can_fill) {
+        shape_inner_shadow(ctx, fr, &geom, &sh);
     }
     if let Some(s) = stroke {
         ctx.set_paint(color(fr.opts.ink(*s), 1.0));
@@ -1369,3 +1425,5 @@ mod cache_tests;
 
 #[cfg(test)]
 mod fill_alpha_tests;
+#[cfg(test)]
+mod inner_shadow_tests;
