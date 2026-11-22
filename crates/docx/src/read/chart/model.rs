@@ -91,6 +91,8 @@ pub(super) struct Stock {
     /// Colour and width of the hi-low lines, when drawn.
     pub(super) hi_low: Option<(Rgb, f32)>,
     pub(super) up_down: Option<UpDown>,
+    /// Colour and width of the drop lines (`c:dropLines`), when drawn.
+    pub(super) drop: Option<(Rgb, f32)>,
 }
 
 /// Up/down bars: their gap (fraction of a bar's width) and the style of rising and falling ones.
@@ -180,4 +182,7 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// Pie slice explosion (`c:explosion`) of each point, percent of the radius: the point's
+    /// `c:dPt` value, else the series'.
+    pub(super) explosion: Vec<u32>,
 }
