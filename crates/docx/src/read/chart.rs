@@ -256,6 +256,8 @@ mod explode_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
+mod pull4507_tests;
+#[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
 mod tests;
