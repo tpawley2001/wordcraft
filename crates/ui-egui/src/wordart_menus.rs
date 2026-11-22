@@ -5,6 +5,7 @@
 use egui::{Align2, Color32, Pos2, Rect, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::json;
 use wordcraft_doc::Rgb;
+use wordcraft_doc::effects::{GLOW_VARIATION_SIZES, Glow};
 use wordcraft_doc::wordart::{ART_STYLES, DRAWN_WARPS, TextFill, TextWarp, art_style};
 
 use crate::WordApp;
@@ -26,6 +27,49 @@ fn cell(ui: &mut Ui, w: f32, h: f32, tip: &str, paint: impl FnOnce(&egui::Painte
     crate::widgets::focus_ring_with(ui, r, &resp, 3, t.focus);
     paint(ui.painter(), r.shrink(3.0));
     resp.on_hover_text(crate::tl!(tip)).clicked()
+}
+
+/// Glow Variations: the label and a grid of the theme's accents (columns, Accent 1-6) at each of
+/// [`GLOW_VARIATION_SIZES`] (rows). Returns the picked cell's glow.
+pub(crate) fn glow_variations(ui: &mut Ui, theme: &[Rgb]) -> Option<Glow> {
+    let accents = crate::widgets::theme_accents(theme);
+    ui.label(egui::RichText::new(crate::tl!("Glow Variations")).small().weak());
+    let mut picked = None;
+    crate::rtl::grid(ui, egui::Grid::new("glowVariations").spacing(vec2(4.0, 4.0)), |ui| {
+        for size in GLOW_VARIATION_SIZES {
+            for (k, &color) in accents.iter().enumerate() {
+                let tip =
+                    crate::i18n::fmt(crate::tl!("Glow: {size} point; Accent color {k}"), &[("size", &size.to_string()), ("k", &(k + 1).to_string())]);
+                if glow_cell(ui, color, size, &tip) {
+                    picked = Some(Glow::variation(color, size));
+                }
+            }
+            ui.end_row();
+        }
+    });
+    picked
+}
+
+/// One Glow Variations cell: a rounded square with a glow of `color`, wider for a bigger `size`.
+fn glow_cell(ui: &mut Ui, color: Rgb, size: f32, tip: &str) -> bool {
+    let t = Tokens::get(ui.ctx());
+    let (r, resp) = ui.allocate_exact_size(vec2(30.0, 30.0), Sense::click());
+    let label = tip.to_string();
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, label.clone()));
+    if resp.hovered() {
+        ui.painter().rect_filled(r, 3.0, t.hover);
+    }
+    crate::widgets::focus_ring_with(ui, r, &resp, 3, t.focus);
+    let core = r.shrink(9.0);
+    let reach = (size * 0.4).clamp(1.0, 7.0);
+    let glow = c32(color).gamma_multiply(Glow::variation(color, size).opacity());
+    for i in (1..=4).rev() {
+        let grow = reach * i as f32 / 4.0;
+        ui.painter().rect_filled(core.expand(grow), 2.0 + grow, glow.gamma_multiply(1.0 / 2.0));
+    }
+    ui.painter().rect_filled(core, 2.0, t.input);
+    ui.painter().rect_stroke(core, 2.0, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
+    resp.on_hover_text(tip).clicked()
 }
 
 /// A letter "A" drawn in WordArt style `id` (its fill, outline, shadow and glow, roughly).
@@ -215,6 +259,11 @@ fn paint_warp(p: &egui::Painter, r: Rect, preset: &str, c: Color32) {
     }
 }
 
+/// `{"glow": {...}}` for `format.textEffects` and `shape.effects`.
+pub(crate) fn glow_params(g: Glow) -> serde_json::Value {
+    json!({"glow": {"color": g.color.hex(), "size": g.size, "transparency": g.transparency}})
+}
+
 /// Text Effects: Shadow, Glow and Reflection (and Transform, for a shape's text).
 pub fn effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[Rgb], transform: bool) {
     ui.menu_button(crate::tl!("Shadow"), |ui| {
@@ -227,8 +276,9 @@ pub fn effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[Rgb], transform: bo
     ui.menu_button(crate::tl!("Glow"), |ui| {
         mi(ui, app, "No Glow", "format.textEffects", json!({"glow": null}));
         ui.separator();
-        for size in [3.0, 5.0, 8.0, 11.0] {
-            mi(ui, app, &format!("{size} pt"), "format.textEffects", json!({"glow": size}));
+        if let Some(g) = glow_variations(ui, theme) {
+            crate::widgets::run_from_ribbon(app, "format.textEffects", glow_params(g));
+            ui.close();
         }
         ui.separator();
         ui.menu_button(crate::tl!("Glow Colors"), |ui| {

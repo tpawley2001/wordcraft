@@ -326,7 +326,7 @@ pub fn split(
     swatch: Option<Color32>,
     menu: impl FnOnce(&mut Ui, &mut WordApp),
 ) -> Response {
-    split_button(ui, app, icon, tip, action, SplitLook { swatch, label: None }, menu)
+    split_button(ui, app, icon, tip, action, SplitLook { swatch, label: None, arrow_named: false }, menu)
 }
 
 /// A [`split`] button with its label beside the icon and the arrow on the same row, also in a
@@ -342,7 +342,7 @@ pub fn split_labeled(
 ) -> Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        split_button(ui, app, icon, label, action, SplitLook { swatch, label: Some(label) }, menu)
+        split_button(ui, app, icon, label, action, SplitLook { swatch, label: Some(label), arrow_named: false }, menu)
     })
     .inner
 }
@@ -360,15 +360,35 @@ pub fn split_labeled_tip(
 ) -> Response {
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 0.0;
-        split_button(ui, app, icon, tip, action, SplitLook { swatch: None, label: Some(label) }, menu)
+        split_button(ui, app, icon, tip, action, SplitLook { swatch: None, label: Some(label), arrow_named: false }, menu)
     })
     .inner
 }
 
-/// A split button's look beyond its icon: the colour bar under it, and its name beside it.
+/// A [`split_labeled`] button whose arrow carries the button's own name, as Word names both parts
+/// of Insert › Link, so the arrow is found by the label it sits beside; its screen tip still
+/// says "… options".
+pub fn split_labeled_named_arrow(
+    ui: &mut Ui,
+    app: &mut WordApp,
+    icon: &str,
+    label: &str,
+    action: ButtonAction<'_>,
+    menu: impl FnOnce(&mut Ui, &mut WordApp),
+) -> Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        split_button(ui, app, icon, label, action, SplitLook { swatch: None, label: Some(label), arrow_named: true }, menu)
+    })
+    .inner
+}
+
+/// A split button's look beyond its icon: the colour bar under it, its name beside it, and
+/// whether the arrow's accessible name is the button's own (otherwise "… options").
 struct SplitLook<'a> {
     swatch: Option<Color32>,
     label: Option<&'a str>,
+    arrow_named: bool,
 }
 
 fn split_button(
@@ -424,7 +444,8 @@ fn split_button(
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, tip));
     // The arrow opens the choices beside the button: it says whose, so it is not just "button"
     // (#3172).
-    aresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, &arrow_title));
+    let arrow_name = if look.arrow_named { tip.to_string() } else { arrow_title.clone() };
+    aresp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, on, &arrow_name));
     if !on {
         return resp;
     }

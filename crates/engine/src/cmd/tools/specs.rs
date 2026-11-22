@@ -1,6 +1,5 @@
 use super::actions::{
-    customize_keyboard, customize_ribbon, hf_nav, language, macros, preferred_language, quick_parts, search_commands, select_similar,
-    spreadsheet_rows,
+    customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar, spreadsheet_rows,
 };
 use super::autocorrect::autocorrect_options;
 use super::building_blocks;
@@ -247,34 +246,6 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         })
         .params(r#"{"csv"?: string, "values"?: [[cell, …], …] (rows of equal length, at most 1000 rows × 63 columns; wins over csv), "header"?: bool (first row repeats on each page), "style"?: table style name (default GridTable1Light)}"#),
-        CommandSpec::new("layout.linkToPrevious", "Link to Previous", "Header & Footer › Navigation", |s, v| {
-            let header = p::bool(v, "footer").map(|f| !f).unwrap_or(true);
-            let block = crate::cmd::page::section_end_of_focus(s);
-            let sect = s.doc.section_mut(block);
-            if header {
-                sect.headers = Default::default();
-            } else {
-                sect.footers = Default::default();
-            }
-            Ok(json!({"linked": true}))
-        })
-        .key(crate::cmd::non_mac("Alt+Shift+R"))
-        .params(r#"{"footer"?: bool}"#),
-        CommandSpec::new("hf.next", "Next Section", "Header & Footer › Navigation", |s, _| hf_nav(s, 1)).pure(),
-        CommandSpec::new("hf.previous", "Previous Section", "Header & Footer › Navigation", |s, _| hf_nav(s, -1)).pure(),
-        CommandSpec::new("hf.position", "Header/Footer Position", "Header & Footer › Position", |s, v| {
-            let (h, f) = (p::f32(v, "header"), p::f32(v, "footer"));
-            let block = crate::cmd::page::section_end_of_focus(s);
-            let sect = s.doc.section_mut(block);
-            if let Some(h) = h {
-                sect.header = h.clamp(0.0, 300.0);
-            }
-            if let Some(f) = f {
-                sect.footer = f.clamp(0.0, 300.0);
-            }
-            Ok(json!({"header": sect.header, "footer": sect.footer}))
-        })
-        .params(r#"{"header"?: pt, "footer"?: pt}"#),
         CommandSpec::new("table.cellMargins", "Cell Margins", "Table Layout › Alignment", |s, v| {
             let Some((tp, _, _)) = s.sel.focus.path.cell() else { return Err(CmdError::Disabled("not in a table".into())) };
             let story = s.sel.focus.story;

@@ -17,12 +17,12 @@ pub(crate) use buttons::focus_rings;
 pub use buttons::{
     BIG_ICON_Y, BIG_LABEL_Y, ButtonAction, CONTENT_H, DROPDOWN, FOCUS_RING_W, LABEL_H, LABEL_LINE_H, LABEL_PITCH, MenuButtonOptions, SplitAction,
     big, big_split, big_split_toggle, big_toggle, enabled, focus_ring, focus_ring_with, label_line, menu_button, menu_enabled, ring_partner, small,
-    split, split_labeled, split_labeled_tip, swatch_focus_ring,
+    split, split_labeled, split_labeled_named_arrow, split_labeled_tip, swatch_focus_ring,
 };
 pub(crate) use buttons::{bg, run_from_ribbon};
 pub use combo::{
     ADD_FONT, COMBO_PREVIEW_ROW_H, DrawnState, FontComboOptions, LOAD_SYSTEM_FONTS, color_grid, combo, combo_hint, combo_list, drawn_state,
-    font_combo, font_combo_with_recent, font_combo_with_recent_hint, font_matches,
+    font_combo, font_combo_with_recent, font_combo_with_recent_hint, font_matches, theme_accents,
 };
 #[cfg(test)]
 use combo::{Row, highlight_row, section_row, section_rows};

@@ -42,6 +42,7 @@ mod font_gradient;
 mod print_section_ranges;
 mod ref_paragraph_numbers;
 mod saved_view;
+mod shape_reflection;
 mod table_cell_options;
 mod text_box_menu;
 mod toc_gallery_menu;
