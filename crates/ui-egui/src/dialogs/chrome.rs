@@ -232,6 +232,8 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::SaveChanges { .. } => crate::brand::APP_NAME,
         Dialog::FontDownload { .. } => "Get the Missing Fonts",
         Dialog::DiscardRecovery { .. } => "Discard recovery copy",
+        Dialog::RecipientList { customize: Some(_), .. } => "Customize Address List",
+        Dialog::RecipientList { new_list: true, .. } => "New Address List",
         Dialog::RecipientList { .. } => "Recipient List",
         Dialog::SelectTable { .. } => "Select Table",
         Dialog::InsertMergeField { .. } => "Insert Merge Field",
