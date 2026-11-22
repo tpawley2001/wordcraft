@@ -1,6 +1,6 @@
-use super::Rgb;
 use super::errbars::ErrBars;
 use super::trendline::Trendline;
+use super::{Fill, Rgb};
 
 /// A data label to draw once the chart is: the value at (`x`, `y`), centred there (`inside`, in
 /// white on the fill) or just beside it (above, or right of a horizontal bar's end).
@@ -259,10 +259,71 @@ pub(super) struct Axis {
     pub(super) disp_unit: Option<f64>,
     /// The display units label (`c:dispUnitsLbl`) drawn beside the axis, when the file has one.
     pub(super) disp_label: Option<String>,
+    /// Where this axis crosses the other one (`c:crosses` / `c:crossesAt`), when the file says.
+    pub(super) crosses: Option<Crosses>,
+    /// Where its tick labels sit (`c:tickLblPos`).
+    pub(super) tick_pos: TickPos,
+    /// The axis line's colour and width (`c:spPr/a:ln`), when the file states a colour.
+    pub(super) line_style: Option<(Rgb, f32)>,
+    /// Its tick labels' text properties (`c:txPr`).
+    pub(super) text: TextProps,
     /// `c:majorTickMark` (§21.2.2.101): marks at the major ticks.
     pub(super) major_tick: TickMark,
     /// `c:minorTickMark` (§21.2.2.111): marks at the minor ticks.
     pub(super) minor_tick: TickMark,
+}
+
+/// Where an axis crosses the other axis (ECMA-376 Part 1 §21.2.2.33, §21.2.2.34).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Crosses {
+    /// At zero, or at the end of the range nearer zero when zero is outside it.
+    AutoZero,
+    Min,
+    Max,
+    At(f64),
+}
+
+/// Where an axis's tick labels sit (`c:tickLblPos`, §21.2.2.207).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TickPos {
+    /// Beside the axis line, wherever it crosses.
+    #[default]
+    NextTo,
+    /// At the low end of the other axis (under a column chart's plot).
+    Low,
+    /// At the high end of the other axis; drawn as [`TickPos::NextTo`] for now.
+    High,
+    None,
+}
+
+/// Text properties a chart element states for itself (its rich text's first run, its default
+/// run properties or its `c:txPr`); what it leaves out comes from the chart's own `c:txPr`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct TextProps {
+    /// Points.
+    pub(super) size: Option<f32>,
+    pub(super) bold: Option<bool>,
+    pub(super) color: Option<Rgb>,
+}
+
+impl TextProps {
+    /// These properties, with `base` filling in what they leave out.
+    pub(super) fn or(self, base: TextProps) -> TextProps {
+        TextProps { size: self.size.or(base.size), bold: self.bold.or(base.bold), color: self.color.or(base.color) }
+    }
+}
+
+/// A chart's data table (`c:dTable`, §21.2.2.54): the plotted values in a grid under the plot.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DataTable {
+    /// `c:showHorzBorder`, `c:showVertBorder`, `c:showOutline`, `c:showKeys`.
+    pub(super) horz: bool,
+    pub(super) vert: bool,
+    pub(super) outline: bool,
+    pub(super) keys: bool,
+    pub(super) text: TextProps,
+    /// Colour and width of its borders.
+    pub(super) line: (Rgb, f32),
 }
 
 /// Where an axis' tick marks sit against its line (ST_TickMark, §21.2.3.48).
@@ -333,4 +394,6 @@ pub(super) struct Series {
     pub(super) explosion: Vec<u32>,
     /// Error bars (`c:errBars`) drawn over the series.
     pub(super) err_bars: Vec<ErrBars>,
+    /// A gradient fill (`a:gradFill`) its columns are painted with; `color` is its first colour.
+    pub(super) shading: Option<Fill>,
 }
