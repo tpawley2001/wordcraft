@@ -1984,6 +1984,7 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
                 label,
                 fields: &ctx.fields,
                 show_hidden: ctx.opts.show_hidden,
+                show_optional_hyphens: ctx.opts.show_optional_hyphens,
                 field_codes: ctx.opts.field_codes,
                 hide_deleted: ctx.opts.hides_deleted(StoryRef::Body),
                 table: None,

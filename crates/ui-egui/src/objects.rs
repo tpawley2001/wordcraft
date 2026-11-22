@@ -1117,11 +1117,52 @@ fn anchor_mark(app: &WordApp, layout: &DocLayout) -> Option<(Pos, usize)> {
     Some((Pos { off, ..pos }, page))
 }
 
-/// Word's anchor mark, left of the text beside [`anchor_mark`]'s line.
+/// With Object anchors shown (File › Options › Display, or Show/Hide ¶), every floating object
+/// in the body text but the selected one ([`anchor_mark`] places that): where its anchor mark
+/// goes, beside the first line of its paragraph on the page it is drawn on. Not in Read Mode, nor
+/// for objects in table cells. Pages `pages` has no place for are skipped.
+pub(crate) fn shown_anchor_marks(app: &WordApp, layout: &DocLayout, pages: &[Rect]) -> Vec<(Pos, usize)> {
+    let shown = app.session.prefs.marks.shown(app.session.view.marks).object_anchors;
+    if !shown || app.session.view.read_mode {
+        return Vec::new();
+    }
+    let chosen = selected(app).map(|(p, _)| p);
+    let mut out: Vec<(Pos, usize)> = Vec::new();
+    for (page, pg) in layout.pages.iter().enumerate().take(pages.len()) {
+        for it in &pg.items {
+            let wordcraft_layout::Placed::Object { story: StoryRef::Body, path, off, wrap, .. } = it else { continue };
+            if *wrap == Wrap::Inline || path.depth() > 0 {
+                continue;
+            }
+            let pos = Pos { story: StoryRef::Body, path: path.clone(), off: *off };
+            if chosen.as_ref() == Some(&pos) || !app.session.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).is_some_and(|o| o.is_floating()) {
+                continue;
+            }
+            let at = (Pos { off: layout.para_start_on(&pos, page).unwrap_or(0), ..pos }, page);
+            if !out.contains(&at) {
+                out.push(at);
+            }
+        }
+    }
+    out
+}
+
+/// Word's anchor marks, left of the text beside [`anchor_mark`]'s line and, with Object anchors
+/// shown, [`shown_anchor_marks`]'.
 fn paint_anchor(app: &WordApp, painter: &Painter, layout: &DocLayout, pages: &[Rect], scale: f32) {
-    let Some((pos, page)) = anchor_mark(app, layout) else { return };
-    let Some(c) = layout.caret_on(&pos, page) else { return };
-    let Some(left) = layout.line_box_left(&pos, c.page) else { return };
+    let mut marks = shown_anchor_marks(app, layout, pages);
+    if let Some(m) = anchor_mark(app, layout) {
+        marks.retain(|a| *a != m);
+        marks.push(m);
+    }
+    for (pos, page) in marks {
+        paint_anchor_at(app, painter, layout, pages, scale, &pos, page);
+    }
+}
+
+fn paint_anchor_at(app: &WordApp, painter: &Painter, layout: &DocLayout, pages: &[Rect], scale: f32, pos: &Pos, page: usize) {
+    let Some(c) = layout.caret_on(pos, page) else { return };
+    let Some(left) = layout.line_box_left(pos, c.page) else { return };
     let mark = wordcraft_geom::Rect::new(left - ANCHOR_MARK - 2.0, c.top, ANCHOR_MARK, ANCHOR_MARK);
     let Some(r) = screen(pages, scale, c.page, mark) else { return };
     let color = crate::canvas::paper_caret_color(app);
