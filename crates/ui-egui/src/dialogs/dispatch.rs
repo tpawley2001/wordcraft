@@ -157,17 +157,25 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         num_form,
         stylistic_set,
         contextual_alternates,
+        bullet,
+        effects,
+        effects_edit,
         ..
     } = d
     else {
         return false;
     };
+    // Enter and Escape belong to Format Text Effects while it is open above this dialog.
+    let effects_open = effects_edit.is_some();
     let lined = underline_style(underline).is_some_and(|u| u != wordcraft_doc::props::Underline::None);
     let mut sample_props =
         font_sample_props(app, sample_paper(app), font, size, color, (*bold, *italic, lined, *strike), (*small_caps, *caps, *hidden), *spacing);
     font_sample_lines(&mut sample_props, underline, underline_color, *double_strike);
     // The sample is a few lines tall: a large raise or drop shows as the most it can.
     (sample_props.scale, sample_props.position) = (Some(scale.clamp(1.0, 600.0)), Some(position.clamp(-8.0, 8.0)));
+    if let Some(form) = effects_edit.as_deref().or(effects.as_deref()) {
+        sample_props.text_effects = form.preview().map(Box::new);
+    }
     crate::widgets::section(ui, "", |ui| {
         crate::rtl::Table::new("fontdlg").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
             // Word's two font boxes when East Asian text is in use: the Latin text font and
@@ -364,7 +372,18 @@ fn font_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     crate::widgets::section(ui, tl!("Preview"), |ui| {
         font_sample_box(app, ui, sample_paper(app), &sample_props, (*sup, *sub), *hidden);
     });
-    let (ok, cancel) = buttons(ui, tl!("OK"));
+    ui.add_space(8.0);
+    // Text Effects… sits at the left of the button row, as in Word; a bullet has no text effects.
+    let (ok, cancel) = ui
+        .horizontal(|ui| {
+            if bullet.is_none() && ui.button(tl!("Text Effects…")).clicked() {
+                *effects_edit = Some(effects.clone().unwrap_or_else(|| Box::new(super::text_effects::TextEffectsForm::read(app))));
+            }
+            buttons(ui, tl!("OK"))
+        })
+        .inner;
+    let (ok, cancel) = if effects_open { (false, false) } else { (ok, cancel) };
+    super::text_effects::modal(app, ui, effects, effects_edit);
     if (ok || cancel) && super::font::hand_back_bullet(app, d, ok) {
         return true;
     }

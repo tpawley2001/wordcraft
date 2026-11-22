@@ -34,6 +34,7 @@ mod page_setup;
 mod paragraph;
 pub mod style_pane_options;
 mod styles;
+pub mod text_effects;
 
 use bookmarks::bookmark_at_caret;
 #[cfg(test)]
@@ -136,6 +137,12 @@ pub enum Dialog {
         /// back to it unchanged.
         #[serde(skip)]
         bullet: Option<Box<crate::dialogs_bullet::DefineBulletForm>>,
+        /// Text Effects…: the Format Text Effects form its OK kept, applied with this dialog's
+        /// OK, and the one open above this dialog.
+        #[serde(skip)]
+        effects: Option<Box<text_effects::TextEffectsForm>>,
+        #[serde(skip)]
+        effects_edit: Option<Box<text_effects::TextEffectsForm>>,
     },
     Paragraph {
         /// Right-to-left reading order (Direction in Word's Paragraph dialog).
@@ -933,6 +940,8 @@ impl Dialog {
                     contextual_alternates: st.get("contextualAlternates").and_then(Value::as_bool),
                     start: serde_json::Map::new(),
                     bullet: None,
+                    effects: None,
+                    effects_edit: None,
                 };
                 let props = font_props(&d);
                 if let Dialog::Font { start, .. } = &mut d {
@@ -1378,6 +1387,8 @@ mod tests_para_outline;
 mod tests_paste_special_link;
 #[cfg(test)]
 mod tests_table_props;
+#[cfg(test)]
+mod tests_text_effects;
 #[cfg(test)]
 mod tests_zoom;
 
