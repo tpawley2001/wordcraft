@@ -114,6 +114,51 @@ impl Default for Reflection {
     }
 }
 
+/// Word's Reflection Variations for shapes (Shape Effects › Reflection), in its grid's order:
+/// rows tight, half and full reflection; columns touching, 4 pt and 8 pt offset. Id, tooltip.
+pub const REFLECTION_PRESETS: [(&str, &str); 9] = [
+    ("tightTouching", "Tight Reflection: touching"),
+    ("tight4pt", "Tight Reflection: 4 pt offset"),
+    ("tight8pt", "Tight Reflection: 8 pt offset"),
+    ("halfTouching", "Half Reflection: touching"),
+    ("half4pt", "Half Reflection: 4 pt offset"),
+    ("half8pt", "Half Reflection: 8 pt offset"),
+    ("fullTouching", "Full Reflection: touching"),
+    ("full4pt", "Full Reflection: 4 pt offset"),
+    ("full8pt", "Full Reflection: 8 pt offset"),
+];
+
+impl Reflection {
+    /// A Reflection Variation by id (see [`REFLECTION_PRESETS`]).
+    pub fn preset(id: &str) -> Option<Reflection> {
+        let (size, rest) = if let Some(r) = id.strip_prefix("tight") {
+            (35.0, r)
+        } else if let Some(r) = id.strip_prefix("half") {
+            (55.0, r)
+        } else if let Some(r) = id.strip_prefix("full") {
+            (90.0, r)
+        } else {
+            return None;
+        };
+        let distance = match rest {
+            "Touching" => 0.0,
+            "4pt" => 4.0,
+            "8pt" => 8.0,
+            _ => return None,
+        };
+        Some(Reflection { transparency: 50.0, size, distance, blur: 0.5 })
+    }
+    /// Finite, in range.
+    pub fn sanitized(self) -> Reflection {
+        Reflection {
+            transparency: clamp(self.transparency, 0.0, 100.0, 50.0),
+            size: clamp(self.size, 0.0, 100.0, 50.0),
+            distance: clamp(self.distance, 0.0, MAX_REFLECTION_GAP, 0.0),
+            blur: clamp(self.blur, 0.0, crate::effects::MAX_BLUR, 0.0),
+        }
+    }
+}
+
 pub(crate) fn clamp(v: f32, lo: f32, hi: f32, dflt: f32) -> f32 {
     if v.is_finite() { v.clamp(lo, hi) } else { dflt }
 }
@@ -173,12 +218,7 @@ impl TextEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             shadow_extra: self.shadow_extra.filter(|_| self.shadow.is_some()).and_then(ShadowExtra::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
-            reflection: self.reflection.map(|r| Reflection {
-                transparency: clamp(r.transparency, 0.0, 100.0, 50.0),
-                size: clamp(r.size, 0.0, 100.0, 50.0),
-                distance: clamp(r.distance, 0.0, MAX_REFLECTION_GAP, 0.0),
-                blur: clamp(r.blur, 0.0, crate::effects::MAX_BLUR, 0.0),
-            }),
+            reflection: self.reflection.map(Reflection::sanitized),
         }
     }
     /// Apply every `Some` field of `patch` on top of `self` (style, then direct formatting).

@@ -94,7 +94,13 @@ pub(super) fn shape_format(app: &mut WordApp, ui: &mut Ui) {
             menu_button(
                 ui,
                 app,
-                crate::widgets::MenuButtonOptions::new("shapeEffects", Some("Shape Effects"), "Shadow, glow and soft edges", false, "shape.effects"),
+                crate::widgets::MenuButtonOptions::new(
+                    "shapeEffects",
+                    Some("Shape Effects"),
+                    "Shadow, reflection, glow and soft edges",
+                    false,
+                    "shape.effects",
+                ),
                 |ui, app| shape_effects_menu(ui, app, &theme, glow_size),
             );
         });
@@ -227,6 +233,19 @@ fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rg
         ui.separator();
         for (id, label) in wordcraft_doc::effects::SHADOW_PRESETS {
             mi(ui, app, label, "shape.effects", json!({"shadow": id}));
+        }
+    });
+    ui.menu_button(tl!("Reflection"), |ui| {
+        mi(ui, app, "No Reflection", "shape.effects", json!({"reflection": "none"}));
+        ui.separator();
+        ui.label(tl!("Reflection Variations"));
+        // Word's 3×3 grid: tight, half and full reflection, each touching, 4 pt and 8 pt away.
+        for row in wordcraft_doc::wordart::REFLECTION_PRESETS.chunks(3) {
+            ui.horizontal(|ui| {
+                for (id, label) in row {
+                    mi(ui, app, label, "shape.effects", json!({"reflection": id}));
+                }
+            });
         }
     });
     ui.menu_button(tl!("Glow"), |ui| {

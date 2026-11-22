@@ -1,5 +1,5 @@
 //! Shape effects (DrawingML `a:effectLst`, ECMA-376 Part 1 §20.1.8): an outer shadow, a glow and
-//! soft edges. Lengths are points, angles degrees, transparencies percent (0 = opaque).
+//! soft edges, and a reflection. Lengths are points, angles degrees, transparencies percent (0 = opaque).
 //!
 //! Renderers approximate the blurs with [`bands`]: a few copies of the shape's silhouette, grown
 //! or shrunk by steps and overlaid with partial opacity, so the screen and PDF output (which has
@@ -8,6 +8,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::props::Rgb;
+use crate::wordart::Reflection;
 
 /// Largest blur radius, points.
 pub const MAX_BLUR: f32 = 100.0;
@@ -29,6 +30,9 @@ pub struct ShapeEffects {
     /// Soft-edge radius, points: the shape fades out over this distance inside its outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_edge: Option<f32>,
+    /// A mirror image of the shape below it, fading out (`a:reflection`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflection: Option<Reflection>,
 }
 
 /// An outer shadow: a blurred copy of the shape's silhouette cast `distance` points away in
@@ -205,7 +209,7 @@ impl Glow {
 
 impl ShapeEffects {
     pub fn is_empty(&self) -> bool {
-        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none()
+        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none() && self.reflection.is_none()
     }
     /// Finite, in range; zero-size glows and soft edges dropped.
     pub fn sanitized(self) -> ShapeEffects {
@@ -213,6 +217,7 @@ impl ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
+            reflection: self.reflection.map(Reflection::sanitized),
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -282,7 +287,7 @@ mod tests {
     fn hostile_numbers_are_clamped() {
         let s = Shadow { color: Rgb::BLACK, transparency: f32::NAN, blur: 1e9, distance: -4.0, angle: -90.0, rot_with_shape: false }.sanitized();
         assert_eq!((s.transparency, s.blur, s.distance, s.angle), (60.0, MAX_BLUR, 0.0, 270.0));
-        let e = ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0) }.sanitized();
+        let e = ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0), reflection: None }.sanitized();
         assert_eq!(e.glow.map(|g| g.size), Some(MAX_GLOW));
         assert_eq!(e.soft_edge, None);
         let e = ShapeEffects { glow: Some(Glow { size: f32::INFINITY, ..Glow::default() }), ..Default::default() }.sanitized();

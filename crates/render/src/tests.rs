@@ -260,6 +260,14 @@ fn shape_shadow_is_cast_offset_from_the_shape() {
     let img = draw(ShapeEffects { glow: Some(Glow { color: Rgb(255, 0, 0), size: 6.0, transparency: 0.0 }), ..Default::default() });
     let reddish = |x: u32, y: u32| matches!(img.pixel(x, y), [r, g, _, _] if r > 200 && g < 200);
     assert!(reddish(x1 + 2, (y0 + y1) / 2) && reddish(x0 - 2, (y0 + y1) / 2), "glow on both sides");
+    // A reflection: a faded blue mirror just under the shape, gone below its size.
+    let bluish = |img: &Rendered, y: u32| matches!(img.pixel((x0 + x1) / 2, y), [r, _, b, _] if b > 200 && r < 240);
+    assert!(!bluish(&plain, y1 + 3));
+    let r = wordcraft_doc::wordart::Reflection::preset("halfTouching").unwrap();
+    let img = draw(ShapeEffects { reflection: Some(r), ..Default::default() });
+    assert_eq!(blue(&img).0, x0, "the shape itself is unchanged");
+    assert!(bluish(&img, y1 + 3), "a reflection under the shape");
+    assert!(!bluish(&img, y1 + (y1 - y0) * 3 / 4), "faded out past its size");
 }
 
 /// #1500: gradient fills shade across the shape, circular ones from the centre out, and a

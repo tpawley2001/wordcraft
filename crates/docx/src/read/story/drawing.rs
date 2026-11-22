@@ -4,6 +4,7 @@ use super::{
     StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
     shape_paint, u32_of,
 };
+use wordcraft_doc::wordart::Reflection;
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
 pub(super) type DrawingLink = (String, Option<Box<str>>);
@@ -874,7 +875,12 @@ fn effect_list(l: &El) -> ShapeEffects {
         Glow { color: color.unwrap_or(Glow::default().color), size: pt(e, "rad"), transparency }
     });
     let soft_edge = l.child("a:softEdge").map(|e| pt(e, "rad"));
-    ShapeEffects { shadow, glow, soft_edge }.sanitized()
+    // `a:reflection` (§20.1.8.50): absent `stA` and `endPos` are 100%.
+    let reflection = l.child("a:reflection").map(|e| {
+        let pct = |n: &str| e.attr(n).and_then(int).map(|v| v as f32 / 1000.0).unwrap_or(100.0);
+        Reflection { transparency: 100.0 - pct("stA"), size: pct("endPos"), distance: pt(e, "dist"), blur: pt(e, "blurRad") }
+    });
+    ShapeEffects { shadow, glow, soft_edge, reflection }.sanitized()
 }
 
 /// The colour inside an effect (`a:srgbClr`, `a:prstClr`, `a:sysClr`; theme colours aren't
