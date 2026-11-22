@@ -126,6 +126,35 @@ pub(crate) fn shape_effects(
     s.set_stroke(None);
 }
 
+/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards (the
+/// raster renderer's, see [`wordcraft_layout::display::shape_reflection`]). `fill`: the shape's
+/// fill when it can be filled; otherwise the outline (`stroke`, `sw` wide) is reflected.
+pub(crate) fn shape_reflection(
+    s: &mut Surface,
+    (kind, corner): (ShapeKind, Option<u32>),
+    rect: &Rect,
+    (fill, stroke, sw): (Option<&Paint>, Option<Rgb>, f32),
+    r: &wordcraft_doc::wordart::Reflection,
+) {
+    let Some((m, paint)) = wordcraft_layout::display::shape_reflection(*rect, fill, stroke, r) else { return };
+    let Some(p) = shape_path(kind, rect, corner) else { return };
+    let f = |v: f64| v as f32;
+    s.push_transform(&Transform::from_row(f(m[0]), f(m[1]), f(m[2]), f(m[3]), f(m[4]), f(m[5])));
+    let painted = paint_fill(&paint);
+    if fill.is_some() {
+        s.set_stroke(None);
+        s.set_fill(Some(painted));
+    } else {
+        let width = if sw.is_finite() { sw.clamp(0.25, 200.0) } else { 0.75 };
+        s.set_fill(None);
+        s.set_stroke(Some(Stroke { paint: painted.paint, width, opacity: painted.opacity, ..Default::default() }));
+    }
+    s.draw_path(&p);
+    s.pop();
+    s.set_fill(None);
+    s.set_stroke(None);
+}
+
 /// Outline of a basic shape in a rectangle (same geometry as the raster renderer); `corner` is a
 /// rounded rectangle's ([`wordcraft_doc::connector::ShapeExtra::corner`]).
 pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Option<Path> {

@@ -240,3 +240,53 @@ pub fn underline_waves(stroke: Stroke, (x0, y0, x1, y1): (f32, f32, f32, f32), w
         })
         .collect()
 }
+
+/// A shape's reflection (Shape Effects › Reflection, `a:reflection`): the affine (kurbo order
+/// `[a, b, c, d, e, f]`) that mirrors the shape at `rect` about its bottom edge and moves it
+/// `distance` points down, and the paint to draw the shape's own outline with under that
+/// transform: the shape's colour (`fill`'s at its centre, else the outline's) fading from the
+/// reflection's start opacity at the shape's bottom edge to nothing `size` percent of its height
+/// up, which the mirror turns into a fade downwards. `None` when nothing would show.
+pub fn shape_reflection(rect: Rect, fill: Option<&Paint>, stroke: Option<Rgb>, r: &wordcraft_doc::wordart::Reflection) -> Option<([f64; 6], Paint)> {
+    let r = r.sanitized();
+    let finite = [rect.x, rect.y, rect.w, rect.h].iter().all(|v| v.is_finite() && v.abs() < 1e6);
+    if !finite || rect.w <= 0.0 || rect.h <= 0.0 || r.size <= 0.0 {
+        return None;
+    }
+    let (color, alpha) = match (fill, stroke) {
+        (Some(f), _) => f.at(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0),
+        (None, Some(c)) => (c, 1.0),
+        (None, None) => return None,
+    };
+    let alpha = alpha.clamp(0.0, 1.0) * (1.0 - r.transparency / 100.0);
+    if alpha <= 0.0 {
+        return None;
+    }
+    let bottom = rect.y + rect.h;
+    let mirror = [1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * f64::from(bottom) + f64::from(r.distance)];
+    let x = rect.x;
+    let paint = Paint::Linear { p0: (x, bottom), p1: (x, bottom - rect.h * r.size / 100.0), stops: vec![(0.0, color, alpha), (1.0, color, 0.0)] };
+    Some((mirror, paint))
+}
+
+#[cfg(test)]
+mod reflection_tests {
+    use super::*;
+
+    #[test]
+    fn reflection_mirrors_below_the_shape_and_fades_out() {
+        let rect = Rect::new(10.0, 20.0, 60.0, 40.0);
+        let r = wordcraft_doc::wordart::Reflection { transparency: 50.0, size: 50.0, distance: 4.0, blur: 0.0 };
+        let (m, paint) = shape_reflection(rect, Some(&Paint::solid(Rgb(0, 0, 255))), None, &r).expect("a reflection");
+        // The shape's bottom edge lands `distance` below it; its top lands further down still.
+        let y = |v: f32| m[3] * f64::from(v) + m[5];
+        assert!(y(60.0) > 60.0 && y(20.0) > y(60.0));
+        // Opaque-ish at the shape's bottom edge, gone halfway up.
+        let (_, near) = paint.at(40.0, 60.0);
+        let (_, far) = paint.at(40.0, 40.0);
+        assert!(near > 0.0 && near < 1.0 && far <= near && far.abs() < 1e-4);
+        // Nothing to draw for a zero-size shape or nothing to colour it with.
+        assert!(shape_reflection(Rect::new(0.0, 0.0, 0.0, 0.0), Some(&Paint::solid(Rgb::BLACK)), None, &r).is_none());
+        assert!(shape_reflection(rect, None, None, &r).is_none());
+    }
+}

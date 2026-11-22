@@ -1,4 +1,4 @@
-use super::common::{mi, mi_text, stack};
+use super::common::{mi, stack};
 use super::language::mi_check;
 use super::{Ui, WordApp, big, group, json, menu_button, small};
 
@@ -62,10 +62,8 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Citations & Bibliography", None, app, |ui, app| {
         // The document's sources to cite, then a new one (Create Source, #402).
         menu_button(ui, app, crate::widgets::MenuButtonOptions::new("citation", Some("Insert\nCitation"), "Insert Citation", true, ""), |ui, app| {
-            let sources: Vec<(String, String)> =
-                app.session.doc.sources.iter().map(|s| (s.tag.clone(), format!("{} — {}", s.author, s.title))).collect();
-            for (tag, label) in sources {
-                mi_text(ui, app, &label, "references.citation", json!({"tag": tag}));
+            for e in citation_menu_entries(&app.session.doc) {
+                citation_entry(ui, app, &e);
             }
             if !app.session.doc.sources.is_empty() {
                 ui.separator();
@@ -223,4 +221,70 @@ pub(super) fn toc_items(ui: &mut Ui, app: &mut WordApp) {
     ui.add_enabled_ui(selected, |ui| {
         mi(ui, app, "Save Selection to Table of Contents Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tblOfContents"}))
     });
+}
+
+/// One source in the Insert Citation menu: the author line (bold) and the title/year line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct CitationEntry {
+    pub tag: String,
+    pub author_line: String,
+    pub detail_line: String,
+}
+
+/// The Insert Citation menu's entries for the document's sources, in Word's order: by author
+/// (ignoring case), then title and year, then tag; sources with no author line come last.
+pub(super) fn citation_menu_entries(doc: &wordcraft_doc::Document) -> Vec<CitationEntry> {
+    let mut out: Vec<CitationEntry> = doc
+        .sources
+        .iter()
+        .map(|s| {
+            let (author, corporate, title, year) = (s.author.trim(), s.corporate.trim(), s.title.trim(), s.year.trim());
+            let detail_line = match (title.is_empty(), year.is_empty()) {
+                (false, false) => format!("{title}, ({year})"),
+                (false, true) => title.to_string(),
+                (true, false) => format!("({year})"),
+                (true, true) => String::new(),
+            };
+            let author_line = if !corporate.is_empty() {
+                corporate.to_string()
+            } else if !author.is_empty() {
+                author.to_string()
+            } else if detail_line.is_empty() {
+                // A placeholder: only its tag.
+                s.tag.trim().to_string()
+            } else {
+                String::new()
+            };
+            CitationEntry { tag: s.tag.clone(), author_line, detail_line }
+        })
+        .collect();
+    out.sort_by(|a, b| {
+        a.author_line
+            .is_empty()
+            .cmp(&b.author_line.is_empty())
+            .then_with(|| a.author_line.to_lowercase().cmp(&b.author_line.to_lowercase()))
+            .then_with(|| a.detail_line.to_lowercase().cmp(&b.detail_line.to_lowercase()))
+            .then_with(|| a.tag.cmp(&b.tag))
+    });
+    out
+}
+
+/// One Insert Citation entry: the author in bold over the title and year, one button that cites
+/// the source.
+fn citation_entry(ui: &mut Ui, app: &mut WordApp, e: &CitationEntry) {
+    let id = "references.citation";
+    let size = egui::TextStyle::Button.resolve(ui.style()).size;
+    let mut job = egui::text::LayoutJob::default();
+    job.append(&e.author_line, 0.0, egui::TextFormat::simple(crate::theme::semibold(size), ui.visuals().strong_text_color()));
+    if !e.detail_line.is_empty() {
+        job.append("\n", 0.0, egui::TextFormat::simple(crate::theme::regular(size), ui.visuals().text_color()));
+        job.append(&e.detail_line, 0.0, egui::TextFormat::simple(crate::theme::regular(size), ui.visuals().text_color()));
+    }
+    let enabled = crate::widgets::enabled(app, id);
+    let button = egui::Button::new(job).min_size(egui::vec2(200.0, 0.0));
+    let resp = ui.add_enabled(enabled, button).on_hover_text(&e.tag);
+    if resp.clicked() {
+        crate::widgets::run_from_ribbon(app, id, json!({"tag": e.tag}));
+        ui.close();
+    }
 }

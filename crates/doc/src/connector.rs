@@ -202,7 +202,8 @@ pub struct ShapeExtra {
     /// A connector's preset and adjust values when they aren't the default elbow or curve through
     /// the middle of its frame: what a document from Word routes around shapes with.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub connector: Option<ConnectorGeom>,
+    /// Boxed: it is rare, and keeps [`crate::para::InlineObject`] small.
+    pub connector: Option<Box<ConnectorGeom>>,
     /// A rounded rectangle's corner radius (`roundRect`'s `adj`, ECMA-376 §20.1.10.56): in
     /// 100000ths of the shorter side, at most [`MAX_CORNER`]; `None` draws [`DEFAULT_CORNER`].
     /// A [`ShapeKind::Frame`]'s border width (`frame`'s `adj1`), in the same units; `None`
@@ -677,10 +678,10 @@ mod tests {
     #[test]
     fn connector_geometry_round_trips_through_json() {
         for g in [ConnectorGeom::new(2, []), ConnectorGeom::new(4, [Some(20000), Some(80000)]), ConnectorGeom::new(5, [Some(-1), None, Some(3)])] {
-            let extra = ShapeExtra { connector: g.clone(), ..ShapeExtra::default() };
+            let extra = ShapeExtra { connector: g.clone().map(Box::new), ..ShapeExtra::default() };
             let json = serde_json::to_value(&extra).unwrap();
             let back: ShapeExtra = serde_json::from_value(json.clone()).unwrap_or_else(|e| panic!("{json}: {e}"));
-            assert_eq!(back.connector, g, "{json}");
+            assert_eq!(back.connector.as_deref(), g.as_ref(), "{json}");
         }
     }
 

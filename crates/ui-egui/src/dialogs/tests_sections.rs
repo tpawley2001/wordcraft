@@ -102,8 +102,10 @@ fn page_number_sections_keep_chapter_number() {
 
 #[test]
 fn label_sections_keep_custom_label_details() {
-    // P0127, November 2026: custom label dimensions.
+    // P0127, November 2026: custom label dimensions; New Label… lives in Label Options (P0916).
     let mut h = drawn_unnamed(app(), "labels");
+    h.get_by_label("Options…").click();
+    h.run_steps(4);
     h.get_by_label("New Label…").click();
     h.run_steps(4);
     in_panel(&h, "Label name:", None);

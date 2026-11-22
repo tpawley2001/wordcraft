@@ -52,13 +52,24 @@ pub enum TextFill {
         #[serde(default)]
         transparency: f32,
     },
-    /// A linear gradient across the run's letters, at `angle` degrees (0 = left to right, 90 = top
-    /// to bottom).
+    /// A gradient across the run's letters: linear at `angle` degrees (0 = left to right, 90 = top
+    /// to bottom), or along `path` (stop 0 at the centre, the last stop at the edge).
     Gradient {
         stops: Vec<GradStop>,
         #[serde(default)]
         angle: f32,
+        /// `None` is a linear gradient.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<GradPath>,
     },
+}
+
+/// The shape a non-linear text gradient follows ([MS-DOCX] `w14:path`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GradPath {
+    /// Circles out from the centre of the letters.
+    Circle,
 }
 
 /// A gradient stop at `pos` percent along the gradient.
@@ -103,6 +114,49 @@ impl Default for Reflection {
     }
 }
 
+/// Word's Reflection Variations for shapes (Shape Effects › Reflection), in its grid's order:
+/// rows tight, half and full reflection; columns touching, 4 pt and 8 pt offset. Id, tooltip.
+pub const REFLECTION_PRESETS: [(&str, &str); 9] = [
+    ("tightTouching", "Tight Reflection: touching"),
+    ("tight4pt", "Tight Reflection: 4 pt offset"),
+    ("tight8pt", "Tight Reflection: 8 pt offset"),
+    ("halfTouching", "Half Reflection: touching"),
+    ("half4pt", "Half Reflection: 4 pt offset"),
+    ("half8pt", "Half Reflection: 8 pt offset"),
+    ("fullTouching", "Full Reflection: touching"),
+    ("full4pt", "Full Reflection: 4 pt offset"),
+    ("full8pt", "Full Reflection: 8 pt offset"),
+];
+
+impl Reflection {
+    /// A Reflection Variation by id (see [`REFLECTION_PRESETS`]).
+    pub fn preset(id: &str) -> Option<Reflection> {
+        let (size, rest) = if let Some(r) = id.strip_prefix("tight") {
+            (35.0, r)
+        } else if let Some(r) = id.strip_prefix("half") {
+            (55.0, r)
+        } else {
+            (90.0, id.strip_prefix("full")?)
+        };
+        let distance = match rest {
+            "Touching" => 0.0,
+            "4pt" => 4.0,
+            "8pt" => 8.0,
+            _ => return None,
+        };
+        Some(Reflection { transparency: 50.0, size, distance, blur: 0.5 })
+    }
+    /// Finite, in range.
+    pub fn sanitized(self) -> Reflection {
+        Reflection {
+            transparency: clamp(self.transparency, 0.0, 100.0, 50.0),
+            size: clamp(self.size, 0.0, 100.0, 50.0),
+            distance: clamp(self.distance, 0.0, MAX_REFLECTION_GAP, 0.0),
+            blur: clamp(self.blur, 0.0, crate::effects::MAX_BLUR, 0.0),
+        }
+    }
+}
+
 pub(crate) fn clamp(v: f32, lo: f32, hi: f32, dflt: f32) -> f32 {
     if v.is_finite() { v.clamp(lo, hi) } else { dflt }
 }
@@ -126,12 +180,12 @@ impl TextFill {
         Some(match self {
             TextFill::None => TextFill::None,
             TextFill::Solid { color, transparency } => TextFill::Solid { color: *color, transparency: clamp(*transparency, 0.0, 100.0, 0.0) },
-            TextFill::Gradient { stops, angle } => {
+            TextFill::Gradient { stops, angle, path } => {
                 let s = sanitized_stops(stops);
                 if s.is_empty() {
                     return None;
                 }
-                TextFill::Gradient { stops: s, angle: clamp(*angle, -1e6, 1e6, 0.0).rem_euclid(360.0) }
+                TextFill::Gradient { stops: s, angle: clamp(*angle, -1e6, 1e6, 0.0).rem_euclid(360.0), path: *path }
             }
         })
     }
@@ -162,12 +216,7 @@ impl TextEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             shadow_extra: self.shadow_extra.filter(|_| self.shadow.is_some()).and_then(ShadowExtra::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
-            reflection: self.reflection.map(|r| Reflection {
-                transparency: clamp(r.transparency, 0.0, 100.0, 50.0),
-                size: clamp(r.size, 0.0, 100.0, 50.0),
-                distance: clamp(r.distance, 0.0, MAX_REFLECTION_GAP, 0.0),
-                blur: clamp(r.blur, 0.0, crate::effects::MAX_BLUR, 0.0),
-            }),
+            reflection: self.reflection.map(Reflection::sanitized),
         }
     }
     /// Apply every `Some` field of `patch` on top of `self` (style, then direct formatting).
@@ -215,6 +264,7 @@ pub fn art_style(id: &str, theme: &[Rgb]) -> Option<TextEffects> {
         Some(TextFill::Gradient {
             stops: vec![GradStop { pos: 0.0, color: a, transparency: 0.0 }, GradStop { pos: 100.0, color: b, transparency: 0.0 }],
             angle: 90.0,
+            path: None,
         })
     };
     let fx = match id {
@@ -357,17 +407,18 @@ mod tests {
             fill: Some(TextFill::Gradient {
                 stops: (0..50).map(|i| GradStop { pos: if i == 0 { f32::NAN } else { 1e9 }, color: Rgb::BLACK, transparency: -5.0 }).collect(),
                 angle: f32::INFINITY,
+                path: None,
             }),
             outline: Some(TextOutline { color: None, width: 1e9, transparency: f32::NAN }),
             ..Default::default()
         }
         .sanitized();
-        let Some(TextFill::Gradient { stops, angle }) = fx.fill else { panic!("a gradient") };
+        let Some(TextFill::Gradient { stops, angle, .. }) = fx.fill else { panic!("a gradient") };
         assert_eq!(stops.len(), MAX_STOPS);
         assert!(stops.iter().all(|s| (0.0..=100.0).contains(&s.pos) && s.transparency == 0.0));
         assert_eq!(angle, 0.0);
         assert_eq!(fx.outline.map(|o| o.width), Some(MAX_OUTLINE));
-        assert_eq!(TextFill::Gradient { stops: vec![], angle: 0.0 }.sanitized(), None);
+        assert_eq!(TextFill::Gradient { stops: vec![], angle: 0.0, path: None }.sanitized(), None);
 
         assert!(TextWarp::new("textMadeUp").is_none());
         let mut w = TextWarp::new("textArchUp").unwrap();

@@ -133,7 +133,16 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
     });
     group(ui, "Links", None, app, |ui, app| {
         stack(ui, |ui| {
-            small(ui, app, "link", Some("Link"), "Link", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "link"}), false));
+            // A split button, as in Word: the button opens Insert Hyperlink; its menu links to a
+            // recent document (named after the file) or opens the same dialog.
+            crate::widgets::split_labeled_named_arrow(
+                ui,
+                app,
+                "link",
+                "Link",
+                crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "link"}), false),
+                link_menu,
+            );
             small(
                 ui,
                 app,
@@ -419,4 +428,42 @@ pub(super) fn quick_parts_menu(ui: &mut Ui, app: &mut WordApp) {
     ui.add_enabled_ui(selected, |ui| {
         mi(ui, app, "Save Selection to Quick Part Gallery…", "ui.dialog", json!({"name": "newBuildingBlock"}));
     });
+}
+
+/// Insert › Link's arrow menu: Recent Items (the recent documents, most recent first), each
+/// inserting a link to the file named after it, then Insert Link….
+fn link_menu(ui: &mut egui::Ui, app: &mut WordApp) {
+    ui.label(egui::RichText::new(tl!("Recent Items")).small().weak());
+    let recent: Vec<(String, String)> = app
+        .ui
+        .recent
+        .iter()
+        .take(10)
+        .map(|path| {
+            let name = std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+            (path.clone(), name)
+        })
+        .collect();
+    if recent.is_empty() {
+        ui.label(egui::RichText::new(tl!("No recent items")).weak());
+    }
+    let enabled = crate::widgets::enabled(app, "insert.link");
+    for (path, name) in recent {
+        let resp = ui.add_enabled(enabled, link_menu_item(ui, &name)).on_hover_text(&path);
+        if resp.clicked() {
+            crate::widgets::run_from_ribbon(app, "insert.link", json!({"url": path, "text": name}));
+            ui.close();
+        }
+    }
+    ui.separator();
+    let enabled = crate::widgets::enabled(app, "ui.dialog");
+    if ui.add_enabled(enabled, link_menu_item(ui, tl!("Insert Link…"))).clicked() {
+        crate::widgets::run_from_ribbon(app, "ui.dialog", json!({"name": "link"}));
+        ui.close();
+    }
+}
+
+/// An item of the Link menu, which has no shortcuts: named by its text alone.
+fn link_menu_item<'a>(ui: &egui::Ui, text: &'a str) -> egui::Button<'a> {
+    if crate::rtl::flows(ui) { crate::rtl::menu_item(ui, text, "", 200.0) } else { egui::Button::new(text).min_size(egui::vec2(200.0, 0.0)) }
 }

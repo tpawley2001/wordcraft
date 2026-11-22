@@ -1,7 +1,8 @@
 use super::text::GlyphPaint;
 use super::{
     Draw, Exporter, Fill, FillRule, LineCap, LineJoin, LineStyle, PathBuilder, Rect, Rgb, ShapeKind, Size, Stroke, StrokeDash, Surface, Transform,
-    append_path, fill, grown, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_effects, shape_path, vector_picture,
+    append_path, fill, grown, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_effects, shape_path, shape_reflection,
+    vector_picture,
 };
 use wordcraft_doc::picfx::PicFx;
 use wordcraft_layout::display::{UNDERLINE_WAVE_PEN, underline_waves};
@@ -101,6 +102,9 @@ impl Exporter<'_> {
                 let fx = effects.sanitized();
                 if !fx.is_empty() && (f.is_some() && can_fill || stroke.is_some()) {
                     shape_effects(s, (*kind, *corner), rect, &fx, (f.is_some() && can_fill, stroke.is_some(), *stroke_width));
+                    if let Some(r) = fx.reflection {
+                        shape_reflection(s, (*kind, *corner), rect, (f.as_ref().filter(|_| can_fill), *stroke, *stroke_width), &r);
+                    }
                 }
                 // Soft edges: the fill fades out toward the outline (which fades with it).
                 if let (Some(rad), Some(c), true) = (fx.soft_edge, f.as_ref(), can_fill) {
