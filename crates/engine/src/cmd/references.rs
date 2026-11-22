@@ -70,9 +70,18 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("references.manualToc", "Manual Table", "References › Table of Contents", insert_manual_toc),
         CommandSpec::new("references.addText", "Add Text", "References › Table of Contents", |s, v| {
             let level = p::u64(v, "level").unwrap_or(0).min(9) as u8;
-            super::para::fmt(s, &|pp| pp.outline_level = if level == 0 { Some(9) } else { Some(level - 1) })
+            if level == 0 {
+                // Do Not Show in Table of Contents: the style stays; the paragraph is body text.
+                return super::para::fmt(s, &|pp| pp.outline_level = Some(9));
+            }
+            // Level n: Word's built-in Heading n style, without an outline level of its own.
+            let story = s.sel.focus.story;
+            for path in super::selected_paths(s) {
+                super::para::set_heading(s, story, &path, Some(level))?;
+            }
+            sel_result(s)
         })
-        .params(r#"{"level": 0 (do not show) | 1-9}"#),
+        .params(r#"{"level": 0 (Do Not Show in Table of Contents: the style stays, the paragraph becomes body text, outline level 9) | 1-9 (the paragraph gets the Heading n style; its own outline level goes)}"#),
         CommandSpec::new("references.markTocEntry", "Mark Table of Contents Entry", "References › Table of Contents", mark_toc_entry)
             .key(super::non_mac("Alt+Shift+O"))
             .params(r#"{"text"?: string (the selection), "identifier"?: one letter A-Z (default "C"), "level"?: 1-9 (default 1)}"#),
@@ -296,3 +305,10 @@ mod conditional_empty_nested_tests;
 mod tests;
 #[cfg(test)]
 mod tests_ref_scaling;
+
+/// The Table of Contents level of the paragraph at the selection's focus: 0 for body text,
+/// 1-9 for a heading level. It is the paragraph's resolved outline level (its style chain and
+/// its own `w:outlineLvl`, ECMA-376 Part 1 §17.3.1.20), as References › Add Text checks it.
+pub fn toc_level(s: &Session) -> u8 {
+    s.doc.para_at(&s.sel.focus).and_then(|p| s.doc.styles.resolve_para(&p.props).outline_level).filter(|l| *l < 9).map_or(0, |l| l + 1)
+}

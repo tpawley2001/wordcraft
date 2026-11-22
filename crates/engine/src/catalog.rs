@@ -196,7 +196,7 @@ Insert|Header & Footer|Link to Previous|layout.linkToPrevious
 Insert|Text|Text Box|insert.textBox
 Insert|Text|Quick Parts|insert.quickParts
 Insert|Text|AutoText|insert.autoText
-Insert|Text|Document Property|insert.docProperty
+Insert|Text|Document Property|insert.documentProperty
 Insert|Text|Field|insert.field
 Insert|Text|WordArt|insert.wordArt
 Insert|Text|Drop Cap|insert.dropCap
@@ -257,6 +257,7 @@ Layout|Arrange|Align|arrange.align
 Layout|Arrange|Distribute|arrange.distribute
 Layout|Arrange|Grid Settings|view.gridSettings
 Layout|Arrange|Group|arrange.group
+Layout|Arrange|Regroup|arrange.regroup
 Layout|Arrange|Rotate|arrange.rotate
 References|Table of Contents|Table of Contents|references.toc
 References|Table of Contents|Add Text|references.addText

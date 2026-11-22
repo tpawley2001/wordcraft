@@ -30,7 +30,9 @@ impl Session {
 
     /// Start an editing session at the document beginning with empty history and
     /// default view, preferences and a yellow highlighter independent of document undo.
-    pub fn new(doc: Document) -> Self {
+    pub fn new(mut doc: Document) -> Self {
+        // Content controls bound to a document property show the property (Word refreshes them on open).
+        crate::cmd::controls::bound::refresh(&mut doc);
         Self::with_registry(doc, Arc::new(crate::cmd::registry()))
     }
 
@@ -83,6 +85,7 @@ impl Session {
             #[cfg(not(target_arch = "wasm32"))]
             recovery_slot,
             also_selected,
+            ungrouped,
             column,
             column_mode,
             extend_mode,
@@ -176,6 +179,7 @@ impl Session {
             math_latex: false,
             math_normal_text: false,
             also_selected,
+            ungrouped,
             member: None,
             prefs: Prefs::default(),
             system_region: Default::default(),

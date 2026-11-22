@@ -1,5 +1,5 @@
 use super::arrange::{MAX_OFFSET, bounds, copy_to, move_with_text, unalign};
-use super::group::{add_object, group, ungroup};
+use super::group::{add_object, can_regroup, group, regroup, ungroup};
 use super::picture::{adjust, adjust_media, clear_lum, crop, original_media, recolor, relook, remove_background, reset, save_picture, size};
 use super::select::{
     all_objects, alt_text, can_group, edit_obj, has_floating, has_group, has_movable, has_object, has_picture, has_placeable, has_save_picture,
@@ -289,6 +289,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("arrange.group", "Group", "Layout › Arrange", group)
             .params(r#"{}  (groups the selected pictures, shapes and text boxes: the selected one plus those added with select.addObject)"#)
             .when(can_group),
+        CommandSpec::new("arrange.regroup", "Regroup", "Layout › Arrange", regroup)
+            .params(r#"{}  (groups again the objects the Ungroup that took the selected object out of its group placed, those still on its page)"#)
+            .when(can_regroup),
         CommandSpec::new("arrange.ungroup", "Ungroup", "Layout › Arrange", ungroup).when(has_group),
         CommandSpec::new("select.addObject", "Add Object to Selection", "Home › Editing › Select", add_object)
             .params(r#"{"pos"?: Pos, "index"?: n, "objects"?: [Pos | n]}  (n: its Selection Pane index; with no object selected yet, the first one becomes the selection)"#)

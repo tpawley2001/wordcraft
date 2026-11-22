@@ -17,6 +17,8 @@ use wordcraft_doc::styles::{Style, StyleKind};
 use wordcraft_doc::{InlineObject, Pos, StoryRef};
 
 use super::{delete_selection, sel_result};
+
+pub mod bound;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 const LOC: &str = "Developer › Controls";
@@ -67,6 +69,9 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"control"?: tag or title, "at"?: pos, "index"?: number, "value"?: string, "text"?: string}"#),
         CommandSpec::new("developer.setDate", "Set Date", LOC, set_date).params(r#"{"control"?: tag or title, "at"?: pos, "date": "YYYY-MM-DD"}"#),
         CommandSpec::new("developer.removeControl", "Remove Content Control", LOC, remove_control).params(r#"{"control"?: tag or title, "at"?: pos}"#),
+        CommandSpec::new("insert.documentProperty", "Document Property", "Insert › Text › Quick Parts", bound::insert_document_property).params(
+            r#"{"property": "author" | "category" | "comments" | "company" | "keywords" | "manager" | "status" | "subject" | "title"} (a plain text content control bound to the property: it shows the property, and editing either changes both)"#,
+        ),
     ]
 }
 
@@ -173,9 +178,9 @@ fn placeholder_style_id(doc: &wordcraft_doc::Document) -> String {
 }
 
 /// The placeholder style, added to the document when it hasn't one.
-fn ensure_placeholder_style(s: &mut Session) {
-    if s.doc.styles.get(&placeholder_style_id(&s.doc)).is_none() {
-        Arc::make_mut(&mut s.doc.styles).styles.push(Style {
+fn ensure_placeholder_style(doc: &mut wordcraft_doc::Document) {
+    if doc.styles.get(&placeholder_style_id(doc)).is_none() {
+        Arc::make_mut(&mut doc.styles).styles.push(Style {
             id: PLACEHOLDER_STYLE.into(),
             name: PLACEHOLDER_STYLE_NAME.into(),
             kind: StyleKind::Character,
@@ -190,8 +195,13 @@ fn ensure_placeholder_style(s: &mut Session) {
 
 /// Formatting for placeholder text based on `base`.
 fn placeholder_props(s: &mut Session, base: &CharProps) -> CharProps {
-    ensure_placeholder_style(s);
-    CharProps { style: Some(placeholder_style_id(&s.doc)), link: None, ..base.clone() }
+    placeholder_props_in(&mut s.doc, base)
+}
+
+/// [`placeholder_props`] for a document outside a session.
+fn placeholder_props_in(doc: &mut wordcraft_doc::Document, base: &CharProps) -> CharProps {
+    ensure_placeholder_style(doc);
+    CharProps { style: Some(placeholder_style_id(doc)), link: None, ..base.clone() }
 }
 
 /// `base` without the placeholder style (for real content), whatever its localized id.
@@ -272,13 +282,15 @@ fn set_content(s: &mut Session, r: &ControlRange, text: &str, props: &CharProps)
 
 /// The formatting of a control's content (its first character's), without placeholder styling.
 fn content_base(s: &Session, r: &ControlRange) -> CharProps {
+    content_base_in(&s.doc, r)
+}
+
+/// [`content_base`] for a document outside a session.
+fn content_base_in(doc: &wordcraft_doc::Document, r: &ControlRange) -> CharProps {
     let a = r.content_start();
-    let props = s
-        .doc
-        .para_at(&a)
-        .map(|p| if r.is_empty() { p.props_of_char(r.start.off).clone() } else { p.props_of_char(a.off).clone() })
-        .unwrap_or_default();
-    content_props(&s.doc, &props)
+    let props =
+        doc.para_at(&a).map(|p| if r.is_empty() { p.props_of_char(r.start.off).clone() } else { p.props_of_char(a.off).clone() }).unwrap_or_default();
+    content_props(doc, &props)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -432,7 +444,12 @@ fn check_nesting(s: &Session, a: &Pos, b: &Pos, adds: usize) -> Result<(), CmdEr
 }
 
 fn insert(s: &mut Session, v: &Value, kind: ControlKind) -> CmdResult {
-    let mut ctl = ContentControl::new(kind);
+    insert_control(s, v, ContentControl::new(kind))
+}
+
+/// Insert `ctl` (given a fresh id) at the selection: around it, or at the caret with its
+/// placeholder or value.
+fn insert_control(s: &mut Session, v: &Value, mut ctl: ContentControl) -> CmdResult {
     ctl.id = Some(new_id(s));
     if let Some(t) = short(v, "title") {
         ctl.title = t;
@@ -503,6 +520,59 @@ fn insert(s: &mut Session, v: &Value, kind: ControlKind) -> CmdResult {
     s.sel = Selection::caret(after_start);
     s.goal_x = None;
     sel_result(s)
+}
+
+/// Wraps the paragraphs from `a`'s to `b`'s (same block list) in the block-level control `ctl`,
+/// for commands that place a building block (Insert › Cover Page).
+pub(crate) fn wrap_blocks(s: &mut Session, kind: ControlKind, a: &Pos, b: &Pos) -> Result<(), CmdError> {
+    insert_block(s, ContentControl::new(kind), a, b).map(|_| ())
+}
+
+/// The first top-level body block control placed from the `gallery` building block gallery
+/// (`w:docPartObj`), as Word's Cover Page menu finds its cover page.
+pub(crate) fn gallery_block(s: &Session, gallery: &str) -> Option<ControlRange> {
+    s.doc.control_ranges(StoryRef::Body).into_iter().find(|r| {
+        r.depth == 0
+            && r.start.path.0.len() == 1
+            && r.end.path.0.len() == 1
+            && matches!(&r.control.kind, ControlKind::Gallery { list: false, gallery: g, .. } if g == gallery)
+    })
+}
+
+/// Deletes the top-level block control `r` with all its content, unless its lock forbids it.
+/// Whole paragraphs and tables go; text before or after it in a paragraph it starts or ends in
+/// stays. Returns the body block index where it was.
+pub(crate) fn delete_block_control(s: &mut Session, r: &ControlRange) -> Result<usize, CmdError> {
+    if !r.control.lock.can_delete() {
+        return Err(locked(s, CANT_DELETE));
+    }
+    let story = r.start.story;
+    let (first, last) = (r.start.path.last(), r.end.path.last());
+    let end_len = s.doc.para(story, &r.end.path).map(|p| p.len()).unwrap_or(0);
+    let after_end = r.end.off + OBJ.len_utf8();
+    if r.start.off != 0 || after_end != end_len {
+        // Shares a paragraph with other text: take out the range, which joins what's left.
+        s.doc.delete_range(&r.start, &Pos { off: after_end, ..r.end.clone() })?;
+        return Ok(first);
+    }
+    let blocks = s.doc.story_mut(story)?;
+    if first > last || last >= blocks.len() {
+        return Err(CmdError::Failed("the content control isn't in the document".into()));
+    }
+    // A section the control's last paragraph ends stays, in an empty paragraph.
+    let keep = blocks.get(last).and_then(|b| b.as_para()).and_then(|p| p.section.clone()).map(|section| {
+        let mut p = wordcraft_doc::Paragraph::new();
+        p.section = Some(section);
+        p
+    });
+    blocks.drain(first..=last);
+    if let Some(p) = keep {
+        blocks.insert(first, Arc::new(wordcraft_doc::Block::Para(p)));
+    }
+    if blocks.is_empty() {
+        blocks.push(Arc::new(wordcraft_doc::Block::Para(wordcraft_doc::Paragraph::new())));
+    }
+    Ok(first)
 }
 
 /// A block-level control around the paragraphs from `a`'s to `b`'s (same block list).
