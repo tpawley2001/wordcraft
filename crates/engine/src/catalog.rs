@@ -308,6 +308,7 @@ Mailings|Write & Insert Fields|Greeting Line|mailings.greetingLine
 Mailings|Write & Insert Fields|Insert Merge Field|mailings.insertField
 Mailings|Write & Insert Fields|Rules|mailings.rules
 Mailings|Write & Insert Fields|Match Fields|mailings.matchFields
+Mailings|Write & Insert Fields|Update Labels|mailings.updateLabels
 Mailings|Preview Results|Preview Results|mailings.preview
 Mailings|Preview Results|Next Record|mailings.next
 Mailings|Preview Results|Previous Record|mailings.previous

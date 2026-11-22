@@ -592,3 +592,5 @@ mod tests_select_menu;
 mod tests_toc_menu;
 #[cfg(test)]
 mod tests_typography_menu;
+#[cfg(test)]
+mod tests_update_labels;

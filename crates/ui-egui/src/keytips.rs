@@ -360,6 +360,7 @@ fn controls(tab: &str) -> Vec<Control> {
             c("Insert Merge Field", "mailings.insertField"),
             c("Rules", "mailings.rules"),
             c("Match Fields", "mailings.matchFields"),
+            c("Update Labels", "mailings.updateLabels"),
             c("Preview Results", "mailings.preview"),
             p("First Record", "mailings.first", serde_json::json!({})),
             p("Previous Record", "mailings.previous", serde_json::json!({})),
