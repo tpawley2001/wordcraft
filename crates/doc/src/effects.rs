@@ -203,6 +203,21 @@ impl Glow {
     }
 }
 
+/// Glow Variations' rows, top to bottom (points).
+pub const GLOW_VARIATION_SIZES: [f32; 4] = [5.0, 8.0, 11.0, 18.0];
+
+impl Glow {
+    /// One Glow Variations cell: `color` (a theme accent) at `size` pt, 60% transparent.
+    pub fn variation(_color: Rgb, _size: f32) -> Glow {
+        Glow::default() // stub: P0920
+    }
+}
+
+/// A Glow Variations cell's tooltip: `Glow: 8 point; Accent color 2` (`accent` is 1-based).
+pub fn glow_variation_tip(_size: f32, _accent: usize) -> String {
+    String::new() // stub: P0920
+}
+
 impl ShapeEffects {
     pub fn is_empty(&self) -> bool {
         self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none()
