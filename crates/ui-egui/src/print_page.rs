@@ -470,6 +470,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 if app.ui.print.pages_per_sheet.starts_with("booklet") {
                     ui.label(tl!("Booklets: duplex on the short edge. Blank pages are added at the end."));
                 }
+                if document_page_setup(app, ui) {
+                    app.ui.print.preview = 0;
+                }
                 // Word: Pages per sheet › Scale to paper size. Only the printout changes.
                 let paper_label = ui.label(egui::RichText::new(tl!("Scale to paper size")).font(medium(13.0)));
                 let papers: Vec<(&str, &str)> =
@@ -492,6 +495,12 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                     Err(e) => {
                         ui.label(egui::RichText::new(e.to_string()).color(t.red));
                     }
+                }
+                // Word ends its print settings with a link to the whole Page Setup dialog.
+                if ui.link(tl!("Page Setup")).clicked()
+                    && let Err(e) = app.run("ui.dialog", json!({"name": "pageSetup"}))
+                {
+                    app.status(e);
                 }
                 ui.add_space(8.0);
                 ui.separator();
@@ -524,6 +533,61 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         ui.add_space(SETTINGS_GAP);
         crate::rtl::vertical(ui, |ui| preview(app, ui, &shown));
     });
+}
+
+/// The name the Print page's Margins row gives each Layout › Margins preset.
+fn margins_preset_name(preset: Option<&str>) -> &'static str {
+    match preset {
+        Some("normal") => tl!("Normal Margins"),
+        Some("narrow") => tl!("Narrow Margins"),
+        Some("moderate") => tl!("Moderate Margins"),
+        Some("wide") => tl!("Wide Margins"),
+        Some("mirrored") => tl!("Mirrored Margins"),
+        Some("office2003") => tl!("Office 2003 Default Margins"),
+        _ => tl!("Custom Margins"),
+    }
+}
+
+/// Word's Print page: the caret section's Paper size and Margins, picked from the same lists as
+/// Layout › Size and Layout › Margins. They change the document (one undo step each), not only
+/// the printout. Returns whether the document changed, so the preview goes back to its start.
+fn document_page_setup(app: &mut WordApp, ui: &mut Ui) -> bool {
+    let rev = app.session.rev();
+    let x = wordcraft_engine::cmd::page::sect(&app.session);
+    let paper = match wordcraft_geom::paper_name(x.page_w, x.page_h) {
+        Some(name) if name.starts_with("Envelope ") => tl!(name).to_string(),
+        Some(name) => name.to_string(),
+        None => crate::i18n::fmt(
+            tl!("{paper}   {width} × {height}"),
+            &[
+                ("paper", tl!(crate::dialogs::PAPER_LABELS.custom)),
+                ("width", &crate::options::length(x.page_w)),
+                ("height", &crate::options::length(x.page_h)),
+            ],
+        ),
+    };
+    let margins = crate::i18n::fmt(
+        tl!("Top: {top}  Bottom: {bottom}  Left: {left}  Right: {right}"),
+        &[
+            ("top", &crate::options::length(x.margin_top)),
+            ("bottom", &crate::options::length(x.margin_bottom)),
+            ("left", &crate::options::length(x.margin_left)),
+            ("right", &crate::options::length(x.margin_right)),
+        ],
+    );
+    let preset = margins_preset_name(wordcraft_engine::cmd::page::margins_preset_at(&app.session));
+
+    // Each button is named by its visible text (the paper, the preset); the row's heading and the
+    // margins themselves are its description.
+    ui.label(egui::RichText::new(tl!("Paper size")).font(medium(13.0)));
+    let size = ui.menu_button(paper, |ui| crate::ribbon::size_menu(ui, app)).response;
+    ui.ctx().accesskit_node_builder(size.id, |node| node.set_description(tl!("Paper size")));
+    ui.label(egui::RichText::new(tl!("Margins")).font(medium(13.0)));
+    let margin = ui.menu_button(preset, |ui| crate::ribbon::margins_items(ui, app)).response;
+    let described = format!("{}: {margins}", tl!("Margins"));
+    ui.ctx().accesskit_node_builder(margin.id, |node| node.set_description(described));
+    margin.on_hover_text(margins);
+    app.session.rev() != rev
 }
 
 /// Print: submit the job. With Manually Print on Both Sides that is the fronts of the sheets,

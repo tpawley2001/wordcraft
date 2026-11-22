@@ -282,7 +282,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"value": n}"#),
         CommandSpec::new("para.defineBullet", "Define New Bullet", "Home › Paragraph › Bullets", crate::cmd::lists::define_bullet).params(
-            r#"{"char"?: one character (default ★), "font"?: family (the bullet's own font; "" = the text's), "size"?: pt, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | "auto", "align"?: "left|center|right"} (the selected paragraphs get a list of their own; each keeps its level)"#,
+            r#"{"char"?: one character (default ★), "font"?: family (the bullet's own font; "" = the text's), "size"?: pt, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB" | "auto", "align"?: "left|center|right", "picture"?: {"data": base64} | {"path": string} (Picture…: the bullet is that image, drawn at the bullet's text size; without "char"/"font" the fallback is the Symbol bullet U+F0B7)} (the selected paragraphs get a list of their own; each keeps its level)"#,
         ),
         CommandSpec::new("para.defineNumber", "Define New Number Format", "Home › Paragraph › Numbering", crate::cmd::lists::define_number)
             .params(r#"{"format"?: "decimal|upperRoman|lowerRoman|upperLetter|lowerLetter|ordinal|cardinalText|ordinalText|decimalZero|…" (default decimal; not bullet), "text"?: "%1." (the number format text; %1 is the number, no %2…%9), "start"?: n, "align"?: "left|center|right" (default left), "font"?: string|null, "bold"?: bool, "italic"?: bool, "color"?: "RRGGBB"|null, "size"?: pt (1-1638, rounded to half points)|null, "underline"?: "none|single|words|double|thick|dotted|dash|dotDash|dotDotDash|wave|wavyDouble"|null} — a new numbered list, applied to the selection's paragraphs; returns the new list as `num`"#),
@@ -301,7 +301,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("review.editor", "Editor", "Home › Editor", |s, v| s.run("review.spelling", v)).pure(),
         CommandSpec::new("select.similar", "Select Text with Similar Formatting", "Home › Editing › Select", select_similar)
-            .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects only the first matching run in the current story; ranges refer to the original document; use select.range on each range, applying destructive edits in reverse document order"#)
+            .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every run with the character formatting of the selection start, in the current story, as separate pieces (touching runs are one piece; edits and formatting then act on each, one undo step); ranges are every match, in document order"#)
             .pure(),
         CommandSpec::new("select.extend", "Extend Selection", "Editing › Selection", crate::cmd::caret::extend_selection)
             .params(r#"{"on"?: bool} — the first press turns extend mode on (the arrow keys then extend); each further press grows the selection: word, sentence, paragraph, section, document. `on: false` ends the mode and keeps the selection."#)

@@ -17,12 +17,15 @@ mod conditional;
 mod fields;
 mod includetext;
 mod link;
+pub mod list_formats;
 mod nested_ref_formula;
 mod notes;
 mod numbers;
+pub(crate) use numbers::{numbered_paras, para_ref_number};
 mod prompts;
 pub use prompts::prompt_fields;
 mod properties;
+mod skip_tracked;
 mod toc;
 
 pub use captions::{AUTO_EQUATION, AUTO_OBJECTS, AUTO_TABLE, all_labels as all_caption_labels, label_options as caption_label_options};
@@ -49,8 +52,11 @@ use toc::{insert_manual_toc, insert_toc, remove_any_toc};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("references.toc", "Table of Contents", "References › Table of Contents", insert_toc).params(
-            r#"{"levels"?: 1-9, "title"?: string (at most 1024 characters), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "hyperlinks"?: bool, "headingStyles"?: bool, "outlineLevels"?: bool, "tcFields"?: bool, "styleLevels"?: {style name: 1-9}, "entry"?: string (the document's Table of Contents gallery entry of that name, instead of the settings)} (replaces an existing table; {} updates it)"#,
+        CommandSpec::new("references.toc", "Table of Contents", "References › Table of Contents", |s, v| {
+            list_formats::with_format(s, v, list_formats::ListKind::Toc, insert_toc)
+        })
+        .params(
+            r#"{"levels"?: 1-9, "title"?: string (at most 1024 characters), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "hyperlinks"?: bool, "headingStyles"?: bool, "outlineLevels"?: bool, "tcFields"?: bool, "styleLevels"?: {style name: 1-9}, "entry"?: string (the document's Table of Contents gallery entry of that name, instead of the settings), "format"?: "template|classic|distinctive|fancy|modern|formal|simple" (Formats: a named one rewrites the TOC 1-9 styles and sets the leader when tabLeader is absent; default template, the styles as they are)} (replaces an existing table; {} updates it)"#,
         ),
         CommandSpec::new("references.updateToc", "Update Table", "References › Table of Contents", |s, v| {
             if p::bool(v, "pageNumbersOnly").unwrap_or(false) {
@@ -135,10 +141,14 @@ pub fn specs() -> Vec<CommandSpec> {
                 return Ok(json!({"prompts": shown}));
             }
             let mut prompts = prompts::Prompts::from_params(v)?;
-            if p::bool(v, "keepPrompts").unwrap_or(false) {
-                fields::update_fields_in(s, all, pages_only)?;
+            let keep_prompts = p::bool(v, "keepPrompts").unwrap_or(false);
+            let mut update = |s: &mut Session| {
+                if keep_prompts { fields::update_fields_in(s, all, pages_only) } else { fields::update_fields_answering(s, all, pages_only, &mut prompts) }
+            };
+            if p::bool(v, "skipTracked").unwrap_or(false) {
+                skip_tracked::without_tracked(s, all, update)?;
             } else {
-                fields::update_fields_answering(s, all, pages_only, &mut prompts)?;
+                update(s)?;
             }
             super::fields::show_results(s)?;
             let mut out = sel_result(s)?;
@@ -147,7 +157,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             Ok(out)
         })
-        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default), "keepPrompts"?: bool (FILLIN and ASK keep their results and values; no prompts), "listPrompts"?: bool (only list the prompts this update would show; nothing changes)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]} ({"prompts"} alone with listPrompts)"#)
+        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default), "keepPrompts"?: bool (FILLIN and ASK keep their results and values; no prompts), "skipTracked"?: bool (a field whose code or result holds a tracked insertion or deletion keeps its result; File › Options › Advanced › Allow fields containing tracked changes to update before printing, off), "listPrompts"?: bool (only list the prompts this update would show; nothing changes)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]} ({"prompts"} alone with listPrompts)"#)
         .key(super::mac_or("F9", "F9 / Alt+Shift+U")),
     ]
 }
@@ -303,6 +313,8 @@ mod compare_tests;
 mod conditional_empty_nested_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_list_formats;
 #[cfg(test)]
 mod tests_ref_scaling;
 

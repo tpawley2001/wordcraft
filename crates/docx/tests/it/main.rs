@@ -36,6 +36,7 @@ mod fixtures;
 mod font_alt_names;
 mod font_table_classes;
 mod footnote_layout_ww8;
+mod frame_y_inline;
 mod glossary;
 mod graphic_input_work;
 mod gutter_at_top;

@@ -327,6 +327,8 @@ fn untranslated_interface_text() {
         "models",
         "languageData",
         "insertMergeField",
+        "addressBlock",
+        "greetingLine",
         "findRecipient",
         "mergeRecords",
         "printRecords",

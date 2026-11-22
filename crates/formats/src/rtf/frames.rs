@@ -100,7 +100,7 @@ impl FrameSt {
                 "posyb" => f.y_align = set("bottom"),
                 "posyin" => f.y_align = set("inside"),
                 "posyout" => f.y_align = set("outside"),
-                "posyil" => (f.y, f.y_align) = (0.0, None),
+                "posyil" => (f.y, f.y_align) = (0.0, set("inline")),
                 "abslock" => f.anchor_lock = Some(true),
                 "wrapdefault" => f.wrap = "auto".into(),
                 "wraparound" => f.wrap = "around".into(),
@@ -216,6 +216,7 @@ pub(super) fn frame_words(x: &ParaProps) -> String {
         Some("bottom") => out.push_str("\\posyb"),
         Some("inside") => out.push_str("\\posyin"),
         Some("outside") => out.push_str("\\posyout"),
+        Some("inline") => out.push_str("\\posyil"),
         _ if f.y < 0.0 => out.push_str(&format!("\\posnegy{}", twips(f.y))),
         _ => out.push_str(&format!("\\posy{}", twips(f.y.max(0.0)))),
     }

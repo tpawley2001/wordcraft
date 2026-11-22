@@ -42,6 +42,22 @@ pub(super) fn graphic_draws(doc: &Document, g: &Graphic, rect: Rect, alpha: f32)
                 let spin = if rotation.is_finite() { Spin::new(*rotation, false, false) } else { Spin::default() };
                 spun(spin, r, glyphs, &mut out);
             }
+            GraphicItem::Fill { rect: r, fill } => {
+                let rect = inside(r);
+                if let Some(paint) = paint_for(fill, rect) {
+                    out.push(Draw::Shape {
+                        rect,
+                        kind: ShapeKind::Rectangle,
+                        fill: Some(paint),
+                        stroke: None,
+                        stroke_width: 0.0,
+                        effects: Default::default(),
+                        corner: None,
+                        dash: Vec::new(),
+                        cap: Default::default(),
+                    });
+                }
+            }
             GraphicItem::Image { rect: r, media, crop } => out.push(Draw::Image {
                 rect: inside(r),
                 media: media.clone(),

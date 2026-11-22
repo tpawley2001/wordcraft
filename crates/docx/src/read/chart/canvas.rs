@@ -47,8 +47,39 @@ pub(super) fn text(out: &mut Vec<GraphicItem>, rect: Rect, s: &str, size: f32, a
 
 /// Text centred on `cx` with its top at `y`.
 pub(super) fn text_at(out: &mut Vec<GraphicItem>, cx: f32, y: f32, s: &str, size: f32) {
-    let w = text_w(s, size) + 4.0;
-    text(out, Rect { x: cx - w / 2.0, y, w, h: size * LINE }, s, size, TextAlign::Center, false);
+    text_at_in(out, cx, y, s, Look::plain(size));
+}
+
+/// How a chart text is drawn: size (points), weight and colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Look {
+    pub(super) size: f32,
+    pub(super) bold: bool,
+    pub(super) color: Rgb,
+}
+
+impl Look {
+    /// Regular text of `size` in the chart's default grey.
+    pub(super) fn plain(size: f32) -> Look {
+        Look { size, bold: false, color: TEXT }
+    }
+
+    /// Line height, points.
+    pub(super) fn lh(self) -> f32 {
+        self.size * LINE
+    }
+}
+
+/// [`text`] in `look`.
+pub(super) fn text_in(out: &mut Vec<GraphicItem>, rect: Rect, s: &str, look: Look, align: TextAlign) {
+    let Look { size, bold, color } = look;
+    out.push(GraphicItem::Text { rect: rect.arr(), text: s.to_string(), size, color, bold, align, font: None, rotation: 0.0 });
+}
+
+/// [`text_at`] in `look`.
+pub(super) fn text_at_in(out: &mut Vec<GraphicItem>, cx: f32, y: f32, s: &str, look: Look) {
+    let w = text_w(s, look.size) + 4.0;
+    text_in(out, Rect { x: cx - w / 2.0, y, w, h: look.lh() }, s, look, TextAlign::Center);
 }
 
 pub(super) fn fill(out: &mut Vec<GraphicItem>, segs: Vec<PathSeg>, color: Rgb) {
@@ -63,7 +94,7 @@ pub(super) fn stroke(out: &mut Vec<GraphicItem>, segs: Vec<PathSeg>, color: Rgb,
     }
 }
 
-fn swatch(out: &mut Vec<GraphicItem>, x: f32, y: f32, color: Rgb) {
+pub(super) fn swatch(out: &mut Vec<GraphicItem>, x: f32, y: f32, color: Rgb) {
     out.push(GraphicItem::Shape { rect: [x, y, SWATCH, SWATCH], kind: ShapeKind::Rectangle, fill: Some(color), stroke: None, stroke_width: 0.0 });
 }
 
@@ -120,21 +151,23 @@ pub(super) const SWATCH: f32 = 7.0;
 const SEP: f32 = 10.0;
 
 /// Legend in the given side of `area`; returns the area left for the plot.
-pub(super) fn legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], pos: Pos, area: Rect, fs: f32) -> Rect {
+pub(super) fn legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], pos: Pos, area: Rect, look: Look) -> Rect {
+    let fs = look.size;
     if entries.is_empty() {
         return area;
     }
     // Entry texts are cut to a share of the chart, so a long name can't push the legend out.
     let entries: Vec<(String, Rgb)> = entries.iter().map(|(s, c)| (clip_text(s, area.w * LEGEND_SHARE, fs), *c)).collect();
     match pos {
-        Pos::Right | Pos::Left => side_legend(out, &entries, pos == Pos::Left, area, fs),
-        Pos::Top | Pos::Bottom => row_legend(out, &entries, pos == Pos::Top, area, fs),
+        Pos::Right | Pos::Left => side_legend(out, &entries, pos == Pos::Left, area, look),
+        Pos::Top | Pos::Bottom => row_legend(out, &entries, pos == Pos::Top, area, look),
     }
 }
 
 /// A legend in a column at the left or right of `area`, keeping only the entries that fit above
 /// its bottom; returns the area left for the plot.
-fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool, area: Rect, fs: f32) -> Rect {
+fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool, area: Rect, look: Look) -> Rect {
+    let fs = look.size;
     let lh = fs * LINE;
     let entries = entries.get(..((area.h / lh).floor().max(0.0) as usize).min(entries.len())).unwrap_or(&[]);
     if entries.is_empty() {
@@ -148,7 +181,7 @@ fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool
     for (k, (s, c)) in entries.iter().enumerate() {
         let y = y0 + lh * k as f32;
         swatch(out, x, y + (lh - SWATCH) / 2.0, *c);
-        text(out, Rect { x: x + SWATCH + GAP, y, w: tw + 2.0, h: lh }, s, fs, TextAlign::Left, false);
+        text_in(out, Rect { x: x + SWATCH + GAP, y, w: tw + 2.0, h: lh }, s, look, TextAlign::Left);
     }
     let used = block_w + PAD;
     let mut area = area;
@@ -161,7 +194,8 @@ fn side_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], left: bool
 
 /// A legend in centred rows the width of `area` above or below it (at most
 /// [`MAX_LEGEND_ROWS`], and half its height); returns the area left for the plot.
-fn row_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], top: bool, area: Rect, fs: f32) -> Rect {
+fn row_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], top: bool, area: Rect, look: Look) -> Rect {
+    let fs = look.size;
     let lh = fs * LINE;
     let max_rows = MAX_LEGEND_ROWS.min((area.h / 2.0 / lh).floor().max(1.0) as usize);
     let rows = legend_rows(entries, area.w, fs, max_rows);
@@ -172,7 +206,7 @@ fn row_legend(out: &mut Vec<GraphicItem>, entries: &[(String, Rgb)], top: bool, 
         let y = y0 + lh * r as f32;
         for (s, c, w) in row {
             swatch(out, x, y + (lh - SWATCH) / 2.0, *c);
-            text(out, Rect { x: x + SWATCH + GAP, y, w: w + 2.0, h: lh }, s, fs, TextAlign::Left, false);
+            text_in(out, Rect { x: x + SWATCH + GAP, y, w: w + 2.0, h: lh }, s, look, TextAlign::Left);
             x += SWATCH + GAP + w + SEP;
         }
     }

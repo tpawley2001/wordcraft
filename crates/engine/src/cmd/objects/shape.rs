@@ -1,4 +1,4 @@
-use super::select::{all_objects, edit_obj, picked_objects, selected, selected_all};
+use super::select::{all_objects, edit_each, edit_obj, picked_objects, selected, selected_all};
 use super::{CmdError, CmdResult, InlineObject, Pos, Rgb, Session, StoryRef, TextBody, Value, json, p};
 
 /// Shape styles (the shape's right-click Style button, `shape.style`): our own presets, built from
@@ -296,8 +296,13 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         Some(_) => return Err(CmdError::Params("`bevel`: a preset name, an object or null".into())),
     };
     // The shapes in the selection and those added to it (Shift+click).
-    let mut targets: Vec<Pos> =
-        selected_all(s, MAX_EFFECT_SHAPES).into_iter().filter(|(_, o)| matches!(o, InlineObject::Shape { .. })).map(|(pos, _)| pos).collect();
+    // Canvas members picked together share their canvas's position: it is listed once.
+    let mut targets: Vec<Pos> = Vec::new();
+    for (pos, _) in selected_all(s, MAX_EFFECT_SHAPES).into_iter().filter(|(_, o)| matches!(o, InlineObject::Shape { .. })) {
+        if !targets.contains(&pos) {
+            targets.push(pos);
+        }
+    }
     for pos in picked_objects(s) {
         if !targets.contains(&pos) && matches!(s.doc.para_at(&pos).and_then(|q| q.object_at(pos.off)), Some(InlineObject::Shape { .. })) {
             targets.push(pos);
@@ -308,7 +313,7 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     }
     let mut last = ShapeEffects::default();
     for pos in &targets {
-        let o = edit_obj(s, pos, |o| {
+        let o = edit_each(s, pos, |o| {
             if let InlineObject::Shape { effects, float, w, h, .. } = o {
                 let mut e = *effects;
                 if let Some(x) = shadow {

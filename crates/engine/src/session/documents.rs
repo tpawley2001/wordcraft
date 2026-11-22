@@ -277,6 +277,8 @@ impl Session {
             review_style: _,
             user_dict_path: _,
             default_user_dict_path: _,
+            themes_dir: _,
+            custom_themes: _,
             clipboard: _,
             clipboard_link: _,
             clipboard_source: _,

@@ -54,8 +54,8 @@ const AUTO: fn() -> serde_json::Value = || json!({"min": null, "max": null, "maj
 fn without_settings_it_reports_the_automatic_axis() {
     let mut s = column_chart([3.0, 17.0, 37.0]);
     assert_eq!(run(&mut s, "chart.axis", json!({})), AUTO());
-    // The automatic scale for 3..37 is unchanged (0 to 40 in steps of 10).
-    assert_eq!(tick_labels(&s.doc), ["0", "10", "20", "30", "40"]);
+    // The automatic scale for 3..37 is unchanged (0 to 40, in steps of 5 on this plot's height).
+    assert_eq!(tick_labels(&s.doc), ["0", "5", "10", "15", "20", "25", "30", "35", "40"]);
 }
 
 #[test]
@@ -76,10 +76,10 @@ fn a_major_unit_alone_rounds_the_automatic_ends_to_it() {
     assert_eq!(tick_labels(&s.doc), ["0", "5", "10", "15", "20", "25", "30", "35", "40"]);
     run(&mut s, "chart.axis", json!({"majorUnit": 15}));
     assert_eq!(tick_labels(&s.doc), ["0", "15", "30", "45"]);
-    // Only the maximum: the automatic step for 0..100.
+    // Only the maximum: the automatic step for 0..100 on this plot's height.
     run(&mut s, "chart.axis", json!({"majorUnit": null, "max": 100}));
     assert_eq!(run(&mut s, "chart.axis", json!({})), json!({"min": null, "max": 100.0, "majorUnit": null, "numberFormat": null}));
-    assert_eq!(tick_labels(&s.doc), ["0", "20", "40", "60", "80", "100"]);
+    assert_eq!(tick_labels(&s.doc), ["0", "10", "20", "30", "40", "50", "60", "70", "80", "90", "100"]);
 }
 
 #[test]

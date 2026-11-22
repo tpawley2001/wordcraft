@@ -308,23 +308,38 @@ impl PageNumbersForm {
     }
 }
 
-/// Page number formats: OOXML name and a sample (not translated).
-const PAGE_NUMBER_FORMATS: [(&str, &str); 5] = [
+/// Word's page number formats, in Word's order: OOXML name and a sample (not translated).
+const PAGE_NUMBER_FORMATS: [(&str, &str); 6] = [
     ("decimal", "1, 2, 3, …"),
+    ("numberInDash", "- 1 -, - 2 -, - 3 -, …"),
     ("lowerLetter", "a, b, c, …"),
     ("upperLetter", "A, B, C, …"),
     ("lowerRoman", "i, ii, iii, …"),
     ("upperRoman", "I, II, III, …"),
 ];
 
+/// The Number format list for a section whose format is `current` (OOXML name): Word's six
+/// formats in Word's order, then `current` with its own sample if it isn't one of them.
+pub(crate) fn page_number_formats(current: &str) -> Vec<(String, String)> {
+    let mut list: Vec<(String, String)> = PAGE_NUMBER_FORMATS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect();
+    if !list.iter().any(|(v, _)| v == current)
+        && let Some(f) = wordcraft_doc::section::NumFormat::ALL.into_iter().find(|f| f.ooxml() == current)
+    {
+        let sample = (1..=3).map(|n| f.format(n)).collect::<Vec<_>>().join(", ");
+        list.push((current.to_string(), format!("{sample}, …")));
+    }
+    list
+}
+
 pub(super) fn page_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut PageNumbersForm) -> bool {
     f.follow(app);
     ui.add_space(4.0);
     ui.label(tl!("Number format"));
-    let label = PAGE_NUMBER_FORMATS.iter().find(|(v, _)| *v == f.format.as_str()).map(|(_, l)| *l).unwrap_or_default();
+    let formats = page_number_formats(&f.format);
+    let label = formats.iter().find(|(v, _)| *v == f.format).map(|(_, l)| l.clone()).unwrap_or_default();
     craft_ui::ComboBox::from_id_salt("pnum_format").selected_text(label).width(150.0).show_ui(ui, |ui| {
-        for (v, l) in PAGE_NUMBER_FORMATS {
-            ui.selectable_value(&mut f.format, v.to_string(), l);
+        for (v, l) in formats {
+            ui.selectable_value(&mut f.format, v, l);
         }
     });
     crate::widgets::section(ui, "", |ui| {

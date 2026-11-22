@@ -242,6 +242,36 @@ pub(super) fn special_menu(ui: &mut Ui, extra: &FindExtra) -> Option<&'static st
     picked
 }
 
+/// The Find In ▾ menu beside Find Next: selects every match in the main document, or in the
+/// headers and footers when the document has any, as separate pieces (`edit.findSelectAll`).
+/// Sets `message` to how many it found, or the error.
+pub(super) fn find_in_menu(app: &mut WordApp, ui: &mut Ui, opts: &Value, message: &mut String) {
+    let has_hf = app.session.doc.parts.values().any(|p| matches!(p.kind, wordcraft_doc::PartKind::Header | wordcraft_doc::PartKind::Footer));
+    let mut picked = None;
+    ui.menu_button(format!("{} ▾", tl!("Find In")), |ui| {
+        if ui.button(tl!("Main Document")).clicked() {
+            picked = Some("main");
+            ui.close();
+        }
+        if has_hf && ui.button(tl!("Headers and Footers")).clicked() {
+            picked = Some("headersFooters");
+            ui.close();
+        }
+    });
+    let Some(story) = picked else { return };
+    let mut v = opts.clone();
+    v["story"] = json!(story);
+    match app.run("edit.findSelectAll", v) {
+        Ok(r) => {
+            let count = r["count"].as_u64().unwrap_or(0).to_string();
+            *message = crate::i18n::fmt(tl!("Found {count} items matching this criterion."), &[("count", &count)]);
+            // The dialog reports it: no second copy in the status bar.
+            app.status_msg = None;
+        }
+        Err(e) => *message = e,
+    }
+}
+
 /// Highlight colours Format ▾ › Highlight offers: (value, label).
 const FORMAT_HIGHLIGHTS: &[(&str, &str)] = &[
     ("any", "Highlight"),
@@ -264,7 +294,28 @@ fn tri_state(ui: &mut Ui, label: &str, value: &mut Option<bool>) {
     });
 }
 
-/// Format ▾ (Font, Highlight, Style) and No Formatting, for the box that last had the focus, as
+/// Two tri-state rows that can't both be Yes (Superscript and Subscript…): choosing Yes on one sets
+/// the other to Any, as in Word's Find Font.
+fn tri_state_pair(ui: &mut Ui, labels: [&str; 2], a: &mut Option<bool>, b: &mut Option<bool>) {
+    let (was_a, was_b) = (*a, *b);
+    tri_state(ui, labels[0], a);
+    tri_state(ui, labels[1], b);
+    if *a == Some(true) && was_a != Some(true) && *b == Some(true) {
+        *b = None;
+    } else if *b == Some(true) && was_b != Some(true) && *a == Some(true) {
+        *a = None;
+    }
+}
+
+/// Find Paragraph's alignments: `alignment` value and label.
+const FORMAT_ALIGNMENTS: [(&str, &str); 4] = [("left", "Left"), ("center", "Centered"), ("right", "Right"), ("justify", "Justified")];
+
+/// Find Paragraph's outline level label: 0 = Body Text, n = Level n.
+fn outline_level_label(level: u8) -> String {
+    if level == 0 { tl!("Body Text").to_string() } else { crate::i18n::fmt(tl!("Level {n}"), &[("n", &level.to_string())]) }
+}
+
+/// Format ▾ (Font, Paragraph, Language, Highlight, Style) and No Formatting, for the box that last had the focus, as
 /// in Word's More › Format. A compact picker: the conditions are kept in `extra` and sent with
 /// every search.
 pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
@@ -276,6 +327,10 @@ pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
             tri_state(ui, "Bold", &mut f.bold);
             tri_state(ui, "Italic", &mut f.italic);
             tri_state(ui, "Underline", &mut f.underline);
+            tri_state_pair(ui, ["Strikethrough", "Double strikethrough"], &mut f.strikethrough, &mut f.double_strikethrough);
+            tri_state_pair(ui, ["Superscript", "Subscript"], &mut f.superscript, &mut f.subscript);
+            tri_state_pair(ui, ["Small caps", "All caps"], &mut f.small_caps, &mut f.all_caps);
+            tri_state(ui, "Hidden", &mut f.hidden);
             ui.horizontal(|ui| {
                 let label = ui.label(tl!("Font:"));
                 let mut name = f.font.clone().unwrap_or_default();
@@ -295,6 +350,39 @@ pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
                 let mut color = f.color.clone().unwrap_or_default();
                 if ui.add(egui::TextEdit::singleline(&mut color).desired_width(80.0).hint_text("RRGGBB")).labelled_by(label.id).changed() {
                     f.color = (!color.trim().is_empty()).then(|| color.trim().to_string());
+                }
+            });
+        });
+        ui.menu_button(tl!("Paragraph"), |ui| {
+            let f = target.get_or_insert_with(FindFormat::default);
+            ui.horizontal(|ui| {
+                ui.label(tl!("Alignment:"));
+                ui.selectable_value(&mut f.alignment, None, tl!("Any"));
+                for (value, label) in FORMAT_ALIGNMENTS {
+                    ui.selectable_value(&mut f.alignment, Some(value.to_string()), tl!(label));
+                }
+            });
+            ui.label(tl!("Outline level:"));
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut f.outline_level, None, tl!("Any"));
+                for level in 0..=9u8 {
+                    ui.selectable_value(&mut f.outline_level, Some(level), outline_level_label(level));
+                }
+            });
+        });
+        ui.menu_button(tl!("Language"), |ui| {
+            let current = target.as_ref().and_then(|f| f.language.clone());
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                if ui.selectable_label(current.is_none(), tl!("Any")).clicked() {
+                    target.get_or_insert_with(FindFormat::default).language = None;
+                    ui.close();
+                }
+                for (tag, name) in crate::ribbon::language_list("") {
+                    let on = current.as_deref().is_some_and(|c| crate::ribbon::same_language(c, &tag));
+                    if ui.selectable_label(on, name.as_str()).clicked() {
+                        target.get_or_insert_with(FindFormat::default).language = (!on).then_some(tag);
+                        ui.close();
+                    }
                 }
             });
         });
@@ -334,7 +422,18 @@ pub(super) fn format_line(app: &WordApp, f: &FindFormat) -> String {
     if let Some(sz) = f.size {
         font.push(crate::i18n::fmt(tl!("{size} pt"), &[("size", &sz.to_string())]));
     }
-    for (on, yes, no) in [(f.bold, "Bold", "Not Bold"), (f.italic, "Italic", "Not Italic"), (f.underline, "Underline", "No underline")] {
+    for (on, yes, no) in [
+        (f.bold, "Bold", "Not Bold"),
+        (f.italic, "Italic", "Not Italic"),
+        (f.underline, "Underline", "No underline"),
+        (f.strikethrough, "Strikethrough", "Not Strikethrough"),
+        (f.double_strikethrough, "Double strikethrough", "Not Double strikethrough"),
+        (f.superscript, "Superscript", "Not Superscript"),
+        (f.subscript, "Subscript", "Not Subscript"),
+        (f.small_caps, "Small caps", "Not Small caps"),
+        (f.all_caps, "All caps", "Not All caps"),
+        (f.hidden, "Hidden", "Not Hidden"),
+    ] {
         if let Some(b) = on {
             font.push(tl!(if b { yes } else { no }).to_string());
         }
@@ -345,6 +444,16 @@ pub(super) fn format_line(app: &WordApp, f: &FindFormat) -> String {
     let mut parts = Vec::new();
     if !font.is_empty() {
         parts.push(format!("{} {}", tl!("Font:"), font.join(", ")));
+    }
+    if let Some(a) = &f.alignment {
+        let label = FORMAT_ALIGNMENTS.iter().find(|(v, _)| v.eq_ignore_ascii_case(a)).map_or(a.as_str(), |(_, l)| l);
+        parts.push(tl!(label).to_string());
+    }
+    if let Some(l) = f.outline_level {
+        parts.push(outline_level_label(l));
+    }
+    if let Some(tag) = &f.language {
+        parts.push(format!("{} {}", tl!("Language:"), crate::ribbon::display_name(Some(tag))));
     }
     if let Some(h) = &f.highlight {
         let label = FORMAT_HIGHLIGHTS.iter().find(|(v, _)| v == h).map_or("Highlight", |(_, l)| l);

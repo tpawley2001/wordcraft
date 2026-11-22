@@ -1,6 +1,7 @@
 //! Define New Bullet (Home › Paragraph › Bullets, #2786): the bullet character (picked in the
-//! Symbol dialog), its font (in the app's Font dialog) and its alignment, with a preview. It
-//! ends in one command, `para.defineBullet`, so agents get the same result without the dialog.
+//! Symbol dialog) or a picture from a file (Picture…), its font (in the app's Font dialog) and its
+//! alignment, with a preview. It ends in one command, `para.defineBullet`, so agents get the same
+//! result without the dialog.
 
 use egui::{Ui, vec2};
 use serde::Serialize;
@@ -10,6 +11,7 @@ use wordcraft_doc::props::Align;
 use crate::WordApp;
 use crate::dialogs::Dialog;
 use crate::dialogs_insert::{InsertDialog, SymbolForm};
+use crate::file_dialogs::{AfterPick, FileDialogRequest};
 use crate::theme::{Tokens, regular, semibold};
 
 /// The alignments the dialog offers: `para.defineBullet`'s `align` and their names.
@@ -30,6 +32,9 @@ pub struct DefineBulletForm {
     pub color: String,
     /// `left`, `center` or `right`.
     pub align: String,
+    /// Picture…: the bullet's picture, base64 (`None`: the bullet is the character).
+    #[serde(skip)]
+    pub picture: Option<String>,
 }
 
 impl DefineBulletForm {
@@ -60,6 +65,7 @@ impl DefineBulletForm {
                     _ => "left",
                 }
                 .into(),
+                picture: None,
             },
             None => DefineBulletForm::plain("•"),
         }
@@ -75,7 +81,20 @@ impl DefineBulletForm {
             italic: false,
             color: String::new(),
             align: "left".into(),
+            picture: None,
         }
+    }
+
+    /// A character picked for the bullet (Symbol…), in `font`: the bullet is a character again.
+    pub fn set_char(&mut self, ch: String, font: String) {
+        self.ch = ch;
+        self.font = font;
+        self.picture = None;
+    }
+
+    /// Whether OK can define a bullet: a picture, or exactly one character.
+    pub fn complete(&self) -> bool {
+        self.picture.is_some() || self.ch.chars().count() == 1
     }
 
     /// The bullet's formatting as the preview draws it, at [`Self::preview_pt`].
@@ -99,7 +118,15 @@ impl DefineBulletForm {
 
     /// The `para.defineBullet` params this form stands for.
     pub fn params(&self) -> serde_json::Value {
-        let mut v = json!({"char": self.ch, "font": self.font, "align": self.align, "bold": self.bold, "italic": self.italic});
+        let mut v = json!({"align": self.align, "bold": self.bold, "italic": self.italic});
+        match &self.picture {
+            // A picture bullet keeps the command's Symbol bullet as its fallback character.
+            Some(data) => v["picture"] = json!({"data": data}),
+            None => {
+                v["char"] = json!(self.ch);
+                v["font"] = json!(self.font);
+            }
+        }
         // No size is the text's size; anything else goes to the command, which rejects a bad one.
         let size = self.size.trim();
         if !size.is_empty() {
@@ -113,18 +140,41 @@ impl DefineBulletForm {
     }
 }
 
+/// Whether this host shows a file picker whose answer comes back to the dialog (the web's picker
+/// opens what it picks instead).
+fn can_pick(app: &WordApp) -> bool {
+    app.services.open_async.is_none() && (app.services.file_dialog.is_some() || app.services.pick_open.is_some())
+}
+
+/// Take the picture file Picture… asked for, once its answer has arrived.
+fn take_picked_picture(app: &mut WordApp, f: &mut DefineBulletForm) {
+    let Some(path) = app.dialog_pick.take() else { return };
+    match wordcraft_engine::io::read_file(&path) {
+        Ok(bytes) => f.picture = Some(wordcraft_engine::cmd::insert::base64_encode(&bytes)),
+        Err(e) => app.status(e),
+    }
+}
+
 /// Draws the dialog; returns true to close it (OK, Cancel, or Symbol… / Font…, which hand the
-/// dialog over to the Symbol or Font dialog and get it back when it closes).
+/// dialog over to the Symbol or Font dialog and get it back when it closes). Picture… asks the
+/// host for an image file, which comes back to this dialog.
 pub fn body(app: &mut WordApp, ui: &mut Ui, f: &mut DefineBulletForm) -> bool {
+    take_picked_picture(app, f);
     let t = Tokens::get(ui.ctx());
     ui.set_width(340.0);
     ui.label(egui::RichText::new(tl!("Bullet character")).font(semibold(12.0)));
     ui.add_space(4.0);
-    let (mut to_symbol, mut to_font) = (false, false);
+    let (mut to_symbol, mut to_picture, mut to_font) = (false, false, false);
+    let pick = can_pick(app);
     ui.horizontal(|ui| {
         to_symbol = ui.button(tl!("Symbol…")).clicked();
+        to_picture = ui.add_enabled(pick, egui::Button::new(tl!("Picture…"))).clicked();
         to_font = ui.button(tl!("Font…")).clicked();
     });
+    if to_picture {
+        let _ = app.ask_file(FileDialogRequest::Open { purpose: "picture".into() }, AfterPick::ForDialog);
+        take_picked_picture(app, f);
+    }
     if to_symbol {
         let form = f.clone();
         app.dialog = Some(Dialog::Insert(Box::new(InsertDialog::Symbol(SymbolForm::for_bullet(app, form)))));
@@ -149,7 +199,7 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, f: &mut DefineBulletForm) -> bool {
     ui.label(egui::RichText::new(tl!("Preview")).font(regular(12.0)).color(t.text_dim));
     preview(app, ui, f);
     ui.add_space(6.0);
-    let (ok, cancel) = crate::dialogs_insert::buttons(ui, "OK", "Cancel", f.ch.chars().count() == 1);
+    let (ok, cancel) = crate::dialogs_insert::buttons(ui, "OK", "Cancel", f.complete());
     if ok && let Err(e) = app.run("para.defineBullet", f.params()) {
         // A bad setting (a size out of range…) keeps the dialog open to correct it.
         app.status(e);
@@ -162,7 +212,7 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, f: &mut DefineBulletForm) -> bool {
 /// ones and two plain lines again, as grey bars on a white page. The bullet sits at the first
 /// level's aligned-at position (18 pt), aligned there as chosen, and its text starts at the text
 /// indent (36 pt); the bullet itself is laid out by the layout engine, so a symbol font shows the
-/// character the page will.
+/// character the page will. A picture bullet is drawn at the bullet's text size, as on the page.
 fn preview(app: &mut WordApp, ui: &mut Ui, f: &DefineBulletForm) {
     let t = Tokens::get(ui.ctx());
     let row = 17.0;
@@ -181,6 +231,7 @@ fn preview(app: &mut WordApp, ui: &mut Ui, f: &DefineBulletForm) {
     // Room for the character at its size (`previews::glyph` draws it at `chr`'s size).
     let chr = wordcraft_doc::props::CharProps { size: Some(f.preview_pt() * scale), ..f.chr() };
     let glyph = f.preview_pt() * scale / 0.7;
+    let picture = f.picture.as_deref().and_then(|data| picture_texture(ui.ctx(), data));
     for i in 0..7 {
         let y = rect.top() + 5.0 + row * i as f32 + row / 2.0;
         if !(2..5).contains(&i) {
@@ -193,9 +244,39 @@ fn preview(app: &mut WordApp, ui: &mut Ui, f: &DefineBulletForm) {
             _ => aligned_at,
         };
         let r = egui::Rect::from_min_size(egui::pos2(x, y - glyph / 2.0), vec2(glyph, glyph));
-        crate::previews::glyph(app, ui, r, &f.ch, &chr, egui::Color32::WHITE);
+        if let Some(tex) = &picture {
+            // The text's height, the picture's own proportions, within the bullet's room.
+            let [w, h] = tex.size_vec2().into();
+            let side = f.preview_pt() * scale;
+            let k = side / w.max(h).max(1.0);
+            let pic = egui::Rect::from_center_size(r.center(), vec2(w * k, h * k));
+            p.image(tex.id(), pic, egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+        } else {
+            crate::previews::glyph(app, ui, r, &f.ch, &chr, egui::Color32::WHITE);
+        }
         bar(y, text_at.max(r.right() + 2.0), 120);
     }
+}
+
+/// Largest side, in pixels, of the picture the preview shows (it is drawn a few points high).
+const PREVIEW_MAX_PX: u32 = 128;
+
+/// The bullet's picture as a small texture, kept in egui's memory per picture; `None` when it
+/// can't be decoded (a metafile, or not a picture: the preview then shows the character).
+fn picture_texture(ctx: &egui::Context, data: &str) -> Option<egui::TextureHandle> {
+    let id = egui::Id::unique(("define_bullet_picture", data));
+    if let Some(t) = ctx.data(|d| d.get_temp::<Option<egui::TextureHandle>>(id)) {
+        return t;
+    }
+    let bytes = wordcraft_engine::cmd::insert::base64_decode(data).unwrap_or_default();
+    let tex = wordcraft_geom::picture::decode(&bytes, wordcraft_geom::MAX_DECODED_BYTES).ok().map(|img| {
+        let img = if img.width().max(img.height()) > PREVIEW_MAX_PX { img.thumbnail(PREVIEW_MAX_PX, PREVIEW_MAX_PX) } else { img };
+        let rgba = img.to_rgba8();
+        let ci = egui::ColorImage::from_rgba_unmultiplied([rgba.width() as usize, rgba.height() as usize], rgba.as_raw());
+        ctx.load_texture("define_bullet_picture", ci, egui::TextureOptions::LINEAR)
+    });
+    ctx.data_mut(|d| d.insert_temp(id, tex.clone()));
+    tex
 }
 
 #[cfg(test)]
@@ -289,6 +370,22 @@ mod tests {
         // The preview draws the character with these props: `previews::glyph` keeps their size.
         let f = DefineBulletForm { size: "16".into(), ..DefineBulletForm::plain("•") };
         assert_eq!(f.chr().size, Some(16.0));
+    }
+
+    /// Picture…: a form with a picture asks `para.defineBullet` for a picture bullet (OK stays
+    /// enabled without a character); a character picked with Symbol… afterwards drops it.
+    #[test]
+    fn a_picture_goes_to_the_command_until_a_symbol_replaces_it() {
+        let mut f = DefineBulletForm { picture: Some("iVBORw0K".into()), ..DefineBulletForm::plain("") };
+        assert!(f.complete(), "OK stays enabled with a picture");
+        let v = f.params();
+        assert_eq!(v.pointer("/picture/data").and_then(|d| d.as_str()), Some("iVBORw0K"));
+        assert!(v.get("char").is_none(), "the command keeps its own fallback character");
+        f.set_char("†".into(), "Arial".into());
+        assert!(f.picture.is_none(), "a symbol replaces the picture");
+        let v = f.params();
+        assert!(v.get("picture").is_none());
+        assert_eq!(v.get("char").and_then(|c| c.as_str()), Some("†"));
     }
 
     /// Symbol… hands the form to the Symbol dialog, whose OK brings it back with the character

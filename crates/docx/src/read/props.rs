@@ -57,7 +57,7 @@ fn text_frame(k: &El) -> wordcraft_doc::props::TextFrame {
         x: len("w:x").unwrap_or(0.0),
         y: len("w:y").unwrap_or(0.0),
         x_align: align("w:xAlign", &["left", "center", "right", "inside", "outside"]),
-        y_align: align("w:yAlign", &["top", "center", "bottom", "inside", "outside"]),
+        y_align: align("w:yAlign", &["top", "center", "bottom", "inside", "outside", "inline"]),
         h_anchor: word("w:hAnchor", &["text", "margin", "page"], "page"),
         v_anchor: word("w:vAnchor", &["text", "margin", "page"], "page"),
         wrap: word("w:wrap", &["around", "auto", "notBeside", "none", "tight", "through"], "auto"),

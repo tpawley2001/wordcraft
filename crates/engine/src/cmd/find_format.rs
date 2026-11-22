@@ -2,7 +2,7 @@
 //! and No Formatting. Conditions test the effective formatting (styles and direct formatting).
 
 use serde_json::Value;
-use wordcraft_doc::props::{CharProps, Highlight, TextColor, Underline};
+use wordcraft_doc::props::{Align, CharProps, Highlight, TextColor, Underline, VertAlign};
 use wordcraft_doc::{Paragraph, Path, Pos, StoryRef, StyleKind};
 
 use crate::session::FindFormat;
@@ -33,6 +33,9 @@ pub(crate) fn read(s: &Session, v: &Value, key: &str) -> Result<Option<Option<Fi
     Ok(Some((!f.is_empty()).then_some(f)))
 }
 
+/// The language of text with none set anywhere (as proofing takes it).
+const DEFAULT_LANG: &str = "en-US";
+
 /// A [`FindFormat`] resolved against the document.
 pub(crate) struct Cond {
     bold: Option<bool>,
@@ -45,6 +48,35 @@ pub(crate) struct Cond {
     highlight: Option<Option<Highlight>>,
     /// The style's id and whether it is a character style.
     style: Option<(String, bool)>,
+    strike: Option<bool>,
+    double_strike: Option<bool>,
+    superscript: Option<bool>,
+    subscript: Option<bool>,
+    small_caps: Option<bool>,
+    caps: Option<bool>,
+    hidden: Option<bool>,
+    /// `Justify` stands for Distribute too.
+    align: Option<Align>,
+    /// 0 = Body Text, n = Level n.
+    outline: Option<u8>,
+    lang: Option<String>,
+}
+
+/// Find Paragraph's alignment names.
+fn parse_align(a: &str) -> Option<Align> {
+    match a.trim().to_ascii_lowercase().as_str() {
+        "left" => Some(Align::Left),
+        "center" | "centre" => Some(Align::Center),
+        "right" => Some(Align::Right),
+        "justify" => Some(Align::Justify),
+        _ => None,
+    }
+}
+
+/// A resolved outline level (0..=8 = Level 1..9, 9 or none = body text) as Find counts it: 0 =
+/// Body Text, n = Level n.
+fn find_level(l: Option<u8>) -> u8 {
+    l.filter(|l| *l < 9).map_or(0, |l| l + 1)
 }
 
 pub(crate) fn compile(s: &Session, f: &FindFormat) -> Result<Cond, CmdError> {
@@ -64,7 +96,33 @@ pub(crate) fn compile(s: &Session, f: &FindFormat) -> Result<Cond, CmdError> {
         }
         None => None,
     };
+    if f.superscript == Some(true) && f.subscript == Some(true) {
+        return Err(CmdError::Params("text can't be both superscript and subscript".into()));
+    }
+    let align = f
+        .alignment
+        .as_deref()
+        .map(|a| parse_align(a).ok_or_else(|| CmdError::Params(format!("unknown alignment `{a}` (left, center, right or justify)"))))
+        .transpose()?;
+    if f.outline_level.is_some_and(|l| l > 9) {
+        return Err(CmdError::Params("`outlineLevel` is 0 (Body Text) to 9".into()));
+    }
+    let lang = match f.language.as_deref() {
+        Some(l) if l.trim().is_empty() || l.trim().len() > 85 => return Err(CmdError::Params(format!("bad language tag `{l}`"))),
+        Some(l) => Some(l.trim().to_string()),
+        None => None,
+    };
     Ok(Cond {
+        strike: f.strikethrough,
+        double_strike: f.double_strikethrough,
+        superscript: f.superscript,
+        subscript: f.subscript,
+        small_caps: f.small_caps,
+        caps: f.all_caps,
+        hidden: f.hidden,
+        align,
+        outline: f.outline_level,
+        lang,
         bold: f.bold,
         italic: f.italic,
         underline: f.underline,
@@ -86,8 +144,23 @@ impl Cond {
                 return false;
             }
         }
+        if self.align.is_some() || self.outline.is_some() {
+            let rp = s.doc.styles.resolve_para(&p.props);
+            let align = if rp.align == Align::Distribute { Align::Justify } else { rp.align };
+            if self.align.is_some_and(|a| a != align) || self.outline.is_some_and(|l| l != find_level(rp.outline_level)) {
+                return false;
+            }
+        }
         let r = s.doc.styles.resolve_char(para_style, c);
-        self.bold.is_none_or(|b| r.bold == b)
+        self.strike.is_none_or(|b| r.strike == b)
+            && self.double_strike.is_none_or(|b| r.double_strike == b)
+            && self.superscript.is_none_or(|b| (r.vert_align == VertAlign::Superscript) == b)
+            && self.subscript.is_none_or(|b| (r.vert_align == VertAlign::Subscript) == b)
+            && self.small_caps.is_none_or(|b| r.small_caps == b)
+            && self.caps.is_none_or(|b| r.caps == b)
+            && self.hidden.is_none_or(|b| r.hidden == b)
+            && self.lang.as_deref().is_none_or(|l| r.lang.as_deref().unwrap_or(DEFAULT_LANG).eq_ignore_ascii_case(l))
+            && self.bold.is_none_or(|b| r.bold == b)
             && self.italic.is_none_or(|b| r.italic == b)
             && self.underline.is_none_or(|b| (r.underline != Underline::None) == b)
             && self.font.as_deref().is_none_or(|f| r.font.eq_ignore_ascii_case(f))
@@ -198,13 +271,73 @@ pub(crate) fn apply(s: &mut Session, a: &Pos, b: &Pos, f: &FindFormat) -> Result
             if let Some(id) = &char_style {
                 x.style = Some(id.clone());
             }
+            if let Some(v) = c.strike {
+                x.strike = Some(v);
+                if v {
+                    x.double_strike = Some(false);
+                }
+            }
+            if let Some(v) = c.double_strike {
+                x.double_strike = Some(v);
+                if v {
+                    x.strike = Some(false);
+                }
+            }
+            for (want, va) in [(c.superscript, VertAlign::Superscript), (c.subscript, VertAlign::Subscript)] {
+                match want {
+                    Some(true) => x.vert_align = Some(va),
+                    // Not superscript: only superscript text goes back to the baseline.
+                    Some(false) if x.vert_align == Some(va) => x.vert_align = Some(VertAlign::Baseline),
+                    _ => {}
+                }
+            }
+            if let Some(v) = c.small_caps {
+                x.small_caps = Some(v);
+                if v {
+                    x.caps = Some(false);
+                }
+            }
+            if let Some(v) = c.caps {
+                x.caps = Some(v);
+                if v {
+                    x.small_caps = Some(false);
+                }
+            }
+            if let Some(v) = c.hidden {
+                x.hidden = Some(v);
+            }
+            if let Some(l) = &c.lang {
+                x.lang = Some(l.clone());
+            }
         })?;
     }
-    if let Some(id) = para_style {
+    if para_style.is_some() || c.align.is_some() || c.outline.is_some() {
         let paths: Vec<Path> = s.doc.para_paths_in(a, b);
         for path in paths {
+            // Body Text: a level the paragraph's style gives is turned off (9), else none is kept.
+            let style_level = c.outline.filter(|l| *l == 0).and_then(|_| {
+                let p = s.doc.para(a.story, &path)?;
+                let mut props = p.props.clone();
+                if let Some(id) = &para_style {
+                    props.style = Some(id.clone());
+                }
+                props.outline_level = None;
+                s.doc.styles.resolve_para(&props).outline_level.filter(|l| *l < 9)
+            });
             let p = s.doc.para_mut(a.story, &path)?;
-            p.props.style = Some(id.clone());
+            if let Some(id) = &para_style {
+                p.props.style = Some(id.clone());
+            }
+            if let Some(al) = c.align {
+                p.props.align = Some(al);
+            }
+            if let Some(l) = c.outline {
+                p.props.outline_level = match l {
+                    0 if style_level.is_some() => Some(9),
+                    0 => None,
+                    n => Some(n - 1),
+                };
+            }
             p.touch();
         }
     }

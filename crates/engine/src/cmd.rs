@@ -1,6 +1,7 @@
 //! Command implementations, one module per area. Each module exposes `specs()`.
 
 pub mod accessibility;
+pub mod asian_layout;
 pub mod browse;
 pub mod canvas;
 pub mod caret;
@@ -32,6 +33,7 @@ pub mod mailings;
 pub mod md_source;
 pub mod move_text;
 pub mod moves;
+pub mod multisel;
 pub mod objects;
 pub mod options;
 pub mod outline;
@@ -59,6 +61,7 @@ pub mod table_resize;
 pub mod table_style;
 pub mod templates;
 pub mod text;
+pub mod themes;
 pub mod tools;
 pub mod user_templates;
 pub mod view;
@@ -76,11 +79,13 @@ pub fn registry() -> Registry {
     v.extend(text::specs());
     v.extend(caret::specs());
     v.extend(column::specs());
+    v.extend(multisel::specs());
     v.extend(edit::specs());
     v.extend(browse::specs());
     v.extend(move_text::specs());
     v.extend(paste::specs());
     v.extend(format::specs());
+    v.extend(asian_layout::specs());
     v.extend(font::specs());
     v.extend(phonetic::specs());
     v.extend(para::specs());
@@ -105,6 +110,7 @@ pub fn registry() -> Registry {
     v.extend(options::specs());
     v.extend(packs::specs());
     v.extend(design::specs());
+    v.extend(themes::specs());
     v.extend(references::specs());
     v.extend(fields::specs());
     v.extend(mailings::specs());
@@ -165,6 +171,14 @@ pub fn selected_paths(s: &Session) -> Vec<wordcraft_doc::Path> {
         && let Some(segs) = s.column_segments()
     {
         return segs.iter().map(|(a, _)| a.path.clone()).collect();
+    }
+    // Separate pieces of text: the paragraphs they touch, once each.
+    if s.selection_pieces().is_some()
+        && let Some(segs) = s.column_segments()
+    {
+        let mut paths: Vec<wordcraft_doc::Path> = segs.iter().map(|(a, _)| a.path.clone()).collect();
+        paths.dedup();
+        return paths;
     }
     let (a, b) = s.sel.ordered();
     s.doc.para_paths_in(&a, &b)

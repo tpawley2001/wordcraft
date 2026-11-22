@@ -289,6 +289,9 @@ pub struct ResolvedPara {
     pub top_line_punct: bool,
     pub auto_space_de: bool,
     pub auto_space_dn: bool,
+    /// How characters of different sizes line up on a line (`w:textAlignment`); `None` is Auto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_alignment: Option<crate::props::TextAlignment>,
     /// Lines snap to the document grid, when the section has one.
     pub snap_to_grid: bool,
     /// Indents in characters (left, right, first line; 0 = in points), which win over the
@@ -385,6 +388,7 @@ impl ResolvedPara {
             top_line_punct: p.top_line_punct.unwrap_or(false),
             auto_space_de: p.auto_space_de.unwrap_or(true),
             auto_space_dn: p.auto_space_dn.unwrap_or(true),
+            text_alignment: p.text_alignment,
             snap_to_grid: p.snap_to_grid.unwrap_or(true),
             indent_chars: [p.indent_left_chars, p.indent_right_chars, p.indent_first_chars]
                 .map(|c| c.filter(|c| c.is_finite()).unwrap_or(0.0).clamp(-MAX_CHARS, MAX_CHARS)),

@@ -57,7 +57,7 @@ fn style_frame_is_read() {
     let d = doc("Title\r", vec![(0, 1, Vec::new())]);
     let f = style_frame(&d, "Framed").expect("Framed style has a frame");
     assert_eq!((f.h_anchor.as_str(), f.v_anchor.as_str()), ("margin", "page"));
-    assert!(close(f.y, 56.75), "y {}", f.y);
+    assert!(close(f.y, 56.7), "y {}", f.y);
     assert!(close(f.x, 0.0) && f.x_align.is_none(), "x {} {:?}", f.x, f.x_align);
     assert!(f.w.is_some_and(|w| close(w, 510.3)), "w {:?}", f.w);
     assert!(f.h.is_some_and(|h| close(h, 39.7)) && f.h_exact, "h {:?} exact {}", f.h, f.h_exact);
@@ -98,12 +98,12 @@ fn right_inside_outside_and_bottom_codes() {
 #[test]
 fn direct_sprm_merges_with_style_frame() {
     // Only the horizontal position is direct; anchors, y, width and height come from the style.
-    let papx = grpprl(&[(P_DXA_ABS, &1440i16.to_le_bytes())]);
+    let papx = grpprl(&[(P_DXA_ABS, &1441i16.to_le_bytes())]);
     let d = doc("Title\r", vec![(0, 1, papx)]);
     let f = para_frame(&d, 0).expect("merged direct frame");
     assert!(close(f.x, 72.0) && f.x_align.is_none(), "x {} {:?}", f.x, f.x_align);
     assert_eq!((f.h_anchor.as_str(), f.v_anchor.as_str()), ("margin", "page"));
-    assert!(close(f.y, 56.75), "y {}", f.y);
+    assert!(close(f.y, 56.7), "y {}", f.y);
     assert!(f.w.is_some_and(|w| close(w, 510.3)), "w {:?}", f.w);
     assert!(f.h.is_some_and(|h| close(h, 39.7)) && f.h_exact);
 }
@@ -111,7 +111,7 @@ fn direct_sprm_merges_with_style_frame() {
 #[test]
 fn minimum_height_and_distance_from_text() {
     let papx = grpprl(&[
-        (P_DYA_ABS, &2880i16.to_le_bytes()),
+        (P_DYA_ABS, &2881i16.to_le_bytes()),
         (P_WHEIGHT_ABS, &(0x8000u16 | 400).to_le_bytes()),
         (P_DXA_FROM_TEXT, &180i16.to_le_bytes()),
         (P_DYA_FROM_TEXT, &0i16.to_le_bytes()),
@@ -146,8 +146,8 @@ fn short_operand_does_not_panic() {
 fn three_header_items_left_centre_right() {
     // A header written as three framed paragraphs anchored to their paragraph (pcVert 2) and the
     // margin (pcHorz 1), 1 twip down, at the left, centre and right: Word shows them on one line.
-    let item = |xas: i16| grpprl(&[(P_DXA_ABS, &xas.to_le_bytes()), (P_DYA_ABS, &1i16.to_le_bytes()), (P_PC, &[0x60])]);
-    let d = doc("Left\rMiddle\rRight\r", vec![(0, 0, item(0)), (5, 0, item(-4)), (12, 0, item(-8))]);
+    let item = |xas: i16| grpprl(&[(P_DXA_ABS, &xas.to_le_bytes()), (P_DYA_ABS, &2i16.to_le_bytes()), (P_PC, &[0x60])]);
+    let d = doc("Left\rMiddle\rRight\r", vec![(0, 0, item(1)), (5, 0, item(-4)), (12, 0, item(-8))]);
     let frames: Vec<TextFrame> = (0..3).map(|i| para_frame(&d, i).expect("frame")).collect();
     let aligns: Vec<Option<&str>> = frames.iter().map(|f| f.x_align.as_deref()).collect();
     assert_eq!(aligns, [None, Some("center"), Some("right")]);

@@ -345,8 +345,7 @@ impl SymbolForm {
     fn back_to_bullet(&mut self, app: &mut WordApp, picked: Option<(String, String)>) -> bool {
         let Some(mut form) = self.bullet.take() else { return false };
         if let Some((ch, font)) = picked {
-            form.ch = ch;
-            form.font = font;
+            form.set_char(ch, font);
         }
         app.dialog = Some(crate::dialogs::Dialog::Insert(Box::new(super::InsertDialog::DefineBullet(*form))));
         true
