@@ -333,6 +333,8 @@ mod tests;
 #[cfg(test)]
 mod tests_dialog_codes;
 #[cfg(test)]
+mod tests_field_pictures;
+#[cfg(test)]
 mod tests_rules_more;
 #[cfg(test)]
 mod tests_update_labels;
