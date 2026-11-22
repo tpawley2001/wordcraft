@@ -65,7 +65,7 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     }
     let (cx, cy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64);
     // The radial axis fits its steps to the diameter.
-    let vs = Axes::with(c, Some(AxisFit { len_pt: 2.0 * r, label_pt: f64::from(fs) }), None).vs;
+    let vs = Axes::with(c, Some(AxisFit { len_pt: 2.0 * r, label_pt: f64::from(c.val.label_size.unwrap_or(fs)) }), None).vs;
     let span = vs.hi - vs.lo;
     let angle = |i: usize| i as f64 / c.n as f64 * TAU;
     let at = |v: f64, i: usize| {

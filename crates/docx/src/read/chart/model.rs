@@ -159,6 +159,8 @@ pub(super) struct Axis {
     pub(super) disp_unit: Option<f64>,
     /// The display units label (`c:dispUnitsLbl`) drawn beside the axis, when the file has one.
     pub(super) disp_label: Option<String>,
+    /// The tick-label size from the axis' own `c:txPr`, points, when the file sets one.
+    pub(super) label_size: Option<f32>,
 }
 
 pub(super) struct Series {

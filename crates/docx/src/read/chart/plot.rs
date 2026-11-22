@@ -66,10 +66,16 @@ pub(super) struct AxisFit {
 /// Ticks at least this many label sizes apart, as Word spaces them (measured in its PDFs).
 const TICK_ROOM: f64 = 1.85;
 
+/// The fewest and most intervals an automatic step fitted to the axis gives (Word's charts:
+/// data up to 5.0 from 1.8 never gets eleven half steps, however tall the plot, and a plot too
+/// small for any step keeps at least four).
+const FIT_STEPS: (f64, f64) = (4.0, 10.0);
+
 /// `nice_scale` with the automatic step picked from the room the axis has (`fit`), as Word
-/// picks it: the smallest step of 1, 2 or 5 times a power of ten whose ticks, with the ends
-/// rounded out to it, are at least [`TICK_ROOM`] label sizes apart along the axis. Without a
-/// usable `fit` (or with a `major` unit from the file) it is `nice_scale`.
+/// picks it: of the steps of 1, 2 or 5 times a power of ten that give [`FIT_STEPS`] intervals
+/// (the ends rounded out to the step), the smallest whose ticks are at least [`TICK_ROOM`]
+/// label sizes apart along the axis, else the largest. Without a usable `fit`, with a `major`
+/// unit from the file, or when no such step exists, it is `nice_scale`.
 pub(super) fn nice_scale_fit(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>, major: Option<f64>, fit: Option<AxisFit>) -> Scale {
     let (dlo, dhi) = if dhi > dlo { (dlo, dhi) } else { (dlo, dlo + 1.0) };
     let span = dhi - dlo;
@@ -97,7 +103,15 @@ pub(super) fn nice_scale_fit(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, m
         let room = TICK_ROOM * f.label_pt;
         let first = 10f64.powf(((hi - lo) / 1000.0).log10().floor());
         let steps = (0..10).flat_map(|k| [1.0, 2.0, 5.0].map(|m| m * first * 10f64.powi(k)));
-        if let Some(s) = steps.filter_map(ends).filter(within).find(|s| f.len_pt * s.step / (s.hi - s.lo) >= room) {
+        let intervals = |s: &Scale| (s.hi - s.lo) / s.step;
+        let mut coarsest = None;
+        for s in steps.filter_map(ends).filter(|s| (FIT_STEPS.0 - 1e-9..=FIT_STEPS.1 + 1e-9).contains(&intervals(s))) {
+            if f.len_pt / intervals(&s) >= room {
+                return s;
+            }
+            coarsest = Some(s);
+        }
+        if let Some(s) = coarsest {
             return s;
         }
     }
@@ -258,11 +272,11 @@ impl Axes {
     /// [`nice_scale_fit`]); without `plot`, or for 3-D chart types, the size-free rule.
     pub(super) fn of(c: &Chart, plot: Option<Rect>) -> Axes {
         let plot = plot.filter(|_| c.groups.iter().all(|g| g.depth.is_none()));
-        let fs = f64::from(c.text_size);
+        let fs = |a: &Axis| f64::from(a.label_size.unwrap_or(c.text_size));
         // Word wants about twice the room across as up and down between tick labels.
-        let across = |p: Rect| AxisFit { len_pt: f64::from(p.w), label_pt: 2.0 * fs };
-        let val = plot.map(|p| if c.horizontal { across(p) } else { AxisFit { len_pt: f64::from(p.h), label_pt: fs } });
-        Axes::with(c, val, plot.map(across))
+        let across = |p: Rect, a: &Axis| AxisFit { len_pt: f64::from(p.w), label_pt: 2.0 * fs(a) };
+        let val = plot.map(|p| if c.horizontal { across(p, &c.val) } else { AxisFit { len_pt: f64::from(p.h), label_pt: fs(&c.val) } });
+        Axes::with(c, val, plot.map(|p| across(p, &c.cat)))
     }
 
     /// The axes of chart `c` with the room its value axes (`val`) and a scatter chart's x axis
