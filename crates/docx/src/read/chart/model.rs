@@ -1,4 +1,5 @@
 use super::Rgb;
+use super::errbars::ErrBars;
 use super::trendline::Trendline;
 
 /// A data label to draw once the chart is: the value at (`x`, `y`), centred there (`inside`, in
@@ -186,4 +187,6 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// Error bars (`c:errBars`) drawn over the series.
+    pub(super) err_bars: Vec<ErrBars>,
 }

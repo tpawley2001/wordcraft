@@ -23,6 +23,7 @@ use crate::xml::El;
 
 mod canvas;
 pub(crate) mod chartex;
+mod errbars;
 mod format;
 mod model;
 mod of_pie;
@@ -244,6 +245,8 @@ mod chartex_polish_tests;
 mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
+#[cfg(test)]
+mod errbar_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]

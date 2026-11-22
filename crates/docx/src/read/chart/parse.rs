@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
 use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock};
 use super::of_pie::OfPie;
@@ -382,6 +383,7 @@ impl Series {
             labels,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            err_bars: errbars::parse(ser, theme),
         }
     }
 }
