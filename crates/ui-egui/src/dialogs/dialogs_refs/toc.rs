@@ -1,4 +1,6 @@
-use super::common::{BUILT_IN_LABELS, LEADERS, choice, heading, leader_char, sample};
+use wordcraft_engine::cmd::references::list_formats::ListKind;
+
+use super::common::{BUILT_IN_LABELS, LEADERS, choice, formats_choice, heading, leader_char, line_look, sample_looks};
 use super::index::body_field;
 use super::shell::{Next, go};
 use super::{Dialog, FieldCode, RefsDialog, Serialize, StyleKind, Ui, Value, WordApp, buttons, json, vec2};
@@ -21,6 +23,8 @@ pub struct TocForm {
     pub tc_fields: bool,
     /// Options: other paragraph styles with a TOC level (0 = not in the table), by style name.
     pub style_levels: Vec<(String, u8)>,
+    /// Formats: `template` (the document's TOC styles as they are) or a named format.
+    pub format: String,
 }
 
 impl TocForm {
@@ -69,6 +73,8 @@ impl TocForm {
             outline_levels: f.has('u'),
             tc_fields: f.has('f'),
             style_levels,
+            // The field doesn't record a format: the dialog always opens at From template.
+            format: "template".into(),
         }
     }
 
@@ -85,6 +91,7 @@ impl TocForm {
             "outlineLevels": self.outline_levels,
             "tcFields": self.tc_fields,
             "styleLevels": styles,
+            "format": self.format,
         })
     }
 }
@@ -98,8 +105,14 @@ pub(super) fn toc_ui(app: &mut WordApp, ui: &mut Ui, f: &mut TocForm) -> Next {
             (l as usize - 1, name, if f.page_numbers { (l * 2 - 1).to_string() } else { String::new() })
         })
         .collect();
-    sample(ui, &lines, f.right_align, leader_char(&f.leader));
+    let looks: Vec<_> = (1..=f.levels.min(3)).map(|l| line_look(app, ListKind::Toc, &f.format, &format!("TOC{l}"))).collect();
+    sample_looks(ui, &lines, f.right_align, leader_char(&f.leader), &looks);
     ui.add_space(6.0);
+    if let Some(o) = formats_choice(ui, "toc_format", ListKind::Toc, &mut f.format)
+        && let Some(l) = o.leader
+    {
+        f.leader = l.into();
+    }
     ui.checkbox(&mut f.page_numbers, tl!("Include page numbers"));
     ui.add_enabled_ui(f.page_numbers, |ui| {
         ui.checkbox(&mut f.right_align, tl!("Page numbers at the right margin"));
@@ -122,7 +135,8 @@ pub(super) fn toc_ui(app: &mut WordApp, ui: &mut Ui, f: &mut TocForm) -> Next {
         if ui.button(tl!("Options…")).clicked() {
             then = Some(RefsDialog::TocOptions { was: Box::new(f.clone()), form: f.clone() });
         }
-        if ui.button(tl!("Modify…")).clicked() {
+        // Modify… edits the TOC styles, which only From template uses as they are.
+        if ui.add_enabled(f.format == "template", egui::Button::new(tl!("Modify…"))).clicked() {
             then = Some(RefsDialog::TocStyles { form: f.clone(), level: 1 });
         }
     });
@@ -242,6 +256,8 @@ pub struct FiguresForm {
     /// Options: the style and identifier picked, kept while their boxes are cleared.
     pub style_choice: String,
     pub entry_choice: char,
+    /// Formats: `template` or a named format.
+    pub format: String,
 }
 
 impl FiguresForm {
@@ -264,6 +280,7 @@ impl FiguresForm {
             entry_fields: None,
             style_choice: "Caption".into(),
             entry_choice: 'F',
+            format: "template".into(),
         }
     }
 
@@ -281,6 +298,7 @@ impl FiguresForm {
             "pageNumbers": self.page_numbers,
             "rightAlign": self.right_align,
             "tabLeader": self.leader,
+            "format": self.format,
         });
         if let Some(o) = v.as_object_mut() {
             if let Some(style) = &self.style {
@@ -304,8 +322,17 @@ pub(super) fn figures_ui(app: &mut WordApp, ui: &mut Ui, f: &mut FiguresForm) ->
             (0, text, if f.page_numbers { page.to_string() } else { String::new() })
         })
         .collect();
-    sample(ui, &lines, f.right_align, leader_char(&f.leader));
+    let look = line_look(app, ListKind::Figures, &f.format, "TableofFigures");
+    sample_looks(ui, &lines, f.right_align, leader_char(&f.leader), &[look, look]);
     ui.add_space(6.0);
+    if let Some(o) = formats_choice(ui, "tof_format", ListKind::Figures, &mut f.format) {
+        if let Some(l) = o.leader {
+            f.leader = l.into();
+        }
+        if let Some(r) = o.right_align {
+            f.right_align = r;
+        }
+    }
     // Built from a style or table entry fields (Options), the caption label has no say.
     let captions = !f.from_options();
     ui.add_enabled_ui(captions, |ui| {

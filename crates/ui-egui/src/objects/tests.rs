@@ -1401,6 +1401,68 @@ fn clicking_and_dragging_inside_a_canvas_works_on_its_members() {
     assert!(is_box, "the caret is in the text box's text: {story:?}");
 }
 
+/// Several members of a Drawing Canvas are picked together, as in Word: Shift+click adds one,
+/// Ctrl/⌘+click on a picked one takes it out, and a drag from an empty spot of the selected
+/// canvas picks the members wholly inside the rectangle.
+#[test]
+fn shift_click_and_a_rectangle_pick_several_canvas_members() {
+    use egui::{Event, Modifiers, PointerButton};
+    use wordcraft_engine::cmd::canvas::selected_members;
+    let mut a = WordApp::new(wordcraft_engine::Session::new(Document::new()), crate::Services::default());
+    a.run("view.commentsPane", json!({"value": false})).unwrap();
+    a.run("insert.canvas", json!({"width": 400, "height": 300})).unwrap();
+    for _ in 0..2 {
+        a.run("insert.shape", json!({"kind": "rectangle", "width": 60, "height": 40})).unwrap();
+    }
+    a.run("canvas.member", json!({"index": 0, "x": 40, "y": 40})).unwrap();
+    a.run("canvas.member", json!({"index": 1, "x": 200, "y": 40})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(1.0 / 60.0).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    let frame = h.state_mut().session.layout().object(&Pos::body(0, 0), 0).expect("the canvas is laid out").rect;
+    let at = |h: &mut egui_kittest::Harness<'_, WordApp>, x: f32, y: f32| {
+        crate::canvas::page_to_screen(h.state_mut(), 0, frame.x + x, frame.y + y).unwrap()
+    };
+    let picked = |h: &egui_kittest::Harness<'_, WordApp>| selected_members(&h.state().session).into_iter().map(|(i, _)| i).collect::<Vec<_>>();
+    let click = |h: &mut egui_kittest::Harness<'_, WordApp>, p: Pos2, mods: Modifiers| {
+        h.event(Event::ModifiersChanged(mods));
+        h.event(Event::PointerMoved(p));
+        h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: true, modifiers: mods });
+        h.run_steps(1);
+        h.event(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: false, modifiers: mods });
+        h.run_steps(3);
+        h.event(Event::ModifiersChanged(Modifiers::NONE));
+        h.run_steps(1);
+    };
+    let (first, second) = (at(&mut h, 70.0, 60.0), at(&mut h, 230.0, 60.0));
+    click(&mut h, first, Modifiers::NONE);
+    assert_eq!(picked(&h), [0]);
+    click(&mut h, second, Modifiers::SHIFT);
+    assert_eq!(picked(&h), [0, 1], "Shift+click adds the second member");
+    click(&mut h, second, Modifiers::COMMAND);
+    assert_eq!(picked(&h), [0], "Ctrl+click on a picked member takes it out");
+
+    // A drag from an empty spot of the canvas over both members picks both.
+    let (from, to) = (at(&mut h, 10.0, 10.0), at(&mut h, 300.0, 120.0));
+    h.event(Event::PointerMoved(from));
+    h.event(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.run_steps(1);
+    for k in 1..=4 {
+        h.event(Event::PointerMoved(from + (to - from) * (k as f32 / 4.0)));
+        h.run_steps(1);
+    }
+    h.event(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.run_steps(3);
+    assert_eq!(picked(&h), [0, 1], "the rectangle picks the members inside it");
+    assert_eq!(h.state_mut().session.layout().object(&Pos::body(0, 0), 0).map(|o| o.rect), Some(frame), "the canvas didn't move");
+}
+
 /// Word's floating-shape navigation: with a floating shape selected, Tab and Shift+Tab select the
 /// next and previous one (wrapping) instead of typing a tab over it, and Esc puts the caret
 /// after it.

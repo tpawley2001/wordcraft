@@ -17,6 +17,7 @@ mod conditional;
 mod fields;
 mod includetext;
 mod link;
+pub mod list_formats;
 mod nested_ref_formula;
 mod notes;
 mod numbers;
@@ -50,8 +51,11 @@ use toc::{insert_manual_toc, insert_toc, remove_any_toc};
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
-        CommandSpec::new("references.toc", "Table of Contents", "References › Table of Contents", insert_toc).params(
-            r#"{"levels"?: 1-9, "title"?: string (at most 1024 characters), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "hyperlinks"?: bool, "headingStyles"?: bool, "outlineLevels"?: bool, "tcFields"?: bool, "styleLevels"?: {style name: 1-9}, "entry"?: string (the document's Table of Contents gallery entry of that name, instead of the settings)} (replaces an existing table; {} updates it)"#,
+        CommandSpec::new("references.toc", "Table of Contents", "References › Table of Contents", |s, v| {
+            list_formats::with_format(s, v, list_formats::ListKind::Toc, insert_toc)
+        })
+        .params(
+            r#"{"levels"?: 1-9, "title"?: string (at most 1024 characters), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "hyperlinks"?: bool, "headingStyles"?: bool, "outlineLevels"?: bool, "tcFields"?: bool, "styleLevels"?: {style name: 1-9}, "entry"?: string (the document's Table of Contents gallery entry of that name, instead of the settings), "format"?: "template|classic|distinctive|fancy|modern|formal|simple" (Formats: a named one rewrites the TOC 1-9 styles and sets the leader when tabLeader is absent; default template, the styles as they are)} (replaces an existing table; {} updates it)"#,
         ),
         CommandSpec::new("references.updateToc", "Update Table", "References › Table of Contents", |s, v| {
             if p::bool(v, "pageNumbersOnly").unwrap_or(false) {
@@ -308,6 +312,8 @@ mod compare_tests;
 mod conditional_empty_nested_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_list_formats;
 #[cfg(test)]
 mod tests_ref_scaling;
 
