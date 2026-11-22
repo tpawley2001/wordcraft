@@ -17,6 +17,7 @@ mod geom;
 mod place;
 mod size;
 mod wmf;
+mod wmf_text;
 
 #[cfg(test)]
 mod tests;
