@@ -1,5 +1,5 @@
-//! Shape effects (DrawingML `a:effectLst`, ECMA-376 Part 1 §20.1.8): an outer shadow, a glow and
-//! soft edges. Lengths are points, angles degrees, transparencies percent (0 = opaque).
+//! Shape effects (DrawingML `a:effectLst`, ECMA-376 Part 1 §20.1.8): an outer shadow, an inner
+//! shadow, a glow and soft edges. Lengths are points, angles degrees, transparencies percent (0 = opaque).
 //!
 //! Renderers approximate the blurs with [`bands`]: a few copies of the shape's silhouette, grown
 //! or shrunk by steps and overlaid with partial opacity, so the screen and PDF output (which has
@@ -34,7 +34,10 @@ pub struct ShapeEffects {
     pub inner_shadow: Option<InnerShadow>,
 }
 
-/// An inner shadow (DrawingML `a:innerShdw`, ECMA-376 Part 1 §20.1.8.40). Stub: see the task spec.
+/// An inner shadow (DrawingML `a:innerShdw`, ECMA-376 Part 1 §20.1.8.40): the shape's inner edges
+/// shaded, as if the outline cast a blurred shadow `distance` points in direction `angle` (degrees
+/// clockwise from the positive x axis, y down) onto the shape's own face. The shade shows on the
+/// side the angle points away from. It stays inside the shape, so it adds nothing to the extent.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct InnerShadow {
@@ -46,31 +49,63 @@ pub struct InnerShadow {
 }
 
 impl Default for InnerShadow {
+    /// "Inside: Top Left".
     fn default() -> Self {
-        // Stub: "Inside: Top Left" (see the task spec).
-        InnerShadow { color: Rgb::BLACK, transparency: 0.0, blur: 0.0, distance: 0.0, angle: 0.0 }
+        InnerShadow { color: Rgb::BLACK, transparency: 50.0, blur: 5.0, distance: 4.0, angle: 45.0 }
     }
 }
 
-/// Word's Inner shadow presets (id, label). Stub: see the task spec.
-pub const INNER_SHADOW_PRESETS: [(&str, &str); 9] = [("", ""); 9];
+/// Word's Inner shadow presets (id, label), row by row of its 3 × 3 grid.
+pub const INNER_SHADOW_PRESETS: [(&str, &str); 9] = [
+    ("insideTopLeft", "Inside: Top Left"),
+    ("insideTop", "Inside: Top"),
+    ("insideTopRight", "Inside: Top Right"),
+    ("insideLeft", "Inside: Left"),
+    ("insideCenter", "Inside: Center"),
+    ("insideRight", "Inside: Right"),
+    ("insideBottomLeft", "Inside: Bottom Left"),
+    ("insideBottom", "Inside: Bottom"),
+    ("insideBottomRight", "Inside: Bottom Right"),
+];
 
 impl InnerShadow {
     /// A preset by id (see [`INNER_SHADOW_PRESETS`]).
-    pub fn preset(_id: &str) -> Option<InnerShadow> {
-        None
+    pub fn preset(id: &str) -> Option<InnerShadow> {
+        let d = InnerShadow::default();
+        let angle = match id {
+            "insideTopLeft" => 45.0,
+            "insideTop" => 90.0,
+            "insideTopRight" => 135.0,
+            "insideLeft" => 0.0,
+            "insideRight" => 180.0,
+            "insideBottomLeft" => 315.0,
+            "insideBottom" => 270.0,
+            "insideBottomRight" => 225.0,
+            "insideCenter" => return Some(InnerShadow { transparency: 0.0, blur: 9.0, distance: 0.0, angle: 0.0, ..d }),
+            _ => return None,
+        };
+        Some(InnerShadow { angle, ..d })
     }
-    /// Finite, in range.
+    /// Finite, in range (the same limits as [`Shadow::sanitized`]).
     pub fn sanitized(self) -> InnerShadow {
-        self
+        let angle = clamp(self.angle, -1e6, 1e6, 45.0).rem_euclid(360.0);
+        InnerShadow {
+            color: self.color,
+            transparency: clamp(self.transparency, 0.0, 100.0, 50.0),
+            blur: clamp(self.blur, 0.0, MAX_BLUR, 0.0),
+            distance: clamp(self.distance, 0.0, MAX_DISTANCE, 0.0),
+            angle: if angle.is_finite() && angle < 360.0 { angle } else { 0.0 },
+        }
     }
     /// The shadow's offset, points (x right, y down).
     pub fn offset(&self) -> (f32, f32) {
-        (0.0, 0.0)
+        let s = self.sanitized();
+        let a = s.angle.to_radians();
+        (s.distance * a.cos(), s.distance * a.sin())
     }
     /// Opacity 0..1.
     pub fn opacity(&self) -> f32 {
-        0.0
+        1.0 - self.sanitized().transparency / 100.0
     }
 }
 
@@ -248,7 +283,7 @@ impl Glow {
 
 impl ShapeEffects {
     pub fn is_empty(&self) -> bool {
-        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none()
+        self.shadow.is_none() && self.glow.is_none() && self.soft_edge.is_none() && self.inner_shadow.is_none()
     }
     /// Finite, in range; zero-size glows and soft edges dropped.
     pub fn sanitized(self) -> ShapeEffects {
@@ -256,7 +291,7 @@ impl ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
-            inner_shadow: self.inner_shadow,
+            inner_shadow: self.inner_shadow.map(InnerShadow::sanitized),
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -304,6 +339,15 @@ pub fn bands(from: f32, to: f32, opacity: f32) -> Vec<(f32, f32)> {
             (grow, alpha.clamp(0.0, 1.0))
         })
         .collect()
+}
+
+/// Bands approximating an inner shadow's blur: `(grow, alpha)` pairs, each the region OUTSIDE
+/// the silhouette grown by `grow` points (and moved by the shadow's offset), clipped to the shape
+/// and filled with opacity `alpha`. They mirror [`bands`] for the outer shadow, so the shade ramps
+/// from nothing `blur / 2` inside the moved outline to the full opacity `blur / 2` outside it.
+pub fn inner_shadow_bands(s: &InnerShadow) -> Vec<(f32, f32)> {
+    let s = s.sanitized();
+    bands(-s.blur / 2.0, s.blur / 2.0, s.opacity()).into_iter().map(|(g, a)| (-g, a)).collect()
 }
 
 #[cfg(test)]

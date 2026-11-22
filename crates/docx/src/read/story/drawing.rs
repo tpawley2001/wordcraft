@@ -1,8 +1,8 @@
 use super::{
     AltText, Anchor, Arc, Blocks, CHARTEX_REL, CHARTEX_URI, ConnEnd, ContentTypes, El, Embedded, Float, FloatAlign, Glow, Graphic, GraphicItem,
-    GraphicKind, INK_REL, INK_URI, InlineObject, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra, ShapeKind,
-    StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind, rt,
-    shape_paint, u32_of,
+    GraphicKind, INK_REL, INK_URI, InlineObject, InnerShadow, MAX_STORY_DEPTH, Node, PartKind, Reader, Rels, Rgb, Shadow, ShapeEffects, ShapeExtra,
+    ShapeKind, StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind,
+    rt, shape_paint, u32_of,
 };
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
@@ -874,7 +874,13 @@ fn effect_list(l: &El) -> ShapeEffects {
         Glow { color: color.unwrap_or(Glow::default().color), size: pt(e, "rad"), transparency }
     });
     let soft_edge = l.child("a:softEdge").map(|e| pt(e, "rad"));
-    ShapeEffects { shadow, glow, soft_edge, inner_shadow: None }.sanitized()
+    // `a:innerShdw` (§20.1.8.40): `blurRad`, `dist` and `dir` all default to 0.
+    let inner_shadow = l.child("a:innerShdw").map(|e| {
+        let (color, transparency) = effect_color(e);
+        let angle = e.attr("dir").and_then(int).map(|v| (v.rem_euclid(21_600_000) as f32) / 60_000.0).unwrap_or(0.0);
+        InnerShadow { color: color.unwrap_or(Rgb::BLACK), transparency, blur: pt(e, "blurRad"), distance: pt(e, "dist"), angle }
+    });
+    ShapeEffects { shadow, glow, soft_edge, inner_shadow }.sanitized()
 }
 
 /// The colour inside an effect (`a:srgbClr`, `a:prstClr`, `a:sysClr`; theme colours aren't

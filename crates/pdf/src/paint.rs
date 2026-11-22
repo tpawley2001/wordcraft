@@ -129,13 +129,21 @@ pub(crate) fn shape_effects(
 /// Outline of a basic shape in a rectangle (same geometry as the raster renderer); `corner` is a
 /// rounded rectangle's ([`wordcraft_doc::connector::ShapeExtra::corner`]).
 pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Option<Path> {
+    let mut pb = PathBuilder::new();
+    if !push_shape(&mut pb, kind, r, corner) {
+        return None;
+    }
+    pb.finish()
+}
+
+/// Add a shape's outline (see [`shape_path`]) to `pb`; false (nothing added) for an unusable box.
+fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner: Option<u32>) -> bool {
     let flat_ok = kind.is_open() && r.w.max(r.h) > 0.0 && r.w.min(r.h) >= 0.0;
     if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || !(flat_ok || r.w > 0.0 && r.h > 0.0) {
-        return None;
+        return false;
     }
     let (x0, y0, x1, y1) = (r.x, r.y, r.x + r.w, r.y + r.h);
     let (cx, cy) = (x0 + r.w / 2.0, y0 + r.h / 2.0);
-    let mut pb = PathBuilder::new();
     let poly = |pb: &mut PathBuilder, pts: &[(f32, f32)]| {
         for (i, (x, y)) in pts.iter().enumerate() {
             if i == 0 {
@@ -157,7 +165,7 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
     };
     match kind {
         // A freeform is drawn from its own paths; without them, its frame.
-        ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => poly(&mut pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]),
+        ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => poly(pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]),
         ShapeKind::RoundedRectangle => {
             let rad = wordcraft_doc::connector::corner_radius(corner, r.w, r.h);
             let k = rad * (1.0 - K);
@@ -172,17 +180,17 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
             pb.cubic_to(x0, y0 + k, x0 + k, y0, x0 + rad, y0);
             pb.close();
         }
-        ShapeKind::Ellipse => ellipse(&mut pb, cx, cy, r.w / 2.0, r.h / 2.0),
+        ShapeKind::Ellipse => ellipse(pb, cx, cy, r.w / 2.0, r.h / 2.0),
         ShapeKind::FlowchartOr => {
-            ellipse(&mut pb, cx, cy, r.w / 2.0, r.h / 2.0);
+            ellipse(pb, cx, cy, r.w / 2.0, r.h / 2.0);
             pb.move_to(x0, cy);
             pb.line_to(x1, cy);
             pb.move_to(cx, y0);
             pb.line_to(cx, y1);
         }
-        ShapeKind::Triangle => poly(&mut pb, &[(cx, y0), (x1, y1), (x0, y1)]),
-        ShapeKind::RightTriangle => poly(&mut pb, &[(x0, y0), (x1, y1), (x0, y1)]),
-        ShapeKind::Diamond => poly(&mut pb, &[(cx, y0), (x1, cy), (cx, y1), (x0, cy)]),
+        ShapeKind::Triangle => poly(pb, &[(cx, y0), (x1, y1), (x0, y1)]),
+        ShapeKind::RightTriangle => poly(pb, &[(x0, y0), (x1, y1), (x0, y1)]),
+        ShapeKind::Diamond => poly(pb, &[(cx, y0), (x1, cy), (cx, y1), (x0, cy)]),
         // DrawingML's `line`: top-left to bottom-right (flips give the other directions).
         ShapeKind::Line => {
             pb.move_to(x0, y0);
@@ -196,7 +204,7 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
         ShapeKind::Arrow | ShapeKind::ArrowLeft | ShapeKind::ArrowUp | ShapeKind::ArrowDown => {
             let pts: Vec<(f32, f32)> =
                 wordcraft_doc::wrap::arrow_outline(kind, r.w, r.h).iter().map(|&(u, v)| (x0 + u * r.w, y0 + v * r.h)).collect();
-            poly(&mut pb, &pts)
+            poly(pb, &pts)
         }
         ShapeKind::Star => {
             let pts: Vec<(f32, f32)> = (0..10)
@@ -206,7 +214,7 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
                     (cx + a.cos() * r.w / 2.0 * rad, cy + a.sin() * r.h / 2.0 * rad)
                 })
                 .collect();
-            poly(&mut pb, &pts);
+            poly(pb, &pts);
         }
         ShapeKind::Heart => {
             let (w, h) = (r.w, r.h);
@@ -219,15 +227,41 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
         }
         // The outer rectangle and the hole wound the other way: a hole under either fill rule.
         ShapeKind::Frame => {
-            poly(&mut pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
+            poly(pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]);
             let t = wordcraft_doc::connector::frame_width(corner, r.w, r.h);
             let (i0, j0, i1, j1) = (x0 + t, y0 + t, x1 - t, y1 - t);
             if i1 > i0 && j1 > j0 {
-                poly(&mut pb, &[(i0, j0), (i0, j1), (i1, j1), (i1, j0)]);
+                poly(pb, &[(i0, j0), (i0, j1), (i1, j1), (i1, j0)]);
             }
         }
     }
-    pb.finish()
+    true
+}
+
+/// A shape's inner shadow, over its fill and under its outline: bands of the region outside the
+/// outline, moved by the shadow's offset, clipped to the outline (even-odd: a big box with the
+/// moved outline cut out), as the raster renderer draws it.
+pub(crate) fn inner_shadow(s: &mut Surface, (kind, corner): (ShapeKind, Option<u32>), rect: &Rect, sh: &wordcraft_doc::effects::InnerShadow) {
+    let Some(clip) = shape_path(kind, rect, corner) else { return };
+    let (dx, dy) = sh.offset();
+    let reach = sh.blur + sh.distance + 2.0;
+    let outer = grown(rect, reach, 0.0, 0.0);
+    let Some(outer_box) = krilla::geom::Rect::from_xywh(outer.x, outer.y, outer.w, outer.h) else { return };
+    s.push_clip_path(&clip, &FillRule::NonZero);
+    s.set_stroke(None);
+    for (g, a) in wordcraft_doc::effects::inner_shadow_bands(sh) {
+        let mut pb = PathBuilder::new();
+        pb.push_rect(outer_box);
+        let hole = grown(rect, g, dx, dy);
+        if hole.w > 0.0 && hole.h > 0.0 {
+            push_shape(&mut pb, kind, &hole, corner);
+        }
+        let Some(band) = pb.finish() else { continue };
+        s.set_fill(Some(Fill { rule: FillRule::EvenOdd, ..fill(sh.color, a) }));
+        s.draw_path(&band);
+    }
+    s.set_fill(None);
+    s.pop();
 }
 
 /// Map the document cap to the PDF backend for both shape and path outlines.

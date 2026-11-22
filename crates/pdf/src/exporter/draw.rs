@@ -1,7 +1,7 @@
 use super::text::GlyphPaint;
 use super::{
     Draw, Exporter, Fill, FillRule, LineCap, LineJoin, LineStyle, PathBuilder, Rect, Rgb, ShapeKind, Size, Stroke, StrokeDash, Surface, Transform,
-    append_path, fill, grown, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_effects, shape_path, vector_picture,
+    append_path, fill, grown, inner_shadow, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_effects, shape_path, vector_picture,
 };
 use wordcraft_doc::picfx::PicFx;
 use wordcraft_layout::display::{UNDERLINE_WAVE_PEN, underline_waves};
@@ -113,9 +113,21 @@ impl Exporter<'_> {
                         }
                     }
                     s.set_fill(None);
+                    if let Some(sh) = fx.inner_shadow {
+                        inner_shadow(s, (*kind, *corner), rect, &sh);
+                    }
                     return;
                 }
-                s.set_fill(f.as_ref().filter(|_| can_fill).map(paint_fill));
+                // An inner shadow goes between the fill and the outline.
+                let inner = fx.inner_shadow.filter(|_| f.is_some() && can_fill);
+                if let (Some(sh), Some(c)) = (inner, f.as_ref()) {
+                    s.set_stroke(None);
+                    s.set_fill(Some(paint_fill(c)));
+                    s.draw_path(&p);
+                    inner_shadow(s, (*kind, *corner), rect, &sh);
+                }
+                let filled = f.is_some() && can_fill && inner.is_none();
+                s.set_fill(f.as_ref().filter(|_| filled).map(paint_fill));
                 s.set_stroke(stroke.map(|c| Stroke {
                     paint: rgb::Color::new(c.0, c.1, c.2).into(),
                     width: if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 },
@@ -123,7 +135,7 @@ impl Exporter<'_> {
                     line_cap: pdf_line_cap(*cap),
                     ..Default::default()
                 }));
-                if f.is_some() && can_fill || stroke.is_some() {
+                if filled || stroke.is_some() {
                     s.draw_path(&p);
                 }
                 s.set_fill(None);

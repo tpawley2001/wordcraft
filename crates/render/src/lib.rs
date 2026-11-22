@@ -1170,6 +1170,30 @@ fn shape_soft_edges(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, (rad,
     }
 }
 
+/// An inner shadow, over the fill and under the outline: bands of the region outside the shape's
+/// outline, moved by the shadow's offset, clipped to the outline. The bands mirror the outer
+/// shadow's (see [`wordcraft_doc::effects::inner_shadow_bands`]).
+fn shape_inner_shadow(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, sh: &wordcraft_doc::effects::InnerShadow) {
+    let r = geom.r;
+    let (dx, dy) = sh.offset();
+    let d = kurbo::Vec2::new(dx as f64, dy as f64);
+    let reach = f64::from(sh.blur + sh.distance) + 2.0;
+    let outer = r.inflate(reach, reach);
+    ctx.push_clip_layer(&shape_path(geom.kind, r, geom.corner));
+    ctx.set_fill_rule(peniko::Fill::EvenOdd);
+    for (g, a) in wordcraft_doc::effects::inner_shadow_bands(sh) {
+        ctx.set_paint(color(fr.opts.ink(sh.color), a));
+        let mut band = outer.to_path(0.1);
+        let hole = r.inflate(f64::from(g), f64::from(g)) + d;
+        if hole.width() > 0.0 && hole.height() > 0.0 {
+            band.extend(shape_path(geom.kind, hole, geom.corner));
+        }
+        ctx.fill_path(&band);
+    }
+    ctx.set_fill_rule(peniko::Fill::NonZero);
+    ctx.pop_layer();
+}
+
 fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     let Draw::Shape { rect, kind, fill, stroke, stroke_width, effects, corner, dash, cap } = it else { return };
     let r = kurbo_rect(rect);
@@ -1183,11 +1207,17 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     }
     if let (Some(rad), Some(f), true) = (fx.soft_edge, fill, geom.can_fill) {
         shape_soft_edges(ctx, fr, &geom, (rad.min(rect.w.min(rect.h) / 2.0).max(0.0), f));
+        if let Some(sh) = fx.inner_shadow {
+            shape_inner_shadow(ctx, fr, &geom, &sh);
+        }
         return;
     }
     if let Some(f) = fill {
         set_paint(ctx, f, fr.opts);
         ctx.fill_path(&path);
+    }
+    if let (Some(sh), true) = (fx.inner_shadow, geom.can_fill) {
+        shape_inner_shadow(ctx, fr, &geom, &sh);
     }
     if let Some(s) = stroke {
         ctx.set_paint(color(fr.opts.ink(*s), 1.0));
@@ -1369,3 +1399,5 @@ mod cache_tests;
 
 #[cfg(test)]
 mod fill_alpha_tests;
+#[cfg(test)]
+mod inner_shadow_tests;
