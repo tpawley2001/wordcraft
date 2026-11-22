@@ -476,10 +476,24 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
             .and_then(|f| f.attr("formatCode"))
             .filter(|f| f.len() <= MAX_FORMAT_CODE)
             .map(str::to_string),
+        reversed: scaling.and_then(|s| s.child("c:orientation")).and_then(|o| o.attr("val")) == Some("maxMin"),
+        label_interval: interval(a, "c:tickLblSkip"),
+        mark_interval: interval(a, "c:tickMarkSkip"),
         log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
         disp_unit,
         disp_label,
     }
+}
+
+/// Most categories between labels or tick marks (`c:tickLblSkip`, `c:tickMarkSkip`); Word's own
+/// limit is a little lower.
+const MAX_INTERVAL: u32 = 32_000;
+
+/// A category interval (`c:tickLblSkip`, `c:tickMarkSkip`) as the file states it; one out of
+/// range counts as 1, every category.
+fn interval(a: &El, name: &str) -> Option<u32> {
+    let v = a.child(name)?.attr("val")?.trim().parse::<i64>().ok()?;
+    Some(u32::try_from(v).ok().filter(|n| (1..=MAX_INTERVAL).contains(n)).unwrap_or(1))
 }
 
 /// A value axis' `c:dispUnits` (§21.2.2.46): the unit the tick labels are divided by (a built-in

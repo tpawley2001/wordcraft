@@ -153,6 +153,13 @@ pub(super) struct Axis {
     pub(super) major: Option<f64>,
     /// Number format of the tick labels, when not linked to the source data.
     pub(super) fmt: Option<String>,
+    /// `c:scaling/c:orientation val="maxMin"`: the axis runs the other way (categories or values
+    /// in reverse order).
+    pub(super) reversed: bool,
+    /// `c:tickLblSkip`: a label on every n-th category, counted from the first (`None`: Word picks).
+    pub(super) label_interval: Option<u32>,
+    /// `c:tickMarkSkip`: a tick mark (and category gridline) at every n-th category boundary.
+    pub(super) mark_interval: Option<u32>,
     /// `c:scaling/c:logBase` (§21.2.2.95): a logarithmic value axis of this base (2..1000).
     pub(super) log_base: Option<f64>,
     /// `c:dispUnits` (§21.2.2.46): tick labels show the value divided by this unit.
