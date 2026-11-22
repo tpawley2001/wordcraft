@@ -1,12 +1,12 @@
-//! Insert Chart / Change Chart Type (a gallery of chart types with previews drawn in code) and
-//! Edit Data (the chart's categories and series in an editable grid). Each ends by running one
-//! command (`insert.chart`, `chart.type`, `chart.editData`), so agents get the same result
-//! without the dialog. Shown through [`crate::dialogs_insert::InsertDialog`].
+//! Insert Chart / Change Chart Type (a gallery of chart types with previews drawn in code), Edit
+//! Data (the chart's categories and series in an editable grid) and Add Trendline (which series
+//! gets the trendline). Each ends by running one command (`insert.chart`, `chart.type`,
+//! `chart.editData`, `chart.trendline`), so agents get the same result without the dialog. Shown through [`crate::dialogs_insert::InsertDialog`].
 
 use egui::{Color32, Pos2, Rect, Sense, Shape, Stroke, Ui, pos2, vec2};
 use serde::Serialize;
 use serde_json::{Value, json};
-use wordcraft_doc::chart::{ChartSpec, ChartType, MAX_POINTS, MAX_SERIES};
+use wordcraft_doc::chart::{ChartSpec, ChartType, MAX_POINTS, MAX_SERIES, Trendline};
 
 use crate::WordApp;
 use crate::theme::{Tokens, c32};
@@ -28,6 +28,47 @@ impl ChartTypeForm {
         }
         Some(ChartTypeForm { kind: current.map(|c| c.kind).unwrap_or_default(), change })
     }
+}
+
+/// Add Chart Element › Trendline on a chart with more than one series: "Add a Trendline based on
+/// Series:", as in Word.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddTrendlineForm {
+    pub kind: Trendline,
+    /// The series names, in order.
+    pub names: Vec<String>,
+    /// The series picked.
+    pub series: usize,
+}
+
+impl AddTrendlineForm {
+    /// The form for the selected chart, when it has more than one series.
+    pub fn new(app: &WordApp, kind: Trendline) -> Option<AddTrendlineForm> {
+        let c = wordcraft_engine::cmd::chart::selected_chart(&app.session)?;
+        (c.series.len() > 1).then(|| AddTrendlineForm { kind, names: c.series.iter().map(|s| s.name.clone()).collect(), series: 0 })
+    }
+}
+
+/// The Add Trendline dialog; returns true to close.
+pub fn trendline_ui(app: &mut WordApp, ui: &mut Ui, f: &mut AddTrendlineForm) -> bool {
+    ui.set_min_width(260.0);
+    ui.label(tl!("Add a Trendline based on Series:"));
+    ui.add_space(4.0);
+    egui::ScrollArea::vertical().id_salt("add_trendline_series").max_height(200.0).show(ui, |ui| {
+        for (i, name) in f.names.iter().enumerate() {
+            let label = if name.is_empty() { format!("{} {}", tl!("Series"), i + 1) } else { name.clone() };
+            if ui.selectable_label(f.series == i, label).clicked() {
+                f.series = i;
+            }
+        }
+    });
+    let (ok, cancel) = crate::dialogs::buttons(ui, tl!("OK"));
+    if !ok {
+        return cancel;
+    }
+    let r = app.run("chart.trendline", json!({"kind": f.kind.id(), "series": f.series}));
+    r.is_ok() || cancel
 }
 
 /// Chart Design › Edit Data: the grid as text, a row per category and a column per series.

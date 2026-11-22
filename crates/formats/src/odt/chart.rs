@@ -229,7 +229,7 @@ impl Reader {
                 };
                 let name = s.label.as_deref().and_then(|a| cells_of(a).first().copied()).map(|at| label(self.cell(at))).unwrap_or_default();
                 let name = if name.is_empty() { format!("Series {}", i + 1) } else { name };
-                ChartSeries { name, values }
+                ChartSeries { name, values, trendline: None }
             })
             .collect();
         // A scatter chart's x values: its first series' domain.
@@ -259,6 +259,7 @@ impl Reader {
                 value_axis: Default::default(),
                 axis_titles: Default::default(),
                 gridlines: Gridlines::for_kind(kind),
+                ..Default::default()
             }
             .sanitized(),
         )
