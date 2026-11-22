@@ -148,6 +148,9 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if !s.track_moves {
         w.empty("w:doNotTrackMoves", &[]);
     }
+    if !s.track_formatting {
+        w.empty("w:doNotTrackFormatting", &[]);
+    }
     if let Some(p) = &s.protection {
         let mut a: Vec<(&str, &str)> = Vec::new();
         if p != "none" {
