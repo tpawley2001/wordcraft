@@ -1,3 +1,4 @@
+use egui_kittest::kittest::{NodeT, Queryable};
 use std::sync::Arc;
 
 use serde_json::json;
@@ -1408,7 +1409,7 @@ fn position_dialog_options_are_off_for_an_inline_picture() {
     use egui::accesskit::Role;
     let mut h = position_harness(picture_app(40, 20));
     for n in ["Move object with text", "Lock anchor", "Allow overlap", "Layout in table cell"] {
-        assert!(h.get_by_role_and_label(Role::CheckBox, n).is_disabled(), "{n}");
+        assert!(h.get_by_role_and_label(Role::CheckBox, n).accesskit_node().is_disabled(), "{n}");
     }
     let Some(Dialog::Layout(d)) = &mut h.state_mut().dialog else { panic!("no dialog") };
     let LayoutDialog::Position(f) = d.as_mut() else { panic!("position") };
