@@ -97,7 +97,7 @@ pub(super) fn shape_format(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new(
                     "shapeEffects",
                     Some("Shape Effects"),
-                    "Shadow, reflection, glow and soft edges",
+                    "Shadow, reflection, glow, soft edges and bevel",
                     false,
                     "shape.effects",
                 ),
@@ -245,6 +245,16 @@ pub(crate) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
         let on = inner.is_some() && inner == InnerShadow::preset(id);
         mi_check(ui, app, label, on, "shape.effects", json!({"innerShadow": id}));
     }
+    ui.separator();
+    ui.label(egui::RichText::new(tl!("Perspective")).small().weak());
+    let outer = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.shadow,
+        _ => None,
+    };
+    for (id, label) in wordcraft_doc::effects::PERSPECTIVE_SHADOW_PRESETS {
+        let on = outer.is_some() && outer == wordcraft_doc::effects::Shadow::preset(id);
+        mi_check(ui, app, label, on, "shape.effects", json!({"shadow": id}));
+    }
 }
 
 /// Shape Format › Shape Effects: Shadow, Reflection, Glow and Soft Edges, each with presets, a
@@ -310,6 +320,23 @@ pub(crate) fn glow_items(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc:
     ui.menu_button(tl!("Glow Colors"), |ui| {
         let target = Target::at("shape.effects", json!({"glow": {"color": null, "size": glow_size.unwrap_or(8.0)}}), "/glow/color");
         crate::colors::menu(ui, app, theme, target);
+    });
+    ui.menu_button(tl!("Bevel"), |ui| {
+        mi(ui, app, "No Bevel", "shape.effects", json!({"bevel": null}));
+        ui.separator();
+        ui.label(egui::RichText::new(tl!("Bevel")).small().weak());
+        crate::rtl::grid(ui, egui::Grid::new("bevelPresets").spacing(vec2(4.0, 4.0)), |ui| {
+            let enabled = crate::widgets::enabled(app, "shape.effects");
+            for (i, (_, id, label)) in wordcraft_doc::effects::BEVEL_PRESETS.into_iter().enumerate() {
+                if ui.add_enabled(enabled, egui::Button::new(tl!(label)).min_size(vec2(96.0, 22.0))).clicked() {
+                    crate::widgets::run_from_ribbon(app, "shape.effects", json!({"bevel": id}));
+                    ui.close();
+                }
+                if i % 3 == 2 {
+                    ui.end_row();
+                }
+            }
+        });
     });
 }
 

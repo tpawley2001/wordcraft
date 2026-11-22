@@ -169,11 +169,11 @@ pub(super) fn link_text_box(s: &mut Session, v: &Value) -> CmdResult {
 /// Most shapes one `shape.effects` changes.
 const MAX_EFFECT_SHAPES: usize = 10_000;
 
-/// `shape.effects`: set or clear the shadow, inner shadow, reflection, glow and soft edges of the
-/// selected shapes. As in Word's menu, a shape gets an outer or an inner shadow: setting one (or
+/// `shape.effects`: set or clear the shadow, inner shadow, reflection, glow, soft edges and bevel of
+/// the selected shapes. As in Word's menu, a shape gets an outer or an inner shadow: setting one (or
 /// clearing the outer shadow, No Shadow) removes the other unless the same call sets it too.
 pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
-    use wordcraft_doc::effects::{Glow, InnerShadow, Shadow, ShapeEffects};
+    use wordcraft_doc::effects::{Bevel, BevelPreset, Glow, InnerShadow, Shadow, ShapeEffects};
     use wordcraft_doc::wordart::Reflection;
     let color = |o: &Value| p::str(o, "color").and_then(Rgb::parse);
     // Each change is `None` (leave as it is) or `Some(new value)`.
@@ -194,6 +194,16 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             sh.distance = p::f32(o, "distance").unwrap_or(sh.distance);
             sh.angle = p::f32(o, "angle").unwrap_or(sh.angle);
             sh.rot_with_shape = p::bool(o, "rotWithShape").unwrap_or(sh.rot_with_shape);
+            sh.scale_x = p::f32(o, "scaleX").unwrap_or(sh.scale_x);
+            sh.scale_y = p::f32(o, "scaleY").unwrap_or(sh.scale_y);
+            sh.skew_x = p::f32(o, "skewX").unwrap_or(sh.skew_x);
+            sh.skew_y = p::f32(o, "skewY").unwrap_or(sh.skew_y);
+            if let Some(a) = p::str(o, "align") {
+                sh.align = Some(
+                    wordcraft_doc::effects::ShadowAlign::from_ooxml(a)
+                        .ok_or_else(|| CmdError::Params(format!("`align`: one of tl t tr l ctr r bl b br, not `{a}`")))?,
+                );
+            }
             Some(Some(sh.sanitized()))
         }
         Some(_) => return Err(CmdError::Params("`shadow`: a preset name, an object or null".into())),
@@ -269,6 +279,22 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         Some(n @ Value::Number(_)) => Some(n.as_f64().map(|x| x as f32)),
         Some(_) => return Err(CmdError::Params("`softEdge`: a radius in points or null".into())),
     };
+    let unknown_bevel = |id: &str| CmdError::Params(format!("unknown bevel preset `{id}`"));
+    let bevel: Option<Option<Bevel>> = match v.get("bevel") {
+        None => None,
+        Some(Value::Null) => Some(None),
+        Some(Value::String(id)) if id == "none" => Some(None),
+        Some(Value::String(id)) => Some(Some(Bevel::preset(id).ok_or_else(|| unknown_bevel(id))?)),
+        Some(o @ Value::Object(_)) => {
+            let d = Bevel::default();
+            let preset = match p::str(o, "preset") {
+                Some(id) => BevelPreset::from_id(id).ok_or_else(|| unknown_bevel(id))?,
+                None => d.preset,
+            };
+            Some(Some(Bevel { preset, width: p::f32(o, "width").unwrap_or(d.width), height: p::f32(o, "height").unwrap_or(d.height) }.sanitized()))
+        }
+        Some(_) => return Err(CmdError::Params("`bevel`: a preset name, an object or null".into())),
+    };
     // The shapes in the selection and those added to it (Shift+click).
     let mut targets: Vec<Pos> =
         selected_all(s, MAX_EFFECT_SHAPES).into_iter().filter(|(_, o)| matches!(o, InlineObject::Shape { .. })).map(|(pos, _)| pos).collect();
@@ -283,7 +309,7 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     let mut last = ShapeEffects::default();
     for pos in &targets {
         let o = edit_obj(s, pos, |o| {
-            if let InlineObject::Shape { effects, float, .. } = o {
+            if let InlineObject::Shape { effects, float, w, h, .. } = o {
                 let mut e = *effects;
                 if let Some(x) = shadow {
                     e.shadow = x;
@@ -300,9 +326,12 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
                 if let Some(x) = reflection {
                     e.reflection = x;
                 }
+                if let Some(x) = bevel {
+                    e.bevel = x;
+                }
                 *effects = e.sanitized();
                 // Room around the shape for its shadow and glow, as Word's effect extent.
-                float.effect = effects.extent();
+                float.effect = effects.extent_in(*w, *h);
             }
         })?;
         if let InlineObject::Shape { effects, .. } = o {

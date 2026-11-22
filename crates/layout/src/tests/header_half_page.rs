@@ -41,7 +41,13 @@ fn cell(blocks: Vec<Arc<Block>>) -> Cell {
 /// A one-column borderless table, one row per entry of `rows` (the paragraphs in it).
 fn table(rows: Vec<Vec<Arc<Block>>>) -> Arc<Block> {
     let rows = rows.into_iter().map(|b| Row { cells: vec![cell(b)], ..Default::default() }).collect();
-    let t = Table { props: TableProps { cell_margins: Some([0.0; 4]), ..Default::default() }, grid: vec![468.0], rows, controls: Default::default() };
+    let t = Table {
+        props: TableProps { cell_margins: Some([0.0; 4]), ..Default::default() },
+        grid: vec![468.0],
+        rows,
+        controls: Default::default(),
+        grid_change: None,
+    };
     Arc::new(Block::Table(t))
 }
 

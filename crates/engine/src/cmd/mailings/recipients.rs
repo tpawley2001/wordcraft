@@ -251,6 +251,8 @@ pub(super) fn recipients(s: &mut Session, v: &Value) -> CmdResult {
     };
     s.merge.headers = headers;
     s.merge.source = rows.clone();
+    s.merge.order = (0..rows.len()).collect();
+    s.merge.excluded.clear();
     s.merge.rows = rows;
     s.merge.filter.clear();
     s.merge.sort.clear();

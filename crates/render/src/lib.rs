@@ -1145,11 +1145,14 @@ fn shape_shadow_and_glow(ctx: &mut RenderContext, fr: &Frame, (geom, sw): (&Shap
         }
     };
     if let Some(sh) = fx.shadow {
-        let (dx, dy) = sh.offset();
+        // Scaled and skewed about its anchor (see `Shadow::transform`), then moved by its offset.
+        let m = wordcraft_layout::display::shape_shadow_matrix(&sh, (r.x0, r.y0, r.width(), r.height()));
+        ctx.set_transform(fr.view * kurbo::Affine::new(m));
         for (g, a) in wordcraft_doc::effects::bands(-sh.blur / 2.0, sh.blur / 2.0, sh.opacity()) {
             ctx.set_paint(color(fr.opts.ink(sh.color), a));
-            silhouette(ctx, g, kurbo::Vec2::new(dx as f64, dy as f64));
+            silhouette(ctx, g, kurbo::Vec2::ZERO);
         }
+        ctx.set_transform(fr.view);
     }
     if let Some(gl) = fx.glow {
         for (g, a) in wordcraft_doc::effects::bands(0.0, gl.size, gl.opacity()) {
@@ -1190,6 +1193,28 @@ fn shape_soft_edges(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, (rad,
             set_paint(ctx, &paint, fr.opts);
             ctx.fill_path(&shape_path(geom.kind, rr, geom.corner));
         }
+    }
+}
+
+/// A bevel's lighting over the shape's fill, inside its outline (see
+/// [`wordcraft_doc::effects::bevel_bands`]).
+fn shape_bevel(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, bevel: wordcraft_doc::effects::Bevel) {
+    let bands = wordcraft_doc::effects::bevel_bands(bevel, geom.r.width() as f32, geom.r.height() as f32);
+    for b in bands {
+        let rr = geom.r.inflate(-f64::from(b.inset), -f64::from(b.inset));
+        if !(rr.width() > 0.0 && rr.height() > 0.0) {
+            continue;
+        }
+        let inner = shape_path(geom.kind, rr, geom.corner);
+        let mut band = inner.clone();
+        band.extend(shape_path(geom.kind, rr + kurbo::Vec2::new(f64::from(b.dx), f64::from(b.dy)), geom.corner));
+        ctx.push_clip_layer(&inner);
+        let c = if b.light { Rgb(0xFF, 0xFF, 0xFF) } else { Rgb(0, 0, 0) };
+        ctx.set_paint(color(fr.opts.ink(c), b.alpha));
+        ctx.set_fill_rule(peniko::Fill::EvenOdd);
+        ctx.fill_path(&band);
+        ctx.set_fill_rule(peniko::Fill::NonZero);
+        ctx.pop_layer();
     }
 }
 
@@ -1244,6 +1269,9 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     }
     if let (Some(sh), true) = (fx.inner_shadow, geom.can_fill) {
         shape_inner_shadow(ctx, fr, &geom, &sh);
+    }
+    if let (Some(b), true) = (fx.bevel, geom.can_fill) {
+        shape_bevel(ctx, fr, &geom, b);
     }
     if let Some(s) = stroke {
         ctx.set_paint(color(fr.opts.ink(*s), 1.0));
@@ -1422,6 +1450,9 @@ mod tests;
 
 #[cfg(test)]
 mod cache_tests;
+
+#[cfg(test)]
+mod perspective_shadow_tests;
 
 #[cfg(test)]
 mod fill_alpha_tests;

@@ -165,16 +165,8 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
         item(ui, app, "Adjust List Indents…", "list.adjustIndents", json!({}));
     }
     heading_fold_menu(app, ui);
-    // A numbered paragraph offers its list's numbering, as Word's menu does (#5361).
-    if in_numbered_list(&app.session) {
-        item(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
-        item(ui, app, "Continue Numbering", "para.continueNumbering", json!({}));
-    }
-    let on_link = wordcraft_engine::cmd::insert::link_at_selection(&app.session).is_some();
-    item(ui, app, if on_link { "Edit Hyperlink…" } else { "Link…" }, "ui.dialog", json!({"name": "link"}));
-    if wordcraft_engine::cmd::insert::has_link(&app.session) {
-        item(ui, app, "Remove Hyperlink", "insert.removeLink", json!({}));
-    }
+    numbering_items(app, ui);
+    link_items(app, ui);
     item(ui, app, "New Comment", "review.newComment", json!({}));
     if !wordcraft_engine::cmd::fields::selected(&app.session).is_empty() {
         ui.separator();
@@ -281,6 +273,36 @@ enum TablePick {
     Rows,
     Columns,
     Table,
+}
+
+/// A numbered paragraph offers its list's numbering, as Word's menu does (#5361).
+fn numbering_items(app: &mut WordApp, ui: &mut Ui) {
+    if in_numbered_list(&app.session) {
+        menu_item(ui, app, "Restart at 1", "para.restartNumbering", json!({}));
+        menu_item(ui, app, "Continue Numbering", "para.continueNumbering", json!({}));
+        menu_item(ui, app, "Set Numbering Value…", "ui.dialog", json!({"name": "numberingValue"}));
+    }
+}
+
+/// Link… or, on a link, Edit, Open, Copy and Remove Hyperlink, in Word's order.
+fn link_items(app: &mut WordApp, ui: &mut Ui) {
+    let link_url = wordcraft_engine::cmd::insert::link_at_selection(&app.session).map(|l| l.url);
+    let on_link = link_url.is_some();
+    menu_item(ui, app, if on_link { "Edit Hyperlink…" } else { "Link…" }, "ui.dialog", json!({"name": "link"}));
+    if let Some(url) = link_url {
+        // Follows the link as Ctrl+Click does; neither item changes the document.
+        if ui.add(crate::rtl::menu_item(ui, tl!("Open Hyperlink"), "", 0.0)).clicked() {
+            super::links::follow_link(app, url.clone());
+            ui.close();
+        }
+        if ui.add(crate::rtl::menu_item(ui, tl!("Copy Hyperlink"), "", 0.0)).clicked() {
+            ui.ctx().copy_text(url);
+            ui.close();
+        }
+    }
+    if wordcraft_engine::cmd::insert::has_link(&app.session) {
+        menu_item(ui, app, "Remove Hyperlink", "insert.removeLink", json!({}));
+    }
 }
 
 /// Is the caret's paragraph in a numbered list (not a bulleted one)? Its numbering items show then.

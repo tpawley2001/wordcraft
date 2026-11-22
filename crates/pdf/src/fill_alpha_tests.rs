@@ -160,3 +160,36 @@ fn soft_edge_keeps_effect_paint() {
         close(paints(shape(ShapeKind::Rectangle, transparency, ShapeEffects::default())).red_coverage((112.0, 112.0)), alpha);
     }
 }
+
+#[test]
+fn bevel_paints_light_and_shade_over_the_fill_under_the_outline() {
+    let tone = |p: &Paints, rgb: [u8; 3]| p.fills.iter().filter(|r| r.color[..3] == rgb).count();
+    let plain = paints(shape(ShapeKind::Rectangle, 0.0, ShapeEffects::default()));
+    assert_eq!(tone(&plain, [255, 255, 255]) + tone(&plain, [0, 0, 0]), 0, "no bevel, no lighting");
+    let effects = ShapeEffects { bevel: Some(wordcraft_doc::effects::Bevel::default()), ..Default::default() };
+    let mut item = shape(ShapeKind::Ellipse, 0.0, effects);
+    if let InlineObject::Shape { stroke, stroke_width, .. } = &mut item {
+        *stroke = Some(GREEN);
+        *stroke_width = 2.0;
+    }
+    let bevelled = paints(item);
+    assert!(tone(&bevelled, [255, 255, 255]) > 0 && tone(&bevelled, [0, 0, 0]) > 0);
+    close(bevelled.red_coverage((112.0, 112.0)), 1.0);
+    assert_eq!(bevelled.strokes.len(), 1, "the outline is drawn once");
+}
+
+/// A perspective shadow (`sy` 23%, `kx` 20°, anchored at the bottom-right corner) is drawn as a
+/// flattened, slanted copy standing on the shape's bottom edge, not as the plain offset silhouette.
+#[test]
+fn perspective_shadow_path_is_flattened_and_slanted() {
+    let black = |p: &Paints| -> kurbo::Rect {
+        p.fills.iter().filter(|r| r.color[..3] == [0, 0, 0]).map(|r| r.path.bounding_box()).reduce(|a, b| a.union(b)).expect("shadow paths")
+    };
+    let plain = wordcraft_doc::effects::Shadow { blur: 0.0, distance: 0.0, ..Default::default() };
+    let persp = wordcraft_doc::effects::Shadow { blur: 0.0, ..wordcraft_doc::effects::Shadow::preset("perspectiveUpperLeft").unwrap() };
+    let flat = black(&paints(shape(ShapeKind::Rectangle, 0.0, ShapeEffects { shadow: Some(plain), ..Default::default() })));
+    let slanted = black(&paints(shape(ShapeKind::Rectangle, 0.0, ShapeEffects { shadow: Some(persp), ..Default::default() })));
+    assert!(slanted.height() < flat.height() * 0.4, "flattened: {slanted:?} vs {flat:?}");
+    assert!((slanted.y1 - flat.y1).abs() < 0.5, "it stands on the shape's bottom edge: {slanted:?} vs {flat:?}");
+    assert!(slanted.x0 < flat.x0 - 1.0 && (slanted.x1 - flat.x1).abs() < 0.5, "it leans left from the right corner: {slanted:?} vs {flat:?}");
+}

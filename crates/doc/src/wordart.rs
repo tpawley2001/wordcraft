@@ -274,7 +274,15 @@ pub fn art_style(id: &str, theme: &[Rgb]) -> Option<TextEffects> {
         "gradient" => TextEffects { fill: grad(accent, slot(7)), ..Default::default() },
         "shadowed" => TextEffects {
             fill: solid(dark),
-            shadow: Some(Shadow { color: Rgb::BLACK, transparency: 55.0, blur: 3.0, distance: 3.0, angle: 45.0, rot_with_shape: false }),
+            shadow: Some(Shadow {
+                color: Rgb::BLACK,
+                transparency: 55.0,
+                blur: 3.0,
+                distance: 3.0,
+                angle: 45.0,
+                rot_with_shape: false,
+                ..Default::default()
+            }),
             ..Default::default()
         },
         "glowing" => TextEffects {
