@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-21 · trivial · P0916: Mailings › Labels › Options… opens Label Options: a product list, the highlighted product's Type, Height, Width and Page size, Details… and New Label…; OK makes it the label in use, Cancel keeps the old one. No printer or tray settings. Readiness estimates unchanged.
+
 > 2026-11-21 · trivial · P0881: fields depth: DISPLAYBARCODE draws its barcode or QR Code as an inline symbol on screen, in print and PDF, at Word's sizes (`\h` `\s` `\r` `\t`); MERGEBARCODE becomes one when merged. NW7 and JPPOST are not drawn yet (an error says so). Readiness estimates unchanged.
 
 > 2026-11-21 · trivial · P0873: Update Field fills AUTOTEXT and GLOSSARY with the named AutoText entry (exact name, any case; Word's error text when missing) and AUTOTEXTLIST with its text; PRIVATE and PRINT show nothing. Follow-up: the AUTOTEXT result is plain text (no character formatting from the entry, paragraphs joined by line breaks). Readiness estimates unchanged.
