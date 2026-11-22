@@ -17,7 +17,7 @@ fn app() -> WordApp {
             name: name.into(),
             gallery: gallery.into(),
             category: "General".into(),
-            blocks: src.body.iter().cloned().collect(),
+            blocks: src.body.to_vec(),
             ..Default::default()
         });
     }
