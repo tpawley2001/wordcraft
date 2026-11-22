@@ -43,6 +43,7 @@ mod hf_table_end;
 mod hidden_row;
 mod hyperlink_screen_tips;
 mod inline_shape_reach;
+mod inner_shadow;
 mod keep_break_off;
 mod legacy_forms;
 mod level_and_section_extras;

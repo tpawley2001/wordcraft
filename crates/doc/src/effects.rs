@@ -29,6 +29,49 @@ pub struct ShapeEffects {
     /// Soft-edge radius, points: the shape fades out over this distance inside its outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_edge: Option<f32>,
+    /// An inner shadow (`a:innerShdw`): the shape's inner edges shaded.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inner_shadow: Option<InnerShadow>,
+}
+
+/// An inner shadow (DrawingML `a:innerShdw`, ECMA-376 Part 1 §20.1.8.40). Stub: see the task spec.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct InnerShadow {
+    pub color: Rgb,
+    pub transparency: f32,
+    pub blur: f32,
+    pub distance: f32,
+    pub angle: f32,
+}
+
+impl Default for InnerShadow {
+    fn default() -> Self {
+        // Stub: "Inside: Top Left" (see the task spec).
+        InnerShadow { color: Rgb::BLACK, transparency: 0.0, blur: 0.0, distance: 0.0, angle: 0.0 }
+    }
+}
+
+/// Word's Inner shadow presets (id, label). Stub: see the task spec.
+pub const INNER_SHADOW_PRESETS: [(&str, &str); 9] = [("", ""); 9];
+
+impl InnerShadow {
+    /// A preset by id (see [`INNER_SHADOW_PRESETS`]).
+    pub fn preset(_id: &str) -> Option<InnerShadow> {
+        None
+    }
+    /// Finite, in range.
+    pub fn sanitized(self) -> InnerShadow {
+        self
+    }
+    /// The shadow's offset, points (x right, y down).
+    pub fn offset(&self) -> (f32, f32) {
+        (0.0, 0.0)
+    }
+    /// Opacity 0..1.
+    pub fn opacity(&self) -> f32 {
+        0.0
+    }
 }
 
 /// An outer shadow: a blurred copy of the shape's silhouette cast `distance` points away in
@@ -213,6 +256,7 @@ impl ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
+            inner_shadow: self.inner_shadow,
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -282,7 +326,8 @@ mod tests {
     fn hostile_numbers_are_clamped() {
         let s = Shadow { color: Rgb::BLACK, transparency: f32::NAN, blur: 1e9, distance: -4.0, angle: -90.0, rot_with_shape: false }.sanitized();
         assert_eq!((s.transparency, s.blur, s.distance, s.angle), (60.0, MAX_BLUR, 0.0, 270.0));
-        let e = ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0) }.sanitized();
+        let e =
+            ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0), inner_shadow: None }.sanitized();
         assert_eq!(e.glow.map(|g| g.size), Some(MAX_GLOW));
         assert_eq!(e.soft_edge, None);
         let e = ShapeEffects { glow: Some(Glow { size: f32::INFINITY, ..Glow::default() }), ..Default::default() }.sanitized();

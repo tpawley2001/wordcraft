@@ -77,7 +77,7 @@ fn soft_edge_has_target_alpha() {
 
 #[test]
 fn soft_edge_keeps_effects() {
-    let effects = ShapeEffects { shadow: Some(Shadow::default()), glow: Some(Glow::default()), soft_edge: None };
+    let effects = ShapeEffects { shadow: Some(Shadow::default()), glow: Some(Glow::default()), soft_edge: None, ..Default::default() };
     let opaque = image(soft_shape(ShapeKind::Rectangle, 1.0, 6.0, effects));
     let clear = image(soft_shape(ShapeKind::Rectangle, 0.0, 6.0, effects));
     let mut effect_pixels = 0;
