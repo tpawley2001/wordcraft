@@ -94,6 +94,15 @@ fn menu_item(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str, params: serd
     }
 }
 
+/// A floating object's place in the stacking order: Bring to Front › and Send to Back › (#3775);
+/// inline objects have none.
+fn order_menus(app: &mut WordApp, ui: &mut Ui) {
+    if wordcraft_engine::cmd::objects::object_selection(&app.session).is_some_and(|(_, o)| o.is_floating()) {
+        ui.menu_button(tl!("Bring to Front"), |ui| crate::ribbon::order_items(ui, app, &crate::ribbon::BRING_ITEMS, [1, 0, 2]));
+        ui.menu_button(tl!("Send to Back"), |ui| crate::ribbon::order_items(ui, app, &crate::ribbon::SEND_ITEMS, [1, 0, 2]));
+    }
+}
+
 /// Draws the right-click context menu for the current canvas selection (equation, shape, picture,
 /// table or text).
 pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
@@ -210,6 +219,7 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     if object {
         ui.menu_button(tl!("Wrap Text"), |ui| crate::ribbon::wrap_text_items(ui, app));
     }
+    order_menus(app, ui);
     if crate::widgets::enabled(app, "shape.fill") {
         item(ui, app, "Format Shape…", "view.formatShapePane", json!({"value": true}));
     }

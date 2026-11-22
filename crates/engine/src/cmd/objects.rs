@@ -20,6 +20,7 @@ mod picture;
 mod select;
 mod shape;
 mod specs;
+mod stacking;
 mod wrap_points;
 
 pub(crate) use arrange::{anchor_paragraph, nearest_line};
@@ -50,5 +51,7 @@ mod tests_align;
 mod tests_align_selected;
 #[cfg(test)]
 mod tests_lock_aspect;
+#[cfg(test)]
+mod tests_stacking;
 #[cfg(test)]
 mod tests_wrap_points;
