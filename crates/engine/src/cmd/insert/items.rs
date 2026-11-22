@@ -320,6 +320,9 @@ pub(super) fn remove_page_numbers(s: &mut Session, _v: &Value) -> CmdResult {
 }
 
 pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
+    if let Some(name) = p::str(v, "entry") {
+        return page_number_entry(s, p::str(v, "position").unwrap_or("current"), name);
+    }
     let position = p::str(v, "position").unwrap_or("bottom");
     let align = match p::str(v, "align").unwrap_or("center") {
         "left" => Align::Left,
@@ -384,6 +387,33 @@ pub(super) fn page_number(s: &mut Session, v: &Value) -> CmdResult {
     }
     blocks.push(para_block(para));
     Ok(json!({"story": id}))
+}
+
+/// Insert › Page Number › … with one of the document's own page-number building blocks: a Top of
+/// Page or Page Margins entry replaces the section's header, a Bottom of Page entry its footer
+/// (as `insert.header`/`insert.footer` `{"entry"}`), a Current Position entry goes in at the caret
+/// (as Quick Parts inserts it). The gallery follows the position (ST_DocPartGallery).
+fn page_number_entry(s: &mut Session, position: &str, name: &str) -> CmdResult {
+    let (gallery, header) = match position {
+        "top" => ("pgNumT", Some(true)),
+        "bottom" => ("pgNumB", Some(false)),
+        "margins" => ("pgNumMargins", Some(true)),
+        "current" => ("pgNum", None),
+        _ => return Err(CmdError::Params(format!("unknown position `{position}`"))),
+    };
+    let e =
+        crate::cmd::tools::gallery_entry(&s.doc, name, gallery).ok_or_else(|| CmdError::Params(format!("no {gallery} gallery entry `{name}`")))?;
+    let (frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+    match header {
+        Some(header) => {
+            let id = super::header_footer::entry_into_hf(s, frag, header)?;
+            Ok(json!({"story": id}))
+        }
+        None => {
+            crate::cmd::tools::insert_with_behavior(s, &frag, &behavior)?;
+            sel_result(s)
+        }
+    }
 }
 
 /// Insert date and time at the caret or selection, formatted with a Word picture or default format.

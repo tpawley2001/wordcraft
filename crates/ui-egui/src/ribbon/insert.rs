@@ -199,14 +199,18 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
             app,
             crate::widgets::MenuButtonOptions::new("pageNumber", Some("Page\nNumber"), "Page Number", true, "insert.pageNumber"),
             |ui, app| {
-                mi(ui, app, "Top of Page", "insert.pageNumber", json!({"position": "top", "align": "right"}));
-                mi(ui, app, "Bottom of Page", "insert.pageNumber", json!({"position": "bottom", "align": "center"}));
+                ui.menu_button(tl!("Top of Page"), |ui| page_number_items(ui, app, "top", "pgNumT"));
+                ui.menu_button(tl!("Bottom of Page"), |ui| page_number_items(ui, app, "bottom", "pgNumB"));
                 ui.menu_button(tl!("Page Margins"), |ui| {
                     mi(ui, app, "Left", "insert.pageNumber", json!({"position": "margins", "align": "left"}));
                     mi(ui, app, "Right", "insert.pageNumber", json!({"position": "margins", "align": "right"}));
+                    page_number_saved(ui, app, "margins", "pgNumMargins");
                 });
-                mi(ui, app, "Page X of Y", "insert.pageNumber", json!({"position": "bottom", "format": "x of y"}));
-                mi(ui, app, "Current Position", "insert.pageNumber", json!({"position": "current"}));
+                ui.menu_button(tl!("Current Position"), |ui| {
+                    mi(ui, app, "Plain Number", "insert.pageNumber", json!({"position": "current"}));
+                    mi(ui, app, "Bold Numbers", "insert.pageNumber", json!({"position": "current", "format": "x of y"}));
+                    page_number_saved(ui, app, "current", "pgNum");
+                });
                 mi(ui, app, "Format Page Numbers…", "ui.dialog", json!({"name": "pageNumbers"}));
                 mi(ui, app, "Remove Page Numbers", "insert.removePageNumbers", json!({}));
             },
@@ -346,15 +350,50 @@ pub(super) fn object_items(ui: &mut Ui, app: &mut WordApp) {
     mi(ui, app, "Text from File…", "insert.textFromFile", json!({}));
 }
 
+/// Page Number › Top of Page / Bottom of Page: Plain Number 1-3 (left, centre, right), Bold
+/// Numbers 1-3 (Page X of Y), then the document's own entries and Save Selection.
+pub(super) fn page_number_items(ui: &mut Ui, app: &mut WordApp, position: &str, gallery: &str) {
+    for (label, align) in [("Plain Number 1", "left"), ("Plain Number 2", "center"), ("Plain Number 3", "right")] {
+        mi(ui, app, label, "insert.pageNumber", json!({"position": position, "align": align}));
+    }
+    for (label, align) in [("Bold Numbers 1", "left"), ("Bold Numbers 2", "center"), ("Bold Numbers 3", "right")] {
+        mi(ui, app, label, "insert.pageNumber", json!({"position": position, "align": align, "format": "x of y"}));
+    }
+    page_number_saved(ui, app, position, gallery);
+}
+
+/// The end of a Page Number submenu: the document's entries in `gallery`, inserted at
+/// `position`, then Save Selection as Page Number… (enabled with a selection).
+fn page_number_saved(ui: &mut Ui, app: &mut WordApp, position: &str, gallery: &str) {
+    gallery_entries_with(ui, app, gallery, "insert.pageNumber", &json!({"position": position}));
+    ui.separator();
+    let selected = !app.session.sel.is_collapsed();
+    let label = match position {
+        "top" => "Save Selection as Page Number (Top)",
+        "bottom" => "Save Selection as Page Number (Bottom)",
+        _ => "Save Selection as Page Number",
+    };
+    ui.add_enabled_ui(selected, |ui| mi(ui, app, label, "ui.dialog", json!({"name": "newBuildingBlock", "gallery": gallery})));
+}
+
 /// The document's own entries in building-block gallery `gallery`, sorted by name, each running
 /// `cmd` with its name (`{"entry": name}`).
 fn gallery_entries(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str) {
+    gallery_entries_with(ui, app, gallery, cmd, &json!({}));
+}
+
+/// [`gallery_entries`] with `extra` params sent alongside the entry's name.
+fn gallery_entries_with(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str, extra: &serde_json::Value) {
     let mut names: Vec<String> = app.session.doc.glossary.iter().filter(|e| e.gallery == gallery).map(|e| e.name.clone()).collect();
     names.sort_by_cached_key(|n| n.to_lowercase());
     names.dedup();
     for name in names {
         if ui.button(&name).clicked() {
-            crate::widgets::run_from_ribbon(app, cmd, json!({"entry": name}));
+            let mut params = extra.clone();
+            if let Some(map) = params.as_object_mut() {
+                map.insert("entry".into(), name.into());
+            }
+            crate::widgets::run_from_ribbon(app, cmd, params);
             ui.close();
         }
     }

@@ -578,6 +578,8 @@ mod tests_bibliography_menu;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
+mod tests_page_number_menu;
+#[cfg(test)]
 mod tests_review_menus;
 #[cfg(test)]
 mod tests_select_menu;
