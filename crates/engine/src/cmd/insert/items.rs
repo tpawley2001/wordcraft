@@ -6,7 +6,7 @@ use super::{
 };
 use std::collections::BTreeSet;
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, ShapeKind, Wrap};
-use wordcraft_doc::{ControlKind, Path, Pos};
+use wordcraft_doc::{ContentControl, ControlKind, Path, Pos};
 
 fn story_has_page_field(doc: &wordcraft_doc::Document, story: StoryRef, except: Option<usize>) -> bool {
     let Some(blocks) = doc.story(story) else { return false };
@@ -818,14 +818,46 @@ pub(super) fn field(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
-    let title = p::str(v, "title").unwrap_or("Document Title").to_string();
-    let subtitle = p::str(v, "subtitle").unwrap_or("Document subtitle").to_string();
-    let author = p::str(v, "author").unwrap_or(&s.author).to_string();
+    use crate::cmd::controls::bound::{DocProperty, bound_control, one_line};
+    // The title, subtitle and author are controls bound to the Title, Subject and Author
+    // properties, as on Word's cover pages: a value given here sets the property, and a new
+    // cover takes the user's name as Author when the document has none.
+    let items = [
+        (DocProperty::Title, "title", "Document Title"),
+        (DocProperty::Subject, "subtitle", "Document subtitle"),
+        (DocProperty::Author, "author", "Author"),
+    ];
+    for (prop, param, _) in items {
+        if let Some(value) = p::str(v, param)
+            && prop.get(&s.doc) != value
+        {
+            prop.set(&mut s.doc, value);
+        }
+    }
+    if p::str(v, "author").is_none() && DocProperty::Author.get(&s.doc).is_empty() && !s.author.is_empty() {
+        let user = s.author.clone();
+        DocProperty::Author.set(&mut s.doc, &user);
+    }
+    // (block index in the cover, control, value: empty while the placeholder shows)
+    let mut controls: Vec<(usize, ContentControl, String)> = Vec::new();
+    let mut bound = |i: usize, (prop, _, placeholder): (DocProperty, &str, &str), doc: &wordcraft_doc::Document| {
+        let value = one_line(&prop.get(doc));
+        let text = if value.is_empty() { placeholder.to_string() } else { value.clone() };
+        let mut ctl = bound_control(prop, placeholder);
+        // Word titles the Subject control on its covers "Subtitle".
+        if prop == DocProperty::Subject {
+            ctl.title = "Subtitle".into();
+        }
+        controls.push((i, ctl, value));
+        text
+    };
+    let [title_item, subtitle_item, author_item] = items;
     let accent = Rgb(0x15, 0x60, 0x82);
     let mut blocks = Vec::new();
     for _ in 0..8 {
         blocks.push(Block::Para(Paragraph::new()));
     }
+    let title = bound(blocks.len(), title_item, &s.doc);
     let mut t =
         Paragraph::with_text(&title, CharProps { size: Some(44.0), color: Some(TextColor::Rgb(accent)), ..Default::default() }).styled("Title");
     t.props.borders = Some(wordcraft_doc::props::Borders {
@@ -833,13 +865,27 @@ pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
         ..Default::default()
     });
     blocks.push(Block::Para(t));
+    let subtitle = bound(blocks.len(), subtitle_item, &s.doc);
     blocks.push(Block::Para(Paragraph::with_text(&subtitle, CharProps::default()).styled("Subtitle")));
     for _ in 0..14 {
         blocks.push(Block::Para(Paragraph::new()));
     }
+    let author = bound(blocks.len(), author_item, &s.doc);
     blocks
         .push(Block::Para(Paragraph::with_text(&author, CharProps { bold: Some(true), color: Some(TextColor::Rgb(accent)), ..Default::default() })));
-    let mut date = Paragraph::with_text(&format_date("MMMM d, yyyy"), CharProps::default());
+    // The date is a date control showing today.
+    let date_format = "MMMM d, yyyy";
+    let today = format_date(date_format);
+    let mut date_ctl = ContentControl::new(ControlKind::Date {
+        full_date: format!("{}T00:00:00Z", format_date("yyyy-MM-dd")),
+        format: date_format.into(),
+        lid: "en-US".into(),
+        calendar: "gregorian".into(),
+        store_as: "dateTime".into(),
+    });
+    date_ctl.title = "Date".into();
+    controls.push((blocks.len(), date_ctl, today.clone()));
+    let mut date = Paragraph::with_text(&today, CharProps::default());
     date.insert_text(date.len(), "\u{000C}", &CharProps::default())?;
     blocks.push(Block::Para(date));
     let frag = wordcraft_doc::edit::Fragment { blocks, ..Default::default() };
@@ -862,11 +908,65 @@ pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     }
     super::super::outline::open_for_insert(s, &start, n);
     s.doc.insert_fragment(&start, &frag)?;
+    // The controls inside their paragraphs, last first; the text there is what each shows.
+    for (i, ctl, value) in controls.into_iter().rev() {
+        let path = start.path.with_last(start.path.last() + i);
+        let len = if value.is_empty() { ctl.placeholder_shown().len() } else { value.len() };
+        let (a, b) = (Pos::new(StoryRef::Body, path.clone(), 0), Pos::new(StoryRef::Body, path, len));
+        crate::cmd::controls::wrap_inline(s, ctl, &a, &b, &value)?;
+    }
     // The cover page is one Cover Pages content control, from its first paragraph through the
     // one ending in the page break.
     let last = Pos::new(StoryRef::Body, start.path.with_last(start.path.last() + n - 1), 0);
     crate::cmd::controls::wrap_blocks(s, cover_kind(), &start, &last)?;
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
+    sel_result(s)
+}
+
+/// `insert.coverPage {"entry"}`: the document's own Cover Pages gallery entry (`coverPg`) goes at the
+/// start of the body, wherever the selection is, in place of the cover page there, as in Word. It
+/// is one Cover Pages content control, like the built-in cover, so Remove Current Cover Page takes
+/// it away; an entry that goes on its own page (`pg`) is followed by a page break.
+pub(super) fn cover_page_entry(s: &mut Session, v: &Value) -> CmdResult {
+    let name = p::req_str(v, "entry")?;
+    let e = crate::cmd::tools::gallery_entry(&s.doc, name, "coverPg").ok_or_else(|| CmdError::Params(format!("no Cover Pages entry `{name}`")))?;
+    let (mut frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+    if frag.blocks.is_empty() {
+        return Err(CmdError::Params(format!("the Cover Pages entry `{name}` is empty")));
+    }
+    // The content ends in a paragraph, so the control ends where the cover does (and a page
+    // break has a paragraph to go in).
+    if !matches!(frag.blocks.last(), Some(Block::Para(_))) {
+        frag.blocks.push(Block::Para(Paragraph::new()));
+    }
+    if behavior == "pg"
+        && let Some(Block::Para(last)) = frag.blocks.last_mut()
+    {
+        let end = last.len();
+        last.insert_text(end, "\u{000C}", &CharProps::default())?;
+    }
+    if let Some(old) = crate::cmd::controls::gallery_block(s, COVER_PAGES) {
+        crate::cmd::controls::delete_block_control(s, &old)?;
+    }
+    // The fragment goes into an empty paragraph at the start (before a table, a new one).
+    let blocks = s.doc.story_mut(StoryRef::Body)?;
+    let at_para = blocks.first().is_some_and(|b| matches!(**b, Block::Para(_)));
+    if !at_para {
+        blocks.insert(0, std::sync::Arc::new(Block::Para(Paragraph::new())));
+    }
+    let start = Pos::new(StoryRef::Body, Path::top(0), 0);
+    if at_para {
+        s.doc.split_paragraph(&start)?;
+    }
+    let before = s.doc.story(StoryRef::Body).map_or(0, |b| b.len());
+    super::super::outline::open_for_insert(s, &start, frag.blocks.len());
+    s.doc.insert_fragment(&start, &frag)?;
+    // The blocks the entry became: the empty paragraph it went into and the ones it added.
+    let after = s.doc.story(StoryRef::Body).map_or(0, |b| b.len());
+    let last = Pos::new(StoryRef::Body, Path::top(after.saturating_sub(before)), 0);
+    crate::cmd::controls::wrap_blocks(s, cover_kind(), &start, &last)?;
+    s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
+    s.goal_x = None;
     sel_result(s)
 }
 

@@ -1079,6 +1079,9 @@ pub(crate) fn layout_pass(
     let rest: Vec<u32> = endnotes.into_iter().map(|(id, _)| id).collect();
     place_endnotes(&mut ctx, &mut pb, rest, block);
     let mut pages = finish_pages(pb, doc, sections, mode.web);
+    for pg in &mut pages {
+        crate::stacking::restack(doc, &mut pg.items);
+    }
     if mode.web {
         fit_web_page(&mut pages);
     }

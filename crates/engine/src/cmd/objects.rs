@@ -20,10 +20,12 @@ mod picture;
 mod select;
 mod shape;
 mod specs;
+mod stacking;
 mod wrap_points;
 
 pub(crate) use arrange::{anchor_paragraph, nearest_line};
 pub use arrange::{drop_anchor, moves_with_text};
+pub(crate) use group::Ungrouped;
 #[cfg(test)]
 use group::ungroup;
 pub use picture::{OriginalSize, PictureLook, cropped_original_size, fit_size, original_size};
@@ -50,4 +52,56 @@ mod tests_align_selected;
 #[cfg(test)]
 mod tests_lock_aspect;
 #[cfg(test)]
+mod tests_position_menu;
+#[cfg(test)]
+mod tests_stacking;
+#[cfg(test)]
 mod tests_wrap_points;
+
+/// `arrange.position`'s presets: the nine places of the margin box, top row first.
+pub const POSITION_PRESETS: [&str; 9] =
+    ["topLeft", "topCenter", "topRight", "middleLeft", "middleCenter", "middleRight", "bottomLeft", "bottomCenter", "bottomRight"];
+
+/// Where `arrange.position`'s `preset` puts an object of `size` (width, height) in a margin box
+/// of `text` (width, height): its offsets from the margins, points.
+fn preset_offsets(preset: &str, size: (f32, f32), text: (f32, f32)) -> (f32, f32) {
+    let (tw, th) = text;
+    let col = if preset.ends_with("Left") {
+        0.0
+    } else if preset.ends_with("Right") {
+        tw - size.0
+    } else {
+        (tw - size.0) / 2.0
+    };
+    let row = if preset.starts_with("top") {
+        0.0
+    } else if preset.starts_with("bottom") {
+        th - size.1
+    } else {
+        (th - size.1) / 2.0
+    };
+    (col, row)
+}
+
+/// The Position gallery item the selected object matches: "inline" when it is In Line with Text,
+/// one of [`POSITION_PRESETS`] when it is Square-wrapped exactly where `arrange.position` puts it
+/// for its size, or None (another wrapping or place, or no single object selected).
+pub fn position_preset(s: &Session) -> Option<&'static str> {
+    use wordcraft_doc::para::Anchor;
+    let (_, o) = object_selection(s)?;
+    let (w, h, f) = o.frame()?;
+    match f.wrap {
+        Wrap::Inline => return Some("inline"),
+        Wrap::Square => {}
+        _ => return None,
+    }
+    if f.h_rel != Anchor::Margin || f.v_rel != Anchor::Margin || f.h_align.is_some() || f.v_align.is_some() {
+        return None;
+    }
+    let sect = crate::cmd::page::sect(s);
+    let text = (sect.text_width(), sect.text_height());
+    POSITION_PRESETS.into_iter().find(|preset| {
+        let (x, y) = preset_offsets(preset, (w, h), text);
+        (f.x - x).abs() <= 0.5 && (f.y - y).abs() <= 0.5
+    })
+}

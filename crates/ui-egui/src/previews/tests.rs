@@ -504,7 +504,7 @@ fn styles_group_rects() -> (Vec<(String, Rect)>, Vec<Rect>, Option<Rect>) {
         .filter(|r| r.width() <= 16.0 && (row.min.y..=row.max.y).contains(&r.center().y))
         .collect();
     arrows.sort_by(|a, b| a.min.y.total_cmp(&b.min.y));
-    let more = h.query_by_label(crate::i18n::t("Styles Pane")).map(|n| n.rect());
+    let more = h.query_by_label(crate::i18n::t("More")).map(|n| n.rect());
     (tiles, arrows, more)
 }
 
@@ -536,9 +536,9 @@ fn the_styles_gallery_reads_from_the_right_in_a_right_to_left_interface() {
         "right to left, the arrows are left of every tile: {arrows:?} {tiles:?}"
     );
 
-    // Screen readers find "more", the bottom arrow, by the pane it opens, in either direction.
+    // Screen readers find "more", the bottom arrow, by its name, in either direction.
     for (more, bottom) in [ltr_more, (more, arrows.last().copied())] {
-        assert!(more.is_some() && more == bottom, "the bottom arrow ({bottom:?}) is named for the Styles pane ({more:?})");
+        assert!(more.is_some() && more == bottom, "the bottom arrow ({bottom:?}) is named More ({more:?})");
     }
 }
 
@@ -552,4 +552,25 @@ fn font_sample_shows_small_caps_and_the_script_mark() {
     let sup = Some(wordcraft_doc::props::VertAlign::Superscript);
     assert_ne!(draw(&plain, None, false), draw(&plain, sup, false), "the mark is drawn");
     assert_ne!(draw(&plain, None, false), draw(&plain, None, true), "Switch Modes transforms the preview");
+}
+
+/// The gallery's More arrow drops every gallery style open with Word's footer under it, and
+/// Escape closes it again.
+#[test]
+fn more_drops_the_styles_gallery_open_and_escape_closes_it() {
+    use egui_kittest::kittest::Queryable;
+    crate::i18n::set_current(crate::i18n::Lang::EN);
+    let app = WordApp::new(wordcraft_engine::Session::new(Document::new()), Default::default());
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(vec2(900.0, 600.0))
+        .build_ui_state(|ui, app: &mut WordApp| style_gallery(app, ui, &json!({})), app);
+    h.run_steps(2);
+    let footer = |h: &egui_kittest::Harness<'_, WordApp>| h.query_by_label("Create a Style").is_some();
+    assert!(!footer(&h), "closed at first");
+    h.get_by_label("More").click();
+    h.run_steps(2);
+    assert!(footer(&h) && h.query_by_label("Apply Styles…").is_some(), "More opens the drop-down with its footer");
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!footer(&h), "Escape closes it");
 }
