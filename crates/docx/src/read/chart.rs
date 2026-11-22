@@ -239,6 +239,7 @@ mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
 #[cfg(test)]
+#[allow(clippy::len_zero)]
 mod explode_tests;
 #[cfg(test)]
 mod sunburst_tests;
