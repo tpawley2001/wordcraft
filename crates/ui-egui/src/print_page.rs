@@ -497,10 +497,10 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                     }
                 }
                 // Word ends its print settings with a link to the whole Page Setup dialog.
-                if ui.link(tl!("Page Setup")).clicked() {
-                    if let Err(e) = app.run("ui.dialog", json!({"name": "pageSetup"})) {
-                        app.status(e);
-                    }
+                if ui.link(tl!("Page Setup")).clicked()
+                    && let Err(e) = app.run("ui.dialog", json!({"name": "pageSetup"}))
+                {
+                    app.status(e);
                 }
                 ui.add_space(8.0);
                 ui.separator();
