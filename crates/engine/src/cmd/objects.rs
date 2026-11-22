@@ -35,7 +35,7 @@ use picture::{clear_background, grown, picture_style};
 pub use position::position_state;
 #[cfg(test)]
 pub(crate) use select::all_objects;
-pub(crate) use select::{edit_obj, has_shape_or_canvas, styleable_targets};
+pub(crate) use select::{edit_each, edit_obj, has_shape_or_canvas, styleable_targets};
 #[cfg(test)]
 use select::{has_group, holds_ink, obj_size, with_obj};
 pub use select::{min_size, object_selection, picked_objects, save_picture_media, selected, selected_all};

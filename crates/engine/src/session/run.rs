@@ -551,7 +551,7 @@ impl Session {
             self.also_selected.clear();
         }
         // A canvas member stays picked while its canvas does and nothing else is selected.
-        if id != "select.member"
+        if !matches!(id, "select.member" | "select.membersInRect")
             && (self.sel != *sel_before
                 || id.starts_with("select.")
                 || id.starts_with("caret.")
