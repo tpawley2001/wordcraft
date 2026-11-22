@@ -161,6 +161,9 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     }
     item(ui, app, "Font…", "ui.dialog", json!({"name": "font"}));
     item(ui, app, "Paragraph…", "ui.dialog", json!({"name": "paragraph"}));
+    if wordcraft_engine::cmd::frames::frame_info(&app.session).is_some() {
+        item(ui, app, "Format Frame…", "ui.dialog", json!({"name": "formatFrame"}));
+    }
     if wordcraft_engine::cmd::lists::caret_list(&app.session).is_some() {
         item(ui, app, "Adjust List Indents…", "list.adjustIndents", json!({}));
     }
