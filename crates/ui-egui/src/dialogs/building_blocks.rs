@@ -18,6 +18,9 @@ pub const GALLERIES: &[(&str, &str)] = &[
     ("ftrs", "Footers"),
     ("hdrs", "Headers"),
     ("pgNum", "Page Numbers"),
+    ("pgNumB", "Page Numbers (Bottom of Page)"),
+    ("pgNumMargins", "Page Numbers (Margins)"),
+    ("pgNumT", "Page Numbers (Top of Page)"),
     ("tbls", "Tables"),
     ("txtBox", "Text Boxes"),
     ("watermarks", "Watermarks"),
@@ -324,3 +327,7 @@ pub(super) fn new_building_block(app: &mut WordApp, ui: &mut Ui, form: &mut Buil
     }
     cancel
 }
+
+#[cfg(test)]
+#[path = "tests_page_number_galleries.rs"]
+mod tests_page_number_galleries;
