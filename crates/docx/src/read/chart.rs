@@ -229,6 +229,8 @@ struct Chart {
 }
 
 #[cfg(test)]
+mod axis_interval_tests;
+#[cfg(test)]
 mod axis_order_tests;
 #[cfg(test)]
 mod axis_title_tests;

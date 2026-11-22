@@ -152,6 +152,13 @@ pub(super) struct Axis {
     pub(super) major: Option<f64>,
     /// Number format of the tick labels, when not linked to the source data.
     pub(super) fmt: Option<String>,
+    /// `c:scaling/c:orientation val="maxMin"`: the axis runs the other way (categories or values
+    /// in reverse order).
+    pub(super) reversed: bool,
+    /// `c:tickLblSkip`: a label on every n-th category, counted from the first (`None`: Word picks).
+    pub(super) label_interval: Option<u32>,
+    /// `c:tickMarkSkip`: a tick mark (and category gridline) at every n-th category boundary.
+    pub(super) mark_interval: Option<u32>,
 }
 
 pub(super) struct Series {
