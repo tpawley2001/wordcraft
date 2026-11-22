@@ -108,19 +108,7 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
             let drawing = app.canvas.table_tool == Some(crate::table_pen::TableTool::Draw);
             mi_check(ui, app, "Draw Table", drawing, "table.draw", json!({}));
             mi(ui, app, "Convert Text to Table…", "table.fromText", json!({}));
-            ui.menu_button(tl!("Quick Tables"), |ui| {
-                crate::rtl::root(ui, |ui| {
-                    mi(ui, app, "Tabular List", "table.quick", json!({"kind": "tabular"}));
-                    mi(ui, app, "Matrix", "table.quick", json!({"kind": "matrix"}));
-                    mi(ui, app, "Calendar", "table.quick", json!({"kind": "calendar"}));
-                    gallery_entries(ui, app, "tbls", "table.quick");
-                    ui.separator();
-                    let selected = !app.session.sel.is_collapsed();
-                    ui.add_enabled_ui(selected, |ui| {
-                        mi(ui, app, "Save Selection to Quick Tables Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tbls"}))
-                    });
-                })
-            });
+            ui.menu_button(tl!("Quick Tables"), |ui| crate::rtl::root(ui, |ui| quick_tables_items(ui, app)));
         });
     });
     group(ui, "Illustrations", None, app, |ui, app| {
@@ -341,6 +329,26 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
 /// a drop cap keeps its own lines, distance and font (None takes it all away).
 pub(super) fn drop_cap_payload(position: &str) -> serde_json::Value {
     if position == "none" { json!({"position": position}) } else { json!({"position": position, "keep": true}) }
+}
+
+/// Insert › Table › Quick Tables: the built-in tables, the document's own Tables gallery entries
+/// and Save Selection to Quick Tables Gallery… (with a selection only).
+pub(super) fn quick_tables_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "Calendar 1", "table.quick", json!({"kind": "calendar1"}));
+    mi(ui, app, "Calendar 2", "table.quick", json!({"kind": "calendar2"}));
+    mi(ui, app, "Calendar 3", "table.quick", json!({"kind": "calendar3"}));
+    mi(ui, app, "Calendar 4", "table.quick", json!({"kind": "calendar4"}));
+    mi(ui, app, "Double Table", "table.quick", json!({"kind": "doubleTable"}));
+    mi(ui, app, "Matrix", "table.quick", json!({"kind": "matrix"}));
+    mi(ui, app, "Tabular List", "table.quick", json!({"kind": "tabular"}));
+    mi(ui, app, "With Subheads 1", "table.quick", json!({"kind": "withSubheads1"}));
+    mi(ui, app, "With Subheads 2", "table.quick", json!({"kind": "withSubheads2"}));
+    gallery_entries(ui, app, "tbls", "table.quick");
+    ui.separator();
+    let selected = !app.session.sel.is_collapsed();
+    ui.add_enabled_ui(selected, |ui| {
+        mi(ui, app, "Save Selection to Quick Tables Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tbls"}))
+    });
 }
 
 /// Insert › Drop Cap's menu (#2601): None, Dropped and In margin (the current one checked),
