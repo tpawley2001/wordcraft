@@ -11,8 +11,8 @@ use crate::table_resize::tests::{screen, steps};
 type H = egui_kittest::Harness<'static, WordApp>;
 
 /// The menu item named `label` (menu items' accessible names may end in a space).
-fn item<'a>(h: &'a H, label: &str) -> egui_kittest::Node<'a> {
-    h.get_by(|n| n.label().is_some_and(|x| x.trim() == label))
+fn item<'a>(h: &'a H, label: &'a str) -> egui_kittest::Node<'a> {
+    h.get_by(move |n| n.label().is_some_and(|x| x.trim() == label))
 }
 
 fn harness(a: WordApp) -> H {
