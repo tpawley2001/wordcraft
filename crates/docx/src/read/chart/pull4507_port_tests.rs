@@ -65,7 +65,7 @@ fn chart_text_takes_the_colour_its_text_properties_state() {
             ser(0, "North", None, &["Q1", "Q2"], &["4", "8"])
         );
         let x = format!(
-            r#"<c:chartSpace {NS}><c:chart>{title}{plot}<c:legend><c:legendPos val="b"/>{legend}</c:legend></c:chart>{}</c:chartSpace>"#,
+            r#"<c:chartSpace {NS}><c:chart>{title}{plot}<c:legend><c:legendPos val="b"/>{legend}</c:legend></c:chart><c:spPr/>{}</c:chartSpace>"#,
             chart_default.map(tx_pr).unwrap_or_default()
         );
         chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 300.0, 200.0)
@@ -94,7 +94,7 @@ fn chart_text_is_sized_and_bold_as_its_text_properties_say() {
             r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:pPr><a:defRPr b="0"/></a:pPr><a:r><a:t>Plain title</a:t></a:r></a:p></c:rich></c:tx></c:title><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:txPr><a:bodyPr/><a:p><a:pPr><a:defRPr sz="1200"/></a:pPr></a:p></c:txPr></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea><c:legend><c:legendPos val="b"/></c:legend>"#,
             ser(0, "S", None, &["A", "B"], &["4", "8"]),
         );
-        let x = format!(r#"<c:chartSpace {NS}><c:chart>{plot}</c:chart>{space_tx}</c:chartSpace>"#);
+        let x = format!(r#"<c:chartSpace {NS}><c:chart>{plot}</c:chart><c:spPr/>{space_tx}</c:chartSpace>"#);
         chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 300.0, 200.0)
     };
     let look = |items: &[GraphicItem], s: &str| {

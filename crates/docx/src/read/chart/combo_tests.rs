@@ -12,7 +12,7 @@ const H: f32 = 300.0;
 
 fn draw(plot: &str, legend: bool) -> Vec<GraphicItem> {
     let legend = if legend { r#"<c:legend><c:legendPos val="b"/></c:legend>"# } else { "" };
-    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea>{legend}</c:chart></c:chartSpace>"#);
+    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea>{legend}</c:chart><c:spPr/></c:chartSpace>"#);
     let space = crate::xml::parse(x.as_bytes()).unwrap();
     chart_items(&space, &THEME_COLORS, W, H)
 }

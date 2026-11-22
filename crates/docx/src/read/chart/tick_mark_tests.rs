@@ -13,7 +13,7 @@ const SER: &str = r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:cat><c:strLit><
 fn chart(bar: bool, cat: &str, val: &str) -> Vec<GraphicItem> {
     let (dir, cpos, vpos) = if bar { ("bar", "l", "b") } else { ("col", "b", "l") };
     let x = format!(
-        r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:barChart><c:barDir val="{dir}"/><c:grouping val="clustered"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="{cpos}"/>{cat}<c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="{vpos}"/>{val}<c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#
+        r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:barChart><c:barDir val="{dir}"/><c:grouping val="clustered"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="{cpos}"/>{cat}<c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="0"/><c:axPos val="{vpos}"/>{val}<c:crossAx val="1"/></c:valAx></c:plotArea></c:chart><c:spPr/></c:chartSpace>"#
     );
     chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS, 400.0, 250.0)
 }
@@ -110,7 +110,7 @@ fn none_and_deleted_axes_draw_no_marks() {
     let none = chart(false, "", r#"<c:majorTickMark val="none"/>"#);
     assert!(marks(&none, true).is_empty());
     let x = format!(
-        r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="1"/><c:axPos val="l"/><c:majorTickMark val="out"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart></c:chartSpace>"#
+        r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="1"/><c:axPos val="l"/><c:majorTickMark val="out"/><c:crossAx val="1"/></c:valAx></c:plotArea></c:chart><c:spPr/></c:chartSpace>"#
     );
     let deleted = chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS, 400.0, 250.0);
     assert!(marks(&deleted, true).is_empty(), "a deleted axis has no marks: {:?}", marks(&deleted, true));

@@ -8,16 +8,15 @@ use super::smooth::stroke_series;
 use super::stock::{draw_drop_lines, draw_stock};
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
-use super::{
-    AXIS, Axis, Chart, El, Fill, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TEXT, TextAlign, fill_colour, measure,
-};
+use super::{Axis, Chart, El, Fill, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TextAlign, fill_colour, measure};
 
 pub(super) fn label(s: &str) -> String {
     s.chars().take(MAX_LABEL).collect()
 }
 
-/// Chart area: the chart space's fill and border (white and borderless by default).
-pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h: f32) {
+/// Chart area: the chart space's fill and border (white by default, outlined in `border` when the
+/// chart space has no `c:spPr`).
+pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], border: Option<Rgb>, w: f32, h: f32) {
     let sp = space.child("c:spPr");
     // A gradient is painted as the file states it, under the border.
     let gradient = sp.and_then(|p| own_fill(p, theme)).filter(|f| matches!(f, Fill::Gradient(_)));
@@ -28,7 +27,7 @@ pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w:
         None => Some(Rgb::WHITE),
     };
     let ln = sp.and_then(|p| p.child("a:ln"));
-    let stroke = ln.and_then(|l| fill_colour(l, theme));
+    let stroke = if sp.is_some() { ln.and_then(|l| fill_colour(l, theme)) } else { border };
     let stroke_width = ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 20.0);
     if let Some(fill) = gradient {
         out.push(GraphicItem::Fill { rect: [0.0, 0.0, w, h], fill });
@@ -597,7 +596,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     if depth.is_none() {
         draw_tick_marks(out, c, &g, g2.as_ref(), &ax);
     }
-    draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar);
+    draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar, c.auto.text);
     if !c.val.deleted && c.val.tick_pos != TickPos::None {
         draw_value_labels(out, c, &g, &ax.vticks, &m, area);
     }
@@ -623,7 +622,16 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             let (cx, cy) = (disp_x + disp_lh / 2.0, plot.y + w / 2.0);
             (Rect { x: cx - w / 2.0, y: cy - disp_lh / 2.0, w, h: disp_lh }, s, 270.0)
         };
-        out.push(GraphicItem::Text { rect: r.arr(), text: s, size: fs, color: TEXT, bold: false, align: TextAlign::Center, font: None, rotation });
+        out.push(GraphicItem::Text {
+            rect: r.arr(),
+            text: s,
+            size: fs,
+            color: c.auto.text,
+            bold: false,
+            align: TextAlign::Center,
+            font: None,
+            rotation,
+        });
     }
     if let Some(t) = v_title {
         // Turned to read bottom to top, left of the tick labels, centred on the plot's height.
@@ -651,7 +659,7 @@ fn draw_secondary_axis(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: &Fr
     let look = c.look(sec.text);
     let lh = look.lh();
     let labelled = sec.tick_pos != TickPos::None;
-    let (line_colour, line_w) = sec.line_style.unwrap_or((AXIS, 0.75));
+    let (line_colour, line_w) = sec.line_style.unwrap_or((c.auto.axis, 0.75));
     // The secondary axis crosses at the last category: the side opposite the primary one.
     if g.horiz {
         // Bars across: the axis runs along the top, its labels in a row above the plot, each
@@ -782,7 +790,7 @@ fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
     if !c.cat.deleted && c.cat.line {
         let p = g.val(g.cross);
         let segs = if g.horiz { seg(p, plot.y, p, plot.bottom()) } else { seg(plot.x, p, plot.right(), p) };
-        let (colour, width) = c.cat.line_style.unwrap_or((AXIS, 0.75));
+        let (colour, width) = c.cat.line_style.unwrap_or((c.auto.axis, 0.75));
         stroke(out, segs, colour, width);
     }
     if let Some(color) = c.plot_border {
@@ -795,7 +803,7 @@ fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             (false, false) => seg(plot.x, plot.y, plot.x, plot.bottom()),
             (false, true) => seg(plot.right(), plot.y, plot.right(), plot.bottom()),
         };
-        let (colour, width) = c.val.line_style.unwrap_or((AXIS, 0.75));
+        let (colour, width) = c.val.line_style.unwrap_or((c.auto.axis, 0.75));
         stroke(out, segs, colour, width);
     }
 }
@@ -819,8 +827,8 @@ fn draw_tick_marks(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: Option<
         let (at, out_dir) = if g.horiz { (plot.bottom(), 1.0) } else { (plot.x, -1.0) };
         let major: Vec<f32> = ax.vticks.iter().map(|(t, _)| g.val(*t)).collect();
         let minor: Vec<f32> = value_minor(ax.vs, ax.vlog).into_iter().map(|t| g.val(t)).collect();
-        tick_marks(out, !g.horiz, at, out_dir, v.major_tick, &major);
-        tick_marks(out, !g.horiz, at, out_dir, v.minor_tick, &minor);
+        tick_marks(out, !g.horiz, at, out_dir, c.auto.axis, v.major_tick, &major);
+        tick_marks(out, !g.horiz, at, out_dir, c.auto.axis, v.minor_tick, &minor);
     }
     if let (Some(g2), Some((vs, log, ticks)), Some(sec)) = (g2, &ax.sec, &c.sec)
         && !sec.deleted
@@ -830,8 +838,8 @@ fn draw_tick_marks(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: Option<
         let (at, out_dir) = if g.horiz { (plot.y, -1.0) } else { (plot.right(), 1.0) };
         let major: Vec<f32> = ticks.iter().map(|(t, _)| g2.val(*t)).collect();
         let minor: Vec<f32> = value_minor(*vs, *log).into_iter().map(|t| g2.val(t)).collect();
-        tick_marks(out, !g.horiz, at, out_dir, sec.major_tick, &major);
-        tick_marks(out, !g.horiz, at, out_dir, sec.minor_tick, &minor);
+        tick_marks(out, !g.horiz, at, out_dir, c.auto.axis, sec.major_tick, &major);
+        tick_marks(out, !g.horiz, at, out_dir, c.auto.axis, sec.minor_tick, &minor);
     }
     let k = &c.cat;
     if !k.deleted && k.line {
@@ -841,14 +849,14 @@ fn draw_tick_marks(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: Option<
             Some(xs) => (ax.xticks.iter().map(|(t, _)| g.scat_x(*t)).collect(), minor_ticks(xs).into_iter().map(|t| g.scat_x(t)).collect()),
             None => (category_marks(g, false, k.mark_interval.map_or(1, |n| usize::try_from(n).unwrap_or(1))), category_marks(g, true, 1)),
         };
-        tick_marks(out, g.horiz, at, out_dir, k.major_tick, &major);
-        tick_marks(out, g.horiz, at, out_dir, k.minor_tick, &minor);
+        tick_marks(out, g.horiz, at, out_dir, c.auto.axis, k.major_tick, &major);
+        tick_marks(out, g.horiz, at, out_dir, c.auto.axis, k.minor_tick, &minor);
     }
 }
 
 /// Tick marks of `kind` at positions `along` an axis line at `at` (x of a `vertical` axis line,
 /// else y), "out" being the `out_dir` (-1 or 1) side of the line.
-fn tick_marks(out: &mut Vec<GraphicItem>, vertical: bool, at: f32, out_dir: f32, kind: TickMark, along: &[f32]) {
+fn tick_marks(out: &mut Vec<GraphicItem>, vertical: bool, at: f32, out_dir: f32, colour: Rgb, kind: TickMark, along: &[f32]) {
     let (a, b) = match kind {
         TickMark::None => return,
         TickMark::Out => (at + out_dir * TICK_LEN, at),
@@ -857,7 +865,7 @@ fn tick_marks(out: &mut Vec<GraphicItem>, vertical: bool, at: f32, out_dir: f32,
     };
     for &p in along {
         let segs = if vertical { seg(a, p, b, p) } else { seg(p, a, p, b) };
-        stroke(out, segs, AXIS, 0.75);
+        stroke(out, segs, colour, 0.75);
     }
 }
 

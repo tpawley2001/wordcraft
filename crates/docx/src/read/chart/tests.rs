@@ -4,8 +4,9 @@ use wordcraft_doc::THEME_COLORS;
 const NS: &str =
     r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 
+/// A chart space with its own (empty) `c:spPr`, so it is drawn in the modern look.
 fn space(plot: &str) -> El {
-    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#);
+    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart><c:spPr/></c:chartSpace>"#);
     crate::xml::parse(x.as_bytes()).unwrap()
 }
 
@@ -634,7 +635,9 @@ fn a_word_chart_s_major_unit_sets_its_ticks() {
 fn titled_doughnut(title: &str) -> Vec<GraphicItem> {
     let plot =
         format!(r#"<c:doughnutChart><c:varyColors val="1"/>{}<c:holeSize val="90"/></c:doughnutChart>"#, ser(0, "S", None, &["A", "B"], &["9", "1"]));
-    let x = format!(r#"<c:chartSpace {NS}><c:chart>{title}<c:autoTitleDeleted val="0"/><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#);
+    let x = format!(
+        r#"<c:chartSpace {NS}><c:chart>{title}<c:autoTitleDeleted val="0"/><c:plotArea>{plot}</c:plotArea></c:chart><c:spPr/></c:chartSpace>"#
+    );
     chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 80.0, 110.0)
 }
 

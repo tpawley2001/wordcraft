@@ -1,8 +1,8 @@
-use super::canvas::{Rect, clip_text, fill, stroke, text, text_w, widest};
+use super::canvas::{Look, Rect, clip_text, fill, stroke, text_in, text_w, widest};
 use super::format::format_value;
 use super::model::{DataLabel, Kind, LabelParts, LabelPos, Series};
 use super::plot::{Axes, AxisFit, has_values};
-use super::{Chart, FRAC_PI_2, GAP, GRID, GraphicItem, LINE, PathSeg, Rgb, ShapeKind, TAU, TEXT, TextAlign};
+use super::{Chart, FRAC_PI_2, GAP, GraphicItem, LINE, PathSeg, Rgb, ShapeKind, TAU, TextAlign};
 
 pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     let Some(grp) = c.groups.first() else { return };
@@ -70,7 +70,7 @@ pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         }
         a = b;
     }
-    draw_data_labels(out, &labels, c.text_size, false);
+    draw_data_labels(out, &labels, c.text_size, false, c.auto.text);
 }
 
 /// A radar chart in `area`: category spokes from the centre, concentric grid polygons at the value
@@ -83,6 +83,7 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     }
     let fs = c.text_size;
     let lh = fs * LINE;
+    let plain = Look { size: fs, bold: false, color: c.auto.text };
     let labelled = c.cats.iter().any(|s| !s.is_empty());
     let side = if labelled { widest(&c.cats, fs).min(area.w * 0.25) + GAP + 2.0 } else { 0.0 };
     let vert = if labelled { lh + GAP } else { 0.0 };
@@ -104,12 +105,12 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         for t in ticks.iter().skip(1) {
             let mut segs: Vec<PathSeg> = (0..c.n).map(|i| if i == 0 { pt(at(*t, i)) } else { line_to(at(*t, i)) }).collect();
             segs.push(PathSeg::Close);
-            stroke(out, segs, GRID, 0.75);
+            stroke(out, segs, c.auto.grid, 0.75);
         }
     }
     for i in 0..c.n {
         let end = polar(cx, cy, r, angle(i));
-        stroke(out, vec![pt((cx, cy)), line_to(end)], GRID, 0.75);
+        stroke(out, vec![pt((cx, cy)), line_to(end)], c.auto.grid, 0.75);
     }
     let mut labels = Vec::new();
     let Some(grp) = c.groups.first() else { return };
@@ -133,13 +134,13 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             }
         }
     }
-    draw_data_labels(out, &labels, fs, false);
+    draw_data_labels(out, &labels, fs, false, c.auto.text);
     if !c.val.deleted {
         for t in &ticks {
             let y = at(*t, 0).1 as f32;
             let s = format_value(*t, &c.val_fmt, vs.step);
             let w = text_w(&s, fs) + 4.0;
-            text(out, Rect { x: cx as f32 - GAP / 2.0 - w, y: y - lh / 2.0, w, h: lh }, &s, fs, TextAlign::Right, false);
+            text_in(out, Rect { x: cx as f32 - GAP / 2.0 - w, y: y - lh / 2.0, w, h: lh }, &s, plain, TextAlign::Right);
         }
     }
     if labelled {
@@ -158,7 +159,7 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 let cw = (text_w(&txt, fs) + 4.0).max(1.0);
                 (Rect { x: x - cw / 2.0, y: if sy > 0.0 { y - lh } else { y }, w: cw, h: lh }, TextAlign::Center)
             };
-            text(out, rect, &txt, fs, align, false);
+            text_in(out, rect, &txt, plain, align);
         }
     }
 }
@@ -236,7 +237,7 @@ fn general_value(v: f64) -> String {
 
 /// Data labels over the drawn chart. Beside labels sit above their point, or right of it for
 /// horizontal bars (`beside_right`).
-pub(super) fn draw_data_labels(out: &mut Vec<GraphicItem>, labels: &[DataLabel], fs: f32, beside_right: bool) {
+pub(super) fn draw_data_labels(out: &mut Vec<GraphicItem>, labels: &[DataLabel], fs: f32, beside_right: bool, text_color: Rgb) {
     let lh = fs * LINE;
     for l in labels {
         // A newline in the separator breaks the label into lines, stacked around its point.
@@ -251,7 +252,7 @@ pub(super) fn draw_data_labels(out: &mut Vec<GraphicItem>, labels: &[DataLabel],
         } else {
             (l.x - w / 2.0, l.y - h, TextAlign::Center)
         };
-        let color = if l.inside { Rgb::WHITE } else { TEXT };
+        let color = if l.inside { Rgb::WHITE } else { text_color };
         for (k, t) in lines.iter().enumerate() {
             let rect = Rect { x, y: y + lh * k as f32, w, h: lh };
             out.push(GraphicItem::Text { rect: rect.arr(), text: t.to_string(), size: fs, color, bold: false, align, font: None, rotation: 0.0 });

@@ -19,7 +19,7 @@ fn ser(i: usize, vals: &[f64]) -> String {
 }
 
 fn draw(plot: &str, w: f32, h: f32) -> Vec<GraphicItem> {
-    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#);
+    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart><c:spPr/></c:chartSpace>"#);
     chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS, w, h)
 }
 
