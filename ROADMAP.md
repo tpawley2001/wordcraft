@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-22 · **Change:** trivial (P0949: several Drawing Canvas members are picked at once (Shift/Ctrl+click, a rectangle dragged inside the canvas) and deleted, moved, copied or formatted together, as in Word. Gap #10 narrowed; readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-21 · **Change:** trivial (P0859: with deletions hidden (No Markup), a numbered paragraph deleted whole takes no number and the items after it are renumbered without it, as in Word, #4861, from storytold/wordcraft#4874. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0802: layout looks list definitions (`w:num`, `w:abstractNum`) up from an index built once per layout walk and STYLEREF pass, so a document with thousands of lists and numbered paragraphs no longer rescans them for every label; the first definition of a duplicate id still wins and labels are unchanged (#3615, from storytold/wordcraft#4640). Readiness estimates unchanged)
