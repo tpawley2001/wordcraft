@@ -521,6 +521,11 @@ pub enum Dialog {
         message: String,
         /// Filter and Sort (#778): applied with `mailings.filterRecipients` on OK.
         filter: RecipientFilter,
+        /// Type a New List: the list is new, so its columns can be customized.
+        new_list: bool,
+        /// Customize Address List, while it is open over a new list.
+        #[serde(skip)]
+        customize: Option<Box<mailings::CustomizeColumnsForm>>,
     },
     /// Mailings › Select Recipients › Use an Existing List… picked a workbook with several sheets
     /// (#334): which sheet holds the recipients, and whether its first row names the fields.
@@ -1245,11 +1250,20 @@ impl Dialog {
                         rows: m.source.clone(),
                         message: String::new(),
                         filter: RecipientFilter::from_session(m),
+                        new_list: false,
+                        customize: None,
                     }
                 } else {
                     let fields: Vec<String> = NEW_LIST_FIELDS.iter().map(ToString::to_string).collect();
                     let rows = vec![vec![String::new(); fields.len()]];
-                    Dialog::RecipientList { fields, rows, message: String::new(), filter: RecipientFilter::default() }
+                    Dialog::RecipientList {
+                        fields,
+                        rows,
+                        message: String::new(),
+                        filter: RecipientFilter::default(),
+                        new_list: true,
+                        customize: None,
+                    }
                 }
             }
             "insertMergeField" => {
@@ -1451,6 +1465,8 @@ mod tests_font_underline;
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_mailing_blocks;
+#[cfg(test)]
+mod tests_new_address_list;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]
