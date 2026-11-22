@@ -834,7 +834,12 @@ impl WordApp {
         // Gallery… opens Create New Building Block on that gallery.
         if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
             && s("name") == Some("newBuildingBlock")
-            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls" | "txtBox" | "tblOfContents" | "coverPg" | "bib" | "pgNum" | "pgNumT" | "pgNumB" | "pgNumMargins"))
+            && let Some(gallery) = s("gallery").filter(|g| {
+                matches!(
+                    *g,
+                    "hdrs" | "ftrs" | "tbls" | "txtBox" | "tblOfContents" | "coverPg" | "bib" | "pgNum" | "pgNumT" | "pgNumB" | "pgNumMargins"
+                )
+            })
         {
             form.gallery = gallery.to_string();
         }
