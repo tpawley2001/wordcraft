@@ -2397,6 +2397,10 @@ mod tests_ctrl_click_drag;
 #[cfg(test)]
 mod tests_ctrl_click_links;
 #[cfg(test)]
+mod tests_link_list_context;
+#[cfg(test)]
+mod tests_link_menu_actions;
+#[cfg(test)]
 mod tests_rtl_gutter;
 #[cfg(test)]
 mod tests_smart_cursoring;
