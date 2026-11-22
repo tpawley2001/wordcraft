@@ -347,6 +347,10 @@ pub enum Dialog {
         text: String,
         diagonal: bool,
     },
+    /// Design › Page Color › Fill Effects…: the page's gradient or pattern background.
+    FillEffects {
+        fill: crate::format_background::DraftFill,
+    },
     /// Home › Font › Phonetic Guide: ruby text over the selected text (`format.phonetic`).
     Phonetic {
         base: String,
@@ -834,6 +838,7 @@ impl Dialog {
             Dialog::Zoom { .. } => "zoom",
             Dialog::BrowseObject { .. } => "browseObject",
             Dialog::Watermark { .. } => "watermark",
+            Dialog::FillEffects { .. } => "fillEffects",
             Dialog::Phonetic { .. } => "phonetic",
             Dialog::NewStyle { .. } => "newStyle",
             Dialog::ModifyStyle { .. } => "modifyStyle",
@@ -1178,6 +1183,7 @@ impl Dialog {
                 },
             },
             "watermark" => Dialog::Watermark { text: "CONFIDENTIAL".into(), diagonal: true },
+            "fillEffects" => Dialog::FillEffects { fill: crate::format_background::DraftFill::from_doc(&app.session.doc) },
             "phonetic" => {
                 let v = wordcraft_engine::cmd::phonetic::state(&app.session);
                 let f = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;

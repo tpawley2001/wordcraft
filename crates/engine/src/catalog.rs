@@ -239,6 +239,7 @@ Design|Document Formatting|Save Current Theme|design.saveTheme
 Design|Document Formatting|Browse for Themes|design.openTheme
 Design|Page Background|Watermark|design.watermark
 Design|Page Background|Page Color|design.pageColor
+Design|Page Background|Fill Effects|design.pageFill
 Design|Page Background|Page Borders|design.pageBorders
 Layout|Page Setup|Margins|layout.margins
 Layout|Page Setup|Orientation|layout.orientation

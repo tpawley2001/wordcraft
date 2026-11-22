@@ -5637,3 +5637,151 @@ fn stray_breaks_stop_at_tables_and_stay_in_their_container() {
     assert_eq!(t.rows[0].cells[1].blocks[0].as_para().unwrap().text, "other");
     assert_eq!(paras(&d)[0].text, "after");
 }
+
+/// A document read from markup before the body (`w:background`), with document relationships and
+/// extra parts, followed by one empty paragraph.
+fn read_before_body(before_body: &str, doc_rels: &[(&str, &str, &str)], extra: &[(&str, &[u8])]) -> Document {
+    let document =
+        format!(r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document {W_NS}>{before_body}<w:body><w:p/></w:body></w:document>"#);
+    let r = rels(doc_rels);
+    let mut entries: Vec<(&str, &[u8])> =
+        vec![("_rels/.rels", ROOT_RELS.as_bytes()), ("word/document.xml", document.as_bytes()), ("word/_rels/document.xml.rels", r.as_bytes())];
+    entries.extend_from_slice(extra);
+    wordcraft_docx::read(&zip(&entries)).unwrap()
+}
+
+fn page_fill_rt(d: &Document) -> Document {
+    wordcraft_docx::read(&wordcraft_docx::write(d).unwrap()).unwrap()
+}
+
+fn page_gradient(stops: &[(f32, Rgb, f32)], kind: wordcraft_doc::fill::GradientKind) -> wordcraft_doc::fill::Gradient {
+    wordcraft_doc::fill::Gradient {
+        stops: stops.iter().map(|&(pos, color, transparency)| wordcraft_doc::wordart::GradStop { pos, color, transparency }).collect(),
+        kind,
+        tile: None,
+        rot_with_shape: false,
+        flip: wordcraft_doc::fill::GradientFlip::None,
+    }
+}
+
+/// Page gradient backgrounds (`v:background/v:fill type="gradient"` and `gradientRadial`) survive
+/// a save with their stops, angle or centre and transparency, and older readers get the first
+/// colour in `w:color` (from storytold/wordcraft#5991).
+#[test]
+fn page_background_gradients_round_trip() {
+    use wordcraft_doc::fill::{GradientKind, PathShape};
+    let (a, b, c) = (Rgb(0x10, 0x20, 0x30), Rgb(0xFA, 0xFB, 0xFC), Rgb(0x80, 0x00, 0x40));
+    for kind in
+        [GradientKind::Linear { angle: 135.0, scaled: false }, GradientKind::Path { shape: PathShape::Circle, focus: [25.0, 75.0, 75.0, 25.0] }]
+    {
+        let mut d = Document::new();
+        d.settings.page_gradient = Some(page_gradient(&[(0.0, a, 20.0), (100.0, b, 20.0)], kind));
+        let bytes = wordcraft_docx::write(&d).unwrap();
+        let xml = String::from_utf8_lossy(&unzip(&bytes)["word/document.xml"]).to_string();
+        assert!(xml.contains(r#"<w:background w:color="102030""#), "the first colour for older readers: {xml}");
+        let r = wordcraft_docx::read(&bytes).unwrap();
+        let g = r.settings.page_gradient.as_ref().expect("gradient kept");
+        assert_eq!(g.stops.iter().map(|s| (s.pos, s.color)).collect::<Vec<_>>(), [(0.0, a), (100.0, b)]);
+        assert!(g.stops.iter().all(|s| (s.transparency - 20.0).abs() < 0.5), "{:?}", g.stops);
+        match (g.kind, kind) {
+            (GradientKind::Linear { angle, .. }, GradientKind::Linear { .. }) => assert!((angle - 135.0).abs() < 0.5, "{angle}"),
+            (GradientKind::Path { focus, .. }, GradientKind::Path { .. }) => assert!(focus[0] < focus[2] && focus[1] > focus[3], "{focus:?}"),
+            (got, want) => panic!("{got:?} for {want:?}"),
+        }
+        assert!(r.settings.page_picture.is_none() && r.settings.page_pattern.is_none());
+        assert_eq!(page_fill_rt(&r).settings.page_gradient, r.settings.page_gradient, "saved again, unchanged");
+    }
+    // More than two stops keep their interior colours.
+    let mut d = Document::new();
+    d.settings.page_gradient =
+        Some(page_gradient(&[(0.0, a, 0.0), (40.0, c, 0.0), (100.0, b, 0.0)], GradientKind::Linear { angle: 0.0, scaled: false }));
+    let r = page_fill_rt(&d);
+    let g = r.settings.page_gradient.as_ref().expect("gradient kept");
+    assert_eq!(g.stops.iter().map(|s| s.color).collect::<Vec<_>>(), [a, c, b]);
+    assert!((g.stops[1].pos - 40.0).abs() < 0.1);
+}
+
+/// A pattern page background survives a save with its preset, colours and transparency.
+#[test]
+fn page_background_pattern_round_trips() {
+    let mut d = Document::new();
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "dkUpDiag".into(), fore: Rgb(0x33, 0x66, 0x99), back: Rgb(0xEE, 0xE8, 0xD8), transparency: 25.0 });
+    let r = page_fill_rt(&d);
+    let p = r.settings.page_pattern.as_ref().expect("pattern kept");
+    assert_eq!((p.preset.as_str(), p.fore, p.back), ("dkUpDiag", Rgb(0x33, 0x66, 0x99), Rgb(0xEE, 0xE8, 0xD8)));
+    assert!((p.transparency - 25.0).abs() < 0.5);
+    assert_eq!(r.settings.page_color, Some(Rgb(0xEE, 0xE8, 0xD8)), "older readers get the back colour");
+    assert!(r.settings.page_gradient.is_none() && r.settings.page_picture.is_none());
+    assert_eq!(page_fill_rt(&r).settings.page_pattern, r.settings.page_pattern);
+}
+
+/// VML's `angle` runs counter-clockwise from a top-to-bottom blend: 0 (or none) is the model's
+/// 90°, -45 its 135°. A fill with no colour of its own takes `fillcolor`, then `w:color`.
+#[test]
+fn page_background_gradient_reads_vml_angles_and_colours() {
+    use wordcraft_doc::fill::GradientKind;
+    let read = |fill: &str, fillcolor: &str| {
+        let markup = format!(r#"<w:background w:color="102030"><v:background id="_x0000_s1025" {fillcolor}>{fill}</v:background></w:background>"#);
+        read_before_body(&markup, &[], &[]).settings.page_gradient.expect("gradient read")
+    };
+    let angle = |g: &wordcraft_doc::fill::Gradient| match g.kind {
+        GradientKind::Linear { angle, .. } => angle,
+        GradientKind::Path { .. } => f32::NAN,
+    };
+    let g = read(r##"<v:fill type="gradient" color="#FF0000" color2="#0000FF" angle="0"/>"##, "");
+    assert_eq!(g.stops.iter().map(|s| s.color).collect::<Vec<_>>(), [Rgb(255, 0, 0), Rgb(0, 0, 255)]);
+    assert!((angle(&g) - 90.0).abs() < 0.01);
+    assert!((angle(&read(r#"<v:fill type="gradient" color2="blue" angle="-45"/>"#, "")) - 135.0).abs() < 0.01);
+    assert_eq!(read(r#"<v:fill type="gradient" color2="blue"/>"#, r##"fillcolor="#00FF00""##).stops[0].color, Rgb(0, 255, 0));
+    assert_eq!(read(r#"<v:fill type="gradient" color2="blue"/>"#, "").stops[0].color, Rgb(0x10, 0x20, 0x30), "the page colour is its first");
+}
+
+/// VML `opacity` as a fraction, a percentage or 1/65536ths; nonsense is opaque.
+#[test]
+fn page_background_reads_vml_opacity_forms() {
+    let transparency = |opacity: &str| {
+        let markup = format!(
+            r#"<w:background w:color="FFFFFF"><v:background id="_x0000_s1025"><v:fill type="pattern" pattern="pct20" color="black" color2="white" opacity="{opacity}"/></v:background></w:background>"#
+        );
+        read_before_body(&markup, &[], &[]).settings.page_pattern.expect("pattern read").transparency
+    };
+    for form in ["0.75", "75%", "49152f"] {
+        assert!((transparency(form) - 25.0).abs() < 0.01, "{form} is three quarters opaque");
+    }
+    assert_eq!(transparency("0"), 100.0);
+    assert_eq!(transparency("1"), 0.0);
+    assert_eq!(transparency("not a number"), 0.0);
+    assert_eq!(transparency("-7e30"), 100.0);
+}
+
+/// Hostile page fills: an unknown pattern preset with a picture keeps the picture; a gradient's
+/// `colors` list is capped, its angle and positions clamped; nothing panics.
+#[test]
+fn hostile_page_background_fills_are_capped() {
+    let png: &[u8] = &[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, b'I', b'H', b'D', b'R'];
+    let markup = r#"<w:background w:color="102030"><v:background id="_x0000_s1025"><v:fill type="pattern" pattern="notAPreset" r:id="rIdBg"/></v:background></w:background>"#;
+    let d = read_before_body(markup, &[("rIdBg", "image", "media/bg.png")], &[("word/media/bg.png", png)]);
+    assert!(d.settings.page_pattern.is_none(), "an unknown preset is not a pattern");
+    assert!(d.settings.page_picture.is_some(), "the fill keeps its picture");
+
+    let colors: Vec<String> = (0..10_000).map(|i| format!("{}f #{:06x}", i * 6, i)).collect();
+    let markup = format!(
+        r#"<w:background><v:background id="_x0000_s1025"><v:fill type="gradient" color="red" color2="blue" angle="1e39" colors="{}"/></v:background></w:background>"#,
+        colors.join(";")
+    );
+    let d = read_before_body(&markup, &[], &[]);
+    let g = d.settings.page_gradient.as_ref().expect("gradient read");
+    assert!(g.stops.len() <= wordcraft_doc::wordart::MAX_STOPS, "{} stops", g.stops.len());
+    assert!(g.stops.iter().all(|s| (0.0..=100.0).contains(&s.pos)));
+    assert!(matches!(g.kind, wordcraft_doc::fill::GradientKind::Linear { angle, .. } if (0.0..360.0).contains(&angle)));
+    for fill in [
+        r#"<v:fill type="gradient" angle="NaN" color2="zzz"/>"#,
+        r#"<v:fill type="gradientRadial" focusposition="1e40,-1e40" focus="9e99%"/>"#,
+        r#"<v:fill type="pattern"/>"#,
+    ] {
+        let markup = format!(r#"<w:background><v:background id="_x0000_s1025">{fill}</v:background></w:background>"#);
+        let d = read_before_body(&markup, &[], &[]);
+        let _ = wordcraft_docx::write(&d).unwrap();
+    }
+}

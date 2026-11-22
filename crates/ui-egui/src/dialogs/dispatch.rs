@@ -43,6 +43,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Zoom { .. } => zoom_dialog(app, ui, d),
         Dialog::BrowseObject { objects, current, focus } => browse_object_dialog(app, ui, objects, current, focus),
         Dialog::Watermark { .. } => watermark_dialog(app, ui, d),
+        Dialog::FillEffects { fill } => crate::format_background::dialog(app, ui, fill),
         Dialog::Phonetic { .. } => phonetic_dialog(app, ui, d),
         Dialog::NewStyle { .. } => new_style_dialog(app, ui, d),
         Dialog::ModifyStyle { .. } => modify_style_dialog(app, ui, d),
