@@ -53,6 +53,7 @@ mod browse_object;
 mod table_keys;
 mod building_blocks;
 mod gallery_entries;
+mod page_number_entries;
 mod clipboard_options;
 mod custom_prop_types;
 mod char_toggles_word;

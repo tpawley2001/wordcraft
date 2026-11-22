@@ -324,3 +324,7 @@ pub(super) fn new_building_block(app: &mut WordApp, ui: &mut Ui, form: &mut Buil
     }
     cancel
 }
+
+#[cfg(test)]
+#[path = "tests_page_number_galleries.rs"]
+mod tests_page_number_galleries;
