@@ -511,6 +511,7 @@ impl Series {
         let label_parts = ser.child("c:dLbls").map(label_parts).unwrap_or_default();
         let point_labels = point_label_parts(ser.child("c:dLbls"), values.len());
         let order = ser.child("c:order").and_then(|e| e.attr("val")).and_then(int);
+        let smooth = ser.child("c:smooth").is_some_and(|e| e.attr("val").is_none_or(truthy));
         Series {
             name,
             idx,
@@ -530,6 +531,7 @@ impl Series {
             label_total: 0.0,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            smooth,
             explosion,
             err_bars: errbars::parse(ser, theme),
             shading: sp.and_then(|p| p.child("a:gradFill")).and_then(|g| read_fill(g, theme, None)).filter(|f| matches!(f, Fill::Gradient(_))),

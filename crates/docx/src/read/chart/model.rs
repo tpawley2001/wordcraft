@@ -387,6 +387,8 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// `c:smooth`: the line is drawn as a curve through the points.
+    pub(super) smooth: bool,
     /// Pie slice explosion (`c:explosion`) of each point, percent of the radius: the point's
     /// `c:dPt` value, else the series'.
     pub(super) explosion: Vec<u32>,

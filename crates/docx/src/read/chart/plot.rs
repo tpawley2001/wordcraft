@@ -1,9 +1,10 @@
-use super::canvas::{Look, Rect, SWATCH, clip_text, fill, rect_segs, runs, seg, stroke, swatch, text_at_in, text_in, text_w, widest, wrap};
+use super::canvas::{Look, Rect, SWATCH, clip_text, fill, rect_segs, seg, stroke, swatch, text_at_in, text_in, text_w, widest, wrap};
 use super::errbars;
 use super::format::format_value;
 use super::model::{AxisTitle, Blanks, Crosses, DataLabel, DataTable, Group, Grouping, Kind, LabelPos, Series, TickMark, TickPos};
 use super::parse::{category_text, own_fill};
 use super::polar::{draw_data_labels, label_of, label_pos, value_text};
+use super::smooth::stroke_series;
 use super::stock::{draw_drop_lines, draw_stock};
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
@@ -1116,7 +1117,7 @@ fn lines(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
                 }
             }
             if grp.kind != Kind::Stock || s.line {
-                stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
+                stroke_series(out, joined(pts, grp.blanks), s.smooth, c.series_colour(grp, j), s.line_w);
             }
         }
     }
@@ -1213,7 +1214,7 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
             }
         }
         if s.line {
-            stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
+            stroke_series(out, joined(pts, grp.blanks), s.smooth, c.series_colour(grp, j), s.line_w);
             continue;
         }
         for (x, y) in pts.iter().flatten() {

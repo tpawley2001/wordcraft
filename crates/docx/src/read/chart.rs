@@ -33,6 +33,7 @@ mod of_pie;
 mod parse;
 mod plot;
 mod polar;
+mod smooth;
 mod stock;
 mod sunburst;
 mod three_d;
@@ -311,6 +312,8 @@ mod pull4507_port_tests;
 mod pull4507_tests;
 #[cfg(test)]
 mod serlines_tests;
+#[cfg(test)]
+mod smooth_tests;
 #[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
