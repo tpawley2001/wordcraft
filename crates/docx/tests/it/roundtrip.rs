@@ -1460,7 +1460,7 @@ fn groups_round_trip() {
             }),
             glow: None,
             soft_edge: Some(2.5),
-            reflection: None,
+            ..Default::default()
         },
         extra: Default::default(),
     };
@@ -2324,6 +2324,7 @@ fn shape_effects_round_trip() {
         glow: Some(Glow { color: Rgb(0xC0, 0x50, 0x10), size: 8.0, transparency: 40.0 }),
         soft_edge: Some(2.5),
         reflection: Some(wordcraft_doc::wordart::Reflection { transparency: 50.0, size: 55.0, distance: 4.0, blur: 0.5 }),
+        ..Default::default()
     };
     let shape = InlineObject::Shape {
         kind: ShapeKind::RoundedRectangle,

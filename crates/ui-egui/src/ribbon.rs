@@ -606,6 +606,8 @@ mod tests_eraser_menu;
 #[cfg(test)]
 mod tests_glow_variations;
 #[cfg(test)]
+mod tests_inner_shadow_menu;
+#[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
 mod tests_link_menu;
