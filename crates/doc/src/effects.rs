@@ -208,14 +208,15 @@ pub const GLOW_VARIATION_SIZES: [f32; 4] = [5.0, 8.0, 11.0, 18.0];
 
 impl Glow {
     /// One Glow Variations cell: `color` (a theme accent) at `size` pt, 60% transparent.
-    pub fn variation(_color: Rgb, _size: f32) -> Glow {
-        Glow::default() // stub: P0920
+    pub fn variation(color: Rgb, size: f32) -> Glow {
+        Glow { color, size, transparency: 60.0 }.sanitized()
     }
 }
 
-/// A Glow Variations cell's tooltip: `Glow: 8 point; Accent color 2` (`accent` is 1-based).
-pub fn glow_variation_tip(_size: f32, _accent: usize) -> String {
-    String::new() // stub: P0920
+/// A Glow Variations cell's tooltip: `Glow: 8 point; Accent color 2` (`accent` is 1-based; whole
+/// sizes print without decimals).
+pub fn glow_variation_tip(size: f32, accent: usize) -> String {
+    format!("Glow: {size} point; Accent color {accent}")
 }
 
 impl ShapeEffects {
