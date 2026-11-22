@@ -39,7 +39,7 @@ use arrange::align_menu;
 pub(crate) use arrange::{BRING_ITEMS, SEND_ITEMS, order_items, wrap_style_value, wrap_text_items};
 use charts::{chart_design, smart_art_design};
 pub(crate) use common::mi;
-#[cfg(test)]
+// The File › Print page offers the same Size and Margins lists as the Layout tab.
 pub(crate) use common::size_menu;
 pub(crate) use common::weight_menu;
 use common::{custom_groups, edge_cue};
@@ -66,7 +66,8 @@ pub(crate) use language::{
 pub(crate) use language::{display_name, language_list, language_name, same_language, tag_for_pack};
 use layout::layout;
 #[cfg(test)]
-use layout::{columns_items, margins_items, orientation_items};
+pub(crate) use layout::margins_items;
+use layout::{columns_items, orientation_items};
 use mailings::mailings;
 use picture::picture_format;
 use references::{references, zotero};
