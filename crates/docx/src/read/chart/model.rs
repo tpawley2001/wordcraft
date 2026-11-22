@@ -1,4 +1,5 @@
 use super::Rgb;
+use super::errbars::ErrBars;
 use super::trendline::Trendline;
 
 /// A data label to draw once the chart is: the value at (`x`, `y`), centred there (`inside`, in
@@ -69,6 +70,49 @@ pub(super) struct Group {
     pub(super) depth: Option<Depth>,
     /// Colour and width of the series lines (`c:serLines`) of a stacked bar chart type, when drawn.
     pub(super) ser_lines: Option<(Rgb, f32)>,
+    /// How empty cells are shown (`c:dispBlanksAs`), as this chart type supports it.
+    pub(super) blanks: Blanks,
+}
+
+/// How a line or scatter series shows an empty cell (`c:dispBlanksAs`, ECMA-376 Part 1 §21.2.2.42).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Blanks {
+    /// The line breaks at the empty point.
+    Gap,
+    /// The line joins the points either side of the empty one.
+    Span,
+    /// The empty point is drawn at 0.
+    Zero,
+}
+
+impl Blanks {
+    /// The method `kind` with `grouping` uses when the chart asks for `asked` (`None`: no
+    /// `c:dispBlanksAs`; `Some(None)`: the element without a value, which the schema reads as zero).
+    /// A method the chart type does not support falls back to that type's default.
+    pub(super) fn resolve(asked: Option<Option<&str>>, kind: Kind, grouping: Grouping) -> Blanks {
+        let stacked = grouping != Grouping::Clustered;
+        let default = if stacked && matches!(kind, Kind::Line | Kind::Area) { Blanks::Zero } else { Blanks::Gap };
+        let want = match asked {
+            None => return default,
+            Some(None | Some("zero")) => Blanks::Zero,
+            Some(Some("gap")) => Blanks::Gap,
+            Some(Some("span")) => Blanks::Span,
+            Some(Some(_)) => return default,
+        };
+        let supported = match (kind, want) {
+            (_, Blanks::Zero) => true,
+            (Kind::Line | Kind::Area, _) if stacked => false,
+            (Kind::Line | Kind::Scatter | Kind::Radar | Kind::Stock, _) => true,
+            (Kind::Bar | Kind::Pie | Kind::Doughnut | Kind::Area, Blanks::Gap) => true,
+            _ => false,
+        };
+        if supported { want } else { default }
+    }
+
+    /// Whether empty points of a series of `kind` are drawn at 0 (line and scatter series only).
+    pub(super) fn zero_fills(self, kind: Kind) -> bool {
+        self == Blanks::Zero && matches!(kind, Kind::Line | Kind::Scatter)
+    }
 }
 
 /// How a 3-D bar, line or area chart type lays its series out along the depth axis.
@@ -93,6 +137,8 @@ pub(super) struct Stock {
     /// Colour and width of the hi-low lines, when drawn.
     pub(super) hi_low: Option<(Rgb, f32)>,
     pub(super) up_down: Option<UpDown>,
+    /// Colour and width of the drop lines (`c:dropLines`), when drawn.
+    pub(super) drop: Option<(Rgb, f32)>,
 }
 
 /// Up/down bars: their gap (fraction of a bar's width) and the style of rising and falling ones.
@@ -154,6 +200,19 @@ pub(super) struct Axis {
     pub(super) major: Option<f64>,
     /// Number format of the tick labels, when not linked to the source data.
     pub(super) fmt: Option<String>,
+    /// `c:scaling/c:orientation val="maxMin"`: the axis runs the other way (categories or values
+    /// in reverse order).
+    pub(super) reversed: bool,
+    /// `c:tickLblSkip`: a label on every n-th category, counted from the first (`None`: Word picks).
+    pub(super) label_interval: Option<u32>,
+    /// `c:tickMarkSkip`: a tick mark (and category gridline) at every n-th category boundary.
+    pub(super) mark_interval: Option<u32>,
+    /// `c:scaling/c:logBase` (§21.2.2.95): a logarithmic value axis of this base (2..1000).
+    pub(super) log_base: Option<f64>,
+    /// `c:dispUnits` (§21.2.2.46): tick labels show the value divided by this unit.
+    pub(super) disp_unit: Option<f64>,
+    /// The display units label (`c:dispUnitsLbl`) drawn beside the axis, when the file has one.
+    pub(super) disp_label: Option<String>,
 }
 
 pub(super) struct Series {
@@ -182,4 +241,9 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// Pie slice explosion (`c:explosion`) of each point, percent of the radius: the point's
+    /// `c:dPt` value, else the series'.
+    pub(super) explosion: Vec<u32>,
+    /// Error bars (`c:errBars`) drawn over the series.
+    pub(super) err_bars: Vec<ErrBars>,
 }

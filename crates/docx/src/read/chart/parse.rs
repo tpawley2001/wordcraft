@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 
+use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock};
+use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, Pos, Series, Stock};
 use super::of_pie::OfPie;
 use super::plot::label;
 use super::stock::outline;
@@ -45,6 +46,7 @@ impl Chart {
                 .collect()
         };
         let (cat, val, sec, axes) = chart_axes(plot, scatter, &tys, theme);
+        let blanks = chart.child("c:dispBlanksAs").map(|b| b.attr("val"));
         let (mut budget, mut left) = (MAX_CELLS, MAX_SERIES);
         let mut groups: Vec<Group> = Vec::new();
         for ((ty, k), secondary) in tys.iter().zip(axes) {
@@ -70,9 +72,10 @@ impl Chart {
                 series,
                 secondary,
                 first: 0,
-                stock: if matches!(k, Kind::Line | Kind::Stock) { Stock::parse(ty, theme) } else { Stock::default() },
+                stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
                 ser_lines: ser_lines(ty, *k, grouping, theme),
+                blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
         if groups.is_empty() {
@@ -111,13 +114,7 @@ impl Chart {
         let radar_style = ty.child("c:radarStyle").and_then(|r| r.attr("val"));
         let mut first = 0;
         for g in &mut groups {
-            for s in &mut g.series {
-                s.values.resize(n, None);
-                s.xs.resize(n, None);
-                if s.labels == Some(true) {
-                    s.raw = s.values.clone();
-                }
-            }
+            pad_series(g, n);
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
             }
@@ -155,6 +152,8 @@ impl Chart {
             val,
             sec,
             text_size: text_size(space),
+            label_size: given_text_size(space).unwrap_or(trendline::LABEL_SIZE),
+            size: (0.0, 0.0),
             val_fmt,
             sec_fmt,
             date1904,
@@ -189,31 +188,63 @@ impl Chart {
         if self.vary { self.accent(i) } else { self.series_colour(g, j) }
     }
 
-    pub(super) fn legend_entries(&self) -> Vec<(String, Rgb)> {
+    /// The legend's entries, in file order, or last series first when `reverse`; a series'
+    /// trendline entries stay right after it either way.
+    pub(super) fn legend_entries(&self, reverse: bool) -> Vec<(String, Rgb)> {
         if matches!(self.kind, Kind::Pie | Kind::Doughnut) {
             let Some(g) = self.groups.first() else { return Vec::new() };
-            return self
+            let mut entries: Vec<(String, Rgb)> = self
                 .cats
                 .iter()
                 .enumerate()
                 .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(g, 0, i)))
                 .collect();
+            if reverse {
+                entries.reverse();
+            }
+            return entries;
         }
-        let mut entries: Vec<(i64, String, Rgb)> = self
+        // One run of entries per series: its own, then each drawn trendline's.
+        let mut runs: Vec<(i64, Vec<(String, Rgb)>)> = self
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
             .map(|(g, j, s)| {
                 let k = g.first + j;
                 let name = if s.name.is_empty() { format!("Series {}", k + 1) } else { s.name.clone() };
-                (s.order.unwrap_or(k as i64), name, self.series_colour(g, j))
+                let colour = self.series_colour(g, j);
+                let order = s.order.unwrap_or(k as i64);
+                // Each drawn trendline follows its series, in its own line colour.
+                let trends = s.trendlines.iter().filter(|t| !t.hidden && trendline::drawn_in(g));
+                let trends = trends.map(|t| (trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
+                (order, std::iter::once((name, colour)).chain(trends).collect())
             })
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
-            entries.sort_by_key(|e| e.0);
+            runs.sort_by_key(|r| r.0);
         }
-        entries.into_iter().map(|(_, name, c)| (name, c)).collect()
+        if reverse {
+            runs.reverse();
+        }
+        runs.into_iter().flat_map(|(_, run)| run).collect()
+    }
+}
+
+/// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
+/// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
+fn pad_series(g: &mut Group, n: usize) {
+    let zero = g.blanks.zero_fills(g.kind);
+    for s in &mut g.series {
+        let len = s.values.len();
+        s.values.resize(n, None);
+        s.xs.resize(n, None);
+        if s.labels == Some(true) {
+            s.raw = s.values.clone();
+        }
+        if zero {
+            s.values.iter_mut().take(len).filter(|v| v.is_none()).for_each(|v| *v = Some(0.0));
+        }
     }
 }
 
@@ -329,12 +360,12 @@ fn legend_pos(chart: &El) -> Option<Pos> {
 
 /// The chart's text size (its `c:txPr` default run size), points.
 pub(super) fn text_size(space: &El) -> f32 {
-    space
-        .child("c:txPr")
-        .and_then(|t| t.find("a:defRPr"))
-        .and_then(|d| d.attr("sz"))
-        .and_then(int)
-        .map_or(FONT, |v| (v as f32 / 100.0).clamp(6.0, 24.0))
+    given_text_size(space).unwrap_or(FONT)
+}
+
+/// The chart's `c:txPr` default run size, points, when the file sets one.
+fn given_text_size(space: &El) -> Option<f32> {
+    space.child("c:txPr").and_then(|t| t.find("a:defRPr")).and_then(|d| d.attr("sz")).and_then(int).map(|v| (v as f32 / 100.0).clamp(6.0, 24.0))
 }
 
 impl Series {
@@ -353,11 +384,15 @@ impl Series {
             xs = (1..=values.len()).map(|i| Some(i as f64)).collect();
         }
         let mut points = vec![None; values.len()];
+        let mut explosion = vec![explosion_of(ser).unwrap_or(0); values.len()];
         for dpt in ser.children("c:dPt") {
             let i = dpt.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok());
             let c = dpt.child("c:spPr").and_then(|p| fill_colour(p, theme));
             if let Some(slot) = i.and_then(|i| points.get_mut(i)) {
                 *slot = c;
+            }
+            if let (Some(e), Some(slot)) = (explosion_of(dpt), i.and_then(|i| explosion.get_mut(i))) {
+                *slot = e;
             }
         }
         let labels = show_values(ser.child("c:dLbls"));
@@ -377,8 +412,19 @@ impl Series {
             labels,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            explosion,
+            err_bars: errbars::parse(ser, theme),
         }
     }
+}
+
+/// Largest pie slice explosion honoured, percent of the radius.
+const MAX_EXPLOSION: i64 = 400;
+
+/// The `c:explosion` of a series or data point, percent of the radius (clamped to 0..400).
+fn explosion_of(el: &El) -> Option<u32> {
+    let v = el.child("c:explosion")?.attr("val").and_then(int)?;
+    u32::try_from(v.clamp(0, MAX_EXPLOSION)).ok()
 }
 
 /// Longest number-format code honoured (the limit spreadsheet apps use); longer ones are ignored.
@@ -450,6 +496,7 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
     let scaling = a.child("c:scaling");
     let num =
         |n: &str| scaling.and_then(|s| s.child(n)).and_then(|e| e.attr("val")).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+    let (disp_unit, disp_label) = a.child("c:dispUnits").map_or((None, None), disp_units);
     Axis {
         deleted: a.child("c:delete").and_then(|d| d.attr("val")).is_some_and(truthy),
         grid,
@@ -468,7 +515,50 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
             .and_then(|f| f.attr("formatCode"))
             .filter(|f| f.len() <= MAX_FORMAT_CODE)
             .map(str::to_string),
+        reversed: scaling.and_then(|s| s.child("c:orientation")).and_then(|o| o.attr("val")) == Some("maxMin"),
+        label_interval: interval(a, "c:tickLblSkip"),
+        mark_interval: interval(a, "c:tickMarkSkip"),
+        log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
+        disp_unit,
+        disp_label,
     }
+}
+
+/// Most categories between labels or tick marks (`c:tickLblSkip`, `c:tickMarkSkip`); Word's own
+/// limit is a little lower.
+const MAX_INTERVAL: u32 = 32_000;
+
+/// A category interval (`c:tickLblSkip`, `c:tickMarkSkip`) as the file states it; one out of
+/// range counts as 1, every category.
+fn interval(a: &El, name: &str) -> Option<u32> {
+    let v = a.child(name)?.attr("val")?.trim().parse::<i64>().ok()?;
+    Some(u32::try_from(v).ok().filter(|n| (1..=MAX_INTERVAL).contains(n)).unwrap_or(1))
+}
+
+/// A value axis' `c:dispUnits` (§21.2.2.46): the unit the tick labels are divided by (a built-in
+/// one or `c:custUnit`, finite and > 0) and, with `c:dispUnitsLbl`, the label's text: its own rich
+/// text, else the built-in unit's name (none for a custom unit).
+fn disp_units(d: &El) -> (Option<f64>, Option<String>) {
+    let (unit, name) = match d.child("c:builtInUnit").and_then(|b| b.attr("val")) {
+        Some(v) => match v.trim() {
+            "hundreds" => (Some(1e2), Some("Hundreds")),
+            "thousands" => (Some(1e3), Some("Thousands")),
+            "tenThousands" => (Some(1e4), Some("10000")),
+            "hundredThousands" => (Some(1e5), Some("100000")),
+            "millions" => (Some(1e6), Some("Millions")),
+            "tenMillions" => (Some(1e7), Some("10000000")),
+            "hundredMillions" => (Some(1e8), Some("100000000")),
+            "billions" => (Some(1e9), Some("Billions")),
+            "trillions" => (Some(1e12), Some("Trillions")),
+            _ => (None, None),
+        },
+        None => {
+            let cust = d.child("c:custUnit").and_then(|c| c.attr("val")).and_then(|v| v.trim().parse::<f64>().ok());
+            (cust.filter(|u| u.is_finite() && *u > 0.0), None)
+        }
+    };
+    let label = d.child("c:dispUnitsLbl").and_then(|l| title_text(l).or_else(|| name.map(str::to_string)));
+    (unit, unit.and(label))
 }
 
 /// Default minor gridlines: text colour at 5 % on white.

@@ -398,7 +398,7 @@ impl Writer<'_> {
         let name = shape_name(*kind, freeform.as_deref(), &docpr);
         // The effect extent leaves room for the shadow and glow.
         let mut float = float.clone();
-        for (e, fx) in float.effect.iter_mut().zip(effects.extent()) {
+        for (e, fx) in float.effect.iter_mut().zip(effects.extent_in(*sw, *sh)) {
             *e = wordcraft_geom::finite(*e).max(fx);
         }
         // Tight and Through wrapping need a polygon: the shape's outline unless it has one.

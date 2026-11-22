@@ -1,12 +1,17 @@
-//! The Format Shape pane (Shape Fill › More Gradients…, a shape's Format Shape…): the selected
-//! shapes' fill, as Word's Fill section: no fill, a solid colour with its transparency, or a
-//! gradient (preset, type, direction, angle, stops, rotate with shape). Every change runs
-//! `shape.fill` with the whole fill; a drag applies as it goes and undoes in one step.
+//! The Format Shape pane (Shape Fill › More Gradients…, a shape's Format Shape…, Shape Effects ›
+//! … Options…), with Word's two tabs. Fill & Line: the selected shapes' fill, as Word's Fill
+//! section: no fill, a solid colour with its transparency, or a gradient (preset, type,
+//! direction, angle, stops, rotate with shape); every change runs `shape.fill` with the whole
+//! fill. Effects: Shadow, Reflection, Glow and Soft Edges sections with their presets and
+//! fields; every change runs `shape.effects` with that effect's values. A drag applies as it
+//! goes and undoes in one step.
 
 use std::sync::Arc;
 
 use egui::{Color32, Id, Mesh, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
+use serde_json::{Value, json};
 use wordcraft_doc::Rgb;
+use wordcraft_doc::effects::{Glow, MAX_BLUR, MAX_DISTANCE, MAX_GLOW, MAX_SOFT_EDGE, Shadow, ShapeEffects};
 use wordcraft_doc::fill::{Fill, Gradient, GradientKind, PathShape};
 use wordcraft_doc::para::InlineObject;
 use wordcraft_doc::wordart::GradStop;
@@ -68,14 +73,36 @@ pub(crate) fn current(app: &WordApp) -> Option<Option<Fill>> {
     }
 }
 
-/// Sets the selected shapes' fill. While `resp` is being dragged each change is applied and
-/// the drag becomes one undo step when the pointer is released.
-fn apply(app: &mut WordApp, ui: &Ui, fill: Option<&Fill>, resp: Option<&Response>) {
+/// Notes an undo mark when `resp` starts being dragged, so the drag's changes become one undo
+/// step when the pointer is released.
+fn mark_drag(app: &WordApp, ui: &Ui, resp: Option<&Response>) {
     if resp.is_some_and(Response::dragged) && ui.data(|d| d.get_temp::<u64>(mark_id())).is_none() {
         let mark = app.session.undo_mark();
         ui.data_mut(|d| d.insert_temp(mark_id(), mark));
     }
+}
+
+/// Sets the selected shapes' fill. While `resp` is being dragged each change is applied and
+/// the drag becomes one undo step when the pointer is released.
+fn apply(app: &mut WordApp, ui: &Ui, fill: Option<&Fill>, resp: Option<&Response>) {
+    mark_drag(app, ui, resp);
     let _ = app.run("shape.fill", shape_fill::params(fill));
+}
+
+/// Runs `shape.effects` with `params`, a drag of `resp` making one undo step as [`apply`].
+fn apply_effects(app: &mut WordApp, ui: &Ui, params: Value, resp: Option<&Response>) {
+    mark_drag(app, ui, resp);
+    let _ = app.run("shape.effects", params);
+}
+
+/// Stable storage id for the tab shown: true for Effects.
+fn tab_id() -> Id {
+    Id::unique("format_shape.effects_tab")
+}
+
+/// Stable storage id for the Effects section to open (the others closed) next time it is drawn.
+fn open_id() -> Id {
+    Id::unique("format_shape.open_section")
 }
 
 /// The pane, while open.
@@ -90,10 +117,31 @@ pub fn pane(app: &mut WordApp, ui: &mut Ui) {
     {
         app.session.merge_undo_since(mark);
     }
+    // The section `view.formatShapePane` asked for: Fill & Line, or an Effects section opened.
+    if let Some(section) = app.session.view.format_shape_section.take() {
+        let effects = section != "fill";
+        ui.data_mut(|d| {
+            d.insert_temp(tab_id(), effects);
+            if effects {
+                d.insert_temp(open_id(), section);
+            }
+        });
+    }
     let Some(fill) = current(app) else {
         ui.label(egui::RichText::new(tl!("Select a shape, text box or drawing canvas to format its fill.")).weak());
         return;
     };
+    let mut effects_tab = ui.data(|d| d.get_temp::<bool>(tab_id())).unwrap_or(false);
+    ui.horizontal(|ui| {
+        ui.selectable_value(&mut effects_tab, false, tl!("Fill & Line"));
+        ui.selectable_value(&mut effects_tab, true, tl!("Effects"));
+    });
+    ui.data_mut(|d| d.insert_temp(tab_id(), effects_tab));
+    ui.separator();
+    if effects_tab {
+        effects(app, ui);
+        return;
+    }
     let theme = app.session.doc.settings.theme_colors.clone();
     ui.label(egui::RichText::new(tl!("Fill")).strong());
     ui.add_space(2.0);
@@ -122,6 +170,146 @@ pub fn pane(app: &mut WordApp, ui: &mut Ui) {
         Some(Fill::Solid { color, transparency }) => solid(app, ui, &theme, color, transparency),
         Some(Fill::Gradient(g)) => gradient(app, ui, &theme, &g),
         None => {}
+    }
+}
+
+/// The Effects tab: Word's Shadow, Reflection, Glow and Soft Edges sections, closed unless
+/// an Options… item opened one.
+fn effects(app: &mut WordApp, ui: &mut Ui) {
+    let Some((_, InlineObject::Shape { effects: e, .. })) = wordcraft_engine::cmd::objects::selected(&app.session) else {
+        ui.label(egui::RichText::new(tl!("Select a shape to format its effects.")).weak());
+        return;
+    };
+    let theme = app.session.doc.settings.theme_colors.clone();
+    let open = ui.data_mut(|d| d.remove_temp::<String>(open_id()));
+    for (label, key) in crate::ribbon::EFFECT_MENUS {
+        egui::CollapsingHeader::new(tl!(label)).id_salt(("format_shape.section", key)).open(open.as_ref().map(|o| o == key)).show(ui, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(tl!("Presets"));
+                ui.menu_button("▾", |ui| match key {
+                    "shadow" => crate::ribbon::shadow_items(ui, app),
+                    "reflection" => crate::ribbon::reflection_items(ui, app),
+                    "glow" => crate::ribbon::glow_items(ui, app, &theme, e.glow.map(|g| g.size)),
+                    _ => crate::ribbon::soft_edge_items(ui, app),
+                });
+            });
+            match key {
+                "shadow" => shadow_fields(app, ui, &theme, &e),
+                "reflection" => reflection_fields(app, ui, &e),
+                "glow" => glow_fields(app, ui, &theme, &e),
+                _ => soft_edge_fields(app, ui, &e),
+            }
+        });
+    }
+}
+
+/// A labelled number field from `range` with its unit; the response when it changed. A value
+/// outside the range (from a file) is shown as it is, not clamped into an edit.
+fn number(ui: &mut Ui, label: &str, v: &mut f32, range: std::ops::RangeInclusive<f32>, suffix: &str, decimals: usize) -> Option<Response> {
+    ui.horizontal(|ui| {
+        let label = ui.label(tl!(label));
+        let r = ui
+            .add(egui::DragValue::new(v).range(range).clamp_existing_to_range(false).suffix(suffix).speed(0.5).fixed_decimals(decimals))
+            .labelled_by(label.id);
+        r.changed().then_some(r)
+    })
+    .inner
+}
+
+/// The Shadow section: the shape's inner shadow if it has one (Word's Inside presets), else its
+/// outer shadow, or the default outer shadow's values while it has none. Size is left out: the
+/// model has no shadow scale.
+fn shadow_fields(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], e: &ShapeEffects) {
+    let (key, sh) = match e.inner_shadow {
+        Some(i) => (
+            "innerShadow",
+            Shadow {
+                color: i.color,
+                transparency: i.transparency,
+                blur: i.blur,
+                distance: i.distance,
+                angle: i.angle,
+                rot_with_shape: false,
+                ..Shadow::default()
+            },
+        ),
+        None => ("shadow", e.shadow.unwrap_or_default()),
+    };
+    let params = |s: Shadow| {
+        let mut o = json!({"color": s.color.hex(), "transparency": s.transparency, "blur": s.blur, "distance": s.distance, "angle": s.angle});
+        if key == "shadow" {
+            o["rotWithShape"] = json!(s.rot_with_shape);
+        }
+        json!({ key: o })
+    };
+    let mut c = sh.color;
+    if color_field(ui, theme, Id::unique("format_shape.shadow_color"), &mut c) {
+        apply_effects(app, ui, params(Shadow { color: c, ..sh }), None);
+    }
+    let mut t = sh.transparency;
+    if let Some(r) = percent(ui, tl!("Transparency"), &mut t) {
+        apply_effects(app, ui, params(Shadow { transparency: t, ..sh }), Some(&r));
+    }
+    let mut b = sh.blur;
+    if let Some(r) = number(ui, "Blur", &mut b, 0.0..=MAX_BLUR, " pt", 1) {
+        apply_effects(app, ui, params(Shadow { blur: b, ..sh }), Some(&r));
+    }
+    let mut a = sh.angle;
+    if let Some(r) = number(ui, "Angle", &mut a, 0.0..=359.9, "°", 1) {
+        apply_effects(app, ui, params(Shadow { angle: a, ..sh }), Some(&r));
+    }
+    let mut d = sh.distance;
+    if let Some(r) = number(ui, "Distance", &mut d, 0.0..=MAX_DISTANCE, " pt", 1) {
+        apply_effects(app, ui, params(Shadow { distance: d, ..sh }), Some(&r));
+    }
+}
+
+/// The Reflection section: transparency, size, blur and distance.
+fn reflection_fields(app: &mut WordApp, ui: &mut Ui, e: &ShapeEffects) {
+    use wordcraft_doc::wordart::Reflection;
+    let rf = e.reflection.unwrap_or_default();
+    let params = |r: Reflection| json!({"reflection": {"transparency": r.transparency, "size": r.size, "blur": r.blur, "distance": r.distance}});
+    let mut t = rf.transparency;
+    if let Some(r) = percent(ui, tl!("Transparency"), &mut t) {
+        apply_effects(app, ui, params(Reflection { transparency: t, ..rf }), Some(&r));
+    }
+    let mut s = rf.size;
+    if let Some(r) = number(ui, "Size", &mut s, 0.0..=100.0, "%", 0) {
+        apply_effects(app, ui, params(Reflection { size: s, ..rf }), Some(&r));
+    }
+    let mut b = rf.blur;
+    if let Some(r) = number(ui, "Blur", &mut b, 0.0..=MAX_BLUR, " pt", 1) {
+        apply_effects(app, ui, params(Reflection { blur: b, ..rf }), Some(&r));
+    }
+    let mut d = rf.distance;
+    if let Some(r) = number(ui, "Distance", &mut d, 0.0..=100.0, " pt", 1) {
+        apply_effects(app, ui, params(Reflection { distance: d, ..rf }), Some(&r));
+    }
+}
+
+/// The Glow section: colour, size and transparency.
+fn glow_fields(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], e: &ShapeEffects) {
+    let g = e.glow.unwrap_or_default();
+    let params = |g: Glow| json!({"glow": {"color": g.color.hex(), "size": g.size, "transparency": g.transparency}});
+    let mut c = g.color;
+    if color_field(ui, theme, Id::unique("format_shape.glow_color"), &mut c) {
+        apply_effects(app, ui, params(Glow { color: c, ..g }), None);
+    }
+    let mut s = g.size;
+    if let Some(r) = number(ui, "Size", &mut s, 0.0..=MAX_GLOW, " pt", 1) {
+        apply_effects(app, ui, params(Glow { size: s, ..g }), Some(&r));
+    }
+    let mut t = g.transparency;
+    if let Some(r) = percent(ui, tl!("Transparency"), &mut t) {
+        apply_effects(app, ui, params(Glow { transparency: t, ..g }), Some(&r));
+    }
+}
+
+/// The Soft Edges section: the radius (0 while the shape has none; 0 removes them).
+fn soft_edge_fields(app: &mut WordApp, ui: &mut Ui, e: &ShapeEffects) {
+    let mut s = e.soft_edge.unwrap_or(0.0);
+    if let Some(r) = number(ui, "Size", &mut s, 0.0..=MAX_SOFT_EDGE, " pt", 1) {
+        apply_effects(app, ui, json!({"softEdge": s}), Some(&r));
     }
 }
 

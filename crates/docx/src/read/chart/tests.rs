@@ -131,6 +131,7 @@ fn hostile_values_never_panic() {
         ),
         r#"<c:scatterChart><c:ser><c:xVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>-1e308</c:v></c:pt><c:pt idx="1"><c:v>1e308</c:v></c:pt></c:numLit></c:xVal><c:yVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:yVal></c:ser></c:scatterChart>"#.to_string(),
         r#"<c:pieChart><c:ser><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>-4</c:v></c:pt><c:pt idx="1"><c:v>1e308</c:v></c:pt></c:numLit></c:val><c:dPt><c:idx val="9999999999999"/></c:dPt></c:ser><c:firstSliceAng val="-9"/></c:pieChart>"#.to_string(),
+        r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:val><c:numLit><c:ptCount val="4"/><c:pt idx="0"><c:v>1e-300</c:v></c:pt><c:pt idx="1"><c:v>1.7e308</c:v></c:pt><c:pt idx="2"><c:v>-5</c:v></c:pt><c:pt idx="3"><c:v>0</c:v></c:pt></c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:majorGridlines/><c:minorGridlines/><c:scaling><c:logBase val="1000"/><c:min val="-1"/></c:scaling><c:crossAx val="1"/><c:dispUnits><c:custUnit val="NaN"/><c:dispUnitsLbl/></c:dispUnits></c:valAx>"#.to_string(),
     ];
     for body in &bodies {
         let s = space(body);
@@ -702,4 +703,31 @@ fn the_title_style_comes_from_its_first_run() {
     let runs = r#"<a:r><a:t>9</a:t></a:r><a:r><a:rPr sz="2000"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:rPr><a:t>0%</a:t></a:r>"#;
     let (_, size, color, ..) = title_item(&titled_doughnut(&manual_title("0.3", runs, "0")));
     assert_eq!((size, color), (TITLE_SIZE, TEXT));
+}
+
+#[test]
+fn a_log_axis_over_a_huge_range_keeps_its_ticks_capped() {
+    let body = r#"<c:lineChart><c:grouping val="standard"/><c:ser><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1e-300</c:v></c:pt><c:pt idx="1"><c:v>1e300</c:v></c:pt></c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:minorGridlines/><c:scaling><c:logBase val="10"/></c:scaling><c:crossAx val="1"/></c:valAx>"#;
+    let items = chart_items(&space(body), &theme(), 400.0, 300.0);
+    let labels = texts(&items).len();
+    assert!(labels > 2 && labels <= MAX_TICKS + 4, "ticks span the axis but stay capped: {:?}", texts(&items));
+}
+
+#[test]
+fn columns_on_a_log_axis_grow_from_its_minimum() {
+    let body = r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c:spPr><c:val><c:numLit><c:ptCount val="3"/><c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>0</c:v></c:pt><c:pt idx="2"><c:v>1000</c:v></c:pt></c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:scaling><c:logBase val="10"/></c:scaling><c:crossAx val="1"/></c:valAx>"#;
+    let items = chart_items(&space(body), &theme(), 400.0, 300.0);
+    let heights: Vec<f32> = items
+        .iter()
+        .filter_map(|it| match it {
+            GraphicItem::Path { segs, fill: Some(c), .. } if *c == Rgb(0, 0xFF, 0) => {
+                let ys: Vec<f32> =
+                    segs.iter().filter_map(|s| if let PathSeg::Move(_, y) | PathSeg::Line(_, y) = s { Some(*y) } else { None }).collect();
+                Some(ys.iter().cloned().fold(f32::MIN, f32::max) - ys.iter().cloned().fold(f32::MAX, f32::min))
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(heights.len(), 2, "no bar for the 0: {heights:?}");
+    assert!(heights[0] > 1.0 && heights[1] > heights[0] * 1.5, "bars from the axis minimum (axis 10..1000): {heights:?}");
 }

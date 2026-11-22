@@ -105,6 +105,7 @@ fn resolve_cell(s: &mut Session, story: StoryRef, path: &wordcraft_doc::Path, ac
         row_del = whole_row && row.is_some_and(|x| x.props.del.is_some());
         row_del
             || t.props.fmt_change.is_some()
+            || t.grid_change.is_some()
             || row.is_some_and(|x| x.props.fmt_change.is_some())
             || row.and_then(|x| x.cells.get(c)).is_some_and(|x| x.props.fmt_change.is_some())
     });
@@ -757,6 +758,7 @@ pub fn has_format_changes(doc: &wordcraft_doc::Document) -> bool {
                 || p.section.as_ref().is_some_and(|x| x.fmt_change.is_some())
                 || path.cell().and_then(|(tp, r, c)| doc.table(StoryRef::Body, &tp).map(|t| (t, r, c))).is_some_and(|(t, r, c)| {
                     t.props.fmt_change.is_some()
+                        || t.grid_change.is_some()
                         || t.rows.get(r).is_some_and(|x| x.props.fmt_change.is_some() || x.cells.get(c).is_some_and(|x| x.props.fmt_change.is_some()))
                 })
         })

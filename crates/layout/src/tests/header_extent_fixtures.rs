@@ -42,7 +42,13 @@ fn cell(width: f32, blocks: Vec<Arc<Block>>) -> Cell {
 }
 
 fn table(grid: Vec<f32>, row: Row) -> Table {
-    Table { props: TableProps { cell_margins: Some([0.0; 4]), ..Default::default() }, grid, rows: vec![row], controls: Default::default() }
+    Table {
+        props: TableProps { cell_margins: Some([0.0; 4]), ..Default::default() },
+        grid,
+        rows: vec![row],
+        controls: Default::default(),
+        grid_change: None,
+    }
 }
 
 fn row(cells: Vec<Cell>, height: Option<f32>) -> Row {

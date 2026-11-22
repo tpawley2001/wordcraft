@@ -1,12 +1,13 @@
 use super::canvas::{Rect, clip_text, fill, rect_segs, runs, seg, stroke, text, text_at, text_w, widest, wrap};
+use super::errbars;
 use super::format::format_value;
-use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series};
+use super::model::{AxisTitle, Blanks, DataLabel, Group, Grouping, Kind, Series};
 use super::parse::category_text;
 use super::polar::{draw_data_labels, label_of};
-use super::stock::draw_stock;
+use super::stock::{draw_drop_lines, draw_stock};
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
-use super::{AXIS, Axis, Chart, El, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TextAlign, fill_colour, measure};
+use super::{AXIS, Axis, Chart, El, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TEXT, TextAlign, fill_colour, measure};
 
 pub(super) fn label(s: &str) -> String {
     s.chars().take(MAX_LABEL).collect()
@@ -76,6 +77,53 @@ pub(super) fn nice_scale(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: 
     ends(step).unwrap_or(Scale { lo: 0.0, hi: 1.0, step: 0.2 })
 }
 
+/// A logarithmic scale of base `base` for positive data `dlo..dhi`, as Word picks it: the ends
+/// are the powers of the base at or just beyond the data (one power apart at least), `min`/`max`
+/// from the file (when positive) replace them, and the ticks are one power of the base apart.
+/// `step` is the factor between ticks; with more than [`MAX_TICKS`] powers in the range, it
+/// grows to several powers so the ticks still span the axis.
+pub(super) fn log_scale(base: f64, dlo: f64, dhi: f64, min: Option<f64>, max: Option<f64>) -> Scale {
+    let fallback = Scale { lo: 1.0, hi: base, step: base };
+    let lb = base.ln();
+    let pow = |e: f64| base.powf(e);
+    let (dlo, dhi) = if dlo > 0.0 && dhi >= dlo { (dlo, dhi) } else { (1.0, base) };
+    let min = min.filter(|v| *v > 0.0 && v.is_finite());
+    let max = max.filter(|v| *v > 0.0 && v.is_finite());
+    let lo = min.unwrap_or_else(|| pow((dlo.ln() / lb + 1e-9).floor()));
+    let mut hi = max.unwrap_or_else(|| pow((dhi.ln() / lb - 1e-9).ceil()));
+    if max.is_none() && hi <= lo {
+        hi = lo * base;
+    }
+    if !(lo.is_finite() && hi.is_finite() && lo > 0.0 && hi > lo) {
+        return fallback;
+    }
+    let powers = (hi / lo).ln() / lb;
+    let per = (powers / MAX_TICKS as f64 - 1e-9).ceil().max(1.0);
+    let step = pow(per);
+    if step.is_finite() && step > 1.0 { Scale { lo, hi, step } } else { fallback }
+}
+
+/// The ticks of log scale `s`: `lo` times each power of its step, up to `hi`.
+fn log_ticks(s: Scale) -> Vec<f64> {
+    let mut out = Vec::new();
+    let mut t = s.lo;
+    while t <= s.hi * (1.0 + 1e-9) && out.len() <= MAX_TICKS && t.is_finite() {
+        out.push(t);
+        t *= s.step;
+    }
+    out
+}
+
+/// The minor ticks of log scale `s` of base `base`: 2, 3 … base−1 times each power from `lo`
+/// (none for base 2, or when the ticks are several powers apart).
+fn log_minor_ticks(s: Scale, base: f64) -> Vec<f64> {
+    if (s.step - base).abs() > 1e-9 * base || base > 100.0 {
+        return Vec::new();
+    }
+    let k_max = base.ceil() as usize;
+    log_ticks(s).iter().flat_map(|t| (2..k_max).map(move |k| t * k as f64)).filter(|v| *v < s.hi * (1.0 - 1e-12)).collect()
+}
+
 /// The plot rectangle and the scales that map values and categories onto it.
 #[derive(Clone, Copy)]
 pub(super) struct Frame {
@@ -83,8 +131,15 @@ pub(super) struct Frame {
     pub(super) horiz: bool,
     pub(super) n: usize,
     vs: Scale,
+    /// The value axis is logarithmic of this base.
+    log: Option<f64>,
     xs: Option<Scale>,
     mid: bool,
+    /// The category axis (scatter: the x axis) runs the other way: columns right to left, bars
+    /// top to bottom, larger x to the left.
+    pub(super) cat_rev: bool,
+    /// The value axis runs the other way: columns hang from the top, bars grow leftwards.
+    pub(super) val_rev: bool,
 }
 
 impl Frame {
@@ -94,32 +149,66 @@ impl Frame {
         len / self.n.max(1) as f32
     }
 
-    /// Start of category `i`'s band: its left edge, or for bars its top edge (category 0 at the
-    /// bottom).
-    fn band_start(&self, i: usize) -> f32 {
-        let k = i as f32;
-        if self.horiz { self.plot.bottom() - (k + 1.0) * self.band() } else { self.plot.x + k * self.band() }
+    /// The place along the category direction of `t` category bands from the start of the first
+    /// category: left to right for columns, bottom to top for bars (the other way when reversed).
+    fn cat_pos(&self, t: f32) -> f32 {
+        let t = if self.cat_rev { self.n.max(1) as f32 - t } else { t };
+        if self.horiz { self.plot.bottom() - t * self.band() } else { self.plot.x + t * self.band() }
     }
 
-    /// A value's position along the value direction: y for columns, x for bars.
+    /// Start of category `i`'s band: its left edge, or for bars its top edge (category 0 at the
+    /// bottom unless the axis is reversed).
+    fn band_start(&self, i: usize) -> f32 {
+        let k = i as f32;
+        self.cat_pos(k).min(self.cat_pos(k + 1.0))
+    }
+
+    /// Whether value `v` can be drawn: any value on a linear axis, only positive ones on a
+    /// logarithmic one.
+    pub(super) fn plottable(&self, v: f64) -> bool {
+        self.log.is_none() || v > 0.0
+    }
+
+    /// Where `v` falls along the value axis, 0 at its minimum and 1 at its maximum (beyond them
+    /// outside 0..1; not finite for a value a log axis can't show).
+    fn frac(&self, v: f64) -> f64 {
+        match self.log {
+            Some(_) => (v / self.vs.lo).ln() / (self.vs.hi / self.vs.lo).ln(),
+            None => (v - self.vs.lo) / (self.vs.hi - self.vs.lo),
+        }
+    }
+
+    /// A value's position along the value direction: y for columns, x for bars. On a log axis
+    /// a value of zero or less sits at the axis minimum.
     pub(super) fn val(&self, v: f64) -> f32 {
-        let t = ((v - self.vs.lo) / (self.vs.hi - self.vs.lo)).clamp(0.0, 1.0) as f32;
+        let t = if self.plottable(v) { self.frac(v) } else { 0.0 };
+        let t = if t.is_finite() { t.clamp(0.0, 1.0) as f32 } else { 0.0 };
+        let t = if self.val_rev { 1.0 - t } else { t };
         if self.horiz { self.plot.x + t * self.plot.w } else { self.plot.bottom() - t * self.plot.h }
+    }
+
+    /// `x` mirrored across the plot when the category (x) axis is reversed.
+    fn flip_x(&self, x: f32) -> f32 {
+        if self.cat_rev { self.plot.x + self.plot.right() - x } else { x }
     }
 
     /// x of category `i` for line and area points.
     pub(super) fn cat_x(&self, i: usize) -> f32 {
-        if !self.mid {
-            return self.plot.x + (i as f32 + 0.5) * self.band();
-        }
-        if self.n <= 1 { self.plot.x + self.plot.w / 2.0 } else { self.plot.x + self.plot.w * i as f32 / (self.n - 1) as f32 }
+        let x = if !self.mid {
+            self.plot.x + (i as f32 + 0.5) * self.band()
+        } else if self.n <= 1 {
+            self.plot.x + self.plot.w / 2.0
+        } else {
+            self.plot.x + self.plot.w * i as f32 / (self.n - 1) as f32
+        };
+        self.flip_x(x)
     }
 
     /// The place of data point (`x`, `y`), not clamped to the plot (trendlines run past it and
     /// are clipped): `x` is a scatter x value, or a category number counted from 1 (between
     /// categories when fractional).
     pub(super) fn point_at(&self, x: f64, y: f64, scatter: bool) -> Option<(f64, f64)> {
-        let v = (y - self.vs.lo) / (self.vs.hi - self.vs.lo);
+        let v = self.frac(y);
         let n = self.n.max(1) as f64;
         let c = if scatter {
             let s = self.xs?;
@@ -129,6 +218,8 @@ impl Frame {
         } else {
             (x - 0.5) / n
         };
+        let c = if self.cat_rev { 1.0 - c } else { c };
+        let v = if self.val_rev { 1.0 - v } else { v };
         let p = self.plot;
         let (left, bottom, w, h) = (f64::from(p.x), f64::from(p.bottom()), f64::from(p.w), f64::from(p.h));
         let (px, py) = if self.horiz { (left + v * w, bottom - c * h) } else { (left + c * w, bottom - v * h) };
@@ -137,10 +228,11 @@ impl Frame {
 
     /// x of a scatter point.
     fn scat_x(&self, x: f64) -> f32 {
-        match self.xs {
+        let x = match self.xs {
             Some(s) => self.plot.x + ((x - s.lo) / (s.hi - s.lo)).clamp(0.0, 1.0) as f32 * self.plot.w,
             None => self.plot.x,
-        }
+        };
+        self.flip_x(x)
     }
 }
 
@@ -148,15 +240,17 @@ impl Frame {
 /// secondary value scale when a chart type is plotted on one.
 pub(super) struct Axes {
     pub(super) vs: Scale,
+    /// The primary value axis is logarithmic of this base.
+    vlog: Option<f64>,
     vticks: Vec<(f64, String)>,
     xs: Option<Scale>,
     xticks: Vec<(f64, String)>,
-    sec: Option<(Scale, Vec<(f64, String)>)>,
+    sec: Option<(Scale, Option<f64>, Vec<(f64, String)>)>,
 }
 
 impl Axes {
     pub(super) fn of(c: &Chart) -> Axes {
-        let (vs, vticks) = value_scale(c, false, &c.val, &c.val_fmt);
+        let (vs, vlog, vticks) = value_scale(c, false, &c.val, &c.val_fmt);
         let sec = c.sec.as_ref().filter(|_| c.groups.iter().any(|g| g.secondary)).map(|a| value_scale(c, true, a, &c.sec_fmt));
         let xs = (c.kind == Kind::Scatter).then(|| {
             let (xl, xh) = x_extent(c);
@@ -170,21 +264,34 @@ impl Axes {
             .or_else(|| c.groups.iter().flat_map(|g| &g.series).find_map(|s| s.x_fmt.clone()))
             .unwrap_or_else(|| "General".to_string());
         let xticks = xs.map(|s| s.ticks().into_iter().map(|t| (t, category_text(t, &xfmt, s.step, c.date1904))).collect()).unwrap_or_default();
-        Axes { vs, vticks, xs, xticks, sec }
+        Axes { vs, vlog, vticks, xs, xticks, sec }
     }
 }
 
 /// The scale of the primary (or `secondary`) value axis `a` over the values of the chart types
-/// plotted on it, with its ticks in format `fmt`.
-fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str) -> (Scale, Vec<(f64, String)>) {
+/// plotted on it, with its ticks in format `fmt` (divided by the axis' display unit), and the
+/// base when the axis is logarithmic (not for 100% stacked chart types).
+fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str) -> (Scale, Option<f64>, Vec<(f64, String)>) {
     let on = || c.groups.iter().filter(move |g| g.secondary == secondary);
     let (dlo, dhi) = extent(on(), c.n);
-    let (vmin, vmax, major) = if on().any(|g| g.grouping == Grouping::Percent) { (Some(0.0), Some(1.0), a.major) } else { (a.min, a.max, a.major) };
+    let percent = on().any(|g| g.grouping == Grouping::Percent);
+    let unit = a.disp_unit.filter(|u| u.is_finite() && *u > 0.0).unwrap_or(1.0);
+    if let Some(base) = a.log_base.filter(|_| !percent) {
+        let vs = log_scale(base, positive_min(on()).unwrap_or(dlo), dhi, a.min, a.max);
+        let ticks = log_ticks(vs).into_iter().map(|t| (t, format_value(t / unit, fmt, t / unit))).collect();
+        return (vs, Some(base), ticks);
+    }
+    let (vmin, vmax, major) = if percent { (Some(0.0), Some(1.0), a.major) } else { (a.min, a.max, a.major) };
     // Lines and scatters don't need zero for a narrow range (1000..1050 stays on its own scale).
     let zero = !on().all(|g| matches!(g.kind, Kind::Line | Kind::Scatter | Kind::Stock)) || !narrow(dlo, dhi);
     let vs = nice_scale(dlo, dhi, zero, vmin, vmax, major);
-    let ticks = vs.ticks().into_iter().map(|t| (t, format_value(t, fmt, vs.step))).collect();
-    (vs, ticks)
+    let ticks = vs.ticks().into_iter().map(|t| (t, format_value(t / unit, fmt, vs.step / unit))).collect();
+    (vs, None, ticks)
+}
+
+/// The smallest positive value of the chart types `groups` (what a log axis can show).
+fn positive_min<'a>(groups: impl Iterator<Item = &'a Group>) -> Option<f64> {
+    groups.flat_map(|g| &g.series).flat_map(|s| s.values.iter().flatten().copied()).filter(|v| *v > 0.0 && v.is_finite()).reduce(f64::min)
 }
 
 /// The room around the plot for axis labels, and the category labels as they'll be drawn.
@@ -196,53 +303,78 @@ struct Margins {
     bottom: f32,
     /// Category labels in lines (none for scatter charts or a deleted category axis).
     wrapped: Vec<Vec<String>>,
-    /// Every `skip`-th category label is shown under a column chart.
+    /// Every `skip`-th category label is shown (`c:tickLblSkip`, else as many as fit under a
+    /// column chart).
     skip: usize,
 }
 
+/// Which axes of `c` run reversed (`c:orientation` = `maxMin`): the category (scatter: x) axis,
+/// the value axis and the secondary value axis. 3-D charts are drawn forwards.
+fn reversed(c: &Chart) -> (bool, bool, bool) {
+    if c.groups.iter().any(|g| g.depth.is_some()) {
+        return (false, false, false);
+    }
+    (c.cat.reversed, c.val.reversed, c.sec.as_ref().is_some_and(|a| a.reversed))
+}
+
 /// The margins the axis labels need around the plot in `area`. Category labels under a column
-/// chart wrap to the band; labels that still don't fit show every k-th category.
+/// chart wrap to the band; labels that still don't fit show every k-th category. Each axis's
+/// labels sit at the low end of the other axis (Word's automatic crossing), so a reversed axis
+/// moves the other axis's labels to the opposite side.
 fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
     let fs = c.text_size;
     let lh = fs * LINE;
     let scatter = c.kind == Kind::Scatter;
+    let (cat_rev, val_rev, _) = reversed(c);
     let (cat_on, val_on) = (!c.cat.deleted, !c.val.deleted);
-    let left = if c.horizontal {
-        if cat_on { widest(&c.cats, fs).min(area.w * 0.4) + GAP } else { 0.0 }
-    } else if val_on {
-        ax.vticks.iter().map(|(_, s)| text_w(s, fs)).fold(0.0, f32::max) + GAP
-    } else {
-        0.0
-    };
-    // The secondary value axis: on the right of a column chart, along the top of bars across.
+    // The secondary value axis: on the right of a column chart, along the top of bars across
+    // (the other side when the categories are reversed).
     let sec_on = ax.sec.is_some() && c.sec.as_ref().is_some_and(|a| !a.deleted);
-    let right = match &ax.sec {
-        Some((_, ticks)) if sec_on && !c.horizontal => ticks.iter().map(|(_, s)| text_w(s, fs)).fold(0.0, f32::max) + GAP,
-        _ => 0.0,
+    let (cat_w, val_w, sec_w) = if c.horizontal {
+        (if cat_on { widest(&c.cats, fs).min(area.w * 0.4) + GAP } else { 0.0 }, 0.0, 0.0)
+    } else {
+        let val_w = if val_on { ax.vticks.iter().map(|(_, s)| text_w(s, fs)).fold(0.0, f32::max) + GAP } else { 0.0 };
+        let sec_w = match &ax.sec {
+            Some((_, _, ticks)) if sec_on => ticks.iter().map(|(_, s)| text_w(s, fs)).fold(0.0, f32::max) + GAP,
+            _ => 0.0,
+        };
+        (0.0, val_w, sec_w)
+    };
+    let (left, right) = match (c.horizontal, val_rev, cat_rev) {
+        (true, false, _) => (cat_w, 0.0),
+        (true, true, _) => (0.0, cat_w),
+        (false, _, false) => (val_w, sec_w),
+        (false, _, true) => (sec_w, val_w),
     };
     let band_w = (area.w - left - right).max(1.0) / c.n as f32;
     let wrapped: Vec<Vec<String>> = if cat_on && !scatter {
-        let width = if c.horizontal { left - GAP } else { band_w };
+        let width = if c.horizontal { cat_w - GAP } else { band_w };
         c.cats.iter().map(|s| wrap(s, width, fs)).collect()
     } else {
         Vec::new()
     };
     let widest_line = wrapped.iter().flatten().map(|s| text_w(s, fs)).fold(0.0, f32::max);
-    let skip = ((widest_line / band_w).ceil() as usize).max(1);
-    let label_lines = wrapped.iter().map(Vec::len).max().unwrap_or(1) as f32;
-    let bottom = if cat_on && !c.horizontal {
-        if scatter { lh + GAP } else { label_lines * lh + GAP }
-    } else if c.horizontal && val_on {
-        lh + GAP
-    } else {
-        0.0
+    let skip = match c.cat.label_interval {
+        Some(n) => usize::try_from(n).unwrap_or(1).max(1),
+        None if c.horizontal => 1,
+        None => ((widest_line / band_w).ceil() as usize).max(1),
     };
-    let top = if c.horizontal {
-        if sec_on { lh + GAP } else { 0.0 }
-    } else if val_on || sec_on {
-        lh / 2.0
+    let label_lines = wrapped.iter().map(Vec::len).max().unwrap_or(1) as f32;
+    let (top, bottom) = if c.horizontal {
+        let val_h = if val_on { lh + GAP } else { 0.0 };
+        let sec_h = if sec_on { lh + GAP } else { 0.0 };
+        if cat_rev { (val_h, sec_h) } else { (sec_h, val_h) }
     } else {
-        0.0
+        let cat_h = if !cat_on {
+            0.0
+        } else if scatter {
+            lh + GAP
+        } else {
+            label_lines * lh + GAP
+        };
+        // Half a line for the value labels at the plot's ends.
+        let half = if val_on || sec_on { lh / 2.0 } else { 0.0 };
+        if val_rev { (cat_h.max(half), half) } else { (half, cat_h) }
     };
     Margins { left, right, top, bottom, wrapped, skip }
 }
@@ -267,6 +399,19 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     if let Some(t) = h_title {
         area.h -= title_room(t).min(area.h / 2.0);
     }
+    // The value axis' display units label: beside a vertical axis, under a horizontal one.
+    let disp = c.val.disp_label.as_ref().filter(|_| !c.val.deleted);
+    let disp_lh = c.text_size * LINE;
+    let disp_x = area.x;
+    if disp.is_some() {
+        if c.horizontal {
+            area.h -= disp_lh.min(area.h / 2.0);
+        } else {
+            let room = disp_lh.min(area.w / 2.0);
+            area.x += room;
+            area.w -= room;
+        }
+    }
     let ax = Axes::of(c);
     let m = axis_margins(c, &ax, area);
     let plot = Rect { x: area.x + m.left, y: area.y + m.top, w: area.w - m.left - m.right, h: area.h - m.top - m.bottom };
@@ -276,7 +421,8 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     // 3-D chart types: the front plane gives up room for the depth behind it.
     let depth = Projection::of(c, plot);
     let plot = depth.as_ref().map_or(plot, |p| p.front(plot));
-    let g = Frame { plot, horiz: c.horizontal, n: c.n, vs: ax.vs, xs: ax.xs, mid: c.val.mid };
+    let (cat_rev, val_rev, sec_rev) = reversed(c);
+    let g = Frame { plot, horiz: c.horizontal, n: c.n, vs: ax.vs, log: ax.vlog, xs: ax.xs, mid: c.val.mid, cat_rev, val_rev };
     if let Some(p) = &depth {
         walls(out, c, &g, &ax.vticks, p);
     } else {
@@ -284,7 +430,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     }
     // Secondary value axis: its own scale on the same frame (Word draws gridlines from the
     // primary axis only).
-    let g2 = ax.sec.as_ref().map(|(vs, _)| Frame { vs: *vs, ..g });
+    let g2 = ax.sec.as_ref().map(|(vs, log, _)| Frame { vs: *vs, log: *log, val_rev: sec_rev, ..g });
     let mut labels = Vec::new();
     let mut order: Vec<&Group> = c.groups.iter().collect();
     order.sort_by_key(|grp| grp.kind.layer());
@@ -302,10 +448,15 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         match grp.kind {
             Kind::Bar => bars(out, c, grp, f, &mut labels),
             Kind::Line | Kind::Stock => {
+                draw_drop_lines(out, grp, f);
                 draw_stock(out, grp, f);
                 lines(out, c, grp, f, &mut labels);
             }
-            Kind::Area => areas(out, c, grp, f, &mut labels),
+            Kind::Area => {
+                areas(out, c, grp, f, &mut labels);
+                // Over the fills, which would hide them.
+                draw_drop_lines(out, grp, f);
+            }
             Kind::Scatter => draw_scatter(out, c, grp, f, &mut labels),
             Kind::Pie | Kind::Doughnut | Kind::Radar => {}
         }
@@ -313,33 +464,57 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     draw_axes(out, c, &g);
     draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar);
     if !c.val.deleted {
-        draw_value_labels(out, c, &g, &ax.vticks, Rect { w: m.left, ..area });
+        draw_value_labels(out, c, &g, &ax.vticks, &m, area);
     }
-    if let (Some(g2), Some((_, ticks)), Some(sec)) = (g2, &ax.sec, &c.sec)
+    if let (Some(g2), Some((_, _, ticks)), Some(sec)) = (g2, &ax.sec, &c.sec)
         && !sec.deleted
     {
         let (fs, lh) = (c.text_size, c.text_size * LINE);
+        // The secondary axis crosses at the last category: the side opposite the primary one.
         if g.horiz {
             // Bars across: the axis runs along the top, its labels in a row above the plot, each
-            // centred on its tick.
+            // centred on its tick (along the bottom when the categories are reversed).
+            let y = if g.cat_rev { plot.bottom() } else { plot.y };
             if sec.line {
-                stroke(out, seg(plot.x, plot.y, plot.right(), plot.y), AXIS, 0.75);
+                stroke(out, seg(plot.x, y, plot.right(), y), AXIS, 0.75);
             }
+            let ty = if g.cat_rev { plot.bottom() + GAP / 2.0 } else { plot.y - GAP / 2.0 - lh };
             for (t, s) in ticks {
-                text_at(out, g2.val(*t), plot.y - GAP / 2.0 - lh, s, fs);
+                text_at(out, g2.val(*t), ty, s, fs);
             }
         } else {
+            let x = if g.cat_rev { plot.x } else { plot.right() };
             if sec.line {
-                stroke(out, seg(plot.right(), plot.y, plot.right(), plot.bottom()), AXIS, 0.75);
+                stroke(out, seg(x, plot.y, x, plot.bottom()), AXIS, 0.75);
             }
             for (t, s) in ticks {
-                let r = Rect { x: plot.right() + GAP, y: g2.val(*t) - lh / 2.0, w: (m.right - GAP).max(0.0), h: lh };
-                text(out, r, s, fs, TextAlign::Left, false);
+                let y = g2.val(*t) - lh / 2.0;
+                if g.cat_rev {
+                    text(out, Rect { x: area.x, y, w: (m.left - GAP).max(0.0), h: lh }, s, fs, TextAlign::Right, false);
+                } else {
+                    text(out, Rect { x: plot.right() + GAP, y, w: (m.right - GAP).max(0.0), h: lh }, s, fs, TextAlign::Left, false);
+                }
             }
         }
     }
     if !c.cat.deleted {
         draw_category_labels(out, c, &g, &ax.xticks, &m, area);
+    }
+    if let Some(d) = disp {
+        let fs = c.text_size;
+        let (r, s, rotation) = if g.horiz {
+            // Under the value labels, ending at the axis' right end.
+            let s = clip_text(d, plot.w, fs);
+            let w = text_w(&s, fs) + 4.0;
+            (Rect { x: plot.right() - w, y: plot.bottom() + GAP / 2.0 + disp_lh, w, h: disp_lh }, s, 0.0)
+        } else {
+            // Turned to read bottom to top, left of the tick labels, from the axis' top.
+            let s = clip_text(d, plot.h, fs);
+            let w = text_w(&s, fs) + 4.0;
+            let (cx, cy) = (disp_x + disp_lh / 2.0, plot.y + w / 2.0);
+            (Rect { x: cx - w / 2.0, y: cy - disp_lh / 2.0, w, h: disp_lh }, s, 270.0)
+        };
+        out.push(GraphicItem::Text { rect: r.arr(), text: s, size: fs, color: TEXT, bold: false, align: TextAlign::Center, font: None, rotation });
     }
     if let Some(t) = v_title {
         // Turned to read bottom to top, left of the tick labels, centred on the plot's height.
@@ -392,14 +567,18 @@ fn draw_grids(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ax: &Axes) {
     let cat_line = |p: f32| if g.horiz { seg(plot.x, p, plot.right(), p) } else { seg(p, plot.y, p, plot.bottom()) };
     let (v, k) = (&c.val, &c.cat);
     if v.minor_grid {
-        for t in minor_ticks(ax.vs) {
+        let minor = match ax.vlog {
+            Some(base) => log_minor_ticks(ax.vs, base),
+            None => minor_ticks(ax.vs),
+        };
+        for t in minor {
             stroke(out, val_line(g.val(t)), v.minor_style.0, v.minor_style.1);
         }
     }
     if k.minor_grid {
         match ax.xs {
             Some(xs) => minor_ticks(xs).into_iter().for_each(|t| stroke(out, cat_line(g.scat_x(t)), k.minor_style.0, k.minor_style.1)),
-            None => category_marks(g, true).into_iter().for_each(|p| stroke(out, cat_line(p), k.minor_style.0, k.minor_style.1)),
+            None => category_marks(g, true, 1).into_iter().for_each(|p| stroke(out, cat_line(p), k.minor_style.0, k.minor_style.1)),
         }
     }
     if v.grid {
@@ -410,7 +589,9 @@ fn draw_grids(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ax: &Axes) {
     if k.grid {
         match ax.xs {
             Some(_) => ax.xticks.iter().for_each(|(t, _)| stroke(out, cat_line(g.scat_x(*t)), k.grid_style.0, k.grid_style.1)),
-            None => category_marks(g, false).into_iter().for_each(|p| stroke(out, cat_line(p), k.grid_style.0, k.grid_style.1)),
+            None => category_marks(g, false, k.mark_interval.map_or(1, |n| usize::try_from(n).unwrap_or(1)))
+                .into_iter()
+                .for_each(|p| stroke(out, cat_line(p), k.grid_style.0, k.grid_style.1)),
         }
     }
 }
@@ -426,12 +607,12 @@ fn minor_ticks(s: Scale) -> Vec<f64> {
 }
 
 /// Positions along the category direction of the category axis's tick marks (`centres`: of the
-/// categories' centres instead). Categories between the ticks (`crossBetween` = `between`) have
-/// their ticks at the band edges; categories on the ticks (`midCat`) at the categories, with
-/// the centres halfway between them. At most [`MAX_GRIDLINES`], evenly picked.
-fn category_marks(g: &Frame, centres: bool) -> Vec<f32> {
-    let band = g.band();
-    let along = |t: f32| if g.horiz { g.plot.bottom() - t * band } else { g.plot.x + t * band };
+/// categories' centres instead), every `every`-th from the first category (`c:tickMarkSkip`).
+/// Categories between the ticks (`crossBetween` = `between`) have their ticks at the band edges;
+/// categories on the ticks (`midCat`) at the categories, with the centres halfway between them.
+/// At most [`MAX_GRIDLINES`], evenly picked.
+fn category_marks(g: &Frame, centres: bool, every: usize) -> Vec<f32> {
+    let along = |t: f32| g.cat_pos(t);
     let pts: Vec<f32> = if g.mid && !g.horiz {
         let at: Vec<f32> = (0..g.n).map(|i| g.cat_x(i)).collect();
         if centres { at.windows(2).filter_map(|w| Some((w.first()? + w.get(1)?) / 2.0)).collect() } else { at }
@@ -440,61 +621,87 @@ fn category_marks(g: &Frame, centres: bool) -> Vec<f32> {
     } else {
         (0..=g.n).map(|i| along(i as f32)).collect()
     };
+    let pts: Vec<f32> = pts.into_iter().step_by(every.max(1)).collect();
     let stride = pts.len().div_ceil(MAX_GRIDLINES).max(1);
     pts.into_iter().step_by(stride).collect()
 }
 
-/// The category axis line, the plot area's outline and the value axis line, as the file shows them.
+/// The category axis line, the plot area's outline and the value axis line, as the file shows
+/// them. Each axis lies along the low end of the other one.
 fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
     let plot = g.plot;
     if !c.cat.deleted && c.cat.line {
-        let segs = if g.horiz { seg(plot.x, plot.y, plot.x, plot.bottom()) } else { seg(plot.x, plot.bottom(), plot.right(), plot.bottom()) };
+        let segs = match (g.horiz, g.val_rev) {
+            (true, false) => seg(plot.x, plot.y, plot.x, plot.bottom()),
+            (true, true) => seg(plot.right(), plot.y, plot.right(), plot.bottom()),
+            (false, false) => seg(plot.x, plot.bottom(), plot.right(), plot.bottom()),
+            (false, true) => seg(plot.x, plot.y, plot.right(), plot.y),
+        };
         stroke(out, segs, AXIS, 0.75);
     }
     if let Some(color) = c.plot_border {
         stroke(out, rect_segs(plot.x, plot.y, plot.right(), plot.bottom()), color, 0.75);
     }
     if !c.val.deleted && c.val.line {
-        let segs = if g.horiz { seg(plot.x, plot.bottom(), plot.right(), plot.bottom()) } else { seg(plot.x, plot.y, plot.x, plot.bottom()) };
+        let segs = match (g.horiz, g.cat_rev) {
+            (true, false) => seg(plot.x, plot.bottom(), plot.right(), plot.bottom()),
+            (true, true) => seg(plot.x, plot.y, plot.right(), plot.y),
+            (false, false) => seg(plot.x, plot.y, plot.x, plot.bottom()),
+            (false, true) => seg(plot.right(), plot.y, plot.right(), plot.bottom()),
+        };
         stroke(out, segs, AXIS, 0.75);
     }
 }
 
-/// Value tick labels: under the plot for bars, else right-aligned in `margin` (the area's left
-/// margin).
-fn draw_value_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ticks: &[(f64, String)], margin: Rect) {
+/// Value tick labels: under the plot for bars (above it when the categories are reversed), else
+/// right-aligned in the left margin of `area` (left-aligned right of the plot when reversed).
+fn draw_value_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ticks: &[(f64, String)], m: &Margins, area: Rect) {
     let (fs, lh) = (c.text_size, c.text_size * LINE);
+    let plot = g.plot;
     for (t, s) in ticks {
         let p = g.val(*t);
-        if g.horiz {
-            text_at(out, p, g.plot.bottom() + GAP / 2.0, s, fs);
-        } else {
-            text(out, Rect { x: margin.x, y: p - lh / 2.0, w: margin.w - GAP, h: lh }, s, fs, TextAlign::Right, false);
+        match (g.horiz, g.cat_rev) {
+            (true, false) => text_at(out, p, plot.bottom() + GAP / 2.0, s, fs),
+            (true, true) => text_at(out, p, plot.y - GAP / 2.0 - lh, s, fs),
+            (false, false) => text(out, Rect { x: area.x, y: p - lh / 2.0, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false),
+            (false, true) => {
+                text(out, Rect { x: plot.right() + GAP, y: p - lh / 2.0, w: (m.right - GAP).max(0.0), h: lh }, s, fs, TextAlign::Left, false)
+            }
         }
     }
 }
 
 /// Category labels: scatter x ticks under the plot, bar labels in the left margin, column
-/// labels under their bands (every `m.skip`-th).
+/// labels under their bands; above the plot (right of it for bars) when the values are reversed.
+/// Every `m.skip`-th category is labelled, counted from the first.
 fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks: &[(f64, String)], m: &Margins, area: Rect) {
     let (fs, lh) = (c.text_size, c.text_size * LINE);
     let plot = g.plot;
+    let shown = m.wrapped.iter().enumerate().filter(|(i, _)| i % m.skip.max(1) == 0);
     if c.kind == Kind::Scatter {
+        let y = if g.val_rev { plot.y - GAP / 2.0 - lh } else { plot.bottom() + GAP / 2.0 };
         for (t, s) in xticks {
-            text_at(out, g.scat_x(*t), plot.bottom() + GAP / 2.0, s, fs);
+            text_at(out, g.scat_x(*t), y, s, fs);
         }
     } else if g.horiz {
-        for (i, lines) in m.wrapped.iter().enumerate() {
+        for (i, lines) in shown {
             let top = g.band_start(i) + g.band() / 2.0 - lines.len() as f32 * lh / 2.0;
             for (k, s) in lines.iter().enumerate() {
-                text(out, Rect { x: area.x, y: top + k as f32 * lh, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false);
+                let y = top + k as f32 * lh;
+                if g.val_rev {
+                    text(out, Rect { x: plot.right() + GAP, y, w: (m.right - GAP).max(0.0), h: lh }, s, fs, TextAlign::Left, false);
+                } else {
+                    text(out, Rect { x: area.x, y, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false);
+                }
             }
         }
     } else {
         let band = g.band();
-        for (i, lines) in m.wrapped.iter().enumerate().filter(|(i, _)| i % m.skip == 0) {
+        for (i, lines) in shown {
+            // Under the plot, or above it with the last line next to the plot.
+            let top = if g.val_rev { plot.y - GAP / 2.0 - lines.len() as f32 * lh } else { plot.bottom() + GAP / 2.0 };
             for (k, s) in lines.iter().enumerate() {
-                let y = plot.bottom() + GAP / 2.0 + k as f32 * lh;
+                let y = top + k as f32 * lh;
                 text(out, Rect { x: g.cat_x(i) - band / 2.0, y, w: band, h: lh }, s, fs, TextAlign::Center, false);
             }
         }
@@ -560,6 +767,7 @@ fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &
         series_lines(out, &rects, g.horiz, color, w);
     }
     trendline::draw(out, c, grp, g);
+    errbars::draw_categories(out, grp, g, &rects);
 }
 
 /// Series lines of a stacked bar chart type: for each series, one line from the outer end of its
@@ -568,7 +776,7 @@ fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &
 fn series_lines(out: &mut Vec<GraphicItem>, rects: &[BarRect], horiz: bool, color: Rgb, w: f32) {
     for pair in rects.windows(2) {
         let [a, b] = pair else { continue };
-        if a.series != b.series || a.cat.checked_add(1) != Some(b.cat) {
+        if a.at.0 != b.at.0 || a.at.1.checked_add(1) != Some(b.at.1) {
             continue;
         }
         if horiz {
@@ -591,10 +799,9 @@ pub(super) struct BarRect {
     pub(super) color: Rgb,
     /// Row along the depth axis (a 3-D chart's series one behind another), 0 at the front.
     pub(super) row: usize,
+    /// (series index, point index).
+    pub(super) at: (usize, usize),
     pub(super) label: Option<DataLabel>,
-    /// The series (index in the group) and category of the bar.
-    pub(super) series: usize,
-    pub(super) cat: usize,
     /// Value-axis position of the bar's outer end, away from the base (a positive column's top).
     pub(super) end: f32,
 }
@@ -617,7 +824,7 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
         let slot = if stacked || rows { 0 } else { j };
         let slot = (if g.horiz { slots.saturating_sub(1 + slot) } else { slot }) as f32;
         for i in 0..g.n {
-            let Some(v) = s.values.get(i).copied().flatten() else { continue };
+            let Some(v) = s.values.get(i).copied().flatten().filter(|v| g.plottable(*v)) else { continue };
             let (v0, v1) = if !stacked {
                 (0.0, v)
             } else if v >= 0.0 {
@@ -641,13 +848,14 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
                 let (x, y) = match (g.horiz, stacked) {
                     (true, true) => ((p0 + p1) / 2.0, mid),
                     (false, true) => (mid, (p0 + p1) / 2.0),
-                    // Beyond the bar's end: right of a positive bar, above a positive column.
-                    (true, false) => (if v >= 0.0 { p1 } else { p0 }, mid),
-                    (false, false) => (mid, if v >= 0.0 { p0 } else { p1 }),
+                    // Beyond the bar's end (the value's place): right of a positive bar, above a
+                    // positive column.
+                    (true, false) => (g.val(v1), mid),
+                    (false, false) => (mid, g.val(v1)),
                 };
                 DataLabel { x, y, text, inside: stacked }
             });
-            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, label, series: j, cat: i, end });
+            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, at: (j, i), label, end });
         }
     }
     out
@@ -669,11 +877,18 @@ fn lines(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
                 }
             }
             if grp.kind != Kind::Stock || s.line {
-                stroke(out, runs(pts.into_iter()), c.series_colour(grp, j), s.line_w);
+                stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
             }
         }
     }
     trendline::draw(out, c, grp, g);
+    errbars::draw_categories(out, grp, g, &[]);
+}
+
+/// A series' points as the line joins them: spanning empty cells leaves them out, so the points
+/// either side are joined; otherwise an empty cell breaks the line.
+pub(super) fn joined(pts: Vec<Option<(f32, f32)>>, blanks: Blanks) -> impl Iterator<Item = Option<(f32, f32)>> {
+    pts.into_iter().filter(move |p| blanks != Blanks::Span || p.is_some())
 }
 
 /// The points of each line series with values (by series index); stacked ones at the running
@@ -692,7 +907,7 @@ pub(super) fn line_points(grp: &Group, g: &Frame) -> Vec<(usize, Vec<Option<(f32
                     }
                     _ => v,
                 };
-                Some((g.cat_x(i), g.val(y)))
+                g.plottable(y).then(|| (g.cat_x(i), g.val(y)))
             })
             .collect();
         out.push((j, pts));
@@ -714,6 +929,7 @@ fn areas(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
         fill(out, segs, c.series_colour(grp, j));
         area_labels(grp, j, &top, &base, g, labels);
     }
+    errbars::draw_categories(out, grp, g, &[]);
 }
 
 /// The top and base value of each category for every area series with values (by series index):
@@ -748,7 +964,7 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
             s.xs.iter()
                 .zip(&s.values)
                 .map(|(x, y)| match (x, y) {
-                    (Some(x), Some(y)) => Some((g.scat_x(*x), g.val(*y))),
+                    (Some(x), Some(y)) if g.plottable(*y) => Some((g.scat_x(*x), g.val(*y))),
                     _ => None,
                 })
                 .collect();
@@ -758,7 +974,7 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
             }
         }
         if s.line {
-            stroke(out, runs(pts.iter().copied()), c.series_colour(grp, j), s.line_w);
+            stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
             continue;
         }
         for (x, y) in pts.iter().flatten() {
@@ -767,4 +983,5 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
         }
     }
     trendline::draw(out, c, grp, g);
+    errbars::draw_scatter(out, grp, g);
 }
