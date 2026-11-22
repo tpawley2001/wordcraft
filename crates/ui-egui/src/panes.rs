@@ -77,6 +77,8 @@ pub enum Pane {
     Comments,
     /// Layout › Arrange › Selection Pane (Alt+F10): the drawings by name, front-most first.
     Selection,
+    /// Mailings › Start Mail Merge › Step-by-Step Mail Merge Wizard…: six steps to a merge.
+    MailMerge,
 }
 
 impl Pane {
@@ -95,6 +97,7 @@ impl Pane {
             Self::Proofing => "Proofing",
             Self::Comments => "Comments",
             Self::Selection => "Selection",
+            Self::MailMerge => "Mail Merge",
         }
     }
 
@@ -113,6 +116,7 @@ impl Pane {
             Self::Proofing => (Edge::End, 400.0),
             Self::Comments => (Edge::End, 290.0),
             Self::Selection => (Edge::End, 250.0),
+            Self::MailMerge => (Edge::End, 260.0),
         };
         PaneState::docked(edge, width)
     }
@@ -133,10 +137,11 @@ impl Pane {
             Self::Proofing => "proofing",
             Self::Comments => "comments",
             Self::Selection => "selection",
+            Self::MailMerge => "mailMerge",
         }
     }
 
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 14] = [
         Self::SmartArtText,
         Self::Navigation,
         Self::Clipboard,
@@ -150,13 +155,14 @@ impl Pane {
         Self::Proofing,
         Self::Comments,
         Self::Selection,
+        Self::MailMerge,
     ];
 
     fn from_key(key: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|pane| pane.key() == key)
     }
 
-    /// The command that closes the pane; Restrict Editing has none and closes in [`close`].
+    /// The command that closes the pane; Restrict Editing, Proofing and Mail Merge have none and close in [`close`].
     fn close_command(self) -> Option<&'static str> {
         match self {
             Self::SmartArtText => Some("smartArt.textPane"),
@@ -170,7 +176,7 @@ impl Pane {
             Self::FormatShape => Some("view.formatShapePane"),
             Self::Comments => Some("view.commentsPane"),
             Self::Selection => Some("view.selectionPane"),
-            Self::RestrictEditing | Self::Proofing => None,
+            Self::RestrictEditing | Self::Proofing | Self::MailMerge => None,
         }
     }
 }
@@ -198,6 +204,7 @@ impl PaneContent<Pane> for Content<'_> {
             Pane::Proofing => crate::proofing_pane::show(app, ui),
             Pane::Comments => comments(app, ui),
             Pane::Selection => selection(app, ui),
+            Pane::MailMerge => crate::mail_merge_pane::show(app, ui),
         })
     }
 

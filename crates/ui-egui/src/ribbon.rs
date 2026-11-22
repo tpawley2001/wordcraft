@@ -612,6 +612,8 @@ mod tests_line_numbers_menu;
 #[cfg(test)]
 mod tests_link_menu;
 #[cfg(test)]
+mod tests_mail_merge_wizard;
+#[cfg(test)]
 mod tests_merge_field_menu;
 #[cfg(test)]
 mod tests_page_number_menu;
@@ -621,6 +623,8 @@ mod tests_quick_tables;
 mod tests_review_menus;
 #[cfg(test)]
 mod tests_select_menu;
+#[cfg(test)]
+mod tests_start_mail_merge_dialogs;
 #[cfg(test)]
 mod tests_toc_menu;
 #[cfg(test)]

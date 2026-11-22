@@ -980,3 +980,18 @@ fn mergebarcode_becomes_a_displaybarcode_with_the_records_data() {
         assert!(wordcraft_layout::barcode_draw::barcode_symbol(code).is_ok(), "{i}");
     }
 }
+
+/// The wizard's Exclude this recipient: the previewed record leaves the merge and stays out when
+/// the list is filtered or sorted again; the next record takes its place.
+#[test]
+fn exclude_recipient_takes_the_previewed_record_out_of_the_merge() {
+    let mut s = people();
+    s.run("mailings.goToRecord", &json!({"record": 2})).unwrap();
+    s.run("mailings.excludeRecipient", &json!({})).unwrap();
+    assert!(!names(&s).contains(&"Alan".to_string()));
+    assert_eq!(s.merge.rows.get(s.merge.record).map(|r| r[0].as_str()), Some("Grace"), "the next record is previewed");
+    s.run("mailings.sortRecipients", &json!({"field": "Age", "descending": true})).unwrap();
+    assert!(!names(&s).contains(&"Alan".to_string()), "sorting brings it back");
+    assert!(s.merge.source.len() > s.merge.rows.len());
+    assert!(s.run("mailings.excludeRecipient", &json!({"record": 99})).is_err());
+}
