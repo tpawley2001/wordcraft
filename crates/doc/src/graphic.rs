@@ -135,6 +135,9 @@ pub enum GraphicItem {
         #[serde(default, skip_serializing_if = "is_upright")]
         rotation: f32,
     },
+    /// `rect` painted with a shape fill, solid or gradient (a chart area's, plot area's or
+    /// gradient-filled column's fill).
+    Fill { rect: [f32; 4], fill: crate::fill::Fill },
     /// A picture (`Document::media` key) stretched into `rect`, with `crop` as an inline picture's.
     Image {
         rect: [f32; 4],

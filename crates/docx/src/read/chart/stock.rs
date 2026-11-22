@@ -1,9 +1,11 @@
 //! Hi-low lines (`c:hiLowLines`, ECMA-376 Part 1 §21.2.2.80) and up/down bars (`c:upDownBars`,
-//! §21.2.2.218) of stock and line charts.
+//! §21.2.2.218) of stock and line charts, and drop lines (`c:dropLines`, §21.2.2.53) of line and
+//! area charts.
 
 use super::canvas::{rect_segs, seg, stroke};
+use super::model::Kind;
 use super::model::{BarStyle, Group, Stock, UpDown};
-use super::plot::Frame;
+use super::plot::{Frame, area_bands, line_points};
 use super::{El, GraphicItem, Rgb, TEXT, fill_colour, int, measure};
 
 /// Default width of hi-low lines and up/down bar outlines, points.
@@ -17,7 +19,8 @@ impl Stock {
             up: bar_style(u.child("c:upBars"), Rgb::WHITE, theme),
             down: bar_style(u.child("c:downBars"), Rgb::BLACK, theme),
         });
-        Stock { hi_low, up_down }
+        let drop = ty.child("c:dropLines").and_then(|d| outline(d.child("c:spPr"), theme));
+        Stock { hi_low, up_down, drop }
     }
 }
 
@@ -75,5 +78,36 @@ pub(super) fn draw_stock(out: &mut Vec<GraphicItem>, grp: &Group, f: &Frame) {
             let segs = rect_segs(x, y0.min(y1), x + width, y0.max(y1));
             out.push(GraphicItem::Path { segs, fill: style.fill, stroke, stroke_width });
         }
+    }
+}
+
+/// A group's drop lines: at each category, from its highest drawn point (all series, stacked ones
+/// at their running total) down to the category axis.
+pub(super) fn draw_drop_lines(out: &mut Vec<GraphicItem>, grp: &Group, f: &Frame) {
+    let Some((color, w)) = grp.stock.drop else { return };
+    if f.horiz {
+        return;
+    }
+    // Screen y of each category's highest point (smallest y).
+    let mut top = vec![f32::INFINITY; f.n];
+    if grp.kind == Kind::Area {
+        for (_, vals, _) in area_bands(grp, f) {
+            for (t, v) in top.iter_mut().zip(vals) {
+                *t = t.min(f.val(v));
+            }
+        }
+    } else {
+        for (_, pts) in line_points(grp, f) {
+            for (t, p) in top.iter_mut().zip(pts) {
+                if let Some((_, y)) = p {
+                    *t = t.min(y);
+                }
+            }
+        }
+    }
+    let base = f.val(0.0);
+    for (i, y) in top.into_iter().enumerate().filter(|(_, y)| y.is_finite()) {
+        let x = f.cat_x(i);
+        stroke(out, seg(x, y, x, base), color, w);
     }
 }

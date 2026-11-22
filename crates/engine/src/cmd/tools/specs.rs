@@ -301,7 +301,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("review.editor", "Editor", "Home › Editor", |s, v| s.run("review.spelling", v)).pure(),
         CommandSpec::new("select.similar", "Select Text with Similar Formatting", "Home › Editing › Select", select_similar)
-            .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects only the first matching run in the current story; ranges refer to the original document; use select.range on each range, applying destructive edits in reverse document order"#)
+            .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every run with the character formatting of the selection start, in the current story, as separate pieces (touching runs are one piece; edits and formatting then act on each, one undo step); ranges are every match, in document order"#)
             .pure(),
         CommandSpec::new("select.extend", "Extend Selection", "Editing › Selection", crate::cmd::caret::extend_selection)
             .params(r#"{"on"?: bool} — the first press turns extend mode on (the arrow keys then extend); each further press grows the selection: word, sentence, paragraph, section, document. `on: false` ends the mode and keeps the selection."#)

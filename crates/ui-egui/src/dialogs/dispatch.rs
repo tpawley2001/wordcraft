@@ -87,6 +87,8 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FindRecipient { .. } => find_recipient_dialog(app, ui, d),
         Dialog::MergeRecords { .. } => merge_records_dialog(app, ui, d),
         Dialog::MergeRule { .. } => merge_rule_dialog(app, ui, d),
+        Dialog::AddressBlock { form } => super::mailings::address_block_dialog(app, ui, form),
+        Dialog::GreetingLine { form } => super::mailings::greeting_line_dialog(app, ui, form),
         Dialog::WordField(f) => word_field_dialog(app, ui, f),
         Dialog::FieldPrompt(f) => field_prompt_dialog(app, ui, f),
         Dialog::MatchFields { .. } => match_fields_dialog(ui, d),
@@ -683,6 +685,9 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 }
                 Err(e) => *message = e,
             }
+        }
+        if !replace_mode {
+            super::find::find_in_menu(app, ui, &opts, message);
         }
         if ui.button(tl!("Close")).clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             close = true;

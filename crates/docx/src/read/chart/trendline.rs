@@ -487,7 +487,7 @@ fn draw_label(out: &mut Vec<GraphicItem>, c: &Chart, t: &Trendline, f: &Fit, pts
         return;
     }
     let size = t.label.size.unwrap_or(c.label_size);
-    let color = t.label.color.unwrap_or(c.look.text);
+    let color = t.label.color.unwrap_or(c.auto.text);
     let sup = size * SUP;
     let lh = size * LINE;
     let run_w = |(s, up): &Run| text_w(s, if *up { sup } else { size });

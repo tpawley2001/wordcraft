@@ -1,7 +1,7 @@
-use super::canvas::{Rect, clip_text, fill, stroke, text, text_w, widest};
+use super::canvas::{Look, Rect, clip_text, fill, stroke, text_in, text_w, widest};
 use super::format::format_value;
-use super::model::{DataLabel, Kind, Series};
-use super::plot::{Axes, has_values};
+use super::model::{DataLabel, Kind, LabelParts, LabelPos, Series};
+use super::plot::{Axes, AxisFit, has_values};
 use super::{Chart, FRAC_PI_2, GAP, GraphicItem, LINE, PathSeg, Rgb, ShapeKind, TAU, TextAlign};
 
 pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
@@ -13,7 +13,12 @@ pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     if !(total > 0.0 && total.is_finite() && r >= 1.0) {
         return;
     }
-    let (cx, cy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64);
+    // Exploded slices (c:explosion, percent of the radius) move out along their bisector; the
+    // pie shrinks so the farthest one still fits.
+    let explode = |i: usize| f64::from(s.explosion.get(i).copied().unwrap_or(0)) / 100.0;
+    let most = vals.iter().enumerate().filter(|(_, v)| **v > 0.0).map(|(i, _)| explode(i)).fold(0.0, f64::max);
+    let r = if most > 0.0 { r / (1.0 + most) } else { r };
+    let (pcx, pcy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64);
     let inner = if c.kind == Kind::Doughnut { r * c.hole as f64 } else { 0.0 };
     let mut a = c.first_angle.to_radians();
     let mut labels = Vec::new();
@@ -22,28 +27,50 @@ pub(super) fn pie(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             continue;
         }
         let b = a + v / total * TAU;
+        let (cx, cy) = if explode(i) > 0.0 { polar(pcx, pcy, explode(i) * r, (a + b) / 2.0) } else { (pcx, pcy) };
+        // An exploded slice's arcs meet at its bisector, so the outline has a vertex there.
+        let sweep = |segs: &mut Vec<PathSeg>, rad: f64, from: f64, to: f64| {
+            if explode(i) > 0.0 {
+                let m = (from + to) / 2.0;
+                arc(segs, (cx, cy, rad), from, m);
+                arc(segs, (cx, cy, rad), m, to);
+            } else {
+                arc(segs, (cx, cy, rad), from, to);
+            }
+        };
         let mut segs = Vec::new();
         if inner > 0.0 {
             segs.push(pt(polar(cx, cy, r, a)));
-            arc(&mut segs, (cx, cy, r), a, b);
+            sweep(&mut segs, r, a, b);
             segs.push(line_to(polar(cx, cy, inner, b)));
-            arc(&mut segs, (cx, cy, inner), b, a);
+            sweep(&mut segs, inner, b, a);
         } else {
             segs.push(pt((cx, cy)));
             segs.push(line_to(polar(cx, cy, r, a)));
-            arc(&mut segs, (cx, cy, r), a, b);
+            sweep(&mut segs, r, a, b);
         }
         segs.push(PathSeg::Close);
         fill(out, segs, c.point_colour(grp, 0, i));
         if let Some(text) = label_of(s, i) {
-            // Halfway across the ring (pie: two thirds out from the centre).
-            let at = if inner > 0.0 { (r + inner) / 2.0 } else { r * 0.65 };
+            // Halfway across the ring (pie: two thirds out from the centre, or as `c:dLblPos`
+            // says: centred, near the rim, or just outside it).
+            let pos = if inner > 0.0 { None } else { label_pos(s, i) };
+            let lines = text.split('\n').count().min(MAX_LABEL_LINES) as f64;
+            let (at, inside) = match pos {
+                _ if inner > 0.0 => ((r + inner) / 2.0, true),
+                Some(LabelPos::Center) => (r * 0.5, true),
+                Some(LabelPos::InsideEnd) => (r * 0.8, true),
+                Some(LabelPos::OutsideEnd) => (r + (c.text_size * LINE) as f64 * lines / 2.0 + 2.0, false),
+                _ => (r * 0.65, true),
+            };
             let (x, y) = polar(cx, cy, at, (a + b) / 2.0);
-            labels.push(DataLabel { x: x as f32, y: y as f32, text, inside: true });
+            // An outside label is drawn above its point: lower it so it centres there.
+            let y = if inside { y } else { y + (c.text_size * LINE) as f64 * lines / 2.0 };
+            labels.push(DataLabel { x: x as f32, y: y as f32, text, inside });
         }
         a = b;
     }
-    draw_data_labels(out, &labels, c.text_size, false, c.look.text);
+    draw_data_labels(out, &labels, c.text_size, false, c.auto.text);
 }
 
 /// A radar chart in `area`: category spokes from the centre, concentric grid polygons at the value
@@ -56,6 +83,7 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     }
     let fs = c.text_size;
     let lh = fs * LINE;
+    let plain = Look { size: fs, bold: false, color: c.auto.text };
     let labelled = c.cats.iter().any(|s| !s.is_empty());
     let side = if labelled { widest(&c.cats, fs).min(area.w * 0.25) + GAP + 2.0 } else { 0.0 };
     let vert = if labelled { lh + GAP } else { 0.0 };
@@ -64,7 +92,8 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         return;
     }
     let (cx, cy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64);
-    let vs = Axes::of(c).vs;
+    // The radial axis fits its steps to the diameter.
+    let vs = Axes::with(c, Some(AxisFit { len_pt: 2.0 * r, label_pt: f64::from(c.val.label_size.unwrap_or(fs)) }), None).vs;
     let span = vs.hi - vs.lo;
     let angle = |i: usize| i as f64 / c.n as f64 * TAU;
     let at = |v: f64, i: usize| {
@@ -76,12 +105,12 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         for t in ticks.iter().skip(1) {
             let mut segs: Vec<PathSeg> = (0..c.n).map(|i| if i == 0 { pt(at(*t, i)) } else { line_to(at(*t, i)) }).collect();
             segs.push(PathSeg::Close);
-            stroke(out, segs, c.look.grid, 0.75);
+            stroke(out, segs, c.auto.grid, 0.75);
         }
     }
     for i in 0..c.n {
         let end = polar(cx, cy, r, angle(i));
-        stroke(out, vec![pt((cx, cy)), line_to(end)], c.look.grid, 0.75);
+        stroke(out, vec![pt((cx, cy)), line_to(end)], c.auto.grid, 0.75);
     }
     let mut labels = Vec::new();
     let Some(grp) = c.groups.first() else { return };
@@ -105,13 +134,13 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             }
         }
     }
-    draw_data_labels(out, &labels, fs, false, c.look.text);
+    draw_data_labels(out, &labels, fs, false, c.auto.text);
     if !c.val.deleted {
         for t in &ticks {
             let y = at(*t, 0).1 as f32;
             let s = format_value(*t, &c.val_fmt, vs.step);
             let w = text_w(&s, fs) + 4.0;
-            text(out, Rect { x: cx as f32 - GAP / 2.0 - w, y: y - lh / 2.0, w, h: lh }, &s, fs, TextAlign::Right, false, c.look.text);
+            text_in(out, Rect { x: cx as f32 - GAP / 2.0 - w, y: y - lh / 2.0, w, h: lh }, &s, plain, TextAlign::Right);
         }
     }
     if labelled {
@@ -130,23 +159,70 @@ pub(super) fn radar(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 let cw = (text_w(&txt, fs) + 4.0).max(1.0);
                 (Rect { x: x - cw / 2.0, y: if sy > 0.0 { y - lh } else { y }, w: cw, h: lh }, TextAlign::Center)
             };
-            text(out, rect, &txt, fs, align, false, c.look.text);
+            text_in(out, rect, &txt, plain, align);
         }
     }
 }
 
-/// The data label of point `i` of series `s`, when it shows one: the value as the file has it,
-/// in the series' number format.
+/// The most lines a data label is broken into (by newlines in its separator).
+const MAX_LABEL_LINES: usize = 20;
+
+/// The settings of point `i`'s label in series `s`.
+fn parts_of(s: &Series, i: usize) -> &LabelParts {
+    s.point_labels.get(i).and_then(Option::as_ref).unwrap_or(&s.label_parts)
+}
+
+/// Where point `i`'s label of series `s` goes, when the file says.
+pub(super) fn label_pos(s: &Series, i: usize) -> Option<LabelPos> {
+    parts_of(s, i).pos
+}
+
+/// The data label of point `i` of series `s`, when it shows one: the series name, category name,
+/// value and percentage it shows, in that order, joined by its separator (", " by default). The
+/// value is as the file has it, in the label's or else the series' number format.
 pub(super) fn label_of(s: &Series, i: usize) -> Option<String> {
     if s.labels != Some(true) {
         return None;
     }
+    let p = parts_of(s, i);
+    if !p.shows() {
+        return None;
+    }
     let v = s.raw.get(i).copied().flatten()?;
-    let fmt = s.fmt.as_deref().filter(|f| !f.eq_ignore_ascii_case("General"));
-    Some(match fmt {
+    let on = |f: Option<bool>| f == Some(true);
+    let mut parts: Vec<String> = Vec::new();
+    if on(p.ser_name) {
+        parts.push(s.name.clone());
+    }
+    if on(p.cat_name) {
+        parts.push(s.label_cats.get(i).cloned().unwrap_or_default());
+    }
+    if on(p.val) {
+        let fmt = p.fmt.as_deref().or(s.fmt.as_deref()).filter(|f| !f.eq_ignore_ascii_case("General"));
+        parts.push(match fmt {
+            Some(f) => format_value(v, f, 1.0),
+            None => general_value(v),
+        });
+    }
+    if on(p.percent) {
+        let share = if s.label_total > 0.0 && s.label_total.is_finite() { v.max(0.0) / s.label_total } else { 0.0 };
+        let only = !on(p.ser_name) && !on(p.cat_name) && !on(p.val);
+        parts.push(match p.fmt.as_deref().filter(|f| only && !f.eq_ignore_ascii_case("General")) {
+            Some(f) => format_value(share, f, 1.0),
+            // Whole percent, half away from zero.
+            None => format!("{:.0}%", (share * 100.0).round()),
+        });
+    }
+    let sep = p.separator.as_deref().unwrap_or(", ");
+    Some(parts.join(sep))
+}
+
+/// Value `v` of series `s` in the series' number format (a data table cell's text).
+pub(super) fn value_text(s: &Series, v: f64) -> String {
+    match s.fmt.as_deref().filter(|f| !f.eq_ignore_ascii_case("General")) {
         Some(f) => format_value(v, f, 1.0),
         None => general_value(v),
-    })
+    }
 }
 
 /// A value in the `General` format: whole numbers without decimals, others with up to six.
@@ -164,16 +240,23 @@ fn general_value(v: f64) -> String {
 pub(super) fn draw_data_labels(out: &mut Vec<GraphicItem>, labels: &[DataLabel], fs: f32, beside_right: bool, text_color: Rgb) {
     let lh = fs * LINE;
     for l in labels {
-        let w = text_w(&l.text, fs) + 4.0;
-        let (rect, align) = if l.inside {
-            (Rect { x: l.x - w / 2.0, y: l.y - lh / 2.0, w, h: lh }, TextAlign::Center)
+        // A newline in the separator breaks the label into lines, stacked around its point.
+        let lines: Vec<&str> = l.text.split('\n').take(MAX_LABEL_LINES).collect();
+        let n = lines.len() as f32;
+        let w = lines.iter().map(|t| text_w(t, fs)).fold(0.0f32, f32::max) + 4.0;
+        let h = lh * n;
+        let (x, y, align) = if l.inside {
+            (l.x - w / 2.0, l.y - h / 2.0, TextAlign::Center)
         } else if beside_right {
-            (Rect { x: l.x + GAP / 2.0, y: l.y - lh / 2.0, w, h: lh }, TextAlign::Left)
+            (l.x + GAP / 2.0, l.y - h / 2.0, TextAlign::Left)
         } else {
-            (Rect { x: l.x - w / 2.0, y: l.y - lh, w, h: lh }, TextAlign::Center)
+            (l.x - w / 2.0, l.y - h, TextAlign::Center)
         };
         let color = if l.inside { Rgb::WHITE } else { text_color };
-        out.push(GraphicItem::Text { rect: rect.arr(), text: l.text.clone(), size: fs, color, bold: false, align, font: None, rotation: 0.0 });
+        for (k, t) in lines.iter().enumerate() {
+            let rect = Rect { x, y: y + lh * k as f32, w, h: lh };
+            out.push(GraphicItem::Text { rect: rect.arr(), text: t.to_string(), size: fs, color, bold: false, align, font: None, rotation: 0.0 });
+        }
     }
 }
 

@@ -193,6 +193,7 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             sh.blur = p::f32(o, "blur").unwrap_or(sh.blur);
             sh.distance = p::f32(o, "distance").unwrap_or(sh.distance);
             sh.angle = p::f32(o, "angle").unwrap_or(sh.angle);
+            sh.rot_with_shape = p::bool(o, "rotWithShape").unwrap_or(sh.rot_with_shape);
             sh.scale_x = p::f32(o, "scaleX").unwrap_or(sh.scale_x);
             sh.scale_y = p::f32(o, "scaleY").unwrap_or(sh.scale_y);
             sh.skew_x = p::f32(o, "skewX").unwrap_or(sh.skew_x);
