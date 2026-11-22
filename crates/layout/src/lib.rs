@@ -621,6 +621,11 @@ thread_local! {
     static PAGE_WRAPS: std::cell::RefCell<HashMap<usize, Vec<Rect>>> = std::cell::RefCell::new(HashMap::new());
 }
 
+/// Whether a wrap area reaches into the reserved bottom-margin band.
+fn footer_band_overlap(rect: Rect, sect: &SectionProps) -> bool {
+    rect.bottom() > sect.page_h - sect.margin_bottom && rect.y < sect.page_h
+}
+
 #[cfg(test)]
 mod earlier_column_wrap_tests;
 

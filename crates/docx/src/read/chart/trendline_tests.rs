@@ -21,12 +21,13 @@ fn num_cache(vals: &[f64]) -> String {
     format!(r#"<c:numRef><c:f>Sheet1!$B$2:$B$5</c:f><c:numCache><c:ptCount val="{}"/>{pts}</c:numCache></c:numRef>"#, vals.len())
 }
 
-/// A line chart (categories 1..4) or a scatter chart (x 1..4) whose one series carries `trend`.
+/// A line chart (categories 1..4) or a scatter chart (x 1..4) whose one series carries `trend`;
+/// the scatter's y axis steps by 2 (to 10), so a trendline run forward to x = 5 stays on the plot.
 fn chart(scatter: bool, trend: &str) -> Vec<GraphicItem> {
     let xs = [1.0, 2.0, 3.0, 4.0];
     let plot = if scatter {
         format!(
-            r#"<c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser><c:idx val="0"/><c:order val="0"/>{}<c:marker><c:symbol val="none"/></c:marker>{trend}<c:xVal>{}</c:xVal><c:yVal>{}</c:yVal></c:ser><c:axId val="1"/><c:axId val="2"/></c:scatterChart><c:valAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:valAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>"#,
+            r#"<c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser><c:idx val="0"/><c:order val="0"/>{}<c:marker><c:symbol val="none"/></c:marker>{trend}<c:xVal>{}</c:xVal><c:yVal>{}</c:yVal></c:ser><c:axId val="1"/><c:axId val="2"/></c:scatterChart><c:valAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:valAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:majorUnit val="2"/><c:crossAx val="1"/></c:valAx>"#,
             ln("FF0000"),
             num_cache(&xs),
             num_cache(&YS)

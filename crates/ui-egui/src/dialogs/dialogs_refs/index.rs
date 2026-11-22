@@ -1,4 +1,6 @@
-use super::common::{LEADERS, choice, leader_char, sample};
+use wordcraft_engine::cmd::references::list_formats::ListKind;
+
+use super::common::{LEADERS, LineLook, choice, formats_choice, leader_char, line_look, sample_looks};
 use super::shell::{Next, go};
 use super::{FieldCode, RefsDialog, Serialize, Ui, Value, WordApp, buttons, json, vec2};
 
@@ -15,6 +17,8 @@ pub struct IndexForm {
     pub right_align: bool,
     pub leader: String,
     pub headings: bool,
+    /// Formats: `template` or a named format.
+    pub format: String,
 }
 
 /// The first field in the body whose name is `name`.
@@ -37,14 +41,17 @@ impl IndexForm {
                 right_align: f.arg('e').is_some_and(|e| e.contains('\t')),
                 leader: "dot".into(),
                 headings: f.has('h'),
+                format: "template".into(),
             },
-            None => IndexForm { kind: "indented".into(), columns: 2, right_align: false, leader: "dot".into(), headings: true },
+            None => {
+                IndexForm { kind: "indented".into(), columns: 2, right_align: false, leader: "dot".into(), headings: true, format: "template".into() }
+            }
         }
     }
 
     /// `references.index` parameters.
     pub fn params(&self) -> Value {
-        json!({"type": self.kind, "columns": self.columns, "rightAlign": self.right_align, "tabLeader": self.leader, "headings": self.headings})
+        json!({"type": self.kind, "columns": self.columns, "rightAlign": self.right_align, "tabLeader": self.leader, "headings": self.headings, "format": self.format})
     }
 }
 
@@ -66,8 +73,21 @@ pub(super) fn index_ui(app: &mut WordApp, ui: &mut Ui, f: &mut IndexForm) -> Nex
         }
         v
     };
-    sample(ui, &lines, f.right_align, leader_char(&f.leader));
+    let heading = line_look(app, ListKind::Index, &f.format, "IndexHeading");
+    let looks: Vec<LineLook> = lines.iter().enumerate().map(|(k, _)| if k == 0 && f.headings { heading } else { LineLook::default() }).collect();
+    sample_looks(ui, &lines, f.right_align, leader_char(&f.leader), &looks);
     ui.add_space(6.0);
+    if let Some(o) = formats_choice(ui, "idx_format", ListKind::Index, &mut f.format) {
+        if let Some(l) = o.leader {
+            f.leader = l.into();
+        }
+        if let Some(r) = o.right_align {
+            f.right_align = r;
+        }
+        if let Some(h) = o.headings {
+            f.headings = h;
+        }
+    }
     crate::rtl::Table::new("idx").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
         t.row(|r| {
             r.cell(|ui| ui.label(tl!("Type:")));

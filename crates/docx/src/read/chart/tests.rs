@@ -4,8 +4,9 @@ use wordcraft_doc::THEME_COLORS;
 const NS: &str =
     r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 
+/// A chart space with its own (empty) `c:spPr`, so it is drawn in the modern look.
 fn space(plot: &str) -> El {
-    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#);
+    let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart><c:spPr/></c:chartSpace>"#);
     crate::xml::parse(x.as_bytes()).unwrap()
 }
 
@@ -615,8 +616,9 @@ fn a_word_chart_s_major_unit_sets_its_ticks() {
         );
         digit_texts(&chart_items(&space(&plot), &theme(), 300.0, 200.0))
     };
-    // Without a major unit: the automatic scale, 0 to 40 in steps of 10.
-    assert_eq!(chart(""), ["0", "10", "20", "30", "40"]);
+    // Without a major unit: the automatic scale, 0 to 40 in steps of 5 (the plot has room for them).
+    let auto = ["0", "5", "10", "15", "20", "25", "30", "35", "40"];
+    assert_eq!(chart(""), auto);
     // Word's major unit: the step, with the automatic top rounded out to a multiple of it.
     assert_eq!(chart(r#"<c:crossBetween val="between"/><c:majorUnit val="15"/>"#), ["0", "15", "30", "45"]);
     assert_eq!(
@@ -625,7 +627,7 @@ fn a_word_chart_s_major_unit_sets_its_ticks() {
     );
     // A hostile major unit (too many ticks, zero, negative, not a number) falls back to the automatic step.
     for bad in ["0.0001", "0", "-5", "NaN", "inf", "x"] {
-        assert_eq!(chart(&format!(r#"<c:majorUnit val="{bad}"/>"#)), ["0", "10", "20", "30", "40"], "{bad}");
+        assert_eq!(chart(&format!(r#"<c:majorUnit val="{bad}"/>"#)), auto, "{bad}");
     }
     assert_eq!(nice_scale(3.0, 37.0, true, None, None, Some(5.0)), Scale { lo: 0.0, hi: 40.0, step: 5.0 });
 }
@@ -633,7 +635,9 @@ fn a_word_chart_s_major_unit_sets_its_ticks() {
 fn titled_doughnut(title: &str) -> Vec<GraphicItem> {
     let plot =
         format!(r#"<c:doughnutChart><c:varyColors val="1"/>{}<c:holeSize val="90"/></c:doughnutChart>"#, ser(0, "S", None, &["A", "B"], &["9", "1"]));
-    let x = format!(r#"<c:chartSpace {NS}><c:chart>{title}<c:autoTitleDeleted val="0"/><c:plotArea>{plot}</c:plotArea></c:chart></c:chartSpace>"#);
+    let x = format!(
+        r#"<c:chartSpace {NS}><c:chart>{title}<c:autoTitleDeleted val="0"/><c:plotArea>{plot}</c:plotArea></c:chart><c:spPr/></c:chartSpace>"#
+    );
     chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 80.0, 110.0)
 }
 

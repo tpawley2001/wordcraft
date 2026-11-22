@@ -8,7 +8,7 @@ use super::canvas::{Rect, stroke, text_w};
 use super::model::{Group, Kind, Series};
 use super::parse::truthy;
 use super::plot::Frame;
-use super::{Chart, El, GAP, GraphicItem, LINE, PathSeg, Rgb, TEXT, TextAlign, fill_colour, int, measure};
+use super::{Chart, El, GAP, GraphicItem, LINE, PathSeg, Rgb, TextAlign, fill_colour, int, measure};
 
 /// Most trendlines read from one series.
 const MAX_TRENDLINES: usize = 4;
@@ -487,7 +487,7 @@ fn draw_label(out: &mut Vec<GraphicItem>, c: &Chart, t: &Trendline, f: &Fit, pts
         return;
     }
     let size = t.label.size.unwrap_or(c.label_size);
-    let color = t.label.color.unwrap_or(TEXT);
+    let color = t.label.color.unwrap_or(c.auto.text);
     let sup = size * SUP;
     let lh = size * LINE;
     let run_w = |(s, up): &Run| text_w(s, if *up { sup } else { size });
