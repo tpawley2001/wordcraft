@@ -21,6 +21,7 @@ mod nested_ref_formula;
 mod notes;
 mod numbers;
 mod prompts;
+pub use prompts::prompt_fields;
 mod properties;
 mod toc;
 
@@ -37,7 +38,7 @@ pub use fields::{
 pub(crate) use includetext::update_source;
 pub(crate) use link::update_link_at;
 pub(super) use notes::note_options;
-use notes::{note, note_refs};
+use notes::{go_to_note, note};
 pub(crate) use properties::bookmark_text_at;
 pub use properties::{NO_DOC_PROPERTY_NAME, UNKNOWN_DOC_PROPERTY, bookmark_text, date_picture};
 #[cfg(test)]
@@ -69,9 +70,18 @@ pub fn specs() -> Vec<CommandSpec> {
         }),
         CommandSpec::new("references.addText", "Add Text", "References › Table of Contents", |s, v| {
             let level = p::u64(v, "level").unwrap_or(0).min(9) as u8;
-            super::para::fmt(s, &|pp| pp.outline_level = if level == 0 { Some(9) } else { Some(level - 1) })
+            if level == 0 {
+                // Do Not Show in Table of Contents: the style stays; the paragraph is body text.
+                return super::para::fmt(s, &|pp| pp.outline_level = Some(9));
+            }
+            // Level n: Word's built-in Heading n style, without an outline level of its own.
+            let story = s.sel.focus.story;
+            for path in super::selected_paths(s) {
+                super::para::set_heading(s, story, &path, Some(level))?;
+            }
+            sel_result(s)
         })
-        .params(r#"{"level": 0 (do not show) | 1-9}"#),
+        .params(r#"{"level": 0 (Do Not Show in Table of Contents: the style stays, the paragraph becomes body text, outline level 9) | 1-9 (the paragraph gets the Heading n style; its own outline level goes)}"#),
         CommandSpec::new("references.markTocEntry", "Mark Table of Contents Entry", "References › Table of Contents", mark_toc_entry)
             .key(super::non_mac("Alt+Shift+O"))
             .params(r#"{"text"?: string (the selection), "identifier"?: one letter A-Z (default "C"), "level"?: 1-9 (default 1)}"#),
@@ -93,16 +103,12 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(json!({"converted": n}))
         })
         .params(r#"{"to": "endnote" (footnotes become endnotes) | "footnote" (endnotes become footnotes) | "swap"}"#),
-        CommandSpec::new("references.nextFootnote", "Next Footnote", "References › Footnotes", |s, _| {
-            let caret = s.sel.focus.clone();
-            let refs = note_refs(s, Some(NoteKind::Footnote));
-            if let Some(p) = refs.iter().find(|p| **p > caret).or(refs.first()) {
-                s.sel = Selection::caret(p.clone());
-            }
-            sel_result(s)
-        })
-        .key(super::non_mac("Alt+Shift+> / Alt+Shift+."))
-        .pure(),
+        CommandSpec::new("references.nextFootnote", "Next Footnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Footnote, true))
+            .key(super::non_mac("Alt+Shift+> / Alt+Shift+."))
+            .pure(),
+        CommandSpec::new("references.previousFootnote", "Previous Footnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Footnote, false)).pure(),
+        CommandSpec::new("references.nextEndnote", "Next Endnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Endnote, true)).pure(),
+        CommandSpec::new("references.previousEndnote", "Previous Endnote", "References › Footnotes", |s, _| go_to_note(s, NoteKind::Endnote, false)).pure(),
         CommandSpec::new("references.notes", "Show Notes", "References › Footnotes", |s, _| {
             let mut out = Vec::new();
             for (id, part) in &s.doc.parts {
@@ -122,8 +128,18 @@ pub fn specs() -> Vec<CommandSpec> {
         ),
         // F9: update fields; the selected ones that showed their code show their result again.
         CommandSpec::new("references.updateFields", "Update Field", "References", |s, v| {
+            let (all, pages_only) = (p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false));
+            // The prompts an update would show, for the front end to ask before it updates.
+            if p::bool(v, "listPrompts").unwrap_or(false) {
+                let shown: Vec<Value> = prompts::prompt_fields(s, all).into_iter().map(|(_, shown)| shown).collect();
+                return Ok(json!({"prompts": shown}));
+            }
             let mut prompts = prompts::Prompts::from_params(v)?;
-            fields::update_fields_answering(s, p::bool(v, "all").unwrap_or(false), p::bool(v, "pageNumbersOnly").unwrap_or(false), &mut prompts)?;
+            if p::bool(v, "keepPrompts").unwrap_or(false) {
+                fields::update_fields_in(s, all, pages_only)?;
+            } else {
+                fields::update_fields_answering(s, all, pages_only, &mut prompts)?;
+            }
             super::fields::show_results(s)?;
             let mut out = sel_result(s)?;
             if let Some(o) = out.as_object_mut() {
@@ -131,7 +147,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             Ok(out)
         })
-        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]}"#)
+        .params(r#"{"all"?: bool (the body and every header, footer, note and text box, wherever the caret is; default: the story the caret is in), "pageNumbersOnly"?: bool (the table of contents keeps its entries and updates only their page numbers; default: rebuilt), "answers"?: [string (OK with this text) | null (Cancel: the field stays as it was)…] (one per FILLIN or ASK field the update reaches, in document order; a missing one is OK on the \d default), "keepPrompts"?: bool (FILLIN and ASK keep their results and values; no prompts), "listPrompts"?: bool (only list the prompts this update would show; nothing changes)} -> {"anchor", "focus", "prompts": [{"field": "FILLIN|ASK", "prompt": string, "default": string, "bookmark"?: ASK's name}…]} ({"prompts"} alone with listPrompts)"#)
         .key(super::mac_or("F9", "F9 / Alt+Shift+U")),
     ]
 }
@@ -289,3 +305,10 @@ mod conditional_empty_nested_tests;
 mod tests;
 #[cfg(test)]
 mod tests_ref_scaling;
+
+/// The Table of Contents level of the paragraph at the selection's focus: 0 for body text,
+/// 1-9 for a heading level. It is the paragraph's resolved outline level (its style chain and
+/// its own `w:outlineLvl`, ECMA-376 Part 1 §17.3.1.20), as References › Add Text checks it.
+pub fn toc_level(s: &Session) -> u8 {
+    s.doc.para_at(&s.sel.focus).and_then(|p| s.doc.styles.resolve_para(&p.props).outline_level).filter(|l| *l < 9).map_or(0, |l| l + 1)
+}

@@ -161,6 +161,12 @@ impl<'a> Exempt<'a> {
         for i in wordcraft_engine::cmd::accessibility::check(&app.session.doc) {
             names.extend(["issue", "fix"].iter().filter_map(|k| i[*k].as_str()).map(str::to_string));
         }
+        // Add New Placeholder…'s tag: it becomes the new source's tag, document data as typed.
+        if let Some(crate::dialogs::Dialog::Refs(d)) = &app.dialog
+            && let crate::dialogs_refs::RefsDialog::PlaceholderName { tag } = &**d
+        {
+            names.insert(tag.clone());
+        }
         // The selected chart's data (Edit Data's grid): document content.
         if let Some(c) = wordcraft_engine::cmd::chart::selected_chart(&app.session) {
             names.extend(c.categories.iter().cloned());
@@ -333,6 +339,7 @@ fn untranslated_interface_text() {
         "tableOfFigures",
         "sourceManager",
         "createSource",
+        "placeholderName",
     ];
     for name in dialogs {
         let _ = app.run("ui.dialog", json!({"name": name}));
@@ -796,6 +803,7 @@ fn the_arabic_interface_is_mirrored_and_never_panics() {
         "toc",
         "sourceManager",
         "createSource",
+        "placeholderName",
         "lineNumbers",
         "hyphenation",
         "language",

@@ -24,6 +24,37 @@ impl WordApp {
         }
     }
 
+    /// `ui.picturesAs`, File › Options › Advanced › Insert/paste pictures as: `value` is an
+    /// `arrange.wrap` style for pictures inserted or pasted in the app; no value reads it. Any
+    /// other value is an error and keeps the setting.
+    pub(crate) fn pictures_as(&mut self, p: &Value) -> Result<Value, String> {
+        if let Some(v) = p.get("value") {
+            let Some(v) = v.as_str().and_then(crate::ribbon::wrap_style_value) else {
+                return Err("`value` must be inline, square, tight, through, topAndBottom, behindText or inFrontOfText".into());
+            };
+            self.ui.pictures_as = v.into();
+        }
+        Ok(json!({"picturesAs": self.ui.pictures_as}))
+    }
+
+    /// File › Options › Advanced › Insert/paste pictures as: the picture the person just inserted
+    /// or pasted (`r`) takes that wrapping, in the insert's undo step, so one Undo takes it away.
+    /// The caret stays where the insert left it. Scripts running the engine directly keep
+    /// pictures in line.
+    pub(crate) fn wrap_inserted_picture(&mut self, r: &Result<Value, String>) {
+        let Some(wrap) = crate::ribbon::wrap_style_value(&self.ui.pictures_as).filter(|w| *w != "inline") else { return };
+        let before = self.session.sel.clone();
+        self.select_inserted_picture(r);
+        if self.session.sel == before {
+            return;
+        }
+        self.session.join_next_undo();
+        if let Err(e) = self.session.run("arrange.wrap", &json!({"wrap": wrap})) {
+            log::warn!("Insert/paste pictures as {wrap}: {e}");
+        }
+        self.session.sel = before;
+    }
+
     /// Media key of the selected picture, if any.
     pub(crate) fn selected_picture_media(&self) -> Option<String> {
         match wordcraft_engine::cmd::objects::selected(&self.session) {

@@ -30,7 +30,7 @@ mod view;
 
 #[cfg(test)]
 use arrange::align_menu;
-pub(crate) use arrange::{BRING_ITEMS, SEND_ITEMS, order_items, wrap_text_items};
+pub(crate) use arrange::{BRING_ITEMS, SEND_ITEMS, order_items, wrap_style_value, wrap_text_items};
 use charts::{chart_design, smart_art_design};
 pub(crate) use common::mi;
 #[cfg(test)]
@@ -567,3 +567,17 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_add_text_menu;
+#[cfg(test)]
+mod tests_align_menu;
+#[cfg(test)]
+mod tests_align_menu_states;
+#[cfg(test)]
+mod tests_bibliography_menu;
+#[cfg(test)]
+mod tests_line_numbers_menu;
+#[cfg(test)]
+mod tests_review_menus;
+#[cfg(test)]
+mod tests_select_menu;

@@ -391,11 +391,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                 mi(ui, app, "Go To…", "ui.dialog", json!({"name": "goto"}));
             });
             small(ui, app, "replace", Some("Replace"), "Replace", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "replace"}), false));
-            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("select", Some("Select"), "Select", false, "select.all"), |ui, app| {
-                mi(ui, app, "Select All", "select.all", json!({}));
-                mi(ui, app, "Select Paragraph", "select.paragraph", json!({}));
-                mi(ui, app, "Select Sentence", "select.sentence", json!({}));
-            });
+            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("select", Some("Select"), "Select", false, "select.all"), select_items);
         });
     });
     group(ui, "Voice", None, app, |ui, app| {
@@ -404,4 +400,28 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Editor", None, app, |ui, app| {
         big(ui, app, "editor", "Editor", "review.spelling", json!({}), false);
     });
+}
+
+/// Home › Editing › Select: Word's items in Word's order, then WordCraft's Select Paragraph and
+/// Select Sentence. Select Objects is a mode, checked while on. As in Word, the menu shows no
+/// shortcuts (Ctrl+A, Alt+F10 are in the commands' tooltips elsewhere).
+pub(super) fn select_items(ui: &mut Ui, app: &mut WordApp) {
+    select_item(ui, app, "Select All", "select.all");
+    // The check mark is drawn, so it needs no font glyph.
+    let on = app.select_objects_mode();
+    super::language::mi_check(ui, app, "Select Objects", on, "ui.selectObjects", json!({"value": !on}));
+    select_item(ui, app, "Select All Text With Similar Formatting", "select.similar");
+    select_item(ui, app, "Selection Pane…", "view.selectionPane");
+    ui.separator();
+    select_item(ui, app, "Select Paragraph", "select.paragraph");
+    select_item(ui, app, "Select Sentence", "select.sentence");
+}
+
+/// A Select menu item: its label and command, without shortcut text.
+fn select_item(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str) {
+    let enabled = crate::widgets::enabled(app, id);
+    if ui.add_enabled(enabled, crate::rtl::menu_item(ui, tl!(label), "", 200.0)).clicked() {
+        crate::widgets::run_from_ribbon(app, id, json!({}));
+        ui.close();
+    }
 }

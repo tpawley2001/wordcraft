@@ -6,7 +6,9 @@ use super::font::{
     sample_paper, scale_box, signed_by_box, stylistic_set_box, underline_style,
 };
 use super::forms::{cell_margins_dialog, custom_properties, table_properties};
-use super::mailings::{ADDRESS_PARTS, recipient_list, rule_params};
+use super::mailings::{
+    ADDRESS_PARTS, FieldPromptForm, RULE_COMPARISONS, WordFieldForm, compares_text, comparison_label, recipient_list, rule_params,
+};
 use super::page_setup::{
     page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
@@ -43,6 +45,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::NewStyle { .. } => new_style_dialog(app, ui, d),
         Dialog::ModifyStyle { .. } => modify_style_dialog(app, ui, d),
         Dialog::UpdateStylePrompt { id, name, update, auto_update } => update_style_prompt(app, ui, id, name, update, auto_update),
+        Dialog::RenameStyle { .. } => super::styles::rename_style_dialog(app, ui, d),
         Dialog::ManageStyles { alphabetical, selected } => manage_styles(app, ui, alphabetical, selected),
         Dialog::TableStyle { .. } => table_style_dialog(app, ui, d),
         Dialog::Insert(f) => crate::dialogs_insert::body(app, ui, f),
@@ -84,6 +87,8 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FindRecipient { .. } => find_recipient_dialog(app, ui, d),
         Dialog::MergeRecords { .. } => merge_records_dialog(app, ui, d),
         Dialog::MergeRule { .. } => merge_rule_dialog(app, ui, d),
+        Dialog::WordField(f) => word_field_dialog(app, ui, f),
+        Dialog::FieldPrompt(f) => field_prompt_dialog(app, ui, f),
         Dialog::MatchFields { .. } => match_fields_dialog(ui, d),
         Dialog::CheckErrors { .. } => check_errors_dialog(ui, d),
         Dialog::ConvertDocument => convert_document_dialog(app, ui),
@@ -2158,7 +2163,7 @@ fn merge_records_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool 
 }
 
 fn merge_rule_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
-    let Dialog::MergeRule { rule, fields, field, value, then, els } = d else {
+    let Dialog::MergeRule { rule, fields, field, op, value, then, els } = d else {
         return false;
     };
     let skip = rule == "SKIPIF";
@@ -2170,41 +2175,177 @@ fn merge_rule_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     ui.add_space(4.0);
     crate::rtl::Table::new("merge_rule").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
         t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Field:")));
-            r.cell(|ui| {
-                if fields.is_empty() {
-                    ui.text_edit_singleline(field);
-                } else {
-                    craft_ui::ComboBox::from_id_salt("merge_rule_field").selected_text(field.as_str()).width(200.0).show_ui(ui, |ui| {
-                        for f in fields.iter() {
-                            ui.selectable_value(field, f.clone(), f);
-                        }
-                    });
-                }
-            });
+            r.cell(|ui| ui.label(tl!("Field name:")));
+            r.cell(|ui| field_name_box(ui, "merge_rule_field", fields, field));
         });
         t.row(|r| {
-            r.cell(|ui| ui.label(tl!("Equals:")));
-            r.cell(|ui| ui.text_edit_singleline(value));
+            r.cell(|ui| ui.label(tl!("Comparison:")));
+            r.cell(|ui| comparison_box(ui, "merge_rule_op", op));
+        });
+        t.row(|r| {
+            r.cell(|ui| ui.label(tl!("Compare to:")));
+            r.cell(|ui| ui.add_enabled(compares_text(op), egui::TextEdit::singleline(value)));
         });
         if !skip {
             t.row(|r| {
-                r.cell(|ui| ui.label(tl!("Then insert:")));
+                r.cell(|ui| ui.label(tl!("Insert this text:")));
                 r.cell(|ui| ui.text_edit_singleline(then));
             });
             t.row(|r| {
-                r.cell(|ui| ui.label(tl!("Otherwise insert:")));
+                r.cell(|ui| ui.label(tl!("Otherwise insert this text:")));
                 r.cell(|ui| ui.text_edit_singleline(els));
             });
         }
     });
-    let (ok, cancel) = buttons(ui, tl!("OK"));
     let params = rule_params(d);
+    let (ok, cancel) = ok_cancel(ui, params.is_some());
     if ok && let Some(params) = params {
         let _ = app.run("mailings.rules", params);
         return true;
     }
     cancel
+}
+
+/// OK (disabled until `ready`) and Cancel, with Enter and Escape: `(ok, cancel)`.
+fn ok_cancel(ui: &mut Ui, ready: bool) -> (bool, bool) {
+    let mut r = (false, false);
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
+            let (okb, cancelb) =
+                super::chrome::ok_cancel_responses(ui, |ui| ui.add_enabled(ready, crate::widgets::primary_button(ui, tl!("OK"))), tl!("Cancel"));
+            r.1 = cancelb.clicked() || super::chrome::cancel_key_pressed(ui);
+            r.0 = ready && (okb.clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter)));
+        });
+    });
+    r
+}
+
+/// The recipient list's fields to pick from, or a text box without a list.
+fn field_name_box(ui: &mut Ui, salt: &str, fields: &[String], field: &mut String) -> egui::Response {
+    if fields.is_empty() {
+        return ui.text_edit_singleline(field);
+    }
+    craft_ui::ComboBox::from_id_salt(salt)
+        .selected_text(field.as_str())
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for f in fields {
+                ui.selectable_value(field, f.clone(), f);
+            }
+        })
+        .response
+}
+
+/// Word's Comparison list.
+fn comparison_box(ui: &mut Ui, salt: &str, op: &mut String) -> egui::Response {
+    craft_ui::ComboBox::from_id_salt(salt)
+        .selected_text(tl!(comparison_label(op)))
+        .width(200.0)
+        .show_ui(ui, |ui| {
+            for (o, label) in RULE_COMPARISONS {
+                ui.selectable_value(op, o.to_string(), tl!(label));
+            }
+        })
+        .response
+}
+
+/// A bookmark name box over the document's bookmarks (Ask, Set Bookmark).
+fn bookmark_pick(ui: &mut Ui, f: &mut WordFieldForm) {
+    let label = ui.label(tl!("Bookmark:"));
+    ui.add(egui::TextEdit::singleline(&mut f.bookmark).desired_width(240.0)).labelled_by(label.id);
+    let t = Tokens::get(ui.ctx());
+    egui::Frame::NONE.stroke(egui::Stroke::new(1.0, t.border)).inner_margin(4).show(ui, |ui| {
+        ui.set_width(232.0);
+        egui::ScrollArea::vertical().id_salt("word_field_bookmarks").max_height(90.0).auto_shrink([false, true]).show(ui, |ui| {
+            for n in &f.bookmarks {
+                if ui.selectable_label(*n == f.bookmark, n.as_str()).clicked() {
+                    f.bookmark = n.clone();
+                }
+            }
+        });
+    });
+}
+
+/// Ask and Fill-in's Prompt, default text and Ask once.
+fn prompt_boxes(ui: &mut Ui, f: &mut WordFieldForm) {
+    let label = ui.label(tl!("Prompt:"));
+    ui.add(egui::TextEdit::multiline(&mut f.prompt).desired_rows(3).desired_width(320.0)).labelled_by(label.id);
+    let label = ui.label(tl!(if f.rule == "ASK" { "Default bookmark text:" } else { "Default fill-in text:" }));
+    ui.add(egui::TextEdit::singleline(&mut f.text).desired_width(320.0)).labelled_by(label.id);
+    ui.checkbox(&mut f.once, tl!("Ask once"));
+}
+
+/// Next Record If's condition.
+fn condition_boxes(ui: &mut Ui, f: &mut WordFieldForm) {
+    crate::rtl::Table::new("word_field_condition").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+        t.row(|r| {
+            r.cell(|ui| ui.label(tl!("Field name:")));
+            r.cell(|ui| field_name_box(ui, "word_field_field", &f.fields, &mut f.field));
+        });
+        t.row(|r| {
+            r.cell(|ui| ui.label(tl!("Comparison:")));
+            r.cell(|ui| comparison_box(ui, "word_field_op", &mut f.op));
+        });
+        t.row(|r| {
+            r.cell(|ui| ui.label(tl!("Compare to:")));
+            r.cell(|ui| ui.add_enabled(compares_text(&f.op), egui::TextEdit::singleline(&mut f.text)));
+        });
+    });
+}
+
+/// Mailings › Rules › Ask…, Fill-in…, Set Bookmark… and Next Record If…: Insert Word Field. An
+/// invalid bookmark name keeps it open with the engine's reason.
+fn word_field_dialog(app: &mut WordApp, ui: &mut Ui, f: &mut WordFieldForm) -> bool {
+    match f.rule.as_str() {
+        "ASK" => {
+            bookmark_pick(ui, f);
+            prompt_boxes(ui, f);
+        }
+        "FILLIN" => prompt_boxes(ui, f),
+        "SET" => {
+            bookmark_pick(ui, f);
+            let label = ui.label(tl!("Value:"));
+            ui.add(egui::TextEdit::singleline(&mut f.text).desired_width(320.0)).labelled_by(label.id);
+        }
+        _ => condition_boxes(ui, f),
+    }
+    if !f.message.is_empty() {
+        ui.colored_label(ui.visuals().error_fg_color, f.message.as_str());
+    }
+    let params = f.params();
+    let (ok, cancel) = ok_cancel(ui, params.is_some());
+    if ok && let Some(params) = params {
+        match app.run("mailings.rules", params) {
+            Ok(_) => return true,
+            Err(e) => f.message = e,
+        }
+    }
+    cancel
+}
+
+/// A FILLIN or ASK field's prompt box: the prompt, a box holding the default (all of it
+/// selected), OK and Cancel.
+fn field_prompt_dialog(app: &mut WordApp, ui: &mut Ui, f: &mut FieldPromptForm) -> bool {
+    ui.set_max_width(420.0);
+    let label = ui.add(egui::Label::new(f.prompt().to_string()).wrap());
+    let mut out = egui::TextEdit::singleline(&mut f.text).desired_width(400.0).show(ui);
+    let id = out.response.id;
+    let _ = (*out.response).clone().labelled_by(label.id);
+    if f.fresh {
+        f.fresh = false;
+        ui.memory_mut(|m| m.request_focus(id));
+        let end = egui::text::CCursor::new(f.text.chars().count());
+        out.state.cursor.set_char_range(Some(egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)));
+        out.state.clone().store(ui.ctx(), id);
+    }
+    let (ok, cancel) = ok_cancel(ui, true);
+    if ok || cancel {
+        // The next box shows in this window, or the update runs and it closes.
+        let answer = ok.then(|| f.text.clone());
+        return f.answer(app, answer);
+    }
+    false
 }
 
 fn match_fields_dialog(ui: &mut Ui, d: &mut Dialog) -> bool {
