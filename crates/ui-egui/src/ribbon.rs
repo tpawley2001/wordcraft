@@ -14,6 +14,7 @@ mod charts;
 mod common;
 mod design;
 mod draw;
+mod header_footer;
 mod home;
 mod insert;
 mod language;
@@ -25,6 +26,8 @@ mod review;
 mod shape;
 mod table;
 mod tabs;
+#[cfg(test)]
+mod tests_header_footer_tab;
 mod typography;
 mod underline;
 mod view;
