@@ -812,7 +812,7 @@ pub(crate) fn shown_rows(ctx: &Ctx, t: &Table) -> Option<(Table, Vec<usize>)> {
         rows.push(row);
         map.push(ri);
     }
-    Some((Table { props: t.props.clone(), grid: t.grid.clone(), rows, controls: t.controls.clone() }, map))
+    Some((Table { props: t.props.clone(), grid: t.grid.clone(), rows, controls: t.controls.clone(), grid_change: t.grid_change.clone() }, map))
 }
 
 /// [`shown_rows`] as a table to read row properties from, alongside a layout of `t`.
