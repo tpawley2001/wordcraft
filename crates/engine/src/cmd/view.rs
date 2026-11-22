@@ -15,6 +15,20 @@ fn toggle(s: &mut Session, v: &Value, f: fn(&mut crate::ViewState) -> &mut bool)
     Ok(json!({"value": *f(&mut s.view)}))
 }
 
+/// The Format Shape pane's sections `view.formatShapePane` can open at.
+pub const FORMAT_SHAPE_SECTIONS: [&str; 5] = ["fill", "shadow", "reflection", "glow", "softEdges"];
+
+/// `view.formatShapePane`: shows or hides the pane; opening it asks for a section ("fill" unless
+/// `section` names another).
+fn format_shape_pane(s: &mut Session, v: &Value) -> CmdResult {
+    toggle(s, v, |x| &mut x.format_shape_pane)?;
+    let section = p::str(v, "section").filter(|x| FORMAT_SHAPE_SECTIONS.contains(x)).unwrap_or("fill");
+    if s.view.format_shape_pane {
+        s.view.format_shape_section = Some(section.to_string());
+    }
+    Ok(json!({"value": s.view.format_shape_pane, "section": section}))
+}
+
 /// A grid spacing or origin in points: 0.5..=1584 for a spacing, 0..=1584 for an origin.
 fn grid_pt(v: &Value, k: &str, min: f32) -> Result<Option<f32>, CmdError> {
     let Some(x) = v.get(k) else { return Ok(None) };
@@ -248,11 +262,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("view.altTextPane", "Alt Text Pane", "Review › Accessibility", |s, v| toggle(s, v, |x| &mut x.alt_text_pane))
             .params(r#"{"value"?: bool}"#)
             .pure(),
-        CommandSpec::new("view.formatShapePane", "Format Shape Pane", "Shape Format › Shape Styles", |s, v| {
-            toggle(s, v, |x| &mut x.format_shape_pane)
-        })
-        .params(r#"{"value"?: bool}"#)
-        .pure(),
+        CommandSpec::new("view.formatShapePane", "Format Shape Pane", "Shape Format › Shape Styles", format_shape_pane)
+            .params(r#"{"value"?: bool, "section"?: "fill" | "shadow" | "reflection" | "glow" | "softEdges"}  (opening shows the section: Fill & Line for "fill", the default and any unknown value; the Effects tab with that section expanded otherwise)"#)
+            .pure(),
         CommandSpec::new("view.newWindow", "New Window", "View › Window", |s, _| {
             s.push_ui_request(json!({"open": "newWindow"}));
             sel_result(s)
