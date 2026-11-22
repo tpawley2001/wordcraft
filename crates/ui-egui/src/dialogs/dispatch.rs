@@ -43,6 +43,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::Zoom { .. } => zoom_dialog(app, ui, d),
         Dialog::BrowseObject { objects, current, focus } => browse_object_dialog(app, ui, objects, current, focus),
         Dialog::Watermark { .. } => watermark_dialog(app, ui, d),
+        Dialog::FillEffects { fill } => crate::format_background::dialog(app, ui, fill),
         Dialog::Phonetic { .. } => phonetic_dialog(app, ui, d),
         Dialog::NewStyle { .. } => new_style_dialog(app, ui, d),
         Dialog::ModifyStyle { .. } => modify_style_dialog(app, ui, d),
@@ -62,7 +63,11 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FontDownload { fonts, dont_show } => crate::font_download::body(app, ui, fonts, dont_show),
         Dialog::DiscardRecovery { .. } => discard_recovery_dialog(app, ui, d),
         Dialog::SaveChanges { .. } => save_changes_dialog(app, ui, d),
-        Dialog::RecipientList { fields, rows, message, filter } => recipient_list(app, ui, fields, rows, message, filter),
+        Dialog::RecipientList { fields, rows, message, filter, new_list: false, .. } => recipient_list(app, ui, fields, rows, message, filter),
+        Dialog::RecipientList { fields, rows, message, filter, customize, .. } => {
+            super::mailings::new_address_list(app, ui, fields, rows, message, filter, customize)
+        }
+        Dialog::FindDuplicates(d) => super::find_duplicates::find_duplicates(app, ui, d),
         Dialog::InsertMergeField { .. } => insert_merge_field_dialog(app, ui, d),
         Dialog::Password { .. } => password_dialog(app, ui, d),
         Dialog::EncryptPassword { .. } => encrypt_password_dialog(app, ui, d),

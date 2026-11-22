@@ -1,12 +1,14 @@
 use super::common::{BUILT_IN_LABELS, choice};
 use super::shell::Next;
-use super::{Serialize, Ui, Value, WordApp, buttons, json, vec2};
+use super::{Serialize, Ui, Value, WordApp, json, vec2};
+use crate::dialogs::buttons_with_cancel;
 
 // ---------------------------------------------------------------------------------------------
 // Cross-reference
 
 /// Reference types: (`insert.crossReference`'s `to`, label).
-const REF_TYPES: [(&str, &str); 7] = [
+const REF_TYPES: [(&str, &str); 8] = [
+    ("numbered", "Numbered item"),
     ("heading", "Heading"),
     ("bookmark", "Bookmark"),
     ("footnote", "Footnote"),
@@ -34,13 +36,18 @@ pub(super) fn ref_types(app: &WordApp) -> Vec<(String, String)> {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CrossRefForm {
-    /// `heading`, `bookmark`, `footnote`, `endnote`, `equation`, `figure`, `table`, or
+    /// `numbered`, `heading`, `bookmark`, `footnote`, `endnote`, `equation`, `figure`, `table`, or
     /// `label:<Name>` for a caption label of the person's own.
     pub to: String,
-    /// `text`, `page`, `number`, `aboveBelow` or (notes) `formattedNumber`.
+    /// `text`, `page`, `number`, `aboveBelow`, (numbered items, headings, bookmarks)
+    /// `numberNoContext` or `numberFullContext`, or (notes) `formattedNumber`.
     pub show: String,
     /// Insert as hyperlink: the field's `\h` switch (on by default).
     pub hyperlink: bool,
+    /// Include above/below: the field's `\p` switch, for a page or a number only (off by default).
+    pub above_below: bool,
+    /// Whether Insert has put a reference in: the dialog stays open, and Cancel reads Close.
+    pub inserted: bool,
     /// The document's targets of this type.
     pub targets: Vec<String>,
     pub selected: Option<usize>,
@@ -50,15 +57,37 @@ impl CrossRefForm {
     pub fn read(app: &WordApp, to: &str) -> CrossRefForm {
         let targets: Vec<String> = wordcraft_engine::cmd::citations::ref_targets(&app.session, to).into_iter().map(|(t, _)| t).collect();
         let selected = (!targets.is_empty()).then_some(0);
-        let show = if matches!(to, "footnote" | "endnote") { "number" } else { "text" };
-        CrossRefForm { to: to.into(), show: show.into(), targets, selected, hyperlink: true }
+        let show = if matches!(to, "footnote" | "endnote" | "numbered") { "number" } else { "text" };
+        CrossRefForm { to: to.into(), show: show.into(), targets, selected, hyperlink: true, above_below: false, inserted: false }
     }
 
     /// What can be inserted for this type: (`show`, label).
     pub fn shows(&self) -> &'static [(&'static str, &'static str)] {
         match self.to.as_str() {
-            "heading" => &[("text", "Heading text"), ("page", "Page number"), ("aboveBelow", "Above/below")],
-            "bookmark" => &[("text", "Bookmark text"), ("page", "Page number"), ("aboveBelow", "Above/below")],
+            "numbered" => &[
+                ("page", "Page number"),
+                ("number", "Paragraph number"),
+                ("numberNoContext", "Paragraph number (no context)"),
+                ("numberFullContext", "Paragraph number (full context)"),
+                ("text", "Paragraph text"),
+                ("aboveBelow", "Above/below"),
+            ],
+            "heading" => &[
+                ("text", "Heading text"),
+                ("page", "Page number"),
+                ("number", "Heading number"),
+                ("numberNoContext", "Heading number (no context)"),
+                ("numberFullContext", "Heading number (full context)"),
+                ("aboveBelow", "Above/below"),
+            ],
+            "bookmark" => &[
+                ("text", "Bookmark text"),
+                ("page", "Page number"),
+                ("number", "Paragraph number"),
+                ("numberNoContext", "Paragraph number (no context)"),
+                ("numberFullContext", "Paragraph number (full context)"),
+                ("aboveBelow", "Above/below"),
+            ],
             "footnote" => &[
                 ("number", "Footnote number"),
                 ("page", "Page number"),
@@ -75,10 +104,22 @@ impl CrossRefForm {
         }
     }
 
+    /// Whether Include above/below applies to the chosen show: a page number, a paragraph or
+    /// heading number, or a note's number; not text, Above/below or a caption's label and number.
+    pub fn above_below_enabled(&self) -> bool {
+        match self.show.as_str() {
+            "page" | "numberNoContext" | "numberFullContext" => true,
+            "number" => matches!(self.to.as_str(), "numbered" | "heading" | "bookmark" | "footnote" | "endnote"),
+            "formattedNumber" => true,
+            _ => false,
+        }
+    }
+
     /// `insert.crossReference` parameters, or `None` with nothing picked.
     pub fn params(&self) -> Option<Value> {
         let target = self.targets.get(self.selected?)?;
-        Some(json!({"to": self.to, "target": target, "show": self.show, "hyperlink": self.hyperlink}))
+        let above_below = self.above_below && self.above_below_enabled();
+        Some(json!({"to": self.to, "target": target, "show": self.show, "hyperlink": self.hyperlink, "aboveBelow": above_below}))
     }
 }
 
@@ -105,12 +146,16 @@ pub(super) fn cross_ref_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CrossRefForm)
         });
     });
     if f.to != was {
-        let hyperlink = f.hyperlink;
+        let (hyperlink, above_below, inserted) = (f.hyperlink, f.above_below, f.inserted);
         *f = CrossRefForm::read(app, &f.to);
-        // Insert as hyperlink stays as set while the dialog is open.
-        f.hyperlink = hyperlink;
+        // Insert as hyperlink and Include above/below stay as set while the dialog is open.
+        (f.hyperlink, f.above_below, f.inserted) = (hyperlink, above_below, inserted);
     }
-    ui.checkbox(&mut f.hyperlink, tl!("Insert as hyperlink"));
+    ui.horizontal(|ui| {
+        ui.checkbox(&mut f.hyperlink, tl!("Insert as hyperlink"));
+        let enabled = f.above_below_enabled();
+        ui.add_enabled(enabled, egui::Checkbox::new(&mut f.above_below, tl!("Include above/below")));
+    });
     ui.add_space(4.0);
     ui.label(match f.to.as_str() {
         "footnote" => tl!("For which footnote:"),
@@ -130,12 +175,14 @@ pub(super) fn cross_ref_ui(app: &mut WordApp, ui: &mut Ui, f: &mut CrossRefForm)
             }
         });
     });
-    let (ok, cancel) = buttons(ui, tl!("Insert"));
+    // As in Word, the dialog stays open after Insert for more references, and Cancel becomes Close.
+    let (ok, cancel) = buttons_with_cancel(ui, tl!("Insert"), if f.inserted { tl!("Close") } else { tl!("Cancel") });
     if ok && let Some(params) = f.params() {
-        if let Err(e) = app.run("insert.crossReference", params) {
-            app.status(e);
+        match app.run("insert.crossReference", params) {
+            Ok(_) => f.inserted = true,
+            Err(e) => app.status(e),
         }
-        return Next::Close;
+        return Next::Stay;
     }
     if cancel { Next::Close } else { Next::Stay }
 }

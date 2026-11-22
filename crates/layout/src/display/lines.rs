@@ -1055,6 +1055,10 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                     ch: arrow,
                     color: None,
                 }),
+                // A shown optional hyphen: laid out as a glyphless text cluster as wide as ¬.
+                ClKind::Text if marks.optional_hyphens && c.g1 == c.g0 && para.and_then(|p| p.text.get(c.start..c.end)) == Some("\u{ad}") => {
+                    out.push(Draw::Mark { x: cx.min(nx), baseline: base, size, width: None, ch: '¬', color: None })
+                }
                 ClKind::LineBreak if marks.paragraphs => {
                     out.push(Draw::Mark { x: cx + 1.0, baseline: base, size, width: None, ch: '↵', color: None })
                 }

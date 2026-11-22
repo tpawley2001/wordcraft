@@ -483,3 +483,31 @@ fn date_time_dialog_keeps_open_and_displays_invalid_picture_error() {
     ));
     assert_eq!(h.state().session.doc.plain_text(wordcraft_doc::StoryRef::Body), "");
 }
+
+/// Format Frame opens on a framed paragraph with its settings (none elsewhere), and OK sends
+/// only what changed: Width Exactly 2 in.
+#[test]
+fn format_frame_dialog_sets_an_exact_width() {
+    let mut a = app();
+    a.run("file.options", json!({"units": "inches"})).unwrap();
+    a.run("ui.dialog", json!({"name": "formatFrame"})).unwrap();
+    assert!(a.dialog.is_none(), "no frame, no dialog");
+    a.run("insert.frame", json!({})).unwrap();
+    a.run("ui.dialog", json!({"name": "formatFrame"})).unwrap();
+    let mut f = match a.dialog.take() {
+        Some(crate::dialogs::Dialog::Insert(d)) => match *d {
+            InsertDialog::Frame(f) => f,
+            d => panic!("not Format Frame: {d:?}"),
+        },
+        _ => panic!("Format Frame opens in a frame"),
+    };
+    assert!(!f.width_exact && f.move_with_text && f.valid());
+    assert_eq!(f.params(), json!({}), "nothing changed yet");
+    f.width_exact = true;
+    f.width = 2.0;
+    assert_eq!(f.params().as_object().map(|o| o.len()), Some(1), "only the width: {}", f.params());
+    a.run("format.frame", f.params()).unwrap();
+    let info = a.run("format.frameInfo", json!({})).unwrap();
+    assert!((info["width"].as_f64().unwrap_or_default() - 144.0).abs() < 0.01, "{info}");
+    assert_eq!(info["horizontal"]["relativeTo"], "column", "the rest kept");
+}

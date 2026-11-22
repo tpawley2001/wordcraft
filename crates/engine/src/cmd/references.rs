@@ -21,6 +21,7 @@ pub mod list_formats;
 mod nested_ref_formula;
 mod notes;
 mod numbers;
+pub(crate) use numbers::{numbered_paras, para_ref_number};
 mod prompts;
 pub use prompts::prompt_fields;
 mod properties;

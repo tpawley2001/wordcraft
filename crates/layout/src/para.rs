@@ -452,6 +452,7 @@ mod label_spacing_tests {
             width: 100.0,
             label: Some(("•".into(), level.clone())),
             show_hidden: false,
+            show_optional_hyphens: false,
             hide_deleted: Default::default(),
             table: None,
             proofing: None,

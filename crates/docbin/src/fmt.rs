@@ -540,9 +540,16 @@ pub(crate) fn is_frame_sprm(op: u16) -> bool {
 }
 
 /// A frame with the PAP defaults: anchored to the column horizontally and the margin vertically,
-/// at 0, sized to its text, no distance from the text.
+/// at 0 horizontally and inline vertically (dyaAbs 0, [MS-DOC] §2.9.357), sized to its text, no
+/// distance from the text.
 fn default_frame() -> TextFrame {
-    TextFrame { h_anchor: "text".into(), v_anchor: "margin".into(), wrap: "auto".into(), ..Default::default() }
+    TextFrame { h_anchor: "text".into(), v_anchor: "margin".into(), wrap: "auto".into(), y_align: Some("inline".into()), ..Default::default() }
+}
+
+/// A position stored "plus one" (XAS_plusOne / YAS_plusOne, [MS-DOC] §2.9.351, §2.9.357) that is
+/// not one of their alignment codes: the stored value minus one twip, in points, clamped.
+fn plus_one_pt(v: i16) -> f32 {
+    ((f32::from(v) - 1.0) / 20.0).clamp(-1584.0, 1584.0)
 }
 
 /// Apply a frame sprm to the paragraph's frame, creating it with the PAP defaults. Each sprm
@@ -573,21 +580,24 @@ pub(crate) fn apply_frame(p: &mut ParaProps, prl: &Prl) {
                 _ => {}
             }
         }
-        // XAS: negative codes are alignments, anything else a position in twips.
+        // XAS_plusOne: 0 and the negative multiples of 4 are alignments, anything else the
+        // position in twips plus one.
         (P_DXA_ABS, _, Some(v)) => {
             let align = match v {
+                0 => Some("left"),
                 -4 => Some("center"),
                 -8 => Some("right"),
                 -12 => Some("inside"),
                 -16 => Some("outside"),
                 _ => None,
             };
-            f.x = if align.is_some() { 0.0 } else { len(v) };
+            f.x = if align.is_some() { 0.0 } else { plus_one_pt(v) };
             f.x_align = align.map(str::to_string);
         }
-        // YAS, likewise.
+        // YAS_plusOne, likewise; 0 is inline.
         (P_DYA_ABS, _, Some(v)) => {
             let align = match v {
+                0 => Some("inline"),
                 -4 => Some("top"),
                 -8 => Some("center"),
                 -12 => Some("bottom"),
@@ -595,7 +605,7 @@ pub(crate) fn apply_frame(p: &mut ParaProps, prl: &Prl) {
                 -20 => Some("outside"),
                 _ => None,
             };
-            f.y = if align.is_some() { 0.0 } else { len(v) };
+            f.y = if align.is_some() { 0.0 } else { plus_one_pt(v) };
             f.y_align = align.map(str::to_string);
         }
         (P_DXA_WIDTH, _, Some(v)) => f.w = (v != 0).then(|| len(v).max(0.0)),

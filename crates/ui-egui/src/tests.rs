@@ -7850,6 +7850,51 @@ fn select_recipients_opens_the_recipient_list() {
     assert!(b.dialog.is_none());
 }
 
+/// P0969: Type a New List shows Word's New Address List columns and Customize Columns…, whose
+/// Customize Address List changes the new list's fields only on OK.
+#[test]
+fn type_a_new_list_shows_words_columns_and_customize_columns() {
+    use egui_kittest::kittest::Queryable;
+    let mut a = app();
+    a.run("ui.dialog", json!({"name": "newRecipientList"})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(4);
+    for name in dialogs::NEW_LIST_FIELDS {
+        assert!(h.query_all_by_value(name).next().is_some(), "{name} column");
+    }
+    h.get_by_label("Customize Columns…").click();
+    h.run_steps(3);
+    let customize = |h: &egui_kittest::Harness<'_, WordApp>| match &h.state().dialog {
+        Some(dialogs::Dialog::RecipientList { customize, .. }) => customize.as_ref().map(|c| c.fields.clone()),
+        _ => None,
+    };
+    assert_eq!(customize(&h).map(|f| f.len()), Some(dialogs::NEW_LIST_FIELDS.len()));
+    // Select City, move it up: only the form's copy changes.
+    h.get_by_label("City").click();
+    h.run_steps(2);
+    h.get_by_label("Move Up").click();
+    h.run_steps(2);
+    let moved = customize(&h).unwrap_or_default();
+    assert!(moved.iter().position(|f| f == "City") < moved.iter().position(|f| f == "Address Line 2"));
+    // Cancel drops it; the list keeps Word's order.
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    let Some(dialogs::Dialog::RecipientList { fields, customize: None, .. }) = &h.state().dialog else { panic!("{:?}", h.state().dialog) };
+    assert_eq!(fields.clone(), dialogs::NEW_LIST_FIELDS.map(String::from).to_vec());
+    // OK keeps it.
+    h.get_by_label("Customize Columns…").click();
+    h.run_steps(3);
+    h.get_by_label("City").click();
+    h.run_steps(2);
+    h.get_by_label("Move Down").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let Some(dialogs::Dialog::RecipientList { fields, rows, customize: None, .. }) = &h.state().dialog else { panic!("{:?}", h.state().dialog) };
+    assert!(fields.iter().position(|f| f == "City") > fields.iter().position(|f| f == "State"));
+    assert!(rows.iter().all(|r| r.len() == fields.len()));
+}
+
 /// #339: Ctrl+F9 opens the Field dialog (#321) and Edit Field… shows the selected field's code;
 /// scripts and agents get an error instead of a dialog.
 #[test]
@@ -9594,4 +9639,42 @@ fn mod_enter_moves_the_caret_to_the_next_page() {
     let focus = h.state().session.sel.focus.clone();
     let caret = h.state_mut().session.layout().caret(&focus).expect("caret");
     assert_eq!(caret.page, 1, "one press reaches the new page");
+}
+
+/// Edit Recipient List › Find duplicates… lists the equal records with check boxes; unticking one
+/// and OK leaves it out of the merge, and Edit Recipient List's OK afterwards keeps it out.
+#[test]
+fn find_duplicates_dialog_unticks_a_recipient() {
+    let mut a = app();
+    a.run("mailings.recipients", json!({"csv": "First,Last\nAda,Lovelace\nAlan,Turing\nada,LOVELACE\n"})).unwrap();
+    a.run("ui.dialog", json!({"name": "recipientList"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    let steps = |h: &mut egui_kittest::Harness<'_, WordApp>| {
+        for _ in 0..4 {
+            h.step();
+        }
+    };
+    steps(&mut h);
+    h.get_by_label("Find duplicates…").click();
+    steps(&mut h);
+    let Some(dialogs::Dialog::FindDuplicates(d)) = &h.state().dialog else { panic!("no Find Duplicates: {:?}", h.state().dialog) };
+    assert_eq!(d.groups.iter().map(|g| g.iter().map(|r| r.source).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1, 3]]);
+    h.get_by_label("Include record 3").click();
+    steps(&mut h);
+    h.get_by_label("OK").click();
+    steps(&mut h);
+    assert!(matches!(h.state().dialog, Some(dialogs::Dialog::RecipientList { .. })), "back to Edit Recipient List");
+    assert_eq!(h.state().session.merge.excluded, [2]);
+    assert_eq!(h.state().session.merge.rows.len(), 2, "the unticked record leaves the merge");
+    h.get_by_label("OK").click();
+    steps(&mut h);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.merge.rows.len(), 2, "an unchanged list keeps it out");
 }

@@ -46,7 +46,7 @@ impl Session {
         let (hide_deleted, hide_inserted) = (self.view.hides_deleted(), self.view.hides_inserted());
         let deleted = (hide_deleted, hide_inserted, self.prefs.markup.hidden_deletions(), self.revisions_in_balloons());
         let outline = (mode == ViewMode::Outline).then(|| self.view.outline.view());
-        let shown = (self.view.marks || self.prefs.marks.hidden, self.view.field_codes);
+        let shown = (self.view.marks || self.prefs.marks.hidden, self.view.field_codes, self.view.marks || self.prefs.marks.optional_hyphens);
         // A dictionary or Language pack installed, removed or edited (in this document's window or
         // any other) proofs it again, open or parked. So does a change to the fonts missing fonts
         // are shown in, which every open document follows.
@@ -89,6 +89,7 @@ impl Session {
             read_line_spacing: spacing.0.map(f32::from_bits),
             read_text_spacing: spacing.1,
             show_hidden: shown.0,
+            show_optional_hyphens: shown.2,
             hide_deleted,
             hide_inserted,
             hide_marked: deleted.2,

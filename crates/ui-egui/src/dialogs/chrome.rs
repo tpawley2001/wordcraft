@@ -211,6 +211,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Zoom { .. } => "Zoom",
         Dialog::BrowseObject { .. } => "Select Browse Object",
         Dialog::Watermark { .. } => "Custom Watermark",
+        Dialog::FillEffects { .. } => "Fill Effects",
         Dialog::Phonetic { .. } => "Phonetic Guide",
         Dialog::NewStyle { .. } => "Create New Style",
         Dialog::ModifyStyle { .. } | Dialog::UpdateStylePrompt { .. } => "Modify Style",
@@ -231,10 +232,13 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::SaveChanges { .. } => crate::brand::APP_NAME,
         Dialog::FontDownload { .. } => "Get the Missing Fonts",
         Dialog::DiscardRecovery { .. } => "Discard recovery copy",
+        Dialog::RecipientList { customize: Some(_), .. } => "Customize Address List",
+        Dialog::RecipientList { new_list: true, .. } => "New Address List",
         Dialog::RecipientList { .. } => "Recipient List",
         Dialog::SelectTable { .. } => "Select Table",
         Dialog::InsertMergeField { .. } => "Insert Merge Field",
         Dialog::FindRecipient { .. } => "Find Recipient",
+        Dialog::FindDuplicates(_) => "Find Duplicates",
         Dialog::MergeRecords { .. } => "Finish & Merge",
         Dialog::FieldCode { edit: false, .. } => "Field",
         Dialog::FieldCode { .. } => "Edit Field Code",
@@ -411,13 +415,19 @@ pub(crate) fn ok_cancel_responses(ui: &mut Ui, draw_ok: impl FnOnce(&mut Ui) -> 
 }
 
 pub(crate) fn buttons(ui: &mut Ui, ok: &str) -> (bool, bool) {
+    buttons_with_cancel(ui, ok, tl!("Cancel"))
+}
+
+/// [`buttons`] with its second button reading `cancel` (Close, once a dialog that stays open
+/// has done something).
+pub(crate) fn buttons_with_cancel(ui: &mut Ui, ok: &str, cancel: &str) -> (bool, bool) {
     let mut r = (false, false);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
             // Enter and Escape belong to the Colors dialog while it is open above this one.
             let keys = !crate::colors::is_open(ui.ctx());
-            let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, ok)), tl!("Cancel"));
+            let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, ok)), cancel);
             if cancelb.clicked() || (keys && cancel_key_pressed(ui)) {
                 r.1 = true;
             }
