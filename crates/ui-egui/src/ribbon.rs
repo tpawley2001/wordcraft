@@ -580,6 +580,8 @@ mod tests_cover_bib_galleries;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
+mod tests_merge_field_menu;
+#[cfg(test)]
 mod tests_quick_tables;
 #[cfg(test)]
 mod tests_review_menus;
