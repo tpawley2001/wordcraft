@@ -19,6 +19,7 @@ use crate::WordApp;
 use crate::options::MeasureExt;
 use crate::theme::{Tokens, semibold};
 
+mod asian_layout;
 mod bookmarks;
 mod building_blocks;
 mod chrome;
@@ -704,6 +705,29 @@ pub enum Dialog {
         text: String,
         shape: String,
     },
+    /// Home › Paragraph › Asian Layout › Fit Text: the new width, points; `has` = the selection
+    /// already has fit text (Remove is enabled).
+    FitText {
+        width: f32,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Two Lines in One: on, enclosed in brackets, the bracket
+    /// pair (`round`, `square`, `angle`, `curly`), the selected text for the preview, and whether
+    /// the selection is two lines in one already (Remove).
+    TwoLinesInOne {
+        on: bool,
+        enclose: bool,
+        pair: String,
+        text: String,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Horizontal in Vertical: Fit in one line, the selected text
+    /// for the preview, and whether the selection has it already (Remove).
+    HorizontalInVertical {
+        fit: bool,
+        text: String,
+        has: bool,
+    },
     /// References › Footnotes › Footnote and Endnote (#385).
     NoteOptions {
         form: Box<crate::dialogs_notes::NoteForm>,
@@ -860,6 +884,9 @@ impl Dialog {
             Dialog::CustomizeRibbon { .. } => "customizeRibbon",
             Dialog::Control { .. } => "controlProperties",
             Dialog::Enclose { .. } => "enclose",
+            Dialog::FitText { .. } => "fitText",
+            Dialog::TwoLinesInOne { .. } => "twoLinesInOne",
+            Dialog::HorizontalInVertical { .. } => "horizontalInVertical",
             Dialog::NoteOptions { .. } => "noteOptions",
             Dialog::Templates { .. } => "templates",
             Dialog::Organizer { .. } => "organizer",
@@ -1188,6 +1215,7 @@ impl Dialog {
                     text: t.map(|t| t.text).unwrap_or_default(),
                 }
             }
+            "fitText" | "twoLinesInOne" | "horizontalInVertical" => asian_layout::open(name, app),
             "pasteSpecial" => Dialog::paste_special(app, &json!({})),
             "renameDocument" => Dialog::RenameDocument { name: app.title_stem(), message: String::new(), focus: true },
             "about" => Dialog::About { tab: 0 },

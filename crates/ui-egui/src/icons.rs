@@ -251,6 +251,15 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(17.0, 16.5), (3.5, 16.5)], a);
             pen.line_c(&[(6.5, 14.0), (3.5, 16.5), (6.5, 19.0)], a);
         }
+        // Asian Layout: an "A" with arrows across and down (text laid out both ways).
+        "asianLayout" => {
+            pen.line_c(&[(2.5, 12.0), (6.0, 3.0), (9.5, 12.0)], c);
+            pen.line_c(&[(3.9, 8.5), (8.1, 8.5)], c);
+            pen.line_c(&[(3.0, 16.5), (12.5, 16.5)], a);
+            pen.line_c(&[(10.0, 14.5), (12.5, 16.5), (10.0, 18.5)], a);
+            pen.line_c(&[(15.5, 3.0), (15.5, 12.5)], a);
+            pen.line_c(&[(13.5, 10.0), (15.5, 12.5), (17.5, 10.0)], a);
+        }
         "lineSpacing" => {
             pen.lines(9.0, 17.0, &[5.0, 10.0, 15.0]);
             pen.line_c(&[(4.5, 3.0), (4.5, 17.0)], a);
