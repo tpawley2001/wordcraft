@@ -6,6 +6,7 @@ use wordcraft_doc::para::{InlineObject, ShapeKind, Wrap};
 use crate::Session;
 
 mod page_lookup;
+mod point_eraser;
 
 fn session() -> Session {
     let mut s = Session::new(wordcraft_doc::Document::new());

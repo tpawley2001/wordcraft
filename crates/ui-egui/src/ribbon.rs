@@ -602,6 +602,8 @@ mod tests_citation_menu;
 #[cfg(test)]
 mod tests_cover_bib_galleries;
 #[cfg(test)]
+mod tests_eraser_menu;
+#[cfg(test)]
 mod tests_glow_variations;
 #[cfg(test)]
 mod tests_inner_shadow_menu;
