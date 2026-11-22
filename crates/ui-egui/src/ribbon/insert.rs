@@ -329,9 +329,15 @@ pub(super) fn drop_cap_payload(position: &str) -> serde_json::Value {
 /// Insert › Table › Quick Tables: the built-in tables, the document's own Tables gallery entries
 /// and Save Selection to Quick Tables Gallery… (with a selection only).
 pub(super) fn quick_tables_items(ui: &mut Ui, app: &mut WordApp) {
-    mi(ui, app, "Tabular List", "table.quick", json!({"kind": "tabular"}));
+    mi(ui, app, "Calendar 1", "table.quick", json!({"kind": "calendar1"}));
+    mi(ui, app, "Calendar 2", "table.quick", json!({"kind": "calendar2"}));
+    mi(ui, app, "Calendar 3", "table.quick", json!({"kind": "calendar3"}));
+    mi(ui, app, "Calendar 4", "table.quick", json!({"kind": "calendar4"}));
+    mi(ui, app, "Double Table", "table.quick", json!({"kind": "doubleTable"}));
     mi(ui, app, "Matrix", "table.quick", json!({"kind": "matrix"}));
-    mi(ui, app, "Calendar", "table.quick", json!({"kind": "calendar"}));
+    mi(ui, app, "Tabular List", "table.quick", json!({"kind": "tabular"}));
+    mi(ui, app, "With Subheads 1", "table.quick", json!({"kind": "withSubheads1"}));
+    mi(ui, app, "With Subheads 2", "table.quick", json!({"kind": "withSubheads2"}));
     gallery_entries(ui, app, "tbls", "table.quick");
     ui.separator();
     let selected = !app.session.sel.is_collapsed();
