@@ -210,7 +210,7 @@ pub struct CustomLabel {
 }
 
 impl CustomLabel {
-    fn from_product(p: &wordcraft_engine::cmd::mailings::LabelProduct) -> Self {
+    pub(super) fn from_product(p: &wordcraft_engine::cmd::mailings::LabelProduct) -> Self {
         let (page_width, page_height) = if p.paper == "A4" { (595.3, 841.9) } else { (612.0, 792.0) };
         Self {
             name: tl!("Custom label").into(),
@@ -315,6 +315,21 @@ pub struct LabelsForm {
     pub col: usize,
     /// One label per recipient (when a recipient list is loaded).
     pub recipients: bool,
+    /// The Label Options sheet, while it is open (Options…).
+    pub options: Option<LabelOptionsForm>,
+}
+
+/// Mailings › Labels › Options…: the highlighted product (stub: to be implemented).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct LabelOptionsForm {
+    pub product: usize,
+}
+
+impl LabelOptionsForm {
+    /// Type, Height, Width and Page size of the highlighted product.
+    pub fn information(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
 }
 
 impl LabelsForm {
@@ -328,8 +343,18 @@ impl LabelsForm {
             row: 1,
             col: 1,
             recipients: !app.session.merge.rows.is_empty(),
+            options: None,
         }
     }
+
+    /// Options…: opens the Label Options sheet on the current product.
+    pub fn open_options(&mut self) {}
+
+    /// Label Options › OK.
+    pub fn apply_options(&mut self) {}
+
+    /// Label Options › Cancel.
+    pub fn cancel_options(&mut self) {}
 
     /// `mailings.labels` parameters.
     pub fn params(&self) -> Value {
@@ -462,7 +487,16 @@ mod custom_label_tests {
     #[test]
     fn custom_params_replace_product() {
         let custom = CustomLabel::from_product(&LABEL_PRODUCTS[0]);
-        let form = LabelsForm { text: "Address".into(), product: 0, custom: Some(custom.clone()), single: false, row: 1, col: 1, recipients: false };
+        let form = LabelsForm {
+            text: "Address".into(),
+            product: 0,
+            custom: Some(custom.clone()),
+            single: false,
+            row: 1,
+            col: 1,
+            recipients: false,
+            options: None,
+        };
         let params = form.params();
         assert!(params.get("product").is_none());
         assert_eq!(
