@@ -22,6 +22,7 @@ mod odt_password;
 #[cfg(not(target_arch = "wasm32"))]
 mod odt_sections;
 mod odt_toc;
+mod quick_tables;
 mod read_layout;
 mod recovery_format;
 mod regroup;
