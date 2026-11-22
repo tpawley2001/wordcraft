@@ -342,7 +342,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             let mut last = serde_json::Value::Null;
             for pos in &targets {
-                let o = edit_obj(s, pos, |o| {
+                let o = super::select::edit_each(s, pos, |o| {
                     if let InlineObject::Shape { stroke, stroke_width, extra, .. } = o {
                         if has_color {
                             *stroke = c;
@@ -379,7 +379,7 @@ pub fn specs() -> Vec<CommandSpec> {
             }
             let mut last = serde_json::Value::Null;
             for pos in &targets {
-                let o = edit_obj(s, pos, |o| {
+                let o = super::select::edit_each(s, pos, |o| {
                     if let InlineObject::Shape { kind, freeform, fill, stroke, stroke_width, effects, float, extra, .. } = o {
                         let is_open = kind.is_open() || freeform.as_ref().is_some_and(|f| f.is_ink());
                         if is_open {

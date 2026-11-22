@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 use std::sync::Arc;
 use wordcraft_doc::StoryRef;
-use wordcraft_doc::numbering::{Level, LevelSuffix, ListKind, levels_for};
+use wordcraft_doc::numbering::{Level, LevelSuffix, ListKind, PictureBullet, levels_for};
 use wordcraft_doc::props::{Align, NumRef, Rgb, TextColor, Underline};
 use wordcraft_doc::section::NumFormat;
 
@@ -240,7 +240,22 @@ fn list_id(v: &Value) -> Result<Option<u32>, CmdError> {
 /// no other list using the same character changes, and it never toggles a bullet off the way
 /// `para.bullets` does. Each paragraph keeps its level (level 1 when it wasn't in a list).
 pub fn define_bullet(s: &mut Session, v: &Value) -> CmdResult {
+    // Picture…: an image drawn at the bullet's text size (`w:numPicBullet`, ECMA-376 Part 1
+    // §17.9.20), with a Symbol-font bullet kept for programs that can't show it.
+    let picture = match v.get("picture") {
+        None => None,
+        Some(pv) => {
+            let bad = || CmdError::Params("picture must be {\"data\": base64} or {\"path\": file}".into());
+            if !pv.is_object() {
+                return Err(bad());
+            }
+            let bytes = crate::cmd::insert::picture_bytes(pv)?.ok_or_else(bad)?;
+            let (w, h, ext) = crate::cmd::insert::picture_natural_size(&bytes)?;
+            Some((bytes, w, h, ext))
+        }
+    };
     let ch = match v.get("char") {
+        None if picture.is_some() => '\u{F0B7}',
         None => '★',
         Some(c) => {
             let c = c.as_str().ok_or_else(|| CmdError::Params("char must be one character".into()))?;
@@ -297,10 +312,13 @@ pub fn define_bullet(s: &mut Session, v: &Value) -> CmdResult {
     let used: std::collections::BTreeSet<u8> =
         super::selected_paths(s).iter().filter_map(|p| s.doc.para(story, p)).map(|x| level_of(&x.props)).collect();
     let mut levels = levels_for(ListKind::BulletChar(ch));
-    for l in used {
+    for &l in &used {
         if let Some(lv) = levels.get_mut(usize::from(l)) {
             lv.text = ch.to_string();
-            lv.chr.font = font.clone();
+            lv.chr.font = match (&font, &picture) {
+                (None, Some(_)) if v.get("font").is_none() => Some("Symbol".into()),
+                _ => font.clone(),
+            };
             if size.is_some() {
                 lv.chr.size = size;
             }
@@ -318,7 +336,28 @@ pub fn define_bullet(s: &mut Session, v: &Value) -> CmdResult {
             }
         }
     }
-    let num = Arc::make_mut(&mut s.doc.numbering).try_add_levels(None, levels)?;
+    let media_before = s.doc.media.len();
+    let mut new_media = None;
+    if let Some((bytes, w, h, ext)) = picture {
+        let key = s.doc.add_media(bytes, ext);
+        if s.doc.media.len() > media_before {
+            new_media = Some(key.clone());
+        }
+        for (i, lv) in levels.iter_mut().enumerate() {
+            if u8::try_from(i).is_ok_and(|i| used.contains(&i)) {
+                lv.picture = Some(PictureBullet { media: key.clone(), w, h });
+            }
+        }
+    }
+    let num = match Arc::make_mut(&mut s.doc.numbering).try_add_levels(None, levels) {
+        Ok(n) => n,
+        Err(e) => {
+            if let Some(k) = new_media {
+                s.doc.media.remove(&k);
+            }
+            return Err(e.into());
+        }
+    };
     super::para::fmt(s, &|pp| {
         let level = level_of(pp);
         pp.numbering = Some(NumRef { num, level });

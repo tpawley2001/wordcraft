@@ -567,6 +567,9 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
     if !set.track_moves {
         o.push_str("\\trackmoves0");
     }
+    if !set.track_formatting {
+        o.push_str("\\trackformatting0");
+    }
     if let Some(t) = set.attached_template.as_deref().filter(|t| !t.trim().is_empty()) {
         o.push_str(&format!("{{\\*\\template {}}}", esc(t)));
     }

@@ -142,11 +142,7 @@ pub fn base64_encode(b: &[u8]) -> String {
 }
 
 pub(crate) fn picture(s: &mut Session, v: &Value) -> CmdResult {
-    let bytes = if let Some(d) = p::str(v, "data") {
-        base64_decode(d).ok_or_else(|| CmdError::Params("bad base64 data".into()))?
-    } else if let Some(path) = p::str(v, "path") {
-        crate::io::read_file(path).map_err(CmdError::Failed)?
-    } else {
+    let Some(bytes) = picture_bytes(v)? else {
         s.push_ui_request(json!({"open": "insertPicture"}));
         return sel_result(s);
     };
@@ -179,27 +175,41 @@ pub(crate) fn check_picture_size(pic: &wordcraft_geom::picture::Probe<'_>) -> Re
     Ok(())
 }
 
+/// The encoded picture a command's `data` (base64) or `path` gives, `None` when it gives neither.
+pub(crate) fn picture_bytes(v: &Value) -> Result<Option<Vec<u8>>, CmdError> {
+    if let Some(d) = p::str(v, "data") {
+        base64_decode(d).map(Some).ok_or_else(|| CmdError::Params("bad base64 data".into()))
+    } else if let Some(path) = p::str(v, "path") {
+        crate::io::read_file(path).map(Some).map_err(CmdError::Failed)
+    } else {
+        Ok(None)
+    }
+}
+
+/// An encoded picture's natural size in points and its media extension, refusing what the app
+/// cannot show. Natural size: pixels at 96 ppi, or a metafile's own frame (WMF, EMF: #802). A
+/// picture that is never decoded (a TIFF with JPEG strips, #3645) is refused.
+pub(crate) fn picture_natural_size(bytes: &[u8]) -> Result<(f32, f32, &'static str), CmdError> {
+    if bytes.len() > 200 << 20 {
+        return Err(CmdError::Failed("image is larger than 200 MB".into()));
+    }
+    match wordcraft_geom::picture::probe(bytes) {
+        Ok(pic) => {
+            check_picture_size(&pic)?;
+            Ok((pic.width as f32 * 0.75, pic.height as f32 * 0.75, image_ext(bytes)))
+        }
+        Err(wordcraft_geom::picture::Refusal::Unsupported(why)) => Err(CmdError::Failed(why.into())),
+        Err(_) => wordcraft_render::metafile_size(bytes)
+            .ok_or_else(|| CmdError::Failed("not a supported image (PNG, JPEG, GIF, WebP, BMP, TIFF, WMF, EMF)".into())),
+    }
+}
+
 /// Insert an encoded image at the selection as an inline picture, `width` points wide (default:
 /// its natural size at 96 ppi), never wider than the text column. The caret ends after it, so a
 /// script's next typing doesn't replace it (#965); Picture Format commands still act on it. The
 /// app selects a picture the person inserts (`WordApp::run`).
 fn place_picture(s: &mut Session, bytes: Vec<u8>, width: Option<f32>, alt: &str) -> CmdResult {
-    if bytes.len() > 200 << 20 {
-        return Err(CmdError::Failed("image is larger than 200 MB".into()));
-    }
-    // Natural size: pixels at 96 ppi, or a metafile's own frame (WMF, EMF: #802). A picture that
-    // is never decoded (a TIFF with JPEG strips, #3645) isn't inserted.
-    let (natural_w, natural_h, ext) = match wordcraft_geom::picture::probe(&bytes) {
-        Ok(pic) => {
-            check_picture_size(&pic)?;
-            (pic.width as f32 * 0.75, pic.height as f32 * 0.75, image_ext(&bytes))
-        }
-        Err(wordcraft_geom::picture::Refusal::Unsupported(why)) => return Err(CmdError::Failed(why.into())),
-        Err(_) => match wordcraft_render::metafile_size(&bytes) {
-            Some(size) => size,
-            None => return Err(CmdError::Failed("not a supported image (PNG, JPEG, GIF, WebP, BMP, TIFF, WMF, EMF)".into())),
-        },
-    };
+    let (natural_w, natural_h, ext) = picture_natural_size(&bytes)?;
     let key = s.doc.add_media(bytes, ext);
     // Fitted to the text width.
     let max_w = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);

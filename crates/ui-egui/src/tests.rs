@@ -7974,6 +7974,43 @@ fn a_font_picked_on_the_web_is_added_listed_and_kept() {
     assert!(!a.previews.families().iter().any(|f| f == FAMILY));
 }
 
+/// Web: Browse for Themes… and Save Current Theme… can't pick theme files there (#1869); run
+/// from command search they say so instead of doing nothing, and no picker opens.
+#[test]
+fn theme_files_on_the_web_say_why_not() {
+    let mut a = typed();
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let seen = asked.clone();
+    a.services.open_async = Some(Box::new(move |purpose| *seen.borrow_mut() = purpose.to_string()));
+    for cmd in ["design.openTheme", "design.saveTheme"] {
+        a.status_msg = None;
+        a.run(cmd, json!({})).unwrap();
+        assert!(a.status_msg.as_ref().is_some_and(|(m, _)| m.contains("browser")), "{cmd}: {:?}", a.status_msg);
+    }
+    assert!(asked.borrow().is_empty(), "no picker: {}", asked.borrow());
+}
+
+/// Save Current Theme… suggests the theme's name as the file name only when it is one (a
+/// received document's theme may be named anything).
+#[test]
+fn save_theme_suggests_a_usable_file_name() {
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::<String>::new()));
+    let seen = asked.clone();
+    let services = Services {
+        pick_save: Some(Box::new(move |name: &str| {
+            seen.borrow_mut().push(name.to_string());
+            None
+        })),
+        ..Default::default()
+    };
+    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), services);
+    for name in ["../../etc/passwd", "CON", "Craft", "Harbour"] {
+        a.session.doc.settings.theme_name = name.into();
+        let _ = a.run("design.saveTheme", json!({}));
+    }
+    assert_eq!(*asked.borrow(), vec!["Theme1.thmx", "Theme1.thmx", "Theme1.thmx", "Harbour.thmx"]);
+}
+
 /// Web: the picked file arrives through the inbox and loads as recipients, even as .txt; a
 /// CSV dropped on the page does too. Anything else afterwards opens as before.
 #[test]
@@ -9557,4 +9594,42 @@ fn mod_enter_moves_the_caret_to_the_next_page() {
     let focus = h.state().session.sel.focus.clone();
     let caret = h.state_mut().session.layout().caret(&focus).expect("caret");
     assert_eq!(caret.page, 1, "one press reaches the new page");
+}
+
+/// Edit Recipient List › Find duplicates… lists the equal records with check boxes; unticking one
+/// and OK leaves it out of the merge, and Edit Recipient List's OK afterwards keeps it out.
+#[test]
+fn find_duplicates_dialog_unticks_a_recipient() {
+    let mut a = app();
+    a.run("mailings.recipients", json!({"csv": "First,Last\nAda,Lovelace\nAlan,Turing\nada,LOVELACE\n"})).unwrap();
+    a.run("ui.dialog", json!({"name": "recipientList"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    let steps = |h: &mut egui_kittest::Harness<'_, WordApp>| {
+        for _ in 0..4 {
+            h.step();
+        }
+    };
+    steps(&mut h);
+    h.get_by_label("Find duplicates…").click();
+    steps(&mut h);
+    let Some(dialogs::Dialog::FindDuplicates(d)) = &h.state().dialog else { panic!("no Find Duplicates: {:?}", h.state().dialog) };
+    assert_eq!(d.groups.iter().map(|g| g.iter().map(|r| r.source).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1, 3]]);
+    h.get_by_label("Include record 3").click();
+    steps(&mut h);
+    h.get_by_label("OK").click();
+    steps(&mut h);
+    assert!(matches!(h.state().dialog, Some(dialogs::Dialog::RecipientList { .. })), "back to Edit Recipient List");
+    assert_eq!(h.state().session.merge.excluded, [2]);
+    assert_eq!(h.state().session.merge.rows.len(), 2, "the unticked record leaves the merge");
+    h.get_by_label("OK").click();
+    steps(&mut h);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.merge.rows.len(), 2, "an unchanged list keeps it out");
 }

@@ -28,8 +28,8 @@ use generated::ENTRY_STYLE;
 pub(crate) use generated::generated_list;
 use generated::table_of_figures;
 pub use generated::{figures_instr, update_generated};
-pub use render::{cite, entry};
-use sources::{citation, sources};
+pub use render::{Suppress, cite, cite_with, entry};
+use sources::{citation, citation_info, edit_citation, sources};
 pub use sources::{next_placeholder_tag, update_citations};
 pub use styles::{Cite, CiteStyle, Name, Names, Order, STYLES, find_style, style};
 
@@ -38,6 +38,12 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("references.sources", "Manage Sources", "References › Citations & Bibliography", sources)
             .params(r#"{"add"?: Source, "remove"?: tag, "import"?: path (a Word bibliography file, `b:Sources` / `Sources.xml`)} → list"#),
         CommandSpec::new("references.citation", "Insert Citation", "References › Citations & Bibliography", citation).params(r#"{"tag"?: string, "source"?: Source (added if new), "pages"?: string}"#),
+        CommandSpec::new("references.editCitation", "Edit Citation", "References › Citations & Bibliography", edit_citation).params(
+            r#"{"pages"?: string (Add pages; "" removes them), "author"?: bool, "year"?: bool, "title"?: bool (true suppresses that part)} — the CITATION field at the caret or the selected one; omitted values keep the field's own → {"tag", "instr", "result", "redrawn"}"#,
+        ),
+        CommandSpec::new("references.citationInfo", "Citation Info", "References › Citations & Bibliography", citation_info)
+            .params(r#"{} → {"tag", "pages", "author", "year", "title"} for the CITATION field at the caret (author/year/title: suppressed)"#)
+            .pure(),
         CommandSpec::new("references.citationStyle", "Style", "References › Citations & Bibliography", |s, v| {
             let st = p::str(v, "style").unwrap_or("APA");
             let st = find_style(st).ok_or_else(|| {
@@ -93,7 +99,7 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         }),
         CommandSpec::new("insert.crossReference", "Cross-reference", "Insert › Links", cross_ref)
-            .params(r#"{"to": "heading|bookmark|figure|table|equation|footnote|endnote|label:<Name> (a caption label of your own)", "target": string (text / name / number; a note's mark as shown), "show"?: "text|page|number|aboveBelow" | "formattedNumber" (footnotes and endnotes), "hyperlink"?: bool (default true: the field's \h switch)} or {"to"} without "target" to list targets"#),
+            .params(r#"{"to": "numbered|heading|bookmark|figure|table|equation|footnote|endnote|label:<Name> (a caption label of your own)", "target": string (text / name / number; a note's mark as shown; a numbered item as listed), "show"?: "text|page|number|aboveBelow" | "numberNoContext|numberFullContext" (numbered items, headings, bookmarks: number is the relative-context paragraph number, \r; no context \n; full context \w; for captions number is the label and number) | "formattedNumber" (footnotes and endnotes), "aboveBelow"?: bool (Include above/below, the \p switch: page and paragraph or note numbers only; default false), "hyperlink"?: bool (default true: the field's \h switch)} or {"to"} without "target" to list targets"#),
         CommandSpec::new("references.editCategory", "Edit Category", "References › Table of Authorities", edit_category)
             .params(
                 r#"{"category": 1-16, "name"?: string (Replace with; spaces tidied, at most 255 characters), "reset"?: bool (back to Word's name)} → {"category", "name"} — a per-user preference; the document keeps the number"#,
@@ -113,6 +119,8 @@ pub fn specs() -> Vec<CommandSpec> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_edit_citation;
 #[cfg(test)]
 mod tests_figures_options;
 #[cfg(test)]

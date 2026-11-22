@@ -275,6 +275,8 @@ pub struct CanvasState {
     pub mini_dismissed: Option<wordcraft_engine::Selection>,
     /// A picture, shape or text box being dragged by its frame.
     pub(crate) obj_drag: Option<crate::objects::ObjectDrag>,
+    /// A rectangle being dragged inside the selected drawing canvas to pick its members.
+    pub(crate) member_band: Option<crate::objects::MemberBand>,
     /// Home › Select › Select Objects mode is on ([`crate::select_objects`]).
     pub(crate) select_objects: bool,
     /// Select Objects: the rectangle being dragged, from where it was pressed to the pointer.
@@ -535,6 +537,7 @@ impl Default for CanvasState {
             context_issue: None,
             context_synonyms: None,
             obj_drag: None,
+            member_band: None,
             select_objects: false,
             marquee: None,
             crop: None,

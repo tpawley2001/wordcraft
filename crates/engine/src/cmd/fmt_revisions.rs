@@ -230,7 +230,7 @@ fn strip_section(s: &SectionProps) -> SectionProps {
 /// Keep the formatting changes the command `id` made to `s.doc` (compared with `before`) as
 /// tracked formatting changes, when Track Changes and Track Formatting are on.
 pub(crate) fn record(s: &mut Session, id: &str, before: &Document) {
-    if !s.doc.settings.track_changes || !s.prefs.markup.track_formatting || !records(id) {
+    if !s.doc.settings.track_changes || !s.doc.settings.track_formatting || !records(id) {
         return;
     }
     let author = s.author.clone();
@@ -256,12 +256,12 @@ pub(crate) struct ParaPropTracker {
 
 impl ParaPropTracker {
     pub(crate) fn new(s: &Session) -> Self {
-        let tracking = s.doc.settings.track_changes && s.prefs.markup.track_formatting;
+        let tracking = s.doc.settings.track_changes && s.doc.settings.track_formatting;
         ParaPropTracker { before: if tracking { s.doc.revisions.clone() } else { Vec::new() } }
     }
 
     pub(crate) fn changed(&self, s: &mut Session, before: &ParaProps, after: &ParaProps) -> Option<Box<PropChange<ParaProps>>> {
-        if !s.doc.settings.track_changes || !s.prefs.markup.track_formatting {
+        if !s.doc.settings.track_changes || !s.doc.settings.track_formatting {
             return after.fmt_change.clone();
         }
         let mut r = Recorder { author: s.author.clone(), date: super::now_iso(), before: &self.before, revisions: &mut s.doc.revisions, rid: None };
@@ -276,7 +276,7 @@ impl ParaPropTracker {
 /// command. As in [`record`], the author's own earlier change keeps the formatting before it and
 /// another author's is superseded.
 pub(crate) fn record_para_props(s: &mut Session, story: StoryRef, path: &Path, before: &ParaProps) -> Result<(), crate::CmdError> {
-    if !s.doc.settings.track_changes || !s.prefs.markup.track_formatting {
+    if !s.doc.settings.track_changes || !s.doc.settings.track_formatting {
         return Ok(());
     }
     let Some(after) = s.doc.para(story, path).map(|p| p.props.clone()) else { return Ok(()) };

@@ -107,6 +107,7 @@ impl Reader<'_> {
                 }
                 "w:trackRevisions" => s.track_changes = on_off(k),
                 "w:doNotTrackMoves" => s.track_moves = !on_off(k),
+                "w:doNotTrackFormatting" => s.track_formatting = !on_off(k),
                 "w:characterSpacingControl" => {
                     if let Some(v) = k.attr("w:val").and_then(wordcraft_doc::CharSpacing::from_ooxml) {
                         s.char_spacing = v;
@@ -141,6 +142,7 @@ impl Reader<'_> {
                 "w:mirrorMargins" => s.mirror_margins = on_off(k),
                 "w:gutterAtTop" => s.gutter_at_top = on_off(k),
                 "w:printFormsData" => s.print_forms_data = on_off(k),
+                "w:printPostScriptOverText" => s.print_postscript_over_text = on_off(k),
                 "w:embedTrueTypeFonts" => s.embed_true_type_fonts = on_off(k),
                 "w:saveSubsetFonts" => s.save_subset_fonts = on_off(k),
                 "w:embedSystemFonts" => s.embed_system_fonts = on_off(k),

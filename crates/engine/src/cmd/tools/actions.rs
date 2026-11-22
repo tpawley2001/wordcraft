@@ -108,7 +108,7 @@ fn set_document_props(s: &mut Session, f: &dyn Fn(&mut CharProps)) -> Result<boo
             para.touch();
         }
     }
-    let skipped = s.doc.settings.track_changes && s.prefs.markup.track_formatting;
+    let skipped = s.doc.settings.track_changes && s.doc.settings.track_formatting;
     if !skipped {
         for block in &mut s.doc.glossary {
             format_blocks(&mut block.blocks, f, 0);

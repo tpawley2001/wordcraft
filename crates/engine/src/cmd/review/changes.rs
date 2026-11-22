@@ -905,7 +905,8 @@ pub(super) fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
     ))
 }
 
-/// Track Changes Options: change the fields given, return them all. A per-user preference.
+/// Track Changes Options: change the fields given, return them all. Per-user preferences, except
+/// Track moves and Track formatting, which are the document's settings.
 pub(super) fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
     use wordcraft_doc::Rgb;
     use wordcraft_layout::display::{BalloonMode, ChangeBar, CommentDisplay, DeleteMark, InsertMark};
@@ -918,13 +919,9 @@ pub(super) fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
         }
     };
     let pick = |k: &str| p::str(v, k);
-    for (k, f) in [
-        ("comments", &mut m.comments),
-        ("ink", &mut m.ink),
-        ("insertionsDeletions", &mut m.insertions_deletions),
-        ("formatting", &mut m.formatting),
-        ("trackFormatting", &mut m.track_formatting),
-    ] {
+    for (k, f) in
+        [("comments", &mut m.comments), ("ink", &mut m.ink), ("insertionsDeletions", &mut m.insertions_deletions), ("formatting", &mut m.formatting)]
+    {
         if let Some(b) = p::bool(v, k) {
             *f = b;
         }
@@ -955,21 +952,24 @@ pub(super) fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
     m.changed_lines_color = color("changedLinesColor", "auto", m.changed_lines_color)?;
     m.move_from_color = color("moveFromColor", "byAuthor", m.move_from_color)?;
     m.move_to_color = color("moveToColor", "byAuthor", m.move_to_color)?;
-    // Track moves is the document's (`w:doNotTrackMoves`), so changing it is an undo step; the
-    // command is pure, so it records the step itself, once every parameter has been accepted.
-    // The other options are the user's own, so the command stays available under Restrict
-    // Editing; this one edits the document, so it passes the same check as an edit and isn't
-    // limited to an exception.
-    if let Some(b) = p::bool(v, "trackMoves")
-        && b != s.doc.settings.track_moves
-    {
+    // Track moves and Track formatting are the document's (`w:doNotTrackMoves`,
+    // `w:doNotTrackFormatting`), so changing them is one undo step; the command is pure, so it
+    // records the step itself, once every parameter has been accepted. The other options are the
+    // user's own, so the command stays available under Restrict Editing; these edit the document,
+    // so they pass the same check as an edit and aren't limited to an exception.
+    let moves = p::bool(v, "trackMoves").filter(|&b| b != s.doc.settings.track_moves);
+    let formatting = p::bool(v, "trackFormatting").filter(|&b| b != s.doc.settings.track_formatting);
+    if moves.is_some() || formatting.is_some() {
         if crate::cmd::protect::check_before(s, "review.trackingOptions", &json!({}))? {
-            return Err(CmdError::Disabled(
-                "review.trackingOptions: the document is protected; stop protection to change whether moves are tracked".into(),
-            ));
+            return Err(CmdError::Disabled("review.trackingOptions: the document is protected; stop protection to change what is tracked".into()));
         }
         s.checkpoint("Track Changes Options");
-        s.doc.settings.track_moves = b;
+        if let Some(b) = moves {
+            s.doc.settings.track_moves = b;
+        }
+        if let Some(b) = formatting {
+            s.doc.settings.track_formatting = b;
+        }
         s.touch();
     }
     if m != s.prefs.markup {
@@ -979,6 +979,7 @@ pub(super) fn tracking_options(s: &mut Session, v: &Value) -> CmdResult {
     }
     let mut out = tracking_json(&s.prefs.markup);
     out["trackMoves"] = json!(s.doc.settings.track_moves);
+    out["trackFormatting"] = json!(s.doc.settings.track_formatting);
     Ok(out)
 }
 
@@ -998,7 +999,6 @@ pub fn tracking_json(m: &wordcraft_layout::display::MarkupOptions) -> Value {
         "deleteColor": hex(m.delete_color, "byAuthor"),
         "changedLines": m.changed_lines.name(),
         "changedLinesColor": hex(m.changed_lines_color, "auto"),
-        "trackFormatting": m.track_formatting,
         "moveFromMark": m.move_from_mark.name(),
         "moveFromColor": hex(m.move_from_color, "byAuthor"),
         "moveToMark": m.move_to_mark.name(),

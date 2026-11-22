@@ -283,8 +283,6 @@ pub struct MarkupOptions {
     pub changed_lines: ChangeBar,
     /// `None` = automatic (dark grey).
     pub changed_lines_color: Option<Rgb>,
-    /// Record formatting changes while tracking.
-    pub track_formatting: bool,
     /// How the place moved text was taken from is marked (Moves › Moved from).
     pub move_from_mark: DeleteMark,
     /// `None` = by author.
@@ -310,7 +308,6 @@ impl Default for MarkupOptions {
             delete_color: None,
             changed_lines: ChangeBar::default(),
             changed_lines_color: None,
-            track_formatting: true,
             move_from_mark: DeleteMark::DoubleStrikethrough,
             move_from_color: Some(MOVE_COLOR),
             move_to_mark: InsertMark::DoubleUnderline,
