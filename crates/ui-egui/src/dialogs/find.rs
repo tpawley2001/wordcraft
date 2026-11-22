@@ -347,7 +347,7 @@ pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
                     target.get_or_insert_with(FindFormat::default).language = None;
                     ui.close();
                 }
-                for (tag, name) in crate::ribbon::all_languages() {
+                for (tag, name) in crate::ribbon::language_list("") {
                     let on = current.as_deref().is_some_and(|c| crate::ribbon::same_language(c, &tag));
                     if ui.selectable_label(on, name.as_str()).clicked() {
                         target.get_or_insert_with(FindFormat::default).language = (!on).then_some(tag);
