@@ -1,8 +1,8 @@
 use super::canvas::{Rect, clip_text, fill, rect_segs, runs, seg, stroke, text, text_at, text_w, widest, wrap};
 use super::format::format_value;
-use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series};
+use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, LabelPos, Series};
 use super::parse::category_text;
-use super::polar::{draw_data_labels, label_of};
+use super::polar::{draw_data_labels, label_of, label_pos};
 use super::stock::draw_stock;
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
@@ -609,14 +609,34 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
             let (x0, y0, x1, y1) = if g.horiz { (p0, a, p1, a + thick) } else { (a, p0, a + thick, p1) };
             let label = label_of(s, i).map(|text| {
                 let mid = a + thick / 2.0;
-                let (x, y) = match (g.horiz, stacked) {
-                    (true, true) => ((p0 + p1) / 2.0, mid),
-                    (false, true) => (mid, (p0 + p1) / 2.0),
-                    // Beyond the bar's end: right of a positive bar, above a positive column.
-                    (true, false) => (if v >= 0.0 { p1 } else { p0 }, mid),
-                    (false, false) => (mid, if v >= 0.0 { p0 } else { p1 }),
+                // `c:dLblPos`: stacked bars allow ctr, inEnd and inBase (default ctr), clustered
+                // ones outEnd too (their default).
+                let pos = match label_pos(s, i) {
+                    Some(p @ (LabelPos::Center | LabelPos::InsideEnd | LabelPos::InsideBase)) => p,
+                    Some(LabelPos::OutsideEnd) if !stacked => LabelPos::OutsideEnd,
+                    _ if stacked => LabelPos::Center,
+                    _ => LabelPos::OutsideEnd,
                 };
-                DataLabel { x, y, text, inside: stacked }
+                // The bar's end and base along the value direction (end = far from zero).
+                let (end, base) = if g.horiz {
+                    if v >= 0.0 { (p1, p0) } else { (p0, p1) }
+                } else if v >= 0.0 {
+                    (p0, p1)
+                } else {
+                    (p1, p0)
+                };
+                let lines = text.split('\n').count() as f32;
+                // Half a label in from the end or base, so the label sits inside the bar.
+                let half = if g.horiz { (text_w(&text, c.text_size) + 4.0) / 2.0 } else { c.text_size * LINE * lines / 2.0 };
+                let inward = |p: f32, toward: f32| if toward >= p { p + half } else { p - half };
+                let along = match pos {
+                    LabelPos::OutsideEnd => end,
+                    LabelPos::InsideEnd => inward(end, base),
+                    LabelPos::InsideBase => inward(base, end),
+                    _ => (p0 + p1) / 2.0,
+                };
+                let (x, y) = if g.horiz { (along, mid) } else { (mid, along) };
+                DataLabel { x, y, text, inside: pos != LabelPos::OutsideEnd }
             });
             out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, label });
         }
