@@ -170,5 +170,5 @@ fn drop_lines_on_an_area_chart() {
         r#"<c:areaChart><c:grouping val="standard"/><c:ser><c:idx val="0"/><c:order val="0"/><c:cat><c:strRef><c:strCache><c:ptCount val="{n}"/>{cats}</c:strCache></c:strRef></c:cat><c:val>{}</c:val></c:ser>{DROP}<c:axId val="1"/><c:axId val="2"/></c:areaChart><c:catAx><c:axId val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx>"#,
         num_cache(&[3.0, 6.0, 4.0])
     ));
-    assert!(stroked(&it, BLUE).len() >= 1, "area charts draw drop lines too");
+    assert!(!stroked(&it, BLUE).is_empty(), "area charts draw drop lines too");
 }
