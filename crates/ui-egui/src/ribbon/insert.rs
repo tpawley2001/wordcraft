@@ -155,55 +155,7 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Comments", None, app, |ui, app| {
         big(ui, app, "newComment", "Comment", "review.newComment", json!({}), false);
     });
-    group(ui, "Header & Footer", None, app, |ui, app| {
-        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("header", Some("Header"), "Header", true, "insert.header"), |ui, app| {
-            mi(ui, app, "Blank", "insert.header", json!({"preset": "blank"}));
-            mi(ui, app, "Blank (Three Columns)", "insert.header", json!({"preset": "blankThree"}));
-            mi(ui, app, "Document Title", "insert.header", json!({"preset": "title"}));
-            gallery_entries(ui, app, "hdrs", "insert.header");
-            ui.separator();
-            mi(ui, app, "Edit Header", "insert.editHeader", json!({}));
-            mi(ui, app, "Remove Header", "insert.removeHeader", json!({}));
-            let selected = !app.session.sel.is_collapsed();
-            ui.add_enabled_ui(selected, |ui| {
-                mi(ui, app, "Save Selection to Header Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "hdrs"}))
-            });
-        });
-        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("footer", Some("Footer"), "Footer", true, "insert.footer"), |ui, app| {
-            mi(ui, app, "Blank", "insert.footer", json!({"preset": "blank"}));
-            mi(ui, app, "Blank (Three Columns)", "insert.footer", json!({"preset": "blankThree"}));
-            mi(ui, app, "Page Number", "insert.footer", json!({"preset": "pageNumber"}));
-            gallery_entries(ui, app, "ftrs", "insert.footer");
-            ui.separator();
-            mi(ui, app, "Edit Footer", "insert.editFooter", json!({}));
-            mi(ui, app, "Remove Footer", "insert.removeFooter", json!({}));
-            let selected = !app.session.sel.is_collapsed();
-            ui.add_enabled_ui(selected, |ui| {
-                mi(ui, app, "Save Selection to Footer Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "ftrs"}))
-            });
-        });
-        menu_button(
-            ui,
-            app,
-            crate::widgets::MenuButtonOptions::new("pageNumber", Some("Page\nNumber"), "Page Number", true, "insert.pageNumber"),
-            |ui, app| {
-                ui.menu_button(tl!("Top of Page"), |ui| page_number_items(ui, app, "top", "pgNumT"));
-                ui.menu_button(tl!("Bottom of Page"), |ui| page_number_items(ui, app, "bottom", "pgNumB"));
-                ui.menu_button(tl!("Page Margins"), |ui| {
-                    mi(ui, app, "Left", "insert.pageNumber", json!({"position": "margins", "align": "left"}));
-                    mi(ui, app, "Right", "insert.pageNumber", json!({"position": "margins", "align": "right"}));
-                    page_number_saved(ui, app, "margins", "pgNumMargins");
-                });
-                ui.menu_button(tl!("Current Position"), |ui| {
-                    mi(ui, app, "Plain Number", "insert.pageNumber", json!({"position": "current"}));
-                    mi(ui, app, "Bold Numbers", "insert.pageNumber", json!({"position": "current", "format": "x of y"}));
-                    page_number_saved(ui, app, "current", "pgNum");
-                });
-                mi(ui, app, "Format Page Numbers…", "ui.dialog", json!({"name": "pageNumbers"}));
-                mi(ui, app, "Remove Page Numbers", "insert.removePageNumbers", json!({}));
-            },
-        );
-    });
+    header_footer_group(ui, app);
     group(ui, "Text", None, app, |ui, app| {
         menu_button(ui, app, crate::widgets::MenuButtonOptions::new("textBox", Some("Text\nBox"), "Text Box", true, "insert.textBox"), |ui, app| {
             ui.label(tl!("Built-In"));
@@ -221,48 +173,7 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                 ui,
                 app,
                 crate::widgets::MenuButtonOptions::new("quickParts", Some("Quick Parts"), "Quick Parts", false, "insert.quickParts"),
-                |ui, app| {
-                    // This session's building blocks, then the document's own Quick Parts.
-                    let mut parts: Vec<String> = app.session.building_blocks.keys().cloned().collect();
-                    let mut seen: std::collections::HashSet<String> = parts.iter().cloned().collect();
-                    let glossary = app.session.doc.glossary.iter().filter(|e| e.gallery == wordcraft_doc::QUICK_PARTS_GALLERY);
-                    parts.extend(glossary.filter(|e| seen.insert(e.name.clone())).map(|e| e.name.clone()));
-                    for name in parts {
-                        if ui.button(&name).clicked() {
-                            let _ = app.run("insert.quickParts", json!({"insert": name}));
-                            ui.close();
-                        }
-                    }
-                    // The document's AutoText, and saving the selection to it.
-                    ui.menu_button(tl!("AutoText"), |ui| {
-                        let auto: Vec<String> = app
-                            .session
-                            .doc
-                            .glossary
-                            .iter()
-                            .filter(|e| e.gallery == wordcraft_doc::AUTO_TEXT_GALLERY)
-                            .map(|e| e.name.clone())
-                            .collect();
-                        for name in auto {
-                            if ui.button(&name).clicked() {
-                                let _ = app.run("insert.autoText", json!({"insert": name}));
-                                ui.close();
-                            }
-                        }
-                        let selected = !app.session.sel.is_collapsed();
-                        ui.add_enabled_ui(selected, |ui| {
-                            mi(ui, app, "Save Selection to AutoText Gallery…", "ui.dialog", json!({"name": "newAutoText"}));
-                        });
-                    });
-                    ui.menu_button(tl!("Document Property"), |ui| document_property_menu(ui, app));
-                    mi(ui, app, "Field…", "ui.dialog", json!({"name": "field"}));
-                    ui.separator();
-                    mi(ui, app, "Building Blocks Organizer…", "ui.dialog", json!({"name": "buildingBlocks"}));
-                    let selected = !app.session.sel.is_collapsed();
-                    ui.add_enabled_ui(selected, |ui| {
-                        mi(ui, app, "Save Selection to Quick Part Gallery…", "ui.dialog", json!({"name": "newBuildingBlock"}));
-                    });
-                },
+                quick_parts_menu,
             );
             menu_button(
                 ui,
@@ -415,4 +326,97 @@ fn gallery_entries_with(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str
             ui.close();
         }
     }
+}
+
+/// Header, Footer and Page Number: Insert's Header & Footer group, also the first group of the
+/// Header & Footer tab.
+pub(super) fn header_footer_group(ui: &mut Ui, app: &mut WordApp) {
+    group(ui, "Header & Footer", None, app, |ui, app| {
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("header", Some("Header"), "Header", true, "insert.header"), |ui, app| {
+            mi(ui, app, "Blank", "insert.header", json!({"preset": "blank"}));
+            mi(ui, app, "Blank (Three Columns)", "insert.header", json!({"preset": "blankThree"}));
+            mi(ui, app, "Document Title", "insert.header", json!({"preset": "title"}));
+            gallery_entries(ui, app, "hdrs", "insert.header");
+            ui.separator();
+            mi(ui, app, "Edit Header", "insert.editHeader", json!({}));
+            mi(ui, app, "Remove Header", "insert.removeHeader", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Header Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "hdrs"}))
+            });
+        });
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("footer", Some("Footer"), "Footer", true, "insert.footer"), |ui, app| {
+            mi(ui, app, "Blank", "insert.footer", json!({"preset": "blank"}));
+            mi(ui, app, "Blank (Three Columns)", "insert.footer", json!({"preset": "blankThree"}));
+            mi(ui, app, "Page Number", "insert.footer", json!({"preset": "pageNumber"}));
+            gallery_entries(ui, app, "ftrs", "insert.footer");
+            ui.separator();
+            mi(ui, app, "Edit Footer", "insert.editFooter", json!({}));
+            mi(ui, app, "Remove Footer", "insert.removeFooter", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Footer Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "ftrs"}))
+            });
+        });
+        menu_button(
+            ui,
+            app,
+            crate::widgets::MenuButtonOptions::new("pageNumber", Some("Page\nNumber"), "Page Number", true, "insert.pageNumber"),
+            |ui, app| {
+                ui.menu_button(tl!("Top of Page"), |ui| page_number_items(ui, app, "top", "pgNumT"));
+                ui.menu_button(tl!("Bottom of Page"), |ui| page_number_items(ui, app, "bottom", "pgNumB"));
+                ui.menu_button(tl!("Page Margins"), |ui| {
+                    mi(ui, app, "Left", "insert.pageNumber", json!({"position": "margins", "align": "left"}));
+                    mi(ui, app, "Right", "insert.pageNumber", json!({"position": "margins", "align": "right"}));
+                    page_number_saved(ui, app, "margins", "pgNumMargins");
+                });
+                ui.menu_button(tl!("Current Position"), |ui| {
+                    mi(ui, app, "Plain Number", "insert.pageNumber", json!({"position": "current"}));
+                    mi(ui, app, "Bold Numbers", "insert.pageNumber", json!({"position": "current", "format": "x of y"}));
+                    page_number_saved(ui, app, "current", "pgNum");
+                });
+                mi(ui, app, "Format Page Numbers…", "ui.dialog", json!({"name": "pageNumbers"}));
+                mi(ui, app, "Remove Page Numbers", "insert.removePageNumbers", json!({}));
+            },
+        );
+    });
+}
+
+/// Insert › Quick Parts: building blocks, AutoText, Document Property, Field… and the organizer
+/// (also on the Header & Footer tab).
+pub(super) fn quick_parts_menu(ui: &mut Ui, app: &mut WordApp) {
+    // This session's building blocks, then the document's own Quick Parts.
+    let mut parts: Vec<String> = app.session.building_blocks.keys().cloned().collect();
+    let mut seen: std::collections::HashSet<String> = parts.iter().cloned().collect();
+    let glossary = app.session.doc.glossary.iter().filter(|e| e.gallery == wordcraft_doc::QUICK_PARTS_GALLERY);
+    parts.extend(glossary.filter(|e| seen.insert(e.name.clone())).map(|e| e.name.clone()));
+    for name in parts {
+        if ui.button(&name).clicked() {
+            let _ = app.run("insert.quickParts", json!({"insert": name}));
+            ui.close();
+        }
+    }
+    // The document's AutoText, and saving the selection to it.
+    ui.menu_button(tl!("AutoText"), |ui| {
+        let auto: Vec<String> =
+            app.session.doc.glossary.iter().filter(|e| e.gallery == wordcraft_doc::AUTO_TEXT_GALLERY).map(|e| e.name.clone()).collect();
+        for name in auto {
+            if ui.button(&name).clicked() {
+                let _ = app.run("insert.autoText", json!({"insert": name}));
+                ui.close();
+            }
+        }
+        let selected = !app.session.sel.is_collapsed();
+        ui.add_enabled_ui(selected, |ui| {
+            mi(ui, app, "Save Selection to AutoText Gallery…", "ui.dialog", json!({"name": "newAutoText"}));
+        });
+    });
+    ui.menu_button(tl!("Document Property"), |ui| document_property_menu(ui, app));
+    mi(ui, app, "Field…", "ui.dialog", json!({"name": "field"}));
+    ui.separator();
+    mi(ui, app, "Building Blocks Organizer…", "ui.dialog", json!({"name": "buildingBlocks"}));
+    let selected = !app.session.sel.is_collapsed();
+    ui.add_enabled_ui(selected, |ui| {
+        mi(ui, app, "Save Selection to Quick Part Gallery…", "ui.dialog", json!({"name": "newBuildingBlock"}));
+    });
 }
