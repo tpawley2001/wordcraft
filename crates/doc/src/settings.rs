@@ -308,6 +308,8 @@ pub struct Settings {
     /// puts only what was filled into the legacy form fields on the paper, where the full page
     /// has it (for pre-printed forms). PDF export is unaffected.
     pub print_forms_data: bool,
+    /// TODO(P0958): w:printPostScriptOverText (ECMA-376 §17.15.1.63).
+    pub print_postscript_over_text: bool,
     /// Embed fonts in the file (`w:embedTrueTypeFonts`, ECMA-376 Part 1 §17.8.3.8; File › Options ›
     /// Save): a .docx save writes the installed TrueType fonts the document uses into the package.
     pub embed_true_type_fonts: bool,
@@ -860,6 +862,7 @@ impl Default for Settings {
             mirror_margins: false,
             gutter_at_top: false,
             print_forms_data: false,
+            print_postscript_over_text: false,
             embed_true_type_fonts: false,
             save_subset_fonts: false,
             embed_system_fonts: false,
