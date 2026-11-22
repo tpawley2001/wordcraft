@@ -238,6 +238,9 @@ fn a_balanced_overflow_through_narrow_and_wide_columns_takes_one_line() {
         let b_end = paras.len() - 1;
         paras.extend((0..2 * rows).map(|_| "c".to_string()));
         let mut d = Document::from_text(&paras.join("\n"));
+        // Word 2010's layout: from Word 2013's (mode 15) strict widow/orphan control while
+        // balancing keeps the two-line tail together (#6821), which this test is not about.
+        d.settings.compat_mode = 14;
         // No space between paragraphs: the columns are whole lines.
         for i in 0..paras.len() {
             let props = &mut d.para_mut(StoryRef::Body, &Path::top(i)).unwrap().props;

@@ -114,9 +114,21 @@ fn notes_keep_their_place_above_a_page_break_kept_without_room_in_a_current_mode
     assert_like_control(Probe { old: false, ..ROW1 });
 }
 
+/// Microsoft 365 Word (compatibility mode 12), wordcheck 2026-11-21: a paragraph holding only a page break that has no room at the page foot starts the next page (#3198); a full page, then such a paragraph, then text = 3 pages, also after a table filling the page: so the break's own paragraph starts page 2 and NEXT page 3, and the notes stay on page 1
+/// where the control has them.
 #[test]
-fn notes_keep_their_place_above_a_page_break_kept_without_room_when_the_break_has_its_own_paragraph() {
-    assert_like_control(Probe { own: true, ..ROW1 });
+fn notes_keep_their_place_above_a_page_break_paragraph_that_moves_on() {
+    let p = Probe { own: true, ..ROW1 };
+    let (d, ids, _) = build(p);
+    let (c, cids, _) = build(Probe { control: true, ..p });
+    let (l, cl) = (lay(&d), lay(&c));
+    assert_eq!(l.pages.len(), 3, "pages: {}", l.pages.len());
+    let (got, want) = (note_tops(&d, &l, &ids), note_tops(&c, &cl, &cids));
+    assert_eq!(got.len(), want.len());
+    for (g, w) in got.iter().zip(&want) {
+        assert_eq!((g.0, w.0), (0, 0), "notes on page 1: {got:?}, control {want:?}");
+        assert!((g.1 - w.1).abs() < 0.01, "note tops {got:?}, control {want:?}");
+    }
 }
 
 #[test]
