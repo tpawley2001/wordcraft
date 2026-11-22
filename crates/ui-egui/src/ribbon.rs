@@ -25,6 +25,7 @@ mod review;
 mod shape;
 mod table;
 mod tabs;
+mod typography;
 mod underline;
 mod view;
 
@@ -587,3 +588,5 @@ mod tests_review_menus;
 mod tests_select_menu;
 #[cfg(test)]
 mod tests_toc_menu;
+#[cfg(test)]
+mod tests_typography_menu;
