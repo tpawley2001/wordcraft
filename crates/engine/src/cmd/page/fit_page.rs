@@ -961,7 +961,7 @@ pub fn fit_one_page(s: &mut Session, v: &Value) -> CmdResult {
     // 1. Refuse while formatting changes must be tracked: fitting rescales styles, and the
     //    formatting-recording path compares direct run/paragraph properties only, so the
     //    inherited reductions could not be represented as revisions.
-    if s.doc.settings.track_changes && s.prefs.markup.track_formatting {
+    if s.doc.settings.track_changes && s.doc.settings.track_formatting {
         return Err(CmdError::Disabled(
             "the document tracks formatting changes: Fit One Page cannot record its style changes as formatting revisions".into(),
         ));

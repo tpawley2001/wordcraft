@@ -974,6 +974,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 | 2026-11-22 | trivial | P0940: #13 narrowed: charts from Word draw their axis tick marks (`c:majorTickMark`, `c:minorTickMark`: out, in, cross; none and unknown values draw none) on the value, secondary value and category axes (not on 3-D charts). Readiness unchanged |
 | 2026-10-28 | trivial | Comments pane reuses ordered card metadata and anchors across unchanged repaints, keyed by document identity/revision and owned by each window. Comment edits, replies, resolve/delete, body edits and history refresh the list; draft fields and card actions remain live (#4679, Comments list portion of #3636). |
 | 2026-11-22 | trivial | P0950: #7 narrowed: Edit Citation (right-click a citation): Add Pages and Suppress Author, Year and Title write the CITATION field's `\p`, `\n`, `\y` and `\t` switches; citations leave the suppressed parts out on insert, refresh and style change (`references.editCitation`, `references.citationInfo`). Readiness estimates unchanged |
+| 2026-11-22 | trivial | P0972: #5 narrowed: Track formatting is the document's setting, as in Word: read and written as `w:doNotTrackFormatting` (RTF `\trackformatting0`); `review.trackingOptions {"trackFormatting"}` is one undo step, refused under protection; with it off, formatting changes made while tracking are not recorded |
 
 ## Layout validation fonts
 

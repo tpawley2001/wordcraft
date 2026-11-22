@@ -296,6 +296,10 @@ pub struct Settings {
     /// when the file has `w:doNotTrackMoves` (ECMA-376 §17.15.1.29), and then it is an
     /// ordinary deletion and insertion.
     pub track_moves: bool,
+    /// Record formatting changes as revisions while tracking (Track formatting); off when the
+    /// file has `w:doNotTrackFormatting` (ECMA-376 §17.15.1.28), and then formatting is applied
+    /// without a revision.
+    pub track_formatting: bool,
     /// Default tab stop interval, points.
     pub default_tab: f32,
     pub even_odd_headers: bool,
@@ -858,6 +862,7 @@ impl Default for Settings {
         Settings {
             track_changes: false,
             track_moves: true,
+            track_formatting: true,
             default_tab: 36.0,
             even_odd_headers: false,
             mirror_margins: false,

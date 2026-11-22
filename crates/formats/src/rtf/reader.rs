@@ -654,6 +654,7 @@ impl Reader {
             "rempersonalinfo" => d.remove_personal_info = Some(on),
             "revisions" => d.track_changes = Some(on),
             "trackmoves" => d.track_moves = Some(on),
+            "trackformatting" => d.track_formatting = Some(on),
             "revprot" => d.old_prot = on.then_some("trackedChanges"),
             // `\viewkindN`: the view the document was saved in. Master documents (3) show in
             // Outline view; 0 (none), 1 (Page Layout) and unknown numbers are Print Layout.
@@ -1379,6 +1380,8 @@ pub(super) struct DocSettingWords {
     form_shade: bool,
     /// `\trackmovesN` (Track moves): `\trackmoves0` turns move tracking off.
     track_moves: Option<bool>,
+    /// `\trackformattingN` (Track formatting): `\trackformatting0` turns it off.
+    track_formatting: Option<bool>,
     /// The attached template (`{\*\template …}`): the last non-blank group's path.
     pub(super) template: Option<String>,
     /// The fonts (lowercase) the font table marks as symbol fonts by `\fcharset` and
@@ -1455,6 +1458,7 @@ impl DocSettingWords {
             (self.track_changes, &mut s.track_changes),
             (self.print_forms_data, &mut s.print_forms_data),
             (self.track_moves, &mut s.track_moves),
+            (self.track_formatting, &mut s.track_formatting),
         ] {
             if let Some(v) = v {
                 *field = v;
