@@ -5,6 +5,7 @@ use super::format::{date_text, excel_stamp, format_value, is_date_code};
 use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, Pos, Series, Stock, TickMark};
 use super::of_pie::OfPie;
 use super::plot::label;
+use super::stock::outline;
 use super::three_d::View3d;
 use super::trendline;
 use super::{Chart, El, FONT, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
@@ -73,6 +74,7 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                ser_lines: ser_lines(ty, *k, grouping, theme),
                 blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
@@ -654,4 +656,13 @@ fn rich_into(e: &El, s: &mut String) {
 
 pub(super) fn truthy(v: &str) -> bool {
     matches!(v.trim(), "1" | "true")
+}
+
+/// Series lines (`c:serLines`) of a stacked bar chart type: their colour and width. They join
+/// stacked segments only; clustered bars ignore them.
+fn ser_lines(ty: &El, kind: Kind, grouping: Grouping, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    if kind != Kind::Bar || grouping == Grouping::Clustered {
+        return None;
+    }
+    ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme))
 }

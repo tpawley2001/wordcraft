@@ -827,8 +827,30 @@ fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &
         fill(out, rect_segs(b.x0, b.y0, b.x1, b.y1), b.color);
         labels.extend(b.label.take());
     }
+    if let Some((color, w)) = grp.ser_lines {
+        series_lines(out, &rects, g.horiz, color, w);
+    }
     trendline::draw(out, c, grp, g);
     errbars::draw_categories(out, grp, g, &rects);
+}
+
+/// Series lines of a stacked bar chart type: for each series, one line from the outer end of its
+/// segment in a bar to the same end of its segment in the next category's bar, between the facing
+/// edges of the two bars. `rects` come series by series, categories in order.
+fn series_lines(out: &mut Vec<GraphicItem>, rects: &[BarRect], horiz: bool, color: Rgb, w: f32) {
+    for pair in rects.windows(2) {
+        let [a, b] = pair else { continue };
+        if a.at.0 != b.at.0 || a.at.1.checked_add(1) != Some(b.at.1) {
+            continue;
+        }
+        if horiz {
+            let (ya, yb) = if b.y1 <= a.y0 { (a.y0, b.y1) } else { (a.y1, b.y0) };
+            stroke(out, seg(a.end, ya, b.end, yb), color, w);
+        } else {
+            let (xa, xb) = if b.x0 >= a.x1 { (a.x1, b.x0) } else { (a.x0, b.x1) };
+            stroke(out, seg(xa, a.end, xb, b.end), color, w);
+        }
+    }
 }
 
 /// One bar of a bar or column chart: its rectangle (the front face of a 3-D bar), colour, depth
@@ -844,6 +866,8 @@ pub(super) struct BarRect {
     /// (series index, point index).
     pub(super) at: (usize, usize),
     pub(super) label: Option<DataLabel>,
+    /// Value-axis position of the bar's outer end, away from the base (a positive column's top).
+    pub(super) end: f32,
 }
 
 /// The bars of a bar chart type, series by series, in drawing order for a flat chart.
@@ -880,6 +904,7 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
             };
             let a = g.band_start(i) + (band - group) / 2.0 + slot * thick * (1.0 - ov);
             let (p0, p1) = (g.val(v0), g.val(v1));
+            let end = p1;
             let (p0, p1) = (p0.min(p1), p0.max(p1));
             let (x0, y0, x1, y1) = if g.horiz { (p0, a, p1, a + thick) } else { (a, p0, a + thick, p1) };
             let label = label_of(s, i).map(|text| {
@@ -894,7 +919,7 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
                 };
                 DataLabel { x, y, text, inside: stacked }
             });
-            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, at: (j, i), label });
+            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, at: (j, i), label, end });
         }
     }
     out

@@ -269,6 +269,8 @@ mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
+mod serlines_tests;
+#[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
 mod tests;

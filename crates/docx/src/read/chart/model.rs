@@ -68,6 +68,8 @@ pub(super) struct Group {
     pub(super) stock: Stock,
     /// Drawn with depth (`c:bar3DChart`, `c:line3DChart`, `c:area3DChart`).
     pub(super) depth: Option<Depth>,
+    /// Colour and width of the series lines (`c:serLines`) of a stacked bar chart type, when drawn.
+    pub(super) ser_lines: Option<(Rgb, f32)>,
     /// How empty cells are shown (`c:dispBlanksAs`), as this chart type supports it.
     pub(super) blanks: Blanks,
 }
