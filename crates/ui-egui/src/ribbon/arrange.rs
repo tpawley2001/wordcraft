@@ -101,6 +101,9 @@ pub(super) fn rotate_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
         mi(ui, app, "Rotate Left 90°", "arrange.rotate", json!({"direction": "left"}));
         mi(ui, app, "Flip Vertical", "arrange.rotate", json!({"direction": "flipVertical"}));
         mi(ui, app, "Flip Horizontal", "arrange.rotate", json!({"direction": "flipHorizontal"}));
+        ui.separator();
+        // The Size dialog, with its Rotation box (`picture.size` without settings opens it).
+        mi(ui, app, "More Rotation Options…", "picture.size", json!({}));
     });
 }
 
@@ -119,16 +122,25 @@ pub(super) fn rotation_field(ui: &mut Ui, app: &mut WordApp) {
 }
 
 /// The command the Group menu button follows: Ungroup while a group is selected (Group is off
-/// then, as one object has nothing to group), Group otherwise (#4229).
+/// then, as one object has nothing to group), Regroup while one object an Ungroup took out of a
+/// group is, Group otherwise (#4229).
 pub(super) fn group_menu_command(app: &WordApp) -> &'static str {
-    if crate::widgets::enabled(app, "arrange.ungroup") { "arrange.ungroup" } else { "arrange.group" }
+    if crate::widgets::enabled(app, "arrange.ungroup") {
+        "arrange.ungroup"
+    } else if !crate::widgets::enabled(app, "arrange.group") && crate::widgets::enabled(app, "arrange.regroup") {
+        "arrange.regroup"
+    } else {
+        "arrange.group"
+    }
 }
 
-/// Arrange › Group: Group (Shift+click objects to select several) and Ungroup.
+/// Arrange › Group: Group (Shift+click objects to select several), Regroup (an ungrouped group
+/// again, from any one of its objects) and Ungroup.
 pub(super) fn group_menu(ui: &mut Ui, app: &mut WordApp, label: Option<&str>) {
     let id = group_menu_command(app);
     menu_button(ui, app, crate::widgets::MenuButtonOptions::new("group", label, "Group", false, id), |ui, app| {
         mi(ui, app, "Group", "arrange.group", json!({}));
+        mi(ui, app, "Regroup", "arrange.regroup", json!({}));
         mi(ui, app, "Ungroup", "arrange.ungroup", json!({}));
     });
 }

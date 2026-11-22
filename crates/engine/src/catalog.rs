@@ -257,6 +257,7 @@ Layout|Arrange|Align|arrange.align
 Layout|Arrange|Distribute|arrange.distribute
 Layout|Arrange|Grid Settings|view.gridSettings
 Layout|Arrange|Group|arrange.group
+Layout|Arrange|Regroup|arrange.regroup
 Layout|Arrange|Rotate|arrange.rotate
 References|Table of Contents|Table of Contents|references.toc
 References|Table of Contents|Add Text|references.addText

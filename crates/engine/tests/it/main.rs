@@ -24,6 +24,7 @@ mod odt_sections;
 mod odt_toc;
 mod read_layout;
 mod recovery_format;
+mod regroup;
 #[cfg(not(target_arch = "wasm32"))]
 mod rtf_sections;
 #[cfg(not(target_arch = "wasm32"))]
