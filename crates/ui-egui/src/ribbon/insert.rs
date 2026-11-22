@@ -87,8 +87,13 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new("coverPage", Some("Cover Page"), "Cover Page", false, "insert.coverPage"),
                 |ui, app| {
                     mi(ui, app, "Studio cover", "insert.coverPage", json!({}));
+                    gallery_entries(ui, app, "coverPg", "insert.coverPage");
                     ui.separator();
                     mi(ui, app, "Remove Current Cover Page", "insert.removeCoverPage", json!({}));
+                    let selected = !app.session.sel.is_collapsed();
+                    ui.add_enabled_ui(selected, |ui| {
+                        mi(ui, app, "Save Selection to Cover Page Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "coverPg"}))
+                    });
                 },
             );
             small(ui, app, "blankPage", Some("Blank Page"), "Blank Page", crate::widgets::ButtonAction::new("insert.blankPage", json!({}), false));
@@ -336,7 +341,7 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
 
 /// The document's own entries in building-block gallery `gallery`, sorted by name, each running
 /// `cmd` with its name (`{"entry": name}`).
-fn gallery_entries(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str) {
+pub(super) fn gallery_entries(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str) {
     let mut names: Vec<String> = app.session.doc.glossary.iter().filter(|e| e.gallery == gallery).map(|e| e.name.clone()).collect();
     names.sort_by_cached_key(|n| n.to_lowercase());
     names.dedup();

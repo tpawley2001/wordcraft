@@ -21,7 +21,7 @@ pub use items::{
     DropCapState, default_date_picture, drop_cap_state, format_date, format_date_at, format_date_field_in, format_date_in, format_date_parts,
     format_date_parts_in,
 };
-use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, remove_cover_page, remove_page_numbers, symbol};
+use items::{cover_page, cover_page_entry, date_time, drop_cap, drop_cap_off, field, page_number, remove_cover_page, remove_page_numbers, symbol};
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
@@ -76,7 +76,10 @@ pub fn specs() -> Vec<CommandSpec> {
         // Word's Insert Style Separator: the paragraph runs on into the next one when hidden
         // text isn't shown, so a heading can lead into body text on one line.
         CommandSpec::new("insert.styleSeparator", "Style Separator", "Home › Styles", style_separator).key("Mod+Alt+Enter"),
-        CommandSpec::new("insert.coverPage", "Cover Page", "Insert › Pages", cover_page).params(r#"{"title"?: string, "subtitle"?: string, "author"?: string}"#),
+        CommandSpec::new("insert.coverPage", "Cover Page", "Insert › Pages", |s, v| {
+            if v.get("entry").is_some() { cover_page_entry(s, v) } else { cover_page(s, v) }
+        })
+        .params(r#"{"title"?: string, "subtitle"?: string, "author"?: string, "entry"?: "name of a Cover Pages gallery building block"}"#),
         CommandSpec::new("insert.removeCoverPage", "Remove Current Cover Page", "Insert › Pages", remove_cover_page).params("{}"),
         CommandSpec::new("insert.table", "Table", "Insert › Tables", table)
             .params(r#"{"rows": n, "cols": n, "style"?: string, "autofit"?: "fixed"|"contents"|"window" (as table.autofit; omit for equal columns across the text width), "colWidth"?: pt (with "fixed"; 0 = Auto), "remember"?: bool (true: the Insert Table dialog opens with these next time; false forgets them)}"#),

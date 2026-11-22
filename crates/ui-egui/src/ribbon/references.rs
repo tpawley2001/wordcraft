@@ -114,8 +114,13 @@ pub(super) fn references(app: &mut WordApp, ui: &mut Ui) {
                     for title in ["Bibliography", "References", "Works Cited"] {
                         mi(ui, app, title, "references.bibliography", json!({"title": title}));
                     }
+                    super::insert::gallery_entries(ui, app, "bib", "references.bibliography");
                     ui.separator();
                     mi(ui, app, "Insert Bibliography", "references.bibliography", json!({"title": ""}));
+                    let selected = !app.session.sel.is_collapsed();
+                    ui.add_enabled_ui(selected, |ui| {
+                        mi(ui, app, "Save Selection to Bibliography Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "bib"}))
+                    });
                 },
             );
         });

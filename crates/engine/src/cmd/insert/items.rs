@@ -840,6 +840,53 @@ pub(super) fn cover_page(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
+/// `insert.coverPage {"entry"}`: the document's own Cover Pages gallery entry (`coverPg`) goes at the
+/// start of the body, wherever the selection is, in place of the cover page there, as in Word. It
+/// is one Cover Pages content control, like the built-in cover, so Remove Current Cover Page takes
+/// it away; an entry that goes on its own page (`pg`) is followed by a page break.
+pub(super) fn cover_page_entry(s: &mut Session, v: &Value) -> CmdResult {
+    let name = p::req_str(v, "entry")?;
+    let e = crate::cmd::tools::gallery_entry(&s.doc, name, "coverPg").ok_or_else(|| CmdError::Params(format!("no Cover Pages entry `{name}`")))?;
+    let (mut frag, behavior) = crate::cmd::tools::entry_fragment(&s.doc, e);
+    if frag.blocks.is_empty() {
+        return Err(CmdError::Params(format!("the Cover Pages entry `{name}` is empty")));
+    }
+    // The content ends in a paragraph, so the control ends where the cover does (and a page
+    // break has a paragraph to go in).
+    if !matches!(frag.blocks.last(), Some(Block::Para(_))) {
+        frag.blocks.push(Block::Para(Paragraph::new()));
+    }
+    if behavior == "pg"
+        && let Some(Block::Para(last)) = frag.blocks.last_mut()
+    {
+        let end = last.len();
+        last.insert_text(end, "\u{000C}", &CharProps::default())?;
+    }
+    if let Some(old) = crate::cmd::controls::gallery_block(s, COVER_PAGES) {
+        crate::cmd::controls::delete_block_control(s, &old)?;
+    }
+    // The fragment goes into an empty paragraph at the start (before a table, a new one).
+    let blocks = s.doc.story_mut(StoryRef::Body)?;
+    let at_para = blocks.first().is_some_and(|b| matches!(**b, Block::Para(_)));
+    if !at_para {
+        blocks.insert(0, std::sync::Arc::new(Block::Para(Paragraph::new())));
+    }
+    let start = Pos::new(StoryRef::Body, Path::top(0), 0);
+    if at_para {
+        s.doc.split_paragraph(&start)?;
+    }
+    let before = s.doc.story(StoryRef::Body).map_or(0, |b| b.len());
+    super::super::outline::open_for_insert(s, &start, frag.blocks.len());
+    s.doc.insert_fragment(&start, &frag)?;
+    // The blocks the entry became: the empty paragraph it went into and the ones it added.
+    let after = s.doc.story(StoryRef::Body).map_or(0, |b| b.len());
+    let last = Pos::new(StoryRef::Body, Path::top(after.saturating_sub(before)), 0);
+    crate::cmd::controls::wrap_blocks(s, cover_kind(), &start, &last)?;
+    s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
+    s.goal_x = None;
+    sel_result(s)
+}
+
 /// The building block gallery Word's cover pages come from (`w:docPartGallery`).
 const COVER_PAGES: &str = "Cover Pages";
 
