@@ -225,6 +225,23 @@ pub(super) fn source_ui(app: &mut WordApp, ui: &mut Ui, f: &mut SourceForm) -> N
     if ok || cancel { Next::Close } else { Next::Stay }
 }
 
+/// Add New Placeholder…: the tag of a source to fill in later. OK cites a new source with only that
+/// tag, or the source that already has it.
+pub(super) fn placeholder_ui(app: &mut WordApp, ui: &mut Ui, tag: &mut String) -> Next {
+    let field_label = ui.label(tl!("Type the tag name of the source. You can add more information to this source later by editing the source."));
+    ui.add_space(6.0);
+    ui.add(egui::TextEdit::singleline(tag).desired_width(260.0)).labelled_by(field_label.id);
+    let name = tag.trim().to_string();
+    let (ok, cancel) = crate::dialogs::dialogs_insert::buttons(ui, "OK", "Cancel", !name.is_empty());
+    if ok && !name.is_empty() {
+        let params = if app.session.doc.sources.iter().any(|s| s.tag == name) { json!({"tag": name}) } else { json!({"source": {"tag": name}}) };
+        if let Err(e) = app.run("references.citation", params) {
+            app.status(e);
+        }
+    }
+    if ok || cancel { Next::Close } else { Next::Stay }
+}
+
 /// The Source Manager: the document's sources with New…, Import…, Edit…, Delete and Insert
 /// Citation; each button runs the command an agent would.
 pub(super) fn sources_ui(app: &mut WordApp, ui: &mut Ui, selected: &mut Option<usize>) -> Next {

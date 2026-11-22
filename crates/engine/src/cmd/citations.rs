@@ -29,8 +29,8 @@ pub(crate) use generated::generated_list;
 use generated::table_of_figures;
 pub use generated::{figures_instr, update_generated};
 pub use render::{cite, entry};
-pub use sources::update_citations;
 use sources::{citation, sources};
+pub use sources::{next_placeholder_tag, update_citations};
 pub use styles::{Cite, CiteStyle, Name, Names, Order, STYLES, find_style, style};
 
 pub fn specs() -> Vec<CommandSpec> {

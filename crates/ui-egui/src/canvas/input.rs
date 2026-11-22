@@ -129,6 +129,11 @@ fn route_pointer_targets(app: &mut WordApp, ui: &Ui, resp: &egui::Response, rect
     {
         return None;
     }
+    // Select Objects (Home › Select): a drag on the page draws a selection rectangle, and the
+    // text takes no clicks.
+    if crate::select_objects::pointer(app, ui, resp, rects, layout, scale) {
+        return None;
+    }
     // A press on a table border (or the table's resize handle) drags it instead of the caret.
     if crate::table_resize::pointer(app, ui, resp, rects, layout, scale) {
         return None;

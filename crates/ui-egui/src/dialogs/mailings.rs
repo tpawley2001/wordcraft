@@ -16,15 +16,15 @@ pub const ADDRESS_PARTS: [(&str, &str); 9] = [
 
 /// The `mailings.rules` parameters a Merge Rule dialog stands for, once it names a field.
 pub fn rule_params(d: &Dialog) -> Option<Value> {
-    let Dialog::MergeRule { rule, field, value, then, els, .. } = d else { return None };
+    let Dialog::MergeRule { rule, field, op, value, then, els, .. } = d else { return None };
     let field = field.trim();
     if field.is_empty() {
         return None;
     }
     Some(if rule == "SKIPIF" {
-        json!({"rule": "SKIPIF", "field": field, "value": value})
+        json!({"rule": "SKIPIF", "field": field, "op": op, "value": value})
     } else {
-        json!({"rule": "IF", "field": field, "value": value, "then": then, "else": els})
+        json!({"rule": "IF", "field": field, "op": op, "value": value, "then": then, "else": els})
     })
 }
 
@@ -501,4 +501,214 @@ fn recipient_filter(ui: &mut Ui, fields: &[String], filter: &mut RecipientFilter
             });
         }
     });
+}
+
+/// Word's Comparison list in the Rules dialogs: `mailings.rules`' `op` and its label.
+pub const RULE_COMPARISONS: [(&str, &str); 8] = [
+    ("=", "Equal to"),
+    ("<>", "Not equal to"),
+    ("<", "Less than"),
+    (">", "Greater than"),
+    ("<=", "Less than or equal"),
+    (">=", "Greater than or equal"),
+    ("isBlank", "Is blank"),
+    ("isNotBlank", "Is not blank"),
+];
+
+/// The label of comparison `op` (Equal to for one we don't know).
+pub fn comparison_label(op: &str) -> &'static str {
+    RULE_COMPARISONS.iter().find(|(o, _)| *o == op).map_or("Equal to", |(_, label)| label)
+}
+
+/// Whether comparison `op` compares with the Compare to text (Is blank and Is not blank don't).
+pub fn compares_text(op: &str) -> bool {
+    !matches!(op, "isBlank" | "isNotBlank")
+}
+
+/// Mailings › Rules › Ask…, Fill-in…, Set Bookmark… and Next Record If…: Word's Insert Word Field
+/// dialogs. One form serves the four; each shows the boxes its field takes.
+#[derive(Clone, Debug, Default, Serialize)]
+pub struct WordFieldForm {
+    /// `ASK`, `FILLIN`, `SET` or `NEXTIF`.
+    pub rule: String,
+    /// The document's bookmarks (Ask, Set), to pick from.
+    pub bookmarks: Vec<String>,
+    /// The recipient list's fields (Next Record If).
+    pub fields: Vec<String>,
+    pub bookmark: String,
+    pub field: String,
+    pub op: String,
+    /// Ask and Fill-in: the prompt.
+    pub prompt: String,
+    /// Ask and Fill-in: the default text; Set: the value; Next Record If: Compare to.
+    pub text: String,
+    /// Ask and Fill-in: Ask once.
+    pub once: bool,
+    /// The engine's refusal (an invalid bookmark name), shown in the dialog.
+    pub message: String,
+}
+
+impl WordFieldForm {
+    /// A new form for `rule`, with the document's bookmarks and the recipient list's fields.
+    pub fn read(rule: &str, app: &WordApp) -> WordFieldForm {
+        let fields = app.session.merge.headers.clone();
+        WordFieldForm {
+            rule: rule.to_string(),
+            bookmarks: super::bookmarks::bookmark_names(&app.session.doc, false, false),
+            field: fields.first().cloned().unwrap_or_default(),
+            fields,
+            op: "=".into(),
+            ..WordFieldForm::default()
+        }
+    }
+
+    /// The dialog's name, as `input_dialog` and the control channel know it.
+    pub fn name(&self) -> &'static str {
+        match self.rule.as_str() {
+            "ASK" => "ruleAsk",
+            "FILLIN" => "ruleFillin",
+            "SET" => "ruleSet",
+            _ => "ruleNextIf",
+        }
+    }
+
+    pub fn title(&self) -> &'static str {
+        match self.rule.as_str() {
+            "ASK" => "Insert Word Field: Ask",
+            "FILLIN" => "Insert Word Field: Fill-in",
+            "SET" => "Insert Word Field: Set",
+            _ => "Insert Word Field: Next Record If",
+        }
+    }
+
+    /// The `mailings.rules` parameters the form stands for; `None` while a required box (the
+    /// bookmark name, the field) is empty.
+    pub fn params(&self) -> Option<Value> {
+        let (bookmark, field) = (self.bookmark.trim(), self.field.trim());
+        match self.rule.as_str() {
+            "ASK" if !bookmark.is_empty() => {
+                Some(json!({"rule": "ASK", "bookmark": bookmark, "prompt": self.prompt, "default": self.text, "once": self.once}))
+            }
+            "FILLIN" => Some(json!({"rule": "FILLIN", "prompt": self.prompt, "default": self.text, "once": self.once})),
+            "SET" if !bookmark.is_empty() => Some(json!({"rule": "SET", "bookmark": bookmark, "value": self.text})),
+            "NEXTIF" if !field.is_empty() => Some(json!({"rule": "NEXTIF", "field": field, "op": self.op, "value": self.text})),
+            _ => None,
+        }
+    }
+}
+
+/// The prompt box FILLIN and ASK show on Update Field (and right after one is inserted): one box
+/// per field, in order. The update runs once, after the last box, with every answer.
+#[derive(Clone, Debug, Serialize)]
+pub struct FieldPromptForm {
+    /// The `references.updateFields` parameters to run with the answers.
+    pub update: Value,
+    /// Each box: the answer it gives (its index in `answers`), its prompt and its default.
+    pub queue: Vec<(usize, String, String)>,
+    /// The box showing.
+    pub at: usize,
+    /// One per prompt the update reaches: a string for OK, null for Cancel (or not asked).
+    pub answers: Vec<Value>,
+    /// The text in the showing box.
+    pub text: String,
+    /// The box has just opened: select its text and give it the keyboard.
+    pub fresh: bool,
+}
+
+impl FieldPromptForm {
+    /// A prompt box for each of `asked`'s prompts (indexes into the `count` prompts the update
+    /// reaches, each with its prompt and default); the others are answered Cancel.
+    fn new(update: Value, count: usize, asked: Vec<(usize, String, String)>) -> Option<FieldPromptForm> {
+        let text = asked.first()?.2.clone();
+        Some(FieldPromptForm { update, queue: asked, at: 0, answers: vec![Value::Null; count], text, fresh: true })
+    }
+
+    /// The showing box's prompt.
+    pub fn prompt(&self) -> &str {
+        self.queue.get(self.at).map_or("", |(_, prompt, _)| prompt.as_str())
+    }
+
+    /// OK (`Some(text)`) or Cancel (`None`) on the showing box. The next box shows, or after the
+    /// last one the update runs; true then (the box closes).
+    pub fn answer(&mut self, app: &mut WordApp, answer: Option<String>) -> bool {
+        if let Some((k, ..)) = self.queue.get(self.at)
+            && let Some(slot) = self.answers.get_mut(*k)
+        {
+            *slot = answer.map_or(Value::Null, Value::String);
+        }
+        self.at += 1;
+        if let Some((_, _, default)) = self.queue.get(self.at) {
+            self.text = default.clone();
+            self.fresh = true;
+            return false;
+        }
+        let mut params = self.update.clone();
+        if !params.is_object() {
+            params = json!({});
+        }
+        params["answers"] = Value::Array(std::mem::take(&mut self.answers));
+        if let Err(e) = app.run("references.updateFields", params) {
+            app.status(e);
+        }
+        true
+    }
+}
+
+/// The prompts `references.updateFields` with `all` would show, as `(prompt, default)`.
+fn listed_prompts(app: &mut WordApp, all: bool) -> Vec<(String, String)> {
+    let listed = app.session.run("references.updateFields", &json!({"all": all, "listPrompts": true})).unwrap_or_default();
+    let text = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+    listed.get("prompts").and_then(Value::as_array).map(|a| a.iter().map(|p| (text(p, "prompt"), text(p, "default"))).collect()).unwrap_or_default()
+}
+
+/// Update Field run by the user over FILLIN or ASK fields: the first prompt box opens, and the
+/// update waits for the answers (`{"pending": "fieldPrompt"}`). `None` when there is nothing to
+/// ask (or the update already has its answers, keeps the prompting fields, or only lists them).
+pub fn ask_before_update(app: &mut WordApp, id: &str, params: &Value) -> Option<Result<Value, String>> {
+    let given = ["answers", "listPrompts", "keepPrompts"].into_iter().any(|k| params.get(k).is_some_and(|v| !v.is_null() && *v != json!(false)));
+    if id != "references.updateFields" || given || !crate::widgets::enabled(app, id) {
+        return None;
+    }
+    let prompts = listed_prompts(app, params.get("all").and_then(Value::as_bool).unwrap_or(false));
+    let asked = prompts.iter().enumerate().map(|(k, (prompt, default))| (k, prompt.clone(), default.clone())).collect();
+    let form = FieldPromptForm::new(params.clone(), prompts.len(), asked)?;
+    app.dialog = Some(Dialog::FieldPrompt(Box::new(form)));
+    Some(Ok(json!({"pending": "fieldPrompt"})))
+}
+
+/// Right after Rules inserts a FILLIN or ASK (the field just before the caret), its prompt box
+/// opens, as in Word; OK updates that field. The pending result, when a box opened.
+pub fn ask_new_field(app: &mut WordApp, id: &str, result: &Value) -> Option<Value> {
+    if id != "mailings.rules" || result.get("pending").is_some() || !app.session.sel.is_collapsed() {
+        return None;
+    }
+    let caret = app.session.sel.focus.clone();
+    let fields = wordcraft_engine::cmd::references::prompt_fields(&app.session, false);
+    let k = fields
+        .iter()
+        .position(|(at, _)| at.story == caret.story && at.path == caret.path && at.off + wordcraft_doc::para::OBJ.len_utf8() == caret.off)?;
+    let shown = &fields.get(k)?.1;
+    let get = |key: &str| shown.get(key).and_then(Value::as_str).unwrap_or("").to_string();
+    let form = FieldPromptForm::new(json!({}), fields.len(), vec![(k, get("prompt"), get("default"))])?;
+    app.dialog = Some(Dialog::FieldPrompt(Box::new(form)));
+    Some(json!({"pending": "fieldPrompt"}))
+}
+
+/// The open field prompt box (FILLIN or ASK on Update Field, or right after inserting one): its
+/// prompt and the text in its box. `None` when no prompt box is open.
+pub fn field_prompt(app: &WordApp) -> Option<(String, String)> {
+    let Some(Dialog::FieldPrompt(f)) = &app.dialog else { return None };
+    Some((f.prompt().to_string(), f.text.clone()))
+}
+
+/// Answers the open field prompt box: `Some(text)` puts `text` in the box and presses OK, `None`
+/// presses Cancel. The next prompt box opens, or the update runs after the last one.
+pub fn answer_field_prompt(app: &mut WordApp, answer: Option<&str>) {
+    if !matches!(app.dialog, Some(Dialog::FieldPrompt(_))) {
+        return;
+    }
+    let Some(Dialog::FieldPrompt(mut f)) = app.dialog.take() else { return };
+    if !f.answer(app, answer.map(str::to_string)) {
+        app.dialog = Some(Dialog::FieldPrompt(f));
+    }
 }

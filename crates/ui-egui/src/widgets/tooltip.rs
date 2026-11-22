@@ -133,6 +133,13 @@ pub(super) fn show_screen_tip(app: &WordApp, resp: &Response, label: &str, short
 /// Record a keytip badge over a control's rect when keytips are showing commands. `ui` reaches
 /// the phase and badge list through egui memory, so widgets without `&mut WordApp` can record too.
 pub(super) fn keytip_badge(ui: &Ui, rect: Rect, id: &str, name: &str) {
+    // A split button whose menu its badge opened: the menu hangs under it.
+    if let Some(crate::keytips::Phase::Menu(menu)) = ui.data(|d| d.get_temp::<crate::keytips::Phase>(crate::keytips::phase_id()))
+        && menu == id
+    {
+        ui.data_mut(|d| d.insert_temp(crate::keytips::menu_anchor_id(), rect));
+        return;
+    }
     if ui.data(|d| d.get_temp::<crate::keytips::Phase>(crate::keytips::phase_id())) != Some(crate::keytips::Phase::Commands) {
         return;
     }

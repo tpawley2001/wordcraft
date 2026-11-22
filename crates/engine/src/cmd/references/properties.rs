@@ -1,4 +1,4 @@
-use super::{InlineObject, NumFormat, Pos};
+use super::{InlineObject, NumFormat, Paragraph, Pos};
 
 /// The summary property a TITLE, SUBJECT, AUTHOR, KEYWORDS or COMMENTS field shows.
 pub(super) fn summary_property<'a>(core: &'a wordcraft_doc::CoreProps, field: &str) -> &'a str {
@@ -125,47 +125,154 @@ pub const NO_DOC_PROPERTY_NAME: &str = "Error! No property name supplied.";
 /// valid in Word, so showing [`UNKNOWN_DOC_PROPERTY`] for it would be wrong.
 const UNCOMPUTED_BUILT_IN_PROPERTIES: [&str; 7] = ["Bytes", "Lines", "NameofApplication", "ODMADocId", "Security", "Template", "TotalEditingTime"];
 
-/// Counts of the document body for the DOCPROPERTY count names, as the body stands when a count
-/// field is updated. Header and footer text is not counted, as in Word.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+/// Counts of the document body for NUMWORDS, NUMCHARS and the DOCPROPERTY count names, as the
+/// body stands when a count field is updated. Header and footer text is not counted, as in Word.
+/// Each count is taken from the body once, when a field first needs it; Update Field then keeps
+/// it current a paragraph at a time ([`Self::replace_paragraph`]), so thousands of count fields
+/// don't each walk the body again. The counts live for one update only.
+#[derive(Clone, Debug, Default)]
 pub(super) struct BodyCounts {
-    pub words: usize,
-    /// Characters without white space (NUMCHARS).
-    pub characters: usize,
-    /// Characters with spaces, paragraph marks not counted.
-    pub characters_with_spaces: usize,
-    /// Non-empty paragraphs.
-    pub paragraphs: usize,
+    /// Words, numbered-list labels included (NUMWORDS, `Words`).
+    words: Option<usize>,
+    /// The character and paragraph counts, taken together in one walk of the body.
+    text: Option<TextCounts>,
     /// Laid-out pages; `None` when no field asked for them (so layout isn't needed).
     pub pages: Option<usize>,
 }
 
-impl BodyCounts {
-    /// The counts of `doc`'s body; `pages` is the laid-out page count when the caller needs it.
-    /// Every field's result is counted as shown (a count field's own stored result too), as Word
-    /// does; an empty paragraph is not.
-    pub(super) fn of(doc: &wordcraft_doc::Document, pages: Option<usize>) -> Self {
-        let mut counts = BodyCounts { words: doc.word_count(), pages, ..Default::default() };
-        for path in doc.para_paths(wordcraft_doc::StoryRef::Body) {
-            let Some(p) = doc.para(wordcraft_doc::StoryRef::Body, &path) else { continue };
-            let text = p.plain_text();
-            counts.characters = counts.characters.saturating_add(wordcraft_doc::count_chars_no_spaces(&text));
-            counts.characters_with_spaces = counts.characters_with_spaces.saturating_add(wordcraft_doc::count_chars(&text));
-            if !text.trim().is_empty() {
-                counts.paragraphs = counts.paragraphs.saturating_add(1);
-            }
+/// The body's character and paragraph counts, or one paragraph's share of them.
+#[derive(Clone, Copy, Debug, Default)]
+struct TextCounts {
+    /// Characters without white space (`Characters`).
+    characters: usize,
+    /// Characters with spaces, paragraph marks not counted.
+    characters_with_spaces: usize,
+    /// Non-empty paragraphs.
+    paragraphs: usize,
+    /// Characters that are not white space (NUMCHARS).
+    non_white: usize,
+}
+
+impl TextCounts {
+    /// One paragraph's share, from its plain text.
+    fn of_paragraph(text: &str) -> Self {
+        TextCounts {
+            characters: wordcraft_doc::count_chars_no_spaces(text),
+            characters_with_spaces: wordcraft_doc::count_chars(text),
+            paragraphs: usize::from(!text.trim().is_empty()),
+            non_white: non_white_chars(text),
         }
+    }
+
+    /// `self` with `before` taken out and `after` put in.
+    fn replaced(self, before: Self, after: Self) -> Self {
+        let swap = |total: usize, b: usize, a: usize| total.saturating_sub(b).saturating_add(a);
+        TextCounts {
+            characters: swap(self.characters, before.characters, after.characters),
+            characters_with_spaces: swap(self.characters_with_spaces, before.characters_with_spaces, after.characters_with_spaces),
+            paragraphs: swap(self.paragraphs, before.paragraphs, after.paragraphs),
+            non_white: swap(self.non_white, before.non_white, after.non_white),
+        }
+    }
+}
+
+fn non_white_chars(text: &str) -> usize {
+    text.chars().filter(|c| !c.is_whitespace()).count()
+}
+
+/// One body paragraph's share of the counts a [`BodyCounts`] has taken, before or after Update
+/// Field writes its results.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct ParagraphCounts {
+    words: usize,
+    text: TextCounts,
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// How many times the body's words and characters were counted on this thread (tests only).
+    pub(super) static BODY_RECOUNTS: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+impl BodyCounts {
+    /// No counts taken yet; `pages` is the laid-out page count when the caller needs it.
+    pub(super) fn new(pages: Option<usize>) -> Self {
+        BodyCounts { pages, ..Default::default() }
+    }
+
+    /// The counts of `doc`'s body, all taken now; `pages` is the laid-out page count when the
+    /// caller needs it. Every field's result is counted as shown (a count field's own stored
+    /// result too), as Word does; an empty paragraph is not.
+    pub(super) fn of(doc: &wordcraft_doc::Document, pages: Option<usize>) -> Self {
+        let mut counts = Self::new(pages);
+        counts.words(doc);
+        counts.text(doc);
         counts
     }
 
-    fn get(&self, key: &str) -> Option<usize> {
+    /// The body's words (Chinese and Japanese characters count one each, list labels count).
+    pub(super) fn words(&mut self, doc: &wordcraft_doc::Document) -> usize {
+        *self.words.get_or_insert_with(|| {
+            #[cfg(test)]
+            BODY_RECOUNTS.with(|c| c.set((c.get().0.saturating_add(1), c.get().1)));
+            doc.word_count()
+        })
+    }
+
+    /// The body's characters that are not white space (NUMCHARS).
+    pub(super) fn non_white_chars(&mut self, doc: &wordcraft_doc::Document) -> usize {
+        self.text(doc).non_white
+    }
+
+    fn text(&mut self, doc: &wordcraft_doc::Document) -> TextCounts {
+        *self.text.get_or_insert_with(|| {
+            #[cfg(test)]
+            BODY_RECOUNTS.with(|c| c.set((c.get().0, c.get().1.saturating_add(1))));
+            let mut counts = TextCounts { non_white: non_white_chars(&doc.plain_text(wordcraft_doc::StoryRef::Body)), ..Default::default() };
+            for path in doc.para_paths(wordcraft_doc::StoryRef::Body) {
+                let Some(p) = doc.para(wordcraft_doc::StoryRef::Body, &path) else { continue };
+                let share = TextCounts::of_paragraph(&p.plain_text());
+                counts.characters = counts.characters.saturating_add(share.characters);
+                counts.characters_with_spaces = counts.characters_with_spaces.saturating_add(share.characters_with_spaces);
+                counts.paragraphs = counts.paragraphs.saturating_add(share.paragraphs);
+            }
+            counts
+        })
+    }
+
+    /// The count a DOCPROPERTY name (lower case) gives, taken from the body if it isn't yet.
+    fn get(&mut self, doc: &wordcraft_doc::Document, key: &str) -> Option<usize> {
         match key {
-            "words" => Some(self.words),
-            "characters" => Some(self.characters),
-            "characterswithspaces" => Some(self.characters_with_spaces),
-            "paragraphs" => Some(self.paragraphs),
+            "words" => Some(self.words(doc)),
+            "characters" => Some(self.text(doc).characters),
+            "characterswithspaces" => Some(self.text(doc).characters_with_spaces),
+            "paragraphs" => Some(self.text(doc).paragraphs),
             "pages" => self.pages,
             _ => None,
+        }
+    }
+
+    /// The share of the counts taken so far that the body paragraph `p` gives.
+    pub(super) fn paragraph(&self, p: &Paragraph) -> ParagraphCounts {
+        if self.words.is_none() && self.text.is_none() {
+            return ParagraphCounts::default();
+        }
+        let text = p.plain_text();
+        ParagraphCounts {
+            words: if self.words.is_some() { wordcraft_doc::count_words(&text) } else { 0 },
+            text: if self.text.is_some() { TextCounts::of_paragraph(&text) } else { TextCounts::default() },
+        }
+    }
+
+    /// Keeps the counts taken current after the body paragraph `p`, whose share was `before`,
+    /// was changed. Numbering and the paragraphs themselves don't change, only `p`'s text.
+    pub(super) fn replace_paragraph(&mut self, before: ParagraphCounts, p: &Paragraph) {
+        let after = self.paragraph(p);
+        if let Some(words) = &mut self.words {
+            *words = words.saturating_sub(before.words).saturating_add(after.words);
+        }
+        if let Some(text) = &mut self.text {
+            *text = text.replaced(before.text, after.text);
         }
     }
 }
@@ -210,7 +317,7 @@ pub(super) fn doc_property_count(instr: &str, n: usize) -> String {
 pub(super) fn doc_property_result(
     doc: &wordcraft_doc::Document,
     core: &wordcraft_doc::CoreProps,
-    counts: &BodyCounts,
+    counts: &mut BodyCounts,
     date: impl Fn(&str, &str) -> Option<String>,
     instr: &str,
 ) -> Option<String> {
@@ -231,7 +338,7 @@ pub(super) fn doc_property_result(
         "lastprinted" => return date(&core.last_printed, DATE_PICTURE),
         _ => {}
     }
-    if let Some(n) = counts.get(&key) {
+    if let Some(n) = counts.get(doc, &key) {
         return Some(doc_property_count(instr, n));
     }
     if UNCOMPUTED_BUILT_IN_PROPERTIES.iter().any(|n| n.eq_ignore_ascii_case(&key)) {

@@ -15,6 +15,39 @@ pub(super) const SHAPE_TILES: [(&str, &str); 9] = [
     ("Heart", "heart"),
 ];
 
+/// Insert › Quick Parts › Document Property, in Word's order: the menu name and the
+/// `insert.documentProperty` property, `None` for the cover-page properties (not yet offered).
+pub(super) const DOCUMENT_PROPERTIES: [(&str, Option<&str>); 15] = [
+    ("Abstract", None),
+    ("Author", Some("author")),
+    ("Category", Some("category")),
+    ("Comments", Some("comments")),
+    ("Company", Some("company")),
+    ("Company Address", None),
+    ("Company E-mail", None),
+    ("Company Fax", None),
+    ("Company Phone", None),
+    ("Keywords", Some("keywords")),
+    ("Manager", Some("manager")),
+    ("Publish Date", None),
+    ("Status", Some("status")),
+    ("Subject", Some("subject")),
+    ("Title", Some("title")),
+];
+
+/// The Document Property submenu: each entry inserts a content control bound to the property;
+/// the cover-page properties are shown, disabled.
+pub(super) fn document_property_menu(ui: &mut Ui, app: &mut WordApp) {
+    for (label, property) in DOCUMENT_PROPERTIES {
+        match property {
+            Some(p) => mi(ui, app, label, "insert.documentProperty", json!({"property": p})),
+            None => {
+                ui.add_enabled_ui(false, |ui| mi(ui, app, label, "insert.documentProperty", json!({})));
+            }
+        }
+    }
+}
+
 /// Shapes per row of the Insert › Shapes grid.
 const SHAPE_TILES_PER_ROW: usize = 5;
 
@@ -54,6 +87,8 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new("coverPage", Some("Cover Page"), "Cover Page", false, "insert.coverPage"),
                 |ui, app| {
                     mi(ui, app, "Studio cover", "insert.coverPage", json!({}));
+                    ui.separator();
+                    mi(ui, app, "Remove Current Cover Page", "insert.removeCoverPage", json!({}));
                 },
             );
             small(ui, app, "blankPage", Some("Blank Page"), "Blank Page", crate::widgets::ButtonAction::new("insert.blankPage", json!({}), false));
@@ -73,6 +108,12 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                     mi(ui, app, "Tabular List", "table.quick", json!({"kind": "tabular"}));
                     mi(ui, app, "Matrix", "table.quick", json!({"kind": "matrix"}));
                     mi(ui, app, "Calendar", "table.quick", json!({"kind": "calendar"}));
+                    gallery_entries(ui, app, "tbls", "table.quick");
+                    ui.separator();
+                    let selected = !app.session.sel.is_collapsed();
+                    ui.add_enabled_ui(selected, |ui| {
+                        mi(ui, app, "Save Selection to Quick Tables Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "tbls"}))
+                    });
                 })
             });
         });
@@ -131,17 +172,27 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
             mi(ui, app, "Blank", "insert.header", json!({"preset": "blank"}));
             mi(ui, app, "Blank (Three Columns)", "insert.header", json!({"preset": "blankThree"}));
             mi(ui, app, "Document Title", "insert.header", json!({"preset": "title"}));
+            gallery_entries(ui, app, "hdrs", "insert.header");
             ui.separator();
             mi(ui, app, "Edit Header", "insert.editHeader", json!({}));
             mi(ui, app, "Remove Header", "insert.removeHeader", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Header Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "hdrs"}))
+            });
         });
         menu_button(ui, app, crate::widgets::MenuButtonOptions::new("footer", Some("Footer"), "Footer", true, "insert.footer"), |ui, app| {
             mi(ui, app, "Blank", "insert.footer", json!({"preset": "blank"}));
             mi(ui, app, "Blank (Three Columns)", "insert.footer", json!({"preset": "blankThree"}));
             mi(ui, app, "Page Number", "insert.footer", json!({"preset": "pageNumber"}));
+            gallery_entries(ui, app, "ftrs", "insert.footer");
             ui.separator();
             mi(ui, app, "Edit Footer", "insert.editFooter", json!({}));
             mi(ui, app, "Remove Footer", "insert.removeFooter", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Footer Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "ftrs"}))
+            });
         });
         menu_button(
             ui,
@@ -150,6 +201,10 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
             |ui, app| {
                 mi(ui, app, "Top of Page", "insert.pageNumber", json!({"position": "top", "align": "right"}));
                 mi(ui, app, "Bottom of Page", "insert.pageNumber", json!({"position": "bottom", "align": "center"}));
+                ui.menu_button(tl!("Page Margins"), |ui| {
+                    mi(ui, app, "Left", "insert.pageNumber", json!({"position": "margins", "align": "left"}));
+                    mi(ui, app, "Right", "insert.pageNumber", json!({"position": "margins", "align": "right"}));
+                });
                 mi(ui, app, "Page X of Y", "insert.pageNumber", json!({"position": "bottom", "format": "x of y"}));
                 mi(ui, app, "Current Position", "insert.pageNumber", json!({"position": "current"}));
                 mi(ui, app, "Format Page Numbers…", "ui.dialog", json!({"name": "pageNumbers"}));
@@ -158,7 +213,17 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
         );
     });
     group(ui, "Text", None, app, |ui, app| {
-        big(ui, app, "textBox", "Text\nBox", "insert.textBox", json!({}), false);
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("textBox", Some("Text\nBox"), "Text Box", true, "insert.textBox"), |ui, app| {
+            ui.label(tl!("Built-In"));
+            mi(ui, app, "Simple Text Box", "insert.textBox", json!({"preset": "simple"}));
+            gallery_entries(ui, app, "txtBox", "insert.textBox");
+            ui.separator();
+            mi(ui, app, "Draw Text Box", "insert.textBox", json!({}));
+            let selected = !app.session.sel.is_collapsed();
+            ui.add_enabled_ui(selected, |ui| {
+                mi(ui, app, "Save Selection to Text Box Gallery…", "ui.dialog", json!({"name": "newBuildingBlock", "gallery": "txtBox"}))
+            });
+        });
         stack(ui, |ui| {
             menu_button(
                 ui,
@@ -197,6 +262,7 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
                             mi(ui, app, "Save Selection to AutoText Gallery…", "ui.dialog", json!({"name": "newAutoText"}));
                         });
                     });
+                    ui.menu_button(tl!("Document Property"), |ui| document_property_menu(ui, app));
                     mi(ui, app, "Field…", "ui.dialog", json!({"name": "field"}));
                     ui.separator();
                     mi(ui, app, "Building Blocks Organizer…", "ui.dialog", json!({"name": "buildingBlocks"}));
@@ -222,7 +288,12 @@ pub(super) fn insert(app: &mut WordApp, ui: &mut Ui) {
         stack(ui, |ui| {
             small(ui, app, "signature", None, "Signature Line", crate::widgets::ButtonAction::new("insert.signatureLine", json!({}), false));
             small(ui, app, "dateTime", None, "Date & Time", crate::widgets::ButtonAction::new("ui.dialog", json!({"name": "dateTime"}), false));
-            small(ui, app, "object", None, "Object", crate::widgets::ButtonAction::new("insert.object", json!({}), false));
+            // Icon only, like its neighbours; the arrow on the same row keeps the stack's height.
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                let action = crate::widgets::ButtonAction::new("insert.object", json!({}), false);
+                crate::widgets::split(ui, app, "object", "Object", action, None, object_items);
+            });
         });
     });
     group(ui, "Symbols", None, app, |ui, app| {
@@ -276,4 +347,25 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
     }
     ui.separator();
     mi(ui, app, "Drop Cap Options…", "ui.dialog", json!({"name": "dropCap"}));
+}
+
+/// Insert › Text › Object's menu: the Object dialog, then Text from File (a file picker on the
+/// desktop when no path is given).
+pub(super) fn object_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "Object…", "insert.object", json!({}));
+    mi(ui, app, "Text from File…", "insert.textFromFile", json!({}));
+}
+
+/// The document's own entries in building-block gallery `gallery`, sorted by name, each running
+/// `cmd` with its name (`{"entry": name}`).
+fn gallery_entries(ui: &mut Ui, app: &mut WordApp, gallery: &str, cmd: &str) {
+    let mut names: Vec<String> = app.session.doc.glossary.iter().filter(|e| e.gallery == gallery).map(|e| e.name.clone()).collect();
+    names.sort_by_cached_key(|n| n.to_lowercase());
+    names.dedup();
+    for name in names {
+        if ui.button(&name).clicked() {
+            crate::widgets::run_from_ribbon(app, cmd, json!({"entry": name}));
+            ui.close();
+        }
+    }
 }
