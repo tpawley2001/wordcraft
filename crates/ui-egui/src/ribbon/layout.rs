@@ -5,7 +5,7 @@ use super::{MeasureExt, Ui, WordApp, big, group, json, menu_button, small, vec2}
 
 // Layout › Margins, Orientation, Size and Columns: the caret section's setting has a check
 // mark, as Text Direction's does (#1206).
-pub(super) fn margins_items(ui: &mut Ui, app: &mut WordApp) {
+pub(crate) fn margins_items(ui: &mut Ui, app: &mut WordApp) {
     let current = wordcraft_engine::cmd::page::margins_preset_at(&app.session);
     // The two uniform presets name their margin in the measurement unit (`2,54 cm`, #838).
     for (l, k, uniform) in [

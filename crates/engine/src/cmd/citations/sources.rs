@@ -1,8 +1,8 @@
 use super::generated::update_generated;
-use super::render::{authors, cite, corporate};
+use super::render::{Suppress, authors, cite, cite_with, corporate};
 use super::styles::{CiteStyle, Order, style};
 use super::{CmdError, CmdResult, Document, InlineObject, Selection, Session, Source, StoryRef, Value, delete_selection, json, p, sort_key};
-use crate::cmd::references::{field_arg, quoted};
+use crate::cmd::references::{field_arg, quoted, spanned_words};
 
 /// The tag a new source gets, as Word makes it: the first three letters of the first author's
 /// name and the last two digits of the year (`Smi20`), with `1`, `2`… added while it is taken.
@@ -225,15 +225,141 @@ fn citation_code(instr: &str, source_tags: &std::collections::HashSet<String>) -
     super::FieldCode::parse(&format!("CITATION {}{tail}", quoted(raw)))
 }
 
-/// The tag and `\p` pages of a CITATION field instruction.
-fn citation_field(instr: &str, source_tags: &std::collections::HashSet<String>) -> Option<(String, String)> {
+/// The tag, `\p` pages and the `\n` `\y` `\t` suppress switches of a CITATION field
+/// instruction.
+fn citation_field(instr: &str, source_tags: &std::collections::HashSet<String>) -> Option<(String, String, Suppress)> {
     let field = citation_code(instr, source_tags);
     if field.name != "CITATION" {
         return None;
     }
+    let sup = Suppress { author: field.has('n'), year: field.has('y'), title: field.has('t') };
     let tag = field.args.into_iter().next()?;
     let pages = field.switches.into_iter().find(|(key, _)| *key == 'p').and_then(|(_, arg)| arg).unwrap_or_default();
-    Some((tag, pages))
+    Some((tag, pages, sup))
+}
+
+/// The CITATION field Edit Citation acts on: the first selected field, or the one at the caret,
+/// that is a CITATION.
+fn citation_here(s: &Session) -> Result<(crate::cmd::fields::FieldAt, String, String, Suppress), CmdError> {
+    let source_tags: std::collections::HashSet<String> = s.doc.sources.iter().map(|source| source.tag.clone()).collect();
+    crate::cmd::fields::selected(s)
+        .into_iter()
+        .find_map(|f| {
+            let (tag, pages, sup) = citation_field(&f.instr, &source_tags)?;
+            Some((f, tag, pages, sup))
+        })
+        .ok_or_else(|| CmdError::Params("no citation here".into()))
+}
+
+/// References › Edit Citation's values for the citation at the caret.
+pub(super) fn citation_info(s: &mut Session, _: &Value) -> CmdResult {
+    let (_, tag, pages, sup) = citation_here(s)?;
+    Ok(json!({"tag": tag, "pages": pages, "author": sup.author, "year": sup.year, "title": sup.title}))
+}
+
+/// `instr` with its `\p`, `\n`, `\y` and `\t` switches left out: the field name, the tag as
+/// stored and every other switch (with its argument) as written, in order.
+fn without_edit_switches(instr: &str) -> String {
+    let words = spanned_words(instr);
+    let is_switch = |w: &(String, bool, std::ops::Range<usize>)| !w.1 && w.0.starts_with('\\') && w.0.len() > 1;
+    let raw = |r: &std::ops::Range<usize>| instr.get(r.clone()).unwrap_or_default();
+    let mut out: Vec<&str> = Vec::new();
+    let mut it = words.iter().peekable();
+    if let Some(name) = it.next() {
+        out.push(raw(&name.2));
+    }
+    // The tag: everything up to the first switch, as stored (older insertions wrote multiword
+    // tags verbatim).
+    let mut tag: Option<std::ops::Range<usize>> = None;
+    while let Some(w) = it.next_if(|w| !is_switch(w)) {
+        tag = Some(tag.map_or(w.2.clone(), |t| t.start..w.2.end));
+    }
+    if let Some(t) = &tag {
+        out.push(raw(t));
+    }
+    while let Some(w) = it.next() {
+        let letter = w.0.chars().nth(1).map(|c| c.to_ascii_lowercase());
+        let takes_arg = !matches!(letter, Some('n' | 'y' | 't'));
+        let mut span = w.2.clone();
+        let mut arg: Option<std::ops::Range<usize>> = None;
+        if takes_arg && let Some(a) = it.next_if(|n| !is_switch(n) || (letter == Some('p') && n.0 == "\\")) {
+            let mut r = a.2.clone();
+            // Legacy unquoted pages run to the next switch, as `FieldCode` reads them.
+            if letter == Some('p') && !a.1 {
+                while let Some(more) = it.next_if(|n| !is_switch(n) || n.0 == "\\") {
+                    r.end = more.2.end;
+                }
+            }
+            arg = Some(r);
+        }
+        if matches!(letter, Some('p' | 'n' | 'y' | 't')) {
+            continue;
+        }
+        if let Some(a) = arg {
+            span.end = a.end;
+        }
+        out.push(raw(&span));
+    }
+    out.join(" ")
+}
+
+/// References › Edit Citation: set the pages and the Suppress Author, Year and Title switches of
+/// the CITATION field at the caret, then redraw it. Omitted values keep the field's own.
+pub(super) fn edit_citation(s: &mut Session, v: &Value) -> CmdResult {
+    for key in ["author", "year", "title"] {
+        if v.get(key).is_some_and(|x| !x.is_boolean()) {
+            return Err(CmdError::Params(format!("`{key}` must be true or false")));
+        }
+    }
+    if v.get("pages").is_some_and(|x| !x.is_string()) {
+        return Err(CmdError::Params("`pages` must be a string".into()));
+    }
+    let (f, tag, pages, sup) = citation_here(s)?;
+    let pages = p::str(v, "pages").map_or(pages, |x| x.trim().to_string());
+    let sup = Suppress {
+        author: p::bool(v, "author").unwrap_or(sup.author),
+        year: p::bool(v, "year").unwrap_or(sup.year),
+        title: p::bool(v, "title").unwrap_or(sup.title),
+    };
+    let mut instr = without_edit_switches(&f.instr);
+    if !pages.is_empty() {
+        instr.push_str(" \\p ");
+        instr.push_str(&quoted(&pages));
+    }
+    for (on, sw) in [(sup.author, " \\n"), (sup.year, " \\y"), (sup.title, " \\t")] {
+        if on {
+            instr.push_str(sw);
+        }
+    }
+    // The field's text is rewritten in place: refused in content locked against editing.
+    let width = wordcraft_doc::para::OBJ.len_utf8();
+    let last = f.end.clone().unwrap_or_else(|| f.at.clone());
+    let end = wordcraft_doc::Pos { off: last.off.saturating_add(width), ..last };
+    crate::cmd::controls::check_edit(s, &f.at, &end)?;
+    let st = style(&s.bib_style);
+    let order = bib_order(&s.doc, st, crate::cmd::default_lang(s));
+    let n = number_of(&s.doc, &order, &tag);
+    let shown = s.doc.sources.iter().find(|x| x.tag == tag).map(|src| cite_with(src, st.name, n, &pages, sup));
+    let para = s.doc.para_mut(f.at.story, &f.at.path)?;
+    // A range field (from a Word file) keeps the text between its markers; only a simple field's
+    // result is redrawn here.
+    let mut redrawn = false;
+    match para.object_at_mut(f.at.off) {
+        Some(InlineObject::Field { instr: i, result, .. }) => {
+            *i = instr.clone();
+            if let Some(r) = &shown {
+                *result = r.clone();
+                redrawn = true;
+            }
+        }
+        Some(InlineObject::FieldStart { instr: i, .. }) => *i = instr.clone(),
+        _ => return Err(CmdError::Params("no citation here".into())),
+    }
+    para.touch();
+    if !redrawn {
+        s.status = "The citation's switches changed; its text updates when fields are updated.".into();
+    }
+    Ok(json!({"tag": tag, "instr": instr, "result": if redrawn { shown } else { None }, "redrawn": redrawn}))
 }
 
 /// Tags cited in the body, including each `\m` source, in order of first citation.
@@ -337,10 +463,10 @@ fn refresh_citations(s: &mut Session) -> Result<(), CmdError> {
             .enumerate()
             .filter_map(|(k, o)| match o {
                 InlineObject::Field { instr, .. } => {
-                    let (tag, pages) = citation_field(instr, &source_tags)?;
+                    let (tag, pages, sup) = citation_field(instr, &source_tags)?;
                     let &(i, number) = by_tag.get(&tag)?;
                     let src = s.doc.sources.get(i)?;
-                    Some((k, cite(src, st.name, number, &pages)))
+                    Some((k, cite_with(src, st.name, number, &pages, sup)))
                 }
                 _ => None,
             })

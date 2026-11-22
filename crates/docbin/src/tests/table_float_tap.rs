@@ -69,7 +69,7 @@ fn tap_table_sprms_alone_float_the_table() {
         &[
             // pcVert = 2 (paragraph), pcHorz = 2 (page).
             (T_PC, &[0xA0]),
-            (T_DXA_ABS, &1440i16.to_le_bytes()),
+            (T_DXA_ABS, &1441i16.to_le_bytes()),
             (T_DYA_ABS, &(-12i16).to_le_bytes()),
             (T_DXA_FROM_TEXT, &100i16.to_le_bytes()),
             (T_DYA_FROM_TEXT, &40i16.to_le_bytes()),
@@ -93,9 +93,9 @@ fn tap_table_sprms_alone_float_the_table() {
 
 #[test]
 fn tap_table_sprms_override_the_paragraph_frame() {
-    let para: &[(u16, &[u8])] = &[(P_PC, &[0x50]), (P_DXA_ABS, &(-4i16).to_le_bytes()), (P_DYA_ABS, &2000i16.to_le_bytes())];
+    let para: &[(u16, &[u8])] = &[(P_PC, &[0x50]), (P_DXA_ABS, &(-4i16).to_le_bytes()), (P_DYA_ABS, &2001i16.to_le_bytes())];
     // The TAP moves it down and aligns it right; the paragraph's anchors stay.
-    let tap: &[(u16, &[u8])] = &[(T_DXA_ABS, &(-8i16).to_le_bytes()), (T_DYA_ABS, &3000i16.to_le_bytes())];
+    let tap: &[(u16, &[u8])] = &[(T_DXA_ABS, &(-8i16).to_le_bytes()), (T_DYA_ABS, &3001i16.to_le_bytes())];
     let doc = doc(para, &[para, tap].concat(), &[]);
     let tbl = table(&doc);
     let f = tbl.props.float.expect("the table floats");
@@ -116,8 +116,8 @@ fn distances_or_overlap_alone_leave_the_table_inline() {
 
 #[test]
 fn a_framed_paragraph_after_a_floating_table_keeps_its_frame() {
-    let pos: &[(u16, &[u8])] = &[(P_PC, &[0x50]), (P_DYA_ABS, &2000i16.to_le_bytes())];
-    let tail: &[(u16, &[u8])] = &[(P_PC, &[0x50]), (P_DYA_ABS, &6000i16.to_le_bytes()), (P_DXA_WIDTH, &4000i16.to_le_bytes())];
+    let pos: &[(u16, &[u8])] = &[(P_PC, &[0x50]), (P_DYA_ABS, &2001i16.to_le_bytes())];
+    let tail: &[(u16, &[u8])] = &[(P_PC, &[0x50]), (P_DYA_ABS, &6001i16.to_le_bytes()), (P_DXA_WIDTH, &4000i16.to_le_bytes())];
     let doc = doc(pos, pos, tail);
     assert!(table(&doc).props.float.is_some());
     let p = doc.body.last().and_then(|b| b.as_para()).expect("tail");

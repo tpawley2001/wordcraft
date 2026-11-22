@@ -111,18 +111,43 @@ fn render(template: &str, field: &dyn Fn(&str) -> String) -> String {
     out
 }
 
+/// The parts of a citation its field leaves out: the CITATION switches `\n` (author), `\y`
+/// (year) and `\t` (title), set in Edit Citation's Suppress group.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Suppress {
+    pub author: bool,
+    pub year: bool,
+    pub title: bool,
+}
+
 /// In-text citation for a style; `n` is the source's number in numbered styles.
 pub fn cite(src: &Source, style_name: &str, n: usize, pages: &str) -> String {
+    cite_with(src, style_name, n, pages, Suppress::default())
+}
+
+/// [`cite`] with parts left out. The name part is the author; with the author suppressed it is
+/// the title (as for a source with no author), and with the title suppressed too there is none.
+/// A suppressed year drops the year and its separator. Numbered styles ignore `sup`.
+pub fn cite_with(src: &Source, style_name: &str, n: usize, pages: &str, sup: Suppress) -> String {
     let st = style(style_name);
     let au = authors(&src.author);
     let lasts: Vec<&str> = au.iter().map(|a| a.0.as_str()).collect();
+    let numbered = matches!(st.cite, Cite::Number { .. });
     let who = match (corporate(src), lasts.as_slice()) {
-        (Some(c), _) => c.to_string(),
         // A placeholder (only a tag, Add New Placeholder…) shows its tag in the brackets of an
         // author style; a numbered style keeps its number.
-        (None, []) if src.title.trim().is_empty() && !src.tag.is_empty() && !matches!(st.cite, Cite::Number { .. }) => {
+        (None, []) if src.title.trim().is_empty() && !src.tag.is_empty() && !numbered => {
             return placeholder(st.cite, &src.tag, pages);
         }
+        _ if sup.author && !numbered => {
+            if sup.title {
+                String::new()
+            } else {
+                src.title.clone()
+            }
+        }
+        (Some(c), _) => c.to_string(),
+        (None, []) if sup.title && !numbered => String::new(),
         (None, []) => src.title.clone(),
         (None, [one]) => one.to_string(),
         (None, [first, ..]) if lasts.len() >= st.et_al_from.max(2) => format!("{first} et al."),
@@ -130,10 +155,25 @@ pub fn cite(src: &Source, style_name: &str, n: usize, pages: &str) -> String {
         (None, [init @ .., z]) => format!("{} {} {z}", init.join(", "), st.and),
     };
     match st.cite {
-        Cite::AuthorPage if pages.is_empty() => format!("({who})"),
-        Cite::AuthorPage => format!("({who} {pages})"),
-        Cite::AuthorDate { year_sep, .. } if pages.is_empty() => format!("({who}{year_sep}{})", src.year),
-        Cite::AuthorDate { year_sep, pages_sep } => format!("({who}{year_sep}{}{pages_sep}{pages})", src.year),
+        Cite::AuthorPage => {
+            let parts: Vec<&str> = [who.as_str(), pages].into_iter().filter(|x| !x.is_empty()).collect();
+            format!("({})", parts.join(" "))
+        }
+        Cite::AuthorDate { year_sep, pages_sep } => {
+            let mut out = who;
+            if !sup.year {
+                if !out.is_empty() {
+                    out.push_str(year_sep);
+                }
+                out.push_str(&src.year);
+            }
+            if !pages.is_empty() {
+                // With nothing before them the pages keep their label but not the separator.
+                out.push_str(if out.is_empty() { pages_sep.trim_start_matches([',', ' ']) } else { pages_sep });
+                out.push_str(pages);
+            }
+            format!("({out})")
+        }
         Cite::Number { open, close, pages_sep: Some(sep) } if !pages.is_empty() => format!("{open}{n}{sep}{pages}{close}"),
         Cite::Number { open, close, .. } => format!("{open}{n}{close}"),
     }

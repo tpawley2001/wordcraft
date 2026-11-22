@@ -165,8 +165,8 @@ fn recipients_step(app: &mut WordApp, ui: &mut Ui) {
 
 fn write_step(app: &mut WordApp, ui: &mut Ui) {
     note(ui, "Click where you want an item in the document, then choose it below.");
-    command_button(ui, app, "Address block…", "mailings.addressBlock", json!({}));
-    command_button(ui, app, "Greeting line…", "mailings.greetingLine", json!({}));
+    command_button(ui, app, "Address block…", "ui.dialog", json!({"name": "addressBlock"}));
+    command_button(ui, app, "Greeting line…", "ui.dialog", json!({"name": "greetingLine"}));
     more_items(app, ui);
 }
 

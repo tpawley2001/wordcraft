@@ -21,6 +21,7 @@ mod smart_art;
 mod strict;
 #[cfg(test)]
 mod test_log;
+mod theme;
 mod units;
 mod w3cdtf;
 mod wordml2003;
@@ -38,6 +39,7 @@ pub use flat::{XmlKind, sniff_xml, write as write_flat};
 pub use fonts::{EmbeddedFont, embedded_fonts};
 pub use read::{AltChunk, ChunkImporter, ReadOptions, read};
 pub use smart_art::smart_art_items;
+pub use theme::{MAX_THEME_FILE, MAX_THEME_PART, Theme, read_theme, write_thmx};
 pub use wordml2003_write::write as write_wordml2003;
 pub use write::{
     COMMON_SYSTEM_FONTS, FaceStyle, FontFile, MAX_EMBED_FILE_BYTES, NotEmbeddable, embeddable, is_common_system_font, write, write_as,

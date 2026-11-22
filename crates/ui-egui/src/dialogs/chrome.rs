@@ -7,7 +7,8 @@ pub(crate) fn color_menu(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut 
 }
 
 /// A colour field: a swatch and a drop-down with `none_label` (which sets `none_value`), the
-/// colour grid, Recent Colors and More Colors… (#606). `value` is hex or `none_value`.
+/// colour grid, Recent Colors and More Colors… (#606). `value` is hex or `none_value`. An empty
+/// `none_label` leaves the none option out: the field always holds a colour (#1869).
 pub(crate) fn color_field(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut String, none_label: &str, none_value: &str) {
     ui.horizontal(|ui| {
         let id = ui.scope_id().with("colorField");
@@ -24,9 +25,9 @@ pub(crate) fn color_field(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut
             }
         }
         ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.0, t.border_strong), egui::StrokeKind::Inside);
-        let label = if c.is_some() { value.clone() } else { tl!(none_label).to_string() };
+        let label = if c.is_some() || none_label.is_empty() { value.clone() } else { tl!(none_label).to_string() };
         ui.menu_button(label, |ui| {
-            if ui.button(tl!(none_label)).clicked() {
+            if !none_label.is_empty() && ui.button(tl!(none_label)).clicked() {
                 *value = none_value.to_string();
                 ui.close();
             }
@@ -241,6 +242,8 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::FieldCode { .. } => "Edit Field Code",
         Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "Skip Record If",
         Dialog::MergeRule { .. } => "If…Then…Else",
+        Dialog::AddressBlock { .. } => "Insert Address Block",
+        Dialog::GreetingLine { .. } => "Insert Greeting Line",
         Dialog::WordField(f) => f.title(),
         Dialog::FieldPrompt(_) => crate::brand::APP_NAME,
         Dialog::MatchFields { .. } => "Match Fields",
@@ -256,12 +259,16 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::DefineNumber { .. } => "Define New Number Format",
         Dialog::AdjustListIndents { .. } => "Adjust List Indents",
         Dialog::TrackOptions { .. } => "Track Changes Options",
+        Dialog::EditCitation { .. } => "Edit Citation",
         Dialog::Review(d) => d.title(),
         Dialog::RecognizedFunctions { .. } => "Recognized Math Functions",
         Dialog::CustomizeKeyboard { .. } => "Customize Keyboard",
         Dialog::CustomizeRibbon { .. } => "Customize Ribbon",
         Dialog::Control { .. } => "Content Control Properties",
         Dialog::Enclose { .. } => "Enclose Characters",
+        Dialog::FitText { .. } => "Fit Text",
+        Dialog::TwoLinesInOne { .. } => "Two Lines in One",
+        Dialog::HorizontalInVertical { .. } => "Horizontal in Vertical",
         Dialog::NoteOptions { .. } => "Footnote and Endnote",
         Dialog::Templates { .. } => "Templates and Add-ins",
         Dialog::Organizer { .. } => "Organizer",
@@ -274,6 +281,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::EditLinks { .. } => "Links",
         Dialog::FontSubstitution { .. } => "Font Substitution",
         Dialog::Layout(d) => d.title(),
+        Dialog::Themes(d) => d.title(),
     };
     // Keep the save prompt's persistent identity independent of the displayed application title.
     let identity = if matches!(&d, Dialog::SaveChanges { .. }) { "WordCraft" } else { title };
@@ -405,13 +413,19 @@ pub(crate) fn ok_cancel_responses(ui: &mut Ui, draw_ok: impl FnOnce(&mut Ui) -> 
 }
 
 pub(crate) fn buttons(ui: &mut Ui, ok: &str) -> (bool, bool) {
+    buttons_with_cancel(ui, ok, tl!("Cancel"))
+}
+
+/// [`buttons`] with its second button reading `cancel` (Close, once a dialog that stays open
+/// has done something).
+pub(crate) fn buttons_with_cancel(ui: &mut Ui, ok: &str, cancel: &str) -> (bool, bool) {
     let mut r = (false, false);
     ui.add_space(8.0);
     ui.horizontal(|ui| {
         ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
             // Enter and Escape belong to the Colors dialog while it is open above this one.
             let keys = !crate::colors::is_open(ui.ctx());
-            let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, ok)), tl!("Cancel"));
+            let (okb, cancelb) = ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, ok)), cancel);
             if cancelb.clicked() || (keys && cancel_key_pressed(ui)) {
                 r.1 = true;
             }

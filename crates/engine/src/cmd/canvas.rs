@@ -9,6 +9,12 @@
 //! A member can be picked on its own (#2637, `select.member`; a click on it does this): Shape
 //! Format, Size, Rotate, Alt Text, Delete, Cut and Copy then act on that member, and Move or
 //! Resize and Nudge move it inside the canvas. The canvas stays the selection in the text.
+//!
+//! Several members can be picked together (Shift or Ctrl+click adds or takes one out,
+//! `select.member` with `add`; a rectangle dragged inside the canvas picks those wholly inside it,
+//! `select.membersInRect`): Delete, Cut, Nudge, Move, Shape Fill, Outline and Styles then act on
+//! each of them, and Copy puts a new canvas holding just them on the clipboard. The first picked
+//! is the one Size, Rotate, Alt Text and the Format Shape pane act on.
 
 use serde_json::{Value, json};
 use wordcraft_doc::para::{CanvasStyle, Float, GroupChild, InlineObject, MAX_GROUP_CHILDREN};
@@ -18,21 +24,41 @@ use super::objects::object_selection;
 use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
-/// A member of the selected canvas picked on its own: its index, and the selection it was picked
-/// in (it counts only while that selection stands).
+/// The members of the selected canvas picked on their own: their indices in pick order (the
+/// first is the primary one), and the selection they were picked in (they count only while that
+/// selection stands).
 #[derive(Clone, Debug, PartialEq)]
 pub struct CanvasMember {
     sel: Selection,
-    pub index: usize,
+    indices: Vec<usize>,
 }
 
-/// The canvas member picked on its own: the canvas's position, the member's index and the member.
+impl CanvasMember {
+    /// The picked members' indices, in pick order.
+    pub fn indices(&self) -> &[usize] {
+        &self.indices
+    }
+}
+
+/// The primary canvas member picked on its own (the first picked): the canvas's position, the
+/// member's index and the member. Single-object commands (Size, Rotate, Alt Text) act on it.
 pub fn selected_member(s: &Session) -> Option<(Pos, usize, &InlineObject)> {
-    let m = s.member.as_ref().filter(|m| m.sel == s.sel)?;
-    let (pos, canvas) = selected_canvas(s)?;
-    let InlineObject::Group { children, .. } = canvas else { return None };
-    let c = children.get(m.index).filter(|c| pickable(c))?;
-    Some((pos, m.index, &c.obj))
+    let pos = selected_canvas(s)?.0;
+    let (i, o) = selected_members(s).into_iter().next()?;
+    Some((pos, i, o))
+}
+
+/// Every picked member of the selected canvas, in pick order: empty when none is picked or the
+/// selection has moved on since.
+pub fn selected_members(s: &Session) -> Vec<(usize, &InlineObject)> {
+    let Some(m) = s.member.as_ref().filter(|m| m.sel == s.sel) else { return Vec::new() };
+    let Some((_, InlineObject::Group { children, .. })) = selected_canvas(s) else { return Vec::new() };
+    m.indices.iter().filter_map(|&i| children.get(i).filter(|c| pickable(c)).map(|c| (i, &c.obj))).collect()
+}
+
+/// The picked members' indices (see [`selected_members`]).
+fn picked_indices(s: &Session) -> Vec<usize> {
+    selected_members(s).into_iter().map(|(i, _)| i).collect()
 }
 
 /// Whether a member can be picked on its own: a picture, shape or text box that is drawn (a
@@ -75,7 +101,11 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"factor": number (0.1–10)}  (scales the frame and every member together)"#)
             .when(has_canvas),
         CommandSpec::new("select.member", "Select Canvas Member", "Shape Format › Drawing Canvas", select_member)
-            .params(r#"{"index": n | null}  (picks member `index` of the selected drawing canvas on its own: Shape Format, Size, Rotate, Alt Text, Delete, Cut and Copy then act on it, and Move or Resize and Nudge move it inside the canvas; null: the canvas itself again)"#)
+            .params(r#"{"index": n | null, "add"?: bool} | {"indices": [n, …]}  (picks member `index` of the selected drawing canvas on its own: Shape Format, Size, Rotate, Alt Text, Delete, Cut and Copy then act on it, and Move or Resize and Nudge move it inside the canvas; null: the canvas itself again. add: Shift/Ctrl+click, adds it to the picked members or takes it out; indices: picks exactly those, the first is the one Size, Rotate and Alt Text act on)"#)
+            .when(has_canvas)
+            .pure(),
+        CommandSpec::new("select.membersInRect", "Select Canvas Members in Rectangle", "Shape Format › Drawing Canvas", select_in_rect)
+            .params(r#"{"x0": pt, "y0": pt, "x1": pt, "y1": pt}  (a rectangle in the selected canvas, from its top-left corner, any corners: picks every member wholly inside it; none inside: the canvas itself)"#)
             .when(has_canvas)
             .pure(),
         CommandSpec::new("canvas.member", "Canvas Member", "Shape Format › Drawing Canvas", member)
@@ -262,30 +292,105 @@ fn member(s: &mut Session, v: &Value) -> CmdResult {
     result(&o)
 }
 
-/// `select.member`: pick a member of the selected canvas on its own, or (`null`) the canvas again.
+/// Whether command `id` picks canvas members (the pick stays after it, as it set it).
+pub(crate) fn picks_members(id: &str) -> bool {
+    matches!(id, "select.member" | "select.membersInRect")
+}
+
+/// `select.member`: pick a member of the selected canvas on its own, add one to (or take it out
+/// of) the picked ones, pick a set of them, or (`null`) the canvas again.
 fn select_member(s: &mut Session, v: &Value) -> CmdResult {
     let Some((_, InlineObject::Group { children, .. })) = selected_canvas(s) else {
         return Err(CmdError::Disabled("select a drawing canvas first".into()));
     };
-    let index = match v.get("index") {
-        None | Some(Value::Null) => None,
-        Some(_) => {
-            Some(p::u64(v, "index").and_then(|i| usize::try_from(i).ok()).ok_or_else(|| CmdError::Params("`index` is a member number".into()))?)
+    let check = |i: usize| -> Result<usize, CmdError> {
+        let count = children.len();
+        let c = children.get(i).ok_or_else(|| CmdError::Params(format!("no member {i} (the canvas has {count})")))?;
+        if pickable(c) { Ok(i) } else { Err(CmdError::Params(format!("member {i} can't be selected on its own"))) }
+    };
+    let number = |v: &Value| v.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| CmdError::Params("a member number is expected".into()));
+    let indices = if let Some(list) = v.get("indices") {
+        let list = list.as_array().ok_or_else(|| CmdError::Params("`indices` is a list of member numbers".into()))?;
+        let mut out: Vec<usize> = Vec::new();
+        for n in list {
+            let i = check(number(n)?)?;
+            if !out.contains(&i) && out.len() < MAX_GROUP_CHILDREN {
+                out.push(i);
+            }
+        }
+        out
+    } else {
+        let index = match v.get("index") {
+            None | Some(Value::Null) => None,
+            Some(n) => Some(check(number(n).map_err(|_| CmdError::Params("`index` is a member number".into()))?)?),
+        };
+        match index {
+            None => Vec::new(),
+            Some(i) if p::bool(v, "add").unwrap_or(false) => {
+                let mut out = picked_indices(s);
+                if let Some(k) = out.iter().position(|&j| j == i) {
+                    out.remove(k);
+                } else if out.len() < MAX_GROUP_CHILDREN {
+                    out.push(i);
+                }
+                out
+            }
+            Some(i) => vec![i],
         }
     };
-    let Some(i) = index else {
-        s.member = None;
-        return sel_result(s);
-    };
-    let count = children.len();
-    let c = children.get(i).ok_or_else(|| CmdError::Params(format!("no member {i} (the canvas has {count})")))?;
-    if !pickable(c) {
-        return Err(CmdError::Params(format!("member {i} can't be selected on its own")));
+    set_pick(s, indices)
+}
+
+/// Pick `indices` (already checked) of the selected canvas; none: the canvas itself.
+fn set_pick(s: &mut Session, indices: Vec<usize>) -> CmdResult {
+    s.member = (!indices.is_empty()).then(|| CanvasMember { sel: s.sel.clone(), indices });
+    let Some((_, InlineObject::Group { children, .. })) = selected_canvas(s) else { return sel_result(s) };
+    if s.member.is_none() {
+        let mut out = sel_result(s)?;
+        if let Some(o) = out.as_object_mut() {
+            o.insert("indices".into(), json!([]));
+            o.insert("members".into(), json!([]));
+        }
+        return Ok(out);
     }
-    let (w, h) = c.obj.frame().map(|(w, h, _)| (w, h)).unwrap_or((0.0, 0.0));
-    let out = json!({"index": i, "x": c.x, "y": c.y, "width": w, "height": h, "object": serde_json::to_value(&c.obj).unwrap_or(Value::Null)});
-    s.member = Some(CanvasMember { sel: s.sel.clone(), index: i });
+    let picked = picked_indices(s);
+    let info = |i: usize| {
+        let c = children.get(i)?;
+        let (w, h) = c.obj.frame().map(|(w, h, _)| (w, h)).unwrap_or((0.0, 0.0));
+        Some((c, json!({"index": i, "x": c.x, "y": c.y, "width": w, "height": h})))
+    };
+    let members: Vec<Value> = picked.iter().filter_map(|&i| info(i).map(|(_, v)| v)).collect();
+    let mut out = json!({"indices": picked, "members": members});
+    // The primary member's own keys, as a single pick reports them.
+    if let (Some((c, Value::Object(m))), Some(o)) = (picked.first().and_then(|&i| info(i)), out.as_object_mut()) {
+        o.extend(m);
+        o.insert("object".into(), serde_json::to_value(&c.obj).unwrap_or(Value::Null));
+    }
     Ok(out)
+}
+
+/// `select.membersInRect`: pick every member of the selected canvas wholly inside the rectangle
+/// (canvas points); none inside leaves the canvas itself selected.
+fn select_in_rect(s: &mut Session, v: &Value) -> CmdResult {
+    let Some((_, InlineObject::Group { children, .. })) = selected_canvas(s) else {
+        return Err(CmdError::Disabled("select a drawing canvas first".into()));
+    };
+    let [x0, y0, x1, y1] = [p::req_f32(v, "x0")?, p::req_f32(v, "y0")?, p::req_f32(v, "x1")?, p::req_f32(v, "y1")?].map(clean);
+    let (left, right, top, bottom) = (x0.min(x1), x0.max(x1), y0.min(y1), y0.max(y1));
+    let indices: Vec<usize> = children
+        .iter()
+        .enumerate()
+        .take(MAX_GROUP_CHILDREN)
+        .filter(|(_, c)| pickable(c))
+        .filter(|(_, c)| {
+            c.obj.frame().is_some_and(|(w, h, _)| {
+                let (x, y) = (clean(c.x), clean(c.y));
+                x >= left && y >= top && x + clean(w) <= right && y + clean(h) <= bottom
+            })
+        })
+        .map(|(i, _)| i)
+        .collect();
+    set_pick(s, indices)
 }
 
 /// Delete, Backspace (and their word forms), Cut and Copy with a member picked act on the member
@@ -301,6 +406,17 @@ pub(crate) fn member_command(s: &mut Session, id: &str, _: &Value) -> Option<Cmd
         return None;
     }
     let (pos, index, _) = selected_member(s)?;
+    let picked = picked_indices(s);
+    if picked.len() > 1 {
+        return Some(match id {
+            "edit.copy" => copy_members(s, &pos, &picked),
+            "edit.cut" => copy_members(s, &pos, &picked).and_then(|r| remove_members(s, &pos, &picked).map(|_| r)),
+            "text.delete" | "text.backspace" | "text.deleteWordBack" | "text.deleteWordForward" => {
+                remove_members(s, &pos, &picked).and_then(|_| sel_result(s))
+            }
+            _ => Err(CmdError::Disabled("shapes inside a drawing canvas are selected".into())),
+        });
+    }
     Some(match id {
         "edit.copy" => copy_member(s, &pos, index),
         "edit.cut" => copy_member(s, &pos, index).and_then(|r| remove_member(s, &pos, index).map(|_| r)),
@@ -333,11 +449,51 @@ fn copy_member(s: &mut Session, pos: &Pos, index: usize) -> CmdResult {
     Ok(super::edit::take_copy(s, f))
 }
 
+/// Copy several members of the canvas at `pos`: pasted, they are a new drawing canvas holding
+/// just them, as far from each other as they were, its frame around them.
+fn copy_members(s: &mut Session, pos: &Pos, indices: &[usize]) -> CmdResult {
+    let end = Pos { off: pos.off + wordcraft_doc::para::OBJ.len_utf8(), ..pos.clone() };
+    let mut f = s.doc.copy_range(pos, &end);
+    let mut copied = false;
+    for b in &mut f.blocks {
+        let wordcraft_doc::Block::Para(p) = b else { continue };
+        for o in &mut p.objects {
+            let InlineObject::Group { w, h, ch_w, ch_h, children, canvas: Some(_), .. } = o else { continue };
+            let mut picked: Vec<GroupChild> = indices.iter().filter_map(|&i| children.get(i).cloned()).collect();
+            let Some([x0, y0, x1, y1]) = bounds(&picked) else { continue };
+            for c in &mut picked {
+                c.x = (clean(c.x) - x0).clamp(-MAX_SIDE, MAX_SIDE);
+                c.y = (clean(c.y) - y0).clamp(-MAX_SIDE, MAX_SIDE);
+            }
+            *w = (x1 - x0).clamp(MIN_SIDE, MAX_SIDE);
+            *h = (y1 - y0).clamp(MIN_SIDE, MAX_SIDE);
+            (*ch_w, *ch_h) = (*w, *h);
+            *children = picked;
+            copied = true;
+        }
+    }
+    if !copied {
+        return Err(CmdError::Failed("the members vanished".into()));
+    }
+    Ok(super::edit::take_copy(s, f))
+}
+
 /// Take member `index` out of the canvas at `pos`; the canvas stays selected.
 fn remove_member(s: &mut Session, pos: &Pos, index: usize) -> Result<(), CmdError> {
+    remove_members(s, pos, &[index])
+}
+
+/// Take members `indices` out of the canvas at `pos` in one change; the canvas stays selected.
+/// The others' indices shift, so nothing stays picked.
+fn remove_members(s: &mut Session, pos: &Pos, indices: &[usize]) -> Result<(), CmdError> {
+    let mut gone = indices.to_vec();
+    gone.sort_unstable();
+    gone.dedup();
     edit_canvas(s, pos, |_, _, children| {
-        if index < children.len() {
-            children.remove(index);
+        for &i in gone.iter().rev() {
+            if i < children.len() {
+                children.remove(i);
+            }
         }
     })?;
     s.member = None;
@@ -363,6 +519,18 @@ pub(crate) fn member_bounds(s: &mut Session, v: &Value) -> Option<CmdResult> {
         return Some(Err(CmdError::Disabled("a shape can't leave its drawing canvas".into())));
     }
     let (nw, nh) = (p::f32(v, "width"), p::f32(v, "height"));
+    // Several picked and only moved: they all move as the primary one does.
+    let picked = picked_indices(s);
+    if let (true, None, None, Some((x, y))) = (picked.len() > 1, nw, nh, to) {
+        let (ox, oy) = match selected_canvas(s) {
+            Some((_, InlineObject::Group { children, .. })) => children.get(index).map_or((0.0, 0.0), |c| (clean(c.x), clean(c.y))),
+            _ => (0.0, 0.0),
+        };
+        return Some(edit_members(s, &pos, &picked, |frame, (sx, sy), c| {
+            c.x = (clean(c.x) + (x - frame.x) / sx - ox).clamp(-MAX_SIDE, MAX_SIDE);
+            c.y = (clean(c.y) + (y - frame.y) / sy - oy).clamp(-MAX_SIDE, MAX_SIDE);
+        }));
+    }
     Some(edit_member(s, &pos, index, |frame, (sx, sy), c| {
         if let Some((x, y)) = to {
             c.x = ((x - frame.x) / sx).clamp(-MAX_SIDE, MAX_SIDE);
@@ -376,10 +544,11 @@ pub(crate) fn member_bounds(s: &mut Session, v: &Value) -> Option<CmdResult> {
     }))
 }
 
-/// Nudge with a member picked: it moves inside the canvas. `None`: no member.
+/// Nudge with members picked: each moves inside the canvas by the same step. `None`: no member.
 pub(crate) fn member_nudge(s: &mut Session, dx: f32, dy: f32) -> Option<CmdResult> {
-    let (pos, index, _) = selected_member(s)?;
-    Some(edit_member(s, &pos, index, |_, (sx, sy), c| {
+    let (pos, _, _) = selected_member(s)?;
+    let picked = picked_indices(s);
+    Some(edit_members(s, &pos, &picked, |_, (sx, sy), c| {
         c.x = (c.x + dx / sx).clamp(-MAX_SIDE, MAX_SIDE);
         c.y = (c.y + dy / sy).clamp(-MAX_SIDE, MAX_SIDE);
     }))
@@ -388,19 +557,32 @@ pub(crate) fn member_nudge(s: &mut Session, dx: f32, dy: f32) -> Option<CmdResul
 /// Change member `index` of the canvas at `pos`: `f` gets the canvas's frame on the page, the
 /// scale of its members' space and the member.
 fn edit_member(s: &mut Session, pos: &Pos, index: usize, f: impl FnOnce(wordcraft_geom::Rect, (f32, f32), &mut GroupChild)) -> CmdResult {
+    let mut f = Some(f);
+    edit_members(s, pos, &[index], |frame, scale, c| {
+        if let Some(f) = f.take() {
+            f(frame, scale, c);
+        }
+    })
+}
+
+/// Change members `indices` of the canvas at `pos` in one change (the first is reported): `f`
+/// gets the canvas's frame on the page, the scale of its members' space and each member.
+fn edit_members(s: &mut Session, pos: &Pos, indices: &[usize], mut f: impl FnMut(wordcraft_geom::Rect, (f32, f32), &mut GroupChild)) -> CmdResult {
     let frame = s.layout().object(pos, s.page_hint).ok_or_else(|| CmdError::Failed("the drawing canvas isn't laid out".into()))?.rect;
     let canvas =
         s.doc.para_at(pos).and_then(|p| p.object_at(pos.off)).cloned().ok_or_else(|| CmdError::Failed("the drawing canvas vanished".into()))?;
     let scale = canvas.group_scale(frame.w, frame.h);
-    let mut f = Some(f);
     let canvas = edit_canvas(s, pos, |_, _, children| {
-        if let (Some(c), Some(f)) = (children.get_mut(index), f.take()) {
-            f(frame, scale, c);
+        for &i in indices {
+            if let Some(c) = children.get_mut(i) {
+                f(frame, scale, c);
+            }
         }
     })?;
+    let index = indices.first().copied().unwrap_or(0);
     let InlineObject::Group { children, .. } = &canvas else { return result(&canvas) };
     let member = children.get(index).map(|c| serde_json::to_value(&c.obj).unwrap_or(Value::Null)).unwrap_or(Value::Null);
-    Ok(json!({"object": member, "pos": super::pos_json(pos), "member": index}))
+    Ok(json!({"object": member, "pos": super::pos_json(pos), "member": index, "members": indices}))
 }
 
 /// Change the picked member's own object (Shape Format, Size, Rotate, Alt Text) when `pos` is its
@@ -417,6 +599,25 @@ pub(crate) fn edit_member_object(s: &mut Session, pos: &Pos, f: impl Fn(&mut Inl
     Some(r.and_then(|_| out.ok_or_else(|| CmdError::Failed("the member vanished".into()))))
 }
 
+/// Change every picked member's own object (Shape Fill, Outline, Styles, Effects) when `pos` is
+/// their canvas, in one change; returns the primary one. `None`: no member picked there.
+pub(crate) fn edit_picked_objects(s: &mut Session, pos: &Pos, f: impl Fn(&mut InlineObject)) -> Option<Result<InlineObject, CmdError>> {
+    let (at, index, _) = selected_member(s).filter(|(at, ..)| at == pos)?;
+    let picked = picked_indices(s);
+    let mut out = None;
+    let r = edit_canvas(s, &at, |_, _, children| {
+        for &i in &picked {
+            if let Some(c) = children.get_mut(i) {
+                f(&mut c.obj);
+                if i == index {
+                    out = Some(c.obj.clone());
+                }
+            }
+        }
+    });
+    Some(r.and_then(|_| out.ok_or_else(|| CmdError::Failed("the member vanished".into()))))
+}
+
 /// Shape Fill and Shape Outline on a selected canvas colour its background and border.
 pub fn style_mut(o: &mut InlineObject) -> Option<&mut CanvasStyle> {
     match o {
@@ -424,6 +625,10 @@ pub fn style_mut(o: &mut InlineObject) -> Option<&mut CanvasStyle> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+#[path = "tests_canvas_multi.rs"]
+mod tests_canvas_multi;
 
 #[cfg(test)]
 mod tests {

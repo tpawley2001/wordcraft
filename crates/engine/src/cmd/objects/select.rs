@@ -142,10 +142,11 @@ pub fn selected(s: &Session) -> Option<(Pos, InlineObject)> {
 }
 
 /// The pictures and shapes in the selection (at most `max`), or the one just before a collapsed
-/// caret.
+/// caret. With canvas members picked, those members (the primary first), each at its canvas's
+/// position.
 pub fn selected_all(s: &Session, max: usize) -> Vec<(Pos, InlineObject)> {
-    if let Some((pos, _, member)) = crate::cmd::canvas::selected_member(s) {
-        return vec![(pos, member.clone())];
+    if let Some((pos, _, _)) = crate::cmd::canvas::selected_member(s) {
+        return crate::cmd::canvas::selected_members(s).into_iter().take(max.max(1)).map(|(_, o)| (pos.clone(), o.clone())).collect();
     }
     let mut out = Vec::new();
     let (a, b) = s.sel.ordered();
@@ -229,6 +230,15 @@ pub(crate) fn edit_obj(s: &mut Session, pos: &Pos, f: impl Fn(&mut InlineObject)
     Ok(o)
 }
 
+/// [`edit_obj`] for the commands that change every selected object (Shape Fill, Outline, Styles,
+/// Effects): with several members of the canvas at `pos` picked, each of them changes.
+pub(crate) fn edit_each(s: &mut Session, pos: &Pos, f: impl Fn(&mut InlineObject)) -> Result<InlineObject, CmdError> {
+    if let Some(r) = crate::cmd::canvas::edit_picked_objects(s, pos, &f) {
+        return r;
+    }
+    edit_obj(s, pos, f)
+}
+
 pub(super) fn edit_float(s: &mut Session, pos: &Pos, f: impl Fn(&mut Float)) -> Result<InlineObject, CmdError> {
     edit_obj(s, pos, |o| {
         if let Some(float) = o.float_mut() {
@@ -270,7 +280,13 @@ const MAX_STYLED: usize = 10_000;
 /// and those added to it (Shift+click).
 pub(crate) fn styleable_targets(s: &Session) -> Vec<Pos> {
     let styleable = |o: &InlineObject| matches!(o, InlineObject::Shape { .. }) || o.is_canvas();
-    let mut targets: Vec<Pos> = selected_all(s, MAX_STYLED).into_iter().filter(|(_, o)| styleable(o)).map(|(pos, _)| pos).collect();
+    // Canvas members picked together share their canvas's position: it is listed once.
+    let mut targets: Vec<Pos> = Vec::new();
+    for (pos, _) in selected_all(s, MAX_STYLED).into_iter().filter(|(_, o)| styleable(o)) {
+        if !targets.contains(&pos) {
+            targets.push(pos);
+        }
+    }
     for pos in picked_objects(s) {
         if !targets.contains(&pos) && s.doc.para_at(&pos).and_then(|q| q.object_at(pos.off)).is_some_and(styleable) {
             targets.push(pos);

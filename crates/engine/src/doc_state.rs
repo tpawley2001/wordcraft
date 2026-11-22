@@ -165,6 +165,20 @@ pub struct FindFormat {
     pub highlight: Option<String>,
     /// A paragraph or character style name (or id).
     pub style: Option<String>,
+    /// Font effects (Word's Find Font check boxes): `Some(false)` is "Not Strikethrough".
+    pub strikethrough: Option<bool>,
+    pub double_strikethrough: Option<bool>,
+    pub superscript: Option<bool>,
+    pub subscript: Option<bool>,
+    pub small_caps: Option<bool>,
+    pub all_caps: Option<bool>,
+    pub hidden: Option<bool>,
+    /// The paragraph's alignment: `left`, `center`, `right` or `justify` (Find Paragraph).
+    pub alignment: Option<String>,
+    /// The paragraph's outline level: 0 = Body Text, 1..=9 = Level 1..9.
+    pub outline_level: Option<u8>,
+    /// The text's language, a BCP 47 tag (`fr-FR`), compared case-insensitively.
+    pub language: Option<String>,
 }
 
 impl FindFormat {

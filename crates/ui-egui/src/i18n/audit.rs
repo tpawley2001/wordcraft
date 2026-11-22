@@ -327,6 +327,8 @@ fn untranslated_interface_text() {
         "models",
         "languageData",
         "insertMergeField",
+        "addressBlock",
+        "greetingLine",
         "findRecipient",
         "mergeRecords",
         "printRecords",
@@ -833,6 +835,12 @@ fn the_arabic_interface_is_mirrored_and_never_panics() {
     let _ = app.run("para.numbering", json!({"kind": "numbered"}));
     let _ = app.run("ui.dialog", json!({"name": "numberingValue"}));
     assert!(app.dialog.is_some(), "Set Numbering Value opens on a numbered item");
+    frame(&ctx, &mut app);
+    app.dialog = None;
+    let _ = app.run("edit.undo", json!({}));
+    let _ = app.run("insert.frame", json!({}));
+    let _ = app.run("ui.dialog", json!({"name": "formatFrame"}));
+    assert!(app.dialog.is_some(), "Format Frame opens in a frame");
     frame(&ctx, &mut app);
     app.dialog = None;
     let _ = app.run("edit.undo", json!({}));

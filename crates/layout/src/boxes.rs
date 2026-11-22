@@ -695,7 +695,8 @@ fn frame_float(fr: &wordcraft_doc::props::TextFrame) -> Float {
         h_rel: anchor(&fr.h_anchor, Anchor::Column),
         v_rel: anchor(&fr.v_anchor, Anchor::Paragraph),
         x: fr.x,
-        y: fr.y,
+        // Inline: at the paragraph's place, as a frame at 0 from its anchor is drawn.
+        y: if fr.y_align.as_deref() == Some("inline") { 0.0 } else { fr.y },
         h_align: align(fr.x_align.as_deref()),
         v_align: align(fr.y_align.as_deref()),
         dist: fr.h_space,

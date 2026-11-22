@@ -102,7 +102,15 @@ pub(super) fn asian_typography(s: &mut Session, v: &Value) -> CmdResult {
     let flag = |k: &str| p::bool(v, k);
     let (kinsoku, word_wrap, overflow, top_line, de, dn) =
         (flag("kinsoku"), flag("wordWrap"), flag("overflowPunct"), flag("topLinePunct"), flag("autoSpaceDE"), flag("autoSpaceDN"));
-    let mut out = if [kinsoku, word_wrap, overflow, top_line, de, dn].iter().any(Option::is_some) {
+    // `w:textAlignment` (ECMA-376 §17.3.1.39): how characters of different sizes line up.
+    let text_alignment =
+        match v.get("textAlignment") {
+            None | Some(Value::Null) => None,
+            Some(t) => Some(t.as_str().and_then(wordcraft_doc::props::TextAlignment::from_ooxml).ok_or_else(|| {
+                CmdError::Params(format!("textAlignment must be \"top\", \"center\", \"baseline\", \"bottom\" or \"auto\", not {t}"))
+            })?),
+        };
+    let mut out = if [kinsoku, word_wrap, overflow, top_line, de, dn].iter().any(Option::is_some) || text_alignment.is_some() {
         fmt(s, &|p| {
             let set = |field: &mut Option<bool>, val: Option<bool>| {
                 if val.is_some() {
@@ -115,6 +123,9 @@ pub(super) fn asian_typography(s: &mut Session, v: &Value) -> CmdResult {
             set(&mut p.top_line_punct, top_line);
             set(&mut p.auto_space_de, de);
             set(&mut p.auto_space_dn, dn);
+            if text_alignment.is_some() {
+                p.text_alignment = text_alignment;
+            }
         })?
     } else {
         sel_result(s)?
@@ -126,6 +137,7 @@ pub(super) fn asian_typography(s: &mut Session, v: &Value) -> CmdResult {
             json!({
                 "kinsoku": r.kinsoku, "wordWrap": r.word_wrap, "overflowPunct": r.overflow_punct,
                 "topLinePunct": r.top_line_punct, "autoSpaceDE": r.auto_space_de, "autoSpaceDN": r.auto_space_dn,
+                "textAlignment": r.text_alignment.unwrap_or(wordcraft_doc::props::TextAlignment::Auto).ooxml(),
             }),
         );
     }
