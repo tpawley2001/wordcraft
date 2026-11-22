@@ -382,6 +382,15 @@ pub enum Dialog {
         /// Automatically update the style from now on.
         auto_update: bool,
     },
+    /// Home › Styles gallery › Rename…: the style's new name. A custom style is renamed
+    /// (`styles.rename`); a built-in one gets the name as its display name, as the Modify Style
+    /// dialog's Name box gives it (`styles.modify`).
+    RenameStyle {
+        id: String,
+        name: String,
+        message: String,
+        focus: bool,
+    },
     /// Manage Styles: every style with its preview and description; modify, create, delete and
     /// show or hide them.
     ManageStyles {
@@ -773,6 +782,7 @@ impl Dialog {
             Dialog::NewStyle { .. } => "newStyle",
             Dialog::ModifyStyle { .. } => "modifyStyle",
             Dialog::UpdateStylePrompt { .. } => "updateStylePrompt",
+            Dialog::RenameStyle { .. } => "renameStyle",
             Dialog::ManageStyles { .. } => "manageStyles",
             Dialog::TableStyle { id: None, .. } => "newTableStyle",
             Dialog::TableStyle { .. } => "modifyTableStyle",
