@@ -581,6 +581,8 @@ mod tests_cover_bib_galleries;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
+mod tests_link_menu;
+#[cfg(test)]
 mod tests_page_number_menu;
 #[cfg(test)]
 mod tests_quick_tables;
