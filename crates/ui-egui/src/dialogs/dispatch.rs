@@ -684,6 +684,9 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 Err(e) => *message = e,
             }
         }
+        if !replace_mode {
+            super::find::find_in_menu(app, ui, &opts, message);
+        }
         if ui.button(tl!("Close")).clicked() || (keys && ui.input(|i| i.key_pressed(egui::Key::Escape))) {
             close = true;
         }

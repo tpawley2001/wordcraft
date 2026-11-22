@@ -11,6 +11,52 @@ pub(super) struct DataLabel {
     pub(super) inside: bool,
 }
 
+/// The settings of a `c:dLbls` or `c:dLbl` (ECMA-376 Part 1 §21.2.2.47-49): which parts a label
+/// shows, between which separator, in which number format and where. `None` = not said here.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct LabelParts {
+    pub(super) ser_name: Option<bool>,
+    pub(super) cat_name: Option<bool>,
+    pub(super) val: Option<bool>,
+    pub(super) percent: Option<bool>,
+    pub(super) separator: Option<String>,
+    /// `c:numFmt` with `sourceLinked="0"`.
+    pub(super) fmt: Option<String>,
+    pub(super) pos: Option<LabelPos>,
+}
+
+impl LabelParts {
+    /// These settings over `base`: each one said here wins, the rest come from `base`.
+    pub(super) fn over(&self, base: &LabelParts) -> LabelParts {
+        LabelParts {
+            ser_name: self.ser_name.or(base.ser_name),
+            cat_name: self.cat_name.or(base.cat_name),
+            val: self.val.or(base.val),
+            percent: self.percent.or(base.percent),
+            separator: self.separator.clone().or_else(|| base.separator.clone()),
+            fmt: self.fmt.clone().or_else(|| base.fmt.clone()),
+            pos: self.pos.or(base.pos),
+        }
+    }
+
+    /// Whether a label made from these settings shows anything.
+    pub(super) fn shows(&self) -> bool {
+        [self.ser_name, self.cat_name, self.val, self.percent].contains(&Some(true))
+    }
+}
+
+/// `c:dLblPos` (ECMA-376 Part 1 §21.2.2.48).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LabelPos {
+    BestFit,
+    Center,
+    InsideEnd,
+    InsideBase,
+    OutsideEnd,
+    /// `l`, `r`, `t`, `b`: not allowed on bars or pies.
+    Other,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
     Bar,
@@ -68,6 +114,51 @@ pub(super) struct Group {
     pub(super) stock: Stock,
     /// Drawn with depth (`c:bar3DChart`, `c:line3DChart`, `c:area3DChart`).
     pub(super) depth: Option<Depth>,
+    /// Colour and width of the series lines (`c:serLines`) of a stacked bar chart type, when drawn.
+    pub(super) ser_lines: Option<(Rgb, f32)>,
+    /// How empty cells are shown (`c:dispBlanksAs`), as this chart type supports it.
+    pub(super) blanks: Blanks,
+}
+
+/// How a line or scatter series shows an empty cell (`c:dispBlanksAs`, ECMA-376 Part 1 §21.2.2.42).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Blanks {
+    /// The line breaks at the empty point.
+    Gap,
+    /// The line joins the points either side of the empty one.
+    Span,
+    /// The empty point is drawn at 0.
+    Zero,
+}
+
+impl Blanks {
+    /// The method `kind` with `grouping` uses when the chart asks for `asked` (`None`: no
+    /// `c:dispBlanksAs`; `Some(None)`: the element without a value, which the schema reads as zero).
+    /// A method the chart type does not support falls back to that type's default.
+    pub(super) fn resolve(asked: Option<Option<&str>>, kind: Kind, grouping: Grouping) -> Blanks {
+        let stacked = grouping != Grouping::Clustered;
+        let default = if stacked && matches!(kind, Kind::Line | Kind::Area) { Blanks::Zero } else { Blanks::Gap };
+        let want = match asked {
+            None => return default,
+            Some(None | Some("zero")) => Blanks::Zero,
+            Some(Some("gap")) => Blanks::Gap,
+            Some(Some("span")) => Blanks::Span,
+            Some(Some(_)) => return default,
+        };
+        let supported = match (kind, want) {
+            (_, Blanks::Zero) => true,
+            (Kind::Line | Kind::Area, _) if stacked => false,
+            (Kind::Line | Kind::Scatter | Kind::Radar | Kind::Stock, _) => true,
+            (Kind::Bar | Kind::Pie | Kind::Doughnut | Kind::Area, Blanks::Gap) => true,
+            _ => false,
+        };
+        if supported { want } else { default }
+    }
+
+    /// Whether empty points of a series of `kind` are drawn at 0 (line and scatter series only).
+    pub(super) fn zero_fills(self, kind: Kind) -> bool {
+        self == Blanks::Zero && matches!(kind, Kind::Line | Kind::Scatter)
+    }
 }
 
 /// How a 3-D bar, line or area chart type lays its series out along the depth axis.
@@ -92,6 +183,8 @@ pub(super) struct Stock {
     /// Colour and width of the hi-low lines, when drawn.
     pub(super) hi_low: Option<(Rgb, f32)>,
     pub(super) up_down: Option<UpDown>,
+    /// Colour and width of the drop lines (`c:dropLines`), when drawn.
+    pub(super) drop: Option<(Rgb, f32)>,
 }
 
 /// Up/down bars: their gap (fraction of a bar's width) and the style of rising and falling ones.
@@ -153,6 +246,13 @@ pub(super) struct Axis {
     pub(super) major: Option<f64>,
     /// Number format of the tick labels, when not linked to the source data.
     pub(super) fmt: Option<String>,
+    /// `c:scaling/c:orientation val="maxMin"`: the axis runs the other way (categories or values
+    /// in reverse order).
+    pub(super) reversed: bool,
+    /// `c:tickLblSkip`: a label on every n-th category, counted from the first (`None`: Word picks).
+    pub(super) label_interval: Option<u32>,
+    /// `c:tickMarkSkip`: a tick mark (and category gridline) at every n-th category boundary.
+    pub(super) mark_interval: Option<u32>,
     /// `c:scaling/c:logBase` (§21.2.2.95): a logarithmic value axis of this base (2..1000).
     pub(super) log_base: Option<f64>,
     /// `c:dispUnits` (§21.2.2.46): tick labels show the value divided by this unit.
@@ -161,6 +261,36 @@ pub(super) struct Axis {
     pub(super) disp_label: Option<String>,
     /// The tick-label size from the axis' own `c:txPr`, points, when the file sets one.
     pub(super) label_size: Option<f32>,
+    /// `c:majorTickMark` (§21.2.2.101): marks at the major ticks.
+    pub(super) major_tick: TickMark,
+    /// `c:minorTickMark` (§21.2.2.111): marks at the minor ticks.
+    pub(super) minor_tick: TickMark,
+}
+
+/// Where an axis' tick marks sit against its line (ST_TickMark, §21.2.3.48).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TickMark {
+    #[default]
+    None,
+    /// Outside the plot area, towards the labels.
+    Out,
+    /// Inside the plot area.
+    In,
+    /// Across the axis line.
+    Cross,
+}
+
+impl TickMark {
+    /// A tick mark element: `cross` when it has no `val` (the schema default), no marks for an
+    /// unknown value.
+    pub(super) fn of(val: Option<&str>) -> TickMark {
+        match val.map(str::trim) {
+            None | Some("cross") => TickMark::Cross,
+            Some("out") => TickMark::Out,
+            Some("in") => TickMark::In,
+            Some(_) => TickMark::None,
+        }
+    }
 }
 
 pub(super) struct Series {
@@ -182,13 +312,25 @@ pub(super) struct Series {
     pub(super) fmt: Option<String>,
     /// Format code of the scatter x values' cache.
     pub(super) x_fmt: Option<String>,
-    /// Data labels on or off for this series (`c:dLbls` of its own), when it says.
+    /// Data labels on or off for this series (`c:dLbls` of its own), when it says; once the
+    /// chart is read, whether any of its points shows a label.
     pub(super) labels: Option<bool>,
+    /// What the series' data labels show (its own `c:dLbls`, then the chart type's).
+    pub(super) label_parts: LabelParts,
+    /// Per-point `c:dLbl` settings, indexed by point; empty when the series has none.
+    pub(super) point_labels: Vec<Option<LabelParts>>,
+    /// Category names for labels that show them (empty unless one does).
+    pub(super) label_cats: Vec<String>,
+    /// Sum of the series' drawn values (missing and negative ones count as 0), for percentages.
+    pub(super) label_total: f64,
     /// The values as the file has them, for data labels (`values` become shares in a 100%
     /// stacked chart); empty when the series shows no labels.
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// Pie slice explosion (`c:explosion`) of each point, percent of the radius: the point's
+    /// `c:dPt` value, else the series'.
+    pub(super) explosion: Vec<u32>,
     /// Error bars (`c:errBars`) drawn over the series.
     pub(super) err_bars: Vec<ErrBars>,
 }

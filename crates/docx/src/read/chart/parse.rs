@@ -2,9 +2,10 @@ use std::collections::HashMap;
 
 use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock};
+use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, LabelParts, LabelPos, Pos, Series, Stock, TickMark};
 use super::of_pie::OfPie;
 use super::plot::label;
+use super::stock::outline;
 use super::three_d::View3d;
 use super::trendline;
 use super::{Chart, El, FONT, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
@@ -45,6 +46,7 @@ impl Chart {
                 .collect()
         };
         let (cat, val, sec, axes) = chart_axes(plot, scatter, &tys, theme);
+        let blanks = chart.child("c:dispBlanksAs").map(|b| b.attr("val"));
         let (mut budget, mut left) = (MAX_CELLS, MAX_SERIES);
         let mut groups: Vec<Group> = Vec::new();
         for ((ty, k), secondary) in tys.iter().zip(axes) {
@@ -53,8 +55,10 @@ impl Chart {
                 continue;
             }
             let type_labels = show_values(ty.child("c:dLbls"));
+            let type_parts = ty.child("c:dLbls").map(label_parts).unwrap_or_default();
             for s in &mut series {
                 s.labels = Some(s.labels.or(type_labels).unwrap_or(false));
+                resolve_labels(s, &type_parts, *k);
             }
             let num = |n: &str| ty.child(n).and_then(|g| g.attr("val")).and_then(int);
             let grouping = match ty.child("c:grouping").and_then(|g| g.attr("val")) {
@@ -70,8 +74,10 @@ impl Chart {
                 series,
                 secondary,
                 first: 0,
-                stock: if matches!(k, Kind::Line | Kind::Stock) { Stock::parse(ty, theme) } else { Stock::default() },
+                stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                ser_lines: ser_lines(ty, *k, grouping, theme),
+                blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
         if groups.is_empty() {
@@ -110,13 +116,7 @@ impl Chart {
         let radar_style = ty.child("c:radarStyle").and_then(|r| r.attr("val"));
         let mut first = 0;
         for g in &mut groups {
-            for s in &mut g.series {
-                s.values.resize(n, None);
-                s.xs.resize(n, None);
-                if s.labels == Some(true) {
-                    s.raw = s.values.clone();
-                }
-            }
+            pad_series(g, n, &cats);
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
             }
@@ -190,36 +190,61 @@ impl Chart {
         if self.vary { self.accent(i) } else { self.series_colour(g, j) }
     }
 
-    pub(super) fn legend_entries(&self) -> Vec<(String, Rgb)> {
+    /// The legend's entries, in file order, or last series first when `reverse`; a series'
+    /// trendline entries stay right after it either way.
+    pub(super) fn legend_entries(&self, reverse: bool) -> Vec<(String, Rgb)> {
         if matches!(self.kind, Kind::Pie | Kind::Doughnut) {
             let Some(g) = self.groups.first() else { return Vec::new() };
-            return self
+            let mut entries: Vec<(String, Rgb)> = self
                 .cats
                 .iter()
                 .enumerate()
                 .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(g, 0, i)))
                 .collect();
+            if reverse {
+                entries.reverse();
+            }
+            return entries;
         }
-        let mut entries: Vec<(i64, String, Rgb)> = self
+        // One run of entries per series: its own, then each drawn trendline's.
+        let mut runs: Vec<(i64, Vec<(String, Rgb)>)> = self
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
-            .flat_map(|(g, j, s)| {
+            .map(|(g, j, s)| {
                 let k = g.first + j;
                 let name = if s.name.is_empty() { format!("Series {}", k + 1) } else { s.name.clone() };
                 let colour = self.series_colour(g, j);
                 let order = s.order.unwrap_or(k as i64);
                 // Each drawn trendline follows its series, in its own line colour.
                 let trends = s.trendlines.iter().filter(|t| !t.hidden && trendline::drawn_in(g));
-                let trends = trends.map(|t| (order, trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
-                std::iter::once((order, name, colour)).chain(trends)
+                let trends = trends.map(|t| (trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
+                (order, std::iter::once((name, colour)).chain(trends).collect())
             })
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
-            entries.sort_by_key(|e| e.0);
+            runs.sort_by_key(|r| r.0);
         }
-        entries.into_iter().map(|(_, name, c)| (name, c)).collect()
+        if reverse {
+            runs.reverse();
+        }
+        runs.into_iter().flat_map(|(_, run)| run).collect()
+    }
+}
+
+/// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
+/// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
+fn pad_series(g: &mut Group, n: usize, cats: &[String]) {
+    let zero = g.blanks.zero_fills(g.kind);
+    for s in &mut g.series {
+        let len = s.values.len();
+        s.values.resize(n, None);
+        s.xs.resize(n, None);
+        keep_label_data(s, cats);
+        if zero {
+            s.values.iter_mut().take(len).filter(|v| v.is_none()).for_each(|v| *v = Some(0.0));
+        }
     }
 }
 
@@ -324,6 +349,100 @@ fn show_values(d: Option<&El>) -> Option<bool> {
     d.child("c:showVal").map(|v| v.attr("val").is_none_or(truthy))
 }
 
+/// Keeps what a labelled series' labels draw from: its values as the file has them, their sum
+/// (for percentages) and the category names when a label shows them.
+fn keep_label_data(s: &mut Series, cats: &[String]) {
+    if s.labels != Some(true) {
+        return;
+    }
+    s.raw = s.values.clone();
+    s.label_total = s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).sum();
+    if std::iter::once(&s.label_parts).chain(s.point_labels.iter().flatten()).any(|p| p.cat_name == Some(true)) {
+        s.label_cats = cats.to_vec();
+    }
+}
+
+/// The longest data label separator kept, in characters.
+const MAX_SEPARATOR: usize = 255;
+
+/// The settings of a `c:dLbls` or `c:dLbl`. A deleted one shows nothing. A flag without `val`
+/// means true.
+fn label_parts(d: &El) -> LabelParts {
+    let flag = |n: &str| d.child(n).map(|v| v.attr("val").is_none_or(truthy));
+    if d.child("c:delete").and_then(|e| e.attr("val")).is_some_and(truthy) {
+        let off = Some(false);
+        return LabelParts { ser_name: off, cat_name: off, val: off, percent: off, ..LabelParts::default() };
+    }
+    let fmt = d
+        .child("c:numFmt")
+        .filter(|f| !f.attr("sourceLinked").is_some_and(truthy))
+        .and_then(|f| f.attr("formatCode"))
+        .filter(|f| !f.is_empty() && f.len() <= MAX_FORMAT_CODE)
+        .map(str::to_string);
+    let pos = d.child("c:dLblPos").and_then(|p| p.attr("val")).map(|v| match v {
+        "bestFit" => LabelPos::BestFit,
+        "ctr" => LabelPos::Center,
+        "inEnd" => LabelPos::InsideEnd,
+        "inBase" => LabelPos::InsideBase,
+        "outEnd" => LabelPos::OutsideEnd,
+        _ => LabelPos::Other,
+    });
+    LabelParts {
+        ser_name: flag("c:showSerName"),
+        cat_name: flag("c:showCatName"),
+        val: flag("c:showVal"),
+        percent: flag("c:showPercent"),
+        separator: d.child("c:separator").map(|t| t.text().chars().take(MAX_SEPARATOR).collect()),
+        fmt,
+        pos,
+    }
+}
+
+/// The per-point label settings of a series' `c:dLbls` (`c:dLbl`), one per point (the first
+/// for an index wins; indexes past the series' points are ignored).
+fn point_label_parts(d: Option<&El>, points: usize) -> Vec<Option<LabelParts>> {
+    let Some(d) = d else { return Vec::new() };
+    let mut out: Vec<Option<LabelParts>> = Vec::new();
+    for l in d.children("c:dLbl") {
+        let Some(i) = l.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok()) else { continue };
+        if i >= points {
+            continue;
+        }
+        if out.is_empty() {
+            out.resize(points, None);
+        }
+        if let Some(slot) = out.get_mut(i).filter(|s| s.is_none()) {
+            *slot = Some(label_parts(l));
+        }
+    }
+    out
+}
+
+/// Settles what each of a series' labels shows: its own settings over the chart type's, each
+/// point's over the series', with the percentage only in pie and doughnut charts. Marks the
+/// series as labelled when any point shows a label.
+fn resolve_labels(s: &mut Series, type_parts: &LabelParts, kind: Kind) {
+    let pie = matches!(kind, Kind::Pie | Kind::Doughnut);
+    let fix = |p: &mut LabelParts| {
+        if !pie {
+            p.percent = Some(false);
+        }
+    };
+    let mut parts = s.label_parts.over(type_parts);
+    // The value flag keeps its own inheritance (a series' `c:delete` beats the chart type's).
+    parts.val = s.labels;
+    fix(&mut parts);
+    let mut any = parts.shows();
+    for p in s.point_labels.iter_mut().flatten() {
+        let mut q = p.over(&parts);
+        fix(&mut q);
+        any |= q.shows();
+        *p = q;
+    }
+    s.label_parts = parts;
+    s.labels = Some(any);
+}
+
 fn legend_pos(chart: &El) -> Option<Pos> {
     chart.child("c:legend").map(|l| match l.child("c:legendPos").and_then(|p| p.attr("val")).unwrap_or("r") {
         "l" => Pos::Left,
@@ -360,14 +479,20 @@ impl Series {
             xs = (1..=values.len()).map(|i| Some(i as f64)).collect();
         }
         let mut points = vec![None; values.len()];
+        let mut explosion = vec![explosion_of(ser).unwrap_or(0); values.len()];
         for dpt in ser.children("c:dPt") {
             let i = dpt.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok());
             let c = dpt.child("c:spPr").and_then(|p| fill_colour(p, theme));
             if let Some(slot) = i.and_then(|i| points.get_mut(i)) {
                 *slot = c;
             }
+            if let (Some(e), Some(slot)) = (explosion_of(dpt), i.and_then(|i| explosion.get_mut(i))) {
+                *slot = e;
+            }
         }
         let labels = show_values(ser.child("c:dLbls"));
+        let label_parts = ser.child("c:dLbls").map(label_parts).unwrap_or_default();
+        let point_labels = point_label_parts(ser.child("c:dLbls"), values.len());
         let order = ser.child("c:order").and_then(|e| e.attr("val")).and_then(int);
         Series {
             name,
@@ -382,11 +507,25 @@ impl Series {
             fmt,
             x_fmt,
             labels,
+            label_parts,
+            point_labels,
+            label_cats: Vec::new(),
+            label_total: 0.0,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            explosion,
             err_bars: errbars::parse(ser, theme),
         }
     }
+}
+
+/// Largest pie slice explosion honoured, percent of the radius.
+const MAX_EXPLOSION: i64 = 400;
+
+/// The `c:explosion` of a series or data point, percent of the radius (clamped to 0..400).
+fn explosion_of(el: &El) -> Option<u32> {
+    let v = el.child("c:explosion")?.attr("val").and_then(int)?;
+    u32::try_from(v.clamp(0, MAX_EXPLOSION)).ok()
 }
 
 /// Longest number-format code honoured (the limit spreadsheet apps use); longer ones are ignored.
@@ -477,11 +616,27 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
             .and_then(|f| f.attr("formatCode"))
             .filter(|f| f.len() <= MAX_FORMAT_CODE)
             .map(str::to_string),
+        reversed: scaling.and_then(|s| s.child("c:orientation")).and_then(|o| o.attr("val")) == Some("maxMin"),
+        label_interval: interval(a, "c:tickLblSkip"),
+        mark_interval: interval(a, "c:tickMarkSkip"),
         log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
         disp_unit,
         disp_label,
         label_size: given_text_size(a),
+        major_tick: a.child("c:majorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
+        minor_tick: a.child("c:minorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
     }
+}
+
+/// Most categories between labels or tick marks (`c:tickLblSkip`, `c:tickMarkSkip`); Word's own
+/// limit is a little lower.
+const MAX_INTERVAL: u32 = 32_000;
+
+/// A category interval (`c:tickLblSkip`, `c:tickMarkSkip`) as the file states it; one out of
+/// range counts as 1, every category.
+fn interval(a: &El, name: &str) -> Option<u32> {
+    let v = a.child(name)?.attr("val")?.trim().parse::<i64>().ok()?;
+    Some(u32::try_from(v).ok().filter(|n| (1..=MAX_INTERVAL).contains(n)).unwrap_or(1))
 }
 
 /// A value axis' `c:dispUnits` (§21.2.2.46): the unit the tick labels are divided by (a built-in
@@ -603,4 +758,13 @@ fn rich_into(e: &El, s: &mut String) {
 
 pub(super) fn truthy(v: &str) -> bool {
     matches!(v.trim(), "1" | "true")
+}
+
+/// Series lines (`c:serLines`) of a stacked bar chart type: their colour and width. They join
+/// stacked segments only; clustered bars ignore them.
+fn ser_lines(ty: &El, kind: Kind, grouping: Grouping, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    if kind != Kind::Bar || grouping == Grouping::Clustered {
+        return None;
+    }
+    ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme))
 }

@@ -66,8 +66,11 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         })
         .params(r#"{"title"?: string, "entry"?: "name of a Bibliographies gallery building block (inserted instead)"}"#),
-        CommandSpec::new("references.tableOfFigures", "Insert Table of Figures", "References › Captions", table_of_figures).params(
-            r#"{"label"?: "Figure|Table|Equation" or a caption label of your own, "includeLabel"?: bool, "hyperlinks"?: bool (default true), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "style"?: paragraph style name (list that style's paragraphs, `\t`), "entryFields"?: "A".."Z" (list the TC fields with that identifier, `\f`); with either, label and includeLabel are ignored}"#,
+        CommandSpec::new("references.tableOfFigures", "Insert Table of Figures", "References › Captions", |s, v| {
+            super::references::list_formats::with_format(s, v, super::references::list_formats::ListKind::Figures, table_of_figures)
+        })
+        .params(
+            r#"{"label"?: "Figure|Table|Equation" or a caption label of your own, "includeLabel"?: bool, "hyperlinks"?: bool (default true), "pageNumbers"?: bool, "rightAlign"?: bool, "tabLeader"?: "dot|hyphen|underscore|none", "style"?: paragraph style name (list that style's paragraphs, `\t`), "entryFields"?: "A".."Z" (list the TC fields with that identifier, `\f`); with either, label and includeLabel are ignored; "format"?: "template|classic|distinctive|centered|formal|simple" (Formats: a named one rewrites the Table of Figures style and sets the leader and rightAlign when absent; default template)}"#,
         ),
         CommandSpec::new("references.updateFigures", "Update Table", "References › Captions", |s, _| {
             update_generated(s)?;
@@ -81,8 +84,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("references.nextCitation", "Next Citation", "References › Table of Authorities", next_citation).params(
             r#"{} → {"found": true, "text": string} with the next citation-like text after the selection selected (in re, v., Id., , supra, Ibid, , infra, Cong., Sess., §, a year 18xx or 19xx before ")", or a short citation a long-citation mark defines where it isn't marked yet; case-insensitive, main text only, no wrap) or {"found": false} with the selection kept"#,
         ),
-        CommandSpec::new("references.tableOfAuthorities", "Insert Table of Authorities", "References › Table of Authorities", insert_authorities)
-            .params(r#"{"category"?: 0-16 (0, the default: All, one table per category that has citations, as Word inserts them), "passim"?: bool (Use passim: five pages or more read "passim"; default true), "keepFormatting"?: bool (Keep original formatting; default true, false writes the field's \f switch), "tabLeader"?: "dot|hyphen|underscore|none" (the entries' leader; default dot)}"#),
+        CommandSpec::new("references.tableOfAuthorities", "Insert Table of Authorities", "References › Table of Authorities", |s, v| {
+            super::references::list_formats::with_format(s, v, super::references::list_formats::ListKind::Authorities, insert_authorities)
+        })
+            .params(r#"{"category"?: 0-16 (0, the default: All, one table per category that has citations, as Word inserts them), "passim"?: bool (Use passim: five pages or more read "passim"; default true), "keepFormatting"?: bool (Keep original formatting; default true, false writes the field's \f switch), "tabLeader"?: "dot|hyphen|underscore|none" (the entries' leader; default dot), "format"?: "template|classic|distinctive|formal|simple" (Formats: a named one rewrites the TOA Heading style and sets the leader when tabLeader is absent; default template)}"#),
         CommandSpec::new("references.updateAuthorities", "Update Table", "References › Table of Authorities", |s, _| {
             update_generated(s)?;
             sel_result(s)

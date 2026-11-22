@@ -101,6 +101,7 @@ mod suppress_top_spacing_wp;
 mod table_grid_change;
 mod text_alignment;
 mod text_boxes;
+mod text_effect_shadow_transform;
 mod text_whitespace;
 mod thumbnail;
 mod toc_ranges;
