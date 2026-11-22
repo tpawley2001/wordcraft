@@ -29,6 +29,7 @@ mod of_pie;
 mod parse;
 mod plot;
 mod polar;
+mod smooth;
 mod stock;
 mod sunburst;
 mod three_d;

@@ -367,6 +367,7 @@ impl Series {
         }
         let labels = show_values(ser.child("c:dLbls"));
         let order = ser.child("c:order").and_then(|e| e.attr("val")).and_then(int);
+        let smooth = ser.child("c:smooth").is_some_and(|e| e.attr("val").is_none_or(truthy));
         Series {
             name,
             idx,
@@ -382,6 +383,7 @@ impl Series {
             labels,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            smooth,
         }
     }
 }

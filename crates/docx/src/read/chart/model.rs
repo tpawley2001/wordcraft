@@ -186,4 +186,6 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// `c:smooth`: the line is drawn as a curve through the points.
+    pub(super) smooth: bool,
 }
