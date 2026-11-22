@@ -70,7 +70,7 @@ impl Chart {
                 series,
                 secondary,
                 first: 0,
-                stock: if matches!(k, Kind::Line | Kind::Stock) { Stock::parse(ty, theme) } else { Stock::default() },
+                stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
             });
         }
@@ -359,11 +359,15 @@ impl Series {
             xs = (1..=values.len()).map(|i| Some(i as f64)).collect();
         }
         let mut points = vec![None; values.len()];
+        let mut explosion = vec![explosion_of(ser).unwrap_or(0); values.len()];
         for dpt in ser.children("c:dPt") {
             let i = dpt.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok());
             let c = dpt.child("c:spPr").and_then(|p| fill_colour(p, theme));
             if let Some(slot) = i.and_then(|i| points.get_mut(i)) {
                 *slot = c;
+            }
+            if let (Some(e), Some(slot)) = (explosion_of(dpt), i.and_then(|i| explosion.get_mut(i))) {
+                *slot = e;
             }
         }
         let labels = show_values(ser.child("c:dLbls"));
@@ -383,9 +387,19 @@ impl Series {
             labels,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            explosion,
             err_bars: errbars::parse(ser, theme),
         }
     }
+}
+
+/// Largest pie slice explosion honoured, percent of the radius.
+const MAX_EXPLOSION: i64 = 400;
+
+/// The `c:explosion` of a series or data point, percent of the radius (clamped to 0..400).
+fn explosion_of(el: &El) -> Option<u32> {
+    let v = el.child("c:explosion")?.attr("val").and_then(int)?;
+    u32::try_from(v.clamp(0, MAX_EXPLOSION)).ok()
 }
 
 /// Longest number-format code honoured (the limit spreadsheet apps use); longer ones are ignored.

@@ -4,7 +4,7 @@ use super::format::format_value;
 use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series};
 use super::parse::category_text;
 use super::polar::{draw_data_labels, label_of};
-use super::stock::draw_stock;
+use super::stock::{draw_drop_lines, draw_stock};
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
 use super::{AXIS, Axis, Chart, El, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TEXT, TextAlign, fill_colour, measure};
@@ -448,10 +448,15 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         match grp.kind {
             Kind::Bar => bars(out, c, grp, f, &mut labels),
             Kind::Line | Kind::Stock => {
+                draw_drop_lines(out, grp, f);
                 draw_stock(out, grp, f);
                 lines(out, c, grp, f, &mut labels);
             }
-            Kind::Area => areas(out, c, grp, f, &mut labels),
+            Kind::Area => {
+                areas(out, c, grp, f, &mut labels);
+                // Over the fills, which would hide them.
+                draw_drop_lines(out, grp, f);
+            }
             Kind::Scatter => draw_scatter(out, c, grp, f, &mut labels),
             Kind::Pie | Kind::Doughnut | Kind::Radar => {}
         }
