@@ -220,31 +220,7 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", crate::fit::PART), false);
         push_part(&mut entries, &mut overrides, crate::fit::PART, crate::fit::write(fit)?, "application/xml", PartRels::default());
     }
-    // The cover-page properties store, related from the main document, under free names.
-    if crate::cover::needed(doc) {
-        let names = wr.embeds.fresh_set(&["customXml/item", "customXml/itemProps"], ".xml");
-        if let [item, props] = names.as_slice() {
-            rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", item), false);
-            let mut item_rels = PartRels::default();
-            item_rels.add(rt::CUSTOM_XML_PROPS, &crate::package::relative(item, props), false);
-            push_part(
-                &mut entries,
-                &mut overrides,
-                item,
-                crate::cover::store_xml(&doc.cover),
-                "application/vnd.openxmlformats-officedocument.customXml+xml",
-                item_rels,
-            );
-            push_part(
-                &mut entries,
-                &mut overrides,
-                props,
-                crate::cover::props_xml(&doc.cover),
-                "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
-                PartRels::default(),
-            );
-        }
-    }
+    push_cover_store(doc, &mut wr.embeds, &mut rels, &mut entries, &mut overrides);
     // Parts of embedded objects and custom XML stores kept from the file.
     for (name, bytes, ct, prels) in std::mem::take(&mut wr.embeds.parts) {
         push_part(&mut entries, &mut overrides, &name, bytes, &ct, prels);
@@ -685,6 +661,41 @@ fn write_comments(
         rels.add(rt::COMMENTS_EX, "commentsExtended.xml", false);
         push_part(entries, overrides, "word/commentsExtended.xml", w.into_bytes(), &format!("{CT_WML}commentsExtended+xml"), PartRels::default());
         write_comment_ids(doc, comment_paras, entries, overrides, rels);
+    }
+}
+
+/// The cover-page properties store, related from the main document under free names, when a
+/// value is set or a control binds to it.
+fn push_cover_store(
+    doc: &Document,
+    embeds: &mut embed::EmbedWriter<'_>,
+    rels: &mut PartRels,
+    entries: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) {
+    if crate::cover::needed(doc) {
+        let names = embeds.fresh_set(&["customXml/item", "customXml/itemProps"], ".xml");
+        if let [item, props] = names.as_slice() {
+            rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", item), false);
+            let mut item_rels = PartRels::default();
+            item_rels.add(rt::CUSTOM_XML_PROPS, &crate::package::relative(item, props), false);
+            push_part(
+                entries,
+                overrides,
+                item,
+                crate::cover::store_xml(&doc.cover),
+                "application/vnd.openxmlformats-officedocument.customXml+xml",
+                item_rels,
+            );
+            push_part(
+                entries,
+                overrides,
+                props,
+                crate::cover::props_xml(&doc.cover),
+                "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+                PartRels::default(),
+            );
+        }
     }
 }
 

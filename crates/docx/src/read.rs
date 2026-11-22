@@ -293,11 +293,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         lenient("customXml bibliography", r.read_bibliography(path, &mut seen_sources));
     }
     // The cover-page properties store (Abstract, Company Address…, Publish Date): the first one.
-    for path in &bib_parts {
-        if r.read_cover_store(path) {
-            break;
-        }
-    }
+    r.read_cover_stores(&bib_parts);
 
     if let Some(bg) = root.child("w:background").and_then(|b| b.attr("w:color")).and_then(Rgb::parse) {
         r.doc.settings.page_color = Some(bg);

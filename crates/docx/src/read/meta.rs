@@ -408,6 +408,15 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Read the first of `parts` that is a cover-page properties store.
+    pub(super) fn read_cover_stores(&mut self, parts: &[String]) {
+        for path in parts {
+            if self.read_cover_store(path) {
+                break;
+            }
+        }
+    }
+
     /// Read the cover-page properties store at `path`, if it is one, with the item id its
     /// properties part names. A malformed part is not one.
     pub(super) fn read_cover_store(&mut self, path: &str) -> bool {
