@@ -60,7 +60,10 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FontDownload { fonts, dont_show } => crate::font_download::body(app, ui, fonts, dont_show),
         Dialog::DiscardRecovery { .. } => discard_recovery_dialog(app, ui, d),
         Dialog::SaveChanges { .. } => save_changes_dialog(app, ui, d),
-        Dialog::RecipientList { fields, rows, message, filter } => recipient_list(app, ui, fields, rows, message, filter),
+        Dialog::RecipientList { fields, rows, message, filter, new_list: false, .. } => recipient_list(app, ui, fields, rows, message, filter),
+        Dialog::RecipientList { fields, rows, message, filter, customize, .. } => {
+            super::mailings::new_address_list(app, ui, fields, rows, message, filter, customize)
+        }
         Dialog::InsertMergeField { .. } => insert_merge_field_dialog(app, ui, d),
         Dialog::Password { .. } => password_dialog(app, ui, d),
         Dialog::EncryptPassword { .. } => encrypt_password_dialog(app, ui, d),

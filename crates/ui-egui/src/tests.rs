@@ -7850,6 +7850,51 @@ fn select_recipients_opens_the_recipient_list() {
     assert!(b.dialog.is_none());
 }
 
+/// P0969: Type a New List shows Word's New Address List columns and Customize Columns…, whose
+/// Customize Address List changes the new list's fields only on OK.
+#[test]
+fn type_a_new_list_shows_words_columns_and_customize_columns() {
+    use egui_kittest::kittest::Queryable;
+    let mut a = app();
+    a.run("ui.dialog", json!({"name": "newRecipientList"})).unwrap();
+    let mut h = harness(a);
+    h.run_steps(4);
+    for name in dialogs::NEW_LIST_FIELDS {
+        assert!(h.query_all_by_value(name).next().is_some(), "{name} column");
+    }
+    h.get_by_label("Customize Columns…").click();
+    h.run_steps(3);
+    let customize = |h: &egui_kittest::Harness<'_, WordApp>| match &h.state().dialog {
+        Some(dialogs::Dialog::RecipientList { customize, .. }) => customize.as_ref().map(|c| c.fields.clone()),
+        _ => None,
+    };
+    assert_eq!(customize(&h).map(|f| f.len()), Some(dialogs::NEW_LIST_FIELDS.len()));
+    // Select City, move it up: only the form's copy changes.
+    h.get_by_label("City").click();
+    h.run_steps(2);
+    h.get_by_label("Move Up").click();
+    h.run_steps(2);
+    let moved = customize(&h).unwrap_or_default();
+    assert!(moved.iter().position(|f| f == "City") < moved.iter().position(|f| f == "Address Line 2"));
+    // Cancel drops it; the list keeps Word's order.
+    h.get_by_label("Cancel").click();
+    h.run_steps(3);
+    let Some(dialogs::Dialog::RecipientList { fields, customize: None, .. }) = &h.state().dialog else { panic!("{:?}", h.state().dialog) };
+    assert_eq!(fields.clone(), dialogs::NEW_LIST_FIELDS.map(String::from).to_vec());
+    // OK keeps it.
+    h.get_by_label("Customize Columns…").click();
+    h.run_steps(3);
+    h.get_by_label("City").click();
+    h.run_steps(2);
+    h.get_by_label("Move Down").click();
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    let Some(dialogs::Dialog::RecipientList { fields, rows, customize: None, .. }) = &h.state().dialog else { panic!("{:?}", h.state().dialog) };
+    assert!(fields.iter().position(|f| f == "City") > fields.iter().position(|f| f == "State"));
+    assert!(rows.iter().all(|r| r.len() == fields.len()));
+}
+
 /// #339: Ctrl+F9 opens the Field dialog (#321) and Edit Field… shows the selected field's code;
 /// scripts and agents get an error instead of a dialog.
 #[test]
