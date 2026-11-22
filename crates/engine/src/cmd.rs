@@ -58,6 +58,7 @@ pub mod table_resize;
 pub mod table_style;
 pub mod templates;
 pub mod text;
+pub mod themes;
 pub mod tools;
 pub mod user_templates;
 pub mod view;
@@ -103,6 +104,7 @@ pub fn registry() -> Registry {
     v.extend(options::specs());
     v.extend(packs::specs());
     v.extend(design::specs());
+    v.extend(themes::specs());
     v.extend(references::specs());
     v.extend(fields::specs());
     v.extend(mailings::specs());

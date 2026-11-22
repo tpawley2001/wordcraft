@@ -167,6 +167,7 @@ mod cross_ref_self;
 mod cross_ref_notes;
 mod table_conversion;
 mod similar;
+mod themes;
 mod typing;
 mod paragraph_mark_selection;
 mod view_split;
