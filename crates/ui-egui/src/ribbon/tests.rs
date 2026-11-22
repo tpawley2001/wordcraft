@@ -1614,6 +1614,26 @@ fn the_document_property_menu_lists_the_properties_in_order() {
     assert_eq!(ranges.iter().map(|r| r.control.title.as_str()).collect::<Vec<_>>(), ["Title"]);
 }
 
+/// #3775: Bring Forward's and Send Backward's menus list Word's three items each, in Word's order.
+#[test]
+fn stacking_order_menus_list_words_items_in_order() {
+    for (items, labels) in [
+        (super::BRING_ITEMS, ["Bring Forward", "Bring to Front", "Bring in Front of Text"]),
+        (super::SEND_ITEMS, ["Send Backward", "Send to Back", "Send Behind Text"]),
+    ] {
+        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        app.run("insert.shape", json!({"kind": "rectangle", "width": 40, "height": 40})).unwrap();
+        app.run("arrange.wrap", json!({"wrap": "square"})).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(300.0, 200.0))
+            .build_ui_state(move |ui, app: &mut WordApp| super::order_items(ui, app, &items, [0, 1, 2]), app);
+        h.run_steps(2);
+        let ys: Vec<Option<f32>> = labels.iter().map(|l| painted_text_rect(h.output(), l).map(|r| r.top())).collect();
+        assert!(ys.iter().all(Option::is_some), "{labels:?} are all drawn: {ys:?}");
+        assert!(ys.windows(2).all(|w| w[0] < w[1]), "{labels:?} top to bottom: {ys:?}");
+    }
+}
+
 /// Arrange › Position is Word's gallery: choosing a place moves the object there and that place
 /// is then the one checked; In Line with Text puts it back in the text.
 #[test]

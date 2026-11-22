@@ -528,6 +528,30 @@ pub(crate) fn wrap_blocks(s: &mut Session, kind: ControlKind, a: &Pos, b: &Pos) 
     insert_block(s, ContentControl::new(kind), a, b).map(|_| ())
 }
 
+/// Makes the text from `a` to `b` (one paragraph) the content of the inline control `ctl`, given a
+/// fresh id: `value`, or the control's placeholder (in the placeholder style) while `value` is
+/// empty. The text keeps the formatting of its first character. For commands that place a
+/// building block's controls (Insert › Cover Page).
+pub(crate) fn wrap_inline(s: &mut Session, mut ctl: ContentControl, a: &Pos, b: &Pos, value: &str) -> Result<(), CmdError> {
+    if a.story != b.story || a.path != b.path || a.off > b.off {
+        return Err(CmdError::Failed("a control's text is in one paragraph".into()));
+    }
+    let base = s.doc.para_at(a).map(|p| content_props(&s.doc, &p.props_of_char(a.off).clone())).unwrap_or_default();
+    check_nesting(s, a, b, 1)?;
+    ctl.id = Some(new_id(s));
+    ctl.block = false;
+    ctl.showing_placeholder = value.is_empty();
+    let (text, props) =
+        if value.is_empty() { (ctl.placeholder_shown().to_string(), placeholder_props(s, &base)) } else { (value.to_string(), base.clone()) };
+    if a != b {
+        s.doc.delete_range(a, b)?;
+    }
+    let end = if text.is_empty() { a.clone() } else { s.doc.insert_text(a, &text, &props)? };
+    s.doc.insert_object(&end, InlineObject::ControlEnd, &base)?;
+    s.doc.insert_object(a, InlineObject::ControlStart { control: Box::new(ctl) }, &base)?;
+    Ok(())
+}
+
 /// The first top-level body block control placed from the `gallery` building block gallery
 /// (`w:docPartObj`), as Word's Cover Page menu finds its cover page.
 pub(crate) fn gallery_block(s: &Session, gallery: &str) -> Option<ControlRange> {

@@ -9426,6 +9426,38 @@ fn floats_are_drawn_in_their_stacking_order() {
     assert_eq!(xs, [200.0, 100.0, 300.0], "no order after ordered ones: drawn last");
 }
 
+/// The stacking order holds across paragraphs: of two overlapping squares anchored in paragraphs
+/// 1 and 2, the first one, with the higher order, is drawn last (in front), in each layer (#3775).
+#[test]
+fn floats_in_different_paragraphs_are_drawn_in_their_stacking_order() {
+    use wordcraft_doc::para::{Float, Wrap};
+    for wrap in [Wrap::Square, Wrap::InFrontOfText, Wrap::BehindText] {
+        let at = |x: f32, z: u32| rect_shape(80.0, 80.0, Float { z, wrap, ..page_float(x, 100.0) });
+        let mut d = Document::from_text("One\nTwo");
+        d.insert_object(&Pos::body(0, 3), at(100.0, 20), &Default::default()).unwrap();
+        d.insert_object(&Pos::body(1, 3), at(140.0, 10), &Default::default()).unwrap();
+        let xs: Vec<f32> = shapes(&lay(&d).pages[0].items).iter().map(|r| r.x).collect();
+        assert_eq!(xs, [140.0, 100.0], "{wrap:?}: the lower one first");
+        // Without orders they stack in document order.
+        let mut d = Document::from_text("One\nTwo");
+        d.insert_object(&Pos::body(0, 3), at(100.0, 0), &Default::default()).unwrap();
+        d.insert_object(&Pos::body(1, 3), at(140.0, 0), &Default::default()).unwrap();
+        let xs: Vec<f32> = shapes(&lay(&d).pages[0].items).iter().map(|r| r.x).collect();
+        assert_eq!(xs, [100.0, 140.0], "{wrap:?}: as anchored");
+    }
+    // Behind-text objects stay behind the text, whatever their order.
+    let mut d = Document::from_text("One\nTwo");
+    let behind = rect_shape(80.0, 80.0, Float { z: 90, wrap: Wrap::BehindText, ..page_float(100.0, 100.0) });
+    let front = rect_shape(80.0, 80.0, Float { z: 10, ..page_float(140.0, 100.0) });
+    d.insert_object(&Pos::body(0, 3), behind, &Default::default()).unwrap();
+    d.insert_object(&Pos::body(1, 3), front, &Default::default()).unwrap();
+    let l = lay(&d);
+    let items = &l.pages[0].items;
+    let shape_at = |x: f32| items.iter().position(|i| matches!(i, Placed::Shape { rect, .. } if rect.x == x));
+    let text = items.iter().position(|i| matches!(i, Placed::Lines { story: StoryRef::Body, .. }));
+    assert!(shape_at(100.0) < text && text < shape_at(140.0), "behind, text, in front");
+}
+
 #[test]
 fn floats_in_headers_and_table_cells_are_drawn() {
     crate::test_fonts();

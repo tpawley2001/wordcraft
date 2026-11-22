@@ -48,6 +48,33 @@ fn wrap_style_items(ui: &mut Ui, app: &mut WordApp) {
     mi_check(ui, app, "Fix Position on Page", with_text == Some(false), "arrange.moveWithText", json!({"value": false}));
 }
 
+/// Bring Forward's menu: one place up, to the front of the floating objects, in front of the
+/// text. The right-click menu's Bring to Front lists the same items, To Front first.
+pub(crate) const BRING_ITEMS: [(&str, &str); 3] =
+    [("Bring Forward", "arrange.bringForward"), ("Bring to Front", "arrange.bringToFront"), ("Bring in Front of Text", "arrange.bringInFrontOfText")];
+
+/// Send Backward's menu, as [`BRING_ITEMS`].
+pub(crate) const SEND_ITEMS: [(&str, &str); 3] =
+    [("Send Backward", "arrange.sendBackward"), ("Send to Back", "arrange.sendToBack"), ("Send Behind Text", "arrange.sendBehindText")];
+
+/// The items of a stacking-order menu, in `order` (indexes into `items`).
+pub(crate) fn order_items(ui: &mut Ui, app: &mut WordApp, items: &[(&str, &str); 3], order: [usize; 3]) {
+    for (label, id) in order.into_iter().filter_map(|i| items.get(i)) {
+        mi(ui, app, label, id, json!({}));
+    }
+}
+
+/// Arrange › Bring Forward and Send Backward: split buttons, one place up (down) the stacking
+/// order, with their menus.
+pub(super) fn order_buttons(ui: &mut Ui, app: &mut WordApp) {
+    for (icon, items) in [("bringForward", &BRING_ITEMS), ("sendBackward", &SEND_ITEMS)] {
+        let [(label, id), ..] = *items;
+        crate::widgets::split_labeled(ui, app, icon, label, crate::widgets::ButtonAction::new(id, json!({}), false), None, |ui, app| {
+            order_items(ui, app, items, [0, 1, 2])
+        });
+    }
+}
+
 /// Wrap Text › Set as Default Layout: the selected picture's wrapping becomes File › Options ›
 /// Advanced › Insert/paste pictures as (`ui.picturesAs`), as in Word. Off without a picture.
 fn set_as_default_layout(ui: &mut Ui, app: &mut WordApp) {

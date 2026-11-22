@@ -251,7 +251,11 @@ Layout|Paragraph|Spacing|para.spacing
 Layout|Arrange|Position|arrange.position
 Layout|Arrange|Wrap Text|arrange.wrap
 Layout|Arrange|Bring Forward|arrange.bringForward
+Layout|Arrange|Bring to Front|arrange.bringToFront
+Layout|Arrange|Bring in Front of Text|arrange.bringInFrontOfText
 Layout|Arrange|Send Backward|arrange.sendBackward
+Layout|Arrange|Send to Back|arrange.sendToBack
+Layout|Arrange|Send Behind Text|arrange.sendBehindText
 Layout|Arrange|Selection Pane|arrange.selectionPane
 Layout|Arrange|Align|arrange.align
 Layout|Arrange|Distribute|arrange.distribute
