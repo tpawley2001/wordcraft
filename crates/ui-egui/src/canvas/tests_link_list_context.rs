@@ -28,6 +28,10 @@ fn harness(a: WordApp) -> H {
     h
 }
 
+fn has(h: &H, label: &str) -> bool {
+    h.query_by(|n| n.label().is_some_and(|x| x.trim() == label)).is_some()
+}
+
 /// Right-click at the caret position `at`.
 fn right_click(h: &mut H, at: Pos) {
     let c = h.state_mut().session.layout().caret(&at).unwrap();
@@ -53,6 +57,7 @@ fn linked() -> WordApp {
 fn a_links_menu_lists_edit_open_copy_and_remove_in_words_order() {
     let mut h = harness(linked());
     right_click(&mut h, Pos::body(0, 11));
+    assert!(has(&h, "Edit Hyperlink…") && has(&h, "Remove Hyperlink"), "the link's menu is open");
     let y = |h: &H, label: &str| item(h, label).rect().center().y;
     let ys = ["Edit Hyperlink…", "Open Hyperlink", "Copy Hyperlink", "Remove Hyperlink"].map(|l| y(&h, l));
     assert!(ys.windows(2).all(|w| w[0] < w[1]), "top to bottom: {ys:?}");
@@ -66,6 +71,7 @@ fn a_numbered_item_offers_set_numbering_value_after_continue_numbering() {
     a.run("caret.set", json!({"pos": {"block": 1, "off": 1}})).unwrap();
     let mut h = harness(a);
     right_click(&mut h, Pos::body(1, 1));
+    assert!(has(&h, "Continue Numbering"), "the numbered item's menu is open");
     let cont = item(&h, "Continue Numbering").rect().center().y;
     let set = item(&h, "Set Numbering Value…").rect().center().y;
     assert!(cont < set, "Set Numbering Value… comes after Continue Numbering");
@@ -79,7 +85,8 @@ fn plain_text_has_no_link_or_numbering_items() {
     let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Just some words")), Default::default());
     let mut h = harness(a);
     right_click(&mut h, Pos::body(0, 3));
+    assert!(has(&h, "Paragraph…"), "the text menu is open");
     for l in ["Open Hyperlink", "Copy Hyperlink", "Set Numbering Value…"] {
-        assert!(h.query_by(|n| n.label().is_some_and(|x| x.trim() == l)).is_none(), "{l} only shows where it applies");
+        assert!(!has(&h, l), "{l} only shows where it applies");
     }
 }
