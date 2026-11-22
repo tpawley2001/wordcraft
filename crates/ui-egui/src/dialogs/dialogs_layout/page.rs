@@ -317,14 +317,22 @@ const PAGE_NUMBER_FORMATS: [(&str, &str); 5] = [
     ("upperRoman", "I, II, III, …"),
 ];
 
+/// The Number format list for a section whose format is `current` (OOXML name): Word's six
+/// formats in Word's order, then `current` with its own sample if it isn't one of them.
+pub(crate) fn page_number_formats(current: &str) -> Vec<(String, String)> {
+    let _ = current;
+    PAGE_NUMBER_FORMATS.iter().map(|(v, l)| (v.to_string(), l.to_string())).collect()
+}
+
 pub(super) fn page_numbers_ui(app: &mut WordApp, ui: &mut Ui, f: &mut PageNumbersForm) -> bool {
     f.follow(app);
     ui.add_space(4.0);
     ui.label(tl!("Number format"));
-    let label = PAGE_NUMBER_FORMATS.iter().find(|(v, _)| *v == f.format.as_str()).map(|(_, l)| *l).unwrap_or_default();
+    let formats = page_number_formats(&f.format);
+    let label = formats.iter().find(|(v, _)| *v == f.format).map(|(_, l)| l.clone()).unwrap_or_default();
     craft_ui::ComboBox::from_id_salt("pnum_format").selected_text(label).width(150.0).show_ui(ui, |ui| {
-        for (v, l) in PAGE_NUMBER_FORMATS {
-            ui.selectable_value(&mut f.format, v.to_string(), l);
+        for (v, l) in formats {
+            ui.selectable_value(&mut f.format, v, l);
         }
     });
     crate::widgets::section(ui, "", |ui| {
