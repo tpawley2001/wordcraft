@@ -19,7 +19,7 @@ mod recipients;
 #[cfg(test)]
 use filter::compare_cells;
 pub use filter::{FilterOp, FilterRule, SortKey, select_records};
-use filter::{apply_filter, filter_result, parse_rules, parse_sort, rules_json, sort_json};
+use filter::{apply_filter, filter_result, parse_rules, parse_sort, refresh_shown, rules_json, sort_json};
 pub use labels::{ENVELOPE_SIZES, LABEL_PRODUCTS, LabelProduct};
 use labels::{envelopes, labels};
 use merge::{address_map, finish, go_to, merge_fields, step};
@@ -42,6 +42,11 @@ pub struct MergeState {
     pub filter: Vec<FilterRule>,
     /// Sort Recipients: the order they merge in (none: the list's order).
     pub sort: Vec<SortKey>,
+    /// The [`MergeState::source`] index of each of [`MergeState::rows`].
+    pub order: Vec<usize>,
+    /// Records taken out of the merge one by one (the wizard's Exclude this recipient), as
+    /// [`MergeState::source`] indices; loading a list clears them.
+    pub excluded: Vec<usize>,
     pub preview: bool,
     pub record: usize,
     pub highlight: bool,
@@ -120,6 +125,28 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"sort"?: [{"field": string, "descending"?: bool}]} | {"field": string, "descending"?: bool} (`sort` also accepts a field name, one key object or null; array entries may also be field names; no params: the list's own order)"#)
         .when(has_list)
+        .pure(),
+        CommandSpec::new("mailings.excludeRecipient", "Exclude Recipient", "Mailings › Start Mail Merge › Edit Recipient List", |s, v| {
+            let n = match v.get("record") {
+                None | Some(Value::Null) => s.merge.record,
+                Some(r) => r
+                    .as_u64()
+                    .and_then(|r| usize::try_from(r).ok())
+                    .and_then(|r| r.checked_sub(1))
+                    .ok_or_else(|| CmdError::Params("`record` must be a record number (1 = the first)".into()))?,
+            };
+            let src = *s.merge.order.get(n).ok_or_else(|| CmdError::Params(format!("no record {} in the merge", n.saturating_add(1))))?;
+            if !s.merge.excluded.contains(&src) {
+                s.merge.excluded.push(src);
+            }
+            apply_filter(s);
+            // The record after it takes its place, or the one before when it was the last.
+            s.merge.record = n.min(s.merge.rows.len().saturating_sub(1));
+            refresh_shown(s);
+            Ok(json!({"records": s.merge.rows.len(), "of": s.merge.source.len(), "record": s.merge.record + 1}))
+        })
+        .params(r#"{"record"?: n (1 = the first; default: the previewed record)} (takes that record out of the merge; loading or editing the list brings it back)"#)
+        .when(has_recipients)
         .pure(),
         CommandSpec::new("mailings.insertField", "Insert Merge Field", "Mailings › Write & Insert Fields", |s, v| {
             let f = p::req_str(v, "field")?.to_string();

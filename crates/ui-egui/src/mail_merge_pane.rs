@@ -13,11 +13,13 @@ use crate::WordApp;
 pub struct MailMergeWizard {
     pub open: bool,
     pub step: u8,
+    /// Step 4's More items… list of the recipient list's fields is showing.
+    pub fields_open: bool,
 }
 
 impl Default for MailMergeWizard {
     fn default() -> Self {
-        Self { open: false, step: 1 }
+        Self { open: false, step: 1, fields_open: false }
     }
 }
 
@@ -154,7 +156,36 @@ fn write_step(app: &mut WordApp, ui: &mut Ui) {
     note(ui, "Click where you want an item in the document, then choose it below.");
     command_button(ui, app, "Address block…", "mailings.addressBlock", json!({}));
     command_button(ui, app, "Greeting line…", "mailings.greetingLine", json!({}));
-    command_button(ui, app, "More items…", "mailings.insertField", json!({}));
+    more_items(app, ui);
+}
+
+/// More items…: the recipient list's fields, each inserting its merge field at the caret; with no
+/// list attached it opens Insert Merge Field, which asks for the field's name.
+fn more_items(app: &mut WordApp, ui: &mut Ui) {
+    let on = crate::widgets::enabled(app, "mailings.insertField");
+    if ui.add_enabled(on, egui::Button::new(tl!("More items…")).selected(app.mail_merge_wizard.fields_open)).clicked() {
+        if app.session.merge.headers.is_empty() {
+            let _ = app.run("mailings.insertField", json!({}));
+        } else {
+            app.mail_merge_wizard.fields_open = !app.mail_merge_wizard.fields_open;
+        }
+    }
+    if !app.mail_merge_wizard.fields_open || app.session.merge.headers.is_empty() {
+        return;
+    }
+    let mut chosen = None;
+    ui.indent("mergeFields", |ui| {
+        note(ui, "Insert a field from your list:");
+        for field in &app.session.merge.headers {
+            if ui.add_enabled(on, egui::Button::new(field.as_str())).clicked() {
+                chosen = Some(field.clone());
+            }
+        }
+    });
+    if let Some(field) = chosen {
+        app.mail_merge_wizard.fields_open = false;
+        let _ = app.run("mailings.insertField", json!({"field": field}));
+    }
 }
 
 fn no_recipients(ui: &mut Ui) {
@@ -177,6 +208,7 @@ fn preview_step(app: &mut WordApp, ui: &mut Ui) {
         }
     });
     command_button(ui, app, "Find a recipient…", "mailings.findRecipient", json!({}));
+    command_button(ui, app, "Exclude this recipient", "mailings.excludeRecipient", json!({}));
     command_button(ui, app, "Edit recipient list…", "mailings.editRecipients", json!({}));
 }
 
@@ -258,6 +290,50 @@ mod tests {
         h.get_by_label("Previous: Select starting document").click();
         h.run_steps(2);
         assert_eq!(h.state().mail_merge_wizard_step(), Some(2));
+    }
+
+    fn with_list(h: &mut H) {
+        let app = h.state_mut();
+        app.run("mailings.recipients", json!({"csv": "First,City\nAda,London\nAlan,Wilmslow\nGrace,New York"})).unwrap();
+    }
+
+    fn merge_fields(app: &WordApp) -> Vec<String> {
+        let (doc, body) = (&app.session.doc, wordcraft_doc::StoryRef::Body);
+        let paras = doc.para_paths(body).into_iter().filter_map(|p| doc.para(body, &p).cloned());
+        paras
+            .flat_map(|p| p.objects)
+            .filter_map(|o| if let wordcraft_doc::para::InlineObject::Field { instr, .. } = o { Some(instr.trim().to_string()) } else { None })
+            .collect()
+    }
+
+    /// Step 4's More items… lists the recipient list's fields; picking one inserts its merge field.
+    #[test]
+    fn more_items_inserts_the_chosen_merge_field() {
+        let mut h = harness();
+        with_list(&mut h);
+        h.state_mut().run("ui.mailMergeWizard", json!({"step": 4})).unwrap();
+        h.run_steps(2);
+        assert!(h.query_by_label("City").is_none(), "the fields show only after More items…");
+        h.get_by_label("More items…").click();
+        h.run_steps(2);
+        h.get_by_label("City").click();
+        h.run_steps(2);
+        assert!(merge_fields(h.state()).iter().any(|f| f == "MERGEFIELD City"), "{:?}", merge_fields(h.state()));
+    }
+
+    /// Step 5's Exclude this recipient takes the previewed record out of the merge.
+    #[test]
+    fn exclude_this_recipient_leaves_the_record_out() {
+        let mut h = harness();
+        with_list(&mut h);
+        h.state_mut().run("ui.mailMergeWizard", json!({"step": 5})).unwrap();
+        h.run_steps(2);
+        let before = h.state().session.merge.rows.len();
+        h.get_by_label("Exclude this recipient").click();
+        h.run_steps(2);
+        let m = &h.state().session.merge;
+        assert!(m.rows.len() < before);
+        assert!(m.rows.iter().all(|r| r.first().map(String::as_str) != Some("Ada")), "Ada still merges");
     }
 
     /// Steps 5 and 6 need recipients: without them Next from step 4 stays where it is.
