@@ -1,6 +1,6 @@
 use super::canvas::{Rect, clip_text, fill, rect_segs, runs, seg, stroke, text, text_at, text_w, widest, wrap};
 use super::format::format_value;
-use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series};
+use super::model::{AxisTitle, Blanks, DataLabel, Group, Grouping, Kind, Series};
 use super::parse::category_text;
 use super::polar::{draw_data_labels, label_of};
 use super::stock::draw_stock;
@@ -640,11 +640,17 @@ fn lines(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
                 }
             }
             if grp.kind != Kind::Stock || s.line {
-                stroke(out, runs(pts.into_iter()), c.series_colour(grp, j), s.line_w);
+                stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
             }
         }
     }
     trendline::draw(out, c, grp, g);
+}
+
+/// A series' points as the line joins them: spanning empty cells leaves them out, so the points
+/// either side are joined; otherwise an empty cell breaks the line.
+pub(super) fn joined(pts: Vec<Option<(f32, f32)>>, blanks: Blanks) -> impl Iterator<Item = Option<(f32, f32)>> {
+    pts.into_iter().filter(move |p| blanks != Blanks::Span || p.is_some())
 }
 
 /// The points of each line series with values (by series index); stacked ones at the running
@@ -729,7 +735,7 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
             }
         }
         if s.line {
-            stroke(out, runs(pts.iter().copied()), c.series_colour(grp, j), s.line_w);
+            stroke(out, runs(joined(pts, grp.blanks)), c.series_colour(grp, j), s.line_w);
             continue;
         }
         for (x, y) in pts.iter().flatten() {

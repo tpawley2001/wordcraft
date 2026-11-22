@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock};
+use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, Pos, Series, Stock};
 use super::of_pie::OfPie;
 use super::plot::label;
 use super::three_d::View3d;
@@ -44,6 +44,7 @@ impl Chart {
                 .collect()
         };
         let (cat, val, sec, axes) = chart_axes(plot, scatter, &tys, theme);
+        let blanks = chart.child("c:dispBlanksAs").map(|b| b.attr("val"));
         let (mut budget, mut left) = (MAX_CELLS, MAX_SERIES);
         let mut groups: Vec<Group> = Vec::new();
         for ((ty, k), secondary) in tys.iter().zip(axes) {
@@ -71,6 +72,7 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
         if groups.is_empty() {
@@ -109,13 +111,7 @@ impl Chart {
         let radar_style = ty.child("c:radarStyle").and_then(|r| r.attr("val"));
         let mut first = 0;
         for g in &mut groups {
-            for s in &mut g.series {
-                s.values.resize(n, None);
-                s.xs.resize(n, None);
-                if s.labels == Some(true) {
-                    s.raw = s.values.clone();
-                }
-            }
+            pad_series(g, n);
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
             }
@@ -216,6 +212,23 @@ impl Chart {
 }
 
 /// Whether a `c:barChart` draws bars across (`c:barDir` = `bar`), not columns.
+/// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
+/// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
+fn pad_series(g: &mut Group, n: usize) {
+    let zero = g.blanks.zero_fills(g.kind);
+    for s in &mut g.series {
+        let len = s.values.len();
+        s.values.resize(n, None);
+        s.xs.resize(n, None);
+        if s.labels == Some(true) {
+            s.raw = s.values.clone();
+        }
+        if zero {
+            s.values.iter_mut().take(len).filter(|v| v.is_none()).for_each(|v| *v = Some(0.0));
+        }
+    }
+}
+
 fn bar_across(ty: &El) -> bool {
     ty.child("c:barDir").and_then(|d| d.attr("val")) == Some("bar")
 }
