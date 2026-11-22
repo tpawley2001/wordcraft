@@ -646,6 +646,8 @@ mod tests_barcode;
 #[cfg(test)]
 mod tests_barcode_draw;
 #[cfg(test)]
+mod tests_comment_ranges;
+#[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]
 mod tests_section_marks;
