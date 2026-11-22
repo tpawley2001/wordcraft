@@ -54,6 +54,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
             mi(ui, app, "Keep Text Only", "edit.pasteText", json!({}));
             mi(ui, app, "Merge Formatting", "edit.pasteMerge", json!({}));
             mi(ui, app, "Paste Special…", "edit.pasteSpecial", json!({}));
+            mi(ui, app, "Set Default Paste…", "file.options", json!({"pane": "advanced"}));
         });
         stack(ui, |ui| {
             small(ui, app, "cut", Some("Cut"), "Cut", crate::widgets::ButtonAction::new("edit.cut", json!({}), false));
