@@ -14,10 +14,15 @@ pub struct FormattingMarks {
     pub paragraphs: bool,
     /// Hidden text (shown with its dotted underline instead of left out).
     pub hidden: bool,
+    /// Optional hyphens (U+00AD), shown as ¬ and given its width.
+    pub optional_hyphens: bool,
+    /// Object anchors: every floating object's anchor, not only the selected one's.
+    pub object_anchors: bool,
 }
 
 impl FormattingMarks {
-    pub const ALL: FormattingMarks = FormattingMarks { tabs: true, spaces: true, paragraphs: true, hidden: true };
+    pub const ALL: FormattingMarks =
+        FormattingMarks { tabs: true, spaces: true, paragraphs: true, hidden: true, optional_hyphens: true, object_anchors: true };
 
     /// The marks on screen: all of them with Show/Hide ¶ on, else the chosen ones.
     pub fn shown(self, show_all: bool) -> FormattingMarks {
@@ -25,7 +30,7 @@ impl FormattingMarks {
     }
 
     pub fn any(self) -> bool {
-        self.tabs || self.spaces || self.paragraphs || self.hidden
+        self.tabs || self.spaces || self.paragraphs || self.hidden || self.optional_hyphens || self.object_anchors
     }
 }
 
