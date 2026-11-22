@@ -167,6 +167,9 @@ pub enum Dialog {
         /// hanging punctuation, compress punctuation at line start, space between Asian and
         /// Latin text, space between Asian text and numbers.
         asian: [bool; 6],
+        /// Asian Typography's Text alignment box (`w:textAlignment`): how characters of
+        /// different sizes line up on a line.
+        text_align: wordcraft_doc::props::TextAlignment,
         /// Mirror indents, don't add space between paragraphs of the same style, suppress line
         /// numbers, don't hyphenate (#512), automatically adjust right indent and snap to grid
         /// when a document grid is defined.

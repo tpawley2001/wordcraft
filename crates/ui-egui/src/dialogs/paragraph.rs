@@ -42,6 +42,7 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style:
         outline: rp.outline_level.filter(|l| *l < 9).unwrap_or(9),
         outline_fixed: is_builtin_heading(style),
         asian: [rp.kinsoku, rp.word_wrap, rp.overflow_punct, rp.top_line_punct, rp.auto_space_de, rp.auto_space_dn],
+        text_align: rp.text_alignment.unwrap_or(wordcraft_doc::props::TextAlignment::Auto),
         opts: [rp.mirror_indents, rp.contextual_spacing, rp.suppress_line_numbers, rp.suppress_hyphens, rp.adjust_right_indent, rp.snap_to_grid],
         collapsed: rp.collapsed,
         start: serde_json::Map::new(),
@@ -67,6 +68,7 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         page_break,
         widow,
         asian,
+        text_align,
         opts,
         outline,
         outline_fixed,
@@ -86,6 +88,7 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         "mirrorIndents": mirror, "contextualSpacing": contextual, "suppressLineNumbers": no_numbers, "suppressHyphens": no_hyphens,
         "adjustRightIndent": adjust_right, "snapToGrid": snap,
         "kinsoku": kinsoku, "wordWrap": word_wrap, "overflowPunct": overflow, "topLinePunct": top_line, "autoSpaceDE": de, "autoSpaceDN": dn,
+        "textAlignment": text_align.ooxml(),
         "collapsed": collapsed,
     });
     let mut fields = match fields {
@@ -101,11 +104,39 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     fields
 }
 
+/// The Text alignment box's entries, in Word's order, with their `w:textAlignment` values.
+pub(super) const TEXT_ALIGNMENTS: [(wordcraft_doc::props::TextAlignment, &str); 5] = {
+    use wordcraft_doc::props::TextAlignment as T;
+    [(T::Top, "Top"), (T::Center, "Centered"), (T::Baseline, "Baseline"), (T::Bottom, "Bottom"), (T::Auto, "Auto")]
+};
+
 /// Pick `value` (`"auto"`, `"top"`, `"center"`, `"baseline"` or `"bottom"`) in Asian Typography's
-/// Text alignment box, as picking it in the list does. Stub for the acceptance tests: not built yet.
+/// Text alignment box, as picking it in the list does; any other value changes nothing.
 #[cfg(test)]
 pub(super) fn set_text_alignment(d: &mut Dialog, value: &str) {
-    let _ = (d, value);
+    if let (Dialog::Paragraph { text_align, mixed, .. }, Some(t)) = (d, wordcraft_doc::props::TextAlignment::from_ooxml(value)) {
+        *text_align = t;
+        mixed.remove("textAlignment");
+    }
+}
+
+/// Asian Typography's Text alignment box. While the selected paragraphs differ it shows blank,
+/// and OK leaves each its own until an entry is picked.
+pub(super) fn text_alignment_box(ui: &mut Ui, text_align: &mut wordcraft_doc::props::TextAlignment, mixed: &mut BTreeSet<String>) {
+    ui.horizontal(|ui| {
+        let label = ui.label(tl!("Text alignment:"));
+        let blank = mixed.contains("textAlignment");
+        let shown = if blank { "" } else { TEXT_ALIGNMENTS.iter().find(|(t, _)| t == text_align).map_or("", |(_, l)| tl!(l)) };
+        let combo = craft_ui::ComboBox::from_id_salt("para_text_alignment").selected_text(shown).show_ui(ui, |ui| {
+            for (t, l) in TEXT_ALIGNMENTS {
+                if ui.selectable_label(!blank && *text_align == t, tl!(l)).clicked() {
+                    *text_align = t;
+                    mixed.remove("textAlignment");
+                }
+            }
+        });
+        combo.response.labelled_by(label.id);
+    });
 }
 
 /// The Line spacing box's entries, in Word's order: the index is the dialog's `line_rule`.
