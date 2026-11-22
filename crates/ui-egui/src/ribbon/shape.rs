@@ -226,15 +226,30 @@ pub(super) fn alt_text_group(ui: &mut Ui, app: &mut WordApp) {
     });
 }
 
+/// Shape Effects › Shadow: No Shadow, the Outer presets, then the Inner ones (the current one
+/// checked). Word gives a shape one or the other: `shape.effects` swaps them.
+pub(super) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
+    use wordcraft_doc::effects::{INNER_SHADOW_PRESETS, InnerShadow, SHADOW_PRESETS};
+    let inner = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.inner_shadow,
+        _ => None,
+    };
+    mi(ui, app, "No Shadow", "shape.effects", json!({"shadow": null}));
+    ui.separator();
+    for (id, label) in SHADOW_PRESETS {
+        mi(ui, app, label, "shape.effects", json!({"shadow": id}));
+    }
+    ui.separator();
+    ui.label(egui::RichText::new(tl!("Inner")).small().weak());
+    for (id, label) in INNER_SHADOW_PRESETS {
+        let on = inner.is_some() && inner == InnerShadow::preset(id);
+        mi_check(ui, app, label, on, "shape.effects", json!({"innerShadow": id}));
+    }
+}
+
 /// Shape Format › Shape Effects: Shadow, Glow and Soft Edges, each with presets and a "No …" entry.
 pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
-    ui.menu_button(tl!("Shadow"), |ui| {
-        mi(ui, app, "No Shadow", "shape.effects", json!({"shadow": null}));
-        ui.separator();
-        for (id, label) in wordcraft_doc::effects::SHADOW_PRESETS {
-            mi(ui, app, label, "shape.effects", json!({"shadow": id}));
-        }
-    });
+    ui.menu_button(tl!("Shadow"), |ui| shadow_items(ui, app));
     ui.menu_button(tl!("Reflection"), |ui| {
         mi(ui, app, "No Reflection", "shape.effects", json!({"reflection": "none"}));
         ui.separator();

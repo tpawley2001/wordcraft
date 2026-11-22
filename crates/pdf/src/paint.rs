@@ -286,6 +286,32 @@ pub(crate) fn shape_bevel(s: &mut Surface, (kind, corner): (ShapeKind, Option<u3
     s.set_fill(None);
 }
 
+/// A shape's inner shadow, over its fill and under its outline: bands of the region outside the
+/// outline, moved by the shadow's offset, clipped to the outline (even-odd: a big box with the
+/// moved outline cut out), as the raster renderer draws it.
+pub(crate) fn inner_shadow(s: &mut Surface, (kind, corner): (ShapeKind, Option<u32>), rect: &Rect, sh: &wordcraft_doc::effects::InnerShadow) {
+    let Some(clip) = shape_path(kind, rect, corner) else { return };
+    let (dx, dy) = sh.offset();
+    let reach = sh.blur + sh.distance + 2.0;
+    let outer = grown(rect, reach, 0.0, 0.0);
+    let Some(outer_box) = krilla::geom::Rect::from_xywh(outer.x, outer.y, outer.w, outer.h) else { return };
+    s.push_clip_path(&clip, &FillRule::NonZero);
+    s.set_stroke(None);
+    for (g, a) in wordcraft_doc::effects::inner_shadow_bands(sh) {
+        let mut pb = PathBuilder::new();
+        pb.push_rect(outer_box);
+        let hole = grown(rect, g, dx, dy);
+        if hole.w > 0.0 && hole.h > 0.0 {
+            push_shape(&mut pb, kind, &hole, corner);
+        }
+        let Some(band) = pb.finish() else { continue };
+        s.set_fill(Some(Fill { rule: FillRule::EvenOdd, ..fill(sh.color, a) }));
+        s.draw_path(&band);
+    }
+    s.set_fill(None);
+    s.pop();
+}
+
 /// Map the document cap to the PDF backend for both shape and path outlines.
 pub(crate) fn pdf_line_cap(cap: wordcraft_doc::connector::LineCap) -> LineCap {
     match cap {

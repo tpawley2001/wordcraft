@@ -54,6 +54,40 @@ impl DrawMode {
     }
 }
 
+/// What the eraser takes (Draw › Eraser's menu).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EraserKind {
+    /// Each whole stroke the eraser touches.
+    #[default]
+    Stroke,
+    /// Only the part of a stroke under the eraser: a stroke crossed in the middle becomes two.
+    Point,
+}
+
+impl EraserKind {
+    pub fn parse(s: &str) -> Option<EraserKind> {
+        match s {
+            "stroke" => Some(EraserKind::Stroke),
+            "point" => Some(EraserKind::Point),
+            _ => None,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            EraserKind::Stroke => "stroke",
+            EraserKind::Point => "point",
+        }
+    }
+}
+
+/// Read a saved eraser kind; anything unknown is the stroke eraser.
+fn lenient_eraser<'de, D: Deserializer<'de>>(d: D) -> Result<EraserKind, D::Error> {
+    let v = Value::deserialize(d)?;
+    Ok(v.as_str().and_then(EraserKind::parse).unwrap_or_default())
+}
+
 /// A pen's colour and thickness.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +173,9 @@ pub struct DrawState {
     pub pen: PenSettings,
     pub pencil: PenSettings,
     pub highlighter: PenSettings,
+    /// What the eraser takes: whole strokes or only the part under it.
+    #[serde(deserialize_with = "lenient_eraser")]
+    pub eraser: EraserKind,
     /// Pens added with Add Pen (kept between runs by the app).
     #[serde(deserialize_with = "lenient_pens")]
     pub pens: Vec<CustomPen>,
@@ -158,6 +195,7 @@ impl Default for DrawState {
             pen: PenSettings::of(InkTool::Pen),
             pencil: PenSettings::of(InkTool::Pencil),
             highlighter: PenSettings::of(InkTool::Highlighter),
+            eraser: EraserKind::Stroke,
             pens: Vec::new(),
             ink_to_shape: false,
             lasso: None,
@@ -213,10 +251,17 @@ pub fn specs() -> Vec<CommandSpec> {
             if v.get("page").is_some() || v.get("x").is_some() || v.get("y").is_some() {
                 return s.run("draw.erase", v);
             }
+            if let Some(kind) = eraser_param(v)? {
+                s.view.draw.eraser = kind;
+            }
             s.view.draw.mode = DrawMode::Eraser;
-            state(s)
+            let mut r = state(s)?;
+            if let Some(o) = r.as_object_mut() {
+                o.insert("eraser".into(), json!(s.view.draw.eraser.name()));
+            }
+            Ok(r)
         })
-        .params(r#"{"page"?: n, "x"?: pt, "y"?: pt}  (no point: use the eraser; a point: delete the ink stroke there)"#)
+        .params(r#"{"kind"?: "stroke|point", "page"?: n, "x"?: pt, "y"?: pt}  (no point: use the eraser, of that kind; a point: erase the ink there)"#)
         .pure(),
         CommandSpec::new("draw.pen", "Pen", "Draw › Pens", |s, v| pen(s, v, InkTool::Pen)).params(PEN_PARAMS).pure(),
         CommandSpec::new("draw.pencil", "Pencil", "Draw › Pens", |s, v| pen(s, v, InkTool::Pencil)).params(PEN_PARAMS).pure(),
@@ -237,7 +282,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("draw.stroke", "Draw Ink", "Draw › Pens", stroke).params(
             r#"{"page": n, "points": [[x, y], …] (page points, at most 5000), "tool"?: "pen|pencil|highlighter", "color"?: "RRGGBB", "width"?: pt}"#,
         ),
-        CommandSpec::new("draw.erase", "Erase Ink", "Draw › Tools", erase).params(r#"{"page": n, "x": pt, "y": pt}"#),
+        CommandSpec::new("draw.erase", "Erase Ink", "Draw › Tools", erase).params(
+            r#"{"page": n, "x": pt, "y": pt, "kind"?: "stroke|point", "size"?: pt}  (stroke: delete the stroke there; point: cut out the part of it within size/2, default 5 pt; kind defaults to the eraser's)"#,
+        ),
         CommandSpec::new("draw.inkToShape", "Ink to Shape", "Draw › Convert", |s, v| {
             // A `value` that is not a boolean refuses the command: it must not fall through to
             // converting the lasso-selected strokes as if no value had been given.
@@ -388,13 +435,185 @@ fn points_param(v: &Value, max: usize, pw: f32, ph: f32) -> Result<Vec<[f32; 2]>
         .collect())
 }
 
-/// Delete the ink stroke under a point.
+/// `kind` as an eraser kind, if given.
+fn eraser_param(v: &Value) -> Result<Option<EraserKind>, CmdError> {
+    p::str(v, "kind").map(|k| EraserKind::parse(k).ok_or_else(|| CmdError::Params("`kind` is stroke or point".into()))).transpose()
+}
+
+/// The point eraser's size (diameter) when none is given, and its limits, points.
+const POINT_ERASER_SIZE: f32 = 5.0;
+const MIN_POINT_ERASER: f32 = 0.5;
+const MAX_POINT_ERASER: f32 = 50.0;
+
+/// Erase the ink stroke under a point: all of it (stroke eraser) or only the part under the
+/// eraser (point eraser).
 fn erase(s: &mut Session, v: &Value) -> CmdResult {
-    let (page, _) = page_param(s, v)?;
+    let (page, layout) = page_param(s, v)?;
     let (x, y) = (p::req_f32(v, "x")?, p::req_f32(v, "y")?);
+    let kind = eraser_param(v)?.unwrap_or(s.view.draw.eraser);
     let pos = ink_at(s, page, x, y).ok_or_else(|| CmdError::Failed("no ink stroke there".into()))?;
-    delete_object(s, &pos)?;
-    Ok(json!({"erased": pos_json(&pos)}))
+    if kind == EraserKind::Stroke {
+        delete_object(s, &pos)?;
+        return Ok(json!({"erased": pos_json(&pos)}));
+    }
+    let size = p::f32(v, "size").filter(|w| w.is_finite()).unwrap_or(POINT_ERASER_SIZE).clamp(MIN_POINT_ERASER, MAX_POINT_ERASER);
+    let on_page = ink_on(s, &layout, page);
+    let k = on_page.iter().find(|k| k.pos == pos).ok_or_else(|| CmdError::Failed("no ink stroke there".into()))?;
+    let r = k.rect;
+    // Cut in the stroke's own (unturned) frame, as `ink_at` tests it.
+    let (u, w) = k.spin.unapply(r.x + r.w / 2.0, r.y + r.h / 2.0, x, y);
+    let placed = k.freeform.placed(r.x, r.y, r.w, r.h);
+    // The eraser is centred on the stroke where it touches it: the hit test reaches beyond the
+    // stroke's centre line (its half width and some slop), the cut is around the nearest point.
+    let centre = nearest_on(&placed, [u, w]).ok_or_else(|| CmdError::Failed("no ink stroke there".into()))?;
+    let mut runs = Vec::new();
+    for (pts, closed) in &placed {
+        cut_path(pts, *closed, centre, size / 2.0, &mut runs);
+    }
+    if runs.iter().any(|r| r.len() > MAX_POINTS) {
+        return Err(CmdError::Failed(format!("a piece would have more than {MAX_POINTS} points; the stroke is left whole")));
+    }
+    if on_page.len() + runs.len().saturating_sub(1) > MAX_INK_PER_PAGE {
+        return Err(CmdError::Failed(format!("page {page} would have more than {MAX_INK_PER_PAGE} ink strokes")));
+    }
+    let pieces = runs.len();
+    if pieces == 0 {
+        delete_object(s, &pos)?;
+        return Ok(json!({"erased": pos_json(&pos), "pieces": 0}));
+    }
+    // Each piece is a copy of the stroke (same pen, frame, wrap, turn and drawing order) with
+    // just that part of its path, so it draws exactly where that part was.
+    let scale = |frame: f32, space: f32| {
+        let k = if space > 0.0 { frame / space } else { 1.0 };
+        if k.is_finite() && k.abs() > 1e-6 { k } else { 1.0 }
+    };
+    let (sx, sy) = (scale(r.w, k.freeform.w), scale(r.h, k.freeform.h));
+    let base = k.freeform.as_ref().clone();
+    let objs: Vec<InlineObject> = {
+        let orig = s.doc.para_at(&pos).and_then(|p| p.object_at(pos.off)).cloned().ok_or_else(|| CmdError::Failed("no ink stroke there".into()))?;
+        runs.into_iter()
+            .map(|run| {
+                let pts = run.into_iter().map(|[px, py]| [(px - r.x) / sx, (py - r.y) / sy]).collect();
+                let f = Freeform { paths: vec![FreePath { pts, closed: false }], ..base.clone() }.sanitized();
+                let mut o = orig.clone();
+                if let InlineObject::Shape { freeform, .. } = &mut o {
+                    *freeform = Some(Arc::new(f));
+                }
+                o
+            })
+            .collect()
+    };
+    let len = OBJ.len_utf8();
+    let mut objs = objs.into_iter();
+    if let Some(first) = objs.next() {
+        let para = s.doc.para_mut(pos.story, &pos.path)?;
+        if let Some(o) = para.object_at_mut(pos.off) {
+            *o = first;
+        }
+        para.touch();
+    }
+    for (i, obj) in objs.enumerate() {
+        let at = Pos { off: pos.off + len * (i + 1), ..pos.clone() };
+        s.doc.insert_object(&at, obj, &CharProps::default())?;
+        for p in [&mut s.sel.anchor, &mut s.sel.focus] {
+            if p.story == at.story && p.path == at.path && p.off >= at.off {
+                p.off += len;
+            }
+        }
+    }
+    Ok(json!({"erased": pos_json(&pos), "pieces": pieces}))
+}
+
+/// The point of `paths` nearest to `p`.
+fn nearest_on(paths: &[(Vec<[f32; 2]>, bool)], p: [f32; 2]) -> Option<[f32; 2]> {
+    let mut best: Option<([f32; 2], f32)> = None;
+    let mut consider = |q: [f32; 2]| {
+        let d = (q[0] - p[0]).powi(2) + (q[1] - p[1]).powi(2);
+        if d.is_finite() && best.is_none_or(|(_, bd)| d < bd) {
+            best = Some((q, d));
+        }
+    };
+    for (pts, closed) in paths {
+        if let [a] = pts.as_slice() {
+            consider(*a);
+        }
+        let n = pts.len();
+        let segs = if *closed && n > 2 { n } else { n.saturating_sub(1) };
+        for i in 0..segs {
+            if let (Some(a), Some(b)) = (pts.get(i), pts.get((i + 1) % n)) {
+                let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                let len2 = dx * dx + dy * dy;
+                let t = if len2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                consider([a[0] + t * dx, a[1] + t * dy]);
+            }
+        }
+    }
+    best.map(|(q, _)| q)
+}
+
+/// Where segment `a`–`b` is inside the circle about `c` of radius `rad`: the span of its
+/// parameter (0 at `a`, 1 at `b`), if any.
+fn inside_span(a: [f32; 2], b: [f32; 2], c: [f32; 2], rad: f32) -> Option<(f32, f32)> {
+    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+    let (fx, fy) = (a[0] - c[0], a[1] - c[1]);
+    let qa = dx * dx + dy * dy;
+    let qc = fx * fx + fy * fy - rad * rad;
+    if qa.is_nan() || qa <= 1e-12 {
+        return (qc <= 0.0).then_some((0.0, 1.0));
+    }
+    let qb = 2.0 * (fx * dx + fy * dy);
+    let disc = qb * qb - 4.0 * qa * qc;
+    if disc.is_nan() || disc <= 0.0 {
+        return None;
+    }
+    let sq = disc.sqrt();
+    let (t0, t1) = ((-qb - sq) / (2.0 * qa), (-qb + sq) / (2.0 * qa));
+    (t1 > 0.0 && t0 < 1.0).then_some((t0.max(0.0), t1.min(1.0)))
+}
+
+/// Add to `runs` the parts of a path that are outside the circle about `c` of radius `rad`,
+/// each cut exactly where the path crosses the circle.
+fn cut_path(pts: &[[f32; 2]], closed: bool, c: [f32; 2], rad: f32, runs: &mut Vec<Vec<[f32; 2]>>) {
+    if let [p] = pts {
+        if (p[0] - c[0]).powi(2) + (p[1] - c[1]).powi(2) > rad * rad {
+            runs.push(vec![*p]);
+        }
+        return;
+    }
+    let lerp = |a: [f32; 2], b: [f32; 2], t: f32| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+    let n = pts.len();
+    let segs = if closed && n > 2 { n } else { n.saturating_sub(1) };
+    let mut run: Vec<[f32; 2]> = Vec::new();
+    for i in 0..segs {
+        let (Some(&a), Some(&b)) = (pts.get(i), pts.get((i + 1) % n)) else { continue };
+        match inside_span(a, b, c, rad) {
+            None => {
+                if run.is_empty() {
+                    run.push(a);
+                }
+                run.push(b);
+            }
+            Some((t0, t1)) => {
+                if t0 > 0.0 {
+                    if run.is_empty() {
+                        run.push(a);
+                    }
+                    run.push(lerp(a, b, t0));
+                }
+                if run.len() >= 2 {
+                    runs.push(std::mem::take(&mut run));
+                }
+                run.clear();
+                if t1 < 1.0 {
+                    run.push(lerp(a, b, t1));
+                    run.push(b);
+                }
+            }
+        }
+    }
+    if run.len() >= 2 {
+        runs.push(run);
+    }
 }
 
 /// Delete the object at `pos`, keeping the text selection on the same text.

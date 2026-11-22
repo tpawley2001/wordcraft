@@ -80,7 +80,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"value"?: "horizontal|down|up"} (also lrTb|tbRl|btLr; down: rotate all text 90°, lines top to bottom stacking right to left; up: 270°; default: the next after the current). In a table cell it turns the selected cells, in a text box the box; anywhere else the section(s) of the selection"#,
         ),
         CommandSpec::new("layout.differentFirstPage", "Different First Page", "Header & Footer › Options", |s, v| {
-            let on = p::toggle(v, sect(s).title_page)?;
+            let on = p::toggle(v, sect_of_focus(s).title_page)?;
             with_sect(s, |x| x.title_page = on)
         }),
         CommandSpec::new("layout.differentOddEven", "Different Odd & Even Pages", "Header & Footer › Options", |s, v| {
@@ -347,12 +347,24 @@ fn selected_section_ends(s: &Session) -> Vec<usize> {
     (first..=last).map(|k| ends.get(k).copied().unwrap_or(0)).collect()
 }
 
-/// Apply to the section(s) of the selection.
+/// Apply to the section(s) of the selection. In a header or footer that is the section it is
+/// edited for (a header shared by linked sections: the section of the page being edited), not
+/// the section at the header paragraph's block index.
 pub(crate) fn with_sect(s: &mut Session, f: impl Fn(&mut SectionProps)) -> CmdResult {
-    for block in selected_section_ends(s) {
+    let ends = if s.in_header_footer() { vec![section_end_of_focus(s)] } else { selected_section_ends(s) };
+    for block in ends {
         f(s.doc.section_mut(block));
     }
-    Ok(serde_json::to_value(sect(s)).unwrap_or(Value::Null))
+    Ok(serde_json::to_value(sect_of_focus(s)).unwrap_or(Value::Null))
+}
+
+/// [`sect`], but in a header or footer the section it is edited for ([`hf_section_of_focus`]).
+pub fn sect_of_focus(s: &mut Session) -> SectionProps {
+    if !s.in_header_footer() {
+        return sect(s);
+    }
+    let i = hf_section_of_focus(s);
+    s.doc.sections().get(i).map(|(_, x)| (*x).clone()).unwrap_or_default()
 }
 
 /// The text direction Layout › Text Direction would change: the caret cell's, the text box's,

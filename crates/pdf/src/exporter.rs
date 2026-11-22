@@ -2,7 +2,7 @@ use super::export::Fit;
 use super::glyphs::{baseline, cluster_ends, glyph_id, glyph_outlines, left_to_right, split_clusters, visual_order};
 use super::options::{PdfA, PdfError, PdfOptions};
 use super::paint::{
-    append_path, fill, grown, norm, ok, paint_fill, pdf_line_cap, rect_path, shape_bevel, shape_effects, shape_path, shape_reflection,
+    append_path, fill, grown, inner_shadow, norm, ok, paint_fill, pdf_line_cap, rect_path, shape_bevel, shape_effects, shape_path, shape_reflection,
 };
 use super::picture::{Vector, build_vector, load_image_interpolated, paint_of, vector_picture};
 use super::tags::{ListPlace, PendingItem, Role, TagEntry, figure_alt, graphic_alt, holds_picture, holds_text, list_group, list_numbering};

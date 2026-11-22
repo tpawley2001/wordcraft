@@ -526,13 +526,25 @@ Shape Format|WordArt Styles|Text Effects Transform|wordArt.transform
 Shape Format|Text|Text Direction|shape.textDirection
 Shape Format|Text|Align Text|shape.alignText
 Shape Format|Text|Create Link|shape.link
+Header & Footer|Header & Footer|Header|insert.header
+Header & Footer|Header & Footer|Footer|insert.footer
+Header & Footer|Header & Footer|Page Number|insert.pageNumber
+Header & Footer|Insert|Date & Time|insert.dateTime
+Header & Footer|Insert|Document Info|insert.field
+Header & Footer|Insert|Quick Parts|insert.quickParts
+Header & Footer|Insert|Pictures|insert.picture
 Header & Footer|Navigation|Go to Header|insert.editHeader
 Header & Footer|Navigation|Go to Footer|insert.editFooter
 Header & Footer|Navigation|Previous Section|hf.previous
 Header & Footer|Navigation|Next Section|hf.next
+Header & Footer|Navigation|Link to Previous|layout.linkToPrevious
+Header & Footer|Options|Different First Page|layout.differentFirstPage
+Header & Footer|Options|Different Odd & Even Pages|layout.differentOddEven
 Header & Footer|Position|Header from Top|hf.position
+Header & Footer|Position|Footer from Bottom|hf.position
 Header & Footer|Position|Insert Alignment Tab|insert.alignmentTab
 Header & Footer|Options|Show Document Text|view.showDocumentText
+Header & Footer|Close|Close Header and Footer|insert.closeHeader
 Editing|Keyboard|Type Text|text.insert
 Editing|Keyboard|New Paragraph|text.newParagraph
 Editing|Keyboard|Line Break|text.lineBreak

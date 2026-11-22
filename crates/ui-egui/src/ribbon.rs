@@ -14,6 +14,7 @@ mod charts;
 mod common;
 mod design;
 mod draw;
+mod header_footer;
 mod home;
 mod insert;
 mod language;
@@ -25,6 +26,10 @@ mod review;
 mod shape;
 mod table;
 mod tabs;
+#[cfg(test)]
+mod tests_header_footer_states;
+#[cfg(test)]
+mod tests_header_footer_tab;
 mod typography;
 mod underline;
 mod view;
@@ -118,6 +123,21 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         && app.ui.tab == "Equation"
     {
         app.ui.tab = prev;
+    }
+    // Editing a header or footer brings up the Header & Footer tab; leaving it goes back to the
+    // tab that was showing.
+    let hf_prev_id = egui::Id::unique("header_footer_prev_tab");
+    let hf_prev: Option<String> = ui.ctx().data(|d| d.get_temp(hf_prev_id));
+    if app.session.in_header_footer() {
+        if hf_prev.is_none() {
+            ui.ctx().data_mut(|d| d.insert_temp(hf_prev_id, app.ui.tab.clone()));
+            app.ui.tab = "Header & Footer".into();
+        }
+    } else if let Some(prev) = hf_prev {
+        ui.ctx().data_mut(|d| d.remove::<String>(hf_prev_id));
+        if app.ui.tab == "Header & Footer" {
+            app.ui.tab = prev;
+        }
     }
     // Outline view brings up the Outlining tab; closing it goes back.
     if app.session.view.mode == wordcraft_layout::ViewMode::Outline {
@@ -508,6 +528,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                         "Outlining" => outlining(app, ui),
                         "Immersive Reader" => immersive_reader(app, ui),
                         "Chart Design" => chart_design(app, ui),
+                        "Header & Footer" => header_footer::header_footer(app, ui),
                         _ => home(app, ui),
                     }
                     if let Some(e) = entry {
@@ -581,7 +602,11 @@ mod tests_citation_menu;
 #[cfg(test)]
 mod tests_cover_bib_galleries;
 #[cfg(test)]
+mod tests_eraser_menu;
+#[cfg(test)]
 mod tests_glow_variations;
+#[cfg(test)]
+mod tests_inner_shadow_menu;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]

@@ -454,7 +454,7 @@ fn text_warp(w: &mut W, warp: &wordcraft_doc::wordart::TextWarp) {
 
 fn effect_list(w: &mut W, effects: &ShapeEffects) {
     let fx = effects.sanitized();
-    if fx.shadow.is_none() && fx.glow.is_none() && fx.soft_edge.is_none() && fx.reflection.is_none() {
+    if fx.shadow.is_none() && fx.glow.is_none() && fx.soft_edge.is_none() && fx.inner_shadow.is_none() && fx.reflection.is_none() {
         return;
     }
     let color = |w: &mut W, c: Rgb, transparency: f32| {
@@ -468,6 +468,18 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
         w.open("a:glow", &[("rad", &emu(g.size))]);
         color(w, g.color, g.transparency);
         w.close("a:glow");
+    }
+    // CT_EffectList order (§20.1.8.26): innerShdw comes after glow and before outerShdw.
+    if let Some(s) = fx.inner_shadow {
+        let (blur, dist) = (emu(s.blur), emu(s.distance));
+        let dir = n((s.angle * 60_000.0).round() as i64);
+        let mut attrs: Vec<(&str, &str)> = vec![("blurRad", &blur)];
+        if s.distance > 0.0 {
+            attrs.extend([("dist", dist.as_str()), ("dir", dir.as_str())]);
+        }
+        w.open("a:innerShdw", &attrs);
+        color(w, s.color, s.transparency);
+        w.close("a:innerShdw");
     }
     if let Some(s) = fx.shadow {
         let dir = n((s.angle * 60_000.0).round() as i64);

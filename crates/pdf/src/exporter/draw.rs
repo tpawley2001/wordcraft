@@ -1,8 +1,8 @@
 use super::text::GlyphPaint;
 use super::{
     Draw, Exporter, Fill, FillRule, LineCap, LineJoin, LineStyle, PathBuilder, Rect, Rgb, ShapeKind, Size, Stroke, StrokeDash, Surface, Transform,
-    append_path, fill, grown, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_bevel, shape_effects, shape_path, shape_reflection,
-    vector_picture,
+    append_path, fill, grown, inner_shadow, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_bevel, shape_effects, shape_path,
+    shape_reflection, vector_picture,
 };
 use wordcraft_doc::picfx::PicFx;
 use wordcraft_layout::display::{UNDERLINE_WAVE_PEN, underline_waves};
@@ -117,9 +117,14 @@ impl Exporter<'_> {
                         }
                     }
                     s.set_fill(None);
+                    if let Some(sh) = fx.inner_shadow {
+                        inner_shadow(s, (*kind, *corner), rect, &sh);
+                    }
                     return;
                 }
-                s.set_fill(f.as_ref().filter(|_| can_fill).map(paint_fill));
+                let fill_ok = f.is_some() && can_fill;
+                let inner = fx.inner_shadow.filter(|_| fill_ok);
+                let bevel = fx.bevel.filter(|_| fill_ok);
                 let line = stroke.map(|c| Stroke {
                     paint: rgb::Color::new(c.0, c.1, c.2).into(),
                     width: if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 },
@@ -127,15 +132,24 @@ impl Exporter<'_> {
                     line_cap: pdf_line_cap(*cap),
                     ..Default::default()
                 });
-                if let (Some(b), true) = (fx.bevel, f.is_some() && can_fill) {
-                    // The fill, then the bevel's light over it, then the outline on top.
+                if inner.is_some() || bevel.is_some() {
+                    // The fill, then the inner shadow and the bevel's light over it, then the outline on top.
+                    s.set_stroke(None);
+                    s.set_fill(f.as_ref().map(paint_fill));
                     s.draw_path(&p);
-                    shape_bevel(s, (*kind, *corner), rect, b);
+                    if let Some(sh) = inner {
+                        inner_shadow(s, (*kind, *corner), rect, &sh);
+                    }
+                    if let Some(b) = bevel {
+                        shape_bevel(s, (*kind, *corner), rect, b);
+                    }
+                    s.set_fill(None);
                     if line.is_some() {
                         s.set_stroke(line);
                         s.draw_path(&p);
                     }
-                } else if f.is_some() && can_fill || stroke.is_some() {
+                } else if fill_ok || stroke.is_some() {
+                    s.set_fill(f.as_ref().filter(|_| can_fill).map(paint_fill));
                     s.set_stroke(line);
                     s.draw_path(&p);
                 }
