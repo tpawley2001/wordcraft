@@ -140,7 +140,8 @@ const POSITION_PLACES: [(&str, &str); 9] = [
     ("bottomRight", "Position in Bottom Right with Square Text Wrapping"),
 ];
 
-/// The Position gallery's items, the one the selected object matches checked.
+/// The Position gallery's items, the one the selected object matches checked, then More Layout
+/// Options….
 pub(super) fn position_items(ui: &mut Ui, app: &mut WordApp) {
     let current = wordcraft_engine::cmd::objects::position_preset(&app.session);
     ui.label(egui::RichText::new(tl!("In Line with Text")).small().weak());
@@ -163,6 +164,9 @@ pub(super) fn position_items(ui: &mut Ui, app: &mut WordApp) {
             }
         }
     });
+    ui.separator();
+    // The Layout dialog's Position tab (`arrange.positionOptions` without settings opens it).
+    mi(ui, app, "More Layout Options…", "arrange.positionOptions", json!({}));
 }
 
 /// A page with text lines and a filled square where place `i` (0..9, top row first) puts the

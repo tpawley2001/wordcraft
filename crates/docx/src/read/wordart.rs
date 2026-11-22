@@ -35,6 +35,7 @@ pub(crate) fn read(e: &El, theme: &[Rgb], fx: &mut TextEffects) -> bool {
                     distance: emu(e, "w14:dist"),
                     angle: angle(e, "w14:dir"),
                     rot_with_shape: false,
+                    ..Default::default()
                 }
                 .sanitized(),
             );

@@ -71,9 +71,10 @@ use mailings::mailings;
 use picture::picture_format;
 use references::{references, zotero};
 use review::{developer, help, review};
-#[cfg(test)]
-pub(crate) use shape::gradient_menu;
 use shape::shape_format;
+pub(crate) use shape::{EFFECT_MENUS, glow_items, reflection_items, shadow_items, soft_edge_items};
+#[cfg(test)]
+pub(crate) use shape::{effect_submenu, gradient_menu};
 use table::{table_design, table_layout};
 #[cfg(test)]
 use tabs::MIN_TAB_W;
@@ -612,15 +613,21 @@ mod tests_line_numbers_menu;
 #[cfg(test)]
 mod tests_link_menu;
 #[cfg(test)]
+mod tests_mail_merge_wizard;
+#[cfg(test)]
 mod tests_merge_field_menu;
 #[cfg(test)]
 mod tests_page_number_menu;
+#[cfg(test)]
+mod tests_perspective_shadow;
 #[cfg(test)]
 mod tests_quick_tables;
 #[cfg(test)]
 mod tests_review_menus;
 #[cfg(test)]
 mod tests_select_menu;
+#[cfg(test)]
+mod tests_start_mail_merge_dialogs;
 #[cfg(test)]
 mod tests_toc_menu;
 #[cfg(test)]

@@ -50,6 +50,7 @@ pub mod keys;
 pub mod keytips;
 pub(crate) mod language_packs;
 mod local_time;
+pub mod mail_merge_pane;
 pub mod md_source;
 pub mod mini_toolbar;
 pub mod objects;
@@ -798,6 +799,8 @@ pub struct WordApp {
     pub colors: Option<colors::ColorsDialog>,
     /// The Restrict Editing pane (#412).
     pub restrict: dialogs_review::RestrictPane,
+    /// The Mail Merge wizard task pane (Mailings › Start Mail Merge › Step-by-Step Mail Merge Wizard…).
+    pub mail_merge_wizard: mail_merge_pane::MailMergeWizard,
     /// The language-aware spelling and grammar task pane.
     pub spelling_review: Option<proofing_pane::SpellingForm>,
     pub status_msg: Option<(String, f64)>,
@@ -1028,6 +1031,10 @@ pub(crate) fn rust_sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 
 #[cfg(test)]
 mod tests_dialog_tabs;
+#[cfg(test)]
+mod tests_format_shape_effects;
+#[cfg(test)]
+mod tests_format_shape_options;
 #[cfg(test)]
 mod tests_math_autocorrect;
 #[cfg(test)]

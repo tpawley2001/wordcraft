@@ -144,6 +144,7 @@ fn every_char_prop_round_trips() {
                 distance: 3.0,
                 angle: 45.0,
                 rot_with_shape: false,
+                ..Default::default()
             }),
             shadow_extra: None,
             glow: Some(wordcraft_doc::effects::Glow { color: Rgb(0x0F, 0x9E, 0xD5), size: 5.0, transparency: 40.0 }),
@@ -1457,6 +1458,7 @@ fn groups_round_trip() {
                 distance: 3.0,
                 angle: 135.0,
                 rot_with_shape: false,
+                ..Default::default()
             }),
             glow: None,
             soft_edge: Some(2.5),
@@ -2320,7 +2322,15 @@ fn ink_and_freeforms_round_trip_as_custom_geometry() {
 fn shape_effects_round_trip() {
     use wordcraft_doc::effects::{Glow, Shadow, ShapeEffects};
     let effects = ShapeEffects {
-        shadow: Some(Shadow { color: Rgb(0x20, 0x30, 0x40), transparency: 60.0, blur: 4.0, distance: 3.0, angle: 135.0, rot_with_shape: false }),
+        shadow: Some(Shadow {
+            color: Rgb(0x20, 0x30, 0x40),
+            transparency: 60.0,
+            blur: 4.0,
+            distance: 3.0,
+            angle: 135.0,
+            rot_with_shape: false,
+            ..Default::default()
+        }),
         glow: Some(Glow { color: Rgb(0xC0, 0x50, 0x10), size: 8.0, transparency: 40.0 }),
         soft_edge: Some(2.5),
         reflection: Some(wordcraft_doc::wordart::Reflection { transparency: 50.0, size: 55.0, distance: 4.0, blur: 0.5 }),
@@ -2360,6 +2370,45 @@ fn shape_effects_round_trip() {
             assert_eq!(float.effect_extent(), effects.extent());
         }
         o => panic!("{o:?}"),
+    }
+}
+
+/// A shape whose only effect is a reflection keeps its `a:effectLst` (and a bevel-only shape
+/// writes none).
+#[test]
+fn reflection_only_and_bevel_only_shapes_round_trip() {
+    use wordcraft_doc::effects::{Bevel, ShapeEffects};
+    let shape = |effects| InlineObject::Shape {
+        kind: ShapeKind::Rectangle,
+        w: 100.0,
+        h: 50.0,
+        fill: Some(Fill::solid(Rgb(0x15, 0x60, 0x82))),
+        stroke: None,
+        stroke_width: 0.0,
+        float: Float::default(),
+        story: None,
+        freeform: None,
+        effects,
+        extra: Default::default(),
+    };
+    let reflection = ShapeEffects {
+        reflection: Some(wordcraft_doc::wordart::Reflection { transparency: 50.0, size: 55.0, distance: 4.0, blur: 0.5 }),
+        ..Default::default()
+    };
+    let bevel = ShapeEffects { bevel: Bevel::preset("angle"), ..Default::default() };
+    for effects in [reflection, bevel] {
+        let mut p = Paragraph::with_text("x", CharProps::default());
+        p.insert_object(1, shape(effects), &CharProps::default()).unwrap();
+        let bytes = wordcraft_docx::write(&doc_with(vec![p])).expect("write");
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+        let mut xml = String::new();
+        std::io::Read::read_to_string(&mut zip.by_name("word/document.xml").unwrap(), &mut xml).unwrap();
+        assert_eq!(xml.contains("<a:effectLst>"), effects.reflection.is_some(), "{xml}");
+        let r = wordcraft_docx::read(&bytes).expect("read");
+        match paras(&r)[0].objects.first() {
+            Some(InlineObject::Shape { effects: got, .. }) => assert_eq!(*got, effects),
+            o => panic!("{o:?}"),
+        }
     }
 }
 

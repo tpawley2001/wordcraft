@@ -2,6 +2,7 @@ use super::grid::saved_grid;
 use super::toc::{toa_spans, written_toc_span};
 use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, Table, W, Writer, tblpr, tcpr, trpr, twips};
 use wordcraft_doc::props::CellProps;
+use wordcraft_doc::table::MAX_COLS;
 
 impl Writer<'_> {
     fn write_trailing_para(&mut self, w: &mut W, depth: usize) {
@@ -124,6 +125,17 @@ impl Writer<'_> {
         w.open("w:tblGrid", &[]);
         for gw in &grid {
             w.empty("w:gridCol", &[("w:w", &twips(gw.max(0.0)))]);
+        }
+        // A tracked change of the column widths: the old grid, as stored (§17.13.5.33).
+        if let Some(c) = t.grid_change.as_deref().filter(|c| !c.old.is_empty()) {
+            self.next_rev_id += 1;
+            w.open("w:tblGridChange", &[("w:id", &self.next_rev_id.to_string())]);
+            w.open("w:tblGrid", &[]);
+            for gw in c.old.iter().take(MAX_COLS) {
+                w.empty("w:gridCol", &[("w:w", &twips(gw.max(0.0)))]);
+            }
+            w.close("w:tblGrid");
+            w.close("w:tblGridChange");
         }
         w.close("w:tblGrid");
         // Controls around rows and cells (repeating sections): opens and closes balanced

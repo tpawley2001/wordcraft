@@ -1136,6 +1136,8 @@ impl WordApp {
             }
             // Mailings › Select Recipients › Use an Existing List…: pick a CSV/TSV/text file and
             // load it as the mail-merge recipients. Opens system UI, like `ui.openFileDialog`.
+            // Mailings › Start Mail Merge › Step-by-Step Mail Merge Wizard…: the Mail Merge pane.
+            "ui.mailMergeWizard" => return Some(self.mail_merge_wizard_command(p)),
             "ui.openRecipientList" => {
                 self.pick_recipient_list();
                 json!({"pending": self.recipient_list_pending})
@@ -1494,6 +1496,7 @@ fn input_dialog_other(id: &str, params: &Value) -> Option<&'static str> {
         "fields.setCode" if !has_value(params, "code") => Some("editFieldCode"),
         "fields.editLink" if !has_value(params, "index") => Some("editLinks"),
         "picture.size" if no_settings(params) => Some("pictureSize"),
+        "arrange.positionOptions" if no_settings(params) => Some("layoutPosition"),
         "list.define" if params.get("levels").is_none() => Some("defineList"),
         "para.defineNumber" if params.get("format").is_none() && params.get("text").is_none() => Some("defineNumber"),
         "list.adjustIndents" if no_settings(params) => Some("adjustListIndents"),

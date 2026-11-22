@@ -186,6 +186,14 @@ pub struct Float {
     /// off, any VML shape in a header or footer): a picture watermark in a header that starts with a table.
     #[serde(skip_serializing_if = "is_false")]
     pub outside_cell: bool,
+    /// Lock anchor (`wp:anchor/@locked`, ECMA-376 Part 1 §20.4.2.3): moving the object keeps its
+    /// anchor paragraph. Word's Layout dialog › Position › Options › Lock anchor.
+    #[serde(skip_serializing_if = "is_false")]
+    pub lock_anchor: bool,
+    /// Allow overlap turned off (`wp:anchor/@allowOverlap="0"`, §20.4.2.3): the object may not overlap
+    /// other floating objects. Kept and edited; Word's nudging apart is not laid out.
+    #[serde(skip_serializing_if = "is_false")]
+    pub no_overlap: bool,
     /// Stacking order among floating objects (`wp:anchor/@relativeHeight`): higher is drawn on
     /// top. 0 = unknown, drawn in document order (objects inserted here, or from other formats).
     #[serde(skip_serializing_if = "is_zero_u32")]

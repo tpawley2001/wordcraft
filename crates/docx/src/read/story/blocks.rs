@@ -403,12 +403,23 @@ impl Reader<'_> {
                 table.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
             }
         }
+        let grid_cols = |g: &El| -> Vec<f32> {
+            g.children("w:gridCol").take(MAX_COLS).map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect()
+        };
         if let Some(g) = t.child("w:tblGrid") {
-            table.grid = g
-                .children("w:gridCol")
-                .take(MAX_COLS)
-                .map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT))
-                .collect();
+            table.grid = grid_cols(g);
+            // The grid before a tracked change of the column widths (§17.13.5.33). It has only
+            // `w:id`: it belongs to the table's property change when there is one.
+            if let Some(ch) = g.child("w:tblGridChange") {
+                let old = ch.child("w:tblGrid").map(grid_cols).unwrap_or_default();
+                if !old.is_empty() {
+                    let rev = match table.props.fmt_change.as_ref() {
+                        Some(c) => c.rev,
+                        None => self.revision(RevisionKind::Format, ch),
+                    };
+                    table.grid_change = PropChange::boxed(rev, old);
+                }
+            }
         }
         let mut rows = Vec::new();
         collect(t, "w:tr", &mut rows, &mut Vec::new(), 0);
