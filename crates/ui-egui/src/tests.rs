@@ -9558,3 +9558,41 @@ fn mod_enter_moves_the_caret_to_the_next_page() {
     let caret = h.state_mut().session.layout().caret(&focus).expect("caret");
     assert_eq!(caret.page, 1, "one press reaches the new page");
 }
+
+/// Edit Recipient List › Find duplicates… lists the equal records with check boxes; unticking one
+/// and OK leaves it out of the merge, and Edit Recipient List's OK afterwards keeps it out.
+#[test]
+fn find_duplicates_dialog_unticks_a_recipient() {
+    let mut a = app();
+    a.run("mailings.recipients", json!({"csv": "First,Last\nAda,Lovelace\nAlan,Turing\nada,LOVELACE\n"})).unwrap();
+    a.run("ui.dialog", json!({"name": "recipientList"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    let steps = |h: &mut egui_kittest::Harness<'_, WordApp>| {
+        for _ in 0..4 {
+            h.step();
+        }
+    };
+    steps(&mut h);
+    h.get_by_label("Find duplicates…").click();
+    steps(&mut h);
+    let Some(dialogs::Dialog::FindDuplicates(d)) = &h.state().dialog else { panic!("no Find Duplicates: {:?}", h.state().dialog) };
+    assert_eq!(d.groups.iter().map(|g| g.iter().map(|r| r.source).collect::<Vec<_>>()).collect::<Vec<_>>(), [vec![1, 3]]);
+    h.get_by_label("Include record 3").click();
+    steps(&mut h);
+    h.get_by_label("OK").click();
+    steps(&mut h);
+    assert!(matches!(h.state().dialog, Some(dialogs::Dialog::RecipientList { .. })), "back to Edit Recipient List");
+    assert_eq!(h.state().session.merge.excluded, [2]);
+    assert_eq!(h.state().session.merge.rows.len(), 2, "the unticked record leaves the merge");
+    h.get_by_label("OK").click();
+    steps(&mut h);
+    assert!(h.state().dialog.is_none());
+    assert_eq!(h.state().session.merge.rows.len(), 2, "an unchanged list keeps it out");
+}
