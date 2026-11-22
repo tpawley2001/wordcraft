@@ -2,22 +2,25 @@
 //!
 //! Bar and column (clustered, stacked or 100% stacked), line, area, stock, pie, doughnut and scatter
 //! charts, their 3-D variants (drawn with depth, [`three_d`]) and pie-of-pie / bar-of-pie charts
-//! ([`of_pie`]), with their values as data labels where `c:dLbls` shows them (`c:showVal`). The chart
+//! ([`of_pie`]), with data labels where `c:dLbls` shows them (series name, category name, value and, in pies,
+//! percentage, with the label's separator, number format, position and per-point `c:dLbl`). The chart
 //! types of a plot area (§21.2.2.145) share one frame (combo charts): areas drawn first, then bars,
 //! lines and scatters, each on the primary value axis or a secondary one on the right. Stock charts
 //! draw hi-low lines and up/down bars. Pie, doughnut and radar charts draw their first chart type
 //! alone; radar charts (standard, with markers or filled) as spokes, concentric grid polygons and
-//! one polygon per series. A chart of only other types (bubble, surface) draws a
+//! one polygon per series. Column, line and area charts draw their data table (`c:dTable`) under
+//! the plot, and the category axis where `c:crosses`/`c:crossesAt` puts it. A chart of only other types (bubble, surface) draws a
 //! placeholder: its frame, its title and the type it is. Text widths are estimated ([`CHAR_W`] em
 //! a character), so label places are approximate.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 
+use wordcraft_doc::fill::Fill;
 use wordcraft_doc::graphic::{GraphicItem, PathSeg, TextAlign};
 use wordcraft_doc::para::ShapeKind;
 use wordcraft_doc::props::Rgb;
 
-use super::drawing_color::{fill_colour, slot};
+use super::drawing_color::{fill as read_fill, fill_colour, slot};
 use crate::units::{int, measure};
 use crate::xml::El;
 
@@ -30,6 +33,7 @@ mod of_pie;
 mod parse;
 mod plot;
 mod polar;
+mod smooth;
 mod stock;
 mod sunburst;
 mod three_d;
@@ -38,10 +42,10 @@ mod trendline;
 #[cfg(test)]
 use canvas::SWATCH;
 pub(super) use canvas::text_w;
-use canvas::{Rect, clip_text, legend, text};
+use canvas::{Look, Rect, clip_text, legend, text};
 #[cfg(test)]
 use format::{civil, excel_stamp, format_value};
-use model::{Axis, Group, Kind, Pos};
+use model::{Axis, DataTable, Group, Kind, Pos, TextProps};
 #[cfg(test)]
 use of_pie::of_pie_second;
 use of_pie::{OfPie, draw_of_pie};
@@ -111,16 +115,36 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
         if chart.title_style.at.is_some() { placed = Some(item) } else { out.push(item) }
     }
     if let Some(pos) = chart.legend {
-        // Word lists bar series in the order they are drawn: reversed for clustered horizontal bars
-        // and for stacked columns with a vertical legend.
+        // Word lists a one-type chart's series in the order they are drawn: reversed for
+        // clustered horizontal bars, and, with a vertical legend, for stacked columns and stacked
+        // (or 100% stacked) lines and areas, so the top of the stack comes first. Other charts,
+        // horizontal legends of stacked lines and areas and combo charts keep file order.
         let vertical = matches!(pos, Pos::Left | Pos::Right);
-        let reverse =
-            chart.kind == Kind::Bar && chart.groups.len() == 1 && if chart.horizontal { !chart.stacked() } else { chart.stacked() && vertical };
-        let mut entries = chart.legend_entries();
-        if reverse {
-            entries.reverse();
+        let reverse = chart.groups.len() == 1
+            && match chart.kind {
+                Kind::Bar => {
+                    if chart.horizontal {
+                        !chart.stacked()
+                    } else {
+                        chart.stacked() && vertical
+                    }
+                }
+                Kind::Line | Kind::Area => chart.stacked() && vertical,
+                _ => false,
+            };
+        let entries = chart.legend_entries(reverse);
+        let look = chart.look(chart.legend_text);
+        match chart.legend_box {
+            // Placed by hand: drawn in its box over the chart, taking no room from the plot.
+            Some([x, y, bw, bh]) => {
+                let (bx, by) = (x * w, y * h);
+                let bw = if bw > 0.0 { bw * w } else { (w - bx - PAD).max(1.0) };
+                let bh = if bh > 0.0 { bh * h } else { (h - by - PAD).max(1.0) };
+                let side = if matches!(pos, Pos::Left | Pos::Right) { Pos::Left } else { Pos::Top };
+                legend(&mut out, &entries, side, Rect { x: bx, y: by, w: bw.max(1.0), h: bh.max(1.0) }, look);
+            }
+            None => area = legend(&mut out, &entries, pos, area, look),
         }
-        area = legend(&mut out, &entries, pos, area, chart.text_size);
     }
     match chart.kind {
         Kind::Pie if chart.of_pie.is_some() => draw_of_pie(&mut out, &chart, area),
@@ -188,6 +212,15 @@ fn unsupported_name(name: &str) -> &'static str {
     }
 }
 
+impl Chart {
+    /// How text with the properties `p` is drawn: what `p` leaves out comes from the chart's own
+    /// text properties, then the defaults (the chart's text size, regular, grey).
+    fn look(&self, p: TextProps) -> Look {
+        let p = p.or(self.text);
+        Look { size: p.size.unwrap_or(self.text_size), bold: p.bold.unwrap_or(false), color: p.color.unwrap_or(TEXT) }
+    }
+}
+
 struct Chart {
     /// The first chart type of the plot area: it picks the frame (pie, radar, scatter or bars
     /// across).
@@ -210,6 +243,16 @@ struct Chart {
     title: Option<String>,
     title_style: TitleStyle,
     legend: Option<Pos>,
+    /// Where the file puts the legend by hand (`c:legend/c:layout`): x, y, width and height as
+    /// fractions of the chart.
+    legend_box: Option<[f32; 4]>,
+    legend_text: TextProps,
+    /// The data table under the plot (`c:dTable`).
+    data_table: Option<DataTable>,
+    /// The plot area's own fill (`c:plotArea/c:spPr`), solid or gradient.
+    plot_fill: Option<Fill>,
+    /// The chart's own text properties (`c:txPr`): weight and colour (the size is `text_size`).
+    text: TextProps,
     /// Category axis (scatter: the x axis).
     cat: Axis,
     val: Axis,
@@ -236,6 +279,10 @@ struct Chart {
 }
 
 #[cfg(test)]
+mod axis_fit_chart_tests;
+#[cfg(test)]
+mod axis_fit_tests;
+#[cfg(test)]
 mod axis_interval_tests;
 #[cfg(test)]
 mod axis_order_tests;
@@ -252,11 +299,25 @@ mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
 #[cfg(test)]
+mod data_label_pos_tests;
+#[cfg(test)]
+mod data_label_tests;
+#[cfg(test)]
 mod errbar_tests;
 #[cfg(test)]
 mod explode_tests;
 #[cfg(test)]
+mod legend_order_tests;
+#[cfg(test)]
 mod log_axis_tests;
+#[cfg(test)]
+mod pull4507_port_tests;
+#[cfg(test)]
+mod pull4507_tests;
+#[cfg(test)]
+mod serlines_tests;
+#[cfg(test)]
+mod smooth_tests;
 #[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
@@ -264,6 +325,8 @@ mod tests;
 #[cfg(test)]
 #[allow(clippy::manual_contains)]
 mod three_d_tests;
+#[cfg(test)]
+mod tick_mark_tests;
 #[cfg(test)]
 mod treemap_tests;
 #[cfg(test)]

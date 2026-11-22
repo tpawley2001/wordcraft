@@ -554,6 +554,16 @@ pub enum Dialog {
         then: String,
         els: String,
     },
+    /// Mailings › Address Block: Insert Address Block (name format, company, postal address,
+    /// country/region, preview).
+    AddressBlock {
+        form: Box<mailings::AddressBlockForm>,
+    },
+    /// Mailings › Greeting Line: Insert Greeting Line (salutation, name, punctuation, the greeting
+    /// for invalid names, preview).
+    GreetingLine {
+        form: Box<mailings::GreetingLineForm>,
+    },
     /// Mailings › Rules › Ask…, Fill-in…, Set Bookmark… and Next Record If…: Insert Word Field.
     WordField(Box<mailings::WordFieldForm>),
     /// The prompt box of a FILLIN or ASK field, on Update Field or right after one is inserted.
@@ -811,6 +821,8 @@ impl Dialog {
             Dialog::FieldCode { .. } => "editFieldCode",
             Dialog::MergeRule { rule, .. } if rule == "SKIPIF" => "ruleSkipIf",
             Dialog::MergeRule { .. } => "ruleIf",
+            Dialog::AddressBlock { .. } => "addressBlock",
+            Dialog::GreetingLine { .. } => "greetingLine",
             Dialog::WordField(f) => f.name(),
             Dialog::FieldPrompt(_) => "fieldPrompt",
             Dialog::MatchFields { .. } => "matchFields",
@@ -1230,6 +1242,8 @@ impl Dialog {
                     els: String::new(),
                 }
             }
+            "addressBlock" => Dialog::AddressBlock { form: Box::default() },
+            "greetingLine" => Dialog::GreetingLine { form: Box::default() },
             "ruleAsk" | "ruleFillin" | "ruleSet" | "ruleNextIf" => {
                 let rule = match name {
                     "ruleAsk" => "ASK",
@@ -1367,6 +1381,8 @@ mod tests_font_spacing;
 mod tests_font_underline;
 #[cfg(test)]
 mod tests_insert_table;
+#[cfg(test)]
+mod tests_mailing_blocks;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]

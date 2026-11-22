@@ -150,6 +150,7 @@ Home|Editing|Find|edit.find
 Home|Editing|Find Next|edit.findNext
 Home|Editing|Find Previous|edit.findPrevious
 Home|Editing|Advanced Find|edit.advancedFind
+Home|Editing|Find In|edit.findSelectAll
 Home|Editing|Replace|edit.replace
 Home|Editing|Replace All|edit.replaceAll
 Home|Editing|Go To|edit.goto

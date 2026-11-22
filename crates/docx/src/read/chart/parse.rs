@@ -2,12 +2,18 @@ use std::collections::HashMap;
 
 use super::errbars;
 use super::format::{date_text, excel_stamp, format_value, is_date_code};
-use super::model::{Axis, AxisTitle, Blanks, Depth, Group, Grouping, Kind, Pos, Series, Stock};
+use super::model::{
+    Axis, AxisTitle, Blanks, Crosses, DataTable, Depth, Group, Grouping, Kind, LabelParts, LabelPos, Pos, Series, Stock, TextProps, TickMark, TickPos,
+};
 use super::of_pie::OfPie;
 use super::plot::label;
+use super::stock::outline;
 use super::three_d::View3d;
 use super::trendline;
-use super::{Chart, El, FONT, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
+use super::{
+    AXIS, Chart, El, FONT, Fill, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure,
+    read_fill, slot,
+};
 
 /// The most chart-type groups read from one plot area. A plot area holds each chart type at most
 /// once per axis group; this is far above any real file and bounds the work hostile ones cause.
@@ -54,8 +60,10 @@ impl Chart {
                 continue;
             }
             let type_labels = show_values(ty.child("c:dLbls"));
+            let type_parts = ty.child("c:dLbls").map(label_parts).unwrap_or_default();
             for s in &mut series {
                 s.labels = Some(s.labels.or(type_labels).unwrap_or(false));
+                resolve_labels(s, &type_parts, *k);
             }
             let num = |n: &str| ty.child(n).and_then(|g| g.attr("val")).and_then(int);
             let grouping = match ty.child("c:grouping").and_then(|g| g.attr("val")) {
@@ -73,6 +81,7 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock | Kind::Area) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                ser_lines: ser_lines(ty, *k, grouping, theme),
                 blanks: Blanks::resolve(blanks, *k, grouping),
             });
         }
@@ -110,9 +119,11 @@ impl Chart {
         let mut cats = cats;
         cats.resize(n, String::new());
         let radar_style = ty.child("c:radarStyle").and_then(|r| r.attr("val"));
+        // A data table shows every value as the file has it.
+        let data_table = data_table(plot, kind, horizontal, theme);
         let mut first = 0;
         for g in &mut groups {
-            pad_series(g, n);
+            pad_series(g, n, &cats, data_table.is_some());
             if g.grouping == Grouping::Percent {
                 to_percent(&mut g.series, n);
             }
@@ -131,6 +142,8 @@ impl Chart {
         let pie3d = ty.name == "c:pie3DChart";
         // A 3-D pie has no c:firstSliceAng: it starts at the view's rotation.
         let first_angle = if pie3d { view.rot_y } else { num("c:firstSliceAng").unwrap_or(0).clamp(0, 360) as f64 };
+        let (text, title_style) = chart_text(space, chart, theme);
+        let legend_el = chart.child("c:legend");
         Some(Chart {
             kind,
             horizontal,
@@ -143,9 +156,14 @@ impl Chart {
             n,
             cats,
             title,
-            title_style: title_style(chart, theme),
+            title_style,
             accents: (4..10).map(|i| slot(theme, i)).collect(),
             legend: legend_pos(chart),
+            legend_box: legend_el.and_then(manual_layout),
+            legend_text: legend_el.map(|l| text_props(l, theme)).unwrap_or_default().or(text),
+            data_table,
+            plot_fill: plot.child("c:spPr").and_then(|p| own_fill(p, theme)),
+            text,
             cat,
             val,
             sec,
@@ -186,48 +204,60 @@ impl Chart {
         if self.vary { self.accent(i) } else { self.series_colour(g, j) }
     }
 
-    pub(super) fn legend_entries(&self) -> Vec<(String, Rgb)> {
+    /// The legend's entries, in file order, or last series first when `reverse`; a series'
+    /// trendline entries stay right after it either way.
+    pub(super) fn legend_entries(&self, reverse: bool) -> Vec<(String, Rgb)> {
         if matches!(self.kind, Kind::Pie | Kind::Doughnut) {
             let Some(g) = self.groups.first() else { return Vec::new() };
-            return self
+            let mut entries: Vec<(String, Rgb)> = self
                 .cats
                 .iter()
                 .enumerate()
                 .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(g, 0, i)))
                 .collect();
+            if reverse {
+                entries.reverse();
+            }
+            return entries;
         }
-        let mut entries: Vec<(i64, String, Rgb)> = self
+        // One run of entries per series: its own, then each drawn trendline's.
+        let mut runs: Vec<(i64, Vec<(String, Rgb)>)> = self
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
-            .flat_map(|(g, j, s)| {
+            .map(|(g, j, s)| {
                 let k = g.first + j;
                 let name = if s.name.is_empty() { format!("Series {}", k + 1) } else { s.name.clone() };
                 let colour = self.series_colour(g, j);
                 let order = s.order.unwrap_or(k as i64);
                 // Each drawn trendline follows its series, in its own line colour.
                 let trends = s.trendlines.iter().filter(|t| !t.hidden && trendline::drawn_in(g));
-                let trends = trends.map(|t| (order, trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
-                std::iter::once((order, name, colour)).chain(trends)
+                let trends = trends.map(|t| (trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
+                (order, std::iter::once((name, colour)).chain(trends).collect())
             })
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
-            entries.sort_by_key(|e| e.0);
+            runs.sort_by_key(|r| r.0);
         }
-        entries.into_iter().map(|(_, name, c)| (name, c)).collect()
+        if reverse {
+            runs.reverse();
+        }
+        runs.into_iter().flat_map(|(_, run)| run).collect()
     }
 }
 
 /// Pads every series of `g` to `n` points, keeps the values data labels show, and draws empty
 /// cells within a series' own points at 0 when the chart asks for that (not the padding after them).
-fn pad_series(g: &mut Group, n: usize) {
+/// `keep_raw`: the chart has a data table, which shows the values as the file has them.
+fn pad_series(g: &mut Group, n: usize, cats: &[String], keep_raw: bool) {
     let zero = g.blanks.zero_fills(g.kind);
     for s in &mut g.series {
         let len = s.values.len();
         s.values.resize(n, None);
         s.xs.resize(n, None);
-        if s.labels == Some(true) {
+        keep_label_data(s, cats);
+        if keep_raw {
             s.raw = s.values.clone();
         }
         if zero {
@@ -337,6 +367,100 @@ fn show_values(d: Option<&El>) -> Option<bool> {
     d.child("c:showVal").map(|v| v.attr("val").is_none_or(truthy))
 }
 
+/// Keeps what a labelled series' labels draw from: its values as the file has them, their sum
+/// (for percentages) and the category names when a label shows them.
+fn keep_label_data(s: &mut Series, cats: &[String]) {
+    if s.labels != Some(true) {
+        return;
+    }
+    s.raw = s.values.clone();
+    s.label_total = s.values.iter().map(|v| v.unwrap_or(0.0).max(0.0)).sum();
+    if std::iter::once(&s.label_parts).chain(s.point_labels.iter().flatten()).any(|p| p.cat_name == Some(true)) {
+        s.label_cats = cats.to_vec();
+    }
+}
+
+/// The longest data label separator kept, in characters.
+const MAX_SEPARATOR: usize = 255;
+
+/// The settings of a `c:dLbls` or `c:dLbl`. A deleted one shows nothing. A flag without `val`
+/// means true.
+fn label_parts(d: &El) -> LabelParts {
+    let flag = |n: &str| d.child(n).map(|v| v.attr("val").is_none_or(truthy));
+    if d.child("c:delete").and_then(|e| e.attr("val")).is_some_and(truthy) {
+        let off = Some(false);
+        return LabelParts { ser_name: off, cat_name: off, val: off, percent: off, ..LabelParts::default() };
+    }
+    let fmt = d
+        .child("c:numFmt")
+        .filter(|f| !f.attr("sourceLinked").is_some_and(truthy))
+        .and_then(|f| f.attr("formatCode"))
+        .filter(|f| !f.is_empty() && f.len() <= MAX_FORMAT_CODE)
+        .map(str::to_string);
+    let pos = d.child("c:dLblPos").and_then(|p| p.attr("val")).map(|v| match v {
+        "bestFit" => LabelPos::BestFit,
+        "ctr" => LabelPos::Center,
+        "inEnd" => LabelPos::InsideEnd,
+        "inBase" => LabelPos::InsideBase,
+        "outEnd" => LabelPos::OutsideEnd,
+        _ => LabelPos::Other,
+    });
+    LabelParts {
+        ser_name: flag("c:showSerName"),
+        cat_name: flag("c:showCatName"),
+        val: flag("c:showVal"),
+        percent: flag("c:showPercent"),
+        separator: d.child("c:separator").map(|t| t.text().chars().take(MAX_SEPARATOR).collect()),
+        fmt,
+        pos,
+    }
+}
+
+/// The per-point label settings of a series' `c:dLbls` (`c:dLbl`), one per point (the first
+/// for an index wins; indexes past the series' points are ignored).
+fn point_label_parts(d: Option<&El>, points: usize) -> Vec<Option<LabelParts>> {
+    let Some(d) = d else { return Vec::new() };
+    let mut out: Vec<Option<LabelParts>> = Vec::new();
+    for l in d.children("c:dLbl") {
+        let Some(i) = l.child("c:idx").and_then(|e| e.attr("val")).and_then(int).and_then(|i| usize::try_from(i).ok()) else { continue };
+        if i >= points {
+            continue;
+        }
+        if out.is_empty() {
+            out.resize(points, None);
+        }
+        if let Some(slot) = out.get_mut(i).filter(|s| s.is_none()) {
+            *slot = Some(label_parts(l));
+        }
+    }
+    out
+}
+
+/// Settles what each of a series' labels shows: its own settings over the chart type's, each
+/// point's over the series', with the percentage only in pie and doughnut charts. Marks the
+/// series as labelled when any point shows a label.
+fn resolve_labels(s: &mut Series, type_parts: &LabelParts, kind: Kind) {
+    let pie = matches!(kind, Kind::Pie | Kind::Doughnut);
+    let fix = |p: &mut LabelParts| {
+        if !pie {
+            p.percent = Some(false);
+        }
+    };
+    let mut parts = s.label_parts.over(type_parts);
+    // The value flag keeps its own inheritance (a series' `c:delete` beats the chart type's).
+    parts.val = s.labels;
+    fix(&mut parts);
+    let mut any = parts.shows();
+    for p in s.point_labels.iter_mut().flatten() {
+        let mut q = p.over(&parts);
+        fix(&mut q);
+        any |= q.shows();
+        *p = q;
+    }
+    s.label_parts = parts;
+    s.labels = Some(any);
+}
+
 fn legend_pos(chart: &El) -> Option<Pos> {
     chart.child("c:legend").map(|l| match l.child("c:legendPos").and_then(|p| p.attr("val")).unwrap_or("r") {
         "l" => Pos::Left,
@@ -351,7 +475,8 @@ pub(super) fn text_size(space: &El) -> f32 {
     given_text_size(space).unwrap_or(FONT)
 }
 
-/// The chart's `c:txPr` default run size, points, when the file sets one.
+/// The `c:txPr` default run size of `space` (a chart space or an axis), points, when the file
+/// sets one.
 fn given_text_size(space: &El) -> Option<f32> {
     space.child("c:txPr").and_then(|t| t.find("a:defRPr")).and_then(|d| d.attr("sz")).and_then(int).map(|v| (v as f32 / 100.0).clamp(6.0, 24.0))
 }
@@ -384,7 +509,10 @@ impl Series {
             }
         }
         let labels = show_values(ser.child("c:dLbls"));
+        let label_parts = ser.child("c:dLbls").map(label_parts).unwrap_or_default();
+        let point_labels = point_label_parts(ser.child("c:dLbls"), values.len());
         let order = ser.child("c:order").and_then(|e| e.attr("val")).and_then(int);
+        let smooth = ser.child("c:smooth").is_some_and(|e| e.attr("val").is_none_or(truthy));
         Series {
             name,
             idx,
@@ -398,10 +526,16 @@ impl Series {
             fmt,
             x_fmt,
             labels,
+            label_parts,
+            point_labels,
+            label_cats: Vec::new(),
+            label_total: 0.0,
             raw: Vec::new(),
             trendlines: trendline::parse(ser, theme),
+            smooth,
             explosion,
             err_bars: errbars::parse(ser, theme),
+            shading: sp.and_then(|p| p.child("a:gradFill")).and_then(|g| read_fill(g, theme, None)).filter(|f| matches!(f, Fill::Gradient(_))),
         }
     }
 }
@@ -509,7 +643,110 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
         log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
         disp_unit,
         disp_label,
+        label_size: given_text_size(a),
+        crosses: crosses(a),
+        tick_pos: match a.child("c:tickLblPos").and_then(|e| e.attr("val")) {
+            Some("low") => TickPos::Low,
+            Some("high") => TickPos::High,
+            Some("none") => TickPos::None,
+            _ => TickPos::NextTo,
+        },
+        line_style: line_style(a.child("c:spPr"), theme),
+        text: text_props(a, theme),
+        major_tick: a.child("c:majorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
+        minor_tick: a.child("c:minorTickMark").map_or(TickMark::None, |t| TickMark::of(t.attr("val"))),
     }
+}
+
+/// Where axis `a` crosses the other axis: `c:crossesAt` (a finite value), else `c:crosses`.
+fn crosses(a: &El) -> Option<Crosses> {
+    if let Some(v) = a.child("c:crossesAt").and_then(|e| e.attr("val")).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()) {
+        return Some(Crosses::At(v));
+    }
+    Some(match a.child("c:crosses")?.attr("val")?.trim() {
+        "min" => Crosses::Min,
+        "max" => Crosses::Max,
+        _ => Crosses::AutoZero,
+    })
+}
+
+/// The colour and width (default 0.75 pt) of the line `sp`'s `a:ln` states, when it states a
+/// colour.
+fn line_style(sp: Option<&El>, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    let ln = sp?.child("a:ln")?;
+    let color = fill_colour(ln, theme)?;
+    let width = ln.attr("w").and_then(|v| measure(v, 12_700.0)).filter(|w| w.is_finite()).map_or(0.75, |w| w.clamp(0.25, 20.0));
+    Some((color, width))
+}
+
+/// The text properties chart element `e` states (a title, legend, axis or data table): each of
+/// size, weight and colour from its rich text's first run, else its rich text's default run
+/// properties, else its `c:txPr`'s.
+pub(super) fn text_props(e: &El, theme: &[Rgb]) -> TextProps {
+    let rich = e.child("c:tx").and_then(|t| t.child("c:rich"));
+    let props: Vec<&El> = [
+        rich.and_then(|r| r.find("a:r")).and_then(|r| r.child("a:rPr")),
+        rich.and_then(|r| r.find("a:defRPr")),
+        e.child("c:txPr").and_then(|t| t.find("a:defRPr")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    TextProps {
+        size: props.iter().find_map(|p| p.attr("sz")).and_then(int).map(|v| (v as f32 / 100.0).clamp(6.0, 72.0)),
+        bold: props.iter().find_map(|p| p.attr("b")).map(truthy),
+        color: props.iter().find_map(|p| fill_colour(p, theme)),
+    }
+}
+
+/// The chart's own text properties (its `c:txPr` default run properties), which its title,
+/// legend, axes and data table inherit, and its title's style with them filled in. The size is
+/// the chart's text size, kept apart in [`text_size`].
+fn chart_text(space: &El, chart: &El, theme: &[Rgb]) -> (TextProps, TitleStyle) {
+    let d = space.child("c:txPr").and_then(|t| t.find("a:defRPr"));
+    let text = TextProps { size: None, bold: d.and_then(|d| d.attr("b")).map(truthy), color: d.and_then(|d| fill_colour(d, theme)) };
+    let mut title = title_style(chart, theme);
+    title.bold = title.bold.or(text.bold);
+    title.color = title.color.or(text.color);
+    (text, title)
+}
+
+/// A plot area's data table (`c:dTable`): its borders and text. Only under a category frame:
+/// columns, lines and areas (not bars across, nor scatter, pie, doughnut or radar charts).
+fn data_table(plot: &El, kind: Kind, horizontal: bool, theme: &[Rgb]) -> Option<DataTable> {
+    if horizontal || matches!(kind, Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar) {
+        return None;
+    }
+    let d = plot.child("c:dTable")?;
+    let flag = |n: &str| d.child(n).is_some_and(|e| e.attr("val").is_none_or(truthy));
+    Some(DataTable {
+        horz: flag("c:showHorzBorder"),
+        vert: flag("c:showVertBorder"),
+        outline: flag("c:showOutline"),
+        keys: flag("c:showKeys"),
+        text: text_props(d, theme),
+        line: line_style(d.child("c:spPr"), theme).unwrap_or((AXIS, 0.75)),
+    })
+}
+
+/// Where `c:layout/c:manualLayout` puts chart element `e` (edge mode only): x, y, width and
+/// height as fractions of the chart (width and height 0 when the file gives none).
+fn manual_layout(e: &El) -> Option<[f32; 4]> {
+    let m = e.child("c:layout")?.child("c:manualLayout")?;
+    let edge = |n: &str| m.child(n).and_then(|e| e.attr("val")) == Some("edge");
+    if !edge("c:xMode") || !edge("c:yMode") {
+        return None;
+    }
+    let frac = |n: &str| {
+        m.child(n).and_then(|e| e.attr("val")).and_then(|v| v.trim().parse::<f32>().ok()).filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 1.0))
+    };
+    Some([frac("c:x")?, frac("c:y")?, frac("c:w").unwrap_or(0.0), frac("c:h").unwrap_or(0.0)])
+}
+
+/// The fill a `c:spPr` states for its area: solid, pattern (its foreground) or gradient.
+pub(super) fn own_fill(sp: &El, theme: &[Rgb]) -> Option<Fill> {
+    let f = sp.els().find(|e| matches!(e.name.as_str(), "a:solidFill" | "a:gradFill" | "a:pattFill"))?;
+    read_fill(f, theme, None)
 }
 
 /// Most categories between labels or tick marks (`c:tickLblSkip`, `c:tickMarkSkip`); Word's own
@@ -642,4 +879,13 @@ fn rich_into(e: &El, s: &mut String) {
 
 pub(super) fn truthy(v: &str) -> bool {
     matches!(v.trim(), "1" | "true")
+}
+
+/// Series lines (`c:serLines`) of a stacked bar chart type: their colour and width. They join
+/// stacked segments only; clustered bars ignore them.
+fn ser_lines(ty: &El, kind: Kind, grouping: Grouping, theme: &[Rgb]) -> Option<(Rgb, f32)> {
+    if kind != Kind::Bar || grouping == Grouping::Clustered {
+        return None;
+    }
+    ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme))
 }

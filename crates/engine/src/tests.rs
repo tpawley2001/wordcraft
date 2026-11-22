@@ -14,6 +14,7 @@ use crate::{Session, cmd};
 
 mod page_break_caret;
 mod replace_all_stories;
+mod multisel_similar;
 mod autonum_fields;
 mod cover_page_properties;
 mod document_property_controls;
