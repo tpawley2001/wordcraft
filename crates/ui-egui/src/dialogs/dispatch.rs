@@ -15,6 +15,7 @@ use super::page_setup::{
 };
 use super::paragraph::{
     BODY_LEVEL, OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special,
+    text_alignment_box,
 };
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
@@ -416,6 +417,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         outline_fixed,
         tab,
         asian,
+        text_align,
         opts,
         collapsed,
         mixed,
@@ -539,6 +541,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 para_check(ui, de, tl!("Add space between Asian and Latin text"), "autoSpaceDE", mixed);
                 para_check(ui, dn, tl!("Add space between Asian text and numbers"), "autoSpaceDN", mixed);
             });
+            text_alignment_box(ui, text_align, mixed);
         }
     }
     ui.add_space(6.0);

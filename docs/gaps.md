@@ -982,3 +982,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 
 > 2026-10-29 · Port #2437 to split layout modules: finite border extents and terminal-break keep preflight. Recursive keep lookahead remains outside scope. Source port only; no test execution or new native measurements.
 | 2026-10-20 | trivial | #1158: text in an earlier column wraps around a shape anchored in a later column; the page is laid out again with the anchor's zones known from its start, and a replay's zones stay on its own page and follow a moved anchor (`layout::tests::earlier_column_wraps_around_shape_anchored_in_later_column`; synthetic tests, not compared with Word) |
+| 2026-11-22 | trivial | P0962: #7 narrowed: Paragraph dialog › Asian Typography has the Text alignment box (Top, Centered, Baseline, Bottom, Auto; `w:textAlignment`, `para.asianTypography` `textAlignment`). Readiness unchanged |
