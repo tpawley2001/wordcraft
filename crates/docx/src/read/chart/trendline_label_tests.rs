@@ -101,15 +101,64 @@ fn signs_and_magnitudes_print_as_in_word() {
 #[test]
 fn each_flag_alone_and_neither() {
     let ys = [2.1, 3.9, 6.2, 7.8, 10.3, 11.7];
-    let (eq, r2) = label(&chart("linear", r#"<c:dispEq val="1"/>"#, &ys));
+    let (eq, r2) = label(&chart("linear", r#"<c:dispRSqr val="0"/><c:dispEq val="1"/>"#, &ys));
     assert_eq_runs(&eq, &["y = 1.9657x + 0.12"], "equation only");
     assert_eq!(r2, None, "equation only: no R²");
-    let (eq, r2) = label(&chart("linear", r#"<c:dispRSqr val="1"/>"#, &ys));
+    let (eq, r2) = label(&chart("linear", r#"<c:dispRSqr val="1"/><c:dispEq val="0"/>"#, &ys));
     assert!(eq.is_empty(), "R² only: no equation {eq:?}");
     assert_eq!(r2.as_deref(), Some("R² = 0.9962"));
-    for extra in ["", r#"<c:dispRSqr val="0"/><c:dispEq val="0"/>"#] {
-        assert!(texts(&chart("linear", extra, &ys)).is_empty(), "no label for {extra:?}");
+    let off = r#"<c:dispRSqr val="0"/><c:dispEq val="0"/>"#;
+    assert!(texts(&chart("linear", off, &ys)).is_empty(), "no label with both off");
+}
+
+/// Word (Microsoft 365, measured 11-21) draws both lines when neither element is in the file.
+#[test]
+fn absent_flags_show_both_lines_as_word_does() {
+    let (eq, r2) = label(&chart("linear", "", &[2.1, 3.9, 6.2, 7.8, 10.3, 11.7]));
+    assert_eq_runs(&eq, &["y = 1.9657x + 0.12"], "no dispEq/dispRSqr elements");
+    assert_eq!(r2.as_deref(), Some("R² = 0.9962"), "no dispEq/dispRSqr elements");
+}
+
+/// A `c:trendlineLbl/c:tx` replaces the generated text ([MS-OI29500] 2.1.1453/2.1.1454).
+#[test]
+fn label_text_from_the_file_replaces_the_equation() {
+    let tx = r#"<c:dispRSqr val="1"/><c:dispEq val="1"/><c:trendlineLbl><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Growth line</a:t></a:r></a:p></c:rich></c:tx></c:trendlineLbl>"#;
+    let t = texts(&chart("linear", tx, &[2.1, 3.9, 6.2, 7.8, 10.3, 11.7]));
+    let got: Vec<&str> = t.iter().map(|(s, ..)| s.as_str()).collect();
+    assert_eq!(got, ["Growth line"], "only the file's label text");
+}
+
+/// The legend lists each trendline after the series, named as Word names it (measured in
+/// Microsoft 365 Word 11-21, series "Sales"), or by its `c:name`.
+#[test]
+fn the_legend_lists_trendlines_by_words_names() {
+    let off = r#"<c:dispRSqr val="0"/><c:dispEq val="0"/>"#;
+    let cases: [(&str, String, &str); 7] = [
+        ("linear", off.to_string(), "Linear (Sales)"),
+        ("poly", format!(r#"<c:order val="2"/>{off}"#), "Poly. (Sales)"),
+        ("exp", off.to_string(), "Expon. (Sales)"),
+        ("log", off.to_string(), "Log. (Sales)"),
+        ("power", off.to_string(), "Power (Sales)"),
+        ("movingAvg", r#"<c:period val="3"/>"#.to_string(), "3 per. Mov. Avg. (Sales)"),
+        ("linear", off.to_string(), "My trend"),
+    ];
+    for (k, (kind, extra, want)) in cases.into_iter().enumerate() {
+        let name = if k == 6 { "<c:name>My trend</c:name>" } else { "" };
+        let x = legend_chart(&format!("<c:trendline>{name}<c:trendlineType val=\"{kind}\"/>{extra}</c:trendline>"));
+        let got: Vec<String> = texts(&x).into_iter().map(|t| t.0).collect();
+        assert_eq!(got, ["Sales", want], "{kind}: legend entries");
     }
+}
+
+/// [`chart`] with the series named "Sales", a legend and the raw trendline XML `trend`.
+fn legend_chart(trend: &str) -> Vec<GraphicItem> {
+    let xs = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0];
+    let x = format!(
+        r#"<c:chartSpace {NS}><c:chart><c:autoTitleDeleted val="1"/><c:plotArea><c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:v>Sales</c:v></c:tx>{trend}<c:xVal>{}</c:xVal><c:yVal>{}</c:yVal></c:ser><c:axId val="1"/><c:axId val="2"/></c:scatterChart><c:valAx><c:axId val="1"/><c:delete val="1"/><c:axPos val="b"/><c:crossAx val="2"/></c:valAx><c:valAx><c:axId val="2"/><c:delete val="1"/><c:axPos val="l"/><c:crossAx val="1"/></c:valAx></c:plotArea><c:legend><c:legendPos val="r"/><c:overlay val="0"/></c:legend></c:chart></c:chartSpace>"#,
+        lit(&xs),
+        lit(&[2.1, 3.9, 6.2, 7.8, 10.3, 11.7])
+    );
+    chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS, 400.0, 300.0)
 }
 
 #[test]
