@@ -16,6 +16,7 @@ mod labels;
 mod merge;
 mod recipients;
 mod rules;
+mod update_labels;
 
 #[cfg(test)]
 use filter::compare_cells;
@@ -160,6 +161,8 @@ pub fn specs() -> Vec<CommandSpec> {
             Ok(json!({"fields": s.merge.headers, "address": address_map(&s.merge.headers)}))
         })
         .pure(),
+        CommandSpec::new("mailings.updateLabels", "Update Labels", "Mailings › Write & Insert Fields", update_labels::update_labels)
+            .when(update_labels::labels_merge),
         CommandSpec::new("mailings.highlightFields", "Highlight Merge Fields", "Mailings › Write & Insert Fields", |s, v| {
             s.merge.highlight = p::toggle(v, s.merge.highlight)?;
             Ok(json!({"value": s.merge.highlight}))
@@ -233,22 +236,23 @@ pub fn specs() -> Vec<CommandSpec> {
     ]
 }
 
+/// The simple field the Write & Insert Fields commands insert: `instr`, showing `placeholder`.
+fn field_object(instr: &str, placeholder: &str) -> InlineObject {
+    InlineObject::Field {
+        instr: instr.to_string(),
+        result: placeholder.to_string(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    }
+}
+
 fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
     let props = s.typing_props();
     let at = delete_selection(s)?;
-    let end = s.doc.insert_object(
-        &at,
-        InlineObject::Field {
-            instr: instr.to_string(),
-            result: placeholder.to_string(),
-            locked: false,
-            dirty: false,
-            code: false,
-            form: String::new(),
-            code_paras: None,
-        },
-        &props,
-    )?;
+    let end = s.doc.insert_object(&at, field_object(instr, placeholder), &props)?;
     s.sel = Selection::caret(end);
     refresh(s);
     sel_result(s)
@@ -258,3 +262,5 @@ fn insert_field(s: &mut Session, instr: &str, placeholder: &str) -> CmdResult {
 mod tests;
 #[cfg(test)]
 mod tests_rules_more;
+#[cfg(test)]
+mod tests_update_labels;

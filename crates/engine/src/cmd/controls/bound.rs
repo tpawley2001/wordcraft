@@ -1,8 +1,9 @@
-//! Insert › Quick Parts › Document Property: plain text content controls bound to a document
-//! property through `w:dataBinding` (ECMA-376 Part 1 §17.5.2.6), kept in step with it both ways.
+//! Insert › Quick Parts › Document Property: content controls bound to a document property
+//! through `w:dataBinding` (ECMA-376 Part 1 §17.5.2.6), kept in step with it both ways.
 //!
-//! The binding names a store (the core properties part or the extended properties part) and an
-//! XPath to the property's element. A bound control shows the property's value, or its
+//! The binding names a store (the core properties part, the extended properties part or the
+//! cover-page properties custom XML store) and an XPath to the property's element. Publish Date
+//! is a date picker: its property holds `YYYY-MM-DD` and the control shows it in its own format. A bound control shows the property's value, or its
 //! placeholder while the property is empty. Editing a bound control's text sets the property and
 //! every other control bound to it; changing the property (File › Info › Properties) changes every
 //! bound control; a document opened with a bound control that disagrees with its property shows
@@ -29,12 +30,18 @@ const MAX_APP_VALUE: usize = 2048;
 /// A document property a content control can be bound to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DocProperty {
+    Abstract,
     Author,
     Category,
     Comments,
     Company,
+    CompanyAddress,
+    CompanyEmail,
+    CompanyFax,
+    CompanyPhone,
     Keywords,
     Manager,
+    PublishDate,
     Status,
     Subject,
     Title,
@@ -42,13 +49,19 @@ pub enum DocProperty {
 
 impl DocProperty {
     /// Every one, in the Document Property menu's order.
-    pub const ALL: [DocProperty; 9] = [
+    pub const ALL: [DocProperty; 15] = [
+        DocProperty::Abstract,
         DocProperty::Author,
         DocProperty::Category,
         DocProperty::Comments,
         DocProperty::Company,
+        DocProperty::CompanyAddress,
+        DocProperty::CompanyEmail,
+        DocProperty::CompanyFax,
+        DocProperty::CompanyPhone,
         DocProperty::Keywords,
         DocProperty::Manager,
+        DocProperty::PublishDate,
         DocProperty::Status,
         DocProperty::Subject,
         DocProperty::Title,
@@ -57,6 +70,12 @@ impl DocProperty {
     /// The `property` parameter of `insert.documentProperty`.
     pub fn param(self) -> &'static str {
         match self {
+            DocProperty::Abstract => "abstract",
+            DocProperty::CompanyAddress => "companyAddress",
+            DocProperty::CompanyEmail => "companyEmail",
+            DocProperty::CompanyFax => "companyFax",
+            DocProperty::CompanyPhone => "companyPhone",
+            DocProperty::PublishDate => "publishDate",
             DocProperty::Author => "author",
             DocProperty::Category => "category",
             DocProperty::Comments => "comments",
@@ -72,6 +91,12 @@ impl DocProperty {
     /// The name in the menu, which is also the control's title.
     pub fn menu_name(self) -> &'static str {
         match self {
+            DocProperty::Abstract => "Abstract",
+            DocProperty::CompanyAddress => "Company Address",
+            DocProperty::CompanyEmail => "Company E-mail",
+            DocProperty::CompanyFax => "Company Fax",
+            DocProperty::CompanyPhone => "Company Phone",
+            DocProperty::PublishDate => "Publish Date",
             DocProperty::Author => "Author",
             DocProperty::Category => "Category",
             DocProperty::Comments => "Comments",
@@ -99,8 +124,21 @@ impl DocProperty {
             DocProperty::Category => ("category", false),
             DocProperty::Keywords => ("keywords", false),
             DocProperty::Status => ("contentStatus", false),
-            DocProperty::Company | DocProperty::Manager => return None,
+            _ => return None,
         })
+    }
+
+    /// The cover-page properties store's element for the property, if it is kept there.
+    pub fn cover_element(self) -> Option<&'static str> {
+        match self {
+            DocProperty::Abstract => Some("Abstract"),
+            DocProperty::CompanyAddress => Some("CompanyAddress"),
+            DocProperty::CompanyEmail => Some("CompanyEmail"),
+            DocProperty::CompanyFax => Some("CompanyFax"),
+            DocProperty::CompanyPhone => Some("CompanyPhone"),
+            DocProperty::PublishDate => Some("PublishDate"),
+            _ => None,
+        }
     }
 
     /// The extended property's element name.
@@ -114,13 +152,23 @@ impl DocProperty {
 
     /// The `w:dataBinding` element Word writes for a control bound to this property.
     pub fn binding_xml(self) -> String {
-        let (mappings, xpath, store) = match (self.core_element(), self.app_element()) {
-            (Some((local, dc)), _) => {
+        self.binding_xml_for(wordcraft_doc::cover::DEFAULT_ITEM_ID)
+    }
+
+    /// [`DocProperty::binding_xml`], with `cover_store` as the cover-page store's item id.
+    pub fn binding_xml_for(self, cover_store: &str) -> String {
+        let (mappings, xpath, store) = match (self.core_element(), self.app_element(), self.cover_element()) {
+            (Some((local, dc)), _, _) => {
                 let prefix = if dc { "ns0" } else { "ns1" };
-                (format!("xmlns:ns0='{DC_NS}' xmlns:ns1='{CP_NS}'"), format!("/ns1:coreProperties[1]/{prefix}:{local}[1]"), CORE_STORE)
+                (format!("xmlns:ns0='{DC_NS}' xmlns:ns1='{CP_NS}'"), format!("/ns1:coreProperties[1]/{prefix}:{local}[1]"), CORE_STORE.to_string())
             }
-            (None, Some(name)) => (format!("xmlns:ns0='{APP_NS}'"), format!("/ns0:Properties[1]/ns0:{name}[1]"), APP_STORE),
-            (None, None) => (String::new(), String::new(), CORE_STORE),
+            (None, Some(name), _) => (format!("xmlns:ns0='{APP_NS}'"), format!("/ns0:Properties[1]/ns0:{name}[1]"), APP_STORE.to_string()),
+            (None, None, Some(name)) => (
+                format!("xmlns:ns0='{}'", wordcraft_doc::cover::NS),
+                format!("/ns0:{}[1]/ns0:{name}[1]", wordcraft_doc::cover::ROOT),
+                xml_attr(cover_store),
+            ),
+            (None, None, None) => (String::new(), String::new(), CORE_STORE.to_string()),
         };
         format!("<w:dataBinding w:prefixMappings=\"{mappings}\" w:xpath=\"{xpath}\" w:storeItemID=\"{store}\"/>")
     }
@@ -137,6 +185,7 @@ impl DocProperty {
             DocProperty::Subject => c.subject.clone(),
             DocProperty::Title => c.title.clone(),
             DocProperty::Company | DocProperty::Manager => kept_app_property(doc, self.app_element().unwrap_or_default()),
+            _ => self.cover_element().and_then(|e| doc.cover.get(e)).unwrap_or_default().to_string(),
         }
     }
 
@@ -155,6 +204,11 @@ impl DocProperty {
             DocProperty::Category => c.category = v,
             DocProperty::Status => c.content_status = v,
             DocProperty::Company | DocProperty::Manager => set_kept_app_property(doc, self.app_element().unwrap_or_default(), value),
+            _ => {
+                if let Some(e) = self.cover_element() {
+                    doc.cover.set(e, value);
+                }
+            }
         }
     }
 }
@@ -202,49 +256,31 @@ pub(crate) fn set_kept_app_property(doc: &mut Document, name: &str, value: &str)
     doc.passthrough.insert(wordcraft_doc::APP_KEPT.into(), std::sync::Arc::new(text.into_bytes()));
 }
 
-/// The value of attribute `local` (any prefix) in the start tag `xml`, entities unescaped.
-fn attr(xml: &str, local: &str) -> Option<String> {
-    let mut rest = xml;
-    while let Some(i) = rest.find(local) {
-        let before = rest.get(..i).and_then(|b| b.chars().last());
-        let after = rest.get(i + local.len()..).unwrap_or("");
-        rest = after;
-        if !matches!(before, Some(':') | Some(' ') | Some('\t') | Some('\n') | Some('\r')) {
-            continue;
-        }
-        let Some(after_eq) = after.trim_start().strip_prefix('=') else { continue };
-        let after_eq = after_eq.trim_start();
-        let Some(q) = after_eq.chars().next().filter(|c| *c == '"' || *c == '\'') else { continue };
-        let body = after_eq.get(1..).unwrap_or("");
-        let value = body.split(q).next().unwrap_or("");
-        return Some(value.replace("&quot;", "\"").replace("&apos;", "'").replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&"));
-    }
-    None
-}
+use wordcraft_doc::cover::{tag_attr as attr, xpath_steps};
 
-/// The local names of an XPath's steps (`/ns1:coreProperties[1]/ns0:title[1]` → coreProperties,
-/// title).
-fn xpath_steps(xpath: &str) -> Vec<&str> {
-    xpath
-        .split('/')
-        .filter(|s| !s.trim().is_empty())
-        .map(|s| {
-            let s = s.trim();
-            let s = s.split('[').next().unwrap_or(s);
-            s.rsplit(':').next().unwrap_or(s)
-        })
-        .collect()
+/// `v` with the characters an attribute value can't hold as they are escaped.
+fn xml_attr(v: &str) -> String {
+    v.replace('&', "&amp;").replace('"', "&quot;").replace('\'', "&apos;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
 /// The document property a control is bound to: its `w:dataBinding` names the core or
-/// extended properties store and one of the properties [`DocProperty`] knows. Matched on the
-/// store id and local names, so any prefix numbering is recognised.
+/// extended properties store, or the cover-page store under Word's item id, and one of the
+/// properties [`DocProperty`] knows. Matched on the store id and local names, so any prefix
+/// numbering is recognised.
 pub fn bound_property(c: &ContentControl) -> Option<DocProperty> {
-    let xml = c.extra.iter().find(|x| {
-        let name = x.trim_start().trim_start_matches('<');
-        let name = name.split(|ch: char| ch.is_whitespace() || ch == '/' || ch == '>').next().unwrap_or("");
-        name.rsplit(':').next() == Some("dataBinding")
-    })?;
+    bound_property_with(&wordcraft_doc::CoverProps::default(), c)
+}
+
+/// [`bound_property`] in `doc`, whose cover-page store may have its own item id.
+pub fn bound_property_in(doc: &Document, c: &ContentControl) -> Option<DocProperty> {
+    bound_property_with(&doc.cover, c)
+}
+
+fn bound_property_with(cover: &wordcraft_doc::CoverProps, c: &ContentControl) -> Option<DocProperty> {
+    if let Some(e) = wordcraft_doc::cover::bound_element(cover, &c.extra) {
+        return DocProperty::ALL.into_iter().find(|d| d.cover_element() == Some(e));
+    }
+    let xml = wordcraft_doc::cover::data_binding(&c.extra)?;
     let store = attr(xml, "storeItemID")?;
     let xpath = attr(xml, "xpath")?;
     let steps = xpath_steps(&xpath);
@@ -286,12 +322,12 @@ fn bound_controls(doc: &Document) -> Vec<Bound> {
             continue;
         }
         for r in &ranges {
-            let Some(prop) = bound_property(&r.control) else { continue };
+            let Some(prop) = bound_property_in(doc, &r.control) else { continue };
             let inside =
                 |o: &ControlRange| (&r.start.path, r.start.off) < (&o.start.path, o.start.off) && (&o.end.path, o.end.off) < (&r.end.path, r.end.off);
             let encloses =
                 |o: &ControlRange| (&o.start.path, o.start.off) < (&r.start.path, r.start.off) && (&r.end.path, r.end.off) < (&o.end.path, o.end.off);
-            if ranges.iter().any(|o| inside(o) || (encloses(o) && bound_property(&o.control).is_some())) {
+            if ranges.iter().any(|o| inside(o) || (encloses(o) && bound_property_in(doc, &o.control).is_some())) {
                 continue;
             }
             let shown = if r.control.showing_placeholder { String::new() } else { doc.control_text(r) };
@@ -304,6 +340,30 @@ fn bound_controls(doc: &Document) -> Vec<Bound> {
 /// A property value as one line of control text.
 pub(crate) fn one_line(v: &str) -> String {
     v.replace("\r\n", " ").chars().map(|c| if matches!(c, '\n' | '\r' | '\u{b}') { ' ' } else { c }).collect()
+}
+
+/// What a control bound to a property holding `value` shows: a date picker shows a date in its
+/// format (a dateTime by its date), anything else as is; one line.
+fn display(c: &ContentControl, value: &str) -> String {
+    if let ControlKind::Date { format, .. } = &c.kind
+        && let Some((y, m, d)) = super::parse_date(value.trim())
+    {
+        let format = if format.trim().is_empty() { DATE_FORMAT } else { format.as_str() };
+        return super::format_date_value(format, y, m, d);
+    }
+    one_line(value)
+}
+
+/// The property value a bound control's shown text gives: a date picker showing its picked date
+/// gives that date (`YYYY-MM-DD`), anything else its text.
+fn control_value(b: &Bound) -> String {
+    if let ControlKind::Date { full_date, .. } = &b.range.control.kind
+        && let Some((y, m, d)) = super::parse_date(full_date)
+        && display(&b.range.control, full_date) == b.shown
+    {
+        return format!("{y:04}-{m:02}-{d:02}");
+    }
+    b.shown.clone()
 }
 
 /// Replace a bound control's content with `value`, or its placeholder when `value` is empty.
@@ -322,7 +382,7 @@ fn rewrite(doc: &mut Document, r: &ControlRange, value: &str) -> Option<(Pos, Po
             (Some(rp), true) => content_props(doc, rp),
             _ => base,
         };
-        (one_line(value), props, false)
+        (display(&r.control, value), props, false)
     };
     if cs != r.end {
         doc.delete_range(&cs, &r.end).ok()?;
@@ -330,6 +390,10 @@ fn rewrite(doc: &mut Document, r: &ControlRange, value: &str) -> Option<(Pos, Po
     let end = if text.is_empty() { cs.clone() } else { doc.insert_text(&cs, &text, &props).ok()? };
     if let Some(c) = doc.control_mut(&r.start) {
         c.showing_placeholder = placeholder;
+        // A date picker's date is the property's, when it is a date.
+        if let ControlKind::Date { full_date, .. } = &mut c.kind {
+            *full_date = super::parse_date(value.trim()).map(|(y, m, d)| format!("{y:04}-{m:02}-{d:02}T00:00:00Z")).unwrap_or_default();
+        }
     }
     Some((r.end.clone(), end))
 }
@@ -360,7 +424,7 @@ fn apply(doc: &mut Document, bound: Vec<Bound>, values: &[(DocProperty, String)]
         .into_iter()
         .filter_map(|b| {
             let value = values.iter().find(|(p, _)| *p == b.prop).map(|(_, v)| v.clone()).unwrap_or_else(|| b.prop.get(doc));
-            (one_line(&value) != b.shown).then_some((b.range, value))
+            (display(&b.range.control, &value) != b.shown).then_some((b.range, value))
         })
         .collect();
     // Last first, so the ranges still to do stay where they are.
@@ -412,7 +476,7 @@ pub fn after_command(s: &mut Session, before: &Document) {
             b.range.control.id.is_some_and(|id| old.iter().any(|(st, oid, shown)| *st == b.range.start.story && *oid == id && *shown != b.shown))
         });
         if let Some(b) = edited {
-            values.push((prop, b.shown.clone()));
+            values.push((prop, control_value(b)));
         }
     }
     let mut anchor = s.sel.anchor.clone();
@@ -422,25 +486,45 @@ pub fn after_command(s: &mut Session, before: &Document) {
     s.sel.focus = focus;
 }
 
-/// A one-line plain text control titled with the property's name, bound to it, showing
-/// `placeholder` while the property is empty.
+/// The date format of a Publish Date control, as Word's.
+const DATE_FORMAT: &str = "M/d/yyyy";
+
+/// A one-line plain text control (for Publish Date, a date picker) titled with the property's
+/// name, bound to it, showing `placeholder` while the property is empty.
 pub(crate) fn bound_control(prop: DocProperty, placeholder: &str) -> ContentControl {
-    let mut ctl = ContentControl::new(ControlKind::Text { multi_line: false });
+    let kind = if prop == DocProperty::PublishDate {
+        ControlKind::Date {
+            full_date: String::new(),
+            format: DATE_FORMAT.into(),
+            lid: "en-US".into(),
+            calendar: "gregorian".into(),
+            store_as: "date".into(),
+        }
+    } else {
+        ControlKind::Text { multi_line: false }
+    };
+    let mut ctl = ContentControl::new(kind);
     ctl.title = prop.menu_name().to_string();
     ctl.placeholder_text = placeholder.to_string();
     ctl.extra.push(prop.binding_xml());
     ctl
 }
 
-/// `insert.documentProperty`: a plain text content control titled with the property's name and
-/// bound to it, showing its value (or `[Name]` while it is empty), in place of the selection.
+/// `insert.documentProperty`: a plain text content control (Publish Date: a date picker) titled
+/// with the property's name and bound to it, showing its value (or `[Name]` while it is empty), in
+/// place of the selection.
 pub fn insert_document_property(s: &mut Session, v: &Value) -> CmdResult {
     let name = p::str(v, "property").ok_or_else(|| CmdError::Params("`property` is required".into()))?;
     let prop = DocProperty::from_param(name).ok_or_else(|| {
         let names: Vec<&str> = DocProperty::ALL.iter().map(|d| d.param()).collect();
         CmdError::Params(format!("`property` is one of {}", names.join(", ")))
     })?;
-    let ctl = bound_control(prop, &format!("[{}]", prop.menu_name()));
+    let mut ctl = bound_control(prop, &format!("[{}]", prop.menu_name()));
+    // A cover-page property binds to the document's own store id.
+    if prop.cover_element().is_some() {
+        ctl.extra.retain(|x| wordcraft_doc::cover::data_binding(std::slice::from_ref(x)).is_none());
+        ctl.extra.push(prop.binding_xml_for(s.doc.cover.item_id()));
+    }
     let mut at = super::delete_selection(s)?;
     // A plain text control holds no other control: the new one goes just after it (repeatedly,
     // for one inside another).
@@ -474,9 +558,16 @@ mod tests {
             assert_eq!(bound_property(&c), Some(d));
         }
         let mut c = ContentControl::new(ControlKind::Text { multi_line: false });
-        // A custom XML store (a cover-page property) is not one of these.
+        // The cover-page store, as Word's files bind to it, is the Abstract property.
         c.extra.push(
             "<w:dataBinding w:prefixMappings=\"xmlns:ns0='http://schemas.microsoft.com/office/2006/coverPageProps'\" w:xpath=\"/ns0:CoverPageProperties[1]/ns0:Abstract[1]\" w:storeItemID=\"{55AF091B-3C7A-41E3-B477-F2FDAA23CFDA}\"/>".into(),
+        );
+        assert_eq!(bound_property(&c), Some(DocProperty::Abstract));
+        // Another custom XML store is not one of these.
+        let mut c = ContentControl::new(ControlKind::Text { multi_line: false });
+        c.extra.push(
+            "<w:dataBinding w:xpath=\"/ns0:CoverPageProperties[1]/ns0:Abstract[1]\" w:storeItemID=\"{00000000-0000-0000-0000-000000000001}\"/>"
+                .into(),
         );
         assert_eq!(bound_property(&c), None);
         // Company is in the extended store, not the core one.

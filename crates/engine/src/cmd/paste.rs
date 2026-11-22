@@ -173,7 +173,7 @@ pub fn specs() -> Vec<CommandSpec> {
 
 /// WordCraft's copy, while it is still what the clipboard holds: the front end hasn't said another
 /// program owns it, and the supplied text matches the copy's. Paste and Paste Special both ask this.
-fn own_copy<'a>(s: &'a Session, v: &Value) -> Option<&'a Fragment> {
+pub(crate) fn own_copy<'a>(s: &'a Session, v: &Value) -> Option<&'a Fragment> {
     if !owns_clipboard(v) {
         return None;
     }

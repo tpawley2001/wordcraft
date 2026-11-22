@@ -44,7 +44,23 @@ pub(super) fn mailings(app: &mut WordApp, ui: &mut Ui) {
         big(ui, app, "highlightFields", "Highlight\nMerge Fields", "mailings.highlightFields", json!({}), false);
         big(ui, app, "addressBlock", "Address\nBlock", "mailings.addressBlock", json!({}), false);
         big(ui, app, "greetingLine", "Greeting\nLine", "mailings.greetingLine", json!({}), false);
-        big(ui, app, "mergeField", "Insert Merge\nField", "mailings.insertField", json!({}), false);
+        // A split button, as in Word: the icon half opens the dialog, the label half lists the
+        // recipient list's fields in its column order and inserts the one chosen.
+        let field =
+            crate::widgets::SplitAction { id: "mailings.insertField", params: json!({}), tip: "Insert Merge Field", menu: "Insert Merge Field" };
+        crate::widgets::big_split(ui, app, "mergeField", "Insert Merge\nField", field, |ui, app| {
+            let headers = app.session.merge.headers.clone();
+            if headers.is_empty() {
+                ui.label(egui::RichText::new(tl!("Select recipients first to choose from their fields.")).small().weak());
+            }
+            for name in &headers {
+                // The field name alone: the command's shortcut opens the dialog, not this field.
+                if ui.add(egui::Button::new(name.as_str()).min_size(egui::vec2(200.0, 0.0))).clicked() {
+                    crate::widgets::run_from_ribbon(app, "mailings.insertField", json!({"field": name}));
+                    ui.close();
+                }
+            }
+        });
         stack(ui, |ui| {
             // Word's nine rules, in its order; the ones with "…" ask for their input.
             menu_button(ui, app, crate::widgets::MenuButtonOptions::new("rules", Some("Rules"), "Rules", false, "mailings.rules"), |ui, app| {
@@ -65,6 +81,15 @@ pub(super) fn mailings(app: &mut WordApp, ui: &mut Ui) {
                 Some("Match Fields"),
                 "Match Fields",
                 crate::widgets::ButtonAction::new("mailings.matchFields", json!({}), false),
+            );
+            // Copies the first label into the others (labels merges only).
+            small(
+                ui,
+                app,
+                "labels",
+                Some("Update Labels"),
+                "Update Labels",
+                crate::widgets::ButtonAction::new("mailings.updateLabels", json!({}), false),
             );
         });
     });

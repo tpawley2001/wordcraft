@@ -54,6 +54,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
             mi(ui, app, "Keep Text Only", "edit.pasteText", json!({}));
             mi(ui, app, "Merge Formatting", "edit.pasteMerge", json!({}));
             mi(ui, app, "Paste Special…", "edit.pasteSpecial", json!({}));
+            mi(ui, app, "Set Default Paste…", "file.options", json!({"pane": "advanced"}));
         });
         stack(ui, |ui| {
             small(ui, app, "cut", Some("Cut"), "Cut", crate::widgets::ButtonAction::new("edit.cut", json!({}), false));
@@ -179,6 +180,9 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         mi(ui, app, "Automatic", "format.color", json!({"color": "auto"}));
                         let theme = app.session.doc.settings.theme_colors.clone();
                         crate::colors::menu(ui, app, &theme, Target::cmd("format.color").remember(Remember::FontColor));
+                        ui.separator();
+                        let base = wordcraft_doc::Rgb::parse(&app.canvas.last_font_color).unwrap_or(wordcraft_doc::Rgb::BLACK);
+                        ui.menu_button(tl!("Gradient"), |ui| crate::wordart_menus::font_gradient_menu(ui, app, base));
                     },
                 );
             });

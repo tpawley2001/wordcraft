@@ -72,6 +72,7 @@ Home|Font|Text Effects Shadow|format.shadow
 Home|Font|Text Effects and Typography|format.textEffects
 Home|Font|Text Highlight Color|format.highlight
 Home|Font|Font Color|format.color
+Home|Font|Font Color Gradient|format.fontGradient
 Home|Font|Character Shading|format.shading
 Home|Font|Font Dialog|format.fontDialog
 Home|Font|Double Strikethrough|format.doubleStrikethrough
@@ -308,6 +309,7 @@ Mailings|Write & Insert Fields|Greeting Line|mailings.greetingLine
 Mailings|Write & Insert Fields|Insert Merge Field|mailings.insertField
 Mailings|Write & Insert Fields|Rules|mailings.rules
 Mailings|Write & Insert Fields|Match Fields|mailings.matchFields
+Mailings|Write & Insert Fields|Update Labels|mailings.updateLabels
 Mailings|Preview Results|Preview Results|mailings.preview
 Mailings|Preview Results|Next Record|mailings.next
 Mailings|Preview Results|Previous Record|mailings.previous

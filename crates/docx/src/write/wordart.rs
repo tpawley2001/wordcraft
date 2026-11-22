@@ -3,7 +3,7 @@
 //! degree, percentages 1000ths of a percent.
 
 use wordcraft_doc::props::Rgb;
-use wordcraft_doc::wordart::{TextEffects, TextFill};
+use wordcraft_doc::wordart::{GradPath, TextEffects, TextFill};
 
 use crate::units::{emu, n};
 use crate::xml::W;
@@ -39,7 +39,7 @@ fn fill(w: &mut W, f: &TextFill) {
             color(w, *c, *transparency);
             w.close("w14:solidFill");
         }
-        TextFill::Gradient { stops, angle } => {
+        TextFill::Gradient { stops, angle, path } => {
             w.open("w14:gradFill", &[]);
             w.open("w14:gsLst", &[]);
             for s in stops {
@@ -48,7 +48,15 @@ fn fill(w: &mut W, f: &TextFill) {
                 w.close("w14:gs");
             }
             w.close("w14:gsLst");
-            w.empty("w14:lin", &[("w14:ang", &ang(*angle)), ("w14:scaled", "0")]);
+            match path {
+                None => w.empty("w14:lin", &[("w14:ang", &ang(*angle)), ("w14:scaled", "0")]),
+                Some(GradPath::Circle) => {
+                    // [MS-DOCX] w14:path (CT_PathShadeProperties): a circle out from the centre.
+                    w.open("w14:path", &[("w14:path", "circle")]);
+                    w.empty("w14:fillToRect", &[("w14:l", "50000"), ("w14:t", "50000"), ("w14:r", "50000"), ("w14:b", "50000")]);
+                    w.close("w14:path");
+                }
+            }
             w.close("w14:gradFill");
         }
     }

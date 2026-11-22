@@ -577,11 +577,15 @@ mod tests_align_menu_states;
 #[cfg(test)]
 mod tests_bibliography_menu;
 #[cfg(test)]
+mod tests_citation_menu;
+#[cfg(test)]
 mod tests_cover_bib_galleries;
 #[cfg(test)]
 mod tests_line_numbers_menu;
 #[cfg(test)]
 mod tests_link_menu;
+#[cfg(test)]
+mod tests_merge_field_menu;
 #[cfg(test)]
 mod tests_page_number_menu;
 #[cfg(test)]
@@ -594,3 +598,5 @@ mod tests_select_menu;
 mod tests_toc_menu;
 #[cfg(test)]
 mod tests_typography_menu;
+#[cfg(test)]
+mod tests_update_labels;

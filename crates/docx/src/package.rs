@@ -251,6 +251,12 @@ impl Package {
         Ok(Package::new(files))
     }
 
+    /// Its part names (tests look through a written package).
+    #[cfg(test)]
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
     /// The bytes of all its parts.
     pub fn size(&self) -> u64 {
         self.files.values().map(|f| f.len() as u64).sum()

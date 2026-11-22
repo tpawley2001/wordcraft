@@ -52,13 +52,24 @@ pub enum TextFill {
         #[serde(default)]
         transparency: f32,
     },
-    /// A linear gradient across the run's letters, at `angle` degrees (0 = left to right, 90 = top
-    /// to bottom).
+    /// A gradient across the run's letters: linear at `angle` degrees (0 = left to right, 90 = top
+    /// to bottom), or along `path` (stop 0 at the centre, the last stop at the edge).
     Gradient {
         stops: Vec<GradStop>,
         #[serde(default)]
         angle: f32,
+        /// `None` is a linear gradient.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        path: Option<GradPath>,
     },
+}
+
+/// The shape a non-linear text gradient follows ([MS-DOCX] `w14:path`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GradPath {
+    /// Circles out from the centre of the letters.
+    Circle,
 }
 
 /// A gradient stop at `pos` percent along the gradient.
@@ -126,12 +137,12 @@ impl TextFill {
         Some(match self {
             TextFill::None => TextFill::None,
             TextFill::Solid { color, transparency } => TextFill::Solid { color: *color, transparency: clamp(*transparency, 0.0, 100.0, 0.0) },
-            TextFill::Gradient { stops, angle } => {
+            TextFill::Gradient { stops, angle, path } => {
                 let s = sanitized_stops(stops);
                 if s.is_empty() {
                     return None;
                 }
-                TextFill::Gradient { stops: s, angle: clamp(*angle, -1e6, 1e6, 0.0).rem_euclid(360.0) }
+                TextFill::Gradient { stops: s, angle: clamp(*angle, -1e6, 1e6, 0.0).rem_euclid(360.0), path: *path }
             }
         })
     }
@@ -215,6 +226,7 @@ pub fn art_style(id: &str, theme: &[Rgb]) -> Option<TextEffects> {
         Some(TextFill::Gradient {
             stops: vec![GradStop { pos: 0.0, color: a, transparency: 0.0 }, GradStop { pos: 100.0, color: b, transparency: 0.0 }],
             angle: 90.0,
+            path: None,
         })
     };
     let fx = match id {
@@ -357,17 +369,18 @@ mod tests {
             fill: Some(TextFill::Gradient {
                 stops: (0..50).map(|i| GradStop { pos: if i == 0 { f32::NAN } else { 1e9 }, color: Rgb::BLACK, transparency: -5.0 }).collect(),
                 angle: f32::INFINITY,
+                path: None,
             }),
             outline: Some(TextOutline { color: None, width: 1e9, transparency: f32::NAN }),
             ..Default::default()
         }
         .sanitized();
-        let Some(TextFill::Gradient { stops, angle }) = fx.fill else { panic!("a gradient") };
+        let Some(TextFill::Gradient { stops, angle, .. }) = fx.fill else { panic!("a gradient") };
         assert_eq!(stops.len(), MAX_STOPS);
         assert!(stops.iter().all(|s| (0.0..=100.0).contains(&s.pos) && s.transparency == 0.0));
         assert_eq!(angle, 0.0);
         assert_eq!(fx.outline.map(|o| o.width), Some(MAX_OUTLINE));
-        assert_eq!(TextFill::Gradient { stops: vec![], angle: 0.0 }.sanitized(), None);
+        assert_eq!(TextFill::Gradient { stops: vec![], angle: 0.0, path: None }.sanitized(), None);
 
         assert!(TextWarp::new("textMadeUp").is_none());
         let mut w = TextWarp::new("textArchUp").unwrap();
