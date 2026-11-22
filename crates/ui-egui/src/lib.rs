@@ -39,6 +39,7 @@ pub mod file_conversion;
 pub mod file_dialogs;
 pub mod font_download;
 pub mod font_sizes;
+pub mod format_background;
 pub mod format_shape;
 pub mod frame;
 pub mod guides;

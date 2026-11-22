@@ -329,6 +329,105 @@ impl Exporter<'_> {
         s.set_stroke(None);
     }
 
+    /// The page's gradient fill, painted as a shape's gradient fill is.
+    pub(super) fn page_gradient(&mut self, s: &mut Surface, g: wordcraft_doc::fill::Gradient, w: f32, h: f32) {
+        if !(ok(w) && ok(h) && w > 0.0 && h > 0.0) {
+            return;
+        }
+        let Some(p) = rect_path(&Rect::new(0.0, 0.0, w, h)) else { return };
+        let fill = wordcraft_doc::fill::Fill::Gradient(std::sync::Arc::new(g));
+        let Some(paint) = wordcraft_layout::display::paint_for(&fill, wordcraft_geom::Rect::new(0.0, 0.0, w, h)) else { return };
+        s.set_stroke(None);
+        s.set_fill(Some(paint_fill(&paint)));
+        s.draw_path(&p);
+        s.set_fill(None);
+    }
+
+    /// The page's pattern fill: the preset's unit tile at 8 points, repeated over the page as
+    /// vector marks (the same geometry the screen renderer rasterises).
+    pub(super) fn page_pattern(&mut self, s: &mut Surface, p: &wordcraft_doc::PagePattern, w: f32, h: f32) {
+        const TILE: f32 = 8.0;
+        /// More tiles than this (a page past 1600 points a side) get the back colour only.
+        const MAX_TILES: f32 = 40_000.0;
+        if !(ok(w) && ok(h) && w > 0.0 && h > 0.0) {
+            return;
+        }
+        let p = p.sanitized();
+        let alpha = 1.0 - p.transparency / 100.0;
+        let Some(page) = rect_path(&Rect::new(0.0, 0.0, w, h)) else { return };
+        if alpha <= 0.0 {
+            return;
+        }
+        s.set_stroke(None);
+        let (cols, rows) = ((w / TILE).ceil(), (h / TILE).ceil());
+        if !(cols.is_finite() && rows.is_finite()) || cols * rows > MAX_TILES {
+            s.set_fill(Some(fill(p.back, alpha)));
+            s.draw_path(&page);
+            s.set_fill(None);
+            return;
+        }
+        // The back and the marks are one pattern, faded once as a group so the back doesn't
+        // show through translucent marks; clipped to the page, as tiles overhang it.
+        let faded = alpha < 1.0;
+        if faded {
+            s.push_opacity(norm(alpha));
+        }
+        s.push_clip_path(&page, &FillRule::NonZero);
+        s.set_fill(Some(fill(p.back, 1.0)));
+        s.draw_path(&page);
+        let tile = p.tile();
+        let (cols, rows) = (cols.max(1.0) as usize, rows.max(1.0) as usize);
+        let origins = || (0..rows).flat_map(move |ty| (0..cols).map(move |tx| (tx as f32 * TILE, ty as f32 * TILE)));
+        // Every mark of a kind in one path: one path operation a page, not one a tile.
+        let mut marks = PathBuilder::new();
+        for (ox, oy) in origins() {
+            for [x, y, rw, rh] in &tile.rects {
+                if let Some(r) = krilla::geom::Rect::from_xywh(ox + x * TILE, oy + y * TILE, rw * TILE, rh * TILE) {
+                    marks.push_rect(r);
+                }
+            }
+            for [cx, cy, r] in &tile.dots {
+                const K: f32 = 0.552_284_8;
+                let (cx, cy, r) = (ox + cx * TILE, oy + cy * TILE, r * TILE);
+                marks.move_to(cx + r, cy);
+                marks.cubic_to(cx + r, cy + r * K, cx + r * K, cy + r, cx, cy + r);
+                marks.cubic_to(cx - r * K, cy + r, cx - r, cy + r * K, cx - r, cy);
+                marks.cubic_to(cx - r, cy - r * K, cx - r * K, cy - r, cx, cy - r);
+                marks.cubic_to(cx + r * K, cy - r, cx + r, cy - r * K, cx + r, cy);
+                marks.close();
+            }
+        }
+        if let Some(path) = marks.finish() {
+            s.set_fill(Some(fill(p.fore, 1.0)));
+            s.draw_path(&path);
+        }
+        s.set_fill(None);
+        if let Some(width) = tile.strokes.first().map(|st| st[4]) {
+            let mut lines = PathBuilder::new();
+            for (ox, oy) in origins() {
+                for [x0, y0, x1, y1, _] in &tile.strokes {
+                    lines.move_to(ox + x0 * TILE, oy + y0 * TILE);
+                    lines.line_to(ox + x1 * TILE, oy + y1 * TILE);
+                }
+            }
+            if let Some(path) = lines.finish() {
+                s.set_stroke(Some(Stroke {
+                    paint: rgb::Color::new(p.fore.0, p.fore.1, p.fore.2).into(),
+                    width: (width * TILE).clamp(0.05, TILE),
+                    opacity: norm(1.0),
+                    line_cap: LineCap::Butt,
+                    ..Default::default()
+                }));
+                s.draw_path(&path);
+                s.set_stroke(None);
+            }
+        }
+        s.pop();
+        if faded {
+            s.pop();
+        }
+    }
+
     /// The page's picture or texture fill: tiled at 96 dpi for a `tile` fill (when that is a sane
     /// number of tiles), else stretched over the page.
     pub(super) fn page_picture(&mut self, s: &mut Surface, pic: &wordcraft_doc::PagePicture, w: f32, h: f32) {

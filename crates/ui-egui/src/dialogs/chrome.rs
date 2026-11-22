@@ -210,6 +210,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Zoom { .. } => "Zoom",
         Dialog::BrowseObject { .. } => "Select Browse Object",
         Dialog::Watermark { .. } => "Custom Watermark",
+        Dialog::FillEffects { .. } => "Fill Effects",
         Dialog::Phonetic { .. } => "Phonetic Guide",
         Dialog::NewStyle { .. } => "Create New Style",
         Dialog::ModifyStyle { .. } | Dialog::UpdateStylePrompt { .. } => "Modify Style",

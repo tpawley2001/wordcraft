@@ -2,8 +2,10 @@
 
 use serde_json::{Value, json};
 use std::sync::Arc;
+use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind, PathShape};
 use wordcraft_doc::props::{Border, BorderStyle, Borders, CharProps, LineSpacing, Rgb, TextColor};
-use wordcraft_doc::{Watermark, styles};
+use wordcraft_doc::wordart::{GradStop, MAX_STOPS};
+use wordcraft_doc::{PagePattern, PagePicture, Watermark, styles};
 
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
@@ -75,10 +77,19 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"text"?: string, "remove"?: bool, "diagonal"?: bool, "color"?: "RRGGBB"}"#),
         CommandSpec::new("design.pageColor", "Page Color", "Design › Page Background", |s, v| {
             s.doc.settings.page_color = p::str(v, "color").and_then(Rgb::parse);
-            s.doc.settings.page_picture = None;
+            clear_page_fills(s);
             sel_result(s)
         })
         .params(r#"{"color": "RRGGBB" | null}"#),
+        CommandSpec::new("design.pageFill", "Fill Effects", "Design › Page Background", page_fill).params(
+            r#"{"fill": "none|solid|gradient|pattern|picture", "color"?: "RRGGBB" (solid), "start"?: "RRGGBB", "end"?: "RRGGBB", "stops"?: [{"pos": 0-100, "color": "RRGGBB", "transparency"?: 0-100}] (2-10, instead of start and end), "angle"?: degrees (0 = left to right, 90 = top to bottom), "radial"?: bool, "preset"?: pattern name (see design.pageFills), "fore"?: "RRGGBB", "back"?: "RRGGBB", "media"?: media key | "path"?: image file | "data"?: base64 image (picture: exactly one), "tile"?: bool, "transparency"?: 0-100}"#,
+        ),
+        CommandSpec::new("design.pageFills", "Fill Effects Patterns", "Design › Page Background", |_, _| {
+            Ok(json!({
+                "patterns": wordcraft_doc::PATTERN_PRESETS.iter().map(|p| json!({"name": p.name, "label": p.label})).collect::<Vec<_>>(),
+            }))
+        })
+        .pure(),
         CommandSpec::new("design.pageBorders", "Page Borders", "Design › Page Background", page_borders).params(
             r#"{"kind"?: "box|none", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"#,
         ),
@@ -255,6 +266,139 @@ fn scale_font_sizes(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     sel_result(s)
+}
+
+/// Drop the page's gradient, pattern and picture fills (the page colour stays).
+fn clear_page_fills(s: &mut Session) {
+    s.doc.settings.page_picture = None;
+    s.doc.settings.page_gradient = None;
+    s.doc.settings.page_pattern = None;
+}
+
+/// Design › Page Color › Fill Effects: no fill, a solid colour, a gradient, a pattern or a
+/// picture. Each replaces the page's previous fill, in one undo step. A gradient keeps its first
+/// colour and a pattern its back colour as the page colour, the colour older readers show.
+fn page_fill(s: &mut Session, v: &Value) -> CmdResult {
+    let kind = p::req_str(v, "fill")?;
+    let transparency = percent(v.get("transparency"), "transparency")?.unwrap_or(0.0);
+    match kind {
+        "none" => {
+            s.doc.settings.page_color = None;
+            clear_page_fills(s);
+        }
+        "solid" => {
+            let color = hex(v, "color").ok_or_else(|| CmdError::Params("`color` (RRGGBB) is required for a solid fill".into()))?;
+            clear_page_fills(s);
+            s.doc.settings.page_color = Some(color);
+        }
+        "gradient" => {
+            let stops = gradient_stops(s, v, transparency)?;
+            let kind = if p::bool(v, "radial").unwrap_or(false) {
+                GradientKind::Path { shape: PathShape::Circle, focus: [50.0; 4] }
+            } else {
+                let angle = p::f32(v, "angle").filter(|a| a.is_finite()).unwrap_or(90.0).clamp(-1e6, 1e6).rem_euclid(360.0);
+                GradientKind::Linear { angle, scaled: false }
+            };
+            let first = stops.first().map(|s| s.color);
+            clear_page_fills(s);
+            s.doc.settings.page_gradient = Some(Gradient { stops, kind, tile: None, rot_with_shape: false, flip: GradientFlip::None });
+            s.doc.settings.page_color = first;
+        }
+        "pattern" => {
+            let preset = p::str(v, "preset").unwrap_or("ltDnDiag");
+            if !PagePattern::known(preset) {
+                return Err(CmdError::Params(format!("unknown pattern `{preset}` (see design.pageFills)")));
+            }
+            let fore = hex(v, "fore").unwrap_or(Rgb::BLACK);
+            let back = hex(v, "back").unwrap_or(Rgb::WHITE);
+            clear_page_fills(s);
+            s.doc.settings.page_pattern = Some(PagePattern { preset: preset.to_string(), fore, back, transparency });
+            s.doc.settings.page_color = Some(back);
+        }
+        "picture" => {
+            let media = picture_media(s, v)?;
+            let tile = p::bool(v, "tile").unwrap_or(false);
+            clear_page_fills(s);
+            s.doc.settings.page_picture = Some(PagePicture { media, fill_type: if tile { "tile" } else { "frame" }.into(), title: String::new() });
+        }
+        other => return Err(CmdError::Params(format!("unknown fill `{other}` (none, solid, gradient, pattern or picture)"))),
+    }
+    sel_result(s)
+}
+
+/// A `RRGGBB` parameter; None when absent or not a colour.
+fn hex(v: &Value, k: &str) -> Option<Rgb> {
+    p::str(v, k).and_then(Rgb::parse)
+}
+
+/// A percent parameter (0–100, clamped); an absent one is None, a value that isn't a finite
+/// number is refused.
+fn percent(x: Option<&Value>, what: &str) -> Result<Option<f32>, CmdError> {
+    match x {
+        None | Some(Value::Null) => Ok(None),
+        Some(x) => match x.as_f64() {
+            Some(n) if n.is_finite() => Ok(Some((n as f32).clamp(0.0, 100.0))),
+            _ => Err(CmdError::Params(format!("`{what}` must be a percent (0-100)"))),
+        },
+    }
+}
+
+/// A gradient's stops: `stops` (2 to [`MAX_STOPS`], sorted by position), else `start` (the
+/// theme's accent by default) to `end` (white).
+fn gradient_stops(s: &Session, v: &Value, transparency: f32) -> Result<Vec<GradStop>, CmdError> {
+    let Some(list) = v.get("stops") else {
+        let accent = s.doc.settings.theme_colors.get(4).copied().unwrap_or(Rgb(0x15, 0x60, 0x82));
+        let start = hex(v, "start").unwrap_or(accent);
+        let end = hex(v, "end").unwrap_or(Rgb::WHITE);
+        return Ok(vec![GradStop { pos: 0.0, color: start, transparency }, GradStop { pos: 100.0, color: end, transparency }]);
+    };
+    let list = list
+        .as_array()
+        .filter(|a| (2..=MAX_STOPS).contains(&a.len()))
+        .ok_or_else(|| CmdError::Params(format!("`stops` needs 2 to {MAX_STOPS} stops")))?;
+    let mut stops = Vec::with_capacity(list.len());
+    for stop in list {
+        let pos = percent(stop.get("pos"), "pos")?.ok_or_else(|| CmdError::Params("each stop needs a `pos`".into()))?;
+        let color = hex(stop, "color").ok_or_else(|| CmdError::Params("each stop needs a `color` (RRGGBB)".into()))?;
+        let t = percent(stop.get("transparency"), "transparency")?.unwrap_or(transparency);
+        stops.push(GradStop { pos, color, transparency: t });
+    }
+    stops.sort_by(|a, b| a.pos.total_cmp(&b.pos));
+    Ok(stops)
+}
+
+/// The largest page picture taken, as for an inserted picture.
+const MAX_PAGE_PICTURE_BYTES: u64 = 200 << 20;
+
+/// The media key of a page picture: an existing `media` key, base64 `data` or a file at `path`.
+/// Only an image the renderer can draw is taken.
+fn picture_media(s: &mut Session, v: &Value) -> Result<String, CmdError> {
+    let supported = |b: &[u8]| wordcraft_geom::picture::probe(b).is_ok() || wordcraft_render::metafile_size(b).is_some();
+    let unsupported = || CmdError::Failed("not a supported image (PNG, JPEG, GIF, WebP, BMP, WMF, EMF)".into());
+    if let Some(key) = p::str(v, "media") {
+        let bytes = s.doc.media.get(key).ok_or_else(|| CmdError::Params("`media` is not a picture in this document".into()))?;
+        return if supported(bytes) { Ok(key.to_string()) } else { Err(unsupported()) };
+    }
+    let bytes = if let Some(d) = p::str(v, "data") {
+        if d.len() as u64 > MAX_PAGE_PICTURE_BYTES / 3 * 4 + 4096 {
+            return Err(CmdError::Failed("image is larger than 200 MB".into()));
+        }
+        let bytes = super::insert::base64_decode(d).ok_or_else(|| CmdError::Params("bad base64 data".into()))?;
+        if bytes.len() as u64 > MAX_PAGE_PICTURE_BYTES {
+            return Err(CmdError::Failed("image is larger than 200 MB".into()));
+        }
+        bytes
+    } else if let Some(path) = p::str(v, "path") {
+        crate::io::read_file_capped(path, MAX_PAGE_PICTURE_BYTES, "image")
+            .map_err(|e| CmdError::Failed(if e.contains("is larger than") { "image is larger than 200 MB".into() } else { e }))?
+    } else {
+        return Err(CmdError::Params("`media`, `data` or `path` is required for a picture fill".into()));
+    };
+    if !supported(&bytes) {
+        return Err(unsupported());
+    }
+    let ext = wordcraft_render::metafile_size(&bytes).map(|(_, _, ext)| ext).unwrap_or_else(|| super::insert::image_ext(&bytes));
+    Ok(s.doc.add_media(bytes, ext))
 }
 
 fn watermark(s: &mut Session, v: &Value) -> CmdResult {
