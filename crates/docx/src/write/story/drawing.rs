@@ -188,6 +188,7 @@ impl Writer<'_> {
             }
         }
         effect_list(w, effects);
+        bevel_3d(w, effects);
         w.close("wps:spPr");
         // Its text, within the same bounds layout shows boxes inside boxes with. A box linked
         // from another (Create Link) shows the rest of that box's text: it names the chain and
@@ -288,9 +289,9 @@ impl Writer<'_> {
                     ("simplePos", "0"),
                     ("relativeHeight", &self.z.to_string()),
                     ("behindDoc", behind),
-                    ("locked", "0"),
+                    ("locked", if float.lock_anchor { "1" } else { "0" }),
                     ("layoutInCell", if float.outside_cell { "0" } else { "1" }),
-                    ("allowOverlap", "1"),
+                    ("allowOverlap", if float.no_overlap { "0" } else { "1" }),
                 ],
             );
             w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
@@ -453,7 +454,7 @@ fn text_warp(w: &mut W, warp: &wordcraft_doc::wordart::TextWarp) {
 
 fn effect_list(w: &mut W, effects: &ShapeEffects) {
     let fx = effects.sanitized();
-    if fx.is_empty() {
+    if fx.shadow.is_none() && fx.glow.is_none() && fx.soft_edge.is_none() && fx.inner_shadow.is_none() && fx.reflection.is_none() {
         return;
     }
     let color = |w: &mut W, c: Rgb, transparency: f32| {
@@ -482,30 +483,22 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
     }
     if let Some(s) = fx.shadow {
         let dir = n((s.angle * 60_000.0).round() as i64);
-        // Anchor scaling at the corner the shadow falls away from (no scaling is written, so
-        // this only matters to editors that resize it).
+        // Anchor scaling at the corner the shadow falls away from unless the shadow names one.
         let (dx, dy) = s.offset();
-        let algn = match (dy > 0.01, dy < -0.01, dx > 0.01, dx < -0.01) {
-            (true, _, true, _) => "tl",
-            (true, _, _, true) => "tr",
-            (true, _, _, _) => "t",
-            (_, true, true, _) => "bl",
-            (_, true, _, true) => "br",
-            (_, true, _, _) => "b",
-            (_, _, true, _) => "l",
-            (_, _, _, true) => "r",
-            _ => "ctr",
-        };
-        w.open(
-            "a:outerShdw",
-            &[
-                ("blurRad", &emu(s.blur)),
-                ("dist", &emu(s.distance)),
-                ("dir", &dir),
-                ("algn", algn),
-                ("rotWithShape", if s.rot_with_shape { "1" } else { "0" }),
-            ],
-        );
+        let algn = s.align.unwrap_or(wordcraft_doc::effects::ShadowAlign::derived(dx, dy)).to_ooxml();
+        let pct = |v: f32| n((v * 1000.0).round() as i64);
+        let deg = |v: f32| n((v * 60_000.0).round() as i64);
+        let (sx, sy, kx, ky) = (pct(s.scale_x), pct(s.scale_y), deg(s.skew_x), deg(s.skew_y));
+        let (blur, dist) = (emu(s.blur), emu(s.distance));
+        let mut attrs: Vec<(&str, &str)> = vec![("blurRad", &blur), ("dist", &dist), ("dir", &dir)];
+        for (name, v, default) in [("sx", &sx, "100000"), ("sy", &sy, "100000"), ("kx", &kx, "0"), ("ky", &ky, "0")] {
+            if v != default {
+                attrs.push((name, v));
+            }
+        }
+        attrs.push(("algn", algn));
+        attrs.push(("rotWithShape", if s.rot_with_shape { "1" } else { "0" }));
+        w.open("a:outerShdw", &attrs);
         color(w, s.color, s.transparency);
         w.close("a:outerShdw");
     }
@@ -534,6 +527,31 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
         w.empty("a:softEdge", &[("rad", &emu(r))]);
     }
     w.close("a:effectLst");
+}
+
+/// A shape's top bevel: `a:scene3d` (a front camera and a light from the top, which Word needs
+/// to light the bevel) then `a:sp3d/a:bevelT` (ECMA-376 §20.1.4.1.26, §20.1.5.12), the schema
+/// defaults (76200 EMU, circle) left out. Nothing without a bevel.
+fn bevel_3d(w: &mut W, effects: &ShapeEffects) {
+    let Some(b) = effects.sanitized().bevel else { return };
+    w.open("a:scene3d", &[]);
+    w.empty("a:camera", &[("prst", "orthographicFront")]);
+    w.empty("a:lightRig", &[("rig", "threePt"), ("dir", "t")]);
+    w.close("a:scene3d");
+    let (bw, bh) = (emu(b.width), emu(b.height));
+    let mut attrs: Vec<(&str, &str)> = Vec::new();
+    if bw != "76200" {
+        attrs.push(("w", &bw));
+    }
+    if bh != "76200" {
+        attrs.push(("h", &bh));
+    }
+    if b.preset != wordcraft_doc::effects::BevelPreset::Circle {
+        attrs.push(("prst", b.preset.id()));
+    }
+    w.open("a:sp3d", &[]);
+    w.empty("a:bevelT", &attrs);
+    w.close("a:sp3d");
 }
 
 fn xfrm(w: &mut W, (x, y): (f32, f32), cw: f32, ch: f32, spin: wordcraft_geom::Spin) {

@@ -112,10 +112,14 @@ pub(crate) fn shape_effects(
         }
     };
     if let Some(sh) = fx.shadow {
-        let (dx, dy) = sh.offset();
+        // Scaled and skewed about its anchor (see `Shadow::transform`), then moved by its offset.
+        let m = wordcraft_layout::display::shape_shadow_matrix(&sh, (rect.x.into(), rect.y.into(), rect.w.into(), rect.h.into()));
+        let f = |v: f64| v as f32;
+        s.push_transform(&Transform::from_row(f(m[0]), f(m[1]), f(m[2]), f(m[3]), f(m[4]), f(m[5])));
         for (g, a) in wordcraft_doc::effects::bands(-sh.blur / 2.0, sh.blur / 2.0, sh.opacity()) {
-            silhouette(s, sh.color, a, g, dx, dy);
+            silhouette(s, sh.color, a, g, 0.0, 0.0);
         }
+        s.pop();
     }
     if let Some(gl) = fx.glow {
         for (g, a) in wordcraft_doc::effects::bands(0.0, gl.size, gl.opacity()) {
@@ -159,14 +163,12 @@ pub(crate) fn shape_reflection(
 /// rounded rectangle's ([`wordcraft_doc::connector::ShapeExtra::corner`]).
 pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Option<Path> {
     let mut pb = PathBuilder::new();
-    if !push_shape(&mut pb, kind, r, corner) {
-        return None;
-    }
+    push_shape(&mut pb, kind, r, corner).then_some(())?;
     pb.finish()
 }
 
-/// Add a shape's outline (see [`shape_path`]) to `pb`; false (nothing added) for an unusable box.
-fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner: Option<u32>) -> bool {
+/// Add a shape's outline (see [`shape_path`]) to `pb`; false (nothing added) when `r` is unusable.
+pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner: Option<u32>) -> bool {
     let flat_ok = kind.is_open() && r.w.max(r.h) > 0.0 && r.w.min(r.h) >= 0.0;
     if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) || !(flat_ok || r.w > 0.0 && r.h > 0.0) {
         return false;
@@ -265,6 +267,27 @@ fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner: Option<u3
         }
     }
     true
+}
+
+/// A bevel's lighting over the shape's fill, inside its outline (the raster renderer's bands,
+/// see [`wordcraft_doc::effects::bevel_bands`]).
+pub(crate) fn shape_bevel(s: &mut Surface, (kind, corner): (ShapeKind, Option<u32>), rect: &Rect, bevel: wordcraft_doc::effects::Bevel) {
+    s.set_stroke(None);
+    for b in wordcraft_doc::effects::bevel_bands(bevel, rect.w, rect.h) {
+        let inner = grown(rect, -b.inset, 0.0, 0.0);
+        let Some(clip) = shape_path(kind, &inner, corner) else { continue };
+        let mut pb = PathBuilder::new();
+        if !(push_shape(&mut pb, kind, &inner, corner) && push_shape(&mut pb, kind, &grown(rect, -b.inset, b.dx, b.dy), corner)) {
+            continue;
+        }
+        let Some(band) = pb.finish() else { continue };
+        let c = if b.light { Rgb(0xFF, 0xFF, 0xFF) } else { Rgb(0, 0, 0) };
+        s.push_clip_path(&clip, &FillRule::NonZero);
+        s.set_fill(Some(Fill { rule: FillRule::EvenOdd, ..fill(c, b.alpha) }));
+        s.draw_path(&band);
+        s.pop();
+    }
+    s.set_fill(None);
 }
 
 /// A shape's inner shadow, over its fill and under its outline: bands of the region outside the

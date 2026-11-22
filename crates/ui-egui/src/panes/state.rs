@@ -52,6 +52,7 @@ pub fn open(app: &WordApp) -> Vec<Pane> {
         (Pane::Proofing, app.spelling_review.is_some()),
         (Pane::Comments, v.comments_pane),
         (Pane::Selection, v.selection_pane),
+        (Pane::MailMerge, app.mail_merge_wizard.open),
     ]
     .into_iter()
     .filter_map(|(pane, shown)| shown.then_some(pane))

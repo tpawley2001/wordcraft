@@ -1251,3 +1251,52 @@ fn shrunk_comment_survives_docx_round_trip() {
     let list = super::comment_list(&s);
     assert!(list.first().is_some_and(|(_, at)| at.is_some()), "the reopened comment is anchored");
 }
+
+/// A table whose column widths changed while tracking (`w:tblGridChange`), with its property
+/// change: 150 / 301.35 pt now, 225.65 / 225.7 pt before.
+fn grid_changed_table() -> Session {
+    use wordcraft_doc::{Block, Path, Revision, RevisionKind, StoryRef, Table};
+    let mut doc = Document::default();
+    doc.revisions.push(Revision::new(RevisionKind::Format, "A", "2026-01-01T00:00:00Z"));
+    let mut t = Table::new(1, 2, 451.35);
+    t.grid = vec![150.0, 301.35];
+    t.props.fmt_change = wordcraft_doc::props::PropChange::boxed(0, t.props.clone());
+    t.grid_change = wordcraft_doc::props::PropChange::boxed(0, vec![225.65, 225.7]);
+    doc.insert_block(StoryRef::Body, &Path::top(0), Block::Table(t)).unwrap();
+    Session::new(doc)
+}
+
+fn first_table(s: &Session) -> &wordcraft_doc::Table {
+    s.doc.body.iter().find_map(|b| if let wordcraft_doc::Block::Table(t) = &**b { Some(t) } else { None }).expect("a table")
+}
+
+fn saves_grid_change(s: &Session) -> bool {
+    use std::io::Read;
+    let bytes = wordcraft_docx::write(&s.doc).unwrap();
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut xml = String::new();
+    z.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+    xml.contains("tblGridChange")
+}
+
+/// Rejecting a table's tracked change of its column widths restores the old widths; accepting
+/// keeps the new ones. Either way the change is gone, in one undo step with the table's own change.
+#[test]
+fn tracked_grid_changes_are_accepted_and_rejected() {
+    let mut s = grid_changed_table();
+    assert!(saves_grid_change(&s));
+    s.run("review.rejectAll", &json!({})).unwrap();
+    let t = first_table(&s);
+    assert_eq!((t.grid.clone(), t.grid_change.is_none(), t.props.fmt_change.is_none()), (vec![225.65, 225.7], true, true));
+    assert!(!saves_grid_change(&s));
+
+    s.run("edit.undo", &json!({})).unwrap();
+    let t = first_table(&s);
+    assert!(t.grid_change.is_some() && t.props.fmt_change.is_some(), "one undo step brings both back");
+    assert_eq!(t.grid, [150.0, 301.35]);
+
+    s.run("review.acceptAll", &json!({})).unwrap();
+    let t = first_table(&s);
+    assert_eq!((t.grid.clone(), t.grid_change.is_none()), (vec![150.0, 301.35], true));
+    assert!(!saves_grid_change(&s));
+}

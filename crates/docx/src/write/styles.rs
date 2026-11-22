@@ -1,6 +1,7 @@
 use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, W, Writer, props, xml};
 use crate::write::props::open_change;
 use wordcraft_doc::Document;
+use wordcraft_doc::numbering::PictureBullet;
 
 /// Built-in names Word keeps in lower case in styles.xml.
 fn file_style_name(name: &str) -> String {
@@ -246,11 +247,50 @@ fn style_property_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style) {
     }
 }
 
-pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
+/// The distinct picture bullets the lists use whose picture is written (`media_files`), each with
+/// the numbering part's relationship id for it (added to `rels`). Their index is the
+/// `w:numPicBulletId`.
+pub(super) fn picture_bullets(
+    doc: &Document,
+    media_files: &std::collections::BTreeMap<String, String>,
+    rels: &mut super::PartRels,
+) -> Vec<(PictureBullet, String)> {
+    let mut out: Vec<(PictureBullet, String)> = Vec::new();
+    let levels = doc.numbering.abstracts.iter().flat_map(|a| a.levels.iter().take(9));
+    let overrides = doc.numbering.nums.iter().flat_map(|n| n.level_overrides.iter().map(|(_, l)| l));
+    for p in levels.chain(overrides).filter_map(|l| l.picture.as_ref()) {
+        if out.iter().any(|(q, _)| q == p) || !doc.media.contains_key(&p.media) {
+            continue;
+        }
+        let Some(file) = media_files.get(&p.media) else { continue };
+        let rid = rels.add(super::rt::IMAGE, &format!("media/{file}"), false);
+        out.push((p.clone(), rid));
+    }
+    out
+}
+
+/// `word/numbering.xml`; `pictures` are the picture bullets from [`picture_bullets`] (none: the
+/// levels keep their character bullet).
+pub(super) fn numbering_xml(doc: &Document, pictures: &[(PictureBullet, String)]) -> Vec<u8> {
     let mut w = W::new();
     let ns = xml::body_ns();
     let ns_refs: Vec<(&str, &str)> = ns.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     w.open("w:numbering", &ns_refs);
+    // CT_Numbering: every numPicBullet before the first abstractNum, as VML, which every Word
+    // version reads (ECMA-376 §17.9.20).
+    for (i, (p, rid)) in pictures.iter().enumerate() {
+        w.open("w:numPicBullet", &[("w:numPicBulletId", &i.to_string())]);
+        w.open("w:pict", &[]);
+        let pt = |v: f32| if v.is_finite() && v > 0.0 { v.min(crate::units::MAX_LEN_PT) } else { 0.0 };
+        let style = format!("width:{}pt;height:{}pt", pt(p.w), pt(p.h));
+        let shape_id = format!("_x0000_i{}", 1025 + i);
+        w.open("v:shape", &[("id", &shape_id), ("type", "#_x0000_t75"), ("style", &style), ("o:bullet", "t")]);
+        w.empty("v:imagedata", &[("r:id", rid), ("o:title", "")]);
+        w.close("v:shape");
+        w.close("w:pict");
+        w.close("w:numPicBullet");
+    }
+    let pic_id = |l: &Level| l.picture.as_ref().and_then(|p| pictures.iter().position(|(q, _)| q == p));
     let mut nsids: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for a in &doc.numbering.abstracts {
         w.open("w:abstractNum", &[("w:abstractNumId", &a.id.to_string())]);
@@ -268,7 +308,7 @@ pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
             w.val("w:name", n);
         }
         for (i, l) in a.levels.iter().take(9).enumerate() {
-            write_level(&mut w, i, l);
+            write_level(&mut w, i, l, pic_id(l));
         }
         w.close("w:abstractNum");
     }
@@ -286,7 +326,7 @@ pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
                 w.val("w:startOverride", &start.to_string());
             }
             if let Some(level) = level {
-                write_level(&mut w, lvl as usize, level);
+                write_level(&mut w, lvl as usize, level, pic_id(level));
             }
             w.close("w:lvlOverride");
         }
@@ -299,8 +339,8 @@ pub(super) fn numbering_xml(doc: &Document) -> Vec<u8> {
     w.into_bytes()
 }
 
-/// One `w:lvl` (list level `i`).
-fn write_level(w: &mut W, i: usize, l: &Level) {
+/// One `w:lvl` (list level `i`), showing picture bullet `picture` when it has one written.
+fn write_level(w: &mut W, i: usize, l: &Level, picture: Option<usize>) {
     // CT_Lvl attributes: ilvl, tplc, tentative.
     let ilvl = i.to_string();
     let mut attrs: Vec<(&str, &str)> = vec![("w:ilvl", &ilvl)];
@@ -330,6 +370,9 @@ fn write_level(w: &mut W, i: usize, l: &Level) {
         LevelSuffix::Nothing => w.val("w:suff", "nothing"),
     }
     w.val("w:lvlText", &l.text);
+    if let Some(p) = picture {
+        w.val("w:lvlPicBulletId", &p.to_string());
+    }
     if let Some(g) = &l.legacy {
         let (space, indent) = (g.space.map(|v| v.to_string()), g.indent.map(|v| v.to_string()));
         let mut attrs: Vec<(&str, &str)> = Vec::new();
