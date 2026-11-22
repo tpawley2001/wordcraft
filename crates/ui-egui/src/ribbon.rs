@@ -587,8 +587,8 @@ mod tests_review_menus;
 #[cfg(test)]
 mod tests_select_menu;
 #[cfg(test)]
-mod tests_update_labels;
-#[cfg(test)]
 mod tests_toc_menu;
 #[cfg(test)]
 mod tests_typography_menu;
+#[cfg(test)]
+mod tests_update_labels;
