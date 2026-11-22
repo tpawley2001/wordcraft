@@ -10,6 +10,7 @@ use crate::{Services, WordApp};
 
 mod formula_number_format;
 mod label_options;
+mod page_number_formats;
 
 fn app() -> WordApp {
     WordApp::new(Session::new(wordcraft_doc::Document::from_text("Dear Jo,\nThanks.")), Services::default())
