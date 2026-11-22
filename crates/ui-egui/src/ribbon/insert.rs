@@ -16,35 +16,30 @@ pub(super) const SHAPE_TILES: [(&str, &str); 9] = [
 ];
 
 /// Insert › Quick Parts › Document Property, in Word's order: the menu name and the
-/// `insert.documentProperty` property, `None` for the cover-page properties (not yet offered).
-pub(super) const DOCUMENT_PROPERTIES: [(&str, Option<&str>); 15] = [
-    ("Abstract", None),
-    ("Author", Some("author")),
-    ("Category", Some("category")),
-    ("Comments", Some("comments")),
-    ("Company", Some("company")),
-    ("Company Address", None),
-    ("Company E-mail", None),
-    ("Company Fax", None),
-    ("Company Phone", None),
-    ("Keywords", Some("keywords")),
-    ("Manager", Some("manager")),
-    ("Publish Date", None),
-    ("Status", Some("status")),
-    ("Subject", Some("subject")),
-    ("Title", Some("title")),
+/// `insert.documentProperty` property.
+pub(super) const DOCUMENT_PROPERTIES: [(&str, &str); 15] = [
+    ("Abstract", "abstract"),
+    ("Author", "author"),
+    ("Category", "category"),
+    ("Comments", "comments"),
+    ("Company", "company"),
+    ("Company Address", "companyAddress"),
+    ("Company E-mail", "companyEmail"),
+    ("Company Fax", "companyFax"),
+    ("Company Phone", "companyPhone"),
+    ("Keywords", "keywords"),
+    ("Manager", "manager"),
+    ("Publish Date", "publishDate"),
+    ("Status", "status"),
+    ("Subject", "subject"),
+    ("Title", "title"),
 ];
 
 /// The Document Property submenu: each entry inserts a content control bound to the property;
-/// the cover-page properties are shown, disabled.
+/// the cover-page ones bind to the document's cover-page store.
 pub(super) fn document_property_menu(ui: &mut Ui, app: &mut WordApp) {
     for (label, property) in DOCUMENT_PROPERTIES {
-        match property {
-            Some(p) => mi(ui, app, label, "insert.documentProperty", json!({"property": p})),
-            None => {
-                ui.add_enabled_ui(false, |ui| mi(ui, app, label, "insert.documentProperty", json!({})));
-            }
-        }
+        mi(ui, app, label, "insert.documentProperty", json!({"property": property}));
     }
 }
 

@@ -114,6 +114,8 @@ pub(crate) struct Reader<'p> {
     story: Arc<str>,
     /// The package's content types, read when first needed.
     content_types: Option<ContentTypes>,
+    /// Whether a cover-page properties store was read (its part is not also kept verbatim).
+    cover_read: bool,
     /// Parts kept for charts, diagrams and OLE objects (see `embed`).
     embedded: EmbeddedManifest,
     /// What alternative format chunks may still bring in, and how (see [`chunk`]).
@@ -195,6 +197,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         main: main.clone(),
         story: main.as_str().into(),
         content_types: None,
+        cover_read: false,
         embedded: EmbeddedManifest::default(),
         txbx_links: Vec::new(),
         theme_fills: Default::default(),
@@ -289,6 +292,8 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         }
         lenient("customXml bibliography", r.read_bibliography(path, &mut seen_sources));
     }
+    // The cover-page properties store (Abstract, Company Address…, Publish Date): the first one.
+    r.read_cover_stores(&bib_parts);
 
     if let Some(bg) = root.child("w:background").and_then(|b| b.attr("w:color")).and_then(Rgb::parse) {
         r.doc.settings.page_color = Some(bg);
