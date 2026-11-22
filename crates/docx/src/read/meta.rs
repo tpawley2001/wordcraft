@@ -107,6 +107,7 @@ impl Reader<'_> {
                 }
                 "w:trackRevisions" => s.track_changes = on_off(k),
                 "w:doNotTrackMoves" => s.track_moves = !on_off(k),
+                "w:doNotTrackFormatting" => s.track_formatting = !on_off(k),
                 "w:characterSpacingControl" => {
                     if let Some(v) = k.attr("w:val").and_then(wordcraft_doc::CharSpacing::from_ooxml) {
                         s.char_spacing = v;

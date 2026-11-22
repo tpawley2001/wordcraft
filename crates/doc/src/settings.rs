@@ -1,3 +1,5 @@
+use super::fill::Gradient;
+use super::pattern::PagePattern;
 use super::{Deserialize, Rgb, Serialize, math, section, styles};
 
 /// A bibliography source.
@@ -296,6 +298,10 @@ pub struct Settings {
     /// when the file has `w:doNotTrackMoves` (ECMA-376 §17.15.1.29), and then it is an
     /// ordinary deletion and insertion.
     pub track_moves: bool,
+    /// Record formatting changes as revisions while tracking (Track formatting); off when the
+    /// file has `w:doNotTrackFormatting` (ECMA-376 §17.15.1.28), and then formatting is applied
+    /// without a revision.
+    pub track_formatting: bool,
     /// Default tab stop interval, points.
     pub default_tab: f32,
     /// The Click and Type style (`w:clickAndTypeStyle`, ECMA-376 Part 1 §17.15.1.18): the
@@ -340,6 +346,11 @@ pub struct Settings {
     pub page_color: Option<Rgb>,
     /// Picture or texture page background (Design › Page Color › Fill Effects), drawn over the colour.
     pub page_picture: Option<PagePicture>,
+    /// Gradient page background (Fill Effects › Gradient). `page_color` then holds its first
+    /// stop, the colour older readers show.
+    pub page_gradient: Option<Gradient>,
+    /// Pattern page background (Fill Effects › Pattern). `page_color` then holds its back colour.
+    pub page_pattern: Option<PagePattern>,
     pub watermark: Option<Watermark>,
     /// Theme fonts (major = headings, minor = body).
     pub major_font: String,
@@ -863,6 +874,7 @@ impl Default for Settings {
         Settings {
             track_changes: false,
             track_moves: true,
+            track_formatting: true,
             default_tab: 36.0,
             click_and_type_style: None,
             even_odd_headers: false,
@@ -880,6 +892,8 @@ impl Default for Settings {
             consecutive_hyphen_limit: 0,
             page_color: None,
             page_picture: None,
+            page_gradient: None,
+            page_pattern: None,
             watermark: None,
             major_font: styles::HEADING_FONT.into(),
             minor_font: styles::BODY_FONT.into(),

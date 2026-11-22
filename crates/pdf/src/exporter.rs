@@ -406,7 +406,10 @@ impl Exporter<'_> {
         // Print background colors and images off: no page colour or page picture (the watermark
         // is not part of the background and still prints).
         let background = self.background && !data_only;
-        if let Some(c) = self.doc.settings.page_color.filter(|_| background)
+        // A gradient's or pattern's `page_color` is only the colour older readers show for it:
+        // painting it under the fill would show through a translucent fill.
+        let fills = self.doc.settings.page_gradient.is_some() || self.doc.settings.page_pattern.is_some();
+        if let Some(c) = self.doc.settings.page_color.filter(|_| background && !fills)
             && let Some(p) = rect_path(&Rect::new(0.0, 0.0, w, h))
         {
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |_, s| {
@@ -415,6 +418,12 @@ impl Exporter<'_> {
                 s.draw_path(&p);
                 s.set_fill(None);
             });
+        }
+        if let Some(g) = self.doc.settings.page_gradient.clone().filter(|_| background) {
+            self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| me.page_gradient(s, g, w, h));
+        }
+        if let Some(p) = self.doc.settings.page_pattern.clone().filter(|_| background) {
+            self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| me.page_pattern(s, &p, w, h));
         }
         if let Some(pic) = self.doc.settings.page_picture.clone().filter(|_| background) {
             self.tagged(s, Role::Artifact(ArtifactType::Other), None, |me, s| me.page_picture(s, &pic, w, h));

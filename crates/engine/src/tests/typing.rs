@@ -1215,7 +1215,7 @@ fn a_border_line_at_the_top_with_formatting_markup_off_is_not_a_formatting_chang
     // deleted, the border is not a formatting change, and Reject All keeps it.
     let mut s = typed("---");
     run(&mut s, "review.trackChanges", json!({"value": true}));
-    s.prefs.markup.track_formatting = false;
+    s.doc.settings.track_formatting = false;
     typ(&mut s, "\n");
     let p = s.doc.para_at(&Pos::body(0, 0)).cloned().unwrap_or_default();
     assert!(p.props.borders.and_then(|b| b.bottom).is_some());

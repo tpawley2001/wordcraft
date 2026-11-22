@@ -15,6 +15,7 @@ mod alignment_tab;
 mod columns;
 mod date_time;
 mod field;
+mod frame;
 mod symbol;
 
 use alignment_tab::alignment_tab_ui;
@@ -27,6 +28,8 @@ pub(crate) use date_time::date_time_preview_matches;
 use date_time::date_time_ui;
 use field::field_ui;
 pub use field::{DATE_FORMATS, FIELD_CATEGORIES, FIELDS, FieldForm, FieldKind, NUMBER_FORMATS, STYLEREF_SWITCHES, field_kind};
+use frame::frame_ui;
+pub use frame::{FrameAxis, FrameForm};
 use symbol::symbol_ui;
 pub use symbol::{
     RECENT_SYMBOLS, RecentSymbol, SPECIAL, SUBSETS, SymbolForm, SymbolFrom, char_from_code, code_text, cp1252_byte, grid_chars, remember_symbol,
@@ -46,6 +49,8 @@ pub enum InsertDialog {
     ChartData(crate::dialogs_chart::ChartDataForm),
     DefineBullet(crate::dialogs_bullet::DefineBulletForm),
     DropCap(DropCapForm),
+    /// Format Frame (right-click a framed paragraph).
+    Frame(FrameForm),
     AlignmentTab(AlignmentTabForm),
 }
 
@@ -63,6 +68,7 @@ impl InsertDialog {
             InsertDialog::ChartData(_) => "chartData",
             InsertDialog::DefineBullet(_) => "defineBullet",
             InsertDialog::DropCap(_) => "dropCap",
+            InsertDialog::Frame(_) => "formatFrame",
             InsertDialog::AlignmentTab(_) => "alignmentTab",
         }
     }
@@ -80,6 +86,7 @@ impl InsertDialog {
             InsertDialog::ChartData(_) => "Edit Data",
             InsertDialog::DefineBullet(_) => "Define New Bullet",
             InsertDialog::DropCap(_) => "Drop Cap",
+            InsertDialog::Frame(_) => "Frame",
             InsertDialog::AlignmentTab(_) => "Alignment Tab",
         }
     }
@@ -88,7 +95,7 @@ impl InsertDialog {
 /// The dialog `ui.dialog` opens by `name`: `columns`, `symbol`, `specialCharacters`, `field`,
 /// `insertChart`, `changeChartType` or `chartData` (the last two for the selected chart),
 /// `insertSmartArt`, `defineBullet` (Home › Bullets › Define New Bullet…), `dropCap` (Drop Cap
-/// Options…, where the paragraph can take one), or `alignmentTab` (Header & Footer › Insert
+/// Options…, where the paragraph can take one), `formatFrame` (Format Frame…, in a text frame), or `alignmentTab` (Header & Footer › Insert
 /// Alignment Tab).
 pub fn open(name: &str, app: &WordApp) -> Option<InsertDialog> {
     Some(match name {
@@ -103,6 +110,7 @@ pub fn open(name: &str, app: &WordApp) -> Option<InsertDialog> {
         "chartData" => InsertDialog::ChartData(crate::dialogs_chart::ChartDataForm::new(app)?),
         "defineBullet" => InsertDialog::DefineBullet(crate::dialogs_bullet::DefineBulletForm::new(app)),
         "dropCap" => InsertDialog::DropCap(DropCapForm::read(app)?),
+        "formatFrame" => InsertDialog::Frame(FrameForm::read(app)?),
         "alignmentTab" => InsertDialog::AlignmentTab(AlignmentTabForm::default()),
         _ => return None,
     })
@@ -120,6 +128,7 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, d: &mut InsertDialog) -> bool {
         InsertDialog::ChartData(f) => crate::dialogs_chart::data_ui(app, ui, f),
         InsertDialog::DefineBullet(f) => crate::dialogs_bullet::body(app, ui, f),
         InsertDialog::DropCap(f) => drop_cap_ui(app, ui, f),
+        InsertDialog::Frame(f) => frame_ui(app, ui, f),
         InsertDialog::AlignmentTab(f) => alignment_tab_ui(app, ui, f),
     }
 }

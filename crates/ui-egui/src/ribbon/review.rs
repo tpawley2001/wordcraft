@@ -155,7 +155,7 @@ fn review_groups(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-/// Developer › Controls: content controls.
+/// Developer › Controls: content controls, Design Mode, Properties and Legacy Tools.
 pub(super) fn developer(app: &mut WordApp, ui: &mut Ui) {
     let design = app.session.view.design_mode;
     group(ui, "Controls", None, app, |ui, app| {
@@ -203,6 +203,10 @@ pub(super) fn developer(app: &mut WordApp, ui: &mut Ui) {
                 "Properties",
                 crate::widgets::ButtonAction::new("developer.properties", json!({}), false),
             );
+            // Legacy Tools: Word's older form tools; here, Insert Frame.
+            menu_button(ui, app, crate::widgets::MenuButtonOptions::new("legacyTools", None, "Legacy Tools", false, ""), |ui, app| {
+                mi(ui, app, "Insert Frame", "insert.frame", json!({}));
+            });
         });
     });
 }
