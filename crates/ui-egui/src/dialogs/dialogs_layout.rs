@@ -43,7 +43,7 @@ use page::{page_numbers_ui, size_ui};
 pub(crate) use print::envelope_label;
 #[cfg(test)]
 use print::product_label;
-pub use print::{EnvelopeForm, LabelsForm};
+pub use print::{EnvelopeForm, LabelOptionsForm, LabelsForm};
 use print::{envelopes_ui, labels_ui};
 pub use table::{CellsForm, FORMULA_FUNCTIONS, FORMULA_NUMBER_FORMATS, FormulaForm, SortForm, SplitCellsForm, TableToTextForm, TextToTableForm};
 use table::{DELETE_CELLS, INSERT_CELLS, cells_ui, formula_ui, sort_ui, split_cells_ui, table_to_text_ui, text_to_table_ui};
