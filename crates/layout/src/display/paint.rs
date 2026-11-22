@@ -269,6 +269,20 @@ pub fn shape_reflection(rect: Rect, fill: Option<&Paint>, stroke: Option<Rgb>, r
     Some((mirror, paint))
 }
 
+/// Where a shape's shadow is drawn: its silhouette over the box `(x, y, w, h)` scaled and skewed
+/// about the shadow's anchor (the transform Word 2007 WordArt's perspective shadow uses, see
+/// [`wordcraft_doc::effects::Shadow::transform`]), then moved by its offset. A y-down affine
+/// `[a, b, c, d, e, f]`; a plain shadow's is a translation.
+pub fn shape_shadow_matrix(sh: &wordcraft_doc::effects::Shadow, rect: (f64, f64, f64, f64)) -> [f64; 6] {
+    let (dx, dy) = sh.offset();
+    let finite = [rect.0, rect.1, rect.2, rect.3].iter().all(|v| v.is_finite() && v.abs() < 1e6);
+    let m = match sh.transform() {
+        Some(t) if finite => t.affine(rect),
+        _ => [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
+    };
+    [m[0], m[1], m[2], m[3], m[4] + f64::from(dx), m[5] + f64::from(dy)]
+}
+
 #[cfg(test)]
 mod reflection_tests {
     use super::*;

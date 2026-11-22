@@ -234,6 +234,16 @@ pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcr
         for (id, label) in wordcraft_doc::effects::SHADOW_PRESETS {
             mi(ui, app, label, "shape.effects", json!({"shadow": id}));
         }
+        ui.separator();
+        ui.label(tl!("Perspective"));
+        let current = match wordcraft_engine::cmd::objects::selected(&app.session) {
+            Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.shadow,
+            _ => None,
+        };
+        for (id, label) in wordcraft_doc::effects::PERSPECTIVE_SHADOW_PRESETS {
+            let on = current.is_some() && current == wordcraft_doc::effects::Shadow::preset(id);
+            mi_check(ui, app, label, on, "shape.effects", json!({"shadow": id}));
+        }
     });
     ui.menu_button(tl!("Reflection"), |ui| {
         mi(ui, app, "No Reflection", "shape.effects", json!({"reflection": "none"}));

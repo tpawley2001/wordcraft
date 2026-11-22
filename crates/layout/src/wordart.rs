@@ -148,10 +148,7 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
 /// VML's shadow transform about its origin in box `b` (the letters' bounds, which WordArt
 /// stretches to its shape): the 2x2 matrix is y-up, so it is flipped into the page's y-down.
 fn shadow_transform(t: &wordcraft_doc::effects::ShadowTransform, b: kurbo::Rect) -> Affine {
-    let [sxx, sxy, syx, syy] = t.matrix.map(f64::from);
-    let o = Point::new(b.center().x + f64::from(t.origin[0]) * b.width(), b.center().y + f64::from(t.origin[1]) * b.height());
-    let m = Affine::new([sxx, -syx, -sxy, syy, 0.0, 0.0]);
-    Affine::translate(o.to_vec2()) * m * Affine::translate(-o.to_vec2())
+    Affine::new(t.affine((b.x0, b.y0, b.width(), b.height())))
 }
 
 /// How far emboss and engrave move their two copies (points, each way), at every size.
