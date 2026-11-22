@@ -245,6 +245,16 @@ pub(super) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
         let on = inner.is_some() && inner == InnerShadow::preset(id);
         mi_check(ui, app, label, on, "shape.effects", json!({"innerShadow": id}));
     }
+    ui.separator();
+    ui.label(egui::RichText::new(tl!("Perspective")).small().weak());
+    let outer = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.shadow,
+        _ => None,
+    };
+    for (id, label) in wordcraft_doc::effects::PERSPECTIVE_SHADOW_PRESETS {
+        let on = outer.is_some() && outer == wordcraft_doc::effects::Shadow::preset(id);
+        mi_check(ui, app, label, on, "shape.effects", json!({"shadow": id}));
+    }
 }
 
 /// Shape Format › Shape Effects: Shadow, Glow and Soft Edges, each with presets and a "No …" entry.

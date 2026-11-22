@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::control::ControlWrap;
-use crate::props::{CellProps, RowProps, TableProps, VMerge};
+use crate::props::{CellProps, PropChange, RowProps, TableProps, VMerge};
 use crate::{Blocks, Paragraph, para_block};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -66,6 +66,10 @@ pub struct Table {
     /// Content controls whose content starts or ends with this table (see [`crate::control`]).
     #[serde(default, skip_serializing_if = "ControlWrap::is_empty")]
     pub controls: ControlWrap,
+    /// A tracked change of the column widths (`w:tblGridChange`, §17.13.5.33): the grid widths
+    /// in points before the change, and its revision (the table's property change's, when it has one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_change: Option<Box<PropChange<Vec<f32>>>>,
 }
 
 /// Hard limits that keep hostile input from exhausting memory.
@@ -150,7 +154,18 @@ impl Table {
             }
             props.width_pct = None;
         }
-        Table { props, grid, rows: out_rows, controls: ControlWrap::default() }
+        // The old widths of a tracked grid change, cut to the same columns when they line up.
+        let grid_change = self.grid_change.as_ref().and_then(|c| {
+            let old = if whole {
+                c.old.clone()
+            } else if c.old.len() == self.grid.len() {
+                c.old.get(lo..hi.min(c.old.len()))?.to_vec()
+            } else {
+                return None;
+            };
+            PropChange::boxed(c.rev, old)
+        });
+        Table { props, grid, rows: out_rows, controls: ControlWrap::default(), grid_change }
     }
 
     /// A `rows × cols` table spanning `width` points, "Table Grid" style.
@@ -175,6 +190,7 @@ impl Table {
                 })
                 .collect(),
             controls: ControlWrap::default(),
+            grid_change: None,
         }
     }
 
@@ -280,6 +296,7 @@ impl Table {
             grid: self.grid.clone(),
             rows: self.rows.split_off(at),
             controls: ControlWrap { open: Vec::new(), close: std::mem::take(&mut self.controls.close) },
+            grid_change: self.grid_change.clone(),
         };
         if let Some(last) = self.rows.last_mut() {
             last.controls.close = last.controls.close.saturating_add(u32::try_from(open.len()).unwrap_or(u32::MAX));

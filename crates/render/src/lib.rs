@@ -1145,11 +1145,14 @@ fn shape_shadow_and_glow(ctx: &mut RenderContext, fr: &Frame, (geom, sw): (&Shap
         }
     };
     if let Some(sh) = fx.shadow {
-        let (dx, dy) = sh.offset();
+        // Scaled and skewed about its anchor (see `Shadow::transform`), then moved by its offset.
+        let m = wordcraft_layout::display::shape_shadow_matrix(&sh, (r.x0, r.y0, r.width(), r.height()));
+        ctx.set_transform(fr.view * kurbo::Affine::new(m));
         for (g, a) in wordcraft_doc::effects::bands(-sh.blur / 2.0, sh.blur / 2.0, sh.opacity()) {
             ctx.set_paint(color(fr.opts.ink(sh.color), a));
-            silhouette(ctx, g, kurbo::Vec2::new(dx as f64, dy as f64));
+            silhouette(ctx, g, kurbo::Vec2::ZERO);
         }
+        ctx.set_transform(fr.view);
     }
     if let Some(gl) = fx.glow {
         for (g, a) in wordcraft_doc::effects::bands(0.0, gl.size, gl.opacity()) {
@@ -1447,6 +1450,9 @@ mod tests;
 
 #[cfg(test)]
 mod cache_tests;
+
+#[cfg(test)]
+mod perspective_shadow_tests;
 
 #[cfg(test)]
 mod fill_alpha_tests;

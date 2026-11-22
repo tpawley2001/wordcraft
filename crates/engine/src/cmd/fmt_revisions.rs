@@ -472,9 +472,16 @@ pub fn drop_empty_tables(blocks: &mut Blocks) {
 }
 
 /// Accept or reject a table's own change (not its rows' or cells').
+/// Its tracked change of the column widths goes with it: rejecting it restores the old widths
+/// when they are as many as the columns.
 pub fn resolve_table(t: &mut Table, accept: bool) {
     if let Some(ch) = t.props.fmt_change.take().filter(|_| !accept) {
         t.props = TableProps { fmt_change: None, ..ch.old };
+    }
+    if let Some(ch) = t.grid_change.take().filter(|_| !accept)
+        && ch.old.len() == t.grid.len()
+    {
+        t.grid = ch.old;
     }
 }
 

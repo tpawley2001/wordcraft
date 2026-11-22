@@ -15,8 +15,9 @@ enum Relative {
 }
 
 /// `relativeTo`, defaulting as Word does: the margin for one object, each other for several.
+/// `to` is the same thing by another name (from storytold/wordcraft#4236).
 fn relative(v: &Value, picks: usize) -> Result<Relative, CmdError> {
-    match p::str(v, "relativeTo") {
+    match p::str(v, "relativeTo").or_else(|| p::str(v, "to")) {
         None if picks > 1 => Ok(Relative::Selected),
         None | Some("margin") => Ok(Relative::Margin),
         Some("page") => Ok(Relative::Page),
@@ -151,9 +152,25 @@ fn done(s: &Session, picks: &[Pos]) -> CmdResult {
 /// `arrange.align`: the selected objects' left, centre, right, top, middle or bottom go to the
 /// margin's or page's edge, or to the selection's bounding box.
 pub(super) fn align(s: &mut Session, v: &Value) -> CmdResult {
-    let (across, edge) = parse_value(p::str(v, "value").unwrap_or("center"))?;
+    let value = p::str(v, "value").unwrap_or("center");
+    // Distribute is in the same menu; `value` reaches it too.
+    if let Some(direction) = match value {
+        "distributeHorizontally" => Some("horizontal"),
+        "distributeVertically" => Some("vertical"),
+        _ => None,
+    } {
+        let mut d = v.clone();
+        if let Some(o) = d.as_object_mut() {
+            o.insert("direction".into(), json!(direction));
+        }
+        return distribute(s, &d);
+    }
+    let (across, edge) = parse_value(value)?;
     let picks = picked_objects(s);
     let rel = relative(v, picks.len())?;
+    if rel == Relative::Selected && picks.len() < 2 {
+        return Err(CmdError::Disabled("select two or more objects (Shift+click) to align them with each other".into()));
+    }
     if rel != Relative::Selected {
         let room = room(s, rel, across);
         if picks.len() <= 1 {
@@ -177,9 +194,14 @@ pub(super) fn align(s: &mut Session, v: &Value) -> CmdResult {
     if !lo.is_finite() || !hi.is_finite() {
         return Err(CmdError::Disabled("no picture or shape selected".into()));
     }
-    for o in &laid {
-        let to = aligned(edge, lo, hi - lo, o.span.len);
-        shift(s, o, across, to - o.span.start)?;
+    // One at a time in document order, each measured after the one before moved: moving one
+    // can reflow the text a later one follows.
+    let mut targets: Vec<(Pos, f32)> = laid.iter().map(|o| (o.pos.clone(), aligned(edge, lo, hi - lo, o.span.len))).collect();
+    targets.sort_by(|a, b| a.0.cmp(&b.0));
+    for (pos, to) in targets {
+        s.touch();
+        let Some(now) = laid_out(s, std::slice::from_ref(&pos), across)?.pop() else { continue };
+        shift(s, &now, across, to - now.span.start)?;
     }
     done(s, &picks)
 }

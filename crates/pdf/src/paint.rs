@@ -112,10 +112,14 @@ pub(crate) fn shape_effects(
         }
     };
     if let Some(sh) = fx.shadow {
-        let (dx, dy) = sh.offset();
+        // Scaled and skewed about its anchor (see `Shadow::transform`), then moved by its offset.
+        let m = wordcraft_layout::display::shape_shadow_matrix(&sh, (rect.x.into(), rect.y.into(), rect.w.into(), rect.h.into()));
+        let f = |v: f64| v as f32;
+        s.push_transform(&Transform::from_row(f(m[0]), f(m[1]), f(m[2]), f(m[3]), f(m[4]), f(m[5])));
         for (g, a) in wordcraft_doc::effects::bands(-sh.blur / 2.0, sh.blur / 2.0, sh.opacity()) {
-            silhouette(s, sh.color, a, g, dx, dy);
+            silhouette(s, sh.color, a, g, 0.0, 0.0);
         }
+        s.pop();
     }
     if let Some(gl) = fx.glow {
         for (g, a) in wordcraft_doc::effects::bands(0.0, gl.size, gl.opacity()) {

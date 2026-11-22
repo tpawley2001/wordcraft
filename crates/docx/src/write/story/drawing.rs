@@ -289,9 +289,9 @@ impl Writer<'_> {
                     ("simplePos", "0"),
                     ("relativeHeight", &self.z.to_string()),
                     ("behindDoc", behind),
-                    ("locked", "0"),
+                    ("locked", if float.lock_anchor { "1" } else { "0" }),
                     ("layoutInCell", if float.outside_cell { "0" } else { "1" }),
-                    ("allowOverlap", "1"),
+                    ("allowOverlap", if float.no_overlap { "0" } else { "1" }),
                 ],
             );
             w.empty("wp:simplePos", &[("x", "0"), ("y", "0")]);
@@ -483,30 +483,22 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
     }
     if let Some(s) = fx.shadow {
         let dir = n((s.angle * 60_000.0).round() as i64);
-        // Anchor scaling at the corner the shadow falls away from (no scaling is written, so
-        // this only matters to editors that resize it).
+        // Anchor scaling at the corner the shadow falls away from unless the shadow names one.
         let (dx, dy) = s.offset();
-        let algn = match (dy > 0.01, dy < -0.01, dx > 0.01, dx < -0.01) {
-            (true, _, true, _) => "tl",
-            (true, _, _, true) => "tr",
-            (true, _, _, _) => "t",
-            (_, true, true, _) => "bl",
-            (_, true, _, true) => "br",
-            (_, true, _, _) => "b",
-            (_, _, true, _) => "l",
-            (_, _, _, true) => "r",
-            _ => "ctr",
-        };
-        w.open(
-            "a:outerShdw",
-            &[
-                ("blurRad", &emu(s.blur)),
-                ("dist", &emu(s.distance)),
-                ("dir", &dir),
-                ("algn", algn),
-                ("rotWithShape", if s.rot_with_shape { "1" } else { "0" }),
-            ],
-        );
+        let algn = s.align.unwrap_or(wordcraft_doc::effects::ShadowAlign::derived(dx, dy)).to_ooxml();
+        let pct = |v: f32| n((v * 1000.0).round() as i64);
+        let deg = |v: f32| n((v * 60_000.0).round() as i64);
+        let (sx, sy, kx, ky) = (pct(s.scale_x), pct(s.scale_y), deg(s.skew_x), deg(s.skew_y));
+        let (blur, dist) = (emu(s.blur), emu(s.distance));
+        let mut attrs: Vec<(&str, &str)> = vec![("blurRad", &blur), ("dist", &dist), ("dir", &dir)];
+        for (name, v, default) in [("sx", &sx, "100000"), ("sy", &sy, "100000"), ("kx", &kx, "0"), ("ky", &ky, "0")] {
+            if v != default {
+                attrs.push((name, v));
+            }
+        }
+        attrs.push(("algn", algn));
+        attrs.push(("rotWithShape", if s.rot_with_shape { "1" } else { "0" }));
+        w.open("a:outerShdw", &attrs);
         color(w, s.color, s.transparency);
         w.close("a:outerShdw");
     }

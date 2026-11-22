@@ -4,7 +4,7 @@ use super::{
     ShapeKind, StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind,
     rt, shape_paint, u32_of,
 };
-use wordcraft_doc::effects::{Bevel, BevelPreset};
+use wordcraft_doc::effects::{Bevel, BevelPreset, ShadowAlign};
 use wordcraft_doc::wordart::Reflection;
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
@@ -810,6 +810,9 @@ fn anchor_float(c: &El) -> Float {
     f.dist_bottom = dist("distB");
     // Required by the schema; a file leaving it out lays out in the cell, as before.
     f.outside_cell = !on_off_attr(c, "layoutInCell") && c.attr("layoutInCell").is_some();
+    // Lock anchor and Allow overlap (§20.4.2.3), also required; left out: not locked, may overlap.
+    f.lock_anchor = on_off_attr(c, "locked");
+    f.no_overlap = c.attr("allowOverlap").is_some() && !on_off_attr(c, "allowOverlap");
     f
 }
 
@@ -871,7 +874,28 @@ fn effect_list(l: &El) -> ShapeEffects {
         let angle = e.attr("dir").and_then(int).map(|v| (v.rem_euclid(21_600_000) as f32) / 60_000.0).unwrap_or(0.0);
         // `rotWithShape` is true unless it says otherwise (ECMA-376 §20.1.8.49).
         let rot_with_shape = e.attr("rotWithShape").is_none_or(|v| !matches!(v, "0" | "false" | "off"));
-        Shadow { color: color.unwrap_or(Rgb::BLACK), transparency, blur: pt(e, "blurRad"), distance: pt(e, "dist"), angle, rot_with_shape }
+        // `sx`, `sy`: 1000ths of a percent; `kx`, `ky`: 60000ths of a degree; `algn` absent = `b`.
+        let num = |n: &str, scale: f32, dflt: f32| e.attr(n).and_then(int).map(|v| v as f32 / scale).unwrap_or(dflt);
+        let file_align = e.attr("algn").map_or(Some(ShadowAlign::Bottom), ShadowAlign::from_ooxml);
+        let s = Shadow {
+            color: color.unwrap_or(Rgb::BLACK),
+            transparency,
+            blur: pt(e, "blurRad"),
+            distance: pt(e, "dist"),
+            angle,
+            rot_with_shape,
+            scale_x: num("sx", 1000.0, 100.0),
+            scale_y: num("sy", 1000.0, 100.0),
+            skew_x: num("kx", 60_000.0, 0.0),
+            skew_y: num("ky", 60_000.0, 0.0),
+            align: None,
+        }
+        .sanitized();
+        // Keep the anchor only when it isn't the one the writer derives, so a shadow made here
+        // reopens equal.
+        let (dx, dy) = s.offset();
+        let align = file_align.filter(|a| *a != ShadowAlign::derived(dx, dy));
+        Shadow { align, ..s }
     });
     let glow = l.child("a:glow").map(|e| {
         let (color, transparency) = effect_color(e);

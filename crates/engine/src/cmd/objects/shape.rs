@@ -193,6 +193,16 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
             sh.blur = p::f32(o, "blur").unwrap_or(sh.blur);
             sh.distance = p::f32(o, "distance").unwrap_or(sh.distance);
             sh.angle = p::f32(o, "angle").unwrap_or(sh.angle);
+            sh.scale_x = p::f32(o, "scaleX").unwrap_or(sh.scale_x);
+            sh.scale_y = p::f32(o, "scaleY").unwrap_or(sh.scale_y);
+            sh.skew_x = p::f32(o, "skewX").unwrap_or(sh.skew_x);
+            sh.skew_y = p::f32(o, "skewY").unwrap_or(sh.skew_y);
+            if let Some(a) = p::str(o, "align") {
+                sh.align = Some(
+                    wordcraft_doc::effects::ShadowAlign::from_ooxml(a)
+                        .ok_or_else(|| CmdError::Params(format!("`align`: one of tl t tr l ctr r bl b br, not `{a}`")))?,
+                );
+            }
             Some(Some(sh.sanitized()))
         }
         Some(_) => return Err(CmdError::Params("`shadow`: a preset name, an object or null".into())),
@@ -298,7 +308,7 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
     let mut last = ShapeEffects::default();
     for pos in &targets {
         let o = edit_obj(s, pos, |o| {
-            if let InlineObject::Shape { effects, float, .. } = o {
+            if let InlineObject::Shape { effects, float, w, h, .. } = o {
                 let mut e = *effects;
                 if let Some(x) = shadow {
                     e.shadow = x;
@@ -320,7 +330,7 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
                 }
                 *effects = e.sanitized();
                 // Room around the shape for its shadow and glow, as Word's effect extent.
-                float.effect = effects.extent();
+                float.effect = effects.extent_in(*w, *h);
             }
         })?;
         if let InlineObject::Shape { effects, .. } = o {
