@@ -130,6 +130,9 @@ Home|Paragraph|Hanging Indent|para.hangingIndent
 Home|Paragraph|Right-to-Left Text Direction|para.rtl
 Home|Paragraph|Left-to-Right Text Direction|para.ltr
 Home|Paragraph|Asian Typography|para.asianTypography
+Home|Paragraph|Asian Layout › Fit Text|format.fitText
+Home|Paragraph|Asian Layout › Two Lines in One|format.twoLinesInOne
+Home|Paragraph|Asian Layout › Horizontal in Vertical|format.horizontalInVertical
 Home|Styles|Styles Gallery|para.style
 Home|Styles|Normal|para.normal
 Home|Styles|Heading 1|para.heading1
@@ -230,6 +233,10 @@ Design|Document Formatting|Fonts|design.themeFonts
 Design|Document Formatting|Paragraph Spacing|design.paragraphSpacing
 Design|Document Formatting|Effects|design.effects
 Design|Document Formatting|Set as Default|design.setDefault
+Design|Document Formatting|Customize Colors|design.customColors
+Design|Document Formatting|Customize Fonts|design.customFonts
+Design|Document Formatting|Save Current Theme|design.saveTheme
+Design|Document Formatting|Browse for Themes|design.openTheme
 Design|Page Background|Watermark|design.watermark
 Design|Page Background|Page Color|design.pageColor
 Design|Page Background|Page Borders|design.pageBorders
@@ -500,6 +507,7 @@ Picture Format|Size|Crop|picture.crop
 Picture Format|Size|Size|picture.size
 Picture Format|Size|Rotation|arrange.rotation
 SmartArt Design|Create Graphic|Add Shape|smartArt.addShape
+SmartArt Design|Create Graphic|Add Bullet|smartArt.addBullet
 SmartArt Design|Create Graphic|Promote|smartArt.promote
 SmartArt Design|Create Graphic|Demote|smartArt.demote
 SmartArt Design|Create Graphic|Text Pane|smartArt.textPane

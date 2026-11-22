@@ -29,8 +29,8 @@ pub(super) fn mailings(app: &mut WordApp, ui: &mut Ui) {
     });
     group(ui, "Write & Insert Fields", None, app, |ui, app| {
         big(ui, app, "highlightFields", "Highlight\nMerge Fields", "mailings.highlightFields", json!({}), false);
-        big(ui, app, "addressBlock", "Address\nBlock", "mailings.addressBlock", json!({}), false);
-        big(ui, app, "greetingLine", "Greeting\nLine", "mailings.greetingLine", json!({}), false);
+        big(ui, app, "addressBlock", "Address\nBlock", "ui.dialog", json!({"name": "addressBlock"}), false);
+        big(ui, app, "greetingLine", "Greeting\nLine", "ui.dialog", json!({"name": "greetingLine"}), false);
         // A split button, as in Word: the icon half opens the dialog, the label half lists the
         // recipient list's fields in its column order and inserts the one chosen.
         let field =

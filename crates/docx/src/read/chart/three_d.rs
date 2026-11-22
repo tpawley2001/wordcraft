@@ -30,7 +30,7 @@ use super::canvas::{Rect, fill, rect_segs, seg, stroke};
 use super::model::{DataLabel, Depth, Group};
 use super::plot::{BarRect, Frame, area_bands, area_labels, bar_rects, joined, line_points};
 use super::polar::{draw_data_labels, ellipse_arc, label_of, line_to, pt};
-use super::{Chart, El, FRAC_PI_2, GRID, GraphicItem, PathSeg, Rgb, TAU, fill_colour, int};
+use super::{Chart, El, FRAC_PI_2, GraphicItem, PathSeg, Rgb, TAU, fill_colour, int};
 
 /// Lightness of a top face (and a ribbon's or area's upper surface) against the front face.
 const TOP: f32 = 0.85;
@@ -202,11 +202,11 @@ pub(super) fn walls(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ticks: &[(
     for (t, _) in ticks {
         let v = g.val(*t);
         if g.horiz {
-            stroke(out, seg(v + dx, y0 + dy, v + dx, y1 + dy), GRID, 0.75);
-            stroke(out, seg(v, y1, v + dx, y1 + dy), GRID, 0.75);
+            stroke(out, seg(v + dx, y0 + dy, v + dx, y1 + dy), c.auto.grid, 0.75);
+            stroke(out, seg(v, y1, v + dx, y1 + dy), c.auto.grid, 0.75);
         } else {
-            stroke(out, seg(x0 + dx, v + dy, x1 + dx, v + dy), GRID, 0.75);
-            stroke(out, seg(sx, v, sx + dx, v + dy), GRID, 0.75);
+            stroke(out, seg(x0 + dx, v + dy, x1 + dx, v + dy), c.auto.grid, 0.75);
+            stroke(out, seg(sx, v, sx + dx, v + dy), c.auto.grid, 0.75);
         }
     }
 }
@@ -363,7 +363,7 @@ pub(super) fn pie_3d(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             labels.push(DataLabel { x: x as f32, y: y as f32, text, inside: true });
         }
     }
-    draw_data_labels(out, &labels, c.text_size, false);
+    draw_data_labels(out, &labels, c.text_size, false, c.auto.text);
 }
 
 #[cfg(test)]

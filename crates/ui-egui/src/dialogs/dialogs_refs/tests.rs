@@ -128,7 +128,7 @@ fn cross_reference_dialog_lists_targets_and_inserts_a_ref_field() {
 fn cross_reference_dialog_offers_custom_caption_labels() {
     let mut a = app("Rock\nSee ");
     let types = |a: &WordApp| ref_types(a).into_iter().map(|(v, _)| v).collect::<Vec<_>>();
-    assert_eq!(types(&a), ["heading", "bookmark", "footnote", "endnote", "equation", "figure", "table"]);
+    assert_eq!(types(&a), ["numbered", "heading", "bookmark", "footnote", "endnote", "equation", "figure", "table"]);
     // Made in the Caption dialog but not used yet: listed, with nothing to pick.
     a.ui.caption_labels.push("Plate".into());
     assert!(types(&a).contains(&"label:Plate".to_string()));
@@ -178,10 +178,55 @@ fn cross_reference_dialog_inserts_a_reference_to_a_custom_label() {
     h.get_by_role_and_label(Role::Window, "Cross-reference");
     h.get_all_by_role_and_label(Role::Button, "Insert").last().expect("the dialog's Insert button").click();
     h.run_steps(3);
-    assert!(h.state().dialog.is_none(), "Insert closes the dialog");
+    // As in Word, the dialog stays open for more references, and Cancel now reads Close.
+    assert!(h.state().dialog.is_some(), "Insert keeps the dialog open");
     let text = h.state().session.doc.plain_text(StoryRef::Body);
     assert!(text.ends_with("See Specimen I: A rock"), "{text}");
     assert!(instrs(h.state()).iter().any(|i| i.starts_with("REF _Ref")), "{:?}", instrs(h.state()));
+    assert!(h.query_by_role_and_label(Role::Button, "Cancel").is_none(), "Cancel reads Close after Insert");
+    h.get_all_by_role_and_label(Role::Button, "Close").last().expect("the dialog's Close button").click();
+    h.run_steps(3);
+    assert!(h.state().dialog.is_none(), "Close closes the dialog");
+}
+
+/// Numbered item is the first Reference type; it and Heading and Bookmark offer Word's paragraph
+/// number choices, and Include above/below is enabled for a page or a number, never for text,
+/// Above/below or a caption's label and number.
+#[test]
+fn cross_reference_dialog_offers_numbers_and_include_above_below() {
+    let mut a = app("Scope\nTerms\nSee ");
+    for text in ["Scope", "Terms"] {
+        a.run("select.text", json!({"text": text})).unwrap();
+        a.run("styles.apply", json!({"style": "Heading 1"})).unwrap();
+    }
+    a.run("list.multilevelPreset", json!({"preset": "headings"})).unwrap();
+    a.run("caret.docEnd", json!({})).unwrap();
+    assert_eq!(ref_types(&a).first().map(|(v, _)| v.as_str()), Some("numbered"));
+    let mut f = CrossRefForm::read(&a, "numbered");
+    assert_eq!((f.targets.clone(), f.show.as_str()), (vec!["1 Scope".to_string(), "2 Terms".to_string()], "number"));
+    let shows = |f: &CrossRefForm| f.shows().iter().map(|(v, _)| *v).collect::<Vec<_>>();
+    assert_eq!(shows(&f), ["page", "number", "numberNoContext", "numberFullContext", "text", "aboveBelow"]);
+    for to in ["heading", "bookmark"] {
+        let s = shows(&CrossRefForm::read(&a, to));
+        assert!(["number", "numberNoContext", "numberFullContext"].iter().all(|n| s.contains(n)), "{to}: {s:?}");
+    }
+    assert!(f.above_below_enabled());
+    f.above_below = true;
+    f.selected = Some(1);
+    f.show = "numberFullContext".into();
+    a.run("insert.crossReference", f.params().unwrap()).unwrap();
+    assert!(instrs(&a).iter().any(|i| i.starts_with("REF _Ref") && i.ends_with("\\w \\p \\h")), "{:?}", instrs(&a));
+    // Text and Above/below take no Include above/below: off in what Insert sends.
+    for show in ["text", "aboveBelow"] {
+        f.show = show.into();
+        assert!(!f.above_below_enabled(), "{show}");
+        assert_eq!(f.params().unwrap()["aboveBelow"], json!(false), "{show}");
+    }
+    let mut cap = CrossRefForm::read(&a, "figure");
+    cap.show = "number".into();
+    assert!(!cap.above_below_enabled(), "a caption's label and number");
+    cap.show = "page".into();
+    assert!(cap.above_below_enabled());
 }
 
 /// Mark Citation opens with the selection as the long and the short citation and Cases as the

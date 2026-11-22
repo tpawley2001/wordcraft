@@ -172,7 +172,7 @@ fn render_format(parts: &[FormatPart<'_>], get: impl Fn(&str) -> String) -> Stri
     out.replace("\r\n", "\n").replace(['\r', '\u{b}'], "\n")
 }
 
-fn formatted_address(s: &Session, row: usize, code: &FieldCode) -> String {
+pub(super) fn formatted_address(s: &Session, row: usize, code: &FieldCode) -> String {
     let Some(format) = code.arg('f') else { return address_block(s, row) };
     let map = address_map(&s.merge.headers);
     let exclude = code.switches.iter().rev().find(|(c, _)| *c == 'e').and_then(|(_, v)| v.as_deref());
@@ -186,7 +186,7 @@ fn formatted_address(s: &Session, row: usize, code: &FieldCode) -> String {
     })
 }
 
-fn greeting(s: &Session, row: usize, code: &FieldCode) -> String {
+pub(super) fn greeting(s: &Session, row: usize, code: &FieldCode) -> String {
     let Some(format) = code.arg('f') else { return String::new() };
     let alt = code.arg('e').unwrap_or_default();
     let parts = format_parts(format);
@@ -238,6 +238,29 @@ fn greeting(s: &Session, row: usize, code: &FieldCode) -> String {
         return alt.to_string();
     }
     render_format(&parts, get)
+}
+
+/// The text an ADDRESSBLOCK or GREETINGLINE field `code` shows for recipient `record` (1 = the
+/// first; `None`: the previewed one), as a merge evaluates it. Without a recipient list it is
+/// empty; any other field is refused.
+pub(super) fn preview_field(s: &Session, code: &str, record: Option<u64>) -> Result<String, CmdError> {
+    let t = code.trim();
+    let kind = keyword(t);
+    if !matches!(kind.as_str(), "ADDRESSBLOCK" | "GREETINGLINE") {
+        return Err(CmdError::Params("`code` must be an ADDRESSBLOCK or GREETINGLINE field".into()));
+    }
+    if s.merge.rows.is_empty() {
+        return Ok(String::new());
+    }
+    let row = match record {
+        Some(n) => usize::try_from(n.saturating_sub(1)).unwrap_or(usize::MAX),
+        None => s.merge.record,
+    };
+    if row >= s.merge.rows.len() {
+        return Err(CmdError::Params(format!("no record {} in the merge", row.saturating_add(1))));
+    }
+    let code = FieldCode::parse(t);
+    Ok(if kind == "ADDRESSBLOCK" { formatted_address(s, row, &code) } else { greeting(s, row, &code) })
 }
 
 /// What a merge-related field does for the current record.

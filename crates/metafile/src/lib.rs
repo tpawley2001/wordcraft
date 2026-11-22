@@ -17,9 +17,12 @@ mod geom;
 mod place;
 mod size;
 mod wmf;
+mod wmf_text;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod wmf_text_tests;
 
 use bytes::Bytes;
 use canvas::{Raw, RawText};

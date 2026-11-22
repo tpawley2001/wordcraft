@@ -25,7 +25,7 @@ fn frame_sprms() -> Vec<(u16, Vec<u8>)> {
     vec![
         (P_PC, vec![PC_PAGE_V_MARGIN_H]),
         (P_DXA_ABS, XAS_CENTER.to_le_bytes().to_vec()),
-        (P_DYA_ABS, 2521i16.to_le_bytes().to_vec()),
+        (P_DYA_ABS, 2522i16.to_le_bytes().to_vec()),
         (P_DXA_FROM_TEXT, 187i16.to_le_bytes().to_vec()),
     ]
 }

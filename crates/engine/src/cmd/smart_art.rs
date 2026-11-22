@@ -48,31 +48,26 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"value"?: bool} (no value: show or hide the Text Pane)"#)
         .pure(),
         CommandSpec::new("smartArt.addShape", "Add Shape", "SmartArt Design › Create Graphic", |s, v| {
-            let after = index(v, "after")?;
+            let at = index(v, "index")?;
+            let at = if at.is_some() { at } else { index(v, "after")? };
+            let pos = match p::str(v, "position") {
+                Some(name) => AddAt::parse(name)?,
+                None if p::bool(v, "below").unwrap_or(false) => AddAt::Below,
+                None => AddAt::After,
+            };
             let text = p::str(v, "text").map(clean_text).unwrap_or_default();
-            let below = p::bool(v, "below").unwrap_or(false);
-            edit(s, move |g| {
-                if g.items.len() >= MAX_ITEMS {
-                    return Err(CmdError::Failed(format!("a diagram holds at most {MAX_ITEMS} items")));
-                }
-                let Some(last) = g.items.len().checked_sub(1) else {
-                    g.items.push(SmartArtItem::new(text.clone(), 0));
-                    return Ok(());
-                };
-                let at = after.unwrap_or(last).min(last);
-                let level = g.items.get(at).map_or(0, |it| it.level);
-                if below {
-                    // Under the item: its first sub-item.
-                    g.items.insert(at + 1, SmartArtItem::new(text.clone(), level.saturating_add(1).min(MAX_LEVEL)));
-                } else {
-                    // After the item and everything under it, at its level.
-                    let end = g.descendants(at).end;
-                    g.items.insert(end, SmartArtItem::new(text.clone(), level));
-                }
-                Ok(())
-            })
+            edit(s, move |g| add_shape(g, at, pos, &text))
         })
-        .params(r#"{"after"?: item index (default: the last), "text"?: string, "below"?: bool (a sub-item instead of the next item)}"#)
+        .params(
+            r#"{"index"?: item index (default: the last), "position"?: "after|before|above|below" (default "after"), "text"?: string} (after/before: at the item's level, after its sub-items or before it; above: the item and its sub-items go down a level under the new one; below: the item's last sub-item)"#,
+        )
+        .when(has_smart_art),
+        CommandSpec::new("smartArt.addBullet", "Add Bullet", "SmartArt Design › Create Graphic", |s, v| {
+            let at = index(v, "index")?;
+            let text = p::str(v, "text").map(clean_text).unwrap_or_default();
+            edit(s, move |g| add_shape(g, at, AddAt::Below, &text))
+        })
+        .params(r#"{"index"?: item index (default: the last), "text"?: string} (a bullet under the item: its last sub-item)"#)
         .when(has_smart_art),
         CommandSpec::new("smartArt.promote", "Promote", "SmartArt Design › Create Graphic", |s, v| {
             let i = index(v, "index")?;
@@ -226,6 +221,63 @@ fn index(v: &Value, k: &str) -> Result<Option<usize>, CmdError> {
             .map(|i| Some(usize::try_from(i).unwrap_or(usize::MAX)))
             .ok_or_else(|| CmdError::Params(format!("`{k}`: an item index (0 is the first)"))),
     }
+}
+
+/// Where Add Shape puts the new item, relative to the reference item.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AddAt {
+    After,
+    Before,
+    Above,
+    Below,
+}
+
+impl AddAt {
+    fn parse(name: &str) -> Result<Self, CmdError> {
+        match name {
+            "after" => Ok(Self::After),
+            "before" => Ok(Self::Before),
+            "above" => Ok(Self::Above),
+            "below" => Ok(Self::Below),
+            other => Err(CmdError::Params(format!("`position`: \"{other}\" is not after|before|above|below"))),
+        }
+    }
+}
+
+/// Add an item with `text` at `pos` relative to item `at` (default and past the end: the last),
+/// placed as Word's Add Shape After / Before / Above / Below. An empty graphic gets one top-level item.
+fn add_shape(g: &mut SmartArtSpec, at: Option<usize>, pos: AddAt, text: &str) -> Result<(), CmdError> {
+    if g.items.len() >= MAX_ITEMS {
+        return Err(CmdError::Failed(format!("a diagram holds at most {MAX_ITEMS} items")));
+    }
+    let Some(last) = g.items.len().checked_sub(1) else {
+        g.items.push(SmartArtItem::new(text.to_string(), 0));
+        return Ok(());
+    };
+    let i = at.unwrap_or(last).min(last);
+    let level = g.items.get(i).map_or(0, |it| it.level);
+    let under = g.descendants(i);
+    match pos {
+        AddAt::After => g.items.insert(under.end, SmartArtItem::new(text.to_string(), level)),
+        AddAt::Before => g.items.insert(i, SmartArtItem::new(text.to_string(), level)),
+        AddAt::Below => {
+            if level >= MAX_LEVEL {
+                return Err(CmdError::Failed("no level below this item".into()));
+            }
+            g.items.insert(under.end, SmartArtItem::new(text.to_string(), level + 1));
+        }
+        AddAt::Above => {
+            let deepest = std::iter::once(i).chain(under.clone()).filter_map(|j| g.items.get(j)).map(|it| it.level).max().unwrap_or(level);
+            if deepest >= MAX_LEVEL {
+                return Err(CmdError::Failed("this item and the items under it can't go down a level".into()));
+            }
+            for it in g.items.get_mut(i..under.end).into_iter().flatten() {
+                it.level = it.level.saturating_add(1);
+            }
+            g.items.insert(i, SmartArtItem::new(text.to_string(), level));
+        }
+    }
+    Ok(())
 }
 
 /// Item `i` of `g` (default: the last).

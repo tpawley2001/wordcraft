@@ -311,7 +311,7 @@ pub(super) fn hand_back_bullet(app: &mut WordApp, d: &mut Dialog, ok: bool) -> b
 /// formatting the dialog can't show or left alone stays as it is. Fonts are set by their stored
 /// (English) names, the Latin font for Persian/Arabic text too (as `format.font`).
 pub(super) fn apply_font(app: &mut WordApp, d: &Dialog) {
-    let Dialog::Font { start, .. } = d else { return };
+    let Dialog::Font { start, effects, .. } = d else { return };
     let mut changed: serde_json::Map<String, Value> = font_props(d).into_iter().filter(|(k, v)| start.get(k) != Some(v)).collect();
     if let Some(f) = changed.get("font").and_then(Value::as_str).map(str::to_string) {
         let f = app.previews.font_stored(&f);
@@ -333,6 +333,12 @@ pub(super) fn apply_font(app: &mut WordApp, d: &Dialog) {
     }
     if auto_line {
         let _ = app.run("format.underlineColor", json!({"color": "auto"}));
+        app.session.merge_undo_since(mark);
+    }
+    // Format Text Effects' changes, after the font's, in the same undo step.
+    let fx = effects.as_deref().map(super::text_effects::TextEffectsForm::params).unwrap_or_default();
+    if !fx.is_empty() {
+        let _ = app.run("format.textEffects", Value::Object(fx));
         app.session.merge_undo_since(mark);
     }
 }
