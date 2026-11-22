@@ -21,7 +21,7 @@ pub use items::{
     DropCapState, default_date_picture, drop_cap_state, format_date, format_date_at, format_date_field_in, format_date_in, format_date_parts,
     format_date_parts_in,
 };
-use items::{cover_page, date_time, drop_cap, drop_cap_off, field, page_number, remove_page_numbers, symbol};
+use items::{cover_page, cover_page_entry, date_time, drop_cap, drop_cap_off, field, page_number, remove_cover_page, remove_page_numbers, symbol};
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};
 use links::{bookmark, delete_bookmark, edit_link, link, link_targets, remove_link};
 pub use objects::{MAX_TABLE_ROWS, base64_decode, base64_encode};
@@ -76,7 +76,11 @@ pub fn specs() -> Vec<CommandSpec> {
         // Word's Insert Style Separator: the paragraph runs on into the next one when hidden
         // text isn't shown, so a heading can lead into body text on one line.
         CommandSpec::new("insert.styleSeparator", "Style Separator", "Home › Styles", style_separator).key("Mod+Alt+Enter"),
-        CommandSpec::new("insert.coverPage", "Cover Page", "Insert › Pages", cover_page).params(r#"{"title"?: string, "subtitle"?: string, "author"?: string}"#),
+        CommandSpec::new("insert.coverPage", "Cover Page", "Insert › Pages", |s, v| {
+            if v.get("entry").is_some() { cover_page_entry(s, v) } else { cover_page(s, v) }
+        })
+        .params(r#"{"title"?: string, "subtitle"?: string, "author"?: string, "entry"?: "name of a Cover Pages gallery building block"}"#),
+        CommandSpec::new("insert.removeCoverPage", "Remove Current Cover Page", "Insert › Pages", remove_cover_page).params("{}"),
         CommandSpec::new("insert.table", "Table", "Insert › Tables", table)
             .params(r#"{"rows": n, "cols": n, "style"?: string, "autofit"?: "fixed"|"contents"|"window" (as table.autofit; omit for equal columns across the text width), "colWidth"?: pt (with "fixed"; 0 = Auto), "remember"?: bool (true: the Insert Table dialog opens with these next time; false forgets them)}"#),
         CommandSpec::new("insert.picture", "Pictures", "Insert › Illustrations", picture).params(r#"{"path"?: string, "data"?: base64, "width"?: pt, "alt"?: string}"#),
@@ -85,7 +89,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("insert.shape", "Shapes", "Insert › Illustrations", shape)
             .params(r#"{"kind": "rectangle|roundedRectangle|ellipse|triangle|diamond|line|arrow|star|heart|straightConnector|elbowConnector|curvedConnector", "width"?: pt, "height"?: pt, "fill"?: "RRGGBB", "stroke"?: "RRGGBB", "arrow"?: "none"|"start"|"end"|"both" (lines and connectors; glue a connector's ends with shape.connect)}"#),
         CommandSpec::new("insert.textBox", "Text Box", "Insert › Text", text_box)
-            .params(r#"{"text"?: string, "width"?: pt, "height"?: pt}"#)
+            .params(r#"{"text"?: string, "width"?: pt, "height"?: pt, "preset"?: "simple" (Simple Text Box: 252 × 72 pt, floating, centred in the column, square wrap, its placeholder text selected), "entry"?: "name of a Text Boxes gallery building block (gallery txtBox), inserted with its own behaviour"}"#)
             .when(|s| {
                 // As in Word: no text box inside a text box.
                 matches!(s.sel.focus.story, StoryRef::Part(id) if s.doc.parts.get(&id).is_some_and(|p| p.kind == PartKind::TextBox))
@@ -103,7 +107,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("insert.deleteBookmark", "Delete Bookmark", "Insert › Links", delete_bookmark).params(r#"{"name": string}"#),
         CommandSpec::new("insert.header", "Header", "Insert › Header & Footer", |s, v| header_footer(s, v, true)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|title", "entry"?: "name of a Headers gallery building block"}"#),
         CommandSpec::new("insert.footer", "Footer", "Insert › Header & Footer", |s, v| header_footer(s, v, false)).params(r#"{"text"?: string, "preset"?: "blank|blankThree|pageNumber", "entry"?: "name of a Footers gallery building block"}"#),
-        CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
+        CommandSpec::new("insert.pageNumber", "Page Number", "Insert › Header & Footer", page_number).params(r#"{"position"?: "top|bottom|margins|current", "align"?: "left|center|right", "format"?: "x of y"}"#),
         CommandSpec::new("insert.removePageNumbers", "Remove Page Numbers", "Insert › Header & Footer", remove_page_numbers).params("{}"),
         // Pure: going into an existing header/footer changes nothing; one the page doesn't have yet
         // is made by the mutating `insert.createHeader`/`insert.createFooter` (undoable, refused in
@@ -207,5 +211,13 @@ pub fn specs() -> Vec<CommandSpec> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_cover_docprops;
+#[cfg(test)]
+mod tests_cover_page;
+#[cfg(test)]
+mod tests_page_margins;
+#[cfg(test)]
+mod tests_page_margins_layout;
 #[cfg(test)]
 mod tests_remove_page_numbers;

@@ -152,6 +152,9 @@ impl WordApp {
         if let (Ok(_), Some(name)) = (&r, applied) {
             push_recent_font(&mut self.ui.recent_fonts, &name);
         }
+        if id == "insert.picture" {
+            self.wrap_inserted_picture(&r);
+        }
         if matches!(id, "insert.picture" | "insert.icon") {
             self.select_inserted_picture(&r);
         }
@@ -802,6 +805,21 @@ impl WordApp {
         Ok(json!({"draftFont": self.ui.draft_font, "name": self.ui.draft_font_name, "size": self.ui.draft_font_size}))
     }
 
+    /// `ui.alignTo`: Arrange › Align › Align to Page / Margin / Selected Objects, what the menu's
+    /// align and distribute items measure from; `default` goes back to Word's (the margin for one
+    /// object, the others for several); no value reads it.
+    fn align_to_command(&mut self, p: &Value) -> Result<Value, String> {
+        match p.get("value").map(|v| v.as_str()) {
+            None => {}
+            Some(Some("page")) => self.ui.align_to = Some(crate::AlignTo::Page),
+            Some(Some("margin")) => self.ui.align_to = Some(crate::AlignTo::Margin),
+            Some(Some("selected")) => self.ui.align_to = Some(crate::AlignTo::Selected),
+            Some(Some("default")) => self.ui.align_to = None,
+            Some(_) => return Err("`value` must be page, margin, selected or default".into()),
+        }
+        Ok(json!({"alignTo": self.ui.align_to.map_or("default", crate::AlignTo::as_str)}))
+    }
+
     /// `ui.dialog`: opens dialog `name`, on the part, gallery or page size its params ask for.
     fn run_ui_dialog(&mut self, p: &Value) -> Value {
         let s = |k: &str| p.get(k).and_then(Value::as_str);
@@ -812,11 +830,11 @@ impl WordApp {
         {
             *region = dialogs_table_style::part_index(part);
         }
-        // Save Selection to Header / Footer / Quick Tables Gallery… opens Create New
-        // Building Block on that gallery.
+        // Save Selection to Header / Footer / Quick Tables / Text Box / Table of Contents / Cover Page / Bibliography
+        // Gallery… opens Create New Building Block on that gallery.
         if let Some(dialogs::Dialog::NewBuildingBlock { form }) = &mut self.dialog
             && s("name") == Some("newBuildingBlock")
-            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls"))
+            && let Some(gallery) = s("gallery").filter(|g| matches!(*g, "hdrs" | "ftrs" | "tbls" | "txtBox" | "tblOfContents" | "coverPg" | "bib"))
         {
             form.gallery = gallery.to_string();
         }
@@ -1161,6 +1179,8 @@ impl WordApp {
                 }
                 json!({"alignmentGuides": self.ui.alignment_guides})
             }
+            "ui.alignTo" => return Some(self.align_to_command(p)),
+            "ui.picturesAs" => return Some(self.pictures_as(p)),
             "ui.ctrlClickFollowsLinks" => {
                 // File › Options › Advanced › Editing › Use Ctrl+Click to follow hyperlink:
                 // `value` true (the default) or false; no value reads it. Off, a plain click on a

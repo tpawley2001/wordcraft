@@ -148,6 +148,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                     let outline = crate::wordart_menus::current_outline(app);
                     ui.menu_button(tl!("Text Outline"), |ui| crate::wordart_menus::outline_menu(ui, app, &theme, outline));
                     crate::wordart_menus::effects_menu(ui, app, &theme, false);
+                    typography_menus(ui, app);
                     ui.separator();
                     mi(ui, app, "Outline", "format.outline", json!({}));
                     mi(ui, app, "Shadow", "format.shadow", json!({}));
@@ -425,4 +426,29 @@ fn select_item(ui: &mut Ui, app: &mut WordApp, label: &str, id: &str) {
         crate::widgets::run_from_ribbon(app, id, json!({}));
         ui.close();
     }
+}
+
+/// Text Effects and Typography's Number Styles, Ligatures and Stylistic Sets submenus: each item sets
+/// the selection's OpenType features through `format.set`, the current one checked.
+fn typography_menus(ui: &mut Ui, app: &mut WordApp) {
+    use super::language::mi_check;
+    use super::typography::{contextual_alternates_item, ligature_items, number_style_items, stylistic_set_items};
+    let rows = |ui: &mut Ui, app: &mut WordApp, rows: Vec<(String, Value, bool)>| {
+        for (label, props, checked) in rows {
+            mi_check(ui, app, &label, checked, "format.set", json!({ "props": props }));
+        }
+    };
+    ui.menu_button(tl!("Number Styles"), |ui| rows(ui, app, number_style_items(&wordcraft_engine::cmd::format::state(&app.session))));
+    ui.menu_button(tl!("Ligatures"), |ui| rows(ui, app, ligature_items(&wordcraft_engine::cmd::format::state(&app.session))));
+    ui.menu_button(tl!("Stylistic Sets"), |ui| {
+        let state = wordcraft_engine::cmd::format::state(&app.session);
+        for (n, (label, props, checked)) in stylistic_set_items(&state).into_iter().enumerate() {
+            // "Stylistic Set {n}" is the catalog key; the row's English label is its fallback.
+            let shown = if n == 0 { label } else { crate::i18n::fmt(tl!("Stylistic Set {n}"), &[("n", &n.to_string())]) };
+            mi_check(ui, app, &shown, checked, "format.set", json!({ "props": props }));
+        }
+        ui.separator();
+        let (label, props, checked) = contextual_alternates_item(&state);
+        mi_check(ui, app, &label, checked, "format.set", json!({ "props": props }));
+    });
 }

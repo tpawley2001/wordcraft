@@ -144,6 +144,7 @@ fn read(app: &WordApp) -> Option<ClipboardPicture> {
 
 /// Insert `picture` (see [`paste`]): `None` when it holds nothing to insert.
 fn insert(app: &mut WordApp, picture: ClipboardPicture) -> Option<Result<Value, String>> {
+    let files = matches!(picture, ClipboardPicture::Files(_));
     let r = match picture {
         ClipboardPicture::Pixels { width, height, rgba } => match png_from_rgba(width, height, rgba) {
             Ok(png) => app.execute("insert.picture", json!({"data": wordcraft_engine::cmd::insert::base64_encode(&png)})),
@@ -186,6 +187,7 @@ fn insert(app: &mut WordApp, picture: ClipboardPicture) -> Option<Result<Value, 
                 } else {
                     app.execute("insert.picture", json!({"path": path.to_string_lossy()}))
                 };
+                app.wrap_inserted_picture(&r);
                 if r.is_err() {
                     break;
                 }
@@ -193,6 +195,10 @@ fn insert(app: &mut WordApp, picture: ClipboardPicture) -> Option<Result<Value, 
             r
         }
     };
+    // Each copied file took the setting as it went in; pixels are one picture.
+    if !files {
+        app.wrap_inserted_picture(&r);
+    }
     // Selected once, after the last picture: a selected picture is replaced by the next insert.
     app.select_inserted_picture(&r);
     Some(r)

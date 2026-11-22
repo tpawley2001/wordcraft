@@ -83,6 +83,7 @@ mod notes;
 mod page;
 mod pass;
 mod placed;
+mod stacking;
 mod strict;
 mod substituted;
 mod table_flow;

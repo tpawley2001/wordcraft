@@ -442,6 +442,33 @@ fn paste_default_pickers(app: &mut WordApp, ui: &mut Ui) {
     }
 }
 
+/// Cut, copy, and paste › Insert/paste pictures as: the wrapping a picture inserted or pasted in
+/// the app comes in with (`ui.picturesAs`), Word's seven choices in Word's order.
+fn pictures_as_picker(app: &mut WordApp, ui: &mut Ui) {
+    const CHOICES: [(&str, &str); 7] = [
+        ("In line with text", "inline"),
+        ("Square", "square"),
+        ("Tight", "tight"),
+        ("Through", "through"),
+        ("Top and bottom", "topAndBottom"),
+        ("Behind text", "behindText"),
+        ("In front of text", "inFrontOfText"),
+    ];
+    let current = app.ui.pictures_as.clone();
+    let shown = CHOICES.iter().find(|(_, v)| *v == current).map_or(CHOICES[0].0, |(l, _)| *l);
+    ui.horizontal(|ui| {
+        let text = ui.label(tl!("Insert/paste pictures as:"));
+        let combo = craft_ui::ComboBox::from_id_salt("options_pictures_as").selected_text(tl!(shown)).width(160.0).show_ui(ui, |ui| {
+            for (label, v) in CHOICES {
+                if ui.selectable_label(current == v, tl!(label)).clicked() {
+                    let _ = app.run("ui.picturesAs", json!({"value": v}));
+                }
+            }
+        });
+        combo.response.labelled_by(text.id);
+    });
+}
+
 /// Grammar's Space between sentences (#5648): one space, two, or not checked.
 fn sentence_spaces_picker(app: &mut WordApp, ui: &mut Ui) {
     use wordcraft_layout::SentenceSpaces;
@@ -920,6 +947,7 @@ fn advanced(app: &mut WordApp, ui: &mut Ui) {
             flag(app, ui, "Adjust sentence and word spacing automatically", "pasteAdjustWordSpacing", pr.paste_adjust_word_spacing);
         });
     });
+    pictures_as_picker(app, ui);
     if cfg!(all(unix, not(target_os = "macos"))) {
         ui.add_space(8.0);
         section(ui, "Linux display server");

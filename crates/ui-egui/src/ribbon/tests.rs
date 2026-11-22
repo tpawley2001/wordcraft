@@ -363,6 +363,15 @@ three",
     assert!(!enabled(&a, "arrange.group"), "one group: nothing to group");
     assert_eq!(group_menu_command(&a), "arrange.ungroup");
     assert!(menu_enabled(&a, group_menu_command(&a)), "the menu reaches Ungroup");
+    // Ungrouped, one of the objects alone keeps the menu on for Regroup.
+    a.run("arrange.ungroup", json!({})).unwrap();
+    a.run("select.collapse", json!({"end": true})).unwrap();
+    assert!(!menu_enabled(&a, group_menu_command(&a)), "nothing selected");
+    a.run("arrange.selectObject", json!({"index": 0})).unwrap();
+    assert_eq!(group_menu_command(&a), "arrange.regroup");
+    assert!(menu_enabled(&a, group_menu_command(&a)), "the menu reaches Regroup");
+    a.run("arrange.regroup", json!({})).unwrap();
+    assert_eq!(group_menu_command(&a), "arrange.ungroup", "grouped again");
 }
 
 /// #1206: Margins, Orientation, Size and Columns mark the caret section's setting, as Word
@@ -1193,8 +1202,9 @@ fn align_menu_ends_with_view_gridlines_and_grid_settings() {
     let item = |label: &'static str| By::new().label_contains(label);
     let mut a = crate::WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
     a.run("insert.picture", json!({"data": png_data()})).unwrap();
+    // Tall enough for the whole menu (Word's: six aligns, two distributes, three choices, three more).
     let mut h = egui_kittest::Harness::builder()
-        .with_size(egui::vec2(300.0, 300.0))
+        .with_size(egui::vec2(300.0, 520.0))
         .build_ui_state(|ui, app: &mut crate::WordApp| align_menu(ui, app, None), a);
     h.run();
     h.get(item("Align")).click();
@@ -1556,4 +1566,98 @@ fn inserting_a_shape_from_the_ribbon_opens_shape_format() {
         matches!(wordcraft_engine::cmd::objects::selected(&a.session), Some((_, wordcraft_doc::para::InlineObject::Shape { fill: Some(_), .. }))),
         "Shape Fill colours the shape just inserted"
     );
+}
+
+/// Insert › Quick Parts › Document Property lists Word's fifteen properties in Word's order, the
+/// cover-page ones disabled; an entry inserts a content control bound to its property.
+#[test]
+fn the_document_property_menu_lists_the_properties_in_order() {
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+    let mut h = egui_kittest::Harness::builder()
+        .with_size(vec2(300.0, 600.0))
+        .build_ui_state(|ui, app: &mut WordApp| super::insert::document_property_menu(ui, app), app);
+    h.run_steps(2);
+    let names = [
+        "Abstract",
+        "Author",
+        "Category",
+        "Comments",
+        "Company",
+        "Company Address",
+        "Company E-mail",
+        "Company Fax",
+        "Company Phone",
+        "Keywords",
+        "Manager",
+        "Publish Date",
+        "Status",
+        "Subject",
+        "Title",
+    ];
+    // A menu item's label carries its (empty) shortcut text: the shortest label holding the name.
+    let item = |h: &egui_kittest::Harness<'_, WordApp>, n: &str| {
+        h.query_all_by_label_contains(n)
+            .min_by_key(|x| x.accesskit_node().label().map(|l| l.len()).unwrap_or(usize::MAX))
+            .map(|x| (x.rect().min.y, x.accesskit_node().is_disabled()))
+            .unwrap_or_else(|| panic!("{n} is in the menu"))
+    };
+    let tops: Vec<f32> = names.iter().map(|n| item(&h, n).0).collect();
+    assert!(tops.windows(2).all(|w| w[0] < w[1]), "top to bottom in Word's order: {tops:?}");
+    for n in ["Abstract", "Company Address", "Company E-mail", "Company Fax", "Company Phone", "Publish Date"] {
+        assert!(item(&h, n).1, "{n} is a later task");
+    }
+    assert!(!item(&h, "Title").1);
+    h.get_by_label_contains("Title").click();
+    h.run_steps(2);
+    let ranges = h.state().session.doc.control_ranges(wordcraft_doc::StoryRef::Body);
+    assert_eq!(ranges.iter().map(|r| r.control.title.as_str()).collect::<Vec<_>>(), ["Title"]);
+}
+
+/// #3775: Bring Forward's and Send Backward's menus list Word's three items each, in Word's order.
+#[test]
+fn stacking_order_menus_list_words_items_in_order() {
+    for (items, labels) in [
+        (super::BRING_ITEMS, ["Bring Forward", "Bring to Front", "Bring in Front of Text"]),
+        (super::SEND_ITEMS, ["Send Backward", "Send to Back", "Send Behind Text"]),
+    ] {
+        let mut app = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        app.run("insert.shape", json!({"kind": "rectangle", "width": 40, "height": 40})).unwrap();
+        app.run("arrange.wrap", json!({"wrap": "square"})).unwrap();
+        let mut h = egui_kittest::Harness::builder()
+            .with_size(vec2(300.0, 200.0))
+            .build_ui_state(move |ui, app: &mut WordApp| super::order_items(ui, app, &items, [0, 1, 2]), app);
+        h.run_steps(2);
+        let ys: Vec<Option<f32>> = labels.iter().map(|l| painted_text_rect(h.output(), l).map(|r| r.top())).collect();
+        assert!(ys.iter().all(Option::is_some), "{labels:?} are all drawn: {ys:?}");
+        assert!(ys.windows(2).all(|w| w[0] < w[1]), "{labels:?} top to bottom: {ys:?}");
+    }
+}
+
+/// Arrange › Position is Word's gallery: choosing a place moves the object there and that place
+/// is then the one checked; In Line with Text puts it back in the text.
+#[test]
+fn position_gallery_places_the_object_and_checks_its_place() {
+    use super::arrange::position_items;
+    use egui::accesskit::Toggled;
+    use egui_kittest::kittest::{NodeT, Queryable};
+    let mut a = WordApp::new(Session::new(wordcraft_doc::Document::from_text("one")), crate::Services::default());
+    a.run("insert.shape", json!({"kind": "rectangle", "width": 100, "height": 50})).unwrap();
+    a.run("arrange.wrap", json!({"wrap": "inline"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(400.0, 400.0)).build_ui_state(position_items, a);
+    h.run_steps(2);
+    let toggled = |h: &egui_kittest::Harness<'_, WordApp>, label: &str| {
+        h.get_by_role_and_label(egui::accesskit::Role::Button, label).accesskit_node().toggled()
+    };
+    let bottom_right = "Position in Bottom Right with Square Text Wrapping";
+    assert_eq!(toggled(&h, "In Line with Text"), Some(Toggled::True));
+    assert_eq!(toggled(&h, bottom_right), Some(Toggled::False));
+    h.get_by_label(bottom_right).click();
+    h.run_steps(2);
+    assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("bottomRight"));
+    assert_eq!(toggled(&h, bottom_right), Some(Toggled::True));
+    assert_eq!(toggled(&h, "In Line with Text"), Some(Toggled::False));
+    h.get_by_role_and_label(egui::accesskit::Role::Button, "In Line with Text").click();
+    h.run_steps(2);
+    assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("inline"));
 }
