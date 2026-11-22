@@ -1361,6 +1361,8 @@ mod tests_font_underline;
 #[cfg(test)]
 mod tests_insert_table;
 #[cfg(test)]
+mod tests_new_address_list;
+#[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]
 mod tests_page_layout;

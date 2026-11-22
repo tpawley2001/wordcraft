@@ -28,6 +28,29 @@ pub fn rule_params(d: &Dialog) -> Option<Value> {
     })
 }
 
+/// One change in Customize Address List (Type a New List › Customize Columns…).
+#[allow(dead_code)] // Acceptance stub: remove once the dialog uses it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColumnOp {
+    /// A new field right after `after` (at the end with none).
+    Add {
+        after: Option<usize>,
+        name: String,
+    },
+    Delete(usize),
+    Rename(usize, String),
+    MoveUp(usize),
+    MoveDown(usize),
+}
+
+/// Apply `op` to a new list's fields and every row's cells; returns the field selected after it.
+/// An error leaves both untouched and says what to fix.
+#[allow(dead_code)] // Acceptance stub: remove once the dialog uses it.
+pub fn customize_columns(fields: &mut Vec<String>, rows: &mut [Vec<String>], op: ColumnOp) -> Result<usize, &'static str> {
+    let _ = (fields, rows, op);
+    Err("not implemented")
+}
+
 /// The fields a new recipient list starts with.
 pub const NEW_LIST_FIELDS: [&str; 5] = ["First Name", "Last Name", "Address", "City", "Postal Code"];
 
