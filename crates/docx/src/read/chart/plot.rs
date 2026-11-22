@@ -618,7 +618,10 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
                 };
                 DataLabel { x, y, text, inside: stacked }
             });
-            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, label });
+            // Inverted negative bars (a value of 0 isn't negative); the point's own flag wins.
+            let inverted = v < 0.0 && s.point_invert.get(i).copied().flatten().unwrap_or(s.invert);
+            let color = if inverted { s.invert_fill.unwrap_or(Rgb::WHITE) } else { c.point_colour(grp, j, i) };
+            out.push(BarRect { x0, y0, x1, y1, color, row: if rows { j } else { 0 }, label });
         }
     }
     out
