@@ -1,4 +1,5 @@
 use super::canvas::{Rect, clip_text, fill, rect_segs, runs, seg, stroke, text, text_at, text_w, widest, wrap};
+use super::errbars;
 use super::format::format_value;
 use super::model::{AxisTitle, DataLabel, Group, Grouping, Kind, Series};
 use super::parse::category_text;
@@ -670,11 +671,13 @@ fn x_extent(c: &Chart) -> (f64, f64) {
 }
 
 fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &mut Vec<DataLabel>) {
-    for b in bar_rects(c, grp, g) {
+    let mut rects = bar_rects(c, grp, g);
+    for b in &mut rects {
         fill(out, rect_segs(b.x0, b.y0, b.x1, b.y1), b.color);
-        labels.extend(b.label);
+        labels.extend(b.label.take());
     }
     trendline::draw(out, c, grp, g);
+    errbars::draw_categories(out, grp, g, &rects);
 }
 
 /// One bar of a bar or column chart: its rectangle (the front face of a 3-D bar), colour, depth
@@ -687,6 +690,8 @@ pub(super) struct BarRect {
     pub(super) color: Rgb,
     /// Row along the depth axis (a 3-D chart's series one behind another), 0 at the front.
     pub(super) row: usize,
+    /// (series index, point index).
+    pub(super) at: (usize, usize),
     pub(super) label: Option<DataLabel>,
 }
 
@@ -737,7 +742,7 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
                 };
                 DataLabel { x, y, text, inside: stacked }
             });
-            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, label });
+            out.push(BarRect { x0, y0, x1, y1, color: c.point_colour(grp, j, i), row: if rows { j } else { 0 }, at: (j, i), label });
         }
     }
     out
@@ -764,6 +769,7 @@ fn lines(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
         }
     }
     trendline::draw(out, c, grp, g);
+    errbars::draw_categories(out, grp, g, &[]);
 }
 
 /// The points of each line series with values (by series index); stacked ones at the running
@@ -804,6 +810,7 @@ fn areas(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
         fill(out, segs, c.series_colour(grp, j));
         area_labels(grp, j, &top, &base, g, labels);
     }
+    errbars::draw_categories(out, grp, g, &[]);
 }
 
 /// The top and base value of each category for every area series with values (by series index):
@@ -857,4 +864,5 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
         }
     }
     trendline::draw(out, c, grp, g);
+    errbars::draw_scatter(out, grp, g);
 }

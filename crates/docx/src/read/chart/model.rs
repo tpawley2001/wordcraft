@@ -1,4 +1,5 @@
 use super::Rgb;
+use super::errbars::ErrBars;
 use super::trendline::Trendline;
 
 /// A data label to draw once the chart is: the value at (`x`, `y`), centred there (`inside`, in
@@ -191,4 +192,6 @@ pub(super) struct Series {
     /// Pie slice explosion (`c:explosion`) of each point, percent of the radius: the point's
     /// `c:dPt` value, else the series'.
     pub(super) explosion: Vec<u32>,
+    /// Error bars (`c:errBars`) drawn over the series.
+    pub(super) err_bars: Vec<ErrBars>,
 }

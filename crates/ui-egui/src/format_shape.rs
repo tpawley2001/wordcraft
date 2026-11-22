@@ -223,7 +223,15 @@ fn shadow_fields(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], e: &ShapeEffects
     let (key, sh) = match e.inner_shadow {
         Some(i) => (
             "innerShadow",
-            Shadow { color: i.color, transparency: i.transparency, blur: i.blur, distance: i.distance, angle: i.angle, rot_with_shape: false, ..Shadow::default() },
+            Shadow {
+                color: i.color,
+                transparency: i.transparency,
+                blur: i.blur,
+                distance: i.distance,
+                angle: i.angle,
+                rot_with_shape: false,
+                ..Shadow::default()
+            },
         ),
         None => ("shadow", e.shadow.unwrap_or_default()),
     };
