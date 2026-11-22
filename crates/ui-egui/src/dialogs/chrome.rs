@@ -235,6 +235,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::SelectTable { .. } => "Select Table",
         Dialog::InsertMergeField { .. } => "Insert Merge Field",
         Dialog::FindRecipient { .. } => "Find Recipient",
+        Dialog::FindDuplicates(_) => "Find Duplicates",
         Dialog::MergeRecords { .. } => "Finish & Merge",
         Dialog::FieldCode { edit: false, .. } => "Field",
         Dialog::FieldCode { .. } => "Edit Field Code",

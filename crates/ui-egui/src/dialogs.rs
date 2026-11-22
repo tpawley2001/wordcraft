@@ -27,6 +27,7 @@ pub mod define_number;
 mod dispatch;
 mod edit_links;
 mod find;
+pub mod find_duplicates;
 mod font;
 mod font_substitution;
 mod forms;
@@ -549,6 +550,9 @@ pub enum Dialog {
         to: String,
         message: String,
     },
+    /// Mailings › Edit Recipient List › Find duplicates…: the duplicate records, grouped, each
+    /// with a check box to leave it out of the merge.
+    FindDuplicates(Box<find_duplicates::FindDuplicates>),
     /// Mailings › Find Recipient.
     FindRecipient {
         text: String,
@@ -855,6 +859,7 @@ impl Dialog {
             Dialog::SelectTable { .. } => "selectTable",
             Dialog::InsertMergeField { .. } => "insertMergeField",
             Dialog::FindRecipient { .. } => "findRecipient",
+            Dialog::FindDuplicates(_) => "findDuplicates",
             Dialog::MergeRecords { print: false, .. } => "mergeRecords",
             Dialog::MergeRecords { .. } => "printRecords",
             Dialog::FieldCode { edit: false, .. } => "fieldCode",
@@ -1245,6 +1250,7 @@ impl Dialog {
                 let fields = app.session.merge.headers.clone();
                 Dialog::InsertMergeField { field: fields.first().cloned().unwrap_or_default(), fields }
             }
+            "findDuplicates" => Dialog::FindDuplicates(Box::new(find_duplicates::FindDuplicates::open(app))),
             "findRecipient" => Dialog::FindRecipient { text: String::new(), message: String::new() },
             "mergeRecords" | "printRecords" => Dialog::MergeRecords {
                 print: name == "printRecords",

@@ -12,6 +12,7 @@ use super::{delete_selection, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 mod blocks;
+mod duplicates;
 mod filter;
 mod labels;
 mod merge;
@@ -23,6 +24,8 @@ pub use blocks::{
     ADDRESS_NAME_DEFAULT, ADDRESS_NAME_FORMATS, AddressBlockChoice, COUNTRY_CHOICES, GREETING_INVALID, GREETING_NAME_DEFAULT, GREETING_NAMES,
     GREETING_PUNCTUATION, GREETING_SALUTATIONS, GreetingLineChoice,
 };
+pub use duplicates::MAX_DUPLICATE_GROUPS;
+use duplicates::{exclude_source, find_duplicates};
 #[cfg(test)]
 use filter::compare_cells;
 pub use filter::{FilterOp, FilterRule, SortKey, select_records};
@@ -134,7 +137,17 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"sort"?: [{"field": string, "descending"?: bool}]} | {"field": string, "descending"?: bool} (`sort` also accepts a field name, one key object or null; array entries may also be field names; no params: the list's own order)"#)
         .when(has_list)
         .pure(),
+        CommandSpec::new("mailings.findDuplicates", "Find Duplicates", "Mailings › Start Mail Merge › Edit Recipient List", find_duplicates)
+            .params(r#"{} (records equal in every field, ignoring case and surrounding spaces; blank records never count: {"groups": [[n, ...]] (source record numbers, 1 = the first record of the list as loaded, whatever the filter, sort or exclusions), "included": [[bool, ...]] (false: left out of the merge), "fields": [string], "truncated"?: true (more than 10000 groups)})"#)
+            .when(has_list)
+            .pure(),
         CommandSpec::new("mailings.excludeRecipient", "Exclude Recipient", "Mailings › Start Mail Merge › Edit Recipient List", |s, v| {
+            if let Some(src) = v.get("source").filter(|x| !x.is_null()) {
+                return exclude_source(s, src, v.get("include").and_then(Value::as_bool).unwrap_or(false));
+            }
+            if s.merge.rows.is_empty() {
+                return Err(CmdError::Params("select recipients first".into()));
+            }
             let n = match v.get("record") {
                 None | Some(Value::Null) => s.merge.record,
                 Some(r) => r
@@ -153,8 +166,8 @@ pub fn specs() -> Vec<CommandSpec> {
             refresh_shown(s);
             Ok(json!({"records": s.merge.rows.len(), "of": s.merge.source.len(), "record": s.merge.record + 1}))
         })
-        .params(r#"{"record"?: n (1 = the first; default: the previewed record)} (takes that record out of the merge; loading or editing the list brings it back)"#)
-        .when(has_recipients)
+        .params(r#"{"record"?: n (1 = the first; default: the previewed record)} | {"source": n (1 = the first record of the list as loaded, whatever the filter or sort), "include"?: bool (true: brings it back into the merge)} (takes that record out of the merge; loading or editing the list brings it back)"#)
+        .when(has_list)
         .pure(),
         CommandSpec::new("mailings.insertField", "Insert Merge Field", "Mailings › Write & Insert Fields", |s, v| {
             let f = p::req_str(v, "field")?.to_string();
