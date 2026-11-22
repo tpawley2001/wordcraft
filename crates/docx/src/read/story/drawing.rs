@@ -807,6 +807,9 @@ fn anchor_float(c: &El) -> Float {
     f.dist_bottom = dist("distB");
     // Required by the schema; a file leaving it out lays out in the cell, as before.
     f.outside_cell = !on_off_attr(c, "layoutInCell") && c.attr("layoutInCell").is_some();
+    // Lock anchor and Allow overlap (§20.4.2.3), also required; left out: not locked, may overlap.
+    f.lock_anchor = on_off_attr(c, "locked");
+    f.no_overlap = c.attr("allowOverlap").is_some() && !on_off_attr(c, "allowOverlap");
     f
 }
 

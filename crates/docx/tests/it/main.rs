@@ -1,4 +1,5 @@
 mod alt_chunks;
+mod anchor_options;
 mod bidi;
 mod bidi_embeddings;
 mod bidi_runs;
