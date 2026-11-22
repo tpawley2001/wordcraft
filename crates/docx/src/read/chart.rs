@@ -239,6 +239,8 @@ mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
 #[cfg(test)]
+mod log_axis_tests;
+#[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
 mod tests;
