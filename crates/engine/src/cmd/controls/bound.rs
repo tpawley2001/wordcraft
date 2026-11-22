@@ -302,7 +302,7 @@ fn bound_controls(doc: &Document) -> Vec<Bound> {
 }
 
 /// A property value as one line of control text.
-fn one_line(v: &str) -> String {
+pub(crate) fn one_line(v: &str) -> String {
     v.replace("\r\n", " ").chars().map(|c| if matches!(c, '\n' | '\r' | '\u{b}') { ' ' } else { c }).collect()
 }
 
@@ -422,6 +422,16 @@ pub fn after_command(s: &mut Session, before: &Document) {
     s.sel.focus = focus;
 }
 
+/// A one-line plain text control titled with the property's name, bound to it, showing
+/// `placeholder` while the property is empty.
+pub(crate) fn bound_control(prop: DocProperty, placeholder: &str) -> ContentControl {
+    let mut ctl = ContentControl::new(ControlKind::Text { multi_line: false });
+    ctl.title = prop.menu_name().to_string();
+    ctl.placeholder_text = placeholder.to_string();
+    ctl.extra.push(prop.binding_xml());
+    ctl
+}
+
 /// `insert.documentProperty`: a plain text content control titled with the property's name and
 /// bound to it, showing its value (or `[Name]` while it is empty), in place of the selection.
 pub fn insert_document_property(s: &mut Session, v: &Value) -> CmdResult {
@@ -430,10 +440,7 @@ pub fn insert_document_property(s: &mut Session, v: &Value) -> CmdResult {
         let names: Vec<&str> = DocProperty::ALL.iter().map(|d| d.param()).collect();
         CmdError::Params(format!("`property` is one of {}", names.join(", ")))
     })?;
-    let mut ctl = ContentControl::new(ControlKind::Text { multi_line: false });
-    ctl.title = prop.menu_name().to_string();
-    ctl.placeholder_text = format!("[{}]", prop.menu_name());
-    ctl.extra.push(prop.binding_xml());
+    let ctl = bound_control(prop, &format!("[{}]", prop.menu_name()));
     let mut at = super::delete_selection(s)?;
     // A plain text control holds no other control: the new one goes just after it (repeatedly,
     // for one inside another).

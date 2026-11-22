@@ -45,6 +45,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::NewStyle { .. } => new_style_dialog(app, ui, d),
         Dialog::ModifyStyle { .. } => modify_style_dialog(app, ui, d),
         Dialog::UpdateStylePrompt { id, name, update, auto_update } => update_style_prompt(app, ui, id, name, update, auto_update),
+        Dialog::RenameStyle { .. } => super::styles::rename_style_dialog(app, ui, d),
         Dialog::ManageStyles { alphabetical, selected } => manage_styles(app, ui, alphabetical, selected),
         Dialog::TableStyle { .. } => table_style_dialog(app, ui, d),
         Dialog::Insert(f) => crate::dialogs_insert::body(app, ui, f),

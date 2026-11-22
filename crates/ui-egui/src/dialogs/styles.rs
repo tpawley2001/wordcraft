@@ -229,3 +229,57 @@ pub(super) fn update_style_prompt(app: &mut WordApp, ui: &mut Ui, id: &str, name
     }
     ok || cancel
 }
+
+/// Rename Style (Home › Styles gallery › Rename…): a custom style is renamed with
+/// `styles.rename`; a built-in style keeps its identity and gets the name as its display name
+/// through `styles.modify`, as the Modify Style dialog's Name box does.
+pub(super) fn rename_style_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
+    let Dialog::RenameStyle { id, name, message, focus } = d else {
+        return false;
+    };
+    let label = ui.label(tl!("Name:"));
+    let r = ui.add(egui::TextEdit::singleline(name).desired_width(280.0).char_limit(253)).labelled_by(label.id);
+    if *focus {
+        r.request_focus();
+        *focus = false;
+    }
+    if !message.is_empty() {
+        ui.colored_label(ui.visuals().error_fg_color, message.as_str());
+    }
+    let (ok, cancel) = super::chrome::buttons(ui, tl!("OK"));
+    if cancel {
+        return true;
+    }
+    if !ok {
+        return false;
+    }
+    let new = name.trim().to_string();
+    if new.is_empty() {
+        *message = tl!("Enter a name for the style.").to_string();
+        return false;
+    }
+    let builtin = app.session.doc.styles.get(id).is_some_and(|s| s.builtin);
+    let unchanged = app.session.doc.styles.get(id).is_some_and(|s| s.name == new || crate::i18n::style_name(s) == new);
+    if unchanged {
+        return true;
+    }
+    if app.session.doc.styles.styles.iter().any(|s| s.id != *id && s.name.eq_ignore_ascii_case(&new)) {
+        *message = crate::i18n::fmt(tl!("A style named {name} already exists."), &[("name", &new)]);
+        return false;
+    }
+    let r = if builtin {
+        app.run("styles.modify", json!({"style": id, "name": new}))
+    } else {
+        app.run("styles.rename", json!({"style": id, "name": new}))
+    };
+    match r {
+        Ok(_) => {
+            app.canvas.want_focus = true;
+            true
+        }
+        Err(e) => {
+            *message = e;
+            false
+        }
+    }
+}

@@ -20,10 +20,12 @@ mod picture;
 mod select;
 mod shape;
 mod specs;
+mod stacking;
 mod wrap_points;
 
 pub(crate) use arrange::{anchor_paragraph, nearest_line};
 pub use arrange::{drop_anchor, moves_with_text};
+pub(crate) use group::Ungrouped;
 #[cfg(test)]
 use group::ungroup;
 pub use picture::{OriginalSize, PictureLook, cropped_original_size, fit_size, original_size};
@@ -49,5 +51,7 @@ mod tests_align;
 mod tests_align_selected;
 #[cfg(test)]
 mod tests_lock_aspect;
+#[cfg(test)]
+mod tests_stacking;
 #[cfg(test)]
 mod tests_wrap_points;
