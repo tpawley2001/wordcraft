@@ -68,6 +68,8 @@ pub(super) struct Group {
     pub(super) stock: Stock,
     /// Drawn with depth (`c:bar3DChart`, `c:line3DChart`, `c:area3DChart`).
     pub(super) depth: Option<Depth>,
+    /// Colour and width of the series lines (`c:serLines`) of a stacked bar chart type, when drawn.
+    pub(super) ser_lines: Option<(Rgb, f32)>,
     /// How empty cells are shown (`c:dispBlanksAs`), as this chart type supports it.
     pub(super) blanks: Blanks,
 }
@@ -211,6 +213,36 @@ pub(super) struct Axis {
     pub(super) disp_unit: Option<f64>,
     /// The display units label (`c:dispUnitsLbl`) drawn beside the axis, when the file has one.
     pub(super) disp_label: Option<String>,
+    /// `c:majorTickMark` (§21.2.2.101): marks at the major ticks.
+    pub(super) major_tick: TickMark,
+    /// `c:minorTickMark` (§21.2.2.111): marks at the minor ticks.
+    pub(super) minor_tick: TickMark,
+}
+
+/// Where an axis' tick marks sit against its line (ST_TickMark, §21.2.3.48).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum TickMark {
+    #[default]
+    None,
+    /// Outside the plot area, towards the labels.
+    Out,
+    /// Inside the plot area.
+    In,
+    /// Across the axis line.
+    Cross,
+}
+
+impl TickMark {
+    /// A tick mark element: `cross` when it has no `val` (the schema default), no marks for an
+    /// unknown value.
+    pub(super) fn of(val: Option<&str>) -> TickMark {
+        match val.map(str::trim) {
+            None | Some("cross") => TickMark::Cross,
+            Some("out") => TickMark::Out,
+            Some("in") => TickMark::In,
+            Some(_) => TickMark::None,
+        }
+    }
 }
 
 pub(super) struct Series {

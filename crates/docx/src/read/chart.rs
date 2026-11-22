@@ -270,6 +270,8 @@ mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
+mod serlines_tests;
+#[cfg(test)]
 mod smooth_tests;
 #[cfg(test)]
 mod sunburst_tests;
@@ -278,6 +280,8 @@ mod tests;
 #[cfg(test)]
 #[allow(clippy::manual_contains)]
 mod three_d_tests;
+#[cfg(test)]
+mod tick_mark_tests;
 #[cfg(test)]
 mod treemap_tests;
 #[cfg(test)]
