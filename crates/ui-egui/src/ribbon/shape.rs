@@ -97,7 +97,7 @@ pub(super) fn shape_format(app: &mut WordApp, ui: &mut Ui) {
                 crate::widgets::MenuButtonOptions::new(
                     "shapeEffects",
                     Some("Shape Effects"),
-                    "Shadow, reflection, glow and soft edges",
+                    "Shadow, reflection, glow, soft edges and bevel",
                     false,
                     "shape.effects",
                 ),
@@ -228,7 +228,7 @@ pub(super) fn alt_text_group(ui: &mut Ui, app: &mut WordApp) {
 
 /// Shape Effects › Shadow: No Shadow, the Outer presets, then the Inner ones (the current one
 /// checked). Word gives a shape one or the other: `shape.effects` swaps them.
-pub(super) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
+pub(crate) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
     use wordcraft_doc::effects::{INNER_SHADOW_PRESETS, InnerShadow, SHADOW_PRESETS};
     let inner = match wordcraft_engine::cmd::objects::selected(&app.session) {
         Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.inner_shadow,
@@ -245,42 +245,106 @@ pub(super) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
         let on = inner.is_some() && inner == InnerShadow::preset(id);
         mi_check(ui, app, label, on, "shape.effects", json!({"innerShadow": id}));
     }
+    ui.separator();
+    ui.label(egui::RichText::new(tl!("Perspective")).small().weak());
+    let outer = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.shadow,
+        _ => None,
+    };
+    for (id, label) in wordcraft_doc::effects::PERSPECTIVE_SHADOW_PRESETS {
+        let on = outer.is_some() && outer == wordcraft_doc::effects::Shadow::preset(id);
+        mi_check(ui, app, label, on, "shape.effects", json!({"shadow": id}));
+    }
 }
 
-/// Shape Format › Shape Effects: Shadow, Glow and Soft Edges, each with presets and a "No …" entry.
+/// Shape Format › Shape Effects: Shadow, Reflection, Glow and Soft Edges, each with presets, a
+/// "No …" entry and, last, its Options… item (the Format Shape pane at that section).
 pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
-    ui.menu_button(tl!("Shadow"), |ui| shadow_items(ui, app));
-    ui.menu_button(tl!("Reflection"), |ui| {
-        mi(ui, app, "No Reflection", "shape.effects", json!({"reflection": "none"}));
-        ui.separator();
-        ui.label(tl!("Reflection Variations"));
-        // Word's 3×3 grid: tight, half and full reflection, each touching, 4 pt and 8 pt away.
-        for row in wordcraft_doc::wordart::REFLECTION_PRESETS.chunks(3) {
-            ui.horizontal(|ui| {
-                for (id, label) in row {
-                    mi(ui, app, label, "shape.effects", json!({"reflection": id}));
-                }
-            });
+    for (label, section) in EFFECT_MENUS {
+        ui.menu_button(tl!(label), |ui| effect_submenu(ui, app, theme, glow_size, section));
+    }
+}
+
+/// The Shape Effects submenus: label and the Format Shape pane section their Options… opens.
+pub(crate) const EFFECT_MENUS: [(&str, &str); 4] =
+    [("Shadow", "shadow"), ("Reflection", "reflection"), ("Glow", "glow"), ("Soft Edges", "softEdges")];
+
+/// One Shape Effects submenu (`section` as in [`EFFECT_MENUS`]): its presets, then Options….
+pub(crate) fn effect_submenu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>, section: &str) {
+    let options = match section {
+        "shadow" => {
+            shadow_items(ui, app);
+            "Shadow Options…"
         }
+        "reflection" => {
+            reflection_items(ui, app);
+            "Reflection Options…"
+        }
+        "glow" => {
+            glow_items(ui, app, theme, glow_size);
+            "Glow Options…"
+        }
+        _ => {
+            soft_edge_items(ui, app);
+            "Soft Edges Options…"
+        }
+    };
+    ui.separator();
+    mi(ui, app, options, "view.formatShapePane", json!({"value": true, "section": section}));
+}
+
+/// Shape Effects › Reflection: No Reflection and Word's Reflection Variations.
+pub(crate) fn reflection_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "No Reflection", "shape.effects", json!({"reflection": "none"}));
+    ui.separator();
+    ui.label(tl!("Reflection Variations"));
+    // Word's 3×3 grid: tight, half and full reflection, each touching, 4 pt and 8 pt away.
+    for row in wordcraft_doc::wordart::REFLECTION_PRESETS.chunks(3) {
+        ui.horizontal(|ui| {
+            for (id, label) in row {
+                mi(ui, app, label, "shape.effects", json!({"reflection": id}));
+            }
+        });
+    }
+}
+
+/// Shape Effects › Glow: No Glow, the Glow Variations and Glow Colors.
+pub(crate) fn glow_items(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
+    mi(ui, app, "No Glow", "shape.effects", json!({"glow": null}));
+    ui.separator();
+    if let Some(g) = crate::wordart_menus::glow_variations(ui, theme) {
+        crate::widgets::run_from_ribbon(app, "shape.effects", crate::wordart_menus::glow_params(g));
+        ui.close();
+    }
+    ui.separator();
+    ui.menu_button(tl!("Glow Colors"), |ui| {
+        let target = Target::at("shape.effects", json!({"glow": {"color": null, "size": glow_size.unwrap_or(8.0)}}), "/glow/color");
+        crate::colors::menu(ui, app, theme, target);
     });
-    ui.menu_button(tl!("Glow"), |ui| {
-        mi(ui, app, "No Glow", "shape.effects", json!({"glow": null}));
+    ui.menu_button(tl!("Bevel"), |ui| {
+        mi(ui, app, "No Bevel", "shape.effects", json!({"bevel": null}));
         ui.separator();
-        if let Some(g) = crate::wordart_menus::glow_variations(ui, theme) {
-            crate::widgets::run_from_ribbon(app, "shape.effects", crate::wordart_menus::glow_params(g));
-            ui.close();
-        }
-        ui.separator();
-        ui.menu_button(tl!("Glow Colors"), |ui| {
-            let target = Target::at("shape.effects", json!({"glow": {"color": null, "size": glow_size.unwrap_or(8.0)}}), "/glow/color");
-            crate::colors::menu(ui, app, theme, target);
+        ui.label(egui::RichText::new(tl!("Bevel")).small().weak());
+        crate::rtl::grid(ui, egui::Grid::new("bevelPresets").spacing(vec2(4.0, 4.0)), |ui| {
+            let enabled = crate::widgets::enabled(app, "shape.effects");
+            for (i, (_, id, label)) in wordcraft_doc::effects::BEVEL_PRESETS.into_iter().enumerate() {
+                if ui.add_enabled(enabled, egui::Button::new(tl!(label)).min_size(vec2(96.0, 22.0))).clicked() {
+                    crate::widgets::run_from_ribbon(app, "shape.effects", json!({"bevel": id}));
+                    ui.close();
+                }
+                if i % 3 == 2 {
+                    ui.end_row();
+                }
+            }
         });
     });
-    ui.menu_button(tl!("Soft Edges"), |ui| {
-        mi(ui, app, "No Soft Edges", "shape.effects", json!({"softEdge": null}));
-        ui.separator();
-        for r in [1.0, 2.5, 5.0, 10.0, 25.0, 50.0] {
-            mi(ui, app, &format!("{r} pt"), "shape.effects", json!({"softEdge": r}));
-        }
-    });
+}
+
+/// Shape Effects › Soft Edges: No Soft Edges and Word's radii.
+pub(crate) fn soft_edge_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "No Soft Edges", "shape.effects", json!({"softEdge": null}));
+    ui.separator();
+    for r in [1.0, 2.5, 5.0, 10.0, 25.0, 50.0] {
+        mi(ui, app, &format!("{r} pt"), "shape.effects", json!({"softEdge": r}));
+    }
 }

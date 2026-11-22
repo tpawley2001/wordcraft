@@ -148,10 +148,7 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
 /// VML's shadow transform about its origin in box `b` (the letters' bounds, which WordArt
 /// stretches to its shape): the 2x2 matrix is y-up, so it is flipped into the page's y-down.
 fn shadow_transform(t: &wordcraft_doc::effects::ShadowTransform, b: kurbo::Rect) -> Affine {
-    let [sxx, sxy, syx, syy] = t.matrix.map(f64::from);
-    let o = Point::new(b.center().x + f64::from(t.origin[0]) * b.width(), b.center().y + f64::from(t.origin[1]) * b.height());
-    let m = Affine::new([sxx, -syx, -sxy, syy, 0.0, 0.0]);
-    Affine::translate(o.to_vec2()) * m * Affine::translate(-o.to_vec2())
+    Affine::new(t.affine((b.x0, b.y0, b.width(), b.height())))
 }
 
 /// How far emboss and engrave move their two copies (points, each way), at every size.
@@ -175,7 +172,15 @@ pub fn run_effects(rc: &ResolvedChar, color: Rgb) -> Option<TextEffects> {
         // Word strokes hollow letters with a hairline at every size.
         fx.outline = Some(TextOutline { color: Some(color), width: 0.14, transparency: 0.0 });
     }
-    let copy = |color: Rgb, distance: f32, angle: f32| Shadow { color, transparency: 0.0, blur: 0.0, distance, angle, rot_with_shape: false };
+    let copy = |color: Rgb, distance: f32, angle: f32| Shadow {
+        color,
+        transparency: 0.0,
+        blur: 0.0,
+        distance,
+        angle,
+        rot_with_shape: false,
+        ..Default::default()
+    };
     if rc.emboss || rc.engrave {
         // Two crisp copies a fixed 0.96 pt either side at every size: emboss puts the text
         // colour up-left over a grey copy down-right; engrave swaps the two colours.
@@ -414,7 +419,8 @@ mod tests {
         let path = kurbo::Rect::new(0.0, 0.0, 100.0, 40.0).to_path(0.1);
         let grey = Rgb(0x86, 0x86, 0x86);
         // offset -6pt,-6pt; matrix ",-56756f,,.5"; origin "-.5,.5" (the bottom-left corner).
-        let shadow = Shadow { color: grey, transparency: 50.0, blur: 0.0, distance: 72f32.sqrt(), angle: 225.0, rot_with_shape: false };
+        let shadow =
+            Shadow { color: grey, transparency: 50.0, blur: 0.0, distance: 72f32.sqrt(), angle: 225.0, rot_with_shape: false, ..Default::default() };
         let transform = ShadowTransform { matrix: [1.0, -56_756.0 / 65_536.0, 0.0, 0.5], origin: [-0.5, 0.5] };
         let fx =
             TextEffects { shadow: Some(shadow), shadow_extra: Some(ShadowExtra { second: None, transform: Some(transform) }), ..Default::default() };

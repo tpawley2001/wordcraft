@@ -1,4 +1,5 @@
 use super::Rgb;
+use super::errbars::ErrBars;
 use super::trendline::Trendline;
 
 /// A data label to draw once the chart is: the value at (`x`, `y`), centred there (`inside`, in
@@ -195,6 +196,12 @@ pub(super) struct Axis {
     pub(super) major: Option<f64>,
     /// Number format of the tick labels, when not linked to the source data.
     pub(super) fmt: Option<String>,
+    /// `c:scaling/c:logBase` (§21.2.2.95): a logarithmic value axis of this base (2..1000).
+    pub(super) log_base: Option<f64>,
+    /// `c:dispUnits` (§21.2.2.46): tick labels show the value divided by this unit.
+    pub(super) disp_unit: Option<f64>,
+    /// The display units label (`c:dispUnitsLbl`) drawn beside the axis, when the file has one.
+    pub(super) disp_label: Option<String>,
 }
 
 pub(super) struct Series {
@@ -223,4 +230,6 @@ pub(super) struct Series {
     pub(super) raw: Vec<Option<f64>>,
     /// Trendlines (`c:trendline`) drawn over the series.
     pub(super) trendlines: Vec<Trendline>,
+    /// Error bars (`c:errBars`) drawn over the series.
+    pub(super) err_bars: Vec<ErrBars>,
 }
