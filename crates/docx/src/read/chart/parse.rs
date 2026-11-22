@@ -475,7 +475,8 @@ pub(super) fn text_size(space: &El) -> f32 {
     given_text_size(space).unwrap_or(FONT)
 }
 
-/// The chart's `c:txPr` default run size, points, when the file sets one.
+/// The `c:txPr` default run size of `space` (a chart space or an axis), points, when the file
+/// sets one.
 fn given_text_size(space: &El) -> Option<f32> {
     space.child("c:txPr").and_then(|t| t.find("a:defRPr")).and_then(|d| d.attr("sz")).and_then(int).map(|v| (v as f32 / 100.0).clamp(6.0, 24.0))
 }
@@ -642,6 +643,7 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
         log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
         disp_unit,
         disp_label,
+        label_size: given_text_size(a),
         crosses: crosses(a),
         tick_pos: match a.child("c:tickLblPos").and_then(|e| e.attr("val")) {
             Some("low") => TickPos::Low,

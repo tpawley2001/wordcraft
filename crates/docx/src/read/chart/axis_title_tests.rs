@@ -98,8 +98,8 @@ fn minor_gridlines_add_lines_between_the_major_ones() {
     let both = chart(false, "", "<c:majorGridlines/><c:minorGridlines/>");
     let (m, b) = (count(&major, true, GRID), count(&both, true, GRID));
     let minor = count(&both, true, Rgb(0xF2, 0xF2, 0xF2));
-    // Scale 0..40 by 10: 5 major lines, 4 minor between each pair.
-    assert_eq!((m, b, minor), (5, 5, 16));
+    // Scale 0..40 by 5 (the plot is tall enough for half steps): 9 major lines, 4 minor between each pair.
+    assert_eq!((m, b, minor), (9, 9, 32));
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn a_deleted_axis_keeps_its_gridlines_and_title() {
         r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>{SER}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/><c:delete val="1"/><c:majorGridlines/><c:minorGridlines/>{REVENUE}</c:valAx></c:plotArea></c:chart></c:chartSpace>"#
     );
     let items = chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS, 400.0, 250.0);
-    assert_eq!(count(&items, true, Rgb(0xF2, 0xF2, 0xF2)), 16);
+    assert_eq!(count(&items, true, Rgb(0xF2, 0xF2, 0xF2)), 32);
     assert!(title(&items, "Revenue").is_some());
     assert!(!items.iter().any(|i| matches!(i, GraphicItem::Text { text, .. } if text == "40")), "no tick labels");
 }
