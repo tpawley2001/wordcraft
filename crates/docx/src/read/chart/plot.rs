@@ -77,6 +77,20 @@ pub(super) fn nice_scale(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: 
     ends(step).unwrap_or(Scale { lo: 0.0, hi: 1.0, step: 0.2 })
 }
 
+/// The room a value axis has: its length on the page and its tick-label font size, in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct AxisFit {
+    pub(super) len_pt: f64,
+    pub(super) label_pt: f64,
+}
+
+/// [`nice_scale`] with the automatic step picked from the room the axis has (`fit`).
+/// TODO: stub; ignores `fit`.
+pub(super) fn nice_scale_fit(dlo: f64, dhi: f64, zero: bool, min: Option<f64>, max: Option<f64>, major: Option<f64>, fit: Option<AxisFit>) -> Scale {
+    let _ = fit;
+    nice_scale(dlo, dhi, zero, min, max, major)
+}
+
 /// A logarithmic scale of base `base` for positive data `dlo..dhi`, as Word picks it: the ends
 /// are the powers of the base at or just beyond the data (one power apart at least), `min`/`max`
 /// from the file (when positive) replace them, and the ticks are one power of the base apart.
