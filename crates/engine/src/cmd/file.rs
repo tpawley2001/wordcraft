@@ -171,7 +171,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"id"?: n (an open document, see view.switchWindows; default the active one), "force"?: bool (discard unsaved changes; without it a document with unsaved changes is an error and stays open)} → {"closed": id, "active": id, "documents": [{"id", "title", "path", "dirty", "active"}]}; closing the last document leaves a new blank one"#)
             .pure(),
         CommandSpec::new("file.properties", "Properties", "File › Info", properties)
-            .params(r#"{"title"?, "subject"?, "author"?, "keywords"?, "comments"?, "category"?, "status"?, "company"?, "manager"?, "custom"?: {name: string | {"value": string, "type"?: "text" | "number" | "date" | "yesno" (default text), "linkTarget"?: string | null} | null (removes)}}; a number is a whole number in i32 (stored vt:i4) or any other finite number (vt:r8), a date is YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ (vt:filetime), yes/no is true/false/yes/no (vt:bool); text values and bookmark targets are at most 1 MiB; a string keeps an existing target, an object replaces it (omitted/null target unlinks)"#),
+            .params(r#"{"title"?, "subject"?, "author"?, "keywords"?, "comments"?, "category"?, "status"?, "company"?, "manager"?, "abstract"?, "companyAddress"?, "companyEmail"?, "companyFax"?, "companyPhone"?, "publishDate"? (YYYY-MM-DD or "" ), "custom"?: {name: string | {"value": string, "type"?: "text" | "number" | "date" | "yesno" (default text), "linkTarget"?: string | null} | null (removes)}}; a number is a whole number in i32 (stored vt:i4) or any other finite number (vt:r8), a date is YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ (vt:filetime), yes/no is true/false/yes/no (vt:bool); text values and bookmark targets are at most 1 MiB; a string keeps an existing target, an object replaces it (omitted/null target unlinks); the cover-page properties (abstract … publishDate, each at most 4096 characters) are in the document's cover-page store and returned with the rest; controls bound to a property show it"#),
         CommandSpec::new("file.info", "Info", "File", info).pure(),
         // Mark as Final: the `_MarkAsFinal` custom property (vt:bool true) and Status `Final`.
         // While it is set the document takes no edits (`protect::greyed_out`); it is not
@@ -816,7 +816,29 @@ struct LinkedCustomText<'a> {
     link_target: Option<&'a str>,
 }
 
+/// `file.properties`' cover-page properties: (param, store element).
+const COVER_PARAMS: [(&str, &str); 6] = [
+    ("abstract", "Abstract"),
+    ("companyAddress", "CompanyAddress"),
+    ("companyEmail", "CompanyEmail"),
+    ("companyFax", "CompanyFax"),
+    ("companyPhone", "CompanyPhone"),
+    ("publishDate", "PublishDate"),
+];
+
 fn properties(s: &mut Session, v: &Value) -> CmdResult {
+    // Publish Date is a date (or nothing): checked before anything changes.
+    if let Some(d) = p::str(v, "publishDate")
+        && !d.is_empty()
+        && (d.len() != 10 || crate::cmd::controls::parse_date(d).is_none())
+    {
+        return Err(CmdError::Params("`publishDate` is YYYY-MM-DD or empty".into()));
+    }
+    for (k, element) in COVER_PARAMS {
+        if let Some(x) = p::str(v, k) {
+            s.doc.cover.set(element, x);
+        }
+    }
     let c = &mut s.doc.core;
     let set = |dst: &mut String, k: &str| {
         if let Some(x) = p::str(v, k) {
@@ -900,6 +922,9 @@ fn properties(s: &mut Session, v: &Value) -> CmdResult {
     let mut out = serde_json::to_value(&s.doc.core).unwrap_or(Value::Null);
     if let Some(o) = out.as_object_mut() {
         o.insert("custom".into(), serde_json::to_value(&s.doc.custom_props).unwrap_or(Value::Null));
+        for (k, element) in COVER_PARAMS {
+            o.insert(k.into(), json!(s.doc.cover.get(element).unwrap_or("")));
+        }
     }
     Ok(out)
 }

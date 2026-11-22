@@ -70,7 +70,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("developer.setDate", "Set Date", LOC, set_date).params(r#"{"control"?: tag or title, "at"?: pos, "date": "YYYY-MM-DD"}"#),
         CommandSpec::new("developer.removeControl", "Remove Content Control", LOC, remove_control).params(r#"{"control"?: tag or title, "at"?: pos}"#),
         CommandSpec::new("insert.documentProperty", "Document Property", "Insert › Text › Quick Parts", bound::insert_document_property).params(
-            r#"{"property": "author" | "category" | "comments" | "company" | "keywords" | "manager" | "status" | "subject" | "title"} (a plain text content control bound to the property: it shows the property, and editing either changes both)"#,
+            r#"{"property": "abstract" | "author" | "category" | "comments" | "company" | "companyAddress" | "companyEmail" | "companyFax" | "companyPhone" | "keywords" | "manager" | "publishDate" | "status" | "subject" | "title"} (a plain text content control bound to the property, publishDate a date picker (M/d/yyyy): it shows the property, and editing either changes both; the cover-page properties are kept in the document's cover-page store)"#,
         ),
     ]
 }

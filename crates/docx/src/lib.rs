@@ -9,6 +9,7 @@
 
 mod bibliography;
 mod chart_spec;
+mod cover;
 mod crypt;
 mod custom;
 mod fit;

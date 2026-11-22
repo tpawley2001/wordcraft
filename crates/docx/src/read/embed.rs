@@ -129,6 +129,10 @@ impl Reader<'_> {
                 if !self.doc.sources.is_empty() && root.as_ref().is_some_and(|r| r.local() == "Sources") {
                     continue;
                 }
+                // The cover-page properties store is modelled; the writer recreates it.
+                if self.cover_read && self.pkg.get(&rel.target).and_then(crate::cover::store_root).is_some() {
+                    continue;
+                }
                 // Native ink shares the custom XML relationship type, but its part belongs to the
                 // drawing that refers to it: kept with it, or dropped with it (no orphan part).
                 let pkg = self.pkg;

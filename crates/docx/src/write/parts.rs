@@ -220,6 +220,31 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", crate::fit::PART), false);
         push_part(&mut entries, &mut overrides, crate::fit::PART, crate::fit::write(fit)?, "application/xml", PartRels::default());
     }
+    // The cover-page properties store, related from the main document, under free names.
+    if crate::cover::needed(doc) {
+        let names = wr.embeds.fresh_set(&["customXml/item", "customXml/itemProps"], ".xml");
+        if let [item, props] = names.as_slice() {
+            rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", item), false);
+            let mut item_rels = PartRels::default();
+            item_rels.add(rt::CUSTOM_XML_PROPS, &crate::package::relative(item, props), false);
+            push_part(
+                &mut entries,
+                &mut overrides,
+                item,
+                crate::cover::store_xml(&doc.cover),
+                "application/vnd.openxmlformats-officedocument.customXml+xml",
+                item_rels,
+            );
+            push_part(
+                &mut entries,
+                &mut overrides,
+                props,
+                crate::cover::props_xml(&doc.cover),
+                "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+                PartRels::default(),
+            );
+        }
+    }
     // Parts of embedded objects and custom XML stores kept from the file.
     for (name, bytes, ct, prels) in std::mem::take(&mut wr.embeds.parts) {
         push_part(&mut entries, &mut overrides, &name, bytes, &ct, prels);
