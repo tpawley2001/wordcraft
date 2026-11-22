@@ -203,7 +203,7 @@ impl Chart {
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
-            .map(|(g, j, s)| {
+            .flat_map(|(g, j, s)| {
                 let k = g.first + j;
                 let name = if s.name.is_empty() { format!("Series {}", k + 1) } else { s.name.clone() };
                 let colour = self.series_colour(g, j);
@@ -213,7 +213,6 @@ impl Chart {
                 let trends = trends.map(|t| (order, trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
                 std::iter::once((order, name, colour)).chain(trends)
             })
-            .flatten()
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
