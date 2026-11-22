@@ -649,6 +649,11 @@ pub enum Dialog {
     TrackOptions {
         form: Box<crate::dialogs_lists::TrackForm>,
     },
+    /// Right-click a citation › Edit Citation: its pages and the Suppress Author, Year and Title
+    /// switches (`references.editCitation`).
+    EditCitation {
+        form: Box<crate::dialogs_refs::EditCitationForm>,
+    },
     /// Compare / Combine Documents and AutoCorrect Options ([`crate::dialogs_review`], #412).
     Review(Box<crate::dialogs_review::ReviewDialog>),
     /// AutoCorrect Options › Math AutoCorrect › Recognized Functions… (`tools.autocorrect`'s
@@ -824,6 +829,7 @@ impl Dialog {
             Dialog::DefineNumber { .. } => "defineNumber",
             Dialog::AdjustListIndents { .. } => "adjustListIndents",
             Dialog::TrackOptions { .. } => "trackChangesOptions",
+            Dialog::EditCitation { .. } => "editCitation",
             Dialog::Review(d) => d.name(),
             Dialog::RecognizedFunctions { .. } => "recognizedFunctions",
             Dialog::CustomizeKeyboard { .. } => "customizeKeyboard",
@@ -1260,6 +1266,13 @@ impl Dialog {
             "compatibilityChecker" => {
                 return Self::report("file.compatibility", &app.session.run("file.compatibility", &json!({})).unwrap_or_default());
             }
+            "editCitation" => match crate::dialogs_refs::EditCitationForm::read(app) {
+                Some(form) => Dialog::EditCitation { form: Box::new(form) },
+                None => {
+                    app.status(tl!("Put the caret in a citation first."));
+                    return None;
+                }
+            },
             "adjustListIndents" => match crate::dialogs_lists::IndentsForm::read(app) {
                 Some(form) => Dialog::AdjustListIndents { form: Box::new(form) },
                 None => {
