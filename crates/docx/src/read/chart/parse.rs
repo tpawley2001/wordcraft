@@ -4,6 +4,7 @@ use super::format::{date_text, excel_stamp, format_value, is_date_code};
 use super::model::{Axis, AxisTitle, Depth, Group, Grouping, Kind, Pos, Series, Stock};
 use super::of_pie::OfPie;
 use super::plot::label;
+use super::stock::outline;
 use super::three_d::View3d;
 use super::trendline;
 use super::{Chart, El, FONT, GRID, LINE_W, MAX_CELLS, MAX_POINTS, MAX_RADAR_SERIES, MAX_SERIES, MAX_SPOKES, Rgb, fill_colour, int, measure, slot};
@@ -71,6 +72,11 @@ impl Chart {
                 first: 0,
                 stock: if matches!(k, Kind::Line | Kind::Stock) { Stock::parse(ty, theme) } else { Stock::default() },
                 depth: Depth::parse(ty),
+                // Series lines join stacked segments only; clustered bars ignore them.
+                ser_lines: match (k, grouping) {
+                    (Kind::Bar, Grouping::Stacked | Grouping::Percent) => ty.child("c:serLines").and_then(|l| outline(l.child("c:spPr"), theme)),
+                    _ => None,
+                },
             });
         }
         if groups.is_empty() {
