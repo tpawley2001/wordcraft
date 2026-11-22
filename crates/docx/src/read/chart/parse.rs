@@ -448,6 +448,7 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
     let scaling = a.child("c:scaling");
     let num =
         |n: &str| scaling.and_then(|s| s.child(n)).and_then(|e| e.attr("val")).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+    let (disp_unit, disp_label) = a.child("c:dispUnits").map_or((None, None), disp_units);
     Axis {
         deleted: a.child("c:delete").and_then(|d| d.attr("val")).is_some_and(truthy),
         grid,
@@ -466,7 +467,36 @@ pub(super) fn axis(a: Option<&El>, theme: &[Rgb]) -> Axis {
             .and_then(|f| f.attr("formatCode"))
             .filter(|f| f.len() <= MAX_FORMAT_CODE)
             .map(str::to_string),
+        log_base: num("c:logBase").filter(|b| (2.0..=1000.0).contains(b)),
+        disp_unit,
+        disp_label,
     }
+}
+
+/// A value axis' `c:dispUnits` (§21.2.2.46): the unit the tick labels are divided by (a built-in
+/// one or `c:custUnit`, finite and > 0) and, with `c:dispUnitsLbl`, the label's text: its own rich
+/// text, else the built-in unit's name (none for a custom unit).
+fn disp_units(d: &El) -> (Option<f64>, Option<String>) {
+    let (unit, name) = match d.child("c:builtInUnit").and_then(|b| b.attr("val")) {
+        Some(v) => match v.trim() {
+            "hundreds" => (Some(1e2), Some("Hundreds")),
+            "thousands" => (Some(1e3), Some("Thousands")),
+            "tenThousands" => (Some(1e4), Some("10000")),
+            "hundredThousands" => (Some(1e5), Some("100000")),
+            "millions" => (Some(1e6), Some("Millions")),
+            "tenMillions" => (Some(1e7), Some("10000000")),
+            "hundredMillions" => (Some(1e8), Some("100000000")),
+            "billions" => (Some(1e9), Some("Billions")),
+            "trillions" => (Some(1e12), Some("Trillions")),
+            _ => (None, None),
+        },
+        None => {
+            let cust = d.child("c:custUnit").and_then(|c| c.attr("val")).and_then(|v| v.trim().parse::<f64>().ok());
+            (cust.filter(|u| u.is_finite() && *u > 0.0), None)
+        }
+    };
+    let label = d.child("c:dispUnitsLbl").and_then(|l| title_text(l).or_else(|| name.map(str::to_string)));
+    (unit, unit.and(label))
 }
 
 /// Default minor gridlines: text colour at 5 % on white.
