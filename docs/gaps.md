@@ -422,6 +422,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-22 | trivial | Separate pieces of text (#788, from storytold/wordcraft#2616): Ctrl/⌘+drag and Ctrl/⌘+double-click add pieces; Select All Text With Similar Formatting and Find and Replace › Find In select every match as pieces, as in Word (the 2026-11-20 gap is closed). Find In › Headers and Footers selects one header or footer story's matches at a time. |
 | 2026-11-21 | trivial | P0869: #15 narrowed: Insert Table of Authorities opens Word's dialog (category, Use passim, Keep original formatting, tab leader, Mark Citation…); `references.tableOfAuthorities` takes `keepFormatting` and `tabLeader`. Readiness estimates unchanged |
 | 2026-11-20 | trivial | Select Text with Similar Formatting selects only the first matching run and returns every match as `ranges` (#4834); Word's multi-part selection of all matches is still a gap. |
 | 2026-11-16 | trivial | P0737: style shortcut keys (#3910) are honoured by F6 and Ctrl+Shift+0 instead of their pane-cycling and interface-size fallbacks; removing a style's key gives a built-in key back to its command; styles are matched by name or id. Readiness estimates unchanged. |
