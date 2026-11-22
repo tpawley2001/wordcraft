@@ -57,6 +57,7 @@ mod lock_aspect;
 mod malformed;
 mod missing_doc_defaults;
 mod missing_pictures;
+mod multiple_pages_settings;
 mod nested_block_controls;
 mod nested_txbx;
 mod no_leading;
