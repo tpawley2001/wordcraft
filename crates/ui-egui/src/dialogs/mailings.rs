@@ -741,7 +741,8 @@ impl Default for AddressBlockForm {
             company: c.company,
             postal: c.postal,
             country: c.country,
-            exclude: c.exclude,
+            // The home country/region, in the interface's language, as Word shows it.
+            exclude: tl!(c.exclude.as_str()).to_string(),
             destination: c.destination,
             record: 1,
         }
