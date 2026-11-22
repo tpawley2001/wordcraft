@@ -23,6 +23,7 @@ use crate::xml::El;
 
 mod canvas;
 pub(crate) mod chartex;
+mod errbars;
 mod format;
 mod model;
 mod of_pie;
@@ -95,10 +96,11 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
     if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
         return out;
     }
-    let Some(chart) = Chart::parse(space, theme) else {
+    let Some(mut chart) = Chart::parse(space, theme) else {
         placeholder(&mut out, space, theme, w, h);
         return out;
     };
+    chart.size = (w, h);
     backdrop(&mut out, space, theme, w, h);
     let mut area = Rect { x: PAD, y: PAD, w: (w - 2.0 * PAD).max(1.0), h: (h - 2.0 * PAD).max(1.0) };
     // A hand-placed title is drawn after the plot, so a filled pie or bar can't cover it.
@@ -214,6 +216,11 @@ struct Chart {
     /// Secondary value axis, when a group is plotted on one.
     sec: Option<Axis>,
     text_size: f32,
+    /// Size of a trendline label without its own: the chart's text size if the file sets one,
+    /// else Word's 10 pt.
+    label_size: f32,
+    /// The chart's width and height, points.
+    size: (f32, f32),
     val_fmt: String,
     sec_fmt: String,
     /// Serial days count from 1904 (`c:date1904`), not 1900.
@@ -243,6 +250,10 @@ mod chartex_tests;
 #[cfg(test)]
 mod combo_tests;
 #[cfg(test)]
+mod errbar_tests;
+#[cfg(test)]
+mod log_axis_tests;
+#[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
 mod tests;
@@ -251,5 +262,7 @@ mod tests;
 mod three_d_tests;
 #[cfg(test)]
 mod treemap_tests;
+#[cfg(test)]
+mod trendline_label_tests;
 #[cfg(test)]
 mod trendline_tests;

@@ -890,7 +890,7 @@ impl TableBuilder {
         }
         let aligned = align_rows(&mut self.rows, &self.row_edges);
         let grid = aligned.unwrap_or(self.grid);
-        let mut table = Table { props: self.props, grid, rows: self.rows, controls: Default::default() };
+        let mut table = Table { props: self.props, grid, rows: self.rows, controls: Default::default(), grid_change: None };
         // When the rows' edges don't line up the grid comes from the first row's `sprmTDefTable`
         // only, so a later row with more cells has columns the grid doesn't size; layout then splits them evenly, and a
         // preferred width would stretch those even columns across the table instead of letting

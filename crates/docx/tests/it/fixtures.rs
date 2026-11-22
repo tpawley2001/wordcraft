@@ -1658,6 +1658,11 @@ const CT_XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheet
 
 /// A package holding one inline chart (3 × 1.5 in) with its workbook and colour style parts.
 fn chart_docx() -> Vec<u8> {
+    chart_docx_with(CHART_XML)
+}
+
+/// [`chart_docx`] with `chart_xml` as the chart part.
+fn chart_docx_with(chart_xml: &str) -> Vec<u8> {
     let body = r#"<w:p><w:r><w:t>Sales</w:t></w:r><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="2743200" cy="1371600"/><wp:docPr id="1" name="Chart 1"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" r:id="rId7"/></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>"#;
     let chart_rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/package" Target="../embeddings/Microsoft_Excel_Worksheet.xlsx"/><Relationship Id="rId2" Type="http://schemas.microsoft.com/office/2011/relationships/chartColorStyle" Target="colors1.xml"/></Relationships>"#;
     let types = format!(
@@ -1668,7 +1673,7 @@ fn chart_docx() -> Vec<u8> {
         &[("rId7", "chart", "charts/chart1.xml")],
         &[
             ("[Content_Types].xml", &types),
-            ("word/charts/chart1.xml", CHART_XML),
+            ("word/charts/chart1.xml", chart_xml),
             ("word/charts/_rels/chart1.xml.rels", chart_rels),
             ("word/charts/colors1.xml", COLORS_XML),
             ("word/embeddings/Microsoft_Excel_Worksheet.xlsx", WORKBOOK),
@@ -1771,6 +1776,29 @@ fn chart_round_trips_with_its_parts() {
     let again = unzip(&wordcraft_docx::write(&back).unwrap());
     let ids = attr_values(&text(&again, "word/document.xml"), "c:chart", "r:id");
     check_chart(&again, &ids[0]);
+}
+
+#[test]
+fn chart_error_bars_are_drawn_and_kept_on_save() {
+    let bars = r#"<c:errBars><c:errBarType val="both"/><c:errValType val="fixedVal"/><c:val val="0.5"/></c:errBars>"#;
+    let xml = CHART_XML.replacen("<c:val>", &format!("{bars}<c:val>"), 1);
+    let drawn = |d: &Document| {
+        let g = graphics(d);
+        let [InlineObject::Graphic { graphic, .. }] = g.as_slice() else { panic!("{g:?}") };
+        graphic
+            .items
+            .iter()
+            .filter(|it| matches!(it, wordcraft_doc::graphic::GraphicItem::Path { stroke: Some(c), .. } if *c == wordcraft_doc::props::Rgb::BLACK))
+            .count()
+    };
+    let d = wordcraft_docx::read(&chart_docx_with(&xml)).unwrap();
+    assert!(drawn(&d) >= 2, "an error bar on each of the two bars");
+    let back = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+    assert_eq!(drawn(&back), drawn(&d));
+    let files = unzip(&wordcraft_docx::write(&back).unwrap());
+    let ids = attr_values(&text(&files, "word/document.xml"), "c:chart", "r:id");
+    let (_, target) = rel(&text(&files, "word/_rels/document.xml.rels"), &ids[0]);
+    assert_eq!(text(&files, &part_at("word", &target)), xml);
 }
 
 // ---- Office 2016 charts (cx:chart) written back with their fallback picture (#997) ----
