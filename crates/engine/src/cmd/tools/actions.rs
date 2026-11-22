@@ -235,26 +235,6 @@ fn document_entry(doc: &Document, name: &str, gallery: &str) -> Option<usize> {
     g.iter().position(|e| e.name == name && e.gallery == gallery).or_else(|| g.iter().position(|e| e.name == name))
 }
 
-pub(super) fn hf_nav(s: &mut Session, dir: i32) -> CmdResult {
-    let StoryRef::Part(cur) = s.sel.focus.story else { return Err(CmdError::Disabled("edit a header or footer first".into())) };
-    let mut ids: Vec<u32> = Vec::new();
-    for (_, sect) in s.doc.sections() {
-        for id in [sect.headers.default, sect.headers.first, sect.headers.even, sect.footers.default, sect.footers.first, sect.footers.even]
-            .into_iter()
-            .flatten()
-        {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
-        }
-    }
-    let i = ids.iter().position(|x| *x == cur).unwrap_or(0) as i32;
-    let n = ids.len().max(1) as i32;
-    let next = ids.get(((i + dir).rem_euclid(n)) as usize).copied().unwrap_or(cur);
-    s.sel = Selection::caret(s.doc.start_of(StoryRef::Part(next)));
-    sel_result(s)
-}
-
 /// Until separate selections are supported, select only the first match. Return every range
 /// so a caller can act on the matches without selecting the differently formatted text between.
 pub(super) fn select_similar(s: &mut Session, _: &Value) -> CmdResult {

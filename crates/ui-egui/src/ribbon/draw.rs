@@ -4,7 +4,7 @@ use super::{CONTENT_H, Rect, Sense, Stroke, Target, Tokens, Ui, WordApp, big, bi
 
 pub(super) fn draw(app: &mut WordApp, ui: &mut Ui) {
     use wordcraft_doc::freeform::InkTool;
-    use wordcraft_engine::cmd::draw::{DrawMode, lasso_selection};
+    use wordcraft_engine::cmd::draw::{DrawMode, EraserKind, lasso_selection};
     let mode = app.session.view.draw.mode;
     // The pen the colour and thickness menus change: the one in use, else the pen.
     let tool = mode.pen().unwrap_or(InkTool::Pen);
@@ -16,7 +16,14 @@ pub(super) fn draw(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Drawing Tools", None, app, |ui, app| {
         big_toggle(ui, app, "select", "Select", "draw.select", mode == DrawMode::Select);
         big_toggle(ui, app, "lasso", "Lasso", "draw.lasso", mode == DrawMode::Lasso);
-        big_toggle(ui, app, "eraser", "Eraser", "draw.eraser", mode == DrawMode::Eraser);
+        // A split toggle, as in Word: the icon half picks up the eraser, the label half chooses
+        // whether it takes whole strokes or only the part under it.
+        let eraser = crate::widgets::SplitAction { id: "draw.eraser", params: json!({}), tip: "Eraser", menu: "Eraser" };
+        crate::widgets::big_split_toggle(ui, app, "eraser", "Eraser", eraser, mode == DrawMode::Eraser, |ui, app| {
+            let kind = app.session.view.draw.eraser;
+            mi_check(ui, app, "Stroke Eraser", kind == EraserKind::Stroke, "draw.eraser", json!({"kind": "stroke"}));
+            mi_check(ui, app, "Point Eraser", kind == EraserKind::Point, "draw.eraser", json!({"kind": "point"}));
+        });
         big_toggle(ui, app, "pen", "Pen", "draw.pen", mode == DrawMode::Pen(InkTool::Pen) && custom.is_none());
         big_toggle(ui, app, "pencil", "Pencil", "draw.pencil", mode == DrawMode::Pen(InkTool::Pencil) && custom.is_none());
         big_toggle(ui, app, "highlight", "Highlighter", "draw.highlighter", mode == DrawMode::Pen(InkTool::Highlighter) && custom.is_none());

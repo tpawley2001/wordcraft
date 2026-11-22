@@ -5,6 +5,7 @@ use super::{CharProps, Deserialize, Serialize};
 /// An inline object anchored at a U+FFFC in the paragraph text.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
+#[allow(clippy::large_enum_variant)]
 pub enum InlineObject {
     Image {
         /// Key in `Document::media`.

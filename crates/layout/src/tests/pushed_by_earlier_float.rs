@@ -127,17 +127,16 @@ fn before_a_continuous_section_the_break_moves_on_as_before() {
     assert_eq!(blank_pages(&l), Vec::<usize>::new());
 }
 
-/// Row 3: a line holding only a page break, pushed down by an earlier paragraph's box, stays on
-/// page 1 and NEXT starts page 2.
+/// Row 3: a paragraph holding only a page break, pushed down by an earlier paragraph's box so that
+/// it has no room left: Microsoft 365 Word (compatibility mode 12), wordcheck 2026-11-21: a paragraph holding only a page break that has no room at the page foot starts the next page (#3198); a full page, then such a paragraph, then text = 3 pages, also after a table filling the page. It starts page 2 and NEXT page 3.
 #[test]
-fn a_page_break_pushed_by_an_earlier_box_stays_at_the_page_foot() {
+fn a_page_break_pushed_by_an_earlier_box_moves_on() {
     let (lines, y, h) = shape();
     let l = lay_out(&doc(lines, y, h, Tail::Break));
     let b = boxes(&l);
     assert_eq!(b.len(), 1, "{b:?}");
     assert_eq!(b[0].0, 0, "{b:?}");
-    assert_eq!(para_at(&l, lines + 1).map(|p| p.0), Some(0), "the break stays on page 1");
-    assert_eq!(para_at(&l, lines + 2).map(|p| p.0), Some(1), "NEXT starts page 2");
-    assert_eq!(l.pages.len(), 2);
-    assert_eq!(blank_pages(&l), Vec::<usize>::new());
+    assert_eq!(para_at(&l, lines + 1).map(|p| p.0), Some(1), "the break's paragraph starts page 2");
+    assert_eq!(para_at(&l, lines + 2).map(|p| p.0), Some(2), "NEXT starts page 3");
+    assert_eq!(l.pages.len(), 3);
 }

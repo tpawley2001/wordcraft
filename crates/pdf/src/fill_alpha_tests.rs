@@ -146,7 +146,7 @@ fn soft_edge_keeps_effect_paint() {
         shadow: Some(wordcraft_doc::effects::Shadow::default()),
         glow: Some(wordcraft_doc::effects::Glow::default()),
         soft_edge: Some(6.0),
-        reflection: None,
+        ..Default::default()
     };
     let opaque = paints(shape(ShapeKind::Rectangle, 0.0, effects));
     let clear = paints(shape(ShapeKind::Rectangle, 100.0, effects));

@@ -2,7 +2,7 @@ use super::bibliography::{bibliography_props_xml, bibliography_xml};
 use super::settings::{
     ANONYMOUS_INITIALS, annotation_author, app_xml, core_xml, note_id_base, notes_part, settings_xml, theme_xml, write_comment_ids,
 };
-use super::styles::{numbering_xml, styles_xml};
+use super::styles::{numbering_xml, picture_bullets, styles_xml};
 use super::{
     BTreeMap, Blocks, CT_WML, Document, DocxError, Flavor, HashMap, MAX_VBA_RELATED, PartRels, VBA_PROJECT_PART, VBA_RELATED, W, Writer, embed,
     glossary, rt, settings_merge, watermark, xml,
@@ -174,7 +174,11 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
     push_part(&mut entries, &mut overrides, "word/styles.xml", styles_xml(&mut wr), &format!("{CT_WML}styles+xml"), PartRels::default());
     if !doc.numbering.nums.is_empty() || !doc.numbering.abstracts.is_empty() {
         rels.add(rt::NUMBERING, "numbering.xml", false);
-        push_part(&mut entries, &mut overrides, "word/numbering.xml", numbering_xml(doc), &format!("{CT_WML}numbering+xml"), PartRels::default());
+        let mut numbering_rels = PartRels::default();
+        let pictures = picture_bullets(doc, &wr.media_files, &mut numbering_rels);
+        wr.used_media.extend(pictures.iter().map(|(p, _)| p.media.clone()));
+        let xml = numbering_xml(doc, &pictures);
+        push_part(&mut entries, &mut overrides, "word/numbering.xml", xml, &format!("{CT_WML}numbering+xml"), numbering_rels);
     }
     rels.add(rt::SETTINGS, "settings.xml", false);
     // The attached template is an external relationship of the settings part (§17.15.1.6).
