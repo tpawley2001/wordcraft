@@ -29,6 +29,88 @@ pub struct ShapeEffects {
     /// Soft-edge radius, points: the shape fades out over this distance inside its outline.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub soft_edge: Option<f32>,
+    /// Top bevel (DrawingML `a:sp3d/a:bevelT`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bevel: Option<Bevel>,
+}
+
+/// Largest bevel width or height, points.
+pub const MAX_BEVEL: f32 = 1584.0;
+
+/// A bevel's profile (ECMA-376 ST_BevelPresetType).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BevelPreset {
+    #[default]
+    Circle,
+    RelaxedInset,
+    Cross,
+    CoolSlant,
+    Angle,
+    SoftRound,
+    Convex,
+    Slope,
+    Divot,
+    Riblet,
+    HardEdge,
+    ArtDeco,
+}
+
+/// Shape Effects › Bevel's gallery, row by row: (preset, file id, label).
+pub const BEVEL_PRESETS: [(BevelPreset, &str, &str); 12] = [
+    (BevelPreset::Circle, "circle", "Circle"),
+    (BevelPreset::RelaxedInset, "relaxedInset", "Relaxed Inset"),
+    (BevelPreset::Cross, "cross", "Cross"),
+    (BevelPreset::CoolSlant, "coolSlant", "Cool Slant"),
+    (BevelPreset::Angle, "angle", "Angle"),
+    (BevelPreset::SoftRound, "softRound", "Soft Round"),
+    (BevelPreset::Convex, "convex", "Convex"),
+    (BevelPreset::Slope, "slope", "Slope"),
+    (BevelPreset::Divot, "divot", "Divot"),
+    (BevelPreset::Riblet, "riblet", "Riblet"),
+    (BevelPreset::HardEdge, "hardEdge", "Hard Edge"),
+    (BevelPreset::ArtDeco, "artDeco", "Art Deco"),
+];
+
+impl BevelPreset {
+    /// The file id (`prst`), e.g. `relaxedInset`.
+    pub fn id(self) -> &'static str {
+        BEVEL_PRESETS.iter().find(|p| p.0 == self).map_or("circle", |p| p.1)
+    }
+    /// The preset with file id `id`.
+    pub fn from_id(id: &str) -> Option<BevelPreset> {
+        BEVEL_PRESETS.iter().find(|p| p.1 == id).map(|p| p.0)
+    }
+    /// The gallery label, e.g. `Relaxed Inset`.
+    pub fn label(self) -> &'static str {
+        BEVEL_PRESETS.iter().find(|p| p.0 == self).map_or("Circle", |p| p.2)
+    }
+}
+
+/// A shape's top bevel: `width` and `height` in points.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Bevel {
+    pub preset: BevelPreset,
+    pub width: f32,
+    pub height: f32,
+}
+
+impl Default for Bevel {
+    fn default() -> Self {
+        Bevel { preset: BevelPreset::Circle, width: 6.0, height: 6.0 }
+    }
+}
+
+impl Bevel {
+    /// A gallery preset by file id, 6 × 6 pt; `None` for an unknown id.
+    pub fn preset(_id: &str) -> Option<Bevel> {
+        None // stub: P0921
+    }
+    /// Finite, in range (0..=MAX_BEVEL).
+    pub fn sanitized(self) -> Bevel {
+        self // stub: P0921
+    }
 }
 
 /// An outer shadow: a blurred copy of the shape's silhouette cast `distance` points away in
@@ -213,6 +295,7 @@ impl ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             soft_edge: self.soft_edge.map(|r| clamp(r, 0.0, MAX_SOFT_EDGE, 0.0)).filter(|r| *r > 0.0),
+            bevel: self.bevel,
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -282,7 +365,8 @@ mod tests {
     fn hostile_numbers_are_clamped() {
         let s = Shadow { color: Rgb::BLACK, transparency: f32::NAN, blur: 1e9, distance: -4.0, angle: -90.0, rot_with_shape: false }.sanitized();
         assert_eq!((s.transparency, s.blur, s.distance, s.angle), (60.0, MAX_BLUR, 0.0, 270.0));
-        let e = ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0) }.sanitized();
+        let e =
+            ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0), ..Default::default() }.sanitized();
         assert_eq!(e.glow.map(|g| g.size), Some(MAX_GLOW));
         assert_eq!(e.soft_edge, None);
         let e = ShapeEffects { glow: Some(Glow { size: f32::INFINITY, ..Glow::default() }), ..Default::default() }.sanitized();

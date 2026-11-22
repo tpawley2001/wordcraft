@@ -3,6 +3,8 @@ use super::inline_kinds::{NoteKind, PTabAlign, PTabBase, RubyAlign, ShapeKind};
 use super::{CharProps, Deserialize, Serialize};
 
 /// An inline object anchored at a U+FFFC in the paragraph text.
+// Shape (with its effects) is the largest and a common variant; boxing it would touch every match.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum InlineObject {
