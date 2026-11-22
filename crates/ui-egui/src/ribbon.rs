@@ -27,9 +27,9 @@ mod shape;
 mod table;
 mod tabs;
 #[cfg(test)]
-mod tests_header_footer_tab;
-#[cfg(test)]
 mod tests_header_footer_states;
+#[cfg(test)]
+mod tests_header_footer_tab;
 mod typography;
 mod underline;
 mod view;
