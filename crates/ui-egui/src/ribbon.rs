@@ -72,8 +72,9 @@ use picture::picture_format;
 use references::{references, zotero};
 use review::{developer, help, review};
 use shape::shape_format;
+pub(crate) use shape::{EFFECT_MENUS, glow_items, reflection_items, shadow_items, soft_edge_items};
 #[cfg(test)]
-pub(crate) use shape::{EFFECT_MENUS, effect_submenu, glow_items, gradient_menu, reflection_items, shadow_items, soft_edge_items};
+pub(crate) use shape::{effect_submenu, gradient_menu};
 use table::{table_design, table_layout};
 #[cfg(test)]
 use tabs::MIN_TAB_W;
