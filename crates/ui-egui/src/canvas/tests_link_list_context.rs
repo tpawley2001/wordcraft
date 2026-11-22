@@ -1,0 +1,80 @@
+//! The text context menu: Open Hyperlink and Copy Hyperlink on a link, Set Numbering Value… on a
+//! numbered list item, as in Word.
+
+use egui_kittest::kittest::Queryable;
+use serde_json::json;
+use wordcraft_doc::Pos;
+
+use crate::WordApp;
+use crate::table_resize::tests::{screen, steps};
+
+type H = egui_kittest::Harness<'static, WordApp>;
+
+fn harness(a: WordApp) -> H {
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    steps(&mut h, 6);
+    h
+}
+
+/// Right-click at the caret position `at`.
+fn right_click(h: &mut H, at: Pos) {
+    let c = h.state_mut().session.layout().caret(&at).unwrap();
+    let p = screen(h, c.x, c.top + c.height / 2.0);
+    h.event(egui::Event::PointerMoved(p));
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: p, button: egui::PointerButton::Secondary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(h, 2);
+}
+
+/// "See this linked phrase now" with "this linked phrase" linked to https://example.org/.
+fn linked() -> WordApp {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("See this linked phrase now")), Default::default());
+    a.run("select.text", json!({"text": "this linked phrase"})).unwrap();
+    a.run("insert.link", json!({"url": "https://example.org/"})).unwrap();
+    a.run("caret.set", json!({"pos": {"block": 0, "off": 11}})).unwrap();
+    a
+}
+
+#[test]
+fn a_links_menu_lists_edit_open_copy_and_remove_in_words_order() {
+    let mut h = harness(linked());
+    right_click(&mut h, Pos::body(0, 11));
+    let y = |h: &H, label: &str| h.get_by_label(label).rect().center().y;
+    let ys = ["Edit Hyperlink…", "Open Hyperlink", "Copy Hyperlink", "Remove Hyperlink"].map(|l| y(&h, l));
+    assert!(ys.windows(2).all(|w| w[0] < w[1]), "top to bottom: {ys:?}");
+}
+
+#[test]
+fn a_numbered_item_offers_set_numbering_value_after_continue_numbering() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("One\nTwo")), Default::default());
+    a.run("select.all", json!({})).unwrap();
+    a.run("para.numbering", json!({})).unwrap();
+    a.run("caret.set", json!({"pos": {"block": 1, "off": 1}})).unwrap();
+    let mut h = harness(a);
+    right_click(&mut h, Pos::body(1, 1));
+    let cont = h.get_by_label("Continue Numbering").rect().center().y;
+    let set = h.get_by_label("Set Numbering Value…").rect().center().y;
+    assert!(cont < set, "Set Numbering Value… comes after Continue Numbering");
+    h.get_by_label("Set Numbering Value…").click();
+    steps(&mut h, 3);
+    assert!(h.state().dialog.is_some(), "it opens the Set Numbering Value dialog");
+}
+
+#[test]
+fn plain_text_has_no_link_or_numbering_items() {
+    let a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Just some words")), Default::default());
+    let mut h = harness(a);
+    right_click(&mut h, Pos::body(0, 3));
+    for l in ["Open Hyperlink", "Copy Hyperlink", "Set Numbering Value…"] {
+        assert!(h.query_by_label(l).is_none(), "{l} only shows where it applies");
+    }
+}
