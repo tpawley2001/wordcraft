@@ -1,13 +1,15 @@
-use super::canvas::{Rect, clip_text, fill, rect_segs, runs, seg, stroke, text, text_at, text_w, widest, wrap};
+use super::canvas::{Look, Rect, SWATCH, clip_text, fill, rect_segs, runs, seg, stroke, swatch, text_at_in, text_in, text_w, widest, wrap};
 use super::errbars;
 use super::format::format_value;
-use super::model::{AxisTitle, Blanks, DataLabel, Group, Grouping, Kind, LabelPos, Series, TickMark};
-use super::parse::category_text;
-use super::polar::{draw_data_labels, label_of, label_pos};
+use super::model::{AxisTitle, Blanks, Crosses, DataLabel, DataTable, Group, Grouping, Kind, LabelPos, Series, TickMark, TickPos};
+use super::parse::{category_text, own_fill};
+use super::polar::{draw_data_labels, label_of, label_pos, value_text};
 use super::stock::{draw_drop_lines, draw_stock};
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
-use super::{AXIS, Axis, Chart, El, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TEXT, TextAlign, fill_colour, measure};
+use super::{
+    AXIS, Axis, Chart, El, Fill, GAP, GraphicItem, LINE, MAX_LABEL, MAX_TICKS, PathSeg, Rgb, ShapeKind, TEXT, TextAlign, fill_colour, measure,
+};
 
 pub(super) fn label(s: &str) -> String {
     s.chars().take(MAX_LABEL).collect()
@@ -16,7 +18,10 @@ pub(super) fn label(s: &str) -> String {
 /// Chart area: the chart space's fill and border (white and borderless by default).
 pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h: f32) {
     let sp = space.child("c:spPr");
+    // A gradient is painted as the file states it, under the border.
+    let gradient = sp.and_then(|p| own_fill(p, theme)).filter(|f| matches!(f, Fill::Gradient(_)));
     let fill = match sp {
+        _ if gradient.is_some() => None,
         Some(p) if p.child("a:noFill").is_some() => None,
         Some(p) => fill_colour(p, theme).or(Some(Rgb::WHITE)),
         None => Some(Rgb::WHITE),
@@ -24,6 +29,9 @@ pub(super) fn backdrop(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w:
     let ln = sp.and_then(|p| p.child("a:ln"));
     let stroke = ln.and_then(|l| fill_colour(l, theme));
     let stroke_width = ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.75).clamp(0.0, 20.0);
+    if let Some(fill) = gradient {
+        out.push(GraphicItem::Fill { rect: [0.0, 0.0, w, h], fill });
+    }
     if fill.is_some() || stroke.is_some() {
         out.push(GraphicItem::Shape { rect: [0.0, 0.0, w, h], kind: ShapeKind::Rectangle, fill, stroke, stroke_width });
     }
@@ -184,6 +192,8 @@ pub(super) struct Frame {
     pub(super) cat_rev: bool,
     /// The value axis runs the other way: columns hang from the top, bars grow leftwards.
     pub(super) val_rev: bool,
+    /// The value where the category axis crosses the value axis: clustered bars grow from it.
+    pub(super) cross: f64,
 }
 
 impl Frame {
@@ -277,6 +287,18 @@ impl Frame {
             None => self.plot.x,
         };
         self.flip_x(x)
+    }
+}
+
+/// The value on scale `vs` where an axis crossing it as `crosses` says does (`None`: at zero).
+/// Zero, and a value outside the scale, give way to the nearer end.
+fn cross_value(crosses: Option<Crosses>, vs: Scale) -> f64 {
+    let (lo, hi) = (vs.lo.min(vs.hi), vs.lo.max(vs.hi));
+    match crosses.unwrap_or(Crosses::AutoZero) {
+        Crosses::AutoZero => 0.0f64.clamp(lo, hi),
+        Crosses::Min => lo,
+        Crosses::Max => hi,
+        Crosses::At(v) => v.clamp(lo, hi),
     }
 }
 
@@ -383,22 +405,26 @@ fn reversed(c: &Chart) -> (bool, bool, bool) {
 /// The margins the axis labels need around the plot in `area`. Category labels under a column
 /// chart wrap to the band; labels that still don't fit show every k-th category. Each axis's
 /// labels sit at the low end of the other axis (Word's automatic crossing), so a reversed axis
-/// moves the other axis's labels to the opposite side.
+/// moves the other axis's labels to the opposite side. Labels set to none take no room; a data
+/// table takes the room under the plot (its header row stands for the category labels) and its
+/// series names the room left of it.
 fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
-    let fs = c.text_size;
-    let lh = fs * LINE;
+    let (cl, vl) = (c.look(c.cat.text), c.look(c.val.text));
+    let (fc, fv) = (cl.size, vl.size);
     let scatter = c.kind == Kind::Scatter;
     let (cat_rev, val_rev, _) = reversed(c);
-    let (cat_on, val_on) = (!c.cat.deleted, !c.val.deleted);
+    let cat_on = !c.cat.deleted && c.cat.tick_pos != TickPos::None && c.data_table.is_none();
+    let val_on = !c.val.deleted && c.val.tick_pos != TickPos::None;
     // The secondary value axis: on the right of a column chart, along the top of bars across
     // (the other side when the categories are reversed).
-    let sec_on = ax.sec.is_some() && c.sec.as_ref().is_some_and(|a| !a.deleted);
+    let sec_look = c.sec.as_ref().map_or(vl, |a| c.look(a.text));
+    let sec_on = ax.sec.is_some() && c.sec.as_ref().is_some_and(|a| !a.deleted && a.tick_pos != TickPos::None);
     let (cat_w, val_w, sec_w) = if c.horizontal {
-        (if cat_on { widest(&c.cats, fs).min(area.w * 0.4) + GAP } else { 0.0 }, 0.0, 0.0)
+        (if cat_on { widest(&c.cats, fc).min(area.w * 0.4) + GAP } else { 0.0 }, 0.0, 0.0)
     } else {
-        let val_w = if val_on { ax.vticks.iter().map(|(_, s)| text_w(s, fs)).fold(0.0, f32::max) + GAP } else { 0.0 };
+        let val_w = if val_on { ax.vticks.iter().map(|(_, s)| text_w(s, fv)).fold(0.0, f32::max) + GAP } else { 0.0 };
         let sec_w = match &ax.sec {
-            Some((_, _, ticks)) if sec_on => ticks.iter().map(|(_, s)| text_w(s, fs)).fold(0.0, f32::max) + GAP,
+            Some((_, _, ticks)) if sec_on => ticks.iter().map(|(_, s)| text_w(s, sec_look.size)).fold(0.0, f32::max) + GAP,
             _ => 0.0,
         };
         (0.0, val_w, sec_w)
@@ -409,14 +435,19 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
         (false, _, false) => (val_w, sec_w),
         (false, _, true) => (sec_w, val_w),
     };
+    let table = c.data_table.as_ref().map(|t| (t, c.look(t.text)));
+    let left = match table {
+        Some((t, look)) => left.max(table_names_w(c, t, look).min(area.w * 0.4)),
+        None => left,
+    };
     let band_w = (area.w - left - right).max(1.0) / c.n as f32;
     let wrapped: Vec<Vec<String>> = if cat_on && !scatter {
         let width = if c.horizontal { cat_w - GAP } else { band_w };
-        c.cats.iter().map(|s| wrap(s, width, fs)).collect()
+        c.cats.iter().map(|s| wrap(s, width, fc)).collect()
     } else {
         Vec::new()
     };
-    let widest_line = wrapped.iter().flatten().map(|s| text_w(s, fs)).fold(0.0, f32::max);
+    let widest_line = wrapped.iter().flatten().map(|s| text_w(s, fc)).fold(0.0, f32::max);
     let skip = match c.cat.label_interval {
         Some(n) => usize::try_from(n).unwrap_or(1).max(1),
         None if c.horizontal => 1,
@@ -424,20 +455,25 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
     };
     let label_lines = wrapped.iter().map(Vec::len).max().unwrap_or(1) as f32;
     let (top, bottom) = if c.horizontal {
-        let val_h = if val_on { lh + GAP } else { 0.0 };
-        let sec_h = if sec_on { lh + GAP } else { 0.0 };
+        let val_h = if val_on { vl.lh() + GAP } else { 0.0 };
+        let sec_h = if sec_on { sec_look.lh() + GAP } else { 0.0 };
         if cat_rev { (val_h, sec_h) } else { (sec_h, val_h) }
     } else {
         let cat_h = if !cat_on {
             0.0
         } else if scatter {
-            lh + GAP
+            cl.lh() + GAP
         } else {
-            label_lines * lh + GAP
+            label_lines * cl.lh() + GAP
         };
         // Half a line for the value labels at the plot's ends.
-        let half = if val_on || sec_on { lh / 2.0 } else { 0.0 };
-        if val_rev { (cat_h.max(half), half) } else { (half, cat_h) }
+        let half = if val_on || sec_on { vl.lh().max(if sec_on { sec_look.lh() } else { 0.0 }) / 2.0 } else { 0.0 };
+        match table {
+            // At most half the area: rows past it are left out.
+            Some((_, look)) => (half, (table_rows(c) as f32 * look.lh()).min(area.h / 2.0)),
+            None if val_rev => (cat_h.max(half), half),
+            None => (half, cat_h),
+        }
     };
     Margins { left, right, top, bottom, wrapped, skip }
 }
@@ -510,15 +546,22 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     let depth = Projection::of(c, plot);
     let plot = depth.as_ref().map_or(plot, |p| p.front(plot));
     let (cat_rev, val_rev, sec_rev) = reversed(c);
-    let g = Frame { plot, horiz: c.horizontal, n: c.n, vs: ax.vs, log: ax.vlog, xs: ax.xs, mid: c.val.mid, cat_rev, val_rev };
+    // Where the category axis crosses the value axis (§21.2.2.33, §21.2.2.34): as its
+    // `c:crosses`/`c:crossesAt` says for columns, bars, lines and areas; at the low end of a
+    // scatter chart's y axis; at zero for 3-D charts.
+    let cross = if c.kind == Kind::Scatter { ax.vs.lo } else { cross_value(c.cat.crosses.filter(|_| depth.is_none()), ax.vs) };
+    let g = Frame { plot, horiz: c.horizontal, n: c.n, vs: ax.vs, log: ax.vlog, xs: ax.xs, mid: c.val.mid, cat_rev, val_rev, cross };
     if let Some(p) = &depth {
         walls(out, c, &g, &ax.vticks, p);
     } else {
+        if let Some(fill) = &c.plot_fill {
+            out.push(GraphicItem::Fill { rect: plot.arr(), fill: fill.clone() });
+        }
         draw_grids(out, c, &g, &ax);
     }
     // Secondary value axis: its own scale on the same frame (Word draws gridlines from the
     // primary axis only).
-    let g2 = ax.sec.as_ref().map(|(vs, log, _)| Frame { vs: *vs, log: *log, val_rev: sec_rev, ..g });
+    let g2 = ax.sec.as_ref().map(|(vs, log, _)| Frame { vs: *vs, log: *log, val_rev: sec_rev, cross: cross_value(None, *vs), ..g });
     let mut labels = Vec::new();
     let mut order: Vec<&Group> = c.groups.iter().collect();
     order.sort_by_key(|grp| grp.kind.layer());
@@ -554,41 +597,15 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         draw_tick_marks(out, c, &g, g2.as_ref(), &ax);
     }
     draw_data_labels(out, &labels, c.text_size, g.horiz && c.kind == Kind::Bar);
-    if !c.val.deleted {
+    if !c.val.deleted && c.val.tick_pos != TickPos::None {
         draw_value_labels(out, c, &g, &ax.vticks, &m, area);
     }
-    if let (Some(g2), Some((_, _, ticks)), Some(sec)) = (g2, &ax.sec, &c.sec)
-        && !sec.deleted
-    {
-        let (fs, lh) = (c.text_size, c.text_size * LINE);
-        // The secondary axis crosses at the last category: the side opposite the primary one.
-        if g.horiz {
-            // Bars across: the axis runs along the top, its labels in a row above the plot, each
-            // centred on its tick (along the bottom when the categories are reversed).
-            let y = if g.cat_rev { plot.bottom() } else { plot.y };
-            if sec.line {
-                stroke(out, seg(plot.x, y, plot.right(), y), AXIS, 0.75);
-            }
-            let ty = if g.cat_rev { plot.bottom() + GAP / 2.0 } else { plot.y - GAP / 2.0 - lh };
-            for (t, s) in ticks {
-                text_at(out, g2.val(*t), ty, s, fs);
-            }
-        } else {
-            let x = if g.cat_rev { plot.x } else { plot.right() };
-            if sec.line {
-                stroke(out, seg(x, plot.y, x, plot.bottom()), AXIS, 0.75);
-            }
-            for (t, s) in ticks {
-                let y = g2.val(*t) - lh / 2.0;
-                if g.cat_rev {
-                    text(out, Rect { x: area.x, y, w: (m.left - GAP).max(0.0), h: lh }, s, fs, TextAlign::Right, false);
-                } else {
-                    text(out, Rect { x: plot.right() + GAP, y, w: (m.right - GAP).max(0.0), h: lh }, s, fs, TextAlign::Left, false);
-                }
-            }
-        }
+    if let Some(g2) = g2 {
+        draw_secondary_axis(out, c, &g, &g2, &ax, &m, area);
     }
-    if !c.cat.deleted {
+    if let Some(t) = &c.data_table {
+        draw_data_table(out, c, t, &g, &m, area);
+    } else if !c.cat.deleted && c.cat.tick_pos != TickPos::None {
         draw_category_labels(out, c, &g, &ax.xticks, &m, area);
     }
     if let Some(d) = disp {
@@ -620,6 +637,45 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
         let lh = t.size * LINE;
         let s = clip_text(&t.text, area.w, t.size);
         title_item(out, t, s, Rect { x: plot.x + plot.w / 2.0 - area.w / 2.0, y: full.bottom() - lh, w: area.w, h: lh }, 0.0);
+    }
+}
+
+/// The secondary value axis, on frame `g2`: its line and labels opposite the primary axis.
+fn draw_secondary_axis(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, g2: &Frame, ax: &Axes, m: &Margins, area: Rect) {
+    let (Some((_, _, ticks)), Some(sec)) = (&ax.sec, &c.sec) else { return };
+    if sec.deleted {
+        return;
+    }
+    let plot = g.plot;
+    let look = c.look(sec.text);
+    let lh = look.lh();
+    let labelled = sec.tick_pos != TickPos::None;
+    let (line_colour, line_w) = sec.line_style.unwrap_or((AXIS, 0.75));
+    // The secondary axis crosses at the last category: the side opposite the primary one.
+    if g.horiz {
+        // Bars across: the axis runs along the top, its labels in a row above the plot, each
+        // centred on its tick (along the bottom when the categories are reversed).
+        let y = if g.cat_rev { plot.bottom() } else { plot.y };
+        if sec.line {
+            stroke(out, seg(plot.x, y, plot.right(), y), line_colour, line_w);
+        }
+        let ty = if g.cat_rev { plot.bottom() + GAP / 2.0 } else { plot.y - GAP / 2.0 - lh };
+        for (t, s) in ticks.iter().filter(|_| labelled) {
+            text_at_in(out, g2.val(*t), ty, s, look);
+        }
+    } else {
+        let x = if g.cat_rev { plot.x } else { plot.right() };
+        if sec.line {
+            stroke(out, seg(x, plot.y, x, plot.bottom()), line_colour, line_w);
+        }
+        for (t, s) in ticks.iter().filter(|_| labelled) {
+            let y = g2.val(*t) - lh / 2.0;
+            if g.cat_rev {
+                text_in(out, Rect { x: area.x, y, w: (m.left - GAP).max(0.0), h: lh }, s, look, TextAlign::Right);
+            } else {
+                text_in(out, Rect { x: plot.right() + GAP, y, w: (m.right - GAP).max(0.0), h: lh }, s, look, TextAlign::Left);
+            }
+        }
     }
 }
 
@@ -718,17 +774,15 @@ fn category_marks(g: &Frame, centres: bool, every: usize) -> Vec<f32> {
 }
 
 /// The category axis line, the plot area's outline and the value axis line, as the file shows
-/// them. Each axis lies along the low end of the other one.
+/// them, each in its own colour and width (`c:spPr/a:ln`). The category axis crosses the value
+/// axis at the frame's crossing value; the value axis lies along the low end of the categories.
 fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
     let plot = g.plot;
     if !c.cat.deleted && c.cat.line {
-        let segs = match (g.horiz, g.val_rev) {
-            (true, false) => seg(plot.x, plot.y, plot.x, plot.bottom()),
-            (true, true) => seg(plot.right(), plot.y, plot.right(), plot.bottom()),
-            (false, false) => seg(plot.x, plot.bottom(), plot.right(), plot.bottom()),
-            (false, true) => seg(plot.x, plot.y, plot.right(), plot.y),
-        };
-        stroke(out, segs, AXIS, 0.75);
+        let p = g.val(g.cross);
+        let segs = if g.horiz { seg(p, plot.y, p, plot.bottom()) } else { seg(plot.x, p, plot.right(), p) };
+        let (colour, width) = c.cat.line_style.unwrap_or((AXIS, 0.75));
+        stroke(out, segs, colour, width);
     }
     if let Some(color) = c.plot_border {
         stroke(out, rect_segs(plot.x, plot.y, plot.right(), plot.bottom()), color, 0.75);
@@ -740,7 +794,8 @@ fn draw_axes(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame) {
             (false, false) => seg(plot.x, plot.y, plot.x, plot.bottom()),
             (false, true) => seg(plot.right(), plot.y, plot.right(), plot.bottom()),
         };
-        stroke(out, segs, AXIS, 0.75);
+        let (colour, width) = c.val.line_style.unwrap_or((AXIS, 0.75));
+        stroke(out, segs, colour, width);
     }
 }
 
@@ -808,16 +863,17 @@ fn tick_marks(out: &mut Vec<GraphicItem>, vertical: bool, at: f32, out_dir: f32,
 /// Value tick labels: under the plot for bars (above it when the categories are reversed), else
 /// right-aligned in the left margin of `area` (left-aligned right of the plot when reversed).
 fn draw_value_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ticks: &[(f64, String)], m: &Margins, area: Rect) {
-    let (fs, lh) = (c.text_size, c.text_size * LINE);
+    let look = c.look(c.val.text);
+    let lh = look.lh();
     let plot = g.plot;
     for (t, s) in ticks {
         let p = g.val(*t);
         match (g.horiz, g.cat_rev) {
-            (true, false) => text_at(out, p, plot.bottom() + GAP / 2.0, s, fs),
-            (true, true) => text_at(out, p, plot.y - GAP / 2.0 - lh, s, fs),
-            (false, false) => text(out, Rect { x: area.x, y: p - lh / 2.0, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false),
+            (true, false) => text_at_in(out, p, plot.bottom() + GAP / 2.0, s, look),
+            (true, true) => text_at_in(out, p, plot.y - GAP / 2.0 - lh, s, look),
+            (false, false) => text_in(out, Rect { x: area.x, y: p - lh / 2.0, w: m.left - GAP, h: lh }, s, look, TextAlign::Right),
             (false, true) => {
-                text(out, Rect { x: plot.right() + GAP, y: p - lh / 2.0, w: (m.right - GAP).max(0.0), h: lh }, s, fs, TextAlign::Left, false)
+                text_in(out, Rect { x: plot.right() + GAP, y: p - lh / 2.0, w: (m.right - GAP).max(0.0), h: lh }, s, look, TextAlign::Left)
             }
         }
     }
@@ -825,15 +881,24 @@ fn draw_value_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, ticks: &[
 
 /// Category labels: scatter x ticks under the plot, bar labels in the left margin, column
 /// labels under their bands; above the plot (right of it for bars) when the values are reversed.
-/// Every `m.skip`-th category is labelled, counted from the first.
+/// Bar and column labels sit next to the category axis where it crosses the value axis, or at
+/// the low end of the value axis when `c:tickLblPos` is `low`. (`high`, which Word draws at the
+/// far end, is drawn next to the axis.) Every `m.skip`-th category is labelled, counted from the
+/// first.
 fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks: &[(f64, String)], m: &Margins, area: Rect) {
-    let (fs, lh) = (c.text_size, c.text_size * LINE);
+    let look = c.look(c.cat.text);
+    let lh = look.lh();
     let plot = g.plot;
     let shown = m.wrapped.iter().enumerate().filter(|(i, _)| i % m.skip.max(1) == 0);
+    // How far the axis the labels go next to lies from the value axis' low end, where the
+    // margins hold their room.
+    let low = g.val(g.vs.lo);
+    let at = if c.cat.tick_pos == TickPos::Low { low } else { g.val(g.cross) };
+    let shift = at - low;
     if c.kind == Kind::Scatter {
         let y = if g.val_rev { plot.y - GAP / 2.0 - lh } else { plot.bottom() + GAP / 2.0 };
         for (t, s) in xticks {
-            text_at(out, g.scat_x(*t), y, s, fs);
+            text_at_in(out, g.scat_x(*t), y, s, look);
         }
     } else if g.horiz {
         for (i, lines) in shown {
@@ -841,21 +906,101 @@ fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks
             for (k, s) in lines.iter().enumerate() {
                 let y = top + k as f32 * lh;
                 if g.val_rev {
-                    text(out, Rect { x: plot.right() + GAP, y, w: (m.right - GAP).max(0.0), h: lh }, s, fs, TextAlign::Left, false);
+                    text_in(out, Rect { x: plot.right() + GAP + shift, y, w: (m.right - GAP).max(0.0), h: lh }, s, look, TextAlign::Left);
                 } else {
-                    text(out, Rect { x: area.x, y, w: m.left - GAP, h: lh }, s, fs, TextAlign::Right, false);
+                    text_in(out, Rect { x: area.x + shift, y, w: m.left - GAP, h: lh }, s, look, TextAlign::Right);
                 }
             }
         }
     } else {
         let band = g.band();
         for (i, lines) in shown {
-            // Under the plot, or above it with the last line next to the plot.
-            let top = if g.val_rev { plot.y - GAP / 2.0 - lines.len() as f32 * lh } else { plot.bottom() + GAP / 2.0 };
+            // Under the axis, or above it with the last line next to it.
+            let top = if g.val_rev { at - GAP / 2.0 - lines.len() as f32 * lh } else { at + GAP / 2.0 };
             for (k, s) in lines.iter().enumerate() {
                 let y = top + k as f32 * lh;
-                text(out, Rect { x: g.cat_x(i) - band / 2.0, y, w: band, h: lh }, s, fs, TextAlign::Center, false);
+                text_in(out, Rect { x: g.cat_x(i) - band / 2.0, y, w: band, h: lh }, s, look, TextAlign::Center);
             }
+        }
+    }
+}
+
+/// The series a data table lists, in order: each with its group and place in it.
+fn table_series(c: &Chart) -> impl Iterator<Item = (&Group, usize, &Series)> {
+    c.groups.iter().flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
+}
+
+/// Rows of a data table: the category header and one per series.
+fn table_rows(c: &Chart) -> usize {
+    1 + c.groups.iter().map(|g| g.series.len()).sum::<usize>()
+}
+
+/// A series' name in a legend or data table: its own, else "Series n" by its place among all.
+fn series_name(g: &Group, j: usize, s: &Series) -> String {
+    if s.name.is_empty() { format!("Series {}", g.first + j + 1) } else { s.name.clone() }
+}
+
+/// Width of a data table's name column: its keys, the series names and padding.
+fn table_names_w(c: &Chart, t: &DataTable, look: Look) -> f32 {
+    let keys = if t.keys { SWATCH + GAP } else { 0.0 };
+    let names = table_series(c).map(|(g, j, s)| text_w(&series_name(g, j, s), look.size)).fold(0.0, f32::max);
+    keys + names + 2.0 * GAP
+}
+
+/// A data table (`c:dTable`) under the plot: a header row of the categories over the plot's
+/// bands, then a row per series with its key (`showKeys`) and name left of the plot and its
+/// values, in the series' number format, under the categories. The borders are drawn as the
+/// table's flags ask. Rows past the room the margins hold are left out.
+fn draw_data_table(out: &mut Vec<GraphicItem>, c: &Chart, t: &DataTable, g: &Frame, m: &Margins, area: Rect) {
+    let look = c.look(t.text);
+    let lh = look.lh();
+    let plot = g.plot;
+    let band = g.band();
+    let names_w = table_names_w(c, t, look).min(plot.x - area.x).max(0.0);
+    let (x0, top) = (plot.x - names_w, plot.bottom());
+    let rows = table_rows(c).min((m.bottom / lh + 1e-3).floor() as usize);
+    if rows == 0 {
+        return;
+    }
+    let bottom = top + rows as f32 * lh;
+    for (i, cat) in c.cats.iter().enumerate().take(g.n) {
+        let r = Rect { x: g.band_start(i), y: top, w: band, h: lh };
+        text_in(out, r, &clip_text(cat, band, look.size), look, TextAlign::Center);
+    }
+    for (r, (grp, j, s)) in table_series(c).take(rows - 1).enumerate() {
+        let y = top + (r + 1) as f32 * lh;
+        let mut x = x0 + GAP;
+        if t.keys {
+            swatch(out, x, y + (lh - SWATCH) / 2.0, c.series_colour(grp, j));
+            x += SWATCH + GAP;
+        }
+        // The column fits the widest name and a gap: a name is cut only when the column is.
+        let w = (plot.x - x).max(1.0);
+        text_in(out, Rect { x, y, w, h: lh }, &clip_text(&series_name(grp, j, s), w, look.size), look, TextAlign::Left);
+        for i in 0..g.n {
+            let Some(v) = s.raw.get(i).copied().flatten() else { continue };
+            let r = Rect { x: g.band_start(i), y, w: band, h: lh };
+            text_in(out, r, &clip_text(&value_text(s, v), band, look.size), look, TextAlign::Center);
+        }
+    }
+    let (colour, width) = t.line;
+    if t.horz {
+        for r in 1..rows {
+            let y = top + r as f32 * lh;
+            stroke(out, seg(x0, y, plot.right(), y), colour, width);
+        }
+    }
+    if t.vert {
+        for i in 0..=g.n {
+            let x = plot.x + i as f32 * band;
+            stroke(out, seg(x, top, x, bottom), colour, width);
+        }
+    }
+    if t.outline {
+        // The header row's box over the plot, the series rows' box with their names.
+        stroke(out, rect_segs(plot.x, top, plot.right(), top + lh), colour, width);
+        if rows > 1 {
+            stroke(out, rect_segs(x0, top + lh, plot.right(), bottom), colour, width);
         }
     }
 }
@@ -912,7 +1057,13 @@ fn x_extent(c: &Chart) -> (f64, f64) {
 fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &mut Vec<DataLabel>) {
     let mut rects = bar_rects(c, grp, g);
     for b in &mut rects {
-        fill(out, rect_segs(b.x0, b.y0, b.x1, b.y1), b.color);
+        let (j, i) = b.at;
+        let s = grp.series.get(j);
+        // A gradient-filled series paints each bar with its gradient (a point's own colour wins).
+        match s.and_then(|s| s.shading.as_ref()).filter(|_| !s.is_some_and(|s| s.points.get(i).is_some_and(Option::is_some))) {
+            Some(shading) => out.push(GraphicItem::Fill { rect: [b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0], fill: shading.clone() }),
+            None => fill(out, rect_segs(b.x0, b.y0, b.x1, b.y1), b.color),
+        }
         labels.extend(b.label.take());
     }
     if let Some((color, w)) = grp.ser_lines {
@@ -977,8 +1128,10 @@ pub(super) fn bar_rects(c: &Chart, grp: &Group, g: &Frame) -> Vec<BarRect> {
         let slot = (if g.horiz { slots.saturating_sub(1 + slot) } else { slot }) as f32;
         for i in 0..g.n {
             let Some(v) = s.values.get(i).copied().flatten().filter(|v| g.plottable(*v)) else { continue };
+            // Clustered bars grow from where the category axis crosses (a value below it hangs
+            // down from there); stacked ones from zero.
             let (v0, v1) = if !stacked {
-                (0.0, v)
+                (g.cross, v)
             } else if v >= 0.0 {
                 let Some(p) = pos.get_mut(i) else { continue };
                 let b = *p;
