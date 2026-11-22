@@ -135,10 +135,8 @@ impl Reflection {
             (35.0, r)
         } else if let Some(r) = id.strip_prefix("half") {
             (55.0, r)
-        } else if let Some(r) = id.strip_prefix("full") {
-            (90.0, r)
         } else {
-            return None;
+            (90.0, id.strip_prefix("full")?)
         };
         let distance = match rest {
             "Touching" => 0.0,

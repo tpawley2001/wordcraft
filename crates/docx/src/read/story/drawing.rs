@@ -630,7 +630,7 @@ impl Reader<'_> {
         {
             let g = sppr.and_then(|s| s.child("a:prstGeom"));
             let adj = (1..=3).map(|k| g.and_then(|g| preset_adj(g, &format!("adj{k}")).or_else(|| if k == 1 { preset_adj(g, "adj") } else { None })));
-            extra.connector = wordcraft_doc::connector::ConnectorGeom::new(n, adj);
+            extra.connector = wordcraft_doc::connector::ConnectorGeom::new(n, adj).map(Box::new);
         }
         // Arrowheads: any end type but `none` (ECMA-376 §20.1.10.33) is drawn as a triangle of its
         // width and length.
