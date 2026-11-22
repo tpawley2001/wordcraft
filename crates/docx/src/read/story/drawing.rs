@@ -868,7 +868,15 @@ fn effect_list(l: &El) -> ShapeEffects {
         let angle = e.attr("dir").and_then(int).map(|v| (v.rem_euclid(21_600_000) as f32) / 60_000.0).unwrap_or(0.0);
         // `rotWithShape` is true unless it says otherwise (ECMA-376 §20.1.8.49).
         let rot_with_shape = e.attr("rotWithShape").is_none_or(|v| !matches!(v, "0" | "false" | "off"));
-        Shadow { color: color.unwrap_or(Rgb::BLACK), transparency, blur: pt(e, "blurRad"), distance: pt(e, "dist"), angle, rot_with_shape }
+        Shadow {
+            color: color.unwrap_or(Rgb::BLACK),
+            transparency,
+            blur: pt(e, "blurRad"),
+            distance: pt(e, "dist"),
+            angle,
+            rot_with_shape,
+            ..Default::default()
+        }
     });
     let glow = l.child("a:glow").map(|e| {
         let (color, transparency) = effect_color(e);

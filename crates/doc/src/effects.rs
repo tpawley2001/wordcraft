@@ -50,12 +50,64 @@ pub struct Shadow {
     pub distance: f32,
     pub angle: f32,
     pub rot_with_shape: bool,
+    /// Horizontal and vertical scale, percent (`sx`, `sy`; negative mirrors). 100 = unscaled.
+    pub scale_x: f32,
+    pub scale_y: f32,
+    /// Horizontal and vertical skew, degrees (`kx`, `ky`).
+    pub skew_x: f32,
+    pub skew_y: f32,
+    /// The point of the shape's box the scale and skew are anchored at (`algn`); `None` = derived
+    /// from the offset when written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<ShadowAlign>,
 }
+
+/// `ST_RectAlignment` (ECMA-376 Part 1 §20.1.10.53): where a shadow's scale and skew are anchored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShadowAlign {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    Center,
+    Right,
+    BottomLeft,
+    #[default]
+    Bottom,
+    BottomRight,
+}
+
+impl ShadowAlign {
+    /// From an `algn` value. TODO(P0928).
+    pub fn from_ooxml(_s: &str) -> Option<Self> {
+        None
+    }
+    /// The `algn` value. TODO(P0928).
+    pub fn to_ooxml(self) -> &'static str {
+        "b"
+    }
+}
+
+/// Word's Perspective shadow presets (id, label), in its menu order. TODO(P0928): the five presets.
+pub const PERSPECTIVE_SHADOW_PRESETS: [(&str, &str); 0] = [];
 
 impl Default for Shadow {
     /// "Offset: Bottom Right".
     fn default() -> Self {
-        Shadow { color: Rgb::BLACK, transparency: 60.0, blur: 4.0, distance: 3.0, angle: 45.0, rot_with_shape: false }
+        Shadow {
+            color: Rgb::BLACK,
+            transparency: 60.0,
+            blur: 4.0,
+            distance: 3.0,
+            angle: 45.0,
+            rot_with_shape: false,
+            scale_x: 100.0,
+            scale_y: 100.0,
+            skew_x: 0.0,
+            skew_y: 0.0,
+            align: None,
+        }
     }
 }
 
@@ -119,6 +171,12 @@ impl Shadow {
             distance: clamp(self.distance, 0.0, MAX_DISTANCE, 0.0),
             angle: if angle.is_finite() && angle < 360.0 { angle } else { 0.0 },
             rot_with_shape: self.rot_with_shape,
+            // TODO(P0928): clamp scale and skew.
+            scale_x: self.scale_x,
+            scale_y: self.scale_y,
+            skew_x: self.skew_x,
+            skew_y: self.skew_y,
+            align: self.align,
         }
     }
     /// The shadow's offset from the shape, points (x right, y down).
@@ -301,7 +359,16 @@ mod tests {
 
     #[test]
     fn hostile_numbers_are_clamped() {
-        let s = Shadow { color: Rgb::BLACK, transparency: f32::NAN, blur: 1e9, distance: -4.0, angle: -90.0, rot_with_shape: false }.sanitized();
+        let s = Shadow {
+            color: Rgb::BLACK,
+            transparency: f32::NAN,
+            blur: 1e9,
+            distance: -4.0,
+            angle: -90.0,
+            rot_with_shape: false,
+            ..Default::default()
+        }
+        .sanitized();
         assert_eq!((s.transparency, s.blur, s.distance, s.angle), (60.0, MAX_BLUR, 0.0, 270.0));
         let e = ShapeEffects { shadow: None, glow: Some(Glow { size: 1e9, ..Glow::default() }), soft_edge: Some(-1.0), reflection: None }.sanitized();
         assert_eq!(e.glow.map(|g| g.size), Some(MAX_GLOW));

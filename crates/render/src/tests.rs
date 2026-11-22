@@ -252,7 +252,7 @@ fn shape_shadow_is_cast_offset_from_the_shape() {
     let right = |img: &Rendered| grey(img, x1 + 2..x1 + 6, y0 + 10..y1);
     let left = |img: &Rendered| grey(img, x0.saturating_sub(6)..x0.saturating_sub(2), y0 + 10..y1);
     assert_eq!((right(&plain), left(&plain)), (0, 0));
-    let shadow = Shadow { color: Rgb::BLACK, transparency: 30.0, blur: 2.0, distance: 8.0, angle: 0.0, rot_with_shape: false };
+    let shadow = Shadow { color: Rgb::BLACK, transparency: 30.0, blur: 2.0, distance: 8.0, angle: 0.0, rot_with_shape: false, ..Default::default() };
     let img = draw(ShapeEffects { shadow: Some(shadow), ..Default::default() });
     assert_eq!(blue(&img), (x0, y0, x1, y1), "the shape itself is unchanged");
     assert!(right(&img) > 100, "shadow to the right: {}", right(&img));

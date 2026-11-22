@@ -175,7 +175,15 @@ pub fn run_effects(rc: &ResolvedChar, color: Rgb) -> Option<TextEffects> {
         // Word strokes hollow letters with a hairline at every size.
         fx.outline = Some(TextOutline { color: Some(color), width: 0.14, transparency: 0.0 });
     }
-    let copy = |color: Rgb, distance: f32, angle: f32| Shadow { color, transparency: 0.0, blur: 0.0, distance, angle, rot_with_shape: false };
+    let copy = |color: Rgb, distance: f32, angle: f32| Shadow {
+        color,
+        transparency: 0.0,
+        blur: 0.0,
+        distance,
+        angle,
+        rot_with_shape: false,
+        ..Default::default()
+    };
     if rc.emboss || rc.engrave {
         // Two crisp copies a fixed 0.96 pt either side at every size: emboss puts the text
         // colour up-left over a grey copy down-right; engrave swaps the two colours.
@@ -414,7 +422,8 @@ mod tests {
         let path = kurbo::Rect::new(0.0, 0.0, 100.0, 40.0).to_path(0.1);
         let grey = Rgb(0x86, 0x86, 0x86);
         // offset -6pt,-6pt; matrix ",-56756f,,.5"; origin "-.5,.5" (the bottom-left corner).
-        let shadow = Shadow { color: grey, transparency: 50.0, blur: 0.0, distance: 72f32.sqrt(), angle: 225.0, rot_with_shape: false };
+        let shadow =
+            Shadow { color: grey, transparency: 50.0, blur: 0.0, distance: 72f32.sqrt(), angle: 225.0, rot_with_shape: false, ..Default::default() };
         let transform = ShadowTransform { matrix: [1.0, -56_756.0 / 65_536.0, 0.0, 0.5], origin: [-0.5, 0.5] };
         let fx =
             TextEffects { shadow: Some(shadow), shadow_extra: Some(ShadowExtra { second: None, transform: Some(transform) }), ..Default::default() };
