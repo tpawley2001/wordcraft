@@ -111,15 +111,24 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
         if chart.title_style.at.is_some() { placed = Some(item) } else { out.push(item) }
     }
     if let Some(pos) = chart.legend {
-        // Word lists bar series in the order they are drawn: reversed for clustered horizontal bars
-        // and for stacked columns with a vertical legend.
+        // Word lists a one-type chart's series in the order they are drawn: reversed for
+        // clustered horizontal bars, and, with a vertical legend, for stacked columns and stacked
+        // (or 100% stacked) lines and areas, so the top of the stack comes first. Other charts,
+        // horizontal legends of stacked lines and areas and combo charts keep file order.
         let vertical = matches!(pos, Pos::Left | Pos::Right);
-        let reverse =
-            chart.kind == Kind::Bar && chart.groups.len() == 1 && if chart.horizontal { !chart.stacked() } else { chart.stacked() && vertical };
-        let mut entries = chart.legend_entries();
-        if reverse {
-            entries.reverse();
-        }
+        let reverse = chart.groups.len() == 1
+            && match chart.kind {
+                Kind::Bar => {
+                    if chart.horizontal {
+                        !chart.stacked()
+                    } else {
+                        chart.stacked() && vertical
+                    }
+                }
+                Kind::Line | Kind::Area => chart.stacked() && vertical,
+                _ => false,
+            };
+        let entries = chart.legend_entries(reverse);
         area = legend(&mut out, &entries, pos, area, chart.text_size);
     }
     match chart.kind {
