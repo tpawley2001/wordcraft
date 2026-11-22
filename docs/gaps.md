@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-21 · trivial · P0926: list picture bullets (Define New Bullet › Picture; DOCX `w:numPicBullet`, `w:lvlPicBulletId`, ECMA-376 Part 1 §17.9.20, §17.9.11) open, draw on screen and in PDF in place of the bullet character, about 0.85 × the bullet font's size tall as measured in Word's PDFs, and are kept on save (VML, as every Word version reads). A picture that can't be read shows the level's bullet character. .doc and RTF picture bullets are not read yet. Readiness estimates unchanged.
+
 > 2026-11-21 · trivial · P0916: Mailings › Labels › Options… opens Label Options: a product list, the highlighted product's Type, Height, Width and Page size, Details… and New Label…; OK makes it the label in use, Cancel keeps the old one. No printer or tray settings. Readiness estimates unchanged.
 
 > 2026-11-21 · trivial · P0881: fields depth: DISPLAYBARCODE draws its barcode or QR Code as an inline symbol on screen, in print and PDF, at Word's sizes (`\h` `\s` `\r` `\t`); MERGEBARCODE becomes one when merged. NW7 and JPPOST are not drawn yet (an error says so). Readiness estimates unchanged.

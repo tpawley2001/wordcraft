@@ -66,6 +66,7 @@ mod note_separator_run_props;
 mod opentype_features;
 mod para_ids;
 mod passthrough;
+mod picture_bullets;
 mod picture_link_forms;
 mod picture_link_tips;
 mod picture_links;
