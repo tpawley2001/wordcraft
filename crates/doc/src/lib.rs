@@ -45,6 +45,7 @@ pub mod numbering;
 pub mod para;
 pub mod pattern;
 pub mod picfx;
+pub mod preset;
 pub mod props;
 pub mod resolve;
 pub mod section;
