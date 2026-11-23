@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-22 · trivial · P0993: page backgrounds: Fill Effects' Texture and Picture tabs choose a new page picture from a file, tiled (Other Texture…) or stretched (Select Picture…); there is no built-in texture gallery. Readiness estimates unchanged.
+
 > 2026-11-22 · trivial · P0978: #6 narrowed: Page Setup › Multiple pages: 2 pages per sheet and Book fold (with Sheets per booklet) lay pages out on half sheets on screen and in the PDF page size, and are kept in `.docx` (`w:printTwoOnOne`, `w:bookFold*`; #1836, from storytold/wordcraft#2414). Printing two pages on one sheet in booklet order is not done. Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0979: #21 narrowed: a MERGEFIELD's `\@` date and `\#` numeric pictures format each record's value in Preview Results and Finish & Merge, as in Word, before its `\*` switches; a value that doesn't read as a date or number stays as it is (from storytold/wordcraft#2216). Readiness unchanged.
 

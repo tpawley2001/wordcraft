@@ -395,7 +395,7 @@ fn gradient_stops(s: &Session, v: &Value, transparency: f32) -> Result<Vec<GradS
 }
 
 /// The largest page picture taken, as for an inserted picture.
-const MAX_PAGE_PICTURE_BYTES: u64 = 200 << 20;
+pub const MAX_PAGE_PICTURE_BYTES: u64 = 200 << 20;
 
 /// The media key of a page picture: an existing `media` key, base64 `data` or a file at `path`.
 /// Only an image the renderer can draw is taken.

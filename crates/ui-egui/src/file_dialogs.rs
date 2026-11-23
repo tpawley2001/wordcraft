@@ -71,6 +71,9 @@ pub(crate) enum AfterPick {
     Picture,
     /// Insert the picked document's text at the caret (Insert › Object, #4843).
     Object,
+    /// Put the picked picture into the open Fill Effects dialog's draft, as a texture (tiled) or
+    /// a picture (stretched); dropped when the dialog was closed meanwhile.
+    PageFill { texture: bool },
     /// Fill the shape that was selected when the dialog opened with the picked picture (Shape
     /// Fill › Picture): the document's identity, the shape's position and the shape itself, checked again on return.
     FillPicture { target: Option<Box<FillTarget>> },
@@ -288,6 +291,15 @@ impl WordApp {
                     return Ok(json!({"cancelled": true}));
                 };
                 self.insert_or_change_picture(json!({"path": path}))
+            }
+            AfterPick::PageFill { texture } => {
+                let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
+                if crate::format_background::take_picked(self, &path, texture) {
+                    return Ok(json!({"applied": true}));
+                }
+                // The dialog is drawing (a blocking host answered while it asked) or was closed:
+                // it takes the path from this answer, or nobody does and the pick is dropped.
+                Ok(json!({"picked": path}))
             }
             AfterPick::Object => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
