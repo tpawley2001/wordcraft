@@ -161,6 +161,7 @@ mod picture_glue_touching;
 mod picture_line_at_least;
 mod position_multiple_spacing;
 mod pushed_by_earlier_float;
+mod reflection_blur;
 mod row_end_anchor_columns;
 mod row_exception_no_borders;
 mod row_split_one_line_cell;

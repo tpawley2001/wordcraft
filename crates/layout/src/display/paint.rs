@@ -271,6 +271,18 @@ pub fn shape_reflection(rect: Rect, fill: Option<&Paint>, stroke: Option<Rgb>, r
     Some((mirror, paint))
 }
 
+/// A shape's reflection as the copies to draw: `(mirror affine, grow in points, paint)` each; one
+/// sharp copy without blur, the shadow blur's bands of it with one. STUB: see the task spec.
+pub fn shape_reflection_layers(
+    rect: Rect,
+    fill: Option<&Paint>,
+    stroke: Option<Rgb>,
+    r: &wordcraft_doc::wordart::Reflection,
+) -> Vec<([f64; 6], f32, Paint)> {
+    let _ = (rect, fill, stroke, r);
+    Vec::new()
+}
+
 /// Where a shape's shadow is drawn: its silhouette over the box `(x, y, w, h)` scaled and skewed
 /// about the shadow's anchor (the transform Word 2007 WordArt's perspective shadow uses, see
 /// [`wordcraft_doc::effects::Shadow::transform`]), then moved by its offset. A y-down affine
