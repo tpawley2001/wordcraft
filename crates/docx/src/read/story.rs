@@ -132,6 +132,10 @@ struct PB {
     text: String,
     runs: Vec<Run>,
     objects: Vec<InlineObject>,
+    /// Subdocument anchors met in the paragraph (`w:subDoc` is paragraph content, §17.17.1.1),
+    /// with the text offset where each one splits it (`None`: at the end, for one met inside a
+    /// field, whose content lands later).
+    sub_docs: Vec<(Option<usize>, wordcraft_doc::SubDocument)>,
 }
 
 impl PB {
