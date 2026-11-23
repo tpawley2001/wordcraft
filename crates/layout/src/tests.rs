@@ -18,6 +18,7 @@ mod balanced_tail;
 mod barcode_field;
 mod bidi;
 mod blank_side_page;
+mod bookmarks;
 mod border_band;
 mod break_line_notes;
 mod break_then_float;
