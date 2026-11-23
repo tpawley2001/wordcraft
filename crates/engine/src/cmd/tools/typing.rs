@@ -89,6 +89,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
                 && letters.chars().nth(1).is_some_and(char::is_uppercase)
                 && letters.chars().next().is_some_and(char::is_uppercase))
             .then(|| letters.clone()),
+            pronoun_i: false,
             backspaced: false,
         });
         let fixed: String = reps.concat();
@@ -98,7 +99,12 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     }
     // A whole-word replacement, else "wait..." → "wait…".
     let german = is_german(lang.as_deref());
-    let found = if ac.replace_text { ac.replacement_in(&word, english) } else { None };
+    // A rejected pronoun is kept at this occurrence only, including at the start of a sentence.
+    let keep_i = s
+        .autocap
+        .take_if(|c| c.pronoun_i)
+        .is_some_and(|c| english && word == "i" && c.backspaced && c.story == f.story && c.path == f.path && c.start == start);
+    let found = if ac.replace_text && !keep_i { ac.replacement_in(&word, english) } else { None };
     // A symbol-font entry ("-->" → Wingdings' arrow) puts its character in that font, as Insert ›
     // Symbol does; the text around it keeps its own.
     let sym = if ac.replace_text && found.is_none() { ac.symbol_replacement(&word) } else { None };
@@ -131,6 +137,18 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
         para.insert_text(from, &rep, &props)?;
         caret = (f.off + rep.len()).saturating_sub(end - from);
         s.sel = Selection::caret(Pos { off: caret, ..f.clone() });
+        if english && word == "i" && rep == "I" {
+            s.autocap = Some(AutoCap {
+                depth: u64::MAX,
+                story: f.story,
+                path: f.path.clone(),
+                start,
+                prev: String::new(),
+                two_caps: None,
+                pronoun_i: true,
+                backspaced: false,
+            });
+        }
     }
     let end = caret.saturating_sub(trigger);
     let Some(word) = s.doc.para_at(&f).and_then(|p| p.text.get(start..end)).map(str::to_string) else { return Ok(()) };
@@ -184,7 +202,7 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
     // English keeps the quoted word as typed until Word's behaviour is observed.
     let lead = if german { first.len() - first.trim_start_matches(|c: char| SENTENCE_QUOTES_OPEN.contains(c)).len() } else { 0 };
     let bare = if german { first.get(lead..).unwrap_or("").trim_end_matches(|c: char| SENTENCE_QUOTES_CLOSE.contains(c)) } else { first };
-    let mut sentence = !composed && sentence_on && starts_sentence(before_word, &exceptions, german) && should_capitalize(bare, next);
+    let mut sentence = !keep_i && !composed && sentence_on && starts_sentence(before_word, &exceptions, german) && should_capitalize(bare, next);
     let prev = if sentence { prev_token(before_word) } else { String::new() };
     // Typing the word again after backspacing an automatic capital: the user doesn't want it
     // (Word's "Automatically add words to list"); an exception, so no capital this time either.
@@ -211,7 +229,16 @@ pub fn autocorrect_word(s: &mut Session, on_enter: bool) -> Result<(), CmdError>
                 match s.autocap.as_mut().filter(|c| c.depth == u64::MAX) {
                     Some(c) => c.prev = prev,
                     None => {
-                        s.autocap = Some(AutoCap { depth: u64::MAX, story: f.story, path: f.path, start, prev, two_caps: None, backspaced: false })
+                        s.autocap = Some(AutoCap {
+                            depth: u64::MAX,
+                            story: f.story,
+                            path: f.path,
+                            start,
+                            prev,
+                            two_caps: None,
+                            pronoun_i: false,
+                            backspaced: false,
+                        });
                     }
                 }
             }
