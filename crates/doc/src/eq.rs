@@ -788,3 +788,34 @@ mod tests {
         assert_eq!(parse_eq(&ok).unwrap().text(), "x");
     }
 }
+
+/// Combine Characters (Home › Paragraph › Asian Layout): up to six characters, the first half
+/// small on top and the rest below, in one character's space. Word stores it as
+/// `eq \o(\s\up6(above),\s\do2(below))`. (Stub: P0997 implements it.)
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Combine {
+    pub above: String,
+    pub below: String,
+}
+
+impl Combine {
+    /// Split 1 to 6 characters, the extra one of an odd count on top.
+    pub fn split(_text: &str) -> Option<Combine> {
+        None
+    }
+
+    /// The field code Word writes.
+    pub fn instr(&self) -> String {
+        String::new()
+    }
+
+    /// Read a Combine Characters field code (Word's spacing variants too).
+    pub fn parse(_instr: &str) -> Option<Combine> {
+        None
+    }
+
+    /// The characters, top then bottom.
+    pub fn text(&self) -> String {
+        format!("{}{}", self.above, self.below)
+    }
+}
