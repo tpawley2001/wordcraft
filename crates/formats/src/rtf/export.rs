@@ -894,8 +894,20 @@ fn own_style_entries(doc: &Document, t: &mut Tables) -> String {
         if let Some(p) = s.priority {
             out.push_str(&format!("\\spriority{p}"));
         }
-        if s.hidden {
+        // A style hidden with no visibility flag of its own (e.g. from .doc) is written as
+        // semi-hidden and shown again once used, as the .docx writer does.
+        let plain_hidden = s.hidden && !s.semi_hidden && !s.unhide_when_used && !s.hidden_everywhere;
+        if s.semi_hidden || plain_hidden {
             out.push_str("\\ssemihidden");
+        }
+        if s.unhide_when_used || plain_hidden {
+            out.push_str("\\sunhideused");
+        }
+        if s.hidden_everywhere {
+            out.push_str("\\shidden");
+        }
+        if s.auto_redefine {
+            out.push_str("\\sautoupd");
         }
         if s.locked {
             out.push_str("\\slocked");

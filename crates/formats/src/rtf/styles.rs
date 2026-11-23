@@ -240,7 +240,11 @@ impl Reader {
                 chr,
                 priority: d.priority,
                 quick: d.quick,
-                hidden: d.hidden,
+                hidden: d.semi_hidden || d.hidden_everywhere,
+                semi_hidden: d.semi_hidden,
+                unhide_when_used: d.unhide_when_used,
+                hidden_everywhere: d.hidden_everywhere,
+                auto_redefine: d.auto_redefine,
                 locked: d.locked,
                 builtin: builtin.get(id).is_some(),
                 ..Default::default()
@@ -755,12 +759,16 @@ pub(super) struct StyleDef {
     /// The style of the next paragraph (`\snext`), the linked style (`\slink`).
     pub(super) next: Option<i32>,
     pub(super) link: Option<i32>,
-    /// In the Quick Styles gallery (`\sqformat`), its gallery order (`\spriority`), hidden
-    /// (`\ssemihidden`, `\shidden`), locked (`\slocked`).
+    /// In the Quick Styles gallery (`\sqformat`), its gallery order (`\spriority`), semi-hidden
+    /// (`\ssemihidden`), shown again once used (`\sunhideused`), hidden everywhere (`\shidden`),
+    /// locked (`\slocked`), Automatically update (`\sautoupd`).
     pub(super) quick: bool,
     pub(super) priority: Option<u32>,
-    pub(super) hidden: bool,
+    pub(super) semi_hidden: bool,
+    pub(super) unhide_when_used: bool,
+    pub(super) hidden_everywhere: bool,
     pub(super) locked: bool,
+    pub(super) auto_redefine: bool,
     pub(super) bold: Option<bool>,
     pub(super) italic: Option<bool>,
     pub(super) size: Option<f32>,
