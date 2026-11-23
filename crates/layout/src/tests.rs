@@ -188,6 +188,7 @@ mod symbol_font_lines;
 mod symbol_missing_box;
 mod tab_past_margin;
 mod tab_to_right_indent;
+mod table_cell_spacing;
 mod table_contact;
 mod table_hanging;
 mod table_no_wrap;
