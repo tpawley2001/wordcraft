@@ -873,7 +873,14 @@ impl<'a> Flow<'a> {
             let pushed =
                 fit.l1 == 0 && l.top > 0.01 && self.p.objects.iter().any(|o| floating(o).is_some_and(|(_, _, f)| f.wrap == Wrap::TopAndBottom));
             let fresh = pb.fresh() && !pb.pinned_room_ahead();
-            if over && fit.l1 == l0 && !fresh && !split && (pushed || !self.stays_at_bottom(pb, l) || self.after_hanging_leading(pb, l)) {
+            if over
+                && fit.l1 == l0
+                && !fresh
+                && !split
+                && (pushed
+                    || !self.stays_at_bottom(pb, l, !free || ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT)
+                    || self.after_hanging_leading(pb, l))
+            {
                 break;
             }
             // Kept without room and not a break: the empty mark closing the section (#3974). A
@@ -935,11 +942,14 @@ impl<'a> Flow<'a> {
     /// page behind it, as in Word), and so does an empty paragraph closing a section before a new
     /// page (measured in Word: it stays on a full page instead of starting one of its own).
     /// Measured in Word: a paragraph of only a page break is an ordinary line, and when its mark's
-    /// text doesn't fit it goes to the next page, blank page and all.
-    fn stays_at_bottom(&self, pb: &PageBuilder, l: &para::Line) -> bool {
+    /// text doesn't fit it goes to the next page, blank page and all (`moves`). Before Word 2013
+    /// layout (compatibility mode below 15) the paragraph stays on the full page, as Word 97-2003
+    /// files show, unless footnotes need the room (measured in Word, `tests::break_line_notes`).
+    fn stays_at_bottom(&self, pb: &PageBuilder, l: &para::Line, moves: bool) -> bool {
         let p = self.p;
-        let mark_only_after =
-            l.end == LineEnd::PageBreak && self.pl.lines.get(self.l0 + 1..).is_some_and(|rest| rest.iter().all(|m| only_markers(p, m.start..m.stop)));
+        let mark_only_after = moves
+            && l.end == LineEnd::PageBreak
+            && self.pl.lines.get(self.l0 + 1..).is_some_and(|rest| rest.iter().all(|m| only_markers(p, m.start..m.stop)));
         let only_break = matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak) && !mark_only_after && self.only_breaks(l);
         only_break || (pb.next_starts_page && p.section.is_some() && p.text.is_empty())
     }
