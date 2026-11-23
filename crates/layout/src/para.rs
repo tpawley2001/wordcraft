@@ -321,6 +321,9 @@ impl ParaLayout {
             let next_start = self.lines.get(i + 1).map(|n| n.start);
             match next_start {
                 Some(ns) if off < ns => return i,
+                // A field result wrapped over several lines: each line of it starts at the field,
+                // and the caret before the field is on the first, which runs on past it.
+                Some(ns) if off == ns && l.stop > ns => return i,
                 Some(_) => {}
                 None => return i,
             }
