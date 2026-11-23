@@ -136,7 +136,7 @@ impl GoToWhat {
     /// What a bad number box says.
     fn bad_number(self) -> &'static str {
         match self {
-            GoToWhat::Page => tl!("Type a page number, or +2 / -1."),
+            GoToWhat::Page => tl!("Type a page number, +2 / -1, or a location such as p2s3."),
             GoToWhat::Section => tl!("Type a section number, or +2 / -1."),
             GoToWhat::Line => tl!("Type a line number, or +2 / -1."),
             GoToWhat::Footnote => tl!("Type a footnote number, or +2 / -1."),
@@ -297,7 +297,28 @@ fn tri_state(ui: &mut Ui, label: &str, value: &mut Option<bool>) {
     });
 }
 
-/// Format ▾ (Font, Highlight, Style) and No Formatting, for the box that last had the focus, as
+/// Two tri-state rows that can't both be Yes (Superscript and Subscript…): choosing Yes on one sets
+/// the other to Any, as in Word's Find Font.
+fn tri_state_pair(ui: &mut Ui, labels: [&str; 2], a: &mut Option<bool>, b: &mut Option<bool>) {
+    let (was_a, was_b) = (*a, *b);
+    tri_state(ui, labels[0], a);
+    tri_state(ui, labels[1], b);
+    if *a == Some(true) && was_a != Some(true) && *b == Some(true) {
+        *b = None;
+    } else if *b == Some(true) && was_b != Some(true) && *a == Some(true) {
+        *a = None;
+    }
+}
+
+/// Find Paragraph's alignments: `alignment` value and label.
+const FORMAT_ALIGNMENTS: [(&str, &str); 4] = [("left", "Left"), ("center", "Centered"), ("right", "Right"), ("justify", "Justified")];
+
+/// Find Paragraph's outline level label: 0 = Body Text, n = Level n.
+fn outline_level_label(level: u8) -> String {
+    if level == 0 { tl!("Body Text").to_string() } else { crate::i18n::fmt(tl!("Level {n}"), &[("n", &level.to_string())]) }
+}
+
+/// Format ▾ (Font, Paragraph, Language, Highlight, Style) and No Formatting, for the box that last had the focus, as
 /// in Word's More › Format. A compact picker: the conditions are kept in `extra` and sent with
 /// every search.
 pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
@@ -309,6 +330,10 @@ pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
             tri_state(ui, "Bold", &mut f.bold);
             tri_state(ui, "Italic", &mut f.italic);
             tri_state(ui, "Underline", &mut f.underline);
+            tri_state_pair(ui, ["Strikethrough", "Double strikethrough"], &mut f.strikethrough, &mut f.double_strikethrough);
+            tri_state_pair(ui, ["Superscript", "Subscript"], &mut f.superscript, &mut f.subscript);
+            tri_state_pair(ui, ["Small caps", "All caps"], &mut f.small_caps, &mut f.all_caps);
+            tri_state(ui, "Hidden", &mut f.hidden);
             ui.horizontal(|ui| {
                 let label = ui.label(tl!("Font:"));
                 let mut name = f.font.clone().unwrap_or_default();
@@ -328,6 +353,39 @@ pub(super) fn format_menu(app: &WordApp, ui: &mut Ui, extra: &mut FindExtra) {
                 let mut color = f.color.clone().unwrap_or_default();
                 if ui.add(egui::TextEdit::singleline(&mut color).desired_width(80.0).hint_text("RRGGBB")).labelled_by(label.id).changed() {
                     f.color = (!color.trim().is_empty()).then(|| color.trim().to_string());
+                }
+            });
+        });
+        ui.menu_button(tl!("Paragraph"), |ui| {
+            let f = target.get_or_insert_with(FindFormat::default);
+            ui.horizontal(|ui| {
+                ui.label(tl!("Alignment:"));
+                ui.selectable_value(&mut f.alignment, None, tl!("Any"));
+                for (value, label) in FORMAT_ALIGNMENTS {
+                    ui.selectable_value(&mut f.alignment, Some(value.to_string()), tl!(label));
+                }
+            });
+            ui.label(tl!("Outline level:"));
+            ui.horizontal_wrapped(|ui| {
+                ui.selectable_value(&mut f.outline_level, None, tl!("Any"));
+                for level in 0..=9u8 {
+                    ui.selectable_value(&mut f.outline_level, Some(level), outline_level_label(level));
+                }
+            });
+        });
+        ui.menu_button(tl!("Language"), |ui| {
+            let current = target.as_ref().and_then(|f| f.language.clone());
+            egui::ScrollArea::vertical().max_height(300.0).show(ui, |ui| {
+                if ui.selectable_label(current.is_none(), tl!("Any")).clicked() {
+                    target.get_or_insert_with(FindFormat::default).language = None;
+                    ui.close();
+                }
+                for (tag, name) in crate::ribbon::language_list("") {
+                    let on = current.as_deref().is_some_and(|c| crate::ribbon::same_language(c, &tag));
+                    if ui.selectable_label(on, name.as_str()).clicked() {
+                        target.get_or_insert_with(FindFormat::default).language = (!on).then_some(tag);
+                        ui.close();
+                    }
                 }
             });
         });
@@ -367,7 +425,18 @@ pub(super) fn format_line(app: &WordApp, f: &FindFormat) -> String {
     if let Some(sz) = f.size {
         font.push(crate::i18n::fmt(tl!("{size} pt"), &[("size", &sz.to_string())]));
     }
-    for (on, yes, no) in [(f.bold, "Bold", "Not Bold"), (f.italic, "Italic", "Not Italic"), (f.underline, "Underline", "No underline")] {
+    for (on, yes, no) in [
+        (f.bold, "Bold", "Not Bold"),
+        (f.italic, "Italic", "Not Italic"),
+        (f.underline, "Underline", "No underline"),
+        (f.strikethrough, "Strikethrough", "Not Strikethrough"),
+        (f.double_strikethrough, "Double strikethrough", "Not Double strikethrough"),
+        (f.superscript, "Superscript", "Not Superscript"),
+        (f.subscript, "Subscript", "Not Subscript"),
+        (f.small_caps, "Small caps", "Not Small caps"),
+        (f.all_caps, "All caps", "Not All caps"),
+        (f.hidden, "Hidden", "Not Hidden"),
+    ] {
         if let Some(b) = on {
             font.push(tl!(if b { yes } else { no }).to_string());
         }
@@ -378,6 +447,16 @@ pub(super) fn format_line(app: &WordApp, f: &FindFormat) -> String {
     let mut parts = Vec::new();
     if !font.is_empty() {
         parts.push(format!("{} {}", tl!("Font:"), font.join(", ")));
+    }
+    if let Some(a) = &f.alignment {
+        let label = FORMAT_ALIGNMENTS.iter().find(|(v, _)| v.eq_ignore_ascii_case(a)).map_or(a.as_str(), |(_, l)| l);
+        parts.push(tl!(label).to_string());
+    }
+    if let Some(l) = f.outline_level {
+        parts.push(outline_level_label(l));
+    }
+    if let Some(tag) = &f.language {
+        parts.push(format!("{} {}", tl!("Language:"), crate::ribbon::display_name(Some(tag))));
     }
     if let Some(h) = &f.highlight {
         let label = FORMAT_HIGHLIGHTS.iter().find(|(v, _)| v == h).map_or("Highlight", |(_, l)| l);
@@ -567,7 +646,8 @@ fn goto_names(doc: &wordcraft_doc::Document, name_of: impl Fn(&InlineObject, &wo
 }
 
 /// Go To's number box as `edit.goto` params for `what`: empty steps one on, `+n` / `-n` move from
-/// the selection, a number is that one. `None` for anything else.
+/// the selection, a number is that one. The Page box also passes Word's location codes (`p2s3`,
+/// `s3`, `l12`) to `edit.goto {"location"}`. `None` for anything else.
 pub(super) fn goto_number(what: GoToWhat, text: &str) -> Option<Value> {
     let w = what.name();
     let t = text.trim().replace('\u{2212}', "-");
@@ -580,5 +660,12 @@ pub(super) fn goto_number(what: GoToWhat, text: &str) -> Option<Value> {
     if t.starts_with('-') {
         return t.parse::<i64>().ok().map(|n| json!({"what": w, "by": n}));
     }
-    t.parse::<u64>().ok().filter(|n| *n >= 1).map(|n| json!({"what": w, "n": n}))
+    if let Ok(n) = t.parse::<u64>() {
+        return (n >= 1).then(|| json!({"what": w, "n": n}));
+    }
+    // Word's Page box also takes location codes (p2s3, s3p2, s3, l12); `edit.goto` parses them.
+    let code_chars = t.chars().all(|c| matches!(c.to_ascii_lowercase(), 'p' | 's' | 'l' | ' ') || c.is_ascii_digit());
+    let has_letter = t.chars().any(|c| c.is_ascii_alphabetic());
+    let has_digit = t.chars().any(|c| c.is_ascii_digit());
+    (what == GoToWhat::Page && code_chars && has_letter && has_digit).then(|| json!({"location": t}))
 }

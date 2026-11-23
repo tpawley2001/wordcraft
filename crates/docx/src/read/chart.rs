@@ -361,6 +361,8 @@ mod errbar_tests;
 #[cfg(test)]
 mod explode_tests;
 #[cfg(test)]
+mod invert_tests;
+#[cfg(test)]
 mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;

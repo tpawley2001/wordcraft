@@ -57,16 +57,16 @@ pub(super) fn column_gaps(app: &WordApp, layout: &DocLayout, pi: usize) -> Optio
     if layout.caret_on(&sel.focus, pi).map(|c| c.page) != Some(pi) {
         return None;
     }
-    let sect = wordcraft_engine::cmd::page::sect(&app.session);
+    let sect = wordcraft_engine::cmd::page::laid_out_sect(&app.session);
     if sect.columns.count <= 1 {
         return None;
     }
     let page = layout.pages.get(pi)?;
     // A continuous section can change the margins on the page: its columns start at its own
     // margin, moved as the page's text area is (on an even page of a mirrored layout, #2914).
-    let sections = app.session.doc.sections();
+    let sections = app.session.doc.laid_out_sections();
     let (_, page_sect) = sections.get(page.section)?;
-    let mirror = app.session.doc.settings.mirror_margins;
+    let mirror = app.session.doc.settings.mirrors();
     let origin = page.body.x + sect.text_left(mirror) - page_sect.text_left(mirror);
     let gaps = gaps_of(&sect).into_iter().map(|(l, r)| (origin + l, origin + r)).collect();
     Some(ColumnGaps { sect, origin, gaps })

@@ -12,6 +12,7 @@ use egui::{Sense, Ui, vec2};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use wordcraft_doc::section::MultiplePages;
 use wordcraft_engine::Password;
 use wordcraft_engine::cmd::mailings::{FilterOp, FilterRule, SortKey};
 
@@ -19,6 +20,7 @@ use crate::WordApp;
 use crate::options::MeasureExt;
 use crate::theme::{Tokens, semibold};
 
+mod asian_layout;
 mod bookmarks;
 mod building_blocks;
 mod chrome;
@@ -26,6 +28,7 @@ pub mod define_number;
 mod dispatch;
 mod edit_links;
 mod find;
+pub mod find_duplicates;
 mod font;
 mod font_substitution;
 mod forms;
@@ -41,7 +44,8 @@ use bookmarks::bookmark_at_caret;
 use bookmarks::bookmark_names;
 pub use chrome::show;
 pub(crate) use chrome::{
-    block_behind, buttons, cancel_key_pressed, color_field, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses, release_keyboard,
+    block_behind, buttons, buttons_with_cancel, cancel_key_pressed, color_field, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses,
+    release_keyboard,
 };
 pub(crate) use dispatch::search_results;
 pub(crate) use find::swallow_shortcut_text;
@@ -62,6 +66,8 @@ pub use mailings::{
 #[cfg(test)]
 pub(crate) use mailings::{hold_rows, merge_order, recipient_list, visible_recipients};
 pub(crate) use page_setup::PAPER_LABELS;
+#[cfg(test)]
+use page_setup::booklet_sheet_choices;
 #[cfg(test)]
 pub(crate) use page_setup::paper_entry;
 #[cfg(test)]
@@ -174,6 +180,9 @@ pub enum Dialog {
         /// hanging punctuation, compress punctuation at line start, space between Asian and
         /// Latin text, space between Asian text and numbers.
         asian: [bool; 6],
+        /// Asian Typography's Text alignment box (`w:textAlignment`): how characters of
+        /// different sizes line up on a line.
+        text_align: wordcraft_doc::props::TextAlignment,
         /// Mirror indents, don't add space between paragraphs of the same style, suppress line
         /// numbers, don't hyphenate (#512), automatically adjust right indent and snap to grid
         /// when a document grid is defined.
@@ -245,8 +254,16 @@ pub enum Dialog {
         left: f32,
         right: f32,
         landscape: bool,
-        /// Mirrored margins (the whole document's): left and right become inside and outside.
-        mirror: bool,
+        /// Multiple pages (the whole document's): Mirror margins and Book fold turn left and right
+        /// into inside and outside; `multiple_was` as opened (applied only if changed, #1836).
+        multiple: MultiplePages,
+        multiple_was: MultiplePages,
+        /// The mode at the end of the previous frame, to spot the switch to Book fold.
+        multiple_prev: MultiplePages,
+        /// Sheets per booklet for a Book fold; 0 = all.
+        sheets: u16,
+        /// "Reverse book fold": a Book fold whose booklet reads right to left.
+        reverse: bool,
         /// Document grid: kind (0 none, 1 lines, 2 lines and characters, 3 snap to characters),
         /// lines per page and characters per line; `grid_was` as opened (applied only if changed).
         grid: (u8, u32, u32),
@@ -340,6 +357,10 @@ pub enum Dialog {
     Watermark {
         text: String,
         diagonal: bool,
+    },
+    /// Design › Page Color › Fill Effects…: the page's gradient or pattern background.
+    FillEffects {
+        fill: crate::format_background::DraftFill,
     },
     /// Home › Font › Phonetic Guide: ruby text over the selected text (`format.phonetic`).
     Phonetic {
@@ -511,6 +532,11 @@ pub enum Dialog {
         message: String,
         /// Filter and Sort (#778): applied with `mailings.filterRecipients` on OK.
         filter: RecipientFilter,
+        /// Type a New List: the list is new, so its columns can be customized.
+        new_list: bool,
+        /// Customize Address List, while it is open over a new list.
+        #[serde(skip)]
+        customize: Option<Box<mailings::CustomizeColumnsForm>>,
     },
     /// Mailings › Select Recipients › Use an Existing List… picked a workbook with several sheets
     /// (#334): which sheet holds the recipients, and whether its first row names the fields.
@@ -544,6 +570,9 @@ pub enum Dialog {
         to: String,
         message: String,
     },
+    /// Mailings › Edit Recipient List › Find duplicates…: the duplicate records, grouped, each
+    /// with a check box to leave it out of the merge.
+    FindDuplicates(Box<find_duplicates::FindDuplicates>),
     /// Mailings › Find Recipient.
     FindRecipient {
         text: String,
@@ -666,6 +695,11 @@ pub enum Dialog {
     TrackOptions {
         form: Box<crate::dialogs_lists::TrackForm>,
     },
+    /// Right-click a citation › Edit Citation: its pages and the Suppress Author, Year and Title
+    /// switches (`references.editCitation`).
+    EditCitation {
+        form: Box<crate::dialogs_refs::EditCitationForm>,
+    },
     /// Compare / Combine Documents and AutoCorrect Options ([`crate::dialogs_review`], #412).
     Review(Box<crate::dialogs_review::ReviewDialog>),
     /// AutoCorrect Options › Math AutoCorrect › Recognized Functions… (`tools.autocorrect`'s
@@ -696,6 +730,37 @@ pub enum Dialog {
         text: String,
         shape: String,
     },
+    /// Home › Paragraph › Asian Layout › Fit Text: the new width, points; `has` = the selection
+    /// already has fit text (Remove is enabled).
+    FitText {
+        width: f32,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Combine Characters: the characters (up to six), the font
+    /// and size (as typed), and whether the selection is combined characters already (Remove).
+    CombineCharacters {
+        text: String,
+        font: String,
+        size: String,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Two Lines in One: on, enclosed in brackets, the bracket
+    /// pair (`round`, `square`, `angle`, `curly`), the selected text for the preview, and whether
+    /// the selection is two lines in one already (Remove).
+    TwoLinesInOne {
+        on: bool,
+        enclose: bool,
+        pair: String,
+        text: String,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Horizontal in Vertical: Fit in one line, the selected text
+    /// for the preview, and whether the selection has it already (Remove).
+    HorizontalInVertical {
+        fit: bool,
+        text: String,
+        has: bool,
+    },
     /// References › Footnotes › Footnote and Endnote (#385).
     NoteOptions {
         form: Box<crate::dialogs_notes::NoteForm>,
@@ -725,6 +790,13 @@ pub enum Dialog {
     /// File › Info › Protect Document › Mark as Final: confirms marking the document as final,
     /// then marks it (`file.markAsFinal`) and saves it.
     MarkAsFinal,
+    /// Table Design › Table Styles › (right-click a style) Set as Default: the "Default Table
+    /// Style" question; "This document only" runs `table.setDefaultStyle`. `id` is the style's
+    /// id, `name` its display name.
+    DefaultTableStyle {
+        id: String,
+        name: String,
+    },
     /// File › Info › Check for Issues › Check Compatibility: `file.compatibility`'s findings and
     /// the Word version the document lays out like.
     Compatibility {
@@ -797,6 +869,7 @@ impl Dialog {
             Dialog::Zoom { .. } => "zoom",
             Dialog::BrowseObject { .. } => "browseObject",
             Dialog::Watermark { .. } => "watermark",
+            Dialog::FillEffects { .. } => "fillEffects",
             Dialog::Phonetic { .. } => "phonetic",
             Dialog::NewStyle { .. } => "newStyle",
             Dialog::ModifyStyle { .. } => "modifyStyle",
@@ -822,6 +895,7 @@ impl Dialog {
             Dialog::SelectTable { .. } => "selectTable",
             Dialog::InsertMergeField { .. } => "insertMergeField",
             Dialog::FindRecipient { .. } => "findRecipient",
+            Dialog::FindDuplicates(_) => "findDuplicates",
             Dialog::MergeRecords { print: false, .. } => "mergeRecords",
             Dialog::MergeRecords { .. } => "printRecords",
             Dialog::FieldCode { edit: false, .. } => "fieldCode",
@@ -845,12 +919,17 @@ impl Dialog {
             Dialog::DefineNumber { .. } => "defineNumber",
             Dialog::AdjustListIndents { .. } => "adjustListIndents",
             Dialog::TrackOptions { .. } => "trackChangesOptions",
+            Dialog::EditCitation { .. } => "editCitation",
             Dialog::Review(d) => d.name(),
             Dialog::RecognizedFunctions { .. } => "recognizedFunctions",
             Dialog::CustomizeKeyboard { .. } => "customizeKeyboard",
             Dialog::CustomizeRibbon { .. } => "customizeRibbon",
             Dialog::Control { .. } => "controlProperties",
             Dialog::Enclose { .. } => "enclose",
+            Dialog::FitText { .. } => "fitText",
+            Dialog::CombineCharacters { .. } => "combineCharacters",
+            Dialog::TwoLinesInOne { .. } => "twoLinesInOne",
+            Dialog::HorizontalInVertical { .. } => "horizontalInVertical",
             Dialog::NoteOptions { .. } => "noteOptions",
             Dialog::Templates { .. } => "templates",
             Dialog::Organizer { .. } => "organizer",
@@ -858,6 +937,7 @@ impl Dialog {
             Dialog::CustomProperties(..) => "customProperties",
             Dialog::ConvertDocument => "convertDocument",
             Dialog::MarkAsFinal => "markAsFinal",
+            Dialog::DefaultTableStyle { .. } => "defaultTableStyle",
             Dialog::FileConversion { .. } => "fileConversion",
             Dialog::Compatibility { .. } => "compatibilityChecker",
             Dialog::EditLinks { .. } => "editLinks",
@@ -1078,7 +1158,11 @@ impl Dialog {
                     left: sp.margin_left / crate::options::unit().pt_per_unit(),
                     right: sp.margin_right / crate::options::unit().pt_per_unit(),
                     landscape: sp.landscape,
-                    mirror: app.session.doc.settings.mirror_margins,
+                    multiple: app.session.doc.settings.multiple_pages(),
+                    multiple_was: app.session.doc.settings.multiple_pages(),
+                    multiple_prev: app.session.doc.settings.multiple_pages(),
+                    sheets: app.session.doc.settings.book_fold_sheets,
+                    reverse: app.session.doc.settings.book_fold && app.session.doc.settings.book_fold_reverse,
                     grid,
                     grid_was: grid,
                     rtl: sp.rtl,
@@ -1140,6 +1224,7 @@ impl Dialog {
                 },
             },
             "watermark" => Dialog::Watermark { text: "CONFIDENTIAL".into(), diagonal: true },
+            "fillEffects" => Dialog::FillEffects { fill: crate::format_background::DraftFill::from_doc(&app.session.doc) },
             "phonetic" => {
                 let v = wordcraft_engine::cmd::phonetic::state(&app.session);
                 let f = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
@@ -1183,6 +1268,7 @@ impl Dialog {
                     text: t.map(|t| t.text).unwrap_or_default(),
                 }
             }
+            "fitText" | "twoLinesInOne" | "horizontalInVertical" | "combineCharacters" => asian_layout::open(name, app),
             "pasteSpecial" => Dialog::paste_special(app, &json!({})),
             "renameDocument" => Dialog::RenameDocument { name: app.title_stem(), message: String::new(), focus: true },
             "about" => Dialog::About { tab: 0 },
@@ -1200,17 +1286,27 @@ impl Dialog {
                         rows: m.source.clone(),
                         message: String::new(),
                         filter: RecipientFilter::from_session(m),
+                        new_list: false,
+                        customize: None,
                     }
                 } else {
                     let fields: Vec<String> = NEW_LIST_FIELDS.iter().map(ToString::to_string).collect();
                     let rows = vec![vec![String::new(); fields.len()]];
-                    Dialog::RecipientList { fields, rows, message: String::new(), filter: RecipientFilter::default() }
+                    Dialog::RecipientList {
+                        fields,
+                        rows,
+                        message: String::new(),
+                        filter: RecipientFilter::default(),
+                        new_list: true,
+                        customize: None,
+                    }
                 }
             }
             "insertMergeField" => {
                 let fields = app.session.merge.headers.clone();
                 Dialog::InsertMergeField { field: fields.first().cloned().unwrap_or_default(), fields }
             }
+            "findDuplicates" => Dialog::FindDuplicates(Box::new(find_duplicates::FindDuplicates::open(app))),
             "findRecipient" => Dialog::FindRecipient { text: String::new(), message: String::new() },
             "mergeRecords" | "printRecords" => Dialog::MergeRecords {
                 print: name == "printRecords",
@@ -1293,6 +1389,13 @@ impl Dialog {
             "compatibilityChecker" => {
                 return Self::report("file.compatibility", &app.session.run("file.compatibility", &json!({})).unwrap_or_default());
             }
+            "editCitation" => match crate::dialogs_refs::EditCitationForm::read(app) {
+                Some(form) => Dialog::EditCitation { form: Box::new(form) },
+                None => {
+                    app.status(tl!("Put the caret in a citation first."));
+                    return None;
+                }
+            },
             "adjustListIndents" => match crate::dialogs_lists::IndentsForm::read(app) {
                 Some(form) => Dialog::AdjustListIndents { form: Box::new(form) },
                 None => {
@@ -1387,15 +1490,21 @@ mod tests_define_number_size;
 #[cfg(test)]
 mod tests_define_number_size_typed;
 #[cfg(test)]
+mod tests_find_format;
+#[cfg(test)]
 mod tests_font_opentype;
 #[cfg(test)]
 mod tests_font_spacing;
 #[cfg(test)]
 mod tests_font_underline;
 #[cfg(test)]
+mod tests_goto_location;
+#[cfg(test)]
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_mailing_blocks;
+#[cfg(test)]
+mod tests_new_address_list;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]
@@ -1410,6 +1519,8 @@ mod tests_para_grid;
 mod tests_para_line;
 #[cfg(test)]
 mod tests_para_outline;
+#[cfg(test)]
+mod tests_para_text_alignment;
 #[cfg(test)]
 mod tests_paste_special_link;
 #[cfg(test)]

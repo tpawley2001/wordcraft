@@ -133,8 +133,9 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
 }
 
-/// The natural size in points of a Windows Metafile or Enhanced Metafile picture, and the file
-/// extension it is stored under (`"wmf"` or `"emf"`), or None for anything else (#802). Very large
+/// The natural size in points of a Windows Metafile, Enhanced Metafile or QuickDraw PICT picture,
+/// and the file extension it is stored under (`"wmf"`, `"emf"` or `"pict"`), or None for anything
+/// else (#802). Very large
 /// frames are scaled down to 22 inches on the longer side, keeping the shape.
 pub fn metafile_size(bytes: &[u8]) -> Option<(f32, f32, &'static str)> {
     if !wordcraft_metafile::is_metafile(bytes) {
@@ -146,8 +147,14 @@ pub fn metafile_size(bytes: &[u8]) -> Option<(f32, f32, &'static str)> {
         return None;
     }
     let k = (1584.0 / w.max(h)).min(1.0);
-    // An EMF starts with its header record, type 1.
-    let ext = if bytes.get(..4) == Some(&[1, 0, 0, 0]) { "emf" } else { "wmf" };
+    // An EMF starts with its header record, type 1; a placeable WMF with its key.
+    let ext = if bytes.get(..4) == Some(&[1, 0, 0, 0]) {
+        "emf"
+    } else if wordcraft_metafile::is_pict(bytes) && !bytes.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
+        "pict"
+    } else {
+        "wmf"
+    };
     Some((w * k, h * k, ext))
 }
 
@@ -168,6 +175,7 @@ impl Vector {
             .iter()
             .map(|it| match it {
                 Item::Path { segs, .. } => segs.len() * std::mem::size_of::<Seg>(),
+                Item::Pattern { segs, tile, .. } => segs.len() * std::mem::size_of::<Seg>() + tile.rgba.len(),
                 Item::Bitmap { .. } => 0,
                 Item::Text(t) => t.text.len() + t.dx.len() * 4,
             })
@@ -254,6 +262,8 @@ pub(crate) fn draw_vector(ctx: &mut RenderContext, v: &Vector, r: &kurbo::Rect, 
                 }
                 ctx.set_transform(view);
             }
+            PlacedItem::PushClip { path } => ctx.push_clip_layer(&path),
+            PlacedItem::PopClip => ctx.pop_layer(),
         }
     }
     ctx.set_fill_rule(peniko::Fill::NonZero);
@@ -321,6 +331,105 @@ fn device_pixel(view: Affine) -> f64 {
     let c = view.as_coeffs();
     let scale = (c[0].hypot(c[1]) + c[2].hypot(c[3])) / 2.0;
     if scale.is_finite() && scale > 1e-9 { 1.0 / scale } else { 1.0 }
+}
+
+/// Draw the page's background fill (Design › Page Color › Fill Effects) behind the content:
+/// gradient, then pattern, then a picture or texture (Word keeps one fill; a file that states
+/// more draws them in that order). A dark page inks the gradient and pattern colours.
+pub(crate) fn draw_page_background(ctx: &mut RenderContext, doc: &Document, page: &Page, view: Affine, opts: &crate::RenderOptions) {
+    draw_page_gradient(ctx, doc, page, view, opts);
+    draw_page_pattern(ctx, doc, page, view, opts);
+    draw_page_picture(ctx, doc, page, view);
+}
+
+/// A gradient page background, painted over the page as a shape's gradient fill is.
+fn draw_page_gradient(ctx: &mut RenderContext, doc: &Document, page: &Page, view: Affine, opts: &crate::RenderOptions) {
+    let Some(g) = &doc.settings.page_gradient else { return };
+    let (w, h) = (page.w, page.h.min(1e6));
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return;
+    }
+    let fill = wordcraft_doc::fill::Fill::Gradient(Arc::new(g.clone()));
+    let Some(paint) = wordcraft_layout::display::paint_for(&fill, wordcraft_geom::Rect::new(0.0, 0.0, w, h)) else { return };
+    ctx.set_transform(view);
+    crate::set_paint(ctx, &paint, opts);
+    ctx.fill_rect(&kurbo::Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+}
+
+/// Side of a pattern's tile on the page, points (the PDF uses the same).
+const PATTERN_TILE_PT: f64 = 8.0;
+/// Pixels on a side of a pattern's tile: 4 per point, so ink edges are soft.
+const PATTERN_TILE_PX: u16 = 32;
+
+/// A pattern page background: the preset's tile, repeated over the page.
+fn draw_page_pattern(ctx: &mut RenderContext, doc: &Document, page: &Page, view: Affine, opts: &crate::RenderOptions) {
+    let Some(p) = &doc.settings.page_pattern else { return };
+    let (w, h) = (f64::from(page.w), f64::from(page.h).min(1e6));
+    if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0) {
+        return;
+    }
+    let p = p.sanitized();
+    let alpha = 1.0 - p.transparency / 100.0;
+    if alpha <= 0.0 {
+        return;
+    }
+    let pm = pattern_pixmap(&p.tile(), opts.ink(p.fore), opts.ink(p.back));
+    ctx.set_transform(view);
+    ctx.set_paint(vello_cpu::Image {
+        image: vello_cpu::ImageSource::Pixmap(Arc::new(pm)),
+        sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium).with_extend(peniko::Extend::Repeat),
+    });
+    ctx.set_paint_transform(Affine::scale(PATTERN_TILE_PT / f64::from(PATTERN_TILE_PX)));
+    let faded = alpha < 1.0;
+    if faded {
+        ctx.push_opacity_layer(alpha);
+    }
+    ctx.fill_rect(&kurbo::Rect::new(0.0, 0.0, w, h));
+    if faded {
+        ctx.pop_layer();
+    }
+    ctx.reset_paint_transform();
+}
+
+/// A pattern's tile as a small opaque pixmap, its ink over its back colour, 3×3 samples a pixel.
+fn pattern_pixmap(tile: &wordcraft_doc::PatternTile, fore: wordcraft_doc::props::Rgb, back: wordcraft_doc::props::Rgb) -> Pixmap {
+    const SUB: usize = 3;
+    let side = usize::from(PATTERN_TILE_PX);
+    let mut data = Vec::with_capacity(side * side);
+    for y in 0..side {
+        for x in 0..side {
+            let mut hits = 0u32;
+            for sy in 0..SUB {
+                for sx in 0..SUB {
+                    let fx = (x as f32 + (sx as f32 + 0.5) / SUB as f32) / side as f32;
+                    let fy = (y as f32 + (sy as f32 + 0.5) / SUB as f32) / side as f32;
+                    if in_pattern_tile(tile, fx, fy) {
+                        hits += 1;
+                    }
+                }
+            }
+            let k = hits as f32 / (SUB * SUB) as f32;
+            let mix = |a: u8, b: u8| (f32::from(a) * k + f32::from(b) * (1.0 - k)).round().clamp(0.0, 255.0) as u8;
+            data.push(vello_cpu::color::PremulRgba8 { r: mix(fore.0, back.0), g: mix(fore.1, back.1), b: mix(fore.2, back.2), a: 255 });
+        }
+    }
+    Pixmap::from_parts(data, PATTERN_TILE_PX, PATTERN_TILE_PX)
+}
+
+/// Whether the point (`x`, `y`) of a unit tile is inked. A mark past the tile's edge (a dark
+/// diagonal's second line) is also tried one tile over, so the marks join across tiles.
+fn in_pattern_tile(t: &wordcraft_doc::PatternTile, x: f32, y: f32) -> bool {
+    let hit = |x: f32, y: f32| {
+        t.rects.iter().any(|[rx, ry, rw, rh]| x >= *rx && x <= rx + rw && y >= *ry && y <= ry + rh)
+            || t.strokes.iter().any(|[x0, y0, x1, y1, width]| {
+                let (dx, dy) = (x1 - x0, y1 - y0);
+                let len2 = dx * dx + dy * dy;
+                let k = if len2 > 0.0 { (((x - x0) * dx + (y - y0) * dy) / len2).clamp(0.0, 1.0) } else { 0.0 };
+                (x - (x0 + dx * k)).hypot(y - (y0 + dy * k)) <= width / 2.0
+            })
+            || t.dots.iter().any(|[cx, cy, r]| (x - cx).hypot(y - cy) <= *r)
+    };
+    [(0.0, 0.0), (1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)].iter().any(|(ox, oy)| hit(x + ox, y + oy))
 }
 
 /// Draw the page's picture or texture fill (Design › Page Color › Fill Effects) behind the content:

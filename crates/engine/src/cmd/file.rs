@@ -94,7 +94,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("file.save", "Save", "File", save)
             .key("Mod+S / Shift+F12 / Alt+Shift+F2")
-            .params(r#"{"path"?: string, "password"?: string (encrypt this and later saves with it, as file.encrypt does), "markup"?: bool (Print Markup for a PDF, PNG, HTML, Markdown or text copy: comments shown; default file.printMarkup), "format"?: "wordml2003" (an .xml file as a Word 2003 XML Document) | "flatopc" (as a Word XML Document, the default; saving over a Word 2003 XML file keeps that format), "strict"?: bool (a .pdf or .png only: refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport), "backup"?: bool (false: don't make the backup copy for this save (AutoSave)), "encoding"?: "windows" | "msdos" | "utf-8" | "utf-16le" | "utf-16be" | label (a .txt file: Word's File Conversion encoding, e.g. "windows-1251"; without encoding, lineEnd, allowSubstitution and insertLineBreaks a .txt file is UTF-8), "lineEnd"?: "crlf" | "cr" | "lf" | "lfcr", "allowSubstitution"?: bool (a character the encoding lacks becomes its closest match, else ?), "insertLineBreaks"?: bool (text output: end every body layout line; default false)}"#)
+            .params(r#"{"path"?: string, "password"?: string (encrypt this and later saves with it, as file.encrypt does), "markup"?: bool (Print Markup for a PDF, PNG, HTML, MHT, Markdown or text copy: comments shown; default file.printMarkup), "format"?: "wordml2003" (an .xml file as a Word 2003 XML Document) | "flatopc" (as a Word XML Document, the default; saving over a Word 2003 XML file keeps that format), "strict"?: bool (a .pdf or .png only: refuse, writing nothing, if a character can't be drawn or a picture is missing; see file.strictReport), "backup"?: bool (false: don't make the backup copy for this save (AutoSave)), "encoding"?: "windows" | "msdos" | "utf-8" | "utf-16le" | "utf-16be" | label (a .txt file: Word's File Conversion encoding, e.g. "windows-1251"; without encoding, lineEnd, allowSubstitution and insertLineBreaks a .txt file is UTF-8), "lineEnd"?: "crlf" | "cr" | "lf" | "lfcr", "allowSubstitution"?: bool (a character the encoding lacks becomes its closest match, else ?), "insertLineBreaks"?: bool (text output: end every body layout line; default false)}"#)
             .pure(),
         CommandSpec::new("file.saveAs", "Save As", "File", save_as).key(super::mac_or("F12 / Mod+Shift+S", "F12 / Alt+F2")).params(r#"{"path": string, "password"?: string, "markup"?: bool, "format"?: string (as file.save), "strict"?: bool (as file.save), "encoding"?: string, "lineEnd"?: string, "allowSubstitution"?: bool (as file.save), "insertLineBreaks"?: bool (as file.save)}"#).pure(),
         // Pure: the password must not land in Repeat or a recorded macro, and it isn't an edit
@@ -1101,6 +1101,7 @@ fn story_fields(blocks: &wordcraft_doc::Blocks, depth: usize, out: &mut Vec<Valu
     }
     for b in blocks {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 for o in &p.objects {
                     if let wordcraft_doc::para::InlineObject::Field { instr, result, .. } = o {
@@ -1163,6 +1164,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
     let mut blocks = Vec::new();
     for (i, b) in s.doc.body.iter().enumerate().take(2000) {
         match &**b {
+            Block::SubDocument(d) => blocks.push(json!({"index": i, "type": "subdocument", "target": d.target, "external": d.external})),
             Block::Para(p) => {
                 let style = p.props.style.clone().unwrap_or_else(|| "Normal".into());
                 let mut o = json!({"index": i, "type": "paragraph", "style": style, "len": p.len()});

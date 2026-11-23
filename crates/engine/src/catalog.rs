@@ -130,6 +130,9 @@ Home|Paragraph|Hanging Indent|para.hangingIndent
 Home|Paragraph|Right-to-Left Text Direction|para.rtl
 Home|Paragraph|Left-to-Right Text Direction|para.ltr
 Home|Paragraph|Asian Typography|para.asianTypography
+Home|Paragraph|Asian Layout › Fit Text|format.fitText
+Home|Paragraph|Asian Layout › Two Lines in One|format.twoLinesInOne
+Home|Paragraph|Asian Layout › Horizontal in Vertical|format.horizontalInVertical
 Home|Styles|Styles Gallery|para.style
 Home|Styles|Normal|para.normal
 Home|Styles|Heading 1|para.heading1
@@ -137,6 +140,7 @@ Home|Styles|Heading 2|para.heading2
 Home|Styles|Heading 3|para.heading3
 Home|Styles|Create a Style|styles.create
 Home|Styles|Modify Style|styles.modify
+Home|Styles|Select All Instances|select.styleInstances
 Home|Styles|Update Style to Match|styles.updateToMatch
 Home|Styles|Delete Style|styles.delete
 Home|Styles|Styles Pane|styles.pane
@@ -236,8 +240,10 @@ Design|Document Formatting|Save Current Theme|design.saveTheme
 Design|Document Formatting|Browse for Themes|design.openTheme
 Design|Page Background|Watermark|design.watermark
 Design|Page Background|Page Color|design.pageColor
+Design|Page Background|Fill Effects|design.pageFill
 Design|Page Background|Page Borders|design.pageBorders
 Layout|Page Setup|Margins|layout.margins
+Layout|Page Setup|Multiple Pages|layout.multiplePages
 Layout|Page Setup|Orientation|layout.orientation
 Layout|Page Setup|Size|layout.size
 Layout|Page Setup|Columns|layout.columns
@@ -308,6 +314,7 @@ Mailings|Start Mail Merge|Select Recipients|mailings.recipients
 Mailings|Start Mail Merge|Edit Recipient List|mailings.editRecipients
 Mailings|Start Mail Merge|Filter Recipients|mailings.filterRecipients
 Mailings|Start Mail Merge|Sort Recipients|mailings.sortRecipients
+Mailings|Start Mail Merge|Find Duplicates|mailings.findDuplicates
 Mailings|Write & Insert Fields|Highlight Merge Fields|mailings.highlightFields
 Mailings|Write & Insert Fields|Address Block|mailings.addressBlock
 Mailings|Write & Insert Fields|Greeting Line|mailings.greetingLine
@@ -418,6 +425,8 @@ Table Design|Table Styles|Delete Table Style|table.deleteStyle
 Table Design|Table Styles|Shading|table.shading
 Table Design|Borders|Borders|table.borders
 Table Design|Borders|Border Painter|table.borderPainter
+Table Design|Borders|Border Styles|table.borderPainter
+Table Design|Borders|Border Sampler|table.borderAt
 Table Layout|Table|Select Table|table.selectTable
 Table Layout|Table|Select Row|table.selectRow
 Table Layout|Table|Select Column|table.selectColumn
@@ -503,6 +512,7 @@ Picture Format|Size|Crop|picture.crop
 Picture Format|Size|Size|picture.size
 Picture Format|Size|Rotation|arrange.rotation
 SmartArt Design|Create Graphic|Add Shape|smartArt.addShape
+SmartArt Design|Create Graphic|Add Bullet|smartArt.addBullet
 SmartArt Design|Create Graphic|Promote|smartArt.promote
 SmartArt Design|Create Graphic|Demote|smartArt.demote
 SmartArt Design|Create Graphic|Text Pane|smartArt.textPane
@@ -517,6 +527,11 @@ Chart Design|Chart Layouts|Legend|chart.legend
 Chart Design|Chart Layouts|Data Labels|chart.dataLabels
 Chart Design|Chart Layouts|Axis Titles|chart.axisTitle
 Chart Design|Chart Layouts|Gridlines|chart.gridlines
+Chart Design|Chart Layouts|Data Table|chart.dataTable
+Chart Design|Chart Layouts|Error Bars|chart.errorBars
+Chart Design|Chart Layouts|Lines|chart.lines
+Chart Design|Chart Layouts|Trendline|chart.trendline
+Chart Design|Chart Layouts|Up/Down Bars|chart.upDownBars
 Chart Design|Chart Layouts|Axis Options|chart.axis
 Shape Format|Shape Styles|Shape Quick Styles|shape.style
 Shape Format|Shape Styles|Shape Fill|shape.fill

@@ -1,5 +1,6 @@
 use super::parts::push_part;
 use super::{CT_WML, Document, PartRels, W, Writer, math, rt, story, xml};
+use wordcraft_doc::section::MultiplePages;
 
 /// The file id of the first footnote or endnote: after the separators (-1, 0) and the
 /// continuation notice (1), when the document has one.
@@ -89,6 +90,18 @@ fn write_font_embedding(w: &mut W, s: &wordcraft_doc::Settings) {
     }
 }
 
+/// The document's print settings, in CT_Settings order: `w:printPostScriptOverText`
+/// (§17.15.1.63, after `w:displayBackgroundShape`), then `w:printFormsData` (§17.15.1.67, after
+/// `w:printFractionalCharacterWidth` and before `w:embedTrueTypeFonts`).
+fn write_print_flags(w: &mut W, s: &wordcraft_doc::Settings) {
+    if s.print_postscript_over_text {
+        w.empty("w:printPostScriptOverText", &[]);
+    }
+    if s.print_forms_data {
+        w.empty("w:printFormsData", &[]);
+    }
+}
+
 /// `w:settings`, its children in the schema's order (CT_Settings is a sequence). `template_rel`
 /// is the id of the attached template's relationship, when there is one.
 pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, template_rel: Option<&str>) -> Vec<u8> {
@@ -109,21 +122,15 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.remove_date_time {
         w.empty("w:removeDateAndTime", &[]);
     }
-    if s.page_color.is_some() || s.page_picture.is_some() {
+    if s.page_color.is_some() || s.page_picture.is_some() || s.page_gradient.is_some() || s.page_pattern.is_some() {
         w.empty("w:displayBackgroundShape", &[]);
     }
-    // §17.15.1.67, after `w:printFractionalCharacterWidth` and before `w:embedTrueTypeFonts`.
-    if s.print_forms_data {
-        w.empty("w:printFormsData", &[]);
-    }
+    write_print_flags(&mut w, s);
     write_font_embedding(&mut w, s);
     if s.mirror_margins {
         w.empty("w:mirrorMargins", &[]);
     }
-    // §17.15.1.49, after `w:mirrorMargins` and the border settings (which the model does not hold).
-    if s.gutter_at_top {
-        w.empty("w:gutterAtTop", &[]);
-    }
+    write_gutter_at_top(&mut w, doc);
     if let Some(id) = template_rel {
         w.empty("w:attachedTemplate", &[("r:id", id)]);
     }
@@ -139,6 +146,57 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if !s.track_moves {
         w.empty("w:doNotTrackMoves", &[]);
     }
+    if !s.track_formatting {
+        w.empty("w:doNotTrackFormatting", &[]);
+    }
+    write_document_protection(&mut w, s);
+    write_formatting_locks(&mut w, s);
+    w.val("w:defaultTabStop", &crate::units::twips(s.default_tab.clamp(1.0, 1584.0)));
+    write_hyphenation(&mut w, s);
+    write_style_defaults(&mut w, s);
+    if s.even_odd_headers {
+        w.empty("w:evenAndOddHeaders", &[]);
+    }
+    write_book_fold(&mut w, s);
+    write_drawing_grid(&mut w, s);
+    if s.do_not_shade_form_data {
+        w.empty("w:doNotShadeFormData", &[]);
+    }
+    // Word saves a document opened from RTF with Compress punctuation in compatibility mode 11
+    // (see `write_compatibility_settings`), so the reopened copy keeps squeezing spaces like RTF.
+    let char_spacing = if s.rtf_justification && s.char_spacing == wordcraft_doc::CharSpacing::DoNotCompress {
+        wordcraft_doc::CharSpacing::CompressPunctuation
+    } else {
+        s.char_spacing
+    };
+    w.val("w:characterSpacingControl", char_spacing.to_ooxml());
+    // §17.15.1.65, after `w:characterSpacingControl`.
+    if s.two_per_sheet {
+        w.empty("w:printTwoOnOne", &[]);
+    }
+    write_note_settings(&mut w, s, s_notes, footnotes, endnotes);
+    write_compatibility_settings(&mut w, doc);
+    write_doc_vars(&mut w, &s.doc_vars);
+    if let Some(m) = &s.math {
+        math::math_pr(&mut w, m);
+    }
+    write_captions(&mut w, &s.captions);
+    w.close("w:settings");
+    w.into_bytes()
+}
+
+/// `w:documentProtection` (§17.15.1.29): the editing restriction, when there is one.
+// CT_Settings order (§17.15.1.78): clickAndTypeStyle, defaultTableStyle, evenAndOddHeaders.
+fn write_style_defaults(w: &mut W, s: &wordcraft_doc::Settings) {
+    if let Some(style) = s.click_and_type_style.as_deref().filter(|v| !v.is_empty()) {
+        w.val("w:clickAndTypeStyle", style);
+    }
+    if let Some(id) = s.default_table_style.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        w.val("w:defaultTableStyle", id);
+    }
+}
+
+fn write_document_protection(w: &mut W, s: &wordcraft_doc::Settings) {
     if let Some(p) = &s.protection {
         let mut a: Vec<(&str, &str)> = Vec::new();
         if p != "none" {
@@ -156,8 +214,11 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
         }
         w.empty("w:documentProtection", &a);
     }
-    write_formatting_locks(&mut w, s);
-    w.val("w:defaultTabStop", &crate::units::twips(s.default_tab.clamp(1.0, 1584.0)));
+}
+
+/// The hyphenation settings, in schema order: autoHyphenation, consecutiveHyphenLimit,
+/// hyphenationZone, doNotHyphenateCaps.
+fn write_hyphenation(w: &mut W, s: &wordcraft_doc::Settings) {
     if s.auto_hyphenation {
         w.empty("w:autoHyphenation", &[]);
     }
@@ -171,9 +232,10 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if !s.hyphenate_caps {
         w.empty("w:doNotHyphenateCaps", &[]);
     }
-    if s.even_odd_headers {
-        w.empty("w:evenAndOddHeaders", &[]);
-    }
+}
+
+/// The drawing grid's spacing, display intervals and origin (§17.15.1.43-48), in schema order.
+fn write_drawing_grid(w: &mut W, s: &wordcraft_doc::Settings) {
     for (tag, v) in [("w:drawingGridHorizontalSpacing", s.grid_h), ("w:drawingGridVerticalSpacing", s.grid_v)] {
         if v.is_finite() && (v - wordcraft_doc::DEFAULT_GRID).abs() > 0.01 {
             w.val(tag, &crate::units::twips(v.clamp(0.5, 1584.0)));
@@ -189,26 +251,6 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
             }
         }
     }
-    if s.do_not_shade_form_data {
-        w.empty("w:doNotShadeFormData", &[]);
-    }
-    // Word saves a document opened from RTF with Compress punctuation in compatibility mode 11
-    // (see `write_compatibility_settings`), so the reopened copy keeps squeezing spaces like RTF.
-    let char_spacing = if s.rtf_justification && s.char_spacing == wordcraft_doc::CharSpacing::DoNotCompress {
-        wordcraft_doc::CharSpacing::CompressPunctuation
-    } else {
-        s.char_spacing
-    };
-    w.val("w:characterSpacingControl", char_spacing.to_ooxml());
-    write_note_settings(&mut w, s, s_notes, footnotes, endnotes);
-    write_compatibility_settings(&mut w, doc);
-    write_doc_vars(&mut w, &s.doc_vars);
-    if let Some(m) = &s.math {
-        math::math_pr(&mut w, m);
-    }
-    write_captions(&mut w, &s.captions);
-    w.close("w:settings");
-    w.into_bytes()
 }
 
 /// `w:docVars` (§17.15.1.32): the document variables, in order; nothing when there are none.
@@ -342,6 +384,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.use_word97_line_break_rules {
         w.empty("w:useWord97LineBreakRules", &[]);
     }
+    if doc.settings.grow_autofit {
+        w.empty("w:growAutofit", &[]);
+    }
     if doc.settings.allow_space_of_same_style_in_table {
         w.empty("w:allowSpaceOfSameStyleInTable", &[]);
     }
@@ -350,8 +395,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     }
     // An absent source mode uses legacy layout internally, but must stay absent so
     // reopening still selects the application-defined document defaults.
-    // A document opened from RTF is saved in mode 11 (a lower mode is kept), as Word saves an RTF
-    // file; with Compress punctuation that keeps its space squeezing (`Settings::squeezes_like_rtf`).
+    // A document opened from RTF keeps the mode it opened in (11, or 12 with `\nouicompat`), as
+    // Word saves an RTF file; one still in mode 15 is saved in mode 11. With Compress punctuation
+    // that keeps its space squeezing (`Settings::squeezes_like_rtf`).
     let rtf = doc.settings.rtf_justification;
     if !doc.styles.builtin_word_defaults || doc.settings.compat_mode >= 15 || rtf {
         let mode = if rtf && doc.settings.compat_mode >= 15 { 11 } else { doc.settings.compat_mode };
@@ -592,6 +638,39 @@ pub(super) fn app_xml(doc: &Document) -> Vec<u8> {
     }
     w.close("Properties");
     w.into_bytes()
+}
+
+/// `w:gutterAtTop`.
+fn write_gutter_at_top(w: &mut W, doc: &Document) {
+    let s = &doc.settings;
+    // §17.15.1.49, after `w:mirrorMargins` and the border settings (which the model does not hold).
+    // Word for Mac writes it for 2 pages per sheet on a portrait sheet (user-checked),
+    // not on a landscape one nor for Book fold; otherwise it is Page Setup's own choice.
+    // "Portrait" is the sheet's orientation flag, the same rule that cuts it in two
+    // (`MultiplePages::page_size`), so the gutter sits on the cut whatever the sheet's shape.
+    let gutter_at_top = match s.multiple_pages() {
+        MultiplePages::Normal | MultiplePages::Mirror => s.gutter_at_top,
+        MultiplePages::TwoPerSheet => !doc.last_section.landscape,
+        _ => false,
+    };
+    if gutter_at_top {
+        w.empty("w:gutterAtTop", &[]);
+    }
+}
+
+/// `w:bookFoldRevPrinting`, `w:bookFoldPrinting` and `w:bookFoldPrintingSheets`.
+fn write_book_fold(w: &mut W, s: &wordcraft_doc::Settings) {
+    // §17.15.1.11-13: a booklet, its direction (right to left) and its sheets.
+    // Word's "Reverse book fold" is its own choice: it saves the reverse flag instead of the plain
+    // one (Word for Mac 16.114, with a right-to-left input source), and reads back as a book fold.
+    if s.book_fold && s.book_fold_reverse {
+        w.empty("w:bookFoldRevPrinting", &[]);
+    } else if s.book_fold {
+        w.empty("w:bookFoldPrinting", &[]);
+    }
+    if s.book_fold && s.book_fold_sheets > 0 {
+        w.val("w:bookFoldPrintingSheets", &s.book_fold_sheets.min(wordcraft_doc::MAX_BOOKLET_SHEETS).to_string());
+    }
 }
 
 #[cfg(test)]

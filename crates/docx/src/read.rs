@@ -295,20 +295,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     // The cover-page properties store (Abstract, Company Address…, Publish Date): the first one.
     r.read_cover_stores(&bib_parts);
 
-    if let Some(bg) = root.child("w:background").and_then(|b| b.attr("w:color")).and_then(Rgb::parse) {
-        r.doc.settings.page_color = Some(bg);
-    }
-    // A picture or texture fill: `w:background/v:background/v:fill` with a relationship id.
-    if let Some(fill) = root.child("w:background").and_then(|b| b.child("v:background")).and_then(|b| b.child("v:fill")) {
-        let rid = fill.attr("r:id").or_else(|| fill.attr("r:embed")).or_else(|| fill.attr("o:relid"));
-        if let Some(media) = rid.and_then(|id| r.media_for(&rels, id)) {
-            r.doc.settings.page_picture = Some(PagePicture {
-                media,
-                fill_type: fill.attr("type").unwrap_or("").chars().take(32).collect(),
-                title: fill.attr("o:title").unwrap_or("").chars().take(255).collect(),
-            });
-        }
-    }
+    read_page_background(&mut r, &root, &rels);
     if let Some(body) = root.child("w:body") {
         let mut sc = StoryCtx::default();
         let mut blocks = Blocks::new();
@@ -466,6 +453,57 @@ fn link_text_boxes(doc: &mut Document, mut links: Vec<(u32, u32, u32)>) {
                 p.body.next = Some(*b);
             }
         }
+    }
+}
+
+/// The page background (ECMA-376 §17.2.1 `w:background`): its colour, then its VML fill
+/// (`v:background/v:fill`): a gradient (`type="gradient"` or `gradientRadial`), a pattern
+/// (`type="pattern"` with one of Word's preset names) or a picture or texture.
+fn read_page_background(r: &mut Reader<'_>, root: &El, rels: &Rels) {
+    let background = root.child("w:background");
+    let bg_color = background.and_then(|b| b.attr("w:color")).and_then(Rgb::parse);
+    r.doc.settings.page_color = bg_color;
+    let Some(vbg) = background.and_then(|b| b.child("v:background")) else { return };
+    let Some(fill) = vbg.child("v:fill") else { return };
+    let kind = fill.attr("type").unwrap_or("");
+    let fore = || fill.attr("color").or_else(|| vbg.attr("fillcolor")).and_then(shape_style::vml_color);
+    if kind.eq_ignore_ascii_case("gradient") || kind.eq_ignore_ascii_case("gradientRadial") {
+        // A gradient keeps its first colour in `w:color` for older readers; with no colour of
+        // its own on the fill or the background, that is its first colour.
+        let gradient = if fore().is_none() && bg_color.is_some() {
+            let mut patched = vbg.clone();
+            if let Some(c) = bg_color {
+                patched.attrs.push(("fillcolor".into(), format!("#{}", c.hex())));
+            }
+            shape_style::vml_fill(&patched, None)
+        } else {
+            shape_style::vml_fill(vbg, None)
+        };
+        if let Some(wordcraft_doc::fill::Fill::Gradient(g)) = gradient {
+            r.doc.settings.page_gradient = Some(wordcraft_doc::fill::Gradient { rot_with_shape: false, ..(*g).clone() });
+            return;
+        }
+    }
+    if kind.eq_ignore_ascii_case("pattern")
+        && let Some(preset) = fill.attr("pattern").map(str::trim).filter(|p| wordcraft_doc::PagePattern::known(p))
+    {
+        let transparency = fill.attr("opacity").and_then(shape_style::vml_fraction).map_or(0.0, |o| 100.0 - o.clamp(0.0, 1.0) * 100.0);
+        r.doc.settings.page_pattern = Some(wordcraft_doc::PagePattern {
+            preset: preset.to_string(),
+            fore: fore().unwrap_or(Rgb::BLACK),
+            back: fill.attr("color2").and_then(shape_style::vml_color).or(bg_color).unwrap_or(Rgb::WHITE),
+            transparency,
+        });
+        return;
+    }
+    // A picture or texture fill: a relationship id.
+    let rid = fill.attr("r:id").or_else(|| fill.attr("r:embed")).or_else(|| fill.attr("o:relid"));
+    if let Some(media) = rid.and_then(|id| r.media_for(rels, id)) {
+        r.doc.settings.page_picture = Some(PagePicture {
+            media,
+            fill_type: kind.chars().take(32).collect(),
+            title: fill.attr("o:title").unwrap_or("").chars().take(255).collect(),
+        });
     }
 }
 

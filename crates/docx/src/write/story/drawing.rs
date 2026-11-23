@@ -75,8 +75,8 @@ impl Writer<'_> {
             }
             w.close("a:blip");
         }
-        if crop.iter().any(|c| *c > 0.0) {
-            let c = |v: f32| n((wordcraft_geom::finite(v).clamp(0.0, 1.0) * 100_000.0).round() as i64);
+        if crop.iter().any(|c| wordcraft_geom::finite(*c) != 0.0) {
+            let c = |v: f32| n((wordcraft_geom::finite(v).clamp(-1.0, 1.0) * 100_000.0).round() as i64);
             w.empty("a:srcRect", &[("l", &c(crop[0])), ("t", &c(crop[1])), ("r", &c(crop[2])), ("b", &c(crop[3]))]);
         }
         w.open("a:stretch", &[]);
@@ -142,6 +142,14 @@ impl Writer<'_> {
             ShapeKind::Star => "star5",
             ShapeKind::Heart => "heart",
             ShapeKind::Frame => "frame",
+            ShapeKind::Hexagon => "hexagon",
+            ShapeKind::Octagon => "octagon",
+            ShapeKind::Pentagon => "pentagon",
+            ShapeKind::Parallelogram => "parallelogram",
+            ShapeKind::Trapezoid => "trapezoid",
+            ShapeKind::Plus => "plus",
+            ShapeKind::Chevron => "chevron",
+            ShapeKind::Decagon => "decagon",
         };
         match geom {
             Some(f) => cust_geom(w, f, *sw, *sh),
@@ -149,7 +157,21 @@ impl Writer<'_> {
         }
         let alpha = geom.map_or(1.0, |f| f.alpha);
         let ink = geom.is_some_and(|f| f.is_ink());
-        write_fill(w, fill.as_ref().filter(|_| !ink && !kind.is_open()));
+        // A picture fill (ECMA-376 §20.1.8.14), stretched over the shape, in place of a colour.
+        let picture =
+            extra.picture.as_ref().filter(|_| !ink && !kind.is_open()).and_then(|m| self.media_files.get(m).cloned().map(|file| (m.clone(), file)));
+        if let Some((media, file)) = picture {
+            let rid = rels.add(rt::IMAGE, &format!("media/{file}"), false);
+            self.used_media.insert(media);
+            w.open("a:blipFill", &[("rotWithShape", "1")]);
+            w.empty("a:blip", &[("r:embed", &rid)]);
+            w.open("a:stretch", &[]);
+            w.empty("a:fillRect", &[]);
+            w.close("a:stretch");
+            w.close("a:blipFill");
+        } else {
+            write_fill(w, fill.as_ref().filter(|_| !ink && !kind.is_open()));
+        }
         match stroke {
             Some(c) => {
                 let width = emu(stroke_width.clamp(0.0, 100.0));
@@ -529,15 +551,80 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
     w.close("a:effectLst");
 }
 
-/// A shape's top bevel: `a:scene3d` (a front camera and a light from the top, which Word needs
-/// to light the bevel) then `a:sp3d/a:bevelT` (ECMA-376 §20.1.4.1.26, §20.1.5.12), the schema
-/// defaults (76200 EMU, circle) left out. Nothing without a bevel.
+/// A shape's 3-D Format and 3-D Rotation: `a:scene3d` then `a:sp3d` (ECMA-376 §20.1.4.1.26,
+/// §20.1.5.12), schema defaults left out. A shape with only a top bevel gets a front camera and a
+/// light from the top, which Word needs to light the bevel. Nothing without a bevel or 3-D data.
 fn bevel_3d(w: &mut W, effects: &ShapeEffects) {
-    let Some(b) = effects.sanitized().bevel else { return };
+    let fx = effects.sanitized();
+    if fx.bevel.is_none() && fx.three_d.is_none() {
+        return;
+    }
+    let d = fx.three_d.unwrap_or_default();
+    let rot = |w: &mut W, r: Option<wordcraft_doc::effects::Rotation3d>| {
+        if let Some(r) = r {
+            w.empty("a:rot", &[("lat", &r.lat.to_string()), ("lon", &r.lon.to_string()), ("rev", &r.rev.to_string())]);
+        }
+    };
     w.open("a:scene3d", &[]);
-    w.empty("a:camera", &[("prst", "orthographicFront")]);
-    w.empty("a:lightRig", &[("rig", "threePt"), ("dir", "t")]);
+    let (fov, zoom) = (d.camera.fov.map(|v| v.to_string()), d.camera.zoom.map(|v| v.to_string()));
+    let mut cam: Vec<(&str, &str)> = vec![("prst", d.camera.preset.id())];
+    if let Some(v) = &fov {
+        cam.push(("fov", v));
+    }
+    if let Some(v) = &zoom {
+        cam.push(("zoom", v));
+    }
+    if d.camera.rot.is_some() {
+        w.open("a:camera", &cam);
+        rot(w, d.camera.rot);
+        w.close("a:camera");
+    } else {
+        w.empty("a:camera", &cam);
+    }
+    let light = [("rig", d.light.rig.id()), ("dir", d.light.dir.id())];
+    if d.light.rot.is_some() {
+        w.open("a:lightRig", &light);
+        rot(w, d.light.rot);
+        w.close("a:lightRig");
+    } else {
+        w.empty("a:lightRig", &light);
+    }
     w.close("a:scene3d");
+    let (z, depth, contour) = (emu(d.z), emu(d.depth), emu(d.contour));
+    let mut attrs: Vec<(&str, &str)> = Vec::new();
+    for (name, v) in [("z", &z), ("extrusionH", &depth), ("contourW", &contour)] {
+        if v != "0" {
+            attrs.push((name, v));
+        }
+    }
+    if d.material != wordcraft_doc::effects::Material::WarmMatte {
+        attrs.push(("prstMaterial", d.material.id()));
+    }
+    let colors = [("a:extrusionClr", d.depth_color), ("a:contourClr", d.contour_color)];
+    if fx.bevel.is_none() && d.bottom_bevel.is_none() && colors.iter().all(|c| c.1.is_none()) {
+        w.empty("a:sp3d", &attrs);
+        return;
+    }
+    w.open("a:sp3d", &attrs);
+    if let Some(b) = fx.bevel {
+        bevel(w, "a:bevelT", b);
+    }
+    if let Some(b) = d.bottom_bevel {
+        bevel(w, "a:bevelB", b);
+    }
+    for (name, c) in colors {
+        if let Some(c) = c {
+            w.open(name, &[]);
+            w.empty("a:srgbClr", &[("val", &c.hex())]);
+            w.close(name);
+        }
+    }
+    w.close("a:sp3d");
+}
+
+/// A bevel (`a:bevelT`, `a:bevelB`, ECMA-376 §20.1.5.3), the schema defaults (76200 EMU, circle)
+/// left out.
+fn bevel(w: &mut W, name: &str, b: wordcraft_doc::effects::Bevel) {
     let (bw, bh) = (emu(b.width), emu(b.height));
     let mut attrs: Vec<(&str, &str)> = Vec::new();
     if bw != "76200" {
@@ -549,9 +636,7 @@ fn bevel_3d(w: &mut W, effects: &ShapeEffects) {
     if b.preset != wordcraft_doc::effects::BevelPreset::Circle {
         attrs.push(("prst", b.preset.id()));
     }
-    w.open("a:sp3d", &[]);
-    w.empty("a:bevelT", &attrs);
-    w.close("a:sp3d");
+    w.empty(name, &attrs);
 }
 
 fn xfrm(w: &mut W, (x, y): (f32, f32), cw: f32, ch: f32, spin: wordcraft_geom::Spin) {

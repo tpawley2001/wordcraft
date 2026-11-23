@@ -161,6 +161,9 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     }
     item(ui, app, "Font…", "ui.dialog", json!({"name": "font"}));
     item(ui, app, "Paragraph…", "ui.dialog", json!({"name": "paragraph"}));
+    if wordcraft_engine::cmd::frames::frame_info(&app.session).is_some() {
+        item(ui, app, "Format Frame…", "ui.dialog", json!({"name": "formatFrame"}));
+    }
     if wordcraft_engine::cmd::lists::caret_list(&app.session).is_some() {
         item(ui, app, "Adjust List Indents…", "list.adjustIndents", json!({}));
     }
@@ -168,8 +171,12 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
     numbering_items(app, ui);
     link_items(app, ui);
     item(ui, app, "New Comment", "review.newComment", json!({}));
-    if !wordcraft_engine::cmd::fields::selected(&app.session).is_empty() {
+    let fields = wordcraft_engine::cmd::fields::selected(&app.session);
+    if !fields.is_empty() {
         ui.separator();
+        if fields.iter().any(|f| wordcraft_engine::cmd::references::FieldCode::parse(&f.instr).name == "CITATION") {
+            item(ui, app, tl!("Edit Citation…"), "ui.dialog", json!({"name": "editCitation"}));
+        }
         item(ui, app, tl!("Update Field"), "references.updateFields", json!({}));
         item(ui, app, tl!("Edit Field…"), "fields.setCode", json!({}));
         item(ui, app, tl!("Toggle Field Codes"), "fields.toggleCode", json!({}));
@@ -255,6 +262,7 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
                 })
             });
         }
+        ui.menu_button(tl!("Border Styles"), |ui| crate::ribbon::border_styles_gallery(ui, app));
         item(ui, app, "Text Direction…", "ui.dialog", json!({"name": "textDirection"}));
         if pick == TablePick::Table {
             item(ui, app, "Insert Caption…", "references.caption", json!({}));

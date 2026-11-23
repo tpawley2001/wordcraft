@@ -5,6 +5,7 @@ use crate::bytes::Bytes;
 use crate::canvas::{Brush, Canvas, Obj, Pen, colorref};
 use crate::dib;
 use crate::geom::{self, ArcKind, P};
+use crate::wmf_text;
 use crate::{Error, Frame, MAX_PATH_OPS};
 
 const PLACEABLE_KEY: u32 = 0x9AC6_CDD7;
@@ -128,9 +129,18 @@ fn record(cv: &mut Canvas, func: u16, r: Bytes) {
         }),
         0x02FA => create_pen(cv, r),
         0x02FC => create_brush(cv, r),
-        // Fonts, palettes, pattern brushes and regions take a handle slot too, so later SELECTOBJECT
+        0x02FB => {
+            wmf_text::create_font(cv, r);
+            Some(())
+        }
+        0x0209 => r.u32(6).map(|c| cv.set_text_color(colorref(c))),
+        0x0201 => r.u32(6).map(|c| cv.set_bk_color(colorref(c))),
+        0x012E => r.u16(6).map(|a| cv.set_text_align(u32::from(a))),
+        0x0521 => wmf_text::text_out(cv, r),
+        0x0A32 => wmf_text::ext_text_out(cv, r),
+        // Palettes, pattern brushes and regions take a handle slot too, so later SELECTOBJECT
         // handles count them; selecting one draws nothing.
-        0x02FB | 0x00F7 | 0x01F9 | 0x0142 | 0x06FF => {
+        0x00F7 | 0x01F9 | 0x0142 | 0x06FF => {
             cv.add_object(None, Obj::Other);
             Some(())
         }

@@ -77,6 +77,7 @@ pub(super) fn shape_format(app: &mut WordApp, ui: &mut Ui) {
                     mi(ui, app, "No Color", "shape.fill", json!({"color": null}));
                     crate::colors::menu(ui, app, &theme, Target::cmd("shape.fill"));
                     ui.separator();
+                    mi(ui, app, "Picture…", "shape.fill", json!({"picture": {}}));
                     ui.menu_button(tl!("Gradient"), |ui| gradient_menu(ui, app, fill.as_ref()));
                 },
             );
@@ -257,7 +258,7 @@ pub(crate) fn shadow_items(ui: &mut Ui, app: &mut WordApp) {
     }
 }
 
-/// Shape Format › Shape Effects: Shadow, Reflection, Glow and Soft Edges, each with presets, a
+/// Shape Format › Shape Effects: Shadow, Reflection, Glow, Soft Edges, Bevel and 3-D Rotation, each with presets, a
 /// "No …" entry and, last, its Options… item (the Format Shape pane at that section).
 pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>) {
     for (label, section) in EFFECT_MENUS {
@@ -266,8 +267,14 @@ pub(super) fn shape_effects_menu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcr
 }
 
 /// The Shape Effects submenus: label and the Format Shape pane section their Options… opens.
-pub(crate) const EFFECT_MENUS: [(&str, &str); 4] =
-    [("Shadow", "shadow"), ("Reflection", "reflection"), ("Glow", "glow"), ("Soft Edges", "softEdges")];
+pub(crate) const EFFECT_MENUS: [(&str, &str); 6] = [
+    ("Shadow", "shadow"),
+    ("Reflection", "reflection"),
+    ("Glow", "glow"),
+    ("Soft Edges", "softEdges"),
+    ("Bevel", "threeDFormat"),
+    ("3-D Rotation", "threeDRotation"),
+];
 
 /// One Shape Effects submenu (`section` as in [`EFFECT_MENUS`]): its presets, then Options….
 pub(crate) fn effect_submenu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc::Rgb], glow_size: Option<f32>, section: &str) {
@@ -283,6 +290,14 @@ pub(crate) fn effect_submenu(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_
         "glow" => {
             glow_items(ui, app, theme, glow_size);
             "Glow Options…"
+        }
+        "threeDFormat" => {
+            bevel_items(ui, app);
+            "3-D Options…"
+        }
+        "threeDRotation" => {
+            rotation_items(ui, app);
+            "3-D Rotation Options…"
         }
         _ => {
             soft_edge_items(ui, app);
@@ -321,23 +336,54 @@ pub(crate) fn glow_items(ui: &mut Ui, app: &mut WordApp, theme: &[wordcraft_doc:
         let target = Target::at("shape.effects", json!({"glow": {"color": null, "size": glow_size.unwrap_or(8.0)}}), "/glow/color");
         crate::colors::menu(ui, app, theme, target);
     });
-    ui.menu_button(tl!("Bevel"), |ui| {
-        mi(ui, app, "No Bevel", "shape.effects", json!({"bevel": null}));
-        ui.separator();
-        ui.label(egui::RichText::new(tl!("Bevel")).small().weak());
-        crate::rtl::grid(ui, egui::Grid::new("bevelPresets").spacing(vec2(4.0, 4.0)), |ui| {
-            let enabled = crate::widgets::enabled(app, "shape.effects");
-            for (i, (_, id, label)) in wordcraft_doc::effects::BEVEL_PRESETS.into_iter().enumerate() {
-                if ui.add_enabled(enabled, egui::Button::new(tl!(label)).min_size(vec2(96.0, 22.0))).clicked() {
-                    crate::widgets::run_from_ribbon(app, "shape.effects", json!({"bevel": id}));
-                    ui.close();
-                }
-                if i % 3 == 2 {
-                    ui.end_row();
-                }
+}
+
+/// Shape Effects › Bevel: No Bevel and Word's 12 bevel presets, the current one checked.
+pub(crate) fn bevel_items(ui: &mut Ui, app: &mut WordApp) {
+    mi(ui, app, "No Bevel", "shape.effects", json!({"bevel": null}));
+    ui.separator();
+    ui.label(egui::RichText::new(tl!("Bevel")).small().weak());
+    let current = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => effects.bevel.map(|b| b.preset),
+        _ => None,
+    };
+    crate::rtl::grid(ui, egui::Grid::new("bevelPresets").spacing(vec2(4.0, 4.0)), |ui| {
+        let enabled = crate::widgets::enabled(app, "shape.effects");
+        for (i, (preset, id, label)) in wordcraft_doc::effects::BEVEL_PRESETS.into_iter().enumerate() {
+            let button = egui::Button::selectable(current == Some(preset), tl!(label)).min_size(vec2(96.0, 22.0));
+            if ui.add_enabled(enabled, button).clicked() {
+                crate::widgets::run_from_ribbon(app, "shape.effects", json!({"bevel": id}));
+                ui.close();
             }
-        });
+            if i % 3 == 2 {
+                ui.end_row();
+            }
+        }
     });
+}
+
+/// Shape Effects › 3-D Rotation: No Rotation and Word's Parallel, Perspective and Oblique presets.
+/// A preset replaces any custom X/Y/Z rotation and perspective, keeping depth, bevels, material
+/// and lighting; the preset the shape has without a custom rotation is checked.
+pub(crate) fn rotation_items(ui: &mut Ui, app: &mut WordApp) {
+    use wordcraft_doc::effects::CameraPreset;
+    let preset = |id: &str| json!({"three_d": {"preset": id, "x": 0, "y": 0, "z_rot": 0, "perspective": null}});
+    let current = match wordcraft_engine::cmd::objects::selected(&app.session) {
+        Some((_, wordcraft_doc::para::InlineObject::Shape { effects, .. })) => {
+            effects.three_d.filter(|d| d.camera.rot.is_none()).map(|d| d.camera.preset)
+        }
+        _ => None,
+    };
+    mi(ui, app, "No Rotation", "shape.effects", preset(CameraPreset::OrthographicFront.id()));
+    let mut group = "";
+    for (g, camera, label) in wordcraft_doc::effects::ROTATION_PRESETS {
+        if g != group {
+            group = g;
+            ui.separator();
+            ui.label(egui::RichText::new(tl!(g)).small().weak());
+        }
+        mi_check(ui, app, label, current == Some(camera), "shape.effects", preset(camera.id()));
+    }
 }
 
 /// Shape Effects › Soft Edges: No Soft Edges and Word's radii.

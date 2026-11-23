@@ -1,7 +1,7 @@
 //! Advance widths Word gives Verdana, Tahoma, Century Gothic, SimSun, Aptos, Aptos Display,
 //! Trebuchet MS, Garamond, Consolas, Comic Sans MS, Corbel, Candara, Constantia, Tw Cen MT, Georgia,
 //! Arial Black, Segoe UI, Bookman Old Style, Perpetua, Gill Sans MT, Palatino Linotype,
-//! Microsoft Sans Serif, Yu Mincho, Yu Gothic, MS PGothic, MS Mincho and MS Gothic when the
+//! Microsoft Sans Serif, Yu Mincho, Yu Gothic, MS PGothic, MS Mincho, MS Gothic and Open Sans when the
 //! font isn't installed: their text is drawn with a substitute, but each character keeps the width Word
 //! gives it, so lines break where Word breaks them.
 
@@ -12,7 +12,7 @@
 /// "Tw Cen MT", "Georgia", "Arial Black", "Segoe UI", "Bookman Old Style", "Perpetua",
 /// "Gill Sans MT", "Palatino Linotype", "Microsoft Sans Serif", "Yu Mincho" / "游明朝",
 /// "Yu Gothic" / "游ゴシック", "MS PGothic" / "ＭＳ Ｐゴシック", "MS Mincho" / "ＭＳ 明朝",
-/// "MS Gothic" / "ＭＳ ゴシック"). MS Mincho and MS Gothic give printable ASCII U+0020-U+007E
+/// "MS Gothic" / "ＭＳ ゴシック", "Open Sans"). MS Mincho and MS Gothic give printable ASCII U+0020-U+007E
 /// 0.5 em in every style; other characters keep the substitute's advance.
 /// Consolas is fixed-pitch: every Windows-1252 character except the controls is
 /// 0.55 em in every style. A style with no table of its own (Tahoma Italic, SimSun Bold,
@@ -91,6 +91,10 @@ fn table(family: &str, bold: bool, italic: bool) -> Option<&'static [(u8, u16)]>
         (YU_GOTHIC, Some(YU_GOTHIC_BOLD), None, None)
     } else if is("ms pgothic") || family == "ＭＳ Ｐゴシック" {
         (MS_PGOTHIC, None, None, None)
+    } else if is("open sans") {
+        // Partial tables: only the characters measured in Word's PDF. Italic takes the regular
+        // widths, bold italic the bold ones.
+        (OPEN_SANS, Some(OPEN_SANS_BOLD), Some(OPEN_SANS), Some(OPEN_SANS_BOLD))
     } else {
         return None;
     };
@@ -184,7 +188,8 @@ const CENTURY_GOTHIC_ITALIC: &[(u8, u16)] = &[
     (0x7A, 425),
 ];
 
-/// 80 codes.
+/// 98 codes: ASCII, and the Windows-1252 signs and letters Chinese text shares with Latin
+/// text, which Word sets full or half width in SimSun (measured with `w:hint="eastAsia"`).
 #[rustfmt::skip]
 const SIMSUN: &[(u8, u16)] = &[
     (0x20, 500), (0x23, 500), (0x27, 500), (0x28, 500), (0x29, 500), (0x2C, 500), (0x2D, 500), (0x2E, 500), (0x2F, 500),
@@ -192,10 +197,12 @@ const SIMSUN: &[(u8, u16)] = &[
     (0x39, 500), (0x3A, 500), (0x3B, 500), (0x3D, 500), (0x40, 500), (0x41, 500), (0x42, 500), (0x43, 500), (0x44, 500),
     (0x45, 500), (0x46, 500), (0x47, 500), (0x48, 500), (0x49, 500), (0x4A, 500), (0x4B, 500), (0x4C, 500), (0x4D, 500),
     (0x4E, 500), (0x4F, 500), (0x50, 500), (0x51, 500), (0x52, 500), (0x53, 500), (0x54, 500), (0x55, 500), (0x56, 500),
-    (0x57, 500), (0x58, 500), (0x59, 500), (0x5C, 500), (0x5D, 500), (0x5E, 500), (0x60, 500), (0x61, 500), (0x62, 500),
-    (0x63, 500), (0x64, 500), (0x65, 500), (0x66, 500), (0x67, 500), (0x68, 500), (0x69, 500), (0x6B, 500), (0x6C, 500),
-    (0x6D, 500), (0x6E, 500), (0x6F, 500), (0x70, 500), (0x71, 500), (0x72, 500), (0x73, 500), (0x74, 500), (0x75, 500),
-    (0x76, 500), (0x77, 500), (0x78, 500), (0x79, 500), (0x7A, 500), (0x7B, 500), (0x7D, 500), (0x7E, 500),
+    (0x57, 500), (0x58, 500), (0x59, 500), (0x5A, 500), (0x5C, 500), (0x5D, 500), (0x5E, 500), (0x60, 500), (0x61, 500),
+    (0x62, 500), (0x63, 500), (0x64, 500), (0x65, 500), (0x66, 500), (0x67, 500), (0x68, 500), (0x69, 500), (0x6B, 500),
+    (0x6C, 500), (0x6D, 500), (0x6E, 500), (0x6F, 500), (0x70, 500), (0x71, 500), (0x72, 500), (0x73, 500), (0x74, 500),
+    (0x75, 500), (0x76, 500), (0x77, 500), (0x78, 500), (0x79, 500), (0x7A, 500), (0x7B, 500), (0x7D, 500), (0x7E, 500),
+    (0x80, 1000), (0x85, 1000), (0x91, 1000), (0x92, 1000), (0x93, 1000), (0x94, 1000), (0x95, 500), (0x96, 1000), (0x97, 1000),
+    (0x99, 500), (0xA7, 1000), (0xB0, 1000), (0xB1, 1000), (0xB7, 1000), (0xD7, 1000), (0xE9, 500), (0xF7, 1000),
 ];
 
 /// 90 codes.
@@ -767,6 +774,25 @@ const YU_GOTHIC_BOLD: &[(u8, u16)] = &[
 const MS_PGOTHIC: &[(u8, u16)] = &[
     (0x20, 305), (0x40, 668), (0x41, 633), (0x47, 680), (0x4D, 742), (0x50, 617), (0x53, 602), (0x55, 641), (0x61, 477), (0x63, 500),
     (0x64, 496), (0x65, 500), (0x68, 500), (0x69, 211), (0x6C, 211), (0x6E, 500), (0x6F, 508), (0x72, 348), (0x74, 352),
+];
+
+/// Open Sans, from Microsoft 365 Word's PDF (2026-11-23); only the characters it measured: 50 codes.
+#[rustfmt::skip]
+const OPEN_SANS: &[(u8, u16)] = &[
+    (0x20, 260), (0x22, 401), (0x28, 296), (0x29, 296), (0x2C, 245), (0x2D, 322), (0x2E, 266), (0x30, 572), (0x31, 572),
+    (0x32, 572), (0x33, 572), (0x34, 572), (0x35, 572), (0x36, 572), (0x37, 572), (0x38, 572), (0x39, 572), (0x3B, 266),
+    (0x43, 631), (0x45, 556), (0x47, 728), (0x49, 279), (0x4E, 754), (0x4F, 779), (0x50, 602), (0x52, 618), (0x61, 556),
+    (0x62, 613), (0x63, 476), (0x64, 613), (0x65, 561), (0x66, 339), (0x67, 548), (0x68, 614), (0x69, 253), (0x6A, 253),
+    (0x6B, 525), (0x6C, 253), (0x6D, 930), (0x6E, 614), (0x6F, 604), (0x70, 613), (0x72, 408), (0x73, 477), (0x74, 353),
+    (0x75, 614), (0x77, 778), (0x79, 504), (0x7A, 468), (0xF3, 604),
+];
+
+/// Open Sans Bold, from the same PDF: 22 codes.
+#[rustfmt::skip]
+const OPEN_SANS_BOLD: &[(u8, u16)] = &[
+    (0x20, 260), (0x2E, 285), (0x31, 571), (0x32, 571), (0x41, 690), (0x5D, 331), (0x61, 604), (0x63, 514), (0x64, 633),
+    (0x65, 591), (0x69, 305), (0x6A, 305), (0x6B, 620), (0x6C, 305), (0x6E, 657), (0x70, 633), (0x72, 454), (0x74, 434),
+    (0x75, 657), (0x77, 856), (0x79, 569), (0x7A, 488),
 ];
 
 #[cfg(test)]

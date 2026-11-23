@@ -14,10 +14,15 @@ pub struct FormattingMarks {
     pub paragraphs: bool,
     /// Hidden text (shown with its dotted underline instead of left out).
     pub hidden: bool,
+    /// Optional hyphens (U+00AD), shown as ¬ and given its width.
+    pub optional_hyphens: bool,
+    /// Object anchors: every floating object's anchor, not only the selected one's.
+    pub object_anchors: bool,
 }
 
 impl FormattingMarks {
-    pub const ALL: FormattingMarks = FormattingMarks { tabs: true, spaces: true, paragraphs: true, hidden: true };
+    pub const ALL: FormattingMarks =
+        FormattingMarks { tabs: true, spaces: true, paragraphs: true, hidden: true, optional_hyphens: true, object_anchors: true };
 
     /// The marks on screen: all of them with Show/Hide ¶ on, else the chosen ones.
     pub fn shown(self, show_all: bool) -> FormattingMarks {
@@ -25,7 +30,7 @@ impl FormattingMarks {
     }
 
     pub fn any(self) -> bool {
-        self.tabs || self.spaces || self.paragraphs || self.hidden
+        self.tabs || self.spaces || self.paragraphs || self.hidden || self.optional_hyphens || self.object_anchors
     }
 }
 
@@ -53,6 +58,9 @@ pub struct DisplayOptions {
     pub placeholders: bool,
     /// Review › Hide Ink: leave ink strokes out (they stay in the document).
     pub hide_ink: bool,
+    /// File › Options › Advanced › Show bookmarks: grey brackets around each bookmark's text, an
+    /// I-beam where one marks a place (screen only; prints and PDFs never show them, as in Word).
+    pub bookmarks: bool,
     /// How tracked changes and comments are marked when `markup` is on (Track Changes Options).
     pub revisions: MarkupOptions,
     /// Leave this object out of the page: while it is dragged, the preview under the pointer
@@ -126,6 +134,7 @@ impl Default for DisplayOptions {
             original: false,
             placeholders: false,
             hide_ink: false,
+            bookmarks: false,
             revisions: MarkupOptions::default(),
             hide_object: None,
             picture_placeholders: false,
@@ -283,8 +292,6 @@ pub struct MarkupOptions {
     pub changed_lines: ChangeBar,
     /// `None` = automatic (dark grey).
     pub changed_lines_color: Option<Rgb>,
-    /// Record formatting changes while tracking.
-    pub track_formatting: bool,
     /// How the place moved text was taken from is marked (Moves › Moved from).
     pub move_from_mark: DeleteMark,
     /// `None` = by author.
@@ -310,7 +317,6 @@ impl Default for MarkupOptions {
             delete_color: None,
             changed_lines: ChangeBar::default(),
             changed_lines_color: None,
-            track_formatting: true,
             move_from_mark: DeleteMark::DoubleStrikethrough,
             move_from_color: Some(MOVE_COLOR),
             move_to_mark: InsertMark::DoubleUnderline,

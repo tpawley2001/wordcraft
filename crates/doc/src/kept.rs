@@ -301,6 +301,7 @@ pub fn identities(b: &crate::Block) -> Identities {
     let mut paras_of = Vec::new();
     match b {
         crate::Block::Para(p) => paras_of.push(p),
+        crate::Block::SubDocument(_) => {}
         crate::Block::Table(t) => {
             for r in &t.rows {
                 for c in &r.cells {
@@ -499,6 +500,8 @@ pub fn pages_fingerprint(doc: &crate::Document) -> u64 {
         s.gutter_at_top,
         &s.page_color,
         &s.page_picture,
+        &s.page_gradient,
+        &s.page_pattern,
         s.watermark.as_ref().filter(|w| !w.text.trim().is_empty()),
         (&s.footnote_format, &s.endnote_format, &s.footnote_pr, &s.endnote_pr),
         (&doc.footnote_separators, &doc.endnote_separators),
@@ -554,7 +557,7 @@ fn paras<'a>(bl: &'a crate::Blocks, depth: usize, out: &mut Vec<&'a Paragraph>) 
                     }
                 }
             }
-            crate::Block::Table(_) => {}
+            crate::Block::Table(_) | crate::Block::SubDocument(_) => {}
         }
     }
 }

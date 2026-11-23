@@ -37,7 +37,7 @@ pub(super) fn stroke_of(u: Underline) -> Stroke {
 pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<Draw> {
     let mut out = Vec::new();
     let (ha, ba) = dimming(opts);
-    let authors = Authors::new(doc);
+    let authors = Authors::new(doc, page);
     stories_display(doc, &[&page.header[..], &page.footer[..]], None, opts, &authors, ha, &mut out);
     let items = body_items(doc, page, opts);
     stories_display(doc, &[items], None, opts, &authors, ba, &mut out);
@@ -125,7 +125,7 @@ impl<'a> ItemDisplay<'a> {
             })
             .collect();
         let turned = [&page.items, &page.header, &page.footer].into_iter().flat_map(|items| text_frames(items, None)).collect();
-        ItemDisplay { doc, page, authors: Authors::new(doc), clips: clipped_cells(&cells), warps, turned }
+        ItemDisplay { doc, page, authors: Authors::new(doc, page), clips: clipped_cells(&cells), warps, turned }
     }
 
     /// The draw items of `it` alone, as [`page_display`] gives them for a page holding just it
@@ -205,7 +205,7 @@ fn story_lines(items: &[Placed], id: u32) -> Vec<&Placed> {
 pub fn page_layers(doc: &Document, page: &Page, opts: &DisplayOptions) -> [(f32, Vec<Draw>); 2] {
     let (ha, ba) = dimming(opts);
     let (mut hf, mut body) = (Vec::new(), Vec::new());
-    let authors = Authors::new(doc);
+    let authors = Authors::new(doc, page);
     stories_display(doc, &[&page.header[..], &page.footer[..]], None, opts, &authors, 1.0, &mut hf);
     let items = body_items(doc, page, opts);
     stories_display(doc, &[items], None, opts, &authors, 1.0, &mut body);
@@ -496,7 +496,7 @@ pub fn object_display(doc: &Document, page: &Page, o: &InlineObject, rect: Rect,
     let mut out = Vec::new();
     object_draws(o, rect, Spin::default(), 1.0, opts, &mut out);
     let Some(id) = text_box else { return out };
-    let authors = Authors::new(doc);
+    let authors = Authors::new(doc, page);
     for items in [&page.items, &page.header, &page.footer] {
         let lines = story_lines(items, id);
         match warped_boxes(doc, items).into_iter().find(|(w, ..)| *w == id) {
@@ -672,7 +672,7 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
     // Outside: the left margin, or the outer one of a right-hand page with mirrored margins.
     let right = match m.changed_lines {
         ChangeBar::Right => true,
-        ChangeBar::Outside => doc.settings.mirror_margins && page.number % 2 == 1,
+        ChangeBar::Outside => doc.settings.mirrors() && page.number % 2 == 1,
         _ => false,
     };
     let bx = if right { page.body.right() + 9.0 } else { page.body.x - 9.0 };
@@ -714,12 +714,13 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
 }
 
 fn border_stroke(s: BorderStyle) -> Stroke {
+    if s == BorderStyle::DotDotDash {
+        return Stroke::BorderDotDotDash;
+    }
     match s.draw_as() {
         BorderStyle::Dotted => Stroke::BorderDotted,
         BorderStyle::Dashed => Stroke::BorderDashed,
         BorderStyle::DotDash => Stroke::BorderDotDash,
-        BorderStyle::Double => Stroke::Double,
-        BorderStyle::Triple => Stroke::Triple,
         BorderStyle::Wave => Stroke::Wave,
         _ => Stroke::Solid,
     }
@@ -730,20 +731,67 @@ pub(crate) fn rule_width(b: &Border) -> f32 {
     if b.style == BorderStyle::Thick { b.width.max(1.5) } else { b.width.max(0.25) }
 }
 
-/// A border line from `(x0, y0)` to `(x1, y1)` (paragraph rules and character borders).
-pub(super) fn rule(x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32) -> Draw {
-    Draw::Line { x0, y0, x1, y1, width: rule_width(b), color: b.color.unwrap_or(Rgb::BLACK), stroke: border_stroke(b.style), alpha, text_bg: None }
+/// A border line from `(x0, y0)` to `(x1, y1)` (paragraph rules and character borders). A
+/// stacked border ([`Border::is_stacked`]: double, triple, compound and 3-D lines) becomes one
+/// solid line per [`Border::lines`] entry, its band of [`Border::drawn_width`] centred on the
+/// segment and its lines in order from the band's top (horizontal) or left (vertical) edge.
+pub(super) fn rule(x0: f32, y0: f32, x1: f32, y1: f32, b: &Border, alpha: f32, out: &mut Vec<Draw>) {
+    if !b.is_stacked() {
+        out.push(Draw::Line {
+            x0,
+            y0,
+            x1,
+            y1,
+            width: rule_width(b),
+            color: b.color.unwrap_or(Rgb::BLACK),
+            stroke: border_stroke(b.style),
+            alpha,
+            text_bg: None,
+        });
+        return;
+    }
+    let (dx, dy) = (x1 - x0, y1 - y0);
+    let len = dx.hypot(dy);
+    if !len.is_finite() || len < 1e-6 {
+        return;
+    }
+    // The unit normal pointing down or right, so offsets run from the top or left edge.
+    let (mut nx, mut ny) = (-dy / len, dx / len);
+    if nx + ny < 0.0 {
+        (nx, ny) = (-nx, -ny);
+    }
+    let start = -b.drawn_width() / 2.0;
+    for l in b.lines() {
+        let off = start + l.offset + l.width / 2.0;
+        out.push(Draw::Line {
+            x0: x0 + nx * off,
+            y0: y0 + ny * off,
+            x1: x1 + nx * off,
+            y1: y1 + ny * off,
+            width: l.width,
+            color: b.shade_color(l.shade),
+            stroke: Stroke::Solid,
+            alpha,
+            text_bg: None,
+        });
+    }
+}
+
+/// The width a border's drawn band takes across its direction: its [`Border::drawn_width`] for
+/// a stacked border, else the width its one stroke is drawn at.
+pub(crate) fn band_width(b: &Border) -> f32 {
+    if b.is_stacked() { b.drawn_width() } else { rule_width(b) }
 }
 
 /// Closed box around one line segment of a character-border group, widened by `space`.
 pub(super) fn char_box(b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, alpha: f32, out: &mut Vec<Draw>) {
     let (l, r) = (x0 - b.space, x1 + b.space);
     // The top and bottom lines run on over half the side lines, closing the corners.
-    let half = rule_width(b) / 2.0;
-    out.push(rule(l - half, top, r + half, top, b, alpha));
-    out.push(rule(l - half, bottom, r + half, bottom, b, alpha));
-    out.push(rule(l, top, l, bottom, b, alpha));
-    out.push(rule(r, top, r, bottom, b, alpha));
+    let half = band_width(b) / 2.0;
+    rule(l - half, top, r + half, top, b, alpha, out);
+    rule(l - half, bottom, r + half, bottom, b, alpha, out);
+    rule(l, top, l, bottom, b, alpha, out);
+    rule(r, top, r, bottom, b, alpha, out);
 }
 
 fn item(doc: &Document, it: &Placed, opts: &DisplayOptions, authors: &Authors, alpha: f32, out: &mut Vec<Draw>) {
@@ -763,7 +811,7 @@ fn item_in(doc: &Document, it: &Placed, opts: &DisplayOptions, authors: &Authors
     }
     match it {
         Placed::Fill { rect, color } => out.push(Draw::Fill { rect: *rect, color: *color, alpha, text_bg: false }),
-        Placed::Rule { x0, y0, x1, y1, border } => out.push(rule(*x0, *y0, *x1, *y1, border, alpha)),
+        Placed::Rule { x0, y0, x1, y1, border } => rule(*x0, *y0, *x1, *y1, border, alpha, out),
         Placed::Image { rect, media, crop, spin, fx, .. } => {
             let alpha = alpha * fx.opacity();
             spun(
@@ -775,7 +823,7 @@ fn item_in(doc: &Document, it: &Placed, opts: &DisplayOptions, authors: &Authors
         }
         Placed::Shape { rect, kind, fill, stroke, stroke_width, effects, freeform, spin, extra, .. } => {
             let mut items = Vec::new();
-            let fx = effects_in(*effects, spin.within(outer));
+            let fx = effects_in(**effects, spin.within(outer));
             shape_draws(
                 *rect,
                 &ShapeLook {

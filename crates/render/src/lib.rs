@@ -21,7 +21,9 @@ mod media;
 #[cfg(test)]
 use media::{CACHE_BYTES, MediaCache, OVERSIZED_GLYPHS_NOTED, cacheable, decode_pixmap_within, note_oversized_glyphs, shrink};
 pub use media::{decode_pixmap, decode_pixmap_fx, image_size, metafile_size};
-use media::{draw_page_picture, draw_vector, lock, pixmap_for, premul_pixmap, vector_for};
+use media::{draw_page_background, draw_vector, lock, pixmap_for, premul_pixmap, vector_for};
+/// The part of the source a picture's frame shows (a negative crop side pads it), for previews.
+pub use wordcraft_metafile::frame_window;
 
 mod color_glyph;
 mod emoji;
@@ -189,9 +191,47 @@ pub const SEPIA_PAPER: Rgb = Rgb(0xE2, 0xD9, 0xD0);
 
 impl RenderOptions {
     /// The on-screen color of the paper under `doc`'s pages: [`RenderOptions::read_paper`],
-    /// else the document's page color, else [`RenderOptions::paper`].
+    /// else the document's page color, else [`RenderOptions::paper`]. A gradient or pattern page
+    /// fill keeps its first stop or back colour in `page_color` for older readers; that colour
+    /// is the fill's, not the paper's, so a translucent fill shows the paper through it.
     pub fn paper_of(&self, doc: &Document) -> Rgb {
-        self.ink(self.read_paper.or(doc.settings.page_color).unwrap_or(self.paper))
+        let s = &doc.settings;
+        let page = if s.page_gradient.is_some() || s.page_pattern.is_some() { None } else { s.page_color };
+        self.ink(self.read_paper.or(page).unwrap_or(self.paper))
+    }
+
+    /// The colour a reader sees behind the page's text: a gradient's mean stop or a pattern's
+    /// back colour over the paper, else [`RenderOptions::paper_of`]. Read Mode's paper replaces
+    /// the page background, fill included.
+    pub fn visible_fill(&self, doc: &Document) -> Rgb {
+        if self.read_paper.is_some() {
+            return self.paper_of(doc);
+        }
+        let paper = self.paper;
+        let over = |c: Rgb, alpha: f32| {
+            let a = if alpha.is_finite() { alpha.clamp(0.0, 1.0) } else { 1.0 };
+            let mix = |o: u8, u: u8| (f32::from(o) * a + f32::from(u) * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+            self.ink(Rgb(mix(c.0, paper.0), mix(c.1, paper.1), mix(c.2, paper.2)))
+        };
+        if let Some(g) = &doc.settings.page_gradient {
+            let stops = &g.stops[..g.stops.len().min(wordcraft_doc::wordart::MAX_STOPS)];
+            if !stops.is_empty() {
+                let n = stops.len() as f32;
+                let (mut r, mut gg, mut b, mut a) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+                for s in stops {
+                    r += f32::from(s.color.0);
+                    gg += f32::from(s.color.1);
+                    b += f32::from(s.color.2);
+                    a += 1.0 - s.transparency.clamp(0.0, 100.0) / 100.0;
+                }
+                let c = |v: f32| (v / n).round().clamp(0.0, 255.0) as u8;
+                return over(Rgb(c(r), c(gg), c(b)), a / n);
+            }
+        }
+        if let Some(p) = &doc.settings.page_pattern {
+            return over(p.back, 1.0 - p.sanitized().transparency / 100.0);
+        }
+        self.paper_of(doc)
     }
 
     /// The on-screen color of paper with no page color: [`RenderOptions::read_paper`], else
@@ -306,7 +346,7 @@ fn render_region_capped(doc: &Document, page: &Page, w: u32, h: u32, view: Affin
     ctx.set_paint(color(opts.paper_of(doc), 1.0));
     ctx.fill_rect(&kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64));
     if opts.read_paper.is_none() {
-        draw_page_picture(&mut ctx, doc, page, view);
+        draw_page_background(&mut ctx, doc, page, view, opts);
     }
     let visible = view.inverse().transform_rect_bbox(kurbo::Rect::new(0.0, 0.0, w16 as f64, h16 as f64)).inflate(40.0, 40.0);
     if let Some(wm) = &doc.settings.watermark {
@@ -340,7 +380,8 @@ fn render_region_capped(doc: &Document, page: &Page, w: u32, h: u32, view: Affin
 /// pictures and turned or rotated content are left out. The caret takes its colour from this
 /// so it shows against whatever lies behind it (#299).
 pub fn background_at(doc: &Document, page: &Page, opts: &RenderOptions, x: f32, y: f32) -> Rgb {
-    let paper = opts.paper_of(doc);
+    // The caret sits over the page's fill, not the paper beneath it.
+    let paper = opts.visible_fill(doc);
     if !(x.is_finite() && y.is_finite()) {
         return paper;
     }
@@ -630,6 +671,7 @@ fn draw(ctx: &mut RenderContext, doc: &Document, it: &Draw, view: Affine, visibl
         Draw::Art { .. } => draw_art(ctx, &fr, it),
         Draw::Ink { .. } => draw_ink(ctx, &fr, it),
         Draw::Shape { .. } => draw_shape(ctx, &fr, it),
+        Draw::ShapePicture { .. } => draw_shape_picture(ctx, doc, &fr, it),
         Draw::Clip { rect, items } => {
             let r = kurbo_rect(rect);
             if !r.is_finite() || !r.overlaps(*visible) {
@@ -950,7 +992,7 @@ fn draw_image(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         }
     };
     let (pw, ph) = (pm.width().max(1) as f64, pm.height().max(1) as f64);
-    let [cl, ct, vis_w, vis_h] = wordcraft_metafile::crop_window(*crop);
+    let [cl, ct, vis_w, vis_h] = wordcraft_metafile::frame_window(*crop);
     let sx = r.width() / (pw * vis_w);
     let sy = r.height() / (ph * vis_h);
     ctx.set_transform(view);
@@ -964,8 +1006,14 @@ fn draw_image(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         image: vello_cpu::ImageSource::Pixmap(pm),
         sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium),
     });
-    ctx.set_paint_transform(Affine::translate((r.x0 - cl * pw * sx, r.y0 - ct * ph * sy)) * Affine::scale_non_uniform(sx, sy));
-    ctx.fill_rect(&r);
+    // Where the whole source lands. A negative crop side pads it: only the source's own area is
+    // painted, so the padding stays empty (the PDF export draws just the image there too).
+    let (ix, iy) = (r.x0 - cl * pw * sx, r.y0 - ct * ph * sy);
+    ctx.set_paint_transform(Affine::translate((ix, iy)) * Affine::scale_non_uniform(sx, sy));
+    let own = kurbo::Rect::new(ix, iy, ix + pw * sx, iy + ph * sy).intersect(r);
+    if own.width() > 0.0 && own.height() > 0.0 {
+        ctx.fill_rect(&own);
+    }
     ctx.reset_paint_transform();
     if faded {
         ctx.pop_layer();
@@ -1242,6 +1290,36 @@ fn shape_inner_shadow(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, sh:
     ctx.pop_layer();
 }
 
+/// A shape's picture fill: its shadow and glow, then the picture stretched over the box and
+/// clipped to the outline (or a freeform's paths).
+fn draw_shape_picture(ctx: &mut RenderContext, doc: &Document, fr: &Frame, it: &Draw) {
+    let Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width } = it else { return };
+    let r = kurbo_rect(rect);
+    if !r.is_finite() || r.width() <= 0.0 || r.height() <= 0.0 {
+        return;
+    }
+    ctx.set_transform(fr.view);
+    // The filled shape's shadow and glow, under the picture.
+    let fx = effects.sanitized();
+    if !fx.is_empty() && clip.is_empty() {
+        let geom = ShapeGeom { r, kind: *kind, corner: *corner, can_fill: true, stroked: stroke_width.is_some() };
+        let sw = stroke_width.unwrap_or(0.0);
+        let sw = if sw.is_finite() { sw.clamp(0.25, 200.0) as f64 } else { 0.75 };
+        shape_shadow_and_glow(ctx, fr, (&geom, sw), &fx);
+    }
+    if !r.overlaps(*fr.visible) {
+        return;
+    }
+    // The picture stretched over the box, inside the outline (or a freeform's paths) only.
+    let outline = if clip.is_empty() { shape_path(*kind, r, *corner) } else { wordcraft_layout::display::seg_path(clip) };
+    ctx.set_transform(fr.view);
+    ctx.push_clip_layer(&outline);
+    let image =
+        Draw::Image { rect: *rect, media: media.clone(), crop: [0.0; 4], alpha: 1.0, fx: Default::default(), alt: String::new(), decorative: false };
+    draw(ctx, doc, &image, fr.view, fr.visible, fr.opts);
+    ctx.pop_layer();
+}
+
 fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     let Draw::Shape { rect, kind, fill, stroke, stroke_width, effects, corner, dash, cap } = it else { return };
     let r = kurbo_rect(rect);
@@ -1346,6 +1424,18 @@ pub fn shape_path(kind: ShapeKind, r: kurbo::Rect, corner: Option<u32>) -> BezPa
             p.move_to((cx, r.y0));
             p.line_to((cx, r.y1));
             p
+        }
+        ShapeKind::Hexagon
+        | ShapeKind::Octagon
+        | ShapeKind::Pentagon
+        | ShapeKind::Parallelogram
+        | ShapeKind::Trapezoid
+        | ShapeKind::Plus
+        | ShapeKind::Chevron
+        | ShapeKind::Decagon => {
+            let unit = wordcraft_doc::preset::polygon(kind, r.width() as f32, r.height() as f32).unwrap_or_default();
+            let pts: Vec<(f64, f64)> = unit.iter().map(|(x, y)| (r.x0 + f64::from(*x) * r.width(), r.y0 + f64::from(*y) * r.height())).collect();
+            poly(&pts)
         }
         ShapeKind::Triangle => poly(&[(cx, r.y0), (r.x1, r.y1), (r.x0, r.y1)]),
         ShapeKind::RightTriangle => poly(&[(r.x0, r.y0), (r.x1, r.y1), (r.x0, r.y1)]),

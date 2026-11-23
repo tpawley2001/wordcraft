@@ -49,6 +49,17 @@ pub fn is_east_asian(c: char) -> bool {
         | 0x20000..=0x3FFFF) // supplementary ideographs
 }
 
+/// Whether `c` is a double-byte (full-width) character for "Balance SBCS characters and DBCS
+/// characters": the East Asian characters except the half-width forms (half-width katakana,
+/// hangul and symbols), plus the ideographic space and the hangul syllables.
+pub(crate) fn is_double_byte(c: char) -> bool {
+    match c as u32 {
+        0xFF61..=0xFFDC | 0xFFE8..=0xFFEE => false,
+        0x3000 | 0xAC00..=0xD7A3 => true,
+        _ => is_east_asian(c),
+    }
+}
+
 /// Adjust the break opportunities `opps` (byte offsets into `text`: a line may start there) for
 /// the paragraph's kinsoku and word-wrap settings. The result is sorted and has no duplicates.
 pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) {

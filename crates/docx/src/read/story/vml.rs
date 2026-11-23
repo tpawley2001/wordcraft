@@ -898,7 +898,8 @@ fn vml_watermark(shape: &El) -> Option<wordcraft_doc::Watermark> {
     }
     let style = shape.attr("style").unwrap_or("");
     let centred = |k: &str| vml_style(style, k).is_some_and(|v| v.eq_ignore_ascii_case("center"));
-    let word = shape.attr("id").is_some_and(|id| id.starts_with("PowerPlusWaterMarkObject"));
+    // Word's own ids start `PowerPlusWaterMarkObject`; other tools name theirs with "watermark" too.
+    let word = shape.attr("id").is_some_and(|id| id.to_ascii_lowercase().contains("watermark"));
     let placed = vml_style(style, "position").is_some_and(|p| p.eq_ignore_ascii_case("absolute"))
         && centred("mso-position-horizontal")
         && centred("mso-position-vertical");
@@ -916,12 +917,17 @@ fn vml_watermark(shape: &El) -> Option<wordcraft_doc::Watermark> {
         .map(|f| css_string(f).chars().take(100).collect::<String>())
         .filter(|f| !f.is_empty())
         .unwrap_or(default.font);
-    let color = shape.attr("fillcolor").and_then(vml_color).unwrap_or(default.color);
-    let opacity = shape.child("v:fill").and_then(|f| f.attr("opacity")).and_then(vml_opacity).unwrap_or(1.0);
+    // The shape's `fillcolor`, else its `v:fill` child's `color` (ECMA-376 Part 4, VML `fill`).
+    let fill = shape.child("v:fill");
+    let color = shape.attr("fillcolor").or_else(|| fill.and_then(|f| f.attr("color"))).and_then(vml_color).unwrap_or(default.color);
+    let opacity = fill.and_then(|f| f.attr("opacity")).and_then(vml_opacity).unwrap_or(1.0);
     // The box the text is stretched to (`fitshape`).
     let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).filter(|v| v.is_finite() && *v > 0.0).map(|v| v.min(4000.0));
     let size = len("width").zip(len("height")).map(|(w, h)| [w, h]);
-    Some(wordcraft_doc::Watermark { text, font, color, diagonal: vml_spin(style).deg != 0.0, semitransparent: opacity < 1.0, size })
+    // Diagonal unless turned a whole number of turns (within a degree).
+    let deg = vml_spin(style).deg.rem_euclid(360.0);
+    let diagonal = deg > 1.0 && deg < 359.0;
+    Some(wordcraft_doc::Watermark { text, font, color, diagonal, semitransparent: opacity < 1.0, size })
 }
 
 /// A VML `opacity`, 0..=1.

@@ -10,7 +10,7 @@ use wordcraft_engine::Session;
 fn para_mut(b: &mut std::sync::Arc<Block>) -> &mut Paragraph {
     match std::sync::Arc::make_mut(b) {
         Block::Para(p) => p,
-        Block::Table(_) => panic!("a paragraph"),
+        Block::Table(_) | Block::SubDocument(_) => panic!("a paragraph"),
     }
 }
 

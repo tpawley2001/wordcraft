@@ -3,14 +3,17 @@
 use serde_json::Value;
 use wordcraft_doc::math_edit::MathPos;
 use wordcraft_doc::para::OBJ;
-use wordcraft_doc::{InlineObject, Pos, StoryRef};
+use wordcraft_doc::{InlineObject, Path, Pos, StoryRef};
 use wordcraft_layout::ViewMode;
+use wordcraft_layout::hit::page_lines;
 
 use super::{parse_pos, sel_result};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 const EXTEND: &str = r#"{"extend"?: bool}"#;
 const WINDOW_EDGE: &str = r#"{"page": n, "y": pt, "extend"?: bool}"#;
+/// A Click and Type drop can ask for at most this many empty paragraphs.
+const MAX_CLICK_AND_TYPE_PARAGRAPHS: usize = 200;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -67,6 +70,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("caret.set", "Set Caret", "Navigation", set)
             .params(r#"{"pos": Pos, "extend"?: bool, "upstream"?: bool} | {"page": n, "x": pt, "y": pt}"#)
             .pure(),
+        // Double-clicking empty page space: add the paragraphs needed to reach the click, then
+        // put the caret there (Word's Click and Type).
+        CommandSpec::new("caret.clickAndType", "Click and Type", "Navigation", click_and_type).params(r#"{"page": n (0-based), "x": pt, "y": pt}"#),
         CommandSpec::new("select.all", "Select All", "Home › Editing › Select", select_all).key("Mod+A").pure(),
         CommandSpec::new("select.range", "Select Range", "Navigation", select_range).params(r#"{"anchor": Pos, "focus": Pos}"#).pure(),
         CommandSpec::new("select.word", "Select Word", "Navigation", select_word).pure(),
@@ -498,8 +504,9 @@ fn window_edge(s: &mut Session, v: &Value, bottom: bool) -> CmdResult {
 /// section `at` is in (the first section when `at` isn't in the body), at least an inch.
 fn page_step(s: &Session, at: &Pos) -> f32 {
     let block = if at.story == StoryRef::Body { at.path.0.first().map_or(0, |&i| i as usize) } else { 0 };
-    let sections = s.doc.sections();
-    let sect = sections.iter().find(|(end, _)| *end >= block).or(sections.last()).map(|(_, p)| *p);
+    // The page as laid out: half the sheet under 2 pages per sheet and Book fold.
+    let sections = s.doc.laid_out_sections();
+    let sect = sections.iter().find(|(end, _)| *end >= block).or(sections.last()).map(|(_, p)| p);
     let body = sect.map_or(0.0, |p| p.page_h - p.margin_top.abs() - p.margin_bottom.abs());
     if body.is_finite() { body.max(72.0) } else { 72.0 }
 }
@@ -523,6 +530,78 @@ fn set(s: &mut Session, v: &Value) -> CmdResult {
     s.goal_x = None;
     s.caret_upstream = up;
     apply(s, to, ext);
+    sel_result(s)
+}
+
+/// The bottom of the last body line on `page`, or the top of its body when it has none.
+fn last_body_line_bottom(page: &wordcraft_layout::Page) -> f32 {
+    page_lines(page, StoryRef::Body).into_iter().map(|ln| ln.bottom).fold(page.body.y, f32::max)
+}
+
+/// Click and Type: a double-click in empty page space below the last line adds the paragraphs
+/// needed to reach it, in the document's Click and Type style, then puts the caret at the
+/// clicked point. A click anywhere else only moves the caret.
+fn click_and_type(s: &mut Session, v: &Value) -> CmdResult {
+    let Some(page) = p::u64(v, "page") else { return Err(CmdError::Params("`page` is required".into())) };
+    let page = usize::try_from(page).map_err(|_| CmdError::Params("`page` is too large".into()))?;
+    let (Some(x), Some(y)) = (p::f32(v, "x"), p::f32(v, "y")) else {
+        return Err(CmdError::Params("`x` and `y` are required".into()));
+    };
+    if !matches!(s.view.mode, ViewMode::Print | ViewMode::Web) {
+        return Err(CmdError::Disabled("Click and Type is only available in Print and Web Layout".into()));
+    }
+    let l = s.layout();
+    let Some(pg) = l.pages.get(page) else { return Err(CmdError::Params(format!("no page {}", page.saturating_add(1)))) };
+    let body = pg.body;
+    let in_body = x >= body.x && x <= body.right() && y >= body.y && y <= body.bottom();
+    let on_line = page_lines(pg, StoryRef::Body).iter().any(|ln| y >= ln.top && y <= ln.bottom);
+    let last_page = page == l.pages.len().saturating_sub(1);
+    let original_body = s.doc.body.len();
+    if in_body && !on_line && last_page && l.cell_at(page, x, y).is_none() && y > last_body_line_bottom(pg) {
+        // Add one paragraph at a time until the last line reaches the click, laying out after
+        // each one: an inline picture or a large Title line can be much taller than the empty
+        // Click and Type paragraphs that follow it, so one estimate cannot place the caret.
+        for _ in 0..MAX_CLICK_AND_TYPE_PARAGRAPHS {
+            let l = s.layout();
+            let Some(pg) = l.pages.get(page) else { break };
+            if l.pages.len().saturating_sub(1) != page || l.cell_at(page, x, y).is_some() || y <= last_body_line_bottom(pg) {
+                break;
+            }
+            super::text::append_paragraphs(s, 1)?;
+            // A new revision, not a fresh layout: the cached paragraphs above stay.
+            s.touch();
+        }
+    }
+    let l = s.layout();
+    let Some(mut pos) = l.hit(page, x, y, StoryRef::Body) else { return Err(CmdError::Params("no text on that page".into())) };
+    // The last empty paragraph can spill onto a following page. Word's Click and Type ends at
+    // the line clicked: drop the added empty paragraphs after that line.
+    if pos.story == StoryRef::Body
+        && let [caret_block] = pos.path.0.as_slice()
+    {
+        let caret_block = *caret_block as usize;
+        let mut trimmed = false;
+        while s.doc.body.len() > caret_block.saturating_add(1) {
+            let last = s.doc.body.len().saturating_sub(1);
+            let removable =
+                last >= original_body && s.doc.body.get(last).and_then(|b| b.as_para()).is_some_and(|p| p.text.is_empty() && p.objects.is_empty());
+            if !removable {
+                break;
+            }
+            s.doc.remove_block(StoryRef::Body, &Path::top(last))?;
+            trimmed = true;
+        }
+        if trimmed {
+            s.touch();
+            let l = s.layout();
+            pos = l.hit(page, x, y, StoryRef::Body).ok_or_else(|| CmdError::Params("no text on that page".into()))?;
+        }
+    }
+    let pages = s.layout().pages.len();
+    s.page_hint = page.min(pages.saturating_sub(1));
+    s.goal_x = None;
+    s.caret_upstream = false;
+    s.sel = Selection::caret(pos);
     sel_result(s)
 }
 

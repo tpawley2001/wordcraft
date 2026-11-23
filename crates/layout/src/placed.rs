@@ -47,7 +47,8 @@ pub enum Placed {
         stroke_width: f32,
         /// A freeform's paths (ink strokes among them).
         freeform: Option<Arc<wordcraft_doc::freeform::Freeform>>,
-        effects: wordcraft_doc::effects::ShapeEffects,
+        /// Boxed: with 3-D data it is the largest part of a shape.
+        effects: Box<wordcraft_doc::effects::ShapeEffects>,
         spin: Spin,
         /// Arrowheads and text warp (see [`wordcraft_doc::connector::ShapeExtra`]).
         extra: Box<wordcraft_doc::connector::ShapeExtra>,

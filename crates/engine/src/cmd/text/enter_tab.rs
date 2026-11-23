@@ -3,6 +3,7 @@ use super::autoformat::{
 };
 use super::unicode::ins_char;
 use super::{CmdError, CmdResult, NumRef, Path, Pos, Selection, Session, StoryRef, Value, delete_selection, sel_result, split_para, type_text};
+use wordcraft_doc::{Block, Paragraph, RevisionKind};
 
 /// Exact sample-text formulas; bounded counts keep typed input from allocating without limit.
 fn sample_text(s: &Session) -> Option<String> {
@@ -54,6 +55,43 @@ fn sample_text(s: &Session) -> Option<String> {
         text.push('\r');
     }
     Some(text)
+}
+
+/// The paragraph style Click and Type gives the paragraphs it adds: the document's Click and
+/// Type style (`w:clickAndTypeStyle`) when it names a paragraph style, else the default
+/// paragraph style (`w:default`, whatever its id), else `Normal`.
+fn click_and_type_style(s: &Session) -> String {
+    use wordcraft_doc::styles::StyleKind;
+    let styles = &s.doc.styles;
+    let is_para = |id: &str| styles.get(id).is_some_and(|st| st.kind == StyleKind::Paragraph);
+    if let Some(id) = s.doc.settings.click_and_type_style.as_deref().filter(|id| is_para(id)) {
+        return id.to_string();
+    }
+    styles.styles.iter().find(|st| st.kind == StyleKind::Paragraph && st.default).map_or_else(|| "Normal".to_string(), |st| st.id.clone())
+}
+
+/// Append `n` empty Click and Type paragraphs at the end of the body, in the document's Click
+/// and Type style and nothing carried from the last paragraph (no list, borders or shading).
+/// The old selection is left alone (a placeholder control it is in keeps its placeholder); the
+/// caller's command owns the undo step.
+pub(crate) fn append_paragraphs(s: &mut Session, n: usize) -> Result<(), CmdError> {
+    if n == 0 {
+        return Ok(());
+    }
+    let style = click_and_type_style(s);
+    let start = s.doc.body.len();
+    for i in 0..n {
+        let path = Path::top(start.saturating_add(i));
+        let mut para = Paragraph::new().styled(&style);
+        if s.doc.settings.track_changes {
+            para.mark.ins = Some(crate::cmd::new_revision(s, RevisionKind::Insert));
+        }
+        s.doc.insert_block(StoryRef::Body, &path, Block::Para(para))?;
+    }
+    let last = start.saturating_add(n - 1);
+    s.sel = Selection::caret(Pos { story: StoryRef::Body, path: Path::top(last), off: 0 });
+    s.goal_x = None;
+    Ok(())
 }
 
 /// Whether the caret is at the end of a body heading that hides what follows it (#1745).

@@ -19,10 +19,25 @@ const MIN_VISIBLE: f64 = 0.005;
 
 /// The part of a picture's source that `crop` (left, top, right, bottom fractions of the source)
 /// keeps, as fractions of the source: [left, top, width, height], bitmap or metafile alike. Each
-/// side is taken as 0–1 (junk as 0). When the two sides of an axis leave less than 0.5% of it,
+/// side is taken as 0–1 (junk as 0), so this never reaches past the source (a negative side pads
+/// it instead, see [`frame_window`]). When the two sides of an axis leave less than 0.5% of it,
 /// the left (top) side stands and 0.5% shows.
 pub fn crop_window(crop: [f32; 4]) -> [f64; 4] {
-    let [l, t, r, b] = crop.map(|v| if v.is_finite() { f64::from(v.clamp(0.0, 1.0)) } else { 0.0 });
+    window(crop, 0.0)
+}
+
+/// The part of the source a picture's frame shows, as fractions of the source: [left, top,
+/// width, height]. Each side is taken as -1–1 (junk as 0). A positive side crops as in
+/// [`crop_window`]; a negative side pads (DrawingML `a:srcRect`, ECMA-376 Part 1 §20.1.8.55):
+/// the window starts before the source or ends past it, and that part of the frame is left
+/// empty, so the picture is drawn smaller inside its frame rather than stretched.
+pub fn frame_window(crop: [f32; 4]) -> [f64; 4] {
+    window(crop, -1.0)
+}
+
+/// [`crop_window`] and [`frame_window`], with each side at least `least`.
+fn window(crop: [f32; 4], least: f32) -> [f64; 4] {
+    let [l, t, r, b] = crop.map(|v| if v.is_finite() { f64::from(v.clamp(least, 1.0)) } else { 0.0 });
     let axis = |lo: f64, hi: f64| {
         let lo = lo.min(1.0 - MIN_VISIBLE);
         (lo, (1.0 - lo - hi).max(MIN_VISIBLE))
@@ -41,6 +56,11 @@ pub enum PlacedItem {
     /// `Picture::items[index]`, a text run. `tf` maps the run's own space (picture units, the
     /// reference point at the origin, the baseline along +x, y down) to the target.
     Text { index: usize, tf: Affine },
+    /// The items up to the matching [`PlacedItem::PopClip`] show only inside `path` (target units,
+    /// non-zero fill): an item's clip region. Clips do not nest.
+    PushClip { path: BezPath },
+    /// Ends the clip of the last [`PlacedItem::PushClip`].
+    PopClip,
 }
 
 /// A text run laid out with a font's metrics: the em size (in the run's own units, see
@@ -113,9 +133,10 @@ impl Picture {
     }
 
     /// The transform that fits the picture into `r` with the crop fractions `crop` (left, top, right,
-    /// bottom) removed first: the visible part fills `r`. None for a degenerate size.
+    /// bottom) removed first: the visible part fills `r`. A negative side pads the picture (see
+    /// [`frame_window`]), so it fills only part of `r`. None for a degenerate size.
     pub fn fit(&self, r: Rect, crop: [f32; 4]) -> Option<Affine> {
-        let [cl, ct, vw, vh] = crop_window(crop);
+        let [cl, ct, vw, vh] = frame_window(crop);
         let (w, h) = (f64::from(self.width), f64::from(self.height));
         let sx = r.width() / (w * vw);
         let sy = r.height() / (h * vh);
@@ -126,19 +147,42 @@ impl Picture {
     /// The items placed into `r` with `crop` applied. Items that are not finite or reach past ±1e6
     /// target units are left out (they are far off any page), as are bitmaps with no area. Stroke
     /// widths are scaled to target units (along the mean axis scale, so a non-uniform fit keeps
-    /// strokes even).
+    /// strokes even). An item with a clip region comes between [`PlacedItem::PushClip`] and
+    /// [`PlacedItem::PopClip`]; items in a row with the same region share one clip. A pattern fill
+    /// is placed as a fill with the pattern's average colour (how QuickDraw blends a pattern for a
+    /// device without patterns): the renderers do not tile.
     pub fn place(&self, r: Rect, crop: [f32; 4]) -> Vec<PlacedItem> {
         let Some(tf) = self.fit(r, crop) else { return Vec::new() };
         let c = tf.as_coeffs();
         let k = (c[0].abs() + c[3].abs()) / 2.0;
         let mut out = Vec::with_capacity(self.items.len());
+        let mut open: Option<&Vec<[f32; 4]>> = None;
         for (index, item) in self.items.iter().enumerate() {
+            let region = match item {
+                Item::Path { region, .. } | Item::Pattern { region, .. } | Item::Bitmap { region, .. } => region.as_ref(),
+                Item::Text(_) => None,
+            };
+            if region != open {
+                if open.is_some() {
+                    out.push(PlacedItem::PopClip);
+                }
+                if let Some(rects) = region {
+                    out.push(PlacedItem::PushClip { path: tf * rects_path(rects) });
+                }
+                open = region;
+            }
             match item {
-                Item::Path { segs, fill, stroke, even_odd } => {
-                    let path = tf * bez(segs);
+                Item::Path { segs, fill, stroke, even_odd, .. } => {
+                    let path = tf * bez_path(segs);
                     if in_range(path.bounding_box()) {
                         let stroke = stroke.map(|(c, w)| (c, f64::from(w) * k));
                         out.push(PlacedItem::Path { path, fill: *fill, stroke, even_odd: *even_odd });
+                    }
+                }
+                Item::Pattern { segs, even_odd, tile, .. } => {
+                    let path = tf * bez_path(segs);
+                    if in_range(path.bounding_box()) {
+                        out.push(PlacedItem::Path { path, fill: Some(tile.average()), stroke: None, even_odd: *even_odd });
                     }
                 }
                 Item::Bitmap { rect: [x, y, w, h], .. } => {
@@ -158,8 +202,26 @@ impl Picture {
                 }
             }
         }
+        if open.is_some() {
+            out.push(PlacedItem::PopClip);
+        }
         out
     }
+}
+
+/// A clip region's rectangles `[x0, y0, x1, y1]` as one path; an empty region is an empty path, so
+/// it shows nothing.
+fn rects_path(rects: &[[f32; 4]]) -> BezPath {
+    let mut p = BezPath::new();
+    for &[x0, y0, x1, y1] in rects {
+        let [x0, y0, x1, y1] = [x0, y0, x1, y1].map(f64::from);
+        p.move_to((x0, y0));
+        p.line_to((x1, y0));
+        p.line_to((x1, y1));
+        p.line_to((x0, y1));
+        p.close_path();
+    }
+    p
 }
 
 impl Item {
@@ -175,7 +237,7 @@ impl Item {
 }
 
 /// Segments as a kurbo path. A segment after a close opens a new subpath at the last start point.
-fn bez(segs: &[Seg]) -> BezPath {
+pub fn bez_path(segs: &[Seg]) -> BezPath {
     let mut p = BezPath::new();
     let mut start = (0.0, 0.0);
     let mut open = false;

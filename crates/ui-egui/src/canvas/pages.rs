@@ -3,7 +3,7 @@ use wordcraft_layout::display::FieldShading;
 use super::{DocLayout, Hash, Hasher, Page, Placed, Pos, Pos2, Rect, StoryRef, TextureHandle, WordApp, json, pos2};
 
 /// Fingerprint of everything outside the layout that changes how pages render: the view's
-/// marks and markup, dark mode, the page colour and watermark, header/body dimming, the media,
+/// marks, bookmarks and markup, dark mode, the page colour and watermark, header/body dimming, the media,
 /// and (while a drag lasts) the object left out of the page.
 /// Taken once per frame.
 pub(super) fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>, hinted: bool) -> u64 {
@@ -17,9 +17,10 @@ pub(super) fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>, hint
     (app.ui.show_highlight, app.ui.show_drawings, app.ui.show_backgrounds).hash(&mut h);
     (field_shading(app), selected_fields(app)).hash(&mut h);
     app.session.prefs.markup.hash(&mut h);
+    app.session.prefs.show_bookmarks.hash(&mut h);
     (dim_body, v.show_document_text).hash(&mut h);
-    format!("{:?}{:?}{:?}", app.session.doc.settings.page_color, app.session.doc.settings.page_picture, app.session.doc.settings.watermark)
-        .hash(&mut h);
+    let s = &app.session.doc.settings;
+    format!("{:?}{:?}{:?}{:?}{:?}", s.page_color, s.page_picture, s.page_gradient, s.page_pattern, s.watermark).hash(&mut h);
     app.session.doc.media.len().hash(&mut h);
     // A page drawn without a dragged object must not pass for the page with it: the drag starts
     // and ends change the key once each, so the page is rendered again then and only then.
@@ -34,6 +35,8 @@ pub(super) fn view_key(app: &WordApp, dim_body: bool, hidden: Option<&Pos>, hint
 pub(super) fn page_content_key(page: &Page) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     (page.w.to_bits(), page.h.to_bits()).hash(&mut h);
+    // A comment range from an earlier page shades this one: its paragraphs can be unchanged.
+    page.comment_carry.hash(&mut h);
     for list in [&page.items, &page.header, &page.footer] {
         list.len().hash(&mut h);
         for it in list.iter() {
@@ -493,11 +496,13 @@ pub(crate) fn immersive_paper(color: &str, none_paper: wordcraft_doc::props::Rgb
     }
 }
 
-/// Render options for this view's page rasters: marks, markup, dark page, header/body dimming.
+/// Render options for this view's page rasters: marks, bookmarks, markup, dark page,
+/// header/body dimming.
 pub(super) fn page_render_options(app: &WordApp, dim_body: bool) -> wordcraft_render::RenderOptions {
     let mut opts = screen_render_options();
     opts.display.marks = app.session.view.marks;
     opts.display.always = app.session.prefs.marks;
+    opts.display.bookmarks = app.session.prefs.show_bookmarks;
     opts.display.placeholders = true;
     // Display for Review: All Markup marks the changes; Simple Markup draws bars beside them;
     // Original shows the deleted text plain.

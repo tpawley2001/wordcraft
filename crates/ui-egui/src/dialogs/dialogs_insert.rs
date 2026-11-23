@@ -15,6 +15,7 @@ mod alignment_tab;
 mod columns;
 mod date_time;
 mod field;
+mod frame;
 mod symbol;
 
 use alignment_tab::alignment_tab_ui;
@@ -27,6 +28,8 @@ pub(crate) use date_time::date_time_preview_matches;
 use date_time::date_time_ui;
 use field::field_ui;
 pub use field::{DATE_FORMATS, FIELD_CATEGORIES, FIELDS, FieldForm, FieldKind, NUMBER_FORMATS, STYLEREF_SWITCHES, field_kind};
+use frame::frame_ui;
+pub use frame::{FrameAxis, FrameForm};
 use symbol::symbol_ui;
 pub use symbol::{
     RECENT_SYMBOLS, RecentSymbol, SPECIAL, SUBSETS, SymbolForm, SymbolFrom, char_from_code, code_text, cp1252_byte, grid_chars, remember_symbol,
@@ -44,8 +47,11 @@ pub enum InsertDialog {
     SmartArt(crate::dialogs_smart_art::SmartArtForm),
     ChartType(crate::dialogs_chart::ChartTypeForm),
     ChartData(crate::dialogs_chart::ChartDataForm),
+    AddTrendline(crate::dialogs_chart::AddTrendlineForm),
     DefineBullet(crate::dialogs_bullet::DefineBulletForm),
     DropCap(DropCapForm),
+    /// Format Frame (right-click a framed paragraph).
+    Frame(FrameForm),
     AlignmentTab(AlignmentTabForm),
 }
 
@@ -61,8 +67,10 @@ impl InsertDialog {
             InsertDialog::ChartType(f) if f.change => "changeChartType",
             InsertDialog::ChartType(_) => "insertChart",
             InsertDialog::ChartData(_) => "chartData",
+            InsertDialog::AddTrendline(_) => "addTrendline",
             InsertDialog::DefineBullet(_) => "defineBullet",
             InsertDialog::DropCap(_) => "dropCap",
+            InsertDialog::Frame(_) => "formatFrame",
             InsertDialog::AlignmentTab(_) => "alignmentTab",
         }
     }
@@ -78,17 +86,20 @@ impl InsertDialog {
             InsertDialog::ChartType(f) if f.change => "Change Chart Type",
             InsertDialog::ChartType(_) => "Insert Chart",
             InsertDialog::ChartData(_) => "Edit Data",
+            InsertDialog::AddTrendline(_) => "Add Trendline",
             InsertDialog::DefineBullet(_) => "Define New Bullet",
             InsertDialog::DropCap(_) => "Drop Cap",
+            InsertDialog::Frame(_) => "Frame",
             InsertDialog::AlignmentTab(_) => "Alignment Tab",
         }
     }
 }
 
 /// The dialog `ui.dialog` opens by `name`: `columns`, `symbol`, `specialCharacters`, `field`,
-/// `insertChart`, `changeChartType` or `chartData` (the last two for the selected chart),
+/// `insertChart`, `changeChartType`, `chartData` or `addTrendline` (the last three for the selected
+/// chart; Add Trendline picks the series for a linear trendline),
 /// `insertSmartArt`, `defineBullet` (Home › Bullets › Define New Bullet…), `dropCap` (Drop Cap
-/// Options…, where the paragraph can take one), or `alignmentTab` (Header & Footer › Insert
+/// Options…, where the paragraph can take one), `formatFrame` (Format Frame…, in a text frame), or `alignmentTab` (Header & Footer › Insert
 /// Alignment Tab).
 pub fn open(name: &str, app: &WordApp) -> Option<InsertDialog> {
     Some(match name {
@@ -101,8 +112,10 @@ pub fn open(name: &str, app: &WordApp) -> Option<InsertDialog> {
         "insertChart" => InsertDialog::ChartType(crate::dialogs_chart::ChartTypeForm::new(app, false)?),
         "changeChartType" => InsertDialog::ChartType(crate::dialogs_chart::ChartTypeForm::new(app, true)?),
         "chartData" => InsertDialog::ChartData(crate::dialogs_chart::ChartDataForm::new(app)?),
+        "addTrendline" => InsertDialog::AddTrendline(crate::dialogs_chart::AddTrendlineForm::new(app, wordcraft_doc::chart::Trendline::Linear)?),
         "defineBullet" => InsertDialog::DefineBullet(crate::dialogs_bullet::DefineBulletForm::new(app)),
         "dropCap" => InsertDialog::DropCap(DropCapForm::read(app)?),
+        "formatFrame" => InsertDialog::Frame(FrameForm::read(app)?),
         "alignmentTab" => InsertDialog::AlignmentTab(AlignmentTabForm::default()),
         _ => return None,
     })
@@ -118,8 +131,10 @@ pub fn body(app: &mut WordApp, ui: &mut Ui, d: &mut InsertDialog) -> bool {
         InsertDialog::SmartArt(f) => crate::dialogs_smart_art::picker_ui(app, ui, f),
         InsertDialog::ChartType(f) => crate::dialogs_chart::type_ui(app, ui, f),
         InsertDialog::ChartData(f) => crate::dialogs_chart::data_ui(app, ui, f),
+        InsertDialog::AddTrendline(f) => crate::dialogs_chart::trendline_ui(app, ui, f),
         InsertDialog::DefineBullet(f) => crate::dialogs_bullet::body(app, ui, f),
         InsertDialog::DropCap(f) => drop_cap_ui(app, ui, f),
+        InsertDialog::Frame(f) => frame_ui(app, ui, f),
         InsertDialog::AlignmentTab(f) => alignment_tab_ui(app, ui, f),
     }
 }

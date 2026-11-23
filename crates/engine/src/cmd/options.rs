@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("file.options", "Options", "File", options)
             .params(
-                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "mailingAddress"?: string (Advanced › General › Mailing address, which USERADDRESS shows; lines separated by \n, at most 4096 characters), "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "insertKeyOvertype"?: bool, "insertKeyPaste"?: bool, "overtype"?: bool, "normalStyleForLists"?: bool (bulleted and numbered lists keep the Normal style instead of List Paragraph), "autoWordSelection"?: bool (a mouse drag into another word selects whole words), "smartParagraphSelection"?: bool (a drag over a whole paragraph takes its mark), "smartCursoring"?: bool (after scrolling the caret out of view, an arrow key puts it on the page in view), "promptUpdateStyle"?: bool (reapplying a paragraph style to reformatted paragraphs asks whether to update the style or reapply it), "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool}, "checkSpelling"?: bool, "markGrammar"?: bool, "printProperties"?: bool, "printBackground"?: bool (print the page color and picture), "printDrawings"?: bool (print shapes, text boxes, Decorative Text and drawing canvases), "printHiddenText"?: bool, "printFieldCodes"?: bool, "printFormsData"?: bool (this document: print only the data from its form fields), "printReverse"?: bool, "printUpdateLinks"?: bool (update links to other files before printing), "printScaleA4Letter"?: bool (default true; scale between A4 and Letter printer paper), "printDuplexFront"?: bool, "printDuplexBack"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "spacesBetweenSentences"?: "one|two|dontCheck" (grammar: how many spaces may follow a sentence's end), "pasteWithin"?|"pasteBetween"?|"pasteOther"?: "keepSource|merge|textOnly" (what a plain Paste does with a copy from the same document, from another document, from another program), "alwaysCreateBackup"?: bool, "wrapToWindow"?: bool (Draft and Outline wrap to the window, not the margins), "confirmConversions"?: bool (ask for a plain-text file's encoding before opening it, as Word's File Conversion on open), "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
+                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "mailingAddress"?: string (Advanced › General › Mailing address, which USERADDRESS shows; lines separated by \n, at most 4096 characters), "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "insertKeyOvertype"?: bool, "insertKeyPaste"?: bool, "overtype"?: bool, "normalStyleForLists"?: bool (bulleted and numbered lists keep the Normal style instead of List Paragraph), "autoWordSelection"?: bool (a mouse drag into another word selects whole words), "smartParagraphSelection"?: bool (a drag over a whole paragraph takes its mark), "smartCursoring"?: bool (after scrolling the caret out of view, an arrow key puts it on the page in view), "promptUpdateStyle"?: bool (reapplying a paragraph style to reformatted paragraphs asks whether to update the style or reapply it), "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool, "optionalHyphens"?: bool (shown as ¬), "objectAnchors"?: bool (every floating object's anchor)}, "showBookmarks"?: bool (grey brackets round bookmarks on screen), "checkSpelling"?: bool, "markGrammar"?: bool, "printProperties"?: bool, "printBackground"?: bool (print the page color and picture), "printDrawings"?: bool (print shapes, text boxes, Decorative Text and drawing canvases), "printHiddenText"?: bool, "printFieldCodes"?: bool, "printFormsData"?: bool (this document: print only the data from its form fields), "printReverse"?: bool, "printTrackedFields"?: bool (default true; allow fields containing tracked changes to update before printing), "printDraft"?: bool (use draft quality; stored, no output change), "printInBackground"?: bool (default true; stored, printing never blocks), "printPostScriptOverText"?: bool (this document: w:printPostScriptOverText; stored, no print effect), "printUpdateLinks"?: bool (update links to other files before printing), "printScaleA4Letter"?: bool (default true; scale between A4 and Letter printer paper), "printDuplexFront"?: bool, "printDuplexBack"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "spacesBetweenSentences"?: "one|two|dontCheck" (grammar: how many spaces may follow a sentence's end), "pasteWithin"?|"pasteBetween"?|"pasteOther"?: "keepSource|merge|textOnly" (what a plain Paste does with a copy from the same document, from another document, from another program), "alwaysCreateBackup"?: bool, "wrapToWindow"?: bool (Draft and Outline wrap to the window, not the margins), "confirmConversions"?: bool (ask for a plain-text file's encoding before opening it, as Word's File Conversion on open), "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
             )
             .pure(),
         CommandSpec::new("text.overtype", "Overtype", "File › Options › Advanced", |s, v| {
@@ -78,7 +78,7 @@ fn paste_params(v: &Value) -> Result<Vec<(fn(&mut Prefs) -> &mut crate::prefs::P
 }
 
 /// The on/off settings by their `file.options` name.
-fn flags() -> [(&'static str, fn(&mut Prefs) -> &mut bool); 28] {
+fn flags() -> [(&'static str, fn(&mut Prefs) -> &mut bool); 32] {
     [
         ("typingReplacesSelection", |p| &mut p.typing_replaces_selection),
         ("insertKeyPaste", |p| &mut p.insert_key_paste),
@@ -95,6 +95,9 @@ fn flags() -> [(&'static str, fn(&mut Prefs) -> &mut bool); 28] {
         ("printHiddenText", |p| &mut p.print_hidden_text),
         ("printFieldCodes", |p| &mut p.print_field_codes),
         ("printReverse", |p| &mut p.print_reverse),
+        ("printTrackedFields", |p| &mut p.print_tracked_fields),
+        ("printDraft", |p| &mut p.print_draft),
+        ("printInBackground", |p| &mut p.print_in_background),
         ("printScaleA4Letter", |p| &mut p.print_scale_a4_letter),
         ("printUpdateLinks", |p| &mut p.print_update_links),
         ("printDuplexFront", |p| &mut p.print_duplex_front),
@@ -102,6 +105,7 @@ fn flags() -> [(&'static str, fn(&mut Prefs) -> &mut bool); 28] {
         ("ignoreUppercase", |p| &mut p.ignore_uppercase),
         ("ignoreNumbers", |p| &mut p.ignore_numbers),
         ("ignoreInternet", |p| &mut p.ignore_internet),
+        ("showBookmarks", |p| &mut p.show_bookmarks),
         ("alwaysCreateBackup", |p| &mut p.always_create_backup),
         ("wrapToWindow", |p| &mut p.wrap_to_window),
         ("smartCutPaste", |p| &mut p.smart_cut_paste),
@@ -111,8 +115,15 @@ fn flags() -> [(&'static str, fn(&mut Prefs) -> &mut bool); 28] {
     ]
 }
 
-fn mark_flags() -> [(&'static str, fn(&mut wordcraft_layout::display::FormattingMarks) -> &mut bool); 4] {
-    [("tabs", |m| &mut m.tabs), ("spaces", |m| &mut m.spaces), ("paragraphs", |m| &mut m.paragraphs), ("hidden", |m| &mut m.hidden)]
+fn mark_flags() -> [(&'static str, fn(&mut wordcraft_layout::display::FormattingMarks) -> &mut bool); 6] {
+    [
+        ("tabs", |m| &mut m.tabs),
+        ("spaces", |m| &mut m.spaces),
+        ("paragraphs", |m| &mut m.paragraphs),
+        ("hidden", |m| &mut m.hidden),
+        ("optionalHyphens", |m| &mut m.optional_hyphens),
+        ("objectAnchors", |m| &mut m.object_anchors),
+    ]
 }
 
 fn bool_param(v: &Value, k: &str) -> Result<Option<bool>, CmdError> {
@@ -254,8 +265,8 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(_) => return Err(CmdError::Params("`marks` must be an object of true/false".into())),
     }
     let check_spelling = bool_param(v, "checkSpelling")?;
-    // Per document (`w:printFormsData`), not a preference.
-    let forms_data = bool_param(v, "printFormsData")?;
+    // Per document (`w:printFormsData`, `w:printPostScriptOverText`), not preferences.
+    let doc_flags = [bool_param(v, "printFormsData")?, bool_param(v, "printPostScriptOverText")?];
     let sentence_spaces = match v.get("spacesBetweenSentences") {
         None | Some(Value::Null) => None,
         Some(x) => Some(
@@ -278,7 +289,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         || !flag_values.is_empty()
         || !mark_values.is_empty()
         || check_spelling.is_some()
-        || forms_data.is_some()
+        || doc_flags.iter().any(Option::is_some)
         || sentence_spaces.is_some()
         || !paste_values.is_empty()
         || !add.is_empty()
@@ -316,12 +327,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     for (f, b) in mark_values {
         *f(&mut s.prefs.marks) = b;
     }
-    if let Some(b) = forms_data
-        && b != s.doc.settings.print_forms_data
-    {
-        s.doc.settings.print_forms_data = b;
-        s.dirty = true;
-    }
+    set_document_flags(s, doc_flags);
     if let Some(b) = check_spelling {
         s.view.proofing = b;
         s.prefs.check_spelling = b;
@@ -352,6 +358,20 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         o.insert("opened".into(), json!(!setting));
     }
     Ok(r)
+}
+
+/// Set the document's print settings (Print only the data from a form, Print PostScript over
+/// text); a change marks the document changed.
+fn set_document_flags(s: &mut Session, [forms_data, postscript]: [Option<bool>; 2]) {
+    let settings = &mut s.doc.settings;
+    for (new, old) in [(forms_data, &mut settings.print_forms_data), (postscript, &mut settings.print_postscript_over_text)] {
+        if let Some(b) = new
+            && b != *old
+        {
+            *old = b;
+            s.dirty = true;
+        }
+    }
 }
 
 /// The settings `file.options` reads and sets.
@@ -405,12 +425,17 @@ pub fn current(s: &Session) -> Value {
     v["normalStyleForLists"] = json!(pr.normal_style_for_lists);
     v["promptUpdateStyle"] = json!(pr.prompt_update_style);
     v["wrapToWindow"] = json!(pr.wrap_to_window);
+    v["showBookmarks"] = json!(pr.show_bookmarks);
     v["spacesBetweenSentences"] = json!(pr.sentence_spaces.code());
     v["customDictionary"] = json!(pr.custom_dictionary);
     v["mailingAddress"] = json!(pr.mailing_address);
     v["pasteWithin"] = json!(pr.paste_within.code());
     v["pasteBetween"] = json!(pr.paste_between.code());
     v["pasteOther"] = json!(pr.paste_other.code());
+    v["printTrackedFields"] = json!(pr.print_tracked_fields);
+    v["printDraft"] = json!(pr.print_draft);
+    v["printInBackground"] = json!(pr.print_in_background);
+    v["printPostScriptOverText"] = json!(s.doc.settings.print_postscript_over_text);
     v
 }
 

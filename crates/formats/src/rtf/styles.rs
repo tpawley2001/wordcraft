@@ -240,7 +240,11 @@ impl Reader {
                 chr,
                 priority: d.priority,
                 quick: d.quick,
-                hidden: d.hidden,
+                hidden: d.semi_hidden || d.hidden_everywhere,
+                semi_hidden: d.semi_hidden,
+                unhide_when_used: d.unhide_when_used,
+                hidden_everywhere: d.hidden_everywhere,
+                auto_redefine: d.auto_redefine,
                 locked: d.locked,
                 builtin: builtin.get(id).is_some(),
                 ..Default::default()
@@ -598,8 +602,10 @@ impl Reader {
         if let Some(ls) = st.ls {
             let list = self.overrides.get(&ls).and_then(|id| self.lists.get(id));
             let lv = st.ilvl.min(8);
-            let ordered = list.and_then(|l| l.get(lv as usize).copied()).unwrap_or(false);
-            p.list = Some(ListInfo { ordered, level: lv, start: 1, ..Default::default() });
+            let def = list.and_then(|l| l.get(lv as usize));
+            let ordered = def.is_some_and(|d| d.ordered);
+            let label = def.and_then(|d| d.label()).filter(|l| ordered == (l.format != wordcraft_doc::section::NumFormat::Bullet));
+            p.list = Some(ListInfo { ordered, level: lv, start: 1, label, ..Default::default() });
         } else if let Some(pn) = st.pn.as_deref() {
             p.list = self.pn_list(pn);
         }
@@ -672,7 +678,8 @@ impl Reader {
             // Legacy numbering uses the paragraph's own indents, not gallery defaults.
             indent: Some(0),
             hanging: Some(0),
-            align: None,
+            align: pn.align,
+            chr: pn.chr,
         };
         let font = pn.font.and_then(|f| self.fonts.get(&f)).and_then(|f| model::LabelFont::new(f));
         Some(ListInfo { ordered, level, start: pn.start.unwrap_or(1), list: 0, label: Some(label), font })
@@ -755,12 +762,16 @@ pub(super) struct StyleDef {
     /// The style of the next paragraph (`\snext`), the linked style (`\slink`).
     pub(super) next: Option<i32>,
     pub(super) link: Option<i32>,
-    /// In the Quick Styles gallery (`\sqformat`), its gallery order (`\spriority`), hidden
-    /// (`\ssemihidden`, `\shidden`), locked (`\slocked`).
+    /// In the Quick Styles gallery (`\sqformat`), its gallery order (`\spriority`), semi-hidden
+    /// (`\ssemihidden`), shown again once used (`\sunhideused`), hidden everywhere (`\shidden`),
+    /// locked (`\slocked`), Automatically update (`\sautoupd`).
     pub(super) quick: bool,
     pub(super) priority: Option<u32>,
-    pub(super) hidden: bool,
+    pub(super) semi_hidden: bool,
+    pub(super) unhide_when_used: bool,
+    pub(super) hidden_everywhere: bool,
     pub(super) locked: bool,
+    pub(super) auto_redefine: bool,
     pub(super) bold: Option<bool>,
     pub(super) italic: Option<bool>,
     pub(super) size: Option<f32>,

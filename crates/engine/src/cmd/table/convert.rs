@@ -160,6 +160,7 @@ fn carry_table_controls(blocks: &mut [Block], text_from: usize, controls: &mut w
                 p.insert_object(k * wordcraft_doc::para::OBJ.len_utf8(), start, &Default::default())?;
             }
         }
+        Some(Block::SubDocument(_)) => {}
         Some(Block::Table(x)) => {
             let inner = std::mem::replace(&mut x.controls.open, open);
             x.controls.open.extend(inner);
@@ -175,6 +176,7 @@ fn carry_table_controls(blocks: &mut [Block], text_from: usize, controls: &mut w
             }
         }
         Some(Block::Table(x)) => x.controls.close = x.controls.close.saturating_add(close),
+        Some(Block::SubDocument(_)) => {}
         None => {}
     }
     Ok(())
@@ -476,7 +478,7 @@ pub(super) fn from_text(s: &mut Session, v: &Value) -> CmdResult {
     if cells.len() > wordcraft_doc::table::MAX_ROWS {
         return Err(CmdError::Failed(format!("a table can have at most {} rows", wordcraft_doc::table::MAX_ROWS)));
     }
-    let width = crate::cmd::page::sect(s).text_width();
+    let width = crate::cmd::page::laid_out_sect(s).text_width();
     let mut t = Table::new(cells.len().max(1), cols, width);
     if col_width > 0.0 {
         // Every column gets that preferred width, even past the margins (layout fits the table
@@ -515,7 +517,7 @@ pub(super) fn quick_table(s: &mut Session, v: &Value) -> CmdResult {
     let kind = p::str(v, "kind").unwrap_or("tabular");
     let (data, style) = quick_table_data(kind).ok_or_else(|| CmdError::Params(format!("unknown Quick Tables kind `{kind}`")))?;
     let cols = data.iter().map(Vec::len).max().unwrap_or(1);
-    let width = crate::cmd::page::sect(s).text_width();
+    let width = crate::cmd::page::laid_out_sect(s).text_width();
     let mut t = Table::new(data.len(), cols, width);
     t.props.style = Some(style.into());
     if kind == "doubleTable" && cols == 5 {

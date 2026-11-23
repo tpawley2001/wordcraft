@@ -39,6 +39,7 @@ pub mod file_conversion;
 pub mod file_dialogs;
 pub mod font_download;
 pub mod font_sizes;
+pub mod format_background;
 pub mod format_shape;
 pub mod frame;
 pub mod guides;
@@ -69,6 +70,7 @@ pub mod ruler_tabs;
 pub mod scroll;
 pub mod select_objects;
 pub mod shape_bar;
+pub mod source_panes;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
 pub mod system_clipboard;
@@ -468,6 +470,14 @@ pub struct UiState {
     /// File › Options › Advanced › Show document content: crop marks at the corners of the text
     /// area in Print Layout (on, as in Word). Screen only.
     pub crop_marks: bool,
+    /// File › Options › Advanced › Display › Show horizontal scroll bar (on, as in Word): off hides
+    /// the document window's horizontal scroll bar; it still scrolls by wheel, keys and caret.
+    pub horizontal_scroll_bar: bool,
+    /// … Show vertical scroll bar (on, as in Word): off hides the vertical scroll bar.
+    pub vertical_scroll_bar: bool,
+    /// … Show vertical ruler in Print Layout view (on, as in Word): off, View › Ruler shows only
+    /// the horizontal ruler.
+    pub vertical_ruler: bool,
     /// File › Options › Display › Show highlighter marks: text highlight drawn on screen and in
     /// print jobs (on, as in Word). The document keeps its highlight; PDF export ignores it.
     pub show_highlight: bool,
@@ -635,6 +645,9 @@ impl Default for UiState {
             pictures_as: "inline".into(),
             ctrl_click_follows_links: true,
             crop_marks: true,
+            horizontal_scroll_bar: true,
+            vertical_scroll_bar: true,
+            vertical_ruler: true,
             show_highlight: true,
             show_drawings: true,
             show_backgrounds: true,
@@ -1031,7 +1044,11 @@ pub(crate) fn rust_sources(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 }
 
 #[cfg(test)]
+mod tests_asian_layout;
+#[cfg(test)]
 mod tests_dialog_tabs;
+#[cfg(test)]
+mod tests_format_shape_3d;
 #[cfg(test)]
 mod tests_format_shape_effects;
 #[cfg(test)]
@@ -1042,6 +1059,8 @@ mod tests_math_autocorrect;
 mod tests_merge_rules_more;
 #[cfg(test)]
 mod tests_merge_rules_prompts;
+#[cfg(test)]
+mod tests_shape_effects_3d_menus;
 
 #[cfg(test)]
 mod tests;

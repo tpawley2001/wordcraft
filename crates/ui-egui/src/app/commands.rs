@@ -698,6 +698,7 @@ impl WordApp {
                 "exportPng" => self.export_dialog("png"),
                 "savePicture" => self.save_picture_dialog(),
                 "insertPicture" => self.pick_picture(),
+                "shapeFillPicture" => self.pick_fill_picture(),
                 "addFont" => self.pick_font(),
                 // Design › Themes › Save Current Theme… and Browse for Themes… (#1869).
                 "saveTheme" => self.pick_theme(true),
@@ -754,7 +755,8 @@ impl WordApp {
 
     /// Commands that live in the UI layer.
     /// `ui.cropMarks`, `ui.textBoundaries`, `ui.picturePlaceholders`, `ui.showHighlight`,
-    /// `ui.showDrawings`, `ui.showBackgrounds`.
+    /// `ui.showDrawings`, `ui.showBackgrounds`, and Advanced › Display's `ui.horizontalScrollBar`,
+    /// `ui.verticalScrollBar`, `ui.verticalRuler`.
     fn show_content_option(&mut self, id: &str, p: &Value) -> Result<Value, String> {
         // File › Options › Advanced › Show document content (and Display › Show highlighter
         // marks): `value` true or false turns the option on or off; no value reads it. Screen
@@ -765,6 +767,9 @@ impl WordApp {
             "ui.showHighlight" => ("showHighlight", &mut self.ui.show_highlight),
             "ui.showDrawings" => ("showDrawings", &mut self.ui.show_drawings),
             "ui.showBackgrounds" => ("showBackgrounds", &mut self.ui.show_backgrounds),
+            "ui.horizontalScrollBar" => ("horizontalScrollBar", &mut self.ui.horizontal_scroll_bar),
+            "ui.verticalScrollBar" => ("verticalScrollBar", &mut self.ui.vertical_scroll_bar),
+            "ui.verticalRuler" => ("verticalRuler", &mut self.ui.vertical_ruler),
             _ => ("picturePlaceholders", &mut self.ui.picture_placeholders),
         };
         match p.get("value") {
@@ -923,6 +928,8 @@ impl WordApp {
                 self.minimize_window();
                 json!({"minimized": true})
             }
+            "ui.tablePen" => return Some(crate::table_pen::set_pen(self, p)),
+            "ui.borderStyles" => return Some(crate::table_pen::pick_style(self, p)),
             "ui.collapseRibbon" => {
                 self.ui.ribbon_collapsed = !self.ui.ribbon_collapsed;
                 json!({"collapsed": self.ui.ribbon_collapsed})
@@ -1202,7 +1209,15 @@ impl WordApp {
                 }
                 json!({"ctrlClickFollowsLinks": self.ui.ctrl_click_follows_links})
             }
-            "ui.cropMarks" | "ui.textBoundaries" | "ui.picturePlaceholders" | "ui.showHighlight" | "ui.showDrawings" | "ui.showBackgrounds" => {
+            "ui.cropMarks"
+            | "ui.textBoundaries"
+            | "ui.picturePlaceholders"
+            | "ui.showHighlight"
+            | "ui.showDrawings"
+            | "ui.showBackgrounds"
+            | "ui.horizontalScrollBar"
+            | "ui.verticalScrollBar"
+            | "ui.verticalRuler" => {
                 return Some(self.show_content_option(id, p));
             }
             "ui.fieldShading" => {

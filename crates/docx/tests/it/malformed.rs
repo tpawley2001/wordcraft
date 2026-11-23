@@ -111,6 +111,7 @@ fn deep_nesting_is_rejected() {
             match &**b {
                 wordcraft_doc::Block::Para(p) => out.push_str(&p.plain_text()),
                 wordcraft_doc::Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).for_each(|c| all_text(&c.blocks, out)),
+                wordcraft_doc::Block::SubDocument(_) => {}
             }
         }
     }

@@ -93,6 +93,10 @@ pub struct ResolvedChar {
     /// East Asian font (Chinese, Japanese and Korean text), when one is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub font_ea: Option<String>,
+    /// Characters of ambiguous script (curly quotes, dashes, ellipses…) use `font_ea`
+    /// (`w:hint="eastAsia"`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hint_ea: bool,
     pub size_cs: f32,
     pub bold_cs: bool,
     pub italic_cs: bool,
@@ -153,6 +157,7 @@ impl ResolvedChar {
             cs: c.cs.unwrap_or(false),
             font_cs: c.font_cs.clone().or_else(|| c.font.clone()).unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),
             font_ea: c.font_ea.clone(),
+            hint_ea: c.hint_ea.unwrap_or(false),
             size_cs: c.size_cs.or(c.size).unwrap_or(crate::props::DEFAULT_FONT_SIZE).clamp(1.0, 1638.0),
             // A run marked complex script (`w:cs`) is bold and italic only by `w:bCs` and `w:iCs`:
             // Word draws Thai with `<w:b/><w:cs/>` and no `w:bCs` upright and plain (measured in
@@ -289,6 +294,9 @@ pub struct ResolvedPara {
     pub top_line_punct: bool,
     pub auto_space_de: bool,
     pub auto_space_dn: bool,
+    /// How characters of different sizes line up on a line (`w:textAlignment`); `None` is Auto.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text_alignment: Option<crate::props::TextAlignment>,
     /// Lines snap to the document grid, when the section has one.
     pub snap_to_grid: bool,
     /// Indents in characters (left, right, first line; 0 = in points), which win over the
@@ -385,6 +393,7 @@ impl ResolvedPara {
             top_line_punct: p.top_line_punct.unwrap_or(false),
             auto_space_de: p.auto_space_de.unwrap_or(true),
             auto_space_dn: p.auto_space_dn.unwrap_or(true),
+            text_alignment: p.text_alignment,
             snap_to_grid: p.snap_to_grid.unwrap_or(true),
             indent_chars: [p.indent_left_chars, p.indent_right_chars, p.indent_first_chars]
                 .map(|c| c.filter(|c| c.is_finite()).unwrap_or(0.0).clamp(-MAX_CHARS, MAX_CHARS)),

@@ -29,6 +29,16 @@ pub struct Prefs {
     pub print_field_codes: bool,
     /// File › Options › Advanced › Print pages in reverse order (off).
     pub print_reverse: bool,
+    /// File › Options › Advanced › Allow fields containing tracked changes to update before
+    /// printing (on): off, the before-print field update leaves fields holding a tracked
+    /// insertion or deletion as they are.
+    pub print_tracked_fields: bool,
+    /// File › Options › Advanced › Use draft quality (off). Kept and shown; the PDF print path has
+    /// no draft mode, so output is the same.
+    pub print_draft: bool,
+    /// File › Options › Advanced › Print in background (on). Kept and shown; printing never blocks
+    /// editing either way. Not `print_background` (background colours and images).
+    pub print_in_background: bool,
     /// Scale A4 pages onto Letter printer paper and Letter pages onto A4 (print jobs only).
     pub print_scale_a4_letter: bool,
     /// File › Options › Display › Update linked data before printing (off): every link to another
@@ -127,6 +137,9 @@ pub struct Prefs {
     pub mailing_address: String,
     /// Formatting marks shown even while Show/Hide ¶ is off.
     pub marks: wordcraft_layout::display::FormattingMarks,
+    /// File › Options › Advanced › Show bookmarks: grey brackets round each bookmark on screen
+    /// (off, as in Word; prints and PDFs never show them).
+    pub show_bookmarks: bool,
     /// Mark grammar errors as you type (with Check spelling as you type on).
     pub mark_grammar: bool,
     /// Check spelling as you type (File › Options › Proofing). The live value is
@@ -218,6 +231,9 @@ impl Default for Prefs {
             print_hidden_text: false,
             print_field_codes: false,
             print_reverse: false,
+            print_tracked_fields: true,
+            print_draft: false,
+            print_in_background: true,
             print_scale_a4_letter: true,
             print_update_links: false,
             print_properties: false,
@@ -249,6 +265,7 @@ impl Default for Prefs {
             user_templates_folder: None,
             mailing_address: String::new(),
             marks: Default::default(),
+            show_bookmarks: false,
             mark_grammar: true,
             check_spelling: true,
             show_readability: false,

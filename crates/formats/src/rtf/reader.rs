@@ -93,9 +93,9 @@ pub(super) struct Reader {
     pub(super) info_text: String,
     /// The text of the `{\*\template …}` group being read (the attached template's path).
     pub(super) template_text: String,
-    // Lists: list id → ordered per level; override ls → list id.
-    pub(super) lists: HashMap<i32, Vec<bool>>,
-    pub(super) list_cur: Vec<bool>,
+    // Lists: list id → its levels; override ls → list id.
+    pub(super) lists: HashMap<i32, Vec<super::state::ListLevelDef>>,
+    pub(super) list_cur: Vec<super::state::ListLevelDef>,
     pub(super) list_cur_id: i32,
     pub(super) overrides: HashMap<i32, i32>,
     pub(super) ov_list: i32,
@@ -632,6 +632,7 @@ impl Reader {
             "ftnlytwnine" => d.no_footnote_layout_like_ww8 |= on,
             "spltpgpar" => d.no_split_pg_break_and_para_mark |= on,
             "nocxsptable" => d.no_space_of_same_style_in_table |= on,
+            "nouicompat" => d.nouicompat = true,
             "notabind" => d.no_tab_hang_ind = Some(on),
             "truncex" => d.no_leading = Some(on),
             "sprslnsp" => d.ext_leading_2pt_only = Some(on),
@@ -654,6 +655,7 @@ impl Reader {
             "rempersonalinfo" => d.remove_personal_info = Some(on),
             "revisions" => d.track_changes = Some(on),
             "trackmoves" => d.track_moves = Some(on),
+            "trackformatting" => d.track_formatting = Some(on),
             "revprot" => d.old_prot = on.then_some("trackedChanges"),
             // `\viewkindN`: the view the document was saved in. Master documents (3) show in
             // Outline view; 0 (none), 1 (Page Layout) and unknown numbers are Print Layout.
@@ -1356,6 +1358,9 @@ pub(super) struct DocSettingWords {
     no_footnote_layout_like_ww8: bool,
     no_split_pg_break_and_para_mark: bool,
     no_space_of_same_style_in_table: bool,
+    /// `\nouicompat` (written by Word 2007 and later): Word opens the file in compatibility
+    /// mode 12, and in mode 11 without it (measured in Word).
+    nouicompat: bool,
     /// Compatibility options (RTF 1.9.1 document formatting properties): `\notabind` (no
     /// automatic tab stop at a hanging indent), `\truncex` (no leading between rows of text),
     /// `\sprslnsp` (line spacing like WordPerfect 5.x), `\wpjst` (justification like
@@ -1379,6 +1384,8 @@ pub(super) struct DocSettingWords {
     form_shade: bool,
     /// `\trackmovesN` (Track moves): `\trackmoves0` turns move tracking off.
     track_moves: Option<bool>,
+    /// `\trackformattingN` (Track formatting): `\trackformatting0` turns it off.
+    track_formatting: Option<bool>,
     /// The attached template (`{\*\template …}`): the last non-blank group's path.
     pub(super) template: Option<String>,
     /// The fonts (lowercase) the font table marks as symbol fonts by `\fcharset` and
@@ -1443,6 +1450,7 @@ impl DocSettingWords {
         s.do_not_expand_shift_return = !self.expand_shift_return;
         s.footnote_layout_like_ww8 = !self.no_footnote_layout_like_ww8;
         s.split_pg_break_and_para_mark = !self.no_split_pg_break_and_para_mark;
+        s.compat_mode = if self.nouicompat { wordcraft_doc::LEGACY_COMPAT_MODE } else { wordcraft_doc::WORD2003_COMPAT_MODE };
         s.allow_space_of_same_style_in_table = !self.no_space_of_same_style_in_table;
         for (v, field) in [
             (self.link_styles, &mut s.link_styles),
@@ -1455,6 +1463,7 @@ impl DocSettingWords {
             (self.track_changes, &mut s.track_changes),
             (self.print_forms_data, &mut s.print_forms_data),
             (self.track_moves, &mut s.track_moves),
+            (self.track_formatting, &mut s.track_formatting),
         ] {
             if let Some(v) = v {
                 *field = v;

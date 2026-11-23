@@ -107,6 +107,9 @@ struct Shaped<'a> {
     field_ends: Vec<usize>,
     /// ADVANCE fields: their marker clusters' indexes and moves, in order.
     advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
+    /// The pieces of field results laid out to wrap ([`Builder::shape_wrapping`]), but each
+    /// result's last: their cluster indexes and whether a line may break after them.
+    field_breaks: Vec<(usize, bool)>,
     eq_counter: u32,
     /// The byte ranges of runs left out of the layout, in order, adjacent runs merged.
     left: Vec<std::ops::Range<usize>>,
@@ -253,6 +256,7 @@ impl<'a> Shaped<'a> {
             ptabs: Vec::new(),
             field_ends: Vec::new(),
             advances: Vec::new(),
+            field_breaks: Vec::new(),
             eq_counter,
             left: Vec::new(),
             bare: Vec::new(),
@@ -544,7 +548,15 @@ impl<'a> Shaped<'a> {
             self.barcode(k, code, slot, rc);
             return;
         }
-        match wordcraft_doc::eq::parse_overstrike(instr) {
+        // An `\o` whose arguments hold switches (Combine Characters' `\s\up6(…)`, `\s\do2(…)`)
+        // and no enclosure symbol is laid out as an equation, so the switches apply.
+        let nested = || {
+            use wordcraft_doc::eq::{EncloseShape, EqNode};
+            matches!(wordcraft_doc::eq::parse_eq(instr), Some(EqNode::Overstrike { ref items, .. })
+                if items.iter().any(|i| !matches!(i, EqNode::Text(_)))
+                    && !items.iter().any(|i| matches!(i, EqNode::Text(t) if EncloseShape::from_symbol(t).is_some())))
+        };
+        match wordcraft_doc::eq::parse_overstrike(instr).filter(|_| !nested()) {
             Some(o) => overstrike(&mut self.b, &o, instr, start, end, rc, &mut self.enclosures),
             None if let Some(eq) = wordcraft_doc::eq::parse_eq(instr) => {
                 super::eqfield::eq_field(&mut self.b, &eq, (start, end), rc, &mut self.enclosures, &mut self.rubies);
@@ -557,7 +569,13 @@ impl<'a> Shaped<'a> {
                 if crate::fields::field_name(instr) == "SYMBOL" {
                     self.b.shape_atomic_unicode(&t, start, end, &linked(rc, instr));
                 } else {
-                    self.b.shape_atomic(&t, start, end, &linked(rc, instr));
+                    // A result longer than the line wraps at its own break opportunities.
+                    let room = (cx.env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(1.0);
+                    let pieces = self.b.shape_wrapping(&t, (start, end), &linked(rc, instr), room);
+                    if !pieces.is_empty() {
+                        let opps = break_positions(&t, cx.rp, cx.env.doc.settings.squeezes_like_rtf());
+                        self.field_breaks.extend(pieces.into_iter().map(|(k, at)| (k, opps.contains(&at))));
+                    }
                 }
             }
         }
@@ -943,6 +961,12 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     // Below compatibility mode 15 with Compress punctuation, and in documents opened from RTF,
     // Word keeps hyphenated words whole (the same documents squeeze their spaces).
     mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, doc.settings.squeezes_like_rtf());
+    // Inside a wrapping field result the line breaks where the result's own text may.
+    for &(k, brk) in &sh.field_breaks {
+        if let Some(c) = sh.b.clusters.get_mut(k) {
+            c.break_after = brk;
+        }
+    }
     let label = list_label(&cx, &mut sh.b, mark_style);
     let joined_cluster_starts = joined_cluster_starts(p, &sh.b.clusters);
     let Shaped {
@@ -1013,6 +1037,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         left_out: Vec::new(),
         enclosures,
         auto_space,
+        anchor: false,
     };
     pl.forms.sort_unstable();
     pl.forms.dedup();
@@ -1036,6 +1061,9 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     let gone = mark_left_out && nothing_shown(p, &left);
     pl.left_out = left;
     keep_graphemes_whole(&mut pl);
+    if env.show_optional_hyphens {
+        show_optional_hyphens(&mut pl, &p.text);
+    }
     glue_note_marks(&mut pl);
     break_lines(&mut pl, env, mark_style, env.label.as_ref().map(|(_, l)| l));
     if gone {
@@ -1082,6 +1110,42 @@ fn nothing_shown(p: &Paragraph, left: &[std::ops::Range<usize>]) -> bool {
 }
 
 /// Neither ordinary nor hyphenated wrapping may split a drawing group inside a grapheme.
+/// Optional hyphens shown (File › Options › Display, or Show/Hide ¶): each soft hyphen's
+/// zero-width marker becomes a text cluster as wide as ¬ in its run's font and size, with no
+/// glyphs of its own (the display draws ¬ there as a formatting mark). A line may end after it
+/// as after any break opportunity, and no `-` is added there: the ¬ already stands at the end.
+fn show_optional_hyphens(pl: &mut ParaLayout, text: &str) {
+    let mut widths: Vec<(u32, f32)> = Vec::new();
+    let mut shown: Vec<(usize, f32)> = Vec::new();
+    for (k, c) in pl.clusters.iter().enumerate() {
+        if c.kind != ClKind::Marker || text.get(c.start..c.end) != Some("\u{ad}") {
+            continue;
+        }
+        let w = match widths.iter().find(|w| w.0 == c.style) {
+            Some(w) => w.1,
+            None => {
+                let w = pl.styles.get(c.style as usize).map_or(0.0, |st| {
+                    let adv = wordcraft_fonts::shape(&st.face, "\u{ac}", &[], |ch| ch).first().map_or(0, |g| g.x_advance);
+                    adv as f32 * st.size / st.face.upem.max(1.0) as f32 * st.rc.scale / 100.0
+                });
+                let w = if w.is_finite() { w.max(0.0) } else { 0.0 };
+                widths.push((c.style, w));
+                w
+            }
+        };
+        shown.push((k, w));
+    }
+    for &(k, w) in &shown {
+        if let Some(c) = pl.clusters.get_mut(k) {
+            c.kind = ClKind::Text;
+            c.adv = w;
+            c.g1 = c.g0;
+            c.break_after = true;
+        }
+    }
+    pl.hyph_after.retain(|&k| shown.binary_search_by_key(&(k as usize), |s| s.0).is_err());
+}
+
 fn keep_graphemes_whole(pl: &mut ParaLayout) {
     for c in &mut pl.clusters {
         c.break_after &= pl.joined_cluster_starts.binary_search(&c.end).is_err();

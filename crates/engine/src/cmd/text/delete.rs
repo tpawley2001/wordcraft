@@ -173,6 +173,12 @@ fn backspace_inner(s: &mut Session, _: &Value, smart: bool) -> CmdResult {
             let at = s.doc.delete_range(&a, &f)?;
             s.sel = Selection::caret(at);
         }
+        // A subdocument anchor before the paragraph goes as one unit (it holds no text to step into).
+        Some(Block::SubDocument(_)) if !s.doc.settings.track_changes => {
+            s.doc.remove_block(f.story, &prev_path)?;
+            s.sel = Selection::caret(Pos { story: f.story, path: prev_path, off: f.off });
+        }
+        Some(Block::SubDocument(_)) => {}
         Some(Block::Table(_)) => {
             // Move into the table's last cell. The table is matched by its whole path: a table
             // nested in a cell shares only its first index with the table around it.
@@ -256,6 +262,12 @@ fn delete_inner(s: &mut Session, _: &Value, smart: bool) -> CmdResult {
         }
         let at = s.doc.delete_range(&f, &b)?;
         s.sel = Selection::caret(at);
+    } else if let Some(Block::SubDocument(_)) = s.doc.block(f.story, &next) {
+        // A subdocument anchor after the paragraph goes as one unit; the caret stays.
+        if !s.doc.settings.track_changes {
+            s.doc.remove_block(f.story, &next)?;
+            s.sel = Selection::caret(f);
+        }
     } else if let Some(Block::Table(_)) = s.doc.block(f.story, &next) {
         // An empty paragraph before a table is removed; else nothing.
         if para.is_empty() && f.path.last() > 0 {

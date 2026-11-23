@@ -58,7 +58,7 @@ fn aligned(edge: u8, start: f32, room: f32, len: f32) -> f32 {
 
 /// The margin's or the page's extent along one axis (from the reference's own edge, so 0).
 fn room(s: &Session, rel: Relative, across: bool) -> f32 {
-    let sect = crate::cmd::page::sect(s);
+    let sect = crate::cmd::page::laid_out_sect(s);
     match (rel, across) {
         (Relative::Page, true) => sect.page_w,
         (Relative::Page, false) => sect.page_h,

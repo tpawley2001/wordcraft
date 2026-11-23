@@ -61,7 +61,8 @@ pub(crate) struct Brush {
 }
 
 /// A logical font (EMF LogFont): height in logical units (negative = character height, positive =
-/// cell height, 0 = default), escapement in tenths of a degree, face name as UTF-16 (NUL-padded).
+/// cell height, 0 = default), escapement in tenths of a degree, face name as UTF-16 (NUL-padded),
+/// and the character set (a WMF reader decodes 8-bit strings by it).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Font {
     pub height: i32,
@@ -69,6 +70,7 @@ pub(crate) struct Font {
     pub weight: i32,
     pub italic: bool,
     pub face: [u16; 32],
+    pub charset: u8,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -183,10 +185,39 @@ fn ratio(num: f64, den: f64) -> f64 {
 }
 
 /// Output of drawing, in device units. Path points are already mapped; `lib.rs` normalises them.
+/// `region`: the clip region as device-space rectangles `[x0, y0, x1, y1]` (their union shows), or
+/// None for no clip. Only the PICT reader sets one.
 pub(crate) enum Raw {
-    Path { ops: Vec<Op>, fill: Option<[u8; 4]>, stroke: Option<([u8; 4], f64)>, even_odd: bool },
-    Bitmap { rect: [f64; 4], img: Rgba },
+    Path {
+        ops: Vec<Op>,
+        fill: Option<[u8; 4]>,
+        stroke: Option<([u8; 4], f64)>,
+        even_odd: bool,
+        region: Option<Vec<[f64; 4]>>,
+    },
+    /// A path filled with a repeating tile of pixels, one tile pixel to one device unit.
+    Pattern {
+        ops: Vec<Op>,
+        even_odd: bool,
+        tile: std::sync::Arc<crate::Tile>,
+        region: Option<Vec<[f64; 4]>>,
+    },
+    Bitmap {
+        rect: [f64; 4],
+        img: Rgba,
+        region: Option<Vec<[f64; 4]>>,
+    },
     Text(RawText),
+}
+
+impl Raw {
+    /// Sets the clip region of a path, pattern or bitmap (text runs keep none).
+    pub(crate) fn set_region(&mut self, clip: Option<Vec<[f64; 4]>>) {
+        match self {
+            Raw::Path { region, .. } | Raw::Pattern { region, .. } | Raw::Bitmap { region, .. } => *region = clip,
+            Raw::Text(_) => {}
+        }
+    }
 }
 
 /// A text run in device units: the reference point, the font height along the text's up direction,
@@ -215,6 +246,7 @@ struct Saved {
     font: Option<Font>,
     text_color: [u8; 4],
     text_align: u32,
+    bk_color: [u8; 4],
 }
 
 pub(crate) struct Canvas {
@@ -244,6 +276,8 @@ pub(crate) struct Canvas {
     text_color: [u8; 4],
     /// SETTEXTALIGN flags (TA_*).
     text_align: u32,
+    /// SETBKCOLOR: the colour of opaque text backgrounds.
+    bk_color: [u8; 4],
     pos: P,
     in_path: bool,
     path: Vec<Op>,
@@ -270,6 +304,7 @@ impl Canvas {
             font: None,
             text_color: [0, 0, 0, 255],
             text_align: 0,
+            bk_color: [255, 255, 255, 255],
             pos: (0.0, 0.0),
             in_path: false,
             path: Vec::new(),
@@ -285,7 +320,7 @@ impl Canvas {
     fn push(&mut self, raw: Raw) {
         let cost = match &raw {
             // What is held, capacity and all.
-            Raw::Path { ops, .. } => ops.capacity().saturating_mul(std::mem::size_of::<Op>()),
+            Raw::Path { ops, .. } | Raw::Pattern { ops, .. } => ops.capacity().saturating_mul(std::mem::size_of::<Op>()),
             Raw::Bitmap { img, .. } => img.px.capacity(),
             Raw::Text(t) => {
                 t.text.capacity().saturating_add(t.font.capacity()).saturating_add(t.dx.capacity().saturating_mul(std::mem::size_of::<f64>()))
@@ -377,6 +412,7 @@ impl Canvas {
                 font: self.font,
                 text_color: self.text_color,
                 text_align: self.text_align,
+                bk_color: self.bk_color,
             });
         } else {
             self.full = true;
@@ -397,6 +433,7 @@ impl Canvas {
         self.font = s.font;
         self.text_color = s.text_color;
         self.text_align = s.text_align;
+        self.bk_color = s.bk_color;
     }
 
     /// Stores an object in `slot` (EMF index), or in the lowest free slot (WMF handle table).
@@ -521,7 +558,7 @@ impl Canvas {
             return;
         }
         let even_odd = self.even_odd;
-        self.push(Raw::Path { ops: dev, fill, stroke, even_odd });
+        self.push(Raw::Path { ops: dev, fill, stroke, even_odd, region: None });
     }
 
     pub fn move_to(&mut self, p: P) {
@@ -603,7 +640,7 @@ impl Canvas {
             return;
         }
         let even_odd = self.even_odd;
-        self.push(Raw::Path { ops, fill, stroke, even_odd });
+        self.push(Raw::Path { ops, fill, stroke, even_odd, region: None });
     }
 
     /// Fills a logical rectangle `[l, t, r, b]` with the current brush (nothing when it is not solid).
@@ -616,7 +653,7 @@ impl Canvas {
     /// Fills a logical rectangle `[l, t, r, b]` with a solid colour (ROP fills such as BLACKNESS).
     pub fn fill_rect_with(&mut self, [l, t, r, b]: [f64; 4], color: [u8; 4]) {
         let dev: Vec<Op> = crate::geom::rect(l, t, r, b).iter().map(|o| self.map_op(*o)).collect();
-        self.push(Raw::Path { ops: dev, fill: Some(color), stroke: None, even_odd: true });
+        self.push(Raw::Path { ops: dev, fill: Some(color), stroke: None, even_odd: true, region: None });
     }
 
     /// Whether a raster operation draws without a source bitmap (PATCOPY, BLACKNESS, WHITENESS).
@@ -644,6 +681,19 @@ impl Canvas {
         self.text_align = a;
     }
 
+    pub fn set_bk_color(&mut self, c: [u8; 4]) {
+        self.bk_color = c;
+    }
+
+    pub fn bk_color(&self) -> [u8; 4] {
+        self.bk_color
+    }
+
+    /// The selected font (None: the default font).
+    pub fn font(&self) -> Option<Font> {
+        self.font
+    }
+
     /// Draws `text` at the logical point `at` (the current point with TA_UPDATECP) with the selected
     /// font, text colour and alignment. `dx` holds per-character logical advances (empty for the
     /// font's own); with TA_UPDATECP the current point moves past them.
@@ -651,7 +701,7 @@ impl Canvas {
         if text.is_empty() || self.in_path {
             return;
         }
-        let font = self.font.unwrap_or(Font { height: 0, escapement: 0, weight: 400, italic: false, face: [0; 32] });
+        let font = self.font.unwrap_or(Font { height: 0, escapement: 0, weight: 400, italic: false, face: [0; 32], charset: 1 });
         let at = if self.text_align & TA_UPDATECP != 0 { self.pos } else { at };
         if self.text_align & TA_UPDATECP != 0 {
             self.pos = (at.0 + dx.iter().sum::<f64>(), at.1);
@@ -695,7 +745,7 @@ impl Canvas {
         let b = self.map.device((x + w, y + h));
         crate::dib::flip(&mut img, a.0 > b.0, a.1 > b.1);
         let dev = [a.0.min(b.0), a.1.min(b.1), (b.0 - a.0).abs(), (b.1 - a.1).abs()];
-        self.push(Raw::Bitmap { rect: dev, img });
+        self.push(Raw::Bitmap { rect: dev, img, region: None });
     }
 }
 

@@ -42,6 +42,8 @@ impl Session {
         self.new_header_parts.clear();
         self.hf_return = None;
         self.go_back_step = 0;
+        // A document from anywhere but Compare or Combine has no sources to show.
+        self.compare_sources = None;
         self.view.outline.collapsed.clear();
         self.view.follow_prefs(&self.prefs);
         // A copy the replaced document kept stays in the recovery list.
@@ -208,6 +210,9 @@ impl Session {
             // Go Back's places, like the caret history: not part of the document.
             edit_marks: _,
             go_back_step: _,
+            // What a comparison compared, and which show: a view beside the document, not an edit.
+            compare_sources: _,
+            sources_shown: _,
         } = self;
         let head = if history.len() + SNAPSHOT_HEAD > MAX_UNDO { history.iter().take(SNAPSHOT_HEAD).cloned().collect() } else { Vec::new() };
         EditSnapshot {

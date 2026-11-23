@@ -110,10 +110,11 @@ pub enum Stroke {
     Triple,
     Wave,
     /// Word's border patterns (paragraph, cell and table borders): dots one width on, one off;
-    /// dashes three on, one off; dash and dot.
+    /// dashes three on, one off; dash and dot; dash and two dots (every gap one width).
     BorderDotted,
     BorderDashed,
     BorderDotDash,
+    BorderDotDotDash,
     /// Underline styles as Word draws them: dash patterns of fixed lengths in points (see
     /// [`Stroke::underline_pattern`]), whatever the text size and line width.
     UnderlineDotted,
@@ -142,6 +143,7 @@ impl Stroke {
             Stroke::BorderDotted => Some(&[1.0, 1.0]),
             Stroke::BorderDashed => Some(&[3.0, 1.0]),
             Stroke::BorderDotDash => Some(&[3.0, 1.0, 1.0, 1.0]),
+            Stroke::BorderDotDotDash => Some(&[3.0, 1.0, 1.0, 1.0, 1.0, 1.0]),
             Stroke::Solid
             | Stroke::Double
             | Stroke::Triple

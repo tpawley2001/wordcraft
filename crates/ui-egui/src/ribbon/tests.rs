@@ -1668,3 +1668,18 @@ fn position_gallery_places_the_object_and_checks_its_place() {
     h.run_steps(2);
     assert_eq!(wordcraft_engine::cmd::objects::position_preset(&h.state().session), Some("inline"));
 }
+
+/// The Border Styles gallery's colours: Automatic, then the theme's accents 1 to 6; a theme
+/// missing a slot falls back to the default theme's colour there, never to black (from
+/// storytold/wordcraft#1781).
+#[test]
+fn border_styles_gallery_colours_fall_back_to_the_default_theme() {
+    use wordcraft_doc::{Rgb, THEME_COLORS};
+    let cols = super::table::gallery_colors(&[]);
+    assert_eq!(cols.len(), 7);
+    assert_eq!(cols.first().map(|c| c.1), Some(None), "Automatic first");
+    assert_eq!(cols.get(2).map(|c| c.1), Some(Some(THEME_COLORS[5])), "accent 2 from the default theme");
+    let mut theme = THEME_COLORS.to_vec();
+    theme[5] = Rgb(1, 2, 3);
+    assert_eq!(super::table::gallery_colors(&theme).get(2).map(|c| c.1), Some(Some(Rgb(1, 2, 3))));
+}

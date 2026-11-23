@@ -140,6 +140,9 @@ pub struct ParaLayout {
     /// Room after a cluster between Asian text and Latin text or digits ([`auto_space`]), by
     /// cluster index, sorted. It is part of the cluster's advance, but takes no room at a line's end.
     pub auto_space: Vec<(usize, f32)>,
+    /// It shows a master document's subdocument anchor ([`wordcraft_doc::SubDocument`]): drawn
+    /// like a link, but not text the caret goes into (clicks and Up/Down skip it).
+    pub anchor: bool,
 }
 
 impl ParaLayout {
@@ -318,6 +321,9 @@ impl ParaLayout {
             let next_start = self.lines.get(i + 1).map(|n| n.start);
             match next_start {
                 Some(ns) if off < ns => return i,
+                // A field result wrapped over several lines: each line of it starts at the field,
+                // and the caret before the field is on the first, which runs on past it.
+                Some(ns) if off == ns && l.stop > ns => return i,
                 Some(_) => {}
                 None => return i,
             }
@@ -452,6 +458,7 @@ mod label_spacing_tests {
             width: 100.0,
             label: Some(("•".into(), level.clone())),
             show_hidden: false,
+            show_optional_hyphens: false,
             hide_deleted: Default::default(),
             table: None,
             proofing: None,

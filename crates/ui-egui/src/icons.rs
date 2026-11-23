@@ -251,6 +251,15 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(17.0, 16.5), (3.5, 16.5)], a);
             pen.line_c(&[(6.5, 14.0), (3.5, 16.5), (6.5, 19.0)], a);
         }
+        // Asian Layout: an "A" with arrows across and down (text laid out both ways).
+        "asianLayout" => {
+            pen.line_c(&[(2.5, 12.0), (6.0, 3.0), (9.5, 12.0)], c);
+            pen.line_c(&[(3.9, 8.5), (8.1, 8.5)], c);
+            pen.line_c(&[(3.0, 16.5), (12.5, 16.5)], a);
+            pen.line_c(&[(10.0, 14.5), (12.5, 16.5), (10.0, 18.5)], a);
+            pen.line_c(&[(15.5, 3.0), (15.5, 12.5)], a);
+            pen.line_c(&[(13.5, 10.0), (15.5, 12.5), (17.5, 10.0)], a);
+        }
         "lineSpacing" => {
             pen.lines(9.0, 17.0, &[5.0, 10.0, 15.0]);
             pen.line_c(&[(4.5, 3.0), (4.5, 17.0)], a);
@@ -397,6 +406,15 @@ fn paint_clipboard_to_insert(pen: &Pen, name: &str) -> bool {
             pen.line(&[(6.0, 8.0), (6.0, 12.0)]);
             pen.line_c(&[(14.5, 10.5), (14.5, 17.5)], green);
             pen.line_c(&[(11.0, 14.0), (18.0, 14.0)], green);
+        }
+        "addBullet" => {
+            // A bullet and, indented under it, a new sub-bullet.
+            pen.frect(2.5, 4.0, 5.0, 6.5, a);
+            pen.lines(7.5, 17.5, &[5.25]);
+            pen.frect(6.5, 9.0, 9.0, 11.5, a);
+            pen.lines(11.5, 17.5, &[10.25]);
+            pen.line_c(&[(14.5, 13.0), (14.5, 18.5)], green);
+            pen.line_c(&[(11.75, 15.75), (17.25, 15.75)], green);
         }
         "promote" => {
             pen.lines(9.0, 17.5, &[5.0, 10.0, 15.0]);
@@ -619,6 +637,22 @@ fn paint_draw_to_review(pen: &Pen, name: &str) -> bool {
         "pen" => {
             pen.line(&[(4.0, 16.0), (14.0, 6.0), (16.0, 8.0), (6.0, 18.0), (3.5, 18.5), (4.0, 16.0)]);
             pen.fill(&[(14.0, 6.0), (15.5, 4.5), (17.5, 6.5), (16.0, 8.0)], a);
+        }
+        // Table Design > Borders > Line Style: a solid, a dashed and a dotted line.
+        "lineStyle" => {
+            pen.line(&[(3.0, 5.0), (17.0, 5.0)]);
+            for x in [3.0, 9.0, 15.0] {
+                pen.line(&[(x, 10.0), (x + 3.0, 10.0)]);
+            }
+            for x in [3.5, 6.5, 9.5, 12.5, 15.5] {
+                pen.fcircle(x, 15.0, 0.8, c);
+            }
+        }
+        // Line Weight: three lines, thin to thick.
+        "lineWeight" => {
+            pen.frect(3.0, 4.5, 17.0, 5.0, c);
+            pen.frect(3.0, 9.0, 17.0, 10.5, c);
+            pen.frect(3.0, 14.0, 17.0, 17.0, c);
         }
         "pencil" => {
             pen.line(&[(4.0, 16.0), (14.0, 6.0), (16.0, 8.0), (6.0, 18.0), (3.5, 18.5), (4.0, 16.0)]);
@@ -1300,6 +1334,20 @@ fn paint_view_and_tables(pen: &Pen, name: &str) -> bool {
             pen.line(&[(4.0, 16.0), (14.0, 6.0), (16.0, 8.0), (6.0, 18.0), (3.5, 18.5), (4.0, 16.0)]);
             pen.line_c(&[(3.0, 3.0), (11.0, 3.0)], a);
         }
+        "borderStyles" => {
+            pen.line(&[(3.0, 5.0), (17.0, 5.0)]);
+            pen.line_c(&[(3.0, 10.0), (17.0, 10.0)], a);
+            pen.line_c(&[(3.0, 12.5), (17.0, 12.5)], a);
+            for x in [3.0, 6.5, 10.0, 13.5, 17.0] {
+                pen.fcircle(x, 17.0, 0.8, c);
+            }
+        }
+        // A dropper over a border line.
+        "borderSampler" => {
+            pen.line(&[(5.0, 15.0), (12.0, 8.0), (14.0, 10.0), (7.0, 17.0), (4.0, 18.0), (5.0, 15.0)]);
+            pen.closed(&[(12.0, 8.0), (14.5, 5.5), (16.5, 7.5), (14.0, 10.0)], c);
+            pen.line_c(&[(3.0, 3.0), (11.0, 3.0)], a);
+        }
         // Chrome
         "save" => {
             pen.closed(&[(3.0, 3.0), (14.0, 3.0), (17.0, 6.0), (17.0, 17.0), (3.0, 17.0)], c);
@@ -1633,6 +1681,12 @@ fn paint_file_and_tools(pen: &Pen, name: &str) -> bool {
             pen.line_c(&[(4.0, 12.0), (8.0, 16.0)], a);
             pen.line(&[(7.0, 13.0), (7.0, 12.0)]);
         }
+        // A toolbox: Developer › Legacy Tools.
+        "legacyTools" => {
+            pen.rect(3.0, 8.0, 17.0, 16.0, c);
+            pen.line(&[(7.5, 8.0), (7.5, 5.0), (12.5, 5.0), (12.5, 8.0)]);
+            pen.line_c(&[(3.0, 11.5), (17.0, 11.5)], a);
+        }
         _ => return false,
     }
     true
@@ -1730,6 +1784,39 @@ fn shape(pen: &Pen, kind: &str) -> bool {
                 .collect();
             pen.closed(&pts, c);
         }
+        "hexagon" | "octagon" | "pentagon" | "decagon" => {
+            let n = match kind {
+                "hexagon" => 6,
+                "octagon" => 8,
+                "pentagon" => 5,
+                _ => 10,
+            };
+            let off = if n == 5 || n == 10 { -std::f32::consts::FRAC_PI_2 } else { std::f32::consts::PI / n as f32 };
+            let pts: Vec<(f32, f32)> = (0..n)
+                .map(|i| {
+                    let ang = off + i as f32 * std::f32::consts::TAU / n as f32;
+                    (10.0 + 7.5 * ang.cos(), 10.0 + 7.5 * ang.sin())
+                })
+                .collect();
+            solid(&pts);
+        }
+        "parallelogram" => solid(&[(7.0, 4.5), (17.0, 4.5), (13.0, 15.5), (3.0, 15.5)]),
+        "trapezoid" => solid(&[(6.5, 4.5), (13.5, 4.5), (17.0, 15.5), (3.0, 15.5)]),
+        "plus" => solid(&[
+            (7.5, 3.5),
+            (12.5, 3.5),
+            (12.5, 7.5),
+            (16.5, 7.5),
+            (16.5, 12.5),
+            (12.5, 12.5),
+            (12.5, 16.5),
+            (7.5, 16.5),
+            (7.5, 12.5),
+            (3.5, 12.5),
+            (3.5, 7.5),
+            (7.5, 7.5),
+        ]),
+        "chevron" => solid(&[(3.5, 4.5), (11.5, 4.5), (16.5, 10.0), (11.5, 15.5), (3.5, 15.5), (8.5, 10.0)]),
         "straightConnector" => ends(&[(4.0, 15.0), (16.0, 5.0)], false),
         "straightArrowConnector" => ends(&[(4.0, 15.0), (16.0, 5.0)], true),
         "elbowConnector" => ends(&[(4.0, 15.0), (10.0, 15.0), (10.0, 5.0), (16.0, 5.0)], false),

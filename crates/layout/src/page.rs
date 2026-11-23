@@ -38,6 +38,9 @@ pub(crate) struct PageBuilder<'a> {
     /// The previous paragraph ended with a page break (its mark stayed with the break): the next
     /// paragraph, first on the new page, gets no space before (Word).
     pub(crate) after_break_mark: bool,
+    /// A continuous section started on this page right under the paragraph above (`prev`): not
+    /// under a taller column of the section before.
+    pub(crate) prev_at_top: bool,
     /// Where the page break that set `after_break_mark` was: an empty closing mark of a section
     /// starting a new page goes under it there ([`crate::flow`]'s bare section marks).
     pub(crate) break_spot: Option<BreakSpot>,
@@ -897,7 +900,7 @@ pub(crate) fn foot_top_for(ctx: &mut Ctx, sect: &SectionProps, footer: Option<u3
                     && (y0 - y1).abs() < 0.01
                     && flow_cells.iter().any(|r| (r.y - y0).abs() < 0.01 && *x0 <= r.x + 0.01 && *x1 >= r.right() - 0.01) =>
             {
-                Some(top + y0 - border.width / 2.0)
+                Some(top + y0 - border.drawn_width() / 2.0)
             }
             _ => None,
         })

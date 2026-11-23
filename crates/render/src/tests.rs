@@ -1244,6 +1244,50 @@ fn a_crop_keeping_a_sliver_fills_the_frame_with_it() {
     }
 }
 
+/// A negative crop side pads the picture inside its frame (DrawingML `a:srcRect`): a 100×100
+/// picture with its left side padded by half its width in a 150 pt frame fills the right 100 pt;
+/// the left 50 pt stay paper, so the picture is not stretched over the frame.
+#[test]
+fn a_negative_crop_pads_the_picture_inside_its_frame() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 0, 0, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let mut d = Document::new();
+    let media = d.add_media(png, "png");
+    let mut p = wordcraft_doc::Paragraph::new();
+    let obj = wordcraft_doc::para::InlineObject::Image {
+        media,
+        w: 150.0,
+        h: 100.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [-0.5, 0.0, 0.0, 0.0],
+        fx: Default::default(),
+        ole: None,
+    };
+    p.insert_object(0, obj, &Default::default()).unwrap();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let opts = RenderOptions::default();
+    let rect = page_display(&d, &l.pages[0], &opts.display)
+        .iter()
+        .find_map(|i| match i {
+            Draw::Image { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("a picture on the page");
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    let y = (rect.y + rect.h / 2.0) as u32;
+    // (fraction of the frame's width, red?): the padding is the left third.
+    for (at, red) in [(0.1, false), (0.25, false), (0.45, true), (0.9, true)] {
+        let px = img.pixel((rect.x + rect.w * at) as u32, y);
+        let is_red = px[0] > 200 && px[1] < 60 && px[2] < 60;
+        let is_paper = px[..3].iter().all(|c| *c > 200);
+        assert!(if red { is_red } else { is_paper }, "at {at} of the frame: {px:?}");
+    }
+}
+
 #[test]
 fn cosmetic_metafile_pen_is_one_device_pixel_wide() {
     // MOVETO (0, 50), LINETO (100, 50) with the default cosmetic black pen: a hairline across the middle.
@@ -1635,6 +1679,123 @@ fn a_line_runs_from_top_left_to_bottom_right() {
     assert_eq!(p.elements(), &[kurbo::PathEl::MoveTo((10.0, 20.0).into()), kurbo::PathEl::LineTo((30.0, 60.0).into())]);
 }
 
+/// #1534: a hexagon filled with a picture paints the picture inside its outline, and nothing
+/// at its box's corner, outside the hexagon; turned, the same. The new presets have paths.
+#[test]
+fn picture_fills_are_clipped_to_the_outline() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    let r = kurbo::Rect::new(0.0, 0.0, 10.0, 10.0);
+    for k in [
+        ShapeKind::Hexagon,
+        ShapeKind::Octagon,
+        ShapeKind::Pentagon,
+        ShapeKind::Parallelogram,
+        ShapeKind::Trapezoid,
+        ShapeKind::Plus,
+        ShapeKind::Chevron,
+        ShapeKind::Decagon,
+    ] {
+        assert!(!shape_path(k, r, None).elements().is_empty(), "{k:?}");
+        assert!(!shape_path(k, kurbo::Rect::new(0.0, 0.0, 0.0, 0.0), None).elements().is_empty(), "{k:?}");
+    }
+    let green = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 200, 0, 255]));
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(green).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let rendered = |rot: f32| {
+        let mut d = Document::new();
+        let key = d.add_media(png.clone(), "png");
+        let float = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 100.0, rot, ..Default::default() };
+        let shape = wordcraft_doc::para::InlineObject::Shape {
+            kind: ShapeKind::Hexagon,
+            w: 200.0,
+            h: 200.0,
+            fill: None,
+            stroke: None,
+            stroke_width: 0.0,
+            float,
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: wordcraft_doc::connector::ShapeExtra { picture: Some(key), ..Default::default() },
+        };
+        let mut p = wordcraft_doc::Paragraph::new();
+        p.insert_object(0, shape, &Default::default()).unwrap();
+        d.body = vec![wordcraft_doc::para_block(p)];
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        render_page(&d, &l.pages[0], 1.0, &RenderOptions::default())
+    };
+    for rot in [0.0, 180.0] {
+        let img = rendered(rot);
+        assert_eq!(img.pixel(200, 200), [0, 200, 0, 255], "the picture fills the middle, turned {rot}");
+        assert_eq!(img.pixel(103, 103), [255, 255, 255, 255], "the box's corner is outside the hexagon, turned {rot}");
+        assert_eq!(img.pixel(297, 297), [255, 255, 255, 255], "the far corner too, turned {rot}");
+    }
+}
+
+/// A green picture filling a shape laid out at (100, 100) on the page: `kind`, 200 × 200,
+/// with `freeform` geometry, `effects` and a 1 pt black outline.
+fn picture_filled(
+    kind: wordcraft_doc::para::ShapeKind,
+    freeform: Option<wordcraft_doc::freeform::Freeform>,
+    effects: wordcraft_doc::effects::ShapeEffects,
+) -> Rendered {
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    let green = image::RgbaImage::from_pixel(8, 8, image::Rgba([0, 200, 0, 255]));
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(green).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let mut d = Document::new();
+    let key = d.add_media(png, "png");
+    let float = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 100.0, ..Default::default() };
+    let shape = wordcraft_doc::para::InlineObject::Shape {
+        kind,
+        w: 200.0,
+        h: 200.0,
+        fill: None,
+        stroke: Some(Rgb::BLACK),
+        stroke_width: 1.0,
+        float,
+        story: None,
+        freeform: freeform.map(std::sync::Arc::new),
+        effects,
+        extra: wordcraft_doc::connector::ShapeExtra { picture: Some(key), ..Default::default() },
+    };
+    let mut p = wordcraft_doc::Paragraph::new();
+    p.insert_object(0, shape, &Default::default()).unwrap();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    render_page(&d, &l.pages[0], 1.0, &RenderOptions::default())
+}
+
+/// #1534 review: a freeform (`a:custGeom`) shape filled with a picture shows the picture
+/// inside its path, and not outside it.
+#[test]
+fn picture_fills_follow_a_freeforms_path() {
+    use wordcraft_doc::freeform::{FreePath, Freeform};
+    // A triangle: the top-left half of its frame.
+    let tri = Freeform {
+        w: 200.0,
+        h: 200.0,
+        paths: vec![FreePath { pts: vec![[0.0, 0.0], [200.0, 0.0], [0.0, 200.0]], closed: true }],
+        ..Default::default()
+    };
+    let img = picture_filled(ShapeKind::Freeform, Some(tri), Default::default());
+    assert_eq!(img.pixel(140, 140), [0, 200, 0, 255], "inside the path");
+    assert_eq!(img.pixel(260, 260), [255, 255, 255, 255], "outside the path, inside the frame");
+}
+
+/// #1534 review: a picture-filled shape's shadow lies under the picture, cast by the whole
+/// shape (not by its outline only).
+#[test]
+fn picture_fill_shadows_sit_under_the_picture() {
+    use wordcraft_doc::effects::{Shadow, ShapeEffects};
+    // Straight down 10 pt, solid black, sharp.
+    let shadow = Shadow { color: Rgb::BLACK, transparency: 0.0, blur: 0.0, distance: 10.0, angle: 90.0, rot_with_shape: false, ..Default::default() };
+    let img = picture_filled(ShapeKind::Hexagon, None, ShapeEffects { shadow: Some(shadow), ..Default::default() });
+    assert_eq!(img.pixel(200, 110), [0, 200, 0, 255], "the picture, not the outline's shadow, 10 pt below the top edge");
+    assert_eq!(img.pixel(200, 200), [0, 200, 0, 255], "the middle");
+    assert!(img.pixel(200, 305)[0] < 60, "the shadow shows below the shape: {:?}", img.pixel(200, 305));
+}
+
 #[test]
 fn paths_far_past_every_canvas_are_not_flattened() {
     let line = |x: f64| {
@@ -1824,4 +1985,195 @@ fn a_picture_bullet_is_painted_in_place_of_the_bullet() {
     };
     assert_eq!(px(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0), [220, 20, 40], "the picture's pixels where the bullet goes");
     assert_eq!(px(rect.x + rect.w / 2.0, rect.y - 3.0), [255, 255, 255], "nothing above it");
+}
+
+// Page gradient and pattern fills (from storytold/wordcraft#5991).
+/// The caret sits over the page's fill, not the paper beneath it: a gradient's mean stop and a
+/// pattern's back colour, each composited over the paper, are what the caret contrasts against.
+#[test]
+fn background_at_caret_follows_gradient_and_pattern_fills() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let mut d = Document::from_text("Hello WordCraft");
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let page = l.pages[0].clone();
+    let light = RenderOptions::default();
+    d.settings.page_color = Some(Rgb(0x10, 0x10, 0x40));
+    assert_eq!(background_at(&d, &page, &light, 72.0, 72.0), Rgb(0x10, 0x10, 0x40), "a solid fill is the page colour");
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(0x00, 0x00, 0x00), transparency: 0.0 },
+            GradStop { pos: 100.0, color: Rgb(0xFF, 0xFF, 0xFF), transparency: 0.0 },
+        ],
+        kind: GradientKind::Linear { angle: 90.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let g = background_at(&d, &page, &light, 72.0, 72.0);
+    assert!((g.0 as i32 - 0x80).abs() < 3 && (g.1 as i32 - 0x80).abs() < 3 && (g.2 as i32 - 0x80).abs() < 3, "the mean stop over white: {g:?}");
+    d.settings.page_gradient = None;
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "pct50".into(), fore: Rgb::BLACK, back: Rgb(0x33, 0x66, 0x99), transparency: 50.0 });
+    let p = background_at(&d, &page, &light, 72.0, 72.0);
+    // The back colour at half transparency over white: each channel halfway to 255.
+    assert_eq!(p, Rgb(0x99, 0xB3, 0xCC), "the pattern back over the paper: {p:?}");
+    // Read Mode's paper replaces the fill, so the caret contrasts against the reading paper.
+    let reading = RenderOptions { read_paper: Some(SEPIA_PAPER), ..Default::default() };
+    assert_eq!(background_at(&d, &page, &reading, 72.0, 72.0), SEPIA_PAPER, "Read Mode's paper hides the pattern");
+    d.settings.page_pattern = None;
+    assert_eq!(background_at(&d, &page, &light, 72.0, 72.0), Rgb(0x10, 0x10, 0x40), "clearing the fill shows the page colour");
+}
+
+/// A gradient page background runs at its angle across the whole page.
+#[test]
+fn page_gradient_is_painted_left_to_right_and_top_to_bottom() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let mut d = Document::new();
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(255, 0, 0), transparency: 0.0 },
+            GradStop { pos: 100.0, color: Rgb(0, 0, 255), transparency: 0.0 },
+        ],
+        kind: GradientKind::Linear { angle: 0.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    let px = |x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    let (left, mid, right) = (px(2, 300), px(img.width / 2, 300), px(img.width - 3, 300));
+    assert!(left[0] > 200 && left[2] < 40, "left is red: {left:?}");
+    assert!(right[2] > 200 && right[0] < 40, "right is blue: {right:?}");
+    assert!(mid[0] > 80 && mid[2] > 80, "middle is between them: {mid:?}");
+    // 90° runs downwards instead.
+    if let Some(g) = d.settings.page_gradient.as_mut() {
+        g.kind = GradientKind::Linear { angle: 90.0, scaled: false };
+    }
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    let top = &img.pixels[((5 * img.width + 300) * 4) as usize..][..3];
+    let bottom = &img.pixels[(((img.height - 5) * img.width + 300) * 4) as usize..][..3];
+    assert!(top[0] > 200 && bottom[2] > 200, "top red, bottom blue: {top:?} {bottom:?}");
+}
+
+/// A pattern page background repeats its two colours over the page.
+#[test]
+fn page_pattern_is_painted_as_its_tile() {
+    let mut d = Document::new();
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "lgCheck".into(), fore: Rgb(20, 40, 60), back: Rgb(230, 240, 250), transparency: 0.0 });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    let px = |x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    // The 8 pt tile's first and fourth quarters are ink, the other two its paper.
+    assert_eq!(px(2, 2), [20, 40, 60]);
+    assert_eq!(px(6, 6), [20, 40, 60]);
+    assert_eq!(px(6, 2), [230, 240, 250]);
+    assert_eq!(px(10, 10), [20, 40, 60], "the tile repeats");
+}
+
+/// A translucent page fill composites over the page's paper, not over `page_color` — the
+/// fallback older readers use, which `design.pageFill` writes as a gradient's first stop or a
+/// pattern's back colour. Blending over that made a 50% gradient's left end solid, and left a
+/// pattern at full transparency showing its back colour instead of the paper.
+#[test]
+fn translucent_page_fills_composite_over_the_paper() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let paper = Rgb(0x20, 0xC0, 0x40);
+    let opts = RenderOptions { paper, ..Default::default() };
+    let at = |img: &Rendered, x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    let mut d = Document::new();
+    d.settings.page_color = Some(Rgb(255, 0, 0));
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(255, 0, 0), transparency: 50.0 },
+            GradStop { pos: 100.0, color: Rgb(0, 0, 255), transparency: 50.0 },
+        ],
+        kind: GradientKind::Linear { angle: 0.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    let left = at(&img, 2, 300);
+    let want = [143, 96, 32];
+    assert!(left.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 8), "the left end is half red over the paper {want:?}: {left:?}");
+    // A pattern at full transparency is the paper alone; its back colour is not the paper.
+    d.settings.page_gradient = None;
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "lgCheck".into(), fore: Rgb(0, 0, 0), back: Rgb(255, 255, 255), transparency: 100.0 });
+    d.settings.page_color = Some(Rgb(255, 255, 255));
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    assert_eq!(at(&img, 2, 2), [paper.0, paper.1, paper.2], "an invisible pattern leaves the paper");
+    assert_eq!(at(&img, 6, 2), [paper.0, paper.1, paper.2], "over the whole tile");
+    // At 50% the tile's ink and back colour composite over the paper too.
+    if let Some(p) = d.settings.page_pattern.as_mut() {
+        p.transparency = 50.0;
+    }
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    let ink = at(&img, 2, 2);
+    assert!(ink.iter().zip([16, 96, 32]).all(|(a, b)| a.abs_diff(b) <= 8), "half black ink over the paper: {ink:?}");
+    let back = at(&img, 6, 2);
+    assert!(back.iter().zip([143, 223, 159]).all(|(a, b)| a.abs_diff(b) <= 8), "half the back colour over the paper: {back:?}");
+}
+
+/// A dark page inks a pattern's and a gradient's colours as it does every other colour, so a light
+/// fill doesn't stay light under the page's white text (#1252).
+#[test]
+fn page_gradient_and_pattern_follow_a_dark_page() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let dark = RenderOptions { dark: true, ..Default::default() };
+    let at = |img: &Rendered, x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    let ink = |c: Rgb| {
+        let c = dark.ink(c);
+        [c.0, c.1, c.2]
+    };
+    let mut d = Document::new();
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "lgCheck".into(), fore: Rgb(20, 40, 60), back: Rgb(230, 240, 250), transparency: 0.0 });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &dark);
+    assert_eq!(at(&img, 2, 2), ink(Rgb(20, 40, 60)), "the ink is the dark page's");
+    assert_eq!(at(&img, 6, 2), ink(Rgb(230, 240, 250)), "so is the paper behind it");
+    // The same page in light mode keeps the file's colours.
+    let light = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    assert_eq!(at(&light, 2, 2), [20, 40, 60]);
+    // A gradient's stops are inked too: a light end doesn't stay light.
+    d.settings.page_pattern = None;
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(255, 0, 0), transparency: 0.0 },
+            GradStop { pos: 100.0, color: Rgb(255, 255, 255), transparency: 0.0 },
+        ],
+        kind: GradientKind::Linear { angle: 0.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &dark);
+    let left = at(&img, 2, 300);
+    let want = ink(Rgb(255, 0, 0));
+    assert!(left.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 12), "the left end is the dark page's red {want:?}: {left:?}");
+    assert_ne!(want, [255, 0, 0], "the dark page does change it");
 }
