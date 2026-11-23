@@ -1494,6 +1494,8 @@ mod tests_font_spacing;
 #[cfg(test)]
 mod tests_font_underline;
 #[cfg(test)]
+mod tests_goto_location;
+#[cfg(test)]
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_mailing_blocks;
