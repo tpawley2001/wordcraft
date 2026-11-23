@@ -909,6 +909,29 @@ fn crop_window_keeps_a_sliver_and_stays_finite() {
     }
 }
 
+/// A negative side pads the source (DrawingML `a:srcRect`): the window starts before the source
+/// and is wider than it, so the picture is drawn smaller inside its frame, not squeezed into it.
+#[test]
+fn frame_window_with_negative_sides_pads_the_source() {
+    let [x, y, w, h] = crate::frame_window([-0.25, -0.5, 0.0, 0.0]);
+    assert!(x < 0.0 && y < 0.0 && w > 1.0 && h > 1.0, "{x} {y} {w} {h}");
+    assert!((x + w - 1.0).abs() < 1e-6 && (y + h - 1.0).abs() < 1e-6, "the far sides stay at the source's: {x} {y} {w} {h}");
+    // A 100×100 bitmap with its left side padded by half the source in a 150 pt frame: its pixels
+    // fill the right 100 pt and the left 50 pt are left empty.
+    let pic = crate::Picture {
+        width: 100.0,
+        height: 100.0,
+        items: vec![Item::Bitmap { rect: [0.0, 0.0, 100.0, 100.0], width: 1, height: 1, rgba: vec![255; 4] }],
+    };
+    let frame = kurbo::Rect::new(0.0, 0.0, 150.0, 100.0);
+    let placed = pic.place(frame, [-0.5, 0.0, 0.0, 0.0]);
+    let [crate::PlacedItem::Bitmap { rect, .. }] = placed.as_slice() else { panic!("expected one bitmap") };
+    assert!((rect.x0 - 50.0).abs() < 1e-6 && (rect.x1 - frame.x1).abs() < 1e-6, "{rect:?}");
+    assert!((rect.y0 - frame.y0).abs() < 1e-6 && (rect.y1 - frame.y1).abs() < 1e-6, "{rect:?}");
+    // Positive sides crop exactly as before.
+    assert_eq!(crate::frame_window([0.1, 0.2, 0.3, 0.4]), crate::crop_window([0.1, 0.2, 0.3, 0.4]));
+}
+
 /// The narrowest crop on the largest frame layout makes (4000 pt, far down a 22-inch page) still
 /// places the source's content: none of it is left out as far off the page.
 #[test]
