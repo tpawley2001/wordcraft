@@ -467,6 +467,17 @@ fn region_look(st: &TableStyleProps, region: Region) -> RegionLook {
 }
 
 /// A cell's borders from the table style's parts it is in ([`wordcraft_doc::styles::part_borders`]).
+/// The room a cell border takes above (or below) the cell's text: its drawn width, except in
+/// Word 2003 layout (compatibility mode 11 and below), where the border sits inside the cell's
+/// margin and takes none (Word's PDF of a Word 97-2003 report with 0.5 pt ruled cells: rows as
+/// tall as with no borders).
+fn cell_border_band(doc: &wordcraft_doc::Document, b: Option<Border>) -> f32 {
+    if doc.settings.compat_mode <= wordcraft_doc::WORD2003_COMPAT_MODE {
+        return 0.0;
+    }
+    b.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0))
+}
+
 fn region_borders(parts: &[(TablePart, Borders)], rows: (usize, usize), edges: (bool, bool)) -> Borders {
     wordcraft_doc::styles::part_borders(parts, rows, edges)
 }
@@ -941,8 +952,9 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                 std::mem::swap(&mut borders.left, &mut borders.right);
             }
             // Word keeps the cell's text clear of its top border (and the last row's of its bottom
-            // border): the border's width sits on top of the cell margin.
-            let band = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
+            // border): the border's width sits on top of the cell margin. In Word 2003 layout
+            // (compatibility mode 11, every .doc) the border sits inside the margin instead.
+            let band = |b: Option<Border>| cell_border_band(ctx.doc, b);
             let (band_t, band_b) = (band(borders.top), if ri + 1 == nrows { band(borders.bottom) } else { 0.0 });
             // Where two rows meet, the edge is as thick as the wider of the row above's bottom border
             // and this cell's top border, and this cell's text and minimum clear all of it (a thick
@@ -1357,7 +1369,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 // Turned text that doesn't fit across its cell is cut off at the cell's edges.
                 clip: (exact && c.h > span_h + 0.01) || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0) || clip_turned,
             });
-            let top = c.margins[0] + c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
+            let top = c.margins[0] + cell_border_band(ctx.doc, c.borders.top);
             parts.push(CellPart { top, items: first..items.len(), end, align });
         }
         out.push(RowLayout {

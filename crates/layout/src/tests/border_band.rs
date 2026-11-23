@@ -74,3 +74,45 @@ fn double_border_rows_are_taller_by_the_gap_and_second_line() {
     };
     assert!(close(pitch(BorderStyle::Double) - pitch(BorderStyle::Single), 1.5));
 }
+
+/// Each row's (text offset below its cell top, cell height) for a 3-row table with every edge
+/// `edge` (or no borders), laid out in `compat_mode`.
+fn rows_in_mode(edge: Option<Border>, compat_mode: u32) -> Vec<(f32, f32)> {
+    let mut d = Document::new();
+    d.settings.compat_mode = compat_mode;
+    let mut t = Table::new(3, 1, 300.0);
+    t.props.style = None;
+    t.props.borders = Some(Borders { top: edge, bottom: edge, left: edge, right: edge, between: edge, inside_v: edge });
+    for row in &mut t.rows {
+        row.cells[0].props.margins = Some([0.0, 5.4, 0.0, 5.4]);
+        let mut p = Paragraph::with_text("Cell", CharProps { font: Some("Arial".into()), size: Some(8.0), ..Default::default() });
+        p.props.line_spacing = Some(LineSpacing::Exactly(12.0));
+        p.props.space_before = Some(0.0);
+        p.props.space_after = Some(0.0);
+        row.cells[0].blocks = vec![wordcraft_doc::para_block(p)];
+    }
+    d.body = vec![Arc::new(Block::Table(t))];
+    let l = lay(&d);
+    let pg = &l.pages[0];
+    let cells: Vec<(f32, f32)> =
+        pg.items.iter().filter_map(|it| if let Placed::Cell { rect, .. } = it { Some((rect.y, rect.h)) } else { None }).collect();
+    let lines: Vec<f32> = pg.items.iter().filter_map(|it| if let Placed::Lines { y, .. } = it { Some(*y) } else { None }).collect();
+    assert_eq!((cells.len(), lines.len()), (3, 3), "cells {cells:?} lines {lines:?}");
+    cells.iter().zip(&lines).map(|((cy, ch), y)| (y - cy, *ch)).collect()
+}
+
+/// Word 2003 layout (compatibility mode 11, every .doc): a 0.5 pt cell border sits inside the
+/// cell's margin, so ruled rows are as tall as unruled ones and the text doesn't move (Word's PDF
+/// of a Word 97-2003 report with 0.5 pt ruled cells); from mode 12 the border adds its width.
+#[test]
+fn mode_11_cell_borders_take_no_room() {
+    let ruled = Some(border(BorderStyle::Single, 0.5));
+    let (plain, old) = (rows_in_mode(None, 11), rows_in_mode(ruled, 11));
+    for (i, (p, o)) in plain.iter().zip(&old).enumerate() {
+        assert!(close(p.0, o.0) && close(p.1, o.1), "mode 11 row {i}: plain {plain:?} ruled {old:?}");
+    }
+    let (plain, new) = (rows_in_mode(None, 15), rows_in_mode(ruled, 15));
+    for (i, (p, n)) in plain.iter().zip(&new).enumerate() {
+        assert!(n.0 > p.0 && n.1 > p.1, "mode 15 row {i}: plain {plain:?} ruled {new:?}");
+    }
+}
