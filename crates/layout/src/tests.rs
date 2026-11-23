@@ -24,6 +24,7 @@ mod border_band;
 mod break_line_notes;
 mod break_only_legacy;
 mod break_then_float;
+mod break_top_border;
 mod budget;
 mod button_fields;
 mod button_switches;
