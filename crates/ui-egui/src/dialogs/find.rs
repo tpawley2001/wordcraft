@@ -133,7 +133,7 @@ impl GoToWhat {
     /// What a bad number box says.
     fn bad_number(self) -> &'static str {
         match self {
-            GoToWhat::Page => tl!("Type a page number, or +2 / -1."),
+            GoToWhat::Page => tl!("Type a page number, +2 / -1, or a location such as p2s3."),
             GoToWhat::Section => tl!("Type a section number, or +2 / -1."),
             GoToWhat::Line => tl!("Type a line number, or +2 / -1."),
             GoToWhat::Footnote => tl!("Type a footnote number, or +2 / -1."),
@@ -643,7 +643,8 @@ fn goto_names(doc: &wordcraft_doc::Document, name_of: impl Fn(&InlineObject, &wo
 }
 
 /// Go To's number box as `edit.goto` params for `what`: empty steps one on, `+n` / `-n` move from
-/// the selection, a number is that one. `None` for anything else.
+/// the selection, a number is that one. The Page box also passes Word's location codes (`p2s3`,
+/// `s3`, `l12`) to `edit.goto {"location"}`. `None` for anything else.
 pub(super) fn goto_number(what: GoToWhat, text: &str) -> Option<Value> {
     let w = what.name();
     let t = text.trim().replace('\u{2212}', "-");
@@ -656,5 +657,12 @@ pub(super) fn goto_number(what: GoToWhat, text: &str) -> Option<Value> {
     if t.starts_with('-') {
         return t.parse::<i64>().ok().map(|n| json!({"what": w, "by": n}));
     }
-    t.parse::<u64>().ok().filter(|n| *n >= 1).map(|n| json!({"what": w, "n": n}))
+    if let Ok(n) = t.parse::<u64>() {
+        return (n >= 1).then(|| json!({"what": w, "n": n}));
+    }
+    // Word's Page box also takes location codes (p2s3, s3p2, s3, l12); `edit.goto` parses them.
+    let code_chars = t.chars().all(|c| matches!(c.to_ascii_lowercase(), 'p' | 's' | 'l' | ' ') || c.is_ascii_digit());
+    let has_letter = t.chars().any(|c| c.is_ascii_alphabetic());
+    let has_digit = t.chars().any(|c| c.is_ascii_digit());
+    (what == GoToWhat::Page && code_chars && has_letter && has_digit).then(|| json!({"location": t}))
 }
