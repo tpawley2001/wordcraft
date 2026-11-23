@@ -499,7 +499,8 @@ impl Reader {
             }
             "lsdlockedexcept" if self.st.dest == Dest::LatentStyles => Some(Dest::LsdExcept),
             "listtable" => Some(Dest::ListTable),
-            "leveltext" if self.st.dest == Dest::ListTable => Some(Dest::LevelText),
+            // A list-table level's text: read for the level's label.
+            "leveltext" => (self.st.dest == Dest::ListTable).then_some(Dest::LevelText),
             "revtbl" => Some(Dest::RevTbl),
             "oldcprops" => Some(Dest::OldProps(false)),
             "oldpprops" => Some(Dest::OldProps(true)),
