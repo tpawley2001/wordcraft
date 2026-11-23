@@ -43,6 +43,10 @@ pub struct ShapeEffects {
     /// Top bevel (DrawingML `a:sp3d/a:bevelT`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bevel: Option<Bevel>,
+    /// The rest of 3-D Format and 3-D Rotation (`a:scene3d`, `a:sp3d`), as read from a file;
+    /// `None` when the shape has none beyond a top bevel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub three_d: Option<Shape3d>,
 }
 
 /// Largest bevel width or height, points.
@@ -121,6 +125,249 @@ impl Bevel {
     /// Finite, in range (0..=MAX_BEVEL).
     pub fn sanitized(self) -> Bevel {
         Bevel { preset: self.preset, width: clamp(self.width, 0.0, MAX_BEVEL, 6.0), height: clamp(self.height, 0.0, MAX_BEVEL, 6.0) }
+    }
+}
+
+/// Largest 3-D depth or contour width, points, either way (`a:sp3d`, as for bevels).
+pub const MAX_DEPTH: f32 = MAX_BEVEL;
+/// A full turn in 60000ths of a degree; `a:rot` angles are below it.
+pub const FULL_TURN: u32 = 21_600_000;
+/// Largest camera field of view (`fov`), 60000ths of a degree.
+pub const MAX_FOV: u32 = 10_800_000;
+
+/// An enum over one ECMA-376 simple type's ids: `id()`, `from_id()`, serde as the id.
+macro_rules! id_enum {
+    ($(#[$m:meta])* $name:ident, $all:ident, default $d:ident, { $($v:ident = $id:literal,)* }) => {
+        $(#[$m])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+        pub enum $name {
+            $(#[serde(rename = $id)] $v,)*
+        }
+        impl Default for $name {
+            fn default() -> Self {
+                $name::$d
+            }
+        }
+        /// Every value with its file id.
+        pub const $all: &[($name, &str)] = &[$(($name::$v, $id),)*];
+        impl $name {
+            /// The file id.
+            pub fn id(self) -> &'static str {
+                $all.iter().find(|p| p.0 == self).map_or("", |p| p.1)
+            }
+            /// The value with file id `id`; `None` for an unknown id.
+            pub fn from_id(id: &str) -> Option<$name> {
+                $all.iter().find(|p| p.1 == id).map(|p| p.0)
+            }
+        }
+    };
+}
+
+id_enum!(
+    /// A 3-D camera preset (ECMA-376 ST_PresetCameraType, §20.1.10.47).
+    CameraPreset, CAMERA_PRESETS, default OrthographicFront, {
+    LegacyObliqueTopLeft = "legacyObliqueTopLeft",
+    LegacyObliqueTop = "legacyObliqueTop",
+    LegacyObliqueTopRight = "legacyObliqueTopRight",
+    LegacyObliqueLeft = "legacyObliqueLeft",
+    LegacyObliqueFront = "legacyObliqueFront",
+    LegacyObliqueRight = "legacyObliqueRight",
+    LegacyObliqueBottomLeft = "legacyObliqueBottomLeft",
+    LegacyObliqueBottom = "legacyObliqueBottom",
+    LegacyObliqueBottomRight = "legacyObliqueBottomRight",
+    LegacyPerspectiveTopLeft = "legacyPerspectiveTopLeft",
+    LegacyPerspectiveTop = "legacyPerspectiveTop",
+    LegacyPerspectiveTopRight = "legacyPerspectiveTopRight",
+    LegacyPerspectiveLeft = "legacyPerspectiveLeft",
+    LegacyPerspectiveFront = "legacyPerspectiveFront",
+    LegacyPerspectiveRight = "legacyPerspectiveRight",
+    LegacyPerspectiveBottomLeft = "legacyPerspectiveBottomLeft",
+    LegacyPerspectiveBottom = "legacyPerspectiveBottom",
+    LegacyPerspectiveBottomRight = "legacyPerspectiveBottomRight",
+    OrthographicFront = "orthographicFront",
+    IsometricTopUp = "isometricTopUp",
+    IsometricTopDown = "isometricTopDown",
+    IsometricBottomUp = "isometricBottomUp",
+    IsometricBottomDown = "isometricBottomDown",
+    IsometricLeftUp = "isometricLeftUp",
+    IsometricLeftDown = "isometricLeftDown",
+    IsometricRightUp = "isometricRightUp",
+    IsometricRightDown = "isometricRightDown",
+    IsometricOffAxis1Left = "isometricOffAxis1Left",
+    IsometricOffAxis1Right = "isometricOffAxis1Right",
+    IsometricOffAxis1Top = "isometricOffAxis1Top",
+    IsometricOffAxis2Left = "isometricOffAxis2Left",
+    IsometricOffAxis2Right = "isometricOffAxis2Right",
+    IsometricOffAxis2Top = "isometricOffAxis2Top",
+    IsometricOffAxis3Left = "isometricOffAxis3Left",
+    IsometricOffAxis3Right = "isometricOffAxis3Right",
+    IsometricOffAxis3Bottom = "isometricOffAxis3Bottom",
+    IsometricOffAxis4Left = "isometricOffAxis4Left",
+    IsometricOffAxis4Right = "isometricOffAxis4Right",
+    IsometricOffAxis4Bottom = "isometricOffAxis4Bottom",
+    ObliqueTopLeft = "obliqueTopLeft",
+    ObliqueTop = "obliqueTop",
+    ObliqueTopRight = "obliqueTopRight",
+    ObliqueLeft = "obliqueLeft",
+    ObliqueRight = "obliqueRight",
+    ObliqueBottomLeft = "obliqueBottomLeft",
+    ObliqueBottom = "obliqueBottom",
+    ObliqueBottomRight = "obliqueBottomRight",
+    PerspectiveFront = "perspectiveFront",
+    PerspectiveLeft = "perspectiveLeft",
+    PerspectiveRight = "perspectiveRight",
+    PerspectiveAbove = "perspectiveAbove",
+    PerspectiveBelow = "perspectiveBelow",
+    PerspectiveAboveLeftFacing = "perspectiveAboveLeftFacing",
+    PerspectiveAboveRightFacing = "perspectiveAboveRightFacing",
+    PerspectiveContrastingLeftFacing = "perspectiveContrastingLeftFacing",
+    PerspectiveContrastingRightFacing = "perspectiveContrastingRightFacing",
+    PerspectiveHeroicLeftFacing = "perspectiveHeroicLeftFacing",
+    PerspectiveHeroicRightFacing = "perspectiveHeroicRightFacing",
+    PerspectiveHeroicExtremeLeftFacing = "perspectiveHeroicExtremeLeftFacing",
+    PerspectiveHeroicExtremeRightFacing = "perspectiveHeroicExtremeRightFacing",
+    PerspectiveRelaxed = "perspectiveRelaxed",
+    PerspectiveRelaxedModerately = "perspectiveRelaxedModerately",
+});
+
+id_enum!(
+    /// A 3-D light rig (ECMA-376 ST_LightRigType, §20.1.10.30).
+    LightRigType, LIGHT_RIGS, default ThreePt, {
+    LegacyFlat1 = "legacyFlat1",
+    LegacyFlat2 = "legacyFlat2",
+    LegacyFlat3 = "legacyFlat3",
+    LegacyFlat4 = "legacyFlat4",
+    LegacyNormal1 = "legacyNormal1",
+    LegacyNormal2 = "legacyNormal2",
+    LegacyNormal3 = "legacyNormal3",
+    LegacyNormal4 = "legacyNormal4",
+    LegacyHarsh1 = "legacyHarsh1",
+    LegacyHarsh2 = "legacyHarsh2",
+    LegacyHarsh3 = "legacyHarsh3",
+    LegacyHarsh4 = "legacyHarsh4",
+    ThreePt = "threePt",
+    Balanced = "balanced",
+    Soft = "soft",
+    Harsh = "harsh",
+    Flood = "flood",
+    Contrasting = "contrasting",
+    Morning = "morning",
+    Sunrise = "sunrise",
+    Sunset = "sunset",
+    Chilly = "chilly",
+    Freezing = "freezing",
+    Flat = "flat",
+    TwoPt = "twoPt",
+    Glow = "glow",
+    BrightRoom = "brightRoom",
+});
+
+id_enum!(
+    /// Where a light rig points from (ECMA-376 ST_LightRigDirection, §20.1.10.29).
+    LightDirection, LIGHT_DIRECTIONS, default Top, {
+    TopLeft = "tl",
+    Top = "t",
+    TopRight = "tr",
+    Left = "l",
+    Right = "r",
+    BottomLeft = "bl",
+    Bottom = "b",
+    BottomRight = "br",
+});
+
+id_enum!(
+    /// A 3-D surface material (ECMA-376 ST_PresetMaterialType, §20.1.10.49).
+    Material, MATERIALS, default WarmMatte, {
+    LegacyMatte = "legacyMatte",
+    LegacyPlastic = "legacyPlastic",
+    LegacyMetal = "legacyMetal",
+    LegacyWireframe = "legacyWireframe",
+    Matte = "matte",
+    Plastic = "plastic",
+    Metal = "metal",
+    WarmMatte = "warmMatte",
+    TranslucentPowder = "translucentPowder",
+    Powder = "powder",
+    DkEdge = "dkEdge",
+    SoftEdge = "softEdge",
+    Clear = "clear",
+    Flat = "flat",
+    Softmetal = "softmetal",
+});
+
+/// A 3-D rotation (`a:rot`, ECMA-376 CT_SphereCoords §20.1.5.11): latitude, longitude and
+/// revolution in 60000ths of a degree, each below [`FULL_TURN`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Rotation3d {
+    pub lat: u32,
+    pub lon: u32,
+    pub rev: u32,
+}
+
+impl Rotation3d {
+    /// Each angle below a full turn.
+    pub fn sanitized(self) -> Rotation3d {
+        Rotation3d { lat: self.lat % FULL_TURN, lon: self.lon % FULL_TURN, rev: self.rev % FULL_TURN }
+    }
+}
+
+/// A 3-D camera (`a:camera`, ECMA-376 §20.1.5.5): preset, field of view (60000ths of a degree),
+/// zoom (1000ths of a percent) and rotation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Camera3d {
+    pub preset: CameraPreset,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fov: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rot: Option<Rotation3d>,
+}
+
+/// A 3-D light rig (`a:lightRig`, ECMA-376 §20.1.5.9).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LightRig3d {
+    pub rig: LightRigType,
+    pub dir: LightDirection,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rot: Option<Rotation3d>,
+}
+
+/// A shape's 3-D Format and 3-D Rotation beyond its top bevel (DrawingML `a:scene3d` and
+/// `a:sp3d`, ECMA-376 §20.1.4.1.26, §20.1.5.12). Lengths are points: `z` (distance from the
+/// ground, may be negative), `depth` (`extrusionH`) and `contour` (`contourW`).
+#[derive(Clone, Copy, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Shape3d {
+    pub camera: Camera3d,
+    pub light: LightRig3d,
+    pub z: f32,
+    pub depth: f32,
+    pub contour: f32,
+    pub material: Material,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bottom_bevel: Option<Bevel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub depth_color: Option<Rgb>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub contour_color: Option<Rgb>,
+}
+
+impl Shape3d {
+    /// Finite, in range; a zero-size bottom bevel dropped.
+    pub fn sanitized(self) -> Shape3d {
+        Shape3d {
+            camera: Camera3d { fov: self.camera.fov.map(|f| f.min(MAX_FOV)), rot: self.camera.rot.map(Rotation3d::sanitized), ..self.camera },
+            light: LightRig3d { rot: self.light.rot.map(Rotation3d::sanitized), ..self.light },
+            z: clamp(self.z, -MAX_DEPTH, MAX_DEPTH, 0.0),
+            depth: clamp(self.depth, 0.0, MAX_DEPTH, 0.0),
+            contour: clamp(self.contour, 0.0, MAX_DEPTH, 0.0),
+            bottom_bevel: self.bottom_bevel.map(Bevel::sanitized).filter(|b| b.width > 0.0 || b.height > 0.0),
+            ..self
+        }
     }
 }
 
@@ -571,6 +818,7 @@ impl ShapeEffects {
             && self.inner_shadow.is_none()
             && self.reflection.is_none()
             && self.bevel.is_none()
+            && self.three_d.is_none()
     }
     /// Finite, in range; zero-size glows, soft edges and bevels dropped.
     pub fn sanitized(self) -> ShapeEffects {
@@ -581,6 +829,7 @@ impl ShapeEffects {
             inner_shadow: self.inner_shadow.map(InnerShadow::sanitized),
             reflection: self.reflection.map(Reflection::sanitized),
             bevel: self.bevel.map(Bevel::sanitized).filter(|b| b.width > 0.0 || b.height > 0.0),
+            three_d: self.three_d.map(Shape3d::sanitized),
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -742,6 +991,7 @@ mod tests {
             inner_shadow: None,
             reflection: None,
             bevel: None,
+            three_d: None,
         }
         .sanitized();
         assert_eq!(e.glow.map(|g| g.size), Some(MAX_GLOW));
