@@ -304,6 +304,11 @@ pub struct Settings {
     pub track_formatting: bool,
     /// Default tab stop interval, points.
     pub default_tab: f32,
+    /// The Click and Type style (`w:clickAndTypeStyle`, ECMA-376 Part 1 §17.15.1.18): the
+    /// paragraph style id Click and Type gives the paragraphs it adds. `None`: the document's
+    /// default paragraph style.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub click_and_type_style: Option<String>,
     pub even_odd_headers: bool,
     pub mirror_margins: bool,
     /// Gutter position Top (`w:gutterAtTop`, ECMA-376 Part 1 §17.15.1.49): every section's gutter
@@ -878,6 +883,7 @@ impl Default for Settings {
             track_moves: true,
             track_formatting: true,
             default_tab: 36.0,
+            click_and_type_style: None,
             even_odd_headers: false,
             mirror_margins: false,
             gutter_at_top: false,

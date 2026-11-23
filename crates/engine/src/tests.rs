@@ -5,6 +5,7 @@ mod asian_layout;
 mod frames;
 mod czech_test_dict;
 mod display_for_review;
+mod click_and_type;
 
 use serde_json::json;
 use std::sync::Arc;

@@ -118,6 +118,11 @@ impl Reader<'_> {
                         s.default_tab = v.clamp(1.0, 1584.0);
                     }
                 }
+                "w:clickAndTypeStyle" => {
+                    // The style ids the reader renamed (a localized default paragraph style is
+                    // `Normal` in the model) are renamed here too.
+                    s.click_and_type_style = k.attr("w:val").filter(|v| !v.is_empty()).map(|v| self.pc.style_id(v));
+                }
                 "w:evenAndOddHeaders" => s.even_odd_headers = on_off(k),
                 "w:defaultTableStyle" => {
                     s.default_table_style = k

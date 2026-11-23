@@ -155,10 +155,7 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     write_formatting_locks(&mut w, s);
     w.val("w:defaultTabStop", &crate::units::twips(s.default_tab.clamp(1.0, 1584.0)));
     write_hyphenation(&mut w, s);
-    // CT_Settings order (§17.15.1.78): clickAndTypeStyle, defaultTableStyle, evenAndOddHeaders.
-    if let Some(id) = s.default_table_style.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-        w.val("w:defaultTableStyle", id);
-    }
+    write_style_defaults(&mut w, s);
     if s.even_odd_headers {
         w.empty("w:evenAndOddHeaders", &[]);
     }
@@ -186,6 +183,16 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
 }
 
 /// `w:documentProtection` (§17.15.1.29): the editing restriction, when there is one.
+// CT_Settings order (§17.15.1.78): clickAndTypeStyle, defaultTableStyle, evenAndOddHeaders.
+fn write_style_defaults(w: &mut W, s: &wordcraft_doc::Settings) {
+    if let Some(style) = s.click_and_type_style.as_deref().filter(|v| !v.is_empty()) {
+        w.val("w:clickAndTypeStyle", style);
+    }
+    if let Some(id) = s.default_table_style.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        w.val("w:defaultTableStyle", id);
+    }
+}
+
 fn write_document_protection(w: &mut W, s: &wordcraft_doc::Settings) {
     if let Some(p) = &s.protection {
         let mut a: Vec<(&str, &str)> = Vec::new();
