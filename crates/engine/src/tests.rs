@@ -3,6 +3,7 @@
 use wordcraft_proof::cs::install_dictionary;
 mod asian_layout;
 mod goto_location;
+mod text_from_file_link;
 mod combine_characters;
 mod frames;
 mod czech_test_dict;

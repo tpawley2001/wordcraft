@@ -45,10 +45,21 @@ fn header_results(codes: &[&str]) -> Vec<String> {
     let mut c = LayoutCache::new();
     let out = layout(&d, &mut c, &LayoutOptions::default());
     let page = out.pages.first().expect("a page");
-    page.header
-        .iter()
-        .flat_map(|it| if let Placed::Lines { para, .. } = it { para.shown.iter().map(|s| s.1.clone()).collect() } else { vec![] })
-        .collect()
+    page.header.iter().flat_map(|it| if let Placed::Lines { para, .. } = it { field_texts(para) } else { vec![] }).collect()
+}
+
+/// The text each field of `para` shows: a result wrapped over several lines is drawn by several
+/// clusters, all at the field's offset, whose texts are joined.
+fn field_texts(para: &ParaLayout) -> Vec<String> {
+    let mut out: Vec<(usize, String)> = Vec::new();
+    for (k, text, _) in &para.shown {
+        let at = para.clusters.get(*k).map_or(usize::MAX, |c| c.start);
+        match out.last_mut() {
+            Some((last, t)) if *last == at => t.push_str(text),
+            _ => out.push((at, text.clone())),
+        }
+    }
+    out.into_iter().map(|(_, t)| t).collect()
 }
 
 #[test]

@@ -517,6 +517,9 @@ pub struct FlowOpts {
     /// Lists with their identity and labels ([`ListInfo::list`], [`ListInfo::label`]; otherwise
     /// consecutive items form one list in the default look of its kind).
     pub lists: bool,
+    /// Without [`FlowOpts::lists`]: each item's label ([`ListInfo::label`]) kept, but not its
+    /// list's identity, for formats that write the levels of each run of items (RTF).
+    pub labels: bool,
     /// Without [`FlowOpts::chars`] and [`FlowOpts::paras`]: just the paragraph's own tab stops
     /// ([`Para::extra`]) and character spacing, underline style and colour, scale, kerning,
     /// effects, run direction and complex-script and East Asian formatting ([`Fmt::extra`]), for
@@ -720,6 +723,51 @@ pub struct Label {
     pub indent: Option<i16>,
     pub hanging: Option<i16>,
     pub align: Option<super::Align>,
+    /// The label's own character formatting, when the source gives it some.
+    pub chr: LabelChr,
+}
+
+/// A list label's own character formatting (RTF `\pnfsN`, `\pncfN`, `\pnul`…; a level's run
+/// properties): what each field doesn't say comes from the paragraph.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LabelChr {
+    /// Size in half-points.
+    pub half_points: Option<u16>,
+    pub color: Option<Rgb>,
+    pub underline: Option<wordcraft_doc::props::Underline>,
+    pub caps: Option<bool>,
+    pub small_caps: Option<bool>,
+    pub strike: Option<bool>,
+}
+
+impl LabelChr {
+    /// The formatting of a level's label run.
+    pub fn of(c: &wordcraft_doc::props::CharProps) -> LabelChr {
+        let half_points = c.size.filter(|s| s.is_finite()).map(|s| (s.clamp(1.0, 1638.0) * 2.0).round() as u16);
+        let color = match c.color {
+            Some(wordcraft_doc::props::TextColor::Rgb(rgb)) => Some(rgb),
+            _ => None,
+        };
+        LabelChr { half_points, color, underline: c.underline, caps: c.caps, small_caps: c.small_caps, strike: c.strike }
+    }
+
+    /// Sets what this formatting says on `c`.
+    pub fn apply(&self, c: &mut wordcraft_doc::props::CharProps) {
+        if let Some(h) = self.half_points {
+            c.size = Some(f32::from(h) / 2.0);
+        }
+        if let Some(rgb) = self.color {
+            c.color = Some(wordcraft_doc::props::TextColor::Rgb(rgb));
+        }
+        if self.underline.is_some() {
+            c.underline = self.underline;
+        }
+        for (to, from) in [(&mut c.caps, self.caps), (&mut c.small_caps, self.small_caps), (&mut c.strike, self.strike)] {
+            if from.is_some() {
+                *to = from;
+            }
+        }
+    }
 }
 
 impl Label {
@@ -735,6 +783,7 @@ impl Label {
             indent: None,
             hanging: None,
             align: None,
+            chr: LabelChr::default(),
         }
     }
 
@@ -789,6 +838,7 @@ impl Label {
             indent: None,
             hanging: None,
             align: None,
+            chr: LabelChr::default(),
         }
     }
 }

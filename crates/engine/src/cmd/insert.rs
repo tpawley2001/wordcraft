@@ -192,10 +192,17 @@ pub fn specs() -> Vec<CommandSpec> {
                 let Some((found, start)) = found else {
                     return Err(CmdError::Params(format!("no bookmark named `{name}` in the file")));
                 };
+                if p::bool(v, "link").unwrap_or(false) {
+                    return insert_include_text(s, path, Some(name));
+                }
                 let (from, to) = bookmark_span(&doc, &found, &start);
                 let piece = doc.copy_range(&from, &to);
                 // The rest of the file stays as the source of styles, lists, pictures and notes.
                 doc.body = piece.blocks.into_iter().map(Arc::new).collect();
+            }
+            // Insert as Link: the file goes in as an INCLUDETEXT field that F9 reads again.
+            if p::bool(v, "link").unwrap_or(false) {
+                return insert_include_text(s, path, None);
             }
             // The file's pictures, lists and styles come along (its own keys and ids mean nothing here).
             let mut frag = s.doc.adopt(doc);
@@ -206,8 +213,31 @@ pub fn specs() -> Vec<CommandSpec> {
             s.sel = Selection::caret(end);
             sel_result(s)
         })
-        .params(r#"{"path": string, "range"?: bookmark name (insert only that bookmark's text)}"#),
+        .params(r#"{"path": string, "range"?: bookmark name (insert only that bookmark's text), "link"?: bool (default false; true: Insert as Link, an INCLUDETEXT field showing the file's text that F9 updates)}"#),
     ]
+}
+
+/// Text from File › Insert as Link: replace the selection with an `INCLUDETEXT "<path>" [<range>]
+/// \* MERGEFORMAT` field whose result is what F9 gives it. The file has already been opened and
+/// the range found, so this does not fail on them.
+fn insert_include_text(s: &mut Session, path: &str, range: Option<&str>) -> CmdResult {
+    // Field-code escaping: a backslash in a quoted argument is written twice.
+    let mut instr = format!("INCLUDETEXT \"{}\"", path.replace('\\', "\\\\"));
+    if let Some(name) = range {
+        instr.push(' ');
+        instr.push_str(name);
+    }
+    instr.push_str(" \\* MERGEFORMAT");
+    let result = crate::cmd::references::include_text(s, &instr);
+    let props = s.typing_props();
+    let at = delete_selection(s)?;
+    let end = s.doc.insert_object(
+        &at,
+        InlineObject::Field { instr, result, locked: false, dirty: false, code: false, form: String::new(), code_paras: None },
+        &props,
+    )?;
+    s.sel = Selection::caret(end);
+    sel_result(s)
 }
 
 #[cfg(test)]

@@ -23,7 +23,7 @@ const NO_BOOKMARK: &str = "Error! Bookmark not defined.";
 
 /// The new result of the INCLUDETEXT field `instr` in `s`: the included text, its paragraphs
 /// separated by `\r` (a break in the field result), or an `Error!` text.
-pub(super) fn include_text(s: &Session, instr: &str) -> String {
+pub(crate) fn include_text(s: &Session, instr: &str) -> String {
     let (raw, mark) = path_and_bookmark(instr);
     let Some(path) = local_path(s, &raw) else { return BAD_FILE.into() };
     let Ok(mut doc) = crate::io::open_path(&path) else { return BAD_FILE.into() };
