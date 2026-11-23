@@ -163,6 +163,7 @@ mod reveal_formatting_pane;
 mod para_tools;
 mod revision_checks;
 mod selection_pane;
+mod shape_3d_format;
 mod shape_bevel;
 mod shape_format_painter;
 mod smart_cut_paste;

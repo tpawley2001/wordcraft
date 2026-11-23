@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-23 · trivial · P1012: #10 narrowed: the Format Shape pane has Word's 3-D Format (top and bottom bevel, depth, contour, material, lighting and its angle, Reset) and 3-D Rotation (presets, X, Y and Z Rotation, Perspective for perspective cameras, Distance from ground, Reset) sections, run through `shape.effects {"three_d": ..}` (merged key by key; `null` resets the 3-D settings and the top bevel). The 3-D look is kept in DOCX but not drawn yet. Readiness unchanged
+
 > 2026-11-22 · trivial · P0993: page backgrounds: Fill Effects' Texture and Picture tabs choose a new page picture from a file, tiled (Other Texture…) or stretched (Select Picture…); there is no built-in texture gallery. Readiness estimates unchanged.
 
 > 2026-11-23 · trivial · P1003: #27: Review › Compare › Show Source Documents (Hide/Original/Revised/Both) with read-only source panes: after Compare or Combine the original and revised documents show in a column on the right, following the compared document's scrolling (`review.showSourceDocuments`, `review.sourceDocuments`). Readiness estimates unchanged.
