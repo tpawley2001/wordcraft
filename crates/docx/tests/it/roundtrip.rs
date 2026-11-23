@@ -149,6 +149,13 @@ fn every_char_prop_round_trips() {
             shadow_extra: None,
             glow: Some(wordcraft_doc::effects::Glow { color: Rgb(0x0F, 0x9E, 0xD5), size: 5.0, transparency: 40.0 }),
             reflection: Some(wordcraft_doc::wordart::Reflection::default()),
+            bevel: Some(wordcraft_doc::effects::Bevel { preset: wordcraft_doc::effects::BevelPreset::Angle, width: 3.0, height: 2.0 }),
+            three_d: Some(wordcraft_doc::effects::Shape3d {
+                depth: 4.5,
+                material: wordcraft_doc::effects::Material::Metal,
+                depth_color: Some(Rgb(0xC0, 0x00, 0x00)),
+                ..Default::default()
+            }),
         })),
         lang: Some("fr-FR".into()),
         no_proof: Some(true),

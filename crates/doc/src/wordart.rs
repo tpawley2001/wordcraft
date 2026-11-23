@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::effects::{Glow, Shadow, ShadowExtra};
+use crate::effects::{Bevel, Glow, Shadow, ShadowExtra, Shape3d};
 use crate::props::Rgb;
 
 /// Most gradient stops kept.
@@ -39,6 +39,13 @@ pub struct TextEffects {
     pub glow: Option<Glow>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reflection: Option<Reflection>,
+    /// Text Effects › 3-D Format's top bevel ([MS-DOCX] `w14:props3d/w14:bevelT`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bevel: Option<Bevel>,
+    /// The rest of 3-D Format and the lighting ([MS-DOCX] `w14:scene3d`, `w14:props3d`): depth,
+    /// contour, material, bottom bevel, colours and light rig. The camera is always the front one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub three_d: Option<Shape3d>,
 }
 
 /// How letters are filled.
@@ -217,6 +224,8 @@ impl TextEffects {
             shadow_extra: self.shadow_extra.filter(|_| self.shadow.is_some()).and_then(ShadowExtra::sanitized),
             glow: self.glow.map(Glow::sanitized).filter(|g| g.size > 0.0),
             reflection: self.reflection.map(Reflection::sanitized),
+            bevel: self.bevel.map(Bevel::sanitized),
+            three_d: self.three_d.map(Shape3d::sanitized),
         }
     }
     /// Apply every `Some` field of `patch` on top of `self` (style, then direct formatting).
@@ -236,6 +245,12 @@ impl TextEffects {
         }
         if patch.reflection.is_some() {
             self.reflection = patch.reflection;
+        }
+        if patch.bevel.is_some() {
+            self.bevel = patch.bevel;
+        }
+        if patch.three_d.is_some() {
+            self.three_d = patch.three_d;
         }
     }
 }
@@ -439,5 +454,19 @@ mod tests {
         for (id, _) in ART_STYLES {
             assert!(art_style(id, &[]).is_some(), "{id}");
         }
+    }
+
+    #[test]
+    fn three_d_effects_survive_json() {
+        use crate::effects::{BevelPreset, Material};
+        let fx = TextEffects {
+            bevel: Some(Bevel { preset: BevelPreset::Angle, width: 3.0, height: 2.0 }),
+            three_d: Some(Shape3d { depth: 4.5, material: Material::Metal, depth_color: Some(Rgb(255, 0, 0)), ..Default::default() }),
+            ..Default::default()
+        };
+        let json = serde_json::to_value(&fx).unwrap();
+        assert!(json.get("bevel").is_some() && json.get("threeD").is_some(), "{json}");
+        assert_eq!(serde_json::from_value::<TextEffects>(json).unwrap(), fx);
+        assert_eq!(serde_json::to_string(&TextEffects::default()).unwrap(), "{}");
     }
 }
