@@ -26,6 +26,7 @@ mod replace_all_stories;
 mod multisel_similar;
 mod autonum_fields;
 mod cover_page_properties;
+mod custom_xml_binding;
 mod document_property_controls;
 mod copy_html_list;
 mod copy_picture_across;
