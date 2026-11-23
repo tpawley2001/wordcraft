@@ -1017,12 +1017,12 @@ fn triple_borders_export_three_lines() {
 
     // The three lines run along the border, side by side, as Word draws a triple: each the border's
     // width, 2 widths apart (centre to centre), the band (5 widths) starting where the single line
-    // starts, below the text by the border's distance.
+    // does, the border's distance from the text.
     let flat = |style: BorderStyle| -> Vec<(kurbo::Point, kurbo::Point, f64)> {
         stroked_segments(&pdf(style)).into_iter().filter(|(a, b, _)| (a.y - b.y).abs() < 1e-3 && (a.x - b.x).abs() > 1.0).collect()
     };
-    let outer = match flat(BorderStyle::Single).as_slice() {
-        [(a, _, w)] => a.y - w / 2.0,
+    let single = match flat(BorderStyle::Single).as_slice() {
+        [(a, _, _)] => a.y,
         other => panic!("one single border line, got {other:?}"),
     };
     let mut triple = flat(BorderStyle::Triple);
@@ -1034,8 +1034,9 @@ fn triple_borders_export_three_lines() {
     }
     assert!(triple.iter().all(|t| (t.2 - 0.75).abs() < 1e-3), "each line the border's width: {triple:?}");
     let ys: Vec<f64> = triple.iter().map(|t| t.0.y).collect();
-    let edges = [ys[0] - 0.375, ys[2] + 0.375];
-    assert!(edges.iter().any(|e| (e - outer).abs() < 1e-2), "the band starts where the single line does: {ys:?} vs {outer}");
+    // The line nearest the text is where a single line of the same width is (the PDF's y may run
+    // either way, so it is one of the two ends of the stack).
+    assert!([ys[0], ys[2]].iter().any(|y| (y - single).abs() < 1e-2), "the band starts where the single line does: {ys:?} vs {single}");
     for gap in [ys[1] - ys[0], ys[2] - ys[1]] {
         assert!((gap - 1.5).abs() < 1e-2, "the lines are 2 widths apart across the border: {ys:?}");
     }
