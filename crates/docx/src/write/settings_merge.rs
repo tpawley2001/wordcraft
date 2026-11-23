@@ -9,8 +9,8 @@
 //! byte for byte; owned children come from the generated part (or go, when the model turned
 //! them off); owned children the original lacks are inserted at their CT_Settings position; in
 //! `w:compat` only the `compatibilityMode` setting and the `w:balanceSingleByteDoubleByteWidth`,
-//! `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8` and
-//! `w:useWord97LineBreakRules` switches are replaced. Kept children that refer to a
+//! `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8`,
+//! `w:useWord97LineBreakRules` and `w:growAutofit` switches are replaced. Kept children that refer to a
 //! relationship (`r:id`, e.g. a mail merge data source) are dropped: their relationships aren't
 //! carried. Anything unexpected returns `None`, and the generated part is written as before.
 
@@ -331,6 +331,7 @@ const BALANCE_SBCS_DBCS: &str = "w:balanceSingleByteDoubleByteWidth";
 const WORD97_LINE_BREAK_RULES: &str = "w:useWord97LineBreakRules";
 const WRAP_TRAIL_SPACES: &str = "w:wrapTrailSpaces";
 const FOOTNOTE_LAYOUT_LIKE_WW8: &str = "w:footnoteLayoutLikeWW8";
+const GROW_AUTOFIT: &str = "w:growAutofit";
 
 /// `compat` (a `w:compat` element) with a self-closing `<w:compat/>` written as start and end tags.
 fn expand_compat(compat: &str) -> Option<String> {
@@ -371,7 +372,7 @@ fn after(name: &str) -> Option<&'static [&'static str]> {
 
 /// The original `w:compat` with its `compatibilityMode` and the switches the model owns
 /// (`w:balanceSingleByteDoubleByteWidth`, `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`,
-/// `w:footnoteLayoutLikeWW8`, `w:useWord97LineBreakRules`) taken from the
+/// `w:footnoteLayoutLikeWW8`, `w:useWord97LineBreakRules`, `w:growAutofit`) taken from the
 /// generated one.
 fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     let mut s = merge_compat_mode(orig, generated)?;
@@ -380,6 +381,7 @@ fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     s = merge_switch(&s, generated, BALANCE_SBCS_DBCS, &later_than_balance)?;
     s = merge_switch(&s, generated, WRAP_TRAIL_SPACES, after(WRAP_TRAIL_SPACES)?)?;
     s = merge_switch(&s, generated, FOOTNOTE_LAYOUT_LIKE_WW8, after(FOOTNOTE_LAYOUT_LIKE_WW8)?)?;
+    s = merge_switch(&s, generated, GROW_AUTOFIT, after(GROW_AUTOFIT)?)?;
     merge_switch(&s, generated, WORD97_LINE_BREAK_RULES, after(WORD97_LINE_BREAK_RULES)?)
 }
 

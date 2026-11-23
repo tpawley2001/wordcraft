@@ -82,6 +82,7 @@ mod frame_page_break;
 mod french_caps;
 mod grid;
 mod grid_lines_and_chars;
+mod grow_autofit;
 mod header_extent;
 mod header_extent_fixtures;
 mod header_half_page;

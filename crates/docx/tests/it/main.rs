@@ -44,6 +44,7 @@ mod footnote_layout_ww8;
 mod frame_y_inline;
 mod glossary;
 mod graphic_input_work;
+mod grow_autofit;
 mod gutter_at_top;
 mod heading_levels;
 mod hf_table_end;
