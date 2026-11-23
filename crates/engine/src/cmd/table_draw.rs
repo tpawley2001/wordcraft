@@ -611,6 +611,10 @@ fn eraser(s: &mut Session, v: &Value) -> CmdResult {
 }
 
 #[cfg(test)]
+#[path = "tests_border_painter.rs"]
+mod tests_border_painter;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
