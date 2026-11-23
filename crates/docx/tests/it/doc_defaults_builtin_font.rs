@@ -78,10 +78,8 @@ fn doc_defaults_without_a_font_or_size_mean_times_new_roman_10_pt() {
 
 #[test]
 fn a_style_or_run_font_still_wins_over_the_built_in_default() {
-    let styles = format!(
-        r#"<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="18"/></w:rPr></w:style>"#
-    );
-    assert_eq!(font_and_size(&package(Some(&styles), false)), ("Georgia".to_string(), 9.0));
+    let styles = r#"<w:docDefaults><w:rPrDefault><w:rPr/></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:rFonts w:ascii="Georgia" w:hAnsi="Georgia"/><w:sz w:val="18"/></w:rPr></w:style>"#;
+    assert_eq!(font_and_size(&package(Some(styles), false)), ("Georgia".to_string(), 9.0));
 }
 
 #[test]
