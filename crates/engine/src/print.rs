@@ -83,10 +83,7 @@ pub fn parse_page_range_in(spec: &str, ids: &[(usize, u32)]) -> Result<Vec<usize
         let section_page = |t: &str| -> Result<usize, String> {
             let (n, m) = t.strip_prefix('p').and_then(|r| r.split_once('s')).ok_or_else(not_a_page)?;
             let (n, m) = (number(n)?, section(m)?);
-            ids.iter()
-                .position(|(s, num)| *s == m && usize::try_from(*num).is_ok_and(|num| num == n))
-                .map(|i| i + 1)
-                .ok_or_else(|| format!("section {m} has no page {n}"))
+            u32::try_from(n).ok().and_then(|n| first_page_numbered(ids, m, n)).map(|i| i + 1).ok_or_else(|| format!("section {m} has no page {n}"))
         };
         let sectioned = item.contains(['p', 's']);
         let (from, to) = if let Some(m) = item.strip_prefix('s') {
@@ -133,6 +130,13 @@ pub fn parse_page_range_in(spec: &str, ids: &[(usize, u32)]) -> Result<Vec<usize
         return Err("type the pages to print, like 1-3, 5".into());
     }
     Ok(keep.iter().enumerate().filter(|(_, k)| **k).map(|(i, _)| i).collect())
+}
+
+/// The 0-based physical index of the first page (in document order) of 1-based `section` whose
+/// displayed number is `number`, in page ids like [`page_ids`]. Go To's `p2s3` and print
+/// ranges' `p2s3` both mean this page.
+pub(crate) fn first_page_numbered(ids: &[(usize, u32)], section: usize, number: u32) -> Option<usize> {
+    ids.iter().position(|(s, num)| *s == section && *num == number)
 }
 
 /// The (1-based section, displayed page number) of each page of `lay`, for [`plan_in`].

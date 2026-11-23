@@ -182,7 +182,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // on the Mac Cmd+G is Find Next, as in Word for Mac.
         CommandSpec::new("edit.goto", "Go To", "Home › Editing › Find", goto)
             .key(super::mac_or("Mod+Alt+G / F5", "Mod+G / F5 / Mod+Alt+G"))
-            .params(r#"{"page"?: n, "pageBy"?: int (pages forward, negative back, from the caret's page), "bookmark"?: string (selects its text), "paragraph"?: n} | {"what": "page|section|line|bookmark|comment|footnote|endnote|field|table|graphic|equation|object|heading", "n"?: n (1-based, clamped), "by"?: int (+k after / -k before the selection; neither = Next), "name"?: string (bookmark; comment reviewer; field type such as PAGE)}; none opens Find and Replace on its Go To tab"#)
+            .params(r#"{"page"?: n, "pageBy"?: int (pages forward, negative back, from the caret's page), "bookmark"?: string (selects its text), "paragraph"?: n} | {"location": string (Go To box text, at most 64 chars: n or pN page N, +n / -n pages from the caret, pNsM or sMpN the page numbered N in section M, sM the start of section M, lN line N; case and spaces ignored; empty opens the dialog)} | {"what": "page|section|line|bookmark|comment|footnote|endnote|field|table|graphic|equation|object|heading", "n"?: n (1-based, clamped), "by"?: int (+k after / -k before the selection; neither = Next), "name"?: string (bookmark; comment reviewer; field type such as PAGE)}; none opens Find and Replace on its Go To tab"#)
             .pure(),
         CommandSpec::new("edit.goBack", "Go Back", "Navigation", |s, _| {
             let p = s.go_back().ok_or_else(|| CmdError::Failed("no edits to go back to yet".into()))?;
@@ -1375,6 +1375,9 @@ pub(super) fn goto(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(what) = p::str(v, "what") {
         return goto_what(s, v, what);
     }
+    if let Some(text) = p::str(v, "location") {
+        return goto_location(s, text);
+    }
     // Relative pages, Go To's "+2" / "-1": from the page the caret is on.
     let by = v.get("pageBy").and_then(Value::as_i64);
     let rel = by.map(|by| {
@@ -1419,6 +1422,119 @@ pub(super) fn goto(s: &mut Session, v: &Value) -> CmdResult {
     }
     s.push_ui_request(json!({"open": "goto"}));
     sel_result(s)
+}
+
+/// The longest Go To location accepted, in characters after trimming.
+const MAX_LOCATION_CHARS: usize = 64;
+
+/// Where a Go To location code points.
+#[derive(Debug, PartialEq)]
+enum Location {
+    /// Nothing typed: open the Go To dialog.
+    Empty,
+    /// A physical page (1-based).
+    Page(u32),
+    /// Pages on (or back, when negative) from the caret's page.
+    By(i64),
+    /// Section `section`'s first page whose displayed number is `page` (both 1-based).
+    SectionPage { section: u32, page: u32 },
+    /// The start of a section (1-based).
+    Section(u32),
+    /// A line of the main text (1-based).
+    Line(u32),
+}
+
+/// Parses Word's Go To location codes: `N` / `pN` (page N), `+N` / `-N` (pages from the
+/// caret), `pNsM` / `sMpN` (the page numbered N in section M), `sM` (section M) and `lN`
+/// (line N). Letters are case-insensitive and whitespace is ignored. `None` isn't a location.
+fn parse_location(text: &str) -> Option<Location> {
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| c.to_ascii_lowercase()).collect();
+    let number = |d: &str| -> Option<u32> { (!d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())).then(|| d.parse().ok()).flatten() };
+    if t.is_empty() {
+        return Some(Location::Empty);
+    }
+    if let Some(d) = t.strip_prefix('+') {
+        return number(d).map(|n| Location::By(i64::from(n)));
+    }
+    if let Some(d) = t.strip_prefix('-') {
+        return number(d).map(|n| Location::By(-i64::from(n)));
+    }
+    if t.bytes().all(|b| b.is_ascii_digit()) {
+        return number(&t).filter(|n| *n > 0).map(Location::Page);
+    }
+    // Letter-number pairs, each letter at most once.
+    let (mut p, mut s, mut l) = (None, None, None);
+    let mut rest = t.as_str();
+    while let Some(letter) = rest.chars().next() {
+        let tail = &rest[letter.len_utf8()..];
+        let end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+        let n = number(&tail[..end])?;
+        let slot = match letter {
+            'p' => &mut p,
+            's' => &mut s,
+            'l' => &mut l,
+            _ => return None,
+        };
+        if slot.replace(n).is_some() {
+            return None;
+        }
+        rest = &tail[end..];
+    }
+    match (p, s, l) {
+        (Some(n), None, None) if n > 0 => Some(Location::Page(n)),
+        (Some(n), Some(m), None) if n > 0 => Some(Location::SectionPage { section: m, page: n }),
+        (None, Some(m), None) => Some(Location::Section(m)),
+        (None, None, Some(n)) if n > 0 => Some(Location::Line(n)),
+        _ => None,
+    }
+}
+
+/// Go To a location code typed in the Go To box or named by a GOTOBUTTON field (see
+/// [`parse_location`]); a failure leaves the caret where it is.
+fn goto_location(s: &mut Session, text: &str) -> CmdResult {
+    let text = text.trim();
+    if text.chars().count() > MAX_LOCATION_CHARS {
+        return Err(CmdError::Params(format!("a Go To location is at most {MAX_LOCATION_CHARS} characters")));
+    }
+    let loc = parse_location(text).ok_or_else(|| CmdError::Failed(format!("`{text}` isn't a location")))?;
+    // Each section's last body block.
+    let sections: Vec<usize> = s.doc.sections().iter().map(|(end, _)| *end).collect();
+    let section = |m: u32| -> Result<usize, CmdError> {
+        usize::try_from(m).ok().filter(|m| (1..=sections.len()).contains(m)).ok_or_else(|| {
+            CmdError::Failed(format!(
+                "section {m} doesn't exist; the document has {} section{}",
+                sections.len(),
+                if sections.len() == 1 { "" } else { "s" }
+            ))
+        })
+    };
+    match loc {
+        Location::Empty => goto(s, &json!({})),
+        Location::Page(n) => goto(s, &json!({"page": n})),
+        Location::By(by) => goto(s, &json!({"pageBy": by})),
+        Location::Line(n) => goto_line(s, Some(u64::from(n)), None),
+        Location::SectionPage { section: m, page: n } => {
+            let m = section(m)?;
+            let ids = crate::print::page_ids(&s.layout());
+            let idx = crate::print::first_page_numbered(&ids, m, n).ok_or_else(|| CmdError::Failed(format!("section {m} has no page {n}")))?;
+            goto(s, &json!({"page": idx + 1}))
+        }
+        Location::Section(m) => {
+            let m = section(m)?;
+            // Section m's first block follows the paragraph that ends section m - 1.
+            let start = if m == 1 { 0 } else { sections.get(m - 2).map_or(0, |end| end + 1) };
+            let path = s.doc.para_paths(StoryRef::Body).into_iter().find(|p| p.0.first().is_some_and(|top| *top as usize >= start));
+            let Some(path) = path else { return Err(CmdError::Failed(format!("section {m} has no text"))) };
+            let page = s.layout().pages.iter().position(|pg| pg.section + 1 == m);
+            s.sel = Selection::caret(Pos { story: StoryRef::Body, path, off: 0 });
+            s.goal_x = None;
+            if let Some(page) = page {
+                s.page_hint = page;
+            }
+            s.push_ui_request(json!({"scrollTo": "caret"}));
+            sel_result(s)
+        }
+    }
 }
 
 /// Go To's "Go to what": the `n`-th object of a kind (clamped to the document's), or `by` objects
