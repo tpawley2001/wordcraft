@@ -44,7 +44,8 @@ pub struct ShapeEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bevel: Option<Bevel>,
     /// The rest of 3-D Format and 3-D Rotation (`a:scene3d`, `a:sp3d`), as read from a file;
-    /// `None` when the shape has none beyond a top bevel.
+    /// `None` when the shape has none beyond a top bevel (all defaults count as none: a front
+    /// camera, a three-point light from the top, no depth or contour, warm matte).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub three_d: Option<Shape3d>,
 }
@@ -820,7 +821,7 @@ impl ShapeEffects {
             && self.bevel.is_none()
             && self.three_d.is_none()
     }
-    /// Finite, in range; zero-size glows, soft edges and bevels dropped.
+    /// Finite, in range; zero-size glows, soft edges and bevels, and all-default 3-D, dropped.
     pub fn sanitized(self) -> ShapeEffects {
         ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
@@ -829,7 +830,7 @@ impl ShapeEffects {
             inner_shadow: self.inner_shadow.map(InnerShadow::sanitized),
             reflection: self.reflection.map(Reflection::sanitized),
             bevel: self.bevel.map(Bevel::sanitized).filter(|b| b.width > 0.0 || b.height > 0.0),
-            three_d: self.three_d.map(Shape3d::sanitized),
+            three_d: self.three_d.map(Shape3d::sanitized).filter(|d| *d != Shape3d::default()),
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
