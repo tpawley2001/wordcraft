@@ -23,16 +23,7 @@ pub enum DraftFill {
     Solid {
         color: Rgb,
     },
-    Gradient {
-        start: Rgb,
-        end: Rgb,
-        /// Degrees, 0 = left to right, 90 = top to bottom (ignored when `radial`).
-        angle: f32,
-        radial: bool,
-        transparency: f32,
-        /// The document's own stops, so OK keeps a file's interior colours.
-        stops: Vec<GradStop>,
-    },
+    Gradient(GradientDraft),
     Pattern {
         preset: String,
         fore: Rgb,
@@ -45,6 +36,245 @@ pub enum DraftFill {
         source: Option<PictureSource>,
         tile: bool,
     },
+}
+
+/// The Gradient tab: Colors, Transparency From and To, and a shading style with its variant.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GradientDraft {
+    /// Color 1.
+    pub c1: Rgb,
+    /// Color 2 (Two colors).
+    pub c2: Rgb,
+    /// One color: Color 2 is Color 1 made darker or lighter by `shade`.
+    pub one_color: bool,
+    /// The One color Dark (0) to Light (1) slider; 0.5 is Color 1 itself.
+    pub shade: f32,
+    /// Transparency From (every Color 1 stop) and To (every Color 2 stop), 0-100 %.
+    pub from: f32,
+    pub to: f32,
+    /// The shading style, or `None` for a document's gradient that is none of them, which keeps
+    /// its own `kind` and `stops` until a style is picked.
+    pub style: Option<Shading>,
+    /// The variant, 0-based (4 per style; From center has 2).
+    pub variant: usize,
+    /// The document's own gradient (used while `style` is `None`).
+    pub kind: GradientKind,
+    pub stops: Vec<GradStop>,
+}
+
+/// Word's gradient shading styles, in the dialog's order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Shading {
+    Horizontal,
+    Vertical,
+    DiagonalUp,
+    DiagonalDown,
+    FromCorner,
+    FromCenter,
+}
+
+impl Shading {
+    pub const ALL: [Shading; 6] =
+        [Shading::Horizontal, Shading::Vertical, Shading::DiagonalUp, Shading::DiagonalDown, Shading::FromCorner, Shading::FromCenter];
+
+    fn label(self) -> &'static str {
+        match self {
+            Shading::Horizontal => tl!("Horizontal"),
+            Shading::Vertical => tl!("Vertical"),
+            Shading::DiagonalUp => tl!("Diagonal up"),
+            Shading::DiagonalDown => tl!("Diagonal down"),
+            Shading::FromCorner => tl!("From corner"),
+            Shading::FromCenter => tl!("From center"),
+        }
+    }
+
+    /// How many variants the style has.
+    pub fn variants(self) -> usize {
+        if self == Shading::FromCenter { 2 } else { 4 }
+    }
+
+    /// Variant `variant`'s gradient kind and its stops as (position, is Color 2).
+    fn shape(self, variant: usize) -> (GradientKind, &'static [(f32, bool)]) {
+        const ONE: &[(f32, bool)] = &[(0.0, false), (100.0, true)];
+        const TWO: &[(f32, bool)] = &[(0.0, true), (100.0, false)];
+        const THREE: &[(f32, bool)] = &[(0.0, false), (50.0, true), (100.0, false)];
+        const FOUR: &[(f32, bool)] = &[(0.0, true), (50.0, false), (100.0, true)];
+        let linear = |angle: f32| {
+            let stops = match variant {
+                0 => ONE,
+                1 => TWO,
+                2 => THREE,
+                _ => FOUR,
+            };
+            (GradientKind::Linear { angle, scaled: false }, stops)
+        };
+        let path = |focus: [f32; 4], stops| (GradientKind::Path { shape: PathShape::Rect, focus }, stops);
+        match self {
+            Shading::Horizontal => linear(90.0),
+            Shading::Vertical => linear(0.0),
+            Shading::DiagonalUp => linear(45.0),
+            Shading::DiagonalDown => linear(135.0),
+            Shading::FromCorner => {
+                let focus = match variant {
+                    0 => [0.0, 0.0, 100.0, 100.0],
+                    1 => [100.0, 0.0, 0.0, 100.0],
+                    2 => [0.0, 100.0, 100.0, 0.0],
+                    _ => [100.0, 100.0, 0.0, 0.0],
+                };
+                path(focus, ONE)
+            }
+            Shading::FromCenter => path([50.0; 4], if variant == 0 { ONE } else { TWO }),
+        }
+    }
+}
+
+/// `c` mixed toward `target` by `k` (0-1), per channel.
+fn mix(c: Rgb, target: Rgb, k: f32) -> Rgb {
+    let ch = |a: u8, b: u8| (f32::from(a) + (f32::from(b) - f32::from(a)) * k).round().clamp(0.0, 255.0) as u8;
+    Rgb(ch(c.0, target.0), ch(c.1, target.1), ch(c.2, target.2))
+}
+
+impl GradientDraft {
+    /// A new gradient: Color 1 to white, Horizontal, the first variant.
+    pub fn new(c1: Rgb) -> GradientDraft {
+        let (kind, _) = Shading::Horizontal.shape(0);
+        GradientDraft {
+            c1,
+            c2: Rgb::WHITE,
+            one_color: false,
+            shade: 0.5,
+            from: 0.0,
+            to: 0.0,
+            style: Some(Shading::Horizontal),
+            variant: 0,
+            kind,
+            stops: Vec::new(),
+        }
+    }
+
+    /// Color 2 as applied: the chosen one, or (One color) Color 1 darker or lighter.
+    pub fn color2(&self) -> Rgb {
+        if !self.one_color {
+            return self.c2;
+        }
+        let t = if self.shade.is_finite() { self.shade.clamp(0.0, 1.0) } else { 0.5 };
+        if t < 0.5 {
+            mix(self.c1, Rgb::BLACK, (0.5 - t) * 2.0)
+        } else if t > 0.5 {
+            mix(self.c1, Rgb::WHITE, (t - 0.5) * 2.0)
+        } else {
+            self.c1
+        }
+    }
+
+    /// The gradient OK applies.
+    pub fn gradient(&self) -> Gradient {
+        let (c1, c2) = (self.c1, self.color2());
+        let (from, to) = (self.from.clamp(0.0, 100.0), self.to.clamp(0.0, 100.0));
+        let (kind, stops) = match self.style {
+            Some(style) => {
+                let (kind, shape) = style.shape(self.variant);
+                let stops = shape
+                    .iter()
+                    .map(|&(pos, second)| GradStop { pos, color: if second { c2 } else { c1 }, transparency: if second { to } else { from } })
+                    .collect();
+                (kind, stops)
+            }
+            None => (self.kind, self.kept_stops(c1, c2, from, to)),
+        };
+        Gradient { stops, kind, tile: None, rot_with_shape: false, flip: GradientFlip::None }
+    }
+
+    /// A document's own stops (2 or more) with Color 1 first and Color 2 last; From and To move
+    /// the first and last stop's transparency only once they are changed, so an untouched gradient
+    /// keeps its stops' own values.
+    fn kept_stops(&self, c1: Rgb, c2: Rgb, from: f32, to: f32) -> Vec<GradStop> {
+        if !(2..=MAX_STOPS).contains(&self.stops.len()) {
+            return vec![GradStop { pos: 0.0, color: c1, transparency: from }, GradStop { pos: 100.0, color: c2, transparency: to }];
+        }
+        let mut kept = self.stops.clone();
+        if let Some(first) = kept.first_mut() {
+            first.color = c1;
+            if (first.transparency - from).abs() > 0.01 {
+                first.transparency = from;
+            }
+        }
+        if let Some(last) = kept.last_mut() {
+            last.color = c2;
+            if (last.transparency - to).abs() > 0.01 {
+                last.transparency = to;
+            }
+        }
+        kept
+    }
+
+    /// The dialog's state for a document's gradient: the shading style and variant it is, with
+    /// Two colors and From/To from its stops, else (`style: None`) the gradient as it is.
+    fn from_gradient(g: &Gradient) -> Option<GradientDraft> {
+        let stops: Vec<GradStop> = g.stops.iter().take(MAX_STOPS).copied().collect();
+        let (first, last) = (stops.first()?, stops.last()?);
+        let kind = match g.kind {
+            GradientKind::Linear { angle, scaled } => {
+                GradientKind::Linear { angle: if angle.is_finite() { angle.rem_euclid(360.0) } else { 90.0 }, scaled }
+            }
+            k => k,
+        };
+        let mut draft = GradientDraft {
+            c1: first.color,
+            c2: last.color,
+            one_color: false,
+            shade: 0.5,
+            from: first.transparency.clamp(0.0, 100.0),
+            to: last.transparency.clamp(0.0, 100.0),
+            style: None,
+            variant: 0,
+            kind,
+            stops: stops.clone(),
+        };
+        for style in Shading::ALL {
+            for variant in 0..style.variants() {
+                if let Some((c1, c2, from, to)) = matches_style(&kind, &stops, style, variant) {
+                    draft = GradientDraft { c1, c2, from, to, style: Some(style), variant, ..draft };
+                    return Some(draft);
+                }
+            }
+        }
+        Some(draft)
+    }
+}
+
+/// Whether a gradient is `style`'s `variant`: its (Color 1, Color 2, From, To) when it is.
+fn matches_style(kind: &GradientKind, stops: &[GradStop], style: Shading, variant: usize) -> Option<(Rgb, Rgb, f32, f32)> {
+    let close = |a: f32, b: f32| (a - b).abs() < 0.5;
+    let (want, shape) = style.shape(variant);
+    let same_kind = match (kind, want) {
+        (GradientKind::Linear { angle, .. }, GradientKind::Linear { angle: w, .. }) => {
+            let d = (angle - w).rem_euclid(360.0);
+            d < 0.5 || d > 359.5
+        }
+        (GradientKind::Path { shape: PathShape::Rect, focus }, GradientKind::Path { focus: w, .. }) => focus.iter().zip(w).all(|(a, b)| close(*a, b)),
+        _ => false,
+    };
+    if !same_kind || stops.len() != shape.len() {
+        return None;
+    }
+    let mut one: Option<(Rgb, f32)> = None;
+    let mut two: Option<(Rgb, f32)> = None;
+    for (stop, &(pos, second)) in stops.iter().zip(shape) {
+        if !close(stop.pos, pos) {
+            return None;
+        }
+        let slot = if second { &mut two } else { &mut one };
+        match slot {
+            Some((c, t)) if *c != stop.color || !close(*t, stop.transparency) => return None,
+            Some(_) => {}
+            None => *slot = Some((stop.color, stop.transparency)),
+        }
+    }
+    let ((c1, from), (c2, to)) = (one?, two?);
+    Some((c1, c2, from.clamp(0.0, 100.0), to.clamp(0.0, 100.0)))
 }
 
 /// Where a picture fill's picture comes from.
@@ -74,17 +304,8 @@ impl DraftFill {
         if let Some(p) = &s.page_picture {
             return DraftFill::Picture { source: Some(PictureSource::Media(p.media.clone())), tile: p.fill_type.eq_ignore_ascii_case("tile") };
         }
-        if let Some(g) = &s.page_gradient
-            && let (Some(first), Some(last)) = (g.stops.first(), g.stops.last())
-        {
-            let stops: Vec<GradStop> = g.stops.iter().take(MAX_STOPS).copied().collect();
-            let (angle, radial) = match g.kind {
-                GradientKind::Linear { angle, .. } if angle.is_finite() => (angle.rem_euclid(360.0), false),
-                GradientKind::Linear { .. } => (90.0, false),
-                GradientKind::Path { .. } => (90.0, true),
-            };
-            let transparency = (stops.iter().map(|s| s.transparency).sum::<f32>() / stops.len().max(1) as f32).clamp(0.0, 100.0);
-            return DraftFill::Gradient { start: first.color, end: last.color, angle, radial, transparency, stops };
+        if let Some(g) = s.page_gradient.as_ref().and_then(GradientDraft::from_gradient) {
+            return DraftFill::Gradient(g);
         }
         if let Some(p) = &s.page_pattern {
             let p = p.sanitized();
@@ -96,38 +317,22 @@ impl DraftFill {
         }
     }
 
-    /// The gradient's stops: the document's own (2 or more) with the start and end colours from
-    /// the dialog, else just the two. The transparency slider moves every stop only once it is
-    /// changed, so an untouched gradient keeps its stops' own values.
-    fn gradient_stops(stops: &[GradStop], start: Rgb, end: Rgb, transparency: f32) -> Vec<GradStop> {
-        if (2..=MAX_STOPS).contains(&stops.len()) {
-            let mean = stops.iter().map(|s| s.transparency).sum::<f32>() / stops.len() as f32;
-            let mut kept = stops.to_vec();
-            if let Some(first) = kept.first_mut() {
-                first.color = start;
-            }
-            if let Some(last) = kept.last_mut() {
-                last.color = end;
-            }
-            if (transparency - mean).abs() > 0.01 {
-                kept.iter_mut().for_each(|s| s.transparency = transparency);
-            }
-            return kept;
-        }
-        vec![GradStop { pos: 0.0, color: start, transparency }, GradStop { pos: 100.0, color: end, transparency }]
-    }
-
     /// The `design.pageFill` parameters that make this fill.
     pub fn params(&self) -> Value {
         match self {
             DraftFill::None => json!({"fill": "none"}),
             DraftFill::Solid { color } => json!({"fill": "solid", "color": color.hex()}),
-            DraftFill::Gradient { start, end, angle, radial, transparency, stops } => {
-                let list: Vec<Value> = Self::gradient_stops(stops, *start, *end, *transparency)
-                    .iter()
-                    .map(|s| json!({"pos": s.pos, "color": s.color.hex(), "transparency": s.transparency}))
-                    .collect();
-                json!({"fill": "gradient", "angle": angle, "radial": radial, "stops": list})
+            DraftFill::Gradient(d) => {
+                let g = d.gradient();
+                let list: Vec<Value> =
+                    g.stops.iter().map(|s| json!({"pos": s.pos, "color": s.color.hex(), "transparency": s.transparency})).collect();
+                match g.kind {
+                    GradientKind::Linear { angle, .. } => json!({"fill": "gradient", "angle": angle, "stops": list}),
+                    GradientKind::Path { shape, focus: [l, t, r, b] } => {
+                        let shape = if shape == PathShape::Rect { "rect" } else { "circle" };
+                        json!({"fill": "gradient", "shape": shape, "focus": {"l": l, "t": t, "r": r, "b": b}, "stops": list})
+                    }
+                }
             }
             DraftFill::Pattern { preset, fore, back, transparency } => {
                 json!({"fill": "pattern", "preset": preset, "fore": fore.hex(), "back": back.hex(), "transparency": transparency})
@@ -170,23 +375,6 @@ impl DraftFill {
     }
 }
 
-/// Word's gradient directions, as the angle they run at (0° left to right, 90° top to bottom).
-const DIRECTIONS: [(&str, f32); 8] = [
-    ("Linear Down", 90.0),
-    ("Linear Up", 270.0),
-    ("Linear Right", 0.0),
-    ("Linear Left", 180.0),
-    ("Diagonal down-right", 45.0),
-    ("Diagonal up-right", 315.0),
-    ("Diagonal down-left", 135.0),
-    ("Diagonal up-left", 225.0),
-];
-
-/// The listed direction at `angle`, if it is one.
-fn direction_of(angle: f32) -> Option<usize> {
-    DIRECTIONS.iter().position(|(_, a)| (a - angle.rem_euclid(360.0)).abs() < 0.01)
-}
-
 /// The Fill Effects dialog's body; true when it closes.
 pub(crate) fn dialog(app: &mut WordApp, ui: &mut Ui, fill: &mut DraftFill) -> bool {
     let theme = app.session.doc.settings.theme_colors.clone();
@@ -206,7 +394,7 @@ pub(crate) fn dialog(app: &mut WordApp, ui: &mut Ui, fill: &mut DraftFill) -> bo
         let picture = if let DraftFill::Picture { source, .. } = fill { source.take() } else { None };
         *fill = match pick {
             1 => DraftFill::Solid { color: accent },
-            2 => DraftFill::Gradient { start: accent, end: Rgb::WHITE, angle: 90.0, radial: false, transparency: 0.0, stops: Vec::new() },
+            2 => DraftFill::Gradient(GradientDraft::new(accent)),
             3 => DraftFill::Picture { source: picture, tile: true },
             4 => DraftFill::Pattern { preset: "ltDnDiag".into(), fore: Rgb::BLACK, back: Rgb::WHITE, transparency: 0.0 },
             5 => DraftFill::Picture { source: picture, tile: false },
@@ -281,38 +469,7 @@ fn controls(ui: &mut Ui, theme: &[Rgb], fill: &mut DraftFill) -> Option<bool> {
             ui.label(egui::RichText::new(tl!("No page background.")).weak());
         }
         DraftFill::Solid { color } => color_button(ui, theme, "solid", tl!("Color"), color),
-        DraftFill::Gradient { start, end, angle, radial, transparency, .. } => {
-            color_button(ui, theme, "start", tl!("Color 1"), start);
-            color_button(ui, theme, "end", tl!("Color 2"), end);
-            ui.checkbox(radial, tl!("From center"));
-            ui.add_enabled_ui(!*radial, |ui| {
-                ui.horizontal(|ui| {
-                    let label = ui.label(tl!("Direction"));
-                    let current = direction_of(*angle);
-                    let text = current.and_then(|i| DIRECTIONS.get(i)).map_or_else(|| tl!("Custom").to_string(), |d| tl!(d.0).to_string());
-                    let mut dir = current;
-                    craft_ui::ComboBox::from_id_salt("fillEffects.direction")
-                        .selected_text(text)
-                        .show_ui(ui, |ui| {
-                            for (i, (name, _)) in DIRECTIONS.iter().enumerate() {
-                                ui.selectable_value(&mut dir, Some(i), tl!(name));
-                            }
-                        })
-                        .response
-                        .labelled_by(label.id);
-                    if dir != current
-                        && let Some(d) = dir.and_then(|i| DIRECTIONS.get(i))
-                    {
-                        *angle = d.1;
-                    }
-                });
-                ui.horizontal(|ui| {
-                    let label = ui.label(tl!("Angle"));
-                    ui.add(egui::DragValue::new(angle).range(0.0..=359.0).suffix("°").speed(1.0)).labelled_by(label.id);
-                });
-            });
-            percent(ui, tl!("Transparency"), transparency);
-        }
+        DraftFill::Gradient(d) => gradient_controls(ui, theme, d),
         DraftFill::Pattern { preset, fore, back, transparency } => {
             ui.label(tl!("Pattern"));
             egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
@@ -347,6 +504,75 @@ fn controls(ui: &mut Ui, theme: &[Rgb], fill: &mut DraftFill) -> Option<bool> {
         }
     }
     None
+}
+
+/// The Gradient tab: Colors, Transparency, Shading styles and Variants.
+fn gradient_controls(ui: &mut Ui, theme: &[Rgb], d: &mut GradientDraft) {
+    ui.label(egui::RichText::new(tl!("Colors")).strong());
+    ui.horizontal(|ui| {
+        ui.radio_value(&mut d.one_color, true, tl!("One color"));
+        ui.radio_value(&mut d.one_color, false, tl!("Two colors"));
+    });
+    color_button(ui, theme, "start", tl!("Color 1"), &mut d.c1);
+    if d.one_color {
+        ui.horizontal(|ui| {
+            let dark = ui.label(tl!("Dark"));
+            ui.add(egui::Slider::new(&mut d.shade, 0.0..=1.0).show_value(false)).labelled_by(dark.id);
+            ui.label(tl!("Light"));
+        });
+    } else {
+        color_button(ui, theme, "end", tl!("Color 2"), &mut d.c2);
+    }
+    ui.add_space(4.0);
+    ui.label(egui::RichText::new(tl!("Transparency")).strong());
+    percent(ui, tl!("From"), &mut d.from);
+    percent(ui, tl!("To"), &mut d.to);
+    ui.add_space(4.0);
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(tl!("Shading styles")).strong());
+            for style in Shading::ALL {
+                if ui.radio(d.style == Some(style), style.label()).clicked() && d.style != Some(style) {
+                    d.style = Some(style);
+                    d.variant = 0;
+                }
+            }
+        });
+        ui.add_space(8.0);
+        ui.vertical(|ui| {
+            ui.label(egui::RichText::new(tl!("Variants")).strong());
+            let Some(style) = d.style else {
+                ui.label(egui::RichText::new(tl!("Pick a shading style.")).weak());
+                return;
+            };
+            crate::rtl::grid(ui, egui::Grid::new("fillEffects.variants").num_columns(2).spacing(vec2(4.0, 4.0)), |ui| {
+                for v in 0..style.variants() {
+                    let mut tile = d.clone();
+                    tile.variant = v;
+                    if variant_tile(ui, &tile.gradient(), v, d.variant == v).clicked() {
+                        d.variant = v;
+                    }
+                    if v % 2 == 1 {
+                        ui.end_row();
+                    }
+                }
+            });
+        });
+    });
+}
+
+/// A variant's tile, painted with its gradient; a click (or Space/Enter with focus) picks it.
+fn variant_tile(ui: &mut Ui, g: &Gradient, variant: usize, on: bool) -> egui::Response {
+    let t = Tokens::get(ui.ctx());
+    let (r, resp) = ui.allocate_exact_size(vec2(44.0, 44.0), Sense::click());
+    let inner = r.shrink(2.0);
+    let painter = ui.painter().with_clip_rect(inner.intersect(ui.painter().clip_rect()));
+    crate::format_shape::paint_fill(&painter, inner, &Fill::Gradient(Arc::new(g.clone())));
+    let ring = if on || resp.has_focus() { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.border_strong) };
+    ui.painter().rect_stroke(inner, 2.0, ring, egui::StrokeKind::Inside);
+    let name = crate::i18n::fmt(tl!("Variant {n}"), &[("n", &(variant + 1).to_string())]);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::RadioButton, true, on, name.clone()));
+    resp.on_hover_text(name)
 }
 
 /// A labelled 0–100% slider.
@@ -427,7 +653,7 @@ fn preview(app: &WordApp, ui: &mut Ui, fill: &DraftFill) {
     let dark = match fill {
         DraftFill::None | DraftFill::Picture { .. } => false,
         DraftFill::Solid { color } => luminance(*color) < 128.0,
-        DraftFill::Gradient { start, end, .. } => (luminance(*start) + luminance(*end)) / 2.0 < 128.0,
+        DraftFill::Gradient(d) => (luminance(d.c1) + luminance(d.color2())) / 2.0 < 128.0,
         DraftFill::Pattern { back, .. } => luminance(*back) < 128.0,
     };
     match fill {
@@ -440,15 +666,8 @@ fn preview(app: &WordApp, ui: &mut Ui, fill: &DraftFill) {
         DraftFill::Solid { color } => {
             clipped.rect_filled(page, 0.0, crate::theme::c32(*color));
         }
-        DraftFill::Gradient { start, end, angle, radial, transparency, stops } => {
-            let kind = if *radial {
-                GradientKind::Path { shape: PathShape::Circle, focus: [50.0; 4] }
-            } else {
-                GradientKind::Linear { angle: *angle, scaled: false }
-            };
-            let stops = DraftFill::gradient_stops(stops, *start, *end, *transparency);
-            let g = Gradient { stops, kind, tile: None, rot_with_shape: false, flip: GradientFlip::None };
-            crate::format_shape::paint_fill(&clipped, page, &Fill::Gradient(Arc::new(g)));
+        DraftFill::Gradient(d) => {
+            crate::format_shape::paint_fill(&clipped, page, &Fill::Gradient(Arc::new(d.gradient())));
         }
         DraftFill::Pattern { preset, fore, back, transparency } => {
             let alpha = 1.0 - transparency.clamp(0.0, 100.0) / 100.0;
@@ -562,14 +781,121 @@ mod tests {
         assert_eq!(a.session.doc.settings.page_pattern, before);
     }
 
-    /// Moving the one transparency slider moves every stop; leaving it keeps each stop's own.
+    /// On a document's gradient that is no shading style, From and To move the first and last
+    /// stop only once they are changed; leaving them keeps each stop's own transparency.
     #[test]
-    fn the_transparency_slider_moves_every_stop_only_when_changed() {
-        let stops = vec![GradStop { pos: 0.0, color: Rgb::BLACK, transparency: 0.0 }, GradStop { pos: 100.0, color: Rgb::WHITE, transparency: 50.0 }];
-        let kept = DraftFill::gradient_stops(&stops, Rgb::BLACK, Rgb::WHITE, 25.0);
-        assert_eq!(kept.iter().map(|s| s.transparency).collect::<Vec<_>>(), [0.0, 50.0]);
-        let moved = DraftFill::gradient_stops(&stops, Rgb::BLACK, Rgb::WHITE, 60.0);
-        assert!(moved.iter().all(|s| s.transparency == 60.0));
+    fn from_and_to_move_a_kept_gradients_ends_only_when_changed() {
+        let mut a = app();
+        let stops = json!([
+            {"pos": 0, "color": "000000", "transparency": 0},
+            {"pos": 30, "color": "808080", "transparency": 20},
+            {"pos": 100, "color": "FFFFFF", "transparency": 50},
+        ]);
+        a.run("design.pageFill", json!({"fill": "gradient", "angle": 30, "stops": stops})).unwrap();
+        let Some(DraftFill::Gradient(mut d)) = Some(DraftFill::from_doc(&a.session.doc)) else { panic!("not a gradient") };
+        assert_eq!(d.style, None, "an angle of 30° is no shading style");
+        let kept = d.gradient().stops;
+        assert_eq!(kept.iter().map(|s| s.transparency).collect::<Vec<_>>(), [0.0, 20.0, 50.0]);
+        d.from = 10.0;
+        let moved = d.gradient().stops;
+        assert_eq!(moved.iter().map(|s| s.transparency).collect::<Vec<_>>(), [10.0, 20.0, 50.0]);
+    }
+
+    fn two(c1: Rgb, c2: Rgb, style: Shading, variant: usize) -> GradientDraft {
+        GradientDraft { c2, style: Some(style), variant, ..GradientDraft::new(c1) }
+    }
+
+    /// Each shading style and variant makes the gradient in its table: kind, angle or focus, and
+    /// which colour each stop has.
+    #[test]
+    fn every_shading_style_and_variant_makes_its_gradient() {
+        let (c1, c2) = (Rgb(0x10, 0x20, 0x30), Rgb(0xE0, 0xD0, 0xC0));
+        let (a, b) = (c1.hex(), c2.hex());
+        let linear = [(Shading::Horizontal, 90.0), (Shading::Vertical, 0.0), (Shading::DiagonalUp, 45.0), (Shading::DiagonalDown, 135.0)];
+        let order = [vec![(0, &a), (100, &b)], vec![(0, &b), (100, &a)], vec![(0, &a), (50, &b), (100, &a)], vec![(0, &b), (50, &a), (100, &b)]];
+        let stops_of = |v: &Value| -> Vec<(i64, String)> {
+            v["stops"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|s| (s["pos"].as_f64().unwrap().round() as i64, s["color"].as_str().unwrap().to_string()))
+                .collect()
+        };
+        let want = |o: &Vec<(i32, &String)>| o.iter().map(|(p, c)| (i64::from(*p), (*c).clone())).collect::<Vec<_>>();
+        for (style, angle) in linear {
+            assert_eq!(style.variants(), 4);
+            for (v, o) in order.iter().enumerate() {
+                let p = DraftFill::Gradient(two(c1, c2, style, v)).params();
+                assert_eq!(p["angle"].as_f64(), Some(angle), "{style:?} {v}");
+                assert!(p.get("shape").is_none());
+                assert_eq!(stops_of(&p), want(o), "{style:?} {v}");
+            }
+        }
+        let corners = [[0, 0, 100, 100], [100, 0, 0, 100], [0, 100, 100, 0], [100, 100, 0, 0]];
+        for (v, f) in corners.iter().enumerate() {
+            let p = DraftFill::Gradient(two(c1, c2, Shading::FromCorner, v)).params();
+            assert_eq!(p["shape"], "rect");
+            assert_eq!(p["focus"], json!({"l": f[0] as f32, "t": f[1] as f32, "r": f[2] as f32, "b": f[3] as f32}), "corner {v}");
+            assert_eq!(stops_of(&p), want(&order[0]));
+        }
+        assert_eq!(Shading::FromCenter.variants(), 2);
+        for (v, o) in order.iter().take(2).enumerate() {
+            let p = DraftFill::Gradient(two(c1, c2, Shading::FromCenter, v)).params();
+            assert_eq!(p["shape"], "rect");
+            assert_eq!(p["focus"], json!({"l": 50.0, "t": 50.0, "r": 50.0, "b": 50.0}));
+            assert_eq!(stops_of(&p), want(o), "centre {v}");
+        }
+    }
+
+    /// One color: the Dark-Light slider makes Color 2 black at Dark, Color 1 in the middle and
+    /// white at Light, and shades between.
+    #[test]
+    fn one_color_derives_color_2_from_the_slider() {
+        let c1 = Rgb(0x40, 0x80, 0xC0);
+        let mut d = GradientDraft { one_color: true, c2: Rgb(1, 2, 3), ..GradientDraft::new(c1) };
+        let at = |d: &mut GradientDraft, t: f32| {
+            d.shade = t;
+            d.gradient().stops.last().map(|s| s.color)
+        };
+        assert_eq!(at(&mut d, 0.0), Some(Rgb::BLACK));
+        assert_eq!(at(&mut d, 0.5), Some(c1));
+        assert_eq!(at(&mut d, 1.0), Some(Rgb::WHITE));
+        let darker = at(&mut d, 0.25).unwrap();
+        assert!(darker.0 < c1.0 && darker.2 < c1.2 && darker != Rgb::BLACK);
+    }
+
+    /// From applies to every Color 1 stop and To to every Color 2 stop.
+    #[test]
+    fn from_and_to_apply_to_each_colours_stops() {
+        let mut d = two(Rgb::BLACK, Rgb::WHITE, Shading::Vertical, 2);
+        d.from = 10.0;
+        d.to = 60.0;
+        let g = d.gradient();
+        let got: Vec<(Rgb, f32)> = g.stops.iter().map(|s| (s.color, s.transparency)).collect();
+        assert_eq!(got, [(Rgb::BLACK, 10.0), (Rgb::WHITE, 60.0), (Rgb::BLACK, 10.0)]);
+    }
+
+    /// A gradient applied from a shading style opens as that style and variant, with its colours
+    /// and transparencies, and applies back unchanged.
+    #[test]
+    fn a_shading_style_round_trips_through_the_document() {
+        let mut a = app();
+        for style in Shading::ALL {
+            for variant in 0..style.variants() {
+                let d = GradientDraft { from: 15.0, to: 40.0, ..two(Rgb(0x11, 0x22, 0x33), Rgb(0xAA, 0xBB, 0xCC), style, variant) };
+                a.run("design.pageFill", DraftFill::Gradient(d.clone()).params()).unwrap();
+                let before = a.session.doc.settings.page_gradient.clone();
+                let DraftFill::Gradient(back) = DraftFill::from_doc(&a.session.doc) else { panic!("not a gradient") };
+                assert_eq!(back.style, Some(style), "{style:?} {variant}");
+                // Two-stop variants that are each other's mirror read back as the first of them.
+                assert_eq!(back.gradient(), d.gradient(), "{style:?} {variant}");
+                if variant % 2 == 0 {
+                    assert_eq!((back.variant, back.from, back.to, back.c1, back.c2), (variant, 15.0, 40.0, d.c1, d.c2), "{style:?} {variant}");
+                }
+                a.run("design.pageFill", DraftFill::Gradient(back).params()).unwrap();
+                assert_eq!(a.session.doc.settings.page_gradient, before);
+            }
+        }
     }
 
     /// A non-blocking file dialog's answer goes into the open Fill Effects dialog's draft; a file

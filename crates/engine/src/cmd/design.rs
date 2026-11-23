@@ -72,7 +72,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .params(r#"{"color": "RRGGBB" | null}"#),
         CommandSpec::new("design.pageFill", "Fill Effects", "Design › Page Background", page_fill).params(
-            r#"{"fill": "none|solid|gradient|pattern|picture", "color"?: "RRGGBB" (solid), "start"?: "RRGGBB", "end"?: "RRGGBB", "stops"?: [{"pos": 0-100, "color": "RRGGBB", "transparency"?: 0-100}] (2-10, instead of start and end), "angle"?: degrees (0 = left to right, 90 = top to bottom), "radial"?: bool, "preset"?: pattern name (see design.pageFills), "fore"?: "RRGGBB", "back"?: "RRGGBB", "media"?: media key | "path"?: image file | "data"?: base64 image (picture: exactly one), "tile"?: bool, "transparency"?: 0-100}"#,
+            r#"{"fill": "none|solid|gradient|pattern|picture", "color"?: "RRGGBB" (solid), "start"?: "RRGGBB", "end"?: "RRGGBB", "stops"?: [{"pos": 0-100, "color": "RRGGBB", "transparency"?: 0-100}] (2-10, instead of start and end), "angle"?: degrees (0 = left to right, 90 = top to bottom), "radial"?: bool (a circle from the centre), "shape"?: "circle"|"rect" (a path gradient, instead of angle), "focus"?: {"l", "t", "r", "b"} (path: each side 0-100 % in from that edge; default 50, the centre; a corner is a zero-size focus there), "preset"?: pattern name (see design.pageFills), "fore"?: "RRGGBB", "back"?: "RRGGBB", "media"?: media key | "path"?: image file | "data"?: base64 image (picture: exactly one), "tile"?: bool, "transparency"?: 0-100}"#,
         ),
         CommandSpec::new("design.pageFills", "Fill Effects Patterns", "Design › Page Background", |_, _| {
             Ok(json!({
@@ -320,7 +320,9 @@ fn page_fill(s: &mut Session, v: &Value) -> CmdResult {
         }
         "gradient" => {
             let stops = gradient_stops(s, v, transparency)?;
-            let kind = if p::bool(v, "radial").unwrap_or(false) {
+            let kind = if let Some(shape) = path_shape(v)? {
+                GradientKind::Path { shape, focus: path_focus(v.get("focus"))? }
+            } else if p::bool(v, "radial").unwrap_or(false) {
                 GradientKind::Path { shape: PathShape::Circle, focus: [50.0; 4] }
             } else {
                 let angle = p::f32(v, "angle").filter(|a| a.is_finite()).unwrap_or(90.0).clamp(-1e6, 1e6).rem_euclid(360.0);
@@ -368,6 +370,34 @@ fn percent(x: Option<&Value>, what: &str) -> Result<Option<f32>, CmdError> {
             _ => Err(CmdError::Params(format!("`{what}` must be a percent (0-100)"))),
         },
     }
+}
+
+/// A path gradient's `shape` (`circle` or `rect`), if given.
+fn path_shape(v: &Value) -> Result<Option<PathShape>, CmdError> {
+    match v.get("shape") {
+        None | Some(Value::Null) => Ok(None),
+        Some(x) => match x.as_str() {
+            Some("circle") => Ok(Some(PathShape::Circle)),
+            Some("rect") => Ok(Some(PathShape::Rect)),
+            _ => Err(CmdError::Params("`shape` must be \"circle\" or \"rect\"".into())),
+        },
+    }
+}
+
+/// A path gradient's focus rectangle: each side `l`, `t`, `r`, `b` 0-100 % in from that edge
+/// (clamped; 50 when left out, the centre).
+fn path_focus(x: Option<&Value>) -> Result<[f32; 4], CmdError> {
+    let mut focus = [50.0; 4];
+    let Some(x) = x.filter(|x| !x.is_null()) else { return Ok(focus) };
+    if !x.is_object() {
+        return Err(CmdError::Params("`focus` must be {\"l\", \"t\", \"r\", \"b\"}".into()));
+    }
+    for (side, key) in focus.iter_mut().zip(["l", "t", "r", "b"]) {
+        if let Some(n) = percent(x.get(key), &format!("focus.{key}"))? {
+            *side = n;
+        }
+    }
+    Ok(focus)
 }
 
 /// A gradient's stops: `stops` (2 to [`MAX_STOPS`], sorted by position), else `start` (the

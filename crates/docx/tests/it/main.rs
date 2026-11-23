@@ -72,6 +72,7 @@ mod note_mark_format;
 mod note_separator_links;
 mod note_separator_run_props;
 mod opentype_features;
+mod page_gradient_corner;
 mod para_ids;
 mod passthrough;
 mod perspective_shadow;
