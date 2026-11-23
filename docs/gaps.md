@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-23 · trivial · P1013: #13: a SmartArt diagram saved without its drawing part (as other programs write it) is laid out from its data part with the nearest built-in layout (by the layout definition's id: list, process, cycle, hierarchy, pyramid, radial, matrix, Venn), instead of an empty frame; it stays read-only and its parts are saved as read. The layout definition language itself is not run. Readiness estimates unchanged.
+
 > 2026-11-22 · trivial · P0993: page backgrounds: Fill Effects' Texture and Picture tabs choose a new page picture from a file, tiled (Other Texture…) or stretched (Select Picture…); there is no built-in texture gallery. Readiness estimates unchanged.
 
 > 2026-11-22 · trivial · P0978: #6 narrowed: Page Setup › Multiple pages: 2 pages per sheet and Book fold (with Sheets per booklet) lay pages out on half sheets on screen and in the PDF page size, and are kept in `.docx` (`w:printTwoOnOne`, `w:bookFold*`; #1836, from storytold/wordcraft#2414). Printing two pages on one sheet in booklet order is not done. Readiness estimates unchanged.
