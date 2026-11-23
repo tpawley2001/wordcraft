@@ -544,7 +544,15 @@ impl<'a> Shaped<'a> {
             self.barcode(k, code, slot, rc);
             return;
         }
-        match wordcraft_doc::eq::parse_overstrike(instr) {
+        // An `\o` whose arguments hold switches (Combine Characters' `\s\up6(…)`, `\s\do2(…)`)
+        // and no enclosure symbol is laid out as an equation, so the switches apply.
+        let nested = || {
+            use wordcraft_doc::eq::{EncloseShape, EqNode};
+            matches!(wordcraft_doc::eq::parse_eq(instr), Some(EqNode::Overstrike { ref items, .. })
+                if items.iter().any(|i| !matches!(i, EqNode::Text(_)))
+                    && !items.iter().any(|i| matches!(i, EqNode::Text(t) if EncloseShape::from_symbol(t).is_some())))
+        };
+        match wordcraft_doc::eq::parse_overstrike(instr).filter(|_| !nested()) {
             Some(o) => overstrike(&mut self.b, &o, instr, start, end, rc, &mut self.enclosures),
             None if let Some(eq) = wordcraft_doc::eq::parse_eq(instr) => {
                 super::eqfield::eq_field(&mut self.b, &eq, (start, end), rc, &mut self.enclosures, &mut self.rubies);

@@ -269,6 +269,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::Control { .. } => "Content Control Properties",
         Dialog::Enclose { .. } => "Enclose Characters",
         Dialog::FitText { .. } => "Fit Text",
+        Dialog::CombineCharacters { .. } => "Combine Characters",
         Dialog::TwoLinesInOne { .. } => "Two Lines in One",
         Dialog::HorizontalInVertical { .. } => "Horizontal in Vertical",
         Dialog::NoteOptions { .. } => "Footnote and Endnote",

@@ -2,6 +2,7 @@
 // craft-libs, which a dependency's tests can't share); its install helper resolves this parent import.
 use wordcraft_proof::cs::install_dictionary;
 mod asian_layout;
+mod combine_characters;
 mod frames;
 mod czech_test_dict;
 mod display_for_review;
@@ -18,6 +19,7 @@ use crate::{Session, cmd};
 mod page_break_caret;
 mod format_background;
 mod page_fill_pull5991;
+mod page_gradient_styles;
 mod replace_all_stories;
 mod multisel_similar;
 mod autonum_fields;
@@ -182,6 +184,7 @@ mod cross_ref_self;
 mod cross_ref_notes;
 mod table_conversion;
 mod similar;
+mod select_style_instances;
 mod themes;
 mod typing;
 mod paragraph_mark_selection;

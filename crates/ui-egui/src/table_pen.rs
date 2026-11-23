@@ -3,9 +3,16 @@
 //! moving the caret, a preview follows the pointer, and each finished stroke or click runs
 //! `table.draw` / `table.eraser` with page coordinates (one undo step each). Esc or the button
 //! again turns it off. The geometry decisions are the engine's (`cmd::table_draw`).
+//!
+//! Border Painter and Border Sampler (Table Design › Borders) are canvas modes too: while the
+//! painter is on, the table border under the pointer is highlighted and each click paints it with
+//! the pen (`table.borderPainter` with page coordinates), and the painter stays on for the next
+//! one; the sampler copies the clicked border into the pen (`table.borderAt`) and hands over to
+//! the painter. The engine finds the border (`cmd::table_border_paint`).
 
 use egui::{Pos2, Rect, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
+use wordcraft_engine::cmd::table_border_paint;
 use wordcraft_engine::cmd::table_draw::{self, Stroke as Kind};
 use wordcraft_layout::DocLayout;
 
@@ -17,6 +24,10 @@ use crate::theme::Tokens;
 pub enum TableTool {
     Draw,
     Erase,
+    /// Border Painter: a click paints the table border under it with the pen.
+    Paint,
+    /// Border Sampler: a click copies the table border under it into the pen.
+    Sample,
 }
 
 impl TableTool {
@@ -24,6 +35,8 @@ impl TableTool {
         match self {
             TableTool::Draw => "table.draw",
             TableTool::Erase => "table.eraser",
+            TableTool::Paint => "table.borderPainter",
+            TableTool::Sample => "table.borderAt",
         }
     }
 }
@@ -108,7 +121,36 @@ pub fn set_pen(app: &mut WordApp, p: &Value) -> Result<Value, String> {
         };
     }
     app.canvas.table_pen = pen;
+    // As in Word, choosing a line style, weight or colour picks up the Border Painter.
+    set_tool(app, Some(TableTool::Paint));
     Ok(app.canvas.table_pen.params())
+}
+
+/// How many pens Border Styles › Recently Used Borders keeps.
+pub const RECENT_PENS: usize = 7;
+
+/// `ui.borderStyles {"style"?, "width"?, "color"?}`: a pen picked in the Border Styles gallery.
+/// It becomes the pen (as `ui.tablePen`), goes first in Recently Used Borders and turns on the
+/// Border Painter. Returns the pen.
+pub fn pick_style(app: &mut WordApp, p: &Value) -> Result<Value, String> {
+    let out = set_pen(app, p)?;
+    let pen = app.canvas.table_pen.clone();
+    let recent = &mut app.canvas.recent_pens;
+    recent.retain(|x| *x != pen);
+    recent.insert(0, pen);
+    recent.truncate(RECENT_PENS);
+    Ok(out)
+}
+
+/// Turn a tool on (or all off), saying so in the status bar when the Border Painter changes.
+fn set_tool(app: &mut WordApp, tool: Option<TableTool>) {
+    let was = app.canvas.table_tool;
+    app.canvas.table_tool = tool;
+    app.canvas.table_stroke = None;
+    let painting = |t: Option<TableTool>| t == Some(TableTool::Paint);
+    if painting(was) != painting(tool) {
+        app.status(if painting(tool) { tl!("Border Painter on") } else { tl!("Border Painter off") });
+    }
 }
 
 /// `table.draw`'s params for a finished stroke, drawn with `pen`.
@@ -134,19 +176,26 @@ pub fn toggle(app: &mut WordApp, id: &str, p: &Value) -> Option<Result<Value, St
     let tool = match id {
         "table.draw" => TableTool::Draw,
         "table.eraser" => TableTool::Erase,
+        "table.borderPainter" => TableTool::Paint,
+        "table.borderAt" => TableTool::Sample,
         _ => return None,
     };
     if p.get("page").is_some() {
         return None;
     }
+    // Border Painter with `kind` paints the selection's borders (the engine's command).
+    if tool == TableTool::Paint && p.get("kind").is_some() {
+        return None;
+    }
     let on = p.get("on").and_then(Value::as_bool).unwrap_or(app.canvas.table_tool != Some(tool));
-    app.canvas.table_tool = on.then_some(tool);
-    app.canvas.table_stroke = None;
+    set_tool(app, on.then_some(tool));
     if on {
         app.canvas.want_focus = true;
         app.status(match tool {
             TableTool::Draw => tl!("Drag a rectangle to draw a table, or a line across cells to split them. Esc stops."),
             TableTool::Erase => tl!("Click a border between two cells to merge them. Esc stops."),
+            TableTool::Paint => tl!("Border Painter on: click a table border to paint it with the pen. Esc stops."),
+            TableTool::Sample => tl!("Click a table border to pick up its style, weight and colour. Esc stops."),
         });
     }
     Some(Ok(json!({"tool": app.canvas.table_tool.map(TableTool::id)})))
@@ -155,9 +204,32 @@ pub fn toggle(app: &mut WordApp, id: &str, p: &Value) -> Option<Result<Value, St
 /// Turn the tool off (Esc).
 pub fn stop(app: &mut WordApp) -> bool {
     let was = app.canvas.table_tool.is_some();
-    app.canvas.table_tool = None;
-    app.canvas.table_stroke = None;
+    set_tool(app, None);
     was
+}
+
+/// A click with the Border Painter (paint the border there with the pen; the painter stays on)
+/// or the Border Sampler (take the border there into the pen, then paint with it).
+fn border_click(app: &mut WordApp, tool: TableTool, page: usize, (x, y): (f32, f32)) {
+    let at = json!({"page": page, "x": x, "y": y});
+    if tool == TableTool::Paint {
+        let mut params = app.canvas.table_pen.params();
+        for k in ["page", "x", "y"] {
+            params[k] = at[k].clone();
+        }
+        if let Err(e) = app.run(tool.id(), params) {
+            app.status(e);
+        }
+        return;
+    }
+    match app.run(tool.id(), at) {
+        Ok(b) => {
+            if let Err(e) = set_pen(app, &json!({"style": b["style"], "width": b["width"], "color": b["color"]})) {
+                app.status(e);
+            }
+        }
+        Err(e) => app.status(e),
+    }
 }
 
 /// The page point under screen point `p` on page `page` (its screen rect from `rects`).
@@ -203,6 +275,10 @@ pub fn pointer(app: &mut WordApp, ui: &Ui, resp: &egui::Response, rects: &[Rect]
             draw_params(&app.canvas.table_pen, &st)
         }
         TableTool::Erase => json!({"page": st.page, "x": st.to.0, "y": st.to.1}),
+        TableTool::Paint | TableTool::Sample => {
+            border_click(app, tool, st.page, st.to);
+            return true;
+        }
     };
     if let Err(e) = app.run(tool.id(), params) {
         app.status(e);
@@ -266,11 +342,25 @@ pub fn paint(app: &WordApp, painter: &egui::Painter, t: &Tokens, layout: &DocLay
                 painter.line_segment([a, b], Stroke::new(3.0, t.red));
             }
         }
+        (TableTool::Paint | TableTool::Sample, _) => {
+            if let Some(p) = hover
+                && let Some((page, x, y)) = crate::canvas::page_at(pages, &app.canvas.page_bands, layout, scale, p)
+                && let Some((from, to)) = table_border_paint::paint_target(layout, page, x, y)
+                && let (Some(a), Some(b)) = (to_screen(page, from.0, from.1), to_screen(page, to.0, to.1))
+            {
+                painter.line_segment([a, b], Stroke::new(3.0, t.accent));
+            }
+        }
         _ => {}
     }
     if let Some(p) = hover.filter(|p| pages.iter().any(|r| r.contains(*p))) {
         let r = Rect::from_min_size(p + vec2(8.0, 6.0), vec2(16.0, 16.0));
-        let icon = if tool == TableTool::Draw { "pencil" } else { "eraser" };
+        let icon = match tool {
+            TableTool::Draw => "pencil",
+            TableTool::Erase => "eraser",
+            TableTool::Paint => "borderPainter",
+            TableTool::Sample => "borderSampler",
+        };
         crate::icons::paint(painter, r, icon, t.icon, t.accent);
     }
 }

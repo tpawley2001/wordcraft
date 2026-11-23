@@ -305,7 +305,7 @@ fn float_items(o: &InlineObject, rect: Rect, outer: (Spin, Point), story: StoryR
                 fill: fill.clone(),
                 stroke: *stroke,
                 stroke_width: *stroke_width,
-                effects: *effects,
+                effects: Box::new(*effects),
                 freeform: freeform.clone(),
                 spin,
                 extra: Box::new(extra.clone()),

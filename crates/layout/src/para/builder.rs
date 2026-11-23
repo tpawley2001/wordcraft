@@ -608,7 +608,11 @@ impl<'a> Builder<'a> {
                     .or_else(|| arabic_advance(&arabic, gs, ge, st.size * hscale))
                     .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten())
                     .unwrap_or(adv);
-                let adv = if kind == ClKind::Marker { 0.0 } else { adv + rc.spacing + self.extra_word_space(kind, rc.size) };
+                let adv = if kind == ClKind::Marker {
+                    0.0
+                } else {
+                    adv + rc.spacing + self.balanced_dbcs_spacing(ch, rc) + self.extra_word_space(kind, rc.size)
+                };
                 self.clusters.push(Cluster {
                     start: base + a + cs,
                     end: base + a + ce,
@@ -635,6 +639,14 @@ impl<'a> Builder<'a> {
     /// them out (measured). `run_ends` holds each run's end byte, in order. Growing, the extra room
     /// is split evenly after every cluster but the last (a lone cluster takes all of it); spaces
     /// count. Shrinking, every cluster and its glyphs are squeezed by width / natural width.
+    /// With "Balance SBCS characters and DBCS characters" on (`w:balanceSingleByteDoubleByteWidth`,
+    /// ECMA-376 Part 1 §17.15.3.1), Word gives a double-byte (full-width) character its run's
+    /// character spacing twice; this is the second copy (0 otherwise). Fitted runs ignore the
+    /// spacing, so they get none.
+    fn balanced_dbcs_spacing(&self, ch: char, rc: &ResolvedChar) -> f32 {
+        if self.env.doc.settings.balance_sbcs_dbcs_width && rc.fit_text.is_none() && crate::kinsoku::is_double_byte(ch) { rc.spacing } else { 0.0 }
+    }
+
     pub(super) fn fit_text(&mut self, run_ends: &[usize]) {
         let fit_of = |b: &Self, i: usize| {
             let c = b.clusters.get(i)?;

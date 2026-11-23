@@ -140,6 +140,7 @@ Home|Styles|Heading 2|para.heading2
 Home|Styles|Heading 3|para.heading3
 Home|Styles|Create a Style|styles.create
 Home|Styles|Modify Style|styles.modify
+Home|Styles|Select All Instances|select.styleInstances
 Home|Styles|Update Style to Match|styles.updateToMatch
 Home|Styles|Delete Style|styles.delete
 Home|Styles|Styles Pane|styles.pane
@@ -424,6 +425,8 @@ Table Design|Table Styles|Delete Table Style|table.deleteStyle
 Table Design|Table Styles|Shading|table.shading
 Table Design|Borders|Borders|table.borders
 Table Design|Borders|Border Painter|table.borderPainter
+Table Design|Borders|Border Styles|table.borderPainter
+Table Design|Borders|Border Sampler|table.borderAt
 Table Layout|Table|Select Table|table.selectTable
 Table Layout|Table|Select Row|table.selectRow
 Table Layout|Table|Select Column|table.selectColumn

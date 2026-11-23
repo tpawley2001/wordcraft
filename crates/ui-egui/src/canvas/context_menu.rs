@@ -262,6 +262,7 @@ pub(super) fn context_menu(app: &mut WordApp, ui: &mut Ui) {
                 })
             });
         }
+        ui.menu_button(tl!("Border Styles"), |ui| crate::ribbon::border_styles_gallery(ui, app));
         item(ui, app, "Text Direction…", "ui.dialog", json!({"name": "textDirection"}));
         if pick == TablePick::Table {
             item(ui, app, "Insert Caption…", "references.caption", json!({}));

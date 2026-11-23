@@ -1,5 +1,5 @@
 use super::common::{mi, stack};
-use super::{MeasureExt, Remember, Target, Ui, WordApp, big, group, json, menu_button, small, vec2};
+use super::{MeasureExt, Remember, Sense, Stroke, Target, Tokens, Ui, WordApp, big, big_toggle, group, json, menu_button, pos2, small, vec2};
 
 pub(super) fn table_design(app: &mut WordApp, ui: &mut Ui) {
     let look = app.session.sel.focus.path.cell().and_then(|(tp, _, _)| app.session.doc.table(app.session.sel.focus.story, &tp).map(|t| t.props.look));
@@ -106,6 +106,12 @@ pub(super) fn table_design(app: &mut WordApp, ui: &mut Ui) {
         });
     });
     group(ui, "Borders", None, app, |ui, app| {
+        menu_button(
+            ui,
+            app,
+            crate::widgets::MenuButtonOptions::new("borderStyles", Some("Border\nStyles"), "Border Styles", true, "ui.borderStyles"),
+            border_styles_gallery,
+        );
         // The pen (#4589): Draw Table, the Borders menu and Border Painter draw with it.
         let pen = app.canvas.table_pen.clone();
         stack(ui, |ui| {
@@ -161,8 +167,141 @@ pub(super) fn table_design(app: &mut WordApp, ui: &mut Ui) {
                 mi(ui, app, l, "table.borders", params);
             }
         });
-        big(ui, app, "borderPainter", "Border\nPainter", "table.borderPainter", pen, false);
+        let painting = app.canvas.table_tool == Some(crate::table_pen::TableTool::Paint);
+        big_toggle(ui, app, "borderPainter", "Border\nPainter", "table.borderPainter", painting);
     });
+}
+
+/// The Border Styles gallery's colours: Automatic, then the theme's Accent 1 to 6 (slots 4 to 9);
+/// a slot the document's theme lacks takes the default theme's colour there.
+pub(super) fn gallery_colors(theme: &[wordcraft_doc::Rgb]) -> Vec<(String, Option<wordcraft_doc::Rgb>)> {
+    let mut colors = vec![(tl!("Automatic").to_string(), None)];
+    for n in 1..=6usize {
+        let name = crate::i18n::fmt(tl!("Accent {n}"), &[("n", &n.to_string())]);
+        let slot = n + 3;
+        colors.push((name, theme.get(slot).or_else(|| wordcraft_doc::THEME_COLORS.get(slot)).copied()));
+    }
+    colors
+}
+
+/// The Theme Borders rows: single ½ pt, single 1½ pt and double ½ pt.
+const GALLERY_LINES: [(&str, f32); 3] = [("single", 0.5), ("single", 1.5), ("double", 0.5)];
+
+/// A pen's accessible name, "Single line, ½ pt, Accent 1".
+fn pen_name(style: &str, width: f32, color: &str) -> String {
+    let line = match style {
+        "double" => tl!("Double line"),
+        "single" => tl!("Single line"),
+        other => crate::table_pen::LINE_STYLES.iter().find(|(_, s)| *s == other).map_or(tl!("Single line"), |(l, _)| tl!(l)),
+    };
+    format!("{line}, {}, {color}", crate::table_pen::Pen::weight_label(width))
+}
+
+/// A colour's name in the gallery: a theme slot's, else its hex code.
+fn colour_name(colors: &[(String, Option<wordcraft_doc::Rgb>)], color: Option<&str>) -> String {
+    let rgb = color.and_then(wordcraft_doc::Rgb::parse);
+    colors.iter().find(|(_, c)| *c == rgb).map_or_else(|| color.unwrap_or_default().to_string(), |(n, _)| n.clone())
+}
+
+/// One gallery cell: a piece of paper with the pen's line across it, a focusable button named
+/// after the pen. Arrow keys move the focus to the neighbouring cell. Returns whether it was
+/// picked (click, Enter or Space).
+fn gallery_cell(ui: &mut Ui, t: &Tokens, (row, col): (usize, usize), pen: &crate::table_pen::Pen, name: &str) -> bool {
+    let id = ui.make_persistent_id(("borderStyle", row, col));
+    let (r, _) = ui.allocate_exact_size(vec2(34.0, 20.0), Sense::hover());
+    let resp = ui.interact(r, id, Sense::click()).on_hover_text(name);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, false, name));
+    // The sample is document ink on paper, as the page draws it (automatic is black).
+    ui.painter().rect_filled(r, 2.0, egui::Color32::WHITE);
+    let focused = resp.has_focus();
+    let edge = if resp.hovered() || focused { Stroke::new(2.0, t.accent) } else { Stroke::new(1.0, t.border) };
+    ui.painter().rect_stroke(r, 2.0, edge, egui::StrokeKind::Inside);
+    let ink = pen.color.as_deref().and_then(wordcraft_doc::Rgb::parse).map_or(egui::Color32::BLACK, |c| egui::Color32::from_rgb(c.0, c.1, c.2));
+    let (x0, x1, y) = (r.min.x + 5.0, r.max.x - 5.0, r.center().y);
+    if pen.style == "double" {
+        for dy in [-1.5, 1.5] {
+            ui.painter().line_segment([pos2(x0, y + dy), pos2(x1, y + dy)], Stroke::new(1.0, ink));
+        }
+    } else {
+        ui.painter().line_segment([pos2(x0, y), pos2(x1, y)], Stroke::new((pen.width * 4.0 / 3.0).max(1.0), ink));
+    }
+    if focused {
+        let step = ui.input(|i| {
+            [(egui::Key::ArrowLeft, (0, -1)), (egui::Key::ArrowRight, (0, 1)), (egui::Key::ArrowUp, (-1, 0)), (egui::Key::ArrowDown, (1, 0))]
+                .into_iter()
+                .find(|(k, _)| i.key_pressed(*k))
+                .map(|(_, d)| d)
+        });
+        if let Some((dr, dc)) = step {
+            let next = (row.saturating_add_signed(dr), col.saturating_add_signed(dc));
+            ui.memory_mut(|m| m.request_focus(ui.make_persistent_id(("borderStyle", next.0, next.1))));
+        }
+    }
+    resp.clicked()
+}
+
+/// A row of pens in the gallery; the one picked, if any.
+fn gallery_row(ui: &mut Ui, t: &Tokens, row: usize, pens: &[(crate::table_pen::Pen, String)]) -> Option<crate::table_pen::Pen> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing = vec2(3.0, 3.0);
+        for (col, (pen, name)) in pens.iter().enumerate() {
+            if gallery_cell(ui, t, (row, col), pen, name) {
+                picked = Some(pen.clone());
+            }
+        }
+    });
+    picked
+}
+
+/// The Border Styles gallery (Table Design › Borders and the table's context menu): Recently Used
+/// Borders (once something was picked), then Theme Borders, single ½ pt, single 1½ pt and double
+/// ½ pt in Automatic and the theme's six accents, and Border Sampler. Picking a pen sets it
+/// (`ui.borderStyles`) and turns on the Border Painter.
+pub(crate) fn border_styles_gallery(ui: &mut Ui, app: &mut WordApp) {
+    let t = Tokens::get(ui.ctx());
+    let colors = gallery_colors(&app.session.doc.settings.theme_colors);
+    let mut picked = None;
+    let mut row = 0;
+    let recent: Vec<_> = app
+        .canvas
+        .recent_pens
+        .iter()
+        .map(|p| {
+            let name = pen_name(p.style, p.width, &colour_name(&colors, p.color.as_deref()));
+            (p.clone(), name)
+        })
+        .collect();
+    if !recent.is_empty() {
+        ui.label(egui::RichText::new(tl!("Recently Used Borders")).small().weak());
+        picked = gallery_row(ui, &t, row, &recent);
+        row += 1;
+    }
+    ui.label(egui::RichText::new(tl!("Theme Borders")).small().weak());
+    for (style, width) in GALLERY_LINES {
+        let pens: Vec<_> = colors
+            .iter()
+            .map(|(name, c)| {
+                let style = crate::table_pen::LINE_STYLES.iter().find(|(_, s)| *s == style).map_or("single", |(_, s)| *s);
+                (crate::table_pen::Pen { style, width, color: c.map(|c| c.hex()) }, pen_name(style, width, name))
+            })
+            .collect();
+        picked = gallery_row(ui, &t, row, &pens).or(picked);
+        row += 1;
+    }
+    ui.separator();
+    if ui.button(tl!("Border Sampler")).clicked() {
+        if let Err(e) = app.run("table.borderAt", json!({"on": true})) {
+            app.status(e);
+        }
+        ui.close();
+    }
+    if let Some(pen) = picked {
+        if let Err(e) = app.run("ui.borderStyles", pen.params()) {
+            app.status(e);
+        }
+        ui.close();
+    }
 }
 
 /// Table Layout › Cell Size: the caret cell's row height and column width, in inches. They show

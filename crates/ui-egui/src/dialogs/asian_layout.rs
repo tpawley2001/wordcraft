@@ -1,9 +1,11 @@
-//! Home › Paragraph › Asian Layout: the Fit Text, Two Lines in One and Horizontal in Vertical
-//! dialogs. Each ends in `format.fitText`, `format.twoLinesInOne` or
-//! `format.horizontalInVertical`, and opens on what `format.asianLayout` reports.
+//! Home › Paragraph › Asian Layout: the Combine Characters, Fit Text, Two Lines in One and
+//! Horizontal in Vertical dialogs. Each ends in `format.combineCharacters`, `format.fitText`,
+//! `format.twoLinesInOne` or `format.horizontalInVertical`, and opens on what
+//! `format.asianLayout` reports.
 
 use super::chrome::buttons;
 use super::{Dialog, MeasureExt, Sense, Tokens, Ui, WordApp, json, vec2};
+use wordcraft_doc::eq::COMBINE_MAX;
 
 /// The width Fit Text offers when the selection has none, points (1 in).
 const DEFAULT_FIT_WIDTH: f32 = 72.0;
@@ -16,6 +18,23 @@ pub(super) fn open(name: &str, app: &mut WordApp) -> Dialog {
     let st = app.session.run("format.asianLayout", &json!({})).unwrap_or_default();
     let text = app.session.selected_text();
     match name {
+        "combineCharacters" => {
+            let c = &st["combine"];
+            if c.is_null() {
+                // New: the selected characters, their font, half their size (down to the half point).
+                let f = app.session.run("format.state", &json!({})).unwrap_or_default();
+                let size = f["size"].as_f64().map(|s| (s.floor() / 2.0).max(1.0));
+                let text: String = text.lines().next().unwrap_or("").chars().take(COMBINE_MAX).collect();
+                Dialog::CombineCharacters { text, font: f["font"].as_str().unwrap_or("").to_string(), size: size_text(size), has: false }
+            } else {
+                Dialog::CombineCharacters {
+                    text: c["text"].as_str().unwrap_or("").to_string(),
+                    font: c["font"].as_str().unwrap_or("").to_string(),
+                    size: size_text(c["size"].as_f64()),
+                    has: true,
+                }
+            }
+        }
         "fitText" => {
             let width = st["fitText"]["width"].as_f64().map(|w| w as f32);
             Dialog::FitText { width: width.unwrap_or(DEFAULT_FIT_WIDTH), has: width.is_some() }
@@ -42,6 +61,7 @@ pub(super) fn open(name: &str, app: &mut WordApp) -> Dialog {
 /// Returns true to close.
 pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     match d {
+        Dialog::CombineCharacters { text, font, size, has } => combine(app, ui, text, font, size, *has),
         Dialog::FitText { width, has } => fit_text(app, ui, width, *has),
         Dialog::TwoLinesInOne { on, enclose, pair, text, has } => two_lines(app, ui, on, enclose, pair, text, *has),
         Dialog::HorizontalInVertical { fit, text, has } => horizontal(app, ui, fit, text, *has),
@@ -53,6 +73,71 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
 fn remove_button(ui: &mut Ui, enabled: bool) -> bool {
     ui.add_space(6.0);
     ui.add_enabled(enabled, egui::Button::new(crate::tl!("Remove"))).clicked()
+}
+
+/// A size as the Size box shows it.
+fn size_text(pt: Option<f64>) -> String {
+    pt.map(|pt| crate::font_sizes::label(pt, crate::i18n::current())).unwrap_or_default()
+}
+
+fn combine(app: &mut WordApp, ui: &mut Ui, text: &mut String, font: &mut String, size: &mut String, has: bool) -> bool {
+    let lang = crate::i18n::current();
+    crate::rtl::horizontal_top(ui, |ui| {
+        crate::rtl::vertical(ui, |ui| {
+            let label = ui.label(crate::tl!("Characters:"));
+            // At most six characters: typing beyond that is refused.
+            ui.add(egui::TextEdit::singleline(text).desired_width(140.0).char_limit(COMBINE_MAX)).labelled_by(label.id);
+            ui.add_space(6.0);
+            ui.label(crate::tl!("Font:"));
+            let fams = app.previews.families();
+            let prev = app.previews.font_preview_fn();
+            if let Some(f) = super::font::font_box(ui, ("combine_font", font.as_str()), &fams, &*prev, None) {
+                if f == crate::widgets::ADD_FONT {
+                    let _ = app.run("font.add", json!({}));
+                } else if f == crate::widgets::LOAD_SYSTEM_FONTS {
+                    let _ = app.run("font.loadSystem", json!({}));
+                } else {
+                    *font = f;
+                }
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                let label = ui.label(crate::tl!("Size:"));
+                ui.add(egui::TextEdit::singleline(size).desired_width(60.0)).labelled_by(label.id);
+                let combo = craft_ui::ComboBox::from_id_salt("combine_size").selected_text("").width(24.0).show_ui(ui, |ui| {
+                    for item in crate::font_sizes::items(lang) {
+                        if ui.selectable_label(*size == item, item.as_str()).clicked() {
+                            *size = item;
+                        }
+                    }
+                });
+                combo.response.labelled_by(label.id);
+            });
+        });
+        ui.add_space(12.0);
+        crate::rtl::vertical(ui, |ui| {
+            ui.label(crate::tl!("Preview"));
+            preview(ui, text, true, None, false);
+        });
+    });
+    if remove_button(ui, has) {
+        let _ = app.run("format.combineCharacters", json!({"remove": true}));
+        return true;
+    }
+    let (ok, cancel) = buttons(ui, crate::tl!("OK"));
+    if ok {
+        let mut params = json!({"text": text.as_str()});
+        if let Some(pt) = crate::font_sizes::parse(size, lang) {
+            params["size"] = json!(pt);
+        }
+        if !font.trim().is_empty() {
+            params["font"] = json!(font.trim());
+        }
+        if wordcraft_doc::eq::Combine::split(text).is_some() {
+            let _ = app.run("format.combineCharacters", params);
+        }
+    }
+    ok || cancel
 }
 
 fn fit_text(app: &mut WordApp, ui: &mut Ui, width: &mut f32, has: bool) -> bool {

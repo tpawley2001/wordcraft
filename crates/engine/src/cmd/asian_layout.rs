@@ -1,9 +1,12 @@
 //! Home › Paragraph › Asian Layout: Fit Text (`w:fitText`, ECMA-376 §17.3.2.14), Two Lines in One
-//! and Horizontal in Vertical (`w:eastAsianLayout`, §17.3.2.10) on the selected text.
+//! and Horizontal in Vertical (`w:eastAsianLayout`, §17.3.2.10) on the selected text, and
+//! Combine Characters (an `EQ \o` field, as Word stores it; see [`wordcraft_doc::eq::Combine`]).
 
 use serde_json::{Value, json};
-use wordcraft_doc::StoryRef;
+use wordcraft_doc::eq::{COMBINE_MAX, Combine};
+use wordcraft_doc::para::OBJ;
 use wordcraft_doc::props::{CharProps, CombineBrackets, EastAsianLayout, FitText};
+use wordcraft_doc::{InlineObject, Pos, StoryRef};
 
 use crate::{CmdError, CmdResult, CommandSpec, Session, p};
 
@@ -21,6 +24,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("format.horizontalInVertical", "Horizontal in Vertical", "Home › Paragraph › Asian Layout", horizontal_in_vertical)
             .params(r#"{"on": bool, "fitInLine"?: bool}"#)
             .when(collapsed),
+        CommandSpec::new("format.combineCharacters", "Combine Characters", "Home › Paragraph › Asian Layout", combine_characters)
+            .params(r#"{"text"?: string, "font"?: string, "size"?: number} | {"remove": true}"#)
+            .when(no_combine_target),
         CommandSpec::new("format.asianLayout", "Asian Layout at Selection", "Home › Paragraph › Asian Layout", |s, _| Ok(state(s))).pure(),
     ]
 }
@@ -28,6 +34,143 @@ pub fn specs() -> Vec<CommandSpec> {
 /// Greyed out with no text selected.
 fn collapsed(s: &Session) -> Option<&'static str> {
     s.sel.is_collapsed().then_some("select the text first")
+}
+
+/// Greyed out with no text selected and no combined characters beside the caret.
+fn no_combine_target(s: &Session) -> Option<&'static str> {
+    (s.sel.is_collapsed() && combine_field(s).is_none()).then_some("select the characters to combine")
+}
+
+/// The largest font size Word takes, points.
+const MAX_SIZE: f32 = 1638.0;
+
+/// What Combine Characters works on.
+struct CombineTarget {
+    /// The range to replace.
+    from: Pos,
+    to: Pos,
+    text: String,
+    props: CharProps,
+}
+
+/// A combine field selected, or beside the caret: its offset, the field and its props.
+fn combine_field(s: &Session) -> Option<(Pos, Combine, CharProps)> {
+    let (a, b) = s.sel.ordered();
+    if a.story != b.story || a.path != b.path {
+        return None;
+    }
+    let para = s.doc.para_at(&a)?;
+    let at = |off: usize| -> Option<(Pos, Combine, CharProps)> {
+        let Some(InlineObject::Field { instr, .. }) = para.object_at(off) else { return None };
+        let c = Combine::parse(instr)?;
+        Some((Pos { off, ..a.clone() }, c, para.props_of_char(off).clone()))
+    };
+    if a.off == b.off {
+        let before = para.text.get(..a.off).and_then(|t| t.chars().next_back()).filter(|c| *c == OBJ).map(|c| a.off - c.len_utf8());
+        return before.and_then(at).or_else(|| at(a.off));
+    }
+    (para.text.get(a.off..b.off)? == OBJ.to_string()).then(|| at(a.off)).flatten()
+}
+
+/// The selection as Combine Characters sees it.
+fn combine_target(s: &Session) -> Result<CombineTarget, CmdError> {
+    if let Some((from, c, props)) = combine_field(s) {
+        let to = Pos { off: from.off + OBJ.len_utf8(), ..from.clone() };
+        return Ok(CombineTarget { from, to, text: c.text(), props });
+    }
+    let (a, b) = s.sel.ordered();
+    if a.off == b.off {
+        return Err(CmdError::Failed("select the characters to combine".into()));
+    }
+    if a.story != b.story || a.path != b.path {
+        return Err(CmdError::Failed("select up to six characters".into()));
+    }
+    let para = s.doc.para_at(&a).ok_or_else(|| CmdError::Failed("no paragraph at the selection".into()))?;
+    let text = para.text.get(a.off..b.off).ok_or_else(|| CmdError::Failed("bad selection".into()))?;
+    if Combine::split(text).is_none() {
+        return Err(CmdError::Failed("select up to six characters".into()));
+    }
+    // Half the first character's size, rounded down to the half point.
+    let mut props = para.props_of_char(a.off).clone();
+    let size = s.doc.styles.resolve_char(para.props.style.as_deref(), &props).size;
+    props.size = Some((size.floor() / 2.0).max(1.0));
+    Ok(CombineTarget { from: a, to: b, text: text.to_string(), props })
+}
+
+/// Home › Paragraph › Asian Layout › Combine Characters: up to six characters set small in two
+/// lines in one character's space, an `EQ \o(\s\up6(…),\s\do2(…))` field as in Word; or
+/// (`remove`) the field back to plain text.
+fn combine_characters(s: &mut Session, v: &Value) -> CmdResult {
+    if p::bool(v, "remove") == Some(true) {
+        let (from, c, props) = combine_field(s).ok_or_else(|| CmdError::Failed("no combined characters at the selection".into()))?;
+        let para = s.doc.para_at(&from).ok_or_else(|| CmdError::Failed("no paragraph at the selection".into()))?;
+        let prev = para.text.get(..from.off).and_then(|t| t.char_indices().next_back()).map(|(i, _)| i);
+        let around = match prev {
+            Some(i) => para.props_of_char(i),
+            None => &para.mark,
+        };
+        let mut props = props;
+        props.size = around.size;
+        props.font = around.font.clone();
+        let to = Pos { off: from.off + OBJ.len_utf8(), ..from.clone() };
+        s.sel = crate::Selection { anchor: from, focus: to };
+        let at = super::delete_selection(s)?;
+        let end = s.doc.insert_text(&at, &c.text(), &props)?;
+        s.sel = crate::Selection { anchor: at, focus: end };
+        return super::sel_result(s);
+    }
+    let size = match v.get("size") {
+        None | Some(Value::Null) => None,
+        Some(x) => Some(x.as_f64().filter(|f| f.is_finite()).ok_or_else(|| CmdError::Params("`size` must be a number of points".into()))? as f32),
+    };
+    let font = match v.get("font") {
+        None | Some(Value::Null) => None,
+        Some(x) => match x.as_str().map(str::trim) {
+            Some(f) if !f.is_empty() => Some(f.to_string()),
+            _ => return Err(CmdError::Params("`font` must be a font name".into())),
+        },
+    };
+    let given = match v.get("text") {
+        None | Some(Value::Null) => None,
+        Some(x) => {
+            let t = x.as_str().ok_or_else(|| CmdError::Params("`text` must be a string".into()))?;
+            if Combine::split(t).is_none() {
+                return Err(CmdError::Params(format!("`text` must be 1 to {COMBINE_MAX} characters")));
+            }
+            Some(t.to_string())
+        }
+    };
+    let mut t = match (combine_target(s), given) {
+        (Ok(t), None) => t,
+        (Ok(t), Some(text)) => CombineTarget { text, ..t },
+        (Err(e), Some(text)) => {
+            let (a, b) = s.sel.ordered();
+            if a.story != b.story || a.path != b.path {
+                return Err(e);
+            }
+            // Typed text replaces whatever is selected (or goes in at the caret).
+            let para = s.doc.para_at(&a).ok_or_else(|| CmdError::Failed("no paragraph at the selection".into()))?;
+            let mut props = if a.off < b.off && a.off < para.len() { para.props_of_char(a.off).clone() } else { s.typing_props() };
+            let size = s.doc.styles.resolve_char(para.props.style.as_deref(), &props).size;
+            props.size = Some((size.floor() / 2.0).max(1.0));
+            CombineTarget { from: a, to: b, text, props }
+        }
+        (Err(e), None) => return Err(e),
+    };
+    if let Some(size) = size {
+        t.props.size = Some(size.clamp(1.0, MAX_SIZE));
+    }
+    if let Some(font) = font {
+        t.props.font = Some(font);
+    }
+    let c = Combine::split(&t.text).ok_or_else(|| CmdError::Failed(format!("select up to {COMBINE_MAX} characters")))?;
+    s.sel = crate::Selection { anchor: t.from.clone(), focus: t.to.clone() };
+    let at = super::delete_selection(s)?;
+    let obj =
+        InlineObject::Field { instr: c.instr(), result: t.text, locked: false, dirty: false, code: false, form: String::new(), code_paras: None };
+    let end = s.doc.insert_object(&at, obj, &t.props)?;
+    s.sel = crate::Selection { anchor: at, focus: end };
+    super::sel_result(s)
 }
 
 /// These dialogs act on selected text only.
@@ -159,5 +302,9 @@ pub fn state(s: &Session) -> Value {
     let l = c.east_asian_layout.unwrap_or_default();
     let two = (l.combine == Some(true)).then(|| json!({"brackets": l.combine_brackets.unwrap_or(CombineBrackets::None).ooxml()}));
     let hv = (l.vert == Some(true)).then(|| json!({"fitInLine": l.vert_compress.unwrap_or(false)}));
-    json!({"fitText": fit, "twoLinesInOne": two, "horizontalInVertical": hv})
+    let combine = combine_field(s).map(|(_, c, props)| {
+        let size = s.doc.para_at(&s.sel.focus).map(|p| s.doc.styles.resolve_char(p.props.style.as_deref(), &props).size);
+        json!({"text": c.text(), "size": size, "font": props.font})
+    });
+    json!({"fitText": fit, "twoLinesInOne": two, "horizontalInVertical": hv, "combine": combine})
 }

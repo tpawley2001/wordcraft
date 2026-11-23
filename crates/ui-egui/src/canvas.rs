@@ -353,6 +353,8 @@ pub struct CanvasState {
     pub table_tool: Option<crate::table_pen::TableTool>,
     /// The pen Draw Table and the table borders draw with (Table Design > Borders).
     pub table_pen: crate::table_pen::Pen,
+    /// Border Styles › Recently Used Borders: the last pens picked there, newest first.
+    pub recent_pens: Vec<crate::table_pen::Pen>,
     /// The Draw Table stroke (or eraser press) in progress.
     pub(crate) table_stroke: Option<crate::table_pen::PenStroke>,
     /// A table border or the table's resize handle being dragged (`table_resize`).
@@ -437,6 +439,7 @@ impl CanvasState {
             last_font_color: old.last_font_color,
             last_shading: old.last_shading,
             table_pen: old.table_pen,
+            recent_pens: old.recent_pens,
             ime_faces: old.ime_faces,
             tab_kind: old.tab_kind,
             scale: old.scale,
@@ -597,6 +600,7 @@ impl Default for CanvasState {
             balloon_rects: Vec::new(),
             table_tool: None,
             table_pen: Default::default(),
+            recent_pens: Vec::new(),
             table_stroke: None,
             table_resize: None,
             link_from: None,
