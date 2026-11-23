@@ -34,6 +34,7 @@ mod dop_note_options;
 mod dop_grow_autofit;
 mod dop_no_tab_hang_ind;
 mod dop_wp_justification;
+mod dop_implied;
 mod drawing;
 mod emf_blip_repair;
 mod emf_font_faces;
