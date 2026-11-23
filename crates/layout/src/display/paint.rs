@@ -271,16 +271,23 @@ pub fn shape_reflection(rect: Rect, fill: Option<&Paint>, stroke: Option<Rgb>, r
     Some((mirror, paint))
 }
 
-/// A shape's reflection as the copies to draw: `(mirror affine, grow in points, paint)` each; one
-/// sharp copy without blur, the shadow blur's bands of it with one. STUB: see the task spec.
+/// A shape's reflection as the copies to draw: `(mirror affine, grow in points, paint)` each. One
+/// sharp copy ([`shape_reflection`]'s) without blur; with a blur (`a:reflection/@blurRad`), the
+/// shadow blur's bands of it ([`wordcraft_doc::effects::bands`]): copies of the silhouette grown
+/// or shrunk by each band's amount, every stop's opacity scaled by the band's, so overlaid they add
+/// back up to the sharp opacity inside and only the edge softens. Empty when nothing is drawn.
 pub fn shape_reflection_layers(
     rect: Rect,
     fill: Option<&Paint>,
     stroke: Option<Rgb>,
     r: &wordcraft_doc::wordart::Reflection,
 ) -> Vec<([f64; 6], f32, Paint)> {
-    let _ = (rect, fill, stroke, r);
-    Vec::new()
+    let Some((m, paint)) = shape_reflection(rect, fill, stroke, r) else { return Vec::new() };
+    let b = r.sanitized().blur;
+    if b <= 0.0 {
+        return vec![(m, 0.0, paint)];
+    }
+    wordcraft_doc::effects::bands(-b / 2.0, b / 2.0, 1.0).into_iter().map(|(grow, a)| (m, grow, paint.faded(a))).collect()
 }
 
 /// Where a shape's shadow is drawn: its silhouette over the box `(x, y, w, h)` scaled and skewed
