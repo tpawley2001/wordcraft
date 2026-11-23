@@ -1163,7 +1163,7 @@ fn fit_one_page_refuses_when_formatting_changes_cannot_be_tracked() {
     let mut s = create_multiline_doc(26);
     assert_eq!(s.layout().pages.len(), 2);
     s.doc.settings.track_changes = true;
-    s.prefs.markup.track_formatting = true;
+    s.doc.settings.track_formatting = true;
     let before = s.doc.clone();
 
     // Style reductions cannot be recorded as formatting revisions, so the command must refuse

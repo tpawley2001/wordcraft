@@ -28,6 +28,7 @@ pub mod define_number;
 mod dispatch;
 mod edit_links;
 mod find;
+pub mod find_duplicates;
 mod font;
 mod font_substitution;
 mod forms;
@@ -357,6 +358,10 @@ pub enum Dialog {
         text: String,
         diagonal: bool,
     },
+    /// Design › Page Color › Fill Effects…: the page's gradient or pattern background.
+    FillEffects {
+        fill: crate::format_background::DraftFill,
+    },
     /// Home › Font › Phonetic Guide: ruby text over the selected text (`format.phonetic`).
     Phonetic {
         base: String,
@@ -527,6 +532,11 @@ pub enum Dialog {
         message: String,
         /// Filter and Sort (#778): applied with `mailings.filterRecipients` on OK.
         filter: RecipientFilter,
+        /// Type a New List: the list is new, so its columns can be customized.
+        new_list: bool,
+        /// Customize Address List, while it is open over a new list.
+        #[serde(skip)]
+        customize: Option<Box<mailings::CustomizeColumnsForm>>,
     },
     /// Mailings › Select Recipients › Use an Existing List… picked a workbook with several sheets
     /// (#334): which sheet holds the recipients, and whether its first row names the fields.
@@ -560,6 +570,9 @@ pub enum Dialog {
         to: String,
         message: String,
     },
+    /// Mailings › Edit Recipient List › Find duplicates…: the duplicate records, grouped, each
+    /// with a check box to leave it out of the merge.
+    FindDuplicates(Box<find_duplicates::FindDuplicates>),
     /// Mailings › Find Recipient.
     FindRecipient {
         text: String,
@@ -769,6 +782,13 @@ pub enum Dialog {
     /// File › Info › Protect Document › Mark as Final: confirms marking the document as final,
     /// then marks it (`file.markAsFinal`) and saves it.
     MarkAsFinal,
+    /// Table Design › Table Styles › (right-click a style) Set as Default: the "Default Table
+    /// Style" question; "This document only" runs `table.setDefaultStyle`. `id` is the style's
+    /// id, `name` its display name.
+    DefaultTableStyle {
+        id: String,
+        name: String,
+    },
     /// File › Info › Check for Issues › Check Compatibility: `file.compatibility`'s findings and
     /// the Word version the document lays out like.
     Compatibility {
@@ -841,6 +861,7 @@ impl Dialog {
             Dialog::Zoom { .. } => "zoom",
             Dialog::BrowseObject { .. } => "browseObject",
             Dialog::Watermark { .. } => "watermark",
+            Dialog::FillEffects { .. } => "fillEffects",
             Dialog::Phonetic { .. } => "phonetic",
             Dialog::NewStyle { .. } => "newStyle",
             Dialog::ModifyStyle { .. } => "modifyStyle",
@@ -866,6 +887,7 @@ impl Dialog {
             Dialog::SelectTable { .. } => "selectTable",
             Dialog::InsertMergeField { .. } => "insertMergeField",
             Dialog::FindRecipient { .. } => "findRecipient",
+            Dialog::FindDuplicates(_) => "findDuplicates",
             Dialog::MergeRecords { print: false, .. } => "mergeRecords",
             Dialog::MergeRecords { .. } => "printRecords",
             Dialog::FieldCode { edit: false, .. } => "fieldCode",
@@ -906,6 +928,7 @@ impl Dialog {
             Dialog::CustomProperties(..) => "customProperties",
             Dialog::ConvertDocument => "convertDocument",
             Dialog::MarkAsFinal => "markAsFinal",
+            Dialog::DefaultTableStyle { .. } => "defaultTableStyle",
             Dialog::FileConversion { .. } => "fileConversion",
             Dialog::Compatibility { .. } => "compatibilityChecker",
             Dialog::EditLinks { .. } => "editLinks",
@@ -1188,6 +1211,7 @@ impl Dialog {
                 },
             },
             "watermark" => Dialog::Watermark { text: "CONFIDENTIAL".into(), diagonal: true },
+            "fillEffects" => Dialog::FillEffects { fill: crate::format_background::DraftFill::from_doc(&app.session.doc) },
             "phonetic" => {
                 let v = wordcraft_engine::cmd::phonetic::state(&app.session);
                 let f = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
@@ -1249,17 +1273,27 @@ impl Dialog {
                         rows: m.source.clone(),
                         message: String::new(),
                         filter: RecipientFilter::from_session(m),
+                        new_list: false,
+                        customize: None,
                     }
                 } else {
                     let fields: Vec<String> = NEW_LIST_FIELDS.iter().map(ToString::to_string).collect();
                     let rows = vec![vec![String::new(); fields.len()]];
-                    Dialog::RecipientList { fields, rows, message: String::new(), filter: RecipientFilter::default() }
+                    Dialog::RecipientList {
+                        fields,
+                        rows,
+                        message: String::new(),
+                        filter: RecipientFilter::default(),
+                        new_list: true,
+                        customize: None,
+                    }
                 }
             }
             "insertMergeField" => {
                 let fields = app.session.merge.headers.clone();
                 Dialog::InsertMergeField { field: fields.first().cloned().unwrap_or_default(), fields }
             }
+            "findDuplicates" => Dialog::FindDuplicates(Box::new(find_duplicates::FindDuplicates::open(app))),
             "findRecipient" => Dialog::FindRecipient { text: String::new(), message: String::new() },
             "mergeRecords" | "printRecords" => Dialog::MergeRecords {
                 print: name == "printRecords",
@@ -1454,6 +1488,8 @@ mod tests_font_underline;
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_mailing_blocks;
+#[cfg(test)]
+mod tests_new_address_list;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]

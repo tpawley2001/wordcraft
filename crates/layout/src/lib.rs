@@ -224,6 +224,9 @@ pub struct LayoutOptions {
     /// Immersive Reader's Text Spacing (Read view only): wider letters, word spaces and lines.
     pub read_text_spacing: bool,
     pub show_hidden: bool,
+    /// Show optional hyphens (U+00AD) as ¬, each taking that mark's width (File › Options ›
+    /// Display, or Show/Hide ¶). Screen only: print and PDF leave it off.
+    pub show_optional_hyphens: bool,
     /// Final text ("No Markup"): tracked deletions take no space and draw nothing.
     pub hide_deleted: bool,
     /// Original (Display for Review): tracked insertions, moved-to text included, take no space

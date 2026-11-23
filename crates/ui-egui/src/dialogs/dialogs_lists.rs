@@ -414,7 +414,8 @@ impl TrackForm {
             delete_color: c("deleteColor"),
             changed_lines: s("changedLines"),
             changed_lines_color: c("changedLinesColor"),
-            track_formatting: b("trackFormatting"),
+            // The document's setting (`w:doNotTrackFormatting`), not the user's markup options.
+            track_formatting: app.session.doc.settings.track_formatting,
             move_from_mark: s("moveFromMark"),
             move_from_color: c("moveFromColor"),
             move_to_mark: s("moveToMark"),

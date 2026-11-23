@@ -54,6 +54,9 @@ pub(super) fn table(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(st) = p::str(v, "style") {
         let id = s.doc.styles.find(st).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no table style `{st}`")))?;
         t.props.style = Some(id);
+    } else if let Some(id) = crate::cmd::table_style::default_style(s) {
+        // Table Styles › Set as Default (§17.15.1.24): new tables take the document's default.
+        t.props.style = Some(id);
     }
     if let Some(mode) = fit {
         // As `table.autofit` would fit it in the caret's section.

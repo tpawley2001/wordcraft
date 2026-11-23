@@ -110,6 +110,7 @@ pub(crate) fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     s.hash(&mut h);
     opts.show_hidden.hash(&mut h);
+    opts.show_optional_hyphens.hash(&mut h);
     opts.hide_deleted.hash(&mut h);
     opts.hide_marked.hash(&mut h);
     opts.deletions_in_balloons.hash(&mut h);

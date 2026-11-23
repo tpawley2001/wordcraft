@@ -995,3 +995,20 @@ fn exclude_recipient_takes_the_previewed_record_out_of_the_merge() {
     assert!(s.merge.source.len() > s.merge.rows.len());
     assert!(s.run("mailings.excludeRecipient", &json!({"record": 99})).is_err());
 }
+
+#[test]
+fn a_date_picture_reads_us_dates_and_times_with_am_pm() {
+    let show = |value: &str, instr: &str| {
+        let mut s = Session::new(Document::new());
+        s.run("mailings.recipients", &json!({"rows": [{"Value": value}]})).unwrap();
+        s.run("insert.field", &json!({"instr": instr, "result": ""})).unwrap();
+        s.run("mailings.preview", &json!({"value": true})).unwrap();
+        s.doc.plain_text(StoryRef::Body)
+    };
+    let pic = r#"MERGEFIELD Value \@ "yyyy-MM-dd HH:mm""#;
+    assert_eq!(show("12/31/2026 2:05 PM", pic), "2026-12-31 14:05");
+    assert_eq!(show("2026-10-01T09:30", pic), "2026-10-01 09:30");
+    assert_eq!(show("12/31/2026 13:05 PM", pic), "12/31/2026 13:05 PM");
+    assert_eq!(show("13/1/2026", pic), "13/1/2026");
+    assert_eq!(show("2026-10-01x", pic), "2026-10-01x");
+}

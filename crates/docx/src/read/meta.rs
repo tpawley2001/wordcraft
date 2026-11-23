@@ -107,6 +107,7 @@ impl Reader<'_> {
                 }
                 "w:trackRevisions" => s.track_changes = on_off(k),
                 "w:doNotTrackMoves" => s.track_moves = !on_off(k),
+                "w:doNotTrackFormatting" => s.track_formatting = !on_off(k),
                 "w:characterSpacingControl" => {
                     if let Some(v) = k.attr("w:val").and_then(wordcraft_doc::CharSpacing::from_ooxml) {
                         s.char_spacing = v;
@@ -118,6 +119,13 @@ impl Reader<'_> {
                     }
                 }
                 "w:evenAndOddHeaders" => s.even_odd_headers = on_off(k),
+                "w:defaultTableStyle" => {
+                    s.default_table_style = k
+                        .attr("w:val")
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty() && v.chars().count() <= wordcraft_doc::MAX_DEFAULT_TABLE_STYLE_LEN)
+                        .map(str::to_string);
+                }
                 "w:drawingGridHorizontalSpacing" | "w:drawingGridVerticalSpacing" => {
                     if let Some(v) = tw(k, "w:val").filter(|v| *v > 0.0) {
                         let v = v.clamp(0.5, 1584.0);

@@ -1036,6 +1036,9 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     let gone = mark_left_out && nothing_shown(p, &left);
     pl.left_out = left;
     keep_graphemes_whole(&mut pl);
+    if env.show_optional_hyphens {
+        show_optional_hyphens(&mut pl, &p.text);
+    }
     glue_note_marks(&mut pl);
     break_lines(&mut pl, env, mark_style, env.label.as_ref().map(|(_, l)| l));
     if gone {
@@ -1082,6 +1085,42 @@ fn nothing_shown(p: &Paragraph, left: &[std::ops::Range<usize>]) -> bool {
 }
 
 /// Neither ordinary nor hyphenated wrapping may split a drawing group inside a grapheme.
+/// Optional hyphens shown (File › Options › Display, or Show/Hide ¶): each soft hyphen's
+/// zero-width marker becomes a text cluster as wide as ¬ in its run's font and size, with no
+/// glyphs of its own (the display draws ¬ there as a formatting mark). A line may end after it
+/// as after any break opportunity, and no `-` is added there: the ¬ already stands at the end.
+fn show_optional_hyphens(pl: &mut ParaLayout, text: &str) {
+    let mut widths: Vec<(u32, f32)> = Vec::new();
+    let mut shown: Vec<(usize, f32)> = Vec::new();
+    for (k, c) in pl.clusters.iter().enumerate() {
+        if c.kind != ClKind::Marker || text.get(c.start..c.end) != Some("\u{ad}") {
+            continue;
+        }
+        let w = match widths.iter().find(|w| w.0 == c.style) {
+            Some(w) => w.1,
+            None => {
+                let w = pl.styles.get(c.style as usize).map_or(0.0, |st| {
+                    let adv = wordcraft_fonts::shape(&st.face, "\u{ac}", &[], |ch| ch).first().map_or(0, |g| g.x_advance);
+                    adv as f32 * st.size / st.face.upem.max(1.0) as f32 * st.rc.scale / 100.0
+                });
+                let w = if w.is_finite() { w.max(0.0) } else { 0.0 };
+                widths.push((c.style, w));
+                w
+            }
+        };
+        shown.push((k, w));
+    }
+    for &(k, w) in &shown {
+        if let Some(c) = pl.clusters.get_mut(k) {
+            c.kind = ClKind::Text;
+            c.adv = w;
+            c.g1 = c.g0;
+            c.break_after = true;
+        }
+    }
+    pl.hyph_after.retain(|&k| shown.binary_search_by_key(&(k as usize), |s| s.0).is_err());
+}
+
 fn keep_graphemes_whole(pl: &mut ParaLayout) {
     for c in &mut pl.clusters {
         c.break_after &= pl.joined_cluster_starts.binary_search(&c.end).is_err();
