@@ -330,6 +330,9 @@ impl PropCtx {
                         .and_then(|t| self.ea_theme_font(t))
                         .filter(|f| f.len() < 256)
                         .or_else(|| k.attr("w:eastAsia").filter(|f| !f.is_empty() && f.len() < 256).map(str::to_string));
+                    // Which font characters of ambiguous script take: `eastAsia` sets curly quotes,
+                    // dashes and ellipses in the East Asian font; `default` and `cs` don't.
+                    c.hint_ea = k.attr("w:hint").map(|h| h == "eastAsia");
                 }
                 "w:b" => c.bold = Some(on_off(k)),
                 "w:bCs" => c.bold_cs = Some(on_off(k)),

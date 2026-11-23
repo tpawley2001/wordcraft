@@ -256,3 +256,23 @@ impl Exclusion {
 pub fn east_asian(c: char) -> bool {
     crate::kinsoku::is_east_asian(c) || matches!(u32::from(c), 0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7AF)
 }
+
+/// Characters Word sets in the East Asian font under `w:hint="eastAsia"` (ECMA-376 §17.3.2.26,
+/// block table in [MS-OI29500] §2.1.88): Latin-1 signs and letters (é, ±, ×, ÷, §, °, ·; not ©,
+/// which Word keeps in the Latin font), spacing modifiers and combining marks, Greek, Cyrillic,
+/// U+2000–27BF (general punctuation through dingbats: curly quotes, dashes, ellipsis, bullet, €,
+/// ™, arrows, box drawing, circled numbers, shapes), CJK radicals, the private use area and the
+/// Latin ligatures. ASCII letters, digits and the space are never hinted.
+pub(super) fn hint_ambiguous(c: char) -> bool {
+    matches!(u32::from(c),
+        0x00A1 | 0x00A4 | 0x00A7..=0x00A8 | 0x00AA | 0x00AD | 0x00AF | 0x00B0..=0x00B4
+        | 0x00B6..=0x00BA | 0x00BC..=0x00BF | 0x00C0..=0x00FF
+        | 0x02B0..=0x03CF | 0x0400..=0x04FF | 0x2000..=0x27BF | 0x2E80..=0x2EFF
+        | 0xE000..=0xF8FF | 0xFB00..=0xFB1C)
+}
+
+/// `c` in a run hinted East Asian (`hint`) or not is set in the run's East Asian font: East Asian
+/// text ([`east_asian`]), and with the hint the characters of ambiguous script ([`hint_ambiguous`]).
+pub(super) fn takes_east_asian_font(c: char, hint: bool) -> bool {
+    east_asian(c) || (hint && hint_ambiguous(c))
+}
