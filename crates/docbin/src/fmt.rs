@@ -185,9 +185,10 @@ pub(crate) fn is_ico(i: u8) -> bool {
     usize::from(i) < ICO.len()
 }
 
-/// The model border style a `brcType` stands for ([MS-DOC] §2.9.22 BrcType; 0x02, thick, is in
-/// the BRC of Microsoft's Word 97-2007 specification). Types the model doesn't carry (the gap
-/// variants, 3-D, inset/outset) draw as single lines, as the DOCX reader maps them.
+/// The model border style a `brcType` stands for ([MS-DOC] §2.9.22 BrcType, which names the
+/// ECMA-376 `ST_Border` value of each type; 0x02, thick, is in the BRC of Microsoft's Word 97-2007
+/// specification). Compound, 3-D and inset/outset lines read as their own style and are drawn
+/// through `BorderStyle::draw_as`; 0x05 (hairline), 0x04 and page-border art read as single lines.
 fn brc_style(t: u8) -> BorderStyle {
     match t {
         0x00 => BorderStyle::None,
@@ -195,9 +196,25 @@ fn brc_style(t: u8) -> BorderStyle {
         0x03 => BorderStyle::Double,
         0x06 => BorderStyle::Dotted,
         0x07 | 0x16 => BorderStyle::Dashed,
-        0x08 | 0x09 => BorderStyle::DotDash,
+        0x08 => BorderStyle::DotDash,
+        0x09 => BorderStyle::DotDotDash,
         0x0A => BorderStyle::Triple,
-        0x14 | 0x15 => BorderStyle::Wave,
+        0x0B => BorderStyle::ThinThickSmallGap,
+        0x0C => BorderStyle::ThickThinSmallGap,
+        0x0D => BorderStyle::ThinThickThinSmallGap,
+        0x0E => BorderStyle::ThinThickMediumGap,
+        0x0F => BorderStyle::ThickThinMediumGap,
+        0x10 => BorderStyle::ThinThickThinMediumGap,
+        0x11 => BorderStyle::ThinThickLargeGap,
+        0x12 => BorderStyle::ThickThinLargeGap,
+        0x13 => BorderStyle::ThinThickThinLargeGap,
+        0x14 => BorderStyle::Wave,
+        0x15 => BorderStyle::DoubleWave,
+        0x17 => BorderStyle::DashDotStroked,
+        0x18 => BorderStyle::ThreeDEmboss,
+        0x19 => BorderStyle::ThreeDEngrave,
+        0x1A => BorderStyle::Outset,
+        0x1B => BorderStyle::Inset,
         _ => BorderStyle::Single,
     }
 }
