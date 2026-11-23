@@ -878,7 +878,7 @@ impl<'a> Flow<'a> {
                 && !fresh
                 && !split
                 && (pushed
-                    || !self.stays_at_bottom(pb, l, !free || ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT)
+                    || !self.stays_at_bottom(pb, l, !free || ctx.doc.settings.compat_mode > wordcraft_doc::WORD2003_COMPAT_MODE)
                     || self.after_hanging_leading(pb, l))
             {
                 break;
@@ -942,9 +942,9 @@ impl<'a> Flow<'a> {
     /// page behind it, as in Word), and so does an empty paragraph closing a section before a new
     /// page (measured in Word: it stays on a full page instead of starting one of its own).
     /// Measured in Word: a paragraph of only a page break is an ordinary line, and when its mark's
-    /// text doesn't fit it goes to the next page, blank page and all (`moves`). Before Word 2013
-    /// layout (compatibility mode below 15) the paragraph stays on the full page, as Word 97-2003
-    /// files show, unless footnotes need the room (measured in Word, `tests::break_line_notes`).
+    /// text doesn't fit it goes to the next page, blank page and all (`moves`). In Word 2003
+    /// layout (compatibility mode 11) the paragraph stays on the full page, as Word 97-2003 files
+    /// and RTF show, unless footnotes need the room (measured in Word, `tests::break_line_notes`).
     fn stays_at_bottom(&self, pb: &PageBuilder, l: &para::Line, moves: bool) -> bool {
         let p = self.p;
         let mark_only_after = moves
