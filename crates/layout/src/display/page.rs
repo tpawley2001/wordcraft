@@ -714,6 +714,9 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
 }
 
 fn border_stroke(s: BorderStyle) -> Stroke {
+    if s == BorderStyle::DotDotDash {
+        return Stroke::BorderDotDotDash;
+    }
     match s.draw_as() {
         BorderStyle::Dotted => Stroke::BorderDotted,
         BorderStyle::Dashed => Stroke::BorderDashed,

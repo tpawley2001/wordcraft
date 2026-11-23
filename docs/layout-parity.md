@@ -1050,6 +1050,7 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 | 2026-11-22 | minor | P0978: Page Setup › Multiple pages: 2 pages per sheet and Book fold lay pages out on half the sheet, Book fold with the right margin at the fold as Word does (#1836, from storytold/wordcraft#2414) |
 | 2026-11-23 | trivial | P1017: triple, thin-thick and 3-D emboss/engrave borders draw each of their lines with Word's widths, gaps and shades and take their whole band (text after a triple border sat too high). Readiness estimates unchanged |
 | 2026-11-23 | trivial | P1011: a run hinted East Asian (`w:hint="eastAsia"`) sets its curly quotes, dashes, bullets and other characters of shared script in its East Asian font with that font's advances, as in Word; a missing SimSun keeps Word's widths for them (“ ” 1 em, • 0.5 em), so Chinese lines break nearer Word's (from storytold/wordcraft#5005). Readiness estimates unchanged |
+| 2026-11-23 | trivial | P1028: dash-dot-dot (`dotDotDash`) paragraph, cell, table and page borders draw as a dash and two dots (3, 1, 1, 1, 1, 1 border widths), as in Word, on screen and in PDF; they drew as dash-dot. Readiness estimates unchanged |
 
 Maintenance on 2026-10-12 retains current tracked-deletion, endnote, footer-total, text-box
 and balloon layout while supplying explicit cell identity at every box call. The native Word
