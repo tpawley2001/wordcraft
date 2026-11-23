@@ -963,6 +963,11 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                     .map(|above| band(above.borders.bottom))
                     .fold(band_t, f32::max)
             };
+            // The top cell margin absorbs that edge: only the part wider than the margin adds room
+            // (Word for Windows, compatibility modes 11 and 15 alike: rows with a 0.85 pt top
+            // margin and 0.5 pt borders step as with no borders; a 3 pt border under a 1 pt top
+            // margin adds 2 pt).
+            let band_t = (band_t - margins[0]).max(0.0);
             let insets = margins[0] + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
             let mut turned = None;
@@ -1047,7 +1052,8 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
         }
         shift_div_row(ctx, row, &mut cells);
         // Word adds the cells' top and bottom margins and border bands to an at-least row height:
-        // a 30pt row with 5pt margins and 0.5pt borders is 40.5pt tall even when its text needs less.
+        // a 30pt row with 5pt margins and 0.5pt borders is 40pt tall even when its text needs less
+        // (the top margin absorbs the border), with 1pt margins and 3pt borders 34pt.
         // An exact height gains only the bottom margin: it runs from the top border to the bottom
         // of the text area (a 35pt row with 4pt margins steps 39pt).
         let rh = match (row.props.height, row.props.height_rule) {
@@ -1357,7 +1363,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 // Turned text that doesn't fit across its cell is cut off at the cell's edges.
                 clip: (exact && c.h > span_h + 0.01) || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0) || clip_turned,
             });
-            let top = c.margins[0] + c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
+            let top = c.margins[0].max(c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0)));
             parts.push(CellPart { top, items: first..items.len(), end, align });
         }
         out.push(RowLayout {

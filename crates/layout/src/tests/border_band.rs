@@ -74,3 +74,60 @@ fn double_border_rows_are_taller_by_the_gap_and_second_line() {
     };
     assert!(close(pitch(BorderStyle::Double) - pitch(BorderStyle::Single), 1.5));
 }
+
+/// The row pitch of a 4-row table whose cells have top and bottom margins `(top, bottom)`, a
+/// single bottom border `bottom_border` points wide (none at 0) and an at-least height `at_least`.
+fn row_pitch(at_least: Option<f32>, (top, bottom): (f32, f32), bottom_border: f32) -> f32 {
+    use wordcraft_doc::props::HeightRule;
+    let mut d = Document::new();
+    let mut t = Table::new(4, 1, 300.0);
+    t.props.style = None;
+    t.props.borders = None;
+    for row in &mut t.rows {
+        row.props.height = at_least;
+        row.props.height_rule = HeightRule::AtLeast;
+        let cell = &mut row.cells[0];
+        cell.props.margins = Some([top, 5.4, bottom, 5.4]);
+        let b = (bottom_border > 0.0).then(|| border(BorderStyle::Single, bottom_border));
+        cell.props.borders = Some(Borders { bottom: b.or(Some(Border::default())), ..Default::default() });
+        let mut p = Paragraph::with_text("Cell", CharProps { font: Some("Arial".into()), size: Some(10.0), ..Default::default() });
+        p.props.line_spacing = Some(LineSpacing::Exactly(12.0));
+        p.props.space_before = Some(0.0);
+        p.props.space_after = Some(0.0);
+        cell.blocks = vec![wordcraft_doc::para_block(p)];
+    }
+    d.body = vec![Arc::new(Block::Table(t))];
+    let l = lay(&d);
+    let cells: Vec<f32> = l.pages[0].items.iter().filter_map(|it| if let Placed::Cell { rect, .. } = it { Some(rect.y) } else { None }).collect();
+    assert_eq!(cells.len(), 4, "cells {cells:?}");
+    cells[2] - cells[1]
+}
+
+/// Word for Windows (compatibility modes 11 and 15 alike), single-column tables of identical
+/// rows: a row is its content (or its at-least height) plus the wider of its top margin and the
+/// border above it, plus its bottom margin. The top margin absorbs the border.
+#[test]
+fn top_margin_absorbs_the_border_above() {
+    let base = row_pitch(None, (0.0, 0.0), 0.0);
+    for ((top, bottom), b, extra) in [
+        ((0.0, 0.0), 0.5, 0.5),
+        ((0.85, 0.0), 0.5, 0.85),
+        ((0.85, 0.0), 0.0, 0.85),
+        ((0.0, 5.0), 3.0, 8.0),
+        ((5.0, 0.0), 3.0, 5.0),
+        ((1.0, 1.0), 3.0, 4.0),
+    ] {
+        let p = row_pitch(None, (top, bottom), b);
+        assert!(close(p - base, extra), "margins {top}/{bottom}, border {b}: pitch {p}, base {base}");
+    }
+    for (h, (top, bottom), b, pitch) in [
+        (30.0, (0.0, 5.0), 3.0, 38.0),
+        (30.0, (5.0, 0.0), 3.0, 35.0),
+        (30.0, (1.0, 1.0), 3.0, 34.0),
+        (30.0, (5.0, 5.0), 3.0, 40.0),
+        (15.0, (0.0, 0.0), 3.0, 18.0),
+    ] {
+        let p = row_pitch(Some(h), (top, bottom), b);
+        assert!(close(p, pitch), "at least {h}, margins {top}/{bottom}, border {b}: pitch {p}");
+    }
+}
