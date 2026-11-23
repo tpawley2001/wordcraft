@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-22 · trivial · P0993: page backgrounds: Fill Effects' Texture and Picture tabs choose a new page picture from a file, tiled (Other Texture…) or stretched (Select Picture…); there is no built-in texture gallery. Readiness estimates unchanged.
+
 > 2026-11-22 · trivial · P0979: #21 narrowed: a MERGEFIELD's `\@` date and `\#` numeric pictures format each record's value in Preview Results and Finish & Merge, as in Word, before its `\*` switches; a value that doesn't read as a date or number stays as it is (from storytold/wordcraft#2216). Readiness unchanged.
 
 > 2026-11-22 · trivial · P0963: #7: Format Page Numbers lists Word's six number formats in Word's order, with `- 1 -, - 2 -, - 3 -, …` (`w:pgNumType w:fmt="numberInDash"`, ECMA-376 Part 1 §17.6.12); a section's own format outside the list shows as a seventh entry with its own sample and OK keeps it; `layout.pageNumberFormat` refuses an unknown format name. Readiness estimates unchanged
