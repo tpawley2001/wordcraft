@@ -598,8 +598,10 @@ impl Reader {
         if let Some(ls) = st.ls {
             let list = self.overrides.get(&ls).and_then(|id| self.lists.get(id));
             let lv = st.ilvl.min(8);
-            let ordered = list.and_then(|l| l.get(lv as usize).copied()).unwrap_or(false);
-            p.list = Some(ListInfo { ordered, level: lv, start: 1, ..Default::default() });
+            let def = list.and_then(|l| l.get(lv as usize));
+            let ordered = def.is_some_and(|d| d.ordered);
+            let label = def.and_then(|d| d.label()).filter(|l| ordered == (l.format != wordcraft_doc::section::NumFormat::Bullet));
+            p.list = Some(ListInfo { ordered, level: lv, start: 1, label, ..Default::default() });
         } else if let Some(pn) = st.pn.as_deref() {
             p.list = self.pn_list(pn);
         }
@@ -672,7 +674,8 @@ impl Reader {
             // Legacy numbering uses the paragraph's own indents, not gallery defaults.
             indent: Some(0),
             hanging: Some(0),
-            align: None,
+            align: pn.align,
+            chr: pn.chr,
         };
         let font = pn.font.and_then(|f| self.fonts.get(&f)).and_then(|f| model::LabelFont::new(f));
         Some(ListInfo { ordered, level, start: pn.start.unwrap_or(1), list: 0, label: Some(label), font })

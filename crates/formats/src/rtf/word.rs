@@ -499,6 +499,7 @@ impl Reader {
             }
             "lsdlockedexcept" if self.st.dest == Dest::LatentStyles => Some(Dest::LsdExcept),
             "listtable" => Some(Dest::ListTable),
+            "leveltext" if self.st.dest == Dest::ListTable => Some(Dest::LevelText),
             "revtbl" => Some(Dest::RevTbl),
             "oldcprops" => Some(Dest::OldProps(false)),
             "oldpprops" => Some(Dest::OldProps(true)),
@@ -737,11 +738,12 @@ impl Reader {
             }
             Dest::StyleSheet => false,
             Dest::ListTable => {
-                self.list_table_word(word, value);
+                self.list_table_word(word, on, value);
                 true
             }
+            Dest::LevelText => true,
             Dest::Pn => {
-                self.pn_word(word, value);
+                self.pn_word(word, on, value);
                 true
             }
             Dest::PnTxtB | Dest::PnTxtA => !matches!(word, "u" | "uc" | "bullet" | "emdash" | "endash"),
@@ -867,8 +869,10 @@ impl Reader {
     /// A word of a `{\*\pn …}` group (Word 6.0/95 paragraph numbering): the level's kind, its
     /// number format, its start value and the font of its label. The label's own text comes from
     /// the group's `{\pntxtb …}` and `{\pntxta …}`.
-    fn pn_word(&mut self, word: &str, value: i32) {
+    fn pn_word(&mut self, word: &str, on: bool, value: i32) {
         use wordcraft_doc::section::NumFormat;
+        // `\pncfN` is resolved like `\cfN`: the colour table comes before the text.
+        let color = (word == "pncf").then(|| usize::try_from(value).ok().and_then(|i| self.colors.get(i).copied().flatten())).flatten();
         let pn = &mut self.pn_cur;
         match word {
             "pnlvlblt" => pn.kind = PnKind::Bullet,
@@ -881,21 +885,65 @@ impl Reader {
             "pnucltr" => pn.format = Some(NumFormat::UpperLetter),
             "pnlcltr" => pn.format = Some(NumFormat::LowerLetter),
             "pnstart" => pn.start = Some(value.clamp(0, 32_767) as u32),
+            "pnord" => pn.format = Some(NumFormat::Ordinal),
+            "pncard" => pn.format = Some(NumFormat::CardinalText),
+            "pnordt" => pn.format = Some(NumFormat::OrdinalText),
             "pnf" => pn.font = Some(value),
+            "pnfs" if value > 0 => pn.chr.half_points = Some(value.clamp(2, 3276) as u16),
+            "pncf" => pn.chr.color = color,
+            "pnul" => pn.chr.underline = Some(if on { Underline::Single } else { Underline::None }),
+            "pnuld" => pn.chr.underline = Some(Underline::Dotted),
+            "pnuldb" => pn.chr.underline = Some(Underline::Double),
+            "pnulw" => pn.chr.underline = Some(Underline::Words),
+            "pnulnone" => pn.chr.underline = Some(Underline::None),
+            "pncaps" => pn.chr.caps = Some(on),
+            "pnscaps" => pn.chr.small_caps = Some(on),
+            "pnstrike" => pn.chr.strike = Some(on),
+            "pnql" => pn.align = Some(Align::Left),
+            "pnqc" => pn.align = Some(Align::Center),
+            "pnqr" => pn.align = Some(Align::Right),
             _ => {}
         }
     }
 
-    fn list_table_word(&mut self, word: &str, value: i32) {
+    fn list_table_word(&mut self, word: &str, on: bool, value: i32) {
+        let color = (word == "cf").then(|| usize::try_from(value).ok().and_then(|i| self.colors.get(i).copied().flatten())).flatten();
         match word {
             "list" => {
                 self.list_cur.clear();
                 self.list_cur_id = 0;
             }
-            "listlevel" if self.list_cur.len() < 9 => self.list_cur.push(true),
+            "listlevel" if self.list_cur.len() < 9 => self.list_cur.push(Default::default()),
             "levelnfc" | "levelnfcn" => {
                 if let Some(level) = self.list_cur.last_mut() {
-                    *level = !matches!(value, 23 | 255);
+                    level.ordered = !matches!(value, 23 | 255);
+                    level.nfc = Some(value);
+                }
+            }
+            "leveljc" | "leveljcn" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.align = match value {
+                        1 => Some(Align::Center),
+                        2 => Some(Align::Right),
+                        _ => Some(Align::Left),
+                    };
+                }
+            }
+            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    let chr = &mut level.chr;
+                    match word {
+                        "fs" => chr.half_points = (value > 0).then(|| value.clamp(2, 3276) as u16),
+                        "cf" => chr.color = color,
+                        "ul" => chr.underline = Some(if on { Underline::Single } else { Underline::None }),
+                        "uld" => chr.underline = Some(Underline::Dotted),
+                        "uldb" => chr.underline = Some(Underline::Double),
+                        "ulw" => chr.underline = Some(Underline::Words),
+                        "ulnone" => chr.underline = Some(Underline::None),
+                        "caps" => chr.caps = Some(on),
+                        "scaps" => chr.small_caps = Some(on),
+                        _ => chr.strike = Some(on),
+                    }
                 }
             }
             "listid" => {

@@ -813,6 +813,7 @@ impl<'a> Builder<'a> {
                     if let Some(a) = l.align {
                         level.align = a;
                     }
+                    l.chr.apply(&mut level.chr);
                 }
                 level
             })

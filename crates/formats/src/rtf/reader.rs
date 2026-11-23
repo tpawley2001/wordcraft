@@ -93,9 +93,9 @@ pub(super) struct Reader {
     pub(super) info_text: String,
     /// The text of the `{\*\template …}` group being read (the attached template's path).
     pub(super) template_text: String,
-    // Lists: list id → ordered per level; override ls → list id.
-    pub(super) lists: HashMap<i32, Vec<bool>>,
-    pub(super) list_cur: Vec<bool>,
+    // Lists: list id → its levels; override ls → list id.
+    pub(super) lists: HashMap<i32, Vec<super::state::ListLevelDef>>,
+    pub(super) list_cur: Vec<super::state::ListLevelDef>,
     pub(super) list_cur_id: i32,
     pub(super) overrides: HashMap<i32, i32>,
     pub(super) ov_list: i32,

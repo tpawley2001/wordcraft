@@ -418,6 +418,16 @@ impl Reader {
                 }
             }
             Dest::LsdExcept => self.latent.exception_text(s),
+            Dest::LevelText => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    for c in s.chars() {
+                        if level.text.len().saturating_add(c.len_utf8()) > super::state::ListLevelDef::MAX_TEXT {
+                            break;
+                        }
+                        level.text.push(c);
+                    }
+                }
+            }
             Dest::Skip
             | Dest::Object
             | Dest::ListTable

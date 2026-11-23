@@ -533,7 +533,10 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
             // 17.9.26) before its definition's.
             start: doc.numbering.num(n.num).and_then(|x| x.start_overrides.iter().find(|(l, _)| *l == n.level).map(|(_, v)| *v)).unwrap_or(lv.start),
             list: n.num,
-            label: Some(super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)),
+            label: Some(super::types::Label {
+                chr: super::types::LabelChr::of(&lv.chr),
+                ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
+            }),
             font: None,
         })
     });
@@ -718,7 +721,10 @@ fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
 fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, opts: FlowOpts) -> Option<ListInfo> {
     let mut li = list?;
     if !opts.lists {
-        (li.list, li.label) = (0, None);
+        li.list = 0;
+        if !opts.labels {
+            li.label = None;
+        }
     } else if matches!(kind, Kind::Heading(_)) && li.level < 6 && (p.props.numbering.is_none() || numbered_by_outline(doc, p, &li)) {
         return None;
     }
