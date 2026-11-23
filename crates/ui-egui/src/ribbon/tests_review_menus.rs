@@ -2,7 +2,7 @@
 //! Comments Shown and Delete All Comments in Document; Compare… and Combine….
 
 use super::*;
-use egui_kittest::kittest::Queryable;
+use egui_kittest::kittest::{NodeT, Queryable};
 use wordcraft_doc::{Document, Path, Pos, StoryRef};
 use wordcraft_engine::{Selection, Session};
 
@@ -77,4 +77,60 @@ fn the_compare_menu_opens_compare_and_combine() {
         h.run_steps(2);
         assert_eq!(h.state().dialog.as_ref().map(crate::dialogs::Dialog::name), Some(dialog), "{item}");
     }
+}
+
+/// Review › Compare › Show Source Documents: opens the submenu and returns the y of each item.
+fn open_sources_menu(h: &mut egui_kittest::Harness<'static, WordApp>) -> Vec<f32> {
+    h.get_by_label("Compare").click();
+    h.run_steps(2);
+    h.get_by_label("Show Source Documents").click();
+    h.run_steps(2);
+    ["Hide Source Documents", "Show Original", "Show Revised", "Show Both"].iter().map(|item| h.get_by_label(item).rect().min.y).collect()
+}
+
+#[test]
+fn show_source_documents_lists_words_four_choices_in_order() {
+    let mut s = Session::new(Document::from_text("One."));
+    s.run("review.compare", &json!({"text": "Two."})).unwrap();
+    let mut h = harness(WordApp::new(s, crate::Services::default()));
+    let ys = open_sources_menu(&mut h);
+    assert!(ys.windows(2).all(|w| w[0] < w[1]), "Hide, Original, Revised, Both from the top: {ys:?}");
+    assert!(!h.get_by_label("Show Original").accesskit_node().is_disabled());
+    h.get_by_label("Show Original").click();
+    h.run_steps(2);
+    assert_eq!(h.state().session.sources_shown, wordcraft_engine::compare_sources::SourcesShown::Original);
+}
+
+#[test]
+fn show_source_documents_is_off_for_a_plain_document() {
+    let mut h = harness(WordApp::new(Session::new(Document::from_text("Plain.")), crate::Services::default()));
+    open_sources_menu(&mut h);
+    for item in ["Hide Source Documents", "Show Original", "Show Revised", "Show Both"] {
+        assert!(h.get_by_label(item).accesskit_node().is_disabled(), "{item}");
+    }
+}
+
+#[test]
+fn the_document_area_shows_the_sources_beside_the_compared_document() {
+    let mut s = Session::new(Document::from_text("One."));
+    s.run("review.compare", &json!({"text": "Two."})).unwrap();
+    s.run("review.showSourceDocuments", &json!({"show": "original"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        WordApp::new(s, crate::Services::default()),
+    );
+    h.run_steps(4);
+    let caption = h.query_all_by_label_contains("Original Document (").find(|n| n.accesskit_node().role() == egui::accesskit::Role::Label);
+    assert!(caption.is_some_and(|c| c.rect().min.x > 1440.0 / 2.0), "the caption shows, in a column on the right");
+    assert!(h.query_by_label_contains("Revised Document (").is_none(), "Show Original shows only the original");
+    // The page beside it is drawn, not just its caption.
+    assert!(h.query_by_label_contains("page 1").is_some());
+    // Hiding the sources gives the document its whole width back.
+    h.state_mut().session.run("review.showSourceDocuments", &json!({"show": "none"})).unwrap();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Original Document (").is_none());
 }

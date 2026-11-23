@@ -93,6 +93,7 @@ pub struct DocState {
     pub(super) widened: Option<Widened>,
     pub(super) edit_marks: Vec<Pos>,
     pub(super) go_back_step: usize,
+    pub(super) compare_sources: Option<crate::compare_sources::CompareSources>,
 }
 
 impl DocState {
@@ -155,6 +156,7 @@ impl DocState {
             widened: None,
             edit_marks: Vec::new(),
             go_back_step: 0,
+            compare_sources: None,
         }
     }
 
@@ -269,7 +271,10 @@ impl Session {
             widened: _,
             edit_marks: _,
             go_back_step: _,
+            compare_sources: _,
             // Shared by every open document.
+            // The Show Source Documents choice carries over to every comparison.
+            sources_shown: _,
             // A dead key waiting for its letter: the next keystroke goes to the active document.
             pending_accent: _,
             composed_at: _,
@@ -390,6 +395,7 @@ impl Session {
             widened,
             edit_marks,
             go_back_step,
+            compare_sources,
         } = d;
         self.pending_text_move = None;
         swap(&mut self.doc, doc);
@@ -447,6 +453,7 @@ impl Session {
         swap(&mut self.widened, widened);
         swap(&mut self.edit_marks, edit_marks);
         swap(&mut self.go_back_step, go_back_step);
+        swap(&mut self.compare_sources, compare_sources);
         // A picked Drawing Canvas member (#2637) belongs to the document left behind.
         self.member = None;
     }

@@ -313,6 +313,12 @@ pub struct Session {
     edit_marks: Vec<Pos>,
     /// How many Go Back presses since the last edit (which place comes next).
     go_back_step: usize,
+    /// The two documents Compare or Combine compared to make this one (Review › Compare › Show
+    /// Source Documents); `None` for a document that is not a comparison result.
+    pub compare_sources: Option<crate::compare_sources::CompareSources>,
+    /// Which of the sources show beside a compared document. Shared by every open document and
+    /// kept across comparisons, so the last choice carries over.
+    pub sources_shown: crate::compare_sources::SourcesShown,
     /// The open documents other than the active one, in no particular order.
     others: Vec<DocState>,
     /// Every open document's id, the active one's too, in the order they were opened.
@@ -324,13 +330,4 @@ pub struct Session {
 impl Session {
     /// File name of the persisted custom dictionary inside the settings folder.
     pub const USER_DICT_FILE: &str = "custom-dictionary.txt";
-}
-
-impl Session {
-    /// A PNG of page `page` of the compared document's `which` source ("original" or
-    /// "revised") at `scale` px/pt (Review › Compare › Show Source Documents).
-    pub fn source_document_png(&self, which: &str, page: usize, scale: f32) -> Result<Vec<u8>, String> {
-        let _ = (which, page, scale);
-        Err("not implemented yet".into())
-    }
 }

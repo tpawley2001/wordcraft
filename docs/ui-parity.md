@@ -315,6 +315,7 @@ UI, save and fresh-reopen controls compare with unchanged main. Native desktop i
 and Microsoft Word were not tested; readiness estimates are unchanged.
 ## Revision history
 
+> 2026-11-23 · trivial · P1003: Review › Compare › Show Source Documents (Hide/Original/Revised/Both) with read-only source panes: after Compare or Combine the original and revised documents show in a column on the right, following the compared document's scrolling (`review.showSourceDocuments`, `review.sourceDocuments`). Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0970: Design › Page Color › Fill Effects… sets a gradient or pattern page background (`design.pageFill`), drawn on screen and in PDF and kept in .docx (from storytold/wordcraft#5991). Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0974: Chart Design › Add Chart Element adds Data Table, Lines, Trendline (with the Add Trendline series dialog) and Up/Down Bars for WordCraft's charts. Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0983: Chart Design › Add Chart Element adds Error Bars (None, Standard Error, Percentage, Standard Deviation) for WordCraft's charts. Readiness estimates unchanged.
