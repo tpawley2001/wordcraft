@@ -8415,10 +8415,10 @@ fn at_least_rows_add_cell_margins_and_border_bands() {
     }
     d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
     let tops = line_tops(&lay(&d));
-    // Word: a 30pt at-least row with 5pt margins and 0.5pt borders steps 40pt (as with no
-    // borders: the top margin absorbs the border), and the text starts below the top margin.
-    assert!((tops[1] - tops[0] - 40.0).abs() < 0.01, "row pitch {}", tops[1] - tops[0]);
-    assert!((tops[0] - (72.0 + 5.0)).abs() < 0.01, "first cell text at {}", tops[0]);
+    // Word: a 30pt at-least row with 5pt margins and 0.5pt borders steps 40.5pt, and the text
+    // starts below the top border and the top margin.
+    assert!((tops[1] - tops[0] - 40.5).abs() < 0.01, "row pitch {}", tops[1] - tops[0]);
+    assert!((tops[0] - (72.0 + 0.5 + 5.0)).abs() < 0.01, "first cell text at {}", tops[0]);
 }
 
 /// Word gives every cell in a row the row's largest top and bottom margins: a cell without its
@@ -8440,7 +8440,7 @@ fn a_row_shares_its_largest_top_and_bottom_margins() {
     let tops = line_tops(&lay(&d));
     assert_eq!(tops.len(), 6, "{tops:?}");
     assert!((tops[0] - tops[1]).abs() < 0.01, "both cells start 6pt down: {tops:?}");
-    assert!((tops[0] - (72.0 + 6.0)).abs() < 0.01, "the 6pt margin absorbs the 0.5pt top border: {tops:?}");
+    assert!((tops[0] - (72.0 + 0.5 + 6.0)).abs() < 0.01, "below the 0.5pt top border: {tops:?}");
     // The rows below have no margins: the second is one line tall, and the first is a line plus
     // 6pt above and 7pt below it.
     let line = tops[4] - tops[2];
@@ -8464,7 +8464,7 @@ fn exact_rows_add_only_the_bottom_margin() {
     d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
     let tops = line_tops(&lay(&d));
     assert!((tops[1] - tops[0] - 39.0).abs() < 0.01, "row pitch {}", tops[1] - tops[0]);
-    assert!((tops[0] - (72.0 + 4.0)).abs() < 0.01, "first cell text at {}", tops[0]);
+    assert!((tops[0] - (72.0 + 0.5 + 4.0)).abs() < 0.01, "first cell text at {}", tops[0]);
 }
 
 /// A 63.6 pt exact row moves whole to page two with only 50 pt left and stays on page one with
@@ -16968,8 +16968,7 @@ fn split_cell_reuses_top_inset() {
                         _ => None,
                     })
                     .unwrap();
-                // The top margin absorbs the border: the text clears the wider of the two.
-                assert!((top - cell.y - width.max(margin)).abs() < 0.01, "width={width}, margin={margin}, top={top}, cell={cell:?}");
+                assert!((top - cell.y - width - margin).abs() < 0.01, "width={width}, margin={margin}, top={top}, cell={cell:?}");
             }
         }
     }

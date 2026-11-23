@@ -944,13 +944,21 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             // border): the border's width sits on top of the cell margin.
             let band = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
             let (band_t, band_b) = (band(borders.top), if ri + 1 == nrows { band(borders.bottom) } else { 0.0 });
-            // Where two rows meet, the edge is as thick as the wider of the row above's bottom border
-            // and this cell's top border, and this cell's text and minimum clear all of it (a thick
-            // rule under a header row pushes the next row down even when its own top line is thin).
+            // Where two rows meet, the row above's bottom border also takes room. Word for Windows
+            // (compatibility modes 11 and 15 alike, single-column tables of identical rows): the
+            // cell's own top border (its own, or the table's top or inside border resolved onto it)
+            // adds its full width on top of the top margin, but the row above's bottom border, where
+            // the cell has no top border of its own, sits in the top margin and adds only the part
+            // wider than it (3 pt top margins and 0.75 pt borders: bottom borders alone step as with
+            // no borders, top borders alone or all four sides add 0.75 pt; a 3 pt bottom border under
+            // a 1 pt top margin adds 2 pt). With both, the own top border adds its width and the
+            // border above only what is wider than that border and the margin together (not
+            // measured: the simplest rule that agrees with both cases above).
             let band_t = if cell.props.vmerge == VMerge::Continue {
                 band_t
             } else {
-                rows.last()
+                let above = rows
+                    .last()
                     .into_iter()
                     .flatten()
                     .filter(|above| above.g < g + span && g < above.g + above.span)
@@ -961,13 +969,9 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                             })
                     })
                     .map(|above| band(above.borders.bottom))
-                    .fold(band_t, f32::max)
+                    .fold(0.0, f32::max);
+                band_t + (above - band_t - margins[0]).max(0.0)
             };
-            // The top cell margin absorbs that edge: only the part wider than the margin adds room
-            // (Word for Windows, compatibility modes 11 and 15 alike: rows with a 0.85 pt top
-            // margin and 0.5 pt borders step as with no borders; a 3 pt border under a 1 pt top
-            // margin adds 2 pt).
-            let band_t = (band_t - margins[0]).max(0.0);
             let insets = margins[0] + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
             let mut turned = None;
@@ -1052,8 +1056,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
         }
         shift_div_row(ctx, row, &mut cells);
         // Word adds the cells' top and bottom margins and border bands to an at-least row height:
-        // a 30pt row with 5pt margins and 0.5pt borders is 40pt tall even when its text needs less
-        // (the top margin absorbs the border), with 1pt margins and 3pt borders 34pt.
+        // a 30pt row with 5pt margins and 0.5pt borders is 40.5pt tall even when its text needs less.
         // An exact height gains only the bottom margin: it runs from the top border to the bottom
         // of the text area (a 35pt row with 4pt margins steps 39pt).
         let rh = match (row.props.height, row.props.height_rule) {
@@ -1363,7 +1366,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 // Turned text that doesn't fit across its cell is cut off at the cell's edges.
                 clip: (exact && c.h > span_h + 0.01) || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0) || clip_turned,
             });
-            let top = c.margins[0].max(c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0)));
+            let top = c.margins[0] + c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
             parts.push(CellPart { top, items: first..items.len(), end, align });
         }
         out.push(RowLayout {
