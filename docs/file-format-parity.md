@@ -328,7 +328,8 @@ New documents and older serialized style sheets keep their explicit defaults.
 `crates/docx/tests/it/fixtures.rs` covers omitted `docDefaults`, omitted paragraph defaults,
 empty containers and populated defaults across two save/reopen cycles. Unthemed packages without `w:docDefaults` use Aptos 12 pt, 278/240 line spacing and
 8 pt after unless an explicit compatibility mode is below 15. Present `w:docDefaults`,
-even empty, retain the existing interpretation; inferred values survive save/reopen.
+even empty, supply the defaults themselves: an omitted Latin font is Times New Roman and an
+omitted size 10 pt, Word's built-in values (P0999); inferred values survive save/reopen.
 Observed in Word for Mac 16.113.3 (26092714): three synthetic paragraph-default
 controls (omitted, explicitly empty, populated) and two reduced invoice controls retain
 identical text, glyph/image geometry, page sizes and embedded font-program hashes through
@@ -1225,3 +1226,4 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 | 2026-11-22 | trivial | DOCX keeps a master document's subdocument anchors (`w:subDoc`, ECMA-376 Part 1 §17.17.1.1) in place with their `subDocument` relationships (target and external mode as read), read from a paragraph (split around it, as Word writes it) or straight from the body, and saved in a paragraph of its own; one whose relationship is missing or of another type is left out. The subdocument files are never opened. RTF, ODT, HTML and `.doc` leave them out |
 | 2026-11-22 | trivial | P0986: DOCX: a negative `a:srcRect` side (Word writes them for a picture cropped outward, and in compatibility-mode files) is kept instead of being clamped to 0, so the picture is padded inside its frame rather than stretched over it; the padding is left empty on screen and in PDF export, and the value is written back on save (from storytold/wordcraft#5206) |
 | 2026-11-22 | minor | P0978: Page Setup › Multiple pages in `.docx`: `w:printTwoOnOne`, `w:bookFoldPrinting`, `w:bookFoldRevPrinting` and `w:bookFoldPrintingSheets` read, written once in CT_Settings order and not passed through again from the original settings; under 2 pages per sheet and Book fold `w:pgSz` holds the half page (#1836, from storytold/wordcraft#2414) |
+| 2026-11-22 | trivial | P0999: DOCX: a present `w:docDefaults` whose `w:rPrDefault` names no Latin font (no `w:ascii`/`w:hAnsi`/theme attribute) sets text in Times New Roman, and an omitted size is 10 pt, as in Word; files without `w:docDefaults` or a styles part are unchanged (`docx` it `doc_defaults_builtin_font`) |

@@ -6,6 +6,9 @@ use crate::units::{MAX_LEN_PT, measure, tw_i16};
 use std::sync::Arc;
 use wordcraft_doc::numbering::PictureBullet;
 
+/// Word's own run font when a file's `w:docDefaults` names no Latin font.
+const BUILTIN_DEFAULT_FONT: &str = "Times New Roman";
+
 /// Built-in style names Word stores in lower case, and how the UI shows them.
 pub(crate) const LOWER_NAMES: &[(&str, &str)] = &[
     ("caption", "Caption"),
@@ -96,8 +99,19 @@ impl Reader<'_> {
         let mut sheet = StyleSheet::empty();
         sheet.default_para_present = root.child("w:docDefaults").and_then(|dd| dd.child("w:pPrDefault")).is_some();
         if let Some(dd) = root.child("w:docDefaults") {
-            if let Some(r) = dd.child("w:rPrDefault").and_then(|d| d.child("w:rPr")) {
+            let rpr = dd.child("w:rPrDefault").and_then(|d| d.child("w:rPr"));
+            if let Some(r) = rpr {
                 sheet.default_chr = self.pc.rpr(r);
+            }
+            // A present `w:docDefaults` supplies the file's own defaults (ECMA-376 §17.7.5.1); a
+            // Latin font it leaves out is Word's built-in Times New Roman, not a new document's
+            // template font (measured in Word's PDF of such a file). Its omitted size is the
+            // 10 pt set below.
+            let names_latin_font = rpr
+                .and_then(|r| r.child("w:rFonts"))
+                .is_some_and(|f| ["w:ascii", "w:hAnsi", "w:asciiTheme", "w:hAnsiTheme"].iter().any(|a| f.attr(a).is_some()));
+            if !names_latin_font && sheet.default_chr.font.is_none() {
+                sheet.default_chr.font = Some(BUILTIN_DEFAULT_FONT.to_string());
             }
             if let Some(p) = dd.child("w:pPrDefault").and_then(|d| d.child("w:pPr")) {
                 sheet.default_para = self.pc.ppr(p).0;
