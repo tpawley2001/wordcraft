@@ -58,6 +58,17 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
         place_para_in_flow(ctx, pb, p, block, body_top);
         pb.bottom = bottom;
         if (pb.pages.len(), pb.col) == at {
+            // It is still the paragraph above for the next one's spacing: a mark of another style
+            // keeps a same-style paragraph's space before after it (Word). The space after left
+            // above it drops only as it would before the mark itself.
+            // (Only a section's closing mark: a hidden empty paragraph is no paragraph at all.)
+            if p.section.is_some() {
+                let (style, labelled) = (ctx.styles.resolve_para(&p.props).style, ctx.has_label(p));
+                prev = prev.map(|(above, ctxl, after, after_auto, listed)| {
+                    let same = above == style;
+                    (style.clone(), ctxl && same, after, after_auto, listed.filter(|_| labelled))
+                });
+            }
             (pb.y, pb.prev, pb.content_bottom, pb.line_no) = (y_left, prev, content_bottom, line_no);
             if let Some(page) = pb.page() {
                 strip_mark(page, drawn, true);
@@ -419,9 +430,13 @@ impl<'a> Flow<'a> {
         // ended with a page break, nor (from Word 2013's layout, compatibility mode 15) for a page
         // break before; a section break or, in older modes, a page break before keeps it.
         let after_break_mark = std::mem::take(&mut pb.after_break_mark);
+        // The top of a continuous section mid-page right under the paragraph above: the gap between
+        // them is settled as anywhere else (Word: same-style contextual spacing drops it).
+        let under_prev = pb.at_top() && !pb.fresh() && pb.col == 0 && pb.prev_at_top;
         if pb.at_top() && (after_break_mark || (broke_before && ctx.doc.settings.compat_mode >= 15)) {
             before = 0.0;
         } else if pb.at_top()
+            && !under_prev
             && !ctx.doc.settings.sum_paragraph_spacing
             && let Some((_, _, after, _, _)) = &prev_para
         {
@@ -431,9 +446,23 @@ impl<'a> Flow<'a> {
             before = (before - after.max(0.0)).max(0.0);
         }
         if let Some(prev) = pb.prev.take()
-            && !pb.at_top()
+            && (!pb.at_top() || under_prev)
         {
             before = self.merge_gap(ctx, pb, before, prev);
+            // The space after above came off: the section, and its lines between columns, start
+            // that much higher, every column of it.
+            if under_prev && pb.y < pb.top {
+                // Balanced columns end as far below the new top, or at the page bottom if nearer
+                // (a mark being placed with no bottom stays as it is).
+                if let Some((page, h)) = pb.balance
+                    && page + 1 == pb.pages.len()
+                    && pb.bottom <= pb.top + h + 0.01
+                {
+                    pb.bottom = pb.bottom.min(pb.y + h);
+                }
+                (pb.top, pb.max_y) = (pb.y, pb.y);
+                pb.open_column_lines(self.block);
+            }
         }
         // Automatic spacing: none at the top of the document.
         if self.pl.rp.before_auto && self.block == 0 {
@@ -1562,8 +1591,13 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     pb.y += before;
     let rooms = Rooms::of(ctx, block, &f.pl);
     let applied_before = f.keep_together(ctx, pb, rooms, before);
-    // A different top only matters when there is something to wrap around.
-    if spot(pb) != placed_at || ((pb.y - f.guess).abs() > 0.01 && !body_wraps(ctx, pb).is_empty()) {
+    // A different top only matters when there is something to wrap around, or when the
+    // paragraph's own top moved (the first paragraph of a continuous section rising by the space
+    // after taken off above it): floats anchored to the paragraph follow it. A space before that
+    // contextual spacing dropped leaves the top, and those floats, where they are.
+    let top_then = f.guess - ctx.styles.resolve_para_spaced(&p.props, None, !ctx.doc.settings.sum_paragraph_spacing).space_before;
+    let top_moved = (pb.y - applied_before - top_then).abs() > 0.01;
+    if spot(pb) != placed_at || ((pb.y - f.guess).abs() > 0.01 && (top_moved || !body_wraps(ctx, pb).is_empty())) {
         let y0 = pb.y;
         f.reanchor(ctx, pb, (y0, applied_before), &[]);
         f.anchor_y = y0 - applied_before;
