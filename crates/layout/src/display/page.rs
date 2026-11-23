@@ -775,7 +775,7 @@ fn item_in(doc: &Document, it: &Placed, opts: &DisplayOptions, authors: &Authors
         }
         Placed::Shape { rect, kind, fill, stroke, stroke_width, effects, freeform, spin, extra, .. } => {
             let mut items = Vec::new();
-            let fx = effects_in(*effects, spin.within(outer));
+            let fx = effects_in(**effects, spin.within(outer));
             shape_draws(
                 *rect,
                 &ShapeLook {
