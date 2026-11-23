@@ -170,7 +170,8 @@ impl<'a> Builder<'a> {
     /// Asian characters in the run's East Asian font. When `line_font` is missing and Word has a
     /// line for it (SimSun), the style takes that line instead of the substitute's.
     fn style_with_line(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, small: bool, line_font: Option<&str>) -> u32 {
-        let r = wordcraft_fonts::word::resolve(lookup_family(self.env.doc, self.env.font_substitutes, &rc.font), rc.bold, rc.italic);
+        let family = lookup_family(self.env.doc, self.env.font_substitutes, &rc.font);
+        let r = wordcraft_fonts::word::resolve(family, rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
         // The display list reads every run's format (link target, strike kind, underline colour,
         // baseline shift…) from its StyleRun, so runs share one only when their formats are equal.
@@ -221,7 +222,10 @@ impl<'a> Builder<'a> {
                 .and_then(|f| wordcraft_fonts::word::missing_font_line_leading(f, &wordcraft_fonts::word::resolve(f, rc.bold, rc.italic), leading))
                 .or_else(|| {
                     // A missing font the font table marks as a symbol font has Symbol's line.
-                    let font = super::chars::symbol_class_as(self.env.doc, &rc.font).unwrap_or(&rc.font);
+                    // A measured name Word draws in another face (Palatino) has the line of the
+                    // font table alternate it is drawn in (Book Antiqua).
+                    let font = super::chars::symbol_class_as(self.env.doc, &rc.font)
+                        .unwrap_or(if wordcraft_fonts::word::measured_as_substitute(&rc.font) { family } else { &rc.font });
                     wordcraft_fonts::word::missing_font_line_leading(font, &r, leading)
                 })
         };
