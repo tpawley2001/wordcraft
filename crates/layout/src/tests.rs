@@ -199,6 +199,7 @@ mod tall_footer_leading;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
 mod table_first_line;
+mod text_reflection_blur;
 #[rustfmt::skip]
 mod textbox;
 mod trailing_page_break;
