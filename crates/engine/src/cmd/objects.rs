@@ -41,6 +41,7 @@ use select::{has_group, holds_ink, obj_size, with_obj};
 pub use select::{min_size, object_selection, picked_objects, save_picture_media, selected, selected_all};
 #[cfg(test)]
 use shape::can_link;
+pub(crate) use shape::picture_fill;
 pub(crate) use shape::set_text_body;
 pub use shape::{SHAPE_STYLE_COLORS, SHAPE_STYLES, ShapeStyle, shape_style, text_box_target};
 pub use specs::specs;
