@@ -170,7 +170,8 @@ impl<'a> Builder<'a> {
     /// Asian characters in the run's East Asian font. When `line_font` is missing and Word has a
     /// line for it (SimSun), the style takes that line instead of the substitute's.
     fn style_with_line(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, small: bool, line_font: Option<&str>) -> u32 {
-        let r = wordcraft_fonts::word::resolve(lookup_family(self.env.doc, self.env.font_substitutes, &rc.font), rc.bold, rc.italic);
+        let family = lookup_family(self.env.doc, self.env.font_substitutes, &rc.font);
+        let r = wordcraft_fonts::word::resolve(family, rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
         // The display list reads every run's format (link target, strike kind, underline colour,
         // baseline shift…) from its StyleRun, so runs share one only when their formats are equal.
@@ -221,7 +222,10 @@ impl<'a> Builder<'a> {
                 .and_then(|f| wordcraft_fonts::word::missing_font_line_leading(f, &wordcraft_fonts::word::resolve(f, rc.bold, rc.italic), leading))
                 .or_else(|| {
                     // A missing font the font table marks as a symbol font has Symbol's line.
-                    let font = super::chars::symbol_class_as(self.env.doc, &rc.font).unwrap_or(&rc.font);
+                    // A measured name Word draws in another face (Palatino) has the line of the
+                    // font table alternate it is drawn in (Book Antiqua).
+                    let font = super::chars::symbol_class_as(self.env.doc, &rc.font)
+                        .unwrap_or(if wordcraft_fonts::word::measured_as_substitute(&rc.font) { family } else { &rc.font });
                     wordcraft_fonts::word::missing_font_line_leading(font, &r, leading)
                 })
         };
@@ -608,7 +612,11 @@ impl<'a> Builder<'a> {
                     .or_else(|| arabic_advance(&arabic, gs, ge, st.size * hscale))
                     .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten())
                     .unwrap_or(adv);
-                let adv = if kind == ClKind::Marker { 0.0 } else { adv + rc.spacing + self.extra_word_space(kind, rc.size) };
+                let adv = if kind == ClKind::Marker {
+                    0.0
+                } else {
+                    adv + rc.spacing + self.balanced_dbcs_spacing(ch, rc) + self.extra_word_space(kind, rc.size)
+                };
                 self.clusters.push(Cluster {
                     start: base + a + cs,
                     end: base + a + ce,
@@ -635,6 +643,14 @@ impl<'a> Builder<'a> {
     /// them out (measured). `run_ends` holds each run's end byte, in order. Growing, the extra room
     /// is split evenly after every cluster but the last (a lone cluster takes all of it); spaces
     /// count. Shrinking, every cluster and its glyphs are squeezed by width / natural width.
+    /// With "Balance SBCS characters and DBCS characters" on (`w:balanceSingleByteDoubleByteWidth`,
+    /// ECMA-376 Part 1 §17.15.3.1), Word gives a double-byte (full-width) character its run's
+    /// character spacing twice; this is the second copy (0 otherwise). Fitted runs ignore the
+    /// spacing, so they get none.
+    fn balanced_dbcs_spacing(&self, ch: char, rc: &ResolvedChar) -> f32 {
+        if self.env.doc.settings.balance_sbcs_dbcs_width && rc.fit_text.is_none() && crate::kinsoku::is_double_byte(ch) { rc.spacing } else { 0.0 }
+    }
+
     pub(super) fn fit_text(&mut self, run_ends: &[usize]) {
         let fit_of = |b: &Self, i: usize| {
             let c = b.clusters.get(i)?;

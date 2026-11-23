@@ -788,3 +788,68 @@ mod tests {
         assert_eq!(parse_eq(&ok).unwrap().text(), "x");
     }
 }
+
+/// Combine Characters (Home › Paragraph › Asian Layout): up to six characters, the first half
+/// small on top and the rest below, in one character's space. Word stores it as
+/// `eq \o(\s\up6(above),\s\do2(below))`.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Combine {
+    pub above: String,
+    pub below: String,
+}
+
+/// Most characters Combine Characters takes.
+pub const COMBINE_MAX: usize = 6;
+
+impl Combine {
+    /// Split 1 to 6 characters, the extra one of an odd count on top.
+    pub fn split(text: &str) -> Option<Combine> {
+        let n = text.chars().count();
+        if n == 0 || n > COMBINE_MAX || text.chars().any(|c| c.is_control() || c == crate::para::OBJ) {
+            return None;
+        }
+        let top = n.div_ceil(2);
+        let cut = text.char_indices().nth(top).map(|(i, _)| i).unwrap_or(text.len());
+        let (above, below) = text.split_at(cut);
+        Some(Combine { above: above.to_string(), below: below.to_string() })
+    }
+
+    /// The field code Word writes.
+    pub fn instr(&self) -> String {
+        format!("eq \\o(\\s\\up6({}),\\s\\do2({}))", escape_arg(&self.above), escape_arg(&self.below))
+    }
+
+    /// Read a Combine Characters field code (Word's spacing variants too): an `\o` with no
+    /// alignment switch and two arguments, each a single `\s` script.
+    pub fn parse(instr: &str) -> Option<Combine> {
+        // No `\al`/`\ac`/`\ar` after `\o` (enclosures and phonetic guides have one).
+        let t = instr.trim_start();
+        let name_end = t.find(|c: char| c.is_whitespace() || c == '\\').unwrap_or(t.len());
+        let rest = t.get(name_end..)?.trim_start().strip_prefix('\\')?;
+        let o = rest.chars().next()?;
+        if !o.eq_ignore_ascii_case(&'o') || !rest.get(1..)?.trim_start().starts_with('(') {
+            return None;
+        }
+        let EqNode::Overstrike { items, .. } = parse_eq(instr)? else { return None };
+        let script = |n: &EqNode| -> Option<String> {
+            let EqNode::Script { items, .. } = n else { return None };
+            match items.as_slice() {
+                [EqNode::Text(t)] => Some(t.clone()),
+                [EqNode::Seq(v)] if v.is_empty() => Some(String::new()),
+                [] => Some(String::new()),
+                _ => None,
+            }
+        };
+        let [a, b] = items.as_slice() else { return None };
+        let c = Combine { above: script(a)?, below: script(b)? };
+        if c.above.is_empty() && c.below.is_empty() {
+            return None;
+        }
+        Some(c)
+    }
+
+    /// The characters, top then bottom.
+    pub fn text(&self) -> String {
+        format!("{}{}", self.above, self.below)
+    }
+}

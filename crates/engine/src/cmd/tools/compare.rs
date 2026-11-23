@@ -51,10 +51,11 @@ const MAX_CHAR_DIFF: usize = 2000;
 pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
     // A revised side given as plain text carries no real runs or properties; one opened from a
     // path does. The diff takes the revised formatting only in the latter case.
-    let (revised, plain_revised) = if let Some(t) = p::str(v, "text") {
-        (Document::from_text(t), true)
+    let (revised, plain_revised, revised_name) = if let Some(t) = p::str(v, "text") {
+        (Document::from_text(t), true, "Revised".to_string())
     } else if let Some(path) = p::str(v, "path") {
-        (crate::io::open_path(std::path::Path::new(path)).map_err(CmdError::Failed)?, false)
+        let path = std::path::Path::new(path);
+        (crate::io::open_path(path).map_err(CmdError::Failed)?, false, crate::compare_sources::source_name(Some(path), "Revised"))
     } else {
         return Err(CmdError::Params("`path` or `text` of the revised document is required".into()));
     };
@@ -69,6 +70,12 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
         s.note_body_replaced();
         s.math = None;
     }
+    // The documents as they are now, kept for Show Source Documents once the comparison is done.
+    let original_name = match p::str(v, "original") {
+        Some(path) => crate::compare_sources::source_name(Some(std::path::Path::new(path)), "Original"),
+        None => crate::compare_sources::source_name(s.path.as_deref(), s.file_name.as_deref().unwrap_or("Original")),
+    };
+    let original_src = s.doc.clone();
     let level = p::str(v, "level").unwrap_or("word");
     let opts = CompareOptions {
         case: p::bool(v, "caseChanges").unwrap_or(true),
@@ -187,6 +194,7 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     s.sel = Selection::caret(s.doc.start_of(StoryRef::Body));
+    s.compare_sources = Some(crate::compare_sources::CompareSources::new(original_src, revised, original_name, revised_name));
     Ok(json!({
         "changes": changes,
         "author": author,

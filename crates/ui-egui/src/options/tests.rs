@@ -296,6 +296,10 @@ fn options_panes_open_and_change_settings() {
     h.get_by_label("Typing replaces selected text").click();
     h.run_steps(2);
     assert!(!h.state().session.prefs.typing_replaces_selection);
+    // Show document content › Show bookmarks (#3572).
+    h.get_by_label("Show bookmarks").click();
+    h.run_steps(2);
+    assert!(h.state().session.prefs.show_bookmarks);
     assert!(h.query_by_label("Measurement units:").is_some());
 }
 
@@ -886,4 +890,31 @@ fn display_lists_optional_hyphens_and_object_anchors_in_words_order() {
     h.run_steps(2);
     let m = h.state().session.prefs.marks;
     assert!(m.optional_hyphens && m.object_anchors, "{m:?}");
+}
+
+/// Advanced › Display has Show horizontal scroll bar, Show vertical scroll bar and Show vertical
+/// ruler in Print Layout view, in Word's order; each check box is its setting.
+#[test]
+fn advanced_display_lists_the_scroll_bar_and_vertical_ruler_boxes_in_words_order() {
+    let mut a = app();
+    a.run("file.options", json!({"pane": "advanced"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    let boxes: Vec<String> = h.get_all_by_role(egui::accesskit::Role::CheckBox).filter_map(|n| n.accesskit_node().label()).collect();
+    let order = ["Show horizontal scroll bar", "Show vertical scroll bar", "Show vertical ruler in Print Layout view"];
+    let at: Vec<usize> = order.iter().map(|l| boxes.iter().position(|b| b == l).unwrap_or_else(|| panic!("{l} in {boxes:?}"))).collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "{boxes:?}");
+    let label = "Show vertical ruler in Print Layout view";
+    h.get_by_label(label).scroll_to_me();
+    h.run_steps(4);
+    h.get_by_label(label).click();
+    h.run_steps(4);
+    assert!(!h.state().ui.vertical_ruler, "the check box turns it off");
 }

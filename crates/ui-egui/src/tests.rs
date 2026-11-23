@@ -3,6 +3,7 @@ use egui_kittest::kittest::Queryable;
 
 mod backup_status;
 mod break_dialog;
+mod display_bars;
 mod file_conversion;
 mod focus_mode;
 mod perf;
@@ -1123,6 +1124,26 @@ fn enclose_characters_button_opens_the_dialog() {
     a.run("format.enclose", json!({})).unwrap();
     let Some(dialogs::Dialog::Enclose { style, shape, .. }) = a.dialog.clone() else { panic!("no dialog") };
     assert_eq!((style.as_str(), shape.as_str()), ("enlarge", "square"));
+}
+
+/// Home › Paragraph › Asian Layout › Combine Characters: the dialog opens on the selected
+/// characters at half their size, and reopens on the field it made with Remove enabled.
+#[test]
+fn combine_characters_dialog_opens_on_the_selection_and_the_field() {
+    let mut a = app();
+    a.run("text.insert", json!({"text": "a 株式会社 b"})).unwrap();
+    a.run("select.text", json!({"text": "株式会社"})).unwrap();
+    a.run("ui.dialog", json!({"name": "combineCharacters"})).unwrap();
+    let Some(dialogs::Dialog::CombineCharacters { text, has, size, .. }) = a.dialog.clone() else { panic!("no dialog: {:?}", a.dialog) };
+    assert_eq!((text.as_str(), has), ("株式会社", false));
+    let st = a.session.run("format.state", &json!({})).unwrap();
+    let full = st["size"].as_f64().unwrap();
+    assert!(size.parse::<f64>().is_ok_and(|s| s < full), "smaller than the text: {size} vs {full}");
+    a.dialog = None;
+    a.run("format.combineCharacters", json!({})).unwrap();
+    a.run("ui.dialog", json!({"name": "combineCharacters"})).unwrap();
+    let Some(dialogs::Dialog::CombineCharacters { text, has, .. }) = a.dialog.clone() else { panic!("no dialog: {:?}", a.dialog) };
+    assert_eq!((text.as_str(), has), ("株式会社", true));
 }
 
 /// Issue #772: the Find and Replace dialog left focus on the document, so typing didn't go into

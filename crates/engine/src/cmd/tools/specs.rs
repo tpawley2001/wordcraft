@@ -65,6 +65,13 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("review.compare", "Compare", "Review › Compare", compare).params(COMPARE_PARAMS),
         CommandSpec::new("review.combine", "Combine", "Review › Compare", compare).params(COMPARE_PARAMS),
+        // A view choice, like Word's: no undo step, and the document stays as saved or unsaved.
+        CommandSpec::new("review.showSourceDocuments", "Show Source Documents", "Review › Compare", crate::compare_sources::show_source_documents)
+            .params(r#"{"show": "none|original|revised|both"} → {show}; only for a compared or combined document"#)
+            .pure(),
+        CommandSpec::new("review.sourceDocuments", "Source Documents", "Review › Compare", crate::compare_sources::source_documents)
+            .params(r#"{} → {available, show: "none|original|revised|both", original?: {name, pages, text}, revised?: {name, pages, text}}"#)
+            .pure(),
         CommandSpec::new("file.accessibility", "Check Accessibility", "Review › Accessibility", accessibility).pure(),
         CommandSpec::new("file.inspect", "Inspect Document", "File › Info", inspect_doc)
             .params(r#"{"remove"?: ["comments", "revisions", "properties", "hidden", "headers"]} → {found: {comments, revisions, properties, hiddenText, hiddenCount, hidden: [{story: "body|header|footer|footnote|endnote|comment|textBox", part?, text}] (at most 1000), truncated, unsupported: [{story, object: "table|opaque", ..}] (hidden text not inspected: table styles, verbatim objects), headers}, removed, residual: [..] (hidden text a removal couldn't reach), removedNotes: [{kind, part, text}] (notes whose hidden reference was removed)}; whole hidden paragraphs go with their marks; the removals are refused while the document tracks changes"#),

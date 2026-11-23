@@ -777,6 +777,7 @@ pub(crate) const EXPORT_FORMATS: &[(&str, &str)] = &[
     ("Flat OpenDocument Text (*.fodt)", "fodt"),
     ("Rich Text Format (*.rtf)", "rtf"),
     ("Web page (*.html)", "html"),
+    ("Single File Web Page (*.mht)", "mht"),
     ("Markdown (*.md)", "md"),
     ("LaTeX (*.tex)", "tex"),
     ("Plain text (*.txt)", "txt"),

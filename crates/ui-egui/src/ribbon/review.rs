@@ -143,6 +143,7 @@ fn review_groups(app: &mut WordApp, ui: &mut Ui) {
         menu_button(ui, app, crate::widgets::MenuButtonOptions::new("compare", Some("Compare"), "Compare", true, "review.compare"), |ui, app| {
             mi(ui, app, "Compare…", "ui.dialog", json!({"name": "compare"}));
             mi(ui, app, "Combine…", "ui.dialog", json!({"name": "combine"}));
+            show_source_documents_menu(ui, app);
         });
     });
     group(ui, "Protect", None, app, |ui, app| {
@@ -152,6 +153,23 @@ fn review_groups(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Ink", None, app, |ui, app| {
         let hidden = app.session.view.hide_ink;
         big_toggle(ui, app, "hideInk", "Hide\nInk", "review.hideInk", hidden);
+    });
+}
+
+/// Review › Compare › Show Source Documents: which of a compared document's sources show beside
+/// it, as radio items in Word's order; off for a document that is not a comparison.
+fn show_source_documents_menu(ui: &mut Ui, app: &mut WordApp) {
+    use wordcraft_engine::compare_sources::SourcesShown;
+    let available = app.session.compare_sources.is_some();
+    let current = app.session.sources_shown;
+    ui.menu_button(tl!("Show Source Documents"), |ui| {
+        for (show, label) in SourcesShown::ALL.into_iter().zip(["Hide Source Documents", "Show Original", "Show Revised", "Show Both"]) {
+            let resp = ui.add_enabled(available, egui::Button::selectable(available && current == show, tl!(label)));
+            if resp.clicked() {
+                crate::widgets::run_from_ribbon(app, "review.showSourceDocuments", json!({"show": show.code()}));
+                ui.close();
+            }
+        }
     });
 }
 

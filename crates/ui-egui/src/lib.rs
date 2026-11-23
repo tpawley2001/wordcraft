@@ -70,6 +70,7 @@ pub mod ruler_tabs;
 pub mod scroll;
 pub mod select_objects;
 pub mod shape_bar;
+pub mod source_panes;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
 pub mod system_clipboard;
@@ -469,6 +470,14 @@ pub struct UiState {
     /// File › Options › Advanced › Show document content: crop marks at the corners of the text
     /// area in Print Layout (on, as in Word). Screen only.
     pub crop_marks: bool,
+    /// File › Options › Advanced › Display › Show horizontal scroll bar (on, as in Word): off hides
+    /// the document window's horizontal scroll bar; it still scrolls by wheel, keys and caret.
+    pub horizontal_scroll_bar: bool,
+    /// … Show vertical scroll bar (on, as in Word): off hides the vertical scroll bar.
+    pub vertical_scroll_bar: bool,
+    /// … Show vertical ruler in Print Layout view (on, as in Word): off, View › Ruler shows only
+    /// the horizontal ruler.
+    pub vertical_ruler: bool,
     /// File › Options › Display › Show highlighter marks: text highlight drawn on screen and in
     /// print jobs (on, as in Word). The document keeps its highlight; PDF export ignores it.
     pub show_highlight: bool,
@@ -636,6 +645,9 @@ impl Default for UiState {
             pictures_as: "inline".into(),
             ctrl_click_follows_links: true,
             crop_marks: true,
+            horizontal_scroll_bar: true,
+            vertical_scroll_bar: true,
+            vertical_ruler: true,
             show_highlight: true,
             show_drawings: true,
             show_backgrounds: true,

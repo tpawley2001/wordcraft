@@ -551,15 +551,80 @@ fn effect_list(w: &mut W, effects: &ShapeEffects) {
     w.close("a:effectLst");
 }
 
-/// A shape's top bevel: `a:scene3d` (a front camera and a light from the top, which Word needs
-/// to light the bevel) then `a:sp3d/a:bevelT` (ECMA-376 §20.1.4.1.26, §20.1.5.12), the schema
-/// defaults (76200 EMU, circle) left out. Nothing without a bevel.
+/// A shape's 3-D Format and 3-D Rotation: `a:scene3d` then `a:sp3d` (ECMA-376 §20.1.4.1.26,
+/// §20.1.5.12), schema defaults left out. A shape with only a top bevel gets a front camera and a
+/// light from the top, which Word needs to light the bevel. Nothing without a bevel or 3-D data.
 fn bevel_3d(w: &mut W, effects: &ShapeEffects) {
-    let Some(b) = effects.sanitized().bevel else { return };
+    let fx = effects.sanitized();
+    if fx.bevel.is_none() && fx.three_d.is_none() {
+        return;
+    }
+    let d = fx.three_d.unwrap_or_default();
+    let rot = |w: &mut W, r: Option<wordcraft_doc::effects::Rotation3d>| {
+        if let Some(r) = r {
+            w.empty("a:rot", &[("lat", &r.lat.to_string()), ("lon", &r.lon.to_string()), ("rev", &r.rev.to_string())]);
+        }
+    };
     w.open("a:scene3d", &[]);
-    w.empty("a:camera", &[("prst", "orthographicFront")]);
-    w.empty("a:lightRig", &[("rig", "threePt"), ("dir", "t")]);
+    let (fov, zoom) = (d.camera.fov.map(|v| v.to_string()), d.camera.zoom.map(|v| v.to_string()));
+    let mut cam: Vec<(&str, &str)> = vec![("prst", d.camera.preset.id())];
+    if let Some(v) = &fov {
+        cam.push(("fov", v));
+    }
+    if let Some(v) = &zoom {
+        cam.push(("zoom", v));
+    }
+    if d.camera.rot.is_some() {
+        w.open("a:camera", &cam);
+        rot(w, d.camera.rot);
+        w.close("a:camera");
+    } else {
+        w.empty("a:camera", &cam);
+    }
+    let light = [("rig", d.light.rig.id()), ("dir", d.light.dir.id())];
+    if d.light.rot.is_some() {
+        w.open("a:lightRig", &light);
+        rot(w, d.light.rot);
+        w.close("a:lightRig");
+    } else {
+        w.empty("a:lightRig", &light);
+    }
     w.close("a:scene3d");
+    let (z, depth, contour) = (emu(d.z), emu(d.depth), emu(d.contour));
+    let mut attrs: Vec<(&str, &str)> = Vec::new();
+    for (name, v) in [("z", &z), ("extrusionH", &depth), ("contourW", &contour)] {
+        if v != "0" {
+            attrs.push((name, v));
+        }
+    }
+    if d.material != wordcraft_doc::effects::Material::WarmMatte {
+        attrs.push(("prstMaterial", d.material.id()));
+    }
+    let colors = [("a:extrusionClr", d.depth_color), ("a:contourClr", d.contour_color)];
+    if fx.bevel.is_none() && d.bottom_bevel.is_none() && colors.iter().all(|c| c.1.is_none()) {
+        w.empty("a:sp3d", &attrs);
+        return;
+    }
+    w.open("a:sp3d", &attrs);
+    if let Some(b) = fx.bevel {
+        bevel(w, "a:bevelT", b);
+    }
+    if let Some(b) = d.bottom_bevel {
+        bevel(w, "a:bevelB", b);
+    }
+    for (name, c) in colors {
+        if let Some(c) = c {
+            w.open(name, &[]);
+            w.empty("a:srgbClr", &[("val", &c.hex())]);
+            w.close(name);
+        }
+    }
+    w.close("a:sp3d");
+}
+
+/// A bevel (`a:bevelT`, `a:bevelB`, ECMA-376 §20.1.5.3), the schema defaults (76200 EMU, circle)
+/// left out.
+fn bevel(w: &mut W, name: &str, b: wordcraft_doc::effects::Bevel) {
     let (bw, bh) = (emu(b.width), emu(b.height));
     let mut attrs: Vec<(&str, &str)> = Vec::new();
     if bw != "76200" {
@@ -571,9 +636,7 @@ fn bevel_3d(w: &mut W, effects: &ShapeEffects) {
     if b.preset != wordcraft_doc::effects::BevelPreset::Circle {
         attrs.push(("prst", b.preset.id()));
     }
-    w.open("a:sp3d", &[]);
-    w.empty("a:bevelT", &attrs);
-    w.close("a:sp3d");
+    w.empty(name, &attrs);
 }
 
 fn xfrm(w: &mut W, (x, y): (f32, f32), cw: f32, ch: f32, spin: wordcraft_geom::Spin) {

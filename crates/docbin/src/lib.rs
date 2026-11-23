@@ -2310,6 +2310,10 @@ mod table_float_tap;
 mod list_level_text_doc;
 
 #[cfg(test)]
+#[path = "tests/list_start_zero_doc.rs"]
+mod list_start_zero_doc;
+
+#[cfg(test)]
 mod character_style_tests {
     use super::*;
 

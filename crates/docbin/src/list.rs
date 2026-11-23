@@ -319,7 +319,7 @@ pub(crate) fn level_of(l: &RawLvl, lvl_index: usize, fonts: &[String]) -> Level 
         }
     }
     Level {
-        start: l.start.max(1),
+        start: l.start,
         format: num_format(l.nfc),
         text,
         align: match l.jc {

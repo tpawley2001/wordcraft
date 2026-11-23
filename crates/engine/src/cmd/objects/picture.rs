@@ -7,7 +7,8 @@ use wordcraft_doc::picfx::PicFx;
 /// trims (or restores) — for a flipped picture that's the source's right/bottom — so what stays
 /// visible keeps its place on the page: a crop handle drop is one command.
 pub(super) fn crop(s: &mut Session, v: &Value) -> CmdResult {
-    let mut c = [p::f32(v, "left"), p::f32(v, "top"), p::f32(v, "right"), p::f32(v, "bottom")].map(|x| x.unwrap_or(0.0).clamp(0.0, 0.95));
+    let mut c = [p::f32(v, "left"), p::f32(v, "top"), p::f32(v, "right"), p::f32(v, "bottom")].map(|x| x.unwrap_or(0.0).clamp(-1.0, 0.95));
+    // A negative side is a margin (an outcrop), at most the source's own length (-1.0).
     // The two sides of an axis keep at least 5% of the source between them, as the renderer
     // draws it: the second side stops where the first one already left less than that.
     c[2] = c[2].min(0.95 - c[0]);
