@@ -484,6 +484,11 @@ pub struct Settings {
     /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
     /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
     pub allow_space_of_same_style_in_table: bool,
+    /// `w:growAutofit` (ECMA-376 Part 4 §14.8.3.22; a `.doc`'s `Copts.fGrowAutoFit`): "allow tables
+    /// to AutoFit into the page margins". Below compatibility mode 15 an AutoFit table keeps its
+    /// columns as wide as their words need and may run wider than the text area, into the margins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grow_autofit: bool,
     /// `w:doNotSuppressIndentation` (a `.doc`'s `Copts.fWW11IndentRules`): Word 2003's indent
     /// rules beside floating objects. An unnumbered paragraph's line starts right after a floating
     /// object before it on the line, its own indent ignored (ECMA-376 Part 4 §14.8.3.12). Word 2013's
@@ -982,6 +987,7 @@ impl Default for Settings {
             use_word97_line_break_rules: false,
             no_tab_hang_ind: false,
             allow_space_of_same_style_in_table: false,
+            grow_autofit: false,
             do_not_suppress_indentation: false,
             grid_h: DEFAULT_GRID,
             grid_v: DEFAULT_GRID,

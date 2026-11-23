@@ -384,6 +384,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.use_word97_line_break_rules {
         w.empty("w:useWord97LineBreakRules", &[]);
     }
+    if doc.settings.grow_autofit {
+        w.empty("w:growAutofit", &[]);
+    }
     if doc.settings.allow_space_of_same_style_in_table {
         w.empty("w:allowSpaceOfSameStyleInTable", &[]);
     }
