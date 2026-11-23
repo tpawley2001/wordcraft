@@ -25,6 +25,7 @@ mod custom_xml;
 mod default_size;
 mod default_table_style;
 mod deleted_rows_tracked;
+mod doc_defaults_builtin_font;
 mod doc_vars;
 mod drawing_payload;
 mod east_asian_lang;
