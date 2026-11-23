@@ -3,15 +3,18 @@
 //! section: no fill, a solid colour with its transparency, or a gradient (preset, type,
 //! direction, angle, stops, rotate with shape); every change runs `shape.fill` with the whole
 //! fill. Effects: Shadow, Reflection, Glow and Soft Edges sections with their presets and
-//! fields; every change runs `shape.effects` with that effect's values. A drag applies as it
-//! goes and undoes in one step.
+//! fields, then 3-D Format and 3-D Rotation; every change runs `shape.effects` with that
+//! effect's values. A drag applies as it goes and undoes in one step.
 
 use std::sync::Arc;
 
 use egui::{Color32, Id, Mesh, Pos2, Rect, Response, Sense, Stroke, Ui, pos2, vec2};
 use serde_json::{Value, json};
 use wordcraft_doc::Rgb;
-use wordcraft_doc::effects::{Glow, MAX_BLUR, MAX_DISTANCE, MAX_GLOW, MAX_SOFT_EDGE, Shadow, ShapeEffects};
+use wordcraft_doc::effects::{
+    BEVEL_PRESETS, Bevel, CAMERA_PRESETS, CameraPreset, Glow, LightRigType, MAX_BEVEL, MAX_BLUR, MAX_DEPTH, MAX_DISTANCE, MAX_GLOW, MAX_SOFT_EDGE,
+    Material, Shadow, ShapeEffects,
+};
 use wordcraft_doc::fill::{Fill, Gradient, GradientKind, PathShape};
 use wordcraft_doc::para::InlineObject;
 use wordcraft_doc::wordart::GradStop;
@@ -173,8 +176,8 @@ pub fn pane(app: &mut WordApp, ui: &mut Ui) {
     }
 }
 
-/// The Effects tab: Word's Shadow, Reflection, Glow and Soft Edges sections, closed unless
-/// an Options… item opened one.
+/// The Effects tab: Word's Shadow, Reflection, Glow, Soft Edges, 3-D Format and 3-D Rotation
+/// sections, closed unless an Options… item opened one.
 fn effects(app: &mut WordApp, ui: &mut Ui) {
     let Some((_, InlineObject::Shape { effects: e, .. })) = wordcraft_engine::cmd::objects::selected(&app.session) else {
         ui.label(egui::RichText::new(tl!("Select a shape to format its effects.")).weak());
@@ -200,6 +203,229 @@ fn effects(app: &mut WordApp, ui: &mut Ui) {
                 _ => soft_edge_fields(app, ui, &e),
             }
         });
+    }
+    let face = current(app).flatten().map_or(Rgb::BLACK, |f| f.main_color());
+    let not_drawn = tl!("3-D settings are kept in the file but not drawn yet.");
+    egui::CollapsingHeader::new(tl!("3-D Format"))
+        .id_salt(("format_shape.section", "threeDFormat"))
+        .open(open.as_ref().map(|o| o == "threeDFormat"))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(not_drawn).weak());
+            three_d_format_fields(app, ui, &theme, &e, face);
+        });
+    egui::CollapsingHeader::new(tl!("3-D Rotation"))
+        .id_salt(("format_shape.section", "threeDRotation"))
+        .open(open.as_ref().map(|o| o == "threeDRotation"))
+        .show(ui, |ui| {
+            ui.label(egui::RichText::new(not_drawn).weak());
+            three_d_rotation_fields(app, ui, &e);
+        });
+}
+
+/// Word's Material menu: (id, label) in its Standard, Special Effect and Translucent groups.
+const MATERIAL_ITEMS: [(Material, &str); 12] = [
+    (Material::Matte, "Matte"),
+    (Material::WarmMatte, "Warm Matte"),
+    (Material::Plastic, "Plastic"),
+    (Material::Metal, "Metal"),
+    (Material::DkEdge, "Dark Edge"),
+    (Material::SoftEdge, "Soft Edge"),
+    (Material::Flat, "Flat"),
+    (Material::LegacyWireframe, "Wireframe"),
+    (Material::Powder, "Powder"),
+    (Material::TranslucentPowder, "Translucent Powder"),
+    (Material::Clear, "Clear"),
+    (Material::Softmetal, "Soft Metal"),
+];
+
+/// Word's Lighting menu: (rig, label) in its Neutral, Warm, Cool and Special groups.
+const LIGHTING_ITEMS: [(LightRigType, &str); 15] = [
+    (LightRigType::ThreePt, "Three Point"),
+    (LightRigType::Balanced, "Balanced"),
+    (LightRigType::Soft, "Soft"),
+    (LightRigType::Harsh, "Harsh"),
+    (LightRigType::Flood, "Flood"),
+    (LightRigType::Contrasting, "Contrasting"),
+    (LightRigType::Morning, "Morning"),
+    (LightRigType::Sunrise, "Sunrise"),
+    (LightRigType::Sunset, "Sunset"),
+    (LightRigType::Chilly, "Chilly"),
+    (LightRigType::Freezing, "Freezing"),
+    (LightRigType::Flat, "Flat"),
+    (LightRigType::TwoPt, "Two Point"),
+    (LightRigType::Glow, "Glow"),
+    (LightRigType::BrightRoom, "Bright Room"),
+];
+
+/// Degrees from an `a:rot` angle (60000ths of a degree).
+fn degrees(units: u32) -> f32 {
+    (f64::from(units) / 60_000.0) as f32
+}
+
+/// A camera preset's menu label: its file id in words ("isometricOffAxis1Left" → "Isometric
+/// Off Axis 1 Left"); the front view is "No Rotation".
+fn camera_label(c: CameraPreset) -> String {
+    if c == CameraPreset::OrthographicFront {
+        return "No Rotation".to_string();
+    }
+    let mut out = String::new();
+    let mut prev_digit = false;
+    for (i, ch) in c.id().chars().enumerate() {
+        let digit = ch.is_ascii_digit();
+        if i > 0 && (ch.is_ascii_uppercase() || (digit && !prev_digit)) {
+            out.push(' ');
+        }
+        if i == 0 {
+            out.extend(ch.to_uppercase());
+        } else {
+            out.push(ch);
+        }
+        prev_digit = digit;
+    }
+    out
+}
+
+/// Whether the camera preset draws in perspective, so Perspective applies.
+fn is_perspective(c: CameraPreset) -> bool {
+    let id = c.id();
+    id.starts_with("perspective") || id.starts_with("legacyPerspective")
+}
+
+/// One bevel's preset menu and Width and Height (`key`: `top_bevel` or `bottom_bevel`).
+fn bevel_fields(app: &mut WordApp, ui: &mut Ui, title: &str, key: &str, b: Option<Bevel>) {
+    ui.label(egui::RichText::new(tl!(title)).strong());
+    ui.horizontal(|ui| {
+        let label = ui.label(tl!("Presets"));
+        ui.label(b.map_or_else(|| tl!("No Bevel"), |b| tl!(b.preset.label())));
+        ui.menu_button("▾", |ui| {
+            if ui.button(tl!("No Bevel")).clicked() {
+                apply_effects(app, ui, json!({"three_d": { key: null }}), None);
+                ui.close();
+            }
+            for (_, id, label) in BEVEL_PRESETS {
+                if ui.button(tl!(label)).clicked() {
+                    apply_effects(app, ui, json!({"three_d": { key: {"preset": id} }}), None);
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .labelled_by(label.id);
+    });
+    let cur = b.unwrap_or(Bevel { width: 0.0, height: 0.0, ..Bevel::default() });
+    let mut w = cur.width;
+    if let Some(r) = number(ui, "Width", &mut w, 0.0..=MAX_BEVEL, " pt", 1) {
+        apply_effects(app, ui, json!({"three_d": { key: {"preset": cur.preset.id(), "width": w, "height": cur.height} }}), Some(&r));
+    }
+    let mut h = cur.height;
+    if let Some(r) = number(ui, "Height", &mut h, 0.0..=MAX_BEVEL, " pt", 1) {
+        apply_effects(app, ui, json!({"three_d": { key: {"preset": cur.preset.id(), "width": cur.width, "height": h} }}), Some(&r));
+    }
+}
+
+/// A labelled drop-down of `items`, `cur` ticked; the id picked.
+fn pick_menu<T: Copy + PartialEq>(ui: &mut Ui, label: &str, items: &[(T, &str)], cur: T) -> Option<T> {
+    let mut picked = None;
+    ui.horizontal(|ui| {
+        let l = ui.label(tl!(label));
+        if let Some(i) = items.iter().find(|i| i.0 == cur) {
+            ui.label(tl!(i.1));
+        }
+        ui.menu_button("▾", |ui| {
+            for (v, name) in items {
+                if ui.selectable_label(*v == cur, tl!(name)).clicked() {
+                    picked = Some(*v);
+                    ui.close();
+                }
+            }
+        })
+        .response
+        .labelled_by(l.id);
+    });
+    picked
+}
+
+/// The 3-D Format section: top and bottom bevels, depth, contour, material, lighting and its
+/// angle, and Reset. `face` is the shape's colour, which depth and contour take by default.
+fn three_d_format_fields(app: &mut WordApp, ui: &mut Ui, theme: &[Rgb], e: &ShapeEffects, face: Rgb) {
+    let d = e.three_d.unwrap_or_default();
+    bevel_fields(app, ui, "Top bevel", "top_bevel", e.bevel);
+    bevel_fields(app, ui, "Bottom bevel", "bottom_bevel", d.bottom_bevel);
+    for (title, key, size, color, id) in [
+        ("Depth", "depth", d.depth, d.depth_color, "format_shape.depth_color"),
+        ("Contour", "contour", d.contour, d.contour_color, "format_shape.contour_color"),
+    ] {
+        ui.label(egui::RichText::new(tl!(title)).strong());
+        let mut c = color.unwrap_or(face);
+        if color_field(ui, theme, Id::unique(id), &mut c) {
+            apply_effects(app, ui, json!({"three_d": { key: {"color": c.hex()} }}), None);
+        }
+        let mut s = size;
+        if let Some(r) = number(ui, "Size", &mut s, 0.0..=MAX_DEPTH, " pt", 1) {
+            apply_effects(app, ui, json!({"three_d": { key: {"size": s} }}), Some(&r));
+        }
+    }
+    if let Some(m) = pick_menu(ui, "Material", &MATERIAL_ITEMS, d.material) {
+        apply_effects(app, ui, json!({"three_d": {"material": m.id()}}), None);
+    }
+    if let Some(l) = pick_menu(ui, "Lighting", &LIGHTING_ITEMS, d.light.rig) {
+        apply_effects(app, ui, json!({"three_d": {"lighting": l.id()}}), None);
+    }
+    let mut a = degrees(d.light.rot.map_or(0, |r| r.rev));
+    if let Some(r) = number(ui, "Angle", &mut a, 0.0..=359.9, "°", 1) {
+        apply_effects(app, ui, json!({"three_d": {"light_angle": a}}), Some(&r));
+    }
+    if ui.button(tl!("Reset")).clicked() {
+        let reset = json!({"three_d": {
+            "top_bevel": null, "bottom_bevel": null,
+            "depth": {"size": 0, "color": null}, "contour": {"size": 0, "color": null},
+            "material": Material::default().id(), "lighting": LightRigType::default().id(), "light_angle": 0,
+        }});
+        apply_effects(app, ui, reset, None);
+    }
+}
+
+/// The 3-D Rotation section: the camera preset, X, Y and Z Rotation, Perspective (for a
+/// perspective preset), Distance from ground, and Reset.
+fn three_d_rotation_fields(app: &mut WordApp, ui: &mut Ui, e: &ShapeEffects) {
+    let d = e.three_d.unwrap_or_default();
+    let cam = d.camera;
+    ui.horizontal(|ui| {
+        let label = ui.label(tl!("Presets"));
+        ui.label(tl!(&camera_label(cam.preset)));
+        ui.menu_button("▾", |ui| {
+            egui::ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
+                for (c, id) in CAMERA_PRESETS.iter().filter(|c| !c.1.starts_with("legacy")) {
+                    if ui.selectable_label(*c == cam.preset, tl!(&camera_label(*c))).clicked() {
+                        apply_effects(app, ui, json!({"three_d": {"preset": id}}), None);
+                        ui.close();
+                    }
+                }
+            });
+        })
+        .response
+        .labelled_by(label.id);
+    });
+    let rot = cam.rot.unwrap_or_default();
+    for (label, key, units) in [("X Rotation", "x", rot.lon), ("Y Rotation", "y", rot.lat), ("Z Rotation", "z_rot", rot.rev)] {
+        let mut a = degrees(units);
+        if let Some(r) = number(ui, label, &mut a, 0.0..=359.9, "°", 1) {
+            apply_effects(app, ui, json!({"three_d": { key: a }}), Some(&r));
+        }
+    }
+    let mut fov = degrees(cam.fov.unwrap_or(0));
+    let persp = is_perspective(cam.preset);
+    let changed = ui.add_enabled_ui(persp, |ui| number(ui, "Perspective", &mut fov, 0.0..=120.0, "°", 1)).inner;
+    if let Some(r) = changed {
+        apply_effects(app, ui, json!({"three_d": {"perspective": fov}}), Some(&r));
+    }
+    let mut z = d.z;
+    if let Some(r) = number(ui, "Distance from ground", &mut z, -MAX_DEPTH..=MAX_DEPTH, " pt", 1) {
+        apply_effects(app, ui, json!({"three_d": {"distance": z}}), Some(&r));
+    }
+    if ui.button(tl!("Reset")).clicked() {
+        let reset = json!({"three_d": {"preset": CameraPreset::default().id(), "x": 0, "y": 0, "z_rot": 0, "perspective": null, "distance": 0}});
+        apply_effects(app, ui, reset, None);
     }
 }
 

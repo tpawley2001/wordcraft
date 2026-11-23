@@ -295,6 +295,11 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         }
         Some(_) => return Err(CmdError::Params("`bevel`: a preset name, an object or null".into())),
     };
+    // 3-D Format and 3-D Rotation: checked here, merged into each shape's own settings below.
+    let three_d = v.get("three_d");
+    if let Some(t) = three_d {
+        merge_three_d(&mut ShapeEffects::default(), t)?;
+    }
     // The shapes in the selection and those added to it (Shift+click).
     // Canvas members picked together share their canvas's position: it is listed once.
     let mut targets: Vec<Pos> = Vec::new();
@@ -334,6 +339,10 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
                 if let Some(x) = bevel {
                     e.bevel = x;
                 }
+                if let Some(t) = three_d {
+                    // Checked above, so it applies.
+                    merge_three_d(&mut e, t).ok();
+                }
                 *effects = e.sanitized();
                 // Room around the shape for its shadow and glow, as Word's effect extent.
                 float.effect = effects.extent_in(*w, *h);
@@ -344,6 +353,113 @@ pub(super) fn shape_effects(s: &mut Session, v: &Value) -> CmdResult {
         }
     }
     Ok(json!({"shapes": targets.len(), "effects": serde_json::to_value(last).unwrap_or(Value::Null)}))
+}
+
+/// An angle in degrees as 60000ths of a degree, wrapped below a full turn; `None` unless finite.
+fn turn_units(deg: f32) -> Option<u32> {
+    deg.is_finite().then(|| (f64::from(deg).rem_euclid(360.0) * 60_000.0).round() as u32 % wordcraft_doc::effects::FULL_TURN)
+}
+
+/// Format Shape › 3-D Format and 3-D Rotation (`shape.effects {"three_d": ..}`): merges the
+/// object's keys into `e`'s 3-D settings (from the defaults when it has none) and its top bevel;
+/// `null` is Word's Reset, clearing both. Sizes are clamped by `sanitized()`; angles wrap.
+fn merge_three_d(e: &mut wordcraft_doc::effects::ShapeEffects, t: &Value) -> Result<(), CmdError> {
+    use wordcraft_doc::effects::{Bevel, BevelPreset, CameraPreset, LightRigType, MAX_FOV, Material, Rotation3d, Shape3d};
+    let o = match t {
+        Value::Null => {
+            e.three_d = None;
+            e.bevel = None;
+            return Ok(());
+        }
+        Value::Object(o) => o,
+        _ => return Err(CmdError::Params("`three_d`: an object or null".into())),
+    };
+    let mut d = e.three_d.unwrap_or_default();
+    let mut top = e.bevel;
+    // A bevel's preset, width and height merged into `cur`; null removes it.
+    let bevel = |key: &str, cur: Option<Bevel>| -> Result<Option<Bevel>, CmdError> {
+        match o.get(key) {
+            None => Ok(cur),
+            Some(Value::Null) => Ok(None),
+            Some(Value::String(id)) if id == "none" => Ok(None),
+            Some(b @ Value::Object(_)) => {
+                let base = cur.unwrap_or_default();
+                let preset = match p::str(b, "preset") {
+                    Some(id) => BevelPreset::from_id(id).ok_or_else(|| CmdError::Params(format!("unknown bevel preset `{id}`")))?,
+                    None => base.preset,
+                };
+                Ok(Some(
+                    Bevel { preset, width: p::f32(b, "width").unwrap_or(base.width), height: p::f32(b, "height").unwrap_or(base.height) }.sanitized(),
+                ))
+            }
+            Some(_) => Err(CmdError::Params(format!("`{key}`: {{\"preset\"?, \"width\"?, \"height\"?}} or null"))),
+        }
+    };
+    top = bevel("top_bevel", top)?;
+    d.bottom_bevel = bevel("bottom_bevel", d.bottom_bevel)?;
+    // Depth and Contour: a size in points and a colour (null: the shape's own colour).
+    let sized = |key: &str, size: &mut f32, color: &mut Option<Rgb>| -> Result<(), CmdError> {
+        let Some(x) = o.get(key) else { return Ok(()) };
+        if !x.is_object() {
+            return Err(CmdError::Params(format!("`{key}`: {{\"size\"?: pt, \"color\"?: \"RRGGBB\"|null}}")));
+        }
+        if let Some(n) = p::f32(x, "size") {
+            *size = n;
+        }
+        match x.get("color") {
+            None => {}
+            Some(Value::Null) => *color = None,
+            Some(c) => *color = Some(c.as_str().and_then(Rgb::parse).ok_or_else(|| CmdError::Params(format!("`{key}.color`: \"RRGGBB\" or null")))?),
+        }
+        Ok(())
+    };
+    sized("depth", &mut d.depth, &mut d.depth_color)?;
+    sized("contour", &mut d.contour, &mut d.contour_color)?;
+    let id = |key: &str| -> Result<Option<&str>, CmdError> {
+        match o.get(key) {
+            None => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.as_str())),
+            Some(_) => Err(CmdError::Params(format!("`{key}`: a preset id"))),
+        }
+    };
+    if let Some(m) = id("material")? {
+        d.material = Material::from_id(m).ok_or_else(|| CmdError::Params(format!("unknown material `{m}`")))?;
+    }
+    if let Some(l) = id("lighting")? {
+        d.light.rig = LightRigType::from_id(l).ok_or_else(|| CmdError::Params(format!("unknown lighting `{l}`")))?;
+    }
+    if let Some(c) = id("preset")? {
+        d.camera.preset = CameraPreset::from_id(c).ok_or_else(|| CmdError::Params(format!("unknown 3-D rotation preset `{c}`")))?;
+    }
+    let angle = |key: &str| -> Result<Option<u32>, CmdError> {
+        match o.get(key) {
+            None => Ok(None),
+            Some(x) => x.as_f64().and_then(|f| turn_units(f as f32)).map(Some).ok_or_else(|| CmdError::Params(format!("`{key}`: degrees"))),
+        }
+    };
+    let mut rot = d.camera.rot.unwrap_or_default();
+    rot.lon = angle("x")?.unwrap_or(rot.lon);
+    rot.lat = angle("y")?.unwrap_or(rot.lat);
+    rot.rev = angle("z_rot")?.unwrap_or(rot.rev);
+    d.camera.rot = (rot != Rotation3d::default()).then_some(rot);
+    if let Some(a) = angle("light_angle")? {
+        let r = Rotation3d { rev: a, ..d.light.rot.unwrap_or_default() };
+        d.light.rot = (r != Rotation3d::default()).then_some(r);
+    }
+    match o.get("perspective") {
+        None => {}
+        Some(Value::Null) => d.camera.fov = None,
+        Some(x) => {
+            let deg = x.as_f64().filter(|f| f.is_finite()).ok_or_else(|| CmdError::Params("`perspective`: degrees or null".into()))?;
+            d.camera.fov = Some((deg.clamp(0.0, 180.0) * 60_000.0).round().min(f64::from(MAX_FOV)) as u32);
+        }
+    }
+    if let Some(z) = o.get("distance") {
+        d.z = z.as_f64().map(|f| f as f32).ok_or_else(|| CmdError::Params("`distance`: points".into()))?;
+    }
+    e.bevel = top;
+    e.three_d = Some(d.sanitized()).filter(|d| *d != Shape3d::default());
+    Ok(())
 }
 
 /// Largest picture a shape fill takes (as Insert › Pictures).

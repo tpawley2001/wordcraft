@@ -1036,6 +1036,8 @@ mod tests_asian_layout;
 #[cfg(test)]
 mod tests_dialog_tabs;
 #[cfg(test)]
+mod tests_format_shape_3d;
+#[cfg(test)]
 mod tests_format_shape_effects;
 #[cfg(test)]
 mod tests_format_shape_options;
