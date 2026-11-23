@@ -1,7 +1,7 @@
 //! Text in a WMF or EMF picture set in a symbol font (Symbol, Wingdings, Webdings) that is not
 //! installed draws its Unicode symbols, as body text does, not the font's own codes as empty boxes.
 
-use wordcraft_metafile::{HAlign, Text, VAlign};
+use wordcraft_metafile::{Font, HAlign, Text, VAlign};
 
 use crate::{metafile_drawn_text, metafile_text_run};
 
@@ -12,7 +12,7 @@ fn run(font: &str, text: &str) -> Text {
         y: 0.0,
         size: 12.0,
         cell: false,
-        font: font.to_string(),
+        font: Font { family: font.to_string(), height: -12.0, weight: 400 },
         bold: false,
         italic: false,
         color: [0, 0, 0, 255],
@@ -20,6 +20,7 @@ fn run(font: &str, text: &str) -> Text {
         halign: HAlign::Left,
         valign: VAlign::Baseline,
         dx: Vec::new(),
+        transform: [1.0, 0.0, 0.0, 1.0, 0.0, 0.0],
     }
 }
 

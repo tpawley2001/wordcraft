@@ -185,10 +185,39 @@ fn ratio(num: f64, den: f64) -> f64 {
 }
 
 /// Output of drawing, in device units. Path points are already mapped; `lib.rs` normalises them.
+/// `region`: the clip region as device-space rectangles `[x0, y0, x1, y1]` (their union shows), or
+/// None for no clip. Only the PICT reader sets one.
 pub(crate) enum Raw {
-    Path { ops: Vec<Op>, fill: Option<[u8; 4]>, stroke: Option<([u8; 4], f64)>, even_odd: bool },
-    Bitmap { rect: [f64; 4], img: Rgba },
+    Path {
+        ops: Vec<Op>,
+        fill: Option<[u8; 4]>,
+        stroke: Option<([u8; 4], f64)>,
+        even_odd: bool,
+        region: Option<Vec<[f64; 4]>>,
+    },
+    /// A path filled with a repeating tile of pixels, one tile pixel to one device unit.
+    Pattern {
+        ops: Vec<Op>,
+        even_odd: bool,
+        tile: std::sync::Arc<crate::Tile>,
+        region: Option<Vec<[f64; 4]>>,
+    },
+    Bitmap {
+        rect: [f64; 4],
+        img: Rgba,
+        region: Option<Vec<[f64; 4]>>,
+    },
     Text(RawText),
+}
+
+impl Raw {
+    /// Sets the clip region of a path, pattern or bitmap (text runs keep none).
+    pub(crate) fn set_region(&mut self, clip: Option<Vec<[f64; 4]>>) {
+        match self {
+            Raw::Path { region, .. } | Raw::Pattern { region, .. } | Raw::Bitmap { region, .. } => *region = clip,
+            Raw::Text(_) => {}
+        }
+    }
 }
 
 /// A text run in device units: the reference point, the font height along the text's up direction,
@@ -291,7 +320,7 @@ impl Canvas {
     fn push(&mut self, raw: Raw) {
         let cost = match &raw {
             // What is held, capacity and all.
-            Raw::Path { ops, .. } => ops.capacity().saturating_mul(std::mem::size_of::<Op>()),
+            Raw::Path { ops, .. } | Raw::Pattern { ops, .. } => ops.capacity().saturating_mul(std::mem::size_of::<Op>()),
             Raw::Bitmap { img, .. } => img.px.capacity(),
             Raw::Text(t) => {
                 t.text.capacity().saturating_add(t.font.capacity()).saturating_add(t.dx.capacity().saturating_mul(std::mem::size_of::<f64>()))
@@ -529,7 +558,7 @@ impl Canvas {
             return;
         }
         let even_odd = self.even_odd;
-        self.push(Raw::Path { ops: dev, fill, stroke, even_odd });
+        self.push(Raw::Path { ops: dev, fill, stroke, even_odd, region: None });
     }
 
     pub fn move_to(&mut self, p: P) {
@@ -611,7 +640,7 @@ impl Canvas {
             return;
         }
         let even_odd = self.even_odd;
-        self.push(Raw::Path { ops, fill, stroke, even_odd });
+        self.push(Raw::Path { ops, fill, stroke, even_odd, region: None });
     }
 
     /// Fills a logical rectangle `[l, t, r, b]` with the current brush (nothing when it is not solid).
@@ -624,7 +653,7 @@ impl Canvas {
     /// Fills a logical rectangle `[l, t, r, b]` with a solid colour (ROP fills such as BLACKNESS).
     pub fn fill_rect_with(&mut self, [l, t, r, b]: [f64; 4], color: [u8; 4]) {
         let dev: Vec<Op> = crate::geom::rect(l, t, r, b).iter().map(|o| self.map_op(*o)).collect();
-        self.push(Raw::Path { ops: dev, fill: Some(color), stroke: None, even_odd: true });
+        self.push(Raw::Path { ops: dev, fill: Some(color), stroke: None, even_odd: true, region: None });
     }
 
     /// Whether a raster operation draws without a source bitmap (PATCOPY, BLACKNESS, WHITENESS).
@@ -716,7 +745,7 @@ impl Canvas {
         let b = self.map.device((x + w, y + h));
         crate::dib::flip(&mut img, a.0 > b.0, a.1 > b.1);
         let dev = [a.0.min(b.0), a.1.min(b.1), (b.0 - a.0).abs(), (b.1 - a.1).abs()];
-        self.push(Raw::Bitmap { rect: dev, img });
+        self.push(Raw::Bitmap { rect: dev, img, region: None });
     }
 }
 

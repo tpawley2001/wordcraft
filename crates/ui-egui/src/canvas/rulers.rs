@@ -5,14 +5,18 @@ use super::{DocLayout, Pos2, Rect, Sense, Stroke, Tokens, Ui, WordApp, json, mov
 /// Horizontal and vertical rulers for the caret's page and paragraph. Each spans that page's
 /// rect on screen at the page's own scale and is clipped to its strip, whatever the layout
 /// (one column, One Page, Multiple Pages), and follows the caret to another page (#1878).
-pub(super) fn rulers(app: &mut WordApp, ui: &mut Ui, h: Rect, v: Rect, rects: &[Rect], layout: &DocLayout, scale: f32) {
+/// Without the vertical ruler (File › Options › Advanced › Show vertical ruler in Print Layout
+/// view off) the horizontal one runs from the window's left edge and there is no corner.
+pub(super) fn rulers(app: &mut WordApp, ui: &mut Ui, h: Rect, v: Option<Rect>, rects: &[Rect], layout: &DocLayout, scale: f32) {
     let t = Tokens::get(ui.ctx());
     let p = ui.painter();
-    let corner = Rect::from_min_max(pos2(v.min.x, h.min.y), pos2(v.max.x, h.max.y));
-    p.rect_filled(corner, 0.0, t.canvas);
     p.rect_filled(h, 0.0, t.canvas);
-    p.rect_filled(v, 0.0, t.canvas);
-    crate::ruler_tabs::selector(app, ui, corner);
+    if let Some(v) = v {
+        let corner = Rect::from_min_max(pos2(v.min.x, h.min.y), pos2(v.max.x, h.max.y));
+        p.rect_filled(corner, 0.0, t.canvas);
+        p.rect_filled(v, 0.0, t.canvas);
+        crate::ruler_tabs::selector(app, ui, corner);
+    }
     let pi = app.session.page_hint.min(layout.pages.len().saturating_sub(1));
     let (Some(page), Some(pr)) = (layout.pages.get(pi), rects.get(pi)) else { return };
     let scale = page_screen_scale(*pr, page, scale);
@@ -171,6 +175,7 @@ pub(super) fn rulers(app: &mut WordApp, ui: &mut Ui, h: Rect, v: Rect, rects: &[
         }
     }
     // Vertical.
+    let Some(v) = v else { return };
     let vp = ui.painter_at(v);
     let y0 = pr.min.y;
     let vbar = Rect::from_min_max(pos2(v.min.x + 4.0, y0), pos2(v.max.x - 3.0, pr.max.y));

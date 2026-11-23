@@ -119,8 +119,8 @@ const DIB24_RGBA: [u8; 16] = [255, 0, 0, 255, 255, 255, 255, 255, 0, 0, 255, 255
 
 fn path_segs(item: &Item) -> (&Vec<Seg>, Option<[u8; 4]>, Option<([u8; 4], f32)>, bool) {
     match item {
-        Item::Path { segs, fill, stroke, even_odd } => (segs, *fill, *stroke, *even_odd),
-        Item::Bitmap { .. } | Item::Text(_) => panic!("expected a path"),
+        Item::Path { segs, fill, stroke, even_odd, .. } => (segs, *fill, *stroke, *even_odd),
+        Item::Bitmap { .. } | Item::Pattern { .. } | Item::Text(_) => panic!("expected a path"),
     }
 }
 
@@ -179,7 +179,7 @@ fn wmf_stretchdib_flips_bottom_up_rows() {
     let params = cat(vec![h32(0x00CC_0020), h16(0), h16(2), h16(2), h16(0), h16(0), h16(10), h16(20), h16(0), h16(0), dib24_bottom_up()]);
     let p = parse(&wmf(&[wrec(0x0F43, &params)], None)).unwrap();
     assert_eq!((p.width, p.height), (20.0, 10.0));
-    let Item::Bitmap { rect, width, height, rgba } = &p.items[0] else { panic!("expected a bitmap") };
+    let Item::Bitmap { rect, width, height, rgba, .. } = &p.items[0] else { panic!("expected a bitmap") };
     assert_eq!(rect, &[0.0, 0.0, 20.0, 10.0]);
     assert_eq!((*width, *height), (2, 2));
     assert_eq!(rgba.as_slice(), DIB24_RGBA);
@@ -236,7 +236,7 @@ fn emf_stretchdibits_flips_and_fits_frame() {
     let p = parse(&file).unwrap();
     let (w, h) = (2500.0 * 72.0 / 2540.0, 1250.0 * 72.0 / 2540.0);
     assert!(close(p.width, w as f32) && close(p.height, h as f32));
-    let Item::Bitmap { rect, width, height, rgba } = &p.items[0] else { panic!("expected a bitmap") };
+    let Item::Bitmap { rect, width, height, rgba, .. } = &p.items[0] else { panic!("expected a bitmap") };
     assert!(rect.iter().zip([0.0, 0.0, w, h]).all(|(a, b)| close(*a, b as f32)));
     assert_eq!((*width, *height), (2, 2));
     assert_eq!(rgba.as_slice(), DIB24_RGBA);
@@ -428,7 +428,7 @@ fn wmf_stretchdib_clipped_source_keeps_its_place() {
     // destination and the picture keeps the original 20-unit width scale.
     let params = cat(vec![h32(0x00CC_0020), h16(0), h16(2), h16(2), h16(0), h16(-1), h16(10), h16(20), h16(0), h16(0), dib24_bottom_up()]);
     let p = parse(&wmf(&[wrec(0x0F43, &params)], Some([0, 0, 20, 10]))).unwrap();
-    let Item::Bitmap { rect, width, height, rgba } = &p.items[0] else { panic!("expected a bitmap") };
+    let Item::Bitmap { rect, width, height, rgba, .. } = &p.items[0] else { panic!("expected a bitmap") };
     // Placeable units are points: 20 units at 1440 per inch are 1 point, so the right column is 0.5 pt wide.
     assert_eq!(rect, &[0.5, 0.0, 0.5, 0.5]);
     assert_eq!((*width, *height), (1, 2));
@@ -723,7 +723,7 @@ fn wmf_dibbitblt_copies_the_dib_at_its_destination() {
     params.extend(dib24_bottom_up());
     let recs = [wrec(0x041B, &cat(vec![h16(10), h16(10), h16(0), h16(0)])), wrec(0x0940, &params)];
     let p = parse(&wmf(&recs, None)).unwrap();
-    let Item::Bitmap { rect, width, height, rgba } = &p.items[1] else { panic!("expected a bitmap") };
+    let Item::Bitmap { rect, width, height, rgba, .. } = &p.items[1] else { panic!("expected a bitmap") };
     assert_eq!(rect, &[5.0, 6.0, 2.0, 2.0]);
     assert_eq!((*width, *height), (2, 2));
     assert_eq!(rgba.as_slice(), DIB24_RGBA);
@@ -881,9 +881,16 @@ fn place_fits_the_frame_scales_strokes_and_drops_far_paths() {
         width: 100.0,
         height: 50.0,
         items: vec![
-            Item::Path { segs: vec![Seg::Move(0.0, 0.0), Seg::Line(10.0, 10.0)], fill: None, stroke: Some(([0, 0, 0, 255], 4.0)), even_odd: true },
-            Item::Path { segs: vec![Seg::Move(0.0, 0.0), Seg::Line(2e6, 0.0)], fill: None, stroke: None, even_odd: true },
+            Item::Path {
+                segs: vec![Seg::Move(0.0, 0.0), Seg::Line(10.0, 10.0)],
+                fill: None,
+                stroke: Some(([0, 0, 0, 255], 4.0)),
+                even_odd: true,
+                region: None,
+            },
+            Item::Path { segs: vec![Seg::Move(0.0, 0.0), Seg::Line(2e6, 0.0)], fill: None, stroke: None, even_odd: true, region: None },
         ],
+        ..Default::default()
     };
     let placed = pic.place(kurbo::Rect::new(0.0, 0.0, 200.0, 100.0), [0.0; 4]);
     assert_eq!(placed.len(), 1);
@@ -897,7 +904,7 @@ fn place_fits_the_frame_scales_strokes_and_drops_far_paths() {
 fn crop_window_keeps_a_sliver_and_stays_finite() {
     let [x, y, w, h] = crate::crop_window([0.0, 0.51771, 0.0, 0.45485]);
     assert!(x == 0.0 && w == 1.0 && (y - 0.51771).abs() < 1e-6 && (h - 0.02744).abs() < 1e-5, "{y} {h}");
-    let pic = crate::Picture { width: 100.0, height: 1000.0, items: Vec::new() };
+    let pic = crate::Picture { width: 100.0, height: 1000.0, items: Vec::new(), ..Default::default() };
     let tf = pic.fit(kurbo::Rect::new(0.0, 0.0, 100.0, 27.44), [0.0, 0.51771, 0.0, 0.45485]).unwrap();
     // The kept band of the source (517.71..545.15) is the frame (0..27.44).
     let top = tf * kurbo::Point::new(0.0, 517.71);
@@ -921,7 +928,8 @@ fn frame_window_with_negative_sides_pads_the_source() {
     let pic = crate::Picture {
         width: 100.0,
         height: 100.0,
-        items: vec![Item::Bitmap { rect: [0.0, 0.0, 100.0, 100.0], width: 1, height: 1, rgba: vec![255; 4] }],
+        items: vec![Item::Bitmap { rect: [0.0, 0.0, 100.0, 100.0], width: 1, height: 1, rgba: vec![255; 4], region: None }],
+        ..Default::default()
     };
     let frame = kurbo::Rect::new(0.0, 0.0, 150.0, 100.0);
     let placed = pic.place(frame, [-0.5, 0.0, 0.0, 0.0]);
@@ -940,9 +948,16 @@ fn the_narrowest_crop_on_the_largest_frame_keeps_its_content() {
         width: 100.0,
         height: 100.0,
         items: vec![
-            Item::Bitmap { rect: [0.0, 0.0, 100.0, 100.0], width: 1, height: 1, rgba: vec![255; 4] },
-            Item::Path { segs: vec![Seg::Move(0.0, 0.0), Seg::Line(100.0, 100.0)], fill: None, stroke: Some(([0, 0, 0, 255], 1.0)), even_odd: false },
+            Item::Bitmap { rect: [0.0, 0.0, 100.0, 100.0], width: 1, height: 1, rgba: vec![255; 4], region: None },
+            Item::Path {
+                segs: vec![Seg::Move(0.0, 0.0), Seg::Line(100.0, 100.0)],
+                fill: None,
+                stroke: Some(([0, 0, 0, 255], 1.0)),
+                even_odd: false,
+                region: None,
+            },
         ],
+        ..Default::default()
     };
     let frame = kurbo::Rect::new(1584.0, 1584.0, 5584.0, 5584.0);
     // The last sliver, the first sliver, and sides that overlap.
@@ -953,7 +968,7 @@ fn the_narrowest_crop_on_the_largest_frame_keeps_its_content() {
 
 #[test]
 fn place_keeps_only_finite_bounded_bitmaps_with_area() {
-    let bitmap = |rect: [f32; 4]| Item::Bitmap { rect, width: 1, height: 1, rgba: vec![0; 4] };
+    let bitmap = |rect: [f32; 4]| Item::Bitmap { rect, width: 1, height: 1, rgba: vec![0; 4], region: None };
     let pic = crate::Picture {
         width: 100.0,
         height: 50.0,
@@ -964,6 +979,7 @@ fn place_keeps_only_finite_bounded_bitmaps_with_area() {
             bitmap([0.0, 0.0, f32::INFINITY, 10.0]),
             bitmap([10.0, 5.0, 10.0, 10.0]),
         ],
+        ..Default::default()
     };
     let placed = pic.place(kurbo::Rect::new(0.0, 0.0, 200.0, 100.0), [0.0; 4]);
     assert_eq!(placed.len(), 1);
@@ -1090,17 +1106,17 @@ fn size_speed() {
 
 #[test]
 fn take_pixels_returns_only_drawable_bitmaps() {
-    let mut ok = Item::Bitmap { rect: [0.0; 4], width: 2, height: 1, rgba: vec![7; 8] };
+    let mut ok = Item::Bitmap { rect: [0.0; 4], width: 2, height: 1, rgba: vec![7; 8], region: None };
     assert_eq!(ok.take_pixels(), Some((2, 1, vec![7; 8])));
     assert!(matches!(&ok, Item::Bitmap { rgba, .. } if rgba.is_empty()), "the pixels move out");
-    let mut short = Item::Bitmap { rect: [0.0; 4], width: 2, height: 2, rgba: vec![0; 8] };
+    let mut short = Item::Bitmap { rect: [0.0; 4], width: 2, height: 2, rgba: vec![0; 8], region: None };
     assert_eq!(short.take_pixels(), None);
     let side = crate::MAX_BITMAP_SIDE + 1;
-    let mut wide = Item::Bitmap { rect: [0.0; 4], width: side, height: 1, rgba: vec![0; side as usize * 4] };
+    let mut wide = Item::Bitmap { rect: [0.0; 4], width: side, height: 1, rgba: vec![0; side as usize * 4], region: None };
     assert_eq!(wide.take_pixels(), None);
-    let mut path = Item::Path { segs: Vec::new(), fill: None, stroke: None, even_odd: false };
+    let mut path = Item::Path { segs: Vec::new(), fill: None, stroke: None, even_odd: false, region: None };
     assert_eq!(path.take_pixels(), None);
-    let pic = |width: f32, height: f32| crate::Picture { width, height, items: Vec::new() };
+    let pic = |width: f32, height: f32| crate::Picture { width, height, items: Vec::new(), ..Default::default() };
     assert!(pic(1.0, 2.0).has_size());
     assert!(!pic(0.0, 2.0).has_size() && !pic(f32::NAN, 2.0).has_size() && !pic(1.0, f32::INFINITY).has_size());
 }

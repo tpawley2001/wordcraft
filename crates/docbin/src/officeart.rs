@@ -105,8 +105,8 @@ fn i32_at(b: &[u8], at: usize) -> Option<i32> {
 pub(crate) struct Blip {
     pub(crate) bytes: Vec<u8>,
     pub(crate) ext: &'static str,
-    /// The format cannot be drawn (Macintosh PICT): the picture is kept as a placeholder of
-    /// the right size.
+    /// The format cannot be drawn (a Macintosh PICT the metafile reader cannot read): the picture
+    /// is kept as a placeholder of the right size.
     pub(crate) placeholder: bool,
 }
 
@@ -222,7 +222,11 @@ pub(crate) fn blip(rec: &Rec, limit: usize, work: &mut Decode) -> Option<Blip> {
             match rec.typ {
                 rt::BLIP_EMF => Some(Blip { bytes, ext: "emf", placeholder: false }),
                 rt::BLIP_WMF => Some(Blip { bytes, ext: "wmf", placeholder: false }),
-                _ => Some(Blip { bytes, ext: "pict", placeholder: true }),
+                _ => {
+                    // A QuickDraw PICT draws through the metafile reader; one it cannot read stays a placeholder.
+                    let placeholder = !wordcraft_metafile::is_metafile(&bytes);
+                    Some(Blip { bytes, ext: "pict", placeholder })
+                }
             }
         }
         _ => None,
