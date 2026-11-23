@@ -1,8 +1,8 @@
-//! A paragraph holding only a page break at the bottom of a full page, before Word 2013 layout.
-//! #3198 measured in compatibility mode 15 that such a paragraph moves to the next page when its
-//! mark doesn't fit, leaving a blank page. Word 97-2003 documents (compatibility mode below 15)
-//! keep it on the full page instead: Microsoft 365 Word's PDFs of such files show no blank page.
-//! Exact line heights, so no font metrics are assumed. Invented text only.
+//! A paragraph holding only a page break at the bottom of a full page. #3198 measured in
+//! compatibility mode 15 that such a paragraph moves to the next page when its mark doesn't fit,
+//! leaving a blank page. Measured in Microsoft 365 Word: it does the same in mode 12 (a .docx with
+//! mode 12 or with no mode at all), and only Word 2003 layout (mode 11: Word 97-2003 files, RTF)
+//! keeps it on the full page. Exact line heights, so no font metrics are assumed. Invented text only.
 
 use crate::*;
 use wordcraft_doc::ParaProps;
@@ -32,15 +32,17 @@ fn doc(compat_mode: u32, tail: &[&str]) -> Document {
 const ONLY: [&str; 2] = ["\u{000C}", "After"];
 
 #[test]
-fn before_word_2013_layout_a_break_only_paragraph_stays_on_the_full_page() {
-    for mode in [11, 12, 14] {
+fn in_word_2003_layout_a_break_only_paragraph_stays_on_the_full_page() {
+    for mode in [9, 10, 11] {
         assert_eq!(lay(&doc(mode, &ONLY)).pages.len(), 2, "compatibility mode {mode}: no blank page");
     }
 }
 
 #[test]
-fn in_word_2013_layout_a_break_only_paragraph_still_moves() {
-    assert_eq!(lay(&doc(15, &ONLY)).pages.len(), 3, "compatibility mode 15 (#3198)");
+fn from_word_2007_layout_on_a_break_only_paragraph_moves() {
+    for mode in [12, 14, 15] {
+        assert_eq!(lay(&doc(mode, &ONLY)).pages.len(), 3, "compatibility mode {mode}: blank page, as in Word");
+    }
 }
 
 #[test]
