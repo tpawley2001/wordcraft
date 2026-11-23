@@ -3,6 +3,7 @@ use egui_kittest::kittest::Queryable;
 
 mod backup_status;
 mod break_dialog;
+mod display_bars;
 mod file_conversion;
 mod focus_mode;
 mod perf;

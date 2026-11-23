@@ -927,6 +927,16 @@ fn advanced(app: &mut WordApp, ui: &mut Ui) {
         });
     });
     ui.checkbox(&mut app.ui.show_shortcuts_in_tips, tl!("Show shortcut keys in ScreenTips"));
+    // Word's order: the two scroll bars, then the vertical ruler. Screen settings, kept between runs.
+    for (label, id, mut on) in [
+        (tl!("Show horizontal scroll bar"), "ui.horizontalScrollBar", app.ui.horizontal_scroll_bar),
+        (tl!("Show vertical scroll bar"), "ui.verticalScrollBar", app.ui.vertical_scroll_bar),
+        (tl!("Show vertical ruler in Print Layout view"), "ui.verticalRuler", app.ui.vertical_ruler),
+    ] {
+        if ui.checkbox(&mut on, label).changed() {
+            let _ = app.run(id, json!({"value": on}));
+        }
+    }
     let mut keytips = app.ui.keytips_enabled;
     if ui.checkbox(&mut keytips, tl!("Show KeyTips (Alt or F10)")).changed() {
         let _ = app.run("ui.keytips", json!({"value": keytips}));
