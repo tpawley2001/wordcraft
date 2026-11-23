@@ -7,7 +7,7 @@
 //! the same markup, so a chart with anything the model leaves out stays as it was read.
 
 use wordcraft_doc::chart::{
-    AxisTitles, ChartSeries, ChartSpec, ChartType, DataTable, Gridlines, LegendPos, MAX_POINTS, MAX_SERIES, Trendline, ValueAxis,
+    AxisTitles, ChartSeries, ChartSpec, ChartType, DataTable, ErrorBars, Gridlines, LegendPos, MAX_POINTS, MAX_SERIES, Trendline, ValueAxis,
 };
 use wordcraft_doc::graphic::GraphicItem;
 use wordcraft_doc::props::Rgb;
@@ -116,6 +116,7 @@ fn bounded(spec: &ChartSpec) -> ChartSpec {
         drop_lines: spec.drop_lines,
         high_low_lines: spec.high_low_lines,
         up_down_bars: spec.up_down_bars,
+        error_bars: spec.error_bars,
     }
     .sanitized()
 }
@@ -276,6 +277,47 @@ fn trendline_of(e: &El) -> Option<Trendline> {
     }
 }
 
+/// A series' error bars (ECMA-376 Part 1 §21.2.2.55; order: errDir, errBarType, errValType,
+/// noEndCap, plus, minus, val). Office saves `c:errDir` only on line and scatter series
+/// ([MS-OI29500] §21.2.2.57): a line series gets y bars, a scatter series x and y bars.
+fn error_bars(w: &mut W, k: ChartType, e: ErrorBars) {
+    let dirs: &[Option<&str>] = match k {
+        ChartType::Line => &[Some("y")],
+        ChartType::Scatter => &[Some("x"), Some("y")],
+        _ => &[None],
+    };
+    let (ty, val) = match e {
+        ErrorBars::StandardError => ("stdErr", None),
+        ErrorBars::Percentage => ("percentage", Some("5")),
+        ErrorBars::StandardDeviation => ("stdDev", Some("1")),
+    };
+    for dir in dirs {
+        w.open("c:errBars", &[]);
+        if let Some(d) = dir {
+            w.empty("c:errDir", &[("val", d)]);
+        }
+        w.empty("c:errBarType", &[("val", "both")]);
+        w.empty("c:errValType", &[("val", ty)]);
+        w.empty("c:noEndCap", &[("val", "0")]);
+        if let Some(v) = val {
+            w.empty("c:val", &[("val", v)]);
+        }
+        w.close("c:errBars");
+    }
+}
+
+/// The error bars [`error_bars`] writes as `e`, if they are one of those (the rest of the part is
+/// checked by writing it again).
+fn error_bars_of(e: &El) -> Option<ErrorBars> {
+    let val = |n: &str| e.child(n).and_then(|c| c.attr("val"));
+    match (val("c:errValType")?, val("c:val")) {
+        ("stdErr", None) => Some(ErrorBars::StandardError),
+        ("percentage", Some("5")) => Some(ErrorBars::Percentage),
+        ("stdDev", Some("1")) => Some(ErrorBars::StandardDeviation),
+        _ => None,
+    }
+}
+
 /// What an axis shows besides its scale: its title (`turned` for the vertical axis's, read bottom
 /// to top) and its major and minor gridlines.
 struct Look<'a> {
@@ -316,7 +358,7 @@ fn axis_look(w: &mut W, look: &Look) {
     }
 }
 
-/// One `c:ser` (ECMA-376 element order: idx, order, tx, spPr, marker, trendline, cat/xVal, val/yVal, smooth).
+/// One `c:ser` (ECMA-376 element order: idx, order, tx, spPr, marker, trendline, errBars, cat/xVal, val/yVal, smooth).
 fn series(w: &mut W, spec: &ChartSpec, i: usize, s: &ChartSeries) {
     let k = spec.kind;
     let i = i.to_string();
@@ -350,6 +392,9 @@ fn series(w: &mut W, spec: &ChartSpec, i: usize, s: &ChartSeries) {
     // After `c:dLbls` (none here), before `c:errBars` and the categories.
     if let Some(t) = s.trendline.filter(|_| k.takes_trendline()) {
         trendline(w, t);
+    }
+    if let Some(e) = spec.error_bars.filter(|_| k.takes_error_bars()) {
+        error_bars(w, k, e);
     }
     if k == ChartType::Scatter {
         let xs: Option<Vec<Option<f64>>> = spec
@@ -541,6 +586,7 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
         drop_lines: ty.child("c:dropLines").is_some(),
         high_low_lines: ty.child("c:hiLowLines").is_some(),
         up_down_bars: ty.child("c:upDownBars").is_some(),
+        error_bars: sers.first().and_then(|s| s.child("c:errBars")).and_then(error_bars_of),
     }
     .sanitized();
     // Editable only when nothing would be lost: writing the model again gives the same part.
