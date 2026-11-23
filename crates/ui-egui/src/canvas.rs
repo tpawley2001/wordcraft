@@ -643,7 +643,7 @@ fn update_viewport(app: &mut WordApp, ui: &Ui, full: Rect, now: f64) -> Option<P
             // Immersive Reader's Wide column follows the window; each page of its single column
             // is a window high. Only a real change lays the text out again.
             let scale = app.session.view.zoom.clamp(0.1, 5.0) * PX_PER_PT;
-            let window = ((full.width() - SCROLLBAR) / scale).max(0.0);
+            let window = ((full.width() - scroll_bar_room(app)) / scale).max(0.0);
             let height = ((full.height() - 2.0 * GAP) / scale).max(192.0);
             let v = &mut app.session.view;
             if window.is_finite() && (v.immersive_window - window).abs() > 0.5 {
@@ -660,7 +660,7 @@ fn update_viewport(app: &mut WordApp, ui: &Ui, full: Rect, now: f64) -> Option<P
             // wrapped within the document window: at once on entry or a zoom (the viewport
             // holds still), after a window drag has settled, and only on a real change.
             let scale = app.session.view.zoom.clamp(0.1, 5.0) * PX_PER_PT;
-            let w = web_layout_width(full.width() - SCROLLBAR, scale);
+            let w = web_layout_width(full.width() - scroll_bar_room(app), scale);
             let changed = (app.session.view.web_width - w).abs() > 0.5;
             let entering = app.canvas.web_viewport.entering();
             if app.canvas.web_viewport.apply(full.size(), now, changed, false) {
@@ -702,10 +702,11 @@ struct CanvasView {
 
 /// The document window split into the horizontal ruler, the vertical ruler and the page area
 /// (File › Options › Advanced › Show vertical ruler in Print Layout view).
-#[allow(dead_code)] // Acceptance-test stub: the task wires it in and drops this allow.
 pub(crate) fn ruler_split(full: Rect, show_ruler: bool, vertical: bool) -> (Option<Rect>, Option<Rect>, Rect) {
-    let _ = vertical;
-    if show_ruler {
+    if show_ruler && !vertical {
+        let h = Rect::from_min_max(full.min, pos2(full.max.x, full.min.y + RULER));
+        (Some(h), None, Rect::from_min_max(pos2(full.min.x, full.min.y + RULER), full.max))
+    } else if show_ruler {
         let h = Rect::from_min_max(pos2(full.min.x + RULER, full.min.y), pos2(full.max.x, full.min.y + RULER));
         let v = Rect::from_min_max(pos2(full.min.x, full.min.y + RULER), pos2(full.min.x + RULER, full.max.y));
         (Some(h), Some(v), Rect::from_min_max(pos2(full.min.x + RULER, full.min.y + RULER), full.max))
@@ -716,10 +717,26 @@ pub(crate) fn ruler_split(full: Rect, show_ruler: bool, vertical: bool) -> (Opti
 
 /// The document window's scroll bars shown: (horizontal, vertical) (File › Options › Advanced ›
 /// Show horizontal / vertical scroll bar); neither in Read Mode.
-#[allow(dead_code)] // Acceptance-test stub: the task wires it in and drops this allow.
 pub(crate) fn scroll_bars_shown(app: &WordApp) -> (bool, bool) {
     let on = !app.session.view.read_mode;
-    (on, on)
+    (on && app.ui.horizontal_scroll_bar, on && app.ui.vertical_scroll_bar)
+}
+
+/// The room the pages leave at the right for the vertical scroll bar: none while it is hidden.
+fn scroll_bar_room(app: &WordApp) -> f32 {
+    if scroll_bars_shown(app).1 { SCROLLBAR } else { 0.0 }
+}
+
+/// The rectangle the document's scroll area lays itself out in: the page area, grown by one bar's
+/// room on the axis whose bar is hidden while the other shows, so that bar lies outside the clip
+/// (the page area) and the pages keep the whole area. `bars` is [`scroll_bars_shown`].
+fn hidden_bar_rect(area: Rect, bars: (bool, bool), bar: f32, bar_on_left: bool) -> Rect {
+    match bars {
+        (true, false) if bar_on_left => Rect::from_min_max(pos2(area.min.x - bar, area.min.y), area.max),
+        (true, false) => Rect::from_min_max(area.min, pos2(area.max.x + bar, area.max.y)),
+        (false, true) => Rect::from_min_max(area.min, pos2(area.max.x, area.max.y + bar)),
+        _ => area,
+    }
 }
 
 fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> CanvasView {
@@ -735,13 +752,7 @@ fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> C
         && !read_mode
         && !app.session.view.immersive
         && crate::chrome::Screen::of(&app.session.view) == crate::chrome::Screen::Normal;
-    let (hruler, vruler, area) = if show_ruler {
-        let h = Rect::from_min_max(pos2(full.min.x + RULER, full.min.y), pos2(full.max.x, full.min.y + RULER));
-        let v = Rect::from_min_max(pos2(full.min.x, full.min.y + RULER), pos2(full.min.x + RULER, full.max.y));
-        (Some(h), Some(v), Rect::from_min_max(pos2(full.min.x + RULER, full.min.y + RULER), full.max))
-    } else {
-        (None, None, full)
-    };
+    let (hruler, vruler, area) = ruler_split(full, show_ruler, app.ui.vertical_ruler);
     let area = if paper_layout(&app.session.view) {
         app.canvas.read_page_w = paper_width(layout);
         let scale = paper_scale(layout, area.size());
@@ -768,7 +779,7 @@ fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> C
         app.canvas.wheel.cancel();
         let _ = app.run(id, json!({"value": pct}));
     }
-    let avail = if read_mode { area.size() } else { area.size() - vec2(SCROLLBAR, 0.0) };
+    let avail = if read_mode { area.size() } else { area.size() - vec2(scroll_bar_room(app), 0.0) };
     let geo = geometry(app, layout, avail);
     if read_mode {
         app.canvas.scroll_max = (geo.size - area.size()).max(egui::Vec2::ZERO);
@@ -945,8 +956,15 @@ fn configure_scroll_area(app: &mut WordApp, ui: &Ui, view: &CanvasView, motion: 
         // Bringing the caret into view glides there, or jumps with animation effects off.
         .animated(view.animate)
         .scroll_source(egui::scroll_area::ScrollSource { mouse_wheel: false, ..Default::default() });
-    if app.session.view.read_mode {
+    // File › Options › Advanced › Show horizontal / vertical scroll bar, and Read Mode: a hidden bar
+    // only hides; the area still scrolls both ways (our own wheel, key and caret scrolling).
+    // egui has one visibility for both bars: with one hidden, both are always laid out and the
+    // hidden one's strip lies outside the clip ([`hidden_bar_rect`]).
+    let (h_bar, v_bar) = scroll_bars_shown(app);
+    if !h_bar && !v_bar {
         scroll_area = scroll_area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysHidden);
+    } else if h_bar != v_bar {
+        scroll_area = scroll_area.scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible);
     }
     // Synchronous Scrolling (#322): the partner window's scrolling, in document points.
     let synced = std::mem::take(&mut app.canvas.sync_in) * view.geo.scale;
@@ -1825,8 +1843,8 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
         crate::ibeam::replace(ui.ctx(), p, bg);
     }
     app.canvas.auto_scroll.paint(ui, area);
-    if let (Some(h), Some(v)) = (hruler, vruler) {
-        rulers(app, ui, h, v, &rects, layout, geo.scale);
+    if let Some(h) = hruler {
+        rulers(app, ui, h, vruler, &rects, layout, geo.scale);
     }
     crate::mini_toolbar::track_dismissal(app, ui.ctx(), area);
     if let Some(sel) = app.canvas.mini_anchor
@@ -1917,8 +1935,8 @@ fn finish_passive_pane(pane: PassivePane<'_>, out: egui::scroll_area::ScrollArea
         ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
     }
     app.canvas.auto_scroll.paint(ui, out.inner_rect);
-    if let (Some(h), Some(v)) = (hruler, vruler) {
-        rulers(app, ui, h, v, &rects, layout, geo.scale);
+    if let Some(h) = hruler {
+        rulers(app, ui, h, vruler, &rects, layout, geo.scale);
     }
 }
 
@@ -1996,12 +2014,27 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
     let (scroll_area, scroll_base) = configure_scroll_area(app, ui, &view, motion);
     let CanvasView { area, hruler, vruler, paper, zooming, hinted, geo, dim_body, grid_story, caret, rescaled, .. } = view;
     let mut origin = area.min;
-    let mut ui_area = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    let scroll_style = if ui.spacing().scroll == egui::style::ScrollStyle::floating() { canvas_scroll_style() } else { ui.spacing().scroll };
+    let bars = scroll_bars_shown(app);
+    let bar_rect = hidden_bar_rect(area, bars, scroll_style.allocated_width(), ui.style().right_to_left);
+    let mut ui_area = ui.new_child(egui::UiBuilder::new().max_rect(bar_rect));
+    if bar_rect != area {
+        // The hidden bar's strip is outside the page area: clip it away there, and only there.
+        let mut clip = ui.clip_rect();
+        if bar_rect.min.x < area.min.x {
+            clip.min.x = clip.min.x.max(area.min.x);
+        }
+        if bar_rect.max.x > area.max.x {
+            clip.max.x = clip.max.x.min(area.max.x);
+        }
+        if bar_rect.max.y > area.max.y {
+            clip.max.y = clip.max.y.min(area.max.y);
+        }
+        ui_area.set_clip_rect(clip);
+    }
     // The bars are drawn with `ui_area`'s style; what the pages draw gets the inherited one back.
     let inherited = std::sync::Arc::clone(ui_area.style());
-    if ui.spacing().scroll == egui::style::ScrollStyle::floating() {
-        ui_area.spacing_mut().scroll = canvas_scroll_style();
-    }
+    ui_area.spacing_mut().scroll = scroll_style;
     canvas_scroll_thumb(ui_area.visuals_mut(), &t);
     let mut ime_geometry: Option<(Rect, Rect)> = None;
     let mut ime_interrupt = false;
