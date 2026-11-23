@@ -157,10 +157,10 @@ fn suffixed(w: &str, suffix: &str, stressed: bool) -> String {
     if let Some(stem) = consonant_y(w).filter(|_| suffix != "ing") {
         return format!("{stem}i{suffix}");
     }
-    if suffix == "ing" {
-        if let Some(stem) = w.strip_suffix("ie") {
-            return format!("{stem}ying");
-        }
+    if suffix == "ing"
+        && let Some(stem) = w.strip_suffix("ie")
+    {
+        return format!("{stem}ying");
     }
     if let Some(stem) = w.strip_suffix('e').filter(|s| !s.ends_with(['e', 'o', 'y']) && !s.is_empty()) {
         return format!("{stem}{suffix}");
@@ -235,10 +235,10 @@ fn lemma_candidates(w: &str) -> Vec<String> {
         if let Some(stem) = w.strip_suffix(y_suffix).filter(|_| !y_suffix.is_empty()) {
             out.push(format!("{stem}y"));
         }
-        if suffix == "ing" {
-            if let Some(stem) = w.strip_suffix("ying") {
-                out.push(format!("{stem}ie"));
-            }
+        if suffix == "ing"
+            && let Some(stem) = w.strip_suffix("ying")
+        {
+            out.push(format!("{stem}ie"));
         }
     }
     out.retain(|c| c.len() >= 3 && c.bytes().any(|b| is_vowel(b) || b == b'y'));
