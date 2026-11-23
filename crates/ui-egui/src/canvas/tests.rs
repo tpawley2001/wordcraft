@@ -6913,3 +6913,120 @@ fn high_zoom_oversized_font_preedit_never_panics() {
     assert!(h.state().session.math.is_some());
     assert_eq!(h.state().canvas.ime_preedit, "math");
 }
+
+/// The first table's cell (`row`, `cell`) own borders.
+fn own_borders(h: &H, row: usize, cell: usize) -> wordcraft_doc::props::Borders {
+    let t = h.state().session.doc.body.iter().find_map(|b| b.as_table()).unwrap();
+    t.rows[row].cells[cell].props.borders.unwrap_or_default()
+}
+
+/// A left click at `at`, pressed and released a frame apart.
+fn left_click(h: &mut H, at: Pos2) {
+    h.event(egui::Event::PointerMoved(at));
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(h, 2);
+}
+
+/// Right-click › Border Styles offers the gallery (three lines in Automatic and six theme
+/// colours); picking one sets the window's pen and turns on the Border Painter, changing nothing
+/// in the document yet (from storytold/wordcraft#1781).
+#[test]
+fn a_right_click_picks_a_border_style() {
+    let mut h = table_window();
+    let b = cell(&mut h, 0, 1);
+    let at = screen(&mut h, b.x + b.w / 2.0, b.y + b.h / 2.0);
+    right_click(&mut h, at);
+    let depth = h.state().session.undo_depth();
+    pick(&mut h, &["Border Styles", "Double line, \u{bd} pt, Accent 2"]);
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+    let accent2 = h.state().session.doc.settings.theme_colors.get(5).or(wordcraft_doc::THEME_COLORS.get(5)).map(|c| c.hex());
+    let pen = h.state().canvas.table_pen.clone();
+    assert_eq!((pen.style, pen.width, pen.color), ("double", 0.5, accent2));
+    assert_eq!(h.state().session.undo_depth(), depth, "picking a pen changes nothing in the document");
+}
+
+/// Border Styles (`ui.borderStyles`) sets the pen, turns on the Border Painter and goes first in
+/// Recently Used Borders; Line Style, Line Weight and Pen Color turn the painter on too.
+#[test]
+fn border_styles_turn_on_the_border_painter() {
+    let mut h = table_window();
+    let a = h.state_mut();
+    a.run("ui.borderStyles", json!({"style": "single", "width": 1.5, "color": "E97132"})).unwrap();
+    assert_eq!(a.canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+    a.run("ui.borderStyles", json!({"style": "double", "width": 0.5})).unwrap();
+    a.run("ui.borderStyles", json!({"style": "single", "width": 1.5, "color": "E97132"})).unwrap();
+    let recent: Vec<_> = a.canvas.recent_pens.iter().map(|p| (p.style, p.width)).collect();
+    assert_eq!(recent, [("single", 1.5), ("double", 0.5)], "newest first, no repeats");
+    assert!(a.run("ui.borderStyles", json!({"color": "purple"})).is_err());
+    assert_eq!(a.canvas.recent_pens.len(), 2, "a refused pen isn't kept");
+    // Esc turns the painter off; a new line weight turns it back on.
+    crate::table_pen::stop(a);
+    a.run("ui.tablePen", json!({"width": 3.0})).unwrap();
+    assert_eq!(a.canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+}
+
+/// With the Border Painter on, a click on the line between two cells paints just that line with
+/// the window's pen, on both cells, in one undo step.
+#[test]
+fn the_border_painter_paints_the_clicked_segment() {
+    let mut h = table_window();
+    h.state_mut().run("ui.borderStyles", json!({"style": "double", "width": 1.5, "color": "E97132"})).unwrap();
+    steps(&mut h, 2);
+    let a = cell(&mut h, 0, 0);
+    let at = screen(&mut h, a.right(), a.y + a.h / 2.0);
+    let depth = h.state().session.undo_depth();
+    left_click(&mut h, at);
+    let want = wordcraft_doc::props::Border {
+        style: wordcraft_doc::props::BorderStyle::Double,
+        width: 1.5,
+        color: wordcraft_doc::Rgb::parse("E97132"),
+        space: 0.0,
+    };
+    assert_eq!((own_borders(&h, 0, 0).right, own_borders(&h, 0, 1).left), (Some(want), Some(want)));
+    assert_eq!(own_borders(&h, 1, 0).right, None, "only the clicked segment");
+    assert_eq!(h.state().session.undo_depth(), depth + 1);
+}
+
+/// The painter stays on for more clicks; Esc turns it off and keeps the pen.
+#[test]
+fn the_painter_stays_on_after_a_click_and_esc_keeps_the_pen() {
+    let mut h = table_window();
+    h.state_mut().run("table.borderPainter", json!({})).unwrap();
+    h.state_mut().run("ui.tablePen", json!({"style": "dashed"})).unwrap();
+    steps(&mut h, 2);
+    let (a, d) = (cell(&mut h, 0, 0), cell(&mut h, 1, 1));
+    let first = screen(&mut h, a.right(), a.y + a.h / 2.0);
+    let second = screen(&mut h, d.x + d.w / 2.0, d.y);
+    left_click(&mut h, first);
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint), "still on after a click");
+    left_click(&mut h, second);
+    let dashed = |b: Option<wordcraft_doc::props::Border>| b.map(|b| b.style) == Some(wordcraft_doc::props::BorderStyle::Dashed);
+    assert!(dashed(own_borders(&h, 0, 0).right) && dashed(own_borders(&h, 1, 1).top), "both clicks painted");
+    press_escape(&mut h);
+    assert_eq!(h.state().canvas.table_tool, None);
+    assert_eq!(h.state().canvas.table_pen.style, "dashed", "Esc keeps the pen");
+}
+
+/// Border Sampler copies the clicked border's style, weight and colour into the pen and hands
+/// over to the Border Painter.
+#[test]
+fn border_sampler_takes_the_clicked_borders_pen() {
+    let mut h = table_window();
+    let a = cell(&mut h, 0, 0);
+    let page = |x: f32, y: f32| json!({"page": 0, "x": x, "y": y, "style": "triple", "width": 0.75, "color": "00B050"});
+    h.state_mut().run("table.borderPainter", page(a.right(), a.y + a.h / 2.0)).unwrap();
+    h.state_mut().run("table.borderAt", json!({"on": true})).unwrap();
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Sample));
+    steps(&mut h, 2);
+    let at = screen(&mut h, a.right(), a.y + a.h / 2.0);
+    let depth = h.state().session.undo_depth();
+    left_click(&mut h, at);
+    let pen = h.state().canvas.table_pen.clone();
+    assert_eq!((pen.style, pen.width, pen.color.as_deref()), ("triple", 0.75, Some("00B050")));
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+    assert_eq!(h.state().session.undo_depth(), depth, "sampling changes nothing");
+}
