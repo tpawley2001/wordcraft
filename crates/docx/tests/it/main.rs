@@ -93,6 +93,7 @@ mod section_page_number_type;
 mod section_text_direction;
 mod section_valign;
 mod settings_merge;
+mod shape_3d;
 mod short_table_grid;
 mod split_break_mark;
 mod strict_drawings;
