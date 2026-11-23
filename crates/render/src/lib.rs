@@ -22,6 +22,8 @@ mod media;
 use media::{CACHE_BYTES, MediaCache, OVERSIZED_GLYPHS_NOTED, cacheable, decode_pixmap_within, note_oversized_glyphs, shrink};
 pub use media::{decode_pixmap, decode_pixmap_fx, image_size, metafile_size};
 use media::{draw_page_background, draw_vector, lock, pixmap_for, premul_pixmap, vector_for};
+/// The part of the source a picture's frame shows (a negative crop side pads it), for previews.
+pub use wordcraft_metafile::frame_window;
 
 mod color_glyph;
 mod emoji;
