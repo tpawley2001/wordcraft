@@ -1,18 +1,18 @@
 //! The size of a metafile picture without playing its records.
 
 use crate::bytes::Bytes;
-use crate::{Error, emf, f, parse, wmf};
+use crate::{Error, emf, f, parse, pict, wmf};
 
 /// A placeable WMF header is 22 bytes, followed by the 9-word standard header.
 const PLACEABLE_KEY: u32 = 0x9AC6_CDD7;
 const PLACEABLE_LEN: usize = 22;
 const DEFAULT_INCH: f64 = 1440.0;
 
-/// The size of a WMF or EMF picture in points (device or logical units when the file states no
+/// The size of a WMF, EMF or PICT picture in points (device or logical units when the file states no
 /// size), the same as `parse(bytes)` would put in the picture's `width` and `height`, or the error
 /// `parse` would give.
 ///
-/// An EMF and a placeable WMF carry their frame in the header, so the size is read from there
+/// An EMF, a placeable WMF and a PICT carry their frame in the header, so the size is read from there
 /// without decoding a bitmap or building a path. Any other file (a plain WMF, an EMF without a
 /// usable frame) takes the full parse.
 pub fn size(bytes: &[u8]) -> Result<(f32, f32), Error> {
@@ -29,10 +29,10 @@ pub(crate) fn header_size(b: Bytes) -> Option<(f32, f32)> {
     if emf::is_emf(b) {
         return emf_size(b);
     }
-    if wmf::is_wmf(b) && b.u32(0) == Some(PLACEABLE_KEY) {
-        return placeable_wmf_size(b);
+    if wmf::is_wmf(b) {
+        return if b.u32(0) == Some(PLACEABLE_KEY) { placeable_wmf_size(b) } else { None };
     }
-    None
+    pict::header_size(b.0)
 }
 
 /// `rclFrame` mapped to points. The frame must pass the checks `build` applies to it.

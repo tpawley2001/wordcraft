@@ -74,6 +74,7 @@ mod row_mark_anchor;
 mod row_no_gap_margins;
 mod row_table_borders;
 mod phonetic_guide;
+mod pict_blip;
 mod section_columns;
 mod section_line_numbers_grid;
 mod section_page_borders;
