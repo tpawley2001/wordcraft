@@ -419,11 +419,13 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
         let needs = match &**b {
             Block::Para(p) => p.section.as_ref().is_some_and(|s| s.fmt_change.is_some()),
             Block::Table(_) => true,
+            Block::SubDocument(_) => false,
         };
         if !needs {
             continue;
         }
         match Arc::make_mut(b) {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 if let Some(s) = p.section.as_deref_mut() {
                     resolve_section(s, accept);

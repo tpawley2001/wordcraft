@@ -790,6 +790,7 @@ impl Placer {
     fn blocks(&self, bl: &mut Blocks, own: Option<(wordcraft_doc::para::NoteKind, u32, &str)>, depth: usize) {
         for b in bl.iter_mut() {
             let needs = match &**b {
+                Block::SubDocument(_) => false,
                 Block::Para(p) => p.text.contains(MARK_OPEN),
                 Block::Table(_) => depth < 8,
             };
@@ -797,6 +798,7 @@ impl Placer {
                 continue;
             }
             match Arc::make_mut(b) {
+                Block::SubDocument(_) => {}
                 Block::Para(p) => self.para(p, own),
                 Block::Table(t) => {
                     for r in &mut t.rows {

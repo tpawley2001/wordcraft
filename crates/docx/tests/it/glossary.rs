@@ -120,6 +120,7 @@ fn save(doc: &Document) -> BTreeMap<String, Vec<u8>> {
 
 fn block_text(b: &Block) -> String {
     match b {
+        Block::SubDocument(_) => String::new(),
         Block::Para(p) => p.text.clone(),
         Block::Table(t) => {
             t.rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.blocks.iter()).map(|b| block_text(b)).collect::<Vec<_>>().join("|")

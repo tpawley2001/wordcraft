@@ -462,7 +462,7 @@ fn each_body_para(blocks: &mut [Arc<wordcraft_doc::Block>], depth: usize, f: &mu
                     each_body_para(&mut cell.blocks, depth + 1, f);
                 }
             }
-            wordcraft_doc::Block::Table(_) => {}
+            wordcraft_doc::Block::Table(_) | wordcraft_doc::Block::SubDocument(_) => {}
         }
     }
 }
@@ -531,7 +531,7 @@ fn size_sources<'a>(blocks: &'a [Arc<wordcraft_doc::Block>], depth: usize, out: 
                     size_sources(&cell.blocks, depth + 1, out);
                 }
             }
-            wordcraft_doc::Block::Table(_) => {}
+            wordcraft_doc::Block::Table(_) | wordcraft_doc::Block::SubDocument(_) => {}
         }
     }
 }
@@ -555,7 +555,7 @@ fn runs_one_size(blocks: &mut [Arc<wordcraft_doc::Block>], depth: usize, styles:
                     runs_one_size(&mut cell.blocks, depth + 1, styles);
                 }
             }
-            wordcraft_doc::Block::Table(_) => {}
+            wordcraft_doc::Block::Table(_) | wordcraft_doc::Block::SubDocument(_) => {}
         }
     }
 }

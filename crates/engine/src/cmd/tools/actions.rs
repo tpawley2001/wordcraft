@@ -127,6 +127,7 @@ fn format_blocks(blocks: &mut wordcraft_doc::Blocks, f: &dyn Fn(&mut CharProps),
     }
     for blk in blocks.iter_mut() {
         match Arc::make_mut(blk) {
+            wordcraft_doc::Block::SubDocument(_) => {}
             wordcraft_doc::Block::Para(p) => {
                 let len = p.len();
                 // A range inside the paragraph can't fail; the mark is formatted regardless.

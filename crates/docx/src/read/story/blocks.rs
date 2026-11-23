@@ -3,6 +3,7 @@ use super::{
     Reader, Rels, RevisionKind, Row, Run, RunCtx, StoryCtx, Table, children_of_choice, clean_text, collect, last_para_mut, para_block,
     placeholder_of, sectpr, tcpr, trpr,
 };
+use wordcraft_doc::SubDocument;
 use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, PAGE_BREAK};
 use wordcraft_doc::props::ParaProps;
 
@@ -68,6 +69,15 @@ impl Reader<'_> {
                     }
                 }
                 "w:sdt" => self.read_block_sdt(sc, e, rels, out, depth),
+                // A master document's subdocument (ECMA-376 Part 1 §17.17.1.1): only its link is
+                // kept; the file it names is never opened. One whose relationship is missing or of
+                // another type is left out.
+                "w:subDoc" => {
+                    if let Some((target, external)) = e.attr("r:id").and_then(|id| rels.sub_document(id.trim())) {
+                        pending_breaks.clear();
+                        out.push(Arc::new(Block::SubDocument(SubDocument { target: target.to_string(), external })));
+                    }
+                }
                 "w:altChunk" => self.read_alt_chunk(sc, e, rels, out, depth),
                 "w:customXml" | "w:smartTag" | "w:ins" | "w:moveTo" => self.read_blocks(sc, e, rels, out, depth + 1),
                 // Math is allowed straight in a story (EG_BlockLevelElts takes EG_RunLevelElements,
@@ -114,6 +124,12 @@ impl Reader<'_> {
         {
             ctl.placeholder_text = placeholder_of(&p.plain_text());
         }
+        // An anchor can't carry a control's markers: with one at either end, the control is left
+        // out and its content kept.
+        if inner.first().is_some_and(|b| matches!(**b, Block::SubDocument(_))) || inner.last().is_some_and(|b| matches!(**b, Block::SubDocument(_))) {
+            out.extend(inner);
+            return;
+        }
         if let Some(first) = inner.first_mut() {
             match Arc::make_mut(first) {
                 Block::Para(p) => {
@@ -121,6 +137,7 @@ impl Reader<'_> {
                     let _ = p.insert_object(0, InlineObject::ControlStart { control: Box::new(ctl) }, &props);
                 }
                 Block::Table(t) => t.controls.open.insert(0, ctl),
+                Block::SubDocument(_) => {}
             }
         }
         if let Some(last) = inner.last_mut() {
@@ -130,6 +147,7 @@ impl Reader<'_> {
                     let _ = p.insert_object(at, InlineObject::ControlEnd, &props);
                 }
                 Block::Table(t) => t.controls.close = t.controls.close.saturating_add(1),
+                Block::SubDocument(_) => {}
             }
         }
         out.extend(inner);

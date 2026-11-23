@@ -88,7 +88,7 @@ mod position;
 mod settings;
 mod text_walk;
 
-pub use block::{Block, Blocks, BoxBudget, MAX_TEXT_BOX_DEPTH};
+pub use block::{Block, Blocks, BoxBudget, MAX_TEXT_BOX_DEPTH, SubDocument};
 pub use compare::para_block;
 use document::MediaIndex;
 pub use error::{DocError, Result};

@@ -308,7 +308,7 @@ pub fn page_lines(page: &Page, story: StoryRef) -> Vec<LineHit<'_>> {
     let mut v = Vec::new();
     for it in items_of(page, story) {
         if let Placed::Lines { story: s, path, para, l0, l1, x, y, turn } = it {
-            if *s != story || turn.is_turned() {
+            if *s != story || turn.is_turned() || para.anchor {
                 continue;
             }
             let Some(first) = para.lines.get(*l0) else { continue };

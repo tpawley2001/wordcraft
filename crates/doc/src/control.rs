@@ -322,6 +322,7 @@ pub fn control_events(bl: &Blocks) -> Vec<ControlEvent<'_>> {
     let mut out = Vec::new();
     for (i, b) in bl.iter().enumerate() {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 if !p.objects.iter().any(|o| matches!(o, InlineObject::ControlStart { .. } | InlineObject::ControlEnd)) {
                     continue;
@@ -534,6 +535,7 @@ fn nesting_walk(
     for (i, b) in bl.iter().enumerate() {
         prefix.push(u32::try_from(i).unwrap_or(u32::MAX));
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 f(prefix, 0, depth, depth);
                 for (off, o) in p.objects_with_offsets() {
@@ -1060,6 +1062,7 @@ pub fn walk_controls(bl: &Blocks, f: &mut dyn FnMut(&ContentControl)) {
         }
         for b in bl {
             match &**b {
+                Block::SubDocument(_) => {}
                 Block::Para(p) => {
                     for o in &p.objects {
                         if let InlineObject::ControlStart { control } = o {

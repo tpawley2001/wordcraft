@@ -306,6 +306,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
         let mut path = prefix.to_vec();
         path.push(i as u32);
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 let label = ctx.next_label(p);
                 let list = label.as_ref().and_then(|_| ctx.label_num(p));

@@ -100,7 +100,7 @@ fn last_para_mut(out: &mut Blocks, depth: usize) -> Option<&mut Paragraph> {
     match Arc::make_mut(out.last_mut()?) {
         Block::Para(p) => Some(p),
         Block::Table(t) if depth < MAX_TABLE_DEPTH => last_para_mut(&mut t.rows.last_mut()?.cells.last_mut()?.blocks, depth + 1),
-        Block::Table(_) => None,
+        Block::Table(_) | Block::SubDocument(_) => None,
     }
 }
 

@@ -1013,6 +1013,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         left_out: Vec::new(),
         enclosures,
         auto_space,
+        anchor: false,
     };
     pl.forms.sort_unstable();
     pl.forms.dedup();

@@ -180,7 +180,7 @@ fn join_blocks(doc: &Document, blocks: &Blocks, prefix: &[u32], depth: usize, mo
                 }
                 i += 1;
             }
-            Block::Table(_) => i += 1,
+            Block::Table(_) | Block::SubDocument(_) => i += 1,
             Block::Para(p) => {
                 let Some(kind) = join_kind(p, modes).filter(|_| para(i + 1).is_some()) else {
                     i += 1;

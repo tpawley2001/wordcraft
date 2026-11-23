@@ -353,6 +353,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
             if cell.props.vmerge != VMerge::Continue && !cell.props.text_direction.is_turned() {
                 for b in &cell.blocks {
                     match &**b {
+                        Block::SubDocument(_) => {}
                         Block::Para(p) => {
                             if budget == 0 {
                                 break 'rows;
@@ -764,6 +765,7 @@ fn hidden_row_content(ctx: &Ctx, row: &Row, depth: usize) -> bool {
     };
     row.cells.iter().all(|cell| {
         cell.blocks.iter().all(|b| match &**b {
+            Block::SubDocument(_) => true,
             Block::Para(p) => para_hidden(p),
             Block::Table(t) => t.rows.iter().all(|r| r.props.hidden && hidden_row_content(ctx, r, depth + 1)),
         })
@@ -2060,7 +2062,7 @@ fn blocks_content(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, text: Option<
                     (width.max(l), width.max(h))
                 }
             }
-            Block::Table(_) => (0.0, 0.0),
+            Block::Table(_) | Block::SubDocument(_) => (0.0, 0.0),
         };
         lo = lo.max(l);
         hi = hi.max(h);
