@@ -75,8 +75,8 @@ impl Writer<'_> {
             }
             w.close("a:blip");
         }
-        if crop.iter().any(|c| *c > 0.0) {
-            let c = |v: f32| n((wordcraft_geom::finite(v).clamp(0.0, 1.0) * 100_000.0).round() as i64);
+        if crop.iter().any(|c| wordcraft_geom::finite(*c) != 0.0) {
+            let c = |v: f32| n((wordcraft_geom::finite(v).clamp(-1.0, 1.0) * 100_000.0).round() as i64);
             w.empty("a:srcRect", &[("l", &c(crop[0])), ("t", &c(crop[1])), ("r", &c(crop[2])), ("b", &c(crop[3]))]);
         }
         w.open("a:stretch", &[]);
@@ -142,6 +142,14 @@ impl Writer<'_> {
             ShapeKind::Star => "star5",
             ShapeKind::Heart => "heart",
             ShapeKind::Frame => "frame",
+            ShapeKind::Hexagon => "hexagon",
+            ShapeKind::Octagon => "octagon",
+            ShapeKind::Pentagon => "pentagon",
+            ShapeKind::Parallelogram => "parallelogram",
+            ShapeKind::Trapezoid => "trapezoid",
+            ShapeKind::Plus => "plus",
+            ShapeKind::Chevron => "chevron",
+            ShapeKind::Decagon => "decagon",
         };
         match geom {
             Some(f) => cust_geom(w, f, *sw, *sh),
@@ -149,7 +157,21 @@ impl Writer<'_> {
         }
         let alpha = geom.map_or(1.0, |f| f.alpha);
         let ink = geom.is_some_and(|f| f.is_ink());
-        write_fill(w, fill.as_ref().filter(|_| !ink && !kind.is_open()));
+        // A picture fill (ECMA-376 §20.1.8.14), stretched over the shape, in place of a colour.
+        let picture =
+            extra.picture.as_ref().filter(|_| !ink && !kind.is_open()).and_then(|m| self.media_files.get(m).cloned().map(|file| (m.clone(), file)));
+        if let Some((media, file)) = picture {
+            let rid = rels.add(rt::IMAGE, &format!("media/{file}"), false);
+            self.used_media.insert(media);
+            w.open("a:blipFill", &[("rotWithShape", "1")]);
+            w.empty("a:blip", &[("r:embed", &rid)]);
+            w.open("a:stretch", &[]);
+            w.empty("a:fillRect", &[]);
+            w.close("a:stretch");
+            w.close("a:blipFill");
+        } else {
+            write_fill(w, fill.as_ref().filter(|_| !ink && !kind.is_open()));
+        }
         match stroke {
             Some(c) => {
                 let width = emu(stroke_width.clamp(0.0, 100.0));

@@ -698,6 +698,7 @@ impl WordApp {
                 "exportPng" => self.export_dialog("png"),
                 "savePicture" => self.save_picture_dialog(),
                 "insertPicture" => self.pick_picture(),
+                "shapeFillPicture" => self.pick_fill_picture(),
                 "addFont" => self.pick_font(),
                 // Design › Themes › Save Current Theme… and Browse for Themes… (#1869).
                 "saveTheme" => self.pick_theme(true),

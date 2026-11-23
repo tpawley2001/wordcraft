@@ -118,6 +118,7 @@ impl ParaLayout {
             shown: self.shown.iter().filter(|s| (k0..k1).contains(&s.0)).map(|(k, t, r)| (k - k0, t.clone(), r.clone())).collect(),
             enclosures: by_cluster(&self.enclosures, k0, k1),
             auto_space: by_cluster(&self.auto_space, k0, k1),
+            anchor: self.anchor,
         };
         Some((view, f))
     }

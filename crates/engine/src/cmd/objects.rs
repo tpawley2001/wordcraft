@@ -41,6 +41,7 @@ use select::{has_group, holds_ink, obj_size, with_obj};
 pub use select::{min_size, object_selection, picked_objects, save_picture_media, selected, selected_all};
 #[cfg(test)]
 use shape::can_link;
+pub(crate) use shape::picture_fill;
 pub(crate) use shape::set_text_body;
 pub use shape::{SHAPE_STYLE_COLORS, SHAPE_STYLES, ShapeStyle, shape_style, text_box_target};
 pub use specs::specs;
@@ -102,7 +103,7 @@ pub fn position_preset(s: &Session) -> Option<&'static str> {
     if f.h_rel != Anchor::Margin || f.v_rel != Anchor::Margin || f.h_align.is_some() || f.v_align.is_some() {
         return None;
     }
-    let sect = crate::cmd::page::sect(s);
+    let sect = crate::cmd::page::laid_out_sect(s);
     let text = (sect.text_width(), sect.text_height());
     POSITION_PRESETS.into_iter().find(|preset| {
         let (x, y) = preset_offsets(preset, (w, h), text);

@@ -558,7 +558,7 @@ pub fn html_fragment(html: &str) -> &str {
 fn has_content(d: &Document) -> bool {
     d.body.iter().any(|b| match &**b {
         Block::Para(p) => !p.text.trim().is_empty() || !p.objects.is_empty(),
-        Block::Table(_) => true,
+        Block::Table(_) | Block::SubDocument(_) => true,
     })
 }
 
@@ -829,6 +829,7 @@ pub(crate) fn each_para(b: &mut Block, depth: usize, f: &mut dyn FnMut(&mut Para
         return;
     }
     match b {
+        Block::SubDocument(_) => {}
         Block::Para(p) => f(p),
         Block::Table(t) => {
             for row in &mut t.rows {

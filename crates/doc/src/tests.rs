@@ -2,6 +2,7 @@ use super::*;
 use std::sync::Arc;
 
 mod note_conversion;
+mod sub_document;
 mod word_count_word;
 
 #[test]

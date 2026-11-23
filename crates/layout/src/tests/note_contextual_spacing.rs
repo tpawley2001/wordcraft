@@ -84,7 +84,7 @@ fn build(body: usize, notes: &[Note], page2: bool) -> (Document, Vec<u32>) {
         .iter()
         .map(|b| match &**b {
             Block::Para(p) => p.text.len(),
-            Block::Table(_) => 0,
+            Block::Table(_) | Block::SubDocument(_) => 0,
         })
         .collect();
     for (block, id) in refs.iter().rev() {

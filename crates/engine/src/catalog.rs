@@ -140,6 +140,7 @@ Home|Styles|Heading 2|para.heading2
 Home|Styles|Heading 3|para.heading3
 Home|Styles|Create a Style|styles.create
 Home|Styles|Modify Style|styles.modify
+Home|Styles|Select All Instances|select.styleInstances
 Home|Styles|Update Style to Match|styles.updateToMatch
 Home|Styles|Delete Style|styles.delete
 Home|Styles|Styles Pane|styles.pane
@@ -242,6 +243,7 @@ Design|Page Background|Page Color|design.pageColor
 Design|Page Background|Fill Effects|design.pageFill
 Design|Page Background|Page Borders|design.pageBorders
 Layout|Page Setup|Margins|layout.margins
+Layout|Page Setup|Multiple Pages|layout.multiplePages
 Layout|Page Setup|Orientation|layout.orientation
 Layout|Page Setup|Size|layout.size
 Layout|Page Setup|Columns|layout.columns
@@ -526,6 +528,7 @@ Chart Design|Chart Layouts|Data Labels|chart.dataLabels
 Chart Design|Chart Layouts|Axis Titles|chart.axisTitle
 Chart Design|Chart Layouts|Gridlines|chart.gridlines
 Chart Design|Chart Layouts|Data Table|chart.dataTable
+Chart Design|Chart Layouts|Error Bars|chart.errorBars
 Chart Design|Chart Layouts|Lines|chart.lines
 Chart Design|Chart Layouts|Trendline|chart.trendline
 Chart Design|Chart Layouts|Up/Down Bars|chart.upDownBars

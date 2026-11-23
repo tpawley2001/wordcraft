@@ -241,7 +241,7 @@ fn copy(s: &mut Session, segs: &[(Pos, Pos)]) -> CmdResult {
             .into_iter()
             .find_map(|bl| match bl {
                 Block::Para(p) => Some(p),
-                Block::Table(_) => None,
+                Block::Table(_) | Block::SubDocument(_) => None,
             })
             .unwrap_or_else(|| Paragraph::with_text("", CharProps::default()));
         para.section = None;

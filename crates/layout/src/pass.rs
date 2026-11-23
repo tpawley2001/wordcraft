@@ -72,6 +72,7 @@ fn new_ctx<'a>(
     cache: &'a mut LayoutCache,
     opts: &'a LayoutOptions,
     (note_pages, marks, totals): (&HashMap<u32, usize>, Option<&Arc<BookmarkPages>>, &Totals),
+    page_sections: Vec<(usize, &'a SectionProps)>,
 ) -> Ctx<'a> {
     let notes = note_info(doc, opts.hides_deleted(StoryRef::Body), note_pages);
     let notes_hash = hash_of(&{
@@ -127,7 +128,7 @@ fn new_ctx<'a>(
         pin: None,
         in_framed_table: false,
         floats_above: HashMap::new(),
-        hf: Arc::new(HfLinks::new(doc.sections())),
+        hf: Arc::new(HfLinks::new(page_sections)),
         alphas: Default::default(),
         header_repeats: 0,
         keep_chain: None,
@@ -280,6 +281,7 @@ fn new_page_builder<'p>(
         orig_bottom: 0.0,
         prev: None,
         after_break_mark: false,
+        prev_at_top: false,
         break_spot: None,
         break_pending: false,
         next_starts_page: false,
@@ -325,7 +327,7 @@ fn new_page_builder<'p>(
 pub(super) fn with_flow_page(doc: &Document, test: impl FnOnce(&mut Ctx<'_>, &mut PageBuilder<'_>)) {
     let mut cache = LayoutCache::new();
     let opts = LayoutOptions::default();
-    let mut ctx = new_ctx(doc, &mut cache, &opts, (&HashMap::new(), None, &Totals::first_guess(1)));
+    let mut ctx = new_ctx(doc, &mut cache, &opts, (&HashMap::new(), None, &Totals::first_guess(1)), doc.sections());
     let sect = &doc.last_section;
     let early = EarlyFloats::new();
     let mut page = new_page_builder(sect, sect.page_num_format, &early, false, false);
@@ -495,7 +497,7 @@ fn start_section_page<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLinks<
     let (filler, restart) = if sec.si == 0 && pb.pages.is_empty() && !mode.web {
         (false, first_page_number(sec.sect.start, sec.sect.page_num_start))
     } else {
-        section_side(sec.start, sec.sect.page_num_start, pb.number, pb.pages.len(), s.even_odd_headers, s.mirror_margins)
+        section_side(sec.start, sec.sect.page_num_start, pb.number, pb.pages.len(), s.even_odd_headers, s.mirrors())
     };
     if filler && !mode.web {
         end_previous_section(ctx, pb, hf, sec.si, block);
@@ -517,6 +519,9 @@ fn continue_page(pb: &mut PageBuilder, sect: &SectionProps, block: usize) {
     pb.close_column_lines();
     pb.cols = sect.column_boxes();
     pb.col = 0;
+    // Its lines' bottom, without its space after: a space after reaching a taller column's bottom
+    // doesn't put it there.
+    pb.prev_at_top = pb.y - pb.prev.as_ref().map_or(0.0, |p| p.2.max(0.0)) + 0.01 >= pb.max_y;
     pb.top = pb.text_bottom();
     pb.y = pb.top;
     pb.max_y = pb.top;
@@ -592,6 +597,7 @@ fn place_block(ctx: &mut Ctx, pb: &mut PageBuilder, outline: &Option<OutlinePass
         (Block::Table(_), Some(o)) if o.hidden.get(block).copied().unwrap_or(false) => {}
         (Block::Para(p), None) => place_para(ctx, pb, p, block, body_top),
         (Block::Table(t), _) => place_table(ctx, pb, t, block, body_top),
+        (Block::SubDocument(s), _) => crate::flow::place_sub_document(ctx, pb, s, block, body_top),
     }
 }
 
@@ -975,7 +981,7 @@ fn fill_headers_footers(
         ctx.fields.output = ctx.opts.output_page_refs;
     }
     headers_footers(ctx, pages, sections, &found);
-    if ctx.doc.settings.mirror_margins {
+    if ctx.doc.settings.mirrors() {
         mirror_even_pages(pages, sections);
     }
     None
@@ -1013,11 +1019,19 @@ pub(crate) fn layout_pass(
     (early, may_rewrap): (&EarlyFloats, bool),
 ) -> Pass {
     reset_cache(doc, cache, opts);
-    let mut ctx = new_ctx(doc, cache, opts, (note_pages, marks, totals));
+    // 2 pages per sheet and Book fold lay each page out on half the sheet (#1836): the sections
+    // are laid out with the page size, and the pages carry it on to the renderer and the PDF.
+    let multiple = doc.settings.multiple_pages();
+    let sheet_sections = doc.sections();
+    let half_sections: Vec<SectionProps> =
+        if multiple.halves_page() { sheet_sections.iter().map(|(_, s)| s.for_multiple_pages(multiple)).collect() } else { Vec::new() };
+    let page_sections: Vec<(usize, &SectionProps)> =
+        if multiple.halves_page() { sheet_sections.iter().zip(&half_sections).map(|((end, _), s)| (*end, s)).collect() } else { sheet_sections };
+    let mut ctx = new_ctx(doc, cache, opts, (note_pages, marks, totals), page_sections);
     let hf = Arc::clone(&ctx.hf);
     let sections = &hf.sections;
     let mode = Mode::of(opts.view);
-    ctx.mirror = doc.settings.mirror_margins && !mode.reflow;
+    ctx.mirror = doc.settings.mirrors() && !mode.reflow;
     (ctx.stacked_marks, ctx.quiet_marks) = section_marks(doc, opts, sections, !mode.reflow);
     let outline = (opts.view == ViewMode::Outline).then(|| OutlinePass::new(doc, opts.outline.clone().unwrap_or_default()));
     // Outline view collapses headings its own way (view state); the other views hide what

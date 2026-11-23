@@ -12,7 +12,7 @@ use wordcraft_doc::table::{Cell, MAX_COLS, MAX_ROWS, Row, Table};
 use wordcraft_doc::{Block, Blocks, InlineObject, Paragraph, PartKind, RevisionKind, Run, para_block};
 
 use super::Reader;
-use super::props::{sectpr, tcpr, trpr};
+use super::props::{sectpr, sheet_from_page, tcpr, trpr};
 use super::shape_style::{own_fill, preset_kind, shape_paint, vml_color, vml_fill, vml_fraction, vml_preset_kind};
 use crate::package::{ContentTypes, Rels, rt};
 use crate::units::{int, measure, u32_of};
@@ -100,7 +100,7 @@ fn last_para_mut(out: &mut Blocks, depth: usize) -> Option<&mut Paragraph> {
     match Arc::make_mut(out.last_mut()?) {
         Block::Para(p) => Some(p),
         Block::Table(t) if depth < MAX_TABLE_DEPTH => last_para_mut(&mut t.rows.last_mut()?.cells.last_mut()?.blocks, depth + 1),
-        Block::Table(_) => None,
+        Block::Table(_) | Block::SubDocument(_) => None,
     }
 }
 
@@ -132,6 +132,10 @@ struct PB {
     text: String,
     runs: Vec<Run>,
     objects: Vec<InlineObject>,
+    /// Subdocument anchors met in the paragraph (`w:subDoc` is paragraph content, §17.17.1.1),
+    /// with the text offset where each one splits it (`None`: at the end, for one met inside a
+    /// field, whose content lands later).
+    sub_docs: Vec<(Option<usize>, wordcraft_doc::SubDocument)>,
 }
 
 impl PB {

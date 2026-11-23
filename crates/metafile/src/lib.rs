@@ -27,7 +27,7 @@ mod wmf_text_tests;
 use bytes::Bytes;
 use canvas::{Raw, RawText};
 use geom::{Op, P};
-pub use place::{MAX_BITMAP_SIDE, PlacedItem, TextLayout, crop_window};
+pub use place::{MAX_BITMAP_SIDE, PlacedItem, TextLayout, crop_window, frame_window};
 pub use size::size;
 
 /// Items kept from one file. Past the cap the parse stops and keeps what it has.

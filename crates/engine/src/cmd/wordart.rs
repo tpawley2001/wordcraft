@@ -356,7 +356,7 @@ fn insert(s: &mut Session, v: &Value) -> CmdResult {
     let size = 36.0;
     let props = CharProps { size: Some(size), bold: Some(true), text_effects: Some(Box::new(fx)), ..Default::default() };
     // A box the text fits on one line in (with the box's margins); a bent one is taller.
-    let col = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
+    let col = super::page::laid_out_sect(s).text_width();
     let widest = lines.iter().map(|l| text_width(s, l, size, true)).fold(0.0_f32, f32::max);
     let w = (widest + 24.0).clamp(72.0, col.max(72.0));
     let mut h = size * 1.35 * lines.len().max(1) as f32 + 7.2;

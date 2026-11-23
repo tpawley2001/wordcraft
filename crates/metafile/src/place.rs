@@ -19,10 +19,25 @@ const MIN_VISIBLE: f64 = 0.005;
 
 /// The part of a picture's source that `crop` (left, top, right, bottom fractions of the source)
 /// keeps, as fractions of the source: [left, top, width, height], bitmap or metafile alike. Each
-/// side is taken as 0–1 (junk as 0). When the two sides of an axis leave less than 0.5% of it,
+/// side is taken as 0–1 (junk as 0), so this never reaches past the source (a negative side pads
+/// it instead, see [`frame_window`]). When the two sides of an axis leave less than 0.5% of it,
 /// the left (top) side stands and 0.5% shows.
 pub fn crop_window(crop: [f32; 4]) -> [f64; 4] {
-    let [l, t, r, b] = crop.map(|v| if v.is_finite() { f64::from(v.clamp(0.0, 1.0)) } else { 0.0 });
+    window(crop, 0.0)
+}
+
+/// The part of the source a picture's frame shows, as fractions of the source: [left, top,
+/// width, height]. Each side is taken as -1–1 (junk as 0). A positive side crops as in
+/// [`crop_window`]; a negative side pads (DrawingML `a:srcRect`, ECMA-376 Part 1 §20.1.8.55):
+/// the window starts before the source or ends past it, and that part of the frame is left
+/// empty, so the picture is drawn smaller inside its frame rather than stretched.
+pub fn frame_window(crop: [f32; 4]) -> [f64; 4] {
+    window(crop, -1.0)
+}
+
+/// [`crop_window`] and [`frame_window`], with each side at least `least`.
+fn window(crop: [f32; 4], least: f32) -> [f64; 4] {
+    let [l, t, r, b] = crop.map(|v| if v.is_finite() { f64::from(v.clamp(least, 1.0)) } else { 0.0 });
     let axis = |lo: f64, hi: f64| {
         let lo = lo.min(1.0 - MIN_VISIBLE);
         (lo, (1.0 - lo - hi).max(MIN_VISIBLE))
@@ -113,9 +128,10 @@ impl Picture {
     }
 
     /// The transform that fits the picture into `r` with the crop fractions `crop` (left, top, right,
-    /// bottom) removed first: the visible part fills `r`. None for a degenerate size.
+    /// bottom) removed first: the visible part fills `r`. A negative side pads the picture (see
+    /// [`frame_window`]), so it fills only part of `r`. None for a degenerate size.
     pub fn fit(&self, r: Rect, crop: [f32; 4]) -> Option<Affine> {
-        let [cl, ct, vw, vh] = crop_window(crop);
+        let [cl, ct, vw, vh] = frame_window(crop);
         let (w, h) = (f64::from(self.width), f64::from(self.height));
         let sx = r.width() / (w * vw);
         let sy = r.height() / (h * vh);

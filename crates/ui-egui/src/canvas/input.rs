@@ -363,6 +363,14 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
     show_hover_link(app, &pointer);
 }
 
+/// Click and Type starts only below the last body line on the page: beside a line, the
+/// double-click belongs to word selection.
+fn below_last_body_line(layout: &DocLayout, page: usize, y: f32) -> bool {
+    let Some(p) = layout.pages.get(page) else { return false };
+    let last = wordcraft_layout::hit::page_lines(p, StoryRef::Body).into_iter().map(|line| line.bottom).fold(p.body.y, f32::max);
+    y > last
+}
+
 /// A press. `true` when it was handled and the pointer is done (no hover tooltip this frame).
 fn handle_primary_press(
     app: &mut WordApp,
@@ -382,6 +390,7 @@ fn handle_primary_press(
     let prev_multi = app.canvas.multi_drag.take();
     if clicks <= 1 {
         app.canvas.hf_press_switched = false;
+        app.canvas.click_and_type = false;
     }
     // A double-click that enters or leaves a header/footer is handled on release.
     let hf_switch = hf_enter || app.canvas.hf_press_switched || (matches!(story, StoryRef::Part(_)) && !in_text_box(app) && hf_zone.is_none());
@@ -512,6 +521,28 @@ fn handle_primary_press(
         }
         return true;
     }
+    // Click and Type: double-clicking empty page space below the last line adds the paragraphs
+    // needed to reach the click. A double-click on a line, an object or a header/footer keeps
+    // its own behaviour.
+    if clicks == 2
+        && story == StoryRef::Body
+        && !hf_switch
+        && hf_zone.is_none()
+        && !mods.shift
+        && !mods.alt
+        && !mods.command
+        && below_last_body_line(layout, page, y)
+        && layout.line_at_point(page, x, y, story).is_none()
+        && layout.object_at(page, x, y, 0.0).is_none()
+        && app.run("caret.clickAndType", json!({"page": page, "x": x, "y": y})).is_ok()
+    {
+        app.canvas.click_and_type = true;
+        app.canvas.dragging = false;
+        app.canvas.column_drag = None;
+        app.canvas.unit_drag = None;
+        app.session.page_hint = page;
+        return true;
+    }
     let Some((pos, upstream)) = layout.hit_with_affinity(page, x, y, story, app.canvas.straight_box) else { return true };
     // Ctrl/⌘+click follows a hyperlink. With File › Options › Advanced › Use Ctrl+Click to follow
     // hyperlink off, a plain click does instead, on release, so a drag from a link still selects.
@@ -618,6 +649,14 @@ fn pointer_story(app: &WordApp, layout: &DocLayout, page: usize, x: f32, y: f32,
 fn handle_completed_click(app: &mut WordApp, pointer: &PagePointer<'_>) -> bool {
     let PagePointer { ui, resp, layout, page, x, y, story, fold_min, .. } = *pointer;
     let mods = ui.input(|i| i.modifiers);
+    // Click and Type already placed the caret on the double-click's press; its release must not
+    // select a word.
+    if app.canvas.click_and_type && resp.double_clicked() {
+        app.canvas.click_and_type = false;
+        app.canvas.dragging = false;
+        app.canvas.unit_drag = None;
+        return true;
+    }
     // The press already selected the word or paragraph (and a drag may have grown it).
     let released_clicks = if resp.triple_clicked() {
         3

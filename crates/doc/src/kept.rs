@@ -301,6 +301,7 @@ pub fn identities(b: &crate::Block) -> Identities {
     let mut paras_of = Vec::new();
     match b {
         crate::Block::Para(p) => paras_of.push(p),
+        crate::Block::SubDocument(_) => {}
         crate::Block::Table(t) => {
             for r in &t.rows {
                 for c in &r.cells {
@@ -556,7 +557,7 @@ fn paras<'a>(bl: &'a crate::Blocks, depth: usize, out: &mut Vec<&'a Paragraph>) 
                     }
                 }
             }
-            crate::Block::Table(_) => {}
+            crate::Block::Table(_) | crate::Block::SubDocument(_) => {}
         }
     }
 }

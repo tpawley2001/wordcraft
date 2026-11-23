@@ -232,7 +232,7 @@ pub fn specs() -> Vec<CommandSpec> {
             let named = p::str(v, "preset");
             let preset = named.unwrap_or("middleCenter").to_string();
             let (x, y) = (p::f32(v, "x"), p::f32(v, "y"));
-            let sect = crate::cmd::page::sect(s);
+            let sect = crate::cmd::page::laid_out_sect(s);
             let size = selected(s).map(|(_, o)| obj_size(&o)).unwrap_or((72.0, 72.0));
             with_float(s, |f| {
                 // Word's nine presets are "with Square Text Wrapping".

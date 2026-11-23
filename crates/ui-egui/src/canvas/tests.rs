@@ -1,4 +1,6 @@
+use super::margins::ruler_sect;
 use super::pages::gridline_cells;
+use super::rulers::{INDENT_BOX_DROP, INDENT_HEAD_H, INDENT_STEP, indent_marker_rects, indent_shapes, snapped_indent};
 use super::*;
 use crate::table_resize::tests::{H, cell, screen, steps, table_window};
 
@@ -486,6 +488,20 @@ fn margin_drags_are_clamped() {
     assert!(after.page_w - after.margin_left - after.margin_right - after.gutter >= MIN_TEXT - 0.01);
     assert!(app.session.undo());
     assert_eq!(wordcraft_engine::cmd::page::sect(&app.session).margin_left, sect.margin_left);
+
+    // #1836 review: under Book fold and 2 pages per sheet the ruler measures the half page, so
+    // the right and bottom handles move.
+    for (mode, edge) in [("bookFold", MarginEdge::Right), ("twoPerSheet", MarginEdge::Bottom)] {
+        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        app.run("layout.multiplePages", json!({"mode": mode})).unwrap();
+        let page = app.session.layout().pages[0].clone();
+        let far = if edge == MarginEdge::Right { page.w } else { page.h };
+        let v = dragged_margin(edge, far - 36.0, &ruler_sect(&app.session.doc, page.section));
+        assert_eq!(v, 36.0, "{mode}");
+        let mut params = json!({});
+        params[if edge == MarginEdge::Right { "right" } else { "bottom" }] = json!(v);
+        app.run("layout.margins", params).unwrap();
+    }
 }
 
 /// #2914: on an even page of a mirrored layout the page is the odd page reflected, so dragging
@@ -7029,4 +7045,152 @@ fn border_sampler_takes_the_clicked_borders_pen() {
     assert_eq!((pen.style, pen.width, pen.color.as_deref()), ("triple", 0.75, Some("00B050")));
     assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
     assert_eq!(h.state().session.undo_depth(), depth, "sampling changes nothing");
+}
+
+/// #4284: a plain indent drag snaps to 4.5 pt, while Alt or both mouse buttons move it freely
+/// to the pointer; either gesture is one undo step.
+fn drag_left_indent(alt: bool, both: bool) -> (f32, usize) {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("A line of text.")), Default::default());
+    a.run("view.ruler", json!({"value": true})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(0.25).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    let area = h.state().canvas.canvas_rect.expect("the canvas is shown");
+    let body = h.state_mut().session.layout().pages[0].body;
+    let start = pos2(screen(&mut h, body.x, 0.0).x, area.min.y - 3.0);
+    let end = pos2(screen(&mut h, body.x + 100.0, 0.0).x, area.min.y - 3.0);
+    let before = h.state().session.undo_depth();
+    h.event(egui::Event::PointerMoved(start));
+    h.run_steps(2);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers { alt, ..Default::default() }));
+    h.event(egui::Event::PointerButton { pos: start, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+    h.step();
+    if both {
+        h.event(egui::Event::PointerButton { pos: start, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.step();
+    }
+    for k in 1..=5 {
+        h.event(egui::Event::PointerMoved(start + (end - start) * (k as f32 / 5.0)));
+        h.step();
+    }
+    h.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+    if both {
+        h.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+    }
+    h.run_steps(3);
+    let focus = h.state().session.sel.focus.clone();
+    let v = h.state().session.doc.para_at(&focus).and_then(|p| p.props.indent_left).unwrap_or(0.0);
+    (v, h.state().session.undo_depth() - before)
+}
+
+#[test]
+fn alt_or_both_buttons_move_an_indent_marker_freely_and_the_gesture_is_one_undo_step() {
+    let (snapped, undo) = drag_left_indent(false, false);
+    assert_eq!(snapped, 99.0, "a plain drag snaps to 4.5 pt");
+    assert_eq!(undo, 1, "one undo step");
+
+    let (alt, undo) = drag_left_indent(true, false);
+    assert!((alt - 100.0).abs() < 1.0, "Alt follows the pointer ({alt})");
+    assert_ne!(alt, (alt / INDENT_STEP).round() * INDENT_STEP, "Alt is not snapped");
+    assert_eq!(undo, 1, "one undo step");
+
+    let (both, undo) = drag_left_indent(false, true);
+    assert!((both - 100.0).abs() < 1.0, "both buttons follow the pointer ({both})");
+    assert_ne!(both, (both / INDENT_STEP).round() * INDENT_STEP, "both buttons are not snapped");
+    assert_eq!(undo, 1, "one undo step");
+}
+
+/// #4284: a first-line drag beyond the supported range clamps to the value the command stores
+/// (±1584 pt), so the drag readout can never disagree with the applied indent.
+#[test]
+fn a_first_line_drag_beyond_the_range_clamps_to_the_stored_indent() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("A line of text.")), Default::default());
+    a.run("view.ruler", json!({"value": true})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(0.25).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    let area = h.state().canvas.canvas_rect.expect("the canvas is shown");
+    let body = h.state_mut().session.layout().pages[0].body;
+    // The first-line marker sits on top of the ruler; drag it to the far right of a wide window
+    // so the pointer's ruler distance exceeds the 1584 pt clamp.
+    let x0 = screen(&mut h, body.x, 0.0).x;
+    let start = pos2(x0, area.min.y - 12.0);
+    let end = pos2(x0 + 2200.0, area.min.y - 12.0);
+    h.event(egui::Event::PointerMoved(start));
+    h.run_steps(2);
+    h.event(egui::Event::PointerButton { pos: start, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+    h.step();
+    h.event(egui::Event::PointerMoved(end));
+    h.step();
+    h.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+    h.run_steps(3);
+    let focus = h.state().session.sel.focus.clone();
+    let p = h.state().session.doc.para_at(&focus).expect("the paragraph");
+    assert_eq!(p.props.indent_first, Some(1584.0), "the drag clamps to the stored bound: {:?}", p.props.indent_first);
+}
+
+/// #4284: the markers draw Word's L (hanging), J (first-line) and T (aligned) silhouettes, and
+/// the hit rects are the bounds of what is drawn.
+#[test]
+fn the_indent_markers_draw_word_shapes_and_their_rects_match() {
+    let bar = Rect::from_min_max(pos2(0.0, 100.0), pos2(600.0, 115.0));
+    let t = indent_shapes(200.0, 200.0, 500.0, bar);
+    assert_eq!(t.join[0].x, t.join[1].x, "aligned: a vertical stem");
+    assert_eq!(t.join[1], t.join[2], "aligned: no arm");
+    let l = indent_shapes(150.0, 200.0, 500.0, bar);
+    assert!(l.join[0].x == 150.0 && l.join[1].x == 150.0, "hanging: the stem drops at the first line");
+    assert_eq!(l.join[2], pos2(200.0, l.join[1].y), "hanging: an arm runs right to the left indent");
+    let j = indent_shapes(250.0, 200.0, 500.0, bar);
+    assert!(j.join[0].x == 250.0 && j.join[1].x == 250.0, "first-line: the stem drops at the first line");
+    assert_eq!(j.join[2], pos2(200.0, j.join[1].y), "first-line: an arm runs back to the left indent");
+
+    let rects = indent_marker_rects(250.0, 200.0, 500.0, bar);
+    let inside = |r: Rect, points: &[Pos2]| points.iter().all(|p| r.contains(*p));
+    assert!(inside(rects[0], &j.first), "the first-line rect covers its triangle");
+    assert!(inside(rects[1], &j.hanging), "the left rect covers the hanging triangle");
+    assert!(rects[1].contains(j.left_box.min) && rects[1].contains(j.left_box.max), "and its box");
+    assert!(inside(rects[2], &j.right), "the right rect covers its triangle");
+    assert_eq!((rects[0].min.y, rects[0].max.y), (bar.min.y, bar.min.y + INDENT_HEAD_H));
+    assert_eq!(rects[1].max.y, bar.max.y + INDENT_BOX_DROP);
+    assert!(inside(rects[1], &j.join), "the left rect covers the joining arm too");
+
+    assert_eq!(snapped_indent(100.0, false), 99.0);
+    assert_eq!(snapped_indent(100.0, true), 100.0, "free keeps the pointer's value");
+    assert_eq!(snapped_indent(108.0, false) - 100.0, 8.0, "the first-line offset snaps on the absolute ruler, not the offset");
+    assert_eq!(snapped_indent(f32::NAN, true), 0.0, "junk lands at the start");
+}
+
+/// A comment from the first page to the last shades the pages between, whose paragraphs it
+/// didn't touch: their fingerprint changes with it, so their cached pictures are drawn again
+/// (from storytold/wordcraft#2316).
+#[test]
+fn a_comment_across_pages_changes_the_pages_between() {
+    use wordcraft_doc::para::InlineObject;
+    use wordcraft_doc::props::CharProps;
+    use wordcraft_doc::{Comment, Document, Paragraph, PartKind, Pos, para_block};
+    let mut d = Document::from_text(&["Alpha paragraph one."; 150].join("\n"));
+    let mut cache = wordcraft_layout::LayoutCache::new();
+    let opts = wordcraft_layout::LayoutOptions::default();
+    let plain = wordcraft_layout::layout(&d, &mut cache, &opts);
+    assert!(plain.pages.len() >= 3, "{} pages", plain.pages.len());
+    let part = d.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text("A note.", CharProps::default()))]);
+    d.comments.insert(0, Comment { author: "Reviewer".into(), part, ..Default::default() });
+    d.insert_object(&Pos::body(149, 5), InlineObject::CommentEnd { id: 0 }, &CharProps::default()).unwrap();
+    d.insert_object(&Pos::body(0, 0), InlineObject::CommentStart { id: 0 }, &CharProps::default()).unwrap();
+    let commented = wordcraft_layout::layout(&d, &mut cache, &opts);
+    assert_ne!(pages::page_content_key(&plain.pages[1]), pages::page_content_key(&commented.pages[1]));
 }

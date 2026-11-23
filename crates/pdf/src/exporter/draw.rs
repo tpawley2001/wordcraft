@@ -66,6 +66,25 @@ impl Exporter<'_> {
                 s.set_fill(None);
                 s.set_stroke(None);
             }
+            Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width } => {
+                // The filled shape's shadow and glow, under the picture.
+                let fx = effects.sanitized();
+                if !fx.is_empty() && clip.is_empty() {
+                    shape_effects(s, (*kind, *corner), rect, &fx, (true, stroke_width.is_some(), stroke_width.unwrap_or(0.0)));
+                }
+                // The picture stretched over the box, inside the outline (or a freeform's paths) only.
+                let clip = if clip.is_empty() {
+                    shape_path(*kind, rect, *corner)
+                } else {
+                    let mut pb = PathBuilder::new();
+                    append_path(&mut pb, &wordcraft_layout::display::seg_path(clip));
+                    pb.finish()
+                };
+                let Some(clip) = clip else { return };
+                s.push_clip_path(&clip, &FillRule::NonZero);
+                self.picture(s, rect, media, &[0.0; 4], 1.0, PicFx::default());
+                s.pop();
+            }
             Draw::Ink { pts, color, width, alpha } => {
                 let mut pb = PathBuilder::new();
                 let mut used = 0usize;
@@ -485,7 +504,7 @@ impl Exporter<'_> {
             s.set_fill(None);
             return;
         };
-        let [cl, ct, vis_w, vis_h] = wordcraft_metafile::crop_window(*crop).map(|v| v as f32);
+        let [cl, ct, vis_w, vis_h] = wordcraft_metafile::frame_window(*crop).map(|v| v as f32);
         let (fw, fh) = (rect.w / vis_w, rect.h / vis_h);
         let Some(size) = Size::from_wh(fw.max(0.01), fh.max(0.01)) else { return };
         let fade = alpha < 0.999;

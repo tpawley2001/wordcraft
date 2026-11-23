@@ -1,5 +1,6 @@
 use super::actions::{
-    customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar, spreadsheet_rows,
+    customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar, select_style_instances,
+    spreadsheet_rows,
 };
 use super::autocorrect::autocorrect_options;
 use super::building_blocks;
@@ -296,6 +297,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("review.editor", "Editor", "Home › Editor", |s, v| s.run("review.spelling", v)).pure(),
         CommandSpec::new("select.similar", "Select Text with Similar Formatting", "Home › Editing › Select", select_similar)
             .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every run with the character formatting of the selection start, in the current story, as separate pieces (touching runs are one piece; edits and formatting then act on each, one undo step); ranges are every match, in document order"#)
+            .pure(),
+        CommandSpec::new("select.styleInstances", "Select All Instances", "Home › Styles", select_style_instances)
+            .params(r#"{"style": name or id, "count"?: bool} → {"count": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every paragraph in a paragraph style (whole; paragraphs with no style are Normal) and every stretch of text in a character style (a linked style counts both), in the current story, as separate pieces (formatting then acts on each, one undo step). `count: true` only reports n (the menu's Select All n Instance(s)) and keeps the selection; with none, the selection stays. Empty paragraphs count but are not selected. An unknown style is an error"#)
             .pure(),
         CommandSpec::new("select.extend", "Extend Selection", "Editing › Selection", crate::cmd::caret::extend_selection)
             .params(r#"{"on"?: bool} — the first press turns extend mode on (the arrow keys then extend); each further press grows the selection: word, sentence, paragraph, section, document. `on: false` ends the mode and keeps the selection."#)
