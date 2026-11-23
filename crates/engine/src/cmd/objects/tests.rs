@@ -1472,10 +1472,11 @@ fn picture_crop_with_size_is_one_undo_step() {
     assert_eq!(image(&s), (150.0, 90.0, [0.25, 0.0, 0.0, 0.1]));
     s.run("edit.undo", &json!({})).unwrap();
     assert_eq!(image(&s), (200.0, 100.0, [0.0; 4]));
-    // Clamps: each side at most 0.95; hostile sizes are ignored or clamped, never applied raw.
+    // Clamps: each side at most 0.95 in and 1.0 out (a negative side outcrops: a margin);
+    // hostile sizes are ignored or clamped, never applied raw.
     s.run("picture.crop", &json!({"left": 9.0, "right": -3.0, "width": "x", "height": -5.0})).unwrap();
     let (w, h, crop) = image(&s);
-    assert_eq!(crop, [0.95, 0.0, 0.0, 0.0]);
+    assert_eq!(crop, [0.95, 0.0, -1.0, 0.0]);
     assert_eq!(w, 200.0);
     assert!(h >= 1.0, "{h}");
 }

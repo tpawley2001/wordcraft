@@ -54,6 +54,8 @@ mod tests_align_selected;
 #[cfg(test)]
 mod tests_lock_aspect;
 #[cfg(test)]
+mod tests_outcrop;
+#[cfg(test)]
 mod tests_position_menu;
 #[cfg(test)]
 mod tests_position_options;

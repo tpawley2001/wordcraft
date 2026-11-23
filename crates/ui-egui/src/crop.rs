@@ -405,6 +405,9 @@ fn paint_handles(painter: &Painter, t: &Tokens, f: Rect) {
 }
 
 #[cfg(test)]
+mod tests_outcrop;
+
+#[cfg(test)]
 mod tests {
     use serde_json::json;
     use wordcraft_doc::para::{InlineObject, OBJ};
@@ -441,15 +444,17 @@ mod tests {
     }
 
     #[test]
-    fn crops_are_clamped_and_never_go_past_the_source() {
+    fn crops_are_clamped_to_95_percent_in_and_100_percent_out() {
         // At most 0.95 a side.
         let r = cropped(200.0, 100.0, [0.0; 4], H(-1, 0), 1000.0, 0.0);
         assert!((r.crop[0] - 0.95).abs() < 1e-4 && (r.w - 10.0).abs() < 1e-3 && (r.dx - 190.0).abs() < 1e-3, "{r:?}");
-        // Out past the original edge: back to uncropped, no further.
+        // Out past the original edge: restores what was cropped, then outcrops (a margin, a
+        // negative crop) at the same scale, as in Word.
         let r = cropped(160.0, 100.0, [0.0, 0.0, 0.2, 0.0], H(1, 0), 100.0, 0.0);
-        assert!(close(r, Cropped { crop: [0.0; 4], w: 200.0, h: 100.0, dx: 0.0, dy: 0.0 }), "{r:?}");
+        assert!(close(r, Cropped { crop: [0.0, 0.0, -0.3, 0.0], w: 260.0, h: 100.0, dx: 0.0, dy: 0.0 }), "{r:?}");
+        // Outward at most the source's own length a side (-1.0).
         let r = cropped(200.0, 90.0, [0.0, 0.1, 0.0, 0.0], H(0, -1), 0.0, -500.0);
-        assert!(close(r, Cropped { crop: [0.0; 4], w: 200.0, h: 100.0, dx: 0.0, dy: -10.0 }), "{r:?}");
+        assert!(close(r, Cropped { crop: [0.0, -1.0, 0.0, 0.0], w: 200.0, h: 200.0, dx: 0.0, dy: -110.0 }), "{r:?}");
     }
 
     /// #3135: a side can take almost the whole source (5% stays), so any part of the picture can
@@ -483,9 +488,9 @@ mod tests {
         assert_eq!(cropped(0.0, 100.0, [0.0; 4], H(-1, 0), 10.0, 0.0), same(0.0, 100.0, [0.0; 4]));
         assert_eq!(cropped(-5.0, 100.0, [0.0; 4], H(1, 1), 10.0, 10.0), same(-5.0, 100.0, [0.0; 4]));
         assert_eq!(cropped(200.0, f32::NAN, [0.0; 4], H(0, 1), 0.0, 10.0), same(200.0, 0.0, [0.0; 4]));
-        // A junk crop reads as uncropped / at most 0.95 a side; a zero drag leaves that be.
-        let r = cropped(200.0, 100.0, [f32::NAN, -1.0, 0.7, 0.0], H(-1, -1), 0.0, 0.0);
-        assert_eq!(r, same(200.0, 100.0, [0.0, 0.0, 0.7, 0.0]));
+        // A junk crop reads as uncropped / within -1.0..0.95 a side; a zero drag leaves that be.
+        let r = cropped(200.0, 100.0, [f32::NAN, -7.0, 0.7, 0.0], H(-1, -1), 0.0, 0.0);
+        assert_eq!(r, same(200.0, 100.0, [0.0, -1.0, 0.7, 0.0]));
     }
 
     /// Sizes stay within what `picture.crop` accepts (1–4000 pt) at the same scale, so the
