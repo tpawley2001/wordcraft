@@ -151,38 +151,10 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if !s.track_formatting {
         w.empty("w:doNotTrackFormatting", &[]);
     }
-    if let Some(p) = &s.protection {
-        let mut a: Vec<(&str, &str)> = Vec::new();
-        if p != "none" {
-            a.push(("w:edit", p));
-        }
-        if s.protect_formatting {
-            a.push(("w:formatting", "1"));
-        }
-        a.push(("w:enforcement", "1"));
-        // Only the hash attributes the reader keeps, each once.
-        for name in crate::read::PROTECTION_HASH_ATTRS {
-            if let Some((_, v)) = s.protect_hash.iter().find(|(k, _)| k == name) {
-                a.push((name, v));
-            }
-        }
-        w.empty("w:documentProtection", &a);
-    }
+    write_document_protection(&mut w, s);
     write_formatting_locks(&mut w, s);
     w.val("w:defaultTabStop", &crate::units::twips(s.default_tab.clamp(1.0, 1584.0)));
-    if s.auto_hyphenation {
-        w.empty("w:autoHyphenation", &[]);
-    }
-    // Schema order: consecutiveHyphenLimit, hyphenationZone, doNotHyphenateCaps.
-    if s.consecutive_hyphen_limit > 0 {
-        w.val("w:consecutiveHyphenLimit", &s.consecutive_hyphen_limit.min(32_767).to_string());
-    }
-    if s.hyphenation_zone.is_finite() && (s.hyphenation_zone - wordcraft_doc::DEFAULT_HYPHENATION_ZONE).abs() > 0.01 {
-        w.val("w:hyphenationZone", &crate::units::twips(s.hyphenation_zone.clamp(0.0, 1584.0)));
-    }
-    if !s.hyphenate_caps {
-        w.empty("w:doNotHyphenateCaps", &[]);
-    }
+    write_hyphenation(&mut w, s);
     // CT_Settings order (§17.15.1.78): clickAndTypeStyle, defaultTableStyle, evenAndOddHeaders.
     if let Some(id) = s.default_table_style.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
         w.val("w:defaultTableStyle", id);
@@ -190,21 +162,7 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.even_odd_headers {
         w.empty("w:evenAndOddHeaders", &[]);
     }
-    for (tag, v) in [("w:drawingGridHorizontalSpacing", s.grid_h), ("w:drawingGridVerticalSpacing", s.grid_v)] {
-        if v.is_finite() && (v - wordcraft_doc::DEFAULT_GRID).abs() > 0.01 {
-            w.val(tag, &crate::units::twips(v.clamp(0.5, 1584.0)));
-        }
-    }
-    w.val("w:displayHorizontalDrawingGridEvery", &s.grid_every_h.min(127).to_string());
-    w.val("w:displayVerticalDrawingGridEvery", &s.grid_every_v.min(127).to_string());
-    if !s.grid_use_margins {
-        w.empty("w:doNotUseMarginsForDrawingGridOrigin", &[]);
-        for (tag, v) in [("w:drawingGridHorizontalOrigin", s.grid_origin_x), ("w:drawingGridVerticalOrigin", s.grid_origin_y)] {
-            if v.is_finite() && v.abs() > 0.01 {
-                w.val(tag, &crate::units::twips(v.clamp(0.0, 1584.0)));
-            }
-        }
-    }
+    write_drawing_grid(&mut w, s);
     if s.do_not_shade_form_data {
         w.empty("w:doNotShadeFormData", &[]);
     }
@@ -225,6 +183,64 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     write_captions(&mut w, &s.captions);
     w.close("w:settings");
     w.into_bytes()
+}
+
+/// `w:documentProtection` (§17.15.1.29): the editing restriction, when there is one.
+fn write_document_protection(w: &mut W, s: &wordcraft_doc::Settings) {
+    if let Some(p) = &s.protection {
+        let mut a: Vec<(&str, &str)> = Vec::new();
+        if p != "none" {
+            a.push(("w:edit", p));
+        }
+        if s.protect_formatting {
+            a.push(("w:formatting", "1"));
+        }
+        a.push(("w:enforcement", "1"));
+        // Only the hash attributes the reader keeps, each once.
+        for name in crate::read::PROTECTION_HASH_ATTRS {
+            if let Some((_, v)) = s.protect_hash.iter().find(|(k, _)| k == name) {
+                a.push((name, v));
+            }
+        }
+        w.empty("w:documentProtection", &a);
+    }
+}
+
+/// The hyphenation settings, in schema order: autoHyphenation, consecutiveHyphenLimit,
+/// hyphenationZone, doNotHyphenateCaps.
+fn write_hyphenation(w: &mut W, s: &wordcraft_doc::Settings) {
+    if s.auto_hyphenation {
+        w.empty("w:autoHyphenation", &[]);
+    }
+    // Schema order: consecutiveHyphenLimit, hyphenationZone, doNotHyphenateCaps.
+    if s.consecutive_hyphen_limit > 0 {
+        w.val("w:consecutiveHyphenLimit", &s.consecutive_hyphen_limit.min(32_767).to_string());
+    }
+    if s.hyphenation_zone.is_finite() && (s.hyphenation_zone - wordcraft_doc::DEFAULT_HYPHENATION_ZONE).abs() > 0.01 {
+        w.val("w:hyphenationZone", &crate::units::twips(s.hyphenation_zone.clamp(0.0, 1584.0)));
+    }
+    if !s.hyphenate_caps {
+        w.empty("w:doNotHyphenateCaps", &[]);
+    }
+}
+
+/// The drawing grid's spacing, display intervals and origin (§17.15.1.43-48), in schema order.
+fn write_drawing_grid(w: &mut W, s: &wordcraft_doc::Settings) {
+    for (tag, v) in [("w:drawingGridHorizontalSpacing", s.grid_h), ("w:drawingGridVerticalSpacing", s.grid_v)] {
+        if v.is_finite() && (v - wordcraft_doc::DEFAULT_GRID).abs() > 0.01 {
+            w.val(tag, &crate::units::twips(v.clamp(0.5, 1584.0)));
+        }
+    }
+    w.val("w:displayHorizontalDrawingGridEvery", &s.grid_every_h.min(127).to_string());
+    w.val("w:displayVerticalDrawingGridEvery", &s.grid_every_v.min(127).to_string());
+    if !s.grid_use_margins {
+        w.empty("w:doNotUseMarginsForDrawingGridOrigin", &[]);
+        for (tag, v) in [("w:drawingGridHorizontalOrigin", s.grid_origin_x), ("w:drawingGridVerticalOrigin", s.grid_origin_y)] {
+            if v.is_finite() && v.abs() > 0.01 {
+                w.val(tag, &crate::units::twips(v.clamp(0.0, 1584.0)));
+            }
+        }
+    }
 }
 
 /// `w:docVars` (§17.15.1.32): the document variables, in order; nothing when there are none.
