@@ -1,5 +1,6 @@
 use super::parts::push_part;
 use super::{CT_WML, Document, PartRels, W, Writer, math, rt, story, xml};
+use wordcraft_doc::section::MultiplePages;
 
 /// The file id of the first footnote or endnote: after the separators (-1, 0) and the
 /// continuation notice (1), when the document has one.
@@ -129,10 +130,7 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.mirror_margins {
         w.empty("w:mirrorMargins", &[]);
     }
-    // §17.15.1.49, after `w:mirrorMargins` and the border settings (which the model does not hold).
-    if s.gutter_at_top {
-        w.empty("w:gutterAtTop", &[]);
-    }
+    write_gutter_at_top(&mut w, doc);
     if let Some(id) = template_rel {
         w.empty("w:attachedTemplate", &[("r:id", id)]);
     }
@@ -183,6 +181,7 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.even_odd_headers {
         w.empty("w:evenAndOddHeaders", &[]);
     }
+    write_book_fold(&mut w, s);
     for (tag, v) in [("w:drawingGridHorizontalSpacing", s.grid_h), ("w:drawingGridVerticalSpacing", s.grid_v)] {
         if v.is_finite() && (v - wordcraft_doc::DEFAULT_GRID).abs() > 0.01 {
             w.val(tag, &crate::units::twips(v.clamp(0.5, 1584.0)));
@@ -209,6 +208,10 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
         s.char_spacing
     };
     w.val("w:characterSpacingControl", char_spacing.to_ooxml());
+    // §17.15.1.65, after `w:characterSpacingControl`.
+    if s.two_per_sheet {
+        w.empty("w:printTwoOnOne", &[]);
+    }
     write_note_settings(&mut w, s, s_notes, footnotes, endnotes);
     write_compatibility_settings(&mut w, doc);
     write_doc_vars(&mut w, &s.doc_vars);
@@ -601,6 +604,39 @@ pub(super) fn app_xml(doc: &Document) -> Vec<u8> {
     }
     w.close("Properties");
     w.into_bytes()
+}
+
+/// `w:gutterAtTop`.
+fn write_gutter_at_top(w: &mut W, doc: &Document) {
+    let s = &doc.settings;
+    // §17.15.1.49, after `w:mirrorMargins` and the border settings (which the model does not hold).
+    // Word for Mac writes it for 2 pages per sheet on a portrait sheet (user-checked),
+    // not on a landscape one nor for Book fold; otherwise it is Page Setup's own choice.
+    // "Portrait" is the sheet's orientation flag, the same rule that cuts it in two
+    // (`MultiplePages::page_size`), so the gutter sits on the cut whatever the sheet's shape.
+    let gutter_at_top = match s.multiple_pages() {
+        MultiplePages::Normal | MultiplePages::Mirror => s.gutter_at_top,
+        MultiplePages::TwoPerSheet => !doc.last_section.landscape,
+        _ => false,
+    };
+    if gutter_at_top {
+        w.empty("w:gutterAtTop", &[]);
+    }
+}
+
+/// `w:bookFoldRevPrinting`, `w:bookFoldPrinting` and `w:bookFoldPrintingSheets`.
+fn write_book_fold(w: &mut W, s: &wordcraft_doc::Settings) {
+    // §17.15.1.11-13: a booklet, its direction (right to left) and its sheets.
+    // Word's "Reverse book fold" is its own choice: it saves the reverse flag instead of the plain
+    // one (Word for Mac 16.114, with a right-to-left input source), and reads back as a book fold.
+    if s.book_fold && s.book_fold_reverse {
+        w.empty("w:bookFoldRevPrinting", &[]);
+    } else if s.book_fold {
+        w.empty("w:bookFoldPrinting", &[]);
+    }
+    if s.book_fold && s.book_fold_sheets > 0 {
+        w.val("w:bookFoldPrintingSheets", &s.book_fold_sheets.min(wordcraft_doc::MAX_BOOKLET_SHEETS).to_string());
+    }
 }
 
 #[cfg(test)]

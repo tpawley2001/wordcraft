@@ -472,7 +472,7 @@ fn update_lists(s: &mut Session, toa_only: bool) -> Result<bool, CmdError> {
         // entries, or each mark would be looked up a paragraph off.
         s.touch();
         let lines = entries_for(s, &kind)?;
-        let width = crate::cmd::page::sect(s).text_width();
+        let width = crate::cmd::page::laid_out_sect(s).text_width();
         for (k, mut para) in lines.into_iter().enumerate() {
             if toa {
                 para.props.style = Some(entry_style.to_string());

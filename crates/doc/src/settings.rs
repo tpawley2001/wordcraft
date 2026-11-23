@@ -300,6 +300,14 @@ pub struct Settings {
     pub default_tab: f32,
     pub even_odd_headers: bool,
     pub mirror_margins: bool,
+    /// Two pages share one sheet, its long side halved (`w:printTwoOnOne`).
+    pub two_per_sheet: bool,
+    /// Pages are printed as a booklet, folded in the middle of the sheet (`w:bookFoldPrinting`).
+    pub book_fold: bool,
+    /// Book fold printed right to left (`w:bookFoldRevPrinting`).
+    pub book_fold_reverse: bool,
+    /// Sheets per booklet (`w:bookFoldPrintingSheets`); 0 = all in one booklet.
+    pub book_fold_sheets: u16,
     /// Gutter position Top (`w:gutterAtTop`, ECMA-376 Part 1 §17.15.1.49): every section's gutter
     /// widens its top margin instead of the left (or right) one, on every page, mirror margins
     /// and `w:rtlGutter` notwithstanding.
@@ -853,6 +861,39 @@ impl Settings {
     }
 }
 
+/// Most sheets per booklet Word offers (`w:bookFoldPrintingSheets`).
+pub const MAX_BOOKLET_SHEETS: u16 = 40;
+
+impl Settings {
+    /// Page Setup's "Multiple pages" choice these settings amount to (book fold wins over two
+    /// per sheet, which wins over mirrored margins).
+    pub fn multiple_pages(&self) -> section::MultiplePages {
+        use section::MultiplePages as M;
+        if self.book_fold {
+            M::BookFold
+        } else if self.two_per_sheet {
+            M::TwoPerSheet
+        } else if self.mirror_margins {
+            M::Mirror
+        } else {
+            M::Normal
+        }
+    }
+
+    /// Choose the "Multiple pages" mode; the booklet's sheet count and direction are kept.
+    pub fn set_multiple_pages(&mut self, mode: section::MultiplePages) {
+        use section::MultiplePages as M;
+        self.mirror_margins = mode == M::Mirror;
+        self.two_per_sheet = mode == M::TwoPerSheet;
+        self.book_fold = mode == M::BookFold;
+    }
+
+    /// Margins mirror on facing pages (inside/outside): mirrored margins, or a booklet.
+    pub fn mirrors(&self) -> bool {
+        self.mirror_margins || self.book_fold
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
@@ -868,6 +909,10 @@ impl Default for Settings {
             save_subset_fonts: false,
             embed_system_fonts: false,
             do_not_shade_form_data: false,
+            two_per_sheet: false,
+            book_fold: false,
+            book_fold_reverse: false,
+            book_fold_sheets: 0,
             auto_hyphenation: false,
             hyphenation_zone: DEFAULT_HYPHENATION_ZONE,
             hyphenate_caps: true,
