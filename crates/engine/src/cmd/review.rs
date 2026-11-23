@@ -189,4 +189,6 @@ fn lock_tracking(s: &mut Session, v: &Value) -> CmdResult {
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_comment_ranges;
+#[cfg(test)]
 mod tests_track_formatting;
