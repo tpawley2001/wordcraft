@@ -146,6 +146,10 @@ pub struct TableProps {
     /// explicit 0 counts. `cell_margins` is `None` then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial_cell_margins: Option<[Option<f32>; 4]>,
+    /// Space between cells (`w:tblCellSpacing`), points. Kept for the file (not laid out yet);
+    /// Word draws each cell apart by it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell_spacing: Option<f32>,
     /// Fixed column widths (no auto-fit).
     pub fixed: bool,
     /// Table style options ("look"): header row, total row, banded rows, first column, last
@@ -263,6 +267,14 @@ pub struct RowProps {
     /// its left margin moves the row.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub div_id: Option<String>,
+    /// The row's own space between cells (`w:tblCellSpacing` in `w:trPr`), points; kept for
+    /// the file, like the table's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cell_spacing: Option<f32>,
+    /// The row's own alignment (`w:jc` in `w:trPr`); kept for the file (the table's alignment
+    /// places the rows).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub align: Option<Align>,
     /// Tracked formatting change (`w:trPrChange`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<RowProps>>>,

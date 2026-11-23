@@ -675,6 +675,7 @@ impl PropCtx {
                     t.cell_margins = Some(sides.map(|side| side.unwrap_or(0.0)));
                     t.cell_margin_sides = sides.iter().any(Option::is_none).then(|| sides.map(|side| side.is_some()));
                 }
+                "w:tblCellSpacing" => t.cell_spacing = cell_spacing(k),
                 "w:tblLook" => t.look = look(k),
                 "w:tblpPr" => t.float = Some(table_float(k)),
                 "w:tblOverlap" => {
@@ -755,6 +756,8 @@ pub fn trpr(e: &El) -> RowProps {
             "w:wBefore" => r.w_before = gap_width(k),
             "w:wAfter" => r.w_after = gap_width(k),
             "w:divId" => r.div_id = div_id(k),
+            "w:tblCellSpacing" => r.cell_spacing = cell_spacing(k),
+            "w:jc" => r.align = k.attr("w:val").map(align),
             _ => {}
         }
     }
@@ -767,6 +770,14 @@ const MAX_DIV_ID: usize = 32;
 /// `w:divId`'s value: a non-empty, short id.
 pub fn div_id(k: &El) -> Option<String> {
     k.attr("w:val").map(str::trim).filter(|v| !v.is_empty() && v.len() <= MAX_DIV_ID).map(str::to_string)
+}
+
+/// `w:tblCellSpacing` in points: a width in twips (`dxa`, ECMA-376 §17.4.43); `nil` is none.
+fn cell_spacing(k: &El) -> Option<f32> {
+    match k.attr("w:type") {
+        None | Some("dxa") => tw(k, "w:w").filter(|v| v.is_finite() && *v >= 0.0).map(|v| v.min(1584.0)),
+        _ => None,
+    }
 }
 
 /// `w:wBefore`/`w:wAfter` in points: only a width in twips (`dxa`) is kept.
