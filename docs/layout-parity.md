@@ -1058,3 +1058,4 @@ Repeated table-cell control, 12 October 2026: four same-style contextual paragra
 > 2026-11-21 · CREATEDATE, SAVEDATE and PRINTDATE with no `\@` picture show the date and time (`M/d/yyyy h:mm:ss AM/PM`), and their times are kept to the minute (seconds `00`), as measured in Word.
 > 2026-11-21 · P0872: EDITTIME shows the kept total editing time (`TotalTime`, `\edmins`) on Update Field, with its number switches; WordCraft's own editing minutes are not counted yet.
 > 2026-11-22 · P1002: with `w:balanceSingleByteDoubleByteWidth` a full-width character takes its run's character spacing twice, as measured in Word. Readiness estimates unchanged.
+| 2026-11-23 | trivial | A paragraph of only a page break on a full page stays there only in Word 2003 layout (compatibility mode 11); from mode 12 on (including .docx files without a compatibility mode) it moves on, leaving Word's blank page (narrows #3198's legacy exception, measured in Word) |
