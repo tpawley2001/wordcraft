@@ -923,6 +923,7 @@ impl WordApp {
                 self.minimize_window();
                 json!({"minimized": true})
             }
+            "ui.tablePen" => return Some(crate::table_pen::set_pen(self, p)),
             "ui.collapseRibbon" => {
                 self.ui.ribbon_collapsed = !self.ui.ribbon_collapsed;
                 json!({"collapsed": self.ui.ribbon_collapsed})
