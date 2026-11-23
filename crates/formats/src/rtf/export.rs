@@ -1619,6 +1619,9 @@ impl Writer {
         if f.hidden {
             ctl.push_str("\\v");
         }
+        if f.extra.as_ref().and_then(|x| x.web_hidden) == Some(true) {
+            ctl.push_str("\\webhidden");
+        }
         ctl
     }
 

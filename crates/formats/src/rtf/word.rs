@@ -52,6 +52,12 @@ impl Reader {
             "tab" => self.ch('\t'),
             "page" | "softpage" => self.ch('\u{000C}'),
             "column" => self.ch('\u{000E}'),
+            // Associated characters: values Word fills in, opened as the fields Word makes of them.
+            "chdate" => self.associated_field("DATE"),
+            "chtime" => self.associated_field("TIME"),
+            "chdpl" => self.associated_field(r#"DATE \@ "dddd, MMMM d, yyyy""#),
+            "chdpa" => self.associated_field(r#"DATE \@ "ddd, MMM d, yyyy""#),
+            "chpgn" => self.associated_field("PAGE"),
             "emdash" => self.ch('—'),
             "endash" => self.ch('–'),
             "bullet" => self.ch('•'),
@@ -1041,6 +1047,8 @@ impl Reader {
             "embo" => self.set_extra(|x| x.emboss = on.then_some(true)),
             "impr" => self.set_extra(|x| x.engrave = on.then_some(true)),
             "noproof" => self.set_extra(|x| x.no_proof = on.then_some(true)),
+            // Hidden in Web view (RTF 1.9.1): kept, as web-hidden text.
+            "webhidden" => self.set_extra(|x| x.web_hidden = on.then_some(true)),
             // Snap to grid: on is the default and stored as nothing; only off is kept.
             "cgrid" => self.set_extra(|x| x.snap_to_grid = (!on).then_some(false)),
             // The text's languages (an LCID; 1024 "no language" or one not known leaves it unset).

@@ -131,6 +131,7 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 underline: e.underline.filter(|u| f.underline && *u != Underline::Single),
                 underline_color: e.underline_color,
                 no_proof: set(e.no_proof),
+                web_hidden: set(e.web_hidden),
                 snap_to_grid: e.snap_to_grid.filter(|b| !*b),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
                 border: e.border.filter(|b| b.is_visible()),
