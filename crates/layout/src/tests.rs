@@ -21,6 +21,7 @@ mod bidi;
 mod blank_side_page;
 mod bookmarks;
 mod border_band;
+mod border_compound_draw;
 mod break_line_notes;
 mod break_only_legacy;
 mod break_then_float;
@@ -16906,9 +16907,19 @@ fn triple_table_borders_draw_triple_lines() {
     d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
-    let mut strokes: Vec<_> = items.iter().filter_map(|i| if let display::Draw::Line { stroke, .. } = i { Some(*stroke) } else { None }).collect();
-    strokes.sort_by_key(|s| format!("{s:?}"));
-    assert_eq!(strokes, vec![display::Stroke::Double, display::Stroke::Solid, display::Stroke::Triple, display::Stroke::Triple]);
+    // Each line of a stacked border is a solid line of its own (Word draws a triple as three).
+    let lines: Vec<_> = items
+        .iter()
+        .filter_map(|i| if let display::Draw::Line { x0, y0, x1, y1, stroke, .. } = i { Some((*x0, *y0, *x1, *y1, *stroke)) } else { None })
+        .collect();
+    assert!(lines.iter().all(|l| l.4 == display::Stroke::Solid), "{lines:?}");
+    let h: Vec<f32> = lines.iter().filter(|l| (l.1 - l.3).abs() < 0.01).map(|l| l.1).collect();
+    let v: Vec<f32> = lines.iter().filter(|l| (l.0 - l.2).abs() < 0.01).map(|l| l.0).collect();
+    let mid_y = (h.iter().copied().fold(f32::MAX, f32::min) + h.iter().copied().fold(f32::MIN, f32::max)) / 2.0;
+    let mid_x = (v.iter().copied().fold(f32::MAX, f32::min) + v.iter().copied().fold(f32::MIN, f32::max)) / 2.0;
+    let count = |xs: &[f32], below: bool, mid: f32| xs.iter().filter(|&&x| (x < mid) == below).count();
+    assert_eq!((count(&h, true, mid_y), count(&h, false, mid_y)), (3, 2), "triple top, double bottom: {lines:?}");
+    assert_eq!((count(&v, true, mid_x), count(&v, false, mid_x)), (3, 1), "triple left, single right: {lines:?}");
 }
 
 #[test]

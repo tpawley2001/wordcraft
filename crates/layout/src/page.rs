@@ -900,7 +900,7 @@ pub(crate) fn foot_top_for(ctx: &mut Ctx, sect: &SectionProps, footer: Option<u3
                     && (y0 - y1).abs() < 0.01
                     && flow_cells.iter().any(|r| (r.y - y0).abs() < 0.01 && *x0 <= r.x + 0.01 && *x1 >= r.right() - 0.01) =>
             {
-                Some(top + y0 - border.width / 2.0)
+                Some(top + y0 - border.drawn_width() / 2.0)
             }
             _ => None,
         })

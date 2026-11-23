@@ -10,6 +10,7 @@ use super::{
     Anchor, Arc, Block, Blocks, Border, Document, Float, FloatAlign, HashMap, ParaLayout, Paragraph, Path, Rect, StoryRef, TableFloat, TextDirection,
     Wrap, display, para, table,
 };
+use wordcraft_doc::props::{BorderLine, BorderShade, BorderStyle};
 
 /// Cell identity is independent of optional table-style formatting.
 pub(crate) enum BoxContext<'a> {
@@ -938,10 +939,11 @@ pub(crate) fn joined(
 }
 
 /// The room a paragraph's top or bottom border takes in the text flow: its distance from the
-/// text plus its width (Word).
+/// text plus its whole band (Word: a triple 1 pt border takes 5 pt, a thin-thick large gap 3 pt
+/// one 5.25 pt).
 fn border_room(b: Option<Border>) -> f32 {
     b.filter(Border::is_visible).map_or(0.0, |b| {
-        let extent = b.space + b.width;
+        let extent = b.space + b.drawn_width();
         if extent.is_finite() { extent.max(0.0) } else { 0.0 }
     })
 }
@@ -1005,12 +1007,12 @@ pub(crate) fn push_para(
     if let Some(b) = &pl.rp.borders {
         // All four lines lie beyond their distance from the text (`lx`, `rx`: the side lines'
         // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
-        let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.width / 2.0);
+        let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.drawn_width() / 2.0);
         let (cl, cr) = (lx + half(b.left), rx - half(b.right));
         let tb = b.top.filter(|t| e.top > 0.0 && t.is_visible());
         let bb = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible());
-        let ty = tb.map_or(top, |t| y - t.space - t.width / 2.0);
-        let by = bb.map_or(bottom, |t| y + h + t.space + t.width / 2.0);
+        let ty = tb.map_or(top, |t| y - t.space - t.drawn_width() / 2.0);
+        let by = bb.map_or(bottom, |t| y + h + t.space + t.drawn_width() / 2.0);
         // Beside a float, the top and bottom lines stop where the text stops (Word): each line
         // of the first and last row that a float narrowed gives a piece of the rule, ending at
         // that line's edge on the float's side. Indents alone never shorten it.
@@ -1075,20 +1077,70 @@ fn box_rules_along(
     rows: [Option<Vec<Span>>; 2],
 ) {
     let [top, bottom, left, right] = sides.map(|b| b.filter(Border::is_visible));
-    let half = |t: &Border| display::rule_width(t) / 2.0;
-    for ((t, y), spans) in [(top, y0), (bottom, y1)].into_iter().zip(rows) {
-        if let Some(t) = t {
-            let over = |side: Option<Border>| half(&side.unwrap_or(t));
-            let (l, r) = (x0 - over(left), x1 + over(right));
-            for (a, b) in spans.unwrap_or_else(|| vec![(None, None)]) {
+    let half = |t: &Border| display::band_width(t) / 2.0;
+    // A stacked border (double, triple, compound, 3-D) goes as one rule per line, so each line
+    // can meet the line of the same depth (from the outside in) of the border it turns into.
+    let stack = |b: Option<Border>| b.filter(Border::is_stacked).map(|b| b.lines()).unwrap_or_default();
+    let [top_l, bottom_l, left_l, right_l] = [top, bottom, left, right].map(stack);
+    // Line `k` of a side's stack and where its two edges lie across the side's band centred on `at`.
+    let edges = |b: &Border, lines: &[BorderLine], k: usize, at: f32| {
+        lines.get(k).map(|l| {
+            let a = at - b.drawn_width() / 2.0 + l.offset;
+            (a, a + l.width)
+        })
+    };
+    // The same count of lines on both borders: they pair up line by line.
+    let pairs = |a: &[BorderLine], b: &[BorderLine]| !a.is_empty() && a.len() == b.len();
+    for ((t, y, lines, is_top), spans) in [(top, y0, &top_l, true), (bottom, y1, &bottom_l, false)].into_iter().zip(rows) {
+        let Some(t) = t else { continue };
+        let over = |side: Option<Border>| half(&side.unwrap_or(t));
+        let (l, r) = (x0 - over(left), x1 + over(right));
+        let spans = spans.unwrap_or_else(|| vec![(None, None)]);
+        if lines.is_empty() {
+            for &(a, b) in &spans {
                 items.push(Placed::Rule { x0: a.unwrap_or(l), y0: y, x1: b.unwrap_or(r), y1: y, border: t });
+            }
+            continue;
+        }
+        let n = lines.len();
+        for (k, line) in lines.iter().enumerate() {
+            // Depth from the outside: a top border's first line is its outermost, a bottom's last.
+            let depth = if is_top { k } else { n - 1 - k };
+            let lk = left.filter(|_| pairs(lines, &left_l)).and_then(|b| edges(&b, &left_l, depth, x0)).map_or(l, |e| e.0);
+            let rk = right.filter(|_| pairs(lines, &right_l)).and_then(|b| edges(&b, &right_l, n - 1 - depth, x1)).map_or(r, |e| e.1);
+            let ly = y - t.drawn_width() / 2.0 + line.offset + line.width / 2.0;
+            for &(a, b) in &spans {
+                items.push(Placed::Rule { x0: a.unwrap_or(lk), y0: ly, x1: b.unwrap_or(rk), y1: ly, border: line_border(&t, line) });
             }
         }
     }
-    for (t, x) in [(left, x0), (right, x1)] {
-        if let Some(t) = t {
-            let end = |o: Option<Border>, joined: bool| if joined { 0.0 } else { half(&o.unwrap_or(t)) };
-            items.push(Placed::Rule { x0: x, y0: y0 - end(top, joined[0]), x1: x, y1: y1 + end(bottom, joined[1]), border: t });
+    for (t, x, lines, is_left) in [(left, x0, &left_l, true), (right, x1, &right_l, false)] {
+        let Some(t) = t else { continue };
+        let end = |o: Option<Border>, joined: bool| if joined { 0.0 } else { half(&o.unwrap_or(t)) };
+        let (ya, yb) = (y0 - end(top, joined[0]), y1 + end(bottom, joined[1]));
+        if lines.is_empty() {
+            items.push(Placed::Rule { x0: x, y0: ya, x1: x, y1: yb, border: t });
+            continue;
+        }
+        let n = lines.len();
+        for (k, line) in lines.iter().enumerate() {
+            let depth = if is_left { k } else { n - 1 - k };
+            let tk = match top {
+                Some(b) if !joined[0] && pairs(lines, &top_l) => edges(&b, &top_l, depth, y0).map_or(ya, |e| e.0),
+                _ => ya,
+            };
+            let bk = match bottom {
+                Some(b) if !joined[1] && pairs(lines, &bottom_l) => edges(&b, &bottom_l, n - 1 - depth, y1).map_or(yb, |e| e.1),
+                _ => yb,
+            };
+            let lx = x - t.drawn_width() / 2.0 + line.offset + line.width / 2.0;
+            items.push(Placed::Rule { x0: lx, y0: tk, x1: lx, y1: bk, border: line_border(&t, line) });
         }
     }
+}
+
+/// One line of a stacked border as a border of its own: solid, the line's width, in its shade.
+fn line_border(b: &Border, line: &BorderLine) -> Border {
+    let color = if line.shade == BorderShade::Own { b.color } else { Some(b.shade_color(line.shade)) };
+    Border { style: BorderStyle::Single, width: line.width, color, space: b.space }
 }
