@@ -1901,6 +1901,7 @@ mod gutter;
 mod highlight_proof_emphasis;
 mod run_language;
 mod html_auto_spacing;
+mod compat_mode_nouicompat;
 mod footnote_layout_ww8;
 mod saved_view;
 mod info_company;
