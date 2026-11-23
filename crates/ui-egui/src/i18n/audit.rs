@@ -838,6 +838,12 @@ fn the_arabic_interface_is_mirrored_and_never_panics() {
     frame(&ctx, &mut app);
     app.dialog = None;
     let _ = app.run("edit.undo", json!({}));
+    let _ = app.run("insert.frame", json!({}));
+    let _ = app.run("ui.dialog", json!({"name": "formatFrame"}));
+    assert!(app.dialog.is_some(), "Format Frame opens in a frame");
+    frame(&ctx, &mut app);
+    app.dialog = None;
+    let _ = app.run("edit.undo", json!({}));
     let panes: Vec<String> =
         app.session.registry.all().iter().map(|c| c.id.to_string()).filter(|id| id.starts_with("view.") && id.ends_with("Pane")).collect();
     for pane in &panes {

@@ -43,6 +43,7 @@ pub mod math_linear;
 pub mod math_symbols;
 pub mod numbering;
 pub mod para;
+pub mod pattern;
 pub mod picfx;
 pub mod props;
 pub mod resolve;
@@ -93,6 +94,7 @@ use document::MediaIndex;
 pub use error::{DocError, Result};
 pub use missing::{MAX_MISSING_PICTURES, MissingPicture, MissingPictureReason, MissingPictures, picture_hash};
 pub use parts::{MAX_LINKED_BOXES, MAX_TEXT_BOX_INSET, NoteSeparators, Part, PartKind, PermRange, TEXT_BOX_INSET, TextBody, free_id};
+pub use pattern::{PATTERN_PRESETS, PagePattern, PatternPreset, PatternTile};
 pub use position::{Path, Pos, StoryRef};
 pub use settings::{
     APP_KEPT, APP_KEPT_PROPS, AutoCaption, BUILTIN_CAPTION_LABELS, CAPTION_NUM_FORMATS, COMPAT_MODE_CURRENT, CaptionLabel, CaptionSep, Captions,

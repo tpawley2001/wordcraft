@@ -1825,3 +1825,194 @@ fn a_picture_bullet_is_painted_in_place_of_the_bullet() {
     assert_eq!(px(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0), [220, 20, 40], "the picture's pixels where the bullet goes");
     assert_eq!(px(rect.x + rect.w / 2.0, rect.y - 3.0), [255, 255, 255], "nothing above it");
 }
+
+// Page gradient and pattern fills (from storytold/wordcraft#5991).
+/// The caret sits over the page's fill, not the paper beneath it: a gradient's mean stop and a
+/// pattern's back colour, each composited over the paper, are what the caret contrasts against.
+#[test]
+fn background_at_caret_follows_gradient_and_pattern_fills() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let mut d = Document::from_text("Hello WordCraft");
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let page = l.pages[0].clone();
+    let light = RenderOptions::default();
+    d.settings.page_color = Some(Rgb(0x10, 0x10, 0x40));
+    assert_eq!(background_at(&d, &page, &light, 72.0, 72.0), Rgb(0x10, 0x10, 0x40), "a solid fill is the page colour");
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(0x00, 0x00, 0x00), transparency: 0.0 },
+            GradStop { pos: 100.0, color: Rgb(0xFF, 0xFF, 0xFF), transparency: 0.0 },
+        ],
+        kind: GradientKind::Linear { angle: 90.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let g = background_at(&d, &page, &light, 72.0, 72.0);
+    assert!((g.0 as i32 - 0x80).abs() < 3 && (g.1 as i32 - 0x80).abs() < 3 && (g.2 as i32 - 0x80).abs() < 3, "the mean stop over white: {g:?}");
+    d.settings.page_gradient = None;
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "pct50".into(), fore: Rgb::BLACK, back: Rgb(0x33, 0x66, 0x99), transparency: 50.0 });
+    let p = background_at(&d, &page, &light, 72.0, 72.0);
+    // The back colour at half transparency over white: each channel halfway to 255.
+    assert_eq!(p, Rgb(0x99, 0xB3, 0xCC), "the pattern back over the paper: {p:?}");
+    // Read Mode's paper replaces the fill, so the caret contrasts against the reading paper.
+    let reading = RenderOptions { read_paper: Some(SEPIA_PAPER), ..Default::default() };
+    assert_eq!(background_at(&d, &page, &reading, 72.0, 72.0), SEPIA_PAPER, "Read Mode's paper hides the pattern");
+    d.settings.page_pattern = None;
+    assert_eq!(background_at(&d, &page, &light, 72.0, 72.0), Rgb(0x10, 0x10, 0x40), "clearing the fill shows the page colour");
+}
+
+/// A gradient page background runs at its angle across the whole page.
+#[test]
+fn page_gradient_is_painted_left_to_right_and_top_to_bottom() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let mut d = Document::new();
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(255, 0, 0), transparency: 0.0 },
+            GradStop { pos: 100.0, color: Rgb(0, 0, 255), transparency: 0.0 },
+        ],
+        kind: GradientKind::Linear { angle: 0.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    let px = |x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    let (left, mid, right) = (px(2, 300), px(img.width / 2, 300), px(img.width - 3, 300));
+    assert!(left[0] > 200 && left[2] < 40, "left is red: {left:?}");
+    assert!(right[2] > 200 && right[0] < 40, "right is blue: {right:?}");
+    assert!(mid[0] > 80 && mid[2] > 80, "middle is between them: {mid:?}");
+    // 90° runs downwards instead.
+    if let Some(g) = d.settings.page_gradient.as_mut() {
+        g.kind = GradientKind::Linear { angle: 90.0, scaled: false };
+    }
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    let top = &img.pixels[((5 * img.width + 300) * 4) as usize..][..3];
+    let bottom = &img.pixels[(((img.height - 5) * img.width + 300) * 4) as usize..][..3];
+    assert!(top[0] > 200 && bottom[2] > 200, "top red, bottom blue: {top:?} {bottom:?}");
+}
+
+/// A pattern page background repeats its two colours over the page.
+#[test]
+fn page_pattern_is_painted_as_its_tile() {
+    let mut d = Document::new();
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "lgCheck".into(), fore: Rgb(20, 40, 60), back: Rgb(230, 240, 250), transparency: 0.0 });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    let px = |x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    // The 8 pt tile's first and fourth quarters are ink, the other two its paper.
+    assert_eq!(px(2, 2), [20, 40, 60]);
+    assert_eq!(px(6, 6), [20, 40, 60]);
+    assert_eq!(px(6, 2), [230, 240, 250]);
+    assert_eq!(px(10, 10), [20, 40, 60], "the tile repeats");
+}
+
+/// A translucent page fill composites over the page's paper, not over `page_color` — the
+/// fallback older readers use, which `design.pageFill` writes as a gradient's first stop or a
+/// pattern's back colour. Blending over that made a 50% gradient's left end solid, and left a
+/// pattern at full transparency showing its back colour instead of the paper.
+#[test]
+fn translucent_page_fills_composite_over_the_paper() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let paper = Rgb(0x20, 0xC0, 0x40);
+    let opts = RenderOptions { paper, ..Default::default() };
+    let at = |img: &Rendered, x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    let mut d = Document::new();
+    d.settings.page_color = Some(Rgb(255, 0, 0));
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(255, 0, 0), transparency: 50.0 },
+            GradStop { pos: 100.0, color: Rgb(0, 0, 255), transparency: 50.0 },
+        ],
+        kind: GradientKind::Linear { angle: 0.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    let left = at(&img, 2, 300);
+    let want = [143, 96, 32];
+    assert!(left.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 8), "the left end is half red over the paper {want:?}: {left:?}");
+    // A pattern at full transparency is the paper alone; its back colour is not the paper.
+    d.settings.page_gradient = None;
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "lgCheck".into(), fore: Rgb(0, 0, 0), back: Rgb(255, 255, 255), transparency: 100.0 });
+    d.settings.page_color = Some(Rgb(255, 255, 255));
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    assert_eq!(at(&img, 2, 2), [paper.0, paper.1, paper.2], "an invisible pattern leaves the paper");
+    assert_eq!(at(&img, 6, 2), [paper.0, paper.1, paper.2], "over the whole tile");
+    // At 50% the tile's ink and back colour composite over the paper too.
+    if let Some(p) = d.settings.page_pattern.as_mut() {
+        p.transparency = 50.0;
+    }
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    let ink = at(&img, 2, 2);
+    assert!(ink.iter().zip([16, 96, 32]).all(|(a, b)| a.abs_diff(b) <= 8), "half black ink over the paper: {ink:?}");
+    let back = at(&img, 6, 2);
+    assert!(back.iter().zip([143, 223, 159]).all(|(a, b)| a.abs_diff(b) <= 8), "half the back colour over the paper: {back:?}");
+}
+
+/// A dark page inks a pattern's and a gradient's colours as it does every other colour, so a light
+/// fill doesn't stay light under the page's white text (#1252).
+#[test]
+fn page_gradient_and_pattern_follow_a_dark_page() {
+    use wordcraft_doc::fill::{Gradient, GradientFlip, GradientKind};
+    use wordcraft_doc::wordart::GradStop;
+    let dark = RenderOptions { dark: true, ..Default::default() };
+    let at = |img: &Rendered, x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        [img.pixels[i], img.pixels[i + 1], img.pixels[i + 2]]
+    };
+    let ink = |c: Rgb| {
+        let c = dark.ink(c);
+        [c.0, c.1, c.2]
+    };
+    let mut d = Document::new();
+    d.settings.page_pattern =
+        Some(wordcraft_doc::PagePattern { preset: "lgCheck".into(), fore: Rgb(20, 40, 60), back: Rgb(230, 240, 250), transparency: 0.0 });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &dark);
+    assert_eq!(at(&img, 2, 2), ink(Rgb(20, 40, 60)), "the ink is the dark page's");
+    assert_eq!(at(&img, 6, 2), ink(Rgb(230, 240, 250)), "so is the paper behind it");
+    // The same page in light mode keeps the file's colours.
+    let light = render_page(&d, &l.pages[0], 1.0, &RenderOptions::default());
+    assert_eq!(at(&light, 2, 2), [20, 40, 60]);
+    // A gradient's stops are inked too: a light end doesn't stay light.
+    d.settings.page_pattern = None;
+    d.settings.page_gradient = Some(Gradient {
+        stops: vec![
+            GradStop { pos: 0.0, color: Rgb(255, 0, 0), transparency: 0.0 },
+            GradStop { pos: 100.0, color: Rgb(255, 255, 255), transparency: 0.0 },
+        ],
+        kind: GradientKind::Linear { angle: 0.0, scaled: false },
+        tile: None,
+        rot_with_shape: false,
+        flip: GradientFlip::None,
+    });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let img = render_page(&d, &l.pages[0], 1.0, &dark);
+    let left = at(&img, 2, 300);
+    let want = ink(Rgb(255, 0, 0));
+    assert!(left.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 12), "the left end is the dark page's red {want:?}: {left:?}");
+    assert_ne!(want, [255, 0, 0], "the dark page does change it");
+}

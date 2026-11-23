@@ -1,6 +1,8 @@
 // A copy of craft-proof's hand-written Czech fixture (`crates/proof/src/cs/test_dict.rs` in
 // craft-libs, which a dependency's tests can't share); its install helper resolves this parent import.
 use wordcraft_proof::cs::install_dictionary;
+mod asian_layout;
+mod frames;
 mod czech_test_dict;
 mod display_for_review;
 
@@ -13,6 +15,8 @@ use wordcraft_doc::{Pos, StoryRef};
 use crate::{Session, cmd};
 
 mod page_break_caret;
+mod format_background;
+mod page_fill_pull5991;
 mod replace_all_stories;
 mod multisel_similar;
 mod autonum_fields;
@@ -69,6 +73,7 @@ mod doc_turned_cell_docx;
 mod cjk;
 mod documents;
 mod email_links;
+mod mail_duplicates;
 mod embed_field_update;
 mod document_dates;
 mod docvariable_field;
@@ -137,9 +142,12 @@ mod print_document_properties;
 mod form_shading;
 mod print_forms_data;
 mod print_options_more;
+mod chart_add_elements;
 mod chart_format_axis;
 mod chart_switch_row_column;
 mod print_options;
+mod display_marks_anchors;
+mod optional_hyphen_output;
 mod print_display_options;
 mod print_scale_a4_letter;
 mod print_selection;

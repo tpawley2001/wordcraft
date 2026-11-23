@@ -32,8 +32,285 @@ pub fn rule_params(d: &Dialog) -> Option<Value> {
     })
 }
 
-/// The fields a new recipient list starts with.
-pub const NEW_LIST_FIELDS: [&str; 5] = ["First Name", "Last Name", "Address", "City", "Postal Code"];
+/// One change in Customize Address List (Type a New List › Customize Columns…).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColumnOp {
+    /// A new field right after `after` (at the end with none).
+    Add {
+        after: Option<usize>,
+        name: String,
+    },
+    Delete(usize),
+    Rename(usize, String),
+    MoveUp(usize),
+    MoveDown(usize),
+}
+
+/// The most fields a typed list holds, and the longest field name.
+const MAX_FIELDS: usize = 255;
+const MAX_FIELD_NAME: usize = 255;
+
+/// A field name for Add or Rename, trimmed; `own` is the field being renamed, which may keep
+/// its name in another case.
+fn column_name(fields: &[String], name: &str, own: Option<usize>) -> Result<String, &'static str> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("Type a field name.");
+    }
+    if name.chars().count() > MAX_FIELD_NAME {
+        return Err("A field name can have at most 255 characters.");
+    }
+    let lower = name.to_lowercase();
+    if fields.iter().enumerate().any(|(i, f)| Some(i) != own && f.trim().to_lowercase() == lower) {
+        return Err("A field with this name already exists.");
+    }
+    Ok(name.to_string())
+}
+
+/// Apply `op` to a new list's fields and every row's cells; returns the field selected after it.
+/// An error leaves both untouched and says what to fix.
+pub fn customize_columns(fields: &mut Vec<String>, rows: &mut [Vec<String>], op: ColumnOp) -> Result<usize, &'static str> {
+    const NONE: &str = "No field is selected.";
+    let n = fields.len();
+    let check = |i: usize| if i < n { Ok(i) } else { Err(NONE) };
+    // Validate first, so an error changes nothing.
+    match &op {
+        ColumnOp::Add { after, name } => {
+            if let Some(a) = after {
+                check(*a)?;
+            }
+            if n >= MAX_FIELDS {
+                return Err("A list can have at most 255 fields.");
+            }
+            column_name(fields, name, None)?;
+        }
+        ColumnOp::Delete(i) => {
+            check(*i)?;
+            if n <= 1 {
+                return Err("A list needs at least one field.");
+            }
+        }
+        ColumnOp::Rename(i, name) => {
+            check(*i)?;
+            column_name(fields, name, Some(*i))?;
+        }
+        ColumnOp::MoveUp(i) | ColumnOp::MoveDown(i) => {
+            check(*i)?;
+        }
+    }
+    // Every row gets a cell per field, so cells move with their field.
+    for r in rows.iter_mut() {
+        r.resize(n.max(r.len()), String::new());
+    }
+    Ok(match op {
+        ColumnOp::Add { after, name } => {
+            let at = after.map_or(n, |a| a + 1);
+            fields.insert(at, name.trim().to_string());
+            for r in rows.iter_mut() {
+                r.insert(at.min(r.len()), String::new());
+            }
+            at
+        }
+        ColumnOp::Delete(i) => {
+            fields.remove(i);
+            for r in rows.iter_mut() {
+                if i < r.len() {
+                    r.remove(i);
+                }
+            }
+            i.min(fields.len().saturating_sub(1))
+        }
+        ColumnOp::Rename(i, name) => {
+            if let Some(f) = fields.get_mut(i) {
+                *f = name.trim().to_string();
+            }
+            i
+        }
+        ColumnOp::MoveUp(i) | ColumnOp::MoveDown(i) => {
+            let j = if matches!(op, ColumnOp::MoveUp(_)) { i.saturating_sub(1) } else { (i + 1).min(n - 1) };
+            fields.swap(i, j);
+            for r in rows.iter_mut() {
+                if i < r.len() && j < r.len() {
+                    r.swap(i, j);
+                }
+            }
+            j
+        }
+    })
+}
+
+/// The fields a new recipient list starts with: Word's New Address List columns.
+pub const NEW_LIST_FIELDS: [&str; 13] = [
+    "Title",
+    "First Name",
+    "Last Name",
+    "Company Name",
+    "Address Line 1",
+    "Address Line 2",
+    "City",
+    "State",
+    "ZIP Code",
+    "Country or Region",
+    "Home Phone",
+    "Work Phone",
+    "E-mail Address",
+];
+
+/// What Customize Address List is asking about, over its field list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ColumnPrompt {
+    /// Add Field: the name typed so far.
+    Add(String),
+    /// Rename Field: the new name typed so far.
+    Rename(String),
+    /// Delete: asking to confirm.
+    Delete,
+}
+
+/// Customize Address List (Type a New List › Customize Columns…): a copy of the new list's
+/// fields and cells, changed with [`customize_columns`]; OK puts them back, Cancel drops them.
+#[derive(Clone, Debug, Default)]
+pub struct CustomizeColumnsForm {
+    pub fields: Vec<String>,
+    pub rows: Vec<Vec<String>>,
+    pub selected: usize,
+    pub prompt: Option<ColumnPrompt>,
+    pub message: String,
+}
+
+impl CustomizeColumnsForm {
+    pub fn new(fields: &[String], rows: &[Vec<String>]) -> Self {
+        Self { fields: fields.to_vec(), rows: rows.to_vec(), ..Default::default() }
+    }
+
+    fn apply(&mut self, op: ColumnOp) -> bool {
+        match customize_columns(&mut self.fields, &mut self.rows, op) {
+            Ok(i) => {
+                self.selected = i;
+                self.message.clear();
+                true
+            }
+            Err(e) => {
+                self.message = tl!(e).to_string();
+                false
+            }
+        }
+    }
+}
+
+/// Customize Address List's body. Some(true) to apply, Some(false) to cancel, None to stay open.
+pub(crate) fn customize_address_list(ui: &mut Ui, form: &mut CustomizeColumnsForm) -> Option<bool> {
+    ui.label(tl!("Field Names"));
+    let mut pressed = None;
+    ui.horizontal(|ui| {
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.set_min_size(vec2(200.0, 220.0));
+            egui::ScrollArea::vertical().id_salt("customize_columns").max_height(220.0).show(ui, |ui| {
+                for (i, f) in form.fields.iter().enumerate() {
+                    let r = ui.selectable_label(form.selected == i, f.as_str());
+                    if r.clicked() {
+                        form.selected = i;
+                        r.request_focus();
+                    }
+                    if form.selected == i && form.prompt.is_none() && r.has_focus() {
+                        // Up and Down move the selection by keyboard.
+                        let (up, down) = ui.input(|inp| (inp.key_pressed(egui::Key::ArrowUp), inp.key_pressed(egui::Key::ArrowDown)));
+                        if up && i > 0 {
+                            pressed = Some(i - 1);
+                        } else if down {
+                            pressed = Some(i + 1);
+                        }
+                    }
+                }
+            });
+        });
+        ui.vertical(|ui| {
+            let idle = form.prompt.is_none();
+            let mut op = None;
+            if ui.add_enabled(idle, egui::Button::new(tl!("Add…"))).clicked() {
+                form.prompt = Some(ColumnPrompt::Add(String::new()));
+            }
+            if ui.add_enabled(idle, egui::Button::new(tl!("Delete"))).clicked() {
+                form.prompt = Some(ColumnPrompt::Delete);
+            }
+            if ui.add_enabled(idle, egui::Button::new(tl!("Rename…"))).clicked() {
+                let name = form.fields.get(form.selected).cloned().unwrap_or_default();
+                form.prompt = Some(ColumnPrompt::Rename(name));
+            }
+            ui.add_space(6.0);
+            if ui.add_enabled(idle && form.selected > 0, egui::Button::new(tl!("Move Up"))).clicked() {
+                op = Some(ColumnOp::MoveUp(form.selected));
+            }
+            if ui.add_enabled(idle && form.selected + 1 < form.fields.len(), egui::Button::new(tl!("Move Down"))).clicked() {
+                op = Some(ColumnOp::MoveDown(form.selected));
+            }
+            if let Some(op) = op {
+                form.apply(op);
+            }
+        });
+    });
+    if let Some(i) = pressed.filter(|i| *i < form.fields.len()) {
+        form.selected = i;
+    }
+    let selected_name = form.fields.get(form.selected).cloned().unwrap_or_default();
+    let mut done = None;
+    match form.prompt.clone() {
+        Some(ColumnPrompt::Add(mut name) | ColumnPrompt::Rename(mut name)) => {
+            let add = matches!(form.prompt, Some(ColumnPrompt::Add(_)));
+            ui.add_space(6.0);
+            ui.label(tl!(if add { "Type a name for your field" } else { "Rename Field To" }));
+            let r = ui.add(egui::TextEdit::singleline(&mut name).desired_width(240.0)).accessible_name(tl!(if add {
+                "Type a name for your field"
+            } else {
+                "Rename Field To"
+            }));
+            if !r.has_focus() && !r.lost_focus() {
+                r.request_focus();
+            }
+            let enter = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            let (ok, cancel) = buttons(ui, tl!("OK"));
+            if ok || enter {
+                let after = Some(form.selected).filter(|i| *i < form.fields.len());
+                let op = if add { ColumnOp::Add { after, name: name.clone() } } else { ColumnOp::Rename(form.selected, name.clone()) };
+                done = Some(form.apply(op));
+            } else if cancel {
+                done = Some(true);
+            }
+            if done == Some(true) {
+                form.prompt = None;
+            } else {
+                form.prompt = Some(if add { ColumnPrompt::Add(name) } else { ColumnPrompt::Rename(name) });
+            }
+        }
+        Some(ColumnPrompt::Delete) => {
+            ui.add_space(6.0);
+            ui.label(crate::i18n::fmt(tl!("Are you sure you want to delete the field \"{name}\"?"), &[("name", &selected_name)]));
+            let (yes, no) = buttons(ui, tl!("Yes"));
+            if yes {
+                form.apply(ColumnOp::Delete(form.selected));
+            }
+            if yes || no {
+                form.prompt = None;
+            }
+        }
+        None => {}
+    }
+    if !form.message.is_empty() {
+        ui.label(egui::RichText::new(form.message.as_str()).color(Tokens::get(ui.ctx()).red));
+    }
+    if form.prompt.is_some() {
+        return None;
+    }
+    ui.add_space(6.0);
+    let (ok, cancel) = buttons(ui, tl!("OK"));
+    if ok {
+        Some(true)
+    } else if cancel {
+        Some(false)
+    } else {
+        None
+    }
+}
 
 /// A typed recipient list ready for `mailings.recipients`: field names trimmed, blank rows
 /// dropped. An error says what to fix.
@@ -235,6 +512,47 @@ pub(crate) fn recipient_list(
     message: &mut String,
     filter: &mut RecipientFilter,
 ) -> bool {
+    recipient_list_body(app, ui, fields, rows, message, filter, None)
+}
+
+/// Type a New List: the Recipient List body with Customize Columns…, or Customize Address List
+/// over it while that is open. True to close.
+pub(crate) fn new_address_list(
+    app: &mut WordApp,
+    ui: &mut Ui,
+    fields: &mut Vec<String>,
+    rows: &mut Vec<Vec<String>>,
+    message: &mut String,
+    filter: &mut RecipientFilter,
+    customize: &mut Option<Box<CustomizeColumnsForm>>,
+) -> bool {
+    if let Some(form) = customize.as_deref_mut() {
+        match customize_address_list(ui, form) {
+            Some(true) => {
+                *fields = std::mem::take(&mut form.fields);
+                *rows = std::mem::take(&mut form.rows);
+                // The grid's held rows and focused cell name old places: let them go.
+                filter.held = None;
+                filter.editing = None;
+                *customize = None;
+            }
+            Some(false) => *customize = None,
+            None => {}
+        }
+        return false;
+    }
+    recipient_list_body(app, ui, fields, rows, message, filter, Some(customize))
+}
+
+fn recipient_list_body(
+    app: &mut WordApp,
+    ui: &mut Ui,
+    fields: &mut Vec<String>,
+    rows: &mut Vec<Vec<String>>,
+    message: &mut String,
+    filter: &mut RecipientFilter,
+    customize: Option<&mut Option<Box<CustomizeColumnsForm>>>,
+) -> bool {
     const CELL_W: f32 = 120.0;
     const X_W: f32 = 18.0;
     const ROW_H: f32 = 24.0;
@@ -382,12 +700,21 @@ pub(crate) fn recipient_list(
                 r.push(String::new());
             }
         }
+        if let Some(customize) = customize
+            && ui.button(tl!("Customize Columns…")).clicked()
+        {
+            *customize = Some(Box::new(CustomizeColumnsForm::new(fields, rows)));
+        }
     });
     ui.add_space(4.0);
-    let toggle = egui::Button::new(tl!("Filter and Sort")).selected(filter.open);
-    if ui.add(toggle).clicked() {
-        filter.open = !filter.open;
-    }
+    let mut find_duplicates = false;
+    ui.horizontal(|ui| {
+        let toggle = egui::Button::new(tl!("Filter and Sort")).selected(filter.open);
+        if ui.add(toggle).clicked() {
+            filter.open = !filter.open;
+        }
+        find_duplicates = ui.button(tl!("Find duplicates…")).clicked();
+    });
     if filter.open {
         recipient_filter(ui, fields, filter);
     }
@@ -403,13 +730,26 @@ pub(crate) fn recipient_list(
         ui.label(egui::RichText::new(message.as_str()).color(Tokens::get(ui.ctx()).red));
     }
     let (ok, cancel) = buttons(ui, tl!("OK"));
-    if !ok {
+    if !ok && !find_duplicates {
         return cancel;
     }
-    let r = recipient_table(fields, rows).map_err(|e| tl!(e).to_string()).and_then(|params| app.load_recipients(params));
+    // An unchanged list isn't loaded again, so the records left out of the merge stay out.
+    let m = &app.session.merge;
+    let unchanged = !m.headers.is_empty() && *fields == m.headers && *rows == m.source;
+    let r = if unchanged {
+        Ok(Value::Null)
+    } else {
+        recipient_table(fields, rows).map_err(|e| tl!(e).to_string()).and_then(|params| app.load_recipients(params))
+    };
     // A new list starts unfiltered; the dialog's filter and sort apply to it.
-    let r = r.and_then(|_| if filter.is_empty() { Ok(Value::Null) } else { app.run("mailings.filterRecipients", filter.params(fields)) });
+    let r =
+        r.and_then(|_| if filter.is_empty() && !unchanged { Ok(Value::Null) } else { app.run("mailings.filterRecipients", filter.params(fields)) });
     match r {
+        // Find duplicates… works on the list as applied; Edit Recipient List shows again after.
+        Ok(_) if find_duplicates => {
+            let _ = app.run("ui.dialog", json!({"name": "findDuplicates"}));
+            true
+        }
         Ok(_) => true,
         Err(e) => {
             *message = e;

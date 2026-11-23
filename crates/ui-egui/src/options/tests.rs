@@ -860,3 +860,30 @@ fn advanced_insert_paste_pictures_as_combo_sets_the_setting() {
     h.run_steps(3);
     assert_eq!(h.state().ui.pictures_as, "behindText");
 }
+
+/// Display › "Always show these formatting marks" lists Optional hyphens and Object anchors
+/// between Hidden text and Show all formatting marks, in Word's order; each sets its mark.
+#[test]
+fn display_lists_optional_hyphens_and_object_anchors_in_words_order() {
+    let mut a = app();
+    a.run("file.options", json!({"pane": "display"})).unwrap();
+    let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(4);
+    let boxes: Vec<String> = h.get_all_by_role(egui::accesskit::Role::CheckBox).filter_map(|n| n.accesskit_node().label()).collect();
+    let order = ["Tab characters", "Spaces", "Paragraph marks", "Hidden text", "Optional hyphens", "Object anchors", "Show all formatting marks"];
+    let at: Vec<usize> = order.iter().map(|l| boxes.iter().position(|b| b == l).unwrap_or_else(|| panic!("{l} in {boxes:?}"))).collect();
+    assert!(at.windows(2).all(|w| w[0] < w[1]), "{boxes:?}");
+    h.get_by_label("Optional hyphens").click();
+    h.run_steps(2);
+    h.get_by_label("Object anchors").click();
+    h.run_steps(2);
+    let m = h.state().session.prefs.marks;
+    assert!(m.optional_hyphens && m.object_anchors, "{m:?}");
+}

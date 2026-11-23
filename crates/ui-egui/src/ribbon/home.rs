@@ -316,6 +316,7 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
                         mi(ui, app, "Line Spacing Options…", "para.dialog", json!({}));
                     },
                 );
+                menu_button(ui, app, crate::widgets::MenuButtonOptions::new("asianLayout", None, "Asian Layout", false, ""), asian_layout_items);
                 let sw = wordcraft_doc::Rgb::parse(&app.canvas.last_shading).map(crate::theme::c32);
                 split(
                     ui,
@@ -405,6 +406,28 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
     group(ui, "Editor", None, app, |ui, app| {
         big(ui, app, "editor", "Editor", "review.spelling", json!({}), false);
     });
+}
+
+/// Home › Paragraph › Asian Layout, in Word's order (Combine Characters, an EQ field in Word, is
+/// not offered). The dialogs act on selected text, so they are greyed out at a caret.
+pub(super) fn asian_layout_items(ui: &mut Ui, app: &mut WordApp) {
+    let dialog = |ui: &mut Ui, app: &mut WordApp, label: &str, name: &str, cmd: &str| {
+        let on = crate::widgets::enabled(app, cmd);
+        if ui.add_enabled(on, egui::Button::new(tl!(label))).clicked() {
+            crate::widgets::run_from_ribbon(app, "ui.dialog", json!({"name": name}));
+            ui.close();
+        }
+    };
+    dialog(ui, app, "Two Lines in One…", "twoLinesInOne", "format.twoLinesInOne");
+    dialog(ui, app, "Fit Text…", "fitText", "format.fitText");
+    ui.menu_button(tl!("Character Scaling"), |ui| {
+        for pct in [200, 150, 100, 90, 80, 66, 50, 33] {
+            mi_text(ui, app, &format!("{pct}%"), "format.scale", json!({"percent": pct}));
+        }
+        ui.separator();
+        mi(ui, app, "More…", "format.fontDialog", json!({}));
+    });
+    dialog(ui, app, "Horizontal in Vertical…", "horizontalInVertical", "format.horizontalInVertical");
 }
 
 /// Home › Editing › Select: Word's items in Word's order, then WordCraft's Select Paragraph and

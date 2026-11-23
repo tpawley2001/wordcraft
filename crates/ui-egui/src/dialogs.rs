@@ -19,6 +19,7 @@ use crate::WordApp;
 use crate::options::MeasureExt;
 use crate::theme::{Tokens, semibold};
 
+mod asian_layout;
 mod bookmarks;
 mod building_blocks;
 mod chrome;
@@ -26,6 +27,7 @@ pub mod define_number;
 mod dispatch;
 mod edit_links;
 mod find;
+pub mod find_duplicates;
 mod font;
 mod font_substitution;
 mod forms;
@@ -41,7 +43,8 @@ use bookmarks::bookmark_at_caret;
 use bookmarks::bookmark_names;
 pub use chrome::show;
 pub(crate) use chrome::{
-    block_behind, buttons, cancel_key_pressed, color_field, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses, release_keyboard,
+    block_behind, buttons, buttons_with_cancel, cancel_key_pressed, color_field, color_menu, drag_by_title_bar, forget_nudge, ok_cancel_responses,
+    release_keyboard,
 };
 pub(crate) use dispatch::search_results;
 pub(crate) use find::swallow_shortcut_text;
@@ -344,6 +347,10 @@ pub enum Dialog {
         text: String,
         diagonal: bool,
     },
+    /// Design › Page Color › Fill Effects…: the page's gradient or pattern background.
+    FillEffects {
+        fill: crate::format_background::DraftFill,
+    },
     /// Home › Font › Phonetic Guide: ruby text over the selected text (`format.phonetic`).
     Phonetic {
         base: String,
@@ -514,6 +521,11 @@ pub enum Dialog {
         message: String,
         /// Filter and Sort (#778): applied with `mailings.filterRecipients` on OK.
         filter: RecipientFilter,
+        /// Type a New List: the list is new, so its columns can be customized.
+        new_list: bool,
+        /// Customize Address List, while it is open over a new list.
+        #[serde(skip)]
+        customize: Option<Box<mailings::CustomizeColumnsForm>>,
     },
     /// Mailings › Select Recipients › Use an Existing List… picked a workbook with several sheets
     /// (#334): which sheet holds the recipients, and whether its first row names the fields.
@@ -547,6 +559,9 @@ pub enum Dialog {
         to: String,
         message: String,
     },
+    /// Mailings › Edit Recipient List › Find duplicates…: the duplicate records, grouped, each
+    /// with a check box to leave it out of the merge.
+    FindDuplicates(Box<find_duplicates::FindDuplicates>),
     /// Mailings › Find Recipient.
     FindRecipient {
         text: String,
@@ -704,6 +719,29 @@ pub enum Dialog {
         text: String,
         shape: String,
     },
+    /// Home › Paragraph › Asian Layout › Fit Text: the new width, points; `has` = the selection
+    /// already has fit text (Remove is enabled).
+    FitText {
+        width: f32,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Two Lines in One: on, enclosed in brackets, the bracket
+    /// pair (`round`, `square`, `angle`, `curly`), the selected text for the preview, and whether
+    /// the selection is two lines in one already (Remove).
+    TwoLinesInOne {
+        on: bool,
+        enclose: bool,
+        pair: String,
+        text: String,
+        has: bool,
+    },
+    /// Home › Paragraph › Asian Layout › Horizontal in Vertical: Fit in one line, the selected text
+    /// for the preview, and whether the selection has it already (Remove).
+    HorizontalInVertical {
+        fit: bool,
+        text: String,
+        has: bool,
+    },
     /// References › Footnotes › Footnote and Endnote (#385).
     NoteOptions {
         form: Box<crate::dialogs_notes::NoteForm>,
@@ -812,6 +850,7 @@ impl Dialog {
             Dialog::Zoom { .. } => "zoom",
             Dialog::BrowseObject { .. } => "browseObject",
             Dialog::Watermark { .. } => "watermark",
+            Dialog::FillEffects { .. } => "fillEffects",
             Dialog::Phonetic { .. } => "phonetic",
             Dialog::NewStyle { .. } => "newStyle",
             Dialog::ModifyStyle { .. } => "modifyStyle",
@@ -837,6 +876,7 @@ impl Dialog {
             Dialog::SelectTable { .. } => "selectTable",
             Dialog::InsertMergeField { .. } => "insertMergeField",
             Dialog::FindRecipient { .. } => "findRecipient",
+            Dialog::FindDuplicates(_) => "findDuplicates",
             Dialog::MergeRecords { print: false, .. } => "mergeRecords",
             Dialog::MergeRecords { .. } => "printRecords",
             Dialog::FieldCode { edit: false, .. } => "fieldCode",
@@ -867,6 +907,9 @@ impl Dialog {
             Dialog::CustomizeRibbon { .. } => "customizeRibbon",
             Dialog::Control { .. } => "controlProperties",
             Dialog::Enclose { .. } => "enclose",
+            Dialog::FitText { .. } => "fitText",
+            Dialog::TwoLinesInOne { .. } => "twoLinesInOne",
+            Dialog::HorizontalInVertical { .. } => "horizontalInVertical",
             Dialog::NoteOptions { .. } => "noteOptions",
             Dialog::Templates { .. } => "templates",
             Dialog::Organizer { .. } => "organizer",
@@ -1153,6 +1196,7 @@ impl Dialog {
                 },
             },
             "watermark" => Dialog::Watermark { text: "CONFIDENTIAL".into(), diagonal: true },
+            "fillEffects" => Dialog::FillEffects { fill: crate::format_background::DraftFill::from_doc(&app.session.doc) },
             "phonetic" => {
                 let v = wordcraft_engine::cmd::phonetic::state(&app.session);
                 let f = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32;
@@ -1196,6 +1240,7 @@ impl Dialog {
                     text: t.map(|t| t.text).unwrap_or_default(),
                 }
             }
+            "fitText" | "twoLinesInOne" | "horizontalInVertical" => asian_layout::open(name, app),
             "pasteSpecial" => Dialog::paste_special(app, &json!({})),
             "renameDocument" => Dialog::RenameDocument { name: app.title_stem(), message: String::new(), focus: true },
             "about" => Dialog::About { tab: 0 },
@@ -1213,17 +1258,27 @@ impl Dialog {
                         rows: m.source.clone(),
                         message: String::new(),
                         filter: RecipientFilter::from_session(m),
+                        new_list: false,
+                        customize: None,
                     }
                 } else {
                     let fields: Vec<String> = NEW_LIST_FIELDS.iter().map(ToString::to_string).collect();
                     let rows = vec![vec![String::new(); fields.len()]];
-                    Dialog::RecipientList { fields, rows, message: String::new(), filter: RecipientFilter::default() }
+                    Dialog::RecipientList {
+                        fields,
+                        rows,
+                        message: String::new(),
+                        filter: RecipientFilter::default(),
+                        new_list: true,
+                        customize: None,
+                    }
                 }
             }
             "insertMergeField" => {
                 let fields = app.session.merge.headers.clone();
                 Dialog::InsertMergeField { field: fields.first().cloned().unwrap_or_default(), fields }
             }
+            "findDuplicates" => Dialog::FindDuplicates(Box::new(find_duplicates::FindDuplicates::open(app))),
             "findRecipient" => Dialog::FindRecipient { text: String::new(), message: String::new() },
             "mergeRecords" | "printRecords" => Dialog::MergeRecords {
                 print: name == "printRecords",
@@ -1418,6 +1473,8 @@ mod tests_font_underline;
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_mailing_blocks;
+#[cfg(test)]
+mod tests_new_address_list;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]

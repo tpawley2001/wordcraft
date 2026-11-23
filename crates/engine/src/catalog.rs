@@ -130,6 +130,9 @@ Home|Paragraph|Hanging Indent|para.hangingIndent
 Home|Paragraph|Right-to-Left Text Direction|para.rtl
 Home|Paragraph|Left-to-Right Text Direction|para.ltr
 Home|Paragraph|Asian Typography|para.asianTypography
+Home|Paragraph|Asian Layout › Fit Text|format.fitText
+Home|Paragraph|Asian Layout › Two Lines in One|format.twoLinesInOne
+Home|Paragraph|Asian Layout › Horizontal in Vertical|format.horizontalInVertical
 Home|Styles|Styles Gallery|para.style
 Home|Styles|Normal|para.normal
 Home|Styles|Heading 1|para.heading1
@@ -236,6 +239,7 @@ Design|Document Formatting|Save Current Theme|design.saveTheme
 Design|Document Formatting|Browse for Themes|design.openTheme
 Design|Page Background|Watermark|design.watermark
 Design|Page Background|Page Color|design.pageColor
+Design|Page Background|Fill Effects|design.pageFill
 Design|Page Background|Page Borders|design.pageBorders
 Layout|Page Setup|Margins|layout.margins
 Layout|Page Setup|Orientation|layout.orientation
@@ -308,6 +312,7 @@ Mailings|Start Mail Merge|Select Recipients|mailings.recipients
 Mailings|Start Mail Merge|Edit Recipient List|mailings.editRecipients
 Mailings|Start Mail Merge|Filter Recipients|mailings.filterRecipients
 Mailings|Start Mail Merge|Sort Recipients|mailings.sortRecipients
+Mailings|Start Mail Merge|Find Duplicates|mailings.findDuplicates
 Mailings|Write & Insert Fields|Highlight Merge Fields|mailings.highlightFields
 Mailings|Write & Insert Fields|Address Block|mailings.addressBlock
 Mailings|Write & Insert Fields|Greeting Line|mailings.greetingLine
@@ -518,6 +523,10 @@ Chart Design|Chart Layouts|Legend|chart.legend
 Chart Design|Chart Layouts|Data Labels|chart.dataLabels
 Chart Design|Chart Layouts|Axis Titles|chart.axisTitle
 Chart Design|Chart Layouts|Gridlines|chart.gridlines
+Chart Design|Chart Layouts|Data Table|chart.dataTable
+Chart Design|Chart Layouts|Lines|chart.lines
+Chart Design|Chart Layouts|Trendline|chart.trendline
+Chart Design|Chart Layouts|Up/Down Bars|chart.upDownBars
 Chart Design|Chart Layouts|Axis Options|chart.axis
 Shape Format|Shape Styles|Shape Quick Styles|shape.style
 Shape Format|Shape Styles|Shape Fill|shape.fill
