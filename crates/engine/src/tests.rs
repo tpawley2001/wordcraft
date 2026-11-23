@@ -18,6 +18,7 @@ use crate::{Session, cmd};
 mod page_break_caret;
 mod format_background;
 mod page_fill_pull5991;
+mod page_gradient_styles;
 mod replace_all_stories;
 mod multisel_similar;
 mod autonum_fields;
