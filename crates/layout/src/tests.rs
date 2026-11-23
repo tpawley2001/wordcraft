@@ -74,6 +74,7 @@ mod footnote_notice_room;
 mod footnotes_in_columns;
 mod form_field_shading;
 mod frame_page_break;
+mod french_caps;
 mod grid;
 mod header_extent;
 mod header_extent_fixtures;
