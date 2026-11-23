@@ -92,7 +92,7 @@ pub const PX_PER_PT: f32 = 96.0 / 72.0;
 const GAP: f32 = 18.0;
 /// Width reserved for the vertical scrollbar beside the canvas.
 const SCROLLBAR: f32 = 14.0;
-const RULER: f32 = 22.0;
+pub(crate) const RULER: f32 = 22.0;
 /// Maximum device-pixel height of a tile on very tall Web/Draft pages.
 const TILE_HEIGHT_PX: usize = 1024;
 /// Page textures are kept for pages within this many viewport heights of the view; farther ones
@@ -698,6 +698,28 @@ struct CanvasView {
     caret: Option<wordcraft_layout::hit::Caret>,
     /// The zoom changed this frame (#322): the scroll offset moved with it, nobody scrolled.
     rescaled: bool,
+}
+
+/// The document window split into the horizontal ruler, the vertical ruler and the page area
+/// (File › Options › Advanced › Show vertical ruler in Print Layout view).
+#[allow(dead_code)] // Acceptance-test stub: the task wires it in and drops this allow.
+pub(crate) fn ruler_split(full: Rect, show_ruler: bool, vertical: bool) -> (Option<Rect>, Option<Rect>, Rect) {
+    let _ = vertical;
+    if show_ruler {
+        let h = Rect::from_min_max(pos2(full.min.x + RULER, full.min.y), pos2(full.max.x, full.min.y + RULER));
+        let v = Rect::from_min_max(pos2(full.min.x, full.min.y + RULER), pos2(full.min.x + RULER, full.max.y));
+        (Some(h), Some(v), Rect::from_min_max(pos2(full.min.x + RULER, full.min.y + RULER), full.max))
+    } else {
+        (None, None, full)
+    }
+}
+
+/// The document window's scroll bars shown: (horizontal, vertical) (File › Options › Advanced ›
+/// Show horizontal / vertical scroll bar); neither in Read Mode.
+#[allow(dead_code)] // Acceptance-test stub: the task wires it in and drops this allow.
+pub(crate) fn scroll_bars_shown(app: &WordApp) -> (bool, bool) {
+    let on = !app.session.view.read_mode;
+    (on, on)
 }
 
 fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> CanvasView {
