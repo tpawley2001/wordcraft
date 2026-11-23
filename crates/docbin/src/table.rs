@@ -35,6 +35,10 @@ const T_TABLE_BORDERS_80: u16 = 0xD605;
 const T_TABLE_BORDERS: u16 = 0xD613;
 const T_ROW_HEIGHT: u16 = 0x9407;
 const T_DEF_TABLE: u16 = 0xD608;
+/// `sprmTSetBrc80`: one Brc80 on chosen sides of a range of cells ([MS-DOC] 2.9.304).
+const T_SET_BRC_80: u16 = 0xD620;
+/// `sprmTSetBrc`: the same with an 8-byte `Brc` ([MS-DOC] 2.9.305).
+const T_SET_BRC: u16 = 0xD62F;
 const T_DEF_TABLE_SHD_80: u16 = 0xD609;
 /// `sprmTDefTableShd` / `Shd2nd` / `Shd3rd`: 10-byte `Shd`s for cells 0-21, 22-43, 44-62.
 const T_DEF_TABLE_SHD: u16 = 0xD612;
@@ -141,6 +145,9 @@ pub(crate) struct RowInfo {
     valign: Vec<(u8, VAlign)>,
     /// Cells set not to wrap (`fNoWrap`, bit 13 of a `sprmTDefTable` TC80's TCGRF word).
     no_wrap: Vec<u8>,
+    /// Each cell's own borders [top, left, bottom, right]: the TC80s of `sprmTDefTable`, then
+    /// `sprmTSetBrc80` / `sprmTSetBrc` in order. One slot per defined cell (below MAX_COLS).
+    cell_borders: Vec<[Option<Border>; 4]>,
     /// Turned cells: the text flow of the `sprmTDefTable` TC80s, then `sprmTTextFlow`.
     text_flow: Vec<(u8, TextDirection)>,
     /// Floating-table sprms from the TAP, as the paragraph frame sprm (opcode) each matches.
@@ -320,7 +327,11 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
                 apply_def_table_text_flow(&mut r.text_flow, prl.operand);
                 // And whether each cell's text may wrap.
                 r.no_wrap = def_table_no_wrap(prl.operand);
+                // And each cell's own borders.
+                r.cell_borders = def_table_borders(prl.operand);
             }
+            T_SET_BRC_80 => apply_set_brc(&mut r.cell_borders, prl.operand, 7, fmt::brc80),
+            T_SET_BRC => apply_set_brc(&mut r.cell_borders, prl.operand, 11, brc8),
             T_TEXT_FLOW => apply_text_flow_sprm(&mut r.text_flow, prl.operand),
             T_TLP => r.look = tlp_look(prl.operand).or(r.look),
             T_F_BIDI => r.bidi = s16(&prl).map(|v| v != 0).or(r.bidi),
@@ -976,6 +987,11 @@ fn build_row(mut cells: Vec<Cell>, info: &RowInfo) -> Row {
         if info.no_wrap.contains(&i) {
             c.props.no_wrap = true;
         }
+        if let Some([top, left, bottom, right]) = info.cell_borders.get(usize::from(i))
+            && [top, left, bottom, right].iter().any(|b| b.is_some())
+        {
+            c.props.borders = Some(Borders { top: *top, left: *left, bottom: *bottom, right: *right, ..Default::default() });
+        }
         if let Some((_, m)) = info.cell_padding.iter().find(|(k, _)| *k == i) {
             c.props.partial_margins = Some(*m);
         }
@@ -1168,6 +1184,43 @@ fn def_table_no_wrap(operand: &[u8]) -> Vec<u8> {
         .collect()
 }
 
+/// Each cell's own borders from a `sprmTDefTable` operand: the four `Brc80MayBeNil`s that end
+/// its TC80 (bytes 4..20: top, left (start), bottom, right (end), [MS-DOC] 2.9.313). An all-zero
+/// border sets nothing on its side; a nil one (all 0xFF) is an explicit "no border". A TC80
+/// missing from the operand or cut short gives its cell no borders.
+fn def_table_borders(operand: &[u8]) -> Vec<[Option<Border>; 4]> {
+    let itc = operand.get(2).copied().unwrap_or(0) as usize;
+    let start = 3 + (itc + 1) * 2;
+    (0..itc.min(MAX_COLS))
+        .map(|i| {
+            let at = start + i * 20;
+            let Some(tc) = operand.get(at + 4..at + 20) else { return [None; 4] };
+            let side = |k: usize| tc.get(k * 4..k * 4 + 4).filter(|b| b.iter().any(|x| *x != 0)).and_then(fmt::brc80);
+            [side(0), side(1), side(2), side(3)]
+        })
+        .collect()
+}
+
+/// Apply a `sprmTSetBrc80` / `sprmTSetBrc` operand: cb (MUST be `cb`), itcFirst, itcLim,
+/// bordersToApply (0x01 top, 0x02 left, 0x04 bottom, 0x08 right), then the border, read by
+/// `read`. It replaces those sides of cells itcFirst..itcLim (clamped to the row's cells). A
+/// wrong cb, an empty range or a truncated operand changes nothing.
+fn apply_set_brc(cells: &mut [[Option<Border>; 4]], operand: &[u8], cb: u8, read: fn(&[u8]) -> Option<Border>) {
+    let [c, first, lim, apply, brc @ ..] = operand else { return };
+    if *c != cb || first >= lim || brc.len() < usize::from(cb) - 3 {
+        return;
+    }
+    let Some(border) = read(brc) else { return };
+    let lim = usize::from(*lim).min(cells.len());
+    for cell in cells.get_mut(usize::from(*first)..lim).unwrap_or(&mut []) {
+        for (k, side) in cell.iter_mut().enumerate() {
+            if apply & (1 << k) != 0 {
+                *side = Some(border);
+            }
+        }
+    }
+}
+
 /// The width between `sprmTDefTable` edges `a` and `b`, when they give a usable one.
 fn edge_span(edges: &[f32], a: usize, b: usize) -> Option<f32> {
     let w = edges.get(b)? - edges.get(a)?;
@@ -1299,18 +1352,21 @@ fn table_borders(operand: &[u8]) -> Option<Borders> {
 /// as [`table_borders`]. A truncated operand gives the row no table borders.
 fn table_borders_brc(operand: &[u8]) -> Option<Borders> {
     let six = operand.get(1..49)?;
-    let b = |i: usize| {
-        let brc = six.get(i * 8..i * 8 + 8)?;
-        // `fmt::brc` reads a `BrcOperand`: cb (8) then the Brc.
-        let op: Vec<u8> = std::iter::once(8).chain(brc.iter().copied()).collect();
-        let mut border = fmt::brc(&op)?;
-        // cv `00 00 00 FF` is cvAuto ([MS-DOC] 2.9.43 COLORREF): the automatic colour.
-        if brc.get(..4) == Some(&[0, 0, 0, 0xFF]) {
-            border.color = None;
-        }
-        Some(border)
-    };
+    let b = |i: usize| six.get(i * 8..i * 8 + 8).and_then(brc8);
     Some(Borders { top: b(0), left: b(1), bottom: b(2), right: b(3), between: b(4), inside_v: b(5) })
+}
+
+/// One border from an 8-byte `Brc` ([MS-DOC] 2.9.16), as the table sprms store it.
+fn brc8(brc: &[u8]) -> Option<Border> {
+    let brc = brc.get(..8)?;
+    // `fmt::brc` reads a `BrcOperand`: cb (8) then the Brc.
+    let op: Vec<u8> = std::iter::once(8).chain(brc.iter().copied()).collect();
+    let mut border = fmt::brc(&op)?;
+    // cv `00 00 00 FF` is cvAuto ([MS-DOC] 2.9.43 COLORREF): the automatic colour.
+    if brc.get(..4) == Some(&[0, 0, 0, 0xFF]) {
+        border.color = None;
+    }
+    Some(border)
 }
 
 /// Background colour from a 10-byte `Shd`: cvFore, cvBack (COLORREFs), ipat. Solid patterns
