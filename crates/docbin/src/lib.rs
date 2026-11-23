@@ -2382,3 +2382,7 @@ mod drop_cap_size_tests {
         assert_eq!(merged(None).props.drop_cap_sized, None);
     }
 }
+
+#[cfg(test)]
+#[path = "tests/brc_types.rs"]
+mod brc_types;
