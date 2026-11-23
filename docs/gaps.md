@@ -263,7 +263,7 @@ The same gaps grouped the way the parity documents are, for agents working in on
   styles, and Draw Table and Eraser (#303) landed on 2026-10-10. Paste from other programs keeps
   their formatting (system clipboard HTML/RTF), Merge Formatting keeps emphasis, Paste Special lists
   what the system clipboard holds, and Linux/Wayland clipboard pictures paste (#687, #833);
-- **UI/UX gaps:** #7, #18, #24; a keyboard focus ring on the drawn controls of task panes, dialogs' colour honeycomb, the file browser and comment balloons (the ribbon, title and status bars, galleries and File have one, #4495); context menus for objects (the table's landed; it still lacks Border Styles); Linux title bar theming (#78); File ›
+- **UI/UX gaps:** #7, #18, #24; a keyboard focus ring on the drawn controls of task panes, dialogs' colour honeycomb, the file browser and comment balloons (the ribbon, title and status bars, galleries and File have one, #4495); context menus for objects (the table's landed, Border Styles included); Linux title bar theming (#78); File ›
   still missing: the Paste Options button after a paste. Copy puts HTML and RTF beside the text
   on the clipboard, so other programs keep the formatting (#1523), with equations as MathML
   (#816), and a lone equation also in the MathML clipboard formats on Windows and macOS (#1297;
@@ -581,6 +581,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 | 2026-10-31 | trivial | dialogs are dialogs to screen readers, their tabs are tabs, the one shown selected, and colour fields and swatches say their colour |
 | 2026-11-01 | trivial | formatting shortcuts say what they did to screen readers |
 | 2026-10-30 | trivial | the Paste button is named "Paste" for screen readers, without macOS's key on other platforms; the status bar's Go To hint shows the platform's key |
+| 2026-11-22 | trivial | Table Design › Borders: Border Styles gallery, Border Painter paints the clicked border, Border Sampler, right-click › Border Styles (from storytold/wordcraft#1781); the table context menu no longer lacks Border Styles; readiness estimates unchanged |
 | 2026-11-22 | trivial | Table Design › Borders: Line Style, Line Weight and Pen Color set the pen that Draw Table, the Borders menu and Border Painter draw with (#4589); no ranked gap changed; readiness estimates unchanged |
 | 2026-10-30 | trivial | #5: a list item deleted whole under Track Changes shows its number as deleted text, in the deletion's colour and mark, and hides it where deletions are hidden (#4828); estimate unchanged |
 | 2026-10-26 | trivial | Dialog sections improve readability across 13 dialogs; conditional scrolling keeps tall dialogs usable. Ranked gaps and estimates unchanged (#4035, #4038) |

@@ -425,6 +425,8 @@ Table Design|Table Styles|Delete Table Style|table.deleteStyle
 Table Design|Table Styles|Shading|table.shading
 Table Design|Borders|Borders|table.borders
 Table Design|Borders|Border Painter|table.borderPainter
+Table Design|Borders|Border Styles|table.borderPainter
+Table Design|Borders|Border Sampler|table.borderAt
 Table Layout|Table|Select Table|table.selectTable
 Table Layout|Table|Select Row|table.selectRow
 Table Layout|Table|Select Column|table.selectColumn
