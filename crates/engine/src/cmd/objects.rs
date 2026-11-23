@@ -102,7 +102,7 @@ pub fn position_preset(s: &Session) -> Option<&'static str> {
     if f.h_rel != Anchor::Margin || f.v_rel != Anchor::Margin || f.h_align.is_some() || f.v_align.is_some() {
         return None;
     }
-    let sect = crate::cmd::page::sect(s);
+    let sect = crate::cmd::page::laid_out_sect(s);
     let text = (sect.text_width(), sect.text_height());
     POSITION_PRESETS.into_iter().find(|preset| {
         let (x, y) = preset_offsets(preset, (w, h), text);
