@@ -114,6 +114,12 @@ pub const CUSTOM_XML_ROOTS: &str = "wordcraft:customXml.roots";
 /// The original `word/settings.xml` when it holds settings the model doesn't (merged into on
 /// save by `write::settings_merge`). Not a package part: WordCraft's own bookkeeping.
 pub const SETTINGS_ORIG: &str = "wordcraft:settings.orig";
+/// Original settings relationships for a mail-merge main document. Only referenced external
+/// mail-merge sources are emitted on save; no target is opened or queried.
+pub const MAIL_MERGE_RELS: &str = "wordcraft:settings.mailMerge.rels";
+/// Prefix of the kept bytes of an internal part a mail merge refers to (its recipient data,
+/// ECMA-376 Part 1 §17.14.28), followed by the part name. Not a package part.
+pub const MAIL_MERGE_PART: &str = "wordcraft:settings.mailMerge.part:";
 /// Extended properties (`docProps/app.xml`) the model doesn't hold but a save keeps
 /// ([`APP_KEPT_PROPS`]): `name\tvalue` lines. Defined in `wordcraft-doc` so the RTF code shares it.
 pub use wordcraft_doc::{APP_KEPT, APP_KEPT_PROPS};
