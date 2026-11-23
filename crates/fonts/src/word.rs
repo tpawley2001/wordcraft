@@ -449,6 +449,7 @@ fn missing_font_metrics_no_leading(family: &str) -> Option<(f64, f64)> {
 /// Perpetua: `/Ascent` 820, the descent the rest of the line; 12 and 24 pt lines 13.75 and 27.51 pt apart (1.146 em).
 /// Gill Sans MT: `/Ascent` 929, the descent the rest of the line; 12 and 24 pt lines 13.92 and 27.83 pt apart (1.160 em).
 /// Book Antiqua: first baseline 0.962–0.966 em below the top (not `/Ascent` 923); 12 and 24 pt lines 14.92 and 29.82 pt apart (1.2427 em).
+/// Open Sans: `/Ascent` 1069, the descent the rest of the line; 12 pt lines 16.33 pt apart (1.361 em).
 ///
 /// Additional Office fonts measured in Word at 12 and 24 pt (single spacing, no grid): Algerian
 /// 1.3202 em, Baskerville Old Face 1.1409 em, Bauhaus 93 1.4604 em, Bodoni MT 1.1993 em,
@@ -498,6 +499,7 @@ fn missing_font_metrics(family: &str) -> Option<(f64, f64)> {
         "perpetua" => Some((0.820, 0.326)),
         "gill sans mt" => Some((0.929, 0.231)),
         "book antiqua" => Some((0.964, 0.279)),
+        "open sans" => Some((1.069, 0.292)),
         "algerian" => Some((1.096, 0.224)),
         "baskerville old face" => Some((0.881, 0.260)),
         "bauhaus 93" => Some((1.226, 0.234)),
