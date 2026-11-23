@@ -883,6 +883,42 @@ impl<'a> Builder<'a> {
         self.unicode_text = was;
     }
 
+    /// A field's result: one cluster as [`Builder::shape_atomic`] lays it out, unless it is wider
+    /// than `room` (the line's width). Then each of its graphemes is a cluster of its own, so the
+    /// line can break inside the result as in ordinary text, as Word wraps a long field result
+    /// (#5838). Every piece stands for the whole field in the paragraph (`start..end`), so caret
+    /// stops, form and field shading treat each as the field; each draws its own part of the
+    /// result. A result that reads right to left, or sits in right-to-left text, stays one
+    /// cluster. Returns each piece but the last: its cluster index and the byte offset in `text`
+    /// it ends at, where the caller decides whether a line may break.
+    pub(super) fn shape_wrapping(&mut self, text: &str, (start, end): (usize, usize), rc: &Arc<ResolvedChar>, room: f32) -> Vec<(usize, usize)> {
+        let (c0, g0, s0) = (self.clusters.len(), self.glyphs.len(), self.shown.len());
+        self.shape_atomic(text, start, end, rc);
+        let wide = self.clusters.len() == c0 + 1 && self.clusters.get(c0).is_some_and(|c| c.kind == ClKind::Text && c.adv > room);
+        let rtl = self.levels.get(start).is_some_and(|l| l % 2 == 1) || text.chars().any(wordcraft_fonts::is_rtl);
+        if !wide || rtl {
+            return Vec::new();
+        }
+        self.clusters.truncate(c0);
+        self.glyphs.truncate(g0);
+        self.shown.truncate(s0);
+        self.shape_with(text, start, rc, None, Dir::Guess);
+        let n = self.clusters.len();
+        let mut pieces = Vec::new();
+        for k in c0..n {
+            let Some(c) = self.clusters.get_mut(k) else { continue };
+            let (a, b) = (c.start.saturating_sub(start), c.end.saturating_sub(start));
+            let piece = text.get(a..b).unwrap_or("").to_string();
+            let ranges = (c.g0..c.g1).map(|_| 0..piece.len()).collect();
+            (c.start, c.end) = (start, end);
+            self.shown.push((k, piece, ranges));
+            if k + 1 < n {
+                pieces.push((k, b));
+            }
+        }
+        pieces
+    }
+
     /// One cluster for a whole object with its display text (fields, note references).
     pub(super) fn shape_atomic(&mut self, text: &str, start: usize, end: usize, rc: &Arc<ResolvedChar>) {
         // Right-to-left text in the result reads like ordinary text (UAX #9, #1670): the result is

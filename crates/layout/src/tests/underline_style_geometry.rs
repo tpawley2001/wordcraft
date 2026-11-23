@@ -326,3 +326,25 @@ fn other_dotted_and_wavy_lines_are_unchanged() {
         .collect();
     assert_eq!(squiggles, [(0.8, Stroke::Wave, Rgb(0xE0, 0x24, 0x24))]);
 }
+
+/// A dash-dot-dot border draws as a dash and two dots (Word: [3, 1, 1, 1, 1, 1] in line widths),
+/// not as dash-dot, and a paragraph border of that style paints with that stroke.
+#[test]
+fn dot_dot_dash_border_has_two_dots_per_dash() {
+    let p = Stroke::BorderDotDotDash.dashes().unwrap_or(&[]);
+    assert_eq!(p, &[3.0f32, 1.0, 1.0, 1.0, 1.0, 1.0][..]);
+    assert!(p.len() > Stroke::BorderDotDash.dashes().unwrap_or(&[]).len(), "one more dot than dash-dot");
+    crate::test_fonts();
+    let mut d = Document::from_text("Bordered");
+    let b = wordcraft_doc::props::Border { style: wordcraft_doc::props::BorderStyle::DotDotDash, width: 1.0, color: None, space: 1.0 };
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props.borders = Some(wordcraft_doc::props::Borders { bottom: Some(b), ..Default::default() });
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let strokes: Vec<Stroke> = page_display(&d, &l.pages[0], &crate::display::DisplayOptions::default())
+        .into_iter()
+        .filter_map(|i| match i {
+            Draw::Line { stroke, .. } if stroke != Stroke::Solid => Some(stroke),
+            _ => None,
+        })
+        .collect();
+    assert!(!strokes.is_empty() && strokes.iter().all(|s| *s == Stroke::BorderDotDotDash), "{strokes:?}");
+}

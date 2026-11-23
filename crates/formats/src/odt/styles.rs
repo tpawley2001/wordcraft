@@ -1166,6 +1166,7 @@ fn list_level(local: &str, a: &Attrs) -> ListLevel {
                 indent: None,
                 hanging: None,
                 align: None,
+                chr: Default::default(),
             };
             ListLevel { ordered, label: ordered.then_some(label), start }
         }

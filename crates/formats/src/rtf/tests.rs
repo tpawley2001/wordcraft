@@ -1878,6 +1878,7 @@ fn compound_borders_round_trip() {
 }
 
 mod asian_auto_space;
+mod associated_chars;
 mod bookmark_ranges;
 mod cell_margins;
 mod cell_pref_width;
@@ -1915,6 +1916,7 @@ mod compat_pair;
 mod last_para_no_par;
 mod latent_styles;
 mod legacy_pn;
+mod legacy_pn_formats;
 mod link_screen_tip;
 mod mark_and_default_font;
 mod nested_tables;
