@@ -807,12 +807,12 @@ fn run_box(b: &Border, x0: f32, x1: f32, top: f32, bottom: f32, alpha: f32, out:
         char_box(b, x0, x1, top, bottom, alpha, out);
         return;
     }
-    let half = super::page::rule_width(b) / 2.0;
+    let half = super::page::band_width(b) / 2.0;
     let (l, r) = (x0 + half, (x1 - half).max(x0 + half));
-    out.push(super::page::rule(x0, top, x1, top, b, alpha));
-    out.push(super::page::rule(x0, bottom, x1, bottom, b, alpha));
-    out.push(super::page::rule(l, top, l, bottom, b, alpha));
-    out.push(super::page::rule(r, top, r, bottom, b, alpha));
+    super::page::rule(x0, top, x1, top, b, alpha, out);
+    super::page::rule(x0, bottom, x1, bottom, b, alpha, out);
+    super::page::rule(l, top, l, bottom, b, alpha, out);
+    super::page::rule(r, top, r, bottom, b, alpha, out);
 }
 
 /// Where a list number's highlight, shading and border end: the line's text start when that lies
