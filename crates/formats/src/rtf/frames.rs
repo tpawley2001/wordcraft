@@ -347,6 +347,7 @@ pub(super) fn merge_drop_caps(doc: &mut Document) {
 
 fn has_marks(bl: &Blocks, depth: usize) -> bool {
     bl.iter().any(|b| match &**b {
+        Block::SubDocument(_) => false,
         Block::Para(p) => marked(p),
         Block::Table(t) => depth < MAX_DEPTH && t.rows.iter().flat_map(|r| &r.cells).any(|c| has_marks(&c.blocks, depth + 1)),
     })
@@ -464,6 +465,7 @@ pub(super) fn split_drop_caps(doc: &Document) -> Option<Document> {
 
 fn needs_split(bl: &Blocks, depth: usize) -> bool {
     bl.iter().any(|b| match &**b {
+        Block::SubDocument(_) => false,
         Block::Para(p) => cap_letter(p).is_some(),
         Block::Table(t) => depth < MAX_DEPTH && t.rows.iter().flat_map(|r| &r.cells).any(|c| needs_split(&c.blocks, depth + 1)),
     })
@@ -498,7 +500,7 @@ fn split_in(bl: &mut Blocks, depth: usize) {
                     }
                 }
             }
-            Block::Table(_) => {}
+            Block::Table(_) | Block::SubDocument(_) => {}
         }
         bl.push(b);
     }
@@ -556,7 +558,7 @@ mod cap_paragraph_tests {
             .iter()
             .filter_map(|b| match &**b {
                 Block::Table(t) => Some(t),
-                Block::Para(_) => None,
+                Block::Para(_) | Block::SubDocument(_) => None,
             })
             .flat_map(|t| t.rows.iter().flat_map(|r| r.cells.iter().map(|c| texts(&c.blocks))))
             .collect()
@@ -565,6 +567,7 @@ mod cap_paragraph_tests {
     fn no_marker_frames(d: &Document) -> bool {
         fn walk(bl: &Blocks) -> bool {
             bl.iter().all(|b| match &**b {
+                Block::SubDocument(_) => true,
                 Block::Para(p) => p.props.frame.is_none(),
                 Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).all(|c| walk(&c.blocks)),
             })

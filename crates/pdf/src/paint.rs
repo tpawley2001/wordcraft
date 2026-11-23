@@ -219,6 +219,18 @@ pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner
             pb.move_to(cx, y0);
             pb.line_to(cx, y1);
         }
+        ShapeKind::Hexagon
+        | ShapeKind::Octagon
+        | ShapeKind::Pentagon
+        | ShapeKind::Parallelogram
+        | ShapeKind::Trapezoid
+        | ShapeKind::Plus
+        | ShapeKind::Chevron
+        | ShapeKind::Decagon => {
+            let unit = wordcraft_doc::preset::polygon(kind, r.w, r.h).unwrap_or_default();
+            let pts: Vec<(f32, f32)> = unit.iter().map(|(x, y)| (x0 + x * r.w, y0 + y * r.h)).collect();
+            poly(pb, &pts)
+        }
         ShapeKind::Triangle => poly(pb, &[(cx, y0), (x1, y1), (x0, y1)]),
         ShapeKind::RightTriangle => poly(pb, &[(x0, y0), (x1, y1), (x0, y1)]),
         ShapeKind::Diamond => poly(pb, &[(cx, y0), (x1, cy), (cx, y1), (x0, cy)]),

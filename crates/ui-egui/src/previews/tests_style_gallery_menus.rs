@@ -1,6 +1,6 @@
 //! Home › Styles gallery: a style tile's right-click menu and the drop-down's footer list Word's
-//! items in Word's order (Select All n Instance(s) and Add Gallery to Quick Access Toolbar are
-//! left out), and Remove from Style Gallery / Clear Formatting do what Word's items do.
+//! items in Word's order (Add Gallery to Quick Access Toolbar is left out), and Remove from Style
+//! Gallery / Clear Formatting / Select All n Instance(s) do what Word's items do.
 use super::*;
 use egui_kittest::kittest::{By, Queryable};
 use wordcraft_doc::{Path, StoryRef};
@@ -42,13 +42,29 @@ fn in_order(h: &H, labels: &[&str]) -> Vec<String> {
     found.into_iter().map(|(_, l)| l).collect()
 }
 
-const TILE_ITEMS: [&str; 4] = ["Update Heading 1 to Match Selection", "Modify…", "Rename…", "Remove from Style Gallery"];
+const TILE_ITEMS: [&str; 5] =
+    ["Update Heading 1 to Match Selection", "Modify…", "Select All: Not Currently Used", "Rename…", "Remove from Style Gallery"];
 const FOOTER_ITEMS: [&str; 3] = ["Create a Style", "Clear Formatting", "Apply Styles…"];
 
 #[test]
 fn tile_menu_lists_words_items_in_order() {
     let h = tile_menu(app("Text"), "Heading1");
     assert_eq!(in_order(&h, &TILE_ITEMS), TILE_ITEMS);
+}
+
+#[test]
+fn select_all_instances_counts_the_styles_paragraphs_and_selects_them() {
+    let mut a = app("one\ntwo\nthree");
+    for path in [0, 2] {
+        a.session.run("caret.set", &serde_json::json!({"pos": wordcraft_doc::Pos::body(path, 0)})).unwrap();
+        a.session.run("para.style", &serde_json::json!({"style": "Heading1"})).unwrap();
+    }
+    let mut h = tile_menu(a, "Heading1");
+    h.get_by_label("Select All 2 Instance(s)").click();
+    h.run_steps(2);
+    let s = &h.state().session;
+    let pieces = s.column.as_ref().and_then(|c| c.pieces.as_ref()).map_or(0, Vec::len);
+    assert!(pieces > 1, "both Heading 1 paragraphs are selected as pieces");
 }
 
 #[test]

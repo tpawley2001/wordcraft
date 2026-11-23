@@ -96,6 +96,17 @@ impl Writer<'_> {
             w.empty(mark, &[]);
             w.raw("</w:r>");
         }
+        // A comment's first paragraph starts with its annotation reference mark, in the comment
+        // reference style (#3541). The reader skips the mark, so a comment read from a file gets
+        // it back here, once.
+        if std::mem::take(&mut self.pending_annotation_ref) {
+            w.open("w:r", &[]);
+            w.open("w:rPr", &[]);
+            w.val("w:rStyle", super::section::comment_reference_style(self.doc));
+            w.close("w:rPr");
+            w.empty("w:annotationRef", &[]);
+            w.close("w:r");
+        }
         // A header's watermark, in its first top-level paragraph (not a table cell or text box).
         if depth == 0
             && let Some(run) = self.pending_watermark.take()

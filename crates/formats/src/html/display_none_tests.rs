@@ -27,6 +27,7 @@ fn para(p: &Paragraph) -> P {
 fn walk(blocks: &[std::sync::Arc<Block>], out: &mut Vec<P>) {
     for b in blocks {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => out.push(para(p)),
             Block::Table(t) => {
                 for row in &t.rows {

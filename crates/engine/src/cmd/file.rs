@@ -1101,6 +1101,7 @@ fn story_fields(blocks: &wordcraft_doc::Blocks, depth: usize, out: &mut Vec<Valu
     }
     for b in blocks {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 for o in &p.objects {
                     if let wordcraft_doc::para::InlineObject::Field { instr, result, .. } = o {
@@ -1163,6 +1164,7 @@ fn inspect(s: &mut Session, v: &Value) -> CmdResult {
     let mut blocks = Vec::new();
     for (i, b) in s.doc.body.iter().enumerate().take(2000) {
         match &**b {
+            Block::SubDocument(d) => blocks.push(json!({"index": i, "type": "subdocument", "target": d.target, "external": d.external})),
             Block::Para(p) => {
                 let style = p.props.style.clone().unwrap_or_else(|| "Normal".into());
                 let mut o = json!({"index": i, "type": "paragraph", "style": style, "len": p.len()});

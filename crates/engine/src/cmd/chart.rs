@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use wordcraft_doc::chart::{
-    ChartSeries, ChartSpec, ChartType, DataTable, GridKind, LegendPos, MAX_AXIS_STEPS, MAX_FORMAT, MAX_POINTS, MAX_SERIES, Trendline,
+    ChartSeries, ChartSpec, ChartType, DataTable, ErrorBars, GridKind, LegendPos, MAX_AXIS_STEPS, MAX_FORMAT, MAX_POINTS, MAX_SERIES, Trendline,
 };
 use wordcraft_doc::graphic::{Graphic, GraphicKind};
 use wordcraft_doc::para::{Float, InlineObject};
@@ -141,6 +141,11 @@ pub fn specs() -> Vec<CommandSpec> {
                 r#"{"kind": "none|linear|exponential|linearForecast|movingAverage", "series"?: index} (no series: every series; unstacked column, bar, line, area and scatter charts; returns each series' trendline)"#,
             )
             .when(has_chart),
+        CommandSpec::new("chart.errorBars", "Error Bars", "Chart Design › Chart Layouts › Add Chart Element", error_bars)
+            .params(
+                r#"{"kind": "none|standardError|percentage|standardDeviation"} (every series; percentage: 5%, standard deviation: 1; column, bar, line, area and scatter charts, stacked or not)"#,
+            )
+            .when(has_chart),
         CommandSpec::new("chart.upDownBars", "Up/Down Bars", "Chart Design › Chart Layouts › Add Chart Element", up_down_bars)
             .params(r#"{"on"?: bool} (line charts with at least two series; no value: switch them on or off)"#)
             .when(has_chart),
@@ -250,6 +255,25 @@ fn trendline(s: &mut Session, v: &Value) -> CmdResult {
     })?;
     let now = chart_now(s)?;
     Ok(json!({"trendlines": now.series.iter().map(|ser| ser.trendline.map(Trendline::id)).collect::<Vec<_>>()}))
+}
+
+/// Add Chart Element › Error Bars: one kind (or none) for every series, and return it.
+fn error_bars(s: &mut Session, v: &Value) -> CmdResult {
+    let kinds = "none|standardError|percentage|standardDeviation";
+    let kind = match p::str(v, "kind") {
+        Some(id) if id.trim().eq_ignore_ascii_case("none") => None,
+        Some(id) => Some(ErrorBars::from_id(id).ok_or_else(|| CmdError::Params(format!("unknown error bars `{id}`: {kinds}")))?),
+        None => return Err(CmdError::Params(format!("`kind`: {kinds}"))),
+    };
+    let spec = chart_now(s)?;
+    if !spec.kind.takes_error_bars() {
+        return Err(CmdError::Disabled(format!("a {} chart takes no error bars", type_name(spec.kind))));
+    }
+    edit(s, move |c| {
+        c.error_bars = kind;
+        Ok(())
+    })?;
+    Ok(json!({"kind": chart_now(s)?.error_bars.map_or("none", ErrorBars::id)}))
 }
 
 /// Add Chart Element › Up/Down Bars (line charts with at least two series), and return it.

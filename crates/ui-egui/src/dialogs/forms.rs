@@ -386,7 +386,7 @@ impl TableForm {
         .filter(|(_, d)| *d)
         .map(|(k, _)| k.to_string())
         .collect();
-        let tw = wordcraft_engine::cmd::page::sect(s).text_width();
+        let tw = wordcraft_engine::cmd::page::laid_out_sect(s).text_width();
         let fin = |v: f32| if v.is_finite() { v } else { 0.0 };
         // A percentage of the text column shows as that percentage, measured in Percent.
         let pct = t.props.width_pct.filter(|p| p.is_finite() && *p > 0.0).map(|p| p.min(100.0));

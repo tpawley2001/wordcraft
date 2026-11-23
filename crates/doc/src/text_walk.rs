@@ -110,6 +110,7 @@ pub(crate) fn walk(bl: &Blocks, prefix: &mut Vec<u32>, out: &mut Vec<Path>, dept
         crate::work::steps(1);
         prefix.push(i as u32);
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(_) => out.push(Path(prefix.clone())),
             Block::Table(t) => {
                 for (r, row) in t.rows.iter().enumerate() {
@@ -146,6 +147,7 @@ pub(crate) fn walk_between(bl: &Blocks, prefix: &mut Vec<u32>, out: &mut Vec<Pat
         }
         if side(prefix, a) != Less {
             match &**blk {
+                Block::SubDocument(_) => {}
                 Block::Para(_) => {
                     if prefix.as_slice() >= a && prefix.as_slice() <= b {
                         out.push(Path(prefix.clone()));
@@ -187,6 +189,7 @@ pub(crate) fn text_of(bl: &Blocks, out: &mut String, depth: usize, mode: TextMod
     }
     for b in bl {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 out.push_str(&match mode {
                     TextMode::Plain => p.plain_text(),
@@ -224,6 +227,7 @@ pub(crate) fn story_word_count_of(
     let mut total = 0usize;
     for b in bl {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 let n = p.props.numbering.or_else(|| styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0);
                 if let Some(n) = n

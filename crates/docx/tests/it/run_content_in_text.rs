@@ -22,7 +22,7 @@ fn texts(d: &Document) -> Vec<String> {
         .iter()
         .filter_map(|b| match &**b {
             Block::Para(p) => Some(p.text.clone()),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::SubDocument(_) => None,
         })
         .collect()
 }

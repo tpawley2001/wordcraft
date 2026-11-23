@@ -1297,6 +1297,7 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, cou
             continue;
         }
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => out.extend(flow_paras_in(doc, p, tracked, counters).into_iter().map(FBlock::Para)),
             Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, tracked, counters))),
             Block::Table(t) => {

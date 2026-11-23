@@ -159,6 +159,21 @@ impl Reader<'_> {
                 "w:saveSubsetFonts" => s.save_subset_fonts = on_off(k),
                 "w:embedSystemFonts" => s.embed_system_fonts = on_off(k),
                 "w:doNotShadeFormData" => s.do_not_shade_form_data = on_off(k),
+                "w:printTwoOnOne" => s.two_per_sheet = on_off(k),
+                "w:bookFoldPrinting" => s.book_fold |= on_off(k),
+                // Word's "Reverse book fold" saves this flag alone, in place of the plain one.
+                "w:bookFoldRevPrinting" => {
+                    s.book_fold_reverse = on_off(k);
+                    s.book_fold |= s.book_fold_reverse;
+                }
+                "w:bookFoldPrintingSheets" => {
+                    // Word offers 1–40 sheets per booklet (0: all); anything else clamps.
+                    if let Some(v) = k.attr("w:val").map(str::trim) {
+                        let huge = !v.is_empty() && v.bytes().all(|b| b.is_ascii_digit());
+                        let n = v.parse::<u64>().unwrap_or(if huge { u64::MAX } else { 0 });
+                        s.book_fold_sheets = n.min(wordcraft_doc::MAX_BOOKLET_SHEETS as u64) as u16;
+                    }
+                }
                 "w:autoHyphenation" => s.auto_hyphenation = on_off(k),
                 "w:doNotHyphenateCaps" => s.hyphenate_caps = !on_off(k),
                 "w:hyphenationZone" => {
@@ -213,6 +228,11 @@ impl Reader<'_> {
                 }
                 _ => {}
             }
+        }
+        // 2 pages per sheet and Book fold fix the gutter's position (Word greys it out, and writes
+        // `w:gutterAtTop` itself for 2 pages per sheet on a portrait sheet).
+        if s.multiple_pages().halves_page() {
+            s.gutter_at_top = false;
         }
         Ok(explicit_mode)
     }

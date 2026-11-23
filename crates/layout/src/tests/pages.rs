@@ -33,6 +33,107 @@ fn body_left(l: &DocLayout) -> Vec<f32> {
         .collect()
 }
 
+/// #1836: 2 pages per sheet lays pages out on half the sheet (cut across its long side), a book
+/// fold on half the landscape sheet's width; the margins apply to that half page. Mirrored
+/// margins follow a book fold. Tiny and zero sheets don't panic.
+#[test]
+fn two_per_sheet_and_book_fold_lay_out_on_half_the_sheet() {
+    use wordcraft_doc::section::MultiplePages;
+    let mut d = Document::from_text(&"Body line\n".repeat(90));
+    d.last_section.margin_left = 54.0;
+    d.last_section.margin_right = 36.0;
+    d.last_section.margin_top = 36.0;
+    d.last_section.margin_bottom = 36.0;
+    let normal = lay(&d);
+    assert_eq!((normal.pages[0].w, normal.pages[0].h), (612.0, 792.0));
+    d.settings.set_multiple_pages(MultiplePages::TwoPerSheet);
+    let l = lay(&d);
+    let p = &l.pages[0];
+    assert_eq!((p.w, p.h), (612.0, 396.0), "letter cut across its long side");
+    assert!((p.body.x - 54.0).abs() < 0.01 && (p.body.w - (612.0 - 90.0)).abs() < 0.01, "{:?}", p.body);
+    assert!((p.body.h - (396.0 - 72.0)).abs() < 0.5, "{:?}", p.body);
+    assert!(l.pages.len() > normal.pages.len());
+    // The document's own section keeps the sheet.
+    assert_eq!((d.last_section.page_w, d.last_section.page_h), (612.0, 792.0));
+
+    d.last_section.set_landscape(true);
+    (d.last_section.margin_left, d.last_section.margin_right) = (54.0, 36.0);
+    (d.last_section.margin_top, d.last_section.margin_bottom) = (36.0, 36.0);
+    d.settings.set_multiple_pages(MultiplePages::BookFold);
+    let l = lay(&d);
+    assert_eq!((l.pages[0].w, l.pages[0].h), (396.0, 612.0), "landscape letter folded");
+    d.settings.set_multiple_pages(MultiplePages::TwoPerSheet);
+    assert_eq!((lay(&d).pages[0].w, lay(&d).pages[0].h), (396.0, 612.0), "two pages side by side on a landscape sheet");
+    d.settings.set_multiple_pages(MultiplePages::BookFold);
+    let l = lay(&d);
+    // A booklet mirrors: the left margin is at the sheet's outer edges, the right one at the fold.
+    let lefts = body_left(&l);
+    assert!(lefts.len() >= 2 && (lefts[0] - 54.0).abs() < 0.01 && (lefts[1] - 36.0).abs() < 0.01, "{lefts:?}");
+
+    for (w, h) in [(0.0, 0.0), (1.0, 1.0), (7.2, 7.2), (f32::NAN, 100.0)] {
+        for mode in [MultiplePages::TwoPerSheet, MultiplePages::BookFold] {
+            d.last_section.page_w = w;
+            d.last_section.page_h = h;
+            d.settings.set_multiple_pages(mode);
+            let _ = lay(&d);
+        }
+    }
+}
+
+/// The left and right edges the body lines on each page span, page-local.
+fn body_span(l: &DocLayout) -> Vec<(f32, f32)> {
+    l.pages
+        .iter()
+        .map(|p| {
+            p.items
+                .iter()
+                .filter_map(|it| match it {
+                    Placed::Lines { story: StoryRef::Body, x, para, l0, l1, .. } => Some(
+                        para.lines
+                            .get(*l0..*l1)?
+                            .iter()
+                            .fold((f32::INFINITY, f32::NEG_INFINITY), |a, ln| (a.0.min(x + ln.left), a.1.max(x + ln.right))),
+                    ),
+                    _ => None,
+                })
+                .fold((f32::INFINITY, f32::NEG_INFINITY), |a, b| (a.0.min(b.0), a.1.max(b.1)))
+        })
+        .collect()
+}
+
+/// #1836: a Letter portrait section. 2 pages per sheet: 612 x 396 pt pages. Book fold: the sheet
+/// is landscape (792 x 612) and folded down the middle, 396 x 612 pt pages. As Word lays a booklet
+/// out ([MS-OI29500] 2.1.389-391), the right margin (36) is at the fold and the left one (72) at the
+/// sheet's outer edges on both halves: a full-width line spans 72..360 on the left-hand page and
+/// 36..324 on the right-hand one, 288 pt of text on each.
+#[test]
+fn book_fold_puts_the_right_margin_at_the_fold() {
+    use wordcraft_doc::section::MultiplePages;
+    crate::test_fonts();
+    let line = "Wide words fill the whole line of the booklet page here. ".repeat(4);
+    let mut d = Document::from_text(&format!("{line}\n").repeat(30));
+    d.last_section.page_w = 612.0;
+    d.last_section.page_h = 792.0;
+    d.last_section.landscape = false;
+    (d.last_section.margin_left, d.last_section.margin_right) = (72.0, 36.0);
+    (d.last_section.margin_top, d.last_section.margin_bottom) = (72.0, 72.0);
+    d.last_section.gutter = 0.0;
+    d.settings.set_multiple_pages(MultiplePages::TwoPerSheet);
+    let l = lay(&d);
+    assert_eq!((l.pages[0].w, l.pages[0].h), (612.0, 396.0));
+    d.settings.set_multiple_pages(MultiplePages::BookFold);
+    let l = lay(&d);
+    assert!(l.pages.len() >= 2);
+    assert!(l.pages.iter().all(|p| (p.w, p.h) == (396.0, 612.0)), "half of the landscape sheet");
+    let spans = body_span(&l);
+    let near = |a: f32, b: f32| (a - b).abs() < 0.5;
+    let (left_page, right_page) = (spans[0], spans[1]);
+    assert!(near(left_page.0, 72.0) && near(left_page.1, 360.0), "left-hand page {left_page:?}");
+    assert!(near(right_page.0, 36.0) && near(right_page.1, 324.0), "right-hand page {right_page:?}");
+    assert!(near(l.pages[0].body.x, 72.0) && near(l.pages[0].body.w, 288.0), "{:?}", l.pages[0].body);
+    assert!(near(l.pages[1].body.x, 36.0) && near(l.pages[1].body.w, 288.0), "{:?}", l.pages[1].body);
+}
+
 #[test]
 fn mirrored_margins_put_the_inside_margin_toward_the_binding() {
     crate::test_fonts();

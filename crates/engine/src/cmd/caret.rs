@@ -504,8 +504,9 @@ fn window_edge(s: &mut Session, v: &Value, bottom: bool) -> CmdResult {
 /// section `at` is in (the first section when `at` isn't in the body), at least an inch.
 fn page_step(s: &Session, at: &Pos) -> f32 {
     let block = if at.story == StoryRef::Body { at.path.0.first().map_or(0, |&i| i as usize) } else { 0 };
-    let sections = s.doc.sections();
-    let sect = sections.iter().find(|(end, _)| *end >= block).or(sections.last()).map(|(_, p)| *p);
+    // The page as laid out: half the sheet under 2 pages per sheet and Book fold.
+    let sections = s.doc.laid_out_sections();
+    let sect = sections.iter().find(|(end, _)| *end >= block).or(sections.last()).map(|(_, p)| p);
     let body = sect.map_or(0.0, |p| p.page_h - p.margin_top.abs() - p.margin_bottom.abs());
     if body.is_finite() { body.max(72.0) } else { 72.0 }
 }
