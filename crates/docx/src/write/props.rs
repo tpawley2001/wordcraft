@@ -21,11 +21,8 @@ fn round(v: f32) -> i64 {
     v.round().clamp(-1e9, 1e9) as i64
 }
 
-/// `w:rPr` content (without the wrapper). Link and revision marks are not run properties.
-pub fn rpr_inner(w: &mut W, c: &CharProps) {
-    if let Some(s) = &c.style {
-        w.val("w:rStyle", s);
-    }
+/// `w:rFonts`: the run's Latin, East Asian and complex-script fonts and its script hint.
+fn r_fonts(w: &mut W, c: &CharProps) {
     // Emit only explicit properties so absent values keep inheriting from the style chain.
     let mut fonts: Vec<(&str, &str)> = Vec::new();
     if let Some(f) = &c.font {
@@ -45,6 +42,14 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if !fonts.is_empty() {
         w.empty("w:rFonts", &fonts);
     }
+}
+
+/// `w:rPr` content (without the wrapper). Link and revision marks are not run properties.
+pub fn rpr_inner(w: &mut W, c: &CharProps) {
+    if let Some(s) = &c.style {
+        w.val("w:rStyle", s);
+    }
+    r_fonts(w, c);
     toggle(w, "w:b", c.bold);
     toggle(w, "w:bCs", c.bold_cs);
     toggle(w, "w:i", c.italic);
