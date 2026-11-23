@@ -887,13 +887,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
         // the table's edge; the table's top border stands above the first row's gap and its
         // bottom border below the last row's (Word, 2026-11).
         let spacing = cell_spacing(t, Some(row));
-        let (lead, trail) = if spacing > 0.0 {
-            let top = if ri == 0 { border_band(tborders.top) } else { 0.0 };
-            let bottom = if ri + 1 == nrows { 2.0 * spacing + border_band(tborders.bottom) } else { 0.0 };
-            (top + 2.0 * spacing, bottom)
-        } else {
-            (0.0, 0.0)
-        };
+        let (lead, trail) = row_gaps_spaced(spacing, (ri, nrows), tborders);
         let mut g = row.first_grid();
         let mut cells = Vec::with_capacity(row.cells.len());
         let mut rh = 0.0f32;
@@ -917,15 +911,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             // Right to left: grid columns run from the right edge, and the start (left) margin
             // is on the cell's right.
             let (x0, x1) = if rtl { ((acc - x1).max(0.0), (acc - x0).max(0.0)) } else { (x0, x1) };
-            let (x0, x1) = if spacing > 0.0 {
-                // Gaps before the cell: one per column left of it, and its own.
-                let left_cols = if rtl { ncols.saturating_sub(g + span) } else { g };
-                let gap = 2.0 * spacing;
-                let x0 = x0 + border_band(tborders.left) + gap * (left_cols as f32 + 1.0);
-                (x0, x0 + (x1 - x0).max(0.0) + gap * span.saturating_sub(1) as f32)
-            } else {
-                (x0, x1)
-            };
+            let (x0, x1) = spaced_x(SpacedCell { x0, x1, g, span, ncols, rtl }, spacing, tborders);
             let m = cell.props.resolved_margins(margins_def);
             let margins = if rtl { [row_top, m[3], row_bottom, m[1]] } else { [row_top, m[1], row_bottom, m[3]] };
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
@@ -1109,6 +1095,41 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, tborders };
     finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing })
+}
+
+/// The gaps a row with spacing `spacing` between its cells keeps above and below its cells (row
+/// `ri` of `n`): 2x the spacing above each row's cells, with the table's top border above the
+/// first row's, and 2x it with the table's bottom border below the last row's. 0 without spacing.
+fn row_gaps_spaced(spacing: f32, (ri, n): (usize, usize), tb: Borders) -> (f32, f32) {
+    if spacing <= 0.0 {
+        return (0.0, 0.0);
+    }
+    let top = if ri == 0 { border_band(tb.top) } else { 0.0 };
+    let bottom = if ri + 1 == n { 2.0 * spacing + border_band(tb.bottom) } else { 0.0 };
+    (top + 2.0 * spacing, bottom)
+}
+
+/// A cell's grid place, for [`spaced_x`].
+struct SpacedCell {
+    x0: f32,
+    x1: f32,
+    g: usize,
+    span: usize,
+    ncols: usize,
+    rtl: bool,
+}
+
+/// Where a cell stands across a row with spacing between its cells: after the table's left
+/// border and a gap of 2x the spacing before each column left of it and before itself, as wide
+/// as its columns and the gaps between them. Unchanged without spacing.
+fn spaced_x(c: SpacedCell, spacing: f32, tb: Borders) -> (f32, f32) {
+    if spacing <= 0.0 {
+        return (c.x0, c.x1);
+    }
+    let left_cols = if c.rtl { c.ncols.saturating_sub(c.g + c.span) } else { c.g };
+    let gap = 2.0 * spacing;
+    let x0 = c.x0 + border_band(tb.left) + gap * (left_cols as f32 + 1.0);
+    (x0, x0 + (c.x1 - c.x0).max(0.0) + gap * c.span.saturating_sub(1) as f32)
 }
 
 /// A row in an HTML div (`w:divId`) moves right by the div's left margin, and those of the divs
