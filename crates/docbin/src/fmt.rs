@@ -756,12 +756,20 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
         sprm::P_CHG_TABS | sprm::P_CHG_TABS_PAPX => change_tabs(p, prl),
         P_DCS => apply_dcs(p, prl),
         P_JC | P_JC80 => {
-            p.align = match prl.operand.first().copied().unwrap_or(0) {
+            let v = prl.operand.first().copied().unwrap_or(0);
+            p.align = match v {
                 1 => Some(Align::Center),
                 2 => Some(Align::Right),
-                3 => Some(Align::Justify),
+                3 | 5 | 7 | 8 => Some(Align::Justify),
                 4 => Some(Align::Distribute),
                 _ => Some(Align::Left),
+            };
+            // [MS-DOC] sprmPJc: 5 medium, 7 high and 8 low kashida justification.
+            p.kashida = match v {
+                5 => Some(wordcraft_doc::props::Kashida::Medium),
+                7 => Some(wordcraft_doc::props::Kashida::High),
+                8 => Some(wordcraft_doc::props::Kashida::Low),
+                _ => None,
             };
         }
         P_DXA_LEFT | P_DXA_LEFT80 => {
