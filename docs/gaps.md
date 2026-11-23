@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-22 · trivial · P0993: page backgrounds: Fill Effects' Texture and Picture tabs choose a new page picture from a file, tiled (Other Texture…) or stretched (Select Picture…); there is no built-in texture gallery. Readiness estimates unchanged.
+
 > 2026-11-22 · trivial · P0978: #6 narrowed: Page Setup › Multiple pages: 2 pages per sheet and Book fold (with Sheets per booklet) lay pages out on half sheets on screen and in the PDF page size, and are kept in `.docx` (`w:printTwoOnOne`, `w:bookFold*`; #1836, from storytold/wordcraft#2414). Printing two pages on one sheet in booklet order is not done. Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0979: #21 narrowed: a MERGEFIELD's `\@` date and `\#` numeric pictures format each record's value in Preview Results and Finish & Merge, as in Word, before its `\*` switches; a value that doesn't read as a date or number stays as it is (from storytold/wordcraft#2216). Readiness unchanged.
 
@@ -997,4 +999,5 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 > 2026-10-29 · Port #2437 to split layout modules: finite border extents and terminal-break keep preflight. Recursive keep lookahead remains outside scope. Source port only; no test execution or new native measurements.
 | 2026-10-20 | trivial | #1158: text in an earlier column wraps around a shape anchored in a later column; the page is laid out again with the anchor's zones known from its start, and a replay's zones stay on its own page and follow a moved anchor (`layout::tests::earlier_column_wraps_around_shape_anchored_in_later_column`; synthetic tests, not compared with Word) |
 | 2026-11-22 | trivial | P0962: #7 narrowed: Paragraph dialog › Asian Typography has the Text alignment box (Top, Centered, Baseline, Bottom, Auto; `w:textAlignment`, `para.asianTypography` `textAlignment`). Readiness unchanged |
+| 2026-11-22 | trivial | P0994: Home › Styles gallery: a tile's right-click menu has Select All n Instance(s) after Modify… (greyed Select All: Not Currently Used when nothing uses the style); it selects every paragraph in a paragraph style and every stretch of text in a character style (a linked style counts both) in the current story as separate pieces, so formatting then applies to each in one undo step (`select.styleInstances`, `count` for the label). Add Gallery to Quick Access Toolbar is still not offered. Readiness unchanged |
 | 2026-11-22 | trivial | Master documents keep their subdocument links (`w:subDoc`) on DOCX open and save, shown collapsed as links (one line, not editable; Delete/Backspace removes one whole); expanding and creating subdocuments remain. Readiness unchanged |
