@@ -133,8 +133,9 @@ pub fn image_size(bytes: &[u8]) -> Option<(u32, u32)> {
     image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
 }
 
-/// The natural size in points of a Windows Metafile or Enhanced Metafile picture, and the file
-/// extension it is stored under (`"wmf"` or `"emf"`), or None for anything else (#802). Very large
+/// The natural size in points of a Windows Metafile, Enhanced Metafile or QuickDraw PICT picture,
+/// and the file extension it is stored under (`"wmf"`, `"emf"` or `"pict"`), or None for anything
+/// else (#802). Very large
 /// frames are scaled down to 22 inches on the longer side, keeping the shape.
 pub fn metafile_size(bytes: &[u8]) -> Option<(f32, f32, &'static str)> {
     if !wordcraft_metafile::is_metafile(bytes) {
@@ -146,8 +147,14 @@ pub fn metafile_size(bytes: &[u8]) -> Option<(f32, f32, &'static str)> {
         return None;
     }
     let k = (1584.0 / w.max(h)).min(1.0);
-    // An EMF starts with its header record, type 1.
-    let ext = if bytes.get(..4) == Some(&[1, 0, 0, 0]) { "emf" } else { "wmf" };
+    // An EMF starts with its header record, type 1; a placeable WMF with its key.
+    let ext = if bytes.get(..4) == Some(&[1, 0, 0, 0]) {
+        "emf"
+    } else if wordcraft_metafile::is_pict(bytes) && !bytes.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) {
+        "pict"
+    } else {
+        "wmf"
+    };
     Some((w * k, h * k, ext))
 }
 
@@ -168,6 +175,7 @@ impl Vector {
             .iter()
             .map(|it| match it {
                 Item::Path { segs, .. } => segs.len() * std::mem::size_of::<Seg>(),
+                Item::Pattern { segs, tile, .. } => segs.len() * std::mem::size_of::<Seg>() + tile.rgba.len(),
                 Item::Bitmap { .. } => 0,
                 Item::Text(t) => t.text.len() + t.dx.len() * 4,
             })
@@ -254,6 +262,8 @@ pub(crate) fn draw_vector(ctx: &mut RenderContext, v: &Vector, r: &kurbo::Rect, 
                 }
                 ctx.set_transform(view);
             }
+            PlacedItem::PushClip { path } => ctx.push_clip_layer(&path),
+            PlacedItem::PopClip => ctx.pop_layer(),
         }
     }
     ctx.set_fill_rule(peniko::Fill::NonZero);

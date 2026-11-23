@@ -10,11 +10,10 @@ use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, PathEl, Point, Rect, Vec2};
 
-use crate::canvas::{Raw, RawClip, RawTile};
+use crate::canvas::{Raw, RawText};
 use crate::dib::Rgba;
 use crate::geom::Op;
-use crate::text::{Font, HAlign, Text, VAlign};
-use crate::{Cap, Error, Frame, Join, LineStyle, MAX_BYTES, MAX_ITEMS, MAX_PIXELS, Picture, clip, dib, f};
+use crate::{Error, Frame, MAX_BYTES, MAX_ITEMS, MAX_PIXELS, Picture, Tile, f};
 
 /// The application data before the picture in a PICT file.
 const FILE_HEADER: usize = 512;
@@ -35,9 +34,11 @@ const MAX_PATTERN_PIXELS: usize = 1 << 16;
 const MAX_PATTERN_ROW_BYTES: usize = 1 << 20;
 /// Curves made for ovals and arcs are this close to the true curve, points.
 const TOLERANCE: f64 = 0.01;
-/// Pen style flags: square and flat ends.
-const SQUARE: u32 = 0x100;
-const FLAT: u32 = 0x200;
+/// Most rectangles one clip region keeps (past it the rest is left out and counted).
+const MAX_CLIP_RECTS: usize = 1 << 14;
+/// SETTEXTALIGN-style alignment of a QuickDraw text run: the reference point is the left end of the
+/// baseline.
+const TA_BASELINE: u32 = 24;
 
 /// Big-endian reads from a slice, never past its end.
 struct Be<'a> {
@@ -144,12 +145,12 @@ pub fn is_pict(bytes: &[u8]) -> bool {
 enum Pat {
     Bits([u8; 8]),
     Rgb([u8; 3]),
-    Tile(Arc<RawTile>),
+    Tile(Arc<Tile>),
 }
 
 enum PaintChoice {
     Solid([u8; 3]),
-    Tile(Arc<RawTile>),
+    Tile(Arc<Tile>),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -301,6 +302,54 @@ fn rects_path(rects: &[Rect]) -> BezPath {
         bp.close_path();
     }
     bp
+}
+
+/// `[x0, y0, x1, y1]` with the corners in order, or None when not finite.
+fn normalize(r: [f64; 4]) -> Option<[f64; 4]> {
+    let [x0, y0, x1, y1] = r;
+    let n = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
+    n.iter().all(|v| v.is_finite()).then_some(n)
+}
+
+/// The rectangles of `a` that `b` also covers. Both are sets of disjoint rectangles, so the
+/// pieces are too; at most [`MAX_CLIP_RECTS`] are kept.
+fn intersect(a: &[[f64; 4]], b: &[[f64; 4]]) -> Vec<[f64; 4]> {
+    let mut out = Vec::new();
+    for p in a {
+        for q in b {
+            let r = [p[0].max(q[0]), p[1].max(q[1]), p[2].min(q[2]), p[3].min(q[3])];
+            if r[2] > r[0] && r[3] > r[1] {
+                if out.len() >= MAX_CLIP_RECTS {
+                    return out;
+                }
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
+/// What of the rectangles `a` the rectangles `b` leave uncovered, as disjoint rectangles; at most
+/// [`MAX_CLIP_RECTS`] are kept.
+fn subtract(a: &[[f64; 4]], b: &[[f64; 4]]) -> Vec<[f64; 4]> {
+    let mut left: Vec<[f64; 4]> = a.to_vec();
+    for q in b {
+        let mut next = Vec::with_capacity(left.len());
+        for p in &left {
+            let overlaps = q[0] < p[2] && q[2] > p[0] && q[1] < p[3] && q[3] > p[1];
+            if !overlaps {
+                next.push(*p);
+                continue;
+            }
+            // Above, below, then left and right of the overlap within its band.
+            let (y0, y1) = (p[1].max(q[1]), p[3].min(q[3]));
+            let pieces = [[p[0], p[1], p[2], y0], [p[0], y1, p[2], p[3]], [p[0], y0, q[0].min(p[2]), y1], [q[2].max(p[0]), y0, p[2], y1]];
+            next.extend(pieces.into_iter().filter(|r| r[2] > r[0] && r[3] > r[1]));
+        }
+        next.truncate(MAX_CLIP_RECTS);
+        left = next;
+    }
+    left
 }
 
 fn spend(work: &mut u64, n: usize) -> bool {
@@ -688,20 +737,21 @@ impl Pict {
             if self.clip.as_ref().is_some_and(Vec::is_empty) {
                 return;
             }
-            raw.set_region(RawClip { rects: self.clip.clone(), paths: Vec::new() });
+            raw.set_region(self.clip.clone());
         }
         let region_cost = match &raw {
-            Raw::Path { region, .. } | Raw::Pattern { region, .. } | Raw::Bitmap { region, .. } | Raw::Text { region, .. } => {
-                region.rects.as_ref().map_or(0, |c| c.len().saturating_mul(std::mem::size_of::<[f64; 4]>()))
+            Raw::Path { region, .. } | Raw::Pattern { region, .. } | Raw::Bitmap { region, .. } => {
+                region.as_ref().map_or(0, |c| c.len().saturating_mul(std::mem::size_of::<[f64; 4]>()))
             }
+            Raw::Text(_) => 0,
         };
         let cost = match &raw {
             Raw::Path { ops, .. } => ops.capacity().saturating_mul(std::mem::size_of::<Op>()).saturating_add(64),
-            Raw::Pattern { ops, .. } => ops.capacity().saturating_mul(std::mem::size_of::<Op>()).saturating_add(64),
-            Raw::Bitmap { img, .. } => img.px.capacity(),
-            Raw::Text { text: t, .. } => {
-                t.text.capacity().saturating_add(t.dx.capacity().saturating_mul(4)).saturating_add(t.font.family.capacity()).saturating_add(128)
+            Raw::Pattern { ops, tile, .. } => {
+                ops.capacity().saturating_mul(std::mem::size_of::<Op>()).saturating_add(tile.rgba.capacity()).saturating_add(64)
             }
+            Raw::Bitmap { img, .. } => img.px.capacity(),
+            Raw::Text(t) => t.text.capacity().saturating_add(t.dx.capacity().saturating_mul(8)).saturating_add(t.font.capacity()).saturating_add(128),
         }
         .saturating_add(region_cost);
         if self.used_bytes.saturating_add(cost) > MAX_BYTES {
@@ -811,7 +861,8 @@ impl Pict {
                 if let Some(img) = keep.then(|| pm.to_rgba(&data, w, h, self.fg, self.bg)).flatten() {
                     let px = img.px.as_chunks::<4>().0;
                     if px.windows(2).any(|w| w[0] != w[1]) {
-                        Some(Pat::Tile(Arc::new(RawTile { w: img.w, h: img.h, px: img.px, cell: 1.0 })))
+                        let (width, height) = (u32::try_from(img.w).ok()?, u32::try_from(img.h).ok()?);
+                        Some(Pat::Tile(Arc::new(Tile { width, height, rgba: img.px })))
                     } else if let Some(first) = px.first() {
                         Some(Pat::Rgb([first[0], first[1], first[2]]))
                     } else {
@@ -844,7 +895,7 @@ impl Pict {
                             px.extend([c[0], c[1], c[2], 255]);
                         }
                     }
-                    PaintChoice::Tile(Arc::new(RawTile { w: 8, h: 8, px, cell: 1.0 }))
+                    PaintChoice::Tile(Arc::new(Tile { width: 8, height: 8, rgba: px }))
                 }
             }
         }
@@ -854,7 +905,7 @@ impl Pict {
         match pat {
             Pat::Rgb(c) => *c,
             Pat::Tile(tile) => {
-                let px = tile.px.as_chunks::<4>().0;
+                let px = tile.rgba.as_chunks::<4>().0;
                 let n = px.len().max(1) as u64;
                 let mut sum = [0u64; 3];
                 for p in px {
@@ -903,17 +954,10 @@ impl Pict {
         if ops.len() < 2 {
             return;
         }
-        let region = RawClip { rects: self.clip.clone(), paths: Vec::new() };
+        let region = self.clip.clone();
         match paint {
             PaintChoice::Solid(color) => {
-                self.push(Raw::Path {
-                    ops,
-                    fill: Some([color[0], color[1], color[2], 255]),
-                    stroke: None,
-                    line: LineStyle::default(),
-                    even_odd,
-                    region,
-                });
+                self.push(Raw::Path { ops, fill: Some([color[0], color[1], color[2], 255]), stroke: None, even_odd, region });
             }
             PaintChoice::Tile(tile) => {
                 self.push(Raw::Pattern { ops, even_odd, tile, region });
@@ -921,19 +965,15 @@ impl Pict {
         }
     }
 
-    fn push_stroke(&mut self, bp: BezPath, color: [u8; 3], width: f64, cap: Cap) {
+    /// A stroked path. QuickDraw's pen is a rectangle dragged along the path; it is drawn as a
+    /// line of the pen's mean size with the renderers' own caps and joins.
+    fn push_stroke(&mut self, bp: BezPath, color: [u8; 3], width: f64) {
         let ops = bez_to_ops(&bp);
         if ops.len() < 2 {
             return;
         }
-        self.push(Raw::Path {
-            ops,
-            fill: None,
-            stroke: Some(([color[0], color[1], color[2], 255], width)),
-            line: LineStyle { cap, join: Join::Miter, miter_limit: 10.0, dash: Vec::new() },
-            even_odd: false,
-            region: RawClip { rects: self.clip.clone(), paths: Vec::new() },
-        });
+        let region = self.clip.clone();
+        self.push(Raw::Path { ops, fill: None, stroke: Some(([color[0], color[1], color[2], 255], width)), even_odd: false, region });
     }
 
     fn fill(&mut self, bp: BezPath, color: [u8; 3], even_odd: bool) {
@@ -945,18 +985,13 @@ impl Pict {
         (c[0].abs() + c[3].abs()) / 2.0
     }
 
-    fn stroke(&mut self, mut bp: BezPath, color: [u8; 3], ends: u32) {
+    fn stroke(&mut self, mut bp: BezPath, color: [u8; 3]) {
         let width = (self.pen.x + self.pen.y) / 2.0 * self.scale_factor();
-        let cap = match ends {
-            FLAT => Cap::Flat,
-            SQUARE => Cap::Square,
-            _ => Cap::Round,
-        };
         bp.apply_affine(self.xf());
-        self.push_stroke(bp, color, width, cap);
+        self.push_stroke(bp, color, width);
     }
 
-    fn frame(&mut self, r: Rect, outline: impl Fn(Rect, Vec2) -> BezPath, ends: u32) {
+    fn frame(&mut self, r: Rect, outline: impl Fn(Rect, Vec2) -> BezPath) {
         if !self.has_pen() {
             return;
         }
@@ -966,7 +1001,7 @@ impl Pict {
         if inner.width() <= 0.0 || inner.height() <= 0.0 {
             return self.fill(outline(r, self.oval), color, false);
         }
-        self.stroke(outline(inner, self.oval - self.pen), color, ends);
+        self.stroke(outline(inner, self.oval - self.pen), color);
     }
 
     fn shape(&mut self, op: u16, r: &mut Be) -> Option<()> {
@@ -996,7 +1031,7 @@ impl Pict {
             _ => angles.map_or_else(BezPath::new, |(start, sweep)| arc(r, start, sweep, wedge)),
         };
         match verb {
-            Verb::Frame => self.frame(rect, |r, oval| outline(r, oval, false), if family == 6 { FLAT } else { SQUARE }),
+            Verb::Frame => self.frame(rect, |r, oval| outline(r, oval, false)),
             Verb::Invert => {
                 self.skipped_records = self.skipped_records.saturating_add(1);
             }
@@ -1031,7 +1066,7 @@ impl Pict {
                     bp.close_path();
                 }
                 let color = self.pen_color();
-                self.stroke(bp, color, SQUARE);
+                self.stroke(bp, color);
             }
             Verb::Frame => {}
             Verb::Invert => {
@@ -1076,7 +1111,7 @@ impl Pict {
                     if inner.width() <= 0.0 || inner.height() <= 0.0 {
                         self.fill(rects_path(&[r]), color, false);
                     } else {
-                        self.stroke(rects_path(&[inner]), color, SQUARE);
+                        self.stroke(rects_path(&[inner]), color);
                     }
                 } else {
                     let outer_rects: Vec<[f64; 4]> = rects.iter().map(|r| [r.x0, r.y0, r.x1, r.y1]).collect();
@@ -1087,7 +1122,7 @@ impl Pict {
                             (x1 > x0 && y1 > y0).then_some([x0, y0, x1, y1])
                         })
                         .collect();
-                    let diff = clip::combine(Some(outer_rects), inner_rects, clip::RGN_DIFF, None).unwrap_or_default();
+                    let diff = subtract(&outer_rects, &inner_rects);
                     let diff_rects: Vec<Rect> = diff.into_iter().map(|[x0, y0, x1, y1]| Rect::new(x0, y0, x1, y1)).collect();
                     self.fill(rects_path(&diff_rects), color, false);
                 }
@@ -1125,10 +1160,10 @@ impl Pict {
                 mapped.push([x0, y0, x1, y1]);
             }
         }
-        if mapped.len() > clip::MAX_CLIP_RECTS {
+        if mapped.len() > MAX_CLIP_RECTS {
             self.ignored_clips = self.ignored_clips.saturating_add(1);
         }
-        mapped.truncate(clip::MAX_CLIP_RECTS);
+        mapped.truncate(MAX_CLIP_RECTS);
         self.clip = Some(mapped);
         Some(())
     }
@@ -1137,7 +1172,7 @@ impl Pict {
         if !self.pending.elements().is_empty() {
             let bp = std::mem::take(&mut self.pending);
             if let Some((color, width)) = self.pending_pen.take() {
-                self.push_stroke(bp, color, width, Cap::Square);
+                self.push_stroke(bp, color, width);
             }
         }
     }
@@ -1210,37 +1245,34 @@ impl Pict {
         if s.trim().is_empty() {
             return Some(());
         }
-        let size = if self.text_size > 0 { self.text_size as f32 } else { 12.0 };
+        let size = if self.text_size > 0 { f64::from(self.text_size) } else { 12.0 };
         let face = self.names.get(&self.font).cloned().unwrap_or_else(|| font_family(self.font).to_string());
-        let font = Font {
-            family: face,
-            height: -size,
-            width: 0.0,
-            weight: if self.face & 1 != 0 { 700 } else { 400 },
-            italic: self.face & 2 != 0,
-            underline: self.face & 4 != 0,
-            strike: false,
-            charset: 0,
-        };
         let pt = self.xf() * self.text_loc;
+        // Text runs carry no clip region: a run whose reference point the clip hides is left out,
+        // any other is drawn whole.
+        if let Some(clip) = &self.clip
+            && !clip.iter().any(|r| (r[0]..=r[2]).contains(&pt.x) && (r[1]..=r[3]).contains(&pt.y))
+        {
+            return Some(());
+        }
         let c = self.xf().as_coeffs();
-        let transform = [c[0], c[1], c[2], c[3], pt.x, pt.y];
-        self.push(Raw::Text {
-            text: Box::new(Text {
-                transform,
-                text: s,
-                dx: Vec::new(),
-                font,
-                color: [self.fg[0], self.fg[1], self.fg[2], 255],
-                background: None,
-                h_align: HAlign::Left,
-                v_align: VAlign::Baseline,
-                clip: None,
-                region: None,
-                clips: Vec::new(),
-            }),
-            region: RawClip { rects: self.clip.clone(), paths: Vec::new() },
-        });
+        let size = size * c[3].abs();
+        if !(pt.x.is_finite() && pt.y.is_finite() && size.is_finite() && size > 0.0) {
+            return Some(());
+        }
+        self.push(Raw::Text(RawText {
+            text: s,
+            origin: (pt.x, pt.y),
+            size,
+            cell: false,
+            angle: 0.0,
+            dx: Vec::new(),
+            font: face,
+            bold: self.face & 1 != 0,
+            italic: self.face & 2 != 0,
+            color: [self.fg[0], self.fg[1], self.fg[2], 255],
+            align: TA_BASELINE,
+        }));
         Some(())
     }
 
@@ -1328,6 +1360,8 @@ impl Pict {
             return;
         }
         let (w, h) = (img.w as f64, img.h as f64);
+        // The image goes into the bounding box of where the matrix puts it: a rotation or skew
+        // (QuickTime images only) is left out, and so is a mirror.
         let unit_xf = xf_doc * Affine::scale_non_uniform(w, h);
         let a = unit_xf * Point::new(0.0, 0.0);
         let b = unit_xf * Point::new(1.0, 1.0);
@@ -1346,24 +1380,24 @@ impl Pict {
             for r in mask_rects {
                 let p0 = self.xf() * Point::new(r.x0, r.y0);
                 let p1 = self.xf() * Point::new(r.x1, r.y1);
-                if let Some(norm) = clip::normalize([p0.x, p0.y, p1.x, p1.y]) {
+                if let Some(norm) = normalize([p0.x, p0.y, p1.x, p1.y]) {
                     mapped.push(norm);
                 }
             }
-            if mapped.len() > clip::MAX_CLIP_RECTS {
+            if mapped.len() > MAX_CLIP_RECTS {
                 self.ignored_clips = self.ignored_clips.saturating_add(1);
             }
-            mapped.truncate(clip::MAX_CLIP_RECTS);
+            mapped.truncate(MAX_CLIP_RECTS);
             let combined = match &self.clip {
-                Some(cur) => clip::combine(Some(cur.clone()), mapped, clip::RGN_AND, None),
-                None => Some(mapped),
+                Some(cur) => intersect(cur, &mapped),
+                None => mapped,
             };
-            (RawClip { rects: combined, paths: Vec::new() }, true)
+            (Some(combined), true)
         } else {
-            (RawClip { rects: self.clip.clone(), paths: Vec::new() }, false)
+            (self.clip.clone(), false)
         };
 
-        self.push_raw(Raw::Bitmap { rect, xf: unit_xf.as_coeffs(), img, region }, keep_region);
+        self.push_raw(Raw::Bitmap { rect, img, region }, keep_region);
     }
 
     fn transfer(&mut self, img: &mut Rgba, mode: u16, bitmap: bool) {
@@ -1403,13 +1437,23 @@ impl Pict {
         Some(())
     }
 
+    /// A JPEG image, decoded when its size fits what is left of the picture's pixel budget (the
+    /// size is read before any pixel is).
     fn jpeg(&mut self, data: &[u8]) -> Option<Rgba> {
-        let img = dib::decode_compressed(data)?;
-        let (wide, high) = (u32::try_from(img.w).ok()?, u32::try_from(img.h).ok()?);
-        let pixels = (wide as u64).saturating_mul(high as u64);
+        let reader = || image::ImageReader::with_format(std::io::Cursor::new(data), image::ImageFormat::Jpeg);
+        let (wide, high) = reader().into_dimensions().ok()?;
+        let pixels = u64::from(wide).saturating_mul(u64::from(high));
         let px_left = self.pixels_left.checked_sub(pixels)?;
+        let mut limits = image::Limits::default();
+        limits.max_image_width = Some(wide);
+        limits.max_image_height = Some(high);
+        limits.max_alloc = Some(pixels.saturating_mul(8).saturating_add(1 << 20));
+        let mut r = reader();
+        r.limits(limits);
+        let img = r.decode().ok()?.into_rgba8();
         self.pixels_left = px_left;
-        Some(img)
+        let (w, h) = (usize::try_from(img.width()).ok()?, usize::try_from(img.height()).ok()?);
+        Some(Rgba { w, h, px: img.into_raw() })
     }
 }
 
@@ -1439,12 +1483,6 @@ fn qt_image(d: &[u8]) -> Option<([u8; 4], Affine, Rect, &[u8])> {
 
 /// Read a QuickDraw picture.
 pub fn parse(bytes: &[u8]) -> Result<Picture, Error> {
-    crate::dib::set_decode_budget(crate::dib::MAX_DECODE_PIXELS);
-    parse_nested(bytes)
-}
-
-/// [`parse`] for a picture inside the metafile being parsed: it draws on the outer file's decode budget.
-pub(crate) fn parse_nested(bytes: &[u8]) -> Result<Picture, Error> {
     let h = find(bytes).ok_or(Error::NotPict)?;
     let mut q = Pict::new(h.frame);
     let mut r = Be::new(bytes, h.ops);

@@ -152,10 +152,11 @@ pub fn watermark_run(wm: &wordcraft_doc::Watermark, max_chars: usize) -> Option<
 /// (see `wordcraft_doc::symbol_fonts`); an installed symbol font, and any other font, draws the
 /// run's own text. One character for one, so `t.dx` still gives each its advance.
 pub fn metafile_drawn_text(t: &wordcraft_metafile::Text) -> String {
-    if !wordcraft_doc::symbol_fonts::is_symbol_font(&t.font) || !wordcraft_fonts::word::resolve(&t.font, t.bold, t.italic).substituted {
+    if !wordcraft_doc::symbol_fonts::is_symbol_font(t.font.as_str()) || !wordcraft_fonts::word::resolve(t.font.as_str(), t.bold, t.italic).substituted
+    {
         return t.text.clone();
     }
-    wordcraft_doc::symbol_fonts::map_text(&t.font, &t.text)
+    wordcraft_doc::symbol_fonts::map_text(t.font.as_str(), &t.text)
 }
 
 /// How a metafile text run is shaped for output, as the PDF export and the page raster both do:
@@ -165,7 +166,7 @@ pub fn metafile_drawn_text(t: &wordcraft_metafile::Text) -> String {
 /// [`metafile_drawn_text`]. Strict export checks these same glyphs, so the check and the
 /// exporters can't drift.
 pub fn metafile_text_run(t: &wordcraft_metafile::Text) -> (wordcraft_fonts::FaceRef, Vec<ShapedGlyph>) {
-    let face = wordcraft_fonts::word::resolve(&t.font, t.bold, t.italic).face;
+    let face = wordcraft_fonts::word::resolve(t.font.as_str(), t.bold, t.italic).face;
     let drawn = metafile_drawn_text(t);
     let face = if drawn == t.text { face } else { symbol_face(face, &drawn, t.bold, t.italic) };
     let shaped = wordcraft_fonts::shape(&face, &drawn, &[], |c| c);

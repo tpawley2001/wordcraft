@@ -6904,6 +6904,7 @@ name = "wordcraft-metafile"
 version = "0.18.1"
 dependencies = [
  "encoding_rs",
+ "image",
  "kurbo",
  "thiserror 2.0.21",
 ]

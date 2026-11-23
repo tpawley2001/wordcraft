@@ -46,7 +46,12 @@ pub(crate) fn vector_picture(ex: &mut Exporter, s: &mut Surface, v: &Vector, r: 
         s.push_opacity(norm(alpha));
     }
     s.push_clip_path(clip, &FillRule::NonZero);
+    // Inside an item clip: whether it was pushed (an empty clip region is not, and hides its items).
+    let mut item_clip: Option<bool> = None;
     for it in v.pic.place(target, *crop) {
+        if item_clip == Some(false) && !matches!(it, PlacedItem::PopClip) {
+            continue;
+        }
         match it {
             PlacedItem::Path { path, fill, stroke, even_odd } => {
                 let Some(p) = path_from(&path) else { continue };
@@ -80,6 +85,18 @@ pub(crate) fn vector_picture(ex: &mut Exporter, s: &mut Surface, v: &Vector, r: 
             PlacedItem::Text { index, tf } => {
                 if let Some(wordcraft_metafile::Item::Text(t)) = v.pic.items.get(index) {
                     ex.vector_text(s, t, tf);
+                }
+            }
+            PlacedItem::PushClip { path } => {
+                let p = path_from(&path);
+                if let Some(p) = &p {
+                    s.push_clip_path(p, &FillRule::NonZero);
+                }
+                item_clip = Some(p.is_some());
+            }
+            PlacedItem::PopClip => {
+                if item_clip.take() == Some(true) {
+                    s.pop();
                 }
             }
         }
