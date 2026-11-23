@@ -100,6 +100,7 @@ impl Session {
             widened,
             edit_marks,
             go_back_step,
+            compare_sources,
         } = DocState::new(doc, 1, ViewState::default());
         Session {
             doc,
@@ -210,6 +211,8 @@ impl Session {
             widened,
             edit_marks,
             go_back_step,
+            compare_sources,
+            sources_shown: Default::default(),
             others: Vec::new(),
             order: vec![document_id],
             untitled_count: 1,

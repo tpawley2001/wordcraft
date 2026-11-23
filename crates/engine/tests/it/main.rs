@@ -1,5 +1,6 @@
 mod autotext_fields;
 mod comment_ids;
+mod compare_source_documents;
 mod date_fields;
 mod doc_ole_objects;
 mod doc_plain_text;
