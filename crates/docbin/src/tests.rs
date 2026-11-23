@@ -11,6 +11,7 @@ mod auto_spacing;
 mod bookmark_pairs;
 mod button_field_nested;
 mod cell_end_paragraph;
+mod cell_borders;
 mod cell_padding;
 mod cell_text_flow;
 mod cfb_tolerance;
