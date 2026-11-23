@@ -142,6 +142,7 @@ mod print_document_properties;
 mod form_shading;
 mod print_forms_data;
 mod print_options_more;
+mod chart_add_elements;
 mod chart_format_axis;
 mod chart_switch_row_column;
 mod print_options;

@@ -6,7 +6,9 @@
 //! [`spec_of`] turns a chart part back into the model only when writing that model again gives
 //! the same markup, so a chart with anything the model leaves out stays as it was read.
 
-use wordcraft_doc::chart::{AxisTitles, ChartSeries, ChartSpec, ChartType, Gridlines, LegendPos, MAX_POINTS, MAX_SERIES, ValueAxis};
+use wordcraft_doc::chart::{
+    AxisTitles, ChartSeries, ChartSpec, ChartType, DataTable, Gridlines, LegendPos, MAX_POINTS, MAX_SERIES, Trendline, ValueAxis,
+};
 use wordcraft_doc::graphic::GraphicItem;
 use wordcraft_doc::props::Rgb;
 
@@ -102,7 +104,7 @@ fn bounded(spec: &ChartSpec) -> ChartSpec {
             .series
             .iter()
             .take(MAX_SERIES)
-            .map(|s| ChartSeries { name: s.name.clone(), values: s.values.iter().take(MAX_POINTS).copied().collect() })
+            .map(|s| ChartSeries { name: s.name.clone(), values: s.values.iter().take(MAX_POINTS).copied().collect(), trendline: s.trendline })
             .collect(),
         title: spec.title.clone(),
         legend: spec.legend,
@@ -110,6 +112,10 @@ fn bounded(spec: &ChartSpec) -> ChartSpec {
         value_axis: spec.value_axis.clone(),
         axis_titles: spec.axis_titles.clone(),
         gridlines: spec.gridlines,
+        data_table: spec.data_table,
+        drop_lines: spec.drop_lines,
+        high_low_lines: spec.high_low_lines,
+        up_down_bars: spec.up_down_bars,
     }
     .sanitized()
 }
@@ -165,6 +171,23 @@ fn plot(w: &mut W, spec: &ChartSpec) {
         }
         w.close("c:dLbls");
     }
+    // Lines and up/down bars (ECMA-376 Part 1 §21.2.2.97 `c:lineChart`: after the series and
+    // `c:dLbls`: dropLines, hiLowLines, upDownBars; §21.2.2.5 `c:areaChart`: dropLines).
+    if spec.drop_lines && k.takes_drop_lines() {
+        w.empty("c:dropLines", &[]);
+    }
+    if k.takes_high_low_lines() {
+        if spec.high_low_lines {
+            w.empty("c:hiLowLines", &[]);
+        }
+        if up_down_bars(spec) {
+            w.open("c:upDownBars", &[]);
+            w.empty("c:gapWidth", &[("val", "150")]);
+            w.empty("c:upBars", &[]);
+            w.empty("c:downBars", &[]);
+            w.close("c:upDownBars");
+        }
+    }
     match k {
         ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => {
             w.empty("c:gapWidth", &[("val", "150")]);
@@ -204,6 +227,52 @@ fn plot(w: &mut W, spec: &ChartSpec) {
             category_axis(w, "b", &across);
             value_axis(w, VAL_AX, CAT_AX, "l", &up, "between", &spec.value_axis);
         }
+    }
+    // The data table follows the axes (ECMA-376 Part 1 §21.2.2.145 `c:plotArea`, §21.2.2.54).
+    if let Some(t) = spec.data_table.filter(|_| k.takes_data_table()) {
+        w.open("c:dTable", &[]);
+        w.empty("c:showHorzBorder", &[("val", "1")]);
+        w.empty("c:showVertBorder", &[("val", "1")]);
+        w.empty("c:showOutline", &[("val", "1")]);
+        w.empty("c:showKeys", &[("val", if t.keys { "1" } else { "0" })]);
+        w.close("c:dTable");
+    }
+}
+
+/// Whether the chart part shows up/down bars: a line chart with at least two series.
+fn up_down_bars(spec: &ChartSpec) -> bool {
+    spec.up_down_bars && spec.kind.takes_high_low_lines() && spec.series.len() >= 2
+}
+
+/// A series' trendline (ECMA-376 Part 1 §21.2.2.211; order: trendlineType, period, forward,
+/// dispRSqr, dispEq). R² and the equation are written as off: left out, they read as shown.
+fn trendline(w: &mut W, t: Trendline) {
+    w.open("c:trendline", &[]);
+    let ty = match t {
+        Trendline::Linear | Trendline::LinearForecast => "linear",
+        Trendline::Exponential => "exp",
+        Trendline::MovingAverage => "movingAvg",
+    };
+    w.empty("c:trendlineType", &[("val", ty)]);
+    match t {
+        Trendline::MovingAverage => w.empty("c:period", &[("val", "2")]),
+        Trendline::LinearForecast => w.empty("c:forward", &[("val", "2")]),
+        Trendline::Linear | Trendline::Exponential => {}
+    }
+    w.empty("c:dispRSqr", &[("val", "0")]);
+    w.empty("c:dispEq", &[("val", "0")]);
+    w.close("c:trendline");
+}
+
+/// The trendline [`trendline`] writes as `e`, if it is one of those.
+fn trendline_of(e: &El) -> Option<Trendline> {
+    let val = |n: &str| e.child(n).and_then(|c| c.attr("val"));
+    match (val("c:trendlineType")?, val("c:period"), val("c:forward")) {
+        ("linear", None, None) => Some(Trendline::Linear),
+        ("linear", None, Some(_)) => Some(Trendline::LinearForecast),
+        ("exp", None, None) => Some(Trendline::Exponential),
+        ("movingAvg", Some(_), None) => Some(Trendline::MovingAverage),
+        _ => None,
     }
 }
 
@@ -247,7 +316,7 @@ fn axis_look(w: &mut W, look: &Look) {
     }
 }
 
-/// One `c:ser` (ECMA-376 element order: idx, order, tx, spPr, marker, cat/xVal, val/yVal, smooth).
+/// One `c:ser` (ECMA-376 element order: idx, order, tx, spPr, marker, trendline, cat/xVal, val/yVal, smooth).
 fn series(w: &mut W, spec: &ChartSpec, i: usize, s: &ChartSeries) {
     let k = spec.kind;
     let i = i.to_string();
@@ -277,6 +346,10 @@ fn series(w: &mut W, spec: &ChartSpec, i: usize, s: &ChartSeries) {
             w.close("c:marker");
         }
         _ => {}
+    }
+    // After `c:dLbls` (none here), before `c:errBars` and the categories.
+    if let Some(t) = s.trendline.filter(|_| k.takes_trendline()) {
+        trendline(w, t);
     }
     if k == ChartType::Scatter {
         let xs: Option<Vec<Option<f64>>> = spec
@@ -440,6 +513,7 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
                 .iter()
                 .map(|v| v.parse::<f64>().ok().filter(|v| v.is_finite()))
                 .collect(),
+            trendline: s.child("c:trendline").and_then(trendline_of),
         })
         .collect();
     let title = chart.child("c:title").and_then(|t| t.find("a:t")).map(|t| t.text());
@@ -452,7 +526,23 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
     let data_labels = ty.child("c:dLbls").and_then(|d| d.child("c:showVal")).and_then(|v| v.attr("val")) == Some("1");
     let value_axis = axis_of(plot, kind).unwrap_or_default();
     let (axis_titles, gridlines) = looks_of(plot, kind);
-    let spec = ChartSpec { kind, categories, series, title, legend, data_labels, value_axis, axis_titles, gridlines }.sanitized();
+    let data_table = plot.child("c:dTable").map(|t| DataTable { keys: val(t, "c:showKeys").as_deref() == Some("1") });
+    let spec = ChartSpec {
+        kind,
+        categories,
+        series,
+        title,
+        legend,
+        data_labels,
+        value_axis,
+        axis_titles,
+        gridlines,
+        data_table,
+        drop_lines: ty.child("c:dropLines").is_some(),
+        high_low_lines: ty.child("c:hiLowLines").is_some(),
+        up_down_bars: ty.child("c:upDownBars").is_some(),
+    }
+    .sanitized();
     // Editable only when nothing would be lost: writing the model again gives the same part.
     let again = xml::parse(chart_xml(&spec).as_bytes()).ok()?;
     same(space, &again, 0).then_some(spec)
@@ -570,13 +660,14 @@ mod tests {
         let spec = ChartSpec {
             kind: ChartType::Column,
             categories: (0..4500).map(|i| i.to_string()).collect(),
-            series: (0..300).map(|i| ChartSeries { name: format!("S{i}"), values: vec![Some(1.0); 4500] }).collect(),
+            series: (0..300).map(|i| ChartSeries { name: format!("S{i}"), values: vec![Some(1.0); 4500], trendline: None }).collect(),
             title: None,
             legend: None,
             data_labels: false,
             value_axis: Default::default(),
             axis_titles: Default::default(),
             gridlines: Default::default(),
+            ..Default::default()
         };
         let x = chart_xml(&spec);
         let series = x.matches("<c:ser>").count();
