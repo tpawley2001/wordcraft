@@ -117,10 +117,10 @@ impl Reader<'_> {
         for (at, d) in anchors.into_iter().rev() {
             // Offsets come from the reader and fall on character boundaries; if one didn't, the
             // anchor goes after the text instead of splitting it.
-            if let Ok(after) = p.split_off(at.saturating_add(shift)) {
-                if !after.text.is_empty() || after.section.is_some() {
-                    tail.push(Arc::new(Block::Para(after)));
-                }
+            if let Ok(after) = p.split_off(at.saturating_add(shift))
+                && (!after.text.is_empty() || after.section.is_some())
+            {
+                tail.push(Arc::new(Block::Para(after)));
             }
             tail.push(Arc::new(Block::SubDocument(d)));
         }
