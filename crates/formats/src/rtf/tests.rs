@@ -1915,6 +1915,7 @@ mod compat_pair;
 mod last_para_no_par;
 mod latent_styles;
 mod legacy_pn;
+mod legacy_pn_formats;
 mod link_screen_tip;
 mod mark_and_default_font;
 mod nested_tables;

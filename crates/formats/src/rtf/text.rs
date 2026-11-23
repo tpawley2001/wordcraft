@@ -440,6 +440,7 @@ impl Reader {
                 }
             }
             Dest::LsdExcept => self.latent.exception_text(s),
+            Dest::LevelText => self.level_text(s),
             Dest::Skip
             | Dest::Object
             | Dest::ListTable
@@ -450,6 +451,17 @@ impl Reader {
             | Dest::UserProps
             | Dest::DocVar
             | Dest::LatentStyles => {}
+        }
+    }
+
+    /// Text of a list-table level's `{\leveltext …}`, kept up to its limit.
+    fn level_text(&mut self, s: &str) {
+        let Some(level) = self.list_cur.last_mut() else { return };
+        for c in s.chars() {
+            if level.text.len().saturating_add(c.len_utf8()) > super::state::ListLevelDef::MAX_TEXT {
+                break;
+            }
+            level.text.push(c);
         }
     }
 

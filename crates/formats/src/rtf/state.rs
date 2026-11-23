@@ -56,6 +56,8 @@ pub(super) enum Dest {
     /// Word 6.0/95 paragraph numbering (`{\*\pn …}`): its words are read into the reader's
     /// scratch numbering, which the group's end keeps as the paragraph's.
     Pn,
+    /// A list-table level's text (`{\leveltext …}`): kept for the level's label.
+    LevelText,
     /// The text before the number of a `{\*\pn …}` group (`{\pntxtb …}`): kept as the bullet of
     /// a bulleted level, or the prefix of a numbered one.
     PnTxtB,
@@ -257,6 +259,84 @@ pub(super) struct Pn {
     pub(super) after: String,
     /// The font of the label (`\pnfN`, a `\fonttbl` index).
     pub(super) font: Option<i32>,
+    /// The label's own size, colour, underline, capitals and strikethrough (`\pnfsN`, `\pncfN`,
+    /// `\pnul`…).
+    pub(super) chr: super::model::LabelChr,
+    /// How the label sits in its room (`\pnql`, `\pnqc`, `\pnqr`).
+    pub(super) align: Option<Align>,
+}
+
+/// A `\listlevel` of the list table: what the paragraphs of a `\lsN` list show at that level.
+#[derive(Clone, Debug)]
+pub(super) struct ListLevelDef {
+    /// Numbered (any `\levelnfcN` but bullet 23 and none 255).
+    pub(super) ordered: bool,
+    /// The number format code (`\levelnfcN`).
+    pub(super) nfc: Option<i32>,
+    /// `\leveljcN`: 0 left, 1 centred, 2 right.
+    pub(super) align: Option<Align>,
+    /// The level text as written (`{\leveltext …}`): its length, then its characters, a number
+    /// standing for each level's placeholder (U+0000 for the first).
+    pub(super) text: String,
+    /// The label's own formatting (`\fsN`, `\cfN`, `\ul`… in the level).
+    pub(super) chr: super::model::LabelChr,
+}
+
+impl Default for ListLevelDef {
+    fn default() -> Self {
+        ListLevelDef { ordered: true, nfc: None, align: None, text: String::new(), chr: Default::default() }
+    }
+}
+
+impl ListLevelDef {
+    /// The longest level text kept: Word's are at most a few dozen characters.
+    pub(super) const MAX_TEXT: usize = 64;
+
+    /// The level's label, when its number format is one this reader knows. A bulleted level
+    /// keeps the default bullet (its glyph often lives in a symbol font) and its formatting.
+    pub(super) fn label(&self) -> Option<super::model::Label> {
+        let format = nfc_format(self.nfc?)?;
+        let mut label = if format == wordcraft_doc::section::NumFormat::Bullet {
+            super::model::Label::bulleted(None)
+        } else {
+            // The level text: its first character is the length of the rest.
+            let mut chars = self.text.chars();
+            let len = chars.next().map_or(0, |c| c as usize);
+            let text: String = chars.take(len).map(|c| if (c as u32) < 9 { format!("%{}", c as u32 + 1) } else { c.to_string() }).collect();
+            if !text.contains('%') {
+                return None;
+            }
+            super::model::Label::of_level(format, &text)
+        };
+        label.align = self.align;
+        label.chr = self.chr;
+        Some(label)
+    }
+}
+
+/// The number format of RTF number format code `nfc` (`\levelnfcN`, the codes [MS-DOC] gives
+/// `nfc`); `None` for one not read.
+pub(super) fn nfc_format(nfc: i32) -> Option<wordcraft_doc::section::NumFormat> {
+    use wordcraft_doc::section::NumFormat;
+    Some(match nfc {
+        0 => NumFormat::Decimal,
+        1 => NumFormat::UpperRoman,
+        2 => NumFormat::LowerRoman,
+        3 => NumFormat::UpperLetter,
+        4 => NumFormat::LowerLetter,
+        5 => NumFormat::Ordinal,
+        6 => NumFormat::CardinalText,
+        7 => NumFormat::OrdinalText,
+        22 => NumFormat::DecimalZero,
+        23 => NumFormat::Bullet,
+        255 => NumFormat::None,
+        _ => return None,
+    })
+}
+
+/// The RTF number format code of `f`, the inverse of [`nfc_format`]; `None` for others.
+pub(super) fn format_nfc(f: wordcraft_doc::section::NumFormat) -> Option<i32> {
+    (0..=255).find(|n| nfc_format(*n) == Some(f))
 }
 
 /// Which kind of Word 6.0/95 numbering a `{\*\pn …}` group describes.
