@@ -557,7 +557,8 @@ impl Reader<'_> {
         let ln = sppr.and_then(|s| s.child("a:ln"));
         let mut effects = sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default();
         effects.bevel = sppr.and_then(|s| s.child("a:sp3d")).and_then(top_bevel);
-        effects.three_d = sppr.and_then(shape_3d);
+        // All-default 3-D (a bevel's required `a:scene3d`, for one) is no 3-D setting.
+        effects.three_d = sppr.and_then(shape_3d).map(Shape3d::sanitized).filter(|d| *d != Shape3d::default());
         let effects = effects.sanitized();
         let story = match txbx {
             Some(t) if sc.story_depth < MAX_STORY_DEPTH => Some(self.read_textbox(sc, t, rels)),
