@@ -69,6 +69,21 @@ fn go_to_reads_its_page_box() {
     }
 }
 
+/// Go To's Page box takes Word's location codes: `s2` in a two-section document reaches section 2.
+#[test]
+fn go_to_page_box_location_code_reaches_a_section() {
+    let mut app = WordApp::new(Session::new(wordcraft_doc::Document::from_text("")), crate::Services::default());
+    let _ = app.run("text.insert", json!({"text": "First"}));
+    let _ = app.run("layout.break", json!({"kind": "nextPage"}));
+    let _ = app.run("text.insert", json!({"text": "Second"}));
+    let _ = app.run("caret.docStart", json!({}));
+    let params = goto_number(GoToWhat::Page, "s2").expect("the Page box takes s2");
+    assert!(app.run("edit.goto", params).is_ok());
+    let at = app.session.sel.focus.clone();
+    let text = app.session.doc.para_at(&at).map(|p| p.plain_text()).unwrap_or_default();
+    assert!(text.starts_with("Second"), "caret in section 2, got {text:?}");
+}
+
 /// Go To's other numbered kinds read their box the same way and name their kind.
 #[test]
 fn go_to_reads_its_number_box_for_every_kind() {
