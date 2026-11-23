@@ -40,6 +40,8 @@ impl Session {
     pub fn new(mut doc: Document) -> Self {
         // Content controls bound to a document property show the property (Word refreshes them on open).
         crate::cmd::controls::bound::refresh(&mut doc);
+        // Plain-text controls bound to a custom XML part show the part's value, as in Word.
+        crate::cmd::controls::bound_xml::refresh(&mut doc);
         Self::with_registry(doc, Arc::new(crate::cmd::registry()))
     }
 
