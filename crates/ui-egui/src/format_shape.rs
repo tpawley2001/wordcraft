@@ -185,7 +185,8 @@ fn effects(app: &mut WordApp, ui: &mut Ui) {
     };
     let theme = app.session.doc.settings.theme_colors.clone();
     let open = ui.data_mut(|d| d.remove_temp::<String>(open_id()));
-    for (label, key) in crate::ribbon::EFFECT_MENUS {
+    // Bevel and 3-D Rotation have their own 3-D Format and 3-D Rotation sections below.
+    for (label, key) in crate::ribbon::EFFECT_MENUS.into_iter().filter(|(_, k)| !k.starts_with("threeD")) {
         egui::CollapsingHeader::new(tl!(label)).id_salt(("format_shape.section", key)).open(open.as_ref().map(|o| o == key)).show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(tl!("Presets"));

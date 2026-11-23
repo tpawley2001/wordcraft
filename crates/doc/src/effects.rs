@@ -231,6 +231,37 @@ id_enum!(
     PerspectiveRelaxedModerately = "perspectiveRelaxedModerately",
 });
 
+/// Shape Effects › 3-D Rotation's gallery in order: (group, camera preset, label). Group names and
+/// counts follow Word's Parallel, Perspective and Oblique sections; exact labels and order are
+/// unverified (most likely).
+pub const ROTATION_PRESETS: [(&str, CameraPreset, &str); 25] = [
+    ("Parallel", CameraPreset::IsometricLeftDown, "Isometric: Left Down"),
+    ("Parallel", CameraPreset::IsometricRightUp, "Isometric: Right Up"),
+    ("Parallel", CameraPreset::IsometricTopUp, "Isometric: Top Up"),
+    ("Parallel", CameraPreset::IsometricBottomDown, "Isometric: Bottom Down"),
+    ("Parallel", CameraPreset::IsometricOffAxis1Left, "Off Axis 1: Left"),
+    ("Parallel", CameraPreset::IsometricOffAxis1Right, "Off Axis 1: Right"),
+    ("Parallel", CameraPreset::IsometricOffAxis1Top, "Off Axis 1: Top"),
+    ("Parallel", CameraPreset::IsometricOffAxis2Left, "Off Axis 2: Left"),
+    ("Parallel", CameraPreset::IsometricOffAxis2Right, "Off Axis 2: Right"),
+    ("Parallel", CameraPreset::IsometricOffAxis2Top, "Off Axis 2: Top"),
+    ("Perspective", CameraPreset::PerspectiveFront, "Perspective: Front"),
+    ("Perspective", CameraPreset::PerspectiveLeft, "Perspective: Left"),
+    ("Perspective", CameraPreset::PerspectiveRight, "Perspective: Right"),
+    ("Perspective", CameraPreset::PerspectiveBelow, "Perspective: Below"),
+    ("Perspective", CameraPreset::PerspectiveAbove, "Perspective: Above"),
+    ("Perspective", CameraPreset::PerspectiveRelaxedModerately, "Perspective: Relaxed Moderately"),
+    ("Perspective", CameraPreset::PerspectiveRelaxed, "Perspective: Relaxed"),
+    ("Perspective", CameraPreset::PerspectiveContrastingLeftFacing, "Perspective: Contrasting Left"),
+    ("Perspective", CameraPreset::PerspectiveContrastingRightFacing, "Perspective: Contrasting Right"),
+    ("Perspective", CameraPreset::PerspectiveHeroicExtremeLeftFacing, "Perspective: Heroic Extreme Left"),
+    ("Perspective", CameraPreset::PerspectiveHeroicExtremeRightFacing, "Perspective: Heroic Extreme Right"),
+    ("Oblique", CameraPreset::ObliqueTopLeft, "Oblique: Top Left"),
+    ("Oblique", CameraPreset::ObliqueTopRight, "Oblique: Top Right"),
+    ("Oblique", CameraPreset::ObliqueBottomLeft, "Oblique: Bottom Left"),
+    ("Oblique", CameraPreset::ObliqueBottomRight, "Oblique: Bottom Right"),
+];
+
 id_enum!(
     /// A 3-D light rig (ECMA-376 ST_LightRigType, §20.1.10.30).
     LightRigType, LIGHT_RIGS, default ThreePt, {
@@ -821,7 +852,8 @@ impl ShapeEffects {
             && self.bevel.is_none()
             && self.three_d.is_none()
     }
-    /// Finite, in range; zero-size glows, soft edges and bevels, and all-default 3-D, dropped.
+    /// Finite, in range; zero-size glows, soft edges and bevels dropped. 3-D settings are kept even
+    /// when all default: a chosen front view (Shape Effects › 3-D Rotation › No Rotation) stays.
     pub fn sanitized(self) -> ShapeEffects {
         ShapeEffects {
             shadow: self.shadow.map(Shadow::sanitized),
@@ -830,7 +862,7 @@ impl ShapeEffects {
             inner_shadow: self.inner_shadow.map(InnerShadow::sanitized),
             reflection: self.reflection.map(Reflection::sanitized),
             bevel: self.bevel.map(Bevel::sanitized).filter(|b| b.width > 0.0 || b.height > 0.0),
-            three_d: self.three_d.map(Shape3d::sanitized).filter(|d| *d != Shape3d::default()),
+            three_d: self.three_d.map(Shape3d::sanitized),
         }
     }
     /// How far the effects reach beyond the shape's frame on each side (left, top, right,
@@ -944,6 +976,16 @@ pub fn inner_shadow_bands(s: &InnerShadow) -> Vec<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rotation_gallery_groups_distinct_presets() {
+        let count = |g: &str| ROTATION_PRESETS.iter().filter(|p| p.0 == g).count();
+        assert_eq!((count("Parallel"), count("Perspective"), count("Oblique")), (10, 11, 4));
+        for (i, a) in ROTATION_PRESETS.iter().enumerate() {
+            assert!(ROTATION_PRESETS[..i].iter().all(|b| b.1 != a.1), "{:?} twice", a.1);
+            assert_ne!(a.1, CameraPreset::OrthographicFront, "No Rotation is not a gallery item");
+        }
+    }
 
     #[test]
     fn bands_ramp_to_the_requested_opacity() {
