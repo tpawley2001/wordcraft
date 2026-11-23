@@ -133,7 +133,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("edit.find", "Find", "Home › Editing", find)
             .key("Mod+F")
-            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "matchPrefix"?: bool, "matchSuffix"?: bool, "ignorePunct"?: bool, "ignoreSpace"?: bool, "matchDiacritics"?: bool (default true; false: é finds e, Hebrew points and Arabic harakat are skipped), "matchKashida"?: bool (default true; false skips the tatweel), "matchAlefHamza"?: bool (default true; false: أ إ آ ٱ find ا) — the three apply to a normal search, not wildcards or regex, "wildcards"?: bool, "special"?: bool (^p ^t ^# … codes, default true), "regex"?: bool, "format"?: {"bold"?, "italic"?, "underline"?: bool, "font"?: string, "size"?: pt, "color"?: "RRGGBB|auto", "highlight"?: name|"none", "style"?: name} | null (No Formatting; text may be empty to find by format alone), "replaceFormat"?: {same} | null}"#)
+            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "matchPrefix"?: bool, "matchSuffix"?: bool, "ignorePunct"?: bool, "ignoreSpace"?: bool, "soundsLike"?: bool (Sounds like (English): words with the same Soundex code as the one-word query), "allWordForms"?: bool (Find all word forms (English): any inflection of the query's words; Replace writes the replacement in each match's form) — both imply whole words and ignore case, exclusive with each other and with wildcards, ignored by regex, "matchDiacritics"?: bool (default true; false: é finds e, Hebrew points and Arabic harakat are skipped), "matchKashida"?: bool (default true; false skips the tatweel), "matchAlefHamza"?: bool (default true; false: أ إ آ ٱ find ا) — the three apply to a normal search, not wildcards or regex, "wildcards"?: bool, "special"?: bool (^p ^t ^# … codes, default true), "regex"?: bool, "format"?: {"bold"?, "italic"?, "underline"?: bool, "font"?: string, "size"?: pt, "color"?: "RRGGBB|auto", "highlight"?: name|"none", "style"?: name} | null (No Formatting; text may be empty to find by format alone), "replaceFormat"?: {same} | null}"#)
             .pure(),
         CommandSpec::new("edit.findSelectAll", "Find In", "Home › Editing › Find › Find In", find_select_all)
             .params(r#"{"text"?: string, …options of edit.find, "story"?: "main" (default) | "headersFooters"} — selects every match in that story as separate pieces (edits and formatting then act on each, one undo step), as Word's Find In does. "headersFooters" takes the header or footer the caret is in, else the first one with a match; pieces are in one story, so matches in other headers and footers are counted in "inOtherStories", not selected. No match leaves the selection as it was. Returns {"count": n (matches selected), "inOtherStories"?: n}"#)
@@ -740,7 +740,12 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
         return Ok(out.collect());
     }
     let opts = find_opts(f, s.view.field_codes);
-    let c = find_pattern::compile(&f.query, &opts).map_err(CmdError::Params)?;
+    // Sounds like and Find all word forms (English) read Find what their own way.
+    let mode = super::find_forms::Mode::of(f);
+    let c = match &mode {
+        Some(m) => m.compile(&f.query),
+        None => find_pattern::compile(&f.query, &opts).map_err(CmdError::Params)?,
+    };
     let re = meta::Regex::builder()
         .syntax(syntax::Config::new().case_insensitive(c.case_insensitive))
         .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
@@ -897,6 +902,9 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                     continue;
                 }
                 let (Some(ms), Some(me)) = (orig(m.start(), false), orig(m.end(), true)) else { continue };
+                if mode.as_ref().is_some_and(|md| !md.keeps(hay.get(ms..me).unwrap_or(""))) {
+                    continue;
+                }
                 let (Some(a), Some(b)) = (pos_of(ms, false), pos_of(me, true)) else { continue };
                 // Text and a format: every character of the match has the format.
                 if cond.as_ref().is_some_and(|c| !c.range_matches(s, &a, &b)) {
@@ -914,7 +922,11 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                     } else {
                         me
                     };
-                    find_pattern::expand(pc, hay.get(ms..end).unwrap_or(""), &group, &s.clipboard_text)
+                    let r = find_pattern::expand(pc, hay.get(ms..end).unwrap_or(""), &group, &s.clipboard_text);
+                    match &mode {
+                        Some(md) => md.replacement(hay.get(ms..end).unwrap_or(""), r),
+                        None => r,
+                    }
                 });
                 out.push(Found { a, b, rep, field });
                 if out.len() >= 100_000 {
@@ -1039,6 +1051,25 @@ fn read_opts(s: &mut Session, v: &Value) -> Result<(), CmdError> {
     }
     if let Some(b) = p::bool(v, "wildcards") {
         s.find.wildcards = b;
+        if b {
+            s.find.sounds_like = false;
+            s.find.all_word_forms = false;
+        }
+    }
+    // Sounds like and Find all word forms exclude each other and wildcards, as in Word.
+    if let Some(b) = p::bool(v, "soundsLike") {
+        s.find.sounds_like = b;
+        if b {
+            s.find.all_word_forms = false;
+            s.find.wildcards = false;
+        }
+    }
+    if let Some(b) = p::bool(v, "allWordForms") {
+        s.find.all_word_forms = b;
+        if b {
+            s.find.sounds_like = false;
+            s.find.wildcards = false;
+        }
     }
     if let Some(b) = p::bool(v, "special") {
         s.find.literal = !b;

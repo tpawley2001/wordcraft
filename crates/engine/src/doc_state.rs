@@ -111,6 +111,11 @@ pub struct FindState {
     pub match_suffix: bool,
     pub ignore_punct: bool,
     pub ignore_space: bool,
+    /// Sounds like (English): words with the query's Soundex code.
+    pub sounds_like: bool,
+    /// Find all word forms (English): any inflection of the query's words; Replace writes the
+    /// replacement in the matched word's form.
+    pub all_word_forms: bool,
     /// Match Diacritics is off: `é` finds `e` and `e` finds `é` (#4800). Stored inverted, so a
     /// saved search without it keeps matching exactly, as WordCraft always did.
     pub ignore_diacritics: bool,

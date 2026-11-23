@@ -1012,6 +1012,8 @@ impl Dialog {
                     suffix: app.session.find.match_suffix,
                     ignore_punct: app.session.find.ignore_punct,
                     ignore_space: app.session.find.ignore_space,
+                    sounds_like: app.session.find.sounds_like,
+                    all_word_forms: app.session.find.all_word_forms,
                     match_diacritics: !app.session.find.ignore_diacritics,
                     match_kashida: !app.session.find.ignore_kashida,
                     match_alef_hamza: !app.session.find.ignore_alef_hamza,
@@ -1020,6 +1022,8 @@ impl Dialog {
                         || app.session.find.match_suffix
                         || app.session.find.ignore_punct
                         || app.session.find.ignore_space
+                        || app.session.find.sounds_like
+                        || app.session.find.all_word_forms
                         || app.session.find.format.is_some()
                         || app.session.find.replace_format.is_some()
                         || app.session.find.ignore_diacritics

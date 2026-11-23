@@ -600,12 +600,16 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     } else {
         extra.to_replace = false;
     }
-    // Word greys out Match case and the word options with wildcards (they always match case).
-    let plain = !extra.wildcards;
+    // Word greys out Match case and the word options with wildcards (they always match case),
+    // and with Sounds like or Find all word forms (whole words, any case).
+    let plain = !extra.wildcards && !extra.sounds_like && !extra.all_word_forms;
     ui.horizontal(|ui| {
         ui.add_enabled_ui(plain, |ui| ui.checkbox(match_case, tl!("Match case")));
         ui.add_enabled_ui(plain, |ui| ui.checkbox(whole_word, tl!("Whole words")));
-        ui.checkbox(&mut extra.wildcards, tl!("Use wildcards"));
+        if ui.checkbox(&mut extra.wildcards, tl!("Use wildcards")).changed() && extra.wildcards {
+            extra.sounds_like = false;
+            extra.all_word_forms = false;
+        }
     });
     let arrow = if extra.more { "▾" } else { "▸" };
     if ui.selectable_label(extra.more, format!("{arrow} {}", tl!("Search Options"))).clicked() {
@@ -619,6 +623,17 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         ui.horizontal(|ui| {
             ui.add_enabled_ui(plain, |ui| ui.checkbox(&mut extra.ignore_punct, tl!("Ignore punctuation characters")));
             ui.add_enabled_ui(plain, |ui| ui.checkbox(&mut extra.ignore_space, tl!("Ignore white-space characters")));
+        });
+        // English-only options; each turns off the other and wildcards, as in Word.
+        ui.horizontal(|ui| {
+            if ui.checkbox(&mut extra.sounds_like, tl!("Sounds like (English)")).changed() && extra.sounds_like {
+                extra.all_word_forms = false;
+                extra.wildcards = false;
+            }
+            if ui.checkbox(&mut extra.all_word_forms, tl!("Find all word forms (English)")).changed() && extra.all_word_forms {
+                extra.sounds_like = false;
+                extra.wildcards = false;
+            }
         });
         // Word's options for Arabic, Hebrew and accented text (#4800). Wildcards and regular
         // expressions always match these exactly.
@@ -647,6 +662,8 @@ fn find_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         "matchSuffix": extra.suffix,
         "ignorePunct": extra.ignore_punct,
         "ignoreSpace": extra.ignore_space,
+        "soundsLike": extra.sounds_like,
+        "allWordForms": extra.all_word_forms,
         "format": extra.format,
         "replaceFormat": if replace_mode { json!(extra.replace_format) } else { json!(app.session.find.replace_format) },
         "matchDiacritics": extra.match_diacritics,

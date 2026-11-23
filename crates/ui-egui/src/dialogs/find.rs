@@ -12,6 +12,9 @@ pub struct FindExtra {
     pub suffix: bool,
     pub ignore_punct: bool,
     pub ignore_space: bool,
+    /// Sounds like (English) and Find all word forms (English).
+    pub sounds_like: bool,
+    pub all_word_forms: bool,
     /// Match Diacritics, Match Kashida and Match Alef Hamza (#4800): checked is an exact search.
     pub match_diacritics: bool,
     pub match_kashida: bool,
