@@ -113,6 +113,17 @@ impl DraftFill {
         }
     }
 
+    /// A picture or texture picked from a file (Picture tab's Select Picture…, Texture tab's
+    /// Other Texture…); `None` when the bytes are not a picture. Stub: P0993 implements it.
+    pub fn from_picked(_bytes: &[u8], _texture: bool) -> Option<DraftFill> {
+        None
+    }
+
+    /// True for a tiled picture fill (the Texture tab). Stub: P0993 implements it.
+    pub fn is_texture(&self) -> bool {
+        false
+    }
+
     fn kind(&self) -> usize {
         match self {
             DraftFill::None => 0,
@@ -430,3 +441,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_picture;
