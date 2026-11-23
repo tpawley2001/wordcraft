@@ -12,6 +12,7 @@ mod advance_field;
 mod autofit_preferred;
 mod autospace;
 mod autospace_legacy_lists;
+mod balance_dbcs_char_spacing;
 mod balance_pinned_floats;
 mod balance_sbcs_spaces;
 mod balanced_tail;
