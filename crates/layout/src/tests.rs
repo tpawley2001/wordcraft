@@ -50,6 +50,7 @@ mod display_hide_body;
 mod double_strike_geometry;
 mod early_float_anchor_moves;
 mod early_float_stays;
+mod east_asian_hint;
 mod emphasis_line_height;
 mod emphasis_under_dot;
 mod endnote_default_separator;
