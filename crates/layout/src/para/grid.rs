@@ -7,7 +7,7 @@ use super::{Arc, CharProps, Document, WrapText};
 pub struct Grid {
     /// Line pitch, points: line heights snap to multiples of it.
     pub line: Option<f32>,
-    /// Character pitch, points: East Asian characters advance by it.
+    /// Character pitch, points: East Asian characters advance by it (see [`snap_chars`]).
     pub chars: Option<f32>,
     /// The default font size the character pitch is based on, points.
     pub font_size: f32,
@@ -60,19 +60,38 @@ pub fn is_east_asian(c: char) -> bool {
         | 0xFE30..=0xFE4F | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFF)
 }
 
-/// Character grid: East Asian characters (all text with `snapToChars`) take whole cells of the
-/// pitch, the glyph centred in them. A character at the default size takes one cell, a larger one
-/// as many as its size needs; Latin text stays proportional unless everything snaps.
+/// Character grid. On `snapToChars` all text takes whole cells of the pitch, the glyph centred in
+/// them: a character at the default size takes one cell, a larger one as many as its size needs.
+/// On `linesAndChars` an East Asian character keeps its own advance plus the pitch over the
+/// default font size (`w:charSpace` / 4096 pt), half of it before the glyph; Latin text stays
+/// proportional. Word 16.0.20625 (2026-11-23) gives 9, 10.5 and 12 pt ideographs advances of
+/// 9, 10.5 and 12 pt on a linesAndChars grid with no `w:charSpace`, and 10.5, 10.5 and 21 pt on
+/// snapToChars.
 pub(super) fn snap_chars(b: &mut Builder, text: &str, grid: &Grid) {
     let Some(pitch) = grid.chars else { return };
     let base = grid.font_size.max(1.0);
+    // linesAndChars: what each East Asian character adds to its own advance.
+    let extra = if grid.snap_all { 0.0 } else { pitch - grid.font_size };
     for c in b.clusters.iter_mut() {
         if !matches!(c.kind, ClKind::Text | ClKind::Space) || c.adv <= 0.0 {
             continue;
         }
         let Some(ch) = text.get(c.start..).and_then(|t| t.chars().next()) else { continue };
         let east_asian = is_east_asian(ch);
+        // A 割注 cluster takes whole cells of its combined advance on either kind of grid:
+        // Word's advance for one on linesAndChars has not been measured.
         if !(east_asian || (grid.snap_all && c.kind == ClKind::Text)) {
+            continue;
+        }
+        if !grid.snap_all && !c.warichu {
+            if extra.is_finite() && extra != 0.0 {
+                let adv = (c.adv + extra).max(0.0);
+                let shift = (adv - c.adv) / 2.0;
+                for g in b.glyphs.get_mut(c.g0 as usize..c.g1 as usize).into_iter().flatten() {
+                    g.dx += shift;
+                }
+                c.adv = adv;
+            }
             continue;
         }
         let size = b.styles.get(c.style as usize).map_or(base, |st| st.size);
