@@ -325,3 +325,12 @@ impl Session {
     /// File name of the persisted custom dictionary inside the settings folder.
     pub const USER_DICT_FILE: &str = "custom-dictionary.txt";
 }
+
+impl Session {
+    /// A PNG of page `page` of the compared document's `which` source ("original" or
+    /// "revised") at `scale` px/pt (Review › Compare › Show Source Documents).
+    pub fn source_document_png(&self, which: &str, page: usize, scale: f32) -> Result<Vec<u8>, String> {
+        let _ = (which, page, scale);
+        Err("not implemented yet".into())
+    }
+}
