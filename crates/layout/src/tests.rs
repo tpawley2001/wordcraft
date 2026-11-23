@@ -142,6 +142,7 @@ mod numeral;
 mod optional_hyphen_mark;
 mod page_break_after_hanging_leading;
 mod pages;
+mod palatino_alt_name;
 mod pct_cell_rounding;
 mod pct_table_legacy_width;
 mod picture_bullets;
