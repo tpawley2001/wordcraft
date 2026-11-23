@@ -115,6 +115,12 @@ impl ChartType {
         !self.is_round() && !self.is_stacked()
     }
 
+    /// Whether the chart's series can have error bars: column, bar, line, area and scatter
+    /// charts, stacked or not.
+    pub fn takes_error_bars(self) -> bool {
+        !self.is_round()
+    }
+
     /// Whether the chart can show drop lines: line and area charts.
     pub fn takes_drop_lines(self) -> bool {
         matches!(self, ChartType::Line | ChartType::Area)
@@ -172,6 +178,45 @@ impl Trendline {
             Trendline::Exponential => "Exponential",
             Trendline::LinearForecast => "Linear Forecast",
             Trendline::MovingAverage => "Moving Average",
+        }
+    }
+}
+
+/// Error bars on every series of a chart (Add Chart Element › Error Bars).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ErrorBars {
+    /// The standard error of the series' values, either way.
+    StandardError,
+    /// 5% of each value, either way.
+    Percentage,
+    /// One standard deviation of the series' values, either way.
+    StandardDeviation,
+}
+
+impl ErrorBars {
+    pub const ALL: [ErrorBars; 3] = [ErrorBars::StandardError, ErrorBars::Percentage, ErrorBars::StandardDeviation];
+
+    /// The id commands use (`standardError`…).
+    pub fn id(self) -> &'static str {
+        match self {
+            ErrorBars::StandardError => "standardError",
+            ErrorBars::Percentage => "percentage",
+            ErrorBars::StandardDeviation => "standardDeviation",
+        }
+    }
+
+    /// The kind an id names (any ASCII case).
+    pub fn from_id(id: &str) -> Option<ErrorBars> {
+        ErrorBars::ALL.into_iter().find(|t| t.id().eq_ignore_ascii_case(id.trim()))
+    }
+
+    /// The name shown for it.
+    pub fn label(self) -> &'static str {
+        match self {
+            ErrorBars::StandardError => "Standard Error",
+            ErrorBars::Percentage => "Percentage",
+            ErrorBars::StandardDeviation => "Standard Deviation",
         }
     }
 }
@@ -400,6 +445,9 @@ pub struct ChartSpec {
     /// Up/down bars (line charts with at least two series; others keep it, not drawn or saved).
     #[serde(default)]
     pub up_down_bars: bool,
+    /// Error bars on every series (not pie or doughnut charts; those keep it, not drawn or saved).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_bars: Option<ErrorBars>,
 }
 
 /// A [`ChartSpec`] as stored. A chart saved before it had gridlines settings keeps the gridlines
@@ -433,6 +481,8 @@ struct SavedSpec {
     high_low_lines: bool,
     #[serde(default)]
     up_down_bars: bool,
+    #[serde(default)]
+    error_bars: Option<ErrorBars>,
 }
 
 impl From<SavedSpec> for ChartSpec {
@@ -451,6 +501,7 @@ impl From<SavedSpec> for ChartSpec {
             drop_lines: s.drop_lines,
             high_low_lines: s.high_low_lines,
             up_down_bars: s.up_down_bars,
+            error_bars: s.error_bars,
         }
     }
 }
@@ -484,6 +535,7 @@ impl ChartSpec {
             drop_lines: false,
             high_low_lines: false,
             up_down_bars: false,
+            error_bars: None,
         }
     }
 
