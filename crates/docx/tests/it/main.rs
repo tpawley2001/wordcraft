@@ -114,6 +114,7 @@ mod table_style_indent;
 mod text_alignment;
 mod text_boxes;
 mod text_effect_shadow_transform;
+mod text_effects_3d;
 mod text_whitespace;
 mod thumbnail;
 mod toc_ranges;
