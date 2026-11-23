@@ -317,6 +317,25 @@ impl BorderStyle {
     }
 }
 
+/// The colour a line of a border is drawn in: the border's own colour, or one of the three shades a
+/// 3-D (emboss / engrave) border is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderShade {
+    Own,
+    Light,
+    Mid,
+    Dark,
+}
+
+/// One of the parallel lines a border is drawn as: `offset` from the top (horizontal borders) or left
+/// (vertical borders) edge of the border's band, `width` thick, both in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderLine {
+    pub offset: f32,
+    pub width: f32,
+    pub shade: BorderShade,
+}
+
 /// One border line.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -343,6 +362,14 @@ impl Border {
     }
     pub fn is_visible(&self) -> bool {
         self.style != BorderStyle::None && self.width > 0.0
+    }
+    /// The lines the border is drawn as, across its direction (stub: to be implemented).
+    pub fn lines(&self) -> Vec<BorderLine> {
+        Vec::new()
+    }
+    /// The colour of a line drawn in `shade` (stub: to be implemented).
+    pub fn shade_color(&self, _shade: BorderShade) -> Rgb {
+        Rgb(0, 0, 0)
     }
 }
 
