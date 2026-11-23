@@ -1956,6 +1956,7 @@ mod tabs_spacing;
 mod template_and_track_moves;
 mod track_formatting;
 mod form_shading;
+mod style_ui_flags;
 mod track_and_print_data;
 mod trailing_data;
 mod underline_styles;
