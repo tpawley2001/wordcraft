@@ -1,4 +1,4 @@
-use super::{Arc, Deserialize, Paragraph, Serialize, Table};
+use super::{Arc, CharProps, Deserialize, Paragraph, Rgb, Serialize, StyleKind, StyleSheet, Table, TextColor};
 
 /// A block in a story. (Blocks are always behind an `Arc`, so the size difference is fine.)
 #[allow(clippy::large_enum_variant)]
@@ -7,19 +7,53 @@ use super::{Arc, Deserialize, Paragraph, Serialize, Table};
 pub enum Block {
     Para(Paragraph),
     Table(Table),
+    /// A master document's link to a subdocument (`w:subDoc`), shown collapsed as its target.
+    SubDocument(SubDocument),
+}
+
+/// A master document's anchor for a subdocument (ECMA-376 Part 1 §17.17.1.1): the subdocument
+/// itself lives in another file and is never opened; only its link is kept.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubDocument {
+    /// The relationship target, exactly as read (a relative path or a `file:` URL).
+    pub target: String,
+    /// The relationship's target is external to the package (`TargetMode="External"`).
+    #[serde(default)]
+    pub external: bool,
+}
+
+impl SubDocument {
+    /// Longest target text shown (a hostile file may give a huge one); the whole target is kept.
+    pub const MAX_SHOWN: usize = 1024;
+
+    /// The line a collapsed subdocument shows: its target, drawn as a hyperlink (the
+    /// document's Hyperlink character style, or blue underlined text without one). Laid out
+    /// only, never edited: the anchor has no text of its own.
+    pub fn shown(&self, styles: &StyleSheet) -> Paragraph {
+        let text: String = self.target.chars().filter(|c| !c.is_control()).take(Self::MAX_SHOWN).collect();
+        let props = match styles.find("Hyperlink").filter(|s| s.kind == StyleKind::Character) {
+            Some(st) => CharProps { style: Some(st.id.clone()), ..Default::default() },
+            None => CharProps {
+                color: Some(TextColor::Rgb(Rgb(0x05, 0x63, 0xC1))),
+                underline: Some(crate::props::Underline::Single),
+                ..Default::default()
+            },
+        };
+        Paragraph::with_text(&text, props)
+    }
 }
 
 impl Block {
     pub fn as_para(&self) -> Option<&Paragraph> {
         match self {
             Block::Para(p) => Some(p),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::SubDocument(_) => None,
         }
     }
     pub fn as_table(&self) -> Option<&Table> {
         match self {
             Block::Table(t) => Some(t),
-            Block::Para(_) => None,
+            Block::Para(_) | Block::SubDocument(_) => None,
         }
     }
 }

@@ -166,7 +166,7 @@ impl Fragment {
 /// skips ([`crate::PARA_WALK_DEPTH`]). Bounded by that depth.
 fn deeper_than_walk(b: &Block, depth: usize) -> bool {
     match b {
-        Block::Para(_) => false,
+        Block::Para(_) | Block::SubDocument(_) => false,
         Block::Table(t) => t
             .rows
             .iter()
@@ -207,6 +207,7 @@ fn fit_tables(b: Block, room: usize, out: &mut Vec<Block>) {
             let mut stack: Vec<&Block> = cell_blocks(&t).rev().collect();
             while let Some(cb) = stack.pop() {
                 match cb {
+                    Block::SubDocument(s) => out.push(Block::SubDocument(s.clone())),
                     Block::Para(p) => out.push(Block::Para(p.clone())),
                     Block::Table(inner) => stack.extend(cell_blocks(inner).rev()),
                 }
@@ -357,6 +358,7 @@ pub(crate) fn each_para<'a>(b: &'a Block, _depth: usize, f: &mut dyn FnMut(&'a P
     let mut todo = vec![b];
     while let Some(b) = todo.pop() {
         match b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => f(p),
             Block::Table(t) => {
                 // Last first, so they come off the stack in document order.
@@ -375,6 +377,7 @@ pub(crate) fn each_para_mut(b: &mut Block, _depth: usize, f: &mut dyn FnMut(&mut
     let mut todo = vec![b];
     while let Some(b) = todo.pop() {
         match b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => f(p),
             Block::Table(t) => {
                 let cells = t.rows.iter_mut().rev().flat_map(|r| r.cells.iter_mut().rev());
@@ -393,7 +396,7 @@ fn uses_style(b: &Block, id: &str, depth: usize) -> bool {
         Block::Table(t) if depth < 16 => {
             t.rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.blocks.iter()).any(|cb| uses_style(cb, id, depth + 1))
         }
-        Block::Table(_) => false,
+        Block::Table(_) | Block::SubDocument(_) => false,
     }
 }
 
@@ -409,6 +412,7 @@ fn restyle_block(b: &mut Block, from: &str, to: &Option<String>, depth: usize) -
         }
     };
     match b {
+        Block::SubDocument(_) => 0,
         Block::Para(p) => {
             let mut changed = fix(&mut p.props.style);
             changed |= fix(&mut p.mark.style);
@@ -461,6 +465,7 @@ impl Relink<'_> {
         let mut todo = vec![b];
         while let Some(b) = todo.pop() {
             match b {
+                Block::SubDocument(_) => {}
                 Block::Para(p) => self.para(p),
                 Block::Table(t) => {
                     self.style(&mut t.props.style);
@@ -987,7 +992,7 @@ impl Document {
                 .iter()
                 .filter_map(|b| match &**b {
                     Block::Para(p) => p.section.clone(),
-                    Block::Table(_) => None,
+                    Block::Table(_) | Block::SubDocument(_) => None,
                 })
                 .collect();
             if ib < bl.len() && ia < ib {
@@ -1489,7 +1494,7 @@ impl Document {
                         }
                         out.push(Block::Para(p));
                     }
-                    Block::Table(t) => out.push(Block::Table(t.clone())),
+                    Block::Table(_) | Block::SubDocument(_) => out.push((**blk).clone()),
                 }
             }
             return out;
@@ -1722,7 +1727,7 @@ impl Document {
                 l.append(p2);
                 l.props = if keep.is_empty() { pprops } else { keep };
             }
-            t @ Block::Table(_) => {
+            t @ (Block::Table(_) | Block::SubDocument(_)) => {
                 self.insert_block(pos.story, &left.with_last(idx), t)?;
                 idx += 1;
             }
@@ -1745,7 +1750,7 @@ impl Document {
                 r.para_id = para_id;
                 Ok(Pos { story: pos.story, path: right, off })
             }
-            Some(t @ Block::Table(_)) => {
+            Some(t @ (Block::Table(_) | Block::SubDocument(_))) => {
                 self.insert_block(pos.story, &right, t)?;
                 Ok(Pos { story: pos.story, path: right.with_last(idx + 1), off: 0 })
             }

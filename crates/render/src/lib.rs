@@ -989,7 +989,7 @@ fn draw_image(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         }
     };
     let (pw, ph) = (pm.width().max(1) as f64, pm.height().max(1) as f64);
-    let [cl, ct, vis_w, vis_h] = wordcraft_metafile::crop_window(*crop);
+    let [cl, ct, vis_w, vis_h] = wordcraft_metafile::frame_window(*crop);
     let sx = r.width() / (pw * vis_w);
     let sy = r.height() / (ph * vis_h);
     ctx.set_transform(view);
@@ -1003,8 +1003,14 @@ fn draw_image(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         image: vello_cpu::ImageSource::Pixmap(pm),
         sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium),
     });
-    ctx.set_paint_transform(Affine::translate((r.x0 - cl * pw * sx, r.y0 - ct * ph * sy)) * Affine::scale_non_uniform(sx, sy));
-    ctx.fill_rect(&r);
+    // Where the whole source lands. A negative crop side pads it: only the source's own area is
+    // painted, so the padding stays empty (the PDF export draws just the image there too).
+    let (ix, iy) = (r.x0 - cl * pw * sx, r.y0 - ct * ph * sy);
+    ctx.set_paint_transform(Affine::translate((ix, iy)) * Affine::scale_non_uniform(sx, sy));
+    let own = kurbo::Rect::new(ix, iy, ix + pw * sx, iy + ph * sy).intersect(r);
+    if own.width() > 0.0 && own.height() > 0.0 {
+        ctx.fill_rect(&own);
+    }
     ctx.reset_paint_transform();
     if faded {
         ctx.pop_layer();

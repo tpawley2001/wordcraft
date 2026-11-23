@@ -60,7 +60,7 @@ pub fn levels(doc: &Document) -> Vec<u8> {
         .iter()
         .map(|b| match &**b {
             Block::Para(p) => para_level(doc, p),
-            Block::Table(_) => BODY,
+            Block::Table(_) | Block::SubDocument(_) => BODY,
         })
         .collect()
 }
@@ -136,7 +136,7 @@ pub fn folded(doc: &Document) -> Vec<bool> {
                 let rp = st.resolve_para(&p.props);
                 (rp.outline_level.filter(|l| *l < 9).map(|l| l + 1).unwrap_or(BODY), rp.collapsed)
             }
-            Block::Table(_) => (BODY, false),
+            Block::Table(_) | Block::SubDocument(_) => (BODY, false),
         })
         .unzip();
     fold(&levels, &collapsed)

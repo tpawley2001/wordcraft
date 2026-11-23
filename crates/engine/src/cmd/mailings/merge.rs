@@ -658,6 +658,7 @@ const MAX_DEPTH: usize = 32;
 fn has_merge_fields(blocks: &[std::sync::Arc<Block>], depth: usize) -> bool {
     depth <= MAX_DEPTH
         && blocks.iter().any(|b| match &**b {
+            Block::SubDocument(_) => false,
             Block::Para(p) => p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if placeholder(instr).is_some())),
             Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| has_merge_fields(&c.blocks, depth + 1)),
         })
@@ -676,6 +677,7 @@ fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, s
             continue;
         }
         match std::sync::Arc::make_mut(b) {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 let mut repl = Vec::new();
                 let mut barcodes = Vec::new();

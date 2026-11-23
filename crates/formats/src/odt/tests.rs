@@ -1012,6 +1012,7 @@ fn marks(doc: &Document) -> Marks {
     fn walk(bl: &wordcraft_doc::Blocks, out: &mut Marks) {
         for b in bl {
             match &**b {
+                wordcraft_doc::Block::SubDocument(_) => {}
                 wordcraft_doc::Block::Para(p) => out.push((
                     p.run_ranges().map(|(r, cp)| (p.text[r].to_string(), cp.ins.is_some(), cp.del.is_some())).collect(),
                     (p.mark.ins.is_some(), p.mark.del.is_some()),

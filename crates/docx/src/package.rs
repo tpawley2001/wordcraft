@@ -49,6 +49,7 @@ pub mod rt {
     pub const CUSTOM_XML: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml";
     pub const GLOSSARY: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/glossaryDocument";
     pub const AF_CHUNK: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk";
+    pub const SUB_DOCUMENT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/subDocument";
 }
 
 /// Content type of a glossary document part (ECMA-376 Part 1 §11.3.8).
@@ -370,6 +371,9 @@ impl Package {
             if !external && rel_is(&kind, rt::HYPERLINK) && place.len() > 1 && place.starts_with('#') && !rels.ids.contains_key(id) {
                 rels.places.insert(id.to_string(), place.to_string());
             }
+            if !external && rel_is(&kind, rt::SUB_DOCUMENT) && !rels.ids.contains_key(id) {
+                rels.sub_documents.insert(id.to_string(), target.to_string());
+            }
             rels.ids.entry(id.to_string()).or_insert(rels.list.len());
             rels.list.push(Rel { id: id.to_string(), kind, target: resolved, external });
         }
@@ -431,6 +435,9 @@ pub struct Rels {
     /// The target of each internal hyperlink relationship to a place in the document (`#Name`,
     /// as written), by id; [`Rel::target`] holds it resolved as a package path.
     places: HashMap<String, String>,
+    /// The target of each internal subdocument relationship as written (a master document's
+    /// subdocument is another file, not a part, so it isn't resolved as a package path).
+    sub_documents: HashMap<String, String>,
 }
 
 impl Rels {
@@ -440,6 +447,12 @@ impl Rels {
     /// The place in the document (`#Name`) internal hyperlink relationship `id` links to.
     pub fn place(&self, id: &str) -> Option<&str> {
         self.places.get(id).map(String::as_str)
+    }
+    /// The target of subdocument relationship `id` exactly as written, and whether it is
+    /// external; `None` if `id` isn't a subdocument relationship.
+    pub fn sub_document(&self, id: &str) -> Option<(&str, bool)> {
+        let rel = self.by_id(id).filter(|r| rel_is(&r.kind, rt::SUB_DOCUMENT))?;
+        Some((self.sub_documents.get(id).map_or(rel.target.as_str(), String::as_str), rel.external))
     }
     pub fn by_type(&self, full: &str) -> Option<&Rel> {
         self.list.iter().find(|r| rel_is(&r.kind, full))

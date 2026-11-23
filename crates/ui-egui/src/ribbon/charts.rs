@@ -106,8 +106,8 @@ pub(super) fn smart_art_design(app: &mut WordApp, ui: &mut Ui) {
     graphic_size(ui, app);
 }
 
-/// Chart Design: the selected chart's elements (title, legend, data labels, data table, axis
-/// titles, gridlines, lines, trendline, up/down bars), its data and type,
+/// Chart Design: the selected chart's elements (title, legend, data labels, data table, error
+/// bars, axis titles, gridlines, lines, trendline, up/down bars), its data and type,
 /// and its size.
 pub(super) fn chart_design(app: &mut WordApp, ui: &mut Ui) {
     let Some(chart) = wordcraft_engine::cmd::chart::selected_chart(&app.session) else { return };
@@ -138,6 +138,14 @@ pub(super) fn chart_design(app: &mut WordApp, ui: &mut Ui) {
             mi_check_if(ui, app, "None", t.is_none(), on, "chart.dataTable", json!({"show": "none"}));
             mi_check_if(ui, app, "With Legend Keys", t.is_some_and(|t| t.keys), on, "chart.dataTable", json!({"show": "keys"}));
             mi_check_if(ui, app, "No Legend Keys", t.is_some_and(|t| !t.keys), on, "chart.dataTable", json!({"show": "noKeys"}));
+        });
+        menu_button(ui, app, crate::widgets::MenuButtonOptions::new("errorBars", Some("Error Bars"), "Error Bars", true, ""), |ui, app| {
+            use wordcraft_doc::chart::ErrorBars;
+            let on = k.takes_error_bars();
+            mi_check_if(ui, app, "None", chart.error_bars.is_none(), on, "chart.errorBars", json!({"kind": "none"}));
+            for e in ErrorBars::ALL {
+                mi_check_if(ui, app, e.label(), chart.error_bars == Some(e), on, "chart.errorBars", json!({"kind": e.id()}));
+            }
         });
         // Pie and doughnut charts have no axes.
         if !chart.kind.is_round() {

@@ -90,7 +90,7 @@ fn styles_numbered_by_own_level(blocks: &[std::sync::Arc<wordcraft_doc::Block>],
                     styles_numbered_by_own_level(&cell.blocks, depth + 1, out);
                 }
             }
-            wordcraft_doc::Block::Table(_) => {}
+            wordcraft_doc::Block::Table(_) | wordcraft_doc::Block::SubDocument(_) => {}
         }
     }
 }

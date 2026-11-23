@@ -140,6 +140,9 @@ pub struct ParaLayout {
     /// Room after a cluster between Asian text and Latin text or digits ([`auto_space`]), by
     /// cluster index, sorted. It is part of the cluster's advance, but takes no room at a line's end.
     pub auto_space: Vec<(usize, f32)>,
+    /// It shows a master document's subdocument anchor ([`wordcraft_doc::SubDocument`]): drawn
+    /// like a link, but not text the caret goes into (clicks and Up/Down skip it).
+    pub anchor: bool,
 }
 
 impl ParaLayout {

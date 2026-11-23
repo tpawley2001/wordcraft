@@ -1,3 +1,4 @@
+use super::margins::ruler_sect;
 use super::pages::gridline_cells;
 use super::rulers::{INDENT_BOX_DROP, INDENT_HEAD_H, INDENT_STEP, indent_marker_rects, indent_shapes, snapped_indent};
 use super::*;
@@ -487,6 +488,20 @@ fn margin_drags_are_clamped() {
     assert!(after.page_w - after.margin_left - after.margin_right - after.gutter >= MIN_TEXT - 0.01);
     assert!(app.session.undo());
     assert_eq!(wordcraft_engine::cmd::page::sect(&app.session).margin_left, sect.margin_left);
+
+    // #1836 review: under Book fold and 2 pages per sheet the ruler measures the half page, so
+    // the right and bottom handles move.
+    for (mode, edge) in [("bookFold", MarginEdge::Right), ("twoPerSheet", MarginEdge::Bottom)] {
+        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        app.run("layout.multiplePages", json!({"mode": mode})).unwrap();
+        let page = app.session.layout().pages[0].clone();
+        let far = if edge == MarginEdge::Right { page.w } else { page.h };
+        let v = dragged_margin(edge, far - 36.0, &ruler_sect(&app.session.doc, page.section));
+        assert_eq!(v, 36.0, "{mode}");
+        let mut params = json!({});
+        params[if edge == MarginEdge::Right { "right" } else { "bottom" }] = json!(v);
+        app.run("layout.margins", params).unwrap();
+    }
 }
 
 /// #2914: on an even page of a mirrored layout the page is the odd page reflected, so dragging
@@ -7040,4 +7055,25 @@ fn the_indent_markers_draw_word_shapes_and_their_rects_match() {
     assert_eq!(snapped_indent(100.0, true), 100.0, "free keeps the pointer's value");
     assert_eq!(snapped_indent(108.0, false) - 100.0, 8.0, "the first-line offset snaps on the absolute ruler, not the offset");
     assert_eq!(snapped_indent(f32::NAN, true), 0.0, "junk lands at the start");
+}
+
+/// A comment from the first page to the last shades the pages between, whose paragraphs it
+/// didn't touch: their fingerprint changes with it, so their cached pictures are drawn again
+/// (from storytold/wordcraft#2316).
+#[test]
+fn a_comment_across_pages_changes_the_pages_between() {
+    use wordcraft_doc::para::InlineObject;
+    use wordcraft_doc::props::CharProps;
+    use wordcraft_doc::{Comment, Document, Paragraph, PartKind, Pos, para_block};
+    let mut d = Document::from_text(&["Alpha paragraph one."; 150].join("\n"));
+    let mut cache = wordcraft_layout::LayoutCache::new();
+    let opts = wordcraft_layout::LayoutOptions::default();
+    let plain = wordcraft_layout::layout(&d, &mut cache, &opts);
+    assert!(plain.pages.len() >= 3, "{} pages", plain.pages.len());
+    let part = d.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text("A note.", CharProps::default()))]);
+    d.comments.insert(0, Comment { author: "Reviewer".into(), part, ..Default::default() });
+    d.insert_object(&Pos::body(149, 5), InlineObject::CommentEnd { id: 0 }, &CharProps::default()).unwrap();
+    d.insert_object(&Pos::body(0, 0), InlineObject::CommentStart { id: 0 }, &CharProps::default()).unwrap();
+    let commented = wordcraft_layout::layout(&d, &mut cache, &opts);
+    assert_ne!(pages::page_content_key(&plain.pages[1]), pages::page_content_key(&commented.pages[1]));
 }

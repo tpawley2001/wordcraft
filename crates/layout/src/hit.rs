@@ -308,7 +308,7 @@ pub fn page_lines(page: &Page, story: StoryRef) -> Vec<LineHit<'_>> {
     let mut v = Vec::new();
     for it in items_of(page, story) {
         if let Placed::Lines { story: s, path, para, l0, l1, x, y, turn } = it {
-            if *s != story || turn.is_turned() {
+            if *s != story || turn.is_turned() || para.anchor {
                 continue;
             }
             let Some(first) = para.lines.get(*l0) else { continue };
@@ -454,6 +454,16 @@ fn band_dist(v: f32, top: f32, h: f32) -> f32 {
 }
 
 impl DocLayout {
+    /// The upright line of `story` on `page` whose band and text extent contain (x, y), if the
+    /// point is on text. Empty page space (below the last line, say) is `None`.
+    pub fn line_at_point(&self, page: usize, x: f32, y: f32, story: StoryRef) -> Option<LineHit<'_>> {
+        let p = self.pages.get(page)?;
+        if !(x.is_finite() && y.is_finite()) || x < p.body.x || x > p.body.right() || y < p.body.y || y > p.body.bottom() {
+            return None;
+        }
+        page_lines(p, story).into_iter().find(|l| y >= l.top && y <= l.bottom && x >= l.left && x <= l.right)
+    }
+
     /// The position nearest to (x, y) on `page`, in `story`, as the page is drawn for print
     /// and export: a click on the text of a turned text box lands on the character drawn under
     /// it (#6056). [`DocLayout::hit_with`] with nothing drawn straight.

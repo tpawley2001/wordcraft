@@ -64,7 +64,45 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(style_params!(r#""style"?: string (default: the current table's), "name"?: string"#)),
         CommandSpec::new("table.deleteStyle", "Delete Table Style", "Table Design › Table Styles", delete_style)
             .params(r#"{"style"?: string (default: the current table's)}"#),
+        CommandSpec::new("table.setDefaultStyle", "Set as Default", "Table Design › Table Styles", set_default_style)
+            .params(r#"{"style": string (a table style's id or name) | null (back to Table Grid)}"#),
+        CommandSpec::new("table.defaultStyle", "Default Table Style", "Table Design › Table Styles", default_style_info)
+            .params(r#"{} -> {"style": id | null}"#)
+            .pure(),
     ]
+}
+
+/// The style Insert Table gives a new table: the document's default table style
+/// (`w:defaultTableStyle`, ECMA-376 Part 1 §17.15.1.24) when it names a table style the document
+/// has; None means Table Grid.
+pub fn default_style(s: &Session) -> Option<String> {
+    let id = s.doc.settings.default_table_style.as_deref()?;
+    s.doc.styles.get(id).filter(|st| st.kind == StyleKind::Table).map(|st| st.id.clone())
+}
+
+/// Table Styles › Set as Default (this document only): store a table style as the document's
+/// default table style, or clear it with `null`.
+fn set_default_style(s: &mut Session, v: &Value) -> CmdResult {
+    let id = match v.get("style") {
+        None => return Err(CmdError::Params("`style` is required (a table style, or null)".into())),
+        Some(Value::Null) => None,
+        Some(Value::String(name)) => {
+            let id = table_style_id(s, name.trim()).ok_or_else(|| CmdError::Params(format!("no table style `{name}`")))?;
+            if id.chars().count() > wordcraft_doc::MAX_DEFAULT_TABLE_STYLE_LEN {
+                return Err(CmdError::Params("the style id is too long to be the default".into()));
+            }
+            Some(id)
+        }
+        Some(_) => return Err(CmdError::Params("`style` must be a string or null".into())),
+    };
+    s.doc.settings.default_table_style = id.clone();
+    s.dirty = true;
+    Ok(json!({"style": id}))
+}
+
+/// The document's default table style id, or null (Table Grid).
+fn default_style_info(s: &mut Session, _: &Value) -> CmdResult {
+    Ok(json!({"style": s.doc.settings.default_table_style}))
 }
 
 /// A table style's id by id or display name (case-insensitive); styles of other kinds don't count.
@@ -232,6 +270,10 @@ pub fn delete(s: &mut Session, id: &str) -> CmdResult {
         rebased.push(child.id.clone());
     }
     Arc::make_mut(&mut s.doc.styles).styles.retain(|x| x.id != id);
+    // New tables no longer take the deleted style: back to Table Grid.
+    if s.doc.settings.default_table_style.as_deref() == Some(id.as_str()) {
+        s.doc.settings.default_table_style = None;
+    }
     let fallback = table_style_id(s, "TableGrid");
     let mut tables = restyle(&mut s.doc.body, &id, fallback.as_deref(), 0);
     for part in s.doc.parts.values_mut() {

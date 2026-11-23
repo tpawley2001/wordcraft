@@ -93,13 +93,14 @@ impl Document {
     }
 
     fn fix_cell_blocks(bl: &mut Blocks) {
-        if bl.is_empty() || matches!(bl.last().map(|b| &**b), Some(Block::Table(_))) {
+        if bl.is_empty() || matches!(bl.last().map(|b| &**b), Some(Block::Table(_) | Block::SubDocument(_))) {
             bl.push(para_block(Paragraph::new()));
         }
     }
 
     fn fix_story_blocks(bl: &mut Blocks) {
-        if !bl.iter().any(|b| matches!(**b, Block::Para(_))) || matches!(bl.last().map(|b| &**b), Some(Block::Table(_))) {
+        // A story ends in a paragraph: after a table or a subdocument anchor, an empty one.
+        if !bl.iter().any(|b| matches!(**b, Block::Para(_))) || matches!(bl.last().map(|b| &**b), Some(Block::Table(_) | Block::SubDocument(_))) {
             bl.push(para_block(Paragraph::new()));
         }
         for b in bl.iter_mut() {
@@ -386,6 +387,14 @@ impl Document {
         }
         v.push((self.body.len().saturating_sub(1), &self.last_section));
         v
+    }
+
+    /// [`Document::sections`] as laid out: under 2 pages per sheet or Book fold each section's
+    /// paper becomes the half-sheet page (see [`SectionProps::for_multiple_pages`]). Use this to
+    /// size content to the page (#1836).
+    pub fn laid_out_sections(&self) -> Vec<(usize, SectionProps)> {
+        let mode = self.settings.multiple_pages();
+        self.sections().into_iter().map(|(e, s)| (e, s.for_multiple_pages(mode))).collect()
     }
 
     /// The footnote (`endnote` false) or endnote options in effect in section `sect`: its own,

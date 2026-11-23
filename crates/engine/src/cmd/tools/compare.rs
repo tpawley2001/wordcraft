@@ -96,6 +96,7 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
         Block::Para(p) => opts.key(&p.plain_text()),
         // Tables match as a whole, by their text.
         Block::Table(_) => format!("\u{0}table\u{0}{}", opts.key(&block_text(b, 0))),
+        Block::SubDocument(d) => format!("\u{0}subdocument\u{0}{}", d.target),
     };
     let mut budget = MAX_COMPARE_CELLS;
     let mut char_fallbacks = 0usize;
@@ -201,13 +202,14 @@ fn block_text(b: &Block, depth: usize) -> String {
         Block::Table(t) if depth < 16 => {
             t.rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.blocks.iter()).map(|x| block_text(x, depth + 1)).collect::<Vec<_>>().join("\t")
         }
-        Block::Table(_) => String::new(),
+        Block::Table(_) | Block::SubDocument(_) => String::new(),
     }
 }
 
 /// Returns a copy of `b` with all text runs and paragraph marks (or nested table cells) updated by `f`.
 fn mark_block(b: &Block, f: &dyn Fn(&mut CharProps), depth: usize) -> Block {
     match b {
+        Block::SubDocument(_) => b.clone(),
         Block::Para(p) => {
             let mut p = p.clone();
             let len = p.len();

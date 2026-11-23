@@ -41,6 +41,7 @@ fn scan(story: StoryRef, bl: &Blocks, prefix: &mut Vec<u32>, depth: usize, out: 
     for (i, b) in bl.iter().enumerate() {
         prefix.push(u32::try_from(i).unwrap_or(u32::MAX));
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 let path = Path(prefix.clone());
                 for (off, o) in p.objects_with_offsets() {

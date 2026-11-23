@@ -278,6 +278,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context) {
         Dialog::CustomProperties { .. } => "Custom Document Properties",
         Dialog::ConvertDocument => "Convert Document",
         Dialog::MarkAsFinal => "Mark as Final",
+        Dialog::DefaultTableStyle { .. } => "Default Table Style",
         Dialog::FileConversion { .. } => "File Conversion",
         Dialog::Compatibility { .. } => "Compatibility Checker",
         Dialog::EditLinks { .. } => "Links",

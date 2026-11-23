@@ -18,7 +18,8 @@
 //!   embedded and licensed for embedding, no `.notdef` glyph, no interpolated images…). A document
 //!   that can't conform fails with [`PdfError::Conformance`] instead of writing a PDF that claims to.
 //! - **Tagged PDF (best effort):** one structure element per paragraph (`H1`–`H6` for headings,
-//!   `P` otherwise), `Figure` for pictures with their alt text; headers, footers, decorations and
+//!   `P` otherwise), `Figure` for pictures with their alt text, lists as `L` and tables as `Table`
+//!   (header rows `TH`, merged cells spanning); headers, footers, decorations and
 //!   the watermark are artifacts.
 //!
 //! Nothing here panics on hostile documents: sizes are clamped, unknown fonts or undecodable
@@ -28,8 +29,8 @@
 
 pub mod imposition;
 
-use std::collections::{HashMap, HashSet};
-use std::num::NonZeroU16;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::num::{NonZeroU16, NonZeroU32};
 use std::sync::Arc;
 
 use craft_pdf::write::{self, Metadata, WriteError, Writer, backend as krilla};
@@ -46,7 +47,9 @@ use krilla::outline::{Outline, OutlineNode};
 use krilla::page::PageSettings;
 use krilla::paint::{Fill, FillRule, LineCap, LineJoin, Stroke, StrokeDash};
 use krilla::surface::Surface;
-use krilla::tagging::{Artifact, ArtifactType, ContentTag, Identifier, ListNumbering, Node, SpanTag, Tag, TagGroup, TagKind, TagTree};
+use krilla::tagging::{
+    Artifact, ArtifactType, ContentTag, Identifier, ListNumbering, Node, SpanTag, TableHeaderScope, Tag, TagGroup, TagKind, TagTree,
+};
 use krilla::text::{Font, GlyphId, KrillaGlyph};
 use wordcraft_doc::graphic::GraphicKind;
 use wordcraft_doc::para::{InlineObject, ShapeKind};

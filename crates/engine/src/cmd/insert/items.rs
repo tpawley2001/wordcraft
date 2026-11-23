@@ -20,6 +20,7 @@ fn story_has_page_field(doc: &wordcraft_doc::Document, story: StoryRef, except: 
         .collect();
     while let Some(block) = pending.pop() {
         let para = match block {
+            Block::SubDocument(_) => continue,
             Block::Para(para) => para,
             Block::Table(table) => {
                 pending.extend(table.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks).map(|b| &**b));
@@ -196,7 +197,7 @@ fn margin_page_number(s: &mut Session, side: Anchor) -> CmdResult {
         .enumerate()
         .filter_map(|(i, b)| match &**b {
             Block::Para(para) => menu_margin_box(&s.doc, para).map(|box_id| (i, box_id, para.clone())),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::SubDocument(_) => None,
         })
         .collect();
     // Keep the old box's cached number so the change does not flash "1".

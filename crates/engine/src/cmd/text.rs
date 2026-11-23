@@ -20,6 +20,7 @@ use autoformat::insert;
 use autoformat_now::autoformat_now;
 use delete::{backspace, delete, delete_sentence_back, delete_word_back, delete_word_fwd};
 pub use enter_tab::MAX_TYPED_PARAGRAPHS;
+pub(crate) use enter_tab::append_paragraphs;
 use enter_tab::{back_tab, new_paragraph, tab};
 pub use unicode::{alt_code_char, oem_code_page, system_code_pages, system_oem_code_page, windows_code_pages};
 use unicode::{ins_char, insert_code, toggle_unicode};

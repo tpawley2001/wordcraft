@@ -53,6 +53,15 @@ impl Writer<'_> {
                     ends_in_table = false;
                 }
                 Block::Table(t) => ends_in_table = self.table(w, t, rels, depth),
+                // A master document's subdocument: the anchor and its relationship, always together.
+                // `w:subDoc` is paragraph content (§17.17.1.1), so it gets a paragraph of its own.
+                Block::SubDocument(s) => {
+                    let id = rels.add(crate::package::rt::SUB_DOCUMENT, &s.target, s.external);
+                    w.open("w:p", &[]);
+                    w.empty("w:subDoc", &[("r:id", &id)]);
+                    w.close("w:p");
+                    ends_in_table = false;
+                }
             }
             self.update_toc_after_block(i, toc, &mut toc_field_open, w);
             for _ in 0..plan.closes.get(i).copied().unwrap_or(0) {
@@ -67,7 +76,9 @@ impl Writer<'_> {
         // Other stories and table cells (§17.4.66) end in a paragraph; so does a header whose
         // watermark has no paragraph yet, or whose last table wrote nothing.
         let table_may_end = depth == 0 && self.hf_story && ends_in_table && self.pending_watermark.is_none();
-        if bl.last().is_none_or(|b| matches!(**b, Block::Table(_))) && !table_may_end {
+        // A subdocument anchor is never last: the caret needs a paragraph after it.
+        let anchor_last = bl.last().is_some_and(|b| matches!(**b, Block::SubDocument(_)));
+        if anchor_last || (bl.last().is_none_or(|b| matches!(**b, Block::Table(_))) && !table_may_end) {
             self.write_trailing_para(w, depth);
         }
         if depth == 0 {
