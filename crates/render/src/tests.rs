@@ -1244,6 +1244,50 @@ fn a_crop_keeping_a_sliver_fills_the_frame_with_it() {
     }
 }
 
+/// A negative crop side pads the picture inside its frame (DrawingML `a:srcRect`): a 100×100
+/// picture with its left side padded by half its width in a 150 pt frame fills the right 100 pt;
+/// the left 50 pt stay paper, so the picture is not stretched over the frame.
+#[test]
+fn a_negative_crop_pads_the_picture_inside_its_frame() {
+    let mut png = Vec::new();
+    image::RgbaImage::from_pixel(100, 100, image::Rgba([255, 0, 0, 255]))
+        .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+        .unwrap();
+    let mut d = Document::new();
+    let media = d.add_media(png, "png");
+    let mut p = wordcraft_doc::Paragraph::new();
+    let obj = wordcraft_doc::para::InlineObject::Image {
+        media,
+        w: 150.0,
+        h: 100.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [-0.5, 0.0, 0.0, 0.0],
+        fx: Default::default(),
+        ole: None,
+    };
+    p.insert_object(0, obj, &Default::default()).unwrap();
+    d.body = vec![wordcraft_doc::para_block(p)];
+    let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+    let opts = RenderOptions::default();
+    let rect = page_display(&d, &l.pages[0], &opts.display)
+        .iter()
+        .find_map(|i| match i {
+            Draw::Image { rect, .. } => Some(*rect),
+            _ => None,
+        })
+        .expect("a picture on the page");
+    let img = render_page(&d, &l.pages[0], 1.0, &opts);
+    let y = (rect.y + rect.h / 2.0) as u32;
+    // (fraction of the frame's width, red?): the padding is the left third.
+    for (at, red) in [(0.1, false), (0.25, false), (0.45, true), (0.9, true)] {
+        let px = img.pixel((rect.x + rect.w * at) as u32, y);
+        let is_red = px[0] > 200 && px[1] < 60 && px[2] < 60;
+        let is_paper = px[..3].iter().all(|c| *c > 200);
+        assert!(if red { is_red } else { is_paper }, "at {at} of the frame: {px:?}");
+    }
+}
+
 #[test]
 fn cosmetic_metafile_pen_is_one_device_pixel_wide() {
     // MOVETO (0, 50), LINETO (100, 50) with the default cosmetic black pen: a hairline across the middle.
