@@ -63,6 +63,7 @@ mod ext_leading_2pt;
 mod ext_leading_2pt_fonts;
 mod ext_leading_2pt_script;
 mod field_picture_overflow;
+mod field_result_wrap;
 mod first_page_once;
 mod fit_text;
 mod float_row_step;
