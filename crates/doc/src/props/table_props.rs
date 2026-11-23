@@ -146,8 +146,8 @@ pub struct TableProps {
     /// explicit 0 counts. `cell_margins` is `None` then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub partial_cell_margins: Option<[Option<f32>; 4]>,
-    /// Space between cells (`w:tblCellSpacing`), points. Kept for the file (not laid out yet);
-    /// Word draws each cell apart by it.
+    /// Space between cells (`w:tblCellSpacing`), points: every gap between cells, and between
+    /// the table's edge and its cells, is twice it, and each cell draws its own borders.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cell_spacing: Option<f32>,
     /// Fixed column widths (no auto-fit).
