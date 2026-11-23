@@ -134,6 +134,7 @@ fn references<'a>(doc: &'a Document, blocks: impl Iterator<Item = &'a Block>) ->
     let mut todo: Vec<&Block> = blocks.collect();
     while let Some(b) = todo.pop() {
         match b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 for o in &p.objects {
                     match o {

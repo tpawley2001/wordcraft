@@ -76,7 +76,15 @@ fn character_grid_places_east_asian_text_on_the_pitch() {
     let pitch = d.last_section.grid_char_pitch(size).unwrap();
     assert!((pitch - (size + 2.5)).abs() < 0.01);
     let l = lay(&d);
-    let plain = lay(&with_grid(text, DocGridType::Lines, cs));
+    // The character grid turns automatic spacing off, so the reference turns it off too.
+    let mut plain = with_grid(text, DocGridType::Lines, cs);
+    for b in plain.body.iter_mut() {
+        if let Block::Para(p) = std::sync::Arc::make_mut(b) {
+            p.props.auto_space_de = Some(false);
+            p.props.auto_space_dn = Some(false);
+        }
+    }
+    let plain = lay(&plain);
     let first =
         |l: &DocLayout| l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();
     let (g, p) = (first(&l), first(&plain));
@@ -85,9 +93,11 @@ fn character_grid_places_east_asian_text_on_the_pitch() {
     for (k, c) in g.clusters.iter().enumerate() {
         let x = line.xs[k] - line.xs[0];
         if c.start < latin {
-            // Ideographs and kana sit on the pitch, one cell each.
-            assert!((x - pitch * k as f32).abs() < 0.01, "cluster {k} at {x}, pitch {pitch}");
-            assert!((c.adv - pitch).abs() < 0.01);
+            // Ideographs and kana keep their own advance plus the pitch over the default size
+            // (Word does not put them in whole cells on linesAndChars).
+            let own: f32 = p.clusters[..k].iter().map(|c| c.adv + 2.5).sum();
+            assert!((x - own).abs() < 0.01, "cluster {k} at {x}, want {own}");
+            assert!((c.adv - (p.clusters[k].adv + 2.5)).abs() < 0.01, "cluster {k}");
         } else {
             // Latin text keeps its own advances.
             assert!((c.adv - p.clusters[k].adv).abs() < 0.01, "latin cluster {k}");

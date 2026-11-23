@@ -388,7 +388,7 @@ pub(crate) fn footnote_box(ctx: &mut Ctx, id: u32, width: f32) -> Option<NoteBox
         let b = if last { blocks.last() } else { blocks.first() }?;
         match &**b {
             Block::Para(p) => Some(doc.styles.resolve_para_spaced(&p.props, None, !doc.settings.sum_paragraph_spacing)),
-            Block::Table(_) => None,
+            Block::Table(_) | Block::SubDocument(_) => None,
         }
     };
     // The space `layout_box` adds after the box's last paragraph (none when automatic).

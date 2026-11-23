@@ -51,6 +51,7 @@ Columns: model · DOCX I/O · layout · rendering.
 | Document grid | ✅ | ✅ | partial | ✅ | |
 | Tate-chū-yoko (`w:eastAsianLayout/@w:vert`) | ✅ | ✅ | ❌ | ❌ | stored for round trip; layout never reads it |
 | Warichū (`w:eastAsianLayout/@w:combine`) | ✅ | ✅ | ✅ | ✅ | half-size text split at a break opportunity, brackets full size |
+| East Asian font hint (`w:rFonts/@w:hint="eastAsia"`) | ✅ | ✅ | ✅ | ✅ | the hinted run's curly quotes, dashes, ellipsis, bullet, middle dot, Latin-1 signs and letters (not ©), Greek, Cyrillic, arrows and circled numbers take its East Asian font and that font's advances (a missing SimSun keeps Word's: “ ” 1 em, • 0.5 em); ASCII letters and digits keep the Latin font (`layout::tests::east_asian_hint`, `fonts/tests/simsun_hint_widths.rs`) |
 | Emphasis marks, jidori, furiwake, kanbun marks | ❌ | ❌ | ❌ | ❌ | no model |
 
 **Verified.** Warichū is laid out as in Microsoft 365 Word (measured 2026-11-21): the run at half size, broken at the first line-break opportunity that leaves the upper sub-line at least half the width (an unbreakable Latin word stays one half-size line on the baseline), no brackets unless `combineBrackets` asks, and the brackets at full size on the baseline around both sub-lines; the line does not grow. Word's exceptions apply: a run with fit text or of another direction than its paragraph is ordinary text. Tests: the `combine_*` tests in `crates/layout/src/tests.rs`. Tate-chū-yoko is still laid out as an ordinary run, with no test yet. The DOCX round trip is covered by `crates/docx/tests/it/east_asian_layout.rs`.

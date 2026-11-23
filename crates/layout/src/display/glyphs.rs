@@ -22,11 +22,19 @@ pub(super) struct Authors<'a> {
     /// The document's range fields (every story), found once per drawing when field shading
     /// asks for them: their results can run over many paragraphs.
     field_ranges: std::cell::OnceCell<Vec<wordcraft_doc::FieldRange>>,
+    /// The page's paragraphs that start inside a comment range begun in an earlier paragraph
+    /// ([`crate::Page::comment_carry`]).
+    comment_carry: &'a [(StoryRef, wordcraft_doc::Path, super::CommentCarry)],
 }
 
 impl<'a> Authors<'a> {
-    pub(super) fn new(doc: &'a Document) -> Self {
-        Authors { doc, order: std::cell::OnceCell::new(), field_ranges: std::cell::OnceCell::new() }
+    pub(super) fn new(doc: &'a Document, page: &'a crate::Page) -> Self {
+        Authors { doc, order: std::cell::OnceCell::new(), field_ranges: std::cell::OnceCell::new(), comment_carry: &page.comment_carry }
+    }
+
+    /// How paragraph `path` of `story` starts inside comment ranges begun before it, if it does.
+    pub(super) fn comment_carry(&self, story: StoryRef, path: &wordcraft_doc::Path) -> Option<&super::CommentCarry> {
+        super::comments::carry_of(self.comment_carry, story, path)
     }
 
     /// Every range field of the document, body first, then each part's.

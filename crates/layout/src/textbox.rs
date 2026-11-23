@@ -272,6 +272,7 @@ fn story_work(blocks: &Blocks) -> usize {
     let mut stack: Vec<&Arc<Block>> = blocks.iter().collect();
     while let Some(b) = stack.pop() {
         match &**b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => bytes = bytes.saturating_add(p.text.len()),
             Block::Table(t) => stack.extend(t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks)),
         }

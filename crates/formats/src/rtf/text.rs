@@ -251,26 +251,14 @@ impl Reader {
 
     /// Document text: a run in the current formatting, or a shape field's result.
     fn body_text(&mut self, s: &str) {
-        let mut f = self.st.fmt.clone();
-        super::styles::mark_stated_off(&mut f, self.st.off);
         if s.contains([MARK_OPEN, MARK_CLOSE]) {
+            let mut f = self.st.fmt.clone();
+            super::styles::mark_stated_off(&mut f, self.st.off);
             self.para.push_text(&s.replace([MARK_OPEN, MARK_CLOSE], "\u{FFFD}"), &f);
             self.para_has = true;
             return;
         }
-        let r = self.st.rev;
-        if r.ins {
-            f.ins = Some(self.rev_mark(r.auth, r.dttm));
-        }
-        if r.del {
-            f.del = Some(self.rev_mark(r.authdel, r.dttmdel));
-        }
-        let c = &self.st.chg_c;
-        if let Some(words) = c.old.clone() {
-            let mark = self.rev_mark(c.auth, c.date);
-            let old = self.old_fmt(&words);
-            f.fmt_change = Some(Box::new(model::FmtChange { mark, old }));
-        }
+        let f = self.text_fmt();
         if self.field_inline()
             && let Some(instr) =
                 self.st.field.and_then(|i| self.fields.get(i)).filter(|s| !s.trim().is_empty() && super::word::hyperlink(s).is_none())
@@ -288,6 +276,40 @@ impl Reader {
             self.para.push_text(s, &f);
         }
         self.para_has = true;
+    }
+
+    /// An associated character (RTF 1.9.1, "Special Characters": `\chdate`, `\chpgn`…) in the
+    /// document's text: a field with instruction `instr` and no result yet, in the current
+    /// formatting, as Word opens it. Outside a field and the text's destinations, nothing.
+    pub(super) fn associated_field(&mut self, instr: &str) {
+        if self.st.dest != Dest::Body || self.st.field.is_some() {
+            return;
+        }
+        self.flush_high_surrogate();
+        let fmt = self.text_fmt();
+        self.para.inlines.push(Inline::Field { instr: instr.to_string(), result: String::new(), fmt, locked: false, form: String::new() });
+        self.para_has = true;
+    }
+
+    /// The formatting of text read now: the group's, with what its own words turned off and its
+    /// revision marks.
+    fn text_fmt(&mut self) -> Fmt {
+        let mut f = self.st.fmt.clone();
+        super::styles::mark_stated_off(&mut f, self.st.off);
+        let r = self.st.rev;
+        if r.ins {
+            f.ins = Some(self.rev_mark(r.auth, r.dttm));
+        }
+        if r.del {
+            f.del = Some(self.rev_mark(r.authdel, r.dttmdel));
+        }
+        let c = &self.st.chg_c;
+        if let Some(words) = c.old.clone() {
+            let mark = self.rev_mark(c.auth, c.date);
+            let old = self.old_fmt(&words);
+            f.fmt_change = Some(Box::new(model::FmtChange { mark, old }));
+        }
+        f
     }
 
     pub(super) fn text(&mut self, s: &str) {
@@ -418,6 +440,7 @@ impl Reader {
                 }
             }
             Dest::LsdExcept => self.latent.exception_text(s),
+            Dest::LevelText => self.level_text(s),
             Dest::Skip
             | Dest::Object
             | Dest::ListTable
@@ -428,6 +451,17 @@ impl Reader {
             | Dest::UserProps
             | Dest::DocVar
             | Dest::LatentStyles => {}
+        }
+    }
+
+    /// Text of a list-table level's `{\leveltext …}`, kept up to its limit.
+    fn level_text(&mut self, s: &str) {
+        let Some(level) = self.list_cur.last_mut() else { return };
+        for c in s.chars() {
+            if level.text.len().saturating_add(c.len_utf8()) > super::state::ListLevelDef::MAX_TEXT {
+                break;
+            }
+            level.text.push(c);
         }
     }
 

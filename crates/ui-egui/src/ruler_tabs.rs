@@ -53,7 +53,13 @@ pub(crate) fn kind_label(k: TabAlign) -> &'static str {
     }
 }
 
-/// A ruler position for a stop: snapped to `step` (unless `free`, Alt held), within the column.
+/// Whether this drag should land off the grid: Alt, or both buttons of a mouse (as Word's fine
+/// drag does). A tablet or pen has no second button, so Alt is its only fine modifier (#4284).
+pub(crate) fn fine(ui: &Ui) -> bool {
+    ui.input(|i| i.modifiers.alt || (i.pointer.primary_down() && i.pointer.secondary_down()))
+}
+
+/// A ruler position for a stop: snapped to `step` (unless `free`: Alt or both mouse buttons held), within the column.
 pub(crate) fn snap_tab(pt: f32, step: f32, width: f32, free: bool) -> f32 {
     let pt = if pt.is_finite() { pt } else { 0.0 };
     let snapped = if free || !step.is_finite() || step <= 0.0 { pt } else { (pt / step).round() * step };
@@ -176,7 +182,7 @@ pub(crate) fn stops(app: &mut WordApp, ui: &Ui, hp: &Painter, g: &Ruler<'_>, tab
     let t = Tokens::get(ui.ctx());
     let stroke = Stroke::new(1.5, t.text);
     let base = g.bar.max.y - 1.0;
-    let free = ui.input(|i| i.modifiers.alt);
+    let free = fine(ui);
     let snap = |x: f32| snap_tab((g.dist_at)(x), g.step, g.width, free);
     let units = app.session.units();
     let decimal = crate::options::decimal();

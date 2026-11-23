@@ -1472,10 +1472,11 @@ fn picture_crop_with_size_is_one_undo_step() {
     assert_eq!(image(&s), (150.0, 90.0, [0.25, 0.0, 0.0, 0.1]));
     s.run("edit.undo", &json!({})).unwrap();
     assert_eq!(image(&s), (200.0, 100.0, [0.0; 4]));
-    // Clamps: each side at most 0.95; hostile sizes are ignored or clamped, never applied raw.
+    // Clamps: each side at most 0.95 in and 1.0 out (a negative side outcrops: a margin);
+    // hostile sizes are ignored or clamped, never applied raw.
     s.run("picture.crop", &json!({"left": 9.0, "right": -3.0, "width": "x", "height": -5.0})).unwrap();
     let (w, h, crop) = image(&s);
-    assert_eq!(crop, [0.95, 0.0, 0.0, 0.0]);
+    assert_eq!(crop, [0.95, 0.0, -1.0, 0.0]);
     assert_eq!(w, 200.0);
     assert!(h >= 1.0, "{h}");
 }
@@ -1894,8 +1895,30 @@ fn two_column_doc(n: usize) -> Session {
 fn page_columns(s: &mut Session, page: usize) -> Vec<(f32, f32)> {
     let layout = s.layout();
     let pg = &layout.pages[page];
-    let boxes = s.doc.sections()[pg.section].1.column_boxes();
+    let boxes = s.doc.laid_out_sections()[pg.section].1.column_boxes();
     boxes.iter().map(|(x, w)| (pg.body.x + x, pg.body.x + x + w)).collect()
+}
+
+/// #1836 review: under Book fold the columns are those of the half page, so a drop in the
+/// second column anchors to a paragraph that starts there, not the first column's.
+#[test]
+fn book_fold_anchors_in_the_half_page_columns() {
+    let mut s = two_column_doc(40);
+    s.run("layout.multiplePages", &json!({"mode": "bookFold"})).unwrap();
+    s.touch();
+    let cols = page_columns(&mut s, 0);
+    assert!(cols[1].0 < 300.0, "the second column starts on the half page: {cols:?}");
+    let layout = s.layout();
+    let (path, top) = layout.pages[0]
+        .items
+        .iter()
+        .find_map(|it| match it {
+            wordcraft_layout::Placed::Lines { path, l0: 0, x, y, .. } if path.depth() == 0 && *x >= cols[1].0 - 0.5 => Some((path.clone(), *y)),
+            _ => None,
+        })
+        .unwrap();
+    let mid = (cols[1].0 + cols[1].1) / 2.0;
+    assert_eq!(anchor_paragraph(&s.doc, &layout, 0, (mid, top - 1.0), StoryRef::Body), Some(path));
 }
 
 /// #884 review: mirrored indents shift some paragraphs on even pages; that shift isn't taken
@@ -2376,4 +2399,83 @@ fn header_footer_resize_only() {
 #[test]
 fn header_footer_footer_toggle() {
     check_anchor_edits(wordcraft_doc::PartKind::Footer, 0, AnchorEdit::Toggle);
+}
+
+/// #1534: Insert › Shapes has the hexagon, octagon, pentagon, parallelogram, trapezoid,
+/// plus, chevron and decagon; an unknown kind is an error.
+#[test]
+fn new_preset_shapes_insert() {
+    use wordcraft_doc::para::ShapeKind;
+    for (name, kind) in [
+        ("hexagon", ShapeKind::Hexagon),
+        ("octagon", ShapeKind::Octagon),
+        ("pentagon", ShapeKind::Pentagon),
+        ("parallelogram", ShapeKind::Parallelogram),
+        ("trapezoid", ShapeKind::Trapezoid),
+        ("plus", ShapeKind::Plus),
+        ("chevron", ShapeKind::Chevron),
+        ("decagon", ShapeKind::Decagon),
+    ] {
+        let mut s = Session::new(wordcraft_doc::Document::new());
+        s.run("insert.shape", &json!({"kind": name})).unwrap();
+        let Some((_, InlineObject::Shape { kind: k, fill, .. })) = selected(&s) else { panic!("{name}: no shape") };
+        assert_eq!(k, kind, "{name}");
+        assert!(fill.is_some(), "{name} is filled");
+        // It lays out and draws.
+        assert!(object_area(&mut s).rect.w > 0.0, "{name}");
+    }
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    assert!(s.run("insert.shape", &json!({"kind": "dodecahedron"})).is_err());
+    assert!(s.run("insert.shape", &json!({"kind": 7})).is_err());
+}
+
+/// #1534: Shape Fill › Picture fills the selected shape with a picture, one undo step; a
+/// colour or No Color takes it off; junk is an error that leaves the shape (and the
+/// document's pictures) as they were.
+#[test]
+fn shape_fill_takes_a_picture() {
+    let picture = |s: &Session| match selected(s) {
+        Some((_, InlineObject::Shape { fill, extra, .. })) => (fill, extra.picture),
+        _ => panic!("no shape selected"),
+    };
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("insert.shape", &json!({"kind": "hexagon"})).unwrap();
+    let data = super::super::insert::base64_encode(&png(20, 10));
+    s.run("shape.fill", &json!({"picture": {"data": data}})).unwrap();
+    let (fill, pic) = picture(&s);
+    let key = pic.expect("a picture fill");
+    assert!(fill.is_none(), "the picture replaces the colour");
+    assert!(s.doc.media.contains_key(&key), "the picture is kept with the document");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(picture(&s), (Some(wordcraft_doc::fill::Fill::solid(Rgb(0x15, 0x60, 0x82))), None), "undo restores the colour");
+    s.run("edit.redo", &json!({})).unwrap();
+    assert!(picture(&s).1.is_some());
+    s.run("shape.fill", &json!({"color": "FF0000"})).unwrap();
+    assert_eq!(picture(&s), (Some(wordcraft_doc::fill::Fill::solid(Rgb(0xFF, 0, 0))), None), "a colour takes the picture off");
+    s.run("shape.fill", &json!({"picture": {"data": data}})).unwrap();
+    s.run("shape.fill", &json!({"color": null})).unwrap();
+    assert_eq!(picture(&s), (None, None), "No Color takes the picture off");
+    // Junk: bad base64, bytes that aren't a picture, a missing file, a wrong type.
+    let media = s.doc.media.len();
+    for bad in [
+        json!({"picture": {"data": "!!!"}}),
+        json!({"picture": {"data": super::super::insert::base64_encode(b"not a picture at all")}}),
+        json!({"picture": {"path": "/no/such/picture.png"}}),
+        json!({"picture": 42}),
+        json!({"picture": {"data": 42}}),
+    ] {
+        assert!(s.run("shape.fill", &bad).is_err(), "{bad}");
+        assert_eq!(picture(&s), (None, None), "{bad}");
+        assert_eq!(s.doc.media.len(), media, "{bad}: no picture held");
+    }
+    // Without a picture, the app is asked to pick one; nothing changes yet.
+    s.ui_requests.clear();
+    s.run("shape.fill", &json!({"picture": {}})).unwrap();
+    assert_eq!(picture(&s), (None, None));
+    assert!(s.ui_requests.iter().any(|r| r["open"] == "shapeFillPicture"), "{:?}", s.ui_requests);
+    // A picture can't fill a picture.
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    s.run("insert.picture", &json!({"data": data})).unwrap();
+    s.run("select.objects", &json!({"index": 0})).unwrap();
+    assert!(s.run("shape.fill", &json!({"picture": {"data": data}})).is_err());
 }

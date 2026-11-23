@@ -130,7 +130,18 @@ impl WordApp {
                 if self.session.md_source.is_some() {
                     crate::md_source::show(self, ui);
                 } else {
-                    crate::split_view::show(self, ui);
+                    // Review › Compare › Show Source Documents: the compared document's sources
+                    // take a column on the right, beside both panes of a split window.
+                    let area = ui.available_rect_before_wrap();
+                    let doc = crate::source_panes::document_rect(self, area);
+                    if doc == area {
+                        crate::split_view::show(self, ui);
+                    } else {
+                        let mut child = ui.new_child(egui::UiBuilder::new().id_salt("document_area").max_rect(doc));
+                        child.set_clip_rect(doc.intersect(ui.clip_rect()));
+                        crate::split_view::show(self, &mut child);
+                        crate::source_panes::show(self, ui, area);
+                    }
                 }
             });
             if self.focus_ribbon && !moved(self) {

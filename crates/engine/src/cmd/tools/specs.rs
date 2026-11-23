@@ -1,5 +1,6 @@
 use super::actions::{
-    customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar, spreadsheet_rows,
+    customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar, select_style_instances,
+    spreadsheet_rows,
 };
 use super::autocorrect::autocorrect_options;
 use super::building_blocks;
@@ -64,6 +65,13 @@ pub fn specs() -> Vec<CommandSpec> {
             .pure(),
         CommandSpec::new("review.compare", "Compare", "Review › Compare", compare).params(COMPARE_PARAMS),
         CommandSpec::new("review.combine", "Combine", "Review › Compare", compare).params(COMPARE_PARAMS),
+        // A view choice, like Word's: no undo step, and the document stays as saved or unsaved.
+        CommandSpec::new("review.showSourceDocuments", "Show Source Documents", "Review › Compare", crate::compare_sources::show_source_documents)
+            .params(r#"{"show": "none|original|revised|both"} → {show}; only for a compared or combined document"#)
+            .pure(),
+        CommandSpec::new("review.sourceDocuments", "Source Documents", "Review › Compare", crate::compare_sources::source_documents)
+            .params(r#"{} → {available, show: "none|original|revised|both", original?: {name, pages, text}, revised?: {name, pages, text}}"#)
+            .pure(),
         CommandSpec::new("file.accessibility", "Check Accessibility", "Review › Accessibility", accessibility).pure(),
         CommandSpec::new("file.inspect", "Inspect Document", "File › Info", inspect_doc)
             .params(r#"{"remove"?: ["comments", "revisions", "properties", "hidden", "headers"]} → {found: {comments, revisions, properties, hiddenText, hiddenCount, hidden: [{story: "body|header|footer|footnote|endnote|comment|textBox", part?, text}] (at most 1000), truncated, unsupported: [{story, object: "table|opaque", ..}] (hidden text not inspected: table styles, verbatim objects), headers}, removed, residual: [..] (hidden text a removal couldn't reach), removedNotes: [{kind, part, text}] (notes whose hidden reference was removed)}; whole hidden paragraphs go with their marks; the removals are refused while the document tracks changes"#),
@@ -270,12 +278,6 @@ pub fn specs() -> Vec<CommandSpec> {
             sel_result(s)
         })
         .params(r#"{"top"?, "left"?, "bottom"?, "right"? (pt)}"#),
-        CommandSpec::new("table.borderPainter", "Border Painter", "Table Design › Borders", |s, v| {
-            s.run(
-                "table.borders",
-                &json!({"kind": p::str(v, "kind").unwrap_or("all"), "width": p::f32(v, "width").unwrap_or(0.5), "color": p::str(v, "color")}),
-            )
-        }),
         CommandSpec::new("para.setNumberingValue", "Set Numbering Value", "Home › Paragraph › Numbering", |s, v| {
             let value = p::u64(v, "value").unwrap_or(1).clamp(0, 100_000) as u32;
             crate::cmd::para::restart_at(s, Some(value))
@@ -302,6 +304,9 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("review.editor", "Editor", "Home › Editor", |s, v| s.run("review.spelling", v)).pure(),
         CommandSpec::new("select.similar", "Select Text with Similar Formatting", "Home › Editing › Select", select_similar)
             .params(r#"{} → {"runs": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every run with the character formatting of the selection start, in the current story, as separate pieces (touching runs are one piece; edits and formatting then act on each, one undo step); ranges are every match, in document order"#)
+            .pure(),
+        CommandSpec::new("select.styleInstances", "Select All Instances", "Home › Styles", select_style_instances)
+            .params(r#"{"style": name or id, "count"?: bool} → {"count": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every paragraph in a paragraph style (whole; paragraphs with no style are Normal) and every stretch of text in a character style (a linked style counts both), in the current story, as separate pieces (formatting then acts on each, one undo step). `count: true` only reports n (the menu's Select All n Instance(s)) and keeps the selection; with none, the selection stays. Empty paragraphs count but are not selected. An unknown style is an error"#)
             .pure(),
         CommandSpec::new("select.extend", "Extend Selection", "Editing › Selection", crate::cmd::caret::extend_selection)
             .params(r#"{"on"?: bool} — the first press turns extend mode on (the arrow keys then extend); each further press grows the selection: word, sentence, paragraph, section, document. `on: false` ends the mode and keeps the selection."#)

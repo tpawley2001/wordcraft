@@ -1146,6 +1146,7 @@ mod editing_tests {
     fn starts(bl: &Blocks) -> usize {
         bl.iter()
             .map(|b| match &**b {
+                Block::SubDocument(_) => 0,
                 Block::Para(p) => p.objects.iter().filter(|o| matches!(o, InlineObject::ControlStart { .. })).count(),
                 Block::Table(t) => t.rows.iter().flat_map(|r| r.cells.iter()).map(|c| starts(&c.blocks)).sum(),
             })

@@ -190,6 +190,7 @@ fn count(blocks: &[Arc<Block>], c: char) -> usize {
     blocks
         .iter()
         .map(|b| match &**b {
+            Block::SubDocument(_) => 0,
             Block::Para(p) => p.text.matches(c).count(),
             Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).map(|cell| count(&cell.blocks, c)).sum(),
         })

@@ -105,8 +105,8 @@ fn i32_at(b: &[u8], at: usize) -> Option<i32> {
 pub(crate) struct Blip {
     pub(crate) bytes: Vec<u8>,
     pub(crate) ext: &'static str,
-    /// The format cannot be drawn (Macintosh PICT): the picture is kept as a placeholder of
-    /// the right size.
+    /// The format cannot be drawn (a Macintosh PICT the metafile reader cannot read): the picture
+    /// is kept as a placeholder of the right size.
     pub(crate) placeholder: bool,
 }
 
@@ -222,7 +222,11 @@ pub(crate) fn blip(rec: &Rec, limit: usize, work: &mut Decode) -> Option<Blip> {
             match rec.typ {
                 rt::BLIP_EMF => Some(Blip { bytes, ext: "emf", placeholder: false }),
                 rt::BLIP_WMF => Some(Blip { bytes, ext: "wmf", placeholder: false }),
-                _ => Some(Blip { bytes, ext: "pict", placeholder: true }),
+                _ => {
+                    // A QuickDraw PICT draws through the metafile reader; one it cannot read stays a placeholder.
+                    let placeholder = !wordcraft_metafile::is_metafile(&bytes);
+                    Some(Blip { bytes, ext: "pict", placeholder })
+                }
             }
         }
         _ => None,
@@ -379,6 +383,19 @@ pub(crate) struct Props {
     pub(crate) shadow_type: Option<u32>,
     /// `shadowOffsetX`, `shadowOffsetY`: the shadow's offset, EMUs, signed.
     pub(crate) shadow_offset: [Option<i32>; 2],
+    /// `gtextUNICODE`: a WordArt shape's text ([MS-ODRAW] §2.3.22, geometry text), lines split by CR LF.
+    pub(crate) gtext: String,
+    /// `gtextFont`: the font of the WordArt text (§2.3.22).
+    pub(crate) gtext_font: String,
+}
+
+/// Most UTF-16 units read from a complex string property.
+const MAX_STRING_UNITS: usize = 4096;
+
+/// A complex property's UTF-16LE string, up to its first NUL.
+fn wide_string(data: &[u8]) -> String {
+    let units: Vec<u16> = data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|u| *u != 0).take(MAX_STRING_UNITS).collect();
+    String::from_utf16_lossy(&units)
 }
 
 impl Props {
@@ -397,17 +414,16 @@ impl Props {
                 if pid == 0x0383 {
                     let end = complex_at.min(body.len());
                     self.wrap_polygon = body.get(start..end).and_then(wrap_points);
-                } else if pid == 0x0381 || pid == 0x0105 {
-                    let end = complex_at.min(body.len());
-                    if let Some(data) = body.get(start..end) {
-                        let units: Vec<u16> =
-                            data.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).take_while(|u| *u != 0).take(4096).collect();
-                        let text = String::from_utf16_lossy(&units);
-                        if pid == 0x0381 {
-                            self.alt = text;
-                        } else {
-                            self.pib_name = text;
-                        }
+                } else {
+                    let slot = match pid {
+                        0x0381 => &mut self.alt,
+                        0x0105 => &mut self.pib_name,
+                        0x00C0 => &mut self.gtext,
+                        0x00C5 => &mut self.gtext_font,
+                        _ => continue,
+                    };
+                    if let Some(data) = body.get(start..complex_at.min(body.len())) {
+                        *slot = wide_string(data);
                     }
                 }
                 continue;

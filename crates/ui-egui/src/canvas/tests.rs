@@ -1,4 +1,6 @@
+use super::margins::ruler_sect;
 use super::pages::gridline_cells;
+use super::rulers::{INDENT_BOX_DROP, INDENT_HEAD_H, INDENT_STEP, indent_marker_rects, indent_shapes, snapped_indent};
 use super::*;
 use crate::table_resize::tests::{H, cell, screen, steps, table_window};
 
@@ -364,6 +366,21 @@ fn caret_contrasts_with_what_lies_under_it() {
     assert_eq!(at(&mut a, 2), Color32::WHITE, "again, from the cache");
 }
 
+/// File › Options › Advanced › Show bookmarks (#3572): the pages on screen are drawn with the
+/// brackets while it is on, and drawn again when it changes.
+#[test]
+fn show_bookmarks_reaches_the_pages_on_screen() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("Hello WordCraft")), Default::default());
+    assert!(!page_render_options(&a, false).display.bookmarks, "off, as in Word");
+    let off = view_key(&a, false, None, true);
+    a.run("file.options", json!({"showBookmarks": true})).unwrap();
+    assert!(page_render_options(&a, false).display.bookmarks);
+    assert_ne!(view_key(&a, false, None, true), off, "the pages are drawn again, with the brackets");
+    a.run("file.options", json!({"showBookmarks": false})).unwrap();
+    assert!(!page_render_options(&a, false).display.bookmarks);
+    assert_eq!(view_key(&a, false, None, true), off);
+}
+
 /// Read Mode › View › Page Color: the reading columns are drawn on white, sepia or a dark
 /// page, in place of the document's page color; other views keep the page color.
 #[test]
@@ -486,6 +503,20 @@ fn margin_drags_are_clamped() {
     assert!(after.page_w - after.margin_left - after.margin_right - after.gutter >= MIN_TEXT - 0.01);
     assert!(app.session.undo());
     assert_eq!(wordcraft_engine::cmd::page::sect(&app.session).margin_left, sect.margin_left);
+
+    // #1836 review: under Book fold and 2 pages per sheet the ruler measures the half page, so
+    // the right and bottom handles move.
+    for (mode, edge) in [("bookFold", MarginEdge::Right), ("twoPerSheet", MarginEdge::Bottom)] {
+        let mut app = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+        app.run("layout.multiplePages", json!({"mode": mode})).unwrap();
+        let page = app.session.layout().pages[0].clone();
+        let far = if edge == MarginEdge::Right { page.w } else { page.h };
+        let v = dragged_margin(edge, far - 36.0, &ruler_sect(&app.session.doc, page.section));
+        assert_eq!(v, 36.0, "{mode}");
+        let mut params = json!({});
+        params[if edge == MarginEdge::Right { "right" } else { "bottom" }] = json!(v);
+        app.run("layout.margins", params).unwrap();
+    }
 }
 
 /// #2914: on an even page of a mirrored layout the page is the odd page reflected, so dragging
@@ -6912,4 +6943,269 @@ fn high_zoom_oversized_font_preedit_never_panics() {
     h.step();
     assert!(h.state().session.math.is_some());
     assert_eq!(h.state().canvas.ime_preedit, "math");
+}
+
+/// The first table's cell (`row`, `cell`) own borders.
+fn own_borders(h: &H, row: usize, cell: usize) -> wordcraft_doc::props::Borders {
+    let t = h.state().session.doc.body.iter().find_map(|b| b.as_table()).unwrap();
+    t.rows[row].cells[cell].props.borders.unwrap_or_default()
+}
+
+/// A left click at `at`, pressed and released a frame apart.
+fn left_click(h: &mut H, at: Pos2) {
+    h.event(egui::Event::PointerMoved(at));
+    h.step();
+    for pressed in [true, false] {
+        h.event(egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() });
+        h.step();
+    }
+    steps(h, 2);
+}
+
+/// Right-click › Border Styles offers the gallery (three lines in Automatic and six theme
+/// colours); picking one sets the window's pen and turns on the Border Painter, changing nothing
+/// in the document yet (from storytold/wordcraft#1781).
+#[test]
+fn a_right_click_picks_a_border_style() {
+    let mut h = table_window();
+    let b = cell(&mut h, 0, 1);
+    let at = screen(&mut h, b.x + b.w / 2.0, b.y + b.h / 2.0);
+    right_click(&mut h, at);
+    let depth = h.state().session.undo_depth();
+    pick(&mut h, &["Border Styles", "Double line, \u{bd} pt, Accent 2"]);
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+    let accent2 = h.state().session.doc.settings.theme_colors.get(5).or(wordcraft_doc::THEME_COLORS.get(5)).map(|c| c.hex());
+    let pen = h.state().canvas.table_pen.clone();
+    assert_eq!((pen.style, pen.width, pen.color), ("double", 0.5, accent2));
+    assert_eq!(h.state().session.undo_depth(), depth, "picking a pen changes nothing in the document");
+}
+
+/// Border Styles (`ui.borderStyles`) sets the pen, turns on the Border Painter and goes first in
+/// Recently Used Borders; Line Style, Line Weight and Pen Color turn the painter on too.
+#[test]
+fn border_styles_turn_on_the_border_painter() {
+    let mut h = table_window();
+    let a = h.state_mut();
+    a.run("ui.borderStyles", json!({"style": "single", "width": 1.5, "color": "E97132"})).unwrap();
+    assert_eq!(a.canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+    a.run("ui.borderStyles", json!({"style": "double", "width": 0.5})).unwrap();
+    a.run("ui.borderStyles", json!({"style": "single", "width": 1.5, "color": "E97132"})).unwrap();
+    let recent: Vec<_> = a.canvas.recent_pens.iter().map(|p| (p.style, p.width)).collect();
+    assert_eq!(recent, [("single", 1.5), ("double", 0.5)], "newest first, no repeats");
+    assert!(a.run("ui.borderStyles", json!({"color": "purple"})).is_err());
+    assert_eq!(a.canvas.recent_pens.len(), 2, "a refused pen isn't kept");
+    // Esc turns the painter off; a new line weight turns it back on.
+    crate::table_pen::stop(a);
+    a.run("ui.tablePen", json!({"width": 3.0})).unwrap();
+    assert_eq!(a.canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+}
+
+/// With the Border Painter on, a click on the line between two cells paints just that line with
+/// the window's pen, on both cells, in one undo step.
+#[test]
+fn the_border_painter_paints_the_clicked_segment() {
+    let mut h = table_window();
+    h.state_mut().run("ui.borderStyles", json!({"style": "double", "width": 1.5, "color": "E97132"})).unwrap();
+    steps(&mut h, 2);
+    let a = cell(&mut h, 0, 0);
+    let at = screen(&mut h, a.right(), a.y + a.h / 2.0);
+    let depth = h.state().session.undo_depth();
+    left_click(&mut h, at);
+    let want = wordcraft_doc::props::Border {
+        style: wordcraft_doc::props::BorderStyle::Double,
+        width: 1.5,
+        color: wordcraft_doc::Rgb::parse("E97132"),
+        space: 0.0,
+    };
+    assert_eq!((own_borders(&h, 0, 0).right, own_borders(&h, 0, 1).left), (Some(want), Some(want)));
+    assert_eq!(own_borders(&h, 1, 0).right, None, "only the clicked segment");
+    assert_eq!(h.state().session.undo_depth(), depth + 1);
+}
+
+/// The painter stays on for more clicks; Esc turns it off and keeps the pen.
+#[test]
+fn the_painter_stays_on_after_a_click_and_esc_keeps_the_pen() {
+    let mut h = table_window();
+    h.state_mut().run("table.borderPainter", json!({})).unwrap();
+    h.state_mut().run("ui.tablePen", json!({"style": "dashed"})).unwrap();
+    steps(&mut h, 2);
+    let (a, d) = (cell(&mut h, 0, 0), cell(&mut h, 1, 1));
+    let first = screen(&mut h, a.right(), a.y + a.h / 2.0);
+    let second = screen(&mut h, d.x + d.w / 2.0, d.y);
+    left_click(&mut h, first);
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint), "still on after a click");
+    left_click(&mut h, second);
+    let dashed = |b: Option<wordcraft_doc::props::Border>| b.map(|b| b.style) == Some(wordcraft_doc::props::BorderStyle::Dashed);
+    assert!(dashed(own_borders(&h, 0, 0).right) && dashed(own_borders(&h, 1, 1).top), "both clicks painted");
+    press_escape(&mut h);
+    assert_eq!(h.state().canvas.table_tool, None);
+    assert_eq!(h.state().canvas.table_pen.style, "dashed", "Esc keeps the pen");
+}
+
+/// Border Sampler copies the clicked border's style, weight and colour into the pen and hands
+/// over to the Border Painter.
+#[test]
+fn border_sampler_takes_the_clicked_borders_pen() {
+    let mut h = table_window();
+    let a = cell(&mut h, 0, 0);
+    let page = |x: f32, y: f32| json!({"page": 0, "x": x, "y": y, "style": "triple", "width": 0.75, "color": "00B050"});
+    h.state_mut().run("table.borderPainter", page(a.right(), a.y + a.h / 2.0)).unwrap();
+    h.state_mut().run("table.borderAt", json!({"on": true})).unwrap();
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Sample));
+    steps(&mut h, 2);
+    let at = screen(&mut h, a.right(), a.y + a.h / 2.0);
+    let depth = h.state().session.undo_depth();
+    left_click(&mut h, at);
+    let pen = h.state().canvas.table_pen.clone();
+    assert_eq!((pen.style, pen.width, pen.color.as_deref()), ("triple", 0.75, Some("00B050")));
+    assert_eq!(h.state().canvas.table_tool, Some(crate::table_pen::TableTool::Paint));
+    assert_eq!(h.state().session.undo_depth(), depth, "sampling changes nothing");
+}
+
+/// #4284: a plain indent drag snaps to 4.5 pt, while Alt or both mouse buttons move it freely
+/// to the pointer; either gesture is one undo step.
+fn drag_left_indent(alt: bool, both: bool) -> (f32, usize) {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("A line of text.")), Default::default());
+    a.run("view.ruler", json!({"value": true})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(0.25).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    let area = h.state().canvas.canvas_rect.expect("the canvas is shown");
+    let body = h.state_mut().session.layout().pages[0].body;
+    let start = pos2(screen(&mut h, body.x, 0.0).x, area.min.y - 3.0);
+    let end = pos2(screen(&mut h, body.x + 100.0, 0.0).x, area.min.y - 3.0);
+    let before = h.state().session.undo_depth();
+    h.event(egui::Event::PointerMoved(start));
+    h.run_steps(2);
+    h.event(egui::Event::ModifiersChanged(egui::Modifiers { alt, ..Default::default() }));
+    h.event(egui::Event::PointerButton { pos: start, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+    h.step();
+    if both {
+        h.event(egui::Event::PointerButton { pos: start, button: egui::PointerButton::Secondary, pressed: true, modifiers: Default::default() });
+        h.step();
+    }
+    for k in 1..=5 {
+        h.event(egui::Event::PointerMoved(start + (end - start) * (k as f32 / 5.0)));
+        h.step();
+    }
+    h.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+    if both {
+        h.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Secondary, pressed: false, modifiers: Default::default() });
+    }
+    h.run_steps(3);
+    let focus = h.state().session.sel.focus.clone();
+    let v = h.state().session.doc.para_at(&focus).and_then(|p| p.props.indent_left).unwrap_or(0.0);
+    (v, h.state().session.undo_depth() - before)
+}
+
+#[test]
+fn alt_or_both_buttons_move_an_indent_marker_freely_and_the_gesture_is_one_undo_step() {
+    let (snapped, undo) = drag_left_indent(false, false);
+    assert_eq!(snapped, 99.0, "a plain drag snaps to 4.5 pt");
+    assert_eq!(undo, 1, "one undo step");
+
+    let (alt, undo) = drag_left_indent(true, false);
+    assert!((alt - 100.0).abs() < 1.0, "Alt follows the pointer ({alt})");
+    assert_ne!(alt, (alt / INDENT_STEP).round() * INDENT_STEP, "Alt is not snapped");
+    assert_eq!(undo, 1, "one undo step");
+
+    let (both, undo) = drag_left_indent(false, true);
+    assert!((both - 100.0).abs() < 1.0, "both buttons follow the pointer ({both})");
+    assert_ne!(both, (both / INDENT_STEP).round() * INDENT_STEP, "both buttons are not snapped");
+    assert_eq!(undo, 1, "one undo step");
+}
+
+/// #4284: a first-line drag beyond the supported range clamps to the value the command stores
+/// (±1584 pt), so the drag readout can never disagree with the applied indent.
+#[test]
+fn a_first_line_drag_beyond_the_range_clamps_to_the_stored_indent() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::from_text("A line of text.")), Default::default());
+    a.run("view.ruler", json!({"value": true})).unwrap();
+    a.run("caret.docStart", json!({})).unwrap();
+    let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).with_step_dt(0.25).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    h.run_steps(6);
+    let area = h.state().canvas.canvas_rect.expect("the canvas is shown");
+    let body = h.state_mut().session.layout().pages[0].body;
+    // The first-line marker sits on top of the ruler; drag it to the far right of a wide window
+    // so the pointer's ruler distance exceeds the 1584 pt clamp.
+    let x0 = screen(&mut h, body.x, 0.0).x;
+    let start = pos2(x0, area.min.y - 12.0);
+    let end = pos2(x0 + 2200.0, area.min.y - 12.0);
+    h.event(egui::Event::PointerMoved(start));
+    h.run_steps(2);
+    h.event(egui::Event::PointerButton { pos: start, button: egui::PointerButton::Primary, pressed: true, modifiers: Default::default() });
+    h.step();
+    h.event(egui::Event::PointerMoved(end));
+    h.step();
+    h.event(egui::Event::PointerButton { pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() });
+    h.run_steps(3);
+    let focus = h.state().session.sel.focus.clone();
+    let p = h.state().session.doc.para_at(&focus).expect("the paragraph");
+    assert_eq!(p.props.indent_first, Some(1584.0), "the drag clamps to the stored bound: {:?}", p.props.indent_first);
+}
+
+/// #4284: the markers draw Word's L (hanging), J (first-line) and T (aligned) silhouettes, and
+/// the hit rects are the bounds of what is drawn.
+#[test]
+fn the_indent_markers_draw_word_shapes_and_their_rects_match() {
+    let bar = Rect::from_min_max(pos2(0.0, 100.0), pos2(600.0, 115.0));
+    let t = indent_shapes(200.0, 200.0, 500.0, bar);
+    assert_eq!(t.join[0].x, t.join[1].x, "aligned: a vertical stem");
+    assert_eq!(t.join[1], t.join[2], "aligned: no arm");
+    let l = indent_shapes(150.0, 200.0, 500.0, bar);
+    assert!(l.join[0].x == 150.0 && l.join[1].x == 150.0, "hanging: the stem drops at the first line");
+    assert_eq!(l.join[2], pos2(200.0, l.join[1].y), "hanging: an arm runs right to the left indent");
+    let j = indent_shapes(250.0, 200.0, 500.0, bar);
+    assert!(j.join[0].x == 250.0 && j.join[1].x == 250.0, "first-line: the stem drops at the first line");
+    assert_eq!(j.join[2], pos2(200.0, j.join[1].y), "first-line: an arm runs back to the left indent");
+
+    let rects = indent_marker_rects(250.0, 200.0, 500.0, bar);
+    let inside = |r: Rect, points: &[Pos2]| points.iter().all(|p| r.contains(*p));
+    assert!(inside(rects[0], &j.first), "the first-line rect covers its triangle");
+    assert!(inside(rects[1], &j.hanging), "the left rect covers the hanging triangle");
+    assert!(rects[1].contains(j.left_box.min) && rects[1].contains(j.left_box.max), "and its box");
+    assert!(inside(rects[2], &j.right), "the right rect covers its triangle");
+    assert_eq!((rects[0].min.y, rects[0].max.y), (bar.min.y, bar.min.y + INDENT_HEAD_H));
+    assert_eq!(rects[1].max.y, bar.max.y + INDENT_BOX_DROP);
+    assert!(inside(rects[1], &j.join), "the left rect covers the joining arm too");
+
+    assert_eq!(snapped_indent(100.0, false), 99.0);
+    assert_eq!(snapped_indent(100.0, true), 100.0, "free keeps the pointer's value");
+    assert_eq!(snapped_indent(108.0, false) - 100.0, 8.0, "the first-line offset snaps on the absolute ruler, not the offset");
+    assert_eq!(snapped_indent(f32::NAN, true), 0.0, "junk lands at the start");
+}
+
+/// A comment from the first page to the last shades the pages between, whose paragraphs it
+/// didn't touch: their fingerprint changes with it, so their cached pictures are drawn again
+/// (from storytold/wordcraft#2316).
+#[test]
+fn a_comment_across_pages_changes_the_pages_between() {
+    use wordcraft_doc::para::InlineObject;
+    use wordcraft_doc::props::CharProps;
+    use wordcraft_doc::{Comment, Document, Paragraph, PartKind, Pos, para_block};
+    let mut d = Document::from_text(&["Alpha paragraph one."; 150].join("\n"));
+    let mut cache = wordcraft_layout::LayoutCache::new();
+    let opts = wordcraft_layout::LayoutOptions::default();
+    let plain = wordcraft_layout::layout(&d, &mut cache, &opts);
+    assert!(plain.pages.len() >= 3, "{} pages", plain.pages.len());
+    let part = d.add_part(PartKind::Comment, vec![para_block(Paragraph::with_text("A note.", CharProps::default()))]);
+    d.comments.insert(0, Comment { author: "Reviewer".into(), part, ..Default::default() });
+    d.insert_object(&Pos::body(149, 5), InlineObject::CommentEnd { id: 0 }, &CharProps::default()).unwrap();
+    d.insert_object(&Pos::body(0, 0), InlineObject::CommentStart { id: 0 }, &CharProps::default()).unwrap();
+    let commented = wordcraft_layout::layout(&d, &mut cache, &opts);
+    assert_ne!(pages::page_content_key(&plain.pages[1]), pages::page_content_key(&commented.pages[1]));
 }

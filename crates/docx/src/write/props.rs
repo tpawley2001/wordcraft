@@ -21,11 +21,8 @@ fn round(v: f32) -> i64 {
     v.round().clamp(-1e9, 1e9) as i64
 }
 
-/// `w:rPr` content (without the wrapper). Link and revision marks are not run properties.
-pub fn rpr_inner(w: &mut W, c: &CharProps) {
-    if let Some(s) = &c.style {
-        w.val("w:rStyle", s);
-    }
+/// `w:rFonts`: the run's Latin, East Asian and complex-script fonts and its script hint.
+fn r_fonts(w: &mut W, c: &CharProps) {
     // Emit only explicit properties so absent values keep inheriting from the style chain.
     let mut fonts: Vec<(&str, &str)> = Vec::new();
     if let Some(f) = &c.font {
@@ -37,9 +34,22 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(cs) = &c.font_cs {
         fonts.push(("w:cs", cs));
     }
+    match c.hint_ea {
+        Some(true) => fonts.push(("w:hint", "eastAsia")),
+        Some(false) => fonts.push(("w:hint", "default")),
+        None => {}
+    }
     if !fonts.is_empty() {
         w.empty("w:rFonts", &fonts);
     }
+}
+
+/// `w:rPr` content (without the wrapper). Link and revision marks are not run properties.
+pub fn rpr_inner(w: &mut W, c: &CharProps) {
+    if let Some(s) = &c.style {
+        w.val("w:rStyle", s);
+    }
+    r_fonts(w, c);
     toggle(w, "w:b", c.bold);
     toggle(w, "w:bCs", c.bold_cs);
     toggle(w, "w:i", c.italic);
@@ -567,6 +577,7 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     if let Some(a) = t.align {
         w.val("w:jc", align_val(if a == Align::Justify || a == Align::Distribute { Align::Left } else { a }));
     }
+    cell_spacing(w, t.cell_spacing);
     if let Some(i) = t.indent {
         w.empty("w:tblInd", &[("w:w", &twips(i)), ("w:type", "dxa")]);
     }
@@ -600,7 +611,8 @@ pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>, del: Option<&
     }
     let change = change.zip(r.fmt_change.as_ref());
     let gaps = r.grid_before > 0 || r.grid_after > 0 || r.w_before.is_some() || r.w_after.is_some();
-    if r.height.is_none() && !r.header && !r.cant_split && !r.hidden && !gaps && r.div_id.is_none() && change.is_none() && del.is_none() {
+    let own = r.cell_spacing.is_some() || r.align.is_some();
+    if r.height.is_none() && !r.header && !r.cant_split && !r.hidden && !gaps && r.div_id.is_none() && !own && change.is_none() && del.is_none() {
         return;
     }
     w.open("w:trPr", &[]);
@@ -648,6 +660,7 @@ fn tblprex(w: &mut W, t: &TableProps) {
     if let Some(a) = t.align {
         w.val("w:jc", align_val(if a == Align::Justify || a == Align::Distribute { Align::Left } else { a }));
     }
+    cell_spacing(w, t.cell_spacing);
     if let Some(i) = t.indent {
         w.empty("w:tblInd", &[("w:w", &twips(i)), ("w:type", "dxa")]);
     }
@@ -699,8 +712,19 @@ fn trpr_inner(w: &mut W, r: &RowProps) {
     if r.header {
         w.empty("w:tblHeader", &[]);
     }
+    cell_spacing(w, r.cell_spacing);
+    if let Some(a) = r.align {
+        w.val("w:jc", align_val(if a == Align::Justify || a == Align::Distribute { Align::Left } else { a }));
+    }
     if r.hidden {
         w.empty("w:hidden", &[]);
+    }
+}
+
+/// `w:tblCellSpacing` (twips), when set.
+fn cell_spacing(w: &mut W, spacing: Option<f32>) {
+    if let Some(s) = spacing.filter(|s| s.is_finite()) {
+        w.empty("w:tblCellSpacing", &[("w:w", &twips(s.clamp(0.0, 1584.0))), ("w:type", "dxa")]);
     }
 }
 

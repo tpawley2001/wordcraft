@@ -1015,12 +1015,13 @@ fn triple_borders_export_three_lines() {
     assert_eq!(paths(BorderStyle::Double), single + 1);
     assert_eq!(paths(BorderStyle::Triple), single + 2);
 
-    // The three lines run along the border, side by side: one on the single line's centre and one
-    // either side of it, each 3 stroke widths away (1.8 x the line width apart, drawn 0.6 x wide).
+    // The three lines run along the border, side by side, as Word draws a triple: each the border's
+    // width, 2 widths apart (centre to centre), the band (5 widths) starting where the single line
+    // does, the border's distance from the text.
     let flat = |style: BorderStyle| -> Vec<(kurbo::Point, kurbo::Point, f64)> {
         stroked_segments(&pdf(style)).into_iter().filter(|(a, b, _)| (a.y - b.y).abs() < 1e-3 && (a.x - b.x).abs() > 1.0).collect()
     };
-    let centre = match flat(BorderStyle::Single).as_slice() {
+    let single = match flat(BorderStyle::Single).as_slice() {
         [(a, _, _)] => a.y,
         other => panic!("one single border line, got {other:?}"),
     };
@@ -1031,13 +1032,35 @@ fn triple_borders_export_three_lines() {
     for (a, b, _) in &triple {
         assert!((a.x - x0).abs() < 1e-3 && (b.x - x1).abs() < 1e-3, "the lines span the same run: {triple:?}");
     }
-    let width = triple[0].2;
-    assert!(width > 0.0 && triple.iter().all(|t| (t.2 - width).abs() < 1e-3), "equally thin lines: {triple:?}");
+    assert!(triple.iter().all(|t| (t.2 - 0.75).abs() < 1e-3), "each line the border's width: {triple:?}");
     let ys: Vec<f64> = triple.iter().map(|t| t.0.y).collect();
-    assert!((ys[1] - centre).abs() < 1e-2, "the middle line sits on the border's centre: {ys:?} vs {centre}");
+    // The line nearest the text is where a single line of the same width is (the PDF's y may run
+    // either way, so it is one of the two ends of the stack).
+    assert!([ys[0], ys[2]].iter().any(|y| (y - single).abs() < 1e-2), "the band starts where the single line does: {ys:?} vs {single}");
     for gap in [ys[1] - ys[0], ys[2] - ys[1]] {
-        assert!((gap - 3.0 * width).abs() < 1e-2, "the lines are 3 stroke widths apart across the border: {ys:?}, width {width}");
+        assert!((gap - 1.5).abs() < 1e-2, "the lines are 2 widths apart across the border: {ys:?}");
     }
+}
+
+/// A thin-thick small gap border exports as Word draws it: a line of the border's width and a
+/// 0.75 pt one, 0.75 pt apart.
+#[test]
+fn thin_thick_small_gap_border_exports_two_lines() {
+    use wordcraft_doc::props::{Border, BorderStyle, Borders};
+    let mut p = Paragraph::with_text("Ruled", CharProps::default());
+    p.props.borders =
+        Some(Borders { bottom: Some(Border { style: BorderStyle::ThinThickSmallGap, width: 3.0, color: None, space: 1.0 }), ..Default::default() });
+    let mut d = Document::new();
+    d.body = vec![para_block(p)];
+    let pdf = export(&d, &PdfOptions { tagged: false, ..Default::default() }).unwrap();
+    let mut flat: Vec<_> = stroked_segments(&pdf).into_iter().filter(|(a, b, _)| (a.y - b.y).abs() < 1e-3 && (a.x - b.x).abs() > 1.0).collect();
+    assert_eq!(flat.len(), 2, "two horizontal strokes: {flat:?}");
+    flat.sort_by(|l, r| l.0.y.total_cmp(&r.0.y));
+    let mut widths: Vec<f64> = flat.iter().map(|f| f.2).collect();
+    widths.sort_by(f64::total_cmp);
+    assert!((widths[0] - 0.75).abs() < 1e-3 && (widths[1] - 3.0).abs() < 1e-3, "a 3 pt and a 0.75 pt line: {flat:?}");
+    let gap = (flat[1].0.y - flat[1].2 / 2.0) - (flat[0].0.y + flat[0].2 / 2.0);
+    assert!((gap - 0.75).abs() < 1e-2, "0.75 pt apart, edge to edge: {gap}");
 }
 
 #[test]
@@ -1683,6 +1706,8 @@ fn bookmark_destination_is_the_page_of_its_start() {
         tags: Vec::new(),
         tag_index: HashMap::new(),
         inline_owner: None,
+        anchor: None,
+        drawn_lines: HashSet::new(),
         links: Vec::new(),
         bookmarks: std::cell::OnceCell::new(),
     };
@@ -2951,6 +2976,151 @@ fn borders_are_dashed_with_words_patterns() {
     assert!(raw.contains("[3 1 1 1]0 d") || raw.contains("[3 1 1 1] 0 d"), "the dash-dot border");
 }
 
+/// #1534: a hexagon filled with a picture draws the picture (an image XObject) clipped to its
+/// outline; without the picture there is none. The new presets all have paths.
+#[test]
+fn picture_filled_shapes_draw_their_picture() {
+    use wordcraft_doc::para::ShapeKind;
+    let r = Rect::new(0.0, 0.0, 10.0, 10.0);
+    for k in [
+        ShapeKind::Hexagon,
+        ShapeKind::Octagon,
+        ShapeKind::Pentagon,
+        ShapeKind::Parallelogram,
+        ShapeKind::Trapezoid,
+        ShapeKind::Plus,
+        ShapeKind::Chevron,
+        ShapeKind::Decagon,
+    ] {
+        assert!(shape_path(k, &r, None).is_some(), "{k:?}");
+        assert!(shape_path(k, &Rect::new(0.0, 0.0, f32::NAN, 1.0), None).is_none(), "{k:?}");
+    }
+    let pdf = |picture: bool| {
+        let mut d = Document::new();
+        let key = picture.then(|| d.add_media(png(), "png"));
+        let shape = InlineObject::Shape {
+            kind: ShapeKind::Hexagon,
+            w: 120.0,
+            h: 80.0,
+            fill: None,
+            stroke: Some(wordcraft_doc::Rgb(0, 0, 0)),
+            stroke_width: 1.0,
+            float: Default::default(),
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: wordcraft_doc::connector::ShapeExtra { picture: key, ..Default::default() },
+        };
+        let mut p = Paragraph::with_text("x", CharProps::default());
+        p.insert_object(1, shape, &CharProps::default()).unwrap();
+        d.body = vec![para_block(p)];
+        String::from_utf8_lossy(&export(&d, &PdfOptions { compress: false, ..Default::default() }).unwrap()).into_owned()
+    };
+    let image = |raw: String| raw.contains("/Subtype /Image") || raw.contains("/Subtype/Image");
+    assert!(image(pdf(true)), "the picture fill is an image");
+    assert!(!image(pdf(false)), "no picture, no image");
+}
+
+/// What a page draws, in order: `F` a filled path, `S` a stroked one, `I` an image.
+fn draw_order(bytes: &[u8]) -> String {
+    use hayro_interpret::font::Glyph;
+    use hayro_interpret::{
+        BlendMode, ClipPath, Context, Device, GlyphDrawMode, Image, InterpreterCache, InterpreterSettings, Paint, PathDrawMode, SoftMask,
+        interpret_page,
+    };
+    use hayro_syntax::Pdf;
+    struct Rec(String);
+    impl Device<'_> for Rec {
+        fn set_soft_mask(&mut self, _: Option<SoftMask<'_>>) {}
+        fn set_blend_mode(&mut self, _: BlendMode) {}
+        fn draw_path(&mut self, _: &kurbo::BezPath, _: kurbo::Affine, _: &Paint<'_>, mode: &PathDrawMode) {
+            self.0.push(if matches!(mode, PathDrawMode::Stroke(_)) { 'S' } else { 'F' });
+        }
+        fn push_clip_path(&mut self, _: &ClipPath) {}
+        fn push_transparency_group(&mut self, _: f32, _: Option<SoftMask<'_>>, _: BlendMode) {}
+        fn draw_glyph(&mut self, _: &Glyph<'_>, _: kurbo::Affine, _: kurbo::Affine, _: &Paint<'_>, _: &GlyphDrawMode) {}
+        fn draw_image(&mut self, _: Image<'_, '_>, _: kurbo::Affine) {
+            self.0.push('I');
+        }
+        fn pop_clip_path(&mut self) {}
+        fn pop_transparency_group(&mut self) {}
+    }
+    let pdf = Pdf::new(bytes.to_vec()).expect("parse");
+    let cache = InterpreterCache::new();
+    let page = pdf.pages().iter().next().expect("a page");
+    let mut ctx = Context::new(kurbo::Affine::IDENTITY, kurbo::Rect::new(0.0, 0.0, 1.0, 1.0), &cache, pdf.xref(), InterpreterSettings::default());
+    let mut rec = Rec(String::new());
+    interpret_page(page, &mut ctx, &mut rec);
+    rec.0
+}
+
+/// A document holding one shape `kind` (with `freeform` geometry and `effects`) filled with a
+/// picture and outlined, as a PDF.
+fn picture_filled_pdf(
+    kind: wordcraft_doc::para::ShapeKind,
+    freeform: Option<wordcraft_doc::freeform::Freeform>,
+    effects: wordcraft_doc::effects::ShapeEffects,
+) -> Vec<u8> {
+    let mut d = Document::new();
+    let key = d.add_media(png(), "png");
+    let shape = InlineObject::Shape {
+        kind,
+        w: 120.0,
+        h: 80.0,
+        fill: None,
+        stroke: Some(wordcraft_doc::Rgb(0, 0, 0)),
+        stroke_width: 1.0,
+        float: Default::default(),
+        story: None,
+        freeform: freeform.map(Arc::new),
+        effects,
+        extra: wordcraft_doc::connector::ShapeExtra { picture: Some(key), ..Default::default() },
+    };
+    let mut p = Paragraph::new();
+    p.insert_object(0, shape, &CharProps::default()).unwrap();
+    d.body = vec![para_block(p)];
+    export(&d, &PdfOptions::default()).unwrap()
+}
+
+/// #1534 review: a freeform (`a:custGeom`) shape filled with a picture draws the picture, then
+/// its path's outline.
+#[test]
+fn picture_filled_freeforms_draw_their_picture() {
+    use wordcraft_doc::freeform::{FreePath, Freeform};
+    let tri = Freeform {
+        w: 120.0,
+        h: 80.0,
+        paths: vec![FreePath { pts: vec![[0.0, 0.0], [120.0, 0.0], [0.0, 80.0]], closed: true }],
+        ..Default::default()
+    };
+    let order = draw_order(&picture_filled_pdf(wordcraft_doc::para::ShapeKind::Freeform, Some(tri), Default::default()));
+    assert_eq!(order, "IS", "the picture, then the outline");
+}
+
+/// #1534 review: a picture-filled shape's shadow and glow are filled silhouettes drawn before
+/// (under) the picture; only the outline is drawn over it.
+#[test]
+fn picture_fill_effects_sit_under_the_picture() {
+    use wordcraft_doc::effects::{Glow, Shadow, ShapeEffects};
+    let effects = ShapeEffects {
+        shadow: Some(Shadow {
+            color: wordcraft_doc::Rgb(0, 0, 0),
+            transparency: 0.0,
+            blur: 0.0,
+            distance: 10.0,
+            angle: 90.0,
+            rot_with_shape: false,
+            ..Default::default()
+        }),
+        glow: Some(Glow { color: wordcraft_doc::Rgb(0xC0, 0x50, 0x10), size: 4.0, transparency: 0.0 }),
+        ..Default::default()
+    };
+    let order = draw_order(&picture_filled_pdf(wordcraft_doc::para::ShapeKind::Hexagon, None, effects));
+    let (before, after) = order.split_once('I').unwrap_or_else(|| panic!("no picture: {order}"));
+    assert!(!before.is_empty() && before.chars().all(|c| c == 'F'), "filled shadow and glow bands under the picture: {order}");
+    assert_eq!(after, "S", "only the outline over the picture: {order}");
+}
+
 /// Exported text remains selectable; copies repeat complete padded sheet plans.
 #[test]
 fn imposed_pdf_keeps_text_sheet_geometry_and_copy_boundaries() {
@@ -3806,4 +3976,205 @@ fn an_over_limit_pattern_keeps_its_back_colour() {
     let opts = PdfOptions { tagged: false, compress: false, ..Default::default() };
     let raw = String::from_utf8_lossy(&export(&d, &opts).unwrap()).into_owned();
     assert!(raw.contains("0 1 0 rg"), "the pattern's back colour fills the page");
+}
+
+/// A table cell holding `s`.
+fn text_cell(s: &str) -> Vec<Arc<Block>> {
+    vec![para_block(Paragraph::with_text(s, CharProps::default()))]
+}
+
+/// A table is a Table: its header row in THead with TH cells scoped to their column, the other
+/// rows in TBody with TD cells, merged cells one cell with their span, empty cells kept.
+#[test]
+fn tables_are_tagged_with_header_rows_merges_and_empty_cells() {
+    use wordcraft_doc::props::VMerge;
+    let mut d = Document::new();
+    let mut t = Table::new(4, 3, 450.0);
+    t.rows[0].props.header = true;
+    for (c, s) in ["Name", "Role", "Year"].into_iter().enumerate() {
+        t.rows[0].cells[c].blocks = text_cell(s);
+    }
+    // Row 1: "Wide" across the first two columns.
+    t.rows[1].cells.remove(1);
+    t.rows[1].cells[0].props.span = 2;
+    t.rows[1].cells[0].blocks = text_cell("Wide");
+    t.rows[1].cells[1].blocks = text_cell("2024");
+    // Rows 2 and 3: "Tall" down the first column; row 3's last cell is empty.
+    t.rows[2].cells[0].props.vmerge = VMerge::Restart;
+    t.rows[2].cells[0].blocks = text_cell("Tall");
+    t.rows[3].cells[0].props.vmerge = VMerge::Continue;
+    t.rows[2].cells[1].blocks = text_cell("Lead");
+    t.rows[2].cells[2].blocks = text_cell("2025");
+    t.rows[3].cells[1].blocks = text_cell("Chair");
+    d.body = vec![
+        para_block(Paragraph::with_text("Before", CharProps::default())),
+        Arc::new(Block::Table(t)),
+        para_block(Paragraph::with_text("After", CharProps::default())),
+    ];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let tree = structure(&bytes);
+    let expected = "P Table(THead(TR(TH(P) TH(P) TH(P))) TBody(TR(TD(P) TD(P)) TR(TD(P) TD(P) TD(P)) TR(TD(P) TD))) P";
+    assert!(tree.contains(expected), "{tree}");
+    let raw = String::from_utf8_lossy(&bytes);
+    let has = |k: &str, v: &str| raw.contains(&format!("/{k} /{v}")) || raw.contains(&format!("/{k}/{v}")) || raw.contains(&format!("/{k} {v}"));
+    assert!(has("Scope", "Column"), "header cells are scoped to their column");
+    assert!(has("ColSpan", "2"), "the wide cell spans two columns");
+    assert!(has("RowSpan", "2"), "the tall cell spans two rows");
+    let text = squash(&extract_text(&bytes).concat());
+    for w in ["Name", "Wide", "Tall", "Chair", "After"] {
+        assert!(text.contains(w), "{w} missing from {text}");
+    }
+}
+
+/// A header row repeated at the top of each page is drawn on each page but read once, and a row
+/// whose cell runs onto the next page is still one row.
+#[test]
+fn a_table_across_pages_reads_its_header_once_and_keeps_its_rows_whole() {
+    let mut d = Document::new();
+    let mut t = Table::new(3, 2, 400.0);
+    t.rows[0].props.header = true;
+    t.rows[0].cells[0].blocks = text_cell("Item");
+    t.rows[0].cells[1].blocks = text_cell("Note");
+    t.rows[1].cells[0].blocks = (0..80).map(|i| para_block(Paragraph::with_text(&format!("Line {i}"), CharProps::default()))).collect();
+    t.rows[1].cells[1].blocks = text_cell("Beside");
+    t.rows[2].cells[0].blocks = text_cell("Last");
+    t.rows[2].cells[1].blocks = text_cell("End");
+    d.body = vec![Arc::new(Block::Table(t))];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let text = squash(&extract_text(&bytes).concat());
+    assert!(text.matches("Item").count() >= 2, "the header row is repeated on the next page: {text}");
+    let tree = structure(&bytes);
+    assert_eq!(tree.matches("THead").count(), 1, "{tree}");
+    assert_eq!(tree.matches("TH(").count(), 2, "the repeated header is an artifact: {tree}");
+    assert_eq!(tree.matches("TR(").count(), 3, "the long row is one row: {tree}");
+    assert_eq!(tree.matches("TD(").count(), 4, "{tree}");
+}
+
+/// What a cell holds stays in the cell: a list, a picture inline in its text, a nested table.
+#[test]
+fn lists_pictures_and_tables_in_a_cell_stay_in_the_cell() {
+    let mut d = Document::new();
+    let list = Arc::make_mut(&mut d.numbering).add_list(ListKind::Numbered);
+    let media = d.add_media(red_right_half_emf(), "emf");
+    let item = |s: &str| {
+        let mut p = Paragraph::with_text(s, CharProps::default()).styled("ListParagraph");
+        p.props.numbering = Some(NumRef { num: list, level: 0 });
+        para_block(p)
+    };
+    let mut pictured = Paragraph::with_text("See: ", CharProps::default());
+    let n = pictured.len();
+    let obj = InlineObject::Image {
+        media,
+        w: 30.0,
+        h: 30.0,
+        alt: "A red square".into(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        fx: Default::default(),
+        ole: None,
+    };
+    pictured.insert_object(n, obj, &CharProps::default()).unwrap();
+    let mut inner = Table::new(1, 1, 120.0);
+    inner.rows[0].cells[0].blocks = text_cell("Inner");
+    let mut t = Table::new(1, 3, 450.0);
+    t.rows[0].cells[0].blocks = vec![item("First"), item("Second")];
+    t.rows[0].cells[1].blocks = vec![para_block(pictured)];
+    t.rows[0].cells[2].blocks = vec![Arc::new(Block::Table(inner)), para_block(Paragraph::new())];
+    d.body = vec![Arc::new(Block::Table(t))];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let tree = structure(&bytes);
+    let expected = "Table(TBody(TR(TD(L(LI(Lbl LBody) LI(Lbl LBody))) TD(P Div(Figure)) TD(Table(TBody(TR(TD(P))))))))";
+    assert!(tree.contains(expected), "{tree}");
+}
+
+/// When every cell of a row continues a merge from above, the row has no cells of its own and
+/// no `TR`, and the merged cells' `RowSpan` leaves it out, so the spans match the rows there are.
+#[test]
+fn a_row_merged_away_is_left_out_of_row_spans() {
+    use wordcraft_doc::props::VMerge;
+    let mut d = Document::new();
+    let mut t = Table::new(3, 2, 400.0);
+    for c in 0..2 {
+        t.rows[0].cells[c].props.vmerge = VMerge::Restart;
+        t.rows[1].cells[c].props.vmerge = VMerge::Continue;
+    }
+    t.rows[0].cells[0].blocks = text_cell("Both rows");
+    t.rows[0].cells[1].blocks = text_cell("Also both");
+    t.rows[2].cells[0].blocks = text_cell("Below");
+    t.rows[2].cells[1].blocks = text_cell("Below too");
+    d.body = vec![Arc::new(Block::Table(t))];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let tree = structure(&bytes);
+    assert!(tree.contains("Table(TBody(TR(TD(P) TD(P)) TR(TD(P) TD(P))))"), "{tree}");
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(!raw.contains("/RowSpan"), "no cell spans more rows than there are");
+}
+
+/// Rows that leave grid columns out (`w:gridBefore`, a row shorter than the table) get an empty
+/// cell standing for them, so every row spans the same columns (PDF/UA 7.2); a table of header
+/// rows alone is a TBody, since a THead needs a TBody after it.
+#[test]
+fn every_table_row_spans_the_same_columns() {
+    let mut d = Document::new();
+    let mut t = Table::new(3, 3, 450.0);
+    t.rows[0].props.header = true;
+    for (r, c, s) in [(0, 0, "A"), (0, 1, "B"), (0, 2, "C"), (2, 0, "Short")] {
+        t.rows[r].cells[c].blocks = text_cell(s);
+    }
+    // Row 1 starts one grid column in; row 2 has one cell only.
+    t.rows[1].props.grid_before = 1;
+    t.rows[1].cells.truncate(2);
+    t.rows[1].cells[0].blocks = text_cell("Indented");
+    t.rows[2].cells.truncate(1);
+    let mut heads = Table::new(1, 2, 300.0);
+    heads.rows[0].props.header = true;
+    heads.rows[0].cells[0].blocks = text_cell("Only");
+    d.body = vec![Arc::new(Block::Table(t)), para_block(Paragraph::new()), Arc::new(Block::Table(heads))];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let tree = structure(&bytes);
+    assert!(tree.contains("Table(THead(TR(TH(P) TH(P) TH(P))) TBody(TR(TD TD(P) TD) TR(TD(P) TD)))"), "{tree}");
+    assert!(tree.contains("Table(TBody(TR(TH(P) TH)))"), "{tree}");
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(raw.contains("/ColSpan 2") || raw.contains("/ColSpan/2"), "the short row's gap spans the two columns it leaves out");
+}
+
+/// A cell marked as continuing a vertical merge with no merge above it to continue (malformed,
+/// but found in real files) is a cell of its own, so its row keeps all its columns.
+#[test]
+fn an_orphan_merge_continuation_is_a_cell_of_its_own() {
+    use wordcraft_doc::props::VMerge;
+    let mut d = Document::new();
+    let mut t = Table::new(2, 2, 300.0);
+    t.rows[0].cells[0].blocks = text_cell("Top");
+    t.rows[1].cells[1].props.vmerge = VMerge::Continue;
+    t.rows[1].cells[1].blocks = text_cell("Orphan");
+    d.body = vec![Arc::new(Block::Table(t))];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let tree = structure(&bytes);
+    // Both rows have both columns (before, the second row had one cell). Layout doesn't draw
+    // what a continuation holds, so its cell is empty here, as on the page.
+    assert!(tree.contains("Table(TBody(TR(TD(P) TD) TR(TD TD)))"), "{tree}");
+    let text = squash(&extract_text(&bytes).concat());
+    assert!(text.contains("Top") && !text.contains("Orphan"), "{text}");
+}
+
+/// A row that leaves a grid column out and whose only cell continues a merge keeps its `TR` (the
+/// empty cell standing for the left-out column), and the merged cell spans it.
+#[test]
+fn a_row_with_a_grid_gap_and_a_merge_continuation_keeps_its_row() {
+    use wordcraft_doc::props::VMerge;
+    let mut d = Document::new();
+    let mut t = Table::new(2, 2, 300.0);
+    t.rows[0].cells[0].blocks = text_cell("Left");
+    t.rows[0].cells[1].props.vmerge = VMerge::Restart;
+    t.rows[0].cells[1].blocks = text_cell("Tall");
+    t.rows[1].props.grid_before = 1;
+    t.rows[1].cells.truncate(1);
+    t.rows[1].cells[0].props.vmerge = VMerge::Continue;
+    d.body = vec![Arc::new(Block::Table(t))];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: true, ..Default::default() }).unwrap();
+    let tree = structure(&bytes);
+    assert!(tree.contains("Table(TBody(TR(TD(P) TD(P)) TR(TD)))"), "{tree}");
+    let raw = String::from_utf8_lossy(&bytes);
+    assert!(raw.contains("/RowSpan 2") || raw.contains("/RowSpan/2"), "the merged cell spans both rows");
 }

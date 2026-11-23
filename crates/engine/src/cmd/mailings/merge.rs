@@ -299,7 +299,7 @@ fn condition(s: &Session, t: &str, row: usize) -> (bool, Vec<String>) {
     let mut texts = field_words(rest).into_iter().filter(|(_, q)| *q).map(|(w, _)| w);
     let cmp = texts.next().unwrap_or_default();
     let tested = t.split_once('{').and_then(|(_, r)| r.split('}').next()).unwrap_or("");
-    let v = wordcraft_layout::fields::apply_case_switch(tested, value(s, row, &field));
+    let v = field_value(s, tested, row, &field);
     // Numbers compare as numbers (Word: "7" = "7.0"), everything else as text.
     let ord = match (v.trim().parse::<f64>(), cmp.trim().parse::<f64>()) {
         (Ok(a), Ok(b)) => a.partial_cmp(&b),
@@ -317,6 +317,81 @@ fn condition(s: &Session, t: &str, row: usize) -> (bool, Vec<String>) {
     (holds, texts.collect())
 }
 
+/// What MERGEFIELD `instr` shows for field `name` of `row`: the record's value under the field's
+/// `\@` date picture (when the value reads as a date) or `\#` numeric picture (when it reads as a
+/// number), then its `\*` capitalization switches. A value that doesn't read stays as it is
+/// (unverified, most likely Word's behaviour: a picture can't apply to text).
+fn field_value(s: &Session, instr: &str, row: usize, name: &str) -> String {
+    let mut v = value(s, row, name);
+    let lang = super::super::default_lang(s);
+    if let Some(pic) = super::super::references::date_picture(instr)
+        && let Some((y, m, d, hms)) = date_text(&v)
+    {
+        let days = super::super::controls::days_from_civil(y, m, d);
+        v = super::super::insert::format_date_parts_in(&pic, lang.as_deref(), y, m as usize, d, hms, days);
+    } else if let Some(pic) = super::super::table_formula::picture_of(instr)
+        && let Some(x) = super::super::table_formula::parse_number(&v, lang.as_deref())
+    {
+        v = super::super::table_formula::format_picture(x, &pic);
+    }
+    wordcraft_layout::fields::apply_case_switch(instr, v)
+}
+
+/// A record value as a merge field's date picture reads it: ISO `YYYY-MM-DD`, optionally followed
+/// by a time after a space or `T`, or US `M/D/YYYY` (one- or two-digit month and day), optionally
+/// followed by a space and a time. Times are `h:mm[:ss]` with an optional ` AM` / ` PM`.
+/// Impossible dates and anything else are not dates.
+fn date_text(t: &str) -> Option<(i64, u32, u32, (u32, u32, u32))> {
+    let t = t.trim();
+    if t.get(4..5) == Some("-") {
+        let (y, m, d) = super::super::controls::parse_date(t.get(..10)?)?;
+        let rest = t.get(10..)?;
+        let time = match rest.chars().next() {
+            None => (0, 0, 0),
+            Some(' ' | 'T') => clock_text(rest.get(1..)?)?,
+            Some(_) => return None,
+        };
+        return Some((y, m, d, time));
+    }
+    let (date, rest) = t.split_once(' ').unwrap_or((t, ""));
+    let mut parts = date.split('/');
+    let (m, d, y) = (parts.next()?, parts.next()?, parts.next()?);
+    let digits = |x: &str, n: std::ops::RangeInclusive<usize>| n.contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit());
+    if parts.next().is_some() || !digits(m, 1..=2) || !digits(d, 1..=2) || !digits(y, 4..=4) {
+        return None;
+    }
+    let (y, m, d) = (y.parse::<i64>().ok()?, m.parse::<u32>().ok()?, d.parse::<u32>().ok()?);
+    if !(1..=9999).contains(&y) || !(1..=12).contains(&m) || d == 0 || d > super::super::controls::days_in_month(y, m) {
+        return None;
+    }
+    let time = if rest.is_empty() { (0, 0, 0) } else { clock_text(rest)? };
+    Some((y, m, d, time))
+}
+
+/// A time of day `h:mm[:ss]`, optionally followed by ` AM` or ` PM` (any case).
+fn clock_text(t: &str) -> Option<(u32, u32, u32)> {
+    let (clock, half) = match t.split_once(' ') {
+        Some((c, h)) if h.eq_ignore_ascii_case("AM") => (c, Some(0)),
+        Some((c, h)) if h.eq_ignore_ascii_case("PM") => (c, Some(12)),
+        Some(_) => return None,
+        None => (t, None),
+    };
+    let mut parts = clock.split(':');
+    let (h, m, sec) = (parts.next()?, parts.next()?, parts.next().unwrap_or("00"));
+    let num = |x: &str, max_len: usize| (1..=max_len).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_digit());
+    if parts.next().is_some() || !num(h, 2) || m.len() != 2 || sec.len() != 2 || !num(m, 2) || !num(sec, 2) {
+        return None;
+    }
+    let (h, m, sec) = (h.parse::<u32>().ok()?, m.parse::<u32>().ok()?, sec.parse::<u32>().ok()?);
+    let h = match half {
+        Some(add) if (1..=12).contains(&h) => h % 12 + add,
+        Some(_) => return None,
+        None if h < 24 => h,
+        None => return None,
+    };
+    (m < 60 && sec < 60).then_some((h, m, sec))
+}
+
 /// The first word of a field instruction, upper-cased.
 fn keyword(instr: &str) -> String {
     instr.split_whitespace().next().unwrap_or("").to_ascii_uppercase()
@@ -327,7 +402,7 @@ fn keyword(instr: &str) -> String {
 fn act(s: &Session, instr: &str, row: usize, seq: usize) -> Option<Act> {
     let t = instr.trim();
     if let Some(n) = mergefield_name(t) {
-        return Some(Act::Text(wordcraft_layout::fields::apply_case_switch(t, value(s, row, &n))));
+        return Some(Act::Text(field_value(s, t, row, &n)));
     }
     Some(match keyword(t).as_str() {
         "ADDRESSBLOCK" => Act::Text(formatted_address(s, row, &FieldCode::parse(t))),
@@ -583,6 +658,7 @@ const MAX_DEPTH: usize = 32;
 fn has_merge_fields(blocks: &[std::sync::Arc<Block>], depth: usize) -> bool {
     depth <= MAX_DEPTH
         && blocks.iter().any(|b| match &**b {
+            Block::SubDocument(_) => false,
             Block::Para(p) => p.objects.iter().any(|o| matches!(o, InlineObject::Field { instr, .. } if placeholder(instr).is_some())),
             Block::Table(t) => t.rows.iter().flat_map(|r| &r.cells).any(|c| has_merge_fields(&c.blocks, depth + 1)),
         })
@@ -601,6 +677,7 @@ fn merge_blocks(s: &Session, blocks: &mut Blocks, cur: &mut usize, end: usize, s
             continue;
         }
         match std::sync::Arc::make_mut(b) {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 let mut repl = Vec::new();
                 let mut barcodes = Vec::new();

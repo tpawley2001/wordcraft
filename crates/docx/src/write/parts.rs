@@ -67,6 +67,7 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         para_ids_written: std::collections::HashSet::new(),
         next_para_id: 1,
         pending_mark: None,
+        pending_annotation_ref: false,
         current_note: None,
         custom_notes: Default::default(),
         toc_hold_end: false,
@@ -704,7 +705,10 @@ fn write_comments(
             }
             w.open("w:comment", &a);
             let blocks: Blocks = doc.parts.get(&c.part).map(|p| p.blocks.clone()).unwrap_or_default();
+            // The comment's first paragraph starts with its annotation reference mark (#3541).
+            wr.pending_annotation_ref = true;
             wr.blocks(&mut w, &blocks, &mut prels, false, 0);
+            wr.pending_annotation_ref = false;
             w.close("w:comment");
         }
         w.close("w:comments");

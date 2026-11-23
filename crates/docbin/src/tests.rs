@@ -12,6 +12,7 @@ mod bookmark_pairs;
 mod button_field_nested;
 mod cell_end_paragraph;
 mod cell_padding;
+mod cell_spacing;
 mod cell_text_flow;
 mod cfb_tolerance;
 mod deleted_row;
@@ -74,6 +75,7 @@ mod row_mark_anchor;
 mod row_no_gap_margins;
 mod row_table_borders;
 mod phonetic_guide;
+mod pict_blip;
 mod section_columns;
 mod section_line_numbers_grid;
 mod section_page_borders;
@@ -542,7 +544,7 @@ fn fc_of(cp: u32) -> u32 {
 }
 
 /// A grpprl of Prls given as (opcode, operand) pairs.
-fn grpprl(prls: &[(u16, &[u8])]) -> Vec<u8> {
+pub(crate) fn grpprl(prls: &[(u16, &[u8])]) -> Vec<u8> {
     let mut v = Vec::new();
     for (op, operand) in prls {
         v.extend_from_slice(&op.to_le_bytes());
@@ -1208,31 +1210,31 @@ fn corpus_files_open() {
 // D3: sections, headers/footers, tables.
 
 /// RichSpec extended for the D3 fixtures.
-struct StructSpec {
-    text: &'static str,
+pub(crate) struct StructSpec {
+    pub(crate) text: &'static str,
     /// Extra pieces after the main text: header subdocument stories.
-    header_stories: Vec<&'static str>,
+    pub(crate) header_stories: Vec<&'static str>,
     /// (end_cp, sepx grpprl) per section; the last one reaching the text end is the final one.
-    sections: Vec<(u32, Vec<u8>)>,
+    pub(crate) sections: Vec<(u32, Vec<u8>)>,
     /// Character runs as in RichSpec.
-    chpx_runs: Vec<(u32, Vec<u8>)>,
+    pub(crate) chpx_runs: Vec<(u32, Vec<u8>)>,
     /// Paragraph entries as in RichSpec, with the grpprl also carrying table sprms.
-    papx_entries: Vec<(u32, u16, Vec<u8>)>,
+    pub(crate) papx_entries: Vec<(u32, u16, Vec<u8>)>,
     /// Raw `PlfLst` bytes (LSTF array + appended LVLs) for FIB pair 73.
-    plf_lst: Vec<u8>,
+    pub(crate) plf_lst: Vec<u8>,
     /// Raw `PlfLfo` bytes for FIB pair 74.
-    plf_lfo: Vec<u8>,
+    pub(crate) plf_lfo: Vec<u8>,
     /// Footnote subdocument stories, placed right after the main text.
-    note_stories: Vec<&'static str>,
+    pub(crate) note_stories: Vec<&'static str>,
     /// Endnote subdocument stories, placed after the header stories.
-    endnote_stories: Vec<&'static str>,
+    pub(crate) endnote_stories: Vec<&'static str>,
     /// Extra raw Table-stream blobs with their FIB pair index.
-    extra_pairs: Vec<(usize, Vec<u8>)>,
+    pub(crate) extra_pairs: Vec<(usize, Vec<u8>)>,
     /// The Data stream (pictures), written when non-empty.
-    data_stream: Vec<u8>,
+    pub(crate) data_stream: Vec<u8>,
 }
 
-fn struct_doc(spec: &StructSpec) -> Vec<u8> {
+pub(crate) fn struct_doc(spec: &StructSpec) -> Vec<u8> {
     struct_doc_styled(spec, &[std_bytes(1, 0x0FFF, "Normal", &Vec::new(), &Vec::new())])
 }
 
@@ -1917,9 +1919,9 @@ fn table_borders_read_border_types_as_paragraphs_do() {
     let want = [
         (S::Dotted, true, 1.0),
         (S::Triple, true, 1.0),
-        (S::Wave, true, 1.0),
+        (S::DoubleWave, true, 1.0),
         (S::None, false, 0.0),
-        (S::Single, true, 12.0),
+        (S::ThreeDEmboss, true, 12.0),
         (S::None, false, 0.25),
     ];
     assert_eq!(seen, want.map(Some));
@@ -1933,7 +1935,7 @@ fn table_borders_read_border_types_as_paragraphs_do() {
 
 /// One LVL: number text given as chars (a `0`-valued char at placeholder position `ph` is
 /// the level placeholder), with a 720-twip left indent and a 360-twip hanging first line.
-fn lvl(start: u32, nfc: u8, chars: &[u16], ph: bool) -> Vec<u8> {
+pub(crate) fn lvl(start: u32, nfc: u8, chars: &[u16], ph: bool) -> Vec<u8> {
     let mut v = vec![0u8; 28];
     v[0..4].copy_from_slice(&start.to_le_bytes());
     v[4] = nfc;
@@ -1952,7 +1954,7 @@ fn lvl(start: u32, nfc: u8, chars: &[u16], ph: bool) -> Vec<u8> {
 }
 
 /// A `PlfLst` with one multi-level list (nine decimal levels) or one simple list.
-fn plf_lst(lsid: i32, simple: bool, levels: &[Vec<u8>]) -> Vec<u8> {
+pub(crate) fn plf_lst(lsid: i32, simple: bool, levels: &[Vec<u8>]) -> Vec<u8> {
     let mut v = 1u16.to_le_bytes().to_vec();
     v.extend_from_slice(&lsid.to_le_bytes());
     v.extend_from_slice(&0u32.to_le_bytes()); // tplc

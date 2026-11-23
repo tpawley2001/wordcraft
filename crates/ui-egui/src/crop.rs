@@ -1,14 +1,17 @@
 //! Crop mode on the canvas (Picture Format › Size › Crop, `ui.crop`): black crop handles replace
 //! the selected picture's resize handles; dragging one trims that side (a corner, two sides)
 //! while what stays visible keeps its scale and its place on the page, and dragging back out
-//! restores what was cropped away (never past the source's edge). The cropped-away part shows
-//! around the picture under a dark dim. Esc, Enter, a click outside the picture or Crop again
-//! leave crop mode and keep the crop. Dragging inside the picture moves it under its frame (the
-//! frame stays; what shows of the source slides, never past its edges), as in Word. A drop is one
-//! `picture.crop` with the crop and the new size, so one undo step. Only unturned pictures: a turned one stays out of crop mode (status message).
+//! restores what was cropped away; past the source's edge it outcrops, as in Word: the frame
+//! grows and the extra is an empty margin (a negative crop, at most the source's own length a
+//! side). The cropped-away part shows around the picture under a dark dim. Esc, Enter, a click
+//! outside the picture or Crop again leave crop mode and keep the crop. Dragging inside the
+//! picture moves it under its frame (the frame stays; what shows of the source slides, never past
+//! its edges; a source smaller than its frame slides within the frame, never past the frame's
+//! edges), as in Word. A drop is one `picture.crop` with the crop and the new size, so one undo
+//! step. Only unturned pictures: a turned one stays out of crop mode (status message).
 //!
 //! While dragging nothing is laid out: the preview is the picture's own source pixels, the part
-//! that would stay visible bright and the rest dimmed.
+//! that would stay visible bright, the rest dimmed and any margin left empty.
 
 use egui::{Color32, Painter, Pos2, Rect, Ui, pos2, vec2};
 use serde_json::{Value, json};
@@ -22,6 +25,8 @@ use crate::theme::Tokens;
 
 /// The most of the source one side can crop away (as `picture.crop` and the renderer clamp).
 const MAX_SIDE: f32 = 0.95;
+/// The most margin one side can add (an outcrop, a negative crop): the source's own length.
+const MIN_SIDE: f32 = -1.0;
 /// Pointer travel that turns a press on a handle into a drag (screen points).
 const DRAG_START: f32 = 3.0;
 /// Crop handles: arm length of a corner's L, length of an edge bar, thickness (screen points).
@@ -55,8 +60,8 @@ fn axis(len: f32, lo: f32, hi: f32, grab: i8, d: f32) -> (f32, f32, f32, f32) {
     let full = len / (1.0 - lo - hi).max(0.05);
     // How far the grabbed side's crop may go: at most MAX_SIDE, and the length within its range.
     let range = |cur: f32, other: f32| {
-        let most = (1.0 - other - MIN_SIZE / full).min(MAX_SIDE - other).max(cur);
-        let least = (1.0 - other - MAX_SIZE / full).max(0.0).min(cur);
+        let most = (1.0 - other - MIN_SIZE / full).min(MAX_SIDE - other).min(MAX_SIDE).max(cur);
+        let least = (1.0 - other - MAX_SIZE / full).max(MIN_SIDE).min(cur);
         (least, most)
     };
     let (mut lo2, mut hi2) = (lo, hi);
@@ -75,7 +80,8 @@ fn axis(len: f32, lo: f32, hi: f32, grab: i8, d: f32) -> (f32, f32, f32, f32) {
 }
 
 /// Drag crop handle `handle` of a `w`×`h` point picture cropped `crop` by (`dx`, `dy`) points: the
-/// grabbed sides are trimmed (inward) or restored (outward) at the picture's current scale.
+/// grabbed sides are trimmed (inward) or restored (outward) at the picture's current scale; past
+/// the source's edge outward they outcrop (a negative crop, an empty margin), down to -1.0 a side.
 /// Hostile numbers (non-finite, non-positive sizes) leave it as it was; sizes are taken within
 /// 1–4000 pt, as `picture.crop` takes them.
 pub fn cropped(w: f32, h: f32, crop: [f32; 4], handle: Handle, dx: f32, dy: f32) -> Cropped {
@@ -87,7 +93,7 @@ pub fn cropped(w: f32, h: f32, crop: [f32; 4], handle: Handle, dx: f32, dy: f32)
 /// handle is the source's opposite side, so that's the one that moves.
 pub fn cropped_on_screen((w, h): (f32, f32), crop: [f32; 4], (flip_h, flip_v): (bool, bool), handle: Handle, (dx, dy): (f32, f32)) -> Cropped {
     let fin = |x: f32| if x.is_finite() { x } else { 0.0 };
-    let crop = crop.map(|c| fin(c).clamp(0.0, MAX_SIDE));
+    let crop = crop.map(|c| fin(c).clamp(MIN_SIDE, MAX_SIDE));
     let (w, h) = (fin(w), fin(h));
     let (dx, dy) = (fin(dx), fin(dy));
     if w <= 0.0 || h <= 0.0 || (dx == 0.0 && dy == 0.0) {
@@ -109,10 +115,12 @@ const PAN: Handle = Handle { x: 0, y: 0 };
 
 /// Drag the source of a `w`×`h` point picture cropped `crop` by (`dx`, `dy`) screen points under its
 /// frame: the frame and its size stay, the crop of each pair of opposite sides shifts, never past
-/// the source's edges.
+/// the source's edges; a source smaller than the frame (padded) slides within the frame, never
+/// past the frame's edges. Each side stays within -1.0–0.95, and a drag never pushes a side
+/// that's already outside those bounds further out.
 pub fn panned_on_screen((w, h): (f32, f32), crop: [f32; 4], (flip_h, flip_v): (bool, bool), (dx, dy): (f32, f32)) -> Cropped {
     let fin = |x: f32| if x.is_finite() { x } else { 0.0 };
-    let crop = crop.map(|c| fin(c).clamp(0.0, MAX_SIDE));
+    let crop = crop.map(|c| fin(c).clamp(MIN_SIDE, MAX_SIDE));
     let (w, h, dx, dy) = (fin(w), fin(h), fin(dx), fin(dy));
     if w <= 0.0 || h <= 0.0 {
         return Cropped { crop, w, h, dx: 0.0, dy: 0.0 };
@@ -121,7 +129,12 @@ pub fn panned_on_screen((w, h): (f32, f32), crop: [f32; 4], (flip_h, flip_v): (b
     // Moving the source right by `d` shows less of its left side cut and more of its right.
     let shift = |len: f32, lo: f32, hi: f32, d: f32| {
         let full = len / (1.0 - lo - hi).max(0.05);
-        let s = (d / full).clamp(-hi, lo);
+        // Larger source (lo + hi >= 0): from -hi (its high edge at the frame's) to lo (its low
+        // edge at the frame's); padded, the other way round. 0 (no move) is always allowed, and
+        // each side stays within MIN_SIDE..=MAX_SIDE. Both ranges hold 0, so least <= most.
+        let least = (-hi).min(lo).min(0.0).max(lo - MAX_SIDE).max(MIN_SIDE - hi);
+        let most = (-hi).max(lo).max(0.0).min(lo - MIN_SIDE).min(MAX_SIDE - hi);
+        let s = (d / full).max(least).min(most);
         (lo - s, hi + s)
     };
     let (l, r) = shift(w, sl, sr, dx);
@@ -347,10 +360,11 @@ pub fn paint(app: &WordApp, painter: &Painter, t: &Tokens, layout: &DocLayout, p
     };
     // The crop as it shows: a flipped picture shows its source's right on the left.
     let c = on_screen(c, flip_h, flip_v);
-    // The whole source, at the picture's scale, around the visible part.
-    let fw = frame_pt.w / (1.0 - c[0] - c[2]).max(0.05);
-    let fh = frame_pt.h / (1.0 - c[1] - c[3]).max(0.05);
-    let full_pt = wordcraft_geom::Rect::new(frame_pt.x - c[0] * fw, frame_pt.y - c[1] * fh, fw, fh);
+    // The whole source, at the picture's scale, where the renderer puts it: around the visible
+    // part, or inside the frame where a side is padded (an outcrop).
+    let [cl, ct, vw, vh] = wordcraft_render::frame_window(c).map(|v| v as f32);
+    let (fw, fh) = (frame_pt.w / vw, frame_pt.h / vh);
+    let full_pt = wordcraft_geom::Rect::new(frame_pt.x - cl * fw, frame_pt.y - ct * fh, fw, fh);
     let (Some(f), Some(full)) = (screen(pages, scale, page, frame_pt), screen(pages, scale, page, full_pt)) else { return false };
     let tex = source(app, painter.ctx(), &media);
     // Where a screen rect is in the source (0–1), mirrored as the picture is flipped.
@@ -361,16 +375,21 @@ pub fn paint(app: &WordApp, painter: &Painter, t: &Tokens, layout: &DocLayout, p
         Rect::from_min_max(pos2(u(r.min.x), v(r.min.y)), pos2(u(r.max.x), v(r.max.y)))
     };
     if let (Some(tex), Some(_)) = (&tex, drag) {
-        // Dragging: the page still shows the old crop, so show the new visible part too.
+        // Dragging: the page still shows the old crop, so show the new visible part too; a
+        // margin (padded side) stays empty.
         painter.rect_filled(f, 0.0, Color32::WHITE);
-        painter.image(tex.id(), f, uv(f), Color32::WHITE);
+        let shown = f.intersect(full);
+        if shown.is_positive() {
+            painter.image(tex.id(), shown, uv(shown), Color32::WHITE);
+        }
     }
-    // The cropped-away bands: top, bottom, left, right.
+    // The cropped-away bands (the source outside the frame): top, bottom, left, right.
+    let (y0, y1) = (full.min.y.max(f.min.y), full.max.y.min(f.max.y));
     let bands = [
         Rect::from_min_max(full.min, pos2(full.max.x, f.min.y)),
         Rect::from_min_max(pos2(full.min.x, f.max.y), full.max),
-        Rect::from_min_max(pos2(full.min.x, f.min.y), pos2(f.min.x, f.max.y)),
-        Rect::from_min_max(pos2(f.max.x, f.min.y), pos2(full.max.x, f.max.y)),
+        Rect::from_min_max(pos2(full.min.x, y0), pos2(f.min.x, y1)),
+        Rect::from_min_max(pos2(f.max.x, y0), pos2(full.max.x, y1)),
     ];
     for b in bands.into_iter().filter(|b| b.width() > 0.0 && b.height() > 0.0) {
         if let Some(tex) = &tex {
@@ -403,6 +422,9 @@ fn paint_handles(painter: &Painter, t: &Tokens, f: Rect) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests_outcrop;
 
 #[cfg(test)]
 mod tests {
@@ -441,15 +463,17 @@ mod tests {
     }
 
     #[test]
-    fn crops_are_clamped_and_never_go_past_the_source() {
+    fn crops_are_clamped_to_95_percent_in_and_100_percent_out() {
         // At most 0.95 a side.
         let r = cropped(200.0, 100.0, [0.0; 4], H(-1, 0), 1000.0, 0.0);
         assert!((r.crop[0] - 0.95).abs() < 1e-4 && (r.w - 10.0).abs() < 1e-3 && (r.dx - 190.0).abs() < 1e-3, "{r:?}");
-        // Out past the original edge: back to uncropped, no further.
+        // Out past the original edge: restores what was cropped, then outcrops (a margin, a
+        // negative crop) at the same scale, as in Word.
         let r = cropped(160.0, 100.0, [0.0, 0.0, 0.2, 0.0], H(1, 0), 100.0, 0.0);
-        assert!(close(r, Cropped { crop: [0.0; 4], w: 200.0, h: 100.0, dx: 0.0, dy: 0.0 }), "{r:?}");
+        assert!(close(r, Cropped { crop: [0.0, 0.0, -0.3, 0.0], w: 260.0, h: 100.0, dx: 0.0, dy: 0.0 }), "{r:?}");
+        // Outward at most the source's own length a side (-1.0).
         let r = cropped(200.0, 90.0, [0.0, 0.1, 0.0, 0.0], H(0, -1), 0.0, -500.0);
-        assert!(close(r, Cropped { crop: [0.0; 4], w: 200.0, h: 100.0, dx: 0.0, dy: -10.0 }), "{r:?}");
+        assert!(close(r, Cropped { crop: [0.0, -1.0, 0.0, 0.0], w: 200.0, h: 200.0, dx: 0.0, dy: -110.0 }), "{r:?}");
     }
 
     /// #3135: a side can take almost the whole source (5% stays), so any part of the picture can
@@ -483,9 +507,9 @@ mod tests {
         assert_eq!(cropped(0.0, 100.0, [0.0; 4], H(-1, 0), 10.0, 0.0), same(0.0, 100.0, [0.0; 4]));
         assert_eq!(cropped(-5.0, 100.0, [0.0; 4], H(1, 1), 10.0, 10.0), same(-5.0, 100.0, [0.0; 4]));
         assert_eq!(cropped(200.0, f32::NAN, [0.0; 4], H(0, 1), 0.0, 10.0), same(200.0, 0.0, [0.0; 4]));
-        // A junk crop reads as uncropped / at most 0.95 a side; a zero drag leaves that be.
-        let r = cropped(200.0, 100.0, [f32::NAN, -1.0, 0.7, 0.0], H(-1, -1), 0.0, 0.0);
-        assert_eq!(r, same(200.0, 100.0, [0.0, 0.0, 0.7, 0.0]));
+        // A junk crop reads as uncropped / within -1.0..0.95 a side; a zero drag leaves that be.
+        let r = cropped(200.0, 100.0, [f32::NAN, -7.0, 0.7, 0.0], H(-1, -1), 0.0, 0.0);
+        assert_eq!(r, same(200.0, 100.0, [0.0, -1.0, 0.7, 0.0]));
     }
 
     /// Sizes stay within what `picture.crop` accepts (1–4000 pt) at the same scale, so the

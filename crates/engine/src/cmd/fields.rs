@@ -398,8 +398,9 @@ pub fn click_selection(s: &Session, pos: &Pos) -> Option<Selection> {
     Some(Selection { anchor: f.at, focus: end })
 }
 
-/// Alt+Shift+F9 (Word's Do Field Click): a GOTOBUTTON goes to its bookmark, or to the start of
-/// page `p<N>`; a MACROBUTTON does nothing (macros never run); any other field does nothing.
+/// Alt+Shift+F9 (Word's Do Field Click): a GOTOBUTTON goes to its bookmark, or to a Go To
+/// location such as `p2`, `p2s3` or `s3`; a MACROBUTTON does nothing (macros never run); any
+/// other field does nothing.
 fn click(s: &mut Session, _: &Value) -> CmdResult {
     let (a, b) = s.sel.ordered();
     // A selection acts on the first field starting in it; a caret on the field at or around it.
@@ -410,14 +411,15 @@ fn click(s: &mut Session, _: &Value) -> CmdResult {
     }
     let Some(dest) = f.instr.split_whitespace().nth(1) else { return sel_result(s) };
     let dest = dest.trim_matches('"');
-    // `p<N>` goes to the start of page N; any other destination names a bookmark.
-    let page = dest.strip_prefix(['p', 'P']).and_then(|n| n.parse::<u64>().ok());
-    let params = match page {
-        Some(n) => json!({"page": n}),
-        None if super::insert::bookmark_range(&s.doc, dest).is_some() => json!({"bookmark": dest}),
-        None => return sel_result(s),
-    };
-    super::edit::goto(s, &params)
+    if dest.is_empty() {
+        return sel_result(s);
+    }
+    // A bookmark of that name wins (`s2` is a legal bookmark name); otherwise the destination is a
+    // Go To location (`p2`, `p2s3`, `s3`…), and one that isn't does nothing.
+    if super::insert::bookmark_range(&s.doc, dest).is_some() {
+        return super::edit::goto(s, &json!({"bookmark": dest}));
+    }
+    super::edit::goto(s, &json!({"location": dest})).or_else(|_| sel_result(s))
 }
 
 /// Alt+F1 / Shift+F11: select the next or previous field in the story (wrapping around).

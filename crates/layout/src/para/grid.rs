@@ -7,7 +7,7 @@ use super::{Arc, CharProps, Document, WrapText};
 pub struct Grid {
     /// Line pitch, points: line heights snap to multiples of it.
     pub line: Option<f32>,
-    /// Character pitch, points: East Asian characters advance by it.
+    /// Character pitch, points: East Asian characters advance by it (see [`snap_chars`]).
     pub chars: Option<f32>,
     /// The default font size the character pitch is based on, points.
     pub font_size: f32,
@@ -60,19 +60,38 @@ pub fn is_east_asian(c: char) -> bool {
         | 0xFE30..=0xFE4F | 0xFF01..=0xFF60 | 0xFFE0..=0xFFE6 | 0x20000..=0x3FFFF)
 }
 
-/// Character grid: East Asian characters (all text with `snapToChars`) take whole cells of the
-/// pitch, the glyph centred in them. A character at the default size takes one cell, a larger one
-/// as many as its size needs; Latin text stays proportional unless everything snaps.
+/// Character grid. On `snapToChars` all text takes whole cells of the pitch, the glyph centred in
+/// them: a character at the default size takes one cell, a larger one as many as its size needs.
+/// On `linesAndChars` an East Asian character keeps its own advance plus the pitch over the
+/// default font size (`w:charSpace` / 4096 pt), half of it before the glyph; Latin text stays
+/// proportional. Word 16.0.20625 (2026-11-23) gives 9, 10.5 and 12 pt ideographs advances of
+/// 9, 10.5 and 12 pt on a linesAndChars grid with no `w:charSpace`, and 10.5, 10.5 and 21 pt on
+/// snapToChars.
 pub(super) fn snap_chars(b: &mut Builder, text: &str, grid: &Grid) {
     let Some(pitch) = grid.chars else { return };
     let base = grid.font_size.max(1.0);
+    // linesAndChars: what each East Asian character adds to its own advance.
+    let extra = if grid.snap_all { 0.0 } else { pitch - grid.font_size };
     for c in b.clusters.iter_mut() {
         if !matches!(c.kind, ClKind::Text | ClKind::Space) || c.adv <= 0.0 {
             continue;
         }
         let Some(ch) = text.get(c.start..).and_then(|t| t.chars().next()) else { continue };
         let east_asian = is_east_asian(ch);
+        // A 割注 cluster takes whole cells of its combined advance on either kind of grid:
+        // Word's advance for one on linesAndChars has not been measured.
         if !(east_asian || (grid.snap_all && c.kind == ClKind::Text)) {
+            continue;
+        }
+        if !grid.snap_all && !c.warichu {
+            if extra.is_finite() && extra != 0.0 {
+                let adv = (c.adv + extra).max(0.0);
+                let shift = (adv - c.adv) / 2.0;
+                for g in b.glyphs.get_mut(c.g0 as usize..c.g1 as usize).into_iter().flatten() {
+                    g.dx += shift;
+                }
+                c.adv = adv;
+            }
             continue;
         }
         let size = b.styles.get(c.style as usize).map_or(base, |st| st.size);
@@ -255,4 +274,24 @@ impl Exclusion {
 /// fullwidth forms, and Hangul.
 pub fn east_asian(c: char) -> bool {
     crate::kinsoku::is_east_asian(c) || matches!(u32::from(c), 0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7AF)
+}
+
+/// Characters Word sets in the East Asian font under `w:hint="eastAsia"` (ECMA-376 §17.3.2.26,
+/// block table in [MS-OI29500] §2.1.88): Latin-1 signs and letters (é, ±, ×, ÷, §, °, ·; not ©,
+/// which Word keeps in the Latin font), spacing modifiers and combining marks, Greek, Cyrillic,
+/// U+2000–27BF (general punctuation through dingbats: curly quotes, dashes, ellipsis, bullet, €,
+/// ™, arrows, box drawing, circled numbers, shapes), CJK radicals, the private use area and the
+/// Latin ligatures. ASCII letters, digits and the space are never hinted.
+pub(super) fn hint_ambiguous(c: char) -> bool {
+    matches!(u32::from(c),
+        0x00A1 | 0x00A4 | 0x00A7..=0x00A8 | 0x00AA | 0x00AD | 0x00AF | 0x00B0..=0x00B4
+        | 0x00B6..=0x00BA | 0x00BC..=0x00BF | 0x00C0..=0x00FF
+        | 0x02B0..=0x03CF | 0x0400..=0x04FF | 0x2000..=0x27BF | 0x2E80..=0x2EFF
+        | 0xE000..=0xF8FF | 0xFB00..=0xFB1C)
+}
+
+/// `c` in a run hinted East Asian (`hint`) or not is set in the run's East Asian font: East Asian
+/// text ([`east_asian`]), and with the hint the characters of ambiguous script ([`hint_ambiguous`]).
+pub(super) fn takes_east_asian_font(c: char, hint: bool) -> bool {
+    east_asian(c) || (hint && hint_ambiguous(c))
 }

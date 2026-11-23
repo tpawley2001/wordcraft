@@ -4,7 +4,10 @@ use super::{
     ShapeKind, StoryCtx, TextWarp, Wrap, WrapText, cap_alt, children_of_choice, choice_understood, int, measure, on_off_attr, own_fill, preset_kind,
     rt, shape_paint, u32_of,
 };
-use wordcraft_doc::effects::{Bevel, BevelPreset, ShadowAlign};
+use wordcraft_doc::effects::{
+    Bevel, BevelPreset, Camera3d, CameraPreset, FULL_TURN, LightDirection, LightRig3d, LightRigType, MAX_FOV, Material, Rotation3d, ShadowAlign,
+    Shape3d,
+};
 use wordcraft_doc::wordart::Reflection;
 
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
@@ -94,15 +97,13 @@ impl Reader<'_> {
             return Some(InlineObject::Graphic { w, h, alt, float, graphic });
         }
         // A textbox may contain a picture; its descendant blip is not the outer payload.
-        let direct_shape = gd.child("wps:wsp").filter(|shape| {
-            // Picture fills still use the image fallback; the shape model has no image fill.
-            shape.child("wps:spPr").and_then(|props| props.child("a:blipFill")).is_none()
-        });
+        let direct_shape = gd.child("wps:wsp");
         let mut obj = if let Some(c) = gd.child("wpc:wpc") {
             self.read_canvas(sc, c, rels, w, h, float)
         } else if let Some(g) = gd.child("wpg:wgp") {
             self.read_group(sc, g, rels, w, h, float)?
         } else if direct_shape.is_none() && gd.find("a:blip").is_some() {
+            // A picture (a shape's picture fill has an `a:blip` too).
             self.read_pic(gd, rels, w, h, alt.clone(), float)?
         } else {
             let wsp = direct_shape.or_else(|| gd.find("wps:wsp"))?;
@@ -309,9 +310,14 @@ impl Reader<'_> {
     /// stores beside them. Built once per part and size; input and output both spend the file's
     /// graphic budget. Later uncached sizes are empty, but keep their source for saving.
     fn graphic(&mut self, kind: GraphicKind, gd: &El, rels: &Rels, w: f32, h: f32, source: Option<Arc<Embedded>>) -> Arc<Graphic> {
+        let mut from_data = false;
         let part = match kind {
             GraphicKind::Chart => gd.child("c:chart").and_then(|c| c.attr("r:id")).and_then(|id| crate::read::part_of(rels, id, rt::CHART)),
-            GraphicKind::Diagram => self.diagram_part(gd, rels),
+            // No drawing part (as other programs save it): laid out from the data part.
+            GraphicKind::Diagram => self.diagram_part(gd, rels).or_else(|| {
+                from_data = true;
+                self.diagram_data_part(gd, rels)
+            }),
             GraphicKind::Ink | GraphicKind::Model3d => None,
         };
         let Some(path) = part else { return Arc::new(Graphic { kind, items: Vec::new(), w, h, source, chart: None, smart_art: None }) };
@@ -325,9 +331,9 @@ impl Reader<'_> {
             // Few (or no) drawing items can still require scanning a large part on each size
             // miss. Charge before building, including diagram relationships read by the build.
             let input = self.pkg.get(&key.1).map_or(1, |bytes| bytes.len().max(1));
-            let rels = if kind == GraphicKind::Diagram { self.pkg.get(&crate::package::rels_path(&key.1)).map_or(0, <[u8]>::len) } else { 0 };
-            self.chunks.graphic = self.chunks.graphic.saturating_sub(input.saturating_add(rels));
-            self.graphic_items(kind, &key.1, w, h)
+            let part_rels = if kind == GraphicKind::Diagram { self.pkg.get(&crate::package::rels_path(&key.1)).map_or(0, <[u8]>::len) } else { 0 };
+            self.chunks.graphic = self.chunks.graphic.saturating_sub(input.saturating_add(part_rels));
+            if from_data { self.diagram_from_data(gd, rels, &key.1, w, h) } else { self.graphic_items(kind, &key.1, w, h) }
         };
         self.chunks.graphic = self.chunks.graphic.saturating_sub(graphic_work(&items));
         // A chart or SmartArt that is exactly what WordCraft writes for its model can be edited
@@ -337,7 +343,7 @@ impl Reader<'_> {
             _ => None,
         };
         let smart_art = match kind {
-            GraphicKind::Diagram if !items.is_empty() => self.smart_art_spec(gd, rels).map(Arc::new),
+            GraphicKind::Diagram if !items.is_empty() && !from_data => self.smart_art_spec(gd, rels).map(Arc::new),
             _ => None,
         };
         let source = if chart.is_some() || smart_art.is_some() { None } else { source };
@@ -379,7 +385,8 @@ impl Reader<'_> {
                 if let Some(v) = sr.attr(n).and_then(int)
                     && let Some(slot) = crop.get_mut(i)
                 {
-                    *slot = (v.clamp(0, 100_000) as f32 / 100_000.0).clamp(0.0, 1.0);
+                    // A negative side pads the picture instead of cropping it (§20.1.8.55).
+                    *slot = (v.clamp(-100_000, 100_000) as f32 / 100_000.0).clamp(-1.0, 1.0);
                 }
             }
         }
@@ -550,6 +557,7 @@ impl Reader<'_> {
         let ln = sppr.and_then(|s| s.child("a:ln"));
         let mut effects = sppr.and_then(|s| s.child("a:effectLst")).map(effect_list).unwrap_or_default();
         effects.bevel = sppr.and_then(|s| s.child("a:sp3d")).and_then(top_bevel);
+        effects.three_d = sppr.and_then(shape_3d);
         let effects = effects.sanitized();
         let story = match txbx {
             Some(t) if sc.story_depth < MAX_STORY_DEPTH => Some(self.read_textbox(sc, t, rels)),
@@ -668,6 +676,15 @@ impl Reader<'_> {
             self.glued.extend(extra.start.iter().chain(extra.end.iter()).map(|e| e.id));
         }
         extra.warp = wsp.child("wps:bodyPr").and_then(|b| b.child("a:prstTxWarp")).and_then(text_warp);
+        // A picture fill (ECMA-376 §20.1.8.14), stretched over the box; a tiled one (`a:tile`)
+        // is stretched too. A picture that isn't in the package is no fill.
+        if !kind.is_open() {
+            extra.picture = sppr
+                .and_then(|s| s.child("a:blipFill"))
+                .and_then(|f| f.child("a:blip"))
+                .and_then(|b| b.attr("r:embed"))
+                .and_then(|id| self.media_for(rels, id));
+        }
         // A freeform: its custom geometry (#743: in a group too).
         let freeform = sppr.and_then(|s| crate::read::freeform::cust_geom(s, w, h)).map(|mut f| {
             f.alpha = crate::read::freeform::line_alpha(ln);
@@ -919,10 +936,60 @@ fn effect_list(l: &El) -> ShapeEffects {
 /// A shape's top bevel (`a:sp3d/a:bevelT`, ECMA-376 §20.1.5.12, §20.1.5.3): `w` and `h` default
 /// to 76200 EMU (6 pt), `prst` to circle (also for a value not in the gallery).
 fn top_bevel(sp3d: &El) -> Option<Bevel> {
-    let b = sp3d.child("a:bevelT")?;
+    bevel(sp3d.child("a:bevelT")?)
+}
+
+/// A bevel (`a:bevelT`, `a:bevelB`, ECMA-376 §20.1.5.3).
+fn bevel(b: &El) -> Option<Bevel> {
     let len = |n: &str| b.attr(n).and_then(|v| measure(v, 12_700.0)).unwrap_or(6.0);
     let preset = b.attr("prst").and_then(BevelPreset::from_id).unwrap_or_default();
     Some(Bevel { preset, width: len("w"), height: len("h") }.sanitized())
+}
+
+/// A shape's 3-D Format and 3-D Rotation beyond the top bevel (`a:scene3d`, `a:sp3d`, ECMA-376
+/// §20.1.4.1.26, §20.1.5.12); `None` without either. An unknown preset is the schema default
+/// and a value that doesn't parse is left out.
+fn shape_3d(sppr: &El) -> Option<Shape3d> {
+    let scene = sppr.child("a:scene3d");
+    let sp3d = sppr.child("a:sp3d");
+    if scene.is_none() && sp3d.is_none() {
+        return None;
+    }
+    let angle = |e: &El, n: &str| e.attr(n).and_then(int).map(|v| v.clamp(0, i64::from(FULL_TURN) - 1) as u32);
+    let rot = |e: &El| {
+        e.child("a:rot").map(|r| Rotation3d {
+            lat: angle(r, "lat").unwrap_or(0),
+            lon: angle(r, "lon").unwrap_or(0),
+            rev: angle(r, "rev").unwrap_or(0),
+        })
+    };
+    let mut d = Shape3d::default();
+    if let Some(c) = scene.and_then(|s| s.child("a:camera")) {
+        d.camera = Camera3d {
+            preset: c.attr("prst").and_then(CameraPreset::from_id).unwrap_or_default(),
+            fov: c.attr("fov").and_then(int).map(|v| v.clamp(0, i64::from(MAX_FOV)) as u32),
+            zoom: c.attr("zoom").and_then(int).map(|v| v.clamp(0, i64::from(i32::MAX)) as u32),
+            rot: rot(c),
+        };
+    }
+    if let Some(l) = scene.and_then(|s| s.child("a:lightRig")) {
+        d.light = LightRig3d {
+            rig: l.attr("rig").and_then(LightRigType::from_id).unwrap_or_default(),
+            dir: l.attr("dir").and_then(LightDirection::from_id).unwrap_or_default(),
+            rot: rot(l),
+        };
+    }
+    if let Some(s) = sp3d {
+        let len = |n: &str| s.attr(n).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.0);
+        d.z = len("z");
+        d.depth = len("extrusionH");
+        d.contour = len("contourW");
+        d.material = s.attr("prstMaterial").and_then(Material::from_id).unwrap_or_default();
+        d.bottom_bevel = s.child("a:bevelB").and_then(bevel);
+        d.depth_color = s.child("a:extrusionClr").and_then(|e| effect_color(e).0);
+        d.contour_color = s.child("a:contourClr").and_then(|e| effect_color(e).0);
+    }
+    Some(d.sanitized())
 }
 
 /// The colour inside an effect (`a:srgbClr`, `a:prstClr`, `a:sysClr`; theme colours aren't

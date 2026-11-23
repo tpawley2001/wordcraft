@@ -14,7 +14,7 @@ fn first_chart(doc: &wordcraft_doc::Document) -> Option<ChartSpec> {
 }
 
 fn ser(name: &str, values: &[Option<f64>]) -> ChartSeries {
-    ChartSeries { name: name.into(), values: values.to_vec() }
+    ChartSeries { name: name.into(), values: values.to_vec(), trendline: None }
 }
 
 fn chart(kind: &str) -> Session {

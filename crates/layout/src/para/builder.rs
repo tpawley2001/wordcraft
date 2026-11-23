@@ -1,9 +1,9 @@
 use super::bidi::{Dir, bidi_levels, strong_rtl, visual_order};
 use super::chars::{
-    FeatureList, SegKey, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, ligature_features, lookup_family,
-    number_and_set_features, remap_range, reported_font_name, thai_run_face, upper_char,
+    FeatureList, SegKey, caps_char, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, ligature_features,
+    lookup_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
 };
-use super::grid::east_asian;
+use super::grid::{hint_ambiguous, takes_east_asian_font};
 use super::model::{ClKind, Cluster, Enclosed, Glyph, ParaEnv, RubyLayout, StyleRun, SymbolRun};
 use super::{Arc, CombineBrackets, Document, FaceRef, NumeralMode, ResolvedChar, RubyAlign, SOFT_HYPHEN};
 use wordcraft_fonts::ShapeContext;
@@ -47,6 +47,9 @@ struct MissingFonts<'a> {
     /// The missing East Asian font the user picked a font to show it in: its CJK text is drawn
     /// in that font (the East Asian face) and still asks for this one.
     east_asian_chosen: Option<&'a str>,
+    /// The run is hinted East Asian (`w:hint="eastAsia"`): its characters of ambiguous script
+    /// are East Asian text too ([`hint_ambiguous`]).
+    hint: bool,
 }
 
 struct SegmentInput<'a> {
@@ -58,6 +61,9 @@ struct SegmentInput<'a> {
     primary_ea: Option<FaceRef>,
     run_face: Option<FaceRef>,
     ea_face: Option<FaceRef>,
+    /// The run is hinted East Asian and its East Asian font is missing with no face standing in
+    /// for it: characters of ambiguous script go to `ea_face`, as its CJK text does.
+    hint_in_ea_face: bool,
     sym: Option<SymbolRun<'a>>,
     /// Codes the symbol font has no glyph for are its own empty box ([`SymbolRun::missing_box`]).
     boxes: bool,
@@ -78,8 +84,23 @@ impl<'a> Builder<'a> {
     }
 
     fn segment_keys(&self, input: SegmentInput<'_>) -> Vec<(usize, usize, SegKey)> {
-        let SegmentInput { text, rc, rc_cs, primary, primary_cs, primary_ea, run_face, ea_face, sym, boxes, levels, lbase, use_levels, context } =
-            input;
+        let SegmentInput {
+            text,
+            rc,
+            rc_cs,
+            primary,
+            primary_cs,
+            primary_ea,
+            run_face,
+            ea_face,
+            hint_in_ea_face,
+            sym,
+            boxes,
+            levels,
+            lbase,
+            use_levels,
+            context,
+        } = input;
         let show = |c: char| sym.map_or(c, |m| m.show(c));
         // Emoji presentation sequences ("1️⃣", "⚖️", "👩‍💻") are drawn as the one emoji they are:
         // the whole cluster takes a colour emoji face covering it, where the text face would draw
@@ -133,7 +154,10 @@ impl<'a> Builder<'a> {
                 _ if boxed => None,
                 // 割注: one face for the whole notation (it is drawn as one cluster, with one face).
                 _ if self.force_face.is_some_and(|f| f.covers(dc)) => self.force_face,
-                _ if !complex && east_asian(c) && primary_ea.is_some_and(|f| f.covers(c)) => primary_ea,
+                _ if !complex && takes_east_asian_font(c, rc.hint_ea) && primary_ea.is_some_and(|f| f.covers(c)) => primary_ea,
+                // A hinted run's quotes, dashes and bullets from a missing East Asian font are drawn
+                // in the face its CJK text is.
+                _ if !complex && hint_in_ea_face && hint_ambiguous(c) && ea_face.is_some_and(|f| f.covers(c)) => ea_face,
                 _ if !c.is_control() && c != SOFT_HYPHEN && run_face.is_some_and(|f| f.covers(dc)) => run_face,
                 _ if primary.covers(dc) || c.is_whitespace() || c.is_control() || c == SOFT_HYPHEN => None,
                 // Stay in the fallback face the word started in while it covers the letters.
@@ -170,7 +194,8 @@ impl<'a> Builder<'a> {
     /// Asian characters in the run's East Asian font. When `line_font` is missing and Word has a
     /// line for it (SimSun), the style takes that line instead of the substitute's.
     fn style_with_line(&mut self, rc: &Arc<ResolvedChar>, face_override: Option<FaceRef>, small: bool, line_font: Option<&str>) -> u32 {
-        let r = wordcraft_fonts::word::resolve(lookup_family(self.env.doc, self.env.font_substitutes, &rc.font), rc.bold, rc.italic);
+        let family = lookup_family(self.env.doc, self.env.font_substitutes, &rc.font);
+        let r = wordcraft_fonts::word::resolve(family, rc.bold, rc.italic);
         let face = face_override.unwrap_or(r.face);
         // The display list reads every run's format (link target, strike kind, underline colour,
         // baseline shift…) from its StyleRun, so runs share one only when their formats are equal.
@@ -221,7 +246,10 @@ impl<'a> Builder<'a> {
                 .and_then(|f| wordcraft_fonts::word::missing_font_line_leading(f, &wordcraft_fonts::word::resolve(f, rc.bold, rc.italic), leading))
                 .or_else(|| {
                     // A missing font the font table marks as a symbol font has Symbol's line.
-                    let font = super::chars::symbol_class_as(self.env.doc, &rc.font).unwrap_or(&rc.font);
+                    // A measured name Word draws in another face (Palatino) has the line of the
+                    // font table alternate it is drawn in (Book Antiqua).
+                    let font = super::chars::symbol_class_as(self.env.doc, &rc.font)
+                        .unwrap_or(if wordcraft_fonts::word::measured_as_substitute(&rc.font) { family } else { &rc.font });
                     wordcraft_fonts::word::missing_font_line_leading(font, &r, leading)
                 })
         };
@@ -316,7 +344,8 @@ impl<'a> Builder<'a> {
             // missing; other characters a fallback put in that same face still ask for the Latin
             // font.
             let in_ea_font = key.face.zip(primary_ea).is_some_and(|(f, ea)| f.id() == ea.id());
-            let latin_chars = sub.chars().any(|c| draws_something(c) && !east_asian(c));
+            let ea = |c: char| takes_east_asian_font(c, missing.hint);
+            let latin_chars = sub.chars().any(|c| draws_something(c) && !ea(c));
             // CJK text asks for the East Asian font when the run names one; the Latin font only
             // for the other characters, or for CJK text when no East Asian font is named.
             let asks_latin = latin_chars || (!missing.names_east_asian && !in_ea_font);
@@ -325,10 +354,10 @@ impl<'a> Builder<'a> {
             }
             // A missing East Asian font has no face of its own: CJK text drawn in the East Asian
             // face is in its font table alternate (#2702) and still asks for it.
-            if let Some(f) = missing.east_asian.filter(|_| sub.chars().any(east_asian)) {
+            if let Some(f) = missing.east_asian.filter(|_| sub.chars().any(ea)) {
                 self.note_substituted(f, drawn);
             }
-            if let Some(f) = missing.east_asian_chosen.filter(|_| in_ea_font && sub.chars().any(east_asian)) {
+            if let Some(f) = missing.east_asian_chosen.filter(|_| in_ea_font && sub.chars().any(ea)) {
                 self.note_substituted(f, drawn);
             }
         }
@@ -385,7 +414,10 @@ impl<'a> Builder<'a> {
         // it, or the font table alternate it is drawn in (#2702), is installed and has them.
         // A missing East Asian font the user picked a font to show it in (Font Substitution) is
         // drawn and measured in that font, as if it were installed: (font, face, missing, chosen).
-        let wanted_ea = rc.font_ea.as_deref().filter(|f| !f.eq_ignore_ascii_case(&rc.font) && text.chars().any(east_asian)).map(|f| {
+        // With `w:hint="eastAsia"`, characters of ambiguous script (curly quotes, dashes,
+        // ellipses) take the East Asian font too.
+        let ea_text = |c: char| takes_east_asian_font(c, rc.hint_ea);
+        let wanted_ea = rc.font_ea.as_deref().filter(|f| !f.eq_ignore_ascii_case(&rc.font) && text.chars().any(ea_text)).map(|f| {
             match self.env.font_substitutes.chosen(f) {
                 Some(chosen) => {
                     let mut r = wordcraft_fonts::word::resolve(chosen, rc.bold, rc.italic);
@@ -399,7 +431,17 @@ impl<'a> Builder<'a> {
                 }
             }
         });
-        let primary_ea = wanted_ea.filter(|(_, r, _, _)| !r.substituted).map(|(_, r, _, _)| r.face);
+        // A substitute chosen for the East Asian font by name (仿宋_GB2312 drawn in an installed
+        // FangSong, not in whatever CJK face comes first) stands in for it too; a named family none
+        // of whose substitutes is installed resolves to the generic fallback, which stands in for
+        // nothing: the run's own fonts are used instead.
+        let primary_ea = wanted_ea.and_then(|(f, r, _, _)| {
+            let fallback = || wordcraft_fonts::word::resolve(wordcraft_fonts::FALLBACK_FAMILY, rc.bold, rc.italic).face;
+            (!r.substituted || (wordcraft_fonts::word::has_named_substitutes(f) && r.face.id() != fallback().id())).then_some(r.face)
+        });
+        // A hinted run's characters of ambiguous script from a missing East Asian font with no
+        // face standing in for it: Word's advances for that font, when it has them (SimSun).
+        let hint_widths = wanted_ea.filter(|_| rc.hint_ea && primary_ea.is_none()).map(|(f, _, _, _)| f);
         // The levels by byte of `text`, from `lbase` on.
         let (levels, lbase): (&[u8], usize) = match dir {
             Dir::Para => (&self.levels, base),
@@ -440,6 +482,7 @@ impl<'a> Builder<'a> {
             primary_ea,
             run_face,
             ea_face,
+            hint_in_ea_face: hint_widths.is_some(),
             sym,
             boxes,
             levels,
@@ -453,6 +496,7 @@ impl<'a> Builder<'a> {
             east_asian: wanted_ea.filter(|(_, _, missing, _)| *missing).map(|(f, _, _, _)| f),
             names_east_asian: wanted_ea.is_some(),
             east_asian_chosen: wanted_ea.filter(|(_, _, _, chosen)| *chosen).map(|(f, _, _, _)| f),
+            hint: rc.hint_ea,
         };
         self.note_missing_fonts(text, &segs, (primary, primary_cs, primary_ea), &missing);
         let no_kern = [wordcraft_fonts::feature_value(b"kern", 0)];
@@ -465,11 +509,11 @@ impl<'a> Builder<'a> {
             let rc = &rc;
             let small = key.small;
             // CJK text drawn from the run's missing East Asian font is measured with that font.
-            let line_font = missing.east_asian.filter(|_| !key.complex && sub.chars().any(east_asian));
+            let line_font = missing.east_asian.filter(|_| !key.complex && sub.chars().any(ea_text));
             let si = self.style_with_line(rc, key.face, small, line_font);
             let Some(st) = self.styles.get(si as usize).cloned() else { continue };
-            // All Caps and Small Caps draw each letter's one-character capital ([`upper_char`]):
-            // one document character is one drawn character.
+            // All Caps and Small Caps draw each letter's one-character capital ([`caps_char`],
+            // which follows the run's language): one document character is one drawn character.
             let upper = rc.caps || rc.small_caps;
             // Displayed text: numeral substitution is 1 char → 1 char; `map_starts` holds where
             // each document char's displayed form starts and `orig_of` maps it back to the char's
@@ -500,7 +544,7 @@ impl<'a> Builder<'a> {
                     // U+00A0 glyph wider. Only the shaping changes: line breaking reads the text.
                     ' '
                 } else if upper {
-                    upper_char(c)
+                    caps_char(rc, c)
                 } else {
                     c
                 }
@@ -603,12 +647,22 @@ impl<'a> Builder<'a> {
                     .map(|em| em as f32 * st.size * hscale)
                     .filter(|w| w.is_finite());
                 // The substitute's kerning pairs aren't the missing font's: Word's advance stands.
+                // A hinted run's quote, dash or bullet from a missing East Asian font is as wide as
+                // Word makes it in that font (SimSun's full-width quotes), as its CJK text is.
+                let hint_adv = hint_widths
+                    .filter(|_| !key.complex && st.size.is_finite() && st.size > 0.0)
+                    .and_then(|f| self.ea_hint_advance(f, s, map, rc, st.size * hscale, g0));
                 let adv = boxed
                     .or(sym_adv)
+                    .or(hint_adv)
                     .or_else(|| arabic_advance(&arabic, gs, ge, st.size * hscale))
                     .or_else(|| word_advances.then(|| self.missing_font_advance(s, map, rc, st.size * hscale, g0)).flatten())
                     .unwrap_or(adv);
-                let adv = if kind == ClKind::Marker { 0.0 } else { adv + rc.spacing + self.extra_word_space(kind, rc.size) };
+                let adv = if kind == ClKind::Marker {
+                    0.0
+                } else {
+                    adv + rc.spacing + self.balanced_dbcs_spacing(ch, rc) + self.extra_word_space(kind, rc.size)
+                };
                 self.clusters.push(Cluster {
                     start: base + a + cs,
                     end: base + a + ce,
@@ -635,6 +689,14 @@ impl<'a> Builder<'a> {
     /// them out (measured). `run_ends` holds each run's end byte, in order. Growing, the extra room
     /// is split evenly after every cluster but the last (a lone cluster takes all of it); spaces
     /// count. Shrinking, every cluster and its glyphs are squeezed by width / natural width.
+    /// With "Balance SBCS characters and DBCS characters" on (`w:balanceSingleByteDoubleByteWidth`,
+    /// ECMA-376 Part 1 §17.15.3.1), Word gives a double-byte (full-width) character its run's
+    /// character spacing twice; this is the second copy (0 otherwise). Fitted runs ignore the
+    /// spacing, so they get none.
+    fn balanced_dbcs_spacing(&self, ch: char, rc: &ResolvedChar) -> f32 {
+        if self.env.doc.settings.balance_sbcs_dbcs_width && rc.fit_text.is_none() && crate::kinsoku::is_double_byte(ch) { rc.spacing } else { 0.0 }
+    }
+
     pub(super) fn fit_text(&mut self, run_ends: &[usize]) {
         let fit_of = |b: &Self, i: usize| {
             let c = b.clusters.get(i)?;
@@ -742,6 +804,18 @@ impl<'a> Builder<'a> {
     /// The width (points) Word gives the one-character cluster `s` of a missing font it has
     /// advances for, when its single glyph starts at `g0`; `em` is the drawn size in points,
     /// character scale included.
+    /// Word's advance for the one-character cluster `s` of a run hinted East Asian, drawn from its
+    /// missing East Asian font `font_ea` (`em` points): only for characters of ambiguous script.
+    fn ea_hint_advance(&self, font_ea: &str, s: &str, map: impl Fn(char) -> char, rc: &ResolvedChar, em: f32, g0: u32) -> Option<f32> {
+        let mut chars = s.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else { return None };
+        if !hint_ambiguous(c) || self.glyphs.len() != (g0 as usize).saturating_add(1) {
+            return None;
+        }
+        let w = crate::display::missing_font_width(font_ea, rc.bold, rc.italic, map(c))? as f32 * em;
+        w.is_finite().then_some(w)
+    }
+
     fn missing_font_advance(&self, s: &str, map: impl Fn(char) -> char, rc: &ResolvedChar, em: f32, g0: u32) -> Option<f32> {
         let mut chars = s.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };

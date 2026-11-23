@@ -449,6 +449,7 @@ fn missing_font_metrics_no_leading(family: &str) -> Option<(f64, f64)> {
 /// Perpetua: `/Ascent` 820, the descent the rest of the line; 12 and 24 pt lines 13.75 and 27.51 pt apart (1.146 em).
 /// Gill Sans MT: `/Ascent` 929, the descent the rest of the line; 12 and 24 pt lines 13.92 and 27.83 pt apart (1.160 em).
 /// Book Antiqua: first baseline 0.962–0.966 em below the top (not `/Ascent` 923); 12 and 24 pt lines 14.92 and 29.82 pt apart (1.2427 em).
+/// Open Sans: `/Ascent` 1069, the descent the rest of the line; 12 pt lines 16.33 pt apart (1.361 em).
 ///
 /// Additional Office fonts measured in Word at 12 and 24 pt (single spacing, no grid): Algerian
 /// 1.3202 em, Baskerville Old Face 1.1409 em, Bauhaus 93 1.4604 em, Bodoni MT 1.1993 em,
@@ -498,6 +499,7 @@ fn missing_font_metrics(family: &str) -> Option<(f64, f64)> {
         "perpetua" => Some((0.820, 0.326)),
         "gill sans mt" => Some((0.929, 0.231)),
         "book antiqua" => Some((0.964, 0.279)),
+        "open sans" => Some((1.069, 0.292)),
         "algerian" => Some((1.096, 0.224)),
         "baskerville old face" => Some((0.881, 0.260)),
         "bauhaus 93" => Some((1.226, 0.234)),
@@ -553,6 +555,20 @@ fn missing_font_advances(family: &str, bold: bool) -> Option<&'static [(char, u1
 /// alternate Arial is still measured as Univers), so it doesn't take its font table alternate.
 pub fn has_measured_missing_metrics(family: &str) -> bool {
     missing_font_metrics(family).is_some() || missing_font_advances(family, false).is_some()
+}
+
+/// Measured names ([`has_measured_missing_metrics`]) that Word doesn't have under that name and
+/// draws in another face: "Palatino" is Palatino Linotype's line only because Word substitutes
+/// Palatino Linotype for it. Such a font still gives way to a drawable font table alternate, as
+/// any other missing font does (Word draws Palatino with the alternate Book Antiqua in Book
+/// Antiqua). Fonts Word draws under their own name (Univers, Book Antiqua, Palatino Linotype,
+/// Century, Segoe UI…) are not listed.
+const MEASURED_AS_SUBSTITUTE: &[&str] = &["palatino"];
+
+/// Whether `family` is a measured name Word draws in another face ([`MEASURED_AS_SUBSTITUTE`]).
+pub fn measured_as_substitute(family: &str) -> bool {
+    let f = family.trim();
+    MEASURED_AS_SUBSTITUTE.iter().any(|m| m.eq_ignore_ascii_case(f))
 }
 
 /// Univers advances (1/1000 em), sorted by character: the widths Word's PDFs of Univers

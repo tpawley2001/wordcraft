@@ -224,6 +224,9 @@ pub struct LayoutOptions {
     /// Immersive Reader's Text Spacing (Read view only): wider letters, word spaces and lines.
     pub read_text_spacing: bool,
     pub show_hidden: bool,
+    /// Show optional hyphens (U+00AD) as ¬, each taking that mark's width (File › Options ›
+    /// Display, or Show/Hide ¶). Screen only: print and PDF leave it off.
+    pub show_optional_hyphens: bool,
     /// Final text ("No Markup"): tracked deletions take no space and draw nothing.
     pub hide_deleted: bool,
     /// Original (Display for Review): tracked insertions, moved-to text included, take no space
@@ -505,6 +508,11 @@ pub struct Page {
     /// Width of the markup area on the right of `w` that holds comment balloons (Print Markup,
     /// [`LayoutOptions::comment_balloons`]); 0 without one. The document page is `w - markup` wide.
     pub markup: f32,
+    /// The paragraphs on this page that start inside a comment range begun in an earlier
+    /// paragraph ([`display::comment_carry`]), sorted by story and path: the shade over
+    /// commented text continues there, so a page's picture changes with a range that only
+    /// passes over it.
+    pub comment_carry: display::PageCarry,
     /// The top-level body tables placed on this page as floating tables (`w:tblpPr`): a click
     /// outside one doesn't land in its cells ([`DocLayout::hit`]).
     pub float_tables: Vec<Path>,
@@ -533,14 +541,17 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
     // With the gutter at the top, each section is laid out with it in its top margin.
     let top = gutter_top::plan(doc);
     let doc = top.as_ref().unwrap_or(doc);
-    match join::plan(doc, opts) {
+    let mut l = match join::plan(doc, opts) {
         Some(joins) => {
             let mut l = layout_doc(&joins.doc, cache, opts);
             joins.split(&mut l);
             l
         }
         None => layout_doc(doc, cache, opts),
-    }
+    };
+    // Comment ranges that run on from an earlier paragraph, for the pages that show them.
+    display::set_page_carry(doc, &mut l.pages);
+    l
 }
 
 fn layout_doc(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
@@ -645,6 +656,10 @@ mod tests;
 mod tests_barcode;
 #[cfg(test)]
 mod tests_barcode_draw;
+#[cfg(test)]
+mod tests_comment_pages;
+#[cfg(test)]
+mod tests_comment_ranges;
 #[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]

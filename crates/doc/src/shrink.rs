@@ -242,6 +242,7 @@ fn freeze_blocks_formatting(
     for b in blocks {
         let b = Arc::make_mut(b);
         match b {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 freeze_para_formatting(p, styles, table_chr, table_para, delta_pt, space_factor);
             }

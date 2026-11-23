@@ -17,7 +17,7 @@
 
 use wordcraft_doc::graphic::GraphicItem;
 use wordcraft_doc::props::Rgb;
-use wordcraft_doc::smart_art::{MAX_ITEMS, SmartArtColors, SmartArtItem, SmartArtLayout, SmartArtSpec};
+use wordcraft_doc::smart_art::{MAX_ITEMS, MAX_LEVEL, SmartArtColors, SmartArtItem, SmartArtLayout, SmartArtSpec};
 
 use crate::read::diagram::{text_width, wrap};
 use crate::xml::{self, El, MAX_DEPTH, Node, W};
@@ -1123,6 +1123,100 @@ pub(crate) fn spec_of(data: &El) -> Option<SmartArtSpec> {
     same(data, &again, 0).then_some(spec)
 }
 
+/// The built-in layout nearest a diagram's layout definition id (`dgm:layoutDef uniqueId` or a
+/// `loTypeId`, e.g. `urn:microsoft.com/office/officeart/2005/8/layout/hierarchy1`): by the
+/// words in its last path segment. Lists and anything unknown are drawn as a basic list.
+pub(crate) fn foreign_layout(id: Option<&str>) -> SmartArtLayout {
+    let name = id.map(|id| id.rsplit(['/', ':']).next().unwrap_or(id).to_ascii_lowercase()).unwrap_or_default();
+    let table: [(&[&str], SmartArtLayout); 7] = [
+        (&["hierarchy", "orgchart"], SmartArtLayout::Hierarchy),
+        (&["cycle", "gear"], SmartArtLayout::Cycle),
+        (&["radial"], SmartArtLayout::Radial),
+        (&["pyramid"], SmartArtLayout::Pyramid),
+        (&["matrix"], SmartArtLayout::Matrix),
+        (&["venn", "target"], SmartArtLayout::Venn),
+        (&["process", "chevron", "arrow", "equation", "funnel"], SmartArtLayout::Process),
+    ];
+    table.into_iter().find(|(words, _)| words.iter().any(|w| name.contains(w))).map_or(SmartArtLayout::BasicList, |(_, l)| l)
+}
+
+/// Most connections read from a data part another program wrote.
+const MAX_FOREIGN_CXNS: usize = 100_000;
+
+/// A model of any diagram's data part (one WordCraft did not write), to draw it with the nearest
+/// built-in layout when the file has no drawing of it. Items are the node points with text, in
+/// the order of the `parOf` connection tree (siblings by `srcOrd`), each at its depth under the
+/// document point; points the tree doesn't reach follow at the top level. The layout comes from
+/// `layout_unique_id`, else the document point's `loTypeId` ([`foreign_layout`]). `None` when no
+/// node point has text.
+pub(crate) fn foreign_spec(data: &El, layout_unique_id: Option<&str>) -> Option<SmartArtSpec> {
+    use std::collections::HashMap;
+    let pts = data.child("dgm:ptLst")?;
+    let doc = pts.children("dgm:pt").find(|p| p.attr("type") == Some("doc"));
+    let lo = layout_unique_id.or_else(|| doc.and_then(|d| d.child("dgm:prSet")).and_then(|p| p.attr("loTypeId")));
+    let layout = foreign_layout(lo);
+    let nodes: Vec<&El> = pts.children("dgm:pt").filter(|p| matches!(p.attr("type"), None | Some("node") | Some("asst"))).collect();
+    let index: HashMap<&str, usize> = nodes.iter().enumerate().filter_map(|(i, p)| Some((p.attr("modelId")?, i))).collect();
+    // parOf connections: parent id -> (order, seen, child index).
+    let mut kids: HashMap<&str, Vec<(u64, usize, usize)>> = HashMap::new();
+    let mut has_parent = vec![false; nodes.len()];
+    let cxns = data.child("dgm:cxnLst").into_iter().flat_map(|l| l.children("dgm:cxn")).take(MAX_FOREIGN_CXNS);
+    for (seen, c) in cxns.enumerate() {
+        if !matches!(c.attr("type"), None | Some("parOf")) {
+            continue;
+        }
+        let (Some(src), Some(dest)) = (c.attr("srcId"), c.attr("destId").and_then(|d| index.get(d).copied())) else { continue };
+        let ord = c.attr("srcOrd").and_then(|o| o.trim().parse::<u64>().ok()).unwrap_or(u64::MAX);
+        kids.entry(src).or_default().push((ord, seen, dest));
+        if let Some(h) = has_parent.get_mut(dest) {
+            *h = true;
+        }
+    }
+    for v in kids.values_mut() {
+        v.sort_unstable();
+    }
+    let text_of = |p: &El| -> String {
+        let paras = p.child("dgm:t").into_iter().flat_map(|t| t.children("a:p"));
+        let texts = paras.map(|para| {
+            para.els().filter(|r| r.name == "a:r" || r.name == "a:fld").filter_map(|r| r.child("a:t")).map(|t| t.text()).collect::<String>()
+        });
+        texts.filter(|t| !t.trim().is_empty()).collect::<Vec<_>>().join(" ")
+    };
+    let mut items: Vec<SmartArtItem> = Vec::new();
+    let mut visited = vec![false; nodes.len()];
+    // Roots: the document point's children in order, then points with no parent in file order.
+    let doc_kids = doc.and_then(|d| d.attr("modelId")).and_then(|id| kids.get(id)).map(|v| v.iter().map(|k| k.2).collect::<Vec<_>>());
+    let orphans = (0..nodes.len()).filter(|i| !has_parent.get(*i).copied().unwrap_or(true));
+    let roots: Vec<usize> = doc_kids.unwrap_or_default().into_iter().chain(orphans).collect();
+    for root in roots {
+        let mut stack = vec![(root, 0u8)];
+        while let Some((i, level)) = stack.pop() {
+            if items.len() > MAX_ITEMS {
+                break;
+            }
+            match visited.get_mut(i) {
+                Some(v) if !*v => *v = true,
+                _ => continue,
+            }
+            let Some(p) = nodes.get(i) else { continue };
+            let text = text_of(p);
+            let below = if text.is_empty() {
+                level
+            } else {
+                items.push(SmartArtItem::new(text, level));
+                level.saturating_add(1).min(MAX_LEVEL.saturating_add(1))
+            };
+            if let Some(ch) = p.attr("modelId").and_then(|id| kids.get(id)) {
+                stack.extend(ch.iter().rev().map(|k| (k.2, below)));
+            }
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    Some(SmartArtSpec { layout, items, colors: SmartArtColors::default() }.sanitized())
+}
+
 /// Whether two elements are the same markup: names, attributes (in any order), child elements in
 /// order and text (whitespace-only text between elements ignored).
 fn same(a: &El, b: &El, depth: usize) -> bool {
@@ -1254,5 +1348,62 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_foreign_layout_id_maps_to_the_nearest_built_in_layout() {
+        let base = "urn:microsoft.com/office/officeart/2005/8/layout/";
+        for (id, want) in [
+            ("hierarchy1", SmartArtLayout::Hierarchy),
+            ("orgChart1", SmartArtLayout::Hierarchy),
+            ("cycle2", SmartArtLayout::Cycle),
+            ("gear1", SmartArtLayout::Cycle),
+            ("radial5", SmartArtLayout::Radial),
+            ("pyramid2", SmartArtLayout::Pyramid),
+            ("matrix3", SmartArtLayout::Matrix),
+            ("venn1", SmartArtLayout::Venn),
+            ("target3", SmartArtLayout::Venn),
+            ("process1", SmartArtLayout::Process),
+            ("chevron2", SmartArtLayout::Process),
+            ("arrow4", SmartArtLayout::Process),
+            ("equation1", SmartArtLayout::Process),
+            ("funnel1", SmartArtLayout::Process),
+            ("vList5", SmartArtLayout::BasicList),
+            ("hList2", SmartArtLayout::BasicList),
+            ("default", SmartArtLayout::BasicList),
+        ] {
+            assert_eq!(foreign_layout(Some(&format!("{base}{id}"))), want, "{id}");
+        }
+        // Only the last segment counts; the first match wins.
+        assert_eq!(foreign_layout(Some("urn:x/process/list1")), SmartArtLayout::BasicList);
+        assert_eq!(foreign_layout(Some("hierarchyProcess")), SmartArtLayout::Hierarchy);
+        assert_eq!(foreign_layout(None), SmartArtLayout::BasicList);
+    }
+
+    #[test]
+    fn a_foreign_data_part_gives_items_in_tree_order_at_their_depth() {
+        let pt = |id: &str, t: &str| {
+            format!(r#"<dgm:pt modelId="{id}"><dgm:t><a:p><a:r><a:t>{t}</a:t></a:r></a:p><a:p><a:r><a:t>{t}2</a:t></a:r></a:p></dgm:t></dgm:pt>"#)
+        };
+        let cx = |s: &str, d: &str, o: u32| format!(r#"<dgm:cxn modelId="c{s}{d}" srcId="{s}" destId="{d}" srcOrd="{o}"/>"#);
+        // b and c listed in reverse of their order; a pres point and a sibling transition ignored.
+        let x = format!(
+            r#"<dgm:dataModel xmlns:dgm="{NS_DGM}" xmlns:a="{NS_A}"><dgm:ptLst><dgm:pt modelId="0" type="doc"><dgm:prSet loTypeId="urn:x/layout/cycle1"/></dgm:pt>{}{}{}{}<dgm:pt modelId="p" type="pres"><dgm:t><a:p><a:r><a:t>no</a:t></a:r></a:p></dgm:t></dgm:pt></dgm:ptLst><dgm:cxnLst>{}{}{}{}<dgm:cxn modelId="s" type="sibTrans" srcId="a" destId="d" srcOrd="0"/></dgm:cxnLst></dgm:dataModel>"#,
+            pt("c", "C"),
+            pt("a", "A"),
+            pt("b", "B"),
+            pt("d", "D"),
+            cx("0", "a", 0),
+            cx("a", "c", 1),
+            cx("a", "b", 0),
+            cx("b", "d", 0),
+        );
+        let spec = foreign_spec(&parse(&x), None).unwrap();
+        assert_eq!(spec.layout, SmartArtLayout::Cycle, "from the document point's loTypeId");
+        let got: Vec<(&str, u8)> = spec.items.iter().map(|i| (i.text.as_str(), i.level)).collect();
+        assert_eq!(got, [("A A2", 0), ("B B2", 1), ("D D2", 2), ("C C2", 1)]);
+        assert_eq!(foreign_spec(&parse(&x), Some("urn:x/layout/matrix1")).unwrap().layout, SmartArtLayout::Matrix);
+        let empty = format!(r#"<dgm:dataModel xmlns:dgm="{NS_DGM}"><dgm:ptLst><dgm:pt modelId="0" type="doc"/></dgm:ptLst></dgm:dataModel>"#);
+        assert_eq!(foreign_spec(&parse(&empty), None), None);
     }
 }

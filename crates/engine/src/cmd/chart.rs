@@ -1,6 +1,6 @@
 //! Insert › Chart and the Chart Design tab: insert a chart, change its type, data, title, legend,
-//! data labels, axis titles, gridlines and value axis (Format Axis: bounds, major unit, number
-//! format).
+//! data labels, axis titles, gridlines, data table, lines, trendlines, up/down bars and value axis
+//! (Format Axis: bounds, major unit, number format).
 //!
 //! A chart is an inline [`InlineObject::Graphic`] whose graphic keeps its model
 //! ([`ChartSpec`]); it is drawn by the same code that draws charts read from files, and saved as
@@ -10,7 +10,9 @@
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use wordcraft_doc::chart::{ChartSeries, ChartSpec, ChartType, GridKind, LegendPos, MAX_AXIS_STEPS, MAX_FORMAT, MAX_POINTS, MAX_SERIES};
+use wordcraft_doc::chart::{
+    ChartSeries, ChartSpec, ChartType, DataTable, ErrorBars, GridKind, LegendPos, MAX_AXIS_STEPS, MAX_FORMAT, MAX_POINTS, MAX_SERIES, Trendline,
+};
 use wordcraft_doc::graphic::{Graphic, GraphicKind};
 use wordcraft_doc::para::{Float, InlineObject};
 use wordcraft_doc::props::Rgb;
@@ -128,7 +130,168 @@ pub fn specs() -> Vec<CommandSpec> {
                 r#"{"min"?: number|null, "max"?: number|null, "majorUnit"?: number|null, "numberFormat"?: string|null} (the value axis; a key left out keeps its setting, null = Auto, "" = General; returns the axis)"#,
             )
             .when(has_chart),
+        CommandSpec::new("chart.dataTable", "Data Table", "Chart Design › Chart Layouts › Add Chart Element", data_table)
+            .params(r#"{"show": "none|keys|noKeys"} (keys: With Legend Keys; column, bar, line and area charts)"#)
+            .when(has_chart),
+        CommandSpec::new("chart.lines", "Lines", "Chart Design › Chart Layouts › Add Chart Element", lines)
+            .params(r#"{"dropLines"?: bool, "highLowLines"?: bool} (drop lines: line and area charts; high-low lines: line charts; a key left out keeps its setting)"#)
+            .when(has_chart),
+        CommandSpec::new("chart.trendline", "Trendline", "Chart Design › Chart Layouts › Add Chart Element", trendline)
+            .params(
+                r#"{"kind": "none|linear|exponential|linearForecast|movingAverage", "series"?: index} (no series: every series; unstacked column, bar, line, area and scatter charts; returns each series' trendline)"#,
+            )
+            .when(has_chart),
+        CommandSpec::new("chart.errorBars", "Error Bars", "Chart Design › Chart Layouts › Add Chart Element", error_bars)
+            .params(
+                r#"{"kind": "none|standardError|percentage|standardDeviation"} (every series; percentage: 5%, standard deviation: 1; column, bar, line, area and scatter charts, stacked or not)"#,
+            )
+            .when(has_chart),
+        CommandSpec::new("chart.upDownBars", "Up/Down Bars", "Chart Design › Chart Layouts › Add Chart Element", up_down_bars)
+            .params(r#"{"on"?: bool} (line charts with at least two series; no value: switch them on or off)"#)
+            .when(has_chart),
     ]
+}
+
+/// The selected chart, or why there is none to edit.
+fn chart_now(s: &Session) -> Result<Arc<ChartSpec>, CmdError> {
+    selected_chart(s).ok_or_else(|| CmdError::Disabled("select a chart first".into()))
+}
+
+/// A chart type's name for messages (`pie`, `stacked column`…).
+fn type_name(k: ChartType) -> String {
+    k.label().to_lowercase()
+}
+
+fn data_table_json(c: &ChartSpec) -> Value {
+    let show = match c.data_table {
+        None => "none",
+        Some(DataTable { keys: true }) => "keys",
+        Some(DataTable { keys: false }) => "noKeys",
+    };
+    json!({"show": show})
+}
+
+/// Add Chart Element › Data Table: none, with legend keys or without, and return it.
+fn data_table(s: &mut Session, v: &Value) -> CmdResult {
+    let table = match p::str(v, "show").map(|t| t.trim().to_ascii_lowercase()).as_deref() {
+        Some("none") => None,
+        Some("keys") => Some(DataTable { keys: true }),
+        Some("nokeys") => Some(DataTable { keys: false }),
+        _ => return Err(CmdError::Params("`show`: none|keys|noKeys".into())),
+    };
+    let spec = chart_now(s)?;
+    if !spec.kind.takes_data_table() {
+        return Err(CmdError::Disabled(format!("a {} chart has no data table", type_name(spec.kind))));
+    }
+    edit(s, move |c| {
+        c.data_table = table;
+        Ok(())
+    })?;
+    Ok(data_table_json(&*chart_now(s)?))
+}
+
+/// Add Chart Element › Lines: drop lines (line and area charts) and high-low lines (line
+/// charts), and return both.
+fn lines(s: &mut Session, v: &Value) -> CmdResult {
+    let flag = |k: &str| match v.get(k) {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
+        Some(_) => Err(CmdError::Params(format!("`{k}`: true or false"))),
+    };
+    let (drop, high_low) = (flag("dropLines")?, flag("highLowLines")?);
+    if drop.is_none() && high_low.is_none() {
+        return Err(CmdError::Params("`dropLines` or `highLowLines` is required".into()));
+    }
+    let spec = chart_now(s)?;
+    let k = spec.kind;
+    if !k.takes_drop_lines() {
+        return Err(CmdError::Disabled(format!("a {} chart has no drop lines or high-low lines", type_name(k))));
+    }
+    if high_low == Some(true) && !k.takes_high_low_lines() {
+        return Err(CmdError::Disabled(format!("a {} chart has no high-low lines", type_name(k))));
+    }
+    edit(s, move |c| {
+        if let Some(on) = drop {
+            c.drop_lines = on;
+        }
+        if let Some(on) = high_low {
+            c.high_low_lines = on;
+        }
+        Ok(())
+    })?;
+    let now = chart_now(s)?;
+    Ok(json!({"dropLines": now.drop_lines, "highLowLines": now.high_low_lines}))
+}
+
+/// Add Chart Element › Trendline: one kind (or none) for one series or every series, and return
+/// each series' trendline.
+fn trendline(s: &mut Session, v: &Value) -> CmdResult {
+    let kinds = "none|linear|exponential|linearForecast|movingAverage";
+    let kind = match p::str(v, "kind") {
+        Some(id) if id.trim().eq_ignore_ascii_case("none") => None,
+        Some(id) => Some(Trendline::from_id(id).ok_or_else(|| CmdError::Params(format!("unknown trendline `{id}`: {kinds}")))?),
+        None => return Err(CmdError::Params(format!("`kind`: {kinds}"))),
+    };
+    let series = match v.get("series") {
+        None | Some(Value::Null) => None,
+        Some(n) => Some(n.as_u64().and_then(|i| usize::try_from(i).ok()).ok_or_else(|| CmdError::Params("`series`: a series index from 0".into()))?),
+    };
+    let spec = chart_now(s)?;
+    if !spec.kind.takes_trendline() {
+        return Err(CmdError::Disabled(format!("a {} chart takes no trendline", type_name(spec.kind))));
+    }
+    if let Some(i) = series
+        && i >= spec.series.len()
+    {
+        return Err(CmdError::Params(format!("`series` {i}: the chart has {} series", spec.series.len())));
+    }
+    edit(s, move |c| {
+        for (i, ser) in c.series.iter_mut().enumerate() {
+            if series.is_none_or(|n| n == i) {
+                ser.trendline = kind;
+            }
+        }
+        Ok(())
+    })?;
+    let now = chart_now(s)?;
+    Ok(json!({"trendlines": now.series.iter().map(|ser| ser.trendline.map(Trendline::id)).collect::<Vec<_>>()}))
+}
+
+/// Add Chart Element › Error Bars: one kind (or none) for every series, and return it.
+fn error_bars(s: &mut Session, v: &Value) -> CmdResult {
+    let kinds = "none|standardError|percentage|standardDeviation";
+    let kind = match p::str(v, "kind") {
+        Some(id) if id.trim().eq_ignore_ascii_case("none") => None,
+        Some(id) => Some(ErrorBars::from_id(id).ok_or_else(|| CmdError::Params(format!("unknown error bars `{id}`: {kinds}")))?),
+        None => return Err(CmdError::Params(format!("`kind`: {kinds}"))),
+    };
+    let spec = chart_now(s)?;
+    if !spec.kind.takes_error_bars() {
+        return Err(CmdError::Disabled(format!("a {} chart takes no error bars", type_name(spec.kind))));
+    }
+    edit(s, move |c| {
+        c.error_bars = kind;
+        Ok(())
+    })?;
+    Ok(json!({"kind": chart_now(s)?.error_bars.map_or("none", ErrorBars::id)}))
+}
+
+/// Add Chart Element › Up/Down Bars (line charts with at least two series), and return it.
+fn up_down_bars(s: &mut Session, v: &Value) -> CmdResult {
+    p::check_switch(v)?;
+    let on = p::bool(v, "on").or_else(|| p::bool(v, "value"));
+    let spec = chart_now(s)?;
+    if !spec.kind.takes_high_low_lines() {
+        return Err(CmdError::Disabled(format!("a {} chart has no up/down bars", type_name(spec.kind))));
+    }
+    if spec.series.len() < 2 {
+        return Err(CmdError::Disabled("up/down bars need at least two series".into()));
+    }
+    edit(s, move |c| {
+        c.up_down_bars = on.unwrap_or(!c.up_down_bars);
+        Ok(())
+    })?;
+    Ok(json!({"on": chart_now(s)?.up_down_bars}))
 }
 
 /// Format Axis for the selected chart's value axis: change the settings named in `v`, and
@@ -383,7 +546,7 @@ fn series_list(v: &Value) -> Result<Vec<ChartSeries>, CmdError> {
                 None | Some(Value::Null) => Vec::new(),
                 Some(_) => return Err(CmdError::Params("`values`: an array of numbers (null for none)".into())),
             };
-            Ok(ChartSeries { name, values })
+            Ok(ChartSeries { name, values, trendline: None })
         })
         .collect()
 }

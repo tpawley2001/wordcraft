@@ -54,6 +54,7 @@ mod sort_keys;
 pub mod speech;
 mod style_auto_redefine;
 pub mod table;
+pub mod table_border_paint;
 pub mod table_draw;
 pub mod table_formula;
 pub mod table_mouse;
@@ -103,6 +104,7 @@ pub fn registry() -> Registry {
     v.extend(table::specs());
     v.extend(table_style::specs());
     v.extend(table_draw::specs());
+    v.extend(table_border_paint::specs());
     v.extend(table_resize::specs());
     v.extend(table_mouse::specs());
     v.extend(review::specs());

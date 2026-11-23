@@ -40,11 +40,61 @@ pub(super) fn upper_char(c: char) -> char {
     }
 }
 
-/// The character drawn for `c` in a run formatted `rc` ([`upper_char`] under All Caps or Small
-/// Caps; Small Caps sets only the lowercase letters smaller). The PDF text layer uses it so the
-/// text read back is the text shown (#1473).
+/// French (France), `w:lang w:val="fr-FR"` (LCID 1036). A bare `fr` and the other French
+/// locales (fr-CA, fr-BE, fr-CH, fr-LU) are not: Word keeps their accents in capitals.
+fn is_french_france(lang: Option<&str>) -> bool {
+    lang.is_some_and(|l| l.eq_ignore_ascii_case("fr-FR") || l.eq_ignore_ascii_case("fr_FR"))
+}
+
+/// The plain capital of a lowercase letter with an acute, grave or circumflex accent, or `None`.
+/// Word was measured on é è ê à â á î í ô ó ù û ú; the other Latin letters with only those
+/// accents (ý, ŷ, ỳ, ĉ, ś…) follow the same pattern, untested in Word. Other accents (diaeresis,
+/// cedilla, tilde, ring, stroke) and letters with two marks (ǻ) are kept.
+fn unaccented_capital(c: char) -> Option<char> {
+    Some(match c {
+        'à' | 'á' | 'â' => 'A',
+        'è' | 'é' | 'ê' => 'E',
+        'ì' | 'í' | 'î' => 'I',
+        'ò' | 'ó' | 'ô' => 'O',
+        'ù' | 'ú' | 'û' => 'U',
+        'ý' | 'ŷ' | 'ỳ' => 'Y',
+        'ć' | 'ĉ' => 'C',
+        'ĝ' | 'ǵ' => 'G',
+        'ĥ' => 'H',
+        'ĵ' => 'J',
+        'ĺ' => 'L',
+        'ḿ' => 'M',
+        'ń' | 'ǹ' => 'N',
+        'ṕ' => 'P',
+        'ŕ' => 'R',
+        'ś' | 'ŝ' => 'S',
+        'ŵ' | 'ẁ' | 'ẃ' => 'W',
+        'ź' | 'ẑ' => 'Z',
+        'ǽ' => 'Æ',
+        'ǿ' => 'Ø',
+        _ => return None,
+    })
+}
+
+/// The capital All Caps and Small Caps draw for `c` in a run of language `lang` (`w:lang`):
+/// [`upper_char`], except that in French (France) a lowercase letter with an acute, grave or
+/// circumflex accent is drawn as the plain capital (é → E, à → A, î → I), as measured in Word
+/// (16.0.20625): "Table des matières" in All Caps shows TABLE DES MATIERES. Capitals typed with
+/// their accent keep it. Still one document character to one drawn character.
+fn upper_char_for(c: char, lang: Option<&str>) -> char {
+    if is_french_france(lang)
+        && let Some(u) = unaccented_capital(c)
+    {
+        return u;
+    }
+    upper_char(c)
+}
+
+/// The character drawn for `c` in a run formatted `rc` ([`upper_char_for`] under All Caps or
+/// Small Caps; Small Caps sets only the lowercase letters smaller). The glyphs and the PDF text
+/// layer use it so the text read back is the text shown (#1473).
 pub(crate) fn caps_char(rc: &ResolvedChar, c: char) -> char {
-    if rc.caps || rc.small_caps { upper_char(c) } else { c }
+    if rc.caps || rc.small_caps { upper_char_for(c, rc.lang.as_deref()) } else { c }
 }
 
 /// The OpenType ligature features a `w14:ligatures` value sets, each on or off. Required
@@ -225,13 +275,14 @@ pub(super) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
         !list.is_empty() && font.split(';').map(str::trim).filter(|f| !f.is_empty()).any(|f| list.iter().any(|r| r.eq_ignore_ascii_case(f)))
     };
     // A missing font Word's own metrics are known for is laid out with them under its own name:
-    // Word's PDFs still measure Univers as Univers when its font table alternate is Arial.
+    // Word's PDFs still measure Univers as Univers when its font table alternate is Arial. A
+    // measured name Word itself draws in another face (Palatino) still takes its alternate.
     let alternate = settings
         .font_alt_names
         .iter()
-        .find(|(f, _)| f.eq_ignore_ascii_case(font))
+        .find(|(f, _)| f.eq_ignore_ascii_case(font.trim()))
         .map(|(_, alt)| alt.as_str())
-        .filter(|_| !wordcraft_fonts::word::has_measured_missing_metrics(font));
+        .filter(|_| !wordcraft_fonts::word::has_measured_missing_metrics(font) || wordcraft_fonts::word::measured_as_substitute(font));
     let roman = listed(&settings.roman_fonts);
     if alternate.is_none() && !roman {
         return font;
@@ -244,8 +295,14 @@ pub(super) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
         return font;
     }
     // Calibri has no list of its own because the generic sans list is its (Carlito first).
-    let drawable =
-        |f: &&str| !f.is_empty() && (installed(f) || wordcraft_fonts::word::has_installed_substitute(f) || f.eq_ignore_ascii_case("Calibri"));
+    // A font with Word's own measurements (Book Antiqua) is laid out with them wherever it's drawn.
+    let drawable = |f: &&str| {
+        !f.is_empty()
+            && (installed(f)
+                || wordcraft_fonts::word::has_installed_substitute(f)
+                || f.eq_ignore_ascii_case("Calibri")
+                || (wordcraft_fonts::word::measured_as_substitute(font) && wordcraft_fonts::word::has_measured_missing_metrics(f)))
+    };
     // ECMA-376 calls the alternate a comma-separated list, but Word reads the whole value as one
     // name (MS-OE376 2.1.264), so a value with a comma names a font that isn't there.
     if let Some(alt) = alternate.map(str::trim).filter(drawable) {
