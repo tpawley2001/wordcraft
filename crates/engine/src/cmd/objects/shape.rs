@@ -458,7 +458,10 @@ fn merge_three_d(e: &mut wordcraft_doc::effects::ShapeEffects, t: &Value) -> Res
         d.z = z.as_f64().map(|f| f as f32).ok_or_else(|| CmdError::Params("`distance`: points".into()))?;
     }
     e.bevel = top;
-    e.three_d = Some(d.sanitized()).filter(|d| *d != Shape3d::default());
+    // A chosen rotation preset (No Rotation's front view too) is kept, as Word keeps its camera;
+    // otherwise settings that are all defaults leave no 3-D at all.
+    let chosen = o.contains_key("preset");
+    e.three_d = Some(d.sanitized()).filter(|d| chosen || *d != Shape3d::default());
     Ok(())
 }
 

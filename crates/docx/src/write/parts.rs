@@ -5,7 +5,7 @@ use super::settings::{
 use super::styles::{numbering_xml, picture_bullets, styles_xml};
 use super::{
     BTreeMap, Blocks, CT_WML, Document, DocxError, Flavor, HashMap, MAX_VBA_RELATED, PartRels, VBA_PROJECT_PART, VBA_RELATED, W, Writer, embed,
-    glossary, rt, settings_merge, watermark, xml,
+    glossary, mail_merge, rt, settings_merge, watermark, xml,
 };
 
 fn push_theme(doc: &Document, rels: &mut PartRels, entries: &mut Vec<(String, Vec<u8>)>, overrides: &mut Vec<(String, String)>) {
@@ -182,24 +182,8 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         push_part(&mut entries, &mut overrides, "word/numbering.xml", xml, &format!("{CT_WML}numbering+xml"), numbering_rels);
     }
     rels.add(rt::SETTINGS, "settings.xml", false);
-    // The attached template is an external relationship of the settings part (§17.15.1.6).
-    let mut settings_rels = PartRels::default();
-    let template = doc.settings.attached_template.as_deref().map(str::trim).filter(|t| !t.is_empty());
-    let template_rel = template.map(|t| settings_rels.add(rt::ATTACHED_TEMPLATE, t, true));
-    push_part(
-        &mut entries,
-        &mut overrides,
-        "word/settings.xml",
-        {
-            let generated = settings_xml(doc, notes_part(doc, &wr, true), notes_part(doc, &wr, false), template_rel.as_deref());
-            match doc.passthrough.get(crate::package::SETTINGS_ORIG) {
-                Some(orig) => settings_merge::merge(&crate::strict::to_transitional(orig), &generated).unwrap_or(generated),
-                None => generated,
-            }
-        },
-        &format!("{CT_WML}settings+xml"),
-        settings_rels,
-    );
+    let notes = (notes_part(doc, &wr, true), notes_part(doc, &wr, false));
+    push_settings(doc, notes, &mut entries, &mut overrides)?;
     push_theme(doc, &mut rels, &mut entries, &mut overrides);
 
     wr.embeds.font_table(&doc.settings, &mut rels, fonts);
@@ -774,6 +758,36 @@ fn push_cover_store(
             );
         }
     }
+}
+
+/// `word/settings.xml` (merged into the file's own, when kept) with its relationships: the
+/// attached template and a kept mail merge's sources, and the parts the mail merge refers to.
+/// `notes`: whether the footnotes and endnotes parts are written.
+fn push_settings(
+    doc: &Document,
+    notes: (bool, bool),
+    entries: &mut Vec<(String, Vec<u8>)>,
+    overrides: &mut Vec<(String, String)>,
+) -> Result<(), DocxError> {
+    // The attached template is an external relationship of the settings part (§17.15.1.6).
+    let mut settings_rels = PartRels::default();
+    let template = doc.settings.attached_template.as_deref().map(str::trim).filter(|t| !t.is_empty());
+    let template_rel = template.map(|t| settings_rels.add(rt::ATTACHED_TEMPLATE, t, true));
+    let (mail_merge, merge_parts) = mail_merge::write(doc, &mut settings_rels, entries)?.unzip();
+    let generated = settings_xml(doc, notes.0, notes.1, template_rel.as_deref(), mail_merge.as_deref());
+    let settings = match doc.passthrough.get(crate::package::SETTINGS_ORIG) {
+        Some(orig) => settings_merge::merge(&crate::strict::to_transitional(orig), &generated).unwrap_or(generated),
+        None => generated,
+    };
+    if mail_merge.is_some() {
+        settings_rels = mail_merge::source_relationships(&settings, settings_rels)?;
+    }
+    push_part(entries, overrides, "word/settings.xml", settings, &format!("{CT_WML}settings+xml"), settings_rels);
+    for p in merge_parts.into_iter().flatten() {
+        overrides.push((format!("/{}", p.name), p.content_type));
+        entries.push((p.name, p.bytes));
+    }
+    Ok(())
 }
 
 pub(super) fn push_part(

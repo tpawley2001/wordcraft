@@ -104,7 +104,7 @@ fn write_print_flags(w: &mut W, s: &wordcraft_doc::Settings) {
 
 /// `w:settings`, its children in the schema's order (CT_Settings is a sequence). `template_rel`
 /// is the id of the attached template's relationship, when there is one.
-pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, template_rel: Option<&str>) -> Vec<u8> {
+pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, template_rel: Option<&str>, mail_merge: Option<&str>) -> Vec<u8> {
     let s = &doc.settings;
     let s_notes = (&doc.footnote_separators, &doc.endnote_separators);
     let mut w = W::new();
@@ -139,6 +139,9 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     }
     if let Some(pane) = &s.style_pane {
         write_style_pane(&mut w, pane);
+    }
+    if let Some(xml) = mail_merge {
+        w.raw(xml);
     }
     if s.track_changes {
         w.empty("w:trackRevisions", &[]);
@@ -384,6 +387,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.use_word97_line_break_rules {
         w.empty("w:useWord97LineBreakRules", &[]);
     }
+    if doc.settings.grow_autofit {
+        w.empty("w:growAutofit", &[]);
+    }
     if doc.settings.allow_space_of_same_style_in_table {
         w.empty("w:allowSpaceOfSameStyleInTable", &[]);
     }
@@ -392,8 +398,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     }
     // An absent source mode uses legacy layout internally, but must stay absent so
     // reopening still selects the application-defined document defaults.
-    // A document opened from RTF is saved in mode 11 (a lower mode is kept), as Word saves an RTF
-    // file; with Compress punctuation that keeps its space squeezing (`Settings::squeezes_like_rtf`).
+    // A document opened from RTF keeps the mode it opened in (11, or 12 with `\nouicompat`), as
+    // Word saves an RTF file; one still in mode 15 is saved in mode 11. With Compress punctuation
+    // that keeps its space squeezing (`Settings::squeezes_like_rtf`).
     let rtf = doc.settings.rtf_justification;
     if !doc.styles.builtin_word_defaults || doc.settings.compat_mode >= 15 || rtf {
         let mode = if rtf && doc.settings.compat_mode >= 15 { 11 } else { doc.settings.compat_mode };
@@ -681,7 +688,7 @@ mod formatting_lock_tests {
         doc.settings.auto_format_override = true;
         doc.settings.style_lock_theme = true;
         doc.settings.style_lock_qf_set = true;
-        let xml = String::from_utf8(settings_xml(&doc, false, false, None)).unwrap();
+        let xml = String::from_utf8(settings_xml(&doc, false, false, None, None)).unwrap();
         let positions: Vec<_> = ["w:documentProtection", "w:autoFormatOverride", "w:styleLockTheme", "w:styleLockQFSet", "w:defaultTabStop"]
             .iter()
             .map(|name| xml.find(name).unwrap())
