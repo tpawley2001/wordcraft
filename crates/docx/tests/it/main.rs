@@ -99,6 +99,7 @@ mod section_valign;
 mod settings_merge;
 mod shape_3d;
 mod short_table_grid;
+mod smart_art_no_drawing;
 mod split_break_mark;
 mod strict_drawings;
 mod strict_graphics;

@@ -310,9 +310,14 @@ impl Reader<'_> {
     /// stores beside them. Built once per part and size; input and output both spend the file's
     /// graphic budget. Later uncached sizes are empty, but keep their source for saving.
     fn graphic(&mut self, kind: GraphicKind, gd: &El, rels: &Rels, w: f32, h: f32, source: Option<Arc<Embedded>>) -> Arc<Graphic> {
+        let mut from_data = false;
         let part = match kind {
             GraphicKind::Chart => gd.child("c:chart").and_then(|c| c.attr("r:id")).and_then(|id| crate::read::part_of(rels, id, rt::CHART)),
-            GraphicKind::Diagram => self.diagram_part(gd, rels),
+            // No drawing part (as other programs save it): laid out from the data part.
+            GraphicKind::Diagram => self.diagram_part(gd, rels).or_else(|| {
+                from_data = true;
+                self.diagram_data_part(gd, rels)
+            }),
             GraphicKind::Ink | GraphicKind::Model3d => None,
         };
         let Some(path) = part else { return Arc::new(Graphic { kind, items: Vec::new(), w, h, source, chart: None, smart_art: None }) };
@@ -326,9 +331,9 @@ impl Reader<'_> {
             // Few (or no) drawing items can still require scanning a large part on each size
             // miss. Charge before building, including diagram relationships read by the build.
             let input = self.pkg.get(&key.1).map_or(1, |bytes| bytes.len().max(1));
-            let rels = if kind == GraphicKind::Diagram { self.pkg.get(&crate::package::rels_path(&key.1)).map_or(0, <[u8]>::len) } else { 0 };
-            self.chunks.graphic = self.chunks.graphic.saturating_sub(input.saturating_add(rels));
-            self.graphic_items(kind, &key.1, w, h)
+            let part_rels = if kind == GraphicKind::Diagram { self.pkg.get(&crate::package::rels_path(&key.1)).map_or(0, <[u8]>::len) } else { 0 };
+            self.chunks.graphic = self.chunks.graphic.saturating_sub(input.saturating_add(part_rels));
+            if from_data { self.diagram_from_data(gd, rels, &key.1, w, h) } else { self.graphic_items(kind, &key.1, w, h) }
         };
         self.chunks.graphic = self.chunks.graphic.saturating_sub(graphic_work(&items));
         // A chart or SmartArt that is exactly what WordCraft writes for its model can be edited
@@ -338,7 +343,7 @@ impl Reader<'_> {
             _ => None,
         };
         let smart_art = match kind {
-            GraphicKind::Diagram if !items.is_empty() => self.smart_art_spec(gd, rels).map(Arc::new),
+            GraphicKind::Diagram if !items.is_empty() && !from_data => self.smart_art_spec(gd, rels).map(Arc::new),
             _ => None,
         };
         let source = if chart.is_some() || smart_art.is_some() { None } else { source };
