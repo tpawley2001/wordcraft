@@ -10,7 +10,7 @@ use super::mailings::{
     ADDRESS_PARTS, FieldPromptForm, RULE_COMPARISONS, WordFieldForm, compares_text, comparison_label, recipient_list, rule_params,
 };
 use super::page_setup::{
-    page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
+    booklet_sheet_choices, page_endnotes_at_section_end, page_layout_commands, page_paper_group, page_paper_source_group, page_section_start_combo,
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
 use super::paragraph::{
@@ -19,6 +19,7 @@ use super::paragraph::{
 };
 use super::styles::{manage_styles, update_style_prompt};
 use super::{Dialog, MeasureExt, Tokens, Ui, Value, WordApp, json, semibold, vec2};
+use wordcraft_doc::section::MultiplePages;
 
 /// Returns true to close.
 pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
@@ -63,7 +64,10 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::FontDownload { fonts, dont_show } => crate::font_download::body(app, ui, fonts, dont_show),
         Dialog::DiscardRecovery { .. } => discard_recovery_dialog(app, ui, d),
         Dialog::SaveChanges { .. } => save_changes_dialog(app, ui, d),
-        Dialog::RecipientList { fields, rows, message, filter } => recipient_list(app, ui, fields, rows, message, filter),
+        Dialog::RecipientList { fields, rows, message, filter, new_list: false, .. } => recipient_list(app, ui, fields, rows, message, filter),
+        Dialog::RecipientList { fields, rows, message, filter, customize, .. } => {
+            super::mailings::new_address_list(app, ui, fields, rows, message, filter, customize)
+        }
         Dialog::FindDuplicates(d) => super::find_duplicates::find_duplicates(app, ui, d),
         Dialog::InsertMergeField { .. } => insert_merge_field_dialog(app, ui, d),
         Dialog::Password { .. } => password_dialog(app, ui, d),
@@ -101,6 +105,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::CheckErrors { .. } => check_errors_dialog(ui, d),
         Dialog::ConvertDocument => convert_document_dialog(app, ui),
         Dialog::MarkAsFinal => mark_as_final_dialog(app, ui),
+        Dialog::DefaultTableStyle { id, name } => default_table_style_dialog(app, ui, id, name),
         Dialog::FileConversion { form } => crate::file_conversion::dialog(app, ui, form),
         Dialog::Compatibility { issues, version } => compatibility_dialog(ui, issues, version),
         Dialog::EditLinks { form } => super::edit_links::edit_links(app, ui, form),
@@ -881,7 +886,11 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         left,
         right,
         landscape,
-        mirror,
+        multiple,
+        multiple_was,
+        multiple_prev,
+        sheets,
+        reverse,
         rtl,
         grid,
         grid_was,
@@ -905,6 +914,21 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     else {
         return false;
     };
+    // A booklet is printed on a landscape sheet, and the margins then read inside/outside.
+    // The mode as this frame started: the combo below may change `multiple` mid-frame, and
+    // that change is the entry into Book fold the next frame has to see.
+    let multiple_at_start = *multiple;
+    let book = *multiple == MultiplePages::BookFold;
+    // Only the frame that switches to Book fold turns the page and margins; after that the
+    // orientation stays locked, so editing the paper size can't rotate the margins again.
+    let entering_book = book && *multiple_prev != MultiplePages::BookFold;
+    if entering_book && !*landscape {
+        // The margin fields turn with the page, as `layout.orientation` turns the section's.
+        (*top, *bottom, *left, *right) = (*left, *right, *bottom, *top);
+    }
+    if entering_book {
+        *landscape = true;
+    }
     let endnotes_at_section_end = page_endnotes_at_section_end(app);
     crate::widgets::section(ui, tl!("Margins"), |ui| {
         crate::rtl::Table::new("ps").columns(4).show(ui, |t| {
@@ -915,31 +939,86 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 r.cell(|ui| ui.add(margin(bottom)).labelled_by(bottom_label.id));
             });
             t.row(|r| {
-                let left_label = r.cell(|ui| ui.label(if *mirror { tl!("Inside:") } else { tl!("Left:") }));
+                // Word lays a booklet out with the right margin at the fold and the left one at the
+                // sheet's outer edges ([MS-OI29500] 2.1.389-391), so under Book fold Left is the
+                // outside margin and Right the inside one.
+                let (left_name, right_name) = match *multiple {
+                    MultiplePages::Mirror => (tl!("Inside:"), tl!("Outside:")),
+                    MultiplePages::BookFold => (tl!("Outside:"), tl!("Inside:")),
+                    _ => (tl!("Left:"), tl!("Right:")),
+                };
+                let left_label = r.cell(|ui| ui.label(left_name));
                 r.cell(|ui| ui.add(margin(left)).labelled_by(left_label.id));
-                let right_label = r.cell(|ui| ui.label(if *mirror { tl!("Outside:") } else { tl!("Right:") }));
+                let right_label = r.cell(|ui| ui.label(right_name));
                 r.cell(|ui| ui.add(margin(right)).labelled_by(right_label.id));
             });
             t.row(|r| {
                 let gutter_label = r.cell(|ui| ui.label(tl!("Gutter:")));
                 r.cell(|ui| ui.add(margin(gutter)).labelled_by(gutter_label.id));
-                // Greyed and showing Left while margins mirror, as in Word.
-                let pos_label = r.cell(|ui| ui.add_enabled(!*mirror, egui::Label::new(tl!("Gutter position:"))));
-                r.cell(|ui| ui.add_enabled_ui(!*mirror, |ui| page_gutter_position_combo(ui, gutter_top, *mirror, pos_label.id)));
+                // Greyed and showing Left while margins mirror or the page is half a sheet.
+                let fixed = *multiple != MultiplePages::Normal;
+                let pos_label = r.cell(|ui| ui.add_enabled(!fixed, egui::Label::new(tl!("Gutter position:"))));
+                r.cell(|ui| ui.add_enabled_ui(!fixed, |ui| page_gutter_position_combo(ui, gutter_top, fixed, pos_label.id)));
             });
         });
     });
     crate::widgets::section(ui, tl!("Orientation"), |ui| {
-        ui.horizontal(|ui| {
-            ui.radio_value(landscape, false, tl!("Portrait"));
-            ui.radio_value(landscape, true, tl!("Landscape"));
+        // Greyed under Book fold, whose sheet is always landscape.
+        ui.add_enabled_ui(!book, |ui| {
+            ui.horizontal(|ui| {
+                ui.radio_value(landscape, false, tl!("Portrait"));
+                ui.radio_value(landscape, true, tl!("Landscape"));
+            });
         });
     });
     crate::widgets::section(ui, tl!("Pages"), |ui| {
-        ui.checkbox(mirror, tl!("Mirror margins"));
-        page_paper_group(ui, paper, landscape, paper_custom);
+        ui.horizontal(|ui| {
+            let label = ui.label(tl!("Multiple pages:"));
+            // Word saves "Reverse book fold" as its own choice (a lone `w:bookFoldRevPrinting`).
+            let name = |m: MultiplePages, rev: bool| match m {
+                MultiplePages::Normal => tl!("Normal"),
+                MultiplePages::Mirror => tl!("Mirror margins"),
+                MultiplePages::TwoPerSheet => tl!("2 pages per sheet"),
+                MultiplePages::BookFold if rev => tl!("Reverse book fold"),
+                MultiplePages::BookFold => tl!("Book fold"),
+            };
+            let shown = name(*multiple, *reverse);
+            let combo = craft_ui::ComboBox::from_id_salt("ps_multiple").width(180.0).selected_text(shown).show_ui(ui, |ui| {
+                for (m, rev) in [
+                    (MultiplePages::Normal, false),
+                    (MultiplePages::Mirror, false),
+                    (MultiplePages::TwoPerSheet, false),
+                    (MultiplePages::BookFold, false),
+                    (MultiplePages::BookFold, true),
+                ] {
+                    let on = *multiple == m && (m != MultiplePages::BookFold || *reverse == rev);
+                    if ui.selectable_label(on, name(m, rev)).clicked() {
+                        *multiple = m;
+                        *reverse = rev;
+                    }
+                }
+            });
+            combo.response.labelled_by(label.id);
+        });
+        if book {
+            ui.horizontal(|ui| {
+                let label = ui.label(tl!("Sheets per booklet:"));
+                let shown = if *sheets == 0 { tl!("All").to_string() } else { sheets.to_string() };
+                let combo = craft_ui::ComboBox::from_id_salt("ps_sheets").width(80.0).selected_text(shown).show_ui(ui, |ui| {
+                    for n in booklet_sheet_choices(*sheets) {
+                        ui.selectable_value(sheets, n, if n == 0 { tl!("All").to_string() } else { n.to_string() });
+                    }
+                });
+                combo.response.labelled_by(label.id);
+            });
+        }
+        page_paper_group(ui, paper, landscape, paper_custom, book && !entering_book);
+        if book {
+            *landscape = true;
+        }
         page_paper_source_group(ui, &mut paper_src.0, &mut paper_src.1);
     });
+    *multiple_prev = multiple_at_start;
     crate::widgets::section(ui, tl!("Document Grid"), |ui| {
         ui.horizontal_wrapped(|ui| {
             ui.radio_value(&mut grid.0, 0, tl!("No grid"));
@@ -988,19 +1067,41 @@ fn page_setup_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
     let (mut ok, cancel) = buttons(ui, tl!("OK"));
     if ok {
         // Everything OK changes is one undo step; a refused command applies nothing.
+        if book && paper.0 < paper.1 {
+            *paper = (paper.1, paper.0);
+        }
         // Only a gutter or a header or footer distance that was changed is sent.
         let changed = |v: f32, was: f32| (v != was).then_some(v);
         let (gutter_was, header_was, footer_was) = *gutter_header_footer_was;
         let gutter_header_footer = (changed(*gutter, gutter_was), changed(*header, header_was), changed(*footer, footer_was));
-        let result = page_layout_commands(app, (*paper, *paper_was), *landscape, (*top, *bottom, *left, *right), gutter_header_footer)
+        let result = page_layout_commands(app, (*paper, *paper_was), *landscape, (*top, *bottom, *left, *right), gutter_header_footer, *multiple)
             .map_err(|e| tl!(e).to_string())
             .and_then(|mut commands| {
-                // Mirror margins go with the margins (#1181).
-                if let Some((_, v)) = commands.iter_mut().rev().find(|(id, _)| *id == "layout.margins") {
-                    v["mirror"] = json!(*mirror);
-                    if !*mirror {
-                        v["gutterPos"] = json!(if *gutter_top { "top" } else { "left" });
+                // The gutter position goes with the margins while Multiple pages is Normal.
+                if *multiple == MultiplePages::Normal
+                    && let Some((_, v)) = commands.iter_mut().rev().find(|(id, _)| *id == "layout.margins")
+                {
+                    v["gutterPos"] = json!(if *gutter_top { "top" } else { "left" });
+                }
+                // Multiple pages (#1836): a mode that halves the page runs after the margins,
+                // orientation and size are set, one that gives the page back before them. When
+                // the document is in a halving mode already, the page is given back first, so
+                // those are checked against the whole sheet and the mode against every section.
+                let settings = &app.session.doc.settings;
+                let changed =
+                    *multiple != *multiple_was || (book && (*sheets != settings.book_fold_sheets || *reverse != settings.book_fold_reverse));
+                let mut v = json!({"mode": multiple.id()});
+                if book {
+                    v["sheets"] = json!(*sheets);
+                    v["reverse"] = json!(*reverse);
+                }
+                if multiple.halves_page() && (changed || multiple_was.halves_page()) {
+                    if multiple_was.halves_page() {
+                        commands.insert(0, ("layout.multiplePages", json!({"mode": "normal"})));
                     }
+                    commands.push(("layout.multiplePages", v));
+                } else if changed {
+                    commands.insert(0, ("layout.multiplePages", v));
                 }
                 if *start != wordcraft_engine::cmd::page::sect(&app.session).start {
                     commands.push(("layout.sectionStart", json!({"value": page_section_start_value(*start)})));
@@ -2446,6 +2547,22 @@ fn mark_as_final_dialog(app: &mut WordApp, ui: &mut Ui) -> bool {
     ui.label(tl!("This document will be marked as final and then saved."));
     let (ok, cancel) = buttons(ui, tl!("OK"));
     if ok && let Err(e) = app.run("file.markAsFinal", json!({"final": true})).and_then(|_| app.run("file.save", json!({}))) {
+        app.status(e);
+    }
+    ok || cancel
+}
+
+/// Default Table Style: set `id` as the document's default table style (`table.setDefaultStyle`).
+/// "All documents based on the Normal template" is shown but unavailable: there is no Normal
+/// template to store it in.
+fn default_table_style_dialog(app: &mut WordApp, ui: &mut Ui, id: &str, name: &str) -> bool {
+    ui.label(crate::i18n::fmt(tl!("Do you want to set the default style for tables to {name} for:"), &[("name", name)]));
+    ui.add_space(4.0);
+    let _ = ui.radio(true, tl!("This document only?"));
+    ui.add_enabled(false, egui::RadioButton::new(false, tl!("All documents based on the Normal.dotm template?")))
+        .on_disabled_hover_text(tl!("Not available yet: there is no Normal template."));
+    let (ok, cancel) = ok_cancel(ui, true);
+    if ok && let Err(e) = app.run("table.setDefaultStyle", json!({"style": id})) {
         app.status(e);
     }
     ok || cancel

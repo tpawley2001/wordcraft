@@ -319,6 +319,8 @@ fn display(app: &mut WordApp, ui: &mut Ui) {
         ("Spaces", "spaces", m.spaces),
         ("Paragraph marks", "paragraphs", m.paragraphs),
         ("Hidden text", "hidden", m.hidden),
+        ("Optional hyphens", "optionalHyphens", m.optional_hyphens),
+        ("Object anchors", "objectAnchors", m.object_anchors),
     ] {
         let mut v = on;
         if ui.checkbox(&mut v, tl!(label)).changed() {

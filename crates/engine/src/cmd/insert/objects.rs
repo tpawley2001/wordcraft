@@ -49,15 +49,18 @@ pub(super) fn table(s: &mut Session, v: &Value) -> CmdResult {
             _ => return Err(CmdError::Params("`colWidth` must be between 0 and 1584 pt (22 in)".into())),
         },
     };
-    let width = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
+    let width = crate::cmd::page::laid_out_sect(s).text_width();
     let mut t = Table::new(rows, cols, width);
     if let Some(st) = p::str(v, "style") {
         let id = s.doc.styles.find(st).map(|x| x.id.clone()).ok_or_else(|| CmdError::Params(format!("no table style `{st}`")))?;
         t.props.style = Some(id);
+    } else if let Some(id) = crate::cmd::table_style::default_style(s) {
+        // Table Styles › Set as Default (§17.15.1.24): new tables take the document's default.
+        t.props.style = Some(id);
     }
     if let Some(mode) = fit {
         // As `table.autofit` would fit it in the caret's section.
-        crate::cmd::table::fit_table(&s.doc, &mut t, mode, crate::cmd::page::sect(s).text_width());
+        crate::cmd::table::fit_table(&s.doc, &mut t, mode, crate::cmd::page::laid_out_sect(s).text_width());
         if col_width > 0.0 {
             t.grid.iter_mut().for_each(|g| *g = col_width);
             t.props.width = None;
@@ -212,7 +215,7 @@ fn place_picture(s: &mut Session, bytes: Vec<u8>, width: Option<f32>, alt: &str)
     let (natural_w, natural_h, ext) = picture_natural_size(&bytes)?;
     let key = s.doc.add_media(bytes, ext);
     // Fitted to the text width.
-    let max_w = s.doc.sections().first().map(|(_, sp)| sp.text_width()).unwrap_or(468.0);
+    let max_w = crate::cmd::page::laid_out_sect(s).text_width();
     let (mut w, mut h) = (natural_w, natural_h);
     if let Some(want) = width {
         // At most 22 inches, as for icons: a huge width made the height of a tall picture infinite.

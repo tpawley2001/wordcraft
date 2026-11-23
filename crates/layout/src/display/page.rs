@@ -37,7 +37,7 @@ pub(super) fn stroke_of(u: Underline) -> Stroke {
 pub fn page_display(doc: &Document, page: &Page, opts: &DisplayOptions) -> Vec<Draw> {
     let mut out = Vec::new();
     let (ha, ba) = dimming(opts);
-    let authors = Authors::new(doc);
+    let authors = Authors::new(doc, page);
     stories_display(doc, &[&page.header[..], &page.footer[..]], None, opts, &authors, ha, &mut out);
     let items = body_items(doc, page, opts);
     stories_display(doc, &[items], None, opts, &authors, ba, &mut out);
@@ -125,7 +125,7 @@ impl<'a> ItemDisplay<'a> {
             })
             .collect();
         let turned = [&page.items, &page.header, &page.footer].into_iter().flat_map(|items| text_frames(items, None)).collect();
-        ItemDisplay { doc, page, authors: Authors::new(doc), clips: clipped_cells(&cells), warps, turned }
+        ItemDisplay { doc, page, authors: Authors::new(doc, page), clips: clipped_cells(&cells), warps, turned }
     }
 
     /// The draw items of `it` alone, as [`page_display`] gives them for a page holding just it
@@ -205,7 +205,7 @@ fn story_lines(items: &[Placed], id: u32) -> Vec<&Placed> {
 pub fn page_layers(doc: &Document, page: &Page, opts: &DisplayOptions) -> [(f32, Vec<Draw>); 2] {
     let (ha, ba) = dimming(opts);
     let (mut hf, mut body) = (Vec::new(), Vec::new());
-    let authors = Authors::new(doc);
+    let authors = Authors::new(doc, page);
     stories_display(doc, &[&page.header[..], &page.footer[..]], None, opts, &authors, 1.0, &mut hf);
     let items = body_items(doc, page, opts);
     stories_display(doc, &[items], None, opts, &authors, 1.0, &mut body);
@@ -496,7 +496,7 @@ pub fn object_display(doc: &Document, page: &Page, o: &InlineObject, rect: Rect,
     let mut out = Vec::new();
     object_draws(o, rect, Spin::default(), 1.0, opts, &mut out);
     let Some(id) = text_box else { return out };
-    let authors = Authors::new(doc);
+    let authors = Authors::new(doc, page);
     for items in [&page.items, &page.header, &page.footer] {
         let lines = story_lines(items, id);
         match warped_boxes(doc, items).into_iter().find(|(w, ..)| *w == id) {
@@ -672,7 +672,7 @@ fn change_bars(doc: &Document, page: &Page, items: &[Placed], m: &MarkupOptions,
     // Outside: the left margin, or the outer one of a right-hand page with mirrored margins.
     let right = match m.changed_lines {
         ChangeBar::Right => true,
-        ChangeBar::Outside => doc.settings.mirror_margins && page.number % 2 == 1,
+        ChangeBar::Outside => doc.settings.mirrors() && page.number % 2 == 1,
         _ => false,
     };
     let bx = if right { page.body.right() + 9.0 } else { page.body.x - 9.0 };

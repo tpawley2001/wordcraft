@@ -12,6 +12,7 @@ use egui::{Sense, Ui, vec2};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use wordcraft_doc::section::MultiplePages;
 use wordcraft_engine::Password;
 use wordcraft_engine::cmd::mailings::{FilterOp, FilterRule, SortKey};
 
@@ -65,6 +66,8 @@ pub use mailings::{
 #[cfg(test)]
 pub(crate) use mailings::{hold_rows, merge_order, recipient_list, visible_recipients};
 pub(crate) use page_setup::PAPER_LABELS;
+#[cfg(test)]
+use page_setup::booklet_sheet_choices;
 #[cfg(test)]
 pub(crate) use page_setup::paper_entry;
 #[cfg(test)]
@@ -251,8 +254,16 @@ pub enum Dialog {
         left: f32,
         right: f32,
         landscape: bool,
-        /// Mirrored margins (the whole document's): left and right become inside and outside.
-        mirror: bool,
+        /// Multiple pages (the whole document's): Mirror margins and Book fold turn left and right
+        /// into inside and outside; `multiple_was` as opened (applied only if changed, #1836).
+        multiple: MultiplePages,
+        multiple_was: MultiplePages,
+        /// The mode at the end of the previous frame, to spot the switch to Book fold.
+        multiple_prev: MultiplePages,
+        /// Sheets per booklet for a Book fold; 0 = all.
+        sheets: u16,
+        /// "Reverse book fold": a Book fold whose booklet reads right to left.
+        reverse: bool,
         /// Document grid: kind (0 none, 1 lines, 2 lines and characters, 3 snap to characters),
         /// lines per page and characters per line; `grid_was` as opened (applied only if changed).
         grid: (u8, u32, u32),
@@ -521,6 +532,11 @@ pub enum Dialog {
         message: String,
         /// Filter and Sort (#778): applied with `mailings.filterRecipients` on OK.
         filter: RecipientFilter,
+        /// Type a New List: the list is new, so its columns can be customized.
+        new_list: bool,
+        /// Customize Address List, while it is open over a new list.
+        #[serde(skip)]
+        customize: Option<Box<mailings::CustomizeColumnsForm>>,
     },
     /// Mailings › Select Recipients › Use an Existing List… picked a workbook with several sheets
     /// (#334): which sheet holds the recipients, and whether its first row names the fields.
@@ -766,6 +782,13 @@ pub enum Dialog {
     /// File › Info › Protect Document › Mark as Final: confirms marking the document as final,
     /// then marks it (`file.markAsFinal`) and saves it.
     MarkAsFinal,
+    /// Table Design › Table Styles › (right-click a style) Set as Default: the "Default Table
+    /// Style" question; "This document only" runs `table.setDefaultStyle`. `id` is the style's
+    /// id, `name` its display name.
+    DefaultTableStyle {
+        id: String,
+        name: String,
+    },
     /// File › Info › Check for Issues › Check Compatibility: `file.compatibility`'s findings and
     /// the Word version the document lays out like.
     Compatibility {
@@ -905,6 +928,7 @@ impl Dialog {
             Dialog::CustomProperties(..) => "customProperties",
             Dialog::ConvertDocument => "convertDocument",
             Dialog::MarkAsFinal => "markAsFinal",
+            Dialog::DefaultTableStyle { .. } => "defaultTableStyle",
             Dialog::FileConversion { .. } => "fileConversion",
             Dialog::Compatibility { .. } => "compatibilityChecker",
             Dialog::EditLinks { .. } => "editLinks",
@@ -1121,7 +1145,11 @@ impl Dialog {
                     left: sp.margin_left / crate::options::unit().pt_per_unit(),
                     right: sp.margin_right / crate::options::unit().pt_per_unit(),
                     landscape: sp.landscape,
-                    mirror: app.session.doc.settings.mirror_margins,
+                    multiple: app.session.doc.settings.multiple_pages(),
+                    multiple_was: app.session.doc.settings.multiple_pages(),
+                    multiple_prev: app.session.doc.settings.multiple_pages(),
+                    sheets: app.session.doc.settings.book_fold_sheets,
+                    reverse: app.session.doc.settings.book_fold && app.session.doc.settings.book_fold_reverse,
                     grid,
                     grid_was: grid,
                     rtl: sp.rtl,
@@ -1245,11 +1273,20 @@ impl Dialog {
                         rows: m.source.clone(),
                         message: String::new(),
                         filter: RecipientFilter::from_session(m),
+                        new_list: false,
+                        customize: None,
                     }
                 } else {
                     let fields: Vec<String> = NEW_LIST_FIELDS.iter().map(ToString::to_string).collect();
                     let rows = vec![vec![String::new(); fields.len()]];
-                    Dialog::RecipientList { fields, rows, message: String::new(), filter: RecipientFilter::default() }
+                    Dialog::RecipientList {
+                        fields,
+                        rows,
+                        message: String::new(),
+                        filter: RecipientFilter::default(),
+                        new_list: true,
+                        customize: None,
+                    }
                 }
             }
             "insertMergeField" => {
@@ -1451,6 +1488,8 @@ mod tests_font_underline;
 mod tests_insert_table;
 #[cfg(test)]
 mod tests_mailing_blocks;
+#[cfg(test)]
+mod tests_new_address_list;
 #[cfg(test)]
 mod tests_note_formats;
 #[cfg(test)]

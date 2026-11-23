@@ -576,22 +576,19 @@ fn word_spans(pl: &ParaLayout, line: &crate::para::Line, (k0, k1): (usize, usize
     words
 }
 
-/// Whether comment `id` starts in a paragraph of `story` before `path`.
-fn comment_starts_before(doc: &Document, story: StoryRef, path: &Path, id: u32) -> bool {
-    doc.para_paths(story)
-        .into_iter()
-        .take_while(|p| p != path)
-        .filter_map(|p| doc.para(story, &p))
-        .any(|para| para.objects.iter().any(|o| matches!(o, InlineObject::CommentStart { id: cid } if *cid == id)))
-}
-
 fn comment_backgrounds(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
     let Some(para) = ctx.para.filter(|_| ctx.opts.markup && ctx.opts.revisions.comments) else { return };
     // Starts still open in this paragraph, by comment id. Only comments the document has are
     // shaded, and an end shades from the paragraph start only when its start is in an earlier
-    // paragraph: an end left alone (its start deleted or never there) shades nothing (#3504).
+    // paragraph (the page's carry says so): an end left alone (its start deleted or never there)
+    // shades nothing (#3504). A paragraph inside a range begun earlier and ending later is
+    // shaded all over.
+    let carry = ctx.authors.comment_carry(ctx.story, ctx.path);
     let mut open: Vec<(u32, usize)> = Vec::new();
     let mut ranges = Vec::new();
+    if carry.is_some_and(|c| c.through) {
+        ranges.push((0, para.len()));
+    }
     for (off, o) in para.objects_with_offsets() {
         match o {
             InlineObject::CommentStart { id } if ctx.doc.comments.contains_key(id) => open.push((*id, off)),
@@ -599,7 +596,7 @@ fn comment_backgrounds(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                 if let Some(k) = open.iter().position(|(i, _)| i == id) {
                     let (_, start) = open.remove(k);
                     ranges.push((start, off));
-                } else if comment_starts_before(ctx.doc, ctx.story, ctx.path, *id) {
+                } else if carry.is_some_and(|c| c.ending.contains(id)) {
                     ranges.push((0, off));
                 }
             }
@@ -1055,6 +1052,10 @@ fn formatting_marks(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                     ch: arrow,
                     color: None,
                 }),
+                // A shown optional hyphen: laid out as a glyphless text cluster as wide as ¬.
+                ClKind::Text if marks.optional_hyphens && c.g1 == c.g0 && para.and_then(|p| p.text.get(c.start..c.end)) == Some("\u{ad}") => {
+                    out.push(Draw::Mark { x: cx.min(nx), baseline: base, size, width: None, ch: '¬', color: None })
+                }
                 ClKind::LineBreak if marks.paragraphs => {
                     out.push(Draw::Mark { x: cx + 1.0, baseline: base, size, width: None, ch: '↵', color: None })
                 }

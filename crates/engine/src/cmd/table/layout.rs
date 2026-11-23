@@ -10,7 +10,7 @@ pub(super) fn autofit(s: &mut Session, v: &Value) -> CmdResult {
     let mode = p::str(v, "mode").unwrap_or("window");
     let (tp, _, _) = cell(s)?;
     let story = s.sel.focus.story;
-    let tw = crate::cmd::page::sect(s).text_width();
+    let tw = crate::cmd::page::laid_out_sect(s).text_width();
     let mut t = s.doc.table(story, &tp).cloned().ok_or_else(|| CmdError::Disabled("the cursor isn't in a table".into()))?;
     fit_table(&s.doc, &mut t, mode, tw);
     *s.doc.table_mut(story, &tp)? = t;
@@ -304,7 +304,9 @@ pub(super) fn borders(s: &mut Session, v: &Value) -> CmdResult {
     let kind = p::str(v, "kind").unwrap_or("all");
     let w = p::f32(v, "width").unwrap_or(0.5).clamp(0.25, 6.0);
     let color = p::str(v, "color").and_then(Rgb::parse);
-    let b = Border { style: BorderStyle::Single, width: w, color, space: 0.0 };
+    // The pen's line style (Table Design > Borders > Line Style); a single line by default.
+    let style = p::str(v, "style").map_or(BorderStyle::Single, BorderStyle::from_ooxml);
+    let b = Border { style, width: w, color, space: 0.0 };
     let none = Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 };
     with_table(s, |t| {
         let mut cur = t.props.borders.unwrap_or_default();

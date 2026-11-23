@@ -202,6 +202,9 @@ pub struct CanvasState {
     /// A drag after a double-click, triple-click or Ctrl/⌘+click: the unit it extends by, the
     /// unit first selected, and the last position the pointer hit.
     unit_drag: Option<UnitDrag>,
+    /// The last double-click on empty page space placed the caret with Click and Type; its
+    /// release must not select a word.
+    click_and_type: bool,
     /// A plain single-click drag: where the press put the caret and the last position the
     /// pointer hit (character-precise), for automatic word and smart paragraph selection.
     plain_drag: Option<(Pos, Pos)>,
@@ -348,6 +351,8 @@ pub struct CanvasState {
     pub(crate) paste_event_follows_chord: bool,
     /// Draw Table or Eraser is on (`table_pen`): presses draw instead of moving the caret.
     pub table_tool: Option<crate::table_pen::TableTool>,
+    /// The pen Draw Table and the table borders draw with (Table Design > Borders).
+    pub table_pen: crate::table_pen::Pen,
     /// The Draw Table stroke (or eraser press) in progress.
     pub(crate) table_stroke: Option<crate::table_pen::PenStroke>,
     /// A table border or the table's resize handle being dragged (`table_resize`).
@@ -431,6 +436,7 @@ impl CanvasState {
             last_highlight: old.last_highlight,
             last_font_color: old.last_font_color,
             last_shading: old.last_shading,
+            table_pen: old.table_pen,
             ime_faces: old.ime_faces,
             tab_kind: old.tab_kind,
             scale: old.scale,
@@ -509,6 +515,7 @@ impl Default for CanvasState {
             link_press: None,
             hf_press_switched: false,
             unit_drag: None,
+            click_and_type: false,
             plain_drag: None,
             list_level: None,
             label_drag: None,
@@ -589,6 +596,7 @@ impl Default for CanvasState {
             balloon_h: 0.0,
             balloon_rects: Vec::new(),
             table_tool: None,
+            table_pen: Default::default(),
             table_stroke: None,
             table_resize: None,
             link_from: None,
@@ -2400,6 +2408,8 @@ fn paint_composition(app: &mut WordApp, ctx: &egui::Context, painter: &egui::Pai
 mod tests;
 #[cfg(test)]
 mod tests_auto_word_select;
+#[cfg(test)]
+mod tests_click_and_type;
 #[cfg(test)]
 mod tests_ctrl_click_drag;
 #[cfg(test)]

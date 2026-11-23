@@ -1535,3 +1535,37 @@ fn a_turned_text_box_being_edited_has_its_handles_on_the_straight_frame() {
     d.turn_to(egui::pos2(f.center().x + 300.0, f.center().y), &pages, 1.0, false);
     assert_eq!((d.deg, d.real_deg()), (90.0, 120.0));
 }
+
+/// File › Options › Display › Object anchors (or Show/Hide ¶): every floating object shows its
+/// anchor mark, selected or not, beside its paragraph's first line; off, an unselected one has
+/// none. Read Mode shows none.
+#[test]
+fn object_anchors_option_shows_the_anchors_of_unselected_floating_objects() {
+    let text = ["One", "Two"].map(|w| format!("{w}. ").repeat(30)).join("\n");
+    let mut a = WordApp::new(wordcraft_engine::Session::new(Document::from_text(&text)), Default::default());
+    let picture = InlineObject::Image {
+        media: String::new(),
+        w: 80.0,
+        h: 40.0,
+        alt: String::new(),
+        float: Default::default(),
+        crop: [0.0; 4],
+        fx: Default::default(),
+        ole: None,
+    };
+    a.session.doc.insert_object(&Pos::body(1, 20), picture, &Default::default()).unwrap();
+    a.session.touch();
+    a.run("select.range", json!({"anchor": Pos::body(1, 20), "focus": Pos::body(1, 20 + OBJ.len_utf8())})).unwrap();
+    a.run("arrange.wrap", json!({"wrap": "square"})).unwrap();
+    a.run("select.range", json!({"anchor": Pos::body(0, 0), "focus": Pos::body(0, 0)})).unwrap();
+    assert!(selected(&a).is_none(), "nothing selected");
+    let pages = [Rect::from_min_size(egui::pos2(0.0, 0.0), egui::vec2(612.0, 792.0))];
+    let layout = a.session.layout();
+    assert!(shown_anchor_marks(&a, &layout, &pages).is_empty(), "off: an unselected object shows no anchor");
+    a.run("file.options", json!({"marks": {"objectAnchors": true}})).unwrap();
+    let layout = a.session.layout();
+    assert_eq!(shown_anchor_marks(&a, &layout, &pages), [(Pos::body(1, 0), 0)], "beside its paragraph's first line");
+    a.run("file.options", json!({"marks": {"objectAnchors": false}})).unwrap();
+    a.run("view.marks", json!({"value": true})).unwrap();
+    assert_eq!(shown_anchor_marks(&a, &layout, &pages).len(), 1, "Show/Hide ¶ shows it too");
+}

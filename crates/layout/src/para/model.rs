@@ -525,6 +525,8 @@ pub struct ParaEnv<'a> {
     pub label: Option<(String, Level)>,
     pub fields: &'a FieldCtx,
     pub show_hidden: bool,
+    /// Optional hyphens shown as ¬ ([`crate::LayoutOptions::show_optional_hyphens`]).
+    pub show_optional_hyphens: bool,
     /// Show field codes instead of results ([`crate::LayoutOptions::field_codes`]).
     pub field_codes: bool,
     /// Which tracked deletions to leave out, like hidden text (all of them in the final, "No
