@@ -555,6 +555,20 @@ pub fn has_measured_missing_metrics(family: &str) -> bool {
     missing_font_metrics(family).is_some() || missing_font_advances(family, false).is_some()
 }
 
+/// Measured names ([`has_measured_missing_metrics`]) that Word doesn't have under that name and
+/// draws in another face: "Palatino" is Palatino Linotype's line only because Word substitutes
+/// Palatino Linotype for it. Such a font still gives way to a drawable font table alternate, as
+/// any other missing font does (Word draws Palatino with the alternate Book Antiqua in Book
+/// Antiqua). Fonts Word draws under their own name (Univers, Book Antiqua, Palatino Linotype,
+/// Century, Segoe UI…) are not listed.
+const MEASURED_AS_SUBSTITUTE: &[&str] = &["palatino"];
+
+/// Whether `family` is a measured name Word draws in another face ([`MEASURED_AS_SUBSTITUTE`]).
+pub fn measured_as_substitute(family: &str) -> bool {
+    let f = family.trim();
+    MEASURED_AS_SUBSTITUTE.iter().any(|m| m.eq_ignore_ascii_case(f))
+}
+
 /// Univers advances (1/1000 em), sorted by character: the widths Word's PDFs of Univers
 /// documents give the WinAnsi characters they use.
 const UNIVERS: &[(char, u16)] = &[

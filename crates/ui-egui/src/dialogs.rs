@@ -736,6 +736,14 @@ pub enum Dialog {
         width: f32,
         has: bool,
     },
+    /// Home › Paragraph › Asian Layout › Combine Characters: the characters (up to six), the font
+    /// and size (as typed), and whether the selection is combined characters already (Remove).
+    CombineCharacters {
+        text: String,
+        font: String,
+        size: String,
+        has: bool,
+    },
     /// Home › Paragraph › Asian Layout › Two Lines in One: on, enclosed in brackets, the bracket
     /// pair (`round`, `square`, `angle`, `curly`), the selected text for the preview, and whether
     /// the selection is two lines in one already (Remove).
@@ -919,6 +927,7 @@ impl Dialog {
             Dialog::Control { .. } => "controlProperties",
             Dialog::Enclose { .. } => "enclose",
             Dialog::FitText { .. } => "fitText",
+            Dialog::CombineCharacters { .. } => "combineCharacters",
             Dialog::TwoLinesInOne { .. } => "twoLinesInOne",
             Dialog::HorizontalInVertical { .. } => "horizontalInVertical",
             Dialog::NoteOptions { .. } => "noteOptions",
@@ -1255,7 +1264,7 @@ impl Dialog {
                     text: t.map(|t| t.text).unwrap_or_default(),
                 }
             }
-            "fitText" | "twoLinesInOne" | "horizontalInVertical" => asian_layout::open(name, app),
+            "fitText" | "twoLinesInOne" | "horizontalInVertical" | "combineCharacters" => asian_layout::open(name, app),
             "pasteSpecial" => Dialog::paste_special(app, &json!({})),
             "renameDocument" => Dialog::RenameDocument { name: app.title_stem(), message: String::new(), focus: true },
             "about" => Dialog::About { tab: 0 },

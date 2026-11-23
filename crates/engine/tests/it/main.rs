@@ -1,5 +1,6 @@
 mod autotext_fields;
 mod comment_ids;
+mod compare_source_documents;
 mod date_fields;
 mod doc_ole_objects;
 mod doc_plain_text;
@@ -14,6 +15,8 @@ mod html_div_margins;
 mod index_automark;
 mod list_tab_clear_docx;
 mod macro_packages;
+#[cfg(not(target_arch = "wasm32"))]
+mod mht_save;
 mod odt_charts;
 mod odt_fields;
 mod odt_forms;

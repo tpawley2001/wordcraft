@@ -70,6 +70,7 @@ pub mod ruler_tabs;
 pub mod scroll;
 pub mod select_objects;
 pub mod shape_bar;
+pub mod source_panes;
 pub mod split_view;
 pub use scroll::ScrollSpeed;
 pub mod system_clipboard;

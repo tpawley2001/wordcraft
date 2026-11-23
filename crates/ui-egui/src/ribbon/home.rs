@@ -408,8 +408,8 @@ pub(super) fn home(app: &mut WordApp, ui: &mut Ui) {
     });
 }
 
-/// Home › Paragraph › Asian Layout, in Word's order (Combine Characters, an EQ field in Word, is
-/// not offered). The dialogs act on selected text, so they are greyed out at a caret.
+/// Home › Paragraph › Asian Layout, in Word's order. The dialogs act on selected text, so they
+/// are greyed out at a caret (Combine Characters also opens beside combined characters).
 pub(super) fn asian_layout_items(ui: &mut Ui, app: &mut WordApp) {
     let dialog = |ui: &mut Ui, app: &mut WordApp, label: &str, name: &str, cmd: &str| {
         let on = crate::widgets::enabled(app, cmd);
@@ -418,6 +418,7 @@ pub(super) fn asian_layout_items(ui: &mut Ui, app: &mut WordApp) {
             ui.close();
         }
     };
+    dialog(ui, app, "Combine Characters…", "combineCharacters", "format.combineCharacters");
     dialog(ui, app, "Two Lines in One…", "twoLinesInOne", "format.twoLinesInOne");
     dialog(ui, app, "Fit Text…", "fitText", "format.fitText");
     ui.menu_button(tl!("Character Scaling"), |ui| {
