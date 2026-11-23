@@ -1,7 +1,7 @@
 use super::bidi::{Dir, bidi_levels, strong_rtl, visual_order};
 use super::chars::{
-    FeatureList, SegKey, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, ligature_features, lookup_family,
-    number_and_set_features, remap_range, reported_font_name, thai_run_face, upper_char,
+    FeatureList, SegKey, caps_char, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, ligature_features,
+    lookup_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
 };
 use super::grid::east_asian;
 use super::model::{ClKind, Cluster, Enclosed, Glyph, ParaEnv, RubyLayout, StyleRun, SymbolRun};
@@ -468,8 +468,8 @@ impl<'a> Builder<'a> {
             let line_font = missing.east_asian.filter(|_| !key.complex && sub.chars().any(east_asian));
             let si = self.style_with_line(rc, key.face, small, line_font);
             let Some(st) = self.styles.get(si as usize).cloned() else { continue };
-            // All Caps and Small Caps draw each letter's one-character capital ([`upper_char`]):
-            // one document character is one drawn character.
+            // All Caps and Small Caps draw each letter's one-character capital ([`caps_char`],
+            // which follows the run's language): one document character is one drawn character.
             let upper = rc.caps || rc.small_caps;
             // Displayed text: numeral substitution is 1 char → 1 char; `map_starts` holds where
             // each document char's displayed form starts and `orig_of` maps it back to the char's
@@ -500,7 +500,7 @@ impl<'a> Builder<'a> {
                     // U+00A0 glyph wider. Only the shaping changes: line breaking reads the text.
                     ' '
                 } else if upper {
-                    upper_char(c)
+                    caps_char(rc, c)
                 } else {
                     c
                 }
