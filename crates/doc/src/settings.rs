@@ -541,7 +541,14 @@ pub struct Settings {
     /// Document variables (`w:docVars`, ECMA-376 §17.15.1.32), in file order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub doc_vars: Vec<DocVar>,
+    /// The document's default table style (`w:defaultTableStyle`, ECMA-376 Part 1 §17.15.1.24):
+    /// the style id Insert Table gives new tables. None: Table Grid.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_table_style: Option<String>,
 }
+
+/// Longest default table style id Word keeps (`w:defaultTableStyle`).
+pub const MAX_DEFAULT_TABLE_STYLE_LEN: usize = 253;
 
 /// Most caption labels, and most AutoCaption entries, a document keeps.
 pub const MAX_CAPTION_ENTRIES: usize = 256;
@@ -945,6 +952,7 @@ impl Default for Settings {
             odf: None,
             captions: Captions::default(),
             doc_vars: Vec::new(),
+            default_table_style: None,
         }
     }
 }

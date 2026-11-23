@@ -119,6 +119,13 @@ impl Reader<'_> {
                     }
                 }
                 "w:evenAndOddHeaders" => s.even_odd_headers = on_off(k),
+                "w:defaultTableStyle" => {
+                    s.default_table_style = k
+                        .attr("w:val")
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty() && v.chars().count() <= wordcraft_doc::MAX_DEFAULT_TABLE_STYLE_LEN)
+                        .map(str::to_string);
+                }
                 "w:drawingGridHorizontalSpacing" | "w:drawingGridVerticalSpacing" => {
                     if let Some(v) = tw(k, "w:val").filter(|v| *v > 0.0) {
                         let v = v.clamp(0.5, 1584.0);

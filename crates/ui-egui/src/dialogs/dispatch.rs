@@ -104,6 +104,7 @@ pub(super) fn body(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         Dialog::CheckErrors { .. } => check_errors_dialog(ui, d),
         Dialog::ConvertDocument => convert_document_dialog(app, ui),
         Dialog::MarkAsFinal => mark_as_final_dialog(app, ui),
+        Dialog::DefaultTableStyle { id, name } => default_table_style_dialog(app, ui, id, name),
         Dialog::FileConversion { form } => crate::file_conversion::dialog(app, ui, form),
         Dialog::Compatibility { issues, version } => compatibility_dialog(ui, issues, version),
         Dialog::EditLinks { form } => super::edit_links::edit_links(app, ui, form),
@@ -2449,6 +2450,22 @@ fn mark_as_final_dialog(app: &mut WordApp, ui: &mut Ui) -> bool {
     ui.label(tl!("This document will be marked as final and then saved."));
     let (ok, cancel) = buttons(ui, tl!("OK"));
     if ok && let Err(e) = app.run("file.markAsFinal", json!({"final": true})).and_then(|_| app.run("file.save", json!({}))) {
+        app.status(e);
+    }
+    ok || cancel
+}
+
+/// Default Table Style: set `id` as the document's default table style (`table.setDefaultStyle`).
+/// "All documents based on the Normal template" is shown but unavailable: there is no Normal
+/// template to store it in.
+fn default_table_style_dialog(app: &mut WordApp, ui: &mut Ui, id: &str, name: &str) -> bool {
+    ui.label(crate::i18n::fmt(tl!("Do you want to set the default style for tables to {name} for:"), &[("name", name)]));
+    ui.add_space(4.0);
+    let _ = ui.radio(true, tl!("This document only?"));
+    ui.add_enabled(false, egui::RadioButton::new(false, tl!("All documents based on the Normal.dotm template?")))
+        .on_disabled_hover_text(tl!("Not available yet: there is no Normal template."));
+    let (ok, cancel) = ok_cancel(ui, true);
+    if ok && let Err(e) = app.run("table.setDefaultStyle", json!({"style": id})) {
         app.status(e);
     }
     ok || cancel
