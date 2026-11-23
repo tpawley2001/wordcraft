@@ -12,6 +12,7 @@ mod char_spacing_control;
 mod char_units;
 mod citations;
 mod click_and_type_style;
+mod combine_characters;
 mod comment_annotation_ref;
 mod comment_ids;
 mod comment_save_cost;

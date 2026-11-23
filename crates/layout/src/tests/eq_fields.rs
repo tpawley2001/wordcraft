@@ -131,3 +131,25 @@ fn guard_overstrike_still_draws_its_arguments_together() {
     let cs = chars(&doc_with("x", "eq \\o\\al(=,/)", ""));
     assert!((at(&cs, "=").0 - at(&cs, "/").0).abs() < 0.01, "{cs:?}");
 }
+
+/// Combine Characters (Home › Paragraph › Asian Layout) as Word stores it: the halves set small,
+/// one raised 6 pt and one lowered 2 pt, centred over one another in one character's space.
+#[test]
+fn combined_characters_stack_in_one_space() {
+    let mut d = doc_with("x", "eq \\o(\\s\\up6(ab),\\s\\do2(cd))", "y");
+    let end = Pos::body(0, d.body[0].as_para().map_or(0, |p| p.len()));
+    d.format_range(&Pos::body(0, 0), &end, &|c| c.size = Some(12.0)).unwrap();
+    let field = Pos::body(0, 1);
+    let after = Pos::body(0, 1 + wordcraft_doc::para::OBJ.len_utf8());
+    d.format_range(&field, &after, &|c| c.size = Some(6.0)).unwrap();
+    let cs = chars(&d);
+    let (x, a, b, c, y) = (at(&cs, "x"), at(&cs, "a"), at(&cs, "b"), at(&cs, "c"), at(&cs, "y"));
+    assert!((a.0 - c.0).abs() < 0.05, "both halves start at one x: {a:?} {c:?}");
+    assert!((x.1 - a.1 - 6.0).abs() < 0.05, "the top half 6 pt above the baseline: {x:?} {a:?}");
+    assert!((c.1 - x.1 - 2.0).abs() < 0.05, "the bottom half 2 pt below it: {x:?} {c:?}");
+    // As wide as one half ("ab" and "cd" are about as wide), not both side by side.
+    let half = 2.0 * (b.0 - a.0);
+    let width = y.0 - a.0;
+    assert!(width < 1.5 * half, "one half's width ({half}), not the sum: {width}");
+    assert!(width > 0.5 * half, "{width} vs {half}");
+}
