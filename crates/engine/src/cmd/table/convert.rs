@@ -160,6 +160,7 @@ fn carry_table_controls(blocks: &mut [Block], text_from: usize, controls: &mut w
                 p.insert_object(k * wordcraft_doc::para::OBJ.len_utf8(), start, &Default::default())?;
             }
         }
+        Some(Block::SubDocument(_)) => {}
         Some(Block::Table(x)) => {
             let inner = std::mem::replace(&mut x.controls.open, open);
             x.controls.open.extend(inner);
@@ -175,6 +176,7 @@ fn carry_table_controls(blocks: &mut [Block], text_from: usize, controls: &mut w
             }
         }
         Some(Block::Table(x)) => x.controls.close = x.controls.close.saturating_add(close),
+        Some(Block::SubDocument(_)) => {}
         None => {}
     }
     Ok(())

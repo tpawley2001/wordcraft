@@ -58,6 +58,7 @@ mod style_area;
 mod style_auto_redefine;
 mod bidi;
 mod browse_object;
+mod sub_document;
 mod table_keys;
 mod building_blocks;
 mod gallery_entries;

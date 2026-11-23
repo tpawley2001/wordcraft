@@ -19,6 +19,7 @@ fn shape(s: &Session) -> Vec<String> {
         .body
         .iter()
         .map(|b| match &**b {
+            Block::SubDocument(d) => d.target.clone(),
             Block::Para(p) => p.text.clone(),
             Block::Table(t) => {
                 let rows: Vec<String> = t

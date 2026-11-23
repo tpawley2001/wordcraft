@@ -593,6 +593,7 @@ fn place_block(ctx: &mut Ctx, pb: &mut PageBuilder, outline: &Option<OutlinePass
         (Block::Table(_), Some(o)) if o.hidden.get(block).copied().unwrap_or(false) => {}
         (Block::Para(p), None) => place_para(ctx, pb, p, block, body_top),
         (Block::Table(t), _) => place_table(ctx, pb, t, block, body_top),
+        (Block::SubDocument(s), _) => crate::flow::place_sub_document(ctx, pb, s, block, body_top),
     }
 }
 

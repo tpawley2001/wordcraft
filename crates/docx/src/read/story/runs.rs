@@ -86,6 +86,14 @@ impl Reader<'_> {
                 let end_props = pb.runs.last().map(|r| r.props.clone()).unwrap_or(props);
                 pb.push_obj(InlineObject::ControlEnd, &end_props);
             }
+            // A master document's subdocument (ECMA-376 Part 1 §17.17.1.1): the paragraph is split
+            // around it. One whose relationship is missing or of another type is left out.
+            "w:subDoc" => {
+                if let Some((target, external)) = k.attr("r:id").and_then(|id| rels.sub_document(id.trim())) {
+                    let at = (sc.fields.is_empty() && sc.ignored_begins == 0).then_some(pb.text.len());
+                    pb.sub_docs.push((at, wordcraft_doc::SubDocument { target: target.to_string(), external }));
+                }
+            }
             "w:dir" | "w:bdo" => self.read_direction(sc, pb, k, rels, ctx, depth),
             "w:smartTag" | "w:customXml" => self.read_inline_children(sc, pb, k, rels, ctx, depth + 1),
             "m:oMath" => {

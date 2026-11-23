@@ -391,7 +391,7 @@ fn block_uses(b: &Block, key: &str, depth: usize) -> bool {
         Block::Table(t) if depth < MAX_DEPTH => {
             t.rows.iter().flat_map(|r| r.cells.iter()).flat_map(|c| c.blocks.iter()).any(|b| block_uses(b, key, depth + 1))
         }
-        Block::Table(_) => false,
+        Block::Table(_) | Block::SubDocument(_) => false,
     }
 }
 
@@ -401,6 +401,7 @@ fn convert_blocks(blocks: &mut Blocks, key: &str, to: &str, depth: usize) -> usi
     let mut n = 0;
     for b in blocks.iter_mut().filter(|b| block_uses(b, key, depth)) {
         match Arc::make_mut(b) {
+            Block::SubDocument(_) => {}
             Block::Para(p) => {
                 n += convert_props(&mut p.mark, key, to);
                 for r in &mut p.runs {

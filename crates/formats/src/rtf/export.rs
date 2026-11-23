@@ -122,6 +122,7 @@ pub(super) struct Writer {
 
 pub(super) fn has_marks(bl: &Blocks, depth: usize) -> bool {
     bl.iter().any(|b| match &**b {
+        Block::SubDocument(_) => false,
         Block::Para(p) => {
             p.objects.iter().any(|o| matches!(o, InlineObject::NoteRef { .. } | InlineObject::CommentStart { .. } | InlineObject::CommentEnd { .. }))
         }
@@ -170,7 +171,7 @@ impl Marker<'_> {
                         self.story(&c.blocks, note, depth + 1, out);
                     }
                 }
-                Block::Table(_) => {}
+                Block::Table(_) | Block::SubDocument(_) => {}
             }
         }
     }
@@ -187,7 +188,7 @@ impl Marker<'_> {
                     }
                     Arc::new(Block::Table(t))
                 }
-                Block::Table(_) => b.clone(),
+                Block::Table(_) | Block::SubDocument(_) => b.clone(),
             })
             .collect()
     }
@@ -464,7 +465,7 @@ fn note_kinds(bl: &Blocks, depth: usize, found: &mut (bool, bool)) {
                     note_kinds(&c.blocks, depth + 1, found);
                 }
             }
-            Block::Table(_) => {}
+            Block::Table(_) | Block::SubDocument(_) => {}
         }
     }
 }

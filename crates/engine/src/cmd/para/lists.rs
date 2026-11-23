@@ -207,6 +207,7 @@ fn story_numbering(
     for (i, b) in blocks.iter().enumerate() {
         prefix.push(u32::try_from(i).unwrap_or(u32::MAX));
         match &**b {
+            wordcraft_doc::Block::SubDocument(_) => {}
             wordcraft_doc::Block::Para(p) => {
                 if prefix.as_slice() == at {
                     *here = Some(out.len());

@@ -94,6 +94,28 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
     place_para_in_flow(ctx, pb, p, block, body_top);
 }
 
+/// A master document's subdocument anchor, collapsed: one line in the flow showing its target as
+/// a link (ECMA-376 Part 1 §17.17.1.1; Word shows collapsed subdocuments so). Its lines are marked
+/// [`ParaLayout::anchor`], so the caret never goes into them, and carry no proofing marks.
+pub(crate) fn place_sub_document(ctx: &mut Ctx, pb: &mut PageBuilder, s: &wordcraft_doc::SubDocument, block: usize, body_top: f32) {
+    let p = s.shown(&ctx.doc.styles);
+    let (page0, item0) = (pb.pages.len().saturating_sub(1), pb.pages.last().map_or(0, |pg| pg.items.len()));
+    place_para_in_flow(ctx, pb, &p, block, body_top);
+    let path = Path::top(block);
+    for (k, page) in pb.pages.iter_mut().enumerate().skip(page0) {
+        let from = if k == page0 { item0 } else { 0 };
+        for it in page.items.iter_mut().skip(from) {
+            if let Placed::Lines { story: StoryRef::Body, path: at, para, .. } = it
+                && *at == path
+            {
+                let pl = Arc::make_mut(para);
+                pl.anchor = true;
+                pl.issues.clear();
+            }
+        }
+    }
+}
+
 /// A paragraph closing a section before a next page, odd page or even page break, with nothing in
 /// it but bookmarks.
 fn bare_section_mark(pb: &PageBuilder, p: &Paragraph) -> bool {
@@ -1924,6 +1946,11 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, new_page: bool, coun
                     } else {
                         to(0)
                     };
+            }
+            // A subdocument anchor's one line.
+            Some(Block::SubDocument(s)) => {
+                let pl = para_ahead(ctx, &s.shown(&ctx.doc.styles), width, counters);
+                return room + pl.rp.space_before + pl.lines.first().map_or(0.0, |l| l.height);
             }
             Some(Block::Table(t)) => {
                 return room + page.and_then(|page| super::table_flow::kept_rows_room(ctx, t, next, width, page, counters)).unwrap_or(24.0);

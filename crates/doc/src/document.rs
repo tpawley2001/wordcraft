@@ -93,13 +93,14 @@ impl Document {
     }
 
     fn fix_cell_blocks(bl: &mut Blocks) {
-        if bl.is_empty() || matches!(bl.last().map(|b| &**b), Some(Block::Table(_))) {
+        if bl.is_empty() || matches!(bl.last().map(|b| &**b), Some(Block::Table(_) | Block::SubDocument(_))) {
             bl.push(para_block(Paragraph::new()));
         }
     }
 
     fn fix_story_blocks(bl: &mut Blocks) {
-        if !bl.iter().any(|b| matches!(**b, Block::Para(_))) || matches!(bl.last().map(|b| &**b), Some(Block::Table(_))) {
+        // A story ends in a paragraph: after a table or a subdocument anchor, an empty one.
+        if !bl.iter().any(|b| matches!(**b, Block::Para(_))) || matches!(bl.last().map(|b| &**b), Some(Block::Table(_) | Block::SubDocument(_))) {
             bl.push(para_block(Paragraph::new()));
         }
         for b in bl.iter_mut() {

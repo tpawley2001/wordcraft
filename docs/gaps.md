@@ -275,7 +275,7 @@ The same gaps grouped the way the parity documents are, for agents working in on
   Options › Animation effects › Use system setting reads macOS (Reduce motion) and the Linux/BSD
   desktops (`apps/wordcraft/src/animations.rs`) but hasn't been tried on a Mac or in a real
   GNOME or KDE session yet.
-- **File-format gaps:** #1, #2, #5, #9 (`.doc` only), #14, #19, #23, #26; embedded fonts; `w:altChunk` and sub-documents.
+- **File-format gaps:** #1, #2, #5, #9 (`.doc` only), #14, #19, #23, #26; embedded fonts; `w:altChunk`; master documents: subdocument links (`w:subDoc`) are kept and shown collapsed, but can't be expanded, inserted or created.
 - **Hardware gaps:** #6, #12, #28; scanner/Continuity Camera insert; KDE soft text (#140).
 - **Localization gaps:** #8, #11, #16, #17; native-speaker review of every catalog (human).
 - **Stability and performance gaps:** #3, #20.
@@ -996,3 +996,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 > 2026-10-29 · Port #2437 to split layout modules: finite border extents and terminal-break keep preflight. Recursive keep lookahead remains outside scope. Source port only; no test execution or new native measurements.
 | 2026-10-20 | trivial | #1158: text in an earlier column wraps around a shape anchored in a later column; the page is laid out again with the anchor's zones known from its start, and a replay's zones stay on its own page and follow a moved anchor (`layout::tests::earlier_column_wraps_around_shape_anchored_in_later_column`; synthetic tests, not compared with Word) |
 | 2026-11-22 | trivial | P0962: #7 narrowed: Paragraph dialog › Asian Typography has the Text alignment box (Top, Centered, Baseline, Bottom, Auto; `w:textAlignment`, `para.asianTypography` `textAlignment`). Readiness unchanged |
+| 2026-11-22 | trivial | Master documents keep their subdocument links (`w:subDoc`) on DOCX open and save, shown collapsed as links (one line, not editable; Delete/Backspace removes one whole); expanding and creating subdocuments remain. Readiness unchanged |

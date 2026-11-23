@@ -102,6 +102,7 @@ mod strict_save;
 mod strict_shapes;
 mod style_ui_flags;
 mod styles_without_id;
+mod subdoc_in_paragraph;
 mod suppress_top_spacing_wp;
 mod table_grid_change;
 mod table_style_indent;

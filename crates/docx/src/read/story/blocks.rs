@@ -3,6 +3,7 @@ use super::{
     Reader, Rels, RevisionKind, Row, Run, RunCtx, StoryCtx, Table, children_of_choice, clean_text, collect, last_para_mut, para_block,
     placeholder_of, sectpr, sheet_from_page, tcpr, trpr,
 };
+use wordcraft_doc::SubDocument;
 use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, PAGE_BREAK};
 use wordcraft_doc::props::ParaProps;
 
@@ -34,13 +35,18 @@ impl Reader<'_> {
                     _ => LINE_BREAK,
                 }),
                 "w:p" => {
-                    let (mut p, taken) = self.read_para(sc, e, els.get(i..).unwrap_or(&[]), rels, depth);
+                    let (mut p, taken, anchors) = self.read_para(sc, e, els.get(i..).unwrap_or(&[]), rels, depth);
                     i = i.saturating_add(taken);
+                    let shift = pending_breaks.len();
                     if !pending_breaks.is_empty() {
                         let props = p.runs.first().map(|r| r.props.clone()).unwrap_or_default();
                         // Offset zero is always a valid character boundary.
                         let _ = p.insert_text(0, &pending_breaks, &props);
                         pending_breaks.clear();
+                    }
+                    if !anchors.is_empty() {
+                        Self::split_at_anchors(p, anchors, shift, out);
+                        continue;
                     }
                     // A framed drop-cap paragraph merges into the paragraph it starts.
                     if let Some(Block::Para(prev)) = out.last().map(|b| &**b)
@@ -68,13 +74,22 @@ impl Reader<'_> {
                     }
                 }
                 "w:sdt" => self.read_block_sdt(sc, e, rels, out, depth),
+                // A master document's subdocument (ECMA-376 Part 1 §17.17.1.1): only its link is
+                // kept; the file it names is never opened. One whose relationship is missing or of
+                // another type is left out.
+                "w:subDoc" => {
+                    if let Some((target, external)) = e.attr("r:id").and_then(|id| rels.sub_document(id.trim())) {
+                        pending_breaks.clear();
+                        out.push(Arc::new(Block::SubDocument(SubDocument { target: target.to_string(), external })));
+                    }
+                }
                 "w:altChunk" => self.read_alt_chunk(sc, e, rels, out, depth),
                 "w:customXml" | "w:smartTag" | "w:ins" | "w:moveTo" => self.read_blocks(sc, e, rels, out, depth + 1),
                 // Math is allowed straight in a story (EG_BlockLevelElts takes EG_RunLevelElements,
                 // which takes EG_MathContent): it gets a paragraph of its own (#1273).
                 "m:oMathPara" | "m:oMath" => {
                     let wrapped = El { name: "w:p".into(), attrs: Vec::new(), kids: vec![Node::El(e.clone())] };
-                    let (p, _) = self.read_para(sc, &wrapped, &[], rels, depth);
+                    let (p, _, _) = self.read_para(sc, &wrapped, &[], rels, depth);
                     out.push(para_block(p));
                 }
                 "mc:AlternateContent" => {
@@ -91,6 +106,28 @@ impl Reader<'_> {
                 _ => {}
             }
         }
+    }
+
+    /// Paragraph `p` split around the subdocument anchors in it (each at its text offset, plus
+    /// `shift`): the text before an anchor, the anchor, the text after it. A piece with no
+    /// content and no section break is left out, so `<w:p><w:subDoc/></w:p>` gives the anchor
+    /// alone.
+    fn split_at_anchors(mut p: Paragraph, anchors: Vec<(usize, SubDocument)>, shift: usize, out: &mut Blocks) {
+        let mut tail = Vec::with_capacity(anchors.len().saturating_mul(2));
+        for (at, d) in anchors.into_iter().rev() {
+            // Offsets come from the reader and fall on character boundaries; if one didn't, the
+            // anchor goes after the text instead of splitting it.
+            if let Ok(after) = p.split_off(at.saturating_add(shift))
+                && (!after.text.is_empty() || after.section.is_some())
+            {
+                tail.push(Arc::new(Block::Para(after)));
+            }
+            tail.push(Arc::new(Block::SubDocument(d)));
+        }
+        if !p.text.is_empty() || p.section.is_some() {
+            out.push(para_block(p));
+        }
+        out.extend(tail.into_iter().rev());
     }
 
     /// A block-level content control: its content's blocks, between a start marker at the start
@@ -114,6 +151,12 @@ impl Reader<'_> {
         {
             ctl.placeholder_text = placeholder_of(&p.plain_text());
         }
+        // An anchor can't carry a control's markers: with one at either end, the control is left
+        // out and its content kept.
+        if inner.first().is_some_and(|b| matches!(**b, Block::SubDocument(_))) || inner.last().is_some_and(|b| matches!(**b, Block::SubDocument(_))) {
+            out.extend(inner);
+            return;
+        }
         if let Some(first) = inner.first_mut() {
             match Arc::make_mut(first) {
                 Block::Para(p) => {
@@ -121,6 +164,7 @@ impl Reader<'_> {
                     let _ = p.insert_object(0, InlineObject::ControlStart { control: Box::new(ctl) }, &props);
                 }
                 Block::Table(t) => t.controls.open.insert(0, ctl),
+                Block::SubDocument(_) => {}
             }
         }
         if let Some(last) = inner.last_mut() {
@@ -130,6 +174,7 @@ impl Reader<'_> {
                     let _ = p.insert_object(at, InlineObject::ControlEnd, &props);
                 }
                 Block::Table(t) => t.controls.close = t.controls.close.saturating_add(1),
+                Block::SubDocument(_) => {}
             }
         }
         out.extend(inner);
@@ -272,7 +317,10 @@ impl Reader<'_> {
     /// Read paragraph `e`. A field whose code runs on into the following paragraphs `next` (Word
     /// hides those paragraph marks with the code) makes them one paragraph: the first one's
     /// properties with the last one's space after. Returns how many of `next` were taken.
-    fn read_para(&mut self, sc: &mut StoryCtx, e: &El, next: &[&El], rels: &Rels, depth: usize) -> (Paragraph, usize) {
+    ///
+    /// Also returns the subdocument anchors met in it, each with the text offset it splits the
+    /// paragraph at (in order).
+    fn read_para(&mut self, sc: &mut StoryCtx, e: &El, next: &[&El], rels: &Rels, depth: usize) -> (Paragraph, usize, Vec<(usize, SubDocument)>) {
         let mut pb = PB::default();
         let mut para = Paragraph::new();
         // Word's paragraph id: eight hex digits, valid from 1 to 0x7FFFFFFF ([MS-DOCX] `w14:paraId`).
@@ -318,6 +366,8 @@ impl Reader<'_> {
         if let Some(k) = mark_moves[1] {
             para.mark.ins = Some(self.move_revision(true, k, true));
         }
+        let end = pb.text.len();
+        let anchors = pb.sub_docs.into_iter().map(|(at, d)| (at.unwrap_or(end).min(end), d)).collect();
         para.text = pb.text;
         para.runs = pb.runs;
         para.objects = pb.objects;
@@ -327,7 +377,7 @@ impl Reader<'_> {
             para.mark.hidden = Some(true);
         }
         para.normalize();
-        (para, taken)
+        (para, taken, anchors)
     }
 
     /// A tracked run formatting change in `rpr` (`w:rPrChange`, §17.13.5.31): the formatting
