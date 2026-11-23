@@ -150,13 +150,17 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
     style_flags(w, st);
     style_property_xml(wr, w, st);
     if let Some(t) = &st.table {
-        if t.borders.is_some() || t.cell_margins.is_some() || t.band_size.is_some() || t.col_band_size.is_some() {
+        if t.borders.is_some() || t.cell_margins.is_some() || t.band_size.is_some() || t.col_band_size.is_some() || t.indent.is_some() {
             w.open("w:tblPr", &[]);
             if let Some(n) = t.band_size {
                 w.val("w:tblStyleRowBandSize", &n.min(1000).to_string());
             }
             if let Some(n) = t.col_band_size {
                 w.val("w:tblStyleColBandSize", &n.min(1000).to_string());
+            }
+            // `w:tblInd` comes before the borders in `CT_TblPrBase`.
+            if let Some(i) = t.indent {
+                w.empty("w:tblInd", &[("w:w", &crate::units::twips(i)), ("w:type", "dxa")]);
             }
             if let Some(b) = &t.borders {
                 props::borders(w, "w:tblBorders", b, Some("w:insideH"), &[]);
