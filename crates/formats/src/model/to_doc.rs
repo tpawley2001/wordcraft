@@ -106,6 +106,8 @@ impl WithExtra for CharProps {
         self.lang_ea = name(&x.lang_ea, 64);
         self.no_proof = x.no_proof.filter(|b| *b);
         self.web_hidden = x.web_hidden.filter(|b| *b);
+        self.spec_vanish = x.spec_vanish.filter(|b| *b);
+        self.fit_text = x.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0);
         self.snap_to_grid = x.snap_to_grid.filter(|b| !*b);
         // No highlight over a highlighted style is kept as such.
         self.highlight = x.highlight;
@@ -227,6 +229,7 @@ fn para_props(p: &Para, list_num: Option<u32>) -> ParaProps {
         out.space_after_auto = x.space_after_auto.or(out.space_after_auto);
         out.snap_to_grid = x.snap_to_grid.or(out.snap_to_grid);
         out.kinsoku = x.kinsoku.or(out.kinsoku);
+        out.word_wrap = x.word_wrap.or(out.word_wrap);
         out.overflow_punct = x.overflow_punct.or(out.overflow_punct);
         out.auto_space_de = x.auto_space_de.or(out.auto_space_de);
         out.auto_space_dn = x.auto_space_dn.or(out.auto_space_dn);
