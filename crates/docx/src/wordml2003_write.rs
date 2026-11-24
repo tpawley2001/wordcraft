@@ -8,10 +8,11 @@
 //! moved back inline: hyperlink targets (`w:hlink`), footnotes and endnotes (inside their
 //! reference run), headers and footers (inside `w:sectPr`), comments, bookmarks and tracked
 //! changes (`aml:annotation`), lists (`w:listPr` and a `w:lists` block), pictures (`w:pict` with
-//! `w:binData` in base64) and the core properties (`o:DocumentProperties`).
+//! `w:binData` in base64), text boxes (a VML `v:textbox` holding the `w:txbxContent`, #7358) and
+//! the core properties (`o:DocumentProperties`).
 //!
 //! What the 2003 format cannot carry is dropped or degraded, never an error: drawings other than
-//! pictures (shapes, text boxes, groups, charts, SmartArt, ink), picture crop, rotation and
+//! pictures and text boxes (shapes, groups, charts, SmartArt, ink), picture crop, rotation and
 //! floating position (pictures become inline), content controls (their content stays), math,
 //! revisions of formatting, theme colours and fonts, custom XML, macros, embedded objects and
 //! `docDefaults` other than fonts (folded into the Normal style). Elements outside the 2003
@@ -248,7 +249,7 @@ impl<'a> Conv<'a> {
         match name {
             // Content controls: the content stays, the control goes.
             "w:sdt" => return e.child("w:sdtContent").map(|c| self.kids(c, rels, parent, depth)).unwrap_or_default(),
-            "w:drawing" => return self.picture(e, rels),
+            "w:drawing" => return self.text_box(e, rels, depth).unwrap_or_else(|| self.picture(e, rels)),
             // A VML fallback is kept for what the modern drawing could not be.
             "mc:AlternateContent" => return e.child("mc:Fallback").map(|c| self.kids(c, rels, parent, depth)).unwrap_or_default(),
             "w:object" | "w:txbxContent" => return Vec::new(),
@@ -344,6 +345,136 @@ impl<'a> Conv<'a> {
         }
         kids.push(Node::El(shape));
         vec![Node::El(plain("w:pict", kids))]
+    }
+
+    /// A DrawingML text box (`wps:wsp` holding `wps:txbx`, inline or floating) as a VML text box,
+    /// as the 2003 format has no DrawingML: a `w:pict` with a `v:rect` (or `v:shape`) at the
+    /// drawing's place and size, whose `v:textbox` holds the `w:txbxContent`, converted like the
+    /// body. `None` for any other drawing.
+    fn text_box(&mut self, drawing: &El, rels: &Rels, depth: usize) -> Option<Vec<Node>> {
+        let frame = drawing.els().find(|e| e.name == "wp:anchor" || e.name == "wp:inline")?;
+        let wsp = frame.child("a:graphic")?.child("a:graphicData")?.child("wps:wsp")?;
+        let content = wsp.child("wps:txbx")?.child("w:txbxContent")?;
+        let floating = frame.name == "wp:anchor";
+        let sp = wsp.child("wps:spPr");
+
+        let emu_pt = |v: Option<&str>| {
+            let emu = v.and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+            (emu / 12700.0).clamp(-MAX_PICT_PT, MAX_PICT_PT)
+        };
+        let extent = frame.child("wp:extent");
+        let size = |k: &str| emu_pt(extent.and_then(|x| x.attr(k))).max(0.0);
+        let mut style = Vec::new();
+        if floating {
+            style.push("position:absolute".to_string());
+            let (h, v) = (frame.child("wp:positionH"), frame.child("wp:positionV"));
+            let offset = |p: Option<&El>| emu_pt(p.and_then(|p| p.child("wp:posOffset")).map(El::text).as_deref());
+            style.push(format!("margin-left:{}pt", trim_num(offset(h))));
+            style.push(format!("margin-top:{}pt", trim_num(offset(v))));
+        }
+        style.push(format!("width:{}pt", trim_num(size("cx"))));
+        style.push(format!("height:{}pt", trim_num(size("cy"))));
+        if let Some(rot) = sp.and_then(|s| s.child("a:xfrm")).and_then(|x| x.attr("rot")).and_then(|r| r.trim().parse::<f64>().ok()) {
+            let deg = (rot / 60_000.0).rem_euclid(360.0);
+            if deg.is_finite() && deg != 0.0 {
+                style.push(format!("rotation:{}", trim_num(deg)));
+            }
+        }
+        let mut wrap = None;
+        if floating {
+            let behind = matches!(frame.attr("behindDoc"), Some("1" | "true" | "on"));
+            let height = frame.attr("relativeHeight").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).clamp(1, 0x7FF_FFFF);
+            style.push(format!("z-index:{}", if behind { -height } else { height }));
+            for (k, side) in [("distL", "left"), ("distR", "right"), ("distT", "top"), ("distB", "bottom")] {
+                if let Some(v) = frame.attr(k) {
+                    style.push(format!("mso-wrap-distance-{side}:{}pt", trim_num(emu_pt(Some(v)).max(0.0))));
+                }
+            }
+            for (axis, el) in [("horizontal", "wp:positionH"), ("vertical", "wp:positionV")] {
+                let Some(p) = frame.child(el) else { continue };
+                if let Some(a) = p.child("wp:align").map(|a| a.text().trim().to_string()).filter(|a| is_vml_align(a)) {
+                    style.push(format!("mso-position-{axis}:{a}"));
+                }
+                if let Some(rel) = p.attr("relativeFrom").and_then(|r| vml_relative(axis == "horizontal", r)) {
+                    style.push(format!("mso-position-{axis}-relative:{rel}"));
+                }
+            }
+            wrap = frame.els().find_map(|e| match e.name.as_str() {
+                "wp:wrapSquare" => Some("square"),
+                "wp:wrapTight" => Some("tight"),
+                "wp:wrapThrough" => Some("through"),
+                "wp:wrapTopAndBottom" => Some("topAndBottom"),
+                _ => None,
+            });
+        }
+        // Where the text sits in the box (`a:bodyPr anchor`).
+        let body = wsp.child("wps:bodyPr");
+        match body.and_then(|b| b.attr("anchor")) {
+            Some("ctr") => style.push("v-text-anchor:middle".into()),
+            Some("b") => style.push("v-text-anchor:bottom".into()),
+            _ => {}
+        }
+
+        let rect = sp.and_then(|s| s.child("a:prstGeom")).and_then(|g| g.attr("prst")) == Some("rect");
+        let shape_id = format!("_x0000_s{}", self.next_shape);
+        self.next_shape = self.next_shape.saturating_add(1);
+        let style = style.join(";");
+        let mut shape = if rect {
+            attr_el("v:rect", &[("id", &shape_id), ("style", &style)])
+        } else {
+            // VML's text box shapetype (`o:spt` 202): a rectangle path.
+            attr_el(
+                "v:shape",
+                &[("id", &shape_id), ("style", &style), ("coordsize", "21600,21600"), ("o:spt", "202"), ("path", "m,l,21600r21600,l21600,xe")],
+            )
+        };
+        if let Some(alt) = frame.child("wp:docPr").and_then(|d| d.attr("descr")).filter(|d| !d.is_empty()) {
+            shape.attrs.push(("alt".into(), alt.to_string()));
+        }
+        let fill =
+            sp.and_then(|s| s.els().find(|e| matches!(e.name.as_str(), "a:solidFill" | "a:noFill" | "a:gradFill" | "a:blipFill" | "a:pattFill")));
+        match fill {
+            Some(f) if f.name == "a:noFill" => shape.attrs.push(("filled".into(), "f".into())),
+            Some(f) if f.name == "a:solidFill" => {
+                if let Some(c) = srgb(f) {
+                    shape.attrs.push(("fillcolor".into(), format!("#{c}")));
+                }
+            }
+            _ => {}
+        }
+        if let Some(ln) = sp.and_then(|s| s.child("a:ln")) {
+            if ln.child("a:noFill").is_some() {
+                shape.attrs.push(("stroked".into(), "f".into()));
+            } else {
+                if let Some(c) = ln.child("a:solidFill").and_then(srgb) {
+                    shape.attrs.push(("strokecolor".into(), format!("#{c}")));
+                }
+                if let Some(w) = ln.attr("w").and_then(|w| w.trim().parse::<f64>().ok()).filter(|w| w.is_finite() && *w > 0.0) {
+                    shape.attrs.push(("strokeweight".into(), format!("{}pt", trim_num((w / 12700.0).min(1584.0)))));
+                }
+            }
+        }
+
+        let text = plain("w:txbxContent", self.kids(content, rels, "w:txbxContent", depth));
+        let mut textbox = plain("v:textbox", vec![Node::El(text)]);
+        // Internal margins (`a:bodyPr lIns tIns rIns bIns`, EMU) as `inset`; one left out keeps
+        // the default.
+        if let Some(b) = body {
+            let ins: Vec<String> = ["lIns", "tIns", "rIns", "bIns"]
+                .iter()
+                .map(|k| b.attr(k).map(|v| format!("{}pt", trim_num(emu_pt(Some(v)).max(0.0)))).unwrap_or_default())
+                .collect();
+            if ins.iter().any(|v| !v.is_empty()) {
+                textbox.attrs.push(("inset".into(), ins.join(",")));
+            }
+        }
+        shape.kids.push(Node::El(textbox));
+        if let Some(ty) = wrap {
+            shape.kids.push(Node::El(attr_el("w10:wrap", &[("type", ty)])));
+        }
+        let mut kids: Vec<Node> = std::mem::take(&mut self.bins).into_iter().map(Node::El).collect();
+        kids.push(Node::El(shape));
+        Some(vec![Node::El(plain("w:pict", kids))])
     }
 
     /// The `v:shape` holding a picture's `v:imagedata`.
@@ -661,6 +792,35 @@ fn nfc(e: &El) -> El {
         _ => "0",
     };
     attr_el("w:nfc", &[("w:val", code)])
+}
+
+/// The `a:srgbClr` colour of a DrawingML fill, as six hex digits.
+fn srgb(fill: &El) -> Option<String> {
+    let v = fill.child("a:srgbClr")?.attr("val")?.trim();
+    (v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_uppercase())
+}
+
+/// A `wp:align` value VML's `mso-position-horizontal` / `-vertical` take as it is.
+fn is_vml_align(a: &str) -> bool {
+    matches!(a, "left" | "center" | "right" | "inside" | "outside" | "top" | "bottom")
+}
+
+/// VML's `mso-position-horizontal-relative` / `-vertical-relative` for a DrawingML `relativeFrom`.
+fn vml_relative(horizontal: bool, from: &str) -> Option<&'static str> {
+    Some(match (horizontal, from) {
+        (_, "page") => "page",
+        (_, "margin") => "margin",
+        (_, "insideMargin") => "inner-margin-area",
+        (_, "outsideMargin") => "outer-margin-area",
+        (true, "column") | (false, "paragraph") => "text",
+        (true, "character") => "char",
+        (true, "leftMargin") => "left-margin-area",
+        (true, "rightMargin") => "right-margin-area",
+        (false, "line") => "line",
+        (false, "topMargin") => "top-margin-area",
+        (false, "bottomMargin") => "bottom-margin-area",
+        _ => return None,
+    })
 }
 
 /// A number without a pointless fraction (`36`, `10.5`).
