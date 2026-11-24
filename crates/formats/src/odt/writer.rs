@@ -578,7 +578,7 @@ impl Writer {
                     prev_space = false;
                 }
                 // Ruby (§6.4): the base text in its formatting, the ruby text over it.
-                Inline::Ruby { base, ruby, fmt } => {
+                Inline::Ruby { base, ruby, fmt, .. } => {
                     self.ruby_used = true;
                     let base_xml = match self.text_style(&Fmt { link: None, ..fmt.clone() }) {
                         Some(n) => format!("<text:span text:style-name=\"{n}\">{}</text:span>", x(base)),

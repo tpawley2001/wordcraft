@@ -835,7 +835,7 @@ impl<'r> Builder<'r> {
             self.start_para().push_text(if base.is_empty() { &ruby } else { &base }, &f);
             return;
         }
-        self.start_para().inlines.push(Inline::Ruby { base, ruby, fmt: f });
+        self.start_para().inlines.push(Inline::Ruby { base, ruby, look: None, fmt: f });
     }
 
     fn pre_fresh(&self) -> bool {

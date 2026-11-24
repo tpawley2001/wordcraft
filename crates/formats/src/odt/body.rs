@@ -676,7 +676,7 @@ impl<'a> Body<'a> {
                 if let Some((base, ruby, _, fmt)) = self.ruby.take() {
                     let (base, ruby) = (base.trim().to_string(), ruby.trim().to_string());
                     match (base.is_empty(), ruby.is_empty()) {
-                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, fmt }),
+                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, look: None, fmt }),
                         // A guide over nothing, or reading nothing: its text.
                         (false, true) | (true, false) => self.push_inline(Inline::Text(if base.is_empty() { ruby } else { base }, fmt)),
                         (true, true) => {}

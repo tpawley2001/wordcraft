@@ -46,6 +46,7 @@ mod lid;
 mod note_marks;
 mod parse;
 mod reader;
+mod ruby;
 mod state;
 mod styles;
 mod text;

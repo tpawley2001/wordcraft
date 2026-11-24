@@ -1361,15 +1361,19 @@ impl Writer {
         }
     }
 
-    fn run_plain(&mut self, t: &str, f: &Fmt, out: &mut String) {
+    /// The control words of a run in formatting `f`: a tracked formatting change, revision
+    /// marks and the character formatting.
+    fn run_ctl(&mut self, f: &Fmt) -> String {
         let mut ctl = String::new();
         if let Some(c) = &f.fmt_change {
             // RTF 1.9.1, as Word writes it: the properties the change altered, as they were,
-            // then who changed it and when, all in the group. The group goes first so a control
-            // word, not the group, ends the run's properties.
+            // then who changed it and when, in the group. The group goes first so a control
+            // word, not the group, ends the run's properties. Word reads the author and date
+            // only among the run's own words (measured), so they follow the group too; the copy
+            // in the group is for readers that look there.
             let old = self.char_diff(&c.old, f);
             let words = self.rev_words("\\crauth", "\\crdate", &c.mark);
-            ctl.push_str(&format!("{{\\*\\oldcprops {old}{words}}}"));
+            ctl.push_str(&format!("{{\\*\\oldcprops {old}{words}}}{words}"));
         }
         ctl.push_str(&self.rev_ctl(f.ins.as_ref(), f.del.as_ref()));
         let words = match look() {
@@ -1377,6 +1381,21 @@ impl Writer {
             None => self.char_ctl(f),
         };
         ctl.push_str(&words);
+        ctl
+    }
+
+    /// A phonetic guide, as Word writes it: an EQ field (see [`super::ruby`]) whose instruction
+    /// is in the base run's formatting, with an empty result in that formatting.
+    fn ruby(&mut self, base: &str, ruby: &str, look: Option<&model::RubyLook>, f: &Fmt, out: &mut String) {
+        let look = look.cloned().unwrap_or_else(|| super::ruby::default_look(f.size));
+        let code = esc(&super::ruby::field_code(base, ruby, &look));
+        let ctl = self.run_ctl(f);
+        let result = if ctl.is_empty() { String::new() } else { format!("{{{ctl} }}") };
+        out.push_str(&format!("{{\\field{{\\*\\fldinst {{{ctl} {code}}}}}{{\\fldrslt {result}}}}}"));
+    }
+
+    fn run_plain(&mut self, t: &str, f: &Fmt, out: &mut String) {
+        let ctl = self.run_ctl(f);
         let body = if ctl.is_empty() { esc(t) } else { format!("{{{ctl} {}}}", esc(t)) };
         // A script, `file:`, UNC or other non-web target is written as plain text, as the HTML and
         // Markdown exporters do: Word follows a HYPERLINK field's target on click, and a UNC one
@@ -1807,8 +1826,7 @@ impl Writer {
                     out.push_str(&format!("{{\\*\\bkmkstart {a}}}{{\\*\\bkmkend {a}}}"));
                 }
                 Inline::AnchorEnd(a) if is_ranged(a) => out.push_str(&format!("{{\\*\\bkmkend {}}}", esc(a))),
-                // RTF keeps no ruby yet: its base text, in the run's formatting.
-                Inline::Ruby { base, fmt, .. } => self.run(base, fmt, out),
+                Inline::Ruby { base, ruby, look, fmt } => self.ruby(base, ruby, look.as_ref(), fmt, out),
                 // ASK and SET show nothing (see `model::shows_nothing`).
                 Inline::Field { instr, .. } if model::shows_nothing(instr) => {}
                 Inline::Field { instr, result, fmt, form, locked } => {

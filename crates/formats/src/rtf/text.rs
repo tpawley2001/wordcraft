@@ -258,6 +258,10 @@ impl Reader {
             self.para_has = true;
             return;
         }
+        // A phonetic guide's cached result (Word writes it empty) is not text of its own.
+        if self.st.field.is_some_and(|i| self.ruby_fields.contains(&i)) {
+            return;
+        }
         let f = self.text_fmt();
         if self.field_inline()
             && let Some(instr) =
@@ -276,6 +280,22 @@ impl Reader {
             self.para.push_text(s, &f);
         }
         self.para_has = true;
+    }
+
+    /// A field instruction's text, and the formatting of its first run.
+    fn instruction_text(&mut self, s: &str) {
+        if let Some(i) = self.st.field
+            && !s.trim().is_empty()
+            && !self.field_fmt.contains_key(&i)
+        {
+            let f = self.text_fmt();
+            self.field_fmt.insert(i, f);
+        }
+        if let Some(f) = self.st.field.and_then(|i| self.fields.get_mut(i))
+            && f.len() < 4096
+        {
+            f.push_str(s);
+        }
     }
 
     /// An associated character (RTF 1.9.1, "Special Characters": `\chdate`, `\chpgn`…) in the
@@ -385,13 +405,7 @@ impl Reader {
                     f.text(slot, s);
                 }
             }
-            Dest::FldInst => {
-                if let Some(f) = self.st.field.and_then(|i| self.fields.get_mut(i))
-                    && f.len() < 4096
-                {
-                    f.push_str(s);
-                }
-            }
+            Dest::FldInst => self.instruction_text(s),
             Dest::Pict => {
                 for b in s.bytes() {
                     let v = match b {

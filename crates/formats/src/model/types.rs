@@ -256,6 +256,9 @@ pub enum Inline {
     Ruby {
         base: String,
         ruby: String,
+        /// The guide's own attributes, from a format that states them (DOCX, RTF); `None`: the
+        /// Phonetic Guide's defaults ([`ruby_object`]).
+        look: Option<RubyLook>,
         fmt: Fmt,
     },
     /// A field (page number, date, document property, cross-reference): its Word field code
@@ -605,6 +608,17 @@ impl FlowOpts {
 /// Phonetic Guide command's own fallback for an unresolved size
 /// (`crates/engine/src/cmd/phonetic.rs`).
 pub const RUBY_BASE_SIZE: f32 = 10.5;
+
+/// A phonetic guide's own attributes ([`InlineObject::Ruby`]): alignment, ruby text size, raise
+/// and the base text size it was set for (points), and the ruby text's font.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RubyLook {
+    pub align: RubyAlign,
+    pub size: f32,
+    pub raise: f32,
+    pub base_size: f32,
+    pub font: Option<String>,
+}
 
 /// Ruby text size for a base of `base_size` points: half the base size, rounded down to a half
 /// point, as the Phonetic Guide command sets it.

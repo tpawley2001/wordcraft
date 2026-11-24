@@ -960,13 +960,14 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                     let linear = if linear.is_empty() { wordcraft_doc::math::to_linear(&math.nodes) } else { linear.clone() };
                     out.inlines.push(Inline::Equation { linear, display: *display });
                 }
-                Some(InlineObject::Ruby { base, ruby, .. }) => {
+                Some(InlineObject::Ruby { base, ruby, align, size, raise, base_size, props, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
-                    // The base text and reading, in the run's formatting; the guide's own
-                    // attributes (alignment, size, raise) stay in the document model.
-                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone() });
+                    // The base text and reading, in the run's formatting, with the guide's own
+                    // attributes for formats that keep them.
+                    let look = super::RubyLook { align: *align, size: *size, raise: *raise, base_size: *base_size, font: props.font.clone() };
+                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), look: Some(look), fmt: f.clone() });
                 }
                 Some(InlineObject::BookmarkStart { name }) if name != "_GoBack" => {
                     if !buf.is_empty() {

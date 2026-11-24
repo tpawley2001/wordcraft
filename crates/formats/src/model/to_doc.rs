@@ -716,7 +716,7 @@ impl<'a> Builder<'a> {
                         append(&mut out, "", &CharProps { ins, del, ..Default::default() }, Some(obj));
                     }
                 }
-                Inline::Ruby { base, ruby, fmt } => {
+                Inline::Ruby { base, ruby, look, fmt } => {
                     let (base, ruby) = (clean_text(base), clean_text(ruby));
                     let cp = self.budget(char_props(fmt));
                     // A source without a base or without a reading (malformed markup) is just its
@@ -726,7 +726,15 @@ impl<'a> Builder<'a> {
                     } else {
                         // Ruby attributes a format without them doesn't state (HTML): the
                         // Phonetic Guide's defaults for a new guide over this run's text.
-                        let obj = ruby_object(base, ruby, cp.size.unwrap_or(RUBY_BASE_SIZE));
+                        let mut obj = ruby_object(base, ruby, cp.size.unwrap_or(RUBY_BASE_SIZE));
+                        if let (Some(l), InlineObject::Ruby { align, size, raise, base_size, props, .. }) = (look, &mut obj) {
+                            let ok = |v: f32, lo: f32| v.is_finite().then(|| v.clamp(lo, 1584.0));
+                            *align = l.align;
+                            *size = ok(l.size, 1.0).unwrap_or(*size);
+                            *raise = ok(l.raise, 0.0).unwrap_or(*raise);
+                            *base_size = ok(l.base_size, 1.0).unwrap_or(*base_size);
+                            props.font.clone_from(&l.font);
+                        }
                         append(&mut out, "", &cp, Some(obj));
                     }
                 }
