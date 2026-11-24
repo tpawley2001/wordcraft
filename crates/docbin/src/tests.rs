@@ -62,6 +62,7 @@ mod keep_break_off;
 mod linked_pictures;
 mod list_level_indents;
 mod list_tab_clear;
+mod legacy_form_fields;
 mod list_level_text;
 mod metadata;
 mod nested_table;
