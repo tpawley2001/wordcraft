@@ -102,7 +102,7 @@ impl<'a> Cursor<'a> {
     /// `cch` UTF-16LE units, lone surrogates replaced.
     fn chars(&mut self, cch: u16) -> Option<String> {
         let bytes = self.take(usize::from(cch).checked_mul(2)?)?;
-        let units: Vec<u16> = bytes.chunks_exact(2).filter_map(|b| b.try_into().ok().map(u16::from_le_bytes)).collect();
+        let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
         Some(String::from_utf16_lossy(&units))
     }
 
