@@ -565,11 +565,9 @@ fn cell_padding(css: &str) -> [Option<f32>; 4] {
         if v.ends_with('%') || !v.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == '+') {
             return None;
         }
-        let unitless = v.parse::<f32>().ok();
-        let pt = match unitless {
-            Some(x) if x == 0.0 => Some(0.0),
-            Some(_) => None,
-            None => css_len_pt(v),
+        let pt = match v.parse::<f32>() {
+            Ok(x) => (x == 0.0).then_some(0.0),
+            Err(_) => css_len_pt(v),
         }?;
         (pt.is_finite() && pt >= 0.0).then_some(pt.min(1584.0))
     }
@@ -588,10 +586,8 @@ fn cell_padding(css: &str) -> [Option<f32>; 4] {
         let Some(vals) = v.split_whitespace().map(len).collect::<Option<Vec<f32>>>() else { continue };
         let css_sides = match (side, vals.as_slice()) {
             (Some(s), &[a]) => {
-                if let Some(m) = MODEL.get(s) {
-                    if let Some(slot) = out.get_mut(*m) {
-                        *slot = Some(a);
-                    }
+                if let Some(slot) = MODEL.get(s).and_then(|m| out.get_mut(*m)) {
+                    *slot = Some(a);
                 }
                 continue;
             }
