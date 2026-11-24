@@ -129,6 +129,7 @@ mod rtl_gutter;
 mod output_header_footer_counts;
 mod output_header_footer_session;
 mod save_pdf_output_fields;
+mod save_png_output_fields;
 mod output_header_footer_fields;
 mod printdate_output;
 mod date_field_defaults;

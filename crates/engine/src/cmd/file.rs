@@ -668,7 +668,8 @@ fn save_as(s: &mut Session, v: &Value) -> CmdResult {
 
 /// How a copy is written: Print Markup from the command's `markup`, else the File › Print
 /// setting (`file.printMarkup`); comments as Track Changes Options show them; digits as the
-/// Numeral setting shows them on screen.
+/// Numeral setting shows them on screen; header and footer fields as the session fills them
+/// for output (FILENAME: the document's file name).
 pub fn export_options(s: &Session, v: &Value) -> crate::io::ExportOptions {
     let markup = p::bool(v, "markup").unwrap_or(s.prefs.print_markup);
     crate::io::ExportOptions {
@@ -682,6 +683,7 @@ pub fn export_options(s: &Session, v: &Value) -> crate::io::ExportOptions {
         font_substitutes: s.prefs.font_substitutes.clone(),
         txt: txt_options(v),
         pdfa: None,
+        output: Some(s.output_context()),
     }
 }
 
