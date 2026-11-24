@@ -87,6 +87,7 @@ mod positional_tabs;
 mod privacy;
 mod quarter_turn_extent;
 mod relative_size;
+mod restart_numbering_after_break;
 mod roundtrip;
 mod row_exception_sides;
 mod row_property_exceptions;

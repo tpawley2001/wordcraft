@@ -26,6 +26,7 @@ mod groups;
 mod headers;
 mod indexes;
 mod kept;
+mod line_number_exclusions;
 mod lists;
 mod lossless;
 mod named_styles;
