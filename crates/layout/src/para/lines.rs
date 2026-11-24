@@ -1418,6 +1418,16 @@ impl Scan {
             return false;
         }
         if ptab.is_none() && stop.pos > self.right_edge + 0.01 && stop.align == TabAlign::Left {
+            if self.custom_stop_used_past_indent(bk, stop) {
+                // Like Word, a custom left stop past the right indent is used: the text after
+                // the tab goes there on this line, past the indent (a TOC entry's dot leader
+                // and page number), instead of wrapping.
+                self.place_tab(pl, stop);
+                self.overflow = true;
+                self.last_break = Some(j);
+                self.j += 1;
+                return false;
+            }
             // Not when only markers (a bookmark, say) are before it: the line is empty.
             if has_content(pl, self.c0, j) {
                 // Tab past the right indent wraps: like Word, it starts the next line
@@ -1445,6 +1455,16 @@ impl Scan {
         self.last_break = Some(j);
         self.j += 1;
         false
+    }
+
+    /// Whether a left tab to `stop`, past the line's right indent, still goes to it on this line.
+    /// Measured in Word: a custom stop is used before compatibility mode 15 wherever it is, and
+    /// in mode 15 when it is inside the right margin; otherwise the tab wraps (#1840). Not where
+    /// a float narrows the line: its edge is not the right indent.
+    fn custom_stop_used_past_indent(&self, bk: &Breaker, stop: TabStop) -> bool {
+        let custom = next_set_tab(self.x, &bk.rp.tabs, bk.hanging_at).is_some_and(|t| (t.pos - stop.pos).abs() < 0.01);
+        let at_indent = !self.narrowed && self.right_edge >= bk.base_right - 0.01;
+        custom && at_indent && (bk.tab_overflow || stop.pos < bk.width - 0.01)
     }
 
     /// Give the tab at `j` its room to `stop`, or wait for the text after it (a right, centre or
