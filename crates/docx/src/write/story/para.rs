@@ -290,9 +290,9 @@ impl Writer<'_> {
             }
         }
 
-        // The open `w:hyperlink`: its target and ScreenTip. Neighbouring runs with one target but
-        // different tips are separate links.
-        let mut open_link: Option<(String, Option<String>)> = None;
+        // The open `w:hyperlink`: its target, ScreenTip and location in the target. Neighbouring
+        // runs with one target but different tips or locations are separate links.
+        let mut open_link: Option<(String, Option<String>, Option<String>)> = None;
         let mut i = 0;
         while i < pieces.len() {
             let Some((piece, props)) = pieces.get(i) else { break };
@@ -314,12 +314,16 @@ impl Writer<'_> {
                 continue;
             }
             // Hyperlink grouping.
-            let want = props.link.as_deref().filter(|l| !l.is_empty()).map(|l| (l, props.link_tip.as_deref().filter(|t| !t.is_empty())));
-            if want != open_link.as_ref().map(|(l, t)| (l.as_str(), t.as_deref())) {
+            let want = props
+                .link
+                .as_deref()
+                .filter(|l| !l.is_empty())
+                .map(|l| (l, props.link_tip.as_deref().filter(|t| !t.is_empty()), props.link_location.as_deref().filter(|d| !d.is_empty())));
+            if want != open_link.as_ref().map(|(l, t, d)| (l.as_str(), t.as_deref(), d.as_deref())) {
                 if open_link.take().is_some() {
                     w.close("w:hyperlink");
                 }
-                if let Some((l, tip)) = want {
+                if let Some((l, tip, location)) = want {
                     let id;
                     let mut attrs = match l.strip_prefix('#') {
                         Some(anchor) => vec![("w:anchor", anchor)],
@@ -331,9 +335,12 @@ impl Writer<'_> {
                     if let Some(tip) = tip {
                         attrs.push(("w:tooltip", tip));
                     }
+                    if let Some(location) = location {
+                        attrs.push(("w:docLocation", location));
+                    }
                     attrs.push(("w:history", "1"));
                     w.open("w:hyperlink", &attrs);
-                    open_link = Some((l.to_string(), tip.map(str::to_string)));
+                    open_link = Some((l.to_string(), tip.map(str::to_string), location.map(str::to_string)));
                 }
             }
             match piece {
@@ -372,7 +379,11 @@ impl Writer<'_> {
                         match pc {
                             Piece::Text(t) if !t.is_empty() => w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], t),
                             Piece::Tab => w.empty("w:tab", &[]),
-                            Piece::Br(None) => w.empty("w:br", &[]),
+                            // A text-wrapping break's Clear setting (§17.3.3.1, ST_BrClear).
+                            Piece::Br(None) => match props.break_clear {
+                                Some(clear) => w.empty("w:br", &[("w:type", "textWrapping"), ("w:clear", clear.ooxml())]),
+                                None => w.empty("w:br", &[]),
+                            },
                             Piece::Br(Some(t)) => w.empty("w:br", &[("w:type", t)]),
                             Piece::NbHyphen => w.empty("w:noBreakHyphen", &[]),
                             Piece::SoftHyphen => w.empty("w:softHyphen", &[]),
