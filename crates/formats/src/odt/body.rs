@@ -51,6 +51,9 @@ pub(super) struct Body<'a> {
     pub(super) shape_places: HashMap<u32, (wordcraft_doc::para::ShapeKind, [f32; 4], wordcraft_doc::para::Float, usize)>,
     /// Paragraphs started so far: which paragraph a shape is in.
     pub(super) para_seq: usize,
+    /// The hyphenation limits the text's paragraphs' own styles state (see
+    /// [`Styles::para_ladder`]): each value and how many paragraphs have it, first seen first.
+    ladders: Vec<(u32, usize)>,
     /// Index entries over text whose end hasn't come (in the paragraph being read): their id,
     /// keys and where they start: an inline, and a byte offset in it when it is text.
     index_marks: Vec<(String, (Option<String>, Option<String>), (usize, usize))>,
@@ -236,6 +239,7 @@ impl<'a> Body<'a> {
             conn_ids: HashMap::new(),
             shape_places: HashMap::new(),
             para_seq: 0,
+            ladders: Vec::new(),
             manifest: None,
             containers: vec![Vec::new()],
             loose: Vec::new(),
@@ -754,6 +758,27 @@ impl<'a> Body<'a> {
         std::mem::take(&mut self.forms.hidden)
     }
 
+    /// Count the hyphenation limit paragraph style `style` states, if it does.
+    fn count_ladder(&mut self, style: Option<&str>) {
+        let Some(n) = style.and_then(|s| self.styles.para_ladder(s)) else { return };
+        match self.ladders.iter_mut().find(|(v, _)| *v == n) {
+            Some((_, count)) => *count = count.saturating_add(1),
+            None => self.ladders.push((n, 1)),
+        }
+    }
+
+    /// The hyphenation limit most of the text's paragraphs' own styles state (on a tie, the
+    /// one stated first); `None` when none states one.
+    pub(super) fn ladder(&self) -> Option<u32> {
+        let mut best: Option<(u32, usize)> = None;
+        for &(v, count) in &self.ladders {
+            if best.is_none_or(|(_, c)| count > c) {
+                best = Some((v, count));
+            }
+        }
+        best.map(|(v, _)| v)
+    }
+
     /// Whether the reader is in the text itself: not in a table, note, comment or frame.
     pub(in crate::odt) fn at_body_level(&self) -> bool {
         self.tables.is_empty() && self.cells.is_empty() && self.note.is_none() && self.frame.is_none() && self.containers.len() == 1
@@ -886,6 +911,9 @@ impl Body<'_> {
         // Paragraphs of the text (not of a shape's, a note's or a comment's) say where shapes are.
         if self.note.is_none() {
             self.para_seq = self.para_seq.wrapping_add(1);
+        }
+        if self.note.is_none() && self.frame.is_none() {
+            self.count_ladder(style);
         }
         let look = style.map(|s| self.styles.para(s)).unwrap_or_default();
         let (mut kind, align, mut pb, rule, keep_next, base) = (look.kind, look.align, look.page_break, look.rule, look.keep_next, look.fmt);

@@ -939,6 +939,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     body.spaces_left = spaces_left;
     super::xml::events_at(&content, |ev, at| body.feed_at(ev, at));
     let mut blocks = body.take_blocks();
+    let body_ladder = body.ladder();
     // The file's own definitions: what kept paragraphs refer to, and the style definitions
     // written as read while they stay unchanged.
     let mut kept_defs = super::kept::defs(&content, true);
@@ -971,6 +972,9 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         blocks.push(FBlock::Para(Para::default()));
     }
     let hyphenate = hyphenation(&mut blocks);
+    // The paragraphs' own styles' limit before the document-wide default's.
+    let mut hyphen_options = styles.hyphen_options();
+    hyphen_options.ladder = body_ladder.or(hyphen_options.ladder);
     let track = body.track;
     let sources = std::mem::take(&mut body.sources);
     resolve_groups(&mut blocks);
@@ -1030,7 +1034,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         page_doc: pages.doc.clone(),
         parts,
         hyphenate,
-        hyphen_options: styles.hyphen_options(),
+        hyphen_options,
         mirror_margins,
         custom,
         sources,
