@@ -34,6 +34,9 @@ const MAX_OPEN_MARKS: usize = 64;
 type Frame =
     (Option<f32>, Option<f32>, Option<Vec<u8>>, String, Option<(String, bool)>, Option<wordcraft_doc::chart::ChartSpec>, Option<model::OdfObject>);
 
+/// The longest picture title read, characters.
+const MAX_TITLE_CHARS: usize = 4096;
+
 pub(super) struct Body<'a> {
     styles: &'a Styles,
     zip: &'a mut dyn FnMut(&str) -> Option<Vec<u8>>,
@@ -176,6 +179,11 @@ pub(super) struct Body<'a> {
     /// The open frame's picture crop (`fo:clip`: top, right, bottom, left, points of its original
     /// size).
     frame_clip: Option<[f32; 4]>,
+    /// The open frame's picture mirroring and corrections, from its graphic style, and its title
+    /// (`svg:title`), with whether that title is being read.
+    frame_pic: ((bool, bool), wordcraft_doc::picfx::PicFx),
+    frame_title: String,
+    in_title: bool,
     /// The open frame's name (`draw:name`), which a linked text box names.
     pub(super) frame_name: Option<String>,
     /// The kind of the drawing shape being read (its text is read as a text box's).
@@ -291,6 +299,9 @@ impl<'a> Body<'a> {
             frame_box: None,
             frame_look: model::BoxLook::default(),
             frame_clip: None,
+            frame_pic: Default::default(),
+            frame_title: String::new(),
+            in_title: false,
             frame_name: None,
             shape_kind: None,
             shape_flip: (false, false),
@@ -554,7 +565,7 @@ impl<'a> Body<'a> {
         // A body table, kept whole as the paragraphs are.
         match &ev {
             Ev::Start(q, a) => match &mut self.kept_table {
-                Some(k) => k.clean &= keepable(q, a),
+                Some(k) => k.clean &= keepable(q, a) && picture_keepable(self.styles, q, a),
                 None if q == "table:table"
                     && self.tables.is_empty()
                     && !self.raw.is_empty()
@@ -603,7 +614,8 @@ impl<'a> Body<'a> {
                     let paired = q.starts_with("office:annotation")
                         || matches!(q.as_str(), "text:change" | "text:change-start" | "text:change-end")
                         || mark_pair(q).is_some();
-                    k.clean &= (paired || keepable(q, a)) && k.comments.start(q, a, self.depth + 1, self.paras_done);
+                    k.clean &=
+                        (paired || keepable(q, a) && picture_keepable(self.styles, q, a)) && k.comments.start(q, a, self.depth + 1, self.paras_done);
                 }
                 None if (q == "text:p" || q == "text:h")
                     && !self.raw.is_empty()
@@ -1109,7 +1121,10 @@ impl Body<'_> {
             return;
         }
         if self.in_desc {
-            if let Some(fr) = &mut self.frame {
+            if self.in_title {
+                let room = MAX_TITLE_CHARS.saturating_sub(self.frame_title.chars().count());
+                self.frame_title.extend(t.chars().take(room));
+            } else if let Some(fr) = &mut self.frame {
                 fr.3.push_str(t);
             }
             return;
@@ -1370,6 +1385,8 @@ impl Body<'_> {
                 self.frame_look = g.look(h.is_none(), &self.styles.defs);
                 self.frame_name = get(a, "draw:name").map(|n| n.chars().take(256).collect());
                 self.frame_clip = g.clip;
+                self.frame_pic = g.picture_look();
+                self.frame_title.clear();
             }
             "image" | "object" | "object-ole" | "desc" | "title" | "contour-polygon" => self.frame_part(q, a),
             // A columned section (ODF 1.3 §5.4) is a continuous section with its columns.
@@ -1538,7 +1555,7 @@ impl Body<'_> {
                     self.read_object(href, local(q) == "object-ole");
                 }
             }
-            "desc" | "title" if self.frame.is_some() => self.in_desc = true,
+            "desc" | "title" if self.frame.is_some() => (self.in_desc, self.in_title) = (true, local(q) == "title"),
             // The outline a frame's tight or through wrapping follows.
             "contour-polygon" if self.frame.is_some() => {
                 if let Some(f) = &mut self.frame_float {
@@ -1928,7 +1945,7 @@ impl Body<'_> {
                     self.container().push(FBlock::Table(t.finish()));
                 }
             }
-            "desc" | "title" => self.in_desc = false,
+            "desc" | "title" => (self.in_desc, self.in_title) = (false, false),
             "section" if q.starts_with("text:") && self.cols_at == Some(self.depth + 1) => {
                 self.end_para();
                 self.cols_at = None;
@@ -2126,6 +2143,12 @@ fn keepable(q: &str, a: &Attrs) -> bool {
         || q.starts_with("text:change")
         || q.starts_with("form:")
         || (q.ends_with("-start") || q.ends_with("-end")) && !q.starts_with("text:bookmark-"))
+}
+
+/// Whether element `q` can be kept as read for its picture's look: not a frame whose style
+/// states corrections out of range, which the model holds clamped.
+fn picture_keepable(styles: &Styles, q: &str, a: &Attrs) -> bool {
+    q != "draw:frame" || get(a, "draw:style-name").is_none_or(|s| styles.graphic(s).picture_fx_in_range())
 }
 
 /// `blocks` hidden: their text and paragraph marks, and those in their tables' cells.
