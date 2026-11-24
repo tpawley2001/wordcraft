@@ -541,8 +541,9 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
                 chr: super::types::LabelChr::of(&lv.chr),
                 ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
             }),
-            // The label's own font; a name too long to keep inline is left out.
-            font: lv.chr.font.as_deref().and_then(super::types::LabelFont::new),
+            // A numbered label's own font (a bullet's is its glyph's); a name too long to keep
+            // inline is left out.
+            font: lv.chr.font.as_deref().filter(|_| !matches!(lv.format, NumFormat::Bullet | NumFormat::None)).and_then(super::types::LabelFont::new),
         })
     });
     (kind, list)
