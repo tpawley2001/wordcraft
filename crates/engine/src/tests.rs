@@ -27,6 +27,7 @@ mod multisel_similar;
 mod autonum_fields;
 mod cover_page_properties;
 mod custom_xml_binding;
+mod custom_xml_binding_edit;
 mod document_property_controls;
 mod copy_html_list;
 mod copy_picture_across;
@@ -128,6 +129,8 @@ mod gutter_at_top;
 mod rtl_gutter;
 mod output_header_footer_counts;
 mod output_header_footer_session;
+mod save_pdf_output_fields;
+mod save_png_output_fields;
 mod output_header_footer_fields;
 mod printdate_output;
 mod date_field_defaults;
@@ -152,6 +155,7 @@ mod print_options_more;
 mod chart_add_elements;
 mod chart_error_bars;
 mod chart_format_axis;
+mod chart_more_types;
 mod chart_switch_row_column;
 mod print_options;
 mod display_marks_anchors;
@@ -189,6 +193,7 @@ mod cross_ref_notes;
 mod table_conversion;
 mod similar;
 mod select_style_instances;
+mod style_clear_instances;
 mod themes;
 mod typing;
 mod paragraph_mark_selection;
@@ -9256,7 +9261,7 @@ fn hostile_chart_data_is_capped() {
     let _ = s.layout();
     let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
     assert_eq!(first_chart(&back), Some(c));
-    for bad in [json!({"type": "radar"}), json!({"data": {"series": 5}}), json!({"data": {"series": []}})] {
+    for bad in [json!({"type": "surface"}), json!({"data": {"series": 5}}), json!({"data": {"series": []}})] {
         assert!(s.run("insert.chart", &bad).is_err(), "{bad}");
     }
     // A chart without a model (from another program) is shown, not edited.

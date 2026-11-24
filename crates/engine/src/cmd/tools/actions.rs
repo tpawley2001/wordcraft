@@ -487,11 +487,19 @@ pub(super) fn spreadsheet_rows(v: &Value) -> Result<Vec<Vec<String>>, CmdError> 
     Ok(rows)
 }
 
-/// Styles › Select All n Instance(s): every paragraph in a paragraph style (whole, its text) and
-/// every stretch of text in a character style, in the caret's story, as separate pieces, as Word
-/// does. A linked style counts both. Paragraphs with no style of their own are in the default
-/// paragraph style (Normal). `count: true` only reports how many; the selection stays.
-pub(super) fn select_style_instances(s: &mut Session, v: &Value) -> CmdResult {
+/// One use of a style: a paragraph in a paragraph style (`para`, the whole paragraph) or a stretch
+/// of text in a character style (touching runs are one instance), in `story`.
+struct StyleInstance {
+    path: wordcraft_doc::Path,
+    start: usize,
+    end: usize,
+    para: bool,
+}
+
+/// Every use of the style `v["style"]` names in the caret's story, in document order. A linked
+/// style counts both halves. Paragraphs with no style of their own are in the default paragraph
+/// style (Normal). An unknown style is a params error.
+fn style_instances(s: &Session, v: &Value) -> Result<(StoryRef, Vec<StyleInstance>), CmdError> {
     use wordcraft_doc::StyleKind;
     let name = p::req_str(v, "style")?;
     let st = s.doc.styles.find(name).ok_or_else(|| CmdError::Params(format!("no style `{name}`")))?;
@@ -500,46 +508,76 @@ pub(super) fn select_style_instances(s: &mut Session, v: &Value) -> CmdResult {
     let (para_id, char_id) = (pick(StyleKind::Paragraph), pick(StyleKind::Character));
     let default_para = s.doc.styles.styles.iter().find(|x| x.kind == StyleKind::Paragraph && x.default).map_or("Normal", |x| x.id.as_str());
     let story = s.sel.ordered().0.story;
-    let mut count = 0usize;
-    let mut ranges = Vec::new();
-    let mut piece = |path: &wordcraft_doc::Path, start: usize, end: usize| {
-        count += 1;
-        // An empty paragraph counts but can't be a piece of the selection (an empty range).
-        if start < end {
-            ranges.push(Selection { anchor: Pos { story, path: path.clone(), off: start }, focus: Pos { story, path: path.clone(), off: end } });
-        }
-    };
+    let mut out = Vec::new();
     for path in s.doc.para_paths(story) {
         let Some(para) = s.doc.para(story, &path) else { continue };
         if para_id.as_deref().is_some_and(|id| para.props.style.as_deref().unwrap_or(default_para) == id) {
-            piece(&path, 0, para.len());
+            out.push(StyleInstance { path: path.clone(), start: 0, end: para.len(), para: true });
             continue;
         }
         let Some(cid) = char_id.as_deref() else { continue };
         // Touching runs in the style are one instance.
         let mut open: Option<(usize, usize)> = None;
+        let mut spans = Vec::new();
         for (r, c) in para.run_ranges() {
             match (c.style.as_deref() == Some(cid), open) {
                 (true, Some((a, b))) if b == r.start => open = Some((a, r.end)),
                 (true, prev) => {
-                    if let Some((a, b)) = prev {
-                        piece(&path, a, b);
-                    }
+                    spans.extend(prev);
                     open = Some((r.start, r.end));
                 }
-                (false, Some((a, b))) => {
-                    piece(&path, a, b);
+                (false, Some(span)) => {
+                    spans.push(span);
                     open = None;
                 }
                 (false, None) => {}
             }
         }
-        if let Some((a, b)) = open {
-            piece(&path, a, b);
-        }
+        spans.extend(open);
+        out.extend(spans.into_iter().map(|(start, end)| StyleInstance { path: path.clone(), start, end, para: false }));
     }
+    Ok((story, out))
+}
+
+/// Styles › Select All n Instance(s): every paragraph in a paragraph style (whole, its text) and
+/// every stretch of text in a character style, in the caret's story, as separate pieces, as Word
+/// does. A linked style counts both. Paragraphs with no style of their own are in the default
+/// paragraph style (Normal). `count: true` only reports how many; the selection stays.
+pub(super) fn select_style_instances(s: &mut Session, v: &Value) -> CmdResult {
+    let (story, found) = style_instances(s, v)?;
+    let count = found.len();
+    // An empty paragraph counts but can't be a piece of the selection (an empty range).
+    let ranges: Vec<Selection> = found
+        .iter()
+        .filter(|i| i.start < i.end)
+        .map(|i| Selection { anchor: Pos { story, path: i.path.clone(), off: i.start }, focus: Pos { story, path: i.path.clone(), off: i.end } })
+        .collect();
     if p::bool(v, "count") != Some(true) && !ranges.is_empty() {
         crate::cmd::multisel::set_pieces(s, ranges.iter().map(Selection::ordered).collect())?;
     }
     Ok(json!({"count": count, "ranges": ranges}))
+}
+
+/// Styles › Clear Formatting of n Instance(s): every use of a style in the caret's story (the
+/// instances Select All finds) cleared in one step. A paragraph-style paragraph goes as Clear All
+/// Formatting takes it (Normal, no direct paragraph or character formatting, no numbering;
+/// highlighting stays); a character-style stretch as Reset Character Formatting does, leaving its
+/// paragraph alone. The selection stays where it was.
+pub(super) fn clear_style_instances(s: &mut Session, v: &Value) -> CmdResult {
+    let (story, found) = style_instances(s, v)?;
+    if found.is_empty() {
+        return Err(CmdError::Disabled("the style is not used".into()));
+    }
+    let clear_char = |c: &mut CharProps| *c = CharProps { highlight: c.highlight, ..c.cleared() };
+    for i in &found {
+        let a = Pos { story, path: i.path.clone(), off: i.start };
+        let b = Pos { story, path: i.path.clone(), off: i.end };
+        if i.start < i.end {
+            s.doc.format_range(&a, &b, &clear_char)?;
+        }
+        if i.para {
+            s.doc.format_paragraphs(&a, &b, &|p| *p = Default::default())?;
+        }
+    }
+    Ok(json!({"count": found.len()}))
 }

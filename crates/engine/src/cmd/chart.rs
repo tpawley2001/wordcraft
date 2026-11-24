@@ -25,13 +25,13 @@ use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 pub const DEFAULT_W: f32 = 15.0 / 2.54 * 72.0;
 pub const DEFAULT_H: f32 = 7.5 / 2.54 * 72.0;
 
-const TYPES: &str = "column|columnStacked|bar|barStacked|line|area|pie|doughnut|scatter";
+const TYPES: &str = "column|columnStacked|columnPercent|bar|barStacked|barPercent|line|lineStacked|linePercent|area|areaStacked|areaPercent|pie|doughnut|scatter|radar|radarMarkers|radarFilled";
 const DATA: &str = r#"{"categories": [string], "series": [{"name": string, "values": [number|null]}]}"#;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("insert.chart", "Chart", "Insert › Illustrations", insert).params(
-            r#"{"type"?: "column|columnStacked|bar|barStacked|line|area|pie|doughnut|scatter", "data"?: {"categories": [string], "series": [{"name": string, "values": [number|null]}]}, "title"?: string, "legend"?: "right|left|top|bottom|none", "dataLabels"?: bool, "width"?: pt, "height"?: pt} (no params: the chart type picker)"#,
+            r#"{"type"?: "column|columnStacked|columnPercent|bar|barStacked|barPercent|line|lineStacked|linePercent|area|areaStacked|areaPercent|pie|doughnut|scatter|radar|radarMarkers|radarFilled", "data"?: {"categories": [string], "series": [{"name": string, "values": [number|null]}]}, "title"?: string, "legend"?: "right|left|top|bottom|none", "dataLabels"?: bool, "width"?: pt, "height"?: pt} (no params: the chart type picker)"#,
         ),
         CommandSpec::new("chart.type", "Change Chart Type", "Chart Design › Type", |s, v| {
             let kind = chart_type(v)?.ok_or_else(|| CmdError::Params(format!("`type` is required: {TYPES}")))?;
@@ -40,7 +40,7 @@ pub fn specs() -> Vec<CommandSpec> {
                 Ok(())
             })
         })
-        .params(r#"{"type": "column|columnStacked|bar|barStacked|line|area|pie|doughnut|scatter"}"#)
+        .params(r#"{"type": "column|columnStacked|columnPercent|bar|barStacked|barPercent|line|lineStacked|linePercent|area|areaStacked|areaPercent|pie|doughnut|scatter|radar|radarMarkers|radarFilled"}"#)
         .when(has_chart),
         CommandSpec::new("chart.editData", "Edit Data", "Chart Design › Data", |s, v| {
             let d = v.get("data").unwrap_or(v);

@@ -1,6 +1,6 @@
 use super::actions::{
-    customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar, select_style_instances,
-    spreadsheet_rows,
+    clear_style_instances, customize_keyboard, customize_ribbon, language, macros, preferred_language, quick_parts, search_commands, select_similar,
+    select_style_instances, spreadsheet_rows,
 };
 use super::autocorrect::autocorrect_options;
 use super::building_blocks;
@@ -308,6 +308,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("select.styleInstances", "Select All Instances", "Home › Styles", select_style_instances)
             .params(r#"{"style": name or id, "count"?: bool} → {"count": n, "ranges": [{"anchor": Pos, "focus": Pos}, …]}; selects every paragraph in a paragraph style (whole; paragraphs with no style are Normal) and every stretch of text in a character style (a linked style counts both), in the current story, as separate pieces (formatting then acts on each, one undo step). `count: true` only reports n (the menu's Select All n Instance(s)) and keeps the selection; with none, the selection stays. Empty paragraphs count but are not selected. An unknown style is an error"#)
             .pure(),
+        CommandSpec::new("styles.clearInstances", "Clear Formatting of Instances", "Home › Styles", clear_style_instances)
+            .params(r#"{"style": name or id} → {"count": n}; Clear Formatting of N Instance(s): every use of the style in the current story (the instances select.styleInstances finds) cleared in one undo step. A paragraph-style paragraph goes as format.clear takes it (Normal, no direct paragraph or character formatting, no list numbering; highlighting stays); a character-style stretch as format.resetChar does, its paragraph untouched; a linked style both. The selection stays. An unknown style is a params error; an unused one is disabled and changes nothing"#),
         CommandSpec::new("select.extend", "Extend Selection", "Editing › Selection", crate::cmd::caret::extend_selection)
             .params(r#"{"on"?: bool} — the first press turns extend mode on (the arrow keys then extend); each further press grows the selection: word, sentence, paragraph, section, document. `on: false` ends the mode and keeps the selection."#)
             .key("F8")

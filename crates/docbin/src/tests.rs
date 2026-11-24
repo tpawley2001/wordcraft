@@ -35,6 +35,7 @@ mod dop_options;
 mod dop_note_options;
 mod dop_grow_autofit;
 mod dop_no_tab_hang_ind;
+mod dop_vert_align_txbx;
 mod dop_wp_justification;
 mod dop_implied;
 mod drawing;
