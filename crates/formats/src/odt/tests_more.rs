@@ -26,6 +26,7 @@ mod groups;
 mod headers;
 mod indexes;
 mod kept;
+mod lang_tags_and_ruby;
 mod lists;
 mod lossless;
 mod named_styles;
