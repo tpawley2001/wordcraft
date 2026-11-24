@@ -35,7 +35,17 @@ fn convert(input: &Path, extra: &[&str]) -> Vec<u8> {
     let run = Command::new(env!("CARGO_BIN_EXE_wordcraft-cli")).arg("convert").arg(input).arg(&out).args(extra).output().unwrap();
     assert!(run.status.success(), "{}", String::from_utf8_lossy(&run.stderr));
     let mut bytes = std::fs::read(&out).unwrap();
-    for (open, close) in [(&b"/CreationDate ("[..], b')'), (b"/ModDate (", b')'), (b"Date>", b'<'), (b"/ID [", b']')] {
+    for (open, close) in [
+        (&b"/CreationDate ("[..], b')'),
+        (b"/ModDate (", b')'),
+        (b"Date>", b'<'),
+        (b"/ID [", b']'),
+        // The writer puts no space before these, and repeats the /ID in the XMP packet.
+        (b"/CreationDate(", b')'),
+        (b"/ModDate(", b')'),
+        (b"/ID[", b']'),
+        (b"ID>", b'<'),
+    ] {
         let mut at = 0;
         while let Some(i) = bytes[at..].windows(open.len()).position(|w| w == open) {
             let start = at + i + open.len();
