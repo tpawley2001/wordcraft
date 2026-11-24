@@ -46,6 +46,8 @@ pub use import::{PAGE_FONT, import, import_on, import_page, import_with, parse, 
 #[cfg(test)]
 use css::css_unescape;
 #[cfg(test)]
+mod cell_padding_tests;
+#[cfg(test)]
 mod display_none_tests;
 #[cfg(test)]
 mod tests;
