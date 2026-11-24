@@ -144,6 +144,12 @@ pub(in crate::odt) fn lang_attrs(tag: &str, suffix: &str) -> String {
         }
         if let Some(country) = next {
             p.push_str(&format!(" {ns}:country{suffix}=\"{country}\""));
+            next = parts.next();
+        }
+        // Anything after language[-script][-country] (a variant such as `de-DE-1901`, an
+        // extension): the whole tag as well (ODF 1.3 §20.343 `style:rfc-language-tag`).
+        if next.is_some() {
+            p.push_str(&format!(" style:rfc-language-tag{suffix}=\"{}\"", crate::odt::writer::x(&tag.trim().replace('_', "-"))));
         }
     }
     p

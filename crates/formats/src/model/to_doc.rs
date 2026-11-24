@@ -8,7 +8,7 @@ use super::{
     ParaProps, Paragraph, PropChange, Revision, RevisionKind, Rgb, RowProps, Run, Style, StyleKind, Table, TextColor, Underline, VMerge, VertAlign,
     levels_for, para_block,
 };
-use wordcraft_doc::para::{GroupChild, MAX_GROUP_CHILDREN};
+use wordcraft_doc::para::{GroupChild, MAX_GROUP_CHILDREN, ruby_raise};
 
 pub fn char_props(f: &Fmt) -> CharProps {
     let on = |b: bool| if b { Some(true) } else { None };
@@ -716,7 +716,7 @@ impl<'a> Builder<'a> {
                         append(&mut out, "", &CharProps { ins, del, ..Default::default() }, Some(obj));
                     }
                 }
-                Inline::Ruby { base, ruby, fmt } => {
+                Inline::Ruby { base, ruby, fmt, align, size } => {
                     let (base, ruby) = (clean_text(base), clean_text(ruby));
                     let cp = self.budget(char_props(fmt));
                     // A source without a base or without a reading (malformed markup) is just its
@@ -726,7 +726,15 @@ impl<'a> Builder<'a> {
                     } else {
                         // Ruby attributes a format without them doesn't state (HTML): the
                         // Phonetic Guide's defaults for a new guide over this run's text.
-                        let obj = ruby_object(base, ruby, cp.size.unwrap_or(RUBY_BASE_SIZE));
+                        let mut obj = ruby_object(base, ruby, cp.size.unwrap_or(RUBY_BASE_SIZE));
+                        if let InlineObject::Ruby { align: a, size: s, raise, base_size, .. } = &mut obj {
+                            *a = *align;
+                            // A reading size the source states.
+                            if let Some(v) = size.filter(|v| v.is_finite()) {
+                                *s = v.clamp(1.0, 1584.0);
+                                *raise = ruby_raise(0.0, *base_size, *s).clamp(0.0, 1584.0);
+                            }
+                        }
                         append(&mut out, "", &cp, Some(obj));
                     }
                 }

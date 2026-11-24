@@ -33,7 +33,7 @@ pub use types::{
     OdfObject, Para, RUBY_BASE_SIZE, RevMark, RowGap, Spacing, TableExtra, clean_text, equations_as_text, flatten_tables, kept_font, kept_link,
     ranged_anchors, ruby_as_text, ruby_object, shows_nothing, style_id,
 };
-pub(crate) use types::{Dropped, begin_import, dropped};
+pub(crate) use types::{Dropped, begin_import, dropped, ruby_default_size};
 
 thread_local! {
     /// The kinds of [`Dropped`] already reported for the document being imported on this thread.

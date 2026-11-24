@@ -257,6 +257,11 @@ pub enum Inline {
         base: String,
         ruby: String,
         fmt: Fmt,
+        /// How the reading lines up over the base text.
+        align: RubyAlign,
+        /// The reading's size in points; `None` for the Phonetic Guide's default for the base
+        /// size.
+        size: Option<f32>,
     },
     /// A field (page number, date, document property, cross-reference): its Word field code
     /// (`PAGE`, `REF name \h`…) and the result it last showed, in its run's formatting. Only
@@ -608,7 +613,7 @@ pub const RUBY_BASE_SIZE: f32 = 10.5;
 
 /// Ruby text size for a base of `base_size` points: half the base size, rounded down to a half
 /// point, as the Phonetic Guide command sets it.
-fn ruby_default_size(base_size: f32) -> f32 {
+pub(crate) fn ruby_default_size(base_size: f32) -> f32 {
     (base_size.floor() / 2.0).max(1.0)
 }
 

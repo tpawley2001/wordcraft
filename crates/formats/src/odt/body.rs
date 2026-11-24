@@ -23,6 +23,7 @@ use indexes::{OpenIndex, is_index};
 use notes::{OpenField, OpenNote, balance_comments};
 use tables::TableB;
 use tracked::{DelState, Region, change_mark};
+use wordcraft_doc::para::RubyAlign;
 
 /// Most bibliography sources read.
 const MAX_SOURCES: usize = 10_000;
@@ -55,7 +56,9 @@ pub(super) struct Body<'a> {
     index_marks: Vec<(String, (Option<String>, Option<String>), (usize, usize))>,
     /// A ruby being read: its base text, ruby text, which of them the text goes to (`true`:
     /// the ruby), and the base's formatting.
-    ruby: Option<(String, String, Option<bool>, Fmt)>,
+    /// A ruby being read: its base and reading, which of them text goes to (`Some(true)`: the
+    /// reading), its run's formatting, its alignment and the reading's stated size.
+    ruby: Option<(String, String, Option<bool>, Fmt, RubyAlign, Option<f32>)>,
     /// A placeholder being read (§7.7.2 `text:placeholder`): its text, its run's formatting.
     placeholder: Option<(String, Fmt, &'static str, String)>,
     /// The form controls of `office:forms`, placed where a `draw:control` names them.
@@ -659,12 +662,23 @@ impl<'a> Body<'a> {
             Ev::Start(q, a) if q == "draw:control" => self.place_control(&a),
             Ev::End(q) if q == "draw:control" => {}
             // Ruby (ODF 1.3 §6.4): its base and ruby text, read on their own.
-            Ev::Start(q, _) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
-                self.ruby = Some((String::new(), String::new(), None, self.cur_fmt()));
+            // Its alignment from its ruby style (§20.349 `style:ruby-align`); `style:ruby-position`
+            // is not read: horizontal ruby is drawn above, as Word has no place below.
+            Ev::Start(q, a) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
+                let align = get(&a, "text:style-name").map(|s| self.styles.ruby_align(s)).unwrap_or_default();
+                self.ruby = Some((String::new(), String::new(), None, self.cur_fmt(), align, None));
             }
-            Ev::Start(q, _) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
+            Ev::Start(q, a) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
+                // The reading's size: its text style's font size.
+                let size = (q == "text:ruby-text")
+                    .then(|| get(&a, "text:style-name").and_then(|s| self.styles.stated_size(s)))
+                    .flatten()
+                    .filter(|s| (1.0..=1584.0).contains(s));
                 if let Some(r) = &mut self.ruby {
                     r.2 = Some(q == "text:ruby-text");
+                    if size.is_some() {
+                        r.5 = size;
+                    }
                 }
             }
             Ev::End(q) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
@@ -673,10 +687,10 @@ impl<'a> Body<'a> {
                 }
             }
             Ev::End(q) if q == "text:ruby" && self.ruby.is_some() => {
-                if let Some((base, ruby, _, fmt)) = self.ruby.take() {
+                if let Some((base, ruby, _, fmt, align, size)) = self.ruby.take() {
                     let (base, ruby) = (base.trim().to_string(), ruby.trim().to_string());
                     match (base.is_empty(), ruby.is_empty()) {
-                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, fmt }),
+                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, fmt, align, size }),
                         // A guide over nothing, or reading nothing: its text.
                         (false, true) | (true, false) => self.push_inline(Inline::Text(if base.is_empty() { ruby } else { base }, fmt)),
                         (true, true) => {}
@@ -709,7 +723,7 @@ impl<'a> Body<'a> {
                 }
             }
             Ev::Text(t) if self.ruby.is_some() => {
-                if let Some((base, ruby, Some(in_ruby), _)) = &mut self.ruby {
+                if let Some((base, ruby, Some(in_ruby), ..)) = &mut self.ruby {
                     let s = if *in_ruby { ruby } else { base };
                     let room = MAX_FIELD_RESULT.saturating_sub(s.len());
                     s.extend(t.chars().take(room));
