@@ -38,6 +38,7 @@ mod para_borders;
 mod parts;
 mod placeholders;
 mod polygons;
+mod ptab_math_jc;
 mod rotation;
 mod rtl;
 mod ruby;
