@@ -52,6 +52,14 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style:
 
 /// The Paragraph dialog's fields as `para.set` takes them: `align`, `left` and `right` as seen
 /// on the page (its `onPage`), the rest as paragraph properties.
+/// The Alignment box's entries as `(value, English label)`: Left, Center, Right and Justify, then
+/// Word's Arabic Justify Low, Medium and High when they apply (see the kashida task spec).
+#[allow(dead_code)] // stub: wire it into the Alignment combo and drop this allow
+pub(super) fn alignment_choices(rtl: bool, editing_lang: Option<&str>, current: &str) -> Vec<(&'static str, &'static str)> {
+    let _ = (rtl, editing_lang, current);
+    vec![("left", "Left"), ("center", "Center"), ("right", "Right"), ("justify", "Justify")]
+}
+
 pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     let Dialog::Paragraph {
         rtl,

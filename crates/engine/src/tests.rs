@@ -16280,3 +16280,4 @@ fn toggle_at_a_caret_in_a_mixed_word_follows_the_button_shown() {
         }
     }
 }
+mod kashida_align;
