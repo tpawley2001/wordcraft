@@ -892,7 +892,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     let mut pages = Pages::default();
     if let Some(s) = &styles_xml {
         styles.read(s, false);
-        pages = read_pages(s, paper);
+        pages = read_pages(s, paper, styles.doc_size().unwrap_or(12.0));
     }
     // No page layout at all (no styles.xml, or no master page).
     if pages.first.is_none() {
@@ -1305,7 +1305,8 @@ fn unstated_page(paper: (f32, f32)) -> SectionProps {
     }
 }
 
-fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
+/// `font_size` is the document's default font size, which a character grid's pitch is over.
+fn read_pages(xml: &[u8], paper: (f32, f32), font_size: f32) -> Pages {
     let mut layouts: HashMap<String, Layout> = HashMap::new();
     let mut cur: Option<String> = None;
     // Inside a layout's footer style (else its header style).
@@ -1423,6 +1424,7 @@ fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
         // What a layout leaves unsaid: the default paper, and no margins.
         let mut sec = unstated_page(paper);
         apply_layout(a, &mut sec);
+        apply_grid(a, &mut sec, font_size);
         sec.line_numbers.clone_from(&lines);
         if pages.first.is_none() {
             pages.doc.page_color = get(a, "fo:background-color").and_then(model::parse_color);
@@ -1486,9 +1488,34 @@ fn first_pages(pages: &mut Pages) {
 /// Replace `sec` with the page setup of the first master page in `styles.xml`, if any.
 #[cfg(test)]
 pub(super) fn apply_page_layout(xml: &[u8], sec: &mut SectionProps) {
-    if let Some(first) = read_pages(xml, default_paper()).first {
+    if let Some(first) = read_pages(xml, default_paper(), 12.0).first {
         *sec = first;
     }
+}
+
+/// A `style:page-layout-properties` element's text direction (§20.404 `style:writing-mode`) and
+/// East Asian layout grid (§20.304-§20.320 `style:layout-grid-*`) into `sec`, as Word reads them:
+/// the line pitch is the base height plus the ruby height, the lines per page aren't used, and
+/// the character pitch is over the default font (`font_size` points).
+fn apply_grid(a: &Attrs, sec: &mut SectionProps, font_size: f32) {
+    use wordcraft_doc::section::{DocGrid, DocGridType, MAX_GRID_PITCH, MIN_GRID_PITCH};
+    if matches!(get(a, "style:writing-mode").map(str::trim), Some("tb-rl" | "tb")) {
+        sec.text_direction = wordcraft_doc::props::TextDirection::Down;
+        sec.text_direction_set = true;
+    }
+    let kind = match get(a, "style:layout-grid-mode").map(str::trim) {
+        Some("line") => DocGridType::Lines,
+        Some("both") => DocGridType::LinesAndChars,
+        _ => return,
+    };
+    let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
+    let ruby = len("style:layout-grid-ruby-height").filter(|v| *v >= 0.0).unwrap_or(0.0);
+    let Some(pitch) = len("style:layout-grid-base-height").map(|b| b + ruby).filter(|p| p.is_finite() && *p > 0.0) else { return };
+    let char_space = match len("style:layout-grid-base-width").filter(|w| *w > 0.0) {
+        Some(w) if kind == DocGridType::LinesAndChars => DocGrid::char_space_for(w, font_size),
+        _ => 0,
+    };
+    sec.doc_grid = Some(DocGrid { kind, line_pitch: pitch.clamp(MIN_GRID_PITCH, MAX_GRID_PITCH), char_space });
 }
 
 /// A `style:page-layout-properties` element's page size, orientation and margins into `sec`.
