@@ -37,6 +37,9 @@ const OFF_COPTS_FLAGS: usize = OFF_COPTS + 4;
 /// `Copts.fFtnLayoutLikeWW8` (bit B of the word after `copts80`; [MS-DOC] §2.7.1): lay out
 /// footnotes as Word 6.x/95/97 did.
 const F_FTN_LAYOUT_LIKE_WW8: u32 = 1 << 1;
+/// `Copts.fDontAdjustLineHeightInTable` (bit 3 of the word after `copts80`; [MS-DOC] §2.7.1): the
+/// document grid's line pitch is not added to lines in table cells (`w:adjustLineHeightInTable` off).
+const F_DONT_ADJUST_LINE_HEIGHT_IN_TABLE: u32 = 1 << 3;
 /// `Copts.fGrowAutoFit`: AutoFit tables may grow into the page margins (`w:growAutofit`).
 const F_GROW_AUTOFIT: u32 = 1 << 17;
 /// `Copts.fDontUseHTMLParagraphAutoSpacing` (bit C of the word after `copts80`; [MS-DOC] §2.7.1).
@@ -183,6 +186,9 @@ pub(crate) fn apply(table: &[u8], pair: Option<(u32, u32)>, settings: &mut Setti
         apply_notes(dop, settings);
     }
     apply_base(dop, settings);
+    // A .doc adds the grid's line pitch to lines in table cells unless its Copts says not to;
+    // a DOP too short to hold the flag (Word 97) keeps that default.
+    settings.adjust_line_height_in_table = true;
     if dop.len() >= DOP95_LEN
         && let Some(copts60) = u16_at(dop, OFF_COPTS60)
     {
@@ -206,6 +212,7 @@ pub(crate) fn apply(table: &[u8], pair: Option<(u32, u32)>, settings: &mut Setti
         settings.sum_paragraph_spacing = flags & F_DONT_USE_HTML_AUTO_SPACING != 0;
         settings.footnote_layout_like_ww8 = flags & F_FTN_LAYOUT_LIKE_WW8 != 0;
         settings.grow_autofit = flags & F_GROW_AUTOFIT != 0;
+        settings.adjust_line_height_in_table = flags & F_DONT_ADJUST_LINE_HEIGHT_IN_TABLE == 0;
         if dop.len() >= DOP2003_LEN {
             settings.allow_space_of_same_style_in_table = flags & F_ALLOW_SPACE_OF_SAME_STYLE_IN_TABLE != 0;
         }

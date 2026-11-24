@@ -1904,6 +1904,7 @@ mod run_language;
 mod html_auto_spacing;
 mod compat_mode_nouicompat;
 mod footnote_layout_ww8;
+mod adjust_line_height_in_table;
 mod saved_view;
 mod info_company;
 mod info_props;
