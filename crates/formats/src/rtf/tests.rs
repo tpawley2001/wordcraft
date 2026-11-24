@@ -1921,6 +1921,7 @@ mod latent_styles;
 mod legacy_pn;
 mod legacy_pn_formats;
 mod link_screen_tip;
+mod list_label_chr;
 mod mark_and_default_font;
 mod nested_tables;
 mod normal_look_words;
