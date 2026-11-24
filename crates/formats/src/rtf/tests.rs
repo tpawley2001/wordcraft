@@ -1961,6 +1961,7 @@ mod tabs_keep_para_words;
 mod tabs_spacing;
 mod template_and_track_moves;
 mod track_formatting;
+mod ruby_and_format_revisions;
 mod form_shading;
 mod style_ui_flags;
 mod track_and_print_data;
