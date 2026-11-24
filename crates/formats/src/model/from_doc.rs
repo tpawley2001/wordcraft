@@ -541,7 +541,8 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
                 chr: super::types::LabelChr::of(&lv.chr),
                 ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
             }),
-            font: None,
+            // The label's own font; a name too long to keep inline is left out.
+            font: lv.chr.font.as_deref().and_then(super::types::LabelFont::new),
         })
     });
     (kind, list)

@@ -948,7 +948,12 @@ impl Reader {
                     };
                 }
             }
-            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" => {
+            "f" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.font = Some(value);
+                }
+            }
+            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" | "b" | "i" => {
                 if let Some(level) = self.list_cur.last_mut() {
                     let chr = &mut level.chr;
                     match word {
@@ -961,6 +966,8 @@ impl Reader {
                         "ulnone" => chr.underline = Some(Underline::None),
                         "caps" => chr.caps = Some(on),
                         "scaps" => chr.small_caps = Some(on),
+                        "b" => chr.bold = Some(on),
+                        "i" => chr.italic = Some(on),
                         _ => chr.strike = Some(on),
                     }
                 }
