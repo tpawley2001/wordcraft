@@ -19,6 +19,7 @@ use wordcraft_doc::{InlineObject, Pos, StoryRef};
 use super::{delete_selection, sel_result};
 
 pub mod bound;
+pub mod bound_xml;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 const LOC: &str = "Developer › Controls";
