@@ -397,6 +397,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.split_pg_break_and_para_mark {
         w.empty("w:splitPgBreakAndParaMark", &[]);
     }
+    if doc.settings.do_not_vert_align_in_txbx {
+        w.empty("w:doNotVertAlignInTxbx", &[]);
+    }
     // An absent source mode uses legacy layout internally, but must stay absent so
     // reopening still selects the application-defined document defaults.
     // A document opened from RTF keeps the mode it opened in (11, or 12 with `\nouicompat`), as

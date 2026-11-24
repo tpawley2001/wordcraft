@@ -70,6 +70,7 @@ Home|Font|Superscript|format.superscript
 Home|Font|Text Effects Outline|format.outline
 Home|Font|Text Effects Shadow|format.shadow
 Home|Font|Text Effects and Typography|format.textEffects
+Home|Font|Text Effects 3-D Format|format.textEffects
 Home|Font|Text Highlight Color|format.highlight
 Home|Font|Font Color|format.color
 Home|Font|Font Color Gradient|format.fontGradient

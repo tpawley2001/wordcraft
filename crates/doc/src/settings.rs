@@ -454,6 +454,11 @@ pub struct Settings {
     /// staying on the break's page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split_pg_break_and_para_mark: bool,
+    /// `w:doNotVertAlignInTxbx` (.doc `Copts.fDontVertAlignInTxbx`, RTF `\notvatxbx`): below
+    /// compatibility mode 15 a text box's text starts at its top inset whatever its Align Text
+    /// setting says (middle and bottom are ignored). Mode 15 and later ignore the option.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_vert_align_in_txbx: bool,
     /// `w:footnoteLayoutLikeWW8` (.doc `Copts.fFtnLayoutLikeWW8`, RTF `\ftnlytwnine`): lay out
     /// footnotes as Word 6.x/95/97 did. Read and saved; layout does not use it yet. Serialized
     /// under its ECMA-376 name (camelCase would give `footnoteLayoutLikeWw8`, still accepted).
@@ -985,6 +990,7 @@ impl Default for Settings {
             char_spacing: CharSpacing::DoNotCompress,
             ext_leading_2pt_only: false,
             split_pg_break_and_para_mark: false,
+            do_not_vert_align_in_txbx: false,
             footnote_layout_like_ww8: false,
             no_leading: false,
             wp_justification: false,

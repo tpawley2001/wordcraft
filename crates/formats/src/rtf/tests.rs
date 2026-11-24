@@ -1914,6 +1914,7 @@ mod justification_flag;
 mod compat_off_words;
 mod compat_options;
 mod compat_defaults;
+mod vert_align_txbx;
 mod compat_pair;
 mod last_para_no_par;
 mod latent_styles;
