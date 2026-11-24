@@ -2,7 +2,7 @@
 //! `w14:shadow`, `w14:glow`, `w14:reflection`). Lengths are EMUs, angles 60000ths of a degree,
 //! percentages 1000ths of a percent.
 
-use wordcraft_doc::effects::{Glow, Shadow, ShadowAlign};
+use wordcraft_doc::effects::{Bevel, BevelPreset, Glow, LightDirection, LightRigType, Material, Rotation3d, Shadow, ShadowAlign, Shape3d};
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::wordart::{GradPath, GradStop, MAX_STOPS, Reflection, TextEffects, TextFill, TextOutline};
 
@@ -64,9 +64,45 @@ pub(crate) fn read(e: &El, theme: &[Rgb], fx: &mut TextEffects) -> bool {
                 blur: emu(e, "w14:blurRad"),
             });
         }
+        // [MS-DOCX] §2.6.1.22: the camera is ignored (Word reads it as orthographicFront).
+        "w14:scene3d" => {
+            let three_d = fx.three_d.get_or_insert_with(Shape3d::default);
+            if let Some(l) = e.child("w14:lightRig") {
+                three_d.light.rig = l.attr("w14:rig").and_then(LightRigType::from_id).unwrap_or_default();
+                three_d.light.dir = l.attr("w14:dir").and_then(LightDirection::from_id).unwrap_or_default();
+                three_d.light.rot = l.child("w14:rot").map(|r| {
+                    let a = |n: &str| r.attr(n).and_then(int).map_or(0, |v| v.rem_euclid(21_600_000) as u32);
+                    Rotation3d { lat: a("w14:lat"), lon: a("w14:lon"), rev: a("w14:rev") }
+                });
+            }
+            *three_d = three_d.sanitized();
+        }
+        // [MS-DOCX] §2.6.1.20 (CT_Props3D).
+        "w14:props3d" => {
+            let three_d = fx.three_d.get_or_insert_with(Shape3d::default);
+            three_d.depth = length(e, "w14:extrusionH");
+            three_d.contour = length(e, "w14:contourW");
+            three_d.material = e.attr("w14:prstMaterial").and_then(Material::from_id).unwrap_or_default();
+            three_d.bottom_bevel = e.child("w14:bevelB").map(bevel);
+            three_d.depth_color = e.child("w14:extrusionClr").and_then(|c| color(c, theme)).map(|c| c.0);
+            three_d.contour_color = e.child("w14:contourClr").and_then(|c| color(c, theme)).map(|c| c.0);
+            *three_d = three_d.sanitized();
+            fx.bevel = e.child("w14:bevelT").map(bevel);
+        }
         _ => return false,
     }
     true
+}
+
+/// A length in EMUs as points, unclamped beyond the reader's limit (callers sanitize).
+fn length(e: &El, n: &str) -> f32 {
+    e.attr(n).and_then(|v| measure(v, 12_700.0)).filter(|v| v.is_finite()).unwrap_or(0.0)
+}
+
+/// `w14:bevelT` / `w14:bevelB` (CT_Bevel): width and height default 0, preset circle.
+fn bevel(e: &El) -> Bevel {
+    let preset = e.attr("w14:prst").and_then(BevelPreset::from_id).unwrap_or_default();
+    Bevel { preset, width: length(e, "w14:w"), height: length(e, "w14:h") }.sanitized()
 }
 
 fn emu(e: &El, n: &str) -> f32 {

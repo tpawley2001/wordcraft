@@ -104,12 +104,18 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
         let bottom = top + (b.height() as f32) * (r.size / 100.0).max(0.01);
         let x = b.x0 as f32;
         let a = alpha * (1.0 - r.transparency / 100.0);
-        out.push(ArtLayer {
-            path: mirror,
-            paint: Paint::Linear { p0: (x, top), p1: (x, bottom), stops: vec![(0.0, ink, a), (1.0, ink, 0.0)] },
-            stroke: None,
-            letters: false,
-        });
+        let paint = |k: f32| Paint::Linear { p0: (x, top), p1: (x, bottom), stops: vec![(0.0, ink, a * k), (1.0, ink, 0.0)] };
+        if r.blur > 0.0 {
+            // Blurred like the text shadow: widening bands of the mirrored letters.
+            for (g, k) in wordcraft_doc::effects::bands(0.0, r.blur / 2.0, 1.0) {
+                out.push(ArtLayer { path: mirror.clone(), paint: paint(k), stroke: None, letters: false });
+                if g > 0.05 {
+                    out.push(ArtLayer { path: mirror.clone(), paint: paint(k), stroke: Some(2.0 * g), letters: false });
+                }
+            }
+        } else {
+            out.push(ArtLayer { path: mirror, paint: paint(1.0), stroke: None, letters: false });
+        }
     }
     if let Some(sh) = fx.shadow {
         let extra = fx.shadow_extra.unwrap_or_default();

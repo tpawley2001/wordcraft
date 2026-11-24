@@ -107,6 +107,9 @@ struct Shaped<'a> {
     field_ends: Vec<usize>,
     /// ADVANCE fields: their marker clusters' indexes and moves, in order.
     advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
+    /// The pieces of field results laid out to wrap ([`Builder::shape_wrapping`]), but each
+    /// result's last: their cluster indexes and whether a line may break after them.
+    field_breaks: Vec<(usize, bool)>,
     eq_counter: u32,
     /// The byte ranges of runs left out of the layout, in order, adjacent runs merged.
     left: Vec<std::ops::Range<usize>>,
@@ -253,6 +256,7 @@ impl<'a> Shaped<'a> {
             ptabs: Vec::new(),
             field_ends: Vec::new(),
             advances: Vec::new(),
+            field_breaks: Vec::new(),
             eq_counter,
             left: Vec::new(),
             bare: Vec::new(),
@@ -565,7 +569,13 @@ impl<'a> Shaped<'a> {
                 if crate::fields::field_name(instr) == "SYMBOL" {
                     self.b.shape_atomic_unicode(&t, start, end, &linked(rc, instr));
                 } else {
-                    self.b.shape_atomic(&t, start, end, &linked(rc, instr));
+                    // A result longer than the line wraps at its own break opportunities.
+                    let room = (cx.env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(1.0);
+                    let pieces = self.b.shape_wrapping(&t, (start, end), &linked(rc, instr), room);
+                    if !pieces.is_empty() {
+                        let opps = break_positions(&t, cx.rp, cx.env.doc.settings.squeezes_like_rtf());
+                        self.field_breaks.extend(pieces.into_iter().map(|(k, at)| (k, opps.contains(&at))));
+                    }
                 }
             }
         }
@@ -951,6 +961,12 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     // Below compatibility mode 15 with Compress punctuation, and in documents opened from RTF,
     // Word keeps hyphenated words whole (the same documents squeeze their spaces).
     mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, doc.settings.squeezes_like_rtf());
+    // Inside a wrapping field result the line breaks where the result's own text may.
+    for &(k, brk) in &sh.field_breaks {
+        if let Some(c) = sh.b.clusters.get_mut(k) {
+            c.break_after = brk;
+        }
+    }
     let label = list_label(&cx, &mut sh.b, mark_style);
     let joined_cluster_starts = joined_cluster_starts(p, &sh.b.clusters);
     let Shaped {

@@ -1059,6 +1059,8 @@ mod tests_math_autocorrect;
 mod tests_merge_rules_more;
 #[cfg(test)]
 mod tests_merge_rules_prompts;
+#[cfg(test)]
+mod tests_shape_effects_3d_menus;
 
 #[cfg(test)]
 mod tests;

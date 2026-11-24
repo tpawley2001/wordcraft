@@ -384,6 +384,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.use_word97_line_break_rules {
         w.empty("w:useWord97LineBreakRules", &[]);
     }
+    if doc.settings.grow_autofit {
+        w.empty("w:growAutofit", &[]);
+    }
     if doc.settings.allow_space_of_same_style_in_table {
         w.empty("w:allowSpaceOfSameStyleInTable", &[]);
     }
@@ -392,8 +395,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     }
     // An absent source mode uses legacy layout internally, but must stay absent so
     // reopening still selects the application-defined document defaults.
-    // A document opened from RTF is saved in mode 11 (a lower mode is kept), as Word saves an RTF
-    // file; with Compress punctuation that keeps its space squeezing (`Settings::squeezes_like_rtf`).
+    // A document opened from RTF keeps the mode it opened in (11, or 12 with `\nouicompat`), as
+    // Word saves an RTF file; one still in mode 15 is saved in mode 11. With Compress punctuation
+    // that keeps its space squeezing (`Settings::squeezes_like_rtf`).
     let rtf = doc.settings.rtf_justification;
     if !doc.styles.builtin_word_defaults || doc.settings.compat_mode >= 15 || rtf {
         let mode = if rtf && doc.settings.compat_mode >= 15 { 11 } else { doc.settings.compat_mode };
