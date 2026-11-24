@@ -9,6 +9,7 @@ mod frames;
 mod czech_test_dict;
 mod display_for_review;
 mod click_and_type;
+mod rtf_wide_picture;
 
 use serde_json::json;
 use std::sync::Arc;
@@ -155,6 +156,7 @@ mod print_options_more;
 mod chart_add_elements;
 mod chart_error_bars;
 mod chart_format_axis;
+mod chart_more_types;
 mod chart_switch_row_column;
 mod print_options;
 mod display_marks_anchors;
@@ -192,6 +194,7 @@ mod cross_ref_notes;
 mod table_conversion;
 mod similar;
 mod select_style_instances;
+mod style_clear_instances;
 mod themes;
 mod typing;
 mod paragraph_mark_selection;
@@ -9259,7 +9262,7 @@ fn hostile_chart_data_is_capped() {
     let _ = s.layout();
     let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
     assert_eq!(first_chart(&back), Some(c));
-    for bad in [json!({"type": "radar"}), json!({"data": {"series": 5}}), json!({"data": {"series": []}})] {
+    for bad in [json!({"type": "surface"}), json!({"data": {"series": 5}}), json!({"data": {"series": []}})] {
         assert!(s.run("insert.chart", &bad).is_err(), "{bad}");
     }
     // A chart without a model (from another program) is shown, not edited.
@@ -16199,6 +16202,7 @@ fn a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks() {
     assert_eq!(c.bold, Some(true));
 }
 mod links;
+mod form_section_protection;
 #[test]
 fn file_options_sets_the_space_between_sentences_the_grammar_check_expects() {
     // #5648: two spaces after a sentence are an extra space by default, and right once the
@@ -16285,3 +16289,4 @@ fn toggle_at_a_caret_in_a_mixed_word_follows_the_button_shown() {
         }
     }
 }
+mod kashida_align;

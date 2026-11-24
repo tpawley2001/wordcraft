@@ -39,19 +39,47 @@ pub enum ChartType {
     Doughnut,
     /// XY scatter with markers: the categories are the x values.
     Scatter,
+    /// 100% stacked columns: each category's column shows the series' shares of its total.
+    ColumnPercent,
+    /// 100% stacked horizontal bars.
+    BarPercent,
+    /// Stacked lines: each series' line is drawn on top of the ones before it.
+    LineStacked,
+    /// 100% stacked lines.
+    LinePercent,
+    /// Stacked areas.
+    AreaStacked,
+    /// 100% stacked areas.
+    AreaPercent,
+    /// Radar: a line per series around spokes, one spoke per category.
+    Radar,
+    /// Radar with a marker on each point.
+    RadarMarkers,
+    /// Radar with each series' shape filled.
+    RadarFilled,
 }
 
 impl ChartType {
-    pub const ALL: [ChartType; 9] = [
+    /// Every type, in the order of Word's Insert Chart dialog.
+    pub const ALL: [ChartType; 18] = [
         ChartType::Column,
         ChartType::ColumnStacked,
+        ChartType::ColumnPercent,
         ChartType::Bar,
         ChartType::BarStacked,
+        ChartType::BarPercent,
         ChartType::Line,
+        ChartType::LineStacked,
+        ChartType::LinePercent,
         ChartType::Area,
+        ChartType::AreaStacked,
+        ChartType::AreaPercent,
         ChartType::Pie,
         ChartType::Doughnut,
         ChartType::Scatter,
+        ChartType::Radar,
+        ChartType::RadarMarkers,
+        ChartType::RadarFilled,
     ];
 
     /// The id commands use (`column`, `barStacked`…).
@@ -66,6 +94,15 @@ impl ChartType {
             ChartType::Pie => "pie",
             ChartType::Doughnut => "doughnut",
             ChartType::Scatter => "scatter",
+            ChartType::ColumnPercent => "columnPercent",
+            ChartType::BarPercent => "barPercent",
+            ChartType::LineStacked => "lineStacked",
+            ChartType::LinePercent => "linePercent",
+            ChartType::AreaStacked => "areaStacked",
+            ChartType::AreaPercent => "areaPercent",
+            ChartType::Radar => "radar",
+            ChartType::RadarMarkers => "radarMarkers",
+            ChartType::RadarFilled => "radarFilled",
         }
     }
 
@@ -86,6 +123,15 @@ impl ChartType {
             ChartType::Pie => "Pie",
             ChartType::Doughnut => "Doughnut",
             ChartType::Scatter => "Scatter",
+            ChartType::ColumnPercent => "100% Stacked Column",
+            ChartType::BarPercent => "100% Stacked Bar",
+            ChartType::LineStacked => "Stacked Line",
+            ChartType::LinePercent => "100% Stacked Line",
+            ChartType::AreaStacked => "Stacked Area",
+            ChartType::AreaPercent => "100% Stacked Area",
+            ChartType::Radar => "Radar",
+            ChartType::RadarMarkers => "Radar with Markers",
+            ChartType::RadarFilled => "Filled Radar",
         }
     }
 
@@ -96,39 +142,77 @@ impl ChartType {
 
     /// Bar charts lie across: their value axis is horizontal and their category axis vertical.
     pub fn is_across(self) -> bool {
-        matches!(self, ChartType::Bar | ChartType::BarStacked)
+        matches!(self, ChartType::Bar | ChartType::BarStacked | ChartType::BarPercent)
     }
 
-    /// Stacked column and bar charts.
+    /// Stacked and 100% stacked column, bar, line and area charts.
     pub fn is_stacked(self) -> bool {
-        matches!(self, ChartType::ColumnStacked | ChartType::BarStacked)
+        matches!(
+            self,
+            ChartType::ColumnStacked
+                | ChartType::BarStacked
+                | ChartType::LineStacked
+                | ChartType::AreaStacked
+                | ChartType::ColumnPercent
+                | ChartType::BarPercent
+                | ChartType::LinePercent
+                | ChartType::AreaPercent
+        )
+    }
+
+    /// 100% stacked charts: each category shows the series' shares of its total.
+    pub fn is_percent(self) -> bool {
+        matches!(self, ChartType::ColumnPercent | ChartType::BarPercent | ChartType::LinePercent | ChartType::AreaPercent)
+    }
+
+    /// Radar charts, plain, with markers or filled.
+    pub fn is_radar(self) -> bool {
+        matches!(self, ChartType::Radar | ChartType::RadarMarkers | ChartType::RadarFilled)
+    }
+
+    /// Column and bar charts of every grouping.
+    pub fn is_bar(self) -> bool {
+        matches!(
+            self,
+            ChartType::Column | ChartType::ColumnStacked | ChartType::ColumnPercent | ChartType::Bar | ChartType::BarStacked | ChartType::BarPercent
+        )
+    }
+
+    /// Line charts of every grouping.
+    pub fn is_line(self) -> bool {
+        matches!(self, ChartType::Line | ChartType::LineStacked | ChartType::LinePercent)
+    }
+
+    /// Area charts of every grouping.
+    pub fn is_area(self) -> bool {
+        matches!(self, ChartType::Area | ChartType::AreaStacked | ChartType::AreaPercent)
     }
 
     /// Whether the chart can show a data table under its plot: column, bar, line and area charts.
     pub fn takes_data_table(self) -> bool {
-        !self.is_round() && self != ChartType::Scatter
+        self.is_bar() || self.is_line() || self.is_area()
     }
 
     /// Whether the chart's series can have trendlines: unstacked column, bar, line, area and
     /// scatter charts.
     pub fn takes_trendline(self) -> bool {
-        !self.is_round() && !self.is_stacked()
+        !self.is_round() && !self.is_stacked() && !self.is_radar()
     }
 
     /// Whether the chart's series can have error bars: column, bar, line, area and scatter
     /// charts, stacked or not.
     pub fn takes_error_bars(self) -> bool {
-        !self.is_round()
+        self.takes_data_table() || self == ChartType::Scatter
     }
 
     /// Whether the chart can show drop lines: line and area charts.
     pub fn takes_drop_lines(self) -> bool {
-        matches!(self, ChartType::Line | ChartType::Area)
+        self.is_line() || self.is_area()
     }
 
     /// Whether the chart can show high-low lines and up/down bars: line charts.
     pub fn takes_high_low_lines(self) -> bool {
-        self == ChartType::Line
+        self.is_line()
     }
 }
 
@@ -541,6 +625,8 @@ impl ChartSpec {
 
     /// The chart as type `kind`: when the axes turn (bar charts to or from the others), the axis
     /// titles and gridlines stay with their axes.
+    /// What the new type can't show (trendlines, error bars, a data table, lines, up/down bars) is
+    /// kept, not drawn or saved, so changing back brings it back.
     pub fn set_kind(&mut self, kind: ChartType) {
         if kind.is_across() != self.kind.is_across() {
             self.gridlines = self.gridlines.turned();

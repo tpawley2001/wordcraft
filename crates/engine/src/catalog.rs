@@ -142,6 +142,7 @@ Home|Styles|Heading 3|para.heading3
 Home|Styles|Create a Style|styles.create
 Home|Styles|Modify Style|styles.modify
 Home|Styles|Select All Instances|select.styleInstances
+Home|Styles|Clear Formatting of Instances|styles.clearInstances
 Home|Styles|Update Style to Match|styles.updateToMatch
 Home|Styles|Delete Style|styles.delete
 Home|Styles|Styles Pane|styles.pane
