@@ -35,6 +35,11 @@ pub struct Graphic {
     /// writes the chart part from it, and the items are drawn from it. See [`crate::chart`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chart: Option<std::sync::Arc<crate::chart::ChartSpec>>,
+    /// The data of a chart WordCraft can't edit (type, categories, series, title, legend), for
+    /// formats that write a chart from its data (ODT). Never used to write DOCX (the chart part
+    /// is written back as read from `source`) and never makes the chart editable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chart_data: Option<std::sync::Arc<crate::chart::ChartSpec>>,
 }
 
 /// What an object read from a file needs to be written back as it was: its own markup in the

@@ -333,7 +333,9 @@ impl Reader<'_> {
             }),
             GraphicKind::Ink | GraphicKind::Model3d => None,
         };
-        let Some(path) = part else { return Arc::new(Graphic { kind, items: Vec::new(), w, h, source, chart: None, smart_art: None }) };
+        let Some(path) = part else {
+            return Arc::new(Graphic { kind, items: Vec::new(), w, h, source, chart: None, smart_art: None, chart_data: None });
+        };
         let key = (kind, path, w.to_bits(), h.to_bits());
         if let Some(g) = self.graphics.get(&key) {
             return g.clone();
@@ -359,8 +361,16 @@ impl Reader<'_> {
             GraphicKind::Diagram if !items.is_empty() && !from_data => self.smart_art_spec(gd, rels).map(Arc::new),
             _ => None,
         };
+        // Any other chart the model can hold keeps its data for formats that write charts from
+        // their data (ODT); its part is still written back as read.
+        let chart_data = match kind {
+            GraphicKind::Chart if !items.is_empty() && chart.is_none() => {
+                self.graphic_part(&key.1).and_then(|space| crate::chart_spec::snapshot_of(&space)).map(Arc::new)
+            }
+            _ => None,
+        };
         let source = if chart.is_some() || smart_art.is_some() { None } else { source };
-        let g = Arc::new(Graphic { kind, items, w, h, source, chart, smart_art });
+        let g = Arc::new(Graphic { kind, items, w, h, source, chart, smart_art, chart_data });
         self.graphics.insert(key, g.clone());
         g
     }
