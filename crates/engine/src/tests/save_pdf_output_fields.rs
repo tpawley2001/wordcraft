@@ -50,9 +50,7 @@ fn pdf(s: &mut Session, cmd: &str, out: &Path) -> Vec<u8> {
 /// `bytes` with the text of every `/CreationDate (..)`, `/ModDate (..)`, `<xmp:*Date>..<` and
 /// the `/ID [..]` array replaced by `0`s of the same length.
 fn normalise(mut bytes: Vec<u8>) -> Vec<u8> {
-    for (open, close) in [(&b"/CreationDate ("[..], b')'), (b"/ModDate (", b')'), (b"Date>", b'<'), (b"/ID [", b']'),
-        // The writer puts no space before these, and repeats the /ID in the XMP packet.
-        (b"/CreationDate(", b')'), (b"/ModDate(", b')'), (b"/ID[", b']'), (b"ID>", b'<')] {
+    for (open, close) in [(&b"/CreationDate ("[..], b')'), (b"/ModDate (", b')'), (b"Date>", b'<'), (b"/ID [", b']')] {
         let mut at = 0;
         while let Some(i) = find(&bytes[at..], open) {
             let start = at + i + open.len();
