@@ -1,4 +1,4 @@
-> **Last updated:** 2026-11-23 · **Change:** trivial (P1022: RTF `\chdate`, `\chtime`, `\chdpl`, `\chdpa` and `\chpgn` open as DATE, TIME and PAGE fields and `\webhidden` is kept, as in Word; earlier: P1005: a missing Palatino with the font table alternate Book Antiqua is laid out in Book Antiqua, as in Word; earlier: P0986: DOCX: a picture with negative `a:srcRect` sides is padded inside its frame, not stretched, and keeps them on save (from storytold/wordcraft#5206). Readiness estimates unchanged)
+> **Last updated:** 2026-11-23 · **Change:** trivial (P0984: DOCX: a mail-merge main document keeps its data source and recipient list on save (from storytold/wordcraft#2384); earlier: P1022: RTF `\chdate`, `\chtime`, `\chdpl`, `\chdpa` and `\chpgn` open as DATE, TIME and PAGE fields and `\webhidden` is kept, as in Word; earlier: P1005: a missing Palatino with the font table alternate Book Antiqua is laid out in Book Antiqua, as in Word; earlier: P0986: DOCX: a picture with negative `a:srcRect` sides is padded inside its frame, not stretched, and keeps them on save (from storytold/wordcraft#5206). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-22 · **Change:** trivial (P0986: DOCX: a picture with negative `a:srcRect` sides is padded inside its frame, not stretched, and keeps them on save (from storytold/wordcraft#5206). Readiness estimates unchanged.)
 
@@ -416,9 +416,15 @@ the model doesn't own stay byte for byte; owned children follow the model, in CT
 in `w:compat` only `compatibilityMode` and `w:wrapTrailSpaces` (Wrap trailing spaces, at its CT_Compat
 place, or removed when turned off) are replaced. Caption labels and AutoCaption (`w:captions`,
 §17.15.1.18) are modelled (`Settings::captions`): read, edited by `references.captionLabel` and
-`references.autoCaption`, and written once, only when the document has some. Kept children that
-point at a relationship (a mail-merge data source) are dropped. Files WordCraft wrote itself keep nothing extra. Tests:
-`crates/docx/tests/it/settings_merge.rs`.
+`references.autoCaption`, and written once, only when the document has some. A mail-merge main
+document's `w:mailMerge` (§17.14.20) is kept with its relationships: the external data and header
+sources (`mailMergeSource`, `mailMergeHeaderSource`) and the internal recipient data part
+(§17.14.28, its bytes and content type), under new ids beside the attached template's; no source
+is opened or queried. A reference missing from the original relationships drops `w:mailMerge`;
+ambiguous or unsupported ones refuse the save. Other kept children that point at a relationship
+are dropped. Files WordCraft wrote itself keep nothing extra. Tests:
+`crates/docx/tests/it/settings_merge.rs`, `crates/docx/tests/mail_merge.rs`,
+`crates/docx/tests/settings_kept_relationships.rs`.
 
 ## Unmodelled-part preservation
 
@@ -528,6 +534,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-23 | trivial | DOCX: a mail-merge main document keeps `w:mailMerge` with its data and header sources and recipient data part on save; before, the whole merge setup was dropped (from storytold/wordcraft#2384) |
 | 2026-11-22 | trivial | DOCX: a table style's own indent (`w:tblInd` in the style's `w:tblPr`) is read and written back, so a save keeps it; before, it was dropped (#3541, from storytold/wordcraft#5386). The layout still places a table by its own indent only |
 | 2026-11-22 | trivial | DOCX: each comment's first paragraph starts with its annotation reference mark (`w:annotationRef`) in the comment reference style; before, a save dropped the mark from every comment (#3541, from storytold/wordcraft#5390) |
 | 2026-11-16 | trivial | SYMBOL fields: unlinking a locked field writes its stored result; negative codes read as signed 16-bit; a field naming a font with no symbol table keeps a stored result its code gives no character for, and F9 keeps it. Readiness estimates unchanged. |
