@@ -606,6 +606,21 @@ fn forms_mode_without_fillable_controls_stays_locked() {
     assert!(s.run("text.insert", &json!({"text": "x"})).is_err());
 }
 
+/// With no fillable control but a section left unprotected (Select sections), filling in forms
+/// isn't read only: typing isn't greyed out, and the section takes it.
+#[test]
+fn forms_mode_with_an_unprotected_section_is_not_read_only() {
+    let mut s = Session::new(Document::from_text("Locked.\nFree text."));
+    if let Ok(p) = s.doc.para_mut(StoryRef::Body, &Path::top(0)) {
+        p.section = Some(Box::default());
+        p.touch();
+    }
+    s.run("review.restrict", &json!({"sections": [true, false], "mode": "forms"})).unwrap();
+    assert!(s.why_disabled("text.insert").is_none());
+    select(&mut s, "Free");
+    assert!(s.run("text.insert", &json!({"text": "x"})).is_ok());
+}
+
 /// A content-locked control stays frozen in forms mode, next to a fillable one: its content
 /// takes no entries or deletion, while the fillable control's interior takes typing. (The
 /// locks are set before Restrict Editing: once no control is fillable, protection refuses

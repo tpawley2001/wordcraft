@@ -86,6 +86,7 @@ mod error;
 mod missing;
 mod parts;
 mod position;
+mod rel_size;
 mod settings;
 mod text_walk;
 
@@ -97,6 +98,7 @@ pub use missing::{MAX_MISSING_PICTURES, MissingPicture, MissingPictureReason, Mi
 pub use parts::{MAX_LINKED_BOXES, MAX_TEXT_BOX_INSET, NoteSeparators, Part, PartKind, PermRange, TEXT_BOX_INSET, TextBody, free_id};
 pub use pattern::{PATTERN_PRESETS, PagePattern, PatternPreset, PatternTile};
 pub use position::{Path, Pos, StoryRef};
+pub use rel_size::relative_size;
 pub use settings::{
     APP_KEPT, APP_KEPT_PROPS, AutoCaption, BUILTIN_CAPTION_LABELS, CAPTION_NUM_FORMATS, COMPAT_MODE_CURRENT, CaptionLabel, CaptionSep, Captions,
     CharSpacing, CoreProps, CustomProp, DEFAULT_GRID, DEFAULT_HYPHENATION_ZONE, DocVar, InFile, LEGACY_COMPAT_MODE, MAX_BOOKLET_SHEETS,

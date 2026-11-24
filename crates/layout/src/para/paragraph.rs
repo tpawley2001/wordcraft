@@ -105,6 +105,8 @@ struct Shaped<'a> {
     ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// Cluster indexes of the markers that end a field.
     field_ends: Vec<usize>,
+    /// Cluster indexes of inline embedded (OLE) objects.
+    ole_objects: Vec<usize>,
     /// ADVANCE fields: their marker clusters' indexes and moves, in order.
     advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
     /// The pieces of field results laid out to wrap ([`Builder::shape_wrapping`]), but each
@@ -255,6 +257,7 @@ impl<'a> Shaped<'a> {
             displays: Vec::new(),
             ptabs: Vec::new(),
             field_ends: Vec::new(),
+            ole_objects: Vec::new(),
             advances: Vec::new(),
             field_breaks: Vec::new(),
             eq_counter,
@@ -490,6 +493,9 @@ impl<'a> Shaped<'a> {
             // reaches as far down as the lowering (Word, measured: a 6 pt picture lowered 30 pt
             // makes a 30 pt line); `obj_h` is then negative. Word's positions run to 1584 pt.
             let raise = if raise.is_finite() { raise.clamp(-1584.0, 1584.0) } else { 0.0 };
+            if matches!(o, InlineObject::Image { ole: Some(e), .. } if e.is_ole_object()) {
+                self.ole_objects.push(self.b.clusters.len());
+            }
             self.b.clusters.push(slot.cluster(ClKind::Object(k), w + el + er + 2.0 * px, (tall + raise, -raise)));
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
@@ -986,6 +992,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         displays,
         ptabs,
         field_ends,
+        ole_objects,
         advances,
         left,
         runs,
@@ -1034,6 +1041,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         displays,
         ptabs,
         field_ends,
+        ole_objects,
         advances,
         left_out: Vec::new(),
         enclosures,

@@ -769,6 +769,9 @@ pub struct RestrictPane {
     pub password: Password,
     pub confirm: Password,
     pub message: String,
+    /// Filling in forms › Select sections…: the Section Protection dialog's check boxes while it
+    /// is open (one per section, checked = protected).
+    pub sections: Option<Vec<bool>>,
 }
 
 /// The editing restrictions, with their `review.restrict` modes.
@@ -882,6 +885,12 @@ fn setup_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane) {
         combo.response.labelled_by(editing.id);
     });
     let mode = EDIT_MODES.get(st.mode).map(|m| m.0).unwrap_or("readOnly");
+    if st.editing && mode == "forms" && app.session.doc.sections().len() > 1 {
+        if ui.button(tl!("Select sections…")).clicked() {
+            st.sections = Some(app.session.doc.sections().iter().map(|(_, x)| x.form_prot != Some(false)).collect());
+        }
+        section_protection(app, ui, st);
+    }
     if st.editing && matches!(mode, "readOnly" | "comments") {
         heading(ui, "Exceptions (optional)");
         ui.label(egui::RichText::new(tl!("Select text, then tick who can still edit it.")).small());
@@ -942,6 +951,47 @@ fn setup_ui(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane) {
         });
     }
     error(ui, &st.message);
+}
+
+/// Section Protection (Filling in forms › Select sections…): a check box per section; OK runs
+/// `review.restrict` with `"sections"`, Cancel (or Escape) leaves them as they were.
+fn section_protection(app: &mut WordApp, ui: &mut Ui, st: &mut RestrictPane) {
+    let Some(flags) = st.sections.as_mut() else { return };
+    let mut answer = None;
+    let modal = egui::Modal::new(egui::Id::unique("wordcraft.sectionProtection")).show(ui.ctx(), |ui| {
+        ui.set_max_width(320.0);
+        ui.heading(tl!("Section Protection"));
+        ui.label(tl!("Protected sections:"));
+        egui::ScrollArea::vertical().id_salt("section_protection").max_height(240.0).show(ui, |ui| {
+            for (i, on) in flags.iter_mut().enumerate() {
+                let name = crate::i18n::fmt(tl!("Section {n}"), &[("n", &(i + 1).to_string())]);
+                ui.checkbox(on, name);
+            }
+        });
+        ui.add_space(8.0);
+        ui.with_layout(crate::rtl::far_side(ui, egui::Align::Center), |ui| {
+            let (okb, cancelb) = crate::dialogs::ok_cancel_responses(ui, |ui| ui.add(crate::widgets::primary_button(ui, tl!("OK"))), tl!("Cancel"));
+            if okb.clicked() {
+                answer = Some(true);
+            }
+            if cancelb.clicked() {
+                answer = Some(false);
+            }
+        });
+    });
+    if modal.should_close() {
+        answer = answer.or(Some(false));
+    }
+    match answer {
+        Some(true) => {
+            let list = st.sections.take().unwrap_or_default();
+            if let Err(e) = app.run("review.restrict", json!({"sections": list})) {
+                st.message = e;
+            }
+        }
+        Some(false) => st.sections = None,
+        None => {}
+    }
 }
 
 /// Each label above its field, so both fit the narrowest pane.

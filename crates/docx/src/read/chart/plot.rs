@@ -572,7 +572,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 Kind::Bar => bars_3d(out, c, grp, f, p, &mut labels),
                 Kind::Line => lines_3d(out, c, grp, f, p, &mut labels),
                 Kind::Area => areas_3d(out, c, grp, f, p, &mut labels),
-                Kind::Stock | Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar => {}
+                Kind::Stock | Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
             }
             continue;
         }
@@ -589,7 +589,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 draw_drop_lines(out, grp, f);
             }
             Kind::Scatter => draw_scatter(out, c, grp, f, &mut labels),
-            Kind::Pie | Kind::Doughnut | Kind::Radar => {}
+            Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
         }
     }
     draw_axes(out, c, &g);

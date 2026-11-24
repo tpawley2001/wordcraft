@@ -275,13 +275,12 @@ impl Writer<'_> {
 
     /// A `w:drawing` holding `graphic` (an `a:graphic`) in a frame of the object's size and place.
     pub(super) fn graphic_frame(&mut self, w: &mut W, info: DrawingInfo<'_>, graphic: &crate::xml::El) {
-        let inline = info.float.wrap == Wrap::Inline;
         w.open("w:drawing", &[]);
         let float = info.float;
         self.drawing_open(w, info);
         frame_pr(w, float, false);
         w.raw(&graphic.to_xml());
-        w.close(if inline { "wp:inline" } else { "wp:anchor" });
+        drawing_close(w, float);
         w.close("w:drawing");
     }
 
@@ -374,6 +373,23 @@ impl Writer<'_> {
         }
         nv_props(w, "wp:docPr", (docpr, name), alt, &float.alt, (float.hidden, picture_fill), link);
     }
+}
+
+/// Close a drawing opened by `drawing_open`: a floating one's relative width and height
+/// (`wp14:sizeRelH`, `wp14:sizeRelV`) go last in its `wp:anchor`, as Word writes them.
+pub(super) fn drawing_close(w: &mut W, float: &Float) {
+    if float.wrap == Wrap::Inline {
+        w.close("wp:inline");
+        return;
+    }
+    for (tag, pct, rel) in [("wp14:sizeRelH", "wp14:pctWidth", float.rel_w), ("wp14:sizeRelV", "wp14:pctHeight", float.rel_h)] {
+        if let Some(r) = rel {
+            w.open(tag, &[("relativeFrom", r.ooxml_from())]);
+            w.leaf(pct, &[], &r.ooxml_pct().to_string());
+            w.close(tag);
+        }
+    }
+    w.close("wp:anchor");
 }
 
 /// A shape's `cNvPr`/`docPr` name: ink is "Ink <pen> <id>" (and "#<order>" when its drawing
