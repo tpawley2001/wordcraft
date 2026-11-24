@@ -18,6 +18,9 @@ struct Breaker<'e> {
     level: Option<&'e Level>,
     rp: wordcraft_doc::resolve::ResolvedPara,
     mark_style: u32,
+    /// The last line ends with an inline embedded object reaching past its right edge: the
+    /// paragraph mark goes to a line of its own (see [`overflowing_ole_object_ends`]).
+    mark_wraps: bool,
     /// The wrap areas, owned once a Keep-lines-together restart stretches some up (see
     /// [`Breaker::keep_lines_restart`]).
     exclusions: std::borrow::Cow<'e, [Exclusion]>,
@@ -377,6 +380,7 @@ impl<'e> Breaker<'e> {
             carry: None,
             raised: Vec::new(),
             raised_styles: Vec::new(),
+            mark_wraps: false,
         }
     }
 
@@ -626,6 +630,7 @@ impl<'e> Breaker<'e> {
         }
         if sc.j >= self.n && sc.end != LineEnd::Wrap && !matches!(sc.end, LineEnd::LineBreak | LineEnd::PageBreak | LineEnd::ColumnBreak) {
             sc.end = LineEnd::Para;
+            self.mark_wraps = self.n > sc.c0 && sc.x > sc.right_edge + 0.01 && overflowing_ole_object_ends(pl, self.n);
         }
         let (c1, j, hyphen) = self.settle_clusters(pl, &mut sc);
         self.raise_after_advances(pl, (sc.c0, c1));
@@ -1123,8 +1128,9 @@ impl<'e> Breaker<'e> {
             );
         }
         if self.i >= self.n {
-            // A paragraph ending with a line break gets an empty last line.
-            if matches!(end, LineEnd::LineBreak | LineEnd::PageBreak | LineEnd::ColumnBreak) {
+            // A paragraph ending with a line break gets an empty last line, as does one ending
+            // with an embedded object past the right edge.
+            if matches!(end, LineEnd::LineBreak | LineEnd::PageBreak | LineEnd::ColumnBreak) || (end == LineEnd::Para && self.mark_wraps) {
                 self.empty_last_line(pl);
             }
             return true;
@@ -1718,13 +1724,19 @@ impl Scan {
     /// an inline object reaching past the line's right edge. Word starts a new line there (the
     /// field's end and what follows go to it), though a bare picture as wide, or one followed by
     /// an empty field, keeps its single line.
+    ///
+    /// An inline embedded (OLE) object is an `EMBED` field's whole result in Word, so whatever
+    /// follows one reaching past the edge (text, a marker) goes to a new line too; at the end of
+    /// the paragraph the mark does ([`overflowing_ole_object_ends`]).
     fn overflowing_field_result_ends(&self, pl: &ParaLayout, c: &Cluster) -> bool {
         let j = self.j;
-        c.kind == ClKind::Marker
-            && j > self.c0
+        if j <= self.c0 || self.x <= self.right_edge + 0.01 {
+            return false;
+        }
+        let field_end = c.kind == ClKind::Marker
             && pl.field_ends.binary_search(&j).is_ok()
-            && pl.clusters.get(j - 1).is_some_and(|p| matches!(p.kind, ClKind::Object(_)) && p.adv > 0.0)
-            && self.x > self.right_edge + 0.01
+            && pl.clusters.get(j - 1).is_some_and(|p| matches!(p.kind, ClKind::Object(_)) && p.adv > 0.0);
+        field_end || overflowing_ole_object_ends(pl, j)
     }
 
     /// The width up to the first '.' of the text after the tab at `tj`, up to cluster `j`. The
@@ -1999,6 +2011,13 @@ fn row_spans(
         return Err(taken.iter().map(|t| t.2).reduce(f32::min).unwrap_or(top));
     }
     Ok(spans.into())
+}
+
+/// Whether the line's clusters end, before cluster `j`, with an inline embedded (OLE) object of
+/// some width: Word ends its line there when the object reaches past the right edge, so the
+/// paragraph mark or text after it starts a line of its own.
+fn overflowing_ole_object_ends(pl: &ParaLayout, j: usize) -> bool {
+    j > 0 && pl.ole_objects.binary_search(&(j - 1)).is_ok() && pl.clusters.get(j - 1).is_some_and(|p| p.adv > 0.0)
 }
 
 #[cfg(test)]

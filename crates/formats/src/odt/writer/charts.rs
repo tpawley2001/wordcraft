@@ -50,23 +50,33 @@ fn number(v: Option<f64>) -> String {
 /// A chart sub-document's `content.xml` for `spec`, `w` × `h` points, series in `accents`.
 pub(in crate::odt) fn chart_xml(spec: &ChartSpec, w: f32, h: f32, accents: &[Rgb]) -> String {
     let spec = spec.clone().sanitized();
-    let (class, series_class) = match spec.kind {
-        ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => ("bar", "bar"),
-        ChartType::Line => ("line", "line"),
-        ChartType::Area => ("area", "area"),
+    let k = spec.kind;
+    let (class, series_class) = match k {
+        _ if k.is_bar() => ("bar", "bar"),
+        _ if k.is_line() => ("line", "line"),
+        _ if k.is_area() => ("area", "area"),
         ChartType::Pie => ("circle", "circle"),
         ChartType::Doughnut => ("ring", "circle"),
-        ChartType::Scatter => ("scatter", "scatter"),
+        ChartType::RadarFilled => ("filled-radar", "filled-radar"),
+        _ if k.is_radar() => ("radar", "radar"),
+        _ => ("scatter", "scatter"),
     };
-    let vertical = matches!(spec.kind, ChartType::Bar | ChartType::BarStacked);
-    let stacked = matches!(spec.kind, ChartType::ColumnStacked | ChartType::BarStacked);
+    let vertical = k.is_across();
+    // ODF 1.3 §19.15 `chart:stacked`, §19.18.1 `chart:percentage` (stacked to 100%).
+    let percent = k.is_percent();
+    let stacked = k.is_stacked() && !percent;
     let labels = if spec.data_labels { " chart:data-label-number=\"value\"" } else { " chart:data-label-number=\"none\"" };
     let n = spec.series.iter().map(|s| s.values.len()).max().unwrap_or(0).max(spec.categories.len());
     // Scatter charts are points without lines.
-    let points = if spec.kind == ChartType::Scatter { " chart:lines=\"false\" chart:symbol-type=\"automatic\"" } else { "" };
+    let points = match k {
+        ChartType::Scatter => " chart:lines=\"false\" chart:symbol-type=\"automatic\"",
+        ChartType::Radar => " chart:symbol-type=\"none\"",
+        ChartType::RadarMarkers => " chart:symbol-type=\"automatic\"",
+        _ => "",
+    };
     // A white wall, labelled axes in grey, a legend without a frame: as WordCraft draws them.
     let mut styles = format!(
-        "<style:style style:name=\"plot\" style:family=\"chart\"><style:chart-properties chart:vertical=\"{vertical}\" chart:stacked=\"{stacked}\"{labels}{points}/></style:style>\
+        "<style:style style:name=\"plot\" style:family=\"chart\"><style:chart-properties chart:vertical=\"{vertical}\" chart:stacked=\"{stacked}\" chart:percentage=\"{percent}\"{labels}{points}/></style:style>\
          <style:style style:name=\"wall\" style:family=\"chart\"><style:graphic-properties draw:stroke=\"none\" draw:fill=\"none\"/></style:style>\
          <style:style style:name=\"axis\" style:family=\"chart\"><style:chart-properties chart:display-label=\"true\"/><style:graphic-properties svg:stroke-color=\"#b3b3b3\"/><style:text-properties fo:font-size=\"8pt\"/></style:style>\
          <style:style style:name=\"round\" style:family=\"chart\"><style:chart-properties chart:reverse-direction=\"true\"/></style:style>\
@@ -86,8 +96,10 @@ pub(in crate::odt) fn chart_xml(spec: &ChartSpec, w: f32, h: f32, accents: &[Rgb
     for i in 0..spec.series.len() {
         let col = i + 1;
         let fill = accent(accents, i);
-        let line = match spec.kind {
-            ChartType::Line => format!(" draw:stroke=\"solid\" svg:stroke-color=\"{fill}\" svg:stroke-width=\"0.06cm\""),
+        let line = match k {
+            _ if k.is_line() || matches!(k, ChartType::Radar | ChartType::RadarMarkers) => {
+                format!(" draw:stroke=\"solid\" svg:stroke-color=\"{fill}\" svg:stroke-width=\"0.06cm\"")
+            }
             _ => " draw:stroke=\"none\"".to_string(),
         };
         styles.push_str(&format!(

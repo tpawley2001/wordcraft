@@ -408,6 +408,9 @@ impl Session {
                 && !matches!(id, "edit.undo" | "edit.undoTo" | "edit.redo")
             {
                 crate::cmd::controls::bound::after_command(self, before);
+                // Content controls bound to a custom XML part write an edit into the part, and
+                // the other controls on the same node follow.
+                crate::cmd::controls::bound_xml::after_command(self, before);
             }
             self.doc.ensure_nonempty();
             self.doc.prune_text_boxes();

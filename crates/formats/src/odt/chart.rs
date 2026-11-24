@@ -189,22 +189,33 @@ impl Reader {
         let class = self.class.as_deref().map(|c| c.trim_start_matches("chart:"))?;
         let plot = self.plot_style.as_deref();
         let on = |k: &str| self.prop(plot, k) == Some("true");
-        if on("chart:three-dimensional") || on("chart:percentage") || on("chart:deep") {
+        if on("chart:three-dimensional") || on("chart:deep") {
             return None;
         }
-        let stacked = on("chart:stacked");
+        // ODF 1.3 §19.15 `chart:stacked`, §19.18.1 `chart:percentage` (stacked to 100%).
+        let (stacked, percent) = (on("chart:stacked"), on("chart:percentage"));
+        let grouped = |[plain, stacked_kind, percent_kind]: [ChartType; 3]| {
+            if percent {
+                percent_kind
+            } else if stacked {
+                stacked_kind
+            } else {
+                plain
+            }
+        };
         let kind = match class {
-            "bar" => match (on("chart:vertical"), stacked) {
-                (false, false) => ChartType::Column,
-                (false, true) => ChartType::ColumnStacked,
-                (true, false) => ChartType::Bar,
-                (true, true) => ChartType::BarStacked,
+            "bar" if on("chart:vertical") => grouped([ChartType::Bar, ChartType::BarStacked, ChartType::BarPercent]),
+            "bar" => grouped([ChartType::Column, ChartType::ColumnStacked, ChartType::ColumnPercent]),
+            "line" => grouped([ChartType::Line, ChartType::LineStacked, ChartType::LinePercent]),
+            "area" => grouped([ChartType::Area, ChartType::AreaStacked, ChartType::AreaPercent]),
+            "circle" if !stacked && !percent => ChartType::Pie,
+            "ring" if !stacked && !percent => ChartType::Doughnut,
+            "scatter" if !stacked && !percent => ChartType::Scatter,
+            "radar" if !stacked && !percent => match self.prop(plot, "chart:symbol-type") {
+                Some("automatic") => ChartType::RadarMarkers,
+                _ => ChartType::Radar,
             },
-            "line" if !stacked => ChartType::Line,
-            "area" if !stacked => ChartType::Area,
-            "circle" => ChartType::Pie,
-            "ring" => ChartType::Doughnut,
-            "scatter" => ChartType::Scatter,
+            "filled-radar" if !stacked && !percent => ChartType::RadarFilled,
             _ => return None,
         };
         // One plot type on one value axis: a series of another type, or on a second axis, is

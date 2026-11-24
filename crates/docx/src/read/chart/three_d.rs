@@ -107,6 +107,8 @@ impl Depth {
             "c:bar3DChart" => grouping == Some("standard"),
             // The schema's default grouping of an area chart is standard.
             "c:area3DChart" => grouping.is_none_or(|g| g == "standard"),
+            // A 3-D surface runs its series from front to back.
+            "c:surface3DChart" => true,
             _ => return None,
         };
         let gap = ty.child("c:gapDepth").and_then(|g| g.attr("val")).and_then(int).unwrap_or(150).clamp(0, 500);
@@ -145,6 +147,12 @@ impl Projection {
         let norm = ex.hypot(ey);
         let row = total / units.max(1.0);
         Some(Projection { ux: ex / norm, uy: ey / norm, row, gap: row * d.gap_depth, rows })
+    }
+
+    /// The point `t` (0 front .. 1 back) of the way along the depth axis, as a vector.
+    pub(super) fn along(&self, t: f32) -> (f32, f32) {
+        let (dx, dy) = self.whole();
+        (dx * t, dy * t)
     }
 
     /// The depth axis' whole length on the page as a vector.
