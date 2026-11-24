@@ -377,6 +377,8 @@ mod smooth_tests;
 #[cfg(test)]
 mod sunburst_tests;
 #[cfg(test)]
+mod surface_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 #[allow(clippy::manual_contains)]
