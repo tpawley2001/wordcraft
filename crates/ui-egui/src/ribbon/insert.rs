@@ -289,11 +289,12 @@ fn drop_cap_items(ui: &mut Ui, app: &mut WordApp) {
     mi(ui, app, "Drop Cap Options…", "ui.dialog", json!({"name": "dropCap"}));
 }
 
-/// Insert › Text › Object's menu: the Object dialog, then Text from File (a file picker on the
-/// desktop when no path is given).
+/// Insert › Text › Object's menu: the Object dialog, then Text from File and Text from File as a
+/// link (an INCLUDETEXT field), each a file picker on the desktop when no path is given.
 pub(super) fn object_items(ui: &mut Ui, app: &mut WordApp) {
     mi(ui, app, "Object…", "insert.object", json!({}));
     mi(ui, app, "Text from File…", "insert.textFromFile", json!({}));
+    mi(ui, app, "Text from File (Insert as Link)…", "insert.textFromFile", json!({"link": true}));
 }
 
 /// Page Number › Top of Page / Bottom of Page: Plain Number 1-3 (left, centre, right), Bold

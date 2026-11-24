@@ -11,6 +11,8 @@ const DOP95: usize = 88;
 const DOP97: usize = 500;
 const DOP2000: usize = 544;
 const DOP2003: usize = 616;
+/// Size of a Word 2007 DOP ([MS-DOC] §2.7, Dop2007).
+const DOP2007: usize = 674;
 
 /// A one-paragraph document whose Table stream holds `dop` (if any) at `DOP_AT`.
 fn doc_with_dop(dop: Option<&[u8]>) -> wordcraft_doc::Document {
@@ -81,30 +83,32 @@ fn html_auto_spacing_flag_is_read() {
 #[test]
 fn same_style_space_in_table_flag_is_read() {
     assert!(doc_with_dop(Some(&dop(DOP2003, false, false, true))).settings.allow_space_of_same_style_in_table);
-    assert!(!doc_with_dop(Some(&dop(DOP2003, true, true, false))).settings.allow_space_of_same_style_in_table);
-    // A Dop2000 or Dop2002 predates the option: the bit is not trusted.
-    assert!(!doc_with_dop(Some(&dop(DOP2000, false, false, true))).settings.allow_space_of_same_style_in_table);
+    // A Word 2007 file (Dop2007) with the bit clear has it off.
+    assert!(!doc_with_dop(Some(&dop(DOP2007, true, true, false))).settings.allow_space_of_same_style_in_table);
+    // A Dop2000 or Dop2002 predates the option: Word turns it on whatever the bit.
+    assert!(doc_with_dop(Some(&dop(DOP2000, false, false, false))).settings.allow_space_of_same_style_in_table);
 }
 
 #[test]
 fn short_dop_sums_paragraph_spacing() {
     // A Dop97 (shorter than Dop2000) predates HTML paragraph auto spacing: Word adds the space after
     // a paragraph to the space before the next. The Copts60 flag is still read; the Word 2003 option
-    // stays default.
+    // is on, as every option newer than the saving version is.
     let s = doc_with_dop(Some(&dop(DOP97, true, false, false))).settings;
     assert!(s.do_not_expand_shift_return);
     assert!(s.sum_paragraph_spacing);
-    assert!(!s.allow_space_of_same_style_in_table);
+    assert!(s.allow_space_of_same_style_in_table);
     let s = doc_with_dop(Some(&dop(DOP97, false, false, false))).settings;
     assert!(!s.do_not_expand_shift_return && s.sum_paragraph_spacing);
     // A Dop95-sized DOP (Word 95) sums too.
     let s = doc_with_dop(Some(&dop(DOP95, false, false, false))).settings;
-    assert!(s.sum_paragraph_spacing && !s.allow_space_of_same_style_in_table);
+    assert!(s.sum_paragraph_spacing && s.allow_space_of_same_style_in_table);
     let s = doc_with_dop(Some(&dop(DOP2000 - 1, false, false, false))).settings;
     assert!(s.sum_paragraph_spacing);
-    // A DOP too short even for Dop95 keeps every default.
+    // A DOP too short even for Dop95 keeps the Copts60 and spacing defaults; the options newer
+    // than Word 97 are on, as for any pre-Dop2000 DOP.
     let s = doc_with_dop(Some(&[0xFF; 60])).settings;
-    assert!(!s.do_not_expand_shift_return && !s.sum_paragraph_spacing && !s.allow_space_of_same_style_in_table);
+    assert!(!s.do_not_expand_shift_return && !s.sum_paragraph_spacing && s.allow_space_of_same_style_in_table);
     assert_eq!(s.compat_mode, 11);
 }
 
@@ -206,7 +210,8 @@ fn ftn_layout_like_ww8_needs_its_own_bit() {
 }
 
 #[test]
-fn ftn_layout_like_ww8_short_dop_keeps_the_default() {
-    assert!(!doc_with_dop(Some(&vec![0xffu8; DOP97])).settings.footnote_layout_like_ww8);
+fn ftn_layout_like_ww8_word97_dop_has_it_and_no_dop_keeps_the_default() {
+    // A Dop97 predates the option: Word turns it on.
+    assert!(doc_with_dop(Some(&vec![0u8; DOP97])).settings.footnote_layout_like_ww8);
     assert!(!doc_with_dop(None).settings.footnote_layout_like_ww8);
 }

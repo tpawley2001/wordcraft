@@ -62,7 +62,7 @@ fn no_bit_no_flag() {
 }
 
 #[test]
-fn a_dop_too_short_for_the_flags_has_no_flag() {
-    // A Dop97 has no Copts flags word: the option is off.
-    assert!(!flag(&dop(500, 0)));
+fn a_word97_dop_has_the_flag() {
+    // A Dop97 predates the option: Word turns it on.
+    assert!(flag(&dop(500, 0)));
 }

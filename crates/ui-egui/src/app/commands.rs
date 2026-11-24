@@ -479,16 +479,18 @@ impl WordApp {
         // Desktop Search and customized ribbon buttons have no path to pass yet (#4721).
         // Scripts still use `execute`, and an explicit path keeps the engine's validation.
         #[cfg(not(target_arch = "wasm32"))]
+        // Insert as Link (`{"link": true}`) asks too, and the picked file goes in as a field.
         if id == "insert.textFromFile"
-            && (params.is_null() || params.as_object().is_some_and(|fields| fields.is_empty()))
+            && let Some(link) = text_from_file_picker_link(&params)
             && self.services.open_async.is_none()
             && self.has_document()
             && self.session.why_disabled(id).is_none()
         {
             let document = self.session.document_id();
-            return match self
-                .ask_file(file_dialogs::FileDialogRequest::Open { purpose: "document".into() }, file_dialogs::AfterPick::TextFromFile { document })
-            {
+            return match self.ask_file(
+                file_dialogs::FileDialogRequest::Open { purpose: "document".into() },
+                file_dialogs::AfterPick::TextFromFile { document, link },
+            ) {
                 file_dialogs::Asked::Done(r) => r,
                 file_dialogs::Asked::Pending | file_dialogs::Asked::Busy => Ok(json!({"pending": "textFromFile"})),
             };
@@ -1385,6 +1387,25 @@ impl WordApp {
         self.status(error.clone());
         Some(error)
     }
+}
+
+/// Whether Text from File should ask for a file, and if so whether as a link: parameters with no
+/// `path` and nothing but an optional boolean `link` (`{}`, `null`, `{"link": true}`). Anything
+/// else goes to the engine and its validation.
+#[cfg(not(target_arch = "wasm32"))]
+fn text_from_file_picker_link(params: &Value) -> Option<bool> {
+    if params.is_null() {
+        return Some(false);
+    }
+    let fields = params.as_object()?;
+    let mut link = false;
+    for (key, value) in fields {
+        match (key.as_str(), value) {
+            ("link", Value::Bool(b)) => link = *b,
+            _ => return None,
+        }
+    }
+    Some(link)
 }
 
 /// Whether `id` asks Update page numbers only or Update entire table first: Update Table with a
