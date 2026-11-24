@@ -156,14 +156,22 @@ pub fn preview(p: &egui::Painter, r: Rect, kind: ChartType, col: [Color32; 3], l
     let axis = Stroke::new(1.0, line);
     let data: [[f32; 4]; 3] = [[0.45, 0.6, 0.5, 0.8], [0.3, 0.4, 0.65, 0.5], [0.2, 0.3, 0.35, 0.6]];
     match kind {
-        ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => {
-            let stacked = matches!(kind, ChartType::ColumnStacked | ChartType::BarStacked);
-            let horizontal = matches!(kind, ChartType::Bar | ChartType::BarStacked);
+        _ if kind.is_bar() => {
+            let stacked = kind.is_stacked();
+            let horizontal = kind.is_across();
             for i in 0..3 {
                 let band = (i as f32) / 3.0;
                 let mut base = 0.0;
+                let total: f32 = data.iter().filter_map(|d| d.get(i)).sum();
                 for (j, c) in col.iter().enumerate() {
-                    let v = data.get(j).and_then(|d| d.get(i)).copied().unwrap_or(0.5) * if stacked { 0.4 } else { 1.0 };
+                    let v = data.get(j).and_then(|d| d.get(i)).copied().unwrap_or(0.5);
+                    let v = if kind.is_percent() && total > 0.0 {
+                        v / total
+                    } else if stacked {
+                        v * 0.4
+                    } else {
+                        v
+                    };
                     let (a0, a1) =
                         if stacked { (band + 0.06, band + 0.27) } else { (band + 0.04 + j as f32 * 0.085, band + 0.04 + (j + 1) as f32 * 0.085) };
                     if horizontal {
@@ -182,11 +190,27 @@ pub fn preview(p: &egui::Painter, r: Rect, kind: ChartType, col: [Color32; 3], l
                 p.line_segment([at(0.0, 1.0), at(1.0, 1.0)], axis);
             }
         }
-        ChartType::Line | ChartType::Area => {
-            for (j, c) in col.iter().enumerate().take(2) {
-                let Some(d) = data.get(j) else { continue };
-                let pts: Vec<Pos2> = d.iter().enumerate().map(|(i, v)| at(i as f32 / 3.0, 1.0 - v)).collect();
-                if kind == ChartType::Area {
+        _ if kind.is_line() || kind.is_area() => {
+            // Stacked kinds draw each series on the ones before it (100%: the last at the top);
+            // areas are drawn top series first so the lower ones stay in front.
+            let n = if kind.is_stacked() { 3 } else { 2 };
+            let level = |j: usize, i: usize| -> f32 {
+                let at = |j: usize| data.get(j).and_then(|d| d.get(i)).copied().unwrap_or(0.0);
+                if !kind.is_stacked() {
+                    return at(j);
+                }
+                let below: f32 = (0..=j).map(at).sum();
+                if kind.is_percent() {
+                    let total: f32 = (0..n).map(at).sum();
+                    if total > 0.0 { below / total } else { 0.0 }
+                } else {
+                    below * 0.6
+                }
+            };
+            let order: Vec<usize> = if kind.is_stacked() { (0..n).rev().collect() } else { (0..n).collect() };
+            for (j, c) in order.into_iter().filter_map(|j| col.get(j).map(|c| (j, c))) {
+                let pts: Vec<Pos2> = (0..4).map(|i| at(i as f32 / 3.0, 1.0 - level(j, i))).collect();
+                if kind.is_area() {
                     // Convex strips between neighbouring points.
                     for w in pts.windows(2) {
                         if let [a, b] = w {
@@ -220,7 +244,38 @@ pub fn preview(p: &egui::Painter, r: Rect, kind: ChartType, col: [Color32; 3], l
                 p.circle_filled(c, rad * 0.5, Tokens::get(p.ctx()).input);
             }
         }
-        ChartType::Scatter => {
+        _ if kind.is_radar() => {
+            let mid = r.center();
+            let rad = r.width().min(r.height()) / 2.0;
+            let spoke = |i: usize, v: f32| {
+                let t = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 5.0;
+                mid + vec2(t.cos(), t.sin()) * rad * v
+            };
+            for i in 0..5 {
+                p.line_segment([mid, spoke(i, 1.0)], axis);
+            }
+            let shapes: [[f32; 5]; 2] = [[0.9, 0.55, 0.7, 0.45, 0.8], [0.5, 0.85, 0.4, 0.75, 0.35]];
+            for (d, c) in shapes.iter().zip(col) {
+                let pts: Vec<Pos2> = d.iter().enumerate().map(|(i, v)| spoke(i, *v)).collect();
+                if kind == ChartType::RadarFilled {
+                    // A fan of triangles from the centre: each is convex.
+                    for i in 0..pts.len() {
+                        if let (Some(a), Some(b)) = (pts.get(i), pts.get((i + 1) % pts.len())) {
+                            p.add(Shape::convex_polygon(vec![mid, *a, *b], c.gamma_multiply(0.7), Stroke::NONE));
+                        }
+                    }
+                } else {
+                    p.add(Shape::closed_line(pts.clone(), Stroke::new(1.5, c)));
+                    if kind == ChartType::RadarMarkers {
+                        for q in &pts {
+                            p.circle_filled(*q, 2.0, c);
+                        }
+                    }
+                }
+            }
+        }
+        // Scatter.
+        _ => {
             for (j, c) in col.iter().enumerate().take(2) {
                 for i in 0..5 {
                     let x = 0.08 + i as f32 * 0.2;

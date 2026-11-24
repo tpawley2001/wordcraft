@@ -24,6 +24,8 @@ pub(crate) const CHART_URI: &str = "http://schemas.openxmlformats.org/drawingml/
 /// Axis ids (any pair of distinct numbers will do; Word keeps them).
 const CAT_AX: &str = "500000001";
 const VAL_AX: &str = "500000002";
+/// The number format of a 100% stacked chart's value axis (0% to 100%).
+const PERCENT: &str = "0%";
 
 /// The chart part for `spec`: a complete XML document, written as [`ChartSpec::sanitize`] leaves
 /// it (a value that isn't finite is a gap).
@@ -133,25 +135,42 @@ pub fn chart_items(spec: &ChartSpec, theme: &[Rgb], w: f32, h: f32) -> Vec<Graph
 /// The chart type element and the series in it, then the axes.
 fn plot(w: &mut W, spec: &ChartSpec) {
     let k = spec.kind;
-    let el = match k {
-        ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => "c:barChart",
-        ChartType::Line => "c:lineChart",
-        ChartType::Area => "c:areaChart",
-        ChartType::Pie => "c:pieChart",
-        ChartType::Doughnut => "c:doughnutChart",
-        ChartType::Scatter => "c:scatterChart",
-    };
-    let stacked = matches!(k, ChartType::ColumnStacked | ChartType::BarStacked);
-    let horizontal = matches!(k, ChartType::Bar | ChartType::BarStacked);
-    w.open(el, &[]);
-    match k {
-        ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => {
-            w.empty("c:barDir", &[("val", if horizontal { "bar" } else { "col" })]);
-            w.empty("c:grouping", &[("val", if stacked { "stacked" } else { "clustered" })]);
+    let el = if k.is_bar() {
+        "c:barChart"
+    } else if k.is_line() {
+        "c:lineChart"
+    } else if k.is_area() {
+        "c:areaChart"
+    } else if k.is_radar() {
+        "c:radarChart"
+    } else {
+        match k {
+            ChartType::Pie => "c:pieChart",
+            ChartType::Doughnut => "c:doughnutChart",
+            _ => "c:scatterChart",
         }
-        ChartType::Line | ChartType::Area => w.empty("c:grouping", &[("val", "standard")]),
-        ChartType::Scatter => w.empty("c:scatterStyle", &[("val", "lineMarker")]),
-        ChartType::Pie | ChartType::Doughnut => {}
+    };
+    let stacked = k.is_stacked();
+    let horizontal = k.is_across();
+    // ECMA-376 Part 1 §21.2.3.17 ST_Grouping.
+    let grouping = match (k.is_percent(), stacked) {
+        (true, _) => "percentStacked",
+        (false, true) => "stacked",
+        (false, false) if k.is_bar() => "clustered",
+        (false, false) => "standard",
+    };
+    w.open(el, &[]);
+    if k.is_bar() {
+        w.empty("c:barDir", &[("val", if horizontal { "bar" } else { "col" })]);
+        w.empty("c:grouping", &[("val", grouping)]);
+    } else if k.is_line() || k.is_area() {
+        w.empty("c:grouping", &[("val", grouping)]);
+    } else if k.is_radar() {
+        // §21.2.2.153: Office requires the style ([MS-OI29500] 2.1.1531); plain Radar is the
+        // marker style with each series' markers off.
+        w.empty("c:radarStyle", &[("val", if k == ChartType::RadarFilled { "filled" } else { "marker" })]);
+    } else if k == ChartType::Scatter {
+        w.empty("c:scatterStyle", &[("val", "lineMarker")]);
     }
     w.empty("c:varyColors", &[("val", if k.is_round() { "1" } else { "0" })]);
     // Pie and doughnut charts show the first series; the others are kept for other types.
@@ -189,20 +208,18 @@ fn plot(w: &mut W, spec: &ChartSpec) {
             w.close("c:upDownBars");
         }
     }
-    match k {
-        ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => {
-            w.empty("c:gapWidth", &[("val", "150")]);
-            if stacked {
-                w.empty("c:overlap", &[("val", "100")]);
-            }
+    if k.is_bar() {
+        w.empty("c:gapWidth", &[("val", "150")]);
+        if stacked {
+            w.empty("c:overlap", &[("val", "100")]);
         }
-        ChartType::Line => w.empty("c:marker", &[("val", "1")]),
-        ChartType::Pie => w.empty("c:firstSliceAng", &[("val", "0")]),
-        ChartType::Doughnut => {
-            w.empty("c:firstSliceAng", &[("val", "0")]);
-            w.empty("c:holeSize", &[("val", "50")]);
-        }
-        ChartType::Area | ChartType::Scatter => {}
+    } else if k.is_line() {
+        w.empty("c:marker", &[("val", "1")]);
+    } else if k == ChartType::Pie {
+        w.empty("c:firstSliceAng", &[("val", "0")]);
+    } else if k == ChartType::Doughnut {
+        w.empty("c:firstSliceAng", &[("val", "0")]);
+        w.empty("c:holeSize", &[("val", "50")]);
     }
     if !k.is_round() {
         w.empty("c:axId", &[("val", CAT_AX)]);
@@ -212,8 +229,10 @@ fn plot(w: &mut W, spec: &ChartSpec) {
     // The axis drawn across the bottom has the horizontal title and the vertical gridlines; the
     // one drawn up the left side the vertical (turned) title and the horizontal gridlines.
     let (t, g) = (&spec.axis_titles, spec.gridlines);
-    let across = Look { title: t.horizontal.as_deref(), turned: false, major: g.major_vertical, minor: g.minor_vertical };
-    let up = Look { title: t.vertical.as_deref(), turned: true, major: g.major_horizontal, minor: g.minor_horizontal };
+    // A 100% chart's value axis is labelled 0% to 100% unless it has a format of its own.
+    let auto_format = if k.is_percent() { Some(PERCENT) } else { None };
+    let across = Look { title: t.horizontal.as_deref(), turned: false, major: g.major_vertical, minor: g.minor_vertical, auto_format };
+    let up = Look { title: t.vertical.as_deref(), turned: true, major: g.major_horizontal, minor: g.minor_horizontal, auto_format };
     match k {
         ChartType::Pie | ChartType::Doughnut => {}
         ChartType::Scatter => {
@@ -282,7 +301,7 @@ fn trendline_of(e: &El) -> Option<Trendline> {
 /// ([MS-OI29500] §21.2.2.57): a line series gets y bars, a scatter series x and y bars.
 fn error_bars(w: &mut W, k: ChartType, e: ErrorBars) {
     let dirs: &[Option<&str>] = match k {
-        ChartType::Line => &[Some("y")],
+        _ if k.is_line() => &[Some("y")],
         ChartType::Scatter => &[Some("x"), Some("y")],
         _ => &[None],
     };
@@ -319,12 +338,14 @@ fn error_bars_of(e: &El) -> Option<ErrorBars> {
 }
 
 /// What an axis shows besides its scale: its title (`turned` for the vertical axis's, read bottom
-/// to top) and its major and minor gridlines.
+/// to top) and its major and minor gridlines, and for a value axis the number format it has when
+/// none is set.
 struct Look<'a> {
     title: Option<&'a str>,
     turned: bool,
     major: bool,
     minor: bool,
+    auto_format: Option<&'a str>,
 }
 
 /// An axis's gridlines and title, in their place in `c:catAx` / `c:valAx` (ECMA-376 Part 1
@@ -379,10 +400,10 @@ fn series(w: &mut W, spec: &ChartSpec, i: usize, s: &ChartSeries) {
             w.close("a:ln");
             w.close("c:spPr");
         }
-        ChartType::Column | ChartType::ColumnStacked | ChartType::Bar | ChartType::BarStacked => {
-            w.empty("c:invertIfNegative", &[("val", "0")]);
-        }
-        ChartType::Line => {
+        _ if k.is_bar() => w.empty("c:invertIfNegative", &[("val", "0")]),
+        // Lines without markers ([MS-OI29500] 2.1.1593: a radar series' marker settings win
+        // over the radar style).
+        _ if k.is_line() || k == ChartType::Radar => {
             w.open("c:marker", &[]);
             w.empty("c:symbol", &[("val", "none")]);
             w.close("c:marker");
@@ -419,7 +440,7 @@ fn series(w: &mut W, spec: &ChartSpec, i: usize, s: &ChartSeries) {
         num_lit(w, &s.values);
         w.close("c:val");
     }
-    if matches!(k, ChartType::Line | ChartType::Scatter) {
+    if k.is_line() || k == ChartType::Scatter {
         w.empty("c:smooth", &[("val", "0")]);
     }
     w.close("c:ser");
@@ -478,7 +499,8 @@ fn category_axis(w: &mut W, pos: &str, look: &Look) {
 
 /// A value axis: with major gridlines it has no axis line, else it has its line (`look` gives its
 /// gridlines and title); `set` gives its bounds (ECMA-376 Part 1 §21.2.2.164 `c:scaling`: orientation, max, min), major
-/// unit (§21.2.2.100) and number format (§21.2.2.121), each written only when not automatic.
+/// unit (§21.2.2.100) and number format (§21.2.2.121), each written only when not automatic;
+/// `look.auto_format` is the number format written when `set` has none.
 fn value_axis(w: &mut W, id: &str, cross: &str, pos: &str, look: &Look, between: &str, set: &ValueAxis) {
     let grid = look.major;
     w.open("c:valAx", &[]);
@@ -497,6 +519,9 @@ fn value_axis(w: &mut W, id: &str, cross: &str, pos: &str, look: &Look, between:
     axis_look(w, look);
     if let Some(f) = &set.number_format {
         w.empty("c:numFmt", &[("formatCode", f), ("sourceLinked", "0")]);
+    } else if let Some(f) = look.auto_format {
+        // An automatic format, linked to the source as Word writes it.
+        w.empty("c:numFmt", &[("formatCode", f), ("sourceLinked", "1")]);
     }
     w.empty("c:majorTickMark", &[("val", "none")]);
     w.empty("c:minorTickMark", &[("val", "none")]);
@@ -524,12 +549,26 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
     let plot = chart.child("c:plotArea")?;
     let ty = plot.els().find(|e| e.name.ends_with("Chart"))?;
     let val = |e: &El, n: &str| e.child(n).and_then(|c| c.attr("val")).map(str::to_string);
-    let bar = |stacked_kind, clustered_kind| if val(ty, "c:grouping").as_deref() == Some("stacked") { stacked_kind } else { clustered_kind };
+    // By grouping: (plain, stacked, 100% stacked).
+    let grouped = |[plain, stacked, percent]: [ChartType; 3]| match val(ty, "c:grouping").as_deref() {
+        Some("stacked") => stacked,
+        Some("percentStacked") => percent,
+        _ => plain,
+    };
+    // Plain radar is the marker style with the series' markers off.
+    let no_markers =
+        ty.children("c:ser").next().and_then(|s| s.child("c:marker")).and_then(|m| m.child("c:symbol")).and_then(|s| s.attr("val")) == Some("none");
     let kind = match ty.name.as_str() {
-        "c:barChart" if val(ty, "c:barDir").as_deref() == Some("bar") => bar(ChartType::BarStacked, ChartType::Bar),
-        "c:barChart" => bar(ChartType::ColumnStacked, ChartType::Column),
-        "c:lineChart" => ChartType::Line,
-        "c:areaChart" => ChartType::Area,
+        "c:barChart" if val(ty, "c:barDir").as_deref() == Some("bar") => grouped([ChartType::Bar, ChartType::BarStacked, ChartType::BarPercent]),
+        "c:barChart" => grouped([ChartType::Column, ChartType::ColumnStacked, ChartType::ColumnPercent]),
+        "c:lineChart" => grouped([ChartType::Line, ChartType::LineStacked, ChartType::LinePercent]),
+        "c:areaChart" => grouped([ChartType::Area, ChartType::AreaStacked, ChartType::AreaPercent]),
+        "c:radarChart" => match val(ty, "c:radarStyle").as_deref() {
+            Some("filled") => ChartType::RadarFilled,
+            Some("marker") if no_markers => ChartType::Radar,
+            Some("marker") => ChartType::RadarMarkers,
+            _ => return None,
+        },
         "c:pieChart" => ChartType::Pie,
         "c:doughnutChart" => ChartType::Doughnut,
         "c:scatterChart" => ChartType::Scatter,
@@ -607,7 +646,8 @@ fn axis_of(plot: &El, kind: ChartType) -> Option<ValueAxis> {
         min: num(scaling.and_then(|s| s.child("c:min"))),
         max: num(scaling.and_then(|s| s.child("c:max"))),
         major_unit: num(ax.child("c:majorUnit")),
-        number_format: ax.child("c:numFmt").and_then(|f| f.attr("formatCode")).map(str::to_string),
+        // A format linked to the source is the automatic one (a 100% chart's).
+        number_format: ax.child("c:numFmt").filter(|f| f.attr("sourceLinked") != Some("1")).and_then(|f| f.attr("formatCode")).map(str::to_string),
     })
 }
 
