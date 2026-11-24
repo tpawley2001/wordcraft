@@ -1,4 +1,4 @@
-use super::{Align, CmdError, CmdResult, LineSpacing, NumRef, ParaProps, Pos, Session, TabAlign, Value, json, p, sel_result};
+use super::{Align, CmdError, CmdResult, Kashida, LineSpacing, NumRef, ParaProps, Pos, Session, TabAlign, Value, json, p, sel_result};
 
 /// Resolved paragraph props of the selection: those of the paragraph the caret is in, or of the
 /// last paragraph a selection covers when it ends at the next paragraph's start.
@@ -49,13 +49,18 @@ pub(super) fn align(s: &mut Session, a: Align) -> CmdResult {
     fmt(s, &|p| {
         let rtl = p.bidi.unwrap_or(focus_rtl);
         p.align = Some(target.map_or(Align::Left, |a| a.visual(rtl)));
+        p.kashida = None;
     })
 }
 
 /// Set the alignment as seen on the page in every selected paragraph, in its own direction.
-pub(super) fn set_align(s: &mut Session, a: Align) -> CmdResult {
+/// `kashida` is the Arabic justification level of a justified paragraph (`None` clears it).
+pub(super) fn set_align(s: &mut Session, a: Align, kashida: Option<Kashida>) -> CmdResult {
     let focus_rtl = cur(s).bidi;
-    fmt(s, &|p| p.align = Some(a.visual(p.bidi.unwrap_or(focus_rtl))))
+    fmt(s, &|p| {
+        p.align = Some(a.visual(p.bidi.unwrap_or(focus_rtl)));
+        p.kashida = kashida.filter(|_| a == Align::Justify);
+    })
 }
 
 /// Paragraph reading order (Word's Right-to-Left / Left-to-Right Text Direction buttons). Only
@@ -149,6 +154,7 @@ pub(super) fn asian_typography(s: &mut Session, v: &Value) -> CmdResult {
 /// paragraph's own direction (once `props` is applied) saying which edge is its start.
 pub(super) fn set_props(s: &mut Session, v: &Value) -> CmdResult {
     let props: ParaProps = serde_json::from_value(v.get("props").cloned().unwrap_or(Value::Null)).map_err(|e| CmdError::Params(e.to_string()))?;
+    let set_kashida = v.get("props").and_then(|p| p.get("kashida")).is_some();
     let page = v.get("onPage").cloned().unwrap_or(Value::Null);
     let align = match p::str(&page, "align") {
         None => None,
@@ -177,6 +183,15 @@ pub(super) fn set_props(s: &mut Session, v: &Value) -> CmdResult {
         }
         if let Some(a) = align {
             para.props.align = Some(a.visual(rtl));
+            // The kashida level only means something on a justified paragraph.
+            if a != Align::Justify {
+                para.props.kashida = None;
+            }
+        }
+        // `props.kashida` (a level, or null to clear it) sets the level on its own too, as the
+        // dialog's Justify Low, Medium and High send it beside an on-page `justify`.
+        if set_kashida {
+            para.props.kashida = props.kashida;
         }
         let (start, end) = if rtl { (right, left) } else { (left, right) };
         if let Some(x) = start {

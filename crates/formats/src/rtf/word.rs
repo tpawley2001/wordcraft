@@ -992,6 +992,8 @@ impl Reader {
                 self.pict_mm = value;
             }
             "emfblip" => self.pict_kind = 4,
+            // A QuickDraw picture: laid out at its goal size, drawn by the metafile renderer.
+            "macpict" => self.pict_kind = 5,
             "picw" => self.pict_nat.0 = value,
             "pich" => self.pict_nat.1 = value,
             "picwgoal" => self.pict_w = Some(value.clamp(1, 31_680) as f32 / 20.0),
@@ -1118,8 +1120,8 @@ impl Reader {
             "cgrid" => self.set_extra(|x| x.snap_to_grid = (!on).then_some(false)),
             // The text's languages (an LCID; 1024 "no language" or one not known leaves it unset).
             "lang" | "langnp" => self.set_extra(|x| x.lang = super::lid::lcid_tag(pv).map(String::from)),
-            "langfe" | "langfenp" => self.set_extra(|x| x.lang_ea = super::lid::lcid_tag(pv).map(String::from)),
-            "alang" => self.set_extra(|x| x.lang_bidi = super::lid::lcid_tag(pv).map(String::from)),
+            "langfe" | "langfenp" => self.set_extra(|x| x.lang_ea = super::lid::lcid_tag(pv).map(Box::from)),
+            "alang" => self.set_extra(|x| x.lang_bidi = super::lid::lcid_tag(pv).map(Box::from)),
             "accnone" => self.set_extra(|x| x.emphasis = None),
             "accdot" => self.set_extra(|x| x.emphasis = Some(EmphasisMark::Dot)),
             "acccomma" => self.set_extra(|x| x.emphasis = Some(EmphasisMark::Comma)),

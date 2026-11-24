@@ -26,12 +26,13 @@ mod theme;
 mod units;
 mod w3cdtf;
 mod wordml2003;
+mod wordml2003_custom;
 mod wordml2003_write;
 mod write;
 mod xml;
 
 pub use bibliography::{MAX_SOURCES, Sources, read_sources};
-pub use bound_xml::{XmlBinding, custom_xml_values};
+pub use bound_xml::{XmlBinding, custom_xml_values, set_custom_xml_value};
 pub use chart_spec::{chart_items, chart_xml};
 pub use crypt::{
     DEFAULT_SPIN_COUNT, MAX_PASSWORD_CHARS, PasswordCheck, check_password, check_protection_password, decrypt, encrypt, encrypt_standard_for_tests,

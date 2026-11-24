@@ -370,6 +370,9 @@ pub(crate) fn with_sect(s: &mut Session, f: impl Fn(&mut SectionProps)) -> CmdRe
     for block in ends {
         f(s.doc.section_mut(block));
     }
+    // Drawings sized relative to the page or margins follow them (Size, Margins, Orientation,
+    // Page Setup), as in Word.
+    s.doc.resolve_relative_sizes();
     Ok(serde_json::to_value(sect_of_focus(s)).unwrap_or(Value::Null))
 }
 
@@ -737,6 +740,8 @@ fn multiple_pages(s: &mut Session, v: &Value) -> CmdResult {
             s.doc.section_mut(end).set_landscape(true);
         }
     }
+    // Halving the page or mirroring the margins changes the areas relative sizes are shares of.
+    s.doc.resolve_relative_sizes();
     Ok(serde_json::to_value(sect(s)).unwrap_or(Value::Null))
 }
 

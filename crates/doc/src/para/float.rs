@@ -213,6 +213,78 @@ pub struct Float {
     /// [`Float::locks_aspect`]).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub lock_aspect: Option<bool>,
+    /// Width as a share of the page or a margin area (`wp14:sizeRelH`, Office Drawing Extensions):
+    /// `w` follows it ([`crate::Document::resolve_relative_sizes`]); `None` = absolute.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rel_w: Option<RelSize>,
+    /// Height as a share of the page or a margin area (`wp14:sizeRelV`); `None` = absolute.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rel_h: Option<RelSize>,
+}
+
+/// The area a relative size is a share of (`wp14:sizeRelH/@relativeFrom`, `wp14:sizeRelV/@relativeFrom`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SizeFrom {
+    /// The text area (between the margins).
+    Margin,
+    Page,
+    LeftMargin,
+    RightMargin,
+    TopMargin,
+    BottomMargin,
+    InsideMargin,
+    OutsideMargin,
+}
+
+/// Largest relative size kept (10 = 1000 %): hostile files are capped.
+pub const MAX_REL_SIZE: f32 = 10.0;
+
+/// A size relative to the page or a margin area: `pct` of `from` (1.0 = 100 %).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RelSize {
+    pub from: SizeFrom,
+    pub pct: f32,
+}
+
+impl RelSize {
+    /// From a `relativeFrom` value on the horizontal or vertical axis and a percentage in
+    /// thousandths of a percent (100000 = 100 %). 0, negative or unreadable is no relative size
+    /// (Word writes 0 on shapes sized absolutely).
+    pub fn from_ooxml(from: &str, pct: &str, horizontal: bool) -> Option<RelSize> {
+        let from = match (from.trim(), horizontal) {
+            ("margin", _) => SizeFrom::Margin,
+            ("page", _) => SizeFrom::Page,
+            ("insideMargin", _) => SizeFrom::InsideMargin,
+            ("outsideMargin", _) => SizeFrom::OutsideMargin,
+            ("leftMargin", true) => SizeFrom::LeftMargin,
+            ("rightMargin", true) => SizeFrom::RightMargin,
+            ("topMargin", false) => SizeFrom::TopMargin,
+            ("bottomMargin", false) => SizeFrom::BottomMargin,
+            _ => return None,
+        };
+        let v = pct.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
+        Some(RelSize { from, pct: ((v / 100_000.0) as f32).min(MAX_REL_SIZE) })
+    }
+    /// The `relativeFrom` value.
+    pub fn ooxml_from(self) -> &'static str {
+        match self.from {
+            SizeFrom::Margin => "margin",
+            SizeFrom::Page => "page",
+            SizeFrom::LeftMargin => "leftMargin",
+            SizeFrom::RightMargin => "rightMargin",
+            SizeFrom::TopMargin => "topMargin",
+            SizeFrom::BottomMargin => "bottomMargin",
+            SizeFrom::InsideMargin => "insideMargin",
+            SizeFrom::OutsideMargin => "outsideMargin",
+        }
+    }
+    /// The percentage in thousandths of a percent, as saved (at least 1: 0 would read as absolute).
+    pub fn ooxml_pct(self) -> u32 {
+        let p = wordcraft_geom::finite(self.pct).clamp(0.0, MAX_REL_SIZE);
+        ((p as f64 * 100_000.0).round() as u32).max(1)
+    }
 }
 
 /// Longest alternative text kept (characters): hostile files and commands are capped.

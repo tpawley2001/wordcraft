@@ -277,6 +277,8 @@ impl Session {
             None => self.caret_props(),
         };
         c.rtl = None;
+        // A text-wrapping break's Clear setting belongs to that break, not to text typed by it.
+        c.break_clear = None;
         c
     }
 

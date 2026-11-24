@@ -70,6 +70,9 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
     }
 
     let mut kids: Vec<Node> = vec![Node::El(core_props(doc))];
+    if let Some(custom) = crate::wordml2003_custom::write(&doc.custom_props) {
+        kids.push(Node::El(custom));
+    }
     if let Some(f) = c.default_fonts() {
         kids.push(Node::El(f));
     }
@@ -267,6 +270,8 @@ impl<'a> Conv<'a> {
             "w:numFmt" if parent == "w:lvl" => return vec![Node::El(nfc(e))],
             "w:sectPr" => return vec![Node::El(self.section(e, rels, depth))],
             "w:pict" => return vec![Node::El(self.vml_pict(e, rels, depth))],
+            // A legacy form field's settings: the same names in both formats (#7362).
+            "w:ffData" if parent == "w:fldChar" => return vec![Node::El(ff_data(e, depth))],
             "w:tblLook" => {
                 return match e.attr("w:val") {
                     Some(v) => vec![Node::El(attr_el("w:tblLook", &[("w:val", v)]))],
@@ -623,6 +628,34 @@ fn fold(style: &mut El, name: &str, defaults: &[El]) {
         add.append(&mut block.kids);
         block.kids = add;
     }
+}
+
+/// A legacy form field's `w:ffData` with the parts the 2003 schema has (ECMA-376 §17.16.17 less
+/// `w:label` and `w:tabIndex`, which came later). These names are only allowed here: `w:name`,
+/// `w:type`, `w:default` and `w:size` mean other things elsewhere.
+fn ff_data(e: &El, depth: usize) -> El {
+    fn keep(parent: &str, local: &str) -> bool {
+        match parent {
+            "ffData" => matches!(
+                local,
+                "name" | "enabled" | "calcOnExit" | "entryMacro" | "exitMacro" | "helpText" | "statusText" | "checkBox" | "ddList" | "textInput"
+            ),
+            "checkBox" => matches!(local, "size" | "sizeAuto" | "default" | "checked"),
+            "ddList" => matches!(local, "result" | "default" | "listEntry"),
+            "textInput" => matches!(local, "type" | "default" | "maxLength" | "format"),
+            _ => false,
+        }
+    }
+    fn copy(e: &El, depth: usize) -> El {
+        let parent = e.name.strip_prefix("w:").unwrap_or("");
+        let kids = if depth > MAX_DEPTH {
+            Vec::new()
+        } else {
+            e.els().filter(|k| k.name.strip_prefix("w:").is_some_and(|l| keep(parent, l))).map(|k| Node::El(copy(k, depth + 1))).collect()
+        };
+        El { name: e.name.clone(), attrs: attrs(e), kids }
+    }
+    copy(e, depth)
 }
 
 /// `w:numPr` (`w:ilvl`, `w:numId`) → `w:listPr` (`w:ilvl`, `w:ilfo`).

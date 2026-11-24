@@ -62,6 +62,8 @@ mod tests_position_menu;
 #[cfg(test)]
 mod tests_position_options;
 #[cfg(test)]
+mod tests_rel_size;
+#[cfg(test)]
 mod tests_stacking;
 #[cfg(test)]
 mod tests_wrap_points;

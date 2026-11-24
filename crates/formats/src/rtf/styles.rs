@@ -1105,17 +1105,25 @@ impl Reader {
     }
 }
 
-/// The character properties a run's style resolution looks at: `top`'s, else `base`'s.
+/// The character properties a run's style resolution looks at: `top`'s (the character style's),
+/// else `base`'s (the paragraph style's). Bold, italic and the other toggle properties flip
+/// between the two styles instead, as `StyleSheet::resolve_char` resolves them (ECMA-376 Part 1
+/// §17.7.3): a character style turning bold on in a bold paragraph style shows it not bold, one
+/// turning it off leaves it bold.
 fn over(base: &CharProps, top: &CharProps) -> CharProps {
+    let flip = |b: Option<bool>, t: Option<bool>| match (b, t) {
+        (Some(b), Some(t)) => Some(b ^ t),
+        (b, t) => t.or(b),
+    };
     CharProps {
-        bold: top.bold.or(base.bold),
-        italic: top.italic.or(base.italic),
+        bold: flip(base.bold, top.bold),
+        italic: flip(base.italic, top.italic),
         underline: top.underline.or(base.underline),
-        strike: top.strike.or(base.strike),
-        double_strike: top.double_strike.or(base.double_strike),
-        caps: top.caps.or(base.caps),
-        small_caps: top.small_caps.or(base.small_caps),
-        hidden: top.hidden.or(base.hidden),
+        strike: flip(base.strike, top.strike),
+        double_strike: flip(base.double_strike, top.double_strike),
+        caps: flip(base.caps, top.caps),
+        small_caps: flip(base.small_caps, top.small_caps),
+        hidden: flip(base.hidden, top.hidden),
         vert_align: top.vert_align.or(base.vert_align),
         highlight: top.highlight.or(base.highlight),
         color: top.color.or(base.color),

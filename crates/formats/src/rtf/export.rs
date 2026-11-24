@@ -756,10 +756,12 @@ fn set_default_langs(langs: [Option<String>; 3]) -> [Option<String>; 3] {
 fn lang_words(x: &wordcraft_doc::props::CharProps, out: &mut String) {
     let defaults = DEFAULT_LANGS.with(|l| l.try_borrow().map(|l| l.clone()).unwrap_or_default());
     let [d, d_ea, d_bidi] = defaults;
-    for (own, def, words) in
-        [(&x.lang, d, &["lang", "langnp"][..]), (&x.lang_ea, d_ea, &["langfe", "langfenp"][..]), (&x.lang_bidi, d_bidi, &["alang"][..])]
-    {
-        let Some(tag) = own.as_deref().filter(|t| def.as_deref().is_none_or(|d| !d.eq_ignore_ascii_case(t))) else { continue };
+    for (own, def, words) in [
+        (x.lang.as_deref(), d, &["lang", "langnp"][..]),
+        (x.lang_ea.as_deref(), d_ea, &["langfe", "langfenp"][..]),
+        (x.lang_bidi.as_deref(), d_bidi, &["alang"][..]),
+    ] {
+        let Some(tag) = own.filter(|t| def.as_deref().is_none_or(|d| !d.eq_ignore_ascii_case(t))) else { continue };
         if let Some(n) = super::lid::tag_lcid(tag) {
             for w in words {
                 out.push_str(&format!("\\{w}{n}"));
@@ -771,12 +773,12 @@ fn lang_words(x: &wordcraft_doc::props::CharProps, out: &mut String) {
 /// The document's default language words for the header: `\deflangN` (1033, US English, when
 /// the default has no LCID), then `\deflangfeN` and `\adeflangN` where those defaults have one.
 fn default_lang_words(d: &wordcraft_doc::props::CharProps) -> String {
-    let lcid = |t: &Option<String>| t.as_deref().and_then(super::lid::tag_lcid);
-    let mut out = format!("\\deflang{}", lcid(&d.lang).unwrap_or(1033));
-    if let Some(n) = lcid(&d.lang_ea) {
+    let lcid = |t: Option<&str>| t.and_then(super::lid::tag_lcid);
+    let mut out = format!("\\deflang{}", lcid(d.lang.as_deref()).unwrap_or(1033));
+    if let Some(n) = lcid(d.lang_ea.as_deref()) {
         out.push_str(&format!("\\deflangfe{n}"));
     }
-    if let Some(n) = lcid(&d.lang_bidi) {
+    if let Some(n) = lcid(d.lang_bidi.as_deref()) {
         out.push_str(&format!("\\adeflang{n}"));
     }
     out
@@ -1716,6 +1718,8 @@ impl Writer {
                 let data = if img.data.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) { img.data.get(22..).unwrap_or_default() } else { img.data.as_slice() };
                 (data.to_vec(), "\\wmetafile8")
             }
+            // A QuickDraw picture is written back as it was read.
+            "pict" => (img.data.to_vec(), "\\macpict"),
             _ => {
                 // Re-encode other formats as PNG, bounding the decode so a tiny file declaring
                 // huge dimensions can't exhaust memory on export.
@@ -1733,6 +1737,10 @@ impl Writer {
         }
         let (pw, ph) = match blip {
             "\\emfblip" | "\\wmetafile8" => hundredths,
+            // A QuickDraw picture's `\picw`/`\pich` are its frame in pixels (72 per inch).
+            "\\macpict" => wordcraft_metafile::size(&data)
+                .map(|(a, b)| (a.round().clamp(1.0, 31_680.0) as i64, b.round().clamp(1.0, 31_680.0) as i64))
+                .unwrap_or((img.w.round() as i64, img.h.round() as i64)),
             _ => model::image_px(&data).map(|(a, b)| (i64::from(a), i64::from(b))).unwrap_or((1, 1)),
         };
         out.push_str(&format!("{{\\pict{blip}\\picw{pw}\\pich{ph}{}\n", pict_goal(img)));
@@ -2499,7 +2507,7 @@ pub fn export(doc: &Document) -> String {
     let before = set_own_styles(own);
     let ranged_before = set_ranged(HashSet::new());
     let d = &doc.styles.default_chr;
-    let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.clone(), d.lang_bidi.clone()]);
+    let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.as_deref().map(String::from), d.lang_bidi.as_deref().map(String::from)]);
     let opts = rtf_flow_opts();
     let flow = model::from_doc_with(doc, opts);
     let mut w = Writer {
