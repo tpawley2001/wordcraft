@@ -64,9 +64,10 @@ pub(crate) type FillTarget = (u64, wordcraft_doc::Pos, wordcraft_doc::para::Inli
 pub(crate) enum AfterPick {
     /// Open the picked document from the window showing `document` ([`WordApp::open_file`]).
     OpenDocument { document: u64 },
-    /// Insert the picked document's text into the document that requested it (#4721).
+    /// Insert the picked document's text into the document that requested it (#4721); with
+    /// `link`, as an INCLUDETEXT field (Insert as Link).
     #[cfg(not(target_arch = "wasm32"))]
-    TextFromFile { document: u64 },
+    TextFromFile { document: u64, link: bool },
     /// Insert the picked picture, or replace the pending Change Picture target.
     Picture,
     /// Insert the picked document's text at the caret (Insert › Object, #4843).
@@ -272,12 +273,13 @@ impl WordApp {
     pub(crate) fn finish_pick(&mut self, after: AfterPick, picked: Option<String>) -> Result<Value, String> {
         match after {
             #[cfg(not(target_arch = "wasm32"))]
-            AfterPick::TextFromFile { document } => {
+            AfterPick::TextFromFile { document, link } => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
                 if !self.has_document() || self.session.document_id() != document {
                     return Ok(json!({"cancelled": true}));
                 }
-                self.run("insert.textFromFile", json!({"path": path}))
+                let params = if link { json!({"path": path, "link": true}) } else { json!({"path": path}) };
+                self.run("insert.textFromFile", params)
             }
             AfterPick::OpenDocument { document } => {
                 let Some(path) = picked else { return Ok(json!({"cancelled": true})) };
