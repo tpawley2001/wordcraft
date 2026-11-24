@@ -1715,6 +1715,8 @@ impl Writer {
                 let data = if img.data.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) { img.data.get(22..).unwrap_or_default() } else { img.data.as_slice() };
                 (data.to_vec(), "\\wmetafile8")
             }
+            // A QuickDraw picture is written back as it was read.
+            "pict" => (img.data.to_vec(), "\\macpict"),
             _ => {
                 // Re-encode other formats as PNG, bounding the decode so a tiny file declaring
                 // huge dimensions can't exhaust memory on export.
@@ -1732,6 +1734,10 @@ impl Writer {
         }
         let (pw, ph) = match blip {
             "\\emfblip" | "\\wmetafile8" => hundredths,
+            // A QuickDraw picture's `\picw`/`\pich` are its frame in pixels (72 per inch).
+            "\\macpict" => wordcraft_metafile::size(&data)
+                .map(|(a, b)| (a.round().clamp(1.0, 31_680.0) as i64, b.round().clamp(1.0, 31_680.0) as i64))
+                .unwrap_or((img.w.round() as i64, img.h.round() as i64)),
             _ => model::image_px(&data).map(|(a, b)| (i64::from(a), i64::from(b))).unwrap_or((1, 1)),
         };
         out.push_str(&format!("{{\\pict{blip}\\picw{pw}\\pich{ph}{}\n", pict_goal(img)));

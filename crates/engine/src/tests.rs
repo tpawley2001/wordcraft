@@ -9,6 +9,7 @@ mod frames;
 mod czech_test_dict;
 mod display_for_review;
 mod click_and_type;
+mod rtf_wide_picture;
 
 use serde_json::json;
 use std::sync::Arc;
