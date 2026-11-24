@@ -1008,7 +1008,20 @@ pub(crate) fn stylesheet(raw: &[crate::stsh::RawStyle], ids: &[String], fonts: &
             let (borders, cell_margins) = crate::table::style_parts(&st.tapx);
             wordcraft_doc::styles::TableStyleParts { borders, cell_margins, ..Default::default() }
         });
-        sheet.styles.push(Style { id, name, kind, based_on: base, chr, para, table, builtin: st.sti < crate::stsh::STI_USER, ..Default::default() });
+        let (next, linked) = next_and_link(raw, ids, istd);
+        sheet.styles.push(Style {
+            id,
+            name,
+            kind,
+            based_on: base,
+            next,
+            linked,
+            chr,
+            para,
+            table,
+            builtin: st.sti < crate::stsh::STI_USER,
+            ..Default::default()
+        });
     }
     sheet
 }
@@ -1023,6 +1036,23 @@ const MAX_STYLE_DEPTH: usize = 16;
 /// style, an empty slot or an index past the end of the style sheet) is based on Normal (slot
 /// 0), as Word shows it: its paragraphs take Normal's size and spacing, not the 10 pt default,
 /// and none of the other style's character formatting. Other kinds keep their stored base.
+/// The ids of a style's following-paragraph style (`istdNext`) and linked style (`istdLink`).
+/// A following style is kept only on a paragraph style naming another non-empty style (its own
+/// index means the same style, as no `w:next` does); a link only between a paragraph style and a
+/// character style.
+fn next_and_link(raw: &[crate::stsh::RawStyle], ids: &[String], istd: usize) -> (Option<String>, Option<String>) {
+    let Some(st) = raw.get(istd) else { return (None, None) };
+    let other = |i: u16| {
+        let i = usize::from(i);
+        (i != istd).then(|| raw.get(i)).flatten().filter(|s| !s.name.is_empty()).map(|s| (s, ids.get(i).cloned()))
+    };
+    let is_para = |s: &crate::stsh::RawStyle| !matches!(s.stk, 2..=4);
+    let next = if is_para(st) { other(st.istd_next).and_then(|(_, id)| id) } else { None };
+    let pair = |s: &crate::stsh::RawStyle| (is_para(st) && s.stk == 2) || (st.stk == 2 && is_para(s));
+    let linked = if st.istd_link == 0 { None } else { other(st.istd_link).filter(|(s, _)| pair(s)).and_then(|(_, id)| id) };
+    (next, linked)
+}
+
 fn base_of(raw: &[crate::stsh::RawStyle], istd: usize) -> Option<usize> {
     let st = raw.get(istd)?;
     let b = usize::from(st.istd_base);
@@ -1321,8 +1351,26 @@ mod style_list_indent_tests {
         let normal = [prl(0x2461, &[3]), prl(0x845D, &170i16.to_le_bytes()), prl(0x845E, &1134i16.to_le_bytes())].concat();
         let numbered = [prl(0x460B, &1i16.to_le_bytes()), prl(0x260A, &[0]), own.to_vec()].concat();
         let raw = vec![
-            RawStyle { sti: 0, stk: 1, istd_base: 0x0FFF, name: "Normal".into(), papx: normal, chpx: Vec::new(), tapx: Vec::new() },
-            RawStyle { sti: 0x0FFE, stk: 1, istd_base: 0, name: "Numbered".into(), papx: numbered, chpx: Vec::new(), tapx: Vec::new() },
+            RawStyle {
+                sti: 0,
+                stk: 1,
+                istd_base: 0x0FFF,
+                name: "Normal".into(),
+                papx: normal,
+                chpx: Vec::new(),
+                tapx: Vec::new(),
+                ..Default::default()
+            },
+            RawStyle {
+                sti: 0x0FFE,
+                stk: 1,
+                istd_base: 0,
+                name: "Numbered".into(),
+                papx: numbered,
+                chpx: Vec::new(),
+                tapx: Vec::new(),
+                ..Default::default()
+            },
         ];
         let fonts = vec!["Times New Roman".to_string()];
         let ids = style_ids(&raw);
