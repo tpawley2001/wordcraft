@@ -189,6 +189,11 @@ pub struct Img {
     /// How much is cut off its left, top, right and bottom, fractions of its size (0..1), for
     /// formats that keep it (ODT).
     pub crop: [f32; 4],
+    /// Its short title (`wp:docPr/@title`, ODF `svg:title`), apart from its description; kept
+    /// here because an in-line picture has no `float` to hold it.
+    pub title: String,
+    /// Its brightness, contrast and transparency, for formats that keep them (ODT).
+    pub fx: wordcraft_doc::picfx::PicFx,
 }
 
 /// An embedded object WordCraft shows but doesn't edit, kept whole for saving back (ODF 1.3

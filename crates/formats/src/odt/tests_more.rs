@@ -38,6 +38,7 @@ mod outline;
 mod page_setup;
 mod para_borders;
 mod parts;
+mod picture_look;
 mod placeholders;
 mod polygons;
 mod rotation;

@@ -82,6 +82,12 @@ pub(super) struct Graphic {
     anchor: Option<String>,
     x: Option<String>,
     y: Option<String>,
+    /// A picture's mirroring (`style:mirror`) and corrections (`draw:luminance`,
+    /// `draw:contrast`, `draw:image-opacity`), as written.
+    mirror: Option<String>,
+    luminance: Option<String>,
+    contrast: Option<String>,
+    image_opacity: Option<String>,
 }
 
 /// A `fo:clip` value, `rect(top, right, bottom, left)` (commas or spaces between; `auto` is 0):
@@ -193,7 +199,23 @@ impl Graphic {
             anchor: s("text:anchor-type"),
             x: s("svg:x"),
             y: s("svg:y"),
+            mirror: s("style:mirror"),
+            luminance: s("draw:luminance"),
+            contrast: s("draw:contrast"),
+            image_opacity: s("draw:image-opacity"),
         }
+    }
+
+    /// A picture's mirroring (left to right, top to bottom) and corrections.
+    pub(super) fn picture_look(&self) -> ((bool, bool), wordcraft_doc::picfx::PicFx) {
+        let fx = super::picture_look::read_fx(self.luminance.as_deref(), self.contrast.as_deref(), self.image_opacity.as_deref());
+        (self.mirror.as_deref().map(super::picture_look::read_mirror).unwrap_or_default(), fx)
+    }
+
+    /// Whether the picture corrections it states are in range: a frame with others is written
+    /// afresh, with them clamped, not kept as read.
+    pub(super) fn picture_fx_in_range(&self) -> bool {
+        super::picture_look::fx_in_range(self.luminance.as_deref(), self.contrast.as_deref(), self.image_opacity.as_deref())
     }
 
     /// A watermark's look from its shape's style: its fill colour, and whether it is see-through.
@@ -236,6 +258,10 @@ impl Graphic {
         fill(&mut self.anchor, &parent.anchor);
         fill(&mut self.x, &parent.x);
         fill(&mut self.y, &parent.y);
+        fill(&mut self.mirror, &parent.mirror);
+        fill(&mut self.luminance, &parent.luminance);
+        fill(&mut self.contrast, &parent.contrast);
+        fill(&mut self.image_opacity, &parent.image_opacity);
         self.grow = self.grow.or(parent.grow);
         fill(&mut self.dash, &parent.dash);
         fill(&mut self.gradient, &parent.gradient);

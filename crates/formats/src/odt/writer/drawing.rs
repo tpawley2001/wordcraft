@@ -333,12 +333,14 @@ impl Writer {
     /// A picture's frame at `place`, holding `inner`.
     fn image_frame(&mut self, img: &model::Img, place: Place<'_>, inner: &str, out: &mut String) {
         let n = self.pictures.len();
-        let clip = clip_attr(img);
+        // Its crop, mirroring and corrections.
+        let flips = place.float().map_or((false, false), |f| (f.flip_h, f.flip_v));
+        let look = format!("{}{}", clip_attr(img), crate::odt::picture_look::attrs(flips, img.fx));
         // Always placed by a style: in line, standing on the baseline (LibreOffice puts a frame
         // with no placement at the line's top).
         let (anchor, props, xy) = placement(place, img.w, img.h);
         let (anchor, style) =
-            (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(format!("{}{props}{clip}", super::GRAPHICS_PARENT))));
+            (anchor, format!(" draw:style-name=\"{}\"{xy}", self.graphic_style(format!("{}{props}{look}", super::GRAPHICS_PARENT))));
         let z = place.z_index();
         out.push_str(&format!(
             "<draw:frame draw:name=\"{}Image{n}\"{style}{anchor} svg:width=\"{}\" svg:height=\"{}\" draw:z-index=\"{z}\">{inner}",
@@ -346,6 +348,10 @@ impl Writer {
             pt(img.w),
             pt(img.h)
         ));
+        // Its title before its description (ODF 1.3 `svg:title`, `svg:desc`).
+        if !img.title.is_empty() {
+            out.push_str(&format!("<svg:title>{}</svg:title>", x(&img.title)));
+        }
         if !img.alt.is_empty() {
             out.push_str(&format!("<svg:desc>{}</svg:desc>", x(&img.alt)));
         }
@@ -686,6 +692,8 @@ mod tests {
             float: None,
             object: None,
             crop: [0.0; 4],
+            title: String::new(),
+            fx: Default::default(),
         };
         let names: Vec<String> = (0..3).map(|_| w.picture(&img)).collect();
         assert_eq!(names, ["Pictures/wcimage2.png", "Pictures/wcimage3.png", "Pictures/wcimage4.png"]);
