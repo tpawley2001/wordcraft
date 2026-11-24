@@ -1,12 +1,12 @@
 //! Font › Text Effects…: Format Text Effects, the text fill and outline and the shadow,
-//! reflection and glow of the Font dialog's text. Its OK keeps the form in the Font dialog, whose
+//! reflection, glow and 3-D Format of the Font dialog's text. Its OK keeps the form in the Font dialog, whose
 //! OK applies it (`format.textEffects`, only the parts changed) in the same undo step as the rest
 //! of the dialog; either dialog's Cancel drops it.
 
 use super::chrome::color_field;
 use super::{Ui, Value, WordApp, json, vec2};
 use wordcraft_doc::Rgb;
-use wordcraft_doc::effects::{Glow, Shadow};
+use wordcraft_doc::effects::{BEVEL_PRESETS, Bevel, FULL_TURN, Glow, LightRigType, MAX_BEVEL, MAX_DEPTH, Material, Rotation3d, Shadow, Shape3d};
 use wordcraft_doc::wordart::{GradStop, Reflection, TextEffects, TextFill, TextOutline};
 
 /// Transparency, percent.
@@ -63,6 +63,70 @@ pub struct GlowForm {
     pub transparency: f32,
 }
 
+/// 3-D Format: the bevels, depth, contour, material and lighting. A colour left empty is the
+/// text's own colour (Automatic); `light_angle` is degrees.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ThreeDForm {
+    pub top_bevel: Option<Bevel>,
+    pub bottom_bevel: Option<Bevel>,
+    pub depth: f32,
+    pub depth_color: String,
+    pub contour: f32,
+    pub contour_color: String,
+    pub material: Material,
+    pub lighting: LightRigType,
+    pub light_angle: f32,
+}
+
+impl ThreeDForm {
+    /// The form showing a top bevel and 3-D settings.
+    fn of(bevel: Option<Bevel>, d: Option<Shape3d>) -> ThreeDForm {
+        let d = d.unwrap_or_default();
+        let hex = |c: Option<Rgb>| c.map_or_else(String::new, Rgb::hex);
+        ThreeDForm {
+            top_bevel: bevel,
+            bottom_bevel: d.bottom_bevel,
+            depth: d.depth,
+            depth_color: hex(d.depth_color),
+            contour: d.contour,
+            contour_color: hex(d.contour_color),
+            material: d.material,
+            lighting: d.light.rig,
+            light_angle: crate::format_shape::degrees(d.light.rot.map_or(0, |r| r.rev)),
+        }
+    }
+
+    /// As `format.textEffects` takes it in `three_d`: every 3-D Format key.
+    fn json(&self) -> Value {
+        let bevel = |b: Option<Bevel>| b.map_or(Value::Null, |b| json!({"preset": b.preset.id(), "width": b.width, "height": b.height}));
+        let color = |c: &str| Rgb::parse(c).map_or(Value::Null, |c| json!(c.hex()));
+        json!({
+            "top_bevel": bevel(self.top_bevel),
+            "bottom_bevel": bevel(self.bottom_bevel),
+            "depth": {"size": self.depth, "color": color(&self.depth_color)},
+            "contour": {"size": self.contour, "color": color(&self.contour_color)},
+            "material": self.material.id(),
+            "lighting": self.lighting.id(),
+            "light_angle": self.light_angle,
+        })
+    }
+
+    /// The form merged into `fx`'s top bevel and 3-D settings, as the command merges it.
+    fn apply_to(&self, fx: &mut TextEffects) {
+        let mut d = fx.three_d.unwrap_or_default();
+        d.bottom_bevel = self.bottom_bevel;
+        (d.depth, d.depth_color) = (self.depth, Rgb::parse(&self.depth_color));
+        (d.contour, d.contour_color) = (self.contour, Rgb::parse(&self.contour_color));
+        (d.material, d.light.rig) = (self.material, self.lighting);
+        let rev =
+            if self.light_angle.is_finite() { (f64::from(self.light_angle).rem_euclid(360.0) * 60_000.0).round() as u32 % FULL_TURN } else { 0 };
+        let r = Rotation3d { rev, ..d.light.rot.unwrap_or_default() };
+        d.light.rot = (r != Rotation3d::default()).then_some(r);
+        fx.bevel = self.top_bevel.map(Bevel::sanitized);
+        fx.three_d = Some(d.sanitized()).filter(|d| *d != Shape3d::default());
+    }
+}
+
 /// Format Text Effects. Colours are `RRGGBB`; lengths points, angles degrees, transparencies
 /// percent.
 #[derive(Clone, Debug, PartialEq)]
@@ -82,6 +146,7 @@ pub struct TextEffectsForm {
     pub shadow: Option<ShadowForm>,
     pub reflection: Option<ReflectionForm>,
     pub glow: Option<GlowForm>,
+    pub three_d: ThreeDForm,
     /// The form as it opened on the text's effects: OK sends only what differs from it.
     start: Option<Box<TextEffectsForm>>,
     /// The text's effects when it opened, for the Font dialog's preview.
@@ -118,6 +183,7 @@ impl TextEffectsForm {
             shadow: None,
             reflection: None,
             glow: None,
+            three_d: ThreeDForm::of(None, None),
             start: None,
             base: fx.map(|fx| Box::new(fx.clone())),
         };
@@ -152,6 +218,7 @@ impl TextEffectsForm {
             });
             f.reflection = fx.reflection.map(|r| ReflectionForm { transparency: r.transparency, size: r.size, distance: r.distance });
             f.glow = fx.glow.map(|g| GlowForm { color: g.color.hex(), size: g.size, transparency: g.transparency });
+            f.three_d = ThreeDForm::of(fx.bevel, fx.three_d);
         }
         let start = f.clone();
         f.start = Some(Box::new(start));
@@ -198,6 +265,7 @@ impl TextEffectsForm {
             "glow".into(),
             self.glow.as_ref().map_or(Value::Null, |g| json!({"color": hex(&g.color), "size": g.size, "transparency": g.transparency})),
         );
+        m.insert("three_d".into(), self.three_d.json());
         m
     }
 
@@ -257,6 +325,9 @@ impl TextEffectsForm {
         }
         if params.contains_key("glow") {
             fx.glow = self.glow.as_ref().map(|g| Glow { color: rgb(&g.color), size: g.size, transparency: g.transparency });
+        }
+        if params.contains_key("three_d") {
+            self.three_d.apply_to(&mut fx);
         }
         let fx = fx.sanitized();
         (!fx.is_empty()).then_some(fx)
@@ -422,6 +493,74 @@ fn effects(ui: &mut Ui, theme: &[Rgb], f: &mut TextEffectsForm) {
                 row(t, tl!("Size:"), |ui, l| number(ui, l, &mut g.size, GLOW_SIZE, tl!("pt")));
                 row(t, tl!("Transparency:"), |ui, l| number(ui, l, &mut g.transparency, PERCENT, "%"));
             });
+        }
+    });
+    crate::widgets::section(ui, tl!("3-D Format"), |ui| {
+        ui.label(egui::RichText::new(tl!("3-D settings are kept in the file but not drawn yet.")).weak());
+        three_d_format(ui, theme, &mut f.three_d);
+    });
+}
+
+/// 3-D Format's fields, as Format Shape's: top and bottom bevels, depth, contour, material,
+/// lighting and its angle, and Reset.
+fn three_d_format(ui: &mut Ui, theme: &[Rgb], d: &mut ThreeDForm) {
+    use crate::format_shape::{LIGHTING_ITEMS, MATERIAL_ITEMS, pick_menu};
+    bevel(ui, "Top bevel", "fxdlg_top_bevel", &mut d.top_bevel);
+    bevel(ui, "Bottom bevel", "fxdlg_bottom_bevel", &mut d.bottom_bevel);
+    for (title, salt, size, color) in
+        [("Depth", "fxdlg_depth", &mut d.depth, &mut d.depth_color), ("Contour", "fxdlg_contour", &mut d.contour, &mut d.contour_color)]
+    {
+        ui.label(egui::RichText::new(tl!(title)).strong());
+        crate::rtl::Table::new(salt).columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            row(t, tl!("Color:"), |ui, _| ui.push_id(salt, |ui| color_field(ui, theme, color, "Automatic", "")).inner);
+            row(t, tl!("Size:"), |ui, l| number(ui, l, size, 0.0..=MAX_DEPTH, tl!("pt")));
+        });
+    }
+    if let Some(m) = pick_menu(ui, "Material", &MATERIAL_ITEMS, d.material) {
+        d.material = m;
+    }
+    if let Some(l) = pick_menu(ui, "Lighting", &LIGHTING_ITEMS, d.lighting) {
+        d.lighting = l;
+    }
+    crate::rtl::Table::new("fxdlg_light").columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+        row(t, tl!("Angle:"), |ui, l| number(ui, l, &mut d.light_angle, ANGLE, "°"));
+    });
+    if ui.button(tl!("Reset")).clicked() {
+        *d = ThreeDForm::of(None, None);
+    }
+}
+
+/// One bevel's preset menu and Width and Height; a size typed with no bevel chosen adds the
+/// default bevel at that size, as Format Shape does.
+fn bevel(ui: &mut Ui, title: &str, salt: &'static str, b: &mut Option<Bevel>) {
+    ui.label(egui::RichText::new(tl!(title)).strong());
+    ui.push_id(salt, |ui| {
+        ui.horizontal(|ui| {
+            let label = ui.label(tl!("Presets"));
+            ui.label(b.map_or_else(|| tl!("No Bevel"), |b| tl!(b.preset.label())));
+            ui.menu_button("▾", |ui| {
+                if ui.button(tl!("No Bevel")).clicked() {
+                    *b = None;
+                    ui.close();
+                }
+                for (preset, _, name) in BEVEL_PRESETS {
+                    if ui.button(tl!(name)).clicked() {
+                        *b = Some(Bevel { preset, ..b.unwrap_or_default() });
+                        ui.close();
+                    }
+                }
+            })
+            .response
+            .labelled_by(label.id);
+        });
+        let cur = b.unwrap_or(Bevel { width: 0.0, height: 0.0, ..Bevel::default() });
+        let (mut w, mut h) = (cur.width, cur.height);
+        crate::rtl::Table::new(salt).columns(2).spacing(vec2(10.0, 6.0)).show(ui, |t| {
+            row(t, tl!("Width:"), |ui, l| number(ui, l, &mut w, 0.0..=MAX_BEVEL, tl!("pt")));
+            row(t, tl!("Height:"), |ui, l| number(ui, l, &mut h, 0.0..=MAX_BEVEL, tl!("pt")));
+        });
+        if (w, h) != (cur.width, cur.height) {
+            *b = Some(Bevel { width: w, height: h, ..cur });
         }
     });
 }
