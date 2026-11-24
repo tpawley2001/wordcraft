@@ -455,8 +455,9 @@ pub struct Settings {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split_pg_break_and_para_mark: bool,
     /// `w:footnoteLayoutLikeWW8` (.doc `Copts.fFtnLayoutLikeWW8`, RTF `\ftnlytwnine`): lay out
-    /// footnotes as Word 6.x/95/97 did. Read and saved; layout does not use it yet.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// footnotes as Word 6.x/95/97 did. Read and saved; layout does not use it yet. Serialized
+    /// under its ECMA-376 name (camelCase would give `footnoteLayoutLikeWw8`, still accepted).
+    #[serde(default, rename = "footnoteLayoutLikeWW8", alias = "footnoteLayoutLikeWw8", skip_serializing_if = "std::ops::Not::not")]
     pub footnote_layout_like_ww8: bool,
     /// `w:noLeading` / `Copts80.fNoExtLeading` (Don't add leading (extra space) between rows of
     /// text): below compatibility mode 15 Word makes a line as tall as the font's ascent plus
