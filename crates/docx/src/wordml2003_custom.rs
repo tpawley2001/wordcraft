@@ -93,9 +93,9 @@ fn name_char(c: char, first: bool) -> bool {
 
 /// The `_xHHHH_` escape at the start of `s`, as a UTF-16 code unit.
 fn escape_at(s: &str) -> Option<u16> {
-    let hex = s.strip_prefix("_x")?.get(..5)?;
-    let (digits, end) = hex.split_at(4);
-    if end != "_" || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+    let rest = s.strip_prefix("_x")?;
+    let digits = rest.get(..4)?;
+    if rest.get(4..5)? != "_" || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
         return None;
     }
     u16::from_str_radix(digits, 16).ok()
@@ -151,5 +151,8 @@ mod tests {
         }
         assert_eq!(decode_name("Pages_x0020_left"), "Pages left");
         assert_eq!(decode_name("bad_x12_"), "bad_x12_");
+        // A multi-byte character inside the would-be escape is kept, not split.
+        assert_eq!(decode_name("a_x123é_"), "a_x123é_");
+        assert_eq!(encode_name("_x123é"), "_x123é");
     }
 }
