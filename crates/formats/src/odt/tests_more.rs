@@ -3,6 +3,7 @@
 mod asian_typography;
 mod bookmarks;
 mod cell_formulas;
+mod chapter_sequences;
 mod char_styles;
 mod chars;
 mod charts;
