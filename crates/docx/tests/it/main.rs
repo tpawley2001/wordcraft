@@ -128,6 +128,7 @@ mod twips_wrap;
 mod undefined_style;
 mod vert_align_txbx;
 mod vml_picture_fills;
+mod vml_relative_size;
 mod vml_shapes;
 mod vml_wordart_effects;
 mod vml_wordart_shadow_extras;
