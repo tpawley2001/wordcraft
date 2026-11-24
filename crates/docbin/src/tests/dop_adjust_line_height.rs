@@ -65,7 +65,8 @@ fn neighbouring_bits_leave_it_on() {
 }
 
 #[test]
-fn a_dop_too_short_for_the_flags_adjusts() {
-    // A Dop97 has no Copts flags word: Word's .doc default (adjust) applies.
-    assert!(adjusts(&dop(500, 0)));
+fn a_word97_dop_does_not_adjust() {
+    // A Dop97 has no Copts flags word: Word treats every option newer than Word 97 as on, this one
+    // included (measured: Word's .docx save of a Word 97 file has no adjustLineHeightInTable).
+    assert!(!adjusts(&dop(500, 0)));
 }
