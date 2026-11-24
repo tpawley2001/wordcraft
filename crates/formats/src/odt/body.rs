@@ -54,8 +54,6 @@ pub(super) struct Body<'a> {
     /// Index entries over text whose end hasn't come (in the paragraph being read): their id,
     /// keys and where they start: an inline, and a byte offset in it when it is text.
     index_marks: Vec<(String, (Option<String>, Option<String>), (usize, usize))>,
-    /// A ruby being read: its base text, ruby text, which of them the text goes to (`true`:
-    /// the ruby), and the base's formatting.
     /// A ruby being read: its base and reading, which of them text goes to (`Some(true)`: the
     /// reading), its run's formatting, its alignment and the reading's stated size.
     ruby: Option<(String, String, Option<bool>, Fmt, RubyAlign, Option<f32>)>,
