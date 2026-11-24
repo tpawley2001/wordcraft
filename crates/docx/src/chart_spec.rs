@@ -135,43 +135,7 @@ pub fn chart_items(spec: &ChartSpec, theme: &[Rgb], w: f32, h: f32) -> Vec<Graph
 /// The chart type element and the series in it, then the axes.
 fn plot(w: &mut W, spec: &ChartSpec) {
     let k = spec.kind;
-    let el = if k.is_bar() {
-        "c:barChart"
-    } else if k.is_line() {
-        "c:lineChart"
-    } else if k.is_area() {
-        "c:areaChart"
-    } else if k.is_radar() {
-        "c:radarChart"
-    } else {
-        match k {
-            ChartType::Pie => "c:pieChart",
-            ChartType::Doughnut => "c:doughnutChart",
-            _ => "c:scatterChart",
-        }
-    };
-    let stacked = k.is_stacked();
-    let horizontal = k.is_across();
-    // ECMA-376 Part 1 §21.2.3.17 ST_Grouping.
-    let grouping = match (k.is_percent(), stacked) {
-        (true, _) => "percentStacked",
-        (false, true) => "stacked",
-        (false, false) if k.is_bar() => "clustered",
-        (false, false) => "standard",
-    };
-    w.open(el, &[]);
-    if k.is_bar() {
-        w.empty("c:barDir", &[("val", if horizontal { "bar" } else { "col" })]);
-        w.empty("c:grouping", &[("val", grouping)]);
-    } else if k.is_line() || k.is_area() {
-        w.empty("c:grouping", &[("val", grouping)]);
-    } else if k.is_radar() {
-        // §21.2.2.153: Office requires the style ([MS-OI29500] 2.1.1531); plain Radar is the
-        // marker style with each series' markers off.
-        w.empty("c:radarStyle", &[("val", if k == ChartType::RadarFilled { "filled" } else { "marker" })]);
-    } else if k == ChartType::Scatter {
-        w.empty("c:scatterStyle", &[("val", "lineMarker")]);
-    }
+    let el = open_type(w, k);
     w.empty("c:varyColors", &[("val", if k.is_round() { "1" } else { "0" })]);
     // Pie and doughnut charts show the first series; the others are kept for other types.
     for (i, s) in spec.series.iter().enumerate() {
@@ -208,19 +172,7 @@ fn plot(w: &mut W, spec: &ChartSpec) {
             w.close("c:upDownBars");
         }
     }
-    if k.is_bar() {
-        w.empty("c:gapWidth", &[("val", "150")]);
-        if stacked {
-            w.empty("c:overlap", &[("val", "100")]);
-        }
-    } else if k.is_line() {
-        w.empty("c:marker", &[("val", "1")]);
-    } else if k == ChartType::Pie {
-        w.empty("c:firstSliceAng", &[("val", "0")]);
-    } else if k == ChartType::Doughnut {
-        w.empty("c:firstSliceAng", &[("val", "0")]);
-        w.empty("c:holeSize", &[("val", "50")]);
-    }
+    type_settings(w, k);
     if !k.is_round() {
         w.empty("c:axId", &[("val", CAT_AX)]);
         w.empty("c:axId", &[("val", VAL_AX)]);
@@ -239,7 +191,7 @@ fn plot(w: &mut W, spec: &ChartSpec) {
             value_axis(w, CAT_AX, VAL_AX, "b", &across, "midCat", &ValueAxis::default());
             value_axis(w, VAL_AX, CAT_AX, "l", &up, "midCat", &spec.value_axis);
         }
-        _ if horizontal => {
+        _ if k.is_across() => {
             category_axis(w, "l", &up);
             value_axis(w, VAL_AX, CAT_AX, "b", &across, "between", &spec.value_axis);
         }
@@ -256,6 +208,66 @@ fn plot(w: &mut W, spec: &ChartSpec) {
         w.empty("c:showOutline", &[("val", "1")]);
         w.empty("c:showKeys", &[("val", if t.keys { "1" } else { "0" })]);
         w.close("c:dTable");
+    }
+}
+
+/// Open the chart type element (`c:barChart`…) for `k` and write what comes before its series:
+/// bar direction, grouping, radar or scatter style. Returns the element's name.
+fn open_type(w: &mut W, k: ChartType) -> &'static str {
+    let el = if k.is_bar() {
+        "c:barChart"
+    } else if k.is_line() {
+        "c:lineChart"
+    } else if k.is_area() {
+        "c:areaChart"
+    } else if k.is_radar() {
+        "c:radarChart"
+    } else {
+        match k {
+            ChartType::Pie => "c:pieChart",
+            ChartType::Doughnut => "c:doughnutChart",
+            _ => "c:scatterChart",
+        }
+    };
+    let stacked = k.is_stacked();
+    // ECMA-376 Part 1 §21.2.3.17 ST_Grouping.
+    let grouping = match (k.is_percent(), stacked) {
+        (true, _) => "percentStacked",
+        (false, true) => "stacked",
+        (false, false) if k.is_bar() => "clustered",
+        (false, false) => "standard",
+    };
+    w.open(el, &[]);
+    if k.is_bar() {
+        w.empty("c:barDir", &[("val", if k.is_across() { "bar" } else { "col" })]);
+        w.empty("c:grouping", &[("val", grouping)]);
+    } else if k.is_line() || k.is_area() {
+        w.empty("c:grouping", &[("val", grouping)]);
+    } else if k.is_radar() {
+        // §21.2.2.153: Office requires the style ([MS-OI29500] 2.1.1531); plain Radar is the
+        // marker style with each series' markers off.
+        w.empty("c:radarStyle", &[("val", if k == ChartType::RadarFilled { "filled" } else { "marker" })]);
+    } else if k == ChartType::Scatter {
+        w.empty("c:scatterStyle", &[("val", "lineMarker")]);
+    }
+    el
+}
+
+/// What comes after a chart type element's series and lines: bar gaps and overlap, line
+/// markers, the first slice's angle and the doughnut hole.
+fn type_settings(w: &mut W, k: ChartType) {
+    if k.is_bar() {
+        w.empty("c:gapWidth", &[("val", "150")]);
+        if k.is_stacked() {
+            w.empty("c:overlap", &[("val", "100")]);
+        }
+    } else if k.is_line() {
+        w.empty("c:marker", &[("val", "1")]);
+    } else if k == ChartType::Pie {
+        w.empty("c:firstSliceAng", &[("val", "0")]);
+    } else if k == ChartType::Doughnut {
+        w.empty("c:firstSliceAng", &[("val", "0")]);
+        w.empty("c:holeSize", &[("val", "50")]);
     }
 }
 

@@ -244,36 +244,7 @@ pub fn preview(p: &egui::Painter, r: Rect, kind: ChartType, col: [Color32; 3], l
                 p.circle_filled(c, rad * 0.5, Tokens::get(p.ctx()).input);
             }
         }
-        _ if kind.is_radar() => {
-            let mid = r.center();
-            let rad = r.width().min(r.height()) / 2.0;
-            let spoke = |i: usize, v: f32| {
-                let t = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 5.0;
-                mid + vec2(t.cos(), t.sin()) * rad * v
-            };
-            for i in 0..5 {
-                p.line_segment([mid, spoke(i, 1.0)], axis);
-            }
-            let shapes: [[f32; 5]; 2] = [[0.9, 0.55, 0.7, 0.45, 0.8], [0.5, 0.85, 0.4, 0.75, 0.35]];
-            for (d, c) in shapes.iter().zip(col) {
-                let pts: Vec<Pos2> = d.iter().enumerate().map(|(i, v)| spoke(i, *v)).collect();
-                if kind == ChartType::RadarFilled {
-                    // A fan of triangles from the centre: each is convex.
-                    for i in 0..pts.len() {
-                        if let (Some(a), Some(b)) = (pts.get(i), pts.get((i + 1) % pts.len())) {
-                            p.add(Shape::convex_polygon(vec![mid, *a, *b], c.gamma_multiply(0.7), Stroke::NONE));
-                        }
-                    }
-                } else {
-                    p.add(Shape::closed_line(pts.clone(), Stroke::new(1.5, c)));
-                    if kind == ChartType::RadarMarkers {
-                        for q in &pts {
-                            p.circle_filled(*q, 2.0, c);
-                        }
-                    }
-                }
-            }
-        }
+        _ if kind.is_radar() => radar_preview(p, r, kind, col, axis),
         // Scatter.
         _ => {
             for (j, c) in col.iter().enumerate().take(2) {
@@ -285,6 +256,38 @@ pub fn preview(p: &egui::Painter, r: Rect, kind: ChartType, col: [Color32; 3], l
             }
             p.line_segment([at(0.0, 1.0), at(1.0, 1.0)], axis);
             p.line_segment([at(0.0, 0.0), at(0.0, 1.0)], axis);
+        }
+    }
+}
+
+/// A radar chart's picture: spokes and two series, outlined (with markers) or filled.
+fn radar_preview(p: &egui::Painter, r: Rect, kind: ChartType, col: [Color32; 3], axis: Stroke) {
+    let mid = r.center();
+    let rad = r.width().min(r.height()) / 2.0;
+    let spoke = |i: usize, v: f32| {
+        let t = -std::f32::consts::FRAC_PI_2 + i as f32 * std::f32::consts::TAU / 5.0;
+        mid + vec2(t.cos(), t.sin()) * rad * v
+    };
+    for i in 0..5 {
+        p.line_segment([mid, spoke(i, 1.0)], axis);
+    }
+    let shapes: [[f32; 5]; 2] = [[0.9, 0.55, 0.7, 0.45, 0.8], [0.5, 0.85, 0.4, 0.75, 0.35]];
+    for (d, c) in shapes.iter().zip(col) {
+        let pts: Vec<Pos2> = d.iter().enumerate().map(|(i, v)| spoke(i, *v)).collect();
+        if kind == ChartType::RadarFilled {
+            // A fan of triangles from the centre: each is convex.
+            for i in 0..pts.len() {
+                if let (Some(a), Some(b)) = (pts.get(i), pts.get((i + 1) % pts.len())) {
+                    p.add(Shape::convex_polygon(vec![mid, *a, *b], c.gamma_multiply(0.7), Stroke::NONE));
+                }
+            }
+        } else {
+            p.add(Shape::closed_line(pts.clone(), Stroke::new(1.5, c)));
+            if kind == ChartType::RadarMarkers {
+                for q in &pts {
+                    p.circle_filled(*q, 2.0, c);
+                }
+            }
         }
     }
 }
