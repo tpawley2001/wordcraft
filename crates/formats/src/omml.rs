@@ -7,7 +7,7 @@
 //! model carries has no run formatting beyond plain text). Elements this reader doesn't know
 //! (`span`, `i`, `w:rPr`…) are transparent: their content is read, their properties aren't.
 
-use wordcraft_doc::math::{Arg, ColJc, FracKind, LimLoc, MAX_DEPTH, MNode, MRun, MSty, ScriptKind, merge_runs, to_linear};
+use wordcraft_doc::math::{Arg, ColJc, FracKind, LimLoc, MAX_DEPTH, MNode, MRun, MScr, MSty, ScriptKind, math_alnum, merge_runs, to_linear};
 
 use crate::mathml::{El, Item, MAX_NODES, local};
 
@@ -153,9 +153,31 @@ fn run(r: &El) -> Option<MRun> {
             Some("bi") => Some(MSty::BoldItalic),
             _ => None,
         };
+        out.scr = match val(Some(pr), "scr") {
+            Some("script") => MScr::Script,
+            Some("fraktur") => MScr::Fraktur,
+            Some("double-struck") => MScr::DoubleStruck,
+            Some("sans-serif") => MScr::SansSerif,
+            Some("monospace") => MScr::Monospace,
+            _ => MScr::Roman,
+        };
         out.nor = prop(Some(pr), "nor", false);
     }
+    styled_letters(&mut out);
     Some(out)
+}
+
+/// The linear format has no run properties, so write the letters and digits of a run in
+/// another alphabet (`m:scr`) or in bold (`m:sty` b, bi) as Unicode Mathematical
+/// Alphanumeric Symbols, as UnicodeMath does. Plain and italic letters stay as they are.
+fn styled_letters(r: &mut MRun) {
+    let bold = matches!(r.sty, Some(MSty::Bold | MSty::BoldItalic));
+    if r.scr == MScr::Roman && !bold {
+        return;
+    }
+    // Alphabets other than roman have no italic forms.
+    let italic = r.scr == MScr::Roman && r.sty == Some(MSty::BoldItalic);
+    r.text = r.text.chars().map(|c| if c.is_ascii_alphanumeric() { math_alnum(c, bold, italic, r.scr) } else { c }).collect();
 }
 
 /// Read element `k` into `out`, counting it against `budget`.
