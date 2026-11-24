@@ -1029,13 +1029,6 @@ pub(crate) fn stylesheet(raw: &[crate::stsh::RawStyle], ids: &[String], fonts: &
 /// Most `istdBase` links followed; a longer chain (or a cycle) in a corrupt file stops there.
 const MAX_STYLE_DEPTH: usize = 16;
 
-/// The parent of style `istd`: its zero-based `istdBase` ([MS-DOC] §2.9.260), when that names
-/// another existing, named style (0x0FFF means none).
-///
-/// A paragraph style whose stored base is not a paragraph style (a character, table or list
-/// style, an empty slot or an index past the end of the style sheet) is based on Normal (slot
-/// 0), as Word shows it: its paragraphs take Normal's size and spacing, not the 10 pt default,
-/// and none of the other style's character formatting. Other kinds keep their stored base.
 /// The ids of a style's following-paragraph style (`istdNext`) and linked style (`istdLink`).
 /// A following style is kept only on a paragraph style naming another non-empty style (its own
 /// index means the same style, as no `w:next` does); a link only between a paragraph style and a
@@ -1053,6 +1046,13 @@ fn next_and_link(raw: &[crate::stsh::RawStyle], ids: &[String], istd: usize) -> 
     (next, linked)
 }
 
+/// The parent of style `istd`: its zero-based `istdBase` ([MS-DOC] §2.9.260), when that names
+/// another existing, named style (0x0FFF means none).
+///
+/// A paragraph style whose stored base is not a paragraph style (a character, table or list
+/// style, an empty slot or an index past the end of the style sheet) is based on Normal (slot
+/// 0), as Word shows it: its paragraphs take Normal's size and spacing, not the 10 pt default,
+/// and none of the other style's character formatting. Other kinds keep their stored base.
 fn base_of(raw: &[crate::stsh::RawStyle], istd: usize) -> Option<usize> {
     let st = raw.get(istd)?;
     let b = usize::from(st.istd_base);
