@@ -133,6 +133,17 @@ fn hostile_values_never_panic() {
         r#"<c:scatterChart><c:ser><c:xVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>-1e308</c:v></c:pt><c:pt idx="1"><c:v>1e308</c:v></c:pt></c:numLit></c:xVal><c:yVal><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:yVal></c:ser></c:scatterChart>"#.to_string(),
         r#"<c:pieChart><c:ser><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>-4</c:v></c:pt><c:pt idx="1"><c:v>1e308</c:v></c:pt></c:numLit></c:val><c:dPt><c:idx val="9999999999999"/></c:dPt></c:ser><c:firstSliceAng val="-9"/></c:pieChart>"#.to_string(),
         r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:ser><c:val><c:numLit><c:ptCount val="4"/><c:pt idx="0"><c:v>1e-300</c:v></c:pt><c:pt idx="1"><c:v>1.7e308</c:v></c:pt><c:pt idx="2"><c:v>-5</c:v></c:pt><c:pt idx="3"><c:v>0</c:v></c:pt></c:numLit></c:val></c:ser><c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:crossAx val="2"/></c:catAx><c:valAx><c:axId val="2"/><c:majorGridlines/><c:minorGridlines/><c:scaling><c:logBase val="1000"/><c:min val="-1"/></c:scaling><c:crossAx val="1"/><c:dispUnits><c:custUnit val="NaN"/><c:dispUnitsLbl/></c:dispUnits></c:valAx>"#.to_string(),
+        // Multi-level categories with out-of-range, repeated and negative indexes, more levels
+        // than are read, and a legend whose entries name impossible indexes.
+        {
+            let lvl = r#"<c:lvl><c:pt idx="5"><c:v>a</c:v></c:pt><c:pt idx="5"><c:v>b</c:v></c:pt><c:pt idx="-2"><c:v>c</c:v></c:pt><c:pt idx="99999999999"><c:v>d</c:v></c:pt><c:pt idx="0"/></c:lvl>"#.repeat(12);
+            let ser = format!(
+                r#"<c:ser><c:cat><c:multiLvlStrRef><c:multiLvlStrCache><c:ptCount val="99999999999"/>{lvl}</c:multiLvlStrCache></c:multiLvlStrRef></c:cat><c:val><c:numLit><c:ptCount val="3"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>"#
+            );
+            format!(
+                r#"<c:barChart><c:barDir val="bar"/>{ser}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/><c:noMultiLvlLbl val="maybe"/></c:catAx></c:plotArea><c:legend><c:legendEntry><c:idx val="-1"/><c:delete/></c:legendEntry><c:legendEntry><c:idx val="99999999999999999999"/><c:delete val="1"/></c:legendEntry><c:legendEntry><c:delete val="1"/></c:legendEntry></c:legend><c:plotArea>"#
+            )
+        },
     ];
     for body in &bodies {
         let s = space(body);
