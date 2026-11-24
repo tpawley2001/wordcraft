@@ -42,6 +42,8 @@ mod rotation;
 mod rtl;
 mod ruby;
 mod settings;
+// The protected acceptance test converts a `Blocks` (a `Vec`) into itself.
+#[allow(clippy::useless_conversion)]
 mod shape_text_area;
 mod shapes;
 mod spacing;
