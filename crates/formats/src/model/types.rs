@@ -378,6 +378,8 @@ pub struct BoxLook {
     pub chain: Option<Box<Chain>>,
     /// Which way a text box's text runs (turned down or up).
     pub vert: wordcraft_doc::props::TextVert,
+    /// Where its text sits between its top and bottom.
+    pub anchor: wordcraft_doc::props::VAlign,
     /// A custom shape's geometry as read (ODT; see `ShapeExtra::odf_geometry`).
     pub geometry: Option<std::sync::Arc<String>>,
 }
@@ -410,6 +412,7 @@ impl Default for BoxLook {
             conn: None,
             chain: None,
             vert: Default::default(),
+            anchor: Default::default(),
             geometry: None,
         }
     }

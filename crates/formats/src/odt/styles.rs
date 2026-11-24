@@ -347,6 +347,9 @@ struct StyleInfo {
     declared_auto: bool,
     /// `style:contextual-spacing` of a paragraph style.
     contextual: Option<bool>,
+    /// The most consecutive hyphenated lines a paragraph style states (§20.200
+    /// `fo:hyphenation-ladder-count`), 0 for no limit.
+    ladder: Option<u32>,
     /// East Asian typography of a paragraph style: see [`ParaLook::asian`].
     asian: Asian,
     /// `style:writing-mode` of a paragraph style: right to left or not.
@@ -1023,6 +1026,9 @@ fn asian(a: &Attrs) -> Asian {
 
 /// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
 fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
+    if let Some(n) = get(a, "fo:hyphenation-ladder-count").and_then(ladder_count) {
+        s.ladder = Some(n);
+    }
     s.align = match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("center") => Some(Align::Center),
         Some("end") | Some("right") => Some(Align::Right),
@@ -1201,13 +1207,8 @@ impl HyphenOptions {
     }
 
     fn read_para(&mut self, a: &Attrs) {
-        if let Some(v) = get(a, "fo:hyphenation-ladder-count").map(str::trim) {
-            self.ladder = match v {
-                "no-limit" => Some(0),
-                // A number too large for `u32` is still a (very high) limit.
-                n if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse::<u32>().unwrap_or(u32::MAX).min(32767)),
-                _ => None,
-            };
+        if let Some(v) = get(a, "fo:hyphenation-ladder-count") {
+            self.ladder = ladder_count(v);
         }
         if let Some(z) = get(a, "loext:hyphenation-zone").and_then(length).filter(|z| z.is_finite()) {
             self.zone = Some(z.clamp(0.0, MAX_LEN));
@@ -1218,6 +1219,17 @@ impl HyphenOptions {
         if let Some(v) = get(a, "loext:hyphenation-no-caps") {
             self.no_caps = Some(v.trim() == "true");
         }
+    }
+}
+
+/// A `fo:hyphenation-ladder-count` value (§20.200): the most consecutive hyphenated lines, 0 for
+/// `no-limit`; `None` when it is neither.
+fn ladder_count(v: &str) -> Option<u32> {
+    match v.trim() {
+        "no-limit" => Some(0),
+        // A number too large for `u32` is still a (very high) limit.
+        n if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse::<u32>().unwrap_or(u32::MAX).min(32767)),
+        _ => None,
     }
 }
 
@@ -1776,6 +1788,12 @@ impl Styles {
     pub(super) fn hyphen_options(&self) -> HyphenOptions {
         let (d, s) = (self.default_hyphens, self.standard_hyphens);
         HyphenOptions { ladder: d.ladder.or(s.ladder), zone: d.zone.or(s.zone), no_caps: d.no_caps.or(s.no_caps) }
+    }
+
+    /// The most consecutive hyphenated lines paragraph style `name` (automatic or named) or one
+    /// of its parents states first; the default paragraph style is not looked at.
+    pub(super) fn para_ladder(&self, name: &str) -> Option<u32> {
+        self.chain(name).into_iter().find_map(|(_, s)| s.ladder)
     }
 
     pub(super) fn named_style(&self, odt: &str) -> Option<NamedStyle> {
