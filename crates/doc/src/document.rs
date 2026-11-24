@@ -1037,8 +1037,24 @@ impl Document {
 
     /// Bookmark names in the body and its text boxes, in order.
     pub fn bookmarks(&self) -> Vec<(String, Pos)> {
+        self.bookmarks_in(self.body_para_paths())
+    }
+
+    /// Bookmark names in footnotes and endnotes (tables in them included), in note-id order.
+    /// Kept apart from [`Document::bookmarks`], whose callers (REF fields, Go To) use the body only.
+    pub fn note_bookmarks(&self) -> Vec<(String, Pos)> {
+        let paras = self
+            .parts
+            .iter()
+            .filter(|(_, p)| matches!(p.kind, PartKind::Footnote | PartKind::Endnote))
+            .flat_map(|(id, _)| self.para_paths(StoryRef::Part(*id)).into_iter().map(|p| (StoryRef::Part(*id), p)))
+            .collect();
+        self.bookmarks_in(paras)
+    }
+
+    fn bookmarks_in(&self, paras: Vec<(StoryRef, Path)>) -> Vec<(String, Pos)> {
         let mut out = Vec::new();
-        for (story, path) in self.body_para_paths() {
+        for (story, path) in paras {
             if let Some(p) = self.para(story, &path) {
                 for (off, o) in p.objects_with_offsets() {
                     if let InlineObject::BookmarkStart { name } = o {
