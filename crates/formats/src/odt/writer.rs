@@ -415,6 +415,10 @@ impl Writer {
         if p.extra.as_ref().and_then(|x| x.widow_control) == Some(false) {
             props.push_str(" fo:widows=\"0\" fo:orphans=\"0\"");
         }
+        // Left out of line numbering or counted (§19.845).
+        if let Some(off) = p.extra.as_ref().and_then(|x| x.suppress_line_numbers) {
+            props.push_str(&format!(" text:number-lines=\"{}\"", !off));
+        }
         // The children go after a separator in the key; text properties (hyphenation, a text
         // property in ODF, §20.217) after another.
         if !children.is_empty() {

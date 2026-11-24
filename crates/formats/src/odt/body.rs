@@ -937,6 +937,9 @@ impl Body<'_> {
         if look.widow_control == Some(false) {
             p.extra.get_or_insert_with(Default::default).widow_control = Some(false);
         }
+        if let Some(v) = look.suppress_line_numbers {
+            p.extra.get_or_insert_with(Default::default).suppress_line_numbers = Some(v);
+        }
         // Hyphenated: `Some(false)` (not suppressed); the document then hyphenates (see
         // `import::hyphenation`).
         if look.hyphenate == Some(true) {
