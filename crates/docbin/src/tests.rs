@@ -3592,7 +3592,7 @@ fn a_long_hyperlink_over_a_long_result_is_one_linked_run() {
     let mut result = super::FieldResult::default();
     (0..n).for_each(|_| result.push('y', wordcraft_doc::props::CharProps::default()));
     let f =
-        super::FieldBuild { depth: 1, instr: format!("HYPERLINK \"http://{target}\""), sep: Some(result), props: Default::default(), object: false, code: Default::default() };
+        super::FieldBuild { depth: 1, instr: format!("HYPERLINK \"http://{target}\""), sep: Some(result), props: Default::default(), object: false, code: Default::default(), form: String::new() };
     let work = super::Work::new(u64::MAX);
     super::finish_field(&mut super::ParaBuild::default(), f, &work);
     assert_eq!(u64::MAX - work.left.get(), ("http://".len() + n) as u64, "one copy of the target");
@@ -3613,6 +3613,7 @@ fn hyperlink_target_copies_are_charged_to_the_work_budget() {
         props: Default::default(),
         object: false,
         code: Default::default(),
+        form: String::new(),
     };
     let mut pb = super::ParaBuild::default();
     let budget = super::Work::new(10_000);
@@ -3718,7 +3719,7 @@ fn field_results_keep_their_text_and_runs() {
     {
         result.push(c, p);
     }
-    let f = super::FieldBuild { depth: 1, instr: "HYPERLINK \"http://x\"".into(), sep: Some(result), props: Default::default(), object: false, code: Default::default() };
+    let f = super::FieldBuild { depth: 1, instr: "HYPERLINK \"http://x\"".into(), sep: Some(result), props: Default::default(), object: false, code: Default::default(), form: String::new() };
     let mut pb = super::ParaBuild::default();
     super::finish_field(&mut pb, f, &super::Work::new(u64::MAX));
     assert_eq!(pb.text, "a\u{e9}\u{20ac}bc");
