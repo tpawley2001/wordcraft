@@ -70,6 +70,9 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
     }
 
     let mut kids: Vec<Node> = vec![Node::El(core_props(doc))];
+    if let Some(custom) = crate::wordml2003_custom::write(&doc.custom_props) {
+        kids.push(Node::El(custom));
+    }
     if let Some(f) = c.default_fonts() {
         kids.push(Node::El(f));
     }
