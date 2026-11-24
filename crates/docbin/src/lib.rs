@@ -527,25 +527,7 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     // is missing, empty or not in the main document, is marked at its reference (0x05, which the walk
     // drops, as it does the reference mark that starts each comment's own text). A range must end
     // before the text does: the walk stops there, and the comment would be left without its end.
-    let atn_base = hdd_base.saturating_add(fib.ccp.hdd);
-    for a in annotations::parse(&table, &fib) {
-        // The walk never reaches a mark at or past the end of the text, so this comment would
-        // have no anchor. Skip it rather than keep an orphan.
-        if a.ref_cp >= fib.ccp.text {
-            continue;
-        }
-        let Some((from, to)) = story(atn_base, fib.ccp.atn, a.story) else { continue };
-        if doc.parts.len() >= MAX_PARTS {
-            break;
-        }
-        let blocks = story_blocks(&ctx, from, to, &mut pics, max_paragraphs)?;
-        let part = doc.add_part(PartKind::Comment, blocks);
-        let id = doc.comments.len() as u32;
-        doc.comments.insert(id, Comment { author: a.author, initials: a.initials, part, ..Default::default() });
-        let (start, end) = a.range.filter(|(s, e)| s < e && *e < fib.ccp.text).unwrap_or((a.ref_cp, a.ref_cp));
-        marks.push((start, notes::Mark::CommentStart(id)));
-        marks.push((end, notes::Mark::CommentEnd(id)));
-    }
+    read_comments(&ctx, &table, &fib, hdd_base, &mut doc, &mut marks, &mut pics, max_paragraphs)?;
     marks.sort_by_key(|(cp, m)| (*cp, matches!(m, notes::Mark::End(_) | notes::Mark::CommentEnd(_))));
     let mut sect_ends: Vec<u32> = sects.iter().map(|s| s.end_cp).collect();
     sect_ends.sort_unstable();
@@ -653,6 +635,41 @@ fn merge_drop_caps(blocks: wordcraft_doc::Blocks) -> wordcraft_doc::Blocks {
 
 /// Walks one story into blocks. A walk that spent the shared paragraph budget is refused before
 /// its partial list is assembled, so a flood does not build blocks it will throw away.
+/// The comment stories ([MS-DOC] §2.3.4 annotations): each becomes a comment of `doc` with its
+/// text as a part, and its range (or its reference, see the caller) is marked in `marks`.
+#[allow(clippy::too_many_arguments)]
+fn read_comments(
+    ctx: &WalkCtx<'_>,
+    table: &[u8],
+    fib: &fib::Fib,
+    hdd_base: u32,
+    doc: &mut Document,
+    marks: &mut Vec<(u32, notes::Mark)>,
+    pics: &mut media::Pictures,
+    max_paragraphs: usize,
+) -> Result<(), DocbinError> {
+    let atn_base = hdd_base.saturating_add(fib.ccp.hdd);
+    for a in annotations::parse(table, fib) {
+        // The walk never reaches a mark at or past the end of the text, so this comment would
+        // have no anchor. Skip it rather than keep an orphan.
+        if a.ref_cp >= fib.ccp.text {
+            continue;
+        }
+        let Some((from, to)) = story(atn_base, fib.ccp.atn, a.story) else { continue };
+        if doc.parts.len() >= MAX_PARTS {
+            break;
+        }
+        let blocks = story_blocks(ctx, from, to, pics, max_paragraphs)?;
+        let part = doc.add_part(PartKind::Comment, blocks);
+        let id = doc.comments.len() as u32;
+        doc.comments.insert(id, Comment { author: a.author, initials: a.initials, part, ..Default::default() });
+        let (start, end) = a.range.filter(|(s, e)| s < e && *e < fib.ccp.text).unwrap_or((a.ref_cp, a.ref_cp));
+        marks.push((start, notes::Mark::CommentStart(id)));
+        marks.push((end, notes::Mark::CommentEnd(id)));
+    }
+    Ok(())
+}
+
 fn story_blocks(ctx: &WalkCtx<'_>, a: u32, b: u32, pics: &mut media::Pictures, max_paragraphs: usize) -> Result<wordcraft_doc::Blocks, DocbinError> {
     let paras = walk(ctx, a, b, pics);
     if ctx.paragraphs.exceeded.get() {
