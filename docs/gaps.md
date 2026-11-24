@@ -339,8 +339,9 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
-> 2026-11-23 · trivial · P1051: #13: Insert › Chart and Change Chart Type make 100% stacked column and bar, stacked and 100% stacked line and area, Radar, Radar with Markers and Filled Radar charts, saved to .docx (and .odt) and reopened editable. Readiness estimates unchanged.
+> 2026-11-24 · trivial · P1054: #7: File › Options › Save › Keep the last AutoRecovered version if I close without saving (on by default, `file.options` `keepLastAutoRecovered`): Don't Save (closing a document, or quitting) keeps its last recovery copy, listed in File › Recover; a kept copy is deleted at startup once it is 4 days old, crash copies are not (see [recovery.md](recovery.md)). Readiness estimates unchanged.
 
+> 2026-11-23 · trivial · P1051: #13: Insert › Chart and Change Chart Type make 100% stacked column and bar, stacked and 100% stacked line and area, Radar, Radar with Markers and Filled Radar charts, saved to .docx (and .odt) and reopened editable. Readiness estimates unchanged.
 > 2026-11-24 · trivial · #13: an Office 2016 chart or 3D model whose `mc:Fallback` is text rather than a picture keeps its chart, workbook or model on save (#7238): the fallback is kept with it, not read as body text, and a waterfall, box & whisker, treemap or sunburst chart is drawn from its data with a text fallback or none. Readiness unchanged.
 > 2026-11-23 · trivial · P1013: #13: a SmartArt diagram saved without its drawing part (as other programs write it) is laid out from its data part with the nearest built-in layout (by the layout definition's id: list, process, cycle, hierarchy, pyramid, radial, matrix, Venn), instead of an empty frame; it stays read-only and its parts are saved as read. The layout definition language itself is not run. Readiness estimates unchanged.
 
