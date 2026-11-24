@@ -1021,6 +1021,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         drop_cap,
         hyph_after: Vec::new(),
         no_line_start: Vec::new(),
+        kashida_after: Vec::new(),
         bidi_levels: b.levels,
         drop_cap_w,
         maths,
@@ -1065,6 +1066,9 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         show_optional_hyphens(&mut pl, &p.text);
     }
     glue_note_marks(&mut pl);
+    if pl.rp.align == wordcraft_doc::props::Align::Justify && pl.rp.kashida.is_some() {
+        pl.kashida_after = super::kashida::kashida_points(&p.text, &pl.clusters);
+    }
     break_lines(&mut pl, env, mark_style, env.label.as_ref().map(|(_, l)| l));
     if gone {
         collapse(&mut pl);

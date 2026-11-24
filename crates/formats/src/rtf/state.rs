@@ -736,6 +736,8 @@ pub(super) struct St {
     /// `None` until the paragraph says. Automatically adjust right indent when a document grid
     /// is defined (`\adjustright`): off unless the paragraph says (RTF 1.9.1).
     pub(super) font_align: Option<wordcraft_doc::props::TextAlignment>,
+    /// Kashida justification level (`\qk0`, `\qk10`, `\qk20`), with `align` justified.
+    pub(super) kashida: Option<wordcraft_doc::props::Kashida>,
     pub(super) adjust_right: bool,
     pub(super) field: Option<usize>,
     /// The code page of the current font's charset (`\fcharset`), when it names one.
@@ -849,6 +851,7 @@ impl Default for St {
             no_hyph: None,
             snap_grid: None,
             font_align: None,
+            kashida: None,
             adjust_right: false,
             field: None,
             cp: None,

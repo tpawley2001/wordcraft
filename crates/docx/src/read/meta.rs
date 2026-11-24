@@ -34,6 +34,33 @@ fn attr_on_off(v: &str) -> Option<bool> {
 }
 
 impl Reader<'_> {
+    /// A mail merge's settings relationships, with the content type and bytes of the internal
+    /// recipient-data part they point at (§17.14.28), for `write::mail_merge` to write back.
+    /// Relationship limits must not stop import of the owned settings.
+    fn keep_mail_merge(&mut self, path: &str, rels: &Rels) {
+        let pkg = self.pkg;
+        // An unreadable relationships part isn't kept: the save then refuses rather than drops the merge.
+        if let Err(e) = pkg.xml_strict(&crate::package::rels_path(path)) {
+            log::warn!("docx: not keeping mail merge relationships: {e}");
+            return;
+        }
+        let types = self.content_types.get_or_insert_with(|| crate::package::ContentTypes::read(pkg));
+        match crate::write::mail_merge_rels(rels, &|part| types.of(part).map(str::to_string)) {
+            Ok(kept) => {
+                self.doc.passthrough.insert(crate::package::MAIL_MERGE_RELS.into(), Arc::new(kept));
+            }
+            Err(e) => {
+                log::warn!("docx: not keeping mail merge relationships: {e}");
+                return;
+            }
+        }
+        for r in rels.list.iter().filter(|r| !r.external && crate::write::mail_merge_internal_kind(&r.kind)) {
+            if let Some(bytes) = pkg.get_shared(&r.target) {
+                self.doc.passthrough.insert(format!("{}{}", crate::package::MAIL_MERGE_PART, r.target), Arc::clone(bytes));
+            }
+        }
+    }
+
     pub(super) fn read_settings(&mut self, path: &str) -> Result<Option<u32>, DocxError> {
         let Some(root) = self.xml(path)? else { return Ok(None) };
         let mut explicit_mode = None;
@@ -41,10 +68,14 @@ impl Reader<'_> {
         // the blank document's 0/2: start from the schema's defaults and let the file say.
         self.doc.settings.grid_every_h = 1;
         self.doc.settings.grid_every_v = 1;
-        if let Some(b) = self.pkg.get(path).filter(|b| crate::write::settings_has_unowned(b)) {
+        let mail_merge = root.child("w:mailMerge").is_some();
+        if let Some(b) = self.pkg.get(path).filter(|b| mail_merge || crate::write::settings_has_unowned(b)) {
             self.doc.passthrough.insert(crate::package::SETTINGS_ORIG.into(), Arc::new(b.to_vec()));
         }
         let rels = self.pkg.rels(path);
+        if mail_merge {
+            self.keep_mail_merge(path, &rels);
+        }
         let s = &mut self.doc.settings;
         for k in root.els() {
             match k.name.as_str() {
@@ -105,6 +136,7 @@ impl Reader<'_> {
                     s.no_tab_hang_ind = k.children("w:noTabHangInd").any(on_off);
                     s.do_not_expand_shift_return = k.children("w:doNotExpandShiftReturn").any(on_off);
                     s.wrap_trail_spaces = k.children("w:wrapTrailSpaces").any(on_off);
+                    s.adjust_line_height_in_table = k.children("w:adjustLineHeightInTable").any(on_off);
                 }
                 "w:trackRevisions" => s.track_changes = on_off(k),
                 "w:doNotTrackMoves" => s.track_moves = !on_off(k),

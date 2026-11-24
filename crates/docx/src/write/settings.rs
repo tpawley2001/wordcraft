@@ -104,7 +104,7 @@ fn write_print_flags(w: &mut W, s: &wordcraft_doc::Settings) {
 
 /// `w:settings`, its children in the schema's order (CT_Settings is a sequence). `template_rel`
 /// is the id of the attached template's relationship, when there is one.
-pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, template_rel: Option<&str>) -> Vec<u8> {
+pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, template_rel: Option<&str>, mail_merge: Option<&str>) -> Vec<u8> {
     let s = &doc.settings;
     let s_notes = (&doc.footnote_separators, &doc.endnote_separators);
     let mut w = W::new();
@@ -139,6 +139,9 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     }
     if let Some(pane) = &s.style_pane {
         write_style_pane(&mut w, pane);
+    }
+    if let Some(xml) = mail_merge {
+        w.raw(xml);
     }
     if s.track_changes {
         w.empty("w:trackRevisions", &[]);
@@ -378,6 +381,7 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.footnote_layout_like_ww8 {
         w.empty("w:footnoteLayoutLikeWW8", &[]);
     }
+    write_adjust_line_height_in_table(w, doc);
     if doc.settings.sum_paragraph_spacing {
         w.empty("w:doNotUseHTMLParagraphAutoSpacing", &[]);
     }
@@ -405,6 +409,14 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
         w.empty("w:compatSetting", &[("w:name", "compatibilityMode"), ("w:uri", "http://schemas.microsoft.com/office/word"), ("w:val", &mode)]);
     }
     w.close("w:compat");
+}
+
+/// `w:adjustLineHeightInTable` (ECMA-376 Part 1 §17.15.3.1), when on. CT_Compat puts it after
+/// `w:forgetLastTabAlignment` and before `w:autoSpaceLikeWord95`.
+fn write_adjust_line_height_in_table(w: &mut W, doc: &Document) {
+    if doc.settings.adjust_line_height_in_table {
+        w.empty("w:adjustLineHeightInTable", &[]);
+    }
 }
 
 /// Is `d` a usable `w16cid:durableId`: 1–8 hex digits, below 0x7FFFFFFF, not 0?
@@ -685,7 +697,7 @@ mod formatting_lock_tests {
         doc.settings.auto_format_override = true;
         doc.settings.style_lock_theme = true;
         doc.settings.style_lock_qf_set = true;
-        let xml = String::from_utf8(settings_xml(&doc, false, false, None)).unwrap();
+        let xml = String::from_utf8(settings_xml(&doc, false, false, None, None)).unwrap();
         let positions: Vec<_> = ["w:documentProtection", "w:autoFormatOverride", "w:styleLockTheme", "w:styleLockQFSet", "w:defaultTabStop"]
             .iter()
             .map(|name| xml.find(name).unwrap())

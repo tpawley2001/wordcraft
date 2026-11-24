@@ -225,6 +225,8 @@ fn default_adjust_right_indent() -> bool {
 pub struct ResolvedPara {
     pub style: String,
     pub align: Align,
+    /// Kashida justification level (with `Align::Justify`).
+    pub kashida: Option<crate::props::Kashida>,
     pub indent_left: f32,
     pub indent_right: f32,
     pub indent_first: f32,
@@ -342,6 +344,7 @@ impl ResolvedPara {
         ResolvedPara {
             style: style.to_string(),
             align: p.align.unwrap_or_default(),
+            kashida: p.kashida,
             indent_left: clampi(p.indent_left),
             indent_right: clampi(p.indent_right),
             indent_first: clampi(p.indent_first),
