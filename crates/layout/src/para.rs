@@ -22,6 +22,7 @@ mod chars;
 mod eqfield;
 mod grid;
 mod justify;
+pub(crate) mod kashida;
 #[cfg(test)]
 mod ligature_default_tests;
 #[cfg(test)]
@@ -94,6 +95,10 @@ pub struct ParaLayout {
     /// Clusters no line may start with, not even when a word too long for the line is split: a
     /// footnote or endnote mark and what is glued to it (see `glue_note_marks`), sorted.
     pub(crate) no_line_start: Vec<u32>,
+    /// Kashida justification: the clusters after which a kashida stretches the join to the next
+    /// letter, one per Arabic word, sorted (see `kashida::kashida_points`). Empty unless the
+    /// paragraph is justified with a kashida level.
+    pub(crate) kashida_after: Vec<u32>,
     /// Bidi embedding level of each byte of the paragraph text (UAX #9, before the per-line
     /// rule L1). Empty when the paragraph is plain left-to-right text.
     pub bidi_levels: Vec<u8>,

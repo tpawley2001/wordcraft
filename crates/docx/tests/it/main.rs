@@ -52,6 +52,7 @@ mod hidden_row;
 mod hyperlink_screen_tips;
 mod inline_shape_reach;
 mod inner_shadow;
+mod kashida;
 mod keep_break_off;
 mod legacy_forms;
 mod level_and_section_extras;

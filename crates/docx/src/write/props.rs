@@ -330,7 +330,12 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     toggle(w, "w:contextualSpacing", p.contextual_spacing);
     toggle(w, "w:mirrorIndents", p.mirror_indents);
     if let Some(a) = p.align {
-        w.val("w:jc", align_val(a));
+        let kashida = p.kashida.filter(|_| a == Align::Justify).map(|k| match k {
+            wordcraft_doc::props::Kashida::Low => "lowKashida",
+            wordcraft_doc::props::Kashida::Medium => "mediumKashida",
+            wordcraft_doc::props::Kashida::High => "highKashida",
+        });
+        w.val("w:jc", kashida.unwrap_or(align_val(a)));
     }
     if let Some(direction) = p.text_direction {
         w.val("w:textDirection", direction.ooxml());

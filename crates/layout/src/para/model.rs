@@ -317,6 +317,9 @@ pub struct Line {
     pub right: f32,
     /// The line ends at a hyphenation point: (style, glyph, advance) of the hyphen drawn there.
     pub hyphen: Option<(u32, u32, f32)>,
+    /// Kashida justification: the clusters whose box is wider than their glyphs by a kashida
+    /// (a stretched join to the letter before, drawn as a tatweel). Drawing only: no text.
+    pub kashida: Vec<usize>,
     /// The text continues the previous line's row on the far side of a floating object (same top
     /// and height): one row, two lines. Row counts (line numbers, keeping rows on one page) skip it.
     pub beside: bool,

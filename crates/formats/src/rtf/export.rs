@@ -998,6 +998,17 @@ fn off_unless_written_words(x: Option<&wordcraft_doc::props::ParaProps>) -> Stri
 }
 
 /// The RTF word for font alignment `fa` (RTF 1.9.1 "Paragraph formatting properties").
+/// The justify word: `\\qj`, or `\\qkN` with the share of the line kashida take (RTF 1.9.1).
+fn justify_word(kashida: Option<wordcraft_doc::props::Kashida>) -> &'static str {
+    use wordcraft_doc::props::Kashida;
+    match kashida {
+        None => "\\qj",
+        Some(Kashida::Low) => "\\qk0",
+        Some(Kashida::Medium) => "\\qk10",
+        Some(Kashida::High) => "\\qk20",
+    }
+}
+
 fn font_align_word(fa: wordcraft_doc::props::TextAlignment) -> &'static str {
     use wordcraft_doc::props::TextAlignment;
     match fa {
@@ -1021,7 +1032,7 @@ fn style_def_words(s: &wordcraft_doc::styles::Style, t: &mut Tables, out: &mut S
             Some(Align::Left) => out.push_str("\\ql"),
             Some(Align::Center) => out.push_str("\\qc"),
             Some(Align::Right) => out.push_str("\\qr"),
-            Some(Align::Justify) => out.push_str("\\qj"),
+            Some(Align::Justify) => out.push_str(justify_word(p.kashida)),
             Some(Align::Distribute) => out.push_str("\\qd"),
             None => {}
         }
@@ -1918,7 +1929,7 @@ impl Writer {
         match p.align {
             Some(Align::Center) => out.push_str("\\qc"),
             Some(Align::Right) => out.push_str("\\qr"),
-            Some(Align::Justify) => out.push_str("\\qj"),
+            Some(Align::Justify) => out.push_str(justify_word(p.extra.as_ref().and_then(|x| x.kashida))),
             Some(Align::Distribute) => out.push_str("\\qd"),
             _ => out.push_str("\\ql"),
         }

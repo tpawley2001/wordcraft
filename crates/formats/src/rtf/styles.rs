@@ -277,6 +277,7 @@ impl Reader {
             shading: self.def_para_shading(d),
             borders: self.def_para_borders(d),
             text_alignment: d.font_align,
+            kashida: d.kashida.filter(|_| d.align == Some(Align::Justify)),
             // A paragraph entry without `\adjustright` has it off; other entries leave it unset.
             adjust_right_indent: (d.entry == StyleEntry::Para).then_some(d.adjust_right),
             ..Default::default()
@@ -588,9 +589,11 @@ impl Reader {
         // Adjust right indent only where it differs from the paragraph's style: in RTF a
         // paragraph without `\adjustright` has it off, where the document's styles default to on.
         let adjust = (st.adjust_right != self.style_adjust_right(st.style)).then_some(st.adjust_right);
-        if st.font_align.is_some() || adjust.is_some() {
+        let kashida = st.kashida.filter(|_| st.align == Some(Align::Justify));
+        if st.font_align.is_some() || adjust.is_some() || kashida.is_some() {
             let x = p.extra.get_or_insert_with(Default::default);
             x.text_alignment = st.font_align;
+            x.kashida = kashida;
             x.adjust_right_indent = adjust;
         }
         if let Some(f) = st.frame.as_deref() {
@@ -792,6 +795,8 @@ pub(super) struct StyleDef {
     /// Font alignment (`\fa…`) and Automatically adjust right indent (`\adjustright`; a
     /// paragraph entry without it has the setting off).
     pub(super) font_align: Option<wordcraft_doc::props::TextAlignment>,
+    /// Kashida justification level (`\qk`).
+    pub(super) kashida: Option<wordcraft_doc::props::Kashida>,
     pub(super) adjust_right: bool,
     /// Tab stops (`\tx`, `\tb`), and the alignment and leader words read for the next one.
     pub(super) tabs: Vec<wordcraft_doc::props::TabStop>,

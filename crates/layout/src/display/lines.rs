@@ -1111,6 +1111,38 @@ fn draw_label_and_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         }
     }
     draw_hyphen(ctx, out);
+    draw_kashida(ctx, out);
+}
+
+/// Kashida justification: a tatweel stretched across each kashida's gap (beside the glyphs of
+/// the cluster it widened), drawing only (no text).
+fn draw_kashida(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+    for &k in &ctx.line.kashida {
+        let (Some(c), Some(left), Some(right)) = (ctx.pl.clusters.get(k), ctx.line.cl_left(k), ctx.line.cl_right(k)) else { continue };
+        let w = right - left - c.adv;
+        let (Some(style), Some((glyph, adv))) = (ctx.pl.styles.get(c.style as usize), crate::para::kashida::tatweel(ctx.pl, c.style)) else {
+            continue;
+        };
+        if w <= 0.05 || !w.is_finite() {
+            continue;
+        }
+        out.push(Draw::Glyphs {
+            face: style.face,
+            size: style.size,
+            glyphs: vec![(glyph, ctx.x + left + c.adv, ctx.base - style.shift)],
+            color: ctx.ink(&style.rc.color, None),
+            alpha: ctx.alpha,
+            synth_bold: style.synth_bold,
+            synth_italic: style.synth_italic,
+            text: String::new(),
+            link: None,
+            ranges: Vec::new(),
+            text_bg: None,
+            x_scale: style.rc.scale / 100.0 * w / adv,
+            missing_widths: None,
+            list_label: false,
+        });
+    }
 }
 
 fn draw_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {

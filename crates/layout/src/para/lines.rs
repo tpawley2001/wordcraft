@@ -110,6 +110,11 @@ struct Scan {
     /// The span's left and right edges, and the row's left edge.
     left: f32,
     right_edge: f32,
+    /// Kashida justification: the share of the span kept free for kashida while the line is
+    /// broken (`right_edge` is that much short of the span's edge until the line is aligned).
+    kashida_room: f32,
+    /// The clusters a kashida widened when the line was aligned (`Line::kashida`).
+    kashida: Vec<usize>,
     row_lo: f32,
     /// The span is narrowed by a floating object.
     narrowed: bool,
@@ -502,9 +507,12 @@ impl<'e> Breaker<'e> {
         };
         let line_carry = self.carry.take();
         let x = if self.first { self.place_label(pl, left) } else { line_carry.filter(|c| *c < right_edge - 0.01).map_or(left, |c| c.max(left)) };
+        let kashida_room = if pl.kashida_after.is_empty() { 0.0 } else { super::kashida::reserve(self.rp.kashida) * (right_edge - left).max(0.0) };
         Scan {
             left,
-            right_edge,
+            right_edge: right_edge - kashida_room,
+            kashida_room,
+            kashida: Vec::new(),
             row_lo,
             narrowed,
             beside,
@@ -641,6 +649,7 @@ impl<'e> Breaker<'e> {
             left: sc.left,
             right: sc.right_edge,
             hyphen,
+            kashida: sc.kashida,
             beside: sc.beside,
             vis: Vec::new(),
             rtl: self.rtl_para,
@@ -997,6 +1006,8 @@ impl<'e> Breaker<'e> {
     fn align(&mut self, pl: &mut ParaLayout, sc: &mut Scan, c1: usize) {
         let rp = &self.rp;
         let c0 = sc.c0;
+        // The room kept for kashida while breaking is the line's again.
+        sc.right_edge += std::mem::take(&mut sc.kashida_room);
         let content_end = content_end(pl, sc, c1);
         let slack = sc.right_edge - content_end;
         let last_tab = (c0..c1).rev().find(|k| pl.clusters.get(*k).is_some_and(|c| c.kind == ClKind::Tab));
@@ -1040,6 +1051,11 @@ impl<'e> Breaker<'e> {
             if let Some(xs) = sc.xs.get_mut(align_from - c0..) {
                 let rooms = rtf_squeeze.then_some(self.space_rooms.as_slice());
                 shrink_line_spaces(pl, xs, (align_from, c1), (content_end, slack), cap, (rtf_squeeze, rtf_squeeze), rooms);
+            }
+        } else if justify && slack > 0.0 && rp.align == Align::Justify && !pl.kashida_after.is_empty() {
+            sc.kashida = super::kashida::justify(pl, &mut sc.xs, (c0, c1), slack);
+            if sc.kashida.is_empty() {
+                justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), false);
             }
         } else if justify && slack > 0.0 {
             justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), rp.align == Align::Distribute);
@@ -1107,6 +1123,7 @@ impl<'e> Breaker<'e> {
             left,
             right,
             hyphen: None,
+            kashida: Vec::new(),
             beside: false,
             vis: Vec::new(),
             rtl: self.rtl_para,
