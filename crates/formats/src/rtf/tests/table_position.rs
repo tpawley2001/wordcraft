@@ -1,7 +1,8 @@
 //! Where a table sits (RTF 1.9.1, "Table Definitions"): `\trleftN` is the row's left edge from the left margin and
 //! `\cellxN` each cell's right edge from the same margin, so the first column is `cellx - trleft` wide; `\tblindN` with
 //! `\tblindtype3` states the indent of the cell text, `\trgaph` right of the edge; `\trqc` and `\trqr` centre the table
-//! or put it at the right margin. The positions are what Word shows for the same rows.
+//! or put it at the right margin. The table's indent is where its first cell's text starts (Word opens RTF in
+//! compatibility mode 11 or 12): the edge plus the left cell padding. The positions are what Word shows for the same rows.
 
 use super::*;
 use wordcraft_doc::{Align, Document};
@@ -23,7 +24,7 @@ fn close(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.01
 }
 
-/// The table's left edge from the margin in points (0 when unset), its alignment and its column widths.
+/// The table's indent (its first cell's text) from the margin in points (0 when unset), its alignment and its column widths.
 fn placed(d: &Document) -> (f32, Option<Align>, Vec<f32>) {
     let t = table(d);
     (t.props.indent.unwrap_or(0.0), t.props.align, t.grid.clone())
@@ -38,32 +39,32 @@ fn assert_placed(def: &str, indent: f32, align: Option<Align>, grid: [f32; 2]) {
 
 #[test]
 fn a_row_at_the_margin_is_unchanged() {
-    assert_placed(r"\trgaph108\trleft0\cellx2880\cellx5760", 0.0, None, [144.0, 144.0]);
+    assert_placed(r"\trgaph108\trleft0\cellx2880\cellx5760", 5.4, None, [144.0, 144.0]);
     assert_placed(r"\cellx2880\cellx5760", 0.0, None, [144.0, 144.0]);
 }
 
 #[test]
 fn the_left_edge_is_trleft_and_the_first_column_starts_there() {
     // Word's usual row: the edge half a gap left of the margin, so the cell text lines up with the body text.
-    assert_placed(r"\trgaph108\trleft-108\cellx2880\cellx5760", -5.4, None, [149.4, 144.0]);
-    assert_placed(r"\trgaph108\trleft720\cellx3600\cellx6480", 36.0, None, [144.0, 144.0]);
-    assert_placed(r"\trgaph108\trleft-1440\cellx2880\cellx5760", -72.0, None, [216.0, 144.0]);
+    assert_placed(r"\trgaph108\trleft-108\cellx2880\cellx5760", 0.0, None, [149.4, 144.0]);
+    assert_placed(r"\trgaph108\trleft720\cellx3600\cellx6480", 41.4, None, [144.0, 144.0]);
+    assert_placed(r"\trgaph108\trleft-1440\cellx2880\cellx5760", -66.6, None, [216.0, 144.0]);
 }
 
 #[test]
 fn tblind_states_the_text_indent_and_wins_over_trleft() {
-    assert_placed(r"\trgaph108\trleft-108\tblind720\tblindtype3\cellx2880\cellx5760", 30.6, None, [149.4, 144.0]);
+    assert_placed(r"\trgaph108\trleft-108\tblind720\tblindtype3\cellx2880\cellx5760", 36.0, None, [149.4, 144.0]);
     assert_placed(r"\trleft0\tblind720\tblindtype3\cellx2880\cellx5760", 36.0, None, [144.0, 144.0]);
     // Only twips (`\tblindtype3`) state an indent.
-    assert_placed(r"\trgaph108\trleft-108\tblind720\tblindtype2\cellx2880\cellx5760", -5.4, None, [149.4, 144.0]);
-    assert_placed(r"\trgaph108\trleft-108\tblind720\cellx2880\cellx5760", -5.4, None, [149.4, 144.0]);
+    assert_placed(r"\trgaph108\trleft-108\tblind720\tblindtype2\cellx2880\cellx5760", 0.0, None, [149.4, 144.0]);
+    assert_placed(r"\trgaph108\trleft-108\tblind720\cellx2880\cellx5760", 0.0, None, [149.4, 144.0]);
 }
 
 #[test]
 fn centred_and_right_aligned_tables_keep_their_alignment_and_no_indent() {
     assert_placed(r"\trqc\trgaph108\trleft720\cellx3600\cellx6480", 0.0, Some(Align::Center), [144.0, 144.0]);
     assert_placed(r"\trqr\trgaph108\trleft-108\cellx2880\cellx5760", 0.0, Some(Align::Right), [149.4, 144.0]);
-    assert_placed(r"\trql\trgaph108\trleft0\cellx2880\cellx5760", 0.0, None, [144.0, 144.0]);
+    assert_placed(r"\trql\trgaph108\trleft0\cellx2880\cellx5760", 5.4, None, [144.0, 144.0]);
 }
 
 #[test]
@@ -71,7 +72,7 @@ fn the_first_row_places_the_table_and_every_row_shares_its_edge() {
     let def = r"\trgaph108\trleft720\cellx3600\cellx6480";
     let d = open(&format!("{}{}", row(def), row(def)));
     let (i, a, g) = placed(&d);
-    assert!(close(i, 36.0) && a.is_none(), "indent {i}, alignment {a:?}");
+    assert!(close(i, 41.4) && a.is_none(), "indent {i}, alignment {a:?}");
     assert!(g.len() == 2 && close(g[0], 144.0) && close(g[1], 144.0), "grid {g:?}");
     assert_eq!(table(&d).rows.len(), 2);
 }
@@ -119,7 +120,7 @@ fn the_left_edge_round_trips() {
     assert!(out.contains(r"\trleft720") && out.contains(r"\cellx3600") && out.contains(r"\cellx6480"), "{out}");
     assert!(!out.contains(r"\trqc") && !out.contains(r"\trqr") && !out.contains(r"\tblind"), "{out}");
     let (i, a, g) = placed(&import(out.as_bytes()).unwrap());
-    assert!(close(i, 36.0) && a.is_none(), "indent {i}, alignment {a:?}");
+    assert!(close(i, 41.4) && a.is_none(), "indent {i}, alignment {a:?}");
     assert!(g.len() == 2 && close(g[0], 144.0) && close(g[1], 144.0), "grid {g:?}");
 
     let out = export(&open(&row(r"\trgaph108\trleft-108\cellx2880\cellx5760")));
