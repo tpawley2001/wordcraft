@@ -152,6 +152,7 @@ mod print_options_more;
 mod chart_add_elements;
 mod chart_error_bars;
 mod chart_format_axis;
+mod chart_more_types;
 mod chart_switch_row_column;
 mod print_options;
 mod display_marks_anchors;
