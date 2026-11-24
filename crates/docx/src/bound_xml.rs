@@ -6,8 +6,17 @@
 //! with an optional positional predicate `[n]`, optionally ending in an attribute step `@name`.
 //! Names are matched by namespace URI (from `w:prefixMappings`) and local name, so the prefixes
 //! in the binding need not be the part's own.
+//!
+//! [`set_custom_xml_value`] writes a control's value back: only the selected element's text or
+//! attribute value changes in the part's bytes, so its declarations, prefixes, whitespace and
+//! comments stay as they were.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use quick_xml::events::Event;
+use quick_xml::name::ResolveResult;
+use quick_xml::reader::NsReader;
 
 use wordcraft_doc::Document;
 
@@ -173,9 +182,283 @@ pub fn custom_xml_values(doc: &Document, bindings: &[XmlBinding]) -> Vec<Option<
         .collect()
 }
 
+/// The longest value written back into a part.
+const MAX_VALUE: usize = 1 << 20;
+
+/// One step of a path to write at: the namespace URI (`None`: no namespace), local name and
+/// 1-based position, or the final attribute.
+struct Target {
+    uri: Option<String>,
+    local: String,
+    pos: usize,
+    attr: bool,
+}
+
+/// The part a binding's store names and its path, resolved to namespace URIs; `None` when the
+/// store isn't kept or the path is outside the subset.
+fn resolve(doc: &Document, b: &XmlBinding) -> Option<(String, Vec<Target>)> {
+    let store = b.store.trim();
+    let (_, part) = stores(doc).into_iter().find(|(id, _)| id.eq_ignore_ascii_case(store))?;
+    let maps = mappings(&b.prefix_mappings);
+    let mut uris: Vec<&str> = maps.iter().map(|(_, u)| *u).collect();
+    uris.sort();
+    uris.dedup();
+    if uris.len() > SLOTS.len() {
+        return None;
+    }
+    let slots: Vec<(&str, &'static str)> = maps.iter().filter_map(|(p, u)| Some((*p, *SLOTS.get(uris.iter().position(|x| x == u)?)?))).collect();
+    let steps = parse_path(&b.xpath, &slots)?;
+    let targets = steps
+        .into_iter()
+        .map(|s| {
+            let (uri, local) = match s.name.split_once(':') {
+                Some((slot, local)) => (Some(uris.get(SLOTS.iter().position(|x| *x == slot)?)?.to_string()), local.to_string()),
+                None => (None, s.name),
+            };
+            Some(Target { uri, local, pos: s.pos, attr: s.attr })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some((part, targets))
+}
+
+/// Where a value goes in a part's bytes.
+#[derive(Debug, PartialEq, Eq)]
+enum Span {
+    /// An element's content (text only), or an attribute's value between its quotes.
+    Replace(usize, usize, bool),
+    /// An empty-element tag whose `/>` starts at the offset; the element's raw name.
+    Empty(usize, String),
+}
+
+/// Whether a resolved element or attribute name is the step's.
+fn matches(ns: &Option<Vec<u8>>, local: &[u8], t: &Target) -> bool {
+    local == t.local.as_bytes() && ns.as_deref() == t.uri.as_deref().map(str::as_bytes)
+}
+
+/// The value span of the attribute whose raw name is `key` in the start tag `tag`.
+fn attr_span(tag: &[u8], key: &[u8]) -> Option<(usize, usize)> {
+    let mut i = tag.iter().position(|c| c.is_ascii_whitespace())?;
+    loop {
+        while tag.get(i).is_some_and(|c| c.is_ascii_whitespace()) {
+            i += 1;
+        }
+        let start = i;
+        while tag.get(i).is_some_and(|c| !c.is_ascii_whitespace() && !matches!(c, b'=' | b'/' | b'>')) {
+            i += 1;
+        }
+        let name = tag.get(start..i)?;
+        if name.is_empty() {
+            return None;
+        }
+        while tag.get(i).is_some_and(|c| c.is_ascii_whitespace()) {
+            i += 1;
+        }
+        if tag.get(i) != Some(&b'=') {
+            return None;
+        }
+        i += 1;
+        while tag.get(i).is_some_and(|c| c.is_ascii_whitespace()) {
+            i += 1;
+        }
+        let quote = *tag.get(i).filter(|q| matches!(q, b'"' | b'\''))?;
+        let vs = i + 1;
+        let ve = vs + tag.get(vs..)?.iter().position(|c| *c == quote)?;
+        if name == key {
+            return Some((vs, ve));
+        }
+        i = ve + 1;
+    }
+}
+
+/// Where `targets` puts a value in `bytes` (UTF-8 XML): `None` when nothing is selected, the
+/// part doesn't parse, or the element holds anything but text (child elements, comments).
+fn locate(bytes: &[u8], targets: &[Target]) -> Option<Span> {
+    std::str::from_utf8(bytes).ok()?;
+    let attr = targets.last().filter(|t| t.attr);
+    let elems = targets.get(..targets.len() - usize::from(attr.is_some()))?;
+    let mut r = NsReader::from_reader(bytes);
+    {
+        let c = r.config_mut();
+        c.trim_text_start = false;
+        c.trim_text_end = false;
+        c.expand_empty_elements = false;
+        c.check_end_names = false;
+    }
+    // Open elements, how many of them (from the root) are the path's, and the matching siblings
+    // seen at each level under the matched parent.
+    let (mut depth, mut matched) = (0usize, 0usize);
+    let mut counts = vec![0usize; elems.len()];
+    let mut content: Option<usize> = None;
+    loop {
+        let before = usize::try_from(r.buffer_position()).ok()?;
+        let (ns, ev) = {
+            let (res, ev) = r.read_resolved_event().ok()?;
+            let ns = match res {
+                ResolveResult::Bound(n) => Some(n.as_ref().to_vec()),
+                ResolveResult::Unbound => None,
+                ResolveResult::Unknown(_) => Some(Vec::new()),
+            };
+            (ns, ev)
+        };
+        let after = usize::try_from(r.buffer_position()).ok()?;
+        match ev {
+            Event::Start(e) | Event::Empty(e) if content.is_none() => {
+                let empty = after >= 2 && bytes.get(after - 2..after) == Some(b"/>");
+                let mut hit = false;
+                if depth == matched
+                    && let Some(t) = elems.get(matched)
+                    && matches(&ns, e.local_name().as_ref(), t)
+                    && let Some(n) = counts.get_mut(matched)
+                {
+                    *n += 1;
+                    hit = *n == t.pos;
+                }
+                if hit {
+                    matched += 1;
+                    if let Some(n) = counts.get_mut(matched) {
+                        *n = 0;
+                    }
+                    if matched == elems.len() {
+                        if let Some(a) = attr {
+                            let key = e.attributes().with_checks(false).flatten().find_map(|x| {
+                                let raw = x.key.as_ref();
+                                if raw == b"xmlns" || raw.starts_with(b"xmlns:") {
+                                    return None;
+                                }
+                                let (res, local) = r.resolver().resolve_attribute(x.key);
+                                let ns = match res {
+                                    ResolveResult::Bound(n) => Some(n.as_ref().to_vec()),
+                                    ResolveResult::Unbound => None,
+                                    ResolveResult::Unknown(_) => Some(Vec::new()),
+                                };
+                                matches(&ns, local.as_ref(), a).then(|| raw.to_vec())
+                            })?;
+                            let (vs, ve) = attr_span(bytes.get(before..after)?, &key)?;
+                            return Some(Span::Replace(before + vs, before + ve, true));
+                        }
+                        if empty {
+                            let name = String::from_utf8(e.name().as_ref().to_vec()).ok()?;
+                            return Some(Span::Empty(after - 2, name));
+                        }
+                        content = Some(after);
+                    }
+                }
+                if !empty {
+                    depth += 1;
+                } else if hit {
+                    matched -= 1;
+                }
+            }
+            Event::End(_) => {
+                if let Some(cs) = content {
+                    return Some(Span::Replace(cs, before, false));
+                }
+                if depth == 0 {
+                    return None;
+                }
+                if matched == depth {
+                    matched -= 1;
+                }
+                depth -= 1;
+            }
+            Event::Eof => return None,
+            Event::Text(_) | Event::GeneralRef(_) | Event::CData(_) => {}
+            _ if content.is_some() => return None,
+            _ => {}
+        }
+    }
+}
+
+/// `v` as XML text (`attr`: as an attribute value), without the characters XML can't hold.
+fn escape(v: &str, attr: bool) -> String {
+    let mut out = String::with_capacity(v.len());
+    for c in v.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' if attr => out.push_str("&quot;"),
+            '\'' if attr => out.push_str("&apos;"),
+            '\t' if attr => out.push_str("&#x9;"),
+            '\n' if attr => out.push_str("&#xA;"),
+            '\r' => out.push_str("&#xD;"),
+            '\t' | '\n' => out.push(c),
+            c if (c as u32) < 0x20 || matches!(c, '\u{fffe}' | '\u{ffff}') => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// The part's bytes with `value` at `targets`; `None` when it can't go there.
+fn with_value(bytes: &[u8], targets: &[Target], value: &str) -> Option<Vec<u8>> {
+    let (start, end, insert) = match locate(bytes, targets)? {
+        Span::Replace(s, e, attr) => (s, e, escape(value, attr)),
+        Span::Empty(_, _) if value.is_empty() => return Some(bytes.to_vec()),
+        Span::Empty(at, name) => (at, at + 2, format!(">{}</{name}>", escape(value, false))),
+    };
+    let mut out = Vec::with_capacity(bytes.len() + insert.len());
+    out.extend_from_slice(bytes.get(..start)?);
+    out.extend_from_slice(insert.as_bytes());
+    out.extend_from_slice(bytes.get(end..)?);
+    Some(out)
+}
+
+/// Write `value` at a binding's node: the selected element's text (an element holding child
+/// elements or comments is refused rather than flattened) or attribute value, escaped; every
+/// other byte of the part stays. Returns whether the value was written (`false`: unknown store,
+/// path outside the subset or selecting nothing, value over 1 MiB, part not UTF-8 XML).
+pub fn set_custom_xml_value(doc: &mut Document, b: &XmlBinding, value: &str) -> bool {
+    if value.len() > MAX_VALUE {
+        return false;
+    }
+    let Some((part, targets)) = resolve(doc, b) else { return false };
+    let Some(bytes) = doc.passthrough.get(part.as_str()) else { return false };
+    let Some(new) = with_value(bytes, &targets, value) else { return false };
+    if new != **bytes {
+        doc.passthrough.insert(part, Arc::new(new));
+    }
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn write(xml: &str, xpath: &str, v: &str) -> Option<String> {
+        let maps = mappings("xmlns:p='urn:t'");
+        let slots: Vec<(&str, &'static str)> = maps.iter().map(|(p, _)| (*p, "xbind0")).collect();
+        let targets: Vec<Target> = parse_path(xpath, &slots)?
+            .into_iter()
+            .map(|s| match s.name.split_once(':') {
+                Some((_, l)) => Target { uri: Some("urn:t".into()), local: l.into(), pos: s.pos, attr: s.attr },
+                None => Target { uri: None, local: s.name, pos: s.pos, attr: s.attr },
+            })
+            .collect();
+        String::from_utf8(with_value(xml.as_bytes(), &targets, v)?).ok()
+    }
+
+    #[test]
+    fn a_value_replaces_only_its_span_escaped() {
+        let xml = "<?xml version=\"1.0\"?>\n<!-- c --><r xmlns=\"urn:t\" a='x'>\n <v>one</v>\n <v k=\"2\">two</v><e/><e2 k='1' /><m>t<i/>u</m></r>";
+        assert_eq!(write(xml, "/p:r[1]/p:v[2]", "a & <b>").unwrap(), xml.replace(">two<", ">a &amp; &lt;b&gt;<"));
+        assert_eq!(write(xml, "/p:r[1]/p:v[2]/@k", "q\"'&").unwrap(), xml.replace("k=\"2\"", "k=\"q&quot;&apos;&amp;\""));
+        assert_eq!(write(xml, "/p:r[1]/@a", "y").unwrap(), xml.replace("a='x'", "a='y'"));
+        assert_eq!(write(xml, "/p:r[1]/p:e[1]", "z").unwrap(), xml.replace("<e/>", "<e>z</e>"));
+        assert_eq!(write(xml, "/p:r[1]/p:e2[1]", "z").unwrap(), xml.replace("<e2 k='1' />", "<e2 k='1' >z</e2>"));
+        assert_eq!(write(xml, "/p:r[1]/p:e[1]", "").unwrap(), xml);
+        assert_eq!(write(xml, "/p:r[1]/p:v[1]", "").unwrap(), xml.replace(">one<", "><"));
+        // Mixed content is refused, not flattened; nothing selected writes nothing.
+        for (path, why) in [("/p:r[1]/p:m[1]", "mixed"), ("/p:r[1]/p:v[3]", "absent"), ("/p:r[1]/p:v[1]/@k", "no attribute"), ("/r[1]", "namespace")]
+        {
+            assert_eq!(write(xml, path, "x"), None, "{why}");
+        }
+        // A written value reads back as written.
+        let new = write(xml, "/p:r[1]/p:v[2]", "1 < 2 & \"3\"\nfour").unwrap();
+        assert_eq!(value(&new, "xmlns:p='urn:t'", "/p:r[1]/p:v[2]").as_deref(), Some("1 < 2 & \"3\"\nfour"));
+        let new = write(xml, "/p:r[1]/p:v[2]/@k", "a\tb\nc").unwrap();
+        assert_eq!(value(&new, "xmlns:p='urn:t'", "/p:r[1]/p:v[2]/@k").as_deref(), Some("a\tb\nc"));
+    }
 
     fn value(xml: &str, maps: &str, xpath: &str) -> Option<String> {
         let root = parse_ns(xml.as_bytes(), &[("xbind0", "urn:t")]).ok()?;

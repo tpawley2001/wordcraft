@@ -108,7 +108,12 @@ fn lay(ctx: &mut Ctx, id: u32, blocks: &Blocks, len: f32, vert: TextVert, depth:
 /// The items showing text box `id` in its frame `rect` (page coordinates): its text, or its
 /// share of a linked chain's, cut to what fits, aligned and turned as the box says.
 pub(crate) fn box_items(ctx: &mut Ctx, id: u32, rect: Rect, depth: usize) -> Vec<Placed> {
-    let body = ctx.doc.parts.get(&id).map(|p| p.body).unwrap_or_default();
+    let mut body = ctx.doc.parts.get(&id).map(|p| p.body).unwrap_or_default();
+    // `w:doNotVertAlignInTxbx` below compatibility mode 15: the text starts at the top, whatever
+    // the box's Align Text says.
+    if ctx.doc.settings.do_not_vert_align_in_txbx && ctx.doc.settings.compat_mode < 15 {
+        body.anchor = VAlign::Top;
+    }
     let (len, across) = frame(&body, rect.w, rect.h);
     let items = match chain_share(ctx, id, depth) {
         Some(items) => items,
