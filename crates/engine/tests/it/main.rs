@@ -36,6 +36,7 @@ mod safe_save;
 mod savedate_fields;
 mod suppress_endnotes;
 mod symbol_class_font;
+mod text_alignment;
 mod three_column_headers;
 mod toc_page_numbers_only;
 mod vml_picture_fill;

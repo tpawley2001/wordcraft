@@ -82,6 +82,7 @@ mod frame_page_break;
 mod french_caps;
 mod grid;
 mod grid_lines_and_chars;
+mod grid_table_rows;
 mod grow_autofit;
 mod header_extent;
 mod header_extent_fixtures;
@@ -202,6 +203,7 @@ mod tall_footer_leading;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
 mod table_first_line;
+mod text_alignment;
 mod text_reflection_blur;
 #[rustfmt::skip]
 mod textbox;

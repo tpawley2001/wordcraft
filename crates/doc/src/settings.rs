@@ -495,6 +495,10 @@ pub struct Settings {
     /// layout (compatibility mode 15) does not use it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_suppress_indentation: bool,
+    /// `w:adjustLineHeightInTable` (ECMA-376 §17.15.3.1): the document grid's line pitch also
+    /// applies to lines in table cells. Off when absent, so cell text keeps its own line height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adjust_line_height_in_table: bool,
     /// Drawing grid spacing in points, across and down (View › Gridlines); ECMA-376's default is 1/8 inch.
     pub grid_h: f32,
     pub grid_v: f32,
@@ -989,6 +993,7 @@ impl Default for Settings {
             allow_space_of_same_style_in_table: false,
             grow_autofit: false,
             do_not_suppress_indentation: false,
+            adjust_line_height_in_table: false,
             grid_h: DEFAULT_GRID,
             grid_v: DEFAULT_GRID,
             // Word's blank document: a horizontal gridline every 2 units (0.25 in), none vertical.
