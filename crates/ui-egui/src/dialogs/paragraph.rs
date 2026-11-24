@@ -26,7 +26,10 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style:
     let unit = crate::options::unit().pt_per_unit();
     Dialog::Paragraph {
         rtl: rp.bidi,
-        align: format!("{:?}", rp.align.visual(rp.bidi)).to_lowercase(),
+        align: match (rp.align, rp.kashida) {
+            (wordcraft_doc::props::Align::Justify, Some(k)) => kashida_value(k).to_string(),
+            _ => format!("{:?}", rp.align.visual(rp.bidi)).to_lowercase(),
+        },
         left: vl / unit,
         right: vr / unit,
         first: rp.indent_first / unit,
@@ -52,6 +55,35 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style:
 
 /// The Paragraph dialog's fields as `para.set` takes them: `align`, `left` and `right` as seen
 /// on the page (its `onPage`), the rest as paragraph properties.
+/// The Alignment box's entries as `(value, English label)`: Left, Center, Right and Justify, then
+/// Word's Arabic Justify Low, Justify Medium and Justify High when the paragraph reads right to
+/// left, the editing language is written in Arabic script, or the paragraph already has a level.
+pub(super) fn alignment_choices(rtl: bool, editing_lang: Option<&str>, current: &str) -> Vec<(&'static str, &'static str)> {
+    let mut choices = vec![("left", "Left"), ("center", "Center"), ("right", "Right"), ("justify", "Justify")];
+    let arabic_script = editing_lang.is_some_and(|l| {
+        let primary = l.split(['-', '_']).next().unwrap_or("").to_ascii_lowercase();
+        matches!(primary.as_str(), "ar" | "fa" | "ur" | "ps" | "sd" | "ug" | "ckb")
+    });
+    if rtl || arabic_script || KASHIDA_ALIGNS.iter().any(|(v, _, _)| *v == current) {
+        choices.extend(KASHIDA_ALIGNS.iter().map(|(v, l, _)| (*v, *l)));
+    }
+    choices
+}
+
+/// The Alignment box's kashida entries: value, English label and `ParaProps.kashida` level.
+const KASHIDA_ALIGNS: [(&str, &str, &str); 3] =
+    [("justifyLow", "Justify Low", "low"), ("justifyMedium", "Justify Medium", "medium"), ("justifyHigh", "Justify High", "high")];
+
+/// The Alignment box's value for a justified paragraph's kashida level.
+fn kashida_value(k: wordcraft_doc::props::Kashida) -> &'static str {
+    use wordcraft_doc::props::Kashida;
+    match k {
+        Kashida::Low => "justifyLow",
+        Kashida::Medium => "justifyMedium",
+        Kashida::High => "justifyHigh",
+    }
+}
+
 pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     let Dialog::Paragraph {
         rtl,
@@ -73,6 +105,7 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         outline,
         outline_fixed,
         collapsed,
+        mixed,
         ..
     } = d
     else {
@@ -81,6 +114,10 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     let unit = crate::options::unit().pt_per_unit();
     let [kinsoku, word_wrap, overflow, top_line, de, dn] = asian;
     let [mirror, contextual, no_numbers, no_hyphens, adjust_right, snap] = opts;
+    // Justify Low, Medium and High justify the paragraph and set its kashida level; any other
+    // alignment clears the level, unless the box is blank (the paragraphs differ) and untouched.
+    let kashida = KASHIDA_ALIGNS.iter().find(|(v, _, _)| v == align).map(|(_, _, level)| *level);
+    let align = if kashida.is_some() { "justify" } else { align.as_str() };
     let fields = json!({
         "bidi": rtl, "align": align, "left": left * unit, "right": right * unit, "indentFirst": first * unit,
         "spaceBefore": before, "spaceAfter": after, "lineSpacing": line_spacing(*line_rule, *line_at),
@@ -98,6 +135,9 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     // A greyed box (a built-in heading's level) never sends another heading level; Body Text
     // set over it (only programmatically: the box is greyed) takes the paragraph out of the
     // outline, and so out of folding (#1745).
+    if !mixed.contains("align") {
+        fields.insert("kashida".into(), json!(kashida));
+    }
     if !outline_fixed || *outline >= BODY_LEVEL {
         fields.insert("outlineLevel".into(), json!((*outline).min(BODY_LEVEL)));
     }

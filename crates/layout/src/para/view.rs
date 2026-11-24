@@ -114,6 +114,7 @@ impl ParaLayout {
             displays: by_cluster(&self.displays, k0, k1),
             ptabs: self.ptabs.iter().filter(|p| (k0..k1).contains(&p.0)).map(|&(k, a, b, l)| (k - k0, a, b, l)).collect(),
             field_ends: self.field_ends.iter().filter(|k| (k0..k1).contains(*k)).map(|k| k - k0).collect(),
+            ole_objects: self.ole_objects.iter().filter(|k| (k0..k1).contains(*k)).map(|k| k - k0).collect(),
             advances: by_cluster(&self.advances, k0, k1),
             left_out: self.left_out.iter().filter_map(|r| clip(r, b0, b1)).collect(),
             shown: self.shown.iter().filter(|s| (k0..k1).contains(&s.0)).map(|(k, t, r)| (k - k0, t.clone(), r.clone())).collect(),

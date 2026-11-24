@@ -102,8 +102,9 @@ impl WithExtra for CharProps {
         self.bold_cs = x.bold_cs;
         self.rtl = x.rtl.filter(|b| *b);
         self.italic_cs = x.italic_cs;
-        self.lang_bidi = name(&x.lang_bidi, 64);
-        self.lang_ea = name(&x.lang_ea, 64);
+        let tag = |s: &Option<Box<str>>| s.as_deref().map(clean_text).filter(|v| !v.is_empty() && v.len() <= 64).map(Box::from);
+        self.lang_bidi = tag(&x.lang_bidi);
+        self.lang_ea = tag(&x.lang_ea);
         self.no_proof = x.no_proof.filter(|b| *b);
         self.web_hidden = x.web_hidden.filter(|b| *b);
         self.snap_to_grid = x.snap_to_grid.filter(|b| !*b);

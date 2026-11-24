@@ -143,16 +143,32 @@ fn line_area_pie_doughnut_and_scatter_classes() {
 }
 
 #[test]
+fn percent_stacked_and_radar_charts_are_editable() {
+    // `chart:percentage` (ODF 1.3 §19.18.1) on the plot area, and the radar classes.
+    for (class, plot, ser_class, kind) in [
+        ("chart:bar", r#"chart:stacked="true" chart:percentage="true""#, "chart:bar", ChartType::ColumnPercent),
+        ("chart:bar", r#"chart:vertical="true" chart:percentage="true""#, "chart:bar", ChartType::BarPercent),
+        ("chart:line", r#"chart:stacked="true""#, "chart:line", ChartType::LineStacked),
+        ("chart:area", r#"chart:percentage="true""#, "chart:area", ChartType::AreaPercent),
+        ("chart:radar", "", "chart:radar", ChartType::Radar),
+        ("chart:filled-radar", "", "chart:filled-radar", ChartType::RadarFilled),
+    ] {
+        let s = spec(&chart_xml(class, plot, "", "", &series(ser_class))).expect(class);
+        assert_eq!(s.kind, kind, "{class} {plot}");
+        assert_eq!(s.series, north_south());
+    }
+}
+
+#[test]
 fn charts_wordcraft_cannot_edit_keep_their_picture() {
-    // Percent-stacked, a radar chart, a chart mixing columns and a line, 3D: the picture.
+    // A stacked radar chart, a chart mixing columns and a line, 3D: the picture.
     let mixed = format!(
         "{}{}",
         series("chart:bar").split("</chart:series>").next().unwrap_or_default().to_string() + "</chart:series>",
         r#"<chart:series chart:values-cell-range-address="local-table.$C$2:.$C$5" chart:class="chart:line"/>"#
     );
     for xml in [
-        chart_xml("chart:bar", r#"chart:stacked="true" chart:percentage="true""#, "", "", &series("chart:bar")),
-        chart_xml("chart:radar", "", "", "", &series("chart:radar")),
+        chart_xml("chart:radar", r#"chart:stacked="true""#, "", "", &series("chart:radar")),
         chart_xml("chart:bar", "", "", "", &mixed),
         chart_xml("chart:bar", r#"chart:three-dimensional="true""#, "", "", &series("chart:bar")),
         // Not a chart at all, or broken.

@@ -12,7 +12,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use base64::Engine as _;
 use wordcraft_doc::Document;
 
 use crate::DocxError;
@@ -209,7 +208,7 @@ impl Conv {
                 if (b64.len() / 4 * 3) as u64 > MAX_PART {
                     return Err(DocxError::Limit(format!("picture {name} is larger than the size limit")));
                 }
-                let Ok(bytes) = base64::engine::general_purpose::STANDARD_NO_PAD.decode(b64.trim_end_matches('=')) else {
+                let Ok(bytes) = crate::flat::decode_lenient(&b64) else {
                     log::warn!("wordml2003: skipping picture {name}: invalid base64");
                     continue;
                 };

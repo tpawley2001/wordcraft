@@ -24,7 +24,8 @@
 //!
 //! A 3-D pie is an ellipse whose height is its width times the sine of the elevation (at least
 //! 10°), with the front half of each slice's rim drawn as a darker wall below it; slices start at
-//! `c:rotY` and their angles are exactly proportional to the values.
+//! `c:rotY` and their angles are exactly proportional to the values. Exploded slices
+//! (`c:explosion`) move out along their bisector and show their cut walls.
 
 use super::canvas::{Rect, fill, rect_segs, seg, stroke};
 use super::model::{DataLabel, Depth, Group};
@@ -106,6 +107,8 @@ impl Depth {
             "c:bar3DChart" => grouping == Some("standard"),
             // The schema's default grouping of an area chart is standard.
             "c:area3DChart" => grouping.is_none_or(|g| g == "standard"),
+            // A 3-D surface runs its series from front to back.
+            "c:surface3DChart" => true,
             _ => return None,
         };
         let gap = ty.child("c:gapDepth").and_then(|g| g.attr("val")).and_then(int).unwrap_or(150).clamp(0, 500);
@@ -144,6 +147,12 @@ impl Projection {
         let norm = ex.hypot(ey);
         let row = total / units.max(1.0);
         Some(Projection { ux: ex / norm, uy: ey / norm, row, gap: row * d.gap_depth, rows })
+    }
+
+    /// The point `t` (0 front .. 1 back) of the way along the depth axis, as a vector.
+    pub(super) fn along(&self, t: f32) -> (f32, f32) {
+        let (dx, dy) = self.whole();
+        (dx * t, dy * t)
     }
 
     /// The depth axis' whole length on the page as a vector.
@@ -312,7 +321,9 @@ pub(super) fn areas_3d(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &F
     }
 }
 
-/// A 3-D pie in `area`: the visible rim of each slice, then the slices on top.
+/// A 3-D pie in `area`: the visible rim of each slice, then the slices on top. Exploded slices
+/// (`c:explosion`, percent of the radius) move out along their bisector in the pie's plane, show
+/// their cut walls where they face the viewer, and the pie shrinks so the farthest one still fits.
 pub(super) fn pie_3d(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     let Some(grp) = c.groups.first() else { return };
     let Some(s) = grp.series.first() else { return };
@@ -321,23 +332,43 @@ pub(super) fn pie_3d(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     let elev = c.view.rot_x.abs().max(MIN_ELEVATION).to_radians();
     let (sin, thick) = (elev.sin(), PIE_THICK * elev.cos());
     let rx = ((area.w / 2.0 - 2.0) as f64).min((area.h as f64 - 4.0) / (2.0 * sin + thick));
+    let explode = |i: usize| f64::from(s.explosion.get(i).copied().unwrap_or(0)) / 100.0;
+    let most = vals.iter().enumerate().filter(|(_, v)| **v > 0.0).map(|(i, _)| explode(i)).fold(0.0, f64::max);
+    let rx = if most > 0.0 { rx / (1.0 + most) } else { rx };
     if !(total > 0.0 && total.is_finite() && rx >= 1.0) {
         return;
     }
     let (ry, h) = (rx * sin, rx * thick);
     let (cx, cy) = ((area.x + area.w / 2.0) as f64, (area.y + area.h / 2.0) as f64 - h / 2.0);
-    let at = |r: f64, t: f64, dy: f64| (cx + r * rx * t.sin(), cy + dy - r * ry * t.cos());
+    // A slice: its index, start and end angles, and its centre (moved out when exploded).
     let mut slices = Vec::new();
     let mut a = c.first_angle.to_radians();
     for (i, v) in vals.iter().enumerate() {
         let b = a + v / total * TAU;
         if *v > 0.0 {
-            slices.push((i, a, b));
+            let (e, mid) = (explode(i), (a + b) / 2.0);
+            slices.push((i, a, b, (cx + e * rx * mid.sin(), cy - e * ry * mid.cos())));
         }
         a = b;
     }
-    // The rim shows where it faces the viewer: from 3 o'clock round through 6 to 9.
-    for (i, a, b) in &slices {
+    if most > 0.0 {
+        // Back to front: the slice whose middle is nearest 12 o'clock first.
+        slices.sort_by(|p, q| ((q.1 + q.2) / 2.0).cos().total_cmp(&((p.1 + p.2) / 2.0).cos()));
+    }
+    for &(i, a, b, (sx, sy)) in &slices {
+        let at = |r: f64, t: f64, dy: f64| (sx + r * rx * t.sin(), sy + dy - r * ry * t.cos());
+        let side = shade(c.point_colour(grp, 0, i), SIDE);
+        if most > 0.0 {
+            // A cut wall faces the viewer when its outward side points towards 6 o'clock: the
+            // start wall in the left half, the end wall in the right half.
+            for (t, facing) in [(a, a.sin() < 0.0), (b, b.sin() > 0.0)] {
+                if facing {
+                    let segs = vec![pt((sx, sy)), line_to(at(1.0, t, 0.0)), line_to(at(1.0, t, h)), line_to((sx, sy + h)), PathSeg::Close];
+                    fill(out, segs, side);
+                }
+            }
+        }
+        // The rim shows where it faces the viewer: from 3 o'clock round through 6 to 9.
         for k in 0..3 {
             let lo = FRAC_PI_2 + TAU * k as f64;
             let (s0, s1) = (a.max(lo), b.min(lo + std::f64::consts::PI));
@@ -345,21 +376,22 @@ pub(super) fn pie_3d(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 continue;
             }
             let mut segs = vec![pt(at(1.0, s0, 0.0))];
-            ellipse_arc(&mut segs, (cx, cy, rx, ry), s0, s1);
+            ellipse_arc(&mut segs, (sx, sy, rx, ry), s0, s1);
             segs.push(line_to(at(1.0, s1, h)));
-            ellipse_arc(&mut segs, (cx, cy + h, rx, ry), s1, s0);
+            ellipse_arc(&mut segs, (sx, sy + h, rx, ry), s1, s0);
             segs.push(PathSeg::Close);
-            fill(out, segs, shade(c.point_colour(grp, 0, *i), SIDE));
+            fill(out, segs, side);
         }
     }
     let mut labels = Vec::new();
-    for (i, a, b) in slices {
-        let mut segs = vec![pt((cx, cy)), line_to(at(1.0, a, 0.0))];
-        ellipse_arc(&mut segs, (cx, cy, rx, ry), a, b);
+    for (i, a, b, (sx, sy)) in slices {
+        let at = |r: f64, t: f64| (sx + r * rx * t.sin(), sy - r * ry * t.cos());
+        let mut segs = vec![pt((sx, sy)), line_to(at(1.0, a))];
+        ellipse_arc(&mut segs, (sx, sy, rx, ry), a, b);
         segs.push(PathSeg::Close);
         fill(out, segs, c.point_colour(grp, 0, i));
         if let Some(text) = label_of(s, i) {
-            let (x, y) = at(0.65, (a + b) / 2.0, 0.0);
+            let (x, y) = at(0.65, (a + b) / 2.0);
             labels.push(DataLabel { x: x as f32, y: y as f32, text, inside: true });
         }
     }

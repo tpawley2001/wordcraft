@@ -173,6 +173,8 @@ pub(super) fn create_style(s: &mut Session, v: &Value) -> CmdResult {
         st.chr.style = None;
         st.chr.link = None;
         st.chr.link_tip = None;
+        st.chr.link_location = None;
+        st.chr.break_clear = None;
         st.chr.ins = None;
         st.chr.del = None;
         st.chr.fmt_change = None;

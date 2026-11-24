@@ -299,9 +299,9 @@ fn set_flag(props: &mut Option<bool>, prl: &Prl, base: Option<bool>) {
 }
 
 /// A language sprm: the LID's tag, when it names a known language.
-fn set_lang(lang: &mut Option<String>, prl: &Prl) {
+fn set_lang<T: for<'a> From<&'a str>>(lang: &mut Option<T>, prl: &Prl) {
     if let Some(tag) = u16_of(prl).and_then(crate::lid::lcid_tag) {
-        *lang = Some(tag.to_string());
+        *lang = Some(T::from(tag));
     }
 }
 

@@ -87,6 +87,9 @@ pub struct ExportOptions {
     pub txt: Option<wordcraft_formats::txt::TxtSaveOptions>,
     /// A `.pdf` copy is PDF/A at this level (`pdfa: "2b"` on `file.exportPdf`).
     pub pdfa: Option<wordcraft_pdf::PdfA>,
+    /// What the session knows for header and footer fields in a PDF or page image (FILENAME,
+    /// USERNAME, ...; see `output_fields_in`); `None` (no session) keeps their stored results.
+    pub output: Option<crate::cmd::references::OutputContext>,
 }
 
 /// A document password: wiped from memory when dropped, never printed (`Debug` shows `***`).
@@ -331,7 +334,8 @@ pub(crate) fn text_width(doc: &Document) -> f32 {
 
 /// Shrink inline pictures wider than `max_w` to it, keeping their proportions. Layout keeps a
 /// picture's size (as Word does), so formats whose pictures come at their pixel size (HTML,
-/// Markdown, ODT, RTF) are fitted when they are read, as Insert › Pictures does.
+/// Markdown, ODT) are fitted when they are read, as Insert › Pictures does. RTF states its
+/// pictures' size and keeps it.
 pub(crate) fn fit_block_pictures(b: &mut wordcraft_doc::Block, max_w: f32) {
     crate::cmd::paste::each_para(b, 0, &mut |p| {
         let mut changed = false;

@@ -391,6 +391,11 @@ struct Margins {
     /// Every `skip`-th category label is shown (`c:tickLblSkip`, else as many as fit under a
     /// column chart).
     skip: usize,
+    /// Bars across: the width of the innermost category labels' column (with its gap).
+    inner_w: f32,
+    /// Bars across: the width of each outer category level's column, innermost first (with its
+    /// gap). Column charts draw the outer levels in rows of one line each instead.
+    outer_w: Vec<f32>,
 }
 
 /// Which axes of `c` run reversed (`c:orientation` = `maxMin`): the category (scatter: x) axis,
@@ -419,8 +424,17 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
     // (the other side when the categories are reversed).
     let sec_look = c.sec.as_ref().map_or(vl, |a| c.look(a.text));
     let sec_on = ax.sec.is_some() && c.sec.as_ref().is_some_and(|a| !a.deleted && a.tick_pos != TickPos::None);
+    // Multi-level category labels: each outer level is a column left of a bar chart's labels,
+    // or a row under a column chart's.
+    let levels: &[Vec<(usize, usize, String)>] = if cat_on && !scatter { &c.cat_levels } else { &[] };
+    let inner_w = if cat_on && c.horizontal { widest(&c.cats, fc).min(area.w * 0.4) + GAP } else { 0.0 };
+    let outer_w: Vec<f32> = if c.horizontal {
+        levels.iter().map(|l| l.iter().map(|(_, _, s)| text_w(s, fc)).fold(0.0, f32::max).min(area.w * 0.2) + GAP).collect()
+    } else {
+        Vec::new()
+    };
     let (cat_w, val_w, sec_w) = if c.horizontal {
-        (if cat_on { widest(&c.cats, fc).min(area.w * 0.4) + GAP } else { 0.0 }, 0.0, 0.0)
+        (inner_w + outer_w.iter().sum::<f32>(), 0.0, 0.0)
     } else {
         let val_w = if val_on { ax.vticks.iter().map(|(_, s)| text_w(s, fv)).fold(0.0, f32::max) + GAP } else { 0.0 };
         let sec_w = match &ax.sec {
@@ -442,7 +456,7 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
     };
     let band_w = (area.w - left - right).max(1.0) / c.n as f32;
     let wrapped: Vec<Vec<String>> = if cat_on && !scatter {
-        let width = if c.horizontal { cat_w - GAP } else { band_w };
+        let width = if c.horizontal { inner_w - GAP } else { band_w };
         c.cats.iter().map(|s| wrap(s, width, fc)).collect()
     } else {
         Vec::new()
@@ -464,7 +478,8 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
         } else if scatter {
             cl.lh() + GAP
         } else {
-            label_lines * cl.lh() + GAP
+            let outer = if levels.is_empty() { 0.0 } else { GAP / 2.0 + levels.len() as f32 * cl.lh() };
+            label_lines * cl.lh() + GAP + outer
         };
         // Half a line for the value labels at the plot's ends.
         let half = if val_on || sec_on { vl.lh().max(if sec_on { sec_look.lh() } else { 0.0 }) / 2.0 } else { 0.0 };
@@ -475,7 +490,7 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
             None => (half, cat_h),
         }
     };
-    Margins { left, right, top, bottom, wrapped, skip }
+    Margins { left, right, top, bottom, wrapped, skip, inner_w, outer_w }
 }
 
 /// The axes' scales, the margins their labels take and the plot inside `area`, or `None` when
@@ -572,7 +587,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 Kind::Bar => bars_3d(out, c, grp, f, p, &mut labels),
                 Kind::Line => lines_3d(out, c, grp, f, p, &mut labels),
                 Kind::Area => areas_3d(out, c, grp, f, p, &mut labels),
-                Kind::Stock | Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar => {}
+                Kind::Stock | Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
             }
             continue;
         }
@@ -589,7 +604,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 draw_drop_lines(out, grp, f);
             }
             Kind::Scatter => draw_scatter(out, c, grp, f, &mut labels),
-            Kind::Pie | Kind::Doughnut | Kind::Radar => {}
+            Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
         }
     }
     draw_axes(out, c, &g);
@@ -910,17 +925,20 @@ fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks
             text_at_in(out, g.scat_x(*t), y, s, look);
         }
     } else if g.horiz {
+        let outer: f32 = m.outer_w.iter().sum();
+        let inner_w = (m.inner_w - GAP).max(0.0);
         for (i, lines) in shown {
             let top = g.band_start(i) + g.band() / 2.0 - lines.len() as f32 * lh / 2.0;
             for (k, s) in lines.iter().enumerate() {
                 let y = top + k as f32 * lh;
                 if g.val_rev {
-                    text_in(out, Rect { x: plot.right() + GAP + shift, y, w: (m.right - GAP).max(0.0), h: lh }, s, look, TextAlign::Left);
+                    text_in(out, Rect { x: plot.right() + GAP + shift, y, w: inner_w, h: lh }, s, look, TextAlign::Left);
                 } else {
-                    text_in(out, Rect { x: area.x + shift, y, w: m.left - GAP, h: lh }, s, look, TextAlign::Right);
+                    text_in(out, Rect { x: area.x + shift + outer, y, w: inner_w, h: lh }, s, look, TextAlign::Right);
                 }
             }
         }
+        draw_outer_levels(out, c, g, m, at, if g.val_rev { plot.right() + shift + m.inner_w } else { area.x + shift + outer });
     } else {
         let band = g.band();
         for (i, lines) in shown {
@@ -931,6 +949,62 @@ fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks
                 text_in(out, Rect { x: g.cat_x(i) - band / 2.0, y, w: band, h: lh }, s, look, TextAlign::Center);
             }
         }
+        let lines = m.wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1) as f32;
+        let inner = GAP / 2.0 + lines * lh + GAP / 2.0;
+        draw_outer_levels(out, c, g, m, at, if g.val_rev { at - inner } else { at + inner });
+    }
+}
+
+/// The outer levels of multi-level category labels (`c:multiLvlStrCache`), each label centred
+/// on its group's span: rows under a column chart's labels from `start` down (up from it when
+/// the values are reversed), or columns left of a bar chart's labels from `start` leftwards
+/// (rightwards when reversed). Thin lines in the axis colour run from the axis at `at` past each
+/// level's row or column at its groups' edges.
+fn draw_outer_levels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, m: &Margins, at: f32, start: f32) {
+    if c.cat_levels.is_empty() {
+        return;
+    }
+    let look = c.look(c.cat.text);
+    let lh = look.lh();
+    let band = g.band();
+    let n = g.n;
+    let colour = c.cat.line_style.map_or(c.auto.axis, |(colour, _)| colour);
+    // Away from the plot: down (up when reversed) under columns, left (right) of bars.
+    let away = if g.horiz == g.val_rev { 1.0 } else { -1.0 };
+    let mut near = start;
+    for (r, level) in c.cat_levels.iter().enumerate() {
+        let size = if g.horiz { m.outer_w.get(r).copied().unwrap_or(0.0) } else { lh };
+        let far = near + away * size;
+        for (a, b, text) in level {
+            let (a, b) = (*a, (*b).min(n));
+            if a >= b {
+                continue;
+            }
+            let last = b - 1;
+            let (lo, hi) = if g.horiz {
+                let (p, q) = (g.band_start(a), g.band_start(last));
+                (p.min(q), p.max(q) + band)
+            } else {
+                let (p, q) = (g.cat_x(a), g.cat_x(last));
+                (p.min(q) - band / 2.0, p.max(q) + band / 2.0)
+            };
+            if g.horiz {
+                let w = (size - GAP).max(0.0);
+                let x = near.min(far) + if g.val_rev { GAP } else { 0.0 };
+                let s = clip_text(text, w.max(1.0), look.size);
+                text_in(out, Rect { x, y: (lo + hi) / 2.0 - lh / 2.0, w, h: lh }, &s, look, TextAlign::Center);
+            } else {
+                let s = clip_text(text, (hi - lo).max(1.0), look.size);
+                text_in(out, Rect { x: lo, y: near.min(far), w: hi - lo, h: lh }, &s, look, TextAlign::Center);
+            }
+            if c.cat.line {
+                for p in [lo, hi] {
+                    let segs = if g.horiz { seg(at, p, far, p) } else { seg(p, at, p, far) };
+                    stroke(out, segs, colour, 0.75);
+                }
+            }
+        }
+        near = far;
     }
 }
 
