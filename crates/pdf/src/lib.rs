@@ -98,6 +98,8 @@ mod missing_font_mixed_run_tests;
 mod missing_font_width_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_run_lang;
 
 #[cfg(test)]
 mod appendix_forms_tests;
