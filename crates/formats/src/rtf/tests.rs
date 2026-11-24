@@ -1914,6 +1914,7 @@ mod justification_flag;
 mod compat_off_words;
 mod compat_options;
 mod compat_defaults;
+mod vert_align_txbx;
 mod compat_pair;
 mod last_para_no_par;
 mod latent_styles;
@@ -2043,3 +2044,4 @@ fn long_toggle_parameter_turns_bold_on_like_word() {
     assert_eq!(p.text(), "w");
     assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
+mod wide_and_mac_pictures;

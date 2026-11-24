@@ -8,6 +8,7 @@ use super::model::{
 use super::of_pie::OfPie;
 use super::plot::label;
 use super::stock::outline;
+use super::surface::Surface;
 use super::three_d::View3d;
 use super::trendline;
 use super::{
@@ -37,7 +38,7 @@ impl Chart {
         // Pie, doughnut and radar charts draw their first chart type alone; the others share the
         // frame with every chart type that fits it (scatters with scatters, bars across with bars
         // across, the rest together).
-        let tys: Vec<(&El, Kind)> = if matches!(kind, Kind::Pie | Kind::Doughnut | Kind::Radar) {
+        let tys: Vec<(&El, Kind)> = if matches!(kind, Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface) {
             vec![(ty, kind)]
         } else {
             plot.els()
@@ -46,7 +47,7 @@ impl Chart {
                     Kind::Scatter => scatter,
                     Kind::Bar => !scatter && bar_across(e) == horizontal,
                     Kind::Line | Kind::Area | Kind::Stock => !scatter && !horizontal,
-                    Kind::Pie | Kind::Doughnut | Kind::Radar => false,
+                    Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => false,
                 })
                 .take(MAX_CHART_GROUPS)
                 .collect()
@@ -182,6 +183,7 @@ impl Chart {
             view,
             pie3d,
             of_pie: (ty.name == "c:ofPieChart").then(|| OfPie::parse(ty, theme)),
+            surface: (kind == Kind::Surface).then(|| Surface::parse(ty, theme)),
         })
     }
 
@@ -830,7 +832,7 @@ fn chart_text(space: &El, chart: &El, theme: &[Rgb]) -> (TextProps, TitleStyle) 
 /// A plot area's data table (`c:dTable`): its borders and text. Only under a category frame:
 /// columns, lines and areas (not bars across, nor scatter, pie, doughnut or radar charts).
 fn data_table(plot: &El, kind: Kind, horizontal: bool, theme: &[Rgb], auto: ChartLook) -> Option<DataTable> {
-    if horizontal || matches!(kind, Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar) {
+    if horizontal || matches!(kind, Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface) {
         return None;
     }
     let d = plot.child("c:dTable")?;

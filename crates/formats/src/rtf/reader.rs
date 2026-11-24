@@ -635,6 +635,7 @@ impl Reader {
             "nocxsptable" => d.no_space_of_same_style_in_table |= on,
             "nouicompat" => d.nouicompat = true,
             "notabind" => d.no_tab_hang_ind = Some(on),
+            "notvatxbx" => d.no_vert_align_in_txbx = Some(on),
             "truncex" => d.no_leading = Some(on),
             "sprslnsp" => d.ext_leading_2pt_only = Some(on),
             "wpjst" => d.wp_justification = Some(on),
@@ -1370,6 +1371,8 @@ pub(super) struct DocSettingWords {
     /// `\sprslnsp` (line spacing like WordPerfect 5.x), `\wpjst` (justification like
     /// WordPerfect 6.x).
     no_tab_hang_ind: Option<bool>,
+    /// `\notvatxbx` (don't vertically align text in text boxes).
+    no_vert_align_in_txbx: Option<bool>,
     no_leading: Option<bool>,
     ext_leading_2pt_only: Option<bool>,
     wp_justification: Option<bool>,
@@ -1462,6 +1465,7 @@ impl DocSettingWords {
             (self.remove_personal_info, &mut s.remove_personal_info),
             (self.remove_date_time, &mut s.remove_date_time),
             (self.no_tab_hang_ind, &mut s.no_tab_hang_ind),
+            (self.no_vert_align_in_txbx, &mut s.do_not_vert_align_in_txbx),
             (self.no_leading, &mut s.no_leading),
             (self.ext_leading_2pt_only, &mut s.ext_leading_2pt_only),
             (self.wp_justification, &mut s.wp_justification),
