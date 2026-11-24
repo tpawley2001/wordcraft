@@ -93,7 +93,7 @@ fn an_excluding_named_style_and_a_paragraph_that_overrides_it_round_trip() {
 /// carry `number-lines` as given.
 fn odt(auto_attr: &str, named_attr: &str) -> Vec<u8> {
     let styles = format!(
-        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Plain" style:family="paragraph"><style:paragraph-properties {named_attr}/></style:style><text:linenumbering-configuration text:number-lines="true" text:increment="3" text:offset="0.25in" style:num-format="1" text:number-position="left"/></office:styles></office:document-styles>"#
+        r#"<office:document-styles {NS_T}><office:styles><style:style style:name="Plain" style:family="paragraph"><style:paragraph-properties {named_attr}/></style:style><text:linenumbering-configuration text:number-lines="true" text:increment="3" text:offset="0.25in" style:num-format="1" text:number-position="left"/></office:styles><office:automatic-styles><style:page-layout style:name="pm1"><style:page-layout-properties fo:page-width="8.5in" fo:page-height="11in"/></style:page-layout></office:automatic-styles><office:master-styles><style:master-page style:name="Standard" style:page-layout-name="pm1"/></office:master-styles></office:document-styles>"#
     );
     let content = format!(
         r#"<office:document-content {NS_T}><office:automatic-styles><style:style style:name="P1" style:family="paragraph" style:parent-style-name="Standard"><style:paragraph-properties {auto_attr}/></style:style></office:automatic-styles><office:body><office:text><text:p text:style-name="P1">Auto</text:p><text:p text:style-name="Plain">Named</text:p><text:p>Counted</text:p></office:text></office:body></office:document-content>"#
