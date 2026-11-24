@@ -2,6 +2,7 @@
 mod closed_stdout;
 mod convert_fields;
 mod convert_fields_stories;
+mod convert_filename;
 mod convert_region;
 mod help;
 mod mcp_roots;
