@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-24 · trivial · P1054: #7: File › Options › Save › Keep the last AutoRecovered version if I close without saving (on by default, `file.options` `keepLastAutoRecovered`): Don't Save (closing a document, or quitting) keeps its last recovery copy, listed in File › Recover; a kept copy is deleted at startup once it is 4 days old, crash copies are not (see [recovery.md](recovery.md)). Readiness estimates unchanged.
+
 > 2026-11-23 · trivial · P1013: #13: a SmartArt diagram saved without its drawing part (as other programs write it) is laid out from its data part with the nearest built-in layout (by the layout definition's id: list, process, cycle, hierarchy, pyramid, radial, matrix, Venn), instead of an empty frame; it stays read-only and its parts are saved as read. The layout definition language itself is not run. Readiness estimates unchanged.
 
 > 2026-11-23 · trivial · P1012: #10 narrowed: the Format Shape pane has Word's 3-D Format (top and bottom bevel, depth, contour, material, lighting and its angle, Reset) and 3-D Rotation (presets, X, Y and Z Rotation, Perspective for perspective cameras, Distance from ground, Reset) sections, run through `shape.effects {"three_d": ..}` (merged key by key; `null` resets the 3-D settings and the top bevel). The 3-D look is kept in DOCX but not drawn yet. Readiness unchanged

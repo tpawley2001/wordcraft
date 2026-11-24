@@ -571,11 +571,14 @@ impl Session {
         id
     }
 
-    /// A closed document's recovery copy goes with it, as its unsaved changes do.
+    /// A closed document's recovery copy goes with it, as its unsaved changes do, unless File ›
+    /// Options › Save › Keep the last AutoRecovered version is on and the changes were unsaved:
+    /// then the copy is kept, listed in File › Recover.
     fn forget_recovery_copy(&mut self, d: &DocState) {
         #[cfg(not(target_arch = "wasm32"))]
         if let (Some(r), Some(id)) = (&mut self.recovery, &d.recovery_slot.id) {
-            r.close(id.clone());
+            let keep = self.prefs.keep_last_autorecovered && d.dirty && d.password.is_none();
+            r.close(id.clone(), if keep { crate::recovery::Closing::Keep } else { crate::recovery::Closing::Delete });
         }
         #[cfg(target_arch = "wasm32")]
         let _ = d;
@@ -612,7 +615,7 @@ impl Session {
     }
 
     /// Close document `id` without asking: its unsaved changes are lost (callers ask first),
-    /// and so is its recovery copy.
+    /// and so is its recovery copy unless Keep the last AutoRecovered version keeps it.
     /// Closing the active document makes the one opened before it active (else the one after).
     /// Closing the last open document leaves a new blank one, so a session always has an
     /// active document; what a window does then is the front end's choice. An id that isn't

@@ -30,10 +30,18 @@ unsaved documents leaves a copy of each, and the next start lists them all.
 | Event | That document's copy |
 |---|---|
 | Save | Deleted on the next worker cycle |
-| Close without saving (Don't Save, `file.closeDocument`) | Deleted on the next worker cycle |
-| Don't Save when quitting | Deleted before the app exits |
+| Close without saving (Don't Save, `file.closeDocument`) | Kept and listed in File › Recover for 4 days when Keep the last AutoRecovered version is on (the default); deleted otherwise |
+| Don't Save when quitting | Kept and listed in File › Recover for 4 days when Keep the last AutoRecovered version is on (the default); deleted otherwise |
 | Clean exit | Waits for the worker, then deletes the copies of documents saved, closed or protected since their last copy; dirty documents keep theirs |
 | Crash | Kept |
+
+File › Options › Save › **Keep the last AutoRecovered version if I close without saving**
+(`file.options {"keepLastAutoRecovered": bool}`, on by default, as in Word) decides what Don't
+Save does with the copy. A kept copy is released by the process (its lock dropped) and gets a
+`kept` marker file in its record folder; it is restored or discarded like a copy from an earlier
+run. At startup a kept copy whose last write is more than 4 days old is deleted. Crash copies
+have no marker and never expire. Writing to a kept record again (after Restore) removes the marker. A document closed with
+Don't Save is kept by the next worker cycle; a clean exit before that cycle deletes its copy.
 
 ## Storage and timing
 
