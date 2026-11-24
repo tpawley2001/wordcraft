@@ -344,7 +344,7 @@ pub(crate) fn one_line(v: &str) -> String {
 
 /// What a control bound to a property holding `value` shows: a date picker shows a date in its
 /// format (a dateTime by its date), anything else as is; one line.
-fn display(c: &ContentControl, value: &str) -> String {
+pub(super) fn display(c: &ContentControl, value: &str) -> String {
     if let ControlKind::Date { format, .. } = &c.kind
         && let Some((y, m, d)) = super::parse_date(value.trim())
     {
@@ -405,7 +405,7 @@ pub(super) fn rewrite_shown(doc: &mut Document, r: &ControlRange, value: &str, s
 
 /// Move `p` for a rewrite of the content ending at `old` (now ending at `new`) that started at
 /// `cs`.
-fn shift(p: &mut Pos, cs: &Pos, old: &Pos, new: &Pos) {
+pub(super) fn shift(p: &mut Pos, cs: &Pos, old: &Pos, new: &Pos) {
     if p.story != old.story || p.path != old.path || p.off <= cs.off {
         return;
     }
