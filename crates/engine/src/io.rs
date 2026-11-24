@@ -87,6 +87,9 @@ pub struct ExportOptions {
     pub txt: Option<wordcraft_formats::txt::TxtSaveOptions>,
     /// A `.pdf` copy is PDF/A at this level (`pdfa: "2b"` on `file.exportPdf`).
     pub pdfa: Option<wordcraft_pdf::PdfA>,
+    /// What the session knows for header and footer fields in a PDF or page image (FILENAME,
+    /// USERNAME, ...; see `output_fields_in`); `None` (no session) keeps their stored results.
+    pub output: Option<crate::cmd::references::OutputContext>,
 }
 
 /// A document password: wiped from memory when dropped, never printed (`Debug` shows `***`).

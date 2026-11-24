@@ -357,6 +357,8 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
     let (left, bytes, graphic) = (r.chunks.left, r.chunks.bytes, r.chunks.graphic);
     let mut doc = r.doc;
     doc.ensure_nonempty();
+    // Drawings sized relative to the page take their section's size (`wp:extent` is the size Word last resolved).
+    doc.resolve_relative_sizes();
     Ok((doc, left, bytes, graphic))
 }
 
