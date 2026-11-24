@@ -67,6 +67,8 @@ pub(super) enum Kind {
     Scatter,
     Radar,
     Stock,
+    /// Surface and contour charts (`c:surfaceChart`, `c:surface3DChart`), drawn by [`super::surface`].
+    Surface,
 }
 
 impl Kind {
@@ -80,6 +82,7 @@ impl Kind {
             "c:scatterChart" => Kind::Scatter,
             "c:radarChart" => Kind::Radar,
             "c:stockChart" => Kind::Stock,
+            "c:surfaceChart" | "c:surface3DChart" => Kind::Surface,
             _ => return None,
         })
     }
@@ -92,7 +95,7 @@ impl Kind {
             Kind::Bar => 1,
             Kind::Line | Kind::Stock => 2,
             Kind::Scatter => 3,
-            Kind::Pie | Kind::Doughnut | Kind::Radar => 4,
+            Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => 4,
         }
     }
 }

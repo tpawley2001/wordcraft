@@ -278,13 +278,15 @@ pub(super) struct ListLevelDef {
     /// The level text as written (`{\leveltext …}`): its length, then its characters, a number
     /// standing for each level's placeholder (U+0000 for the first).
     pub(super) text: String,
-    /// The label's own formatting (`\fsN`, `\cfN`, `\ul`… in the level).
+    /// The label's own formatting (`\b`, `\i`, `\fsN`, `\cfN`, `\ul`… in the level).
     pub(super) chr: super::model::LabelChr,
+    /// The label's font (`\fN` in the level, a `\fonttbl` index).
+    pub(super) font: Option<i32>,
 }
 
 impl Default for ListLevelDef {
     fn default() -> Self {
-        ListLevelDef { ordered: true, nfc: None, align: None, text: String::new(), chr: Default::default() }
+        ListLevelDef { ordered: true, nfc: None, align: None, text: String::new(), chr: Default::default(), font: None }
     }
 }
 

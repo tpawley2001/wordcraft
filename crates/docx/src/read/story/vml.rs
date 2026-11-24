@@ -883,10 +883,42 @@ fn vml_float(shape: &El, style: &str, in_hf: bool) -> Float {
         // Word for Mac draws a VML shape anchored in a header table cell on the page whatever
         // `o:allowincell` says (user-checked), as for Word's picture and text watermarks.
         outside_cell: in_hf,
+        rel_w: vml_rel_size(style, true),
+        rel_h: vml_rel_size(style, false),
         ..Float::default()
     };
     f.set_spin(vml_spin(style));
     f
+}
+
+/// A floating VML shape's size as a share of the page or a margin area: Word's `mso-width-percent` /
+/// `mso-height-percent` style properties, in tenths of a percent (1000 = 100 %), of the area named by
+/// `mso-width-relative` / `mso-height-relative` (page when unstated or not an area of that axis).
+/// Missing, 0, negative or unreadable is no relative size; above 1000 % is capped as in DrawingML.
+fn vml_rel_size(style: &str, horizontal: bool) -> Option<wordcraft_doc::para::RelSize> {
+    use wordcraft_doc::para::{MAX_REL_SIZE, RelSize, SizeFrom};
+    let (pct_key, rel_key) = if horizontal { ("mso-width-percent", "mso-width-relative") } else { ("mso-height-percent", "mso-height-relative") };
+    let n = vml_style(style, pct_key)?.trim().parse::<f64>().ok().filter(|v| v.is_finite() && *v > 0.0)?;
+    let rel = vml_style(style, rel_key).unwrap_or("page").trim();
+    let is = |v: &str| rel.eq_ignore_ascii_case(v);
+    let from = if is("margin") {
+        SizeFrom::Margin
+    } else if is("inner-margin-area") {
+        SizeFrom::InsideMargin
+    } else if is("outer-margin-area") {
+        SizeFrom::OutsideMargin
+    } else if horizontal && is("left-margin-area") {
+        SizeFrom::LeftMargin
+    } else if horizontal && is("right-margin-area") {
+        SizeFrom::RightMargin
+    } else if !horizontal && is("top-margin-area") {
+        SizeFrom::TopMargin
+    } else if !horizontal && is("bottom-margin-area") {
+        SizeFrom::BottomMargin
+    } else {
+        SizeFrom::Page
+    };
+    Some(RelSize { from, pct: ((n / 1000.0) as f32).min(MAX_REL_SIZE) })
 }
 
 /// Word's text watermark (Design › Watermark): a VML shape in a header whose `v:textpath` draws

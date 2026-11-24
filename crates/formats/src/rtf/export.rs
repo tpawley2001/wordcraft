@@ -756,10 +756,12 @@ fn set_default_langs(langs: [Option<String>; 3]) -> [Option<String>; 3] {
 fn lang_words(x: &wordcraft_doc::props::CharProps, out: &mut String) {
     let defaults = DEFAULT_LANGS.with(|l| l.try_borrow().map(|l| l.clone()).unwrap_or_default());
     let [d, d_ea, d_bidi] = defaults;
-    for (own, def, words) in
-        [(&x.lang, d, &["lang", "langnp"][..]), (&x.lang_ea, d_ea, &["langfe", "langfenp"][..]), (&x.lang_bidi, d_bidi, &["alang"][..])]
-    {
-        let Some(tag) = own.as_deref().filter(|t| def.as_deref().is_none_or(|d| !d.eq_ignore_ascii_case(t))) else { continue };
+    for (own, def, words) in [
+        (x.lang.as_deref(), d, &["lang", "langnp"][..]),
+        (x.lang_ea.as_deref(), d_ea, &["langfe", "langfenp"][..]),
+        (x.lang_bidi.as_deref(), d_bidi, &["alang"][..]),
+    ] {
+        let Some(tag) = own.filter(|t| def.as_deref().is_none_or(|d| !d.eq_ignore_ascii_case(t))) else { continue };
         if let Some(n) = super::lid::tag_lcid(tag) {
             for w in words {
                 out.push_str(&format!("\\{w}{n}"));
@@ -771,12 +773,12 @@ fn lang_words(x: &wordcraft_doc::props::CharProps, out: &mut String) {
 /// The document's default language words for the header: `\deflangN` (1033, US English, when
 /// the default has no LCID), then `\deflangfeN` and `\adeflangN` where those defaults have one.
 fn default_lang_words(d: &wordcraft_doc::props::CharProps) -> String {
-    let lcid = |t: &Option<String>| t.as_deref().and_then(super::lid::tag_lcid);
-    let mut out = format!("\\deflang{}", lcid(&d.lang).unwrap_or(1033));
-    if let Some(n) = lcid(&d.lang_ea) {
+    let lcid = |t: Option<&str>| t.and_then(super::lid::tag_lcid);
+    let mut out = format!("\\deflang{}", lcid(d.lang.as_deref()).unwrap_or(1033));
+    if let Some(n) = lcid(d.lang_ea.as_deref()) {
         out.push_str(&format!("\\deflangfe{n}"));
     }
-    if let Some(n) = lcid(&d.lang_bidi) {
+    if let Some(n) = lcid(d.lang_bidi.as_deref()) {
         out.push_str(&format!("\\adeflang{n}"));
     }
     out
@@ -1716,6 +1718,8 @@ impl Writer {
                 let data = if img.data.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) { img.data.get(22..).unwrap_or_default() } else { img.data.as_slice() };
                 (data.to_vec(), "\\wmetafile8")
             }
+            // A QuickDraw picture is written back as it was read.
+            "pict" => (img.data.to_vec(), "\\macpict"),
             _ => {
                 // Re-encode other formats as PNG, bounding the decode so a tiny file declaring
                 // huge dimensions can't exhaust memory on export.
@@ -1733,6 +1737,10 @@ impl Writer {
         }
         let (pw, ph) = match blip {
             "\\emfblip" | "\\wmetafile8" => hundredths,
+            // A QuickDraw picture's `\picw`/`\pich` are its frame in pixels (72 per inch).
+            "\\macpict" => wordcraft_metafile::size(&data)
+                .map(|(a, b)| (a.round().clamp(1.0, 31_680.0) as i64, b.round().clamp(1.0, 31_680.0) as i64))
+                .unwrap_or((img.w.round() as i64, img.h.round() as i64)),
             _ => model::image_px(&data).map(|(a, b)| (i64::from(a), i64::from(b))).unwrap_or((1, 1)),
         };
         out.push_str(&format!("{{\\pict{blip}\\picw{pw}\\pich{ph}{}\n", pict_goal(img)));
@@ -2046,6 +2054,7 @@ impl Writer {
                                     let mut kinds = [li.ordered; 9];
                                     let mut seen = [false; 9];
                                     let mut labels: [Option<model::Label>; 9] = [None; 9];
+                                    let mut fonts: [Option<model::LabelFont>; 9] = [None; 9];
                                     for q in blocks.iter().skip(i) {
                                         let FBlock::Para(q) = q else { break };
                                         let Some(ql) = q.list else { break };
@@ -2064,12 +2073,16 @@ impl Writer {
                                             && slot.is_none()
                                         {
                                             *slot = ql.label.filter(|lb| lb.format != wordcraft_doc::section::NumFormat::None);
+                                            if let Some(f) = fonts.get_mut(l) {
+                                                *f = slot.and(ql.font);
+                                            }
                                         }
                                     }
                                     let defs: String = (0..9)
                                         .map(|l| {
                                             let ordered = kinds.get(l).copied().unwrap_or(false);
-                                            level_def(ordered, l, labels.get(l).copied().flatten(), &mut self.t)
+                                            let font = fonts.get(l).copied().flatten();
+                                            level_def(ordered, l, labels.get(l).copied().flatten(), font, &mut self.t)
                                         })
                                         .collect();
                                     self.lists.push(defs);
@@ -2323,9 +2336,9 @@ fn in_table(itap: usize) -> String {
 }
 
 /// A `\listlevel` group for 0-based level `l`: the label's number format, alignment, text and
-/// own formatting when the list's items give one (`label`), else Word's default numbered or
-/// bulleted level.
-fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Tables) -> String {
+/// own formatting and font (`font`) when the list's items give one (`label`), else Word's default
+/// numbered or bulleted level.
+fn level_def(ordered: bool, l: usize, label: Option<model::Label>, font: Option<model::LabelFont>, t: &mut Tables) -> String {
     use wordcraft_doc::section::NumFormat;
     let indent = 720 * (l + 1);
     let label = label.filter(|lb| ordered == (lb.format != NumFormat::Bullet));
@@ -2334,7 +2347,8 @@ fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Table
         Some(Align::Right) => 2,
         _ => 0,
     };
-    let chr = label.map(|lb| label_chr_words(&lb.chr, t)).unwrap_or_default();
+    let font = label.and(font).filter(|f| !f.as_str().is_empty()).map(|f| t.font(f.as_str()));
+    let chr = label.map(|lb| label_chr_words(&lb.chr, font, t)).unwrap_or_default();
     let head = |nfc: i32| {
         format!("{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc{jc}\\leveljcn{jc}\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0")
     };
@@ -2372,10 +2386,14 @@ fn level_text(text: &str) -> (String, String) {
     (format!("\\'{:02x}{body}", len.min(255)), numbers)
 }
 
-/// The character words of a label's own formatting, inside its `\listlevel`.
-fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
+/// The character words of a label's own formatting, inside its `\listlevel`: `font` is its font's
+/// `\fonttbl` index.
+fn label_chr_words(c: &model::LabelChr, font: Option<usize>, t: &mut Tables) -> String {
     use wordcraft_doc::props::Underline;
     let mut out = String::new();
+    if let Some(f) = font {
+        out.push_str(&format!("\\f{f}"));
+    }
     if let Some(h) = c.half_points {
         out.push_str(&format!("\\fs{h}"));
     }
@@ -2390,7 +2408,7 @@ fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
         Some(_) => out.push_str("\\ul"),
         None => {}
     }
-    for (word, v) in [("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
+    for (word, v) in [("b", c.bold), ("i", c.italic), ("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
         if let Some(on) = v {
             out.push_str(&format!("\\{word}{}", if on { "" } else { "0" }));
         }
@@ -2489,7 +2507,7 @@ pub fn export(doc: &Document) -> String {
     let before = set_own_styles(own);
     let ranged_before = set_ranged(HashSet::new());
     let d = &doc.styles.default_chr;
-    let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.clone(), d.lang_bidi.clone()]);
+    let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.as_deref().map(String::from), d.lang_bidi.as_deref().map(String::from)]);
     let opts = rtf_flow_opts();
     let flow = model::from_doc_with(doc, opts);
     let mut w = Writer {

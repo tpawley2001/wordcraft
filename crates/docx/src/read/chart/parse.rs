@@ -8,6 +8,7 @@ use super::model::{
 use super::of_pie::OfPie;
 use super::plot::label;
 use super::stock::outline;
+use super::surface::Surface;
 use super::three_d::View3d;
 use super::trendline;
 use super::{
@@ -37,7 +38,7 @@ impl Chart {
         // Pie, doughnut and radar charts draw their first chart type alone; the others share the
         // frame with every chart type that fits it (scatters with scatters, bars across with bars
         // across, the rest together).
-        let tys: Vec<(&El, Kind)> = if matches!(kind, Kind::Pie | Kind::Doughnut | Kind::Radar) {
+        let tys: Vec<(&El, Kind)> = if matches!(kind, Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface) {
             vec![(ty, kind)]
         } else {
             plot.els()
@@ -46,7 +47,7 @@ impl Chart {
                     Kind::Scatter => scatter,
                     Kind::Bar => !scatter && bar_across(e) == horizontal,
                     Kind::Line | Kind::Area | Kind::Stock => !scatter && !horizontal,
-                    Kind::Pie | Kind::Doughnut | Kind::Radar => false,
+                    Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => false,
                 })
                 .take(MAX_CHART_GROUPS)
                 .collect()
@@ -89,12 +90,15 @@ impl Chart {
         if groups.is_empty() {
             return None;
         }
-        let cats = tys
-            .iter()
-            .flat_map(|(ty, _)| ty.children("c:ser"))
-            .find_map(|s| s.child("c:cat"))
-            .map(|c| labels(Some(c), MAX_POINTS, date1904))
-            .unwrap_or_default();
+        let cat_el = tys.iter().flat_map(|(ty, _)| ty.children("c:ser")).find_map(|s| s.child("c:cat"));
+        let cats = cat_el.map(|c| labels(Some(c), MAX_POINTS, date1904)).unwrap_or_default();
+        // Outer category levels, unless the category axis asks for the innermost one only.
+        let no_multi =
+            plot.els().find(|e| matches!(e.name.as_str(), "c:catAx" | "c:dateAx")).and_then(|a| a.child("c:noMultiLvlLbl")).is_some_and(flag);
+        let cat_levels = match cat_el {
+            Some(c) if !no_multi && !matches!(kind, Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Scatter) => outer_levels(c),
+            _ => Vec::new(),
+        };
         let longest = groups.iter().flat_map(|g| &g.series).map(|s| s.values.len()).max().unwrap_or(0);
         let n = if kind == Kind::Radar {
             longest.max(cats.len()).min(MAX_SPOKES)
@@ -154,12 +158,14 @@ impl Chart {
             vary: matches!(kind, Kind::Pie | Kind::Doughnut) && ty.child("c:varyColors").and_then(|v| v.attr("val")).is_none_or(truthy),
             n,
             cats,
+            cat_levels,
             title,
             title_style,
             accents: (4..10).map(|i| slot(theme, i)).collect(),
             legend: legend_pos(chart),
             legend_box: legend_el.and_then(manual_layout),
             legend_text: legend_el.map(|l| text_props(l, theme)).unwrap_or_default().or(text),
+            legend_deleted: legend_el.map(deleted_entries).unwrap_or_default(),
             data_table,
             plot_fill: plot.child("c:spPr").and_then(|p| own_fill(p, theme)),
             text,
@@ -177,6 +183,7 @@ impl Chart {
             view,
             pie3d,
             of_pie: (ty.name == "c:ofPieChart").then(|| OfPie::parse(ty, theme)),
+            surface: (kind == Kind::Surface).then(|| Surface::parse(ty, theme)),
         })
     }
 
@@ -213,6 +220,7 @@ impl Chart {
                 .cats
                 .iter()
                 .enumerate()
+                .filter(|(i, _)| !self.legend_deleted.contains(i))
                 .map(|(i, c)| (if c.is_empty() { (i + 1).to_string() } else { c.clone() }, self.point_colour(g, 0, i)))
                 .collect();
             if reverse {
@@ -220,8 +228,10 @@ impl Chart {
             }
             return entries;
         }
-        // One run of entries per series: its own, then each drawn trendline's.
-        let mut runs: Vec<(i64, Vec<(String, Rgb)>)> = self
+        // One run of entries per series: its own, then each drawn trendline's. Each entry keeps
+        // the number a `c:legendEntry` names it by: a series' `c:idx` (else its place), and for
+        // trendlines their place after all the series entries.
+        let mut runs: Vec<(i64, Vec<(Option<usize>, String, Rgb)>)> = self
             .groups
             .iter()
             .flat_map(|g| g.series.iter().enumerate().map(move |(j, s)| (g, j, s)))
@@ -232,18 +242,29 @@ impl Chart {
                 let order = s.order.unwrap_or(k as i64);
                 // Each drawn trendline follows its series, in its own line colour.
                 let trends = s.trendlines.iter().filter(|t| !t.hidden && trendline::drawn_in(g));
-                let trends = trends.map(|t| (trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
-                (order, std::iter::once((name, colour)).chain(trends).collect())
+                let trends = trends.map(|t| (None, trendline::legend_name(t, &name), t.stroke.0.unwrap_or(colour))).collect::<Vec<_>>();
+                (order, std::iter::once((Some(s.idx.unwrap_or(k)), name, colour)).chain(trends).collect())
             })
             .collect();
         // Several chart types: one list in the series' order across them.
         if self.groups.len() > 1 {
             runs.sort_by_key(|r| r.0);
         }
+        let mut next_trend = runs.len();
+        for (_, run) in &mut runs {
+            for e in run.iter_mut().filter(|e| e.0.is_none()) {
+                e.0 = Some(next_trend);
+                next_trend += 1;
+            }
+        }
         if reverse {
             runs.reverse();
         }
-        runs.into_iter().flat_map(|(_, run)| run).collect()
+        runs.into_iter()
+            .flat_map(|(_, run)| run)
+            .filter(|(i, _, _)| i.is_none_or(|i| !self.legend_deleted.contains(&i)))
+            .map(|(_, name, colour)| (name, colour))
+            .collect()
     }
 }
 
@@ -466,6 +487,52 @@ fn resolve_labels(s: &mut Series, type_parts: &LabelParts, kind: Kind) {
     s.labels = Some(any);
 }
 
+/// The most `c:legendEntry` elements read from a legend.
+const MAX_LEGEND_ENTRIES: usize = 4096;
+
+/// The entries a legend's `c:legendEntry` elements delete (`c:delete`, ECMA-376 Part 1
+/// §21.2.2.40, §21.2.2.94), by their `c:idx`.
+fn deleted_entries(legend: &El) -> Vec<usize> {
+    legend
+        .children("c:legendEntry")
+        .take(MAX_LEGEND_ENTRIES)
+        .filter(|e| e.child("c:delete").is_some_and(flag))
+        .filter_map(|e| e.child("c:idx")?.attr("val").and_then(int).and_then(|i| usize::try_from(i).ok()))
+        .collect()
+}
+
+/// The most category levels read from a multi-level cache.
+const MAX_LEVELS: usize = 8;
+
+/// The outer levels of a `c:cat` holding a multi-level string cache (`c:multiLvlStrCache`,
+/// ECMA-376 Part 1 §21.2.2.115, `c:lvl` §21.2.2.99), innermost first after the first level
+/// (which [`labels`] reads). Each is a list of groups: first category, the category after the
+/// last, and the label. A group runs from its point's index to the next point's, or to the end.
+pub(super) fn outer_levels(cat: &El) -> Vec<Vec<(usize, usize, String)>> {
+    let Some(cache) = cat.find("c:multiLvlStrCache") else { return Vec::new() };
+    let count = cache.child("c:ptCount").and_then(|c| c.attr("val")).and_then(int).unwrap_or(0).clamp(0, MAX_POINTS as i64) as usize;
+    cache
+        .children("c:lvl")
+        .take(MAX_LEVELS)
+        .skip(1)
+        .map(|lvl| {
+            let mut starts: Vec<(usize, String)> = lvl
+                .children("c:pt")
+                .take(MAX_POINTS)
+                .filter_map(|p| {
+                    let i = p.attr("idx").and_then(int).and_then(|i| usize::try_from(i).ok()).filter(|i| *i < count)?;
+                    Some((i, label(&p.child("c:v").map(|v| v.text()).unwrap_or_default())))
+                })
+                .collect();
+            starts.sort_by_key(|(i, _)| *i);
+            starts.dedup_by_key(|(i, _)| *i);
+            let ends: Vec<usize> = starts.iter().skip(1).map(|(i, _)| *i).chain(std::iter::once(count)).collect();
+            starts.into_iter().zip(ends).map(|((a, text), b)| (a, b, text)).collect::<Vec<_>>()
+        })
+        .filter(|groups: &Vec<(usize, usize, String)>| !groups.is_empty())
+        .collect()
+}
+
 fn legend_pos(chart: &El) -> Option<Pos> {
     chart.child("c:legend").map(|l| match l.child("c:legendPos").and_then(|p| p.attr("val")).unwrap_or("r") {
         "l" => Pos::Left,
@@ -590,6 +657,16 @@ const MAX_FORMAT_CODE: usize = 255;
 /// format code (dates included); text and `General` numbers as they are stored.
 pub(super) fn labels(el: Option<&El>, cap: usize, date1904: bool) -> Vec<String> {
     let Some(el) = el else { return Vec::new() };
+    // A multi-level cache: its first level holds a label per category (its count is the cache's).
+    if let Some(multi) = el.find("c:multiLvlStrCache") {
+        let count = multi.child("c:ptCount").and_then(|c| c.attr("val")).and_then(int).unwrap_or(0).clamp(0, cap as i64) as usize;
+        let Some(lvl) = multi.child("c:lvl") else { return vec![String::new(); count] };
+        let mut out = pts(lvl, cap);
+        if out.len() < count {
+            out.resize(count, None);
+        }
+        return out.into_iter().map(|p| label(&p.unwrap_or_default())).collect();
+    }
     let Some(cache) = el.find("c:strCache").or_else(|| el.find("c:numCache")).or_else(|| el.find("c:strLit")).or_else(|| el.find("c:numLit")) else {
         return Vec::new();
     };
@@ -755,7 +832,7 @@ fn chart_text(space: &El, chart: &El, theme: &[Rgb]) -> (TextProps, TitleStyle) 
 /// A plot area's data table (`c:dTable`): its borders and text. Only under a category frame:
 /// columns, lines and areas (not bars across, nor scatter, pie, doughnut or radar charts).
 fn data_table(plot: &El, kind: Kind, horizontal: bool, theme: &[Rgb], auto: ChartLook) -> Option<DataTable> {
-    if horizontal || matches!(kind, Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar) {
+    if horizontal || matches!(kind, Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface) {
         return None;
     }
     let d = plot.child("c:dTable")?;

@@ -78,6 +78,9 @@ pub struct ResolvedChar {
     /// The hyperlink's ScreenTip, shown on hover instead of the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_tip: Option<Box<str>>,
+    /// The hyperlink's location in its target document (`w:docLocation`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_location: Option<Box<str>>,
     pub ins: Option<u32>,
     pub del: Option<u32>,
     /// The revision of a tracked formatting change (`w:rPrChange`) of the run.
@@ -148,6 +151,7 @@ impl ResolvedChar {
             text_effects: c.text_effects.as_deref().map(crate::wordart::TextEffects::sanitized).filter(|t| !t.is_empty()).map(Box::new),
             link: c.link.clone(),
             link_tip: c.link_tip.clone(),
+            link_location: c.link_location.clone(),
             ins: c.ins,
             del: c.del,
             fmt: c.fmt_change.as_ref().map(|f| f.rev),
@@ -485,7 +489,8 @@ impl StyleSheet {
     /// Resolve character formatting for a run in a paragraph of style `para_style`; `table` is the
     /// run formatting of the table style (with the cell's conditional formatting) of the table the
     /// paragraph is in. Order: document defaults, the table style, the paragraph style chain, the
-    /// character style chain, direct formatting (ECMA-376 §17.7.2).
+    /// character style chain, direct formatting (ECMA-376 §17.7.2); bold, italic and the other
+    /// toggle properties flip between the three style levels instead (§17.7.3).
     pub fn resolve_char_in(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> ResolvedChar {
         StyleResolver::linear(self).resolve_char_in(para_style, table, c)
     }
@@ -580,20 +585,43 @@ impl<'a> StyleResolver<'a> {
     /// `run_style` in a paragraph of style `para_style`, once the paragraph and character style
     /// chains are applied over it (ECMA-376 §17.7.2).
     pub fn table_char_patch(&self, para_style: Option<&str>, run_style: Option<&str>, table: &CharProps) -> CharProps {
-        let chain = |defaults: CharProps| {
-            let (_, mut cp) = self.para_style_props_over(para_style.unwrap_or("Normal"), ParaProps::default(), defaults);
-            if let Some(cs) = run_style {
-                for s in self.chain(cs) {
-                    if s.kind == StyleKind::Character || s.kind == StyleKind::Paragraph {
-                        cp.overlay(&s.chr);
-                    }
+        diff_patch(&self.char_styles(para_style, Some(table), run_style), &self.char_styles(para_style, None, run_style))
+    }
+
+    /// Run formatting from document defaults and the style levels: the table style `table`, the
+    /// paragraph style chain and the character style chain `run_style` (ECMA-376 §17.7.2), without
+    /// direct formatting. Each level overrides the one before, except for the toggle properties
+    /// (§17.7.3): inside a level the last value set wins, but between levels each level that gives
+    /// a value other than the document default's flips the result.
+    fn char_styles(&self, para_style: Option<&str>, table: Option<&CharProps>, run_style: Option<&str>) -> CharProps {
+        let defaults = self.sheet.effective_default_chr();
+        let table = table.map(|t| CharProps { style: None, ..t.clone() }).unwrap_or_default();
+        let (_, para) = self.para_style_props_over(para_style.unwrap_or("Normal"), ParaProps::default(), CharProps::default());
+        let mut run = CharProps::default();
+        if let Some(cs) = run_style {
+            for s in self.chain(cs) {
+                if s.kind == StyleKind::Character || s.kind == StyleKind::Paragraph {
+                    run.overlay(&s.chr);
                 }
             }
-            cp
-        };
-        let mut with = self.sheet.effective_default_chr();
-        with.overlay(&CharProps { style: None, ..table.clone() });
-        diff_patch(&chain(with), &chain(self.sheet.effective_default_chr()))
+        }
+        let mut cp = defaults.clone();
+        for level in [&table, &para, &run] {
+            cp.overlay(level);
+        }
+        for (get, set_field) in TOGGLES {
+            let default = get(&defaults);
+            let mut set = default.is_some();
+            let mut on = default.unwrap_or(false);
+            for level in [&table, &para, &run] {
+                if let Some(v) = get(level) {
+                    set = true;
+                    on ^= v != default.unwrap_or(false);
+                }
+            }
+            *set_field(&mut cp) = set.then_some(on);
+        }
+        cp
     }
 
     /// Resolve a paragraph's properties.
@@ -650,20 +678,10 @@ impl<'a> StyleResolver<'a> {
     /// Resolve character formatting for a run in a paragraph of style `para_style`; `table` is the
     /// run formatting of the table style (with the cell's conditional formatting) of the table the
     /// paragraph is in. Order: document defaults, the table style, the paragraph style chain, the
-    /// character style chain, direct formatting (ECMA-376 §17.7.2).
+    /// character style chain, direct formatting (ECMA-376 §17.7.2); bold, italic and the other
+    /// toggle properties flip between the three style levels instead (§17.7.3).
     pub fn resolve_char_in(&self, para_style: Option<&str>, table: Option<&CharProps>, c: &CharProps) -> ResolvedChar {
-        let mut defaults = self.sheet.effective_default_chr();
-        if let Some(t) = table {
-            defaults.overlay(&CharProps { style: None, ..t.clone() });
-        }
-        let (_, mut cp) = self.para_style_props_over(para_style.unwrap_or("Normal"), ParaProps::default(), defaults);
-        if let Some(cs) = c.style.as_deref() {
-            for s in self.chain(cs) {
-                if s.kind == StyleKind::Character || s.kind == StyleKind::Paragraph {
-                    cp.overlay(&s.chr);
-                }
-            }
-        }
+        let mut cp = self.char_styles(para_style, table, c.style.as_deref());
         // Only a character itself has a symbol font of its own (`w:sym`); a style never gives one.
         cp.sym_font = None;
         let mut direct = c.clone();
@@ -672,6 +690,27 @@ impl<'a> StyleResolver<'a> {
         ResolvedChar::from(&cp)
     }
 }
+
+/// How to read and write one toggle property.
+type Toggle = (fn(&CharProps) -> Option<bool>, fn(&mut CharProps) -> &mut Option<bool>);
+
+/// The toggle properties of ECMA-376 Part 1 §17.7.3, which flip between style levels instead of
+/// overriding (see [`StyleResolver::char_styles`]).
+const TOGGLES: [Toggle; 13] = [
+    (|c| c.bold, |c| &mut c.bold),
+    (|c| c.italic, |c| &mut c.italic),
+    (|c| c.bold_cs, |c| &mut c.bold_cs),
+    (|c| c.italic_cs, |c| &mut c.italic_cs),
+    (|c| c.caps, |c| &mut c.caps),
+    (|c| c.small_caps, |c| &mut c.small_caps),
+    (|c| c.strike, |c| &mut c.strike),
+    (|c| c.double_strike, |c| &mut c.double_strike),
+    (|c| c.outline, |c| &mut c.outline),
+    (|c| c.shadow, |c| &mut c.shadow),
+    (|c| c.emboss, |c| &mut c.emboss),
+    (|c| c.engrave, |c| &mut c.engrave),
+    (|c| c.hidden, |c| &mut c.hidden),
+];
 
 /// The properties of `with` that differ from `without` (both fully resolved property sets of one
 /// kind), as a set of only those; empty when serialisation fails.
