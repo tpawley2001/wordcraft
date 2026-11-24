@@ -18,7 +18,7 @@ mod notes;
 mod tables;
 mod tracked;
 
-use drawing::{OpenGroup, read_formula};
+use drawing::{Nest, OpenGroup, read_formula};
 use indexes::{OpenIndex, is_index};
 use notes::{OpenField, OpenNote, balance_comments};
 use tables::TableB;
@@ -203,6 +203,8 @@ pub(super) struct Body<'a> {
     member_at: Option<(f32, f32)>,
     /// The note or comment being read.
     note: Option<OpenNote>,
+    /// The text boxes' and shapes' text put aside for shapes and text boxes in it, outermost first.
+    nests: Vec<Nest>,
     /// The list being read (its flow number, [`ListInfo::list`]), the last one, the next number,
     /// lists by `xml:id`, and a start value an item set for the items from it on.
     list_id: u32,
@@ -304,6 +306,7 @@ impl<'a> Body<'a> {
             group: None,
             member_at: None,
             note: None,
+            nests: Vec::new(),
             comment_names: HashMap::new(),
             next_comment: 0,
             list_id: 0,
@@ -747,6 +750,7 @@ impl<'a> Body<'a> {
     pub(super) fn take_blocks(&mut self) -> Vec<FBlock> {
         // What truncated XML left open: a field, a note or comment (its paragraph goes on).
         self.end_field();
+        self.pop_nests(true);
         if self.note.is_some() {
             self.end_note();
         }
@@ -1249,6 +1253,13 @@ impl Body<'_> {
                 let start = local(q) == "change-start";
                 change_mark(&self.regions, &mut self.active_ins, RevisionKind::Insert, start, a);
                 change_mark(&self.regions, &mut self.active_fmt, RevisionKind::Format, start, a);
+            }
+            // Drawing shapes (ODF 1.3 §10.3) anchored in a text box's or shape's text, with their text.
+            "rect" | "ellipse" | "circle" | "custom-shape" | "polygon" | "polyline" | "path" | "regular-polygon"
+                if q.starts_with("draw:") && self.can_nest() =>
+            {
+                self.push_nest(self.depth);
+                self.start_shape(q, a);
             }
             "note" | "annotation" | "text-box" | "sequence-decls" | "forms" | "variable-decls" | "user-field-decls" | "index-title-template" => {
                 self.skip = 1;
@@ -1811,6 +1822,19 @@ impl Body<'_> {
 
     fn end(&mut self, q: &str) {
         self.depth = self.depth.saturating_sub(1);
+        // The text ending with shapes in a text box's or shape's text still open (malformed):
+        // they end first.
+        if q == "office:text" {
+            self.pop_nests(true);
+        }
+        self.end_element(q);
+        // A shape or text box in a text box's or shape's text ended: that text goes on.
+        if !self.nests.is_empty() {
+            self.pop_nests(false);
+        }
+    }
+
+    fn end_element(&mut self, q: &str) {
         if self.end_note_or_field(q) {
             return;
         }
