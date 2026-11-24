@@ -440,10 +440,10 @@ pub struct CharProps {
     pub italic_cs: Option<bool>,
     /// BCP 47 language of complex-script text (`w:lang/@w:bidi`, e.g. `fa-IR`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub lang_bidi: Option<String>,
+    pub lang_bidi: Option<Box<str>>,
     /// BCP 47 language of East Asian text (`w:lang/@w:eastAsia`, e.g. `zh-CN`, `ja-JP`, `ko-KR`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub lang_ea: Option<String>,
+    pub lang_ea: Option<Box<str>>,
     /// East Asian typography: two lines in one and horizontal in vertical (`w:eastAsianLayout`).
     /// The layout applies two lines in one (`combine`, 割注); horizontal in vertical (`vert`) is
     /// still kept for round trip only.
