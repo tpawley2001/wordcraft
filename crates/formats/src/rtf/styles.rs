@@ -608,7 +608,9 @@ impl Reader {
             let def = list.and_then(|l| l.get(lv as usize));
             let ordered = def.is_some_and(|d| d.ordered);
             let label = def.and_then(|d| d.label()).filter(|l| ordered == (l.format != wordcraft_doc::section::NumFormat::Bullet));
-            p.list = Some(ListInfo { ordered, level: lv, start: 1, label, ..Default::default() });
+            // The label's own font (`\fN` in the level).
+            let font = label.and(def).and_then(|d| d.font).and_then(|f| self.fonts.get(&f)).and_then(|f| model::LabelFont::new(f));
+            p.list = Some(ListInfo { ordered, level: lv, start: 1, label, font, ..Default::default() });
         } else if let Some(pn) = st.pn.as_deref() {
             p.list = self.pn_list(pn);
         }

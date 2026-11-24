@@ -2054,6 +2054,7 @@ impl Writer {
                                     let mut kinds = [li.ordered; 9];
                                     let mut seen = [false; 9];
                                     let mut labels: [Option<model::Label>; 9] = [None; 9];
+                                    let mut fonts: [Option<model::LabelFont>; 9] = [None; 9];
                                     for q in blocks.iter().skip(i) {
                                         let FBlock::Para(q) = q else { break };
                                         let Some(ql) = q.list else { break };
@@ -2072,12 +2073,16 @@ impl Writer {
                                             && slot.is_none()
                                         {
                                             *slot = ql.label.filter(|lb| lb.format != wordcraft_doc::section::NumFormat::None);
+                                            if let Some(f) = fonts.get_mut(l) {
+                                                *f = slot.and(ql.font);
+                                            }
                                         }
                                     }
                                     let defs: String = (0..9)
                                         .map(|l| {
                                             let ordered = kinds.get(l).copied().unwrap_or(false);
-                                            level_def(ordered, l, labels.get(l).copied().flatten(), &mut self.t)
+                                            let font = fonts.get(l).copied().flatten();
+                                            level_def(ordered, l, labels.get(l).copied().flatten(), font, &mut self.t)
                                         })
                                         .collect();
                                     self.lists.push(defs);
@@ -2331,9 +2336,9 @@ fn in_table(itap: usize) -> String {
 }
 
 /// A `\listlevel` group for 0-based level `l`: the label's number format, alignment, text and
-/// own formatting when the list's items give one (`label`), else Word's default numbered or
-/// bulleted level.
-fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Tables) -> String {
+/// own formatting and font (`font`) when the list's items give one (`label`), else Word's default
+/// numbered or bulleted level.
+fn level_def(ordered: bool, l: usize, label: Option<model::Label>, font: Option<model::LabelFont>, t: &mut Tables) -> String {
     use wordcraft_doc::section::NumFormat;
     let indent = 720 * (l + 1);
     let label = label.filter(|lb| ordered == (lb.format != NumFormat::Bullet));
@@ -2342,7 +2347,8 @@ fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Table
         Some(Align::Right) => 2,
         _ => 0,
     };
-    let chr = label.map(|lb| label_chr_words(&lb.chr, t)).unwrap_or_default();
+    let font = label.and(font).filter(|f| !f.as_str().is_empty()).map(|f| t.font(f.as_str()));
+    let chr = label.map(|lb| label_chr_words(&lb.chr, font, t)).unwrap_or_default();
     let head = |nfc: i32| {
         format!("{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc{jc}\\leveljcn{jc}\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0")
     };
@@ -2380,10 +2386,14 @@ fn level_text(text: &str) -> (String, String) {
     (format!("\\'{:02x}{body}", len.min(255)), numbers)
 }
 
-/// The character words of a label's own formatting, inside its `\listlevel`.
-fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
+/// The character words of a label's own formatting, inside its `\listlevel`: `font` is its font's
+/// `\fonttbl` index.
+fn label_chr_words(c: &model::LabelChr, font: Option<usize>, t: &mut Tables) -> String {
     use wordcraft_doc::props::Underline;
     let mut out = String::new();
+    if let Some(f) = font {
+        out.push_str(&format!("\\f{f}"));
+    }
     if let Some(h) = c.half_points {
         out.push_str(&format!("\\fs{h}"));
     }
@@ -2398,7 +2408,7 @@ fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
         Some(_) => out.push_str("\\ul"),
         None => {}
     }
-    for (word, v) in [("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
+    for (word, v) in [("b", c.bold), ("i", c.italic), ("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
         if let Some(on) = v {
             out.push_str(&format!("\\{word}{}", if on { "" } else { "0" }));
         }
