@@ -278,12 +278,20 @@ impl InlineObject {
         }
     }
     /// Resize a drawing (a group's members scale with it; a canvas's keep their size and place).
+    /// A side that changes is sized absolutely from now on: its relative size ([`Float::rel_w`],
+    /// [`Float::rel_h`]) is dropped, as Word does when a size is set by hand.
     pub fn set_size(&mut self, nw: f32, nh: f32) {
-        if let InlineObject::Image { w, h, .. }
-        | InlineObject::Graphic { w, h, .. }
-        | InlineObject::Shape { w, h, .. }
-        | InlineObject::Group { w, h, .. } = self
+        if let InlineObject::Image { w, h, float, .. }
+        | InlineObject::Graphic { w, h, float, .. }
+        | InlineObject::Shape { w, h, float, .. }
+        | InlineObject::Group { w, h, float, .. } = self
         {
+            if (nw - *w).abs() > 1e-3 {
+                float.rel_w = None;
+            }
+            if (nh - *h).abs() > 1e-3 {
+                float.rel_h = None;
+            }
             *w = nw;
             *h = nh;
         }
