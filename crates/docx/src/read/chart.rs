@@ -367,6 +367,8 @@ mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
+mod multilevel_tests;
+#[cfg(test)]
 mod pull4507_port_tests;
 #[cfg(test)]
 mod pull4507_tests;
