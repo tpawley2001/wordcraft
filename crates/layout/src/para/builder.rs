@@ -294,6 +294,7 @@ impl<'a> Builder<'a> {
             descent: descent as f32,
             shift: rc.baseline_shift(),
             missing_widths: r.substituted && face.id() == r.face.id() && has_missing_widths(&rc.font, rc.bold, rc.italic),
+            langs: super::model::RunLangs::of(rc),
         };
         // A `u32` index (like the glyph ranges) counts more distinct formats than a paragraph can
         // hold in memory, so every format keeps its own style.
