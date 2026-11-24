@@ -78,6 +78,9 @@ pub struct ResolvedChar {
     /// The hyperlink's ScreenTip, shown on hover instead of the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_tip: Option<Box<str>>,
+    /// The hyperlink's location in its target document (`w:docLocation`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_location: Option<Box<str>>,
     pub ins: Option<u32>,
     pub del: Option<u32>,
     /// The revision of a tracked formatting change (`w:rPrChange`) of the run.
@@ -148,6 +151,7 @@ impl ResolvedChar {
             text_effects: c.text_effects.as_deref().map(crate::wordart::TextEffects::sanitized).filter(|t| !t.is_empty()).map(Box::new),
             link: c.link.clone(),
             link_tip: c.link_tip.clone(),
+            link_location: c.link_location.clone(),
             ins: c.ins,
             del: c.del,
             fmt: c.fmt_change.as_ref().map(|f| f.rev),
