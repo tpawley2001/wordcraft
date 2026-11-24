@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use wordcraft_doc::collate::{SortKey, sort_key};
 use wordcraft_doc::numbering::ListKind;
-use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabLeader, TabStop};
+use wordcraft_doc::props::{Align, Border, BorderStyle, Borders, Kashida, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabLeader, TabStop};
 use wordcraft_doc::styles::{Style, StyleKind};
 use wordcraft_doc::{Block, CharProps, Pos};
 
@@ -43,21 +43,27 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("para.justify", "Justify", "Home › Paragraph", |s, _| align(s, Align::Justify)).key("Mod+J"),
         CommandSpec::new("para.distribute", "Distributed", "Home › Paragraph", |s, _| align(s, Align::Distribute)).key("Mod+Shift+J"),
         CommandSpec::new("para.align", "Alignment", "Home › Paragraph", |s, v| {
-            let a = match p::req_str(v, "value")? {
-                "left" => Align::Left,
-                "center" => Align::Center,
-                "right" => Align::Right,
-                "justify" | "both" => Align::Justify,
-                "distribute" => Align::Distribute,
+            let (a, kashida) = match p::req_str(v, "value")? {
+                "left" => (Align::Left, None),
+                "center" => (Align::Center, None),
+                "right" => (Align::Right, None),
+                "justify" | "both" => (Align::Justify, None),
+                // Arabic Justify Low, Medium and High: justified, stretching the letters' joins.
+                "justifyLow" => (Align::Justify, Some(Kashida::Low)),
+                "justifyMedium" => (Align::Justify, Some(Kashida::Medium)),
+                "justifyHigh" => (Align::Justify, Some(Kashida::High)),
+                "distribute" => (Align::Distribute, None),
                 // Logical edges, whatever the paragraph's direction.
-                "start" => return fmt(s, &|p| p.align = Some(Align::Left)),
-                "end" => return fmt(s, &|p| p.align = Some(Align::Right)),
+                "start" => return fmt(s, &|p| (p.align, p.kashida) = (Some(Align::Left), None)),
+                "end" => return fmt(s, &|p| (p.align, p.kashida) = (Some(Align::Right), None)),
                 x => return Err(CmdError::Params(format!("unknown alignment `{x}`"))),
             };
             // An explicit value sets it (no toggling back to the start edge like the buttons).
-            set_align(s, a)
+            set_align(s, a, kashida)
         })
-        .params(r#"{"value": "left|center|right|justify|distribute (as seen on the page) | start|end (reading direction)"}"#),
+        .params(
+            r#"{"value": "left|center|right|justify|distribute (as seen on the page) | justifyLow|justifyMedium|justifyHigh (Arabic kashida justification) | start|end (reading direction)"}"#,
+        ),
         CommandSpec::new("para.rtl", "Right-to-Left Text Direction", "Home › Paragraph", |s, v| direction(s, v, true))
             .params(r#"{"value"?: bool (false = left to right)}"#),
         CommandSpec::new("para.ltr", "Left-to-Right Text Direction", "Home › Paragraph", |s, v| direction(s, v, false))
@@ -232,7 +238,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"value"?: bool} — the selected headings (paragraphs with an outline level) hide what is under them, up to the next heading of their level or higher; toggles without `value`; body text is left alone"#)
             .when(|s| cur(s).outline_level.is_none().then_some("only headings (paragraphs with an outline level) collapse")),
         CommandSpec::new("para.set", "Set Paragraph Formatting", "Home › Paragraph › Paragraph", set_props).params(
-            r#"{"props": ParaProps, "onPage"?: {"align"?: "left|center|right|justify|distribute", "left"?: pt, "right"?: pt} (alignment and indents as seen on the page: each paragraph's own direction, after `props`, says which edge is its start)}"#,
+            r#"{"props": ParaProps ("kashida": "low|medium|high"|null sets or clears the Arabic justification level on its own), "onPage"?: {"align"?: "left|center|right|justify|distribute", "left"?: pt, "right"?: pt} (alignment and indents as seen on the page: each paragraph's own direction, after `props`, says which edge is its start)}"#,
         ),
         CommandSpec::new("para.dialog", "Paragraph Settings", "Home › Paragraph", |s, _| {
             s.push_ui_request(json!({"open": "paragraph"}));
