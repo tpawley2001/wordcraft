@@ -1389,9 +1389,6 @@ impl WordApp {
     }
 }
 
-/// Whether `id` asks Update page numbers only or Update entire table first: Update Table with a
-/// table of contents in the body, or Update Field with the selection reaching into it, without
-/// `pageNumbersOnly` saying which. F9 elsewhere updates fields without asking.
 /// Whether Text from File should ask for a file, and if so whether as a link: parameters with no
 /// `path` and nothing but an optional boolean `link` (`{}`, `null`, `{"link": true}`). Anything
 /// else goes to the engine and its validation.
@@ -1411,6 +1408,9 @@ fn text_from_file_picker_link(params: &Value) -> Option<bool> {
     Some(link)
 }
 
+/// Whether `id` asks Update page numbers only or Update entire table first: Update Table with a
+/// table of contents in the body, or Update Field with the selection reaching into it, without
+/// `pageNumbersOnly` saying which. F9 elsewhere updates fields without asking.
 fn asks_update_toc(app: &WordApp, id: &str, params: &Value) -> bool {
     if params.get("pageNumbersOnly").is_some() {
         return false;

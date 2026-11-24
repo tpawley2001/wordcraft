@@ -198,7 +198,7 @@ Replace All replaces in every story, as Word does with Search: All: the main tex
 
 Command search and customized toolbar or ribbon buttons ask for a document before running Text from File. The selected file uses the existing insertion command, including its formatting, protection and Undo behavior. Insert › Text › Object › Text from File (Insert as Link)… asks the same way and inserts the picked file as an INCLUDETEXT field. Cancel and disconnected hosts make no edit. The built-in file browser handles an unavailable system chooser; a late answer cannot insert into a replacement document. Explicit paths, CLI/MCP calls and the browser transport keep their existing behavior. Headless Linux tests cover UI dispatch, host callbacks and fallback browsing; native OS chooser interaction and Microsoft Word remain untested.
 
-Insert as Link (`insert.textFromFile` with `"link": true`) puts the file in as an `INCLUDETEXT "path" [range] \* MERGEFORMAT` field showing what F9 would give it, as Word's Insert ▾ › Insert as Link does; the desktop picker has no Insert ▾ choice yet, so it is reached through automation and the command's parameters.
+Insert as Link (`insert.textFromFile` with `"link": true`) puts the file in as an `INCLUDETEXT "path" [range] \* MERGEFORMAT` field showing what F9 would give it, as Word's Insert ▾ › Insert as Link does. The native picker has no Insert ▾ split button, so the desktop offers it as its own Insert › Text › Object menu item.
 
 ## Find and Replace: regular expressions (#4177)
 
