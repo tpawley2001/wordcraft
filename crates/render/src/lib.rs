@@ -1210,8 +1210,8 @@ fn shape_shadow_and_glow(ctx: &mut RenderContext, fr: &Frame, (geom, sw): (&Shap
     }
 }
 
-/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards (see
-/// [`wordcraft_layout::display::shape_reflection`]).
+/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards, its
+/// edge softened by its blur (see [`wordcraft_layout::display::shape_reflection_layers`]).
 fn shape_reflection(
     ctx: &mut RenderContext,
     fr: &Frame,
@@ -1220,15 +1220,21 @@ fn shape_reflection(
     r: &wordcraft_doc::wordart::Reflection,
 ) {
     let rect = wordcraft_geom::Rect::new(geom.r.x0 as f32, geom.r.y0 as f32, geom.r.width() as f32, geom.r.height() as f32);
-    let Some((m, paint)) = wordcraft_layout::display::shape_reflection(rect, look.0.filter(|_| geom.can_fill), look.1, r) else { return };
-    ctx.set_transform(fr.view * kurbo::Affine::new(m));
-    set_paint(ctx, &paint, fr.opts);
-    let path = shape_path(geom.kind, geom.r, geom.corner);
-    if geom.can_fill {
-        ctx.fill_path(&path);
-    } else {
-        ctx.set_stroke(kurbo::Stroke::new(sw));
-        ctx.stroke_path(&path);
+    let layers = wordcraft_layout::display::shape_reflection_layers(rect, look.0.filter(|_| geom.can_fill), look.1, r);
+    for (m, grow, paint) in layers {
+        let g = f64::from(grow);
+        ctx.set_transform(fr.view * kurbo::Affine::new(m));
+        set_paint(ctx, &paint, fr.opts);
+        if geom.can_fill {
+            // A blur band: the silhouette grown (or shrunk) by the band's amount.
+            let rr = geom.r.inflate(g, g);
+            if rr.width() > 0.0 && rr.height() > 0.0 {
+                ctx.fill_path(&shape_path(geom.kind, rr, geom.corner));
+            }
+        } else {
+            ctx.set_stroke(kurbo::Stroke::new((sw + 2.0 * g).max(0.1)));
+            ctx.stroke_path(&shape_path(geom.kind, geom.r, geom.corner));
+        }
     }
     ctx.set_transform(fr.view);
 }

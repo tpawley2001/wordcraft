@@ -268,6 +268,12 @@ fn shape_shadow_is_cast_offset_from_the_shape() {
     assert_eq!(blue(&img).0, x0, "the shape itself is unchanged");
     assert!(bluish(&img, y1 + 3), "a reflection under the shape");
     assert!(!bluish(&img, y1 + (y1 - y0) * 3 / 4), "faded out past its size");
+    // A blurred reflection spills just past the mirrored copy's side; a sharp one stops at it.
+    let tinted = |img: &Rendered| (y1 + 2..y1 + 10).filter(|y| matches!(img.pixel(x0 - 2, *y), [r, _, b, _] if r < 250 && b > r)).count();
+    let sharp = wordcraft_doc::wordart::Reflection { transparency: 0.0, size: 100.0, distance: 0.0, blur: 0.0 };
+    assert_eq!(tinted(&draw(ShapeEffects { reflection: Some(sharp), ..Default::default() })), 0, "a sharp reflection has a hard edge");
+    let soft = wordcraft_doc::wordart::Reflection { blur: 8.0, ..sharp };
+    assert!(tinted(&draw(ShapeEffects { reflection: Some(soft), ..Default::default() })) > 0, "a blurred reflection's edge is soft");
 }
 
 /// #1500: gradient fills shade across the shape, circular ones from the centre out, and a
