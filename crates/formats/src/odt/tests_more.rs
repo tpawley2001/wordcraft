@@ -38,6 +38,7 @@ mod para_borders;
 mod parts;
 mod placeholders;
 mod polygons;
+mod restart_legacy_lists;
 mod rotation;
 mod rtl;
 mod ruby;
