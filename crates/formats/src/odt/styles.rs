@@ -145,10 +145,14 @@ fn script_properties(a: &Attrs, x: &mut wordcraft_doc::props::CharProps, faces: 
     if let Some(s) = get(a, "style:font-style-complex") {
         x.italic_cs = Some(matches!(s.trim(), "italic" | "oblique"));
     }
-    if let Some(l) = language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian") {
+    if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-asian")
+        .or_else(|| language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian"))
+    {
         x.lang_ea = Some(l.into());
     }
-    if let Some(l) = language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex") {
+    if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-complex")
+        .or_else(|| language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex"))
+    {
         x.lang_bidi = Some(l.into());
     }
 }
@@ -267,7 +271,22 @@ fn east_asian_layout(a: &Attrs) -> Option<wordcraft_doc::props::EastAsianLayout>
 
 /// The language `fo:language`, `fo:script` and `fo:country` state: see [`language_tag`].
 fn language(a: &Attrs) -> Option<String> {
-    language_tag(a, "fo:language", "fo:script", "fo:country")
+    rfc_language_tag(a, "style:rfc-language-tag").or_else(|| language_tag(a, "fo:language", "fo:script", "fo:country"))
+}
+
+/// A whole BCP 47 tag in the attribute `name` (ODF 1.3 §20.343 `style:rfc-language-tag` and its
+/// `-asian`/`-complex` forms), which states what the separate attributes can't (`de-DE-1901`);
+/// `None` when it is absent, malformed or states no language (`zxx`, `none`).
+fn rfc_language_tag(a: &Attrs, name: &str) -> Option<String> {
+    let v = get(a, name)?.trim();
+    if !(2..=64).contains(&v.len()) {
+        return None;
+    }
+    let mut parts = v.split('-');
+    let first = parts.next()?;
+    let first_ok = (2..=8).contains(&first.len()) && first.chars().all(|c| c.is_ascii_alphabetic());
+    let rest_ok = parts.all(|s| (1..=8).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric()));
+    (first_ok && rest_ok && !first.eq_ignore_ascii_case("zxx") && !first.eq_ignore_ascii_case("none")).then(|| v.to_string())
 }
 
 /// The language the attributes `language`, `script` and `country` state, as a tag (`de-DE`,
@@ -306,6 +325,8 @@ struct StyleInfo {
     /// `style:vertical-align` of a table-cell style's `style:table-cell-properties`.
     cell_valign: Option<VAlign>,
     cell_direction: Option<wordcraft_doc::props::TextDirection>,
+    /// A ruby style's alignment (ODF 1.3 §20.349 `style:ruby-align`).
+    ruby_align: Option<wordcraft_doc::para::RubyAlign>,
     /// `fo:border*` of a table-cell style: each side as stated (`none` an explicit no line).
     cell_borders: Option<Borders>,
     /// `fo:padding*` of a table-cell style (top, left, bottom, right), each as stated.
@@ -677,6 +698,16 @@ fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
     match name {
         "paragraph-properties" => paragraph_properties(a, s),
         "tab-stops" => s.tabs = Some(Vec::new()),
+        "ruby-properties" => {
+            use wordcraft_doc::para::RubyAlign;
+            s.ruby_align = Some(match get(a, "style:ruby-align").map(str::trim) {
+                Some("left") => RubyAlign::Left,
+                Some("right") => RubyAlign::Right,
+                Some("distribute-letter") => RubyAlign::DistributeLetter,
+                Some("distribute-space") => RubyAlign::DistributeSpace,
+                _ => RubyAlign::Center,
+            });
+        }
         // One line drops nothing.
         "drop-cap" => {
             let lines = get(a, "style:lines").and_then(|l| l.trim().parse::<u32>().ok()).unwrap_or(1);
@@ -1687,6 +1718,16 @@ impl Styles {
     /// The Word date-time picture of date or time style `name`.
     pub(super) fn date_picture(&self, name: &str) -> Option<&str> {
         self.data_styles.get(name).map(String::as_str).filter(|p| !p.is_empty())
+    }
+
+    /// A ruby style's alignment (whole chain); centred when it states none.
+    pub(super) fn ruby_align(&self, name: &str) -> wordcraft_doc::para::RubyAlign {
+        self.chain(name).iter().find_map(|(_, s)| s.ruby_align).unwrap_or_default()
+    }
+
+    /// The font size (points) text style `name` states, through its chain.
+    pub(super) fn stated_size(&self, name: &str) -> Option<f32> {
+        self.chain(name).iter().find_map(|(_, s)| s.fmt.size).filter(|s| s.is_finite())
     }
 
     /// Vertical alignment of a table-cell style (whole chain).

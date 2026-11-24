@@ -270,8 +270,9 @@ pub(super) struct Writer {
     pub(super) variables: std::collections::BTreeSet<String>,
     /// The kinds of the shapes with drawing ids, which connectors' glue points depend on.
     pub(super) conn_kinds: HashMap<u32, wordcraft_doc::para::ShapeKind>,
-    /// Ruby was written: its automatic ruby style is.
-    ruby_used: bool,
+    /// The alignments of the ruby written, in first-use order: automatic ruby style `Ru<n>` is
+    /// the `n`th's.
+    ruby_aligns: Vec<wordcraft_doc::para::RubyAlign>,
     /// Form controls written (`form:*` elements for `office:forms`), and whether this writer's
     /// text may hold them (the body's; not headers and footers).
     pub(super) forms: Vec<String>,
@@ -294,6 +295,54 @@ impl Writer {
     /// A writer whose names all start with `prefix`.
     pub(super) fn with_prefix(prefix: &'static str) -> Self {
         Writer { prefix, ..Default::default() }
+    }
+
+    /// A ruby (§6.4): the base text in its formatting, the reading over it; its alignment in its
+    /// ruby style (§20.349), a reading size of its own in the reading's text style.
+    fn ruby(&mut self, base: &str, ruby: &str, fmt: &Fmt, align: wordcraft_doc::para::RubyAlign, size: Option<f32>, out: &mut String) {
+        // Beside vertical text only; in ODF's horizontal ruby, right.
+        let align = if align == wordcraft_doc::para::RubyAlign::RightVertical { wordcraft_doc::para::RubyAlign::Right } else { align };
+        let n = match self.ruby_aligns.iter().position(|a| *a == align) {
+            Some(i) => i + 1,
+            None => {
+                self.ruby_aligns.push(align);
+                self.ruby_aligns.len()
+            }
+        };
+        let base_xml = match self.text_style(&Fmt { link: None, ..fmt.clone() }) {
+            Some(n) => format!("<text:span text:style-name=\"{n}\">{}</text:span>", x(base)),
+            None => x(base),
+        };
+        let reading = size
+            .filter(|s| s.is_finite())
+            .and_then(|s| self.text_style(&Fmt { size: Some(s.clamp(1.0, 1584.0)), ..Fmt::default() }))
+            .map_or_else(String::new, |n| format!(" text:style-name=\"{n}\""));
+        out.push_str(&format!(
+            "<text:ruby text:style-name=\"{}Ru{n}\"><text:ruby-base>{base_xml}</text:ruby-base><text:ruby-text{reading}>{}</text:ruby-text></text:ruby>",
+            self.prefix,
+            x(ruby)
+        ));
+    }
+
+    /// The automatic ruby styles: one per alignment written (`Ru1`, `Ru2`…).
+    fn ruby_styles(&self) -> String {
+        let mut s = String::new();
+        for (i, align) in self.ruby_aligns.iter().enumerate() {
+            use wordcraft_doc::para::RubyAlign;
+            let v = match align {
+                RubyAlign::Center => "center",
+                RubyAlign::Left => "left",
+                RubyAlign::Right | RubyAlign::RightVertical => "right",
+                RubyAlign::DistributeLetter => "distribute-letter",
+                RubyAlign::DistributeSpace => "distribute-space",
+            };
+            s.push_str(&format!(
+                "<style:style style:name=\"{}Ru{}\" style:family=\"ruby\"><style:ruby-properties style:ruby-position=\"above\" style:ruby-align=\"{v}\"/></style:style>",
+                self.prefix,
+                i + 1
+            ));
+        }
+        s
     }
 
     pub(in crate::odt) fn text_style(&mut self, f: &Fmt) -> Option<String> {
@@ -582,17 +631,8 @@ impl Writer {
                     prev_space = false;
                 }
                 // Ruby (§6.4): the base text in its formatting, the ruby text over it.
-                Inline::Ruby { base, ruby, fmt } => {
-                    self.ruby_used = true;
-                    let base_xml = match self.text_style(&Fmt { link: None, ..fmt.clone() }) {
-                        Some(n) => format!("<text:span text:style-name=\"{n}\">{}</text:span>", x(base)),
-                        None => x(base),
-                    };
-                    out.push_str(&format!(
-                        "<text:ruby text:style-name=\"{}Ru1\"><text:ruby-base>{base_xml}</text:ruby-base><text:ruby-text>{}</text:ruby-text></text:ruby>",
-                        self.prefix,
-                        x(ruby)
-                    ));
+                Inline::Ruby { base, ruby, fmt, align, size } => {
+                    self.ruby(base, ruby, fmt, *align, *size, out);
                     prev_space = false;
                 }
                 Inline::Equation { linear, display } => {
@@ -1225,12 +1265,7 @@ impl Writer {
                 ));
             }
         }
-        if self.ruby_used {
-            s.push_str(&format!(
-                "<style:style style:name=\"{}Ru1\" style:family=\"ruby\"><style:ruby-properties style:ruby-position=\"above\" style:ruby-align=\"center\"/></style:style>",
-                self.prefix
-            ));
-        }
+        s.push_str(&self.ruby_styles());
         for (i, props) in self.row_styles.iter().enumerate() {
             s.push_str(&format!(
                 "<style:style style:name=\"{}Row{}\" style:family=\"table-row\"><style:table-row-properties{props}/></style:style>",
