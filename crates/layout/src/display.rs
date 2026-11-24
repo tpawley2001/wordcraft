@@ -93,6 +93,9 @@ pub enum Draw {
         missing_widths: Option<MissingWidths>,
         /// A list item's number or bullet, not its text (tagged `Lbl` in PDF).
         list_label: bool,
+        /// The language of the text, from the run's formatting (its East Asian or complex-script
+        /// language for such text); `None` when it has none. Tagged PDF marks it on the text.
+        lang: Option<std::sync::Arc<str>>,
     },
     Fill {
         rect: Rect,
