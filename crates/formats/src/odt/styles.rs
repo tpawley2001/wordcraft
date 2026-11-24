@@ -146,10 +146,10 @@ fn script_properties(a: &Attrs, x: &mut wordcraft_doc::props::CharProps, faces: 
         x.italic_cs = Some(matches!(s.trim(), "italic" | "oblique"));
     }
     if let Some(l) = language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian") {
-        x.lang_ea = Some(l);
+        x.lang_ea = Some(l.into());
     }
     if let Some(l) = language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex") {
-        x.lang_bidi = Some(l);
+        x.lang_bidi = Some(l.into());
     }
 }
 

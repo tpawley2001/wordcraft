@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use wordcraft_doc::Document;
 
 const INTERVAL: Duration = Duration::from_secs(10);
@@ -18,6 +18,11 @@ const LOCK_RETRIES: u32 = 10;
 /// How many times, 10 ms apart, a record's emptied folder is removed again while it isn't empty
 /// yet ([`remove_record_dir`]).
 const REMOVE_RETRIES: u32 = 100;
+/// The marker file in a record kept when its document closed without saving (Keep the last
+/// AutoRecovered version): such a copy is deleted once its last write is older than [`KEPT_FOR`].
+const KEPT: &str = "kept";
+/// How long a copy kept on close stays listed: 4 days, as in Word.
+const KEPT_FOR: Duration = Duration::from_secs(4 * 24 * 60 * 60);
 
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -180,6 +185,22 @@ impl Store {
         Ok(())
     }
     fn scan(&mut self) -> Result<(), String> {
+        self.scan_at(SystemTime::now())
+    }
+    /// Whether record `dir` was kept on close and its last write (a snapshot or the marker) is
+    /// more than [`KEPT_FOR`] before `now`. Crash copies have no marker and never expire.
+    fn kept_expired(dir: &Path, now: SystemTime) -> bool {
+        let marker = dir.join(KEPT);
+        let Ok(meta) = fs::symlink_metadata(&marker) else { return false };
+        if !meta.is_file() {
+            return false;
+        }
+        let snapshots = Self::files(dir).unwrap_or_default();
+        let last = snapshots.iter().chain(std::iter::once(&marker)).filter_map(|p| fs::metadata(p).and_then(|m| m.modified()).ok()).max();
+        last.is_some_and(|t| now.duration_since(t).is_ok_and(|age| age > KEPT_FOR))
+    }
+    /// Lists the records on disk as of `now`, deleting copies kept on close that have expired.
+    fn scan_at(&mut self, now: SystemTime) -> Result<(), String> {
         let mut entries = BTreeMap::new();
         let mut unreadable = false;
         for dir in self.directories()? {
@@ -195,6 +216,15 @@ impl Store {
                     }
                 }
             };
+            // A copy kept on close is listed for 4 days, then deleted. Never this process's own
+            // live records (those it holds the lock of).
+            if guard.is_some() && Self::kept_expired(&dir, now) {
+                drop(guard);
+                if let Err(e) = self.discard(id) {
+                    log::warn!("recovery: cannot remove an expired copy: {e}");
+                }
+                continue;
+            }
             // A crashed writer can leave an incomplete temporary file. Only clean records
             // we have locked, so another instance's write is never interrupted.
             for entry in fs::read_dir(&dir).map_err(|e| e.to_string())? {
@@ -269,6 +299,11 @@ impl Store {
             private_dir(&dir).map_err(|e| e.to_string())?;
         }
         self.acquire(&s.info.id)?;
+        // A restored copy that was kept on close is a live record again: it no longer expires.
+        match fs::remove_file(dir.join(KEPT)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string().into()),
+            _ => {}
+        }
         let files = Self::files(&dir)?;
         if files.len() >= MAX_FILES {
             return Err("older recovery generations could not be pruned; keeping the last valid copy".into());
@@ -330,6 +365,7 @@ impl Store {
             let entry = entry.map_err(|e| e.to_string())?;
             let name = entry.file_name();
             let known = name == "owner.lock"
+                || name == KEPT
                 || generation(&entry.path()).is_some()
                 || name.to_str().is_some_and(|n| n.strip_prefix("pending-").and_then(|n| n.strip_suffix(".tmp")).is_some_and(id_ok));
             if !known || !entry.file_type().map_err(|e| e.to_string())?.is_file() {
@@ -346,12 +382,34 @@ impl Store {
                 fs::remove_file(e.path()).map_err(|e| e.to_string())?;
             }
         }
+        match fs::remove_file(dir.join(KEPT)) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => {}
+        }
         sync_dir(&dir).map_err(|e| e.to_string())?;
         self.entries.remove(id);
         self.locks.remove(id);
         fs::remove_file(dir.join("owner.lock")).map_err(|e| e.to_string())?;
         remove_record_dir(&dir, |d| fs::remove_dir(d)).map_err(|e| e.to_string())?;
         sync_dir(&self.root).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    /// Keeps record `id`, whose document closed without saving: marks it kept on close and
+    /// releases its lock, so it is listed (and can be restored or discarded) like a copy from an
+    /// earlier run.
+    fn keep(&mut self, id: &str) -> Result<(), String> {
+        if !id_ok(id) {
+            return Err("invalid recovery id".into());
+        }
+        let dir = self.root.join(id);
+        if dir.exists() {
+            let marker = private_file(&dir.join(KEPT), false).map_err(|e| e.to_string())?;
+            marker.set_len(0).map_err(|e| e.to_string())?;
+            marker.set_modified(SystemTime::now()).map_err(|e| e.to_string())?;
+            marker.sync_all().map_err(|e| e.to_string())?;
+            sync_dir(&dir).map_err(|e| e.to_string())?;
+        }
+        self.locks.remove(id);
         Ok(())
     }
 }
@@ -396,10 +454,13 @@ enum Job {
     /// Delete a record: an open document's copy it no longer needs, a closed document's, or one
     /// from an earlier run that the user discarded (`None`).
     Discard(String, Option<u64>),
+    /// Keep a closed document's record (Keep the last AutoRecovered version) and release it.
+    Keep(String),
 }
 enum Outcome {
     Done,
     Discarded(String),
+    Kept(String),
     Loaded(Box<Snapshot>, Request),
 }
 pub(crate) struct Event {
@@ -491,6 +552,17 @@ pub(crate) struct DocRecovery<'a> {
     pub path: Option<&'a Path>,
     pub slot: &'a mut Slot,
 }
+/// What happens to the record of a document closed without saving.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Closing {
+    /// Deleted (Keep the last AutoRecovered version off, or nothing unsaved).
+    Delete,
+    /// Kept and released by the next recovery tick (`file.closeDocument`'s Don't Save); a clean
+    /// exit before that tick deletes it, as before.
+    Keep,
+    /// Kept and released, at the latest when the app exits (Don't Save when quitting).
+    KeepAtExit,
+}
 /// The process's recovery worker: one thread and one store for every open document, so records
 /// are locked once per process and the list of copies is the same whichever document is shown.
 pub(crate) struct Recovery {
@@ -502,8 +574,9 @@ pub(crate) struct Recovery {
     pub busy: bool,
     pub error: Option<String>,
     alive: bool,
-    /// Records of closed documents waiting to be deleted, and whether that is queued.
-    closed: Vec<(String, bool)>,
+    /// Records of closed documents waiting to be deleted or kept, whether that is queued, and
+    /// which.
+    closed: Vec<(String, bool, Closing)>,
     /// A loaded copy that replaces its (untouched blank) document once that document is active.
     pub held: Option<(Box<Snapshot>, Request)>,
 }
@@ -543,6 +616,11 @@ impl Recovery {
                         Job::Discard(id, d) => {
                             document = d;
                             let r = store.discard(&id).map(|_| Outcome::Discarded(id.clone()));
+                            discard = Some(id);
+                            r
+                        }
+                        Job::Keep(id) => {
+                            let r = store.keep(&id).map(|_| Outcome::Kept(id.clone()));
                             discard = Some(id);
                             r
                         }
@@ -609,24 +687,30 @@ impl Recovery {
     pub fn discard_now(&mut self, id: &str, document: Option<u64>) -> Result<Event, String> {
         self.run_now(Job::Discard(id.into(), document))
     }
-    /// A closed document's record: deleted at the next chance, and not listed meanwhile.
-    pub fn close(&mut self, id: String) {
-        if !self.closed.iter().any(|(c, _)| *c == id) {
-            self.closed.push((id, false));
+    /// Keep record `id` now (the worker must be idle) and wait for it.
+    pub fn keep_now(&mut self, id: &str) -> Result<Event, String> {
+        self.run_now(Job::Keep(id.into()))
+    }
+    /// A closed document's record: deleted at the next chance (or kept and released, to be
+    /// listed; see [`Closing`]), and not listed meanwhile.
+    pub fn close(&mut self, id: String, closing: Closing) {
+        if !self.closed.iter().any(|(c, ..)| *c == id) {
+            self.closed.push((id, false, closing));
         }
     }
-    /// Records the open documents of this process don't hold any more but haven't deleted yet.
+    /// Records the open documents of this process don't hold any more but haven't deleted or
+    /// released yet.
     pub fn closing(&self) -> impl Iterator<Item = &str> {
-        self.closed.iter().map(|(id, _)| id.as_str())
+        self.closed.iter().map(|(id, ..)| id.as_str())
     }
-    /// Closed documents' records not yet queued for deletion.
-    pub fn take_closed(&mut self) -> Vec<String> {
+    /// Closed documents' records not yet queued, each with what happens to it.
+    pub fn take_closed(&mut self) -> Vec<(String, Closing)> {
         self.closed
             .iter_mut()
-            .filter(|(_, queued)| !*queued)
-            .map(|(id, queued)| {
+            .filter(|(_, queued, _)| !*queued)
+            .map(|(id, queued, keep)| {
                 *queued = true;
-                id.clone()
+                (id.clone(), *keep)
             })
             .collect()
     }
@@ -636,8 +720,12 @@ impl Recovery {
         match e.outcome {
             Ok(Outcome::Done) => Applied::Nothing,
             Ok(Outcome::Discarded(id)) => {
-                self.closed.retain(|(c, _)| *c != id);
+                self.closed.retain(|(c, ..)| *c != id);
                 Applied::Discarded(id)
+            }
+            Ok(Outcome::Kept(id)) => {
+                self.closed.retain(|(c, ..)| *c != id);
+                Applied::Nothing
             }
             Ok(Outcome::Loaded(s, request)) => Applied::Loaded(s, request),
             Err(message) => {
@@ -645,7 +733,7 @@ impl Recovery {
                 if let Some(id) = &e.discard {
                     // A closed document's copy that can't be deleted stays listed, for the user
                     // to restore or discard.
-                    self.closed.retain(|(c, _)| c != id);
+                    self.closed.retain(|(c, ..)| c != id);
                 }
                 match e.document {
                     Some(document) => Applied::Failed { document, discard: e.discard.is_some(), permanent: e.permanent },
@@ -661,9 +749,9 @@ impl Recovery {
         if self.busy || !self.ready || !self.alive {
             return Ok(());
         }
-        if let Some(at) = self.closed.iter().position(|(_, queued)| !queued) {
-            let id = self.closed.get(at).map(|(id, _)| id.clone()).ok_or("recovery record list changed")?;
-            self.queue(Job::Discard(id, None))?;
+        if let Some(at) = self.closed.iter().position(|(_, queued, _)| !queued) {
+            let (id, closing) = self.closed.get(at).map(|(id, _, closing)| (id.clone(), *closing)).ok_or("recovery record list changed")?;
+            self.queue(if closing == Closing::Delete { Job::Discard(id, None) } else { Job::Keep(id) })?;
             if let Some(c) = self.closed.get_mut(at) {
                 c.1 = true;
             }
@@ -702,7 +790,7 @@ impl Recovery {
         }
         let now = Instant::now();
         let min = Duration::from_millis(100);
-        if self.closed.iter().any(|(_, queued)| !queued) || self.held.as_ref().is_some_and(|(_, r)| !r.replace) {
+        if self.closed.iter().any(|(_, queued, _)| !queued) || self.held.as_ref().is_some_and(|(_, r)| !r.replace) {
             return Some(min);
         }
         docs.filter_map(|(wants_copy, rev, slot)| match (wants_copy, &slot.id) {
@@ -734,5 +822,7 @@ impl Recovery {
     }
 }
 
+#[cfg(test)]
+mod kept_tests;
 #[cfg(test)]
 mod tests;

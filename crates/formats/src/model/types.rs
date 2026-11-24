@@ -738,6 +738,8 @@ pub struct LabelChr {
     pub caps: Option<bool>,
     pub small_caps: Option<bool>,
     pub strike: Option<bool>,
+    pub bold: Option<bool>,
+    pub italic: Option<bool>,
 }
 
 impl LabelChr {
@@ -748,7 +750,16 @@ impl LabelChr {
             Some(wordcraft_doc::props::TextColor::Rgb(rgb)) => Some(rgb),
             _ => None,
         };
-        LabelChr { half_points, color, underline: c.underline, caps: c.caps, small_caps: c.small_caps, strike: c.strike }
+        LabelChr {
+            half_points,
+            color,
+            underline: c.underline,
+            caps: c.caps,
+            small_caps: c.small_caps,
+            strike: c.strike,
+            bold: c.bold,
+            italic: c.italic,
+        }
     }
 
     /// Sets what this formatting says on `c`.
@@ -762,7 +773,13 @@ impl LabelChr {
         if self.underline.is_some() {
             c.underline = self.underline;
         }
-        for (to, from) in [(&mut c.caps, self.caps), (&mut c.small_caps, self.small_caps), (&mut c.strike, self.strike)] {
+        for (to, from) in [
+            (&mut c.caps, self.caps),
+            (&mut c.small_caps, self.small_caps),
+            (&mut c.strike, self.strike),
+            (&mut c.bold, self.bold),
+            (&mut c.italic, self.italic),
+        ] {
             if from.is_some() {
                 *to = from;
             }

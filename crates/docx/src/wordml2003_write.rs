@@ -7,13 +7,15 @@
 //! `w:sz-cs`, `w:eastAsia` → `w:fareast`, `w:vMerge` → `w:vmerge`), and what 2003 keeps inline is
 //! moved back inline: hyperlink targets (`w:hlink`), footnotes and endnotes (inside their
 //! reference run), headers and footers (inside `w:sectPr`), comments, bookmarks and tracked
-//! changes (`aml:annotation`), lists (`w:listPr` and a `w:lists` block), pictures (`w:pict` with
-//! `w:binData` in base64) and the core properties (`o:DocumentProperties`).
+//! changes (`aml:annotation`, formatting changes as `Word.Formatting` inside the property element
+//! they revise), picture crop (`v:imagedata` `cropleft`…), lists (`w:listPr` and a `w:lists` block),
+//! pictures (`w:pict` with `w:binData` in base64), text boxes (a VML `v:textbox` holding the
+//! `w:txbxContent`, #7358) and the core properties (`o:DocumentProperties`).
 //!
 //! What the 2003 format cannot carry is dropped or degraded, never an error: drawings other than
-//! pictures (shapes, text boxes, groups, charts, SmartArt, ink), picture crop, rotation and
+//! pictures and text boxes (shapes, groups, charts, SmartArt, ink), picture rotation and
 //! floating position (pictures become inline), content controls (their content stays), math,
-//! revisions of formatting, theme colours and fonts, custom XML, macros, embedded objects and
+//! theme colours and fonts, custom XML, macros, embedded objects and
 //! `docDefaults` other than fonts (folded into the Normal style). Elements outside the 2003
 //! vocabulary are not written, so Word has nothing to reject. Bounded: nesting is capped by the
 //! parser's depth limit, pictures and stories are capped in number.
@@ -33,6 +35,20 @@ const AML_NS: &str = "http://schemas.microsoft.com/aml/2001/core";
 const VML_NS: &str = "urn:schemas-microsoft-com:vml";
 const OFFICE_NS: &str = "urn:schemas-microsoft-com:office:office";
 const W10_NS: &str = "urn:schemas-microsoft-com:office:word";
+
+/// A picture's crop (`a:srcRect`, 1/100000 of the picture) as the VML `cropleft`, `croptop`,
+/// `cropright` and `cropbottom` of its `v:imagedata`, 16.16 fixed point; a zero side is left out.
+fn vml_crop(drawing: &El, shape: &mut El) {
+    let Some(rect) = drawing.find("a:srcRect") else { return };
+    let Some(Node::El(data)) = shape.kids.iter_mut().find(|k| matches!(k, Node::El(e) if e.name == "v:imagedata")) else { return };
+    for (from, to) in [("l", "cropleft"), ("t", "croptop"), ("r", "cropright"), ("b", "cropbottom")] {
+        let v = rect.attr(from).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let fixed = (v.clamp(-100_000.0, 100_000.0) / 100_000.0 * 65_536.0).round() as i64;
+        if fixed != 0 {
+            data.attrs.push((to.into(), format!("{fixed}f")));
+        }
+    }
+}
 
 /// Most pictures written (the reader takes as many).
 const MAX_MEDIA: usize = 4096;
@@ -70,6 +86,9 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
     }
 
     let mut kids: Vec<Node> = vec![Node::El(core_props(doc))];
+    if let Some(custom) = crate::wordml2003_custom::write(&doc.custom_props) {
+        kids.push(Node::El(custom));
+    }
     if let Some(f) = c.default_fonts() {
         kids.push(Node::El(f));
     }
@@ -248,7 +267,7 @@ impl<'a> Conv<'a> {
         match name {
             // Content controls: the content stays, the control goes.
             "w:sdt" => return e.child("w:sdtContent").map(|c| self.kids(c, rels, parent, depth)).unwrap_or_default(),
-            "w:drawing" => return self.picture(e, rels),
+            "w:drawing" => return self.text_box(e, rels, depth).unwrap_or_else(|| self.picture(e, rels)),
             // A VML fallback is kept for what the modern drawing could not be.
             "mc:AlternateContent" => return e.child("mc:Fallback").map(|c| self.kids(c, rels, parent, depth)).unwrap_or_default(),
             "w:object" | "w:txbxContent" => return Vec::new(),
@@ -263,10 +282,21 @@ impl<'a> Conv<'a> {
                 return self.revision(e, rels, parent, depth);
             }
             "w:hyperlink" => return vec![Node::El(self.hyperlink(e, rels, depth))],
+            // The paragraph mark's formatting change, like its insertion or deletion, has no 2003 form.
+            "w:rPr" if parent == "w:pPr" && e.child("w:rPrChange").is_some() => {
+                let mut mark = e.clone();
+                mark.kids.retain(|k| !matches!(k, Node::El(c) if c.name == "w:rPrChange"));
+                return self.node(&mark, rels, parent, depth);
+            }
+            "w:rPrChange" | "w:pPrChange" | "w:tblPrChange" | "w:trPrChange" | "w:tcPrChange" | "w:sectPrChange" => {
+                return self.format_change(e, rels, depth);
+            }
             "w:numPr" if parent == "w:pPr" => return vec![Node::El(list_pr(e))],
             "w:numFmt" if parent == "w:lvl" => return vec![Node::El(nfc(e))],
             "w:sectPr" => return vec![Node::El(self.section(e, rels, depth))],
             "w:pict" => return vec![Node::El(self.vml_pict(e, rels, depth))],
+            // A legacy form field's settings: the same names in both formats (#7362).
+            "w:ffData" if parent == "w:fldChar" => return vec![Node::El(ff_data(e, depth))],
             "w:tblLook" => {
                 return match e.attr("w:val") {
                     Some(v) => vec![Node::El(attr_el("w:tblLook", &[("w:val", v)]))],
@@ -342,8 +372,159 @@ impl<'a> Conv<'a> {
             data.attrs.push(("gain".into(), fixed(gain)));
             data.attrs.push(("blacklevel".into(), fixed(black)));
         }
+        vml_crop(drawing, &mut shape);
         kids.push(Node::El(shape));
         vec![Node::El(plain("w:pict", kids))]
+    }
+
+    /// A tracked formatting change (`w:rPrChange`, `w:pPrChange`…, ECMA-376 §17.13.5.29-36) as a
+    /// `Word.Formatting` annotation, the properties before the change in its `aml:content`.
+    fn format_change(&mut self, e: &El, rels: &Rels, depth: usize) -> Vec<Node> {
+        let Some(inner_name) = e.name.strip_suffix("Change") else { return Vec::new() };
+        let n = self.next_ann;
+        self.next_ann = self.next_ann.saturating_add(1);
+        let mut extra = Vec::new();
+        if let Some(v) = e.attr("w:author") {
+            extra.push(("aml:author".to_string(), v.to_string()));
+        }
+        if let Some(v) = e.attr("w:date") {
+            extra.push(("aml:createdate".to_string(), v.to_string()));
+        }
+        let old = match e.child(inner_name) {
+            Some(inner) => self.node(inner, rels, &e.name, depth + 1),
+            None => vec![Node::El(plain(inner_name, Vec::new()))],
+        };
+        vec![Node::El(self.annotation("Word.Formatting", n, extra, Some(old)))]
+    }
+
+    /// A DrawingML text box (`wps:wsp` holding `wps:txbx`, inline or floating) as a VML text box,
+    /// as the 2003 format has no DrawingML: a `w:pict` with a `v:rect` (or `v:shape`) at the
+    /// drawing's place and size, whose `v:textbox` holds the `w:txbxContent`, converted like the
+    /// body. `None` for any other drawing.
+    fn text_box(&mut self, drawing: &El, rels: &Rels, depth: usize) -> Option<Vec<Node>> {
+        let frame = drawing.els().find(|e| e.name == "wp:anchor" || e.name == "wp:inline")?;
+        let wsp = frame.child("a:graphic")?.child("a:graphicData")?.child("wps:wsp")?;
+        let content = wsp.child("wps:txbx")?.child("w:txbxContent")?;
+        let floating = frame.name == "wp:anchor";
+        let sp = wsp.child("wps:spPr");
+
+        let emu_pt = |v: Option<&str>| {
+            let emu = v.and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+            (emu / 12700.0).clamp(-MAX_PICT_PT, MAX_PICT_PT)
+        };
+        let extent = frame.child("wp:extent");
+        let size = |k: &str| emu_pt(extent.and_then(|x| x.attr(k))).max(0.0);
+        let mut style = Vec::new();
+        if floating {
+            style.push("position:absolute".to_string());
+            let (h, v) = (frame.child("wp:positionH"), frame.child("wp:positionV"));
+            let offset = |p: Option<&El>| emu_pt(p.and_then(|p| p.child("wp:posOffset")).map(El::text).as_deref());
+            style.push(format!("margin-left:{}pt", trim_num(offset(h))));
+            style.push(format!("margin-top:{}pt", trim_num(offset(v))));
+        }
+        style.push(format!("width:{}pt", trim_num(size("cx"))));
+        style.push(format!("height:{}pt", trim_num(size("cy"))));
+        if let Some(rot) = sp.and_then(|s| s.child("a:xfrm")).and_then(|x| x.attr("rot")).and_then(|r| r.trim().parse::<f64>().ok()) {
+            let deg = (rot / 60_000.0).rem_euclid(360.0);
+            if deg.is_finite() && deg != 0.0 {
+                style.push(format!("rotation:{}", trim_num(deg)));
+            }
+        }
+        let mut wrap = None;
+        if floating {
+            let behind = matches!(frame.attr("behindDoc"), Some("1" | "true" | "on"));
+            let height = frame.attr("relativeHeight").and_then(|v| v.trim().parse::<i64>().ok()).unwrap_or(0).clamp(1, 0x7FF_FFFF);
+            style.push(format!("z-index:{}", if behind { -height } else { height }));
+            for (k, side) in [("distL", "left"), ("distR", "right"), ("distT", "top"), ("distB", "bottom")] {
+                if let Some(v) = frame.attr(k) {
+                    style.push(format!("mso-wrap-distance-{side}:{}pt", trim_num(emu_pt(Some(v)).max(0.0))));
+                }
+            }
+            for (axis, el) in [("horizontal", "wp:positionH"), ("vertical", "wp:positionV")] {
+                let Some(p) = frame.child(el) else { continue };
+                if let Some(a) = p.child("wp:align").map(|a| a.text().trim().to_string()).filter(|a| is_vml_align(a)) {
+                    style.push(format!("mso-position-{axis}:{a}"));
+                }
+                if let Some(rel) = p.attr("relativeFrom").and_then(|r| vml_relative(axis == "horizontal", r)) {
+                    style.push(format!("mso-position-{axis}-relative:{rel}"));
+                }
+            }
+            wrap = frame.els().find_map(|e| match e.name.as_str() {
+                "wp:wrapSquare" => Some("square"),
+                "wp:wrapTight" => Some("tight"),
+                "wp:wrapThrough" => Some("through"),
+                "wp:wrapTopAndBottom" => Some("topAndBottom"),
+                _ => None,
+            });
+        }
+        // Where the text sits in the box (`a:bodyPr anchor`).
+        let body = wsp.child("wps:bodyPr");
+        match body.and_then(|b| b.attr("anchor")) {
+            Some("ctr") => style.push("v-text-anchor:middle".into()),
+            Some("b") => style.push("v-text-anchor:bottom".into()),
+            _ => {}
+        }
+
+        let rect = sp.and_then(|s| s.child("a:prstGeom")).and_then(|g| g.attr("prst")) == Some("rect");
+        let shape_id = format!("_x0000_s{}", self.next_shape);
+        self.next_shape = self.next_shape.saturating_add(1);
+        let style = style.join(";");
+        let mut shape = if rect {
+            attr_el("v:rect", &[("id", &shape_id), ("style", &style)])
+        } else {
+            // VML's text box shapetype (`o:spt` 202): a rectangle path.
+            attr_el(
+                "v:shape",
+                &[("id", &shape_id), ("style", &style), ("coordsize", "21600,21600"), ("o:spt", "202"), ("path", "m,l,21600r21600,l21600,xe")],
+            )
+        };
+        if let Some(alt) = frame.child("wp:docPr").and_then(|d| d.attr("descr")).filter(|d| !d.is_empty()) {
+            shape.attrs.push(("alt".into(), alt.to_string()));
+        }
+        let fill =
+            sp.and_then(|s| s.els().find(|e| matches!(e.name.as_str(), "a:solidFill" | "a:noFill" | "a:gradFill" | "a:blipFill" | "a:pattFill")));
+        match fill {
+            Some(f) if f.name == "a:noFill" => shape.attrs.push(("filled".into(), "f".into())),
+            Some(f) if f.name == "a:solidFill" => {
+                if let Some(c) = srgb(f) {
+                    shape.attrs.push(("fillcolor".into(), format!("#{c}")));
+                }
+            }
+            _ => {}
+        }
+        if let Some(ln) = sp.and_then(|s| s.child("a:ln")) {
+            if ln.child("a:noFill").is_some() {
+                shape.attrs.push(("stroked".into(), "f".into()));
+            } else {
+                if let Some(c) = ln.child("a:solidFill").and_then(srgb) {
+                    shape.attrs.push(("strokecolor".into(), format!("#{c}")));
+                }
+                if let Some(w) = ln.attr("w").and_then(|w| w.trim().parse::<f64>().ok()).filter(|w| w.is_finite() && *w > 0.0) {
+                    shape.attrs.push(("strokeweight".into(), format!("{}pt", trim_num((w / 12700.0).min(1584.0)))));
+                }
+            }
+        }
+
+        let text = plain("w:txbxContent", self.kids(content, rels, "w:txbxContent", depth));
+        let mut textbox = plain("v:textbox", vec![Node::El(text)]);
+        // Internal margins (`a:bodyPr lIns tIns rIns bIns`, EMU) as `inset`; one left out keeps
+        // the default.
+        if let Some(b) = body {
+            let ins: Vec<String> = ["lIns", "tIns", "rIns", "bIns"]
+                .iter()
+                .map(|k| b.attr(k).map(|v| format!("{}pt", trim_num(emu_pt(Some(v)).max(0.0)))).unwrap_or_default())
+                .collect();
+            if ins.iter().any(|v| !v.is_empty()) {
+                textbox.attrs.push(("inset".into(), ins.join(",")));
+            }
+        }
+        shape.kids.push(Node::El(textbox));
+        if let Some(ty) = wrap {
+            shape.kids.push(Node::El(attr_el("w10:wrap", &[("type", ty)])));
+        }
+        let mut kids: Vec<Node> = std::mem::take(&mut self.bins).into_iter().map(Node::El).collect();
+        kids.push(Node::El(shape));
+        Some(vec![Node::El(plain("w:pict", kids))])
     }
 
     /// The `v:shape` holding a picture's `v:imagedata`.
@@ -625,6 +806,34 @@ fn fold(style: &mut El, name: &str, defaults: &[El]) {
     }
 }
 
+/// A legacy form field's `w:ffData` with the parts the 2003 schema has (ECMA-376 §17.16.17 less
+/// `w:label` and `w:tabIndex`, which came later). These names are only allowed here: `w:name`,
+/// `w:type`, `w:default` and `w:size` mean other things elsewhere.
+fn ff_data(e: &El, depth: usize) -> El {
+    fn keep(parent: &str, local: &str) -> bool {
+        match parent {
+            "ffData" => matches!(
+                local,
+                "name" | "enabled" | "calcOnExit" | "entryMacro" | "exitMacro" | "helpText" | "statusText" | "checkBox" | "ddList" | "textInput"
+            ),
+            "checkBox" => matches!(local, "size" | "sizeAuto" | "default" | "checked"),
+            "ddList" => matches!(local, "result" | "default" | "listEntry"),
+            "textInput" => matches!(local, "type" | "default" | "maxLength" | "format"),
+            _ => false,
+        }
+    }
+    fn copy(e: &El, depth: usize) -> El {
+        let parent = e.name.strip_prefix("w:").unwrap_or("");
+        let kids = if depth > MAX_DEPTH {
+            Vec::new()
+        } else {
+            e.els().filter(|k| k.name.strip_prefix("w:").is_some_and(|l| keep(parent, l))).map(|k| Node::El(copy(k, depth + 1))).collect()
+        };
+        El { name: e.name.clone(), attrs: attrs(e), kids }
+    }
+    copy(e, depth)
+}
+
 /// `w:numPr` (`w:ilvl`, `w:numId`) → `w:listPr` (`w:ilvl`, `w:ilfo`).
 fn list_pr(e: &El) -> El {
     let mut kids = Vec::new();
@@ -661,6 +870,35 @@ fn nfc(e: &El) -> El {
         _ => "0",
     };
     attr_el("w:nfc", &[("w:val", code)])
+}
+
+/// The `a:srgbClr` colour of a DrawingML fill, as six hex digits.
+fn srgb(fill: &El) -> Option<String> {
+    let v = fill.child("a:srgbClr")?.attr("val")?.trim();
+    (v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_uppercase())
+}
+
+/// A `wp:align` value VML's `mso-position-horizontal` / `-vertical` take as it is.
+fn is_vml_align(a: &str) -> bool {
+    matches!(a, "left" | "center" | "right" | "inside" | "outside" | "top" | "bottom")
+}
+
+/// VML's `mso-position-horizontal-relative` / `-vertical-relative` for a DrawingML `relativeFrom`.
+fn vml_relative(horizontal: bool, from: &str) -> Option<&'static str> {
+    Some(match (horizontal, from) {
+        (_, "page") => "page",
+        (_, "margin") => "margin",
+        (_, "insideMargin") => "inner-margin-area",
+        (_, "outsideMargin") => "outer-margin-area",
+        (true, "column") | (false, "paragraph") => "text",
+        (true, "character") => "char",
+        (true, "leftMargin") => "left-margin-area",
+        (true, "rightMargin") => "right-margin-area",
+        (false, "line") => "line",
+        (false, "topMargin") => "top-margin-area",
+        (false, "bottomMargin") => "bottom-margin-area",
+        _ => return None,
+    })
 }
 
 /// A number without a pointless fraction (`36`, `10.5`).

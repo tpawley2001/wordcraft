@@ -1,10 +1,14 @@
 use wordcraft_doc::math::MathJc;
+use wordcraft_doc::props::BreakClear;
 
 use super::{
     CharProps, El, InlineObject, Item, MAX_FORM, MAX_INSTR, NoteKind, PB, PTabAlign, PTabBase, Phase, Reader, Rels, RevisionKind, RunCtx, StoryCtx,
     TextColor, children_of_choice, clean_text, int, measure, on_off_attr, placeholder_of, sink,
 };
 use crate::xml::Node;
+
+/// Most characters of a hyperlink's `w:docLocation` Word keeps.
+const MAX_DOC_LOCATION: usize = 255;
 
 /// XML white space (XML 1.0 §2.3).
 const XML_WS: [char; 4] = ['\u{20}', '\t', '\n', '\r'];
@@ -37,6 +41,8 @@ impl Reader<'_> {
                 // A link with no target of its own keeps the outer link's ScreenTip too.
                 if own {
                     c.link_tip = k.attr("w:tooltip").filter(|t| !t.is_empty()).map(Box::from);
+                    // Word keeps at most 255 characters of it.
+                    c.link_location = k.attr("w:docLocation").filter(|l| !l.is_empty()).map(|l| l.chars().take(MAX_DOC_LOCATION).collect());
                 }
                 self.read_inline_children(sc, pb, k, rels, &c, depth + 1);
             }
@@ -182,6 +188,7 @@ impl Reader<'_> {
         let mut p = self.pc.rpr(rpr);
         p.link = ctx.link.clone();
         p.link_tip = ctx.link_tip.clone();
+        p.link_location = ctx.link_location.clone();
         p.ins = ctx.ins;
         p.del = ctx.del;
         p.fmt_change = self.rpr_change(rpr);
@@ -189,7 +196,14 @@ impl Reader<'_> {
     }
 
     fn run_props_none(&self, ctx: &RunCtx) -> CharProps {
-        CharProps { link: ctx.link.clone(), link_tip: ctx.link_tip.clone(), ins: ctx.ins, del: ctx.del, ..Default::default() }
+        CharProps {
+            link: ctx.link.clone(),
+            link_tip: ctx.link_tip.clone(),
+            link_location: ctx.link_location.clone(),
+            ins: ctx.ins,
+            del: ctx.del,
+            ..Default::default()
+        }
     }
 
     fn read_run(&mut self, sc: &mut StoryCtx, pb: &mut PB, r: &El, rels: &Rels, ctx: &RunCtx, depth: usize) {
@@ -312,13 +326,7 @@ impl Reader<'_> {
                 if sc.fields.iter().any(|f| f.phase == Phase::Instr) {
                     return;
                 }
-                let ty = k.attr("w:type").map(|t| t.trim().to_ascii_lowercase());
-                let c = match ty.as_deref() {
-                    Some("page") => "\u{000C}",
-                    Some("column") => "\u{000E}",
-                    _ => "\n",
-                };
-                self.emit_text(sc, pb, c, props);
+                self.read_break(sc, pb, k, props);
             }
             "w:cr" if !sc.fields.iter().any(|f| f.phase == Phase::Instr) => {
                 self.emit_text(sc, pb, "\n", props);
@@ -457,7 +465,8 @@ impl Reader<'_> {
         let (base, base_props) = part("w:rubyBase");
         let (ruby, ruby_props) = part("w:rt");
         let mut bp = base_props.unwrap_or_default();
-        (bp.link, bp.link_tip, bp.ins, bp.del) = (props.link.clone(), props.link_tip.clone(), props.ins, props.del);
+        (bp.link, bp.link_tip, bp.link_location, bp.ins, bp.del) =
+            (props.link.clone(), props.link_tip.clone(), props.link_location.clone(), props.ins, props.del);
         if base.is_empty() {
             return;
         }
@@ -489,6 +498,21 @@ impl Reader<'_> {
         self.emit_obj(sc, pb, obj, &bp);
     }
 
+    /// A `w:br`: a line, page or column break character. A text-wrapping break's Clear setting
+    /// (§17.3.3.1) is a property of the break character alone; page and column breaks have none.
+    fn read_break(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps) {
+        let ty = k.attr("w:type").map(|t| t.trim().to_ascii_lowercase());
+        let c = match ty.as_deref() {
+            Some("page") => "\u{000C}",
+            Some("column") => "\u{000E}",
+            _ => "\n",
+        };
+        match k.attr("w:clear").and_then(BreakClear::from_ooxml).filter(|_| c == "\n") {
+            Some(clear) => self.emit_text(sc, pb, c, &CharProps { break_clear: Some(clear), ..props.clone() }),
+            None => self.emit_text(sc, pb, c, props),
+        }
+    }
+
     pub(super) fn emit_text(&mut self, sc: &mut StoryCtx, pb: &mut PB, s: &str, props: &CharProps) {
         match sink(sc) {
             Some(f) => {
@@ -504,7 +528,7 @@ impl Reader<'_> {
     /// the run wins whole, address and tip.
     fn emit_linked_obj(&mut self, sc: &mut StoryCtx, pb: &mut PB, o: InlineObject, props: &CharProps, link: Option<super::drawing::DrawingLink>) {
         match link.filter(|_| props.link.is_none()) {
-            Some((link, tip)) => self.emit_obj(sc, pb, o, &CharProps { link: Some(link), link_tip: tip, ..props.clone() }),
+            Some((link, tip)) => self.emit_obj(sc, pb, o, &CharProps { link: Some(link), link_tip: tip, link_location: None, ..props.clone() }),
             None => self.emit_obj(sc, pb, o, props),
         }
     }

@@ -376,6 +376,7 @@ fn text_glyphs(doc: &Document, r: Rect, it: &GraphicItem, alpha: f32, k: f32) ->
             x_scale: 1.0,
             missing_widths: None,
             list_label: false,
+            lang: None,
         });
     }
     out

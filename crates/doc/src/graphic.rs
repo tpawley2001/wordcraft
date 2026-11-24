@@ -60,6 +60,12 @@ impl Embedded {
     pub fn is_odf_object(&self) -> bool {
         self.xml.trim_start().starts_with(Self::ODF_OBJECT)
     }
+
+    /// Is it an embedded (OLE) object, which Word keeps as an `EMBED` field (a DOCX `w:object`),
+    /// not a chart, diagram or ink?
+    pub fn is_ole_object(&self) -> bool {
+        self.xml.trim_start().starts_with("<w:object")
+    }
 }
 
 /// One relationship an [`Embedded`] object uses.

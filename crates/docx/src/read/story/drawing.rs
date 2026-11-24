@@ -242,15 +242,27 @@ impl Reader<'_> {
         let kids = [Some(choice), fallback].into_iter().flatten().map(|e| Node::El(e.clone())).collect();
         let kept = El { name: "mc:AlternateContent".into(), attrs: Vec::new(), kids };
         let source = self.keep_embedded(&kept, rels, &[])?;
-        let Some(fallback) = fallback else {
+        // A fallback that is a picture shows when the choice can't be drawn. One that isn't (run
+        // text, tabs, breaks: what some writers put there) is kept for saving but never shown,
+        // as a reader that understands the choice ignores its fallback (ECMA-376 Part 3 §10.2.1).
+        let picture = match fallback.and_then(|f| f.child("w:drawing")) {
+            Some(d) => match self.read_drawing(sc, d, rels) {
+                Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) => Some((media, w, h, alt, float, crop)),
+                _ => None,
+            },
+            None => None,
+        };
+        let Some((media, w, h, alt, float, crop)) = picture else {
             let mut object = self.read_drawing(sc, choice.child("w:drawing")?, rels)?;
-            if let InlineObject::Graphic { graphic, .. } = &mut object {
-                Arc::make_mut(graphic).source = Some(source);
+            if let InlineObject::Graphic { graphic, w, h, .. } = &mut object {
+                let drawn = if kind == GraphicKind::Chart { self.chartex_drawn(choice, rels, *w, *h) } else { None };
+                let graphic = Arc::make_mut(graphic);
+                graphic.source = Some(source);
+                if let Some(items) = drawn {
+                    graphic.items = items;
+                }
             }
             return Some(object);
-        };
-        let Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) = self.read_drawing(sc, fallback.child("w:drawing")?, rels) else {
-            return None;
         };
         let drawn = if kind == GraphicKind::Chart { self.chartex_drawn(choice, rels, w, h) } else { None };
         let items = drawn.unwrap_or_else(|| vec![GraphicItem::Image { rect: [0.0, 0.0, w, h], media, crop }]);
