@@ -1,7 +1,7 @@
 use super::lex::{Tok, text_symbol};
-use super::limits::MAX_NEST;
+use super::limits::{MAX_NEST, MAX_SPEC};
 use super::parser::Parser;
-use super::units::{parse_color, spec_widths};
+use super::units::{ColAlign, parse_color, spec_columns};
 use super::{Cell, FTable};
 
 /// Plain text of tokens (arguments that are names, URLs, lengths).
@@ -58,9 +58,10 @@ pub(super) fn source_text(toks: &[Tok]) -> String {
     s.trim().to_string()
 }
 
-/// A `tabular` body as a table.
-pub(super) fn table(toks: &[Tok], spec: &str, depth: usize) -> FTable {
-    let (spec_cols, widths) = spec_widths(spec);
+/// A `tabular` body as a table. `next_list` numbers the lists in its cells on from the
+/// document's (see [`Parser::next_list`]).
+pub(super) fn table(toks: &[Tok], spec: &str, depth: usize, next_list: &mut u32) -> FTable {
+    let (spec_cols, widths, aligns) = spec_columns(spec);
     let mut has_rules = spec.contains('|');
     // Split rows at `\\` and cells at `&`, outside braces and nested environments.
     let mut rows: Vec<Vec<&[Tok]>> = Vec::new();
@@ -114,6 +115,8 @@ pub(super) fn table(toks: &[Tok], spec: &str, depth: usize) -> FTable {
             // two); further ones stay in the content.
             let mut sub = Parser::new(content, depth + 1);
             let mut wrappers = 0usize;
+            // The column's alignment, or the `\multicolumn`'s own.
+            let mut align: ColAlign = aligns.get(g).copied().unwrap_or_default();
             loop {
                 sub.skip_spaces();
                 match sub.t.get(sub.pos) {
@@ -121,7 +124,8 @@ pub(super) fn table(toks: &[Tok], spec: &str, depth: usize) -> FTable {
                         wrappers += 1;
                         sub.pos += 1;
                         cell.colspan = sub.arg_raw().trim().parse::<u32>().unwrap_or(1).clamp(1, 63);
-                        let _ = sub.arg_raw();
+                        let spec: String = source_text(sub.arg_tokens()).chars().take(MAX_SPEC).collect();
+                        align = spec_columns(&spec).2.first().copied().unwrap_or_default();
                         content = sub.arg_tokens();
                         sub = Parser::new(content, depth + 1);
                     }
@@ -149,7 +153,12 @@ pub(super) fn table(toks: &[Tok], spec: &str, depth: usize) -> FTable {
                 cell.covered = true;
             }
             if !cell.covered && depth < MAX_NEST {
+                cell.valign = align.valign;
+                // Paragraphs that set no alignment of their own take the column's.
+                sub.set_align(align.align);
+                sub.next_list = *next_list;
                 sub.run(None);
+                *next_list = sub.next_list;
                 let (blocks, _) = sub.finish();
                 cell.blocks = blocks;
             }
