@@ -1900,6 +1900,7 @@ mod foreign_styles;
 mod form_fields;
 mod frames;
 mod gutter;
+mod asian_inline_layout;
 mod highlight_proof_emphasis;
 mod run_language;
 mod html_auto_spacing;
