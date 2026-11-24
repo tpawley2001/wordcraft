@@ -189,6 +189,7 @@ mod cross_ref_notes;
 mod table_conversion;
 mod similar;
 mod select_style_instances;
+mod style_clear_instances;
 mod themes;
 mod typing;
 mod paragraph_mark_selection;
