@@ -1,3 +1,4 @@
+mod adjust_line_height_order;
 mod alt_chunks;
 mod anchor_options;
 mod bidi;
@@ -124,6 +125,7 @@ mod toc_ranges;
 mod track_formatting_setting;
 mod twips_wrap;
 mod undefined_style;
+mod vert_align_txbx;
 mod vml_picture_fills;
 mod vml_shapes;
 mod vml_wordart_effects;

@@ -381,6 +381,7 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.footnote_layout_like_ww8 {
         w.empty("w:footnoteLayoutLikeWW8", &[]);
     }
+    write_adjust_line_height_in_table(w, doc);
     if doc.settings.sum_paragraph_spacing {
         w.empty("w:doNotUseHTMLParagraphAutoSpacing", &[]);
     }
@@ -396,6 +397,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.split_pg_break_and_para_mark {
         w.empty("w:splitPgBreakAndParaMark", &[]);
     }
+    if doc.settings.do_not_vert_align_in_txbx {
+        w.empty("w:doNotVertAlignInTxbx", &[]);
+    }
     // An absent source mode uses legacy layout internally, but must stay absent so
     // reopening still selects the application-defined document defaults.
     // A document opened from RTF keeps the mode it opened in (11, or 12 with `\nouicompat`), as
@@ -408,6 +412,14 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
         w.empty("w:compatSetting", &[("w:name", "compatibilityMode"), ("w:uri", "http://schemas.microsoft.com/office/word"), ("w:val", &mode)]);
     }
     w.close("w:compat");
+}
+
+/// `w:adjustLineHeightInTable` (ECMA-376 Part 1 §17.15.3.1), when on. CT_Compat puts it after
+/// `w:forgetLastTabAlignment` and before `w:autoSpaceLikeWord95`.
+fn write_adjust_line_height_in_table(w: &mut W, doc: &Document) {
+    if doc.settings.adjust_line_height_in_table {
+        w.empty("w:adjustLineHeightInTable", &[]);
+    }
 }
 
 /// Is `d` a usable `w16cid:durableId`: 1–8 hex digits, below 0x7FFFFFFF, not 0?

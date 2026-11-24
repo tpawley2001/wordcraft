@@ -630,10 +630,12 @@ impl Reader {
             // These four turn their option off; with parameter 0 the word is ignored.
             "expshrtn" => d.expand_shift_return |= on,
             "ftnlytwnine" => d.no_footnote_layout_like_ww8 |= on,
+            "nolnhtadjtbl" => d.no_adjust_line_height_in_table |= on,
             "spltpgpar" => d.no_split_pg_break_and_para_mark |= on,
             "nocxsptable" => d.no_space_of_same_style_in_table |= on,
             "nouicompat" => d.nouicompat = true,
             "notabind" => d.no_tab_hang_ind = Some(on),
+            "notvatxbx" => d.no_vert_align_in_txbx = Some(on),
             "truncex" => d.no_leading = Some(on),
             "sprslnsp" => d.ext_leading_2pt_only = Some(on),
             "wpjst" => d.wp_justification = Some(on),
@@ -1358,6 +1360,9 @@ pub(super) struct DocSettingWords {
     no_footnote_layout_like_ww8: bool,
     no_split_pg_break_and_para_mark: bool,
     no_space_of_same_style_in_table: bool,
+    /// `\nolnhtadjtbl` (don't add the document grid's line pitch to lines in table cells): like
+    /// the four above, the option is on unless the word turns it off.
+    no_adjust_line_height_in_table: bool,
     /// `\nouicompat` (written by Word 2007 and later): Word opens the file in compatibility
     /// mode 12, and in mode 11 without it (measured in Word).
     nouicompat: bool,
@@ -1366,6 +1371,8 @@ pub(super) struct DocSettingWords {
     /// `\sprslnsp` (line spacing like WordPerfect 5.x), `\wpjst` (justification like
     /// WordPerfect 6.x).
     no_tab_hang_ind: Option<bool>,
+    /// `\notvatxbx` (don't vertically align text in text boxes).
+    no_vert_align_in_txbx: Option<bool>,
     no_leading: Option<bool>,
     ext_leading_2pt_only: Option<bool>,
     wp_justification: Option<bool>,
@@ -1449,6 +1456,7 @@ impl DocSettingWords {
         }
         s.do_not_expand_shift_return = !self.expand_shift_return;
         s.footnote_layout_like_ww8 = !self.no_footnote_layout_like_ww8;
+        s.adjust_line_height_in_table = !self.no_adjust_line_height_in_table;
         s.split_pg_break_and_para_mark = !self.no_split_pg_break_and_para_mark;
         s.compat_mode = if self.nouicompat { wordcraft_doc::LEGACY_COMPAT_MODE } else { wordcraft_doc::WORD2003_COMPAT_MODE };
         s.allow_space_of_same_style_in_table = !self.no_space_of_same_style_in_table;
@@ -1457,6 +1465,7 @@ impl DocSettingWords {
             (self.remove_personal_info, &mut s.remove_personal_info),
             (self.remove_date_time, &mut s.remove_date_time),
             (self.no_tab_hang_ind, &mut s.no_tab_hang_ind),
+            (self.no_vert_align_in_txbx, &mut s.do_not_vert_align_in_txbx),
             (self.no_leading, &mut s.no_leading),
             (self.ext_leading_2pt_only, &mut s.ext_leading_2pt_only),
             (self.wp_justification, &mut s.wp_justification),

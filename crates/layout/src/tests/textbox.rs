@@ -907,3 +907,28 @@ fn picture_in_box_is_clipped_to_the_box() {
     let clips = clips_around(&draws, 1000.0, 100.0).expect("the body picture, at its size");
     assert!(clips.iter().all(|c| c.w >= l.pages[0].w - 0.1), "no box clips a body picture: {clips:?}");
 }
+
+#[test]
+fn dont_vertically_align_in_text_boxes_puts_the_text_at_the_top_before_mode_15() {
+    crate::test_fonts();
+    // The first line's offset from the box top for a box aligned `anchor`.
+    let gap = |anchor: VAlign, flag: bool, mode: u32| {
+        let mut d = Document::from_text("x");
+        d.settings.do_not_vert_align_in_txbx = flag;
+        d.settings.compat_mode = mode;
+        let id = text_box(&mut d, 0, "Hi", 144.0, 144.0, TextBody { anchor, ..Default::default() });
+        let l = lay(&d);
+        lines(&l, id)[0].1 - frame_of(&l, id).y
+    };
+    for mode in [11, 14] {
+        let top = gap(VAlign::Top, true, mode);
+        for anchor in [VAlign::Center, VAlign::Bottom] {
+            assert!((gap(anchor, true, mode) - top).abs() < 0.5, "mode {mode} {anchor:?}: at the top");
+            assert!(gap(anchor, false, mode) > top + 20.0, "mode {mode} {anchor:?} without the flag: lower");
+        }
+    }
+    let top = gap(VAlign::Top, true, 15);
+    for anchor in [VAlign::Center, VAlign::Bottom] {
+        assert!(gap(anchor, true, 15) > top + 20.0, "mode 15 ignores the flag: {anchor:?}");
+    }
+}

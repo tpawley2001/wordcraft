@@ -582,11 +582,13 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
         // Word reads these four as on unless the word turns them off.
         (!set.do_not_expand_shift_return, "\\expshrtn"),
         (!set.footnote_layout_like_ww8, "\\ftnlytwnine"),
+        (!set.adjust_line_height_in_table, "\\nolnhtadjtbl"),
         (!set.split_pg_break_and_para_mark, "\\spltpgpar"),
         (!set.allow_space_of_same_style_in_table, "\\nocxsptable"),
         // Word opens an RTF file in compatibility mode 12 with this word and 11 without it.
         (set.compat_mode >= wordcraft_doc::LEGACY_COMPAT_MODE, "\\nouicompat"),
         (set.no_tab_hang_ind, "\\notabind"),
+        (set.do_not_vert_align_in_txbx, "\\notvatxbx"),
         (set.no_leading, "\\truncex"),
         (set.ext_leading_2pt_only, "\\sprslnsp"),
         (set.wp_justification, "\\wpjst"),

@@ -12,10 +12,11 @@ use wordcraft_doc::props::{CharProps, Rgb, TextColor};
 use wordcraft_doc::wordart::{GradPath, GradStop, Reflection, TextEffects, TextFill, TextOutline, TextWarp, art_style};
 use wordcraft_doc::{Paragraph, PartKind, Pos, StoryRef, para_block};
 
+use super::objects::merge_three_d_parts;
 use super::sel_result;
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
-const EFFECT_PARAMS: &str = r#"{"style"?: "solid"|"outlined"|"hollow"|"gradient"|"shadowed"|"glowing"|"reflected"|"sunset", "clear"?: bool, "fill"?: "RRGGBB"|"none" (hollow)|{"color": "RRGGBB", "transparency"?: %}|{"gradient": ["RRGGBB", …], "angle"?: deg}|null (the run's colour), "outline"?: "RRGGBB"|"none"|{"color"?: "RRGGBB"|null, "width"?: pt, "transparency"?: %}|null, "shadow"?: preset|{"color"?, "transparency"?, "blur"?, "distance"?, "angle"?}|null, "glow"?: pt|{"color"?, "size"?, "transparency"?}|null, "reflection"?: bool|"none"|{"transparency"?: %, "size"?: %, "distance"?: pt}|null}  (an omitted key is left as it is; with a shape selected or the caret in a text box, the box's whole text)"#;
+const EFFECT_PARAMS: &str = r#"{"style"?: "solid"|"outlined"|"hollow"|"gradient"|"shadowed"|"glowing"|"reflected"|"sunset", "clear"?: bool, "fill"?: "RRGGBB"|"none" (hollow)|{"color": "RRGGBB", "transparency"?: %}|{"gradient": ["RRGGBB", …], "angle"?: deg}|null (the run's colour), "outline"?: "RRGGBB"|"none"|{"color"?: "RRGGBB"|null, "width"?: pt, "transparency"?: %}|null, "shadow"?: preset|{"color"?, "transparency"?, "blur"?, "distance"?, "angle"?}|null, "glow"?: pt|{"color"?, "size"?, "transparency"?}|null, "reflection"?: bool|"none"|{"transparency"?: %, "size"?: %, "distance"?: pt}|null, "three_d"?: {"top_bevel"?: {"preset"?, "width"?: pt, "height"?: pt}|null, "bottom_bevel"?: (same), "depth"?: {"size"?: pt, "color"?: "RRGGBB"|null}, "contour"?: (same), "material"?: id, "lighting"?: id, "light_angle"?: deg}|null (3-D Format; text has no 3-D Rotation)}  (an omitted key is left as it is; with a shape selected or the caret in a text box, the box's whole text)"#;
 
 pub fn specs() -> Vec<CommandSpec> {
     vec![
@@ -198,6 +199,11 @@ fn text_effects(s: &mut Session, v: &Value) -> CmdResult {
     let shadow = parse_shadow(v.get("shadow"))?;
     let glow = parse_glow(v.get("glow"), accent)?;
     let reflection = parse_reflection(v.get("reflection"))?;
+    // 3-D Format: checked here, merged into each run's own settings below.
+    let three_d = v.get("three_d");
+    if let Some(t) = three_d {
+        merge_three_d_parts(&mut None, &mut None, t, false)?;
+    }
     let f = |c: &mut CharProps| {
         let mut fx = if clear { TextEffects::default() } else { c.text_effects.take().map(|b| *b).unwrap_or_default() };
         if let Some(st) = &style {
@@ -218,6 +224,10 @@ fn text_effects(s: &mut Session, v: &Value) -> CmdResult {
         }
         if let Some(x) = reflection {
             fx.reflection = x;
+        }
+        if let Some(t) = three_d {
+            // Checked above, so it applies.
+            merge_three_d_parts(&mut fx.bevel, &mut fx.three_d, t, false).ok();
         }
         let fx = fx.sanitized();
         c.text_effects = (!fx.is_empty()).then(|| Box::new(fx));

@@ -454,9 +454,15 @@ pub struct Settings {
     /// staying on the break's page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub split_pg_break_and_para_mark: bool,
-    /// `w:footnoteLayoutLikeWW8` (.doc `Copts.fFtnLayoutLikeWW8`, RTF `\ftnlytwnine`): lay out
-    /// footnotes as Word 6.x/95/97 did. Read and saved; layout does not use it yet.
+    /// `w:doNotVertAlignInTxbx` (.doc `Copts.fDontVertAlignInTxbx`, RTF `\notvatxbx`): below
+    /// compatibility mode 15 a text box's text starts at its top inset whatever its Align Text
+    /// setting says (middle and bottom are ignored). Mode 15 and later ignore the option.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub do_not_vert_align_in_txbx: bool,
+    /// `w:footnoteLayoutLikeWW8` (.doc `Copts.fFtnLayoutLikeWW8`, RTF `\ftnlytwnine`): lay out
+    /// footnotes as Word 6.x/95/97 did. Read and saved; layout does not use it yet. Serialized
+    /// under its ECMA-376 name (camelCase would give `footnoteLayoutLikeWw8`, still accepted).
+    #[serde(default, rename = "footnoteLayoutLikeWW8", alias = "footnoteLayoutLikeWw8", skip_serializing_if = "std::ops::Not::not")]
     pub footnote_layout_like_ww8: bool,
     /// `w:noLeading` / `Copts80.fNoExtLeading` (Don't add leading (extra space) between rows of
     /// text): below compatibility mode 15 Word makes a line as tall as the font's ascent plus
@@ -495,6 +501,10 @@ pub struct Settings {
     /// layout (compatibility mode 15) does not use it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_suppress_indentation: bool,
+    /// `w:adjustLineHeightInTable` (ECMA-376 §17.15.3.1): the document grid's line pitch also
+    /// applies to lines in table cells. Off when absent, so cell text keeps its own line height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adjust_line_height_in_table: bool,
     /// Drawing grid spacing in points, across and down (View › Gridlines); ECMA-376's default is 1/8 inch.
     pub grid_h: f32,
     pub grid_v: f32,
@@ -980,6 +990,7 @@ impl Default for Settings {
             char_spacing: CharSpacing::DoNotCompress,
             ext_leading_2pt_only: false,
             split_pg_break_and_para_mark: false,
+            do_not_vert_align_in_txbx: false,
             footnote_layout_like_ww8: false,
             no_leading: false,
             wp_justification: false,
@@ -989,6 +1000,7 @@ impl Default for Settings {
             allow_space_of_same_style_in_table: false,
             grow_autofit: false,
             do_not_suppress_indentation: false,
+            adjust_line_height_in_table: false,
             grid_h: DEFAULT_GRID,
             grid_v: DEFAULT_GRID,
             // Word's blank document: a horizontal gridline every 2 units (0.25 in), none vertical.

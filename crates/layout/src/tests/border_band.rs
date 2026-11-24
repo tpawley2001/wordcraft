@@ -74,3 +74,74 @@ fn double_border_rows_are_taller_by_the_gap_and_second_line() {
     };
     assert!(close(pitch(BorderStyle::Double) - pitch(BorderStyle::Single), 1.5));
 }
+
+/// Which borders a [`row_pitch`] table has.
+#[derive(Clone, Copy)]
+enum Ruled {
+    None,
+    /// Each cell's own border on these sides: top, bottom, left and right.
+    Cells(bool, bool, bool, bool),
+    /// The table's outside and inside borders, none on the cells.
+    Table,
+}
+
+/// The row pitch of a 4-row, one-column table whose cells have top and bottom margins `top`,
+/// left and right margins 3 pt, and single borders `width` points wide as `ruled` says.
+fn row_pitch(ruled: Ruled, top: f32, width: f32) -> f32 {
+    let mut d = Document::new();
+    let mut t = Table::new(4, 1, 200.0);
+    t.props.style = None;
+    t.props.borders = None;
+    let b = Some(border(BorderStyle::Single, width));
+    if let Ruled::Table = ruled {
+        t.props.borders = Some(Borders { top: b, bottom: b, left: b, right: b, between: b, inside_v: b });
+    }
+    for row in &mut t.rows {
+        let cell = &mut row.cells[0];
+        cell.props.margins = Some([top, 3.0, top, 3.0]);
+        if let Ruled::Cells(t, bo, l, r) = ruled {
+            let side = |on: bool| if on { b } else { None };
+            cell.props.borders = Some(Borders { top: side(t), bottom: side(bo), left: side(l), right: side(r), ..Default::default() });
+        }
+        let mut p = Paragraph::with_text("R", CharProps { font: Some("Arial".into()), size: Some(12.0), ..Default::default() });
+        p.props.space_before = Some(0.0);
+        p.props.space_after = Some(0.0);
+        cell.blocks = vec![wordcraft_doc::para_block(p)];
+    }
+    d.body = vec![Arc::new(Block::Table(t))];
+    let l = lay(&d);
+    let cells: Vec<f32> = l.pages[0].items.iter().filter_map(|it| if let Placed::Cell { rect, .. } = it { Some(rect.y) } else { None }).collect();
+    assert_eq!(cells.len(), 4, "cells {cells:?}");
+    cells[2] - cells[1]
+}
+
+/// Word for Windows (compatibility modes 11 and 15 alike), one column of one-line rows with 3 pt
+/// top and bottom margins and 0.75 pt single borders: a cell's own top border (or the table's
+/// inside border on it) adds its width to the row, but a bottom border alone sits in the next
+/// row's top margin and adds nothing.
+#[test]
+fn own_top_borders_add_room_and_bottom_borders_sit_in_the_margin() {
+    let none = row_pitch(Ruled::None, 3.0, 0.75);
+    let bottom = row_pitch(Ruled::Cells(false, true, false, false), 3.0, 0.75);
+    assert!(close(bottom, none), "bottom only {bottom}, none {none}");
+    for (what, ruled) in [
+        ("top only", Ruled::Cells(true, false, false, false)),
+        ("top and bottom", Ruled::Cells(true, true, false, false)),
+        ("all four", Ruled::Cells(true, true, true, true)),
+        ("table borders", Ruled::Table),
+    ] {
+        let p = row_pitch(ruled, 3.0, 0.75);
+        assert!(close(p - none, 0.75), "{what}: pitch {p}, none {none}");
+    }
+}
+
+/// A bottom border wider than the next row's top margin adds only the part that doesn't fit in
+/// it (Word: a 3 pt border under a 1 pt top margin adds 2 pt; 0.5 pt with no margin adds 0.5 pt).
+#[test]
+fn a_bottom_border_wider_than_the_top_margin_adds_the_rest() {
+    let bottom = Ruled::Cells(false, true, false, false);
+    for (top, width) in [(1.0, 3.0), (0.0, 0.5)] {
+        let (p, none) = (row_pitch(bottom, top, width), row_pitch(Ruled::None, top, width));
+        assert!(close(p - none, width - top), "margin {top}, border {width}: pitch {p}, none {none}");
+    }
+}

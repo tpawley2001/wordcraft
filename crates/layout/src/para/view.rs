@@ -160,6 +160,7 @@ fn view_line(l: &Line, (k0, k1): (usize, usize), (b0, b1): (usize, usize), last:
         kashida: l.kashida.iter().filter(|k| (a..b).contains(*k)).map(|k| k.saturating_sub(k0)).collect(),
         beside: l.beside,
         vis,
+        shifts: l.shifts.get(i..j).map(<[f32]>::to_vec).unwrap_or_default(),
         rtl: l.rtl,
     }
 }

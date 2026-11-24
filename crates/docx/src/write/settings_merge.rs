@@ -337,6 +337,8 @@ const WORD97_LINE_BREAK_RULES: &str = "w:useWord97LineBreakRules";
 const WRAP_TRAIL_SPACES: &str = "w:wrapTrailSpaces";
 const FOOTNOTE_LAYOUT_LIKE_WW8: &str = "w:footnoteLayoutLikeWW8";
 const GROW_AUTOFIT: &str = "w:growAutofit";
+const ADJUST_LINE_HEIGHT_IN_TABLE: &str = "w:adjustLineHeightInTable";
+const DO_NOT_VERT_ALIGN_IN_TXBX: &str = "w:doNotVertAlignInTxbx";
 
 /// `compat` (a `w:compat` element) with a self-closing `<w:compat/>` written as start and end tags.
 fn expand_compat(compat: &str) -> Option<String> {
@@ -377,8 +379,8 @@ fn after(name: &str) -> Option<&'static [&'static str]> {
 
 /// The original `w:compat` with its `compatibilityMode` and the switches the model owns
 /// (`w:balanceSingleByteDoubleByteWidth`, `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`,
-/// `w:footnoteLayoutLikeWW8`, `w:useWord97LineBreakRules`, `w:growAutofit`) taken from the
-/// generated one.
+/// `w:footnoteLayoutLikeWW8`, `w:adjustLineHeightInTable`, `w:useWord97LineBreakRules`,
+/// `w:growAutofit`, `w:doNotVertAlignInTxbx`) taken from the generated one.
 fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     let mut s = merge_compat_mode(orig, generated)?;
     s = merge_switch(&s, generated, SUPPRESS_TOP_SPACING_WP, AFTER_SUPPRESS_TOP_SPACING_WP)?;
@@ -387,7 +389,9 @@ fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     s = merge_switch(&s, generated, WRAP_TRAIL_SPACES, after(WRAP_TRAIL_SPACES)?)?;
     s = merge_switch(&s, generated, FOOTNOTE_LAYOUT_LIKE_WW8, after(FOOTNOTE_LAYOUT_LIKE_WW8)?)?;
     s = merge_switch(&s, generated, GROW_AUTOFIT, after(GROW_AUTOFIT)?)?;
-    merge_switch(&s, generated, WORD97_LINE_BREAK_RULES, after(WORD97_LINE_BREAK_RULES)?)
+    s = merge_switch(&s, generated, ADJUST_LINE_HEIGHT_IN_TABLE, after(ADJUST_LINE_HEIGHT_IN_TABLE)?)?;
+    s = merge_switch(&s, generated, WORD97_LINE_BREAK_RULES, after(WORD97_LINE_BREAK_RULES)?)?;
+    merge_switch(&s, generated, DO_NOT_VERT_ALIGN_IN_TXBX, after(DO_NOT_VERT_ALIGN_IN_TXBX)?)
 }
 
 /// The original `w:compat` with its `compatibilityMode` taken from the generated one.
@@ -574,6 +578,37 @@ mod tests {
         assert!(out.contains("<w:useFELayout/>") && out.contains("compatibilityMode"), "{out}");
         assert!(has_unowned(orig.as_bytes()));
         assert!(!has_unowned(GEN.as_bytes()));
+    }
+
+    #[test]
+    fn adjust_line_height_in_table_follows_the_model_both_ways() {
+        let gen_on = GEN.replace("<w:compat>", "<w:compat><w:adjustLineHeightInTable/>");
+        let settings = |compat: &str| format!(r#"<w:settings xmlns:w="w" xmlns:m="m" xmlns:r="r"><w:compat>{compat}</w:compat></w:settings>"#);
+        // Turned on: added before the later option it sits ahead of in the sequence.
+        let on = String::from_utf8(merge(settings("<w:useFELayout/>").as_bytes(), gen_on.as_bytes()).unwrap()).unwrap();
+        assert!(on.contains("<w:adjustLineHeightInTable/><w:useFELayout/>"), "{on}");
+        assert!(on.contains("<w:useFELayout/>") && on.contains("compatibilityMode"), "{on}");
+        assert_eq!(on.matches("<w:adjustLineHeightInTable").count(), 1, "{on}");
+        // Turned off: an original switch, self-closing or with a value, is removed; the others stay.
+        for flag in ["<w:adjustLineHeightInTable/>", r#"<w:adjustLineHeightInTable w:val="1"/>"#] {
+            let off = String::from_utf8(merge(settings(&format!("{flag}<w:useFELayout/>")).as_bytes(), GEN.as_bytes()).unwrap()).unwrap();
+            assert!(!off.contains("adjustLineHeightInTable") && off.contains("<w:useFELayout/>"), "{off}");
+            assert!(off.contains("compatibilityMode"), "{off}");
+        }
+        // Explicitly off in the original, on in the model: the switch is replaced, not kept off.
+        for flag in [
+            r#"<w:adjustLineHeightInTable w:val="0"/>"#,
+            r#"<w:adjustLineHeightInTable w:val="false"/>"#,
+            "<w:adjustLineHeightInTable w:val='off'></w:adjustLineHeightInTable>",
+        ] {
+            let on = String::from_utf8(merge(settings(&format!("{flag}<w:useFELayout/>")).as_bytes(), gen_on.as_bytes()).unwrap()).unwrap();
+            assert_eq!(on.matches("<w:adjustLineHeightInTable").count(), 1, "{flag}: {on}");
+            assert!(on.contains("<w:adjustLineHeightInTable/><w:useFELayout/>"), "{flag}: {on}");
+            assert!(!on.contains("</w:adjustLineHeightInTable>"), "{flag}: {on}");
+        }
+        // Kept as it is when the original and the model agree.
+        let kept = String::from_utf8(merge(settings("<w:adjustLineHeightInTable/>").as_bytes(), gen_on.as_bytes()).unwrap()).unwrap();
+        assert_eq!(kept.matches("<w:adjustLineHeightInTable").count(), 1, "{kept}");
     }
 
     #[test]

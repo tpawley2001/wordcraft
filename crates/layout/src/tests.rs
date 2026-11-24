@@ -82,6 +82,7 @@ mod frame_page_break;
 mod french_caps;
 mod grid;
 mod grid_lines_and_chars;
+mod grid_table_rows;
 mod grow_autofit;
 mod header_extent;
 mod header_extent_fixtures;
@@ -113,6 +114,7 @@ mod keep_next_table_chain;
 mod kept_row_chain;
 mod kept_row_not_split;
 mod language;
+mod left_tab_past_indent;
 mod legacy_font_effects;
 mod ligature;
 mod line_numbers_rtl_frame;
@@ -163,6 +165,7 @@ mod picture_glue_touching;
 mod picture_line_at_least;
 mod position_multiple_spacing;
 mod pushed_by_earlier_float;
+mod reflection_blur;
 mod row_end_anchor_columns;
 mod row_exception_no_borders;
 mod row_split_one_line_cell;
@@ -201,6 +204,7 @@ mod tall_footer_leading;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
 mod table_first_line;
+mod text_alignment;
 mod text_reflection_blur;
 #[rustfmt::skip]
 mod textbox;

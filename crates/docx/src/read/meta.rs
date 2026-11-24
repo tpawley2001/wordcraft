@@ -113,6 +113,7 @@ impl Reader<'_> {
                 "w:compat" => {
                     s.allow_space_of_same_style_in_table = k.child("w:allowSpaceOfSameStyleInTable").is_some_and(on_off);
                     s.split_pg_break_and_para_mark = k.child("w:splitPgBreakAndParaMark").is_some_and(on_off);
+                    s.do_not_vert_align_in_txbx = k.child("w:doNotVertAlignInTxbx").is_some_and(on_off);
                     s.footnote_layout_like_ww8 = k.child("w:footnoteLayoutLikeWW8").is_some_and(on_off);
                     s.grow_autofit = k.child("w:growAutofit").is_some_and(on_off);
                     // Only Word's own setting: another `w:uri` names a different application's.
@@ -136,6 +137,7 @@ impl Reader<'_> {
                     s.no_tab_hang_ind = k.children("w:noTabHangInd").any(on_off);
                     s.do_not_expand_shift_return = k.children("w:doNotExpandShiftReturn").any(on_off);
                     s.wrap_trail_spaces = k.children("w:wrapTrailSpaces").any(on_off);
+                    s.adjust_line_height_in_table = k.children("w:adjustLineHeightInTable").any(on_off);
                 }
                 "w:trackRevisions" => s.track_changes = on_off(k),
                 "w:doNotTrackMoves" => s.track_moves = !on_off(k),

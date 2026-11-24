@@ -987,15 +987,23 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             // border): the border's width sits on top of the cell margin.
             let band = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
             let (band_t, band_b) = (band(borders.top), if ri + 1 == nrows { band(borders.bottom) } else { 0.0 });
-            // Where two rows meet, the edge is as thick as the wider of the row above's bottom border
-            // and this cell's top border, and this cell's text and minimum clear all of it (a thick
-            // rule under a header row pushes the next row down even when its own top line is thin).
+            // Where two rows meet, the row above's bottom border also takes room. Word for Windows
+            // (compatibility modes 11 and 15 alike, single-column tables of identical rows): the
+            // cell's own top border (its own, or the table's top or inside border resolved onto it)
+            // adds its full width on top of the top margin, but the row above's bottom border, where
+            // the cell has no top border of its own, sits in the top margin and adds only the part
+            // wider than it (3 pt top margins and 0.75 pt borders: bottom borders alone step as with
+            // no borders, top borders alone or all four sides add 0.75 pt; a 3 pt bottom border under
+            // a 1 pt top margin adds 2 pt). With both, the own top border adds its width and the
+            // border above only what is wider than that border and the margin together (not
+            // measured: the simplest rule that agrees with both cases above).
             // Spaced cells draw all four of their own borders, each taking its room.
             let (band_t, band_b) = if spacing > 0.0 { (band(borders.top), band(borders.bottom)) } else { (band_t, band_b) };
             let band_t = if cell.props.vmerge == VMerge::Continue || spacing > 0.0 {
                 band_t
             } else {
-                rows.last()
+                let above = rows
+                    .last()
                     .into_iter()
                     .flatten()
                     .filter(|above| above.g < g + span && g < above.g + above.span)
@@ -1006,7 +1014,8 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                             })
                     })
                     .map(|above| band(above.borders.bottom))
-                    .fold(band_t, f32::max)
+                    .fold(0.0, f32::max);
+                band_t + (above - band_t - margins[0]).max(0.0)
             };
             let insets = margins[0] + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;

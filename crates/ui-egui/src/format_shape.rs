@@ -224,7 +224,7 @@ fn effects(app: &mut WordApp, ui: &mut Ui) {
 }
 
 /// Word's Material menu: (id, label) in its Standard, Special Effect and Translucent groups.
-const MATERIAL_ITEMS: [(Material, &str); 12] = [
+pub(crate) const MATERIAL_ITEMS: [(Material, &str); 12] = [
     (Material::Matte, "Matte"),
     (Material::WarmMatte, "Warm Matte"),
     (Material::Plastic, "Plastic"),
@@ -240,7 +240,7 @@ const MATERIAL_ITEMS: [(Material, &str); 12] = [
 ];
 
 /// Word's Lighting menu: (rig, label) in its Neutral, Warm, Cool and Special groups.
-const LIGHTING_ITEMS: [(LightRigType, &str); 15] = [
+pub(crate) const LIGHTING_ITEMS: [(LightRigType, &str); 15] = [
     (LightRigType::ThreePt, "Three Point"),
     (LightRigType::Balanced, "Balanced"),
     (LightRigType::Soft, "Soft"),
@@ -259,7 +259,7 @@ const LIGHTING_ITEMS: [(LightRigType, &str); 15] = [
 ];
 
 /// Degrees from an `a:rot` angle (60000ths of a degree).
-fn degrees(units: u32) -> f32 {
+pub(crate) fn degrees(units: u32) -> f32 {
     (f64::from(units) / 60_000.0) as f32
 }
 
@@ -325,7 +325,7 @@ fn bevel_fields(app: &mut WordApp, ui: &mut Ui, title: &str, key: &str, b: Optio
 }
 
 /// A labelled drop-down of `items`, `cur` ticked; the id picked.
-fn pick_menu<T: Copy + PartialEq>(ui: &mut Ui, label: &str, items: &[(T, &str)], cur: T) -> Option<T> {
+pub(crate) fn pick_menu<T: Copy + PartialEq>(ui: &mut Ui, label: &str, items: &[(T, &str)], cur: T) -> Option<T> {
     let mut picked = None;
     ui.horizontal(|ui| {
         let l = ui.label(tl!(label));
