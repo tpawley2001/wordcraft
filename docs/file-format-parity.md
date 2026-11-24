@@ -534,6 +534,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-24 | trivial | P1071: DOCX: a list definition set to restart after a section break (`w15:restartNumberingAfterBreak` on `w:abstractNum`, [MS-DOCX] 2.5.2.1) is read and written back, and its lists count from their start again in each new body section, as in Word (1. 2. / 1. 2.; #7382). ODT: a paragraph left out of line numbering (`w:suppressLineNumbers`) is written and read as `text:number-lines` on its automatic or named paragraph style (ODF 1.3 §19.845) (#7277). Readiness unchanged |
 | 2026-11-23 | trivial | P1045: DOCX: content controls bound to a custom XML part are two-way, as in Word: an edit is written into the bound element or attribute (only its bytes change), the other controls on the node follow in the same undo step, and date, drop-down, combo box and check box controls show the node's value. Readiness unchanged |
 | 2026-11-23 | trivial | P1035: DOCX: a plain text content control bound (`w:dataBinding`) to a custom XML data part shows the part's value at its XPath on open instead of the cached text, as in Word; a newline is dropped, or a line break with `w:multiLine`. Readiness unchanged |
 | 2026-11-23 | trivial | DOCX: a mail-merge main document keeps `w:mailMerge` with its data and header sources and recipient data part on save; before, the whole merge setup was dropped (from storytold/wordcraft#2384) |

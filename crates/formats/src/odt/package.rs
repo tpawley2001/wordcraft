@@ -159,6 +159,9 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         if pp.bidi == Some(true) {
             attrs.push_str(" style:writing-mode=\"rl-tb\"");
         }
+        if let Some(off) = pp.suppress_line_numbers {
+            attrs.push_str(&format!(" text:number-lines=\"{}\"", !off));
+        }
         attrs.push_str(&super::writer::border_attrs(pp.borders));
         if let Some(bg) = pp.shading {
             attrs.push_str(&format!(" fo:background-color=\"#{}\"", bg.hex().to_ascii_lowercase()));

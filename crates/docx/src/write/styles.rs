@@ -297,7 +297,13 @@ pub(super) fn numbering_xml(doc: &Document, pictures: &[(PictureBullet, String)]
     let pic_id = |l: &Level| l.picture.as_ref().and_then(|p| pictures.iter().position(|(q, _)| q == p));
     let mut nsids: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for a in &doc.numbering.abstracts {
-        w.open("w:abstractNum", &[("w:abstractNumId", &a.id.to_string())]);
+        let id = a.id.to_string();
+        if a.restart_after_break {
+            // [MS-DOCX] 2.5.2.1; the root's mc:Ignorable lists w15.
+            w.open("w:abstractNum", &[("w:abstractNumId", &id), ("w15:restartNumberingAfterBreak", "1")]);
+        } else {
+            w.open("w:abstractNum", &[("w:abstractNumId", &id)]);
+        }
         // CT_AbstractNum order: nsid, multiLevelType, tmpl, name… A copied definition repeats
         // its source's nsid; only the first keeps it, so Word doesn't take them for one list.
         if let Some(n) = a.nsid.as_deref().filter(|n| nsids.insert(n)) {
