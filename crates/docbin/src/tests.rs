@@ -19,6 +19,7 @@ mod cfb_tolerance;
 mod deleted_row;
 mod hidden_row;
 mod custom_note_marks;
+mod doc_custom_props;
 mod note_mark_format;
 mod char_spacing;
 mod char_styles;
@@ -90,6 +91,7 @@ mod section_rtl_gutter;
 mod shape_placeholder_size;
 mod split_break_mark;
 mod style_base_kind;
+mod style_next_link;
 mod style_name_case;
 mod style_own_char_props;
 mod style_own_para_props;
@@ -610,6 +612,23 @@ fn std_bytes_next(stk: u8, istd_base: u16, istd_next: u16, name: &str, papx: &[u
     out
 }
 
+/// `std` (a 10-byte-base STD record with its cbStd prefix) with an 8-byte StdfPost2000 inserted
+/// after the StdfBase ([MS-DOC] §2.9.261): istdLink(12) + fHasOriginalStyle(1) + fSpare(3),
+/// rsid u32, iftcHtml(3) + unused(1) + iPriority(12).
+fn with_stdf_post2000(std: &[u8], istd_link: u16) -> Vec<u8> {
+    let mut post = (istd_link & 0x0FFF).to_le_bytes().to_vec();
+    post.extend_from_slice(&0x0012_3456u32.to_le_bytes()); // rsid
+    post.extend_from_slice(&(99u16 << 4).to_le_bytes()); // iPriority 99
+    let mut out = std[..12].to_vec();
+    out.extend_from_slice(&post);
+    out.extend_from_slice(&std[12..]);
+    let cb = (out.len() - 2) as u16;
+    out[0..2].copy_from_slice(&cb.to_le_bytes());
+    // bchUpe (offset 6 in the Stdf) equals cbStd.
+    out[8..10].copy_from_slice(&cb.to_le_bytes());
+    out
+}
+
 /// An STSH with the given styles.
 fn stsh_bytes(styles: &[Vec<u8>]) -> Vec<u8> {
     stsh_bytes_with(styles, None)
@@ -739,6 +758,9 @@ struct RichExtra {
     style_sti: Vec<u16>,
     /// The stylesheet's standard fonts (ASCII, East Asian, other, complex script).
     standard_fonts: Option<[u16; 4]>,
+    /// Linked styles (`StdfPost2000.istdLink`, parallel to `RichSpec::styles`); when not empty
+    /// every STD gets the 18-byte base (StdfBase + StdfPost2000) Word 2000 and later write.
+    style_link: Vec<u16>,
 }
 
 fn rich_doc(spec: &RichSpec) -> Vec<u8> {
@@ -782,10 +804,17 @@ fn rich_doc_with(spec: &RichSpec, extra: &RichExtra) -> Vec<u8> {
                 // After the record's cbStd: sti(12) and flags.
                 std[2..4].copy_from_slice(&sti.to_le_bytes());
             }
+            if !extra.style_link.is_empty() {
+                std = with_stdf_post2000(&std, extra.style_link.get(i).copied().unwrap_or(0));
+            }
             std
         })
         .collect();
-    let stsh = stsh_bytes_with(&styles, extra.standard_fonts);
+    let mut stsh = stsh_bytes_with(&styles, extra.standard_fonts);
+    if !extra.style_link.is_empty() {
+        // cbSTDBaseInFile = 18: every STD carries StdfPost2000 after its StdfBase.
+        stsh[4..6].copy_from_slice(&18u16.to_le_bytes());
+    }
     let fonts: Vec<(&str, Option<&str>)> = spec.fonts.iter().enumerate().map(|(i, n)| (*n, extra.alt_fonts.get(i).copied().flatten())).collect();
     let ffn = ffn_bytes_alt(&fonts);
     let clx_at = 0x40;
