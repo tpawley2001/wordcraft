@@ -22,7 +22,7 @@ const MODES: [&str; 5] = ["none", "readOnly", "comments", "trackedChanges", "for
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("review.restrict", "Restrict Editing", "Review › Protect", restrict).params(
-            r#"{"mode"?: "none|readOnly|comments|trackedChanges|forms" (editing restriction; use "none" with "formatting": true for formatting-only protection), "formatting"?: bool (limit formatting to unlocked styles), "blockTheme"?: bool, "blockStyleSet"?: bool, "autoFormatOverride"?: bool, "lockedStyles"?: [style id or name] (the styles that can't be applied; every other style is unlocked), "password"?: string (set when enforcing; required to stop a password-protected document), "stop"?: bool (true: stop protection), "exception"?: "add" (the selection stays editable for everyone) | "remove" (exceptions touching the selection) | "removeAll"} → state"#,
+            r#"{"mode"?: "none|readOnly|comments|trackedChanges|forms" (editing restriction; use "none" with "formatting": true for formatting-only protection), "formatting"?: bool (limit formatting to unlocked styles), "blockTheme"?: bool, "blockStyleSet"?: bool, "autoFormatOverride"?: bool, "lockedStyles"?: [style id or name] (the styles that can't be applied; every other style is unlocked), "password"?: string (set when enforcing; required to stop a password-protected document), "stop"?: bool (true: stop protection), "exception"?: "add" (the selection stays editable for everyone) | "remove" (exceptions touching the selection) | "removeAll", "sections"?: [bool] (Filling in forms › Select sections: one per section in document order, true = protected, false = stays editable under filling in forms; set before enforcing)} → state"#,
         ),
         CommandSpec::new("review.nextEditableRegion", "Find Next Region I Can Edit", "Review › Protect", next_region_cmd)
             .pure()
@@ -64,6 +64,7 @@ pub fn state(s: &Session) -> Value {
         "exceptions": regions.len(),
         "regions": regions,
         "formFields": s.doc.fillable_controls(),
+        "sections": s.doc.sections().iter().map(|(_, x)| x.form_prot != Some(false)).collect::<Vec<_>>(),
     })
 }
 
@@ -100,6 +101,9 @@ fn restrict(s: &mut Session, v: &Value) -> CmdResult {
             _ => return Err(CmdError::Params("`exception` is \"add\", \"remove\" or \"removeAll\"".into())),
         }
         return Ok(state(s));
+    }
+    if let Some(list) = v.get("sections") {
+        set_section_protection(s, list)?;
     }
     for (name, field) in [
         ("blockTheme", &mut s.doc.settings.style_lock_theme),
@@ -163,6 +167,47 @@ fn restrict(s: &mut Session, v: &Value) -> CmdResult {
     }
     start(s, mode, formatting, p::str(v, "password").unwrap_or(""))?;
     Ok(state(s))
+}
+
+/// Filling in forms › Select sections: which sections the forms protection covers
+/// (`w:sectPr/w:formProt`, ECMA-376 Part 1 §17.6.6). One flag per section, in document order;
+/// an unchecked section keeps `Some(false)`, a checked one has no element (protected).
+fn set_section_protection(s: &mut Session, list: &Value) -> Result<(), CmdError> {
+    let Some(list) = list.as_array() else { return Err(CmdError::Params("`sections` is a list of true/false, one per section".into())) };
+    let flags: Option<Vec<bool>> = list.iter().map(Value::as_bool).collect();
+    let Some(flags) = flags else { return Err(CmdError::Params("`sections` is a list of true/false, one per section".into())) };
+    let ends: Vec<usize> = s.doc.sections().iter().map(|(e, _)| *e).collect();
+    if flags.len() != ends.len() {
+        return Err(CmdError::Params(format!("`sections` has {} entries; the document has {} sections", flags.len(), ends.len())));
+    }
+    if enforced(&s.doc) {
+        return Err(CmdError::Disabled("stop protection before choosing the protected sections".into()));
+    }
+    for (end, protected) in ends.into_iter().zip(flags) {
+        let sect = s.doc.section_mut(end);
+        sect.form_prot = match (protected, sect.form_prot) {
+            (false, _) => Some(false),
+            (true, Some(true)) => Some(true),
+            (true, _) => None,
+        };
+    }
+    Ok(())
+}
+
+/// The top-level body blocks that belong to a section left unprotected under filling in forms
+/// (`form_prot` false), by block index.
+fn free_blocks(doc: &Document) -> Vec<bool> {
+    let mut free = vec![false; doc.body.len()];
+    let mut start = 0;
+    for (end, sect) in doc.sections() {
+        if sect.form_prot == Some(false)
+            && let Some(span) = free.get_mut(start..=end.min(doc.body.len().saturating_sub(1)))
+        {
+            span.fill(true);
+        }
+        start = end + 1;
+    }
+    free
 }
 
 /// Start enforcing `mode` (with `formatting` limited to unlocked styles) under `password`, which
@@ -324,11 +369,17 @@ pub(crate) fn check_version_restore(s: &Session) -> Result<(), CmdError> {
 pub(crate) struct Facts {
     pub exceptions: bool,
     pub fillable: usize,
+    /// A section stays editable under filling in forms (`form_prot` false).
+    pub free_section: bool,
 }
 
 impl Facts {
     pub(crate) fn of(s: &Session) -> Facts {
-        Facts { exceptions: s.doc.perm_ranges().iter().any(|r| editable_by(r, &s.author)), fillable: s.doc.fillable_controls() }
+        Facts {
+            exceptions: s.doc.perm_ranges().iter().any(|r| editable_by(r, &s.author)),
+            fillable: s.doc.fillable_controls(),
+            free_section: s.doc.sections().iter().any(|(_, x)| x.form_prot == Some(false)),
+        }
     }
 }
 
@@ -367,7 +418,10 @@ pub(crate) fn greyed_out(s: &Session, id: &str, facts: impl FnOnce() -> Facts) -
     let tracked = matches!(id, "review.accept" | "review.reject" | "review.acceptAll" | "review.rejectAll" | "review.trackChanges");
     match mode {
         "readOnly" => (!facts().exceptions).then_some("the document is protected (read only)"),
-        "forms" => (facts().fillable == 0).then_some("the document is protected (read only)"),
+        "forms" => {
+            let f = facts();
+            (f.fillable == 0 && !f.free_section).then_some("the document is protected (read only)")
+        }
         "comments" if !comment_ok => (!facts().exceptions).then_some("only comments are allowed in this document"),
         "trackedChanges" if tracked => Some("changes to this document are tracked"),
         _ => None,
@@ -625,9 +679,12 @@ fn outside(doc: &Document, mode: &HoleMode) -> Vec<Piece> {
         let mut fillable: Vec<bool> = Vec::new();
         // In forms mode, only markers that pair open and close holes (orphans stay content).
         let paired = if matches!(mode, HoleMode::Controls) { paired_control_markers(doc, story) } else { HashSet::new() };
+        // Filling in forms: the body blocks of a section left unprotected are holes too.
+        let free = if matches!(mode, HoleMode::Controls) && story == StoryRef::Body { free_blocks(doc) } else { Vec::new() };
+        let free_at = |path: &Path| path.0.first().and_then(|i| free.get(usize::try_from(*i).ok()?)).copied().unwrap_or(false);
         let in_hole = |open: &[usize], fillable: &[bool], path: &Path| match mode {
             HoleMode::Perms(_) => marks.covers(doc, open, path),
-            HoleMode::Controls => fillable.last() == Some(&true),
+            HoleMode::Controls => fillable.last() == Some(&true) || free_at(path),
         };
         // The paragraphs with protected content, and every table, row and cell above them.
         let mut protected: HashSet<Vec<u32>> = HashSet::new();

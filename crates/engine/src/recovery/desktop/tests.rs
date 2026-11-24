@@ -571,6 +571,8 @@ fn closing_or_saving_a_document_deletes_only_its_copy() {
     let t = Temp::new();
     let files = Temp::new();
     let mut s = session(&t.0);
+    // File › Options › Save › Keep the last AutoRecovered version… off: closing throws the copy away.
+    s.run("file.options", &json!({"keepLastAutoRecovered": false})).unwrap();
     let mut ids = Vec::new();
     for text in ["Closed draft", "Saved draft", "Kept draft"] {
         if !ids.is_empty() {
@@ -673,4 +675,57 @@ fn removing_a_record_folder_waits_for_files_still_being_deleted() {
     });
     assert_eq!(denied.map_err(|e| e.kind()), Err(io::ErrorKind::PermissionDenied));
     assert_eq!(calls, 1);
+}
+
+/// File › Options › Save › Keep the last AutoRecovered version if I close without saving: on by
+/// default, as in Word.
+#[test]
+fn keeping_the_last_copy_is_on_by_default_and_an_option() {
+    let defaults = serde_json::to_value(crate::Prefs::default()).unwrap();
+    assert_eq!(defaults["keepLastAutoRecovered"], json!(true));
+    let t = Temp::new();
+    let mut s = session(&t.0);
+    s.run("file.options", &json!({"keepLastAutoRecovered": false})).unwrap();
+    assert_eq!(serde_json::to_value(&s.prefs).unwrap()["keepLastAutoRecovered"], json!(false));
+}
+
+/// Closing a dirty document without saving keeps its last copy, listed in File › Recover.
+#[test]
+fn closing_without_saving_keeps_the_last_copy() {
+    let t = Temp::new();
+    let mut s = session(&t.0);
+    s.run("text.insert", &json!({"text": "Closed synthetic draft"})).unwrap();
+    let closed = s.document_id();
+    save_now(&mut s);
+    let id = s.recovery_slot.id.clone().unwrap();
+    s.run("file.new", &json!({})).unwrap();
+    s.close_document(closed).unwrap();
+    settle(&mut s);
+    s.recovery_tick();
+    settle(&mut s);
+    assert_eq!(records(&t.0), std::slice::from_ref(&id), "the copy stays on disk");
+    assert!(s.recovery_documents().iter().any(|r| r.id == id), "File › Recover lists it");
+    drop(s);
+    let mut store = Store::new(t.0.clone()).unwrap();
+    store.scan().unwrap();
+    assert_eq!(load_retrying(&mut store, &id).document.plain_text(StoryRef::Body), "Closed synthetic draft");
+}
+
+/// Don't Save when quitting keeps the last copy too; a further edit starts a new one.
+#[test]
+fn dont_save_when_quitting_keeps_the_last_copy() {
+    let t = Temp::new();
+    let mut s = session(&t.0);
+    s.run("text.insert", &json!({"text": "Quit synthetic draft"})).unwrap();
+    save_now(&mut s);
+    let id = s.recovery_slot.id.clone().unwrap();
+    s.discard_recovery_copy();
+    settle(&mut s);
+    assert!(records(&t.0).contains(&id), "the copy stays on disk");
+    s.run("text.insert", &json!({"text": " and more"})).unwrap();
+    save_now(&mut s);
+    let second = s.recovery_slot.id.clone().unwrap();
+    assert_ne!(second, id, "a further edit starts a new copy; the kept one is never overwritten");
+    s.finish_recovery();
+    assert!(records(&t.0).contains(&id), "finishing keeps it");
 }

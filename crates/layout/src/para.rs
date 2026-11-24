@@ -130,6 +130,9 @@ pub struct ParaLayout {
     pub ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// The markers that end a field (laid out as zero-width marker clusters): cluster indexes, in order.
     pub field_ends: Vec<usize>,
+    /// Inline embedded (OLE) objects, each its `EMBED` field's whole result: cluster indexes, in
+    /// order.
+    pub ole_objects: Vec<usize>,
     /// ADVANCE fields (laid out as zero-width marker clusters): cluster index and the field's
     /// moves, in cluster order. The line breaker moves the text after each along the line and up
     /// or down ([`crate::fields::AdvanceMove`]); a `\y` move is the page flow's.

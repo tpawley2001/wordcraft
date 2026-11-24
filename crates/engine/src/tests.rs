@@ -9,6 +9,7 @@ mod frames;
 mod czech_test_dict;
 mod display_for_review;
 mod click_and_type;
+mod rtf_wide_picture;
 
 use serde_json::json;
 use std::sync::Arc;
@@ -16201,6 +16202,7 @@ fn a_range_paste_formatting_keeps_the_targets_link_and_tracked_marks() {
     assert_eq!(c.bold, Some(true));
 }
 mod links;
+mod form_section_protection;
 #[test]
 fn file_options_sets_the_space_between_sentences_the_grammar_check_expects() {
     // #5648: two spaces after a sentence are an extra space by default, and right once the
@@ -16287,3 +16289,4 @@ fn toggle_at_a_caret_in_a_mixed_word_follows_the_button_shown() {
         }
     }
 }
+mod kashida_align;

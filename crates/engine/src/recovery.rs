@@ -16,7 +16,7 @@ mod desktop;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop::{Applied, Request};
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) use desktop::{DocRecovery, Recovery, Slot};
+pub(crate) use desktop::{Closing, DocRecovery, Recovery, Slot};
 
 impl Session {
     /// The desktop host supplies the profile folder and a thread-safe wakeup.
@@ -127,7 +127,8 @@ impl Session {
         None
     }
     /// Waits for recovery to finish anything already under way, then deletes the copies no
-    /// open document needs: closed documents', and those of documents saved or protected since
+    /// open document needs (a copy Don't Save when quitting keeps with Keep the last AutoRecovered
+    /// version is released instead, and stays): closed documents', and those of documents saved or protected since
     /// their last copy. Dirty documents keep theirs. Desktop hosts call this right before the
     /// process exits, the same as they wait out pending print jobs: otherwise a save just before
     /// close can race the process exiting before a now-redundant recovery copy actually gets
@@ -139,10 +140,12 @@ impl Session {
             if let Some(e) = r.receive(true) {
                 self.apply_recovery(&mut r, e);
             }
-            let mut discards: Vec<(String, Option<u64>)> = r.take_closed().into_iter().map(|id| (id, None)).collect();
-            discards.extend(self.recovery_docs().filter(|d| !d.wants_copy).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id)))));
-            for (id, document) in discards {
-                match r.discard_now(&id, document) {
+            let mut discards: Vec<(String, Option<u64>, bool)> =
+                r.take_closed().into_iter().map(|(id, closing)| (id, None, closing == Closing::KeepAtExit)).collect();
+            discards.extend(self.recovery_docs().filter(|d| !d.wants_copy).filter_map(|d| d.slot.id.clone().map(|id| (id, Some(d.id), false))));
+            for (id, document, keep) in discards {
+                let done = if keep { r.keep_now(&id) } else { r.discard_now(&id, document) };
+                match done {
                     Ok(e) => self.apply_recovery(&mut r, e),
                     Err(e) => r.error = Some(e),
                 }
@@ -154,13 +157,16 @@ impl Session {
         }
     }
     /// The user discarded the active document's unsaved changes without closing it (Don't Save
-    /// when quitting): its recovery copy goes too, and another is made only after a further edit.
+    /// when quitting): its recovery copy goes too (or, with Keep the last AutoRecovered version
+    /// on, is kept and listed in File › Recover), and another is made only after a further edit,
+    /// in a new record.
     pub fn discard_recovery_copy(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(r) = &mut self.recovery
             && let Some(id) = self.recovery_slot.id.take()
         {
-            r.close(id);
+            let keep = self.prefs.keep_last_autorecovered && self.dirty && self.password.is_none();
+            r.close(id, if keep { Closing::KeepAtExit } else { Closing::Delete });
             self.recovery_slot.revision = Some(self.rev());
         }
     }

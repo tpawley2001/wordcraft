@@ -255,14 +255,27 @@ pub(crate) fn unpack(bytes: &[u8]) -> Result<Package, DocxError> {
 fn finish_part(p: Part, files: &mut BTreeMap<String, Vec<u8>>, types: &mut Vec<(String, String)>, total: &mut u64) -> Result<(), DocxError> {
     match p.data {
         Some(Data::Binary(b64)) => {
-            let bytes = base64::engine::general_purpose::STANDARD_NO_PAD
-                .decode(b64.trim_end_matches('='))
-                .map_err(|_| DocxError::Xml(format!("part {} has invalid base64 data", p.name)))?;
+            let bytes = decode_lenient(&b64).map_err(|_| DocxError::Xml(format!("part {} has invalid base64 data", p.name)))?;
             store(&p.name, &p.content_type, bytes, files, types, total)
         }
         // A part without data, or whose inline XML was already stored.
         _ => Ok(()),
     }
+}
+
+/// Standard-alphabet base64 that, as Word does, ignores the unused low bits of the last data
+/// character and takes the `=` padding or leaves it out.
+const LENIENT: base64::engine::GeneralPurpose = base64::engine::GeneralPurpose::new(
+    &base64::alphabet::STANDARD,
+    base64::engine::GeneralPurposeConfig::new()
+        .with_decode_allow_trailing_bits(true)
+        .with_decode_padding_mode(base64::engine::DecodePaddingMode::Indifferent),
+);
+
+/// Decode base64 (whitespace already removed) leniently: nonzero unused bits in the last data
+/// character are ignored and padding is optional. Any number of trailing `=` is dropped first.
+pub(crate) fn decode_lenient(s: &str) -> Result<Vec<u8>, base64::DecodeError> {
+    LENIENT.decode(s.trim_end_matches('='))
 }
 
 /// Text (or CDATA) inside a part's `pkg:binaryData`: its base64 without whitespace, checked
