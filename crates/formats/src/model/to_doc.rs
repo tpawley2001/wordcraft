@@ -425,7 +425,10 @@ impl<'a> Builder<'a> {
                 let key = self.doc.add_media(img.data.to_vec(), &img.ext);
                 let (w, h) = (finite_or(img.w, 72.0).clamp(1.0, 1584.0), finite_or(img.h, 72.0).clamp(1.0, 1584.0));
                 let float = fit_float(&img.float);
-                let ole = img.object.as_deref().and_then(|o| super::odf_object::store(self.doc, o));
+                let ole = match img.ole.as_deref() {
+                    Some(o) => super::ole_object::store(self.doc, o, img, (w, h)),
+                    None => img.object.as_deref().and_then(|o| super::odf_object::store(self.doc, o)),
+                };
                 // A crop of finite fractions that leaves something of the picture.
                 let crop = img.crop.map(|c| if c.is_finite() { c.clamp(0.0, 0.99) } else { 0.0 });
                 let crop = if crop[0] + crop[2] < 0.99 && crop[1] + crop[3] < 0.99 { crop } else { [0.0; 4] };

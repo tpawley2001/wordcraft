@@ -323,6 +323,8 @@ impl Reader {
             Dest::ShapeName | Dest::ShapeValue => self.shape_property_text(s),
             Dest::ShapeInst => {}
             Dest::Body => self.body_text(s),
+            Dest::ObjClass | Dest::ObjData => self.object_text(s),
+            Dest::Math => self.math_text(s),
             Dest::FontTbl => {
                 for c in s.chars() {
                     if c == ';' {

@@ -110,6 +110,12 @@ pub(super) struct Reader {
     pub(super) plain_fields: HashSet<usize>,
     /// Locked fields (`\fldlock`), by index in `fields`: their stored result is kept.
     pub(super) locked_fields: HashSet<usize>,
+    /// The `\object` group being read.
+    pub(super) obj: Option<Box<super::objects::ObjRead>>,
+    /// The `\mmath` group being read.
+    pub(super) math: Option<Box<super::math::MathRead>>,
+    /// The equation just read gave nothing: a `{\*\mmathPict …}` right after it is read.
+    pub(super) math_pict: bool,
     // Picture being read.
     pub(super) pict_depth: Option<usize>,
     pub(super) pict_hex: Vec<u8>,
@@ -688,6 +694,9 @@ impl Reader {
             return;
         }
         self.stack.push(self.st.clone());
+        if self.st.dest == Dest::Math {
+            self.math_open();
+        }
         // A `{\*\docvar …}` group's first two nested groups are its name and value; any more are skipped.
         if self.st.dest == Dest::DocVar {
             self.st.dest = if self.info_more.var_parts.len() < 2 { Dest::Info(14) } else { Dest::Skip };
@@ -704,6 +713,7 @@ impl Reader {
             return;
         }
         self.mark_group_close();
+        self.math_close();
         self.close_shape_group();
         if self.sub.as_ref().is_some_and(|s| s.depth == self.depth()) {
             self.end_sub();
@@ -788,6 +798,7 @@ impl Reader {
             self.pict_depth = None;
             self.finish_pict();
         }
+        self.end_object();
         // The end of a `{\*\pn …}` group: the numbering it describes is the paragraph's, unless
         // the paragraph names a Word 97+ list (`\ls`), which wins.
         if self.pn_depth.is_some_and(|d| self.depth() < d) {

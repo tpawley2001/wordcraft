@@ -40,6 +40,12 @@ pub(super) enum Dest {
     /// An embedded object (`\object`): its control data is skipped, its `{\result …}` group is
     /// read as body content, which is what Word shows for the object.
     Object,
+    /// An object's class (`{\*\objclass …}`): its text is the ProgID.
+    ObjClass,
+    /// An object's data (`{\*\objdata …}`): hex digits of an OLE 1.0 object stream.
+    ObjData,
+    /// An equation (`{\mmath …}`): its groups are read into [`super::math::MathRead`].
+    Math,
     /// A bookmark's name: its start (`\bkmkstart`, `false`) or its end (`\bkmkend`, `true`).
     Bookmark(bool),
     /// A comment's text-valued word: 1 `\atrfstart`, 2 `\atrfend`, 3 `\atnid`, 4 `\atnauthor`,

@@ -669,6 +669,7 @@ mod tests {
             alt: String::new(),
             float: None,
             object: None,
+            ole: None,
             crop: [0.0; 4],
         };
         let names: Vec<String> = (0..3).map(|_| w.picture(&img)).collect();

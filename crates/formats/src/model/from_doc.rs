@@ -674,6 +674,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 alt: alt.to_string(),
                 float: kept_float(float),
                 object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
+                ole: ole.as_deref().and_then(|e| super::ole_object::load(doc, e)),
                 crop: if opts.paras || opts.crop { *crop } else { [0.0; 4] },
             }))
         }
@@ -939,6 +940,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                             alt: alt.to_string(),
                             float: kept_float(float).filter(|_| opts.paras),
                             object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
+                            ole: ole.as_deref().and_then(|e| super::ole_object::load(doc, e)),
                             crop: if opts.paras || opts.crop { *crop } else { [0.0; 4] },
                         })),
                         None if !alt.is_empty() => buf.push_str(alt),
@@ -1128,6 +1130,7 @@ fn graphic_group(
                     alt: String::new(),
                     float: None,
                     object: None,
+                    ole: None,
                     crop: *crop,
                 };
                 Some(Member { x: rect[0] * sx, y: rect[1] * sy, inline: Inline::Image(img) })
@@ -1499,6 +1502,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                         alt: String::new(),
                         float: None,
                         object: None,
+                        ole: None,
                         crop: [0.0; 4],
                     };
                     Some(Box::new(crate::model::CellPic { img, repeat: p.repeat, align: p.align }))
