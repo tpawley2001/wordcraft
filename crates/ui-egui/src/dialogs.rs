@@ -1502,6 +1502,8 @@ mod tests_goto_location;
 #[cfg(test)]
 mod tests_insert_table;
 #[cfg(test)]
+mod tests_kashida_align;
+#[cfg(test)]
 mod tests_mailing_blocks;
 #[cfg(test)]
 mod tests_new_address_list;

@@ -12,7 +12,6 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use base64::Engine as _;
 use wordcraft_doc::Document;
 
 use crate::DocxError;
@@ -60,7 +59,7 @@ struct Conv {
 
 /// Rewrite a Word 2003 XML Document as a WordprocessingML package.
 pub(crate) fn convert(bytes: &[u8]) -> Result<Package, DocxError> {
-    let root = xml::parse_ns(bytes, &[("w", W2003_NS), ("wx", AUX_NS), ("aml", AML_NS)])?;
+    let root = xml::parse_ns(bytes, &[("w", W2003_NS), ("wx", AUX_NS), ("aml", AML_NS), ("dt", crate::wordml2003_custom::DT_NS)])?;
     if root.name != "w:wordDocument" {
         return Err(DocxError::NotWord(format!("root element is {}", root.name)));
     }
@@ -141,6 +140,12 @@ pub(crate) fn convert(bytes: &[u8]) -> Result<Package, DocxError> {
         c.files.insert("docProps/core.xml".into(), core_xml(props));
         root_rels.add(rt::CORE, "docProps/core.xml", false);
     }
+    // Custom properties become `docProps/custom.xml`, which the package reader takes from there.
+    let custom = root.child("o:CustomDocumentProperties").map(crate::wordml2003_custom::read).unwrap_or_default();
+    if !custom.is_empty() {
+        c.files.insert("docProps/custom.xml".into(), crate::custom::write(&custom));
+        root_rels.add(rt::CUSTOM, "docProps/custom.xml", false);
+    }
     c.files.insert("_rels/.rels".into(), root_rels.xml());
 
     let mut w = W::new();
@@ -159,6 +164,12 @@ pub(crate) fn convert(bytes: &[u8]) -> Result<Package, DocxError> {
     }
     if c.files.contains_key("docProps/core.xml") {
         w.empty("Override", &[("PartName", "/docProps/core.xml"), ("ContentType", "application/vnd.openxmlformats-package.core-properties+xml")]);
+    }
+    if c.files.contains_key("docProps/custom.xml") {
+        w.empty(
+            "Override",
+            &[("PartName", "/docProps/custom.xml"), ("ContentType", "application/vnd.openxmlformats-officedocument.custom-properties+xml")],
+        );
     }
     w.close("Types");
     c.files.insert("[Content_Types].xml".into(), w.into_bytes());
@@ -197,7 +208,7 @@ impl Conv {
                 if (b64.len() / 4 * 3) as u64 > MAX_PART {
                     return Err(DocxError::Limit(format!("picture {name} is larger than the size limit")));
                 }
-                let Ok(bytes) = base64::engine::general_purpose::STANDARD_NO_PAD.decode(b64.trim_end_matches('=')) else {
+                let Ok(bytes) = crate::flat::decode_lenient(&b64) else {
                     log::warn!("wordml2003: skipping picture {name}: invalid base64");
                     continue;
                 };

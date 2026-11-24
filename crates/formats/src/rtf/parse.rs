@@ -628,9 +628,12 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
     }
     let [lang, lang_ea, lang_bidi] = def_langs;
     let chr = &mut Arc::make_mut(&mut doc.styles).default_chr;
-    for (tag, slot) in [(lang, &mut chr.lang), (lang_ea, &mut chr.lang_ea), (lang_bidi, &mut chr.lang_bidi)] {
+    if let Some(tag) = lang {
+        chr.lang = Some(tag.to_string());
+    }
+    for (tag, slot) in [(lang_ea, &mut chr.lang_ea), (lang_bidi, &mut chr.lang_bidi)] {
         if let Some(tag) = tag {
-            *slot = Some(tag.to_string());
+            *slot = Some(tag.into());
         }
     }
     // Another program's styles have what its stylesheet sets, not WordCraft's built-in
