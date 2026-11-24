@@ -353,6 +353,7 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     if let Some(core) = metadata::read(&mut comp) {
         doc.core = core;
     }
+    doc.custom_props = metadata::read_custom(&mut comp);
     doc.body.clear();
     let style_ids = fmt::style_ids(&raw_styles);
     let mut styles = fmt::stylesheet(&raw_styles, &style_ids, &fonts, standard_fonts);

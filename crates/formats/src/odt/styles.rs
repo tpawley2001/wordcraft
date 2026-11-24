@@ -148,12 +148,12 @@ fn script_properties(a: &Attrs, x: &mut wordcraft_doc::props::CharProps, faces: 
     if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-asian")
         .or_else(|| language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian"))
     {
-        x.lang_ea = Some(l);
+        x.lang_ea = Some(l.into());
     }
     if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-complex")
         .or_else(|| language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex"))
     {
-        x.lang_bidi = Some(l);
+        x.lang_bidi = Some(l.into());
     }
 }
 
@@ -313,6 +313,8 @@ struct StyleInfo {
     column_break: bool,
     /// `fo:keep-with-next`: `Some(true)` for "always", `Some(false)` for "auto".
     keep_next: Option<bool>,
+    /// `text:number-lines` (ODF 1.3 §19.845): whether its lines are counted by line numbering.
+    number_lines: Option<bool>,
     outline: Option<u8>,
     border_bottom: bool,
     /// `fo:background-color` of a table-cell style's `style:table-cell-properties`.
@@ -520,6 +522,8 @@ pub(super) struct ParaLook {
     /// Lines kept together, widow and orphan control, a page break after it, hyphenation.
     pub(super) keep_lines: Option<bool>,
     pub(super) widow_control: Option<bool>,
+    /// Left out of line numbering (`text:number-lines="false"`), or counted, as stated.
+    pub(super) suppress_line_numbers: Option<bool>,
     pub(super) break_after: bool,
     pub(super) hyphenate: Option<bool>,
     /// Borders (when a side shows) and background.
@@ -1081,6 +1085,11 @@ fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
     match get(a, "fo:keep-with-next") {
         Some("always") => s.keep_next = Some(true),
         Some("auto") => s.keep_next = Some(false),
+        _ => {}
+    }
+    match get(a, "text:number-lines").map(str::trim) {
+        Some("true") => s.number_lines = Some(true),
+        Some("false") => s.number_lines = Some(false),
         _ => {}
     }
     if let Some(v) = get(a, "style:page-number") {
@@ -1864,6 +1873,7 @@ impl Styles {
             shading: s.para_shading.flatten(),
             contextual: s.contextual,
             rtl: s.rtl,
+            suppress_line_numbers: s.number_lines.map(|n| !n),
             ..Default::default()
         };
         let name = s.display.clone().unwrap_or_else(|| odt.replace("_20_", " "));
@@ -1940,6 +1950,7 @@ impl Styles {
         let drop_cap = own().find_map(|(_, s)| s.drop_cap);
         let keep_lines = own().find_map(|(_, s)| s.keep_lines);
         let widow_control = own().find_map(|(_, s)| s.widow_control);
+        let suppress_line_numbers = own().find_map(|(_, s)| s.number_lines).map(|n| !n);
         // A page break after the paragraph: its own style's (automatic or common).
         let break_after = own().take(1).any(|(_, s)| s.break_after);
         let hyphenate = chain.iter().find_map(|(_, s)| s.hyphenate);
@@ -1966,6 +1977,7 @@ impl Styles {
             drop_cap,
             keep_lines,
             widow_control,
+            suppress_line_numbers,
             break_after,
             hyphenate,
         }

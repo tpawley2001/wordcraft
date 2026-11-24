@@ -132,7 +132,11 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 underline_color: e.underline_color,
                 no_proof: set(e.no_proof),
                 web_hidden: set(e.web_hidden),
+                spec_vanish: set(e.spec_vanish),
                 snap_to_grid: e.snap_to_grid.filter(|b| !*b),
+                // Two lines in one, horizontal in vertical and Fit Text, with their region ids.
+                east_asian_layout: e.east_asian_layout.clone().filter(|l| *l != Default::default()),
+                fit_text: e.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
                 border: e.border.filter(|b| b.is_visible()),
                 highlight,
@@ -399,6 +403,7 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.keep_lines = p.keep_lines;
         x.suppress_line_numbers = p.suppress_line_numbers;
         x.kinsoku = p.kinsoku;
+        x.word_wrap = p.word_wrap;
         x.overflow_punct = p.overflow_punct;
         x.auto_space_de = p.auto_space_de;
         x.auto_space_dn = p.auto_space_dn;
@@ -470,6 +475,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         drop_cap: p.drop_cap.filter(|l| *l > 1),
         drop_cap_distance: p.drop_cap_distance.filter(|_| p.drop_cap.is_some_and(|l| l > 1)),
         keep_lines: p.keep_lines.filter(|k| *k),
+        suppress_line_numbers: p.suppress_line_numbers,
         outline_level,
         widow_control: p.widow_control.filter(|w| !*w),
         // Hyphenated (the document hyphenates and the paragraph doesn't opt out): `Some(false)`.
@@ -477,6 +483,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         // East Asian typography and font alignment, as stated.
         snap_to_grid: p.snap_to_grid,
         kinsoku: p.kinsoku,
+        word_wrap: p.word_wrap,
         overflow_punct: p.overflow_punct,
         auto_space_de: p.auto_space_de,
         auto_space_dn: p.auto_space_dn,
@@ -541,7 +548,9 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
                 chr: super::types::LabelChr::of(&lv.chr),
                 ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
             }),
-            font: None,
+            // A numbered label's own font (a bullet's is its glyph's); a name too long to keep
+            // inline is left out.
+            font: lv.chr.font.as_deref().filter(|_| !matches!(lv.format, NumFormat::Bullet | NumFormat::None)).and_then(super::types::LabelFont::new),
         })
     });
     (kind, list)

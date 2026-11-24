@@ -18,6 +18,10 @@ pub(crate) struct RawStyle {
     pub(crate) stk: u8,
     /// Zero-based index of the parent style; 0x0FFF = none.
     pub(crate) istd_base: u16,
+    /// Zero-based index of the style for the following paragraph (`istdNext`).
+    pub(crate) istd_next: u16,
+    /// Zero-based index of the linked style (`StdfPost2000.istdLink`, [MS-DOC] §2.9.261); 0 = none.
+    pub(crate) istd_link: u16,
     pub(crate) name: String,
     /// Paragraph-formatting UPX grpprl (paragraph styles).
     pub(crate) papx: Vec<u8>,
@@ -108,7 +112,9 @@ pub(crate) fn parse(table: &[u8], fc: u32, lcb: u32) -> Result<Vec<RawStyle>, Do
         let istd_base = w1 >> 4;
         let w2 = stdf.get(4..6).map(|b| u16::from_le_bytes([b[0], b[1]])).unwrap_or(0);
         let cupx = (w2 & 0x0F) as usize;
-        let _istd_next = w2 >> 4; // next-paragraph style; unused for now
+        let istd_next = w2 >> 4;
+        // StdfPost2000 (only with the 18-byte base): istdLink(12) + fHasOriginalStyle(1) + fSpare(3).
+        let istd_link = if cb_std_base == 18 { stdf.get(10..12).map_or(0, |b| u16::from_le_bytes([b[0], b[1]]) & 0x0FFF) } else { 0 };
         let mut at = 2 + cb_std_base;
         // xstzName: Xst (cch u16 + UTF-16LE) + terminator u16.
         let mut name = String::new();
@@ -156,7 +162,7 @@ pub(crate) fn parse(table: &[u8], fc: u32, lcb: u32) -> Result<Vec<RawStyle>, Do
         {
             chpx = u.clone();
         }
-        out.push(RawStyle { sti, stk, istd_base, name, papx, chpx, tapx });
+        out.push(RawStyle { sti, stk, istd_base, istd_next, istd_link, name, papx, chpx, tapx });
     }
     Ok(out)
 }

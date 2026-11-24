@@ -308,6 +308,7 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             }),
             contextual_spacing: look.contextual,
             bidi: look.rtl.filter(|r| *r),
+            suppress_line_numbers: look.suppress_line_numbers,
             // The document's nine levels; ODF's tenth is the last of them.
             outline_level: def.outline.map(|o| o.clamp(1, 9) - 1),
             ..Default::default()

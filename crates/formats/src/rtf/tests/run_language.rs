@@ -33,7 +33,7 @@ fn run(d: &Document, needle: &str) -> CharProps {
 
 fn langs(d: &Document, needle: &str) -> (Option<String>, Option<String>, Option<String>) {
     let c = run(d, needle);
-    (c.lang, c.lang_ea, c.lang_bidi)
+    (c.lang, c.lang_ea.map(String::from), c.lang_bidi.map(String::from))
 }
 
 fn s(v: &str) -> Option<String> {

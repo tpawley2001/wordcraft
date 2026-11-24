@@ -2,7 +2,9 @@ use super::reader::apply_section_word;
 use super::state::{CellDef, Dest, FmtRevSt, FontSlot, HeaderFooter, HfPages, MAX_OLD_WORDS, MAX_TABS, Pattern, Pn, PnKind, RevSt, SecFmt, St};
 use super::styles::{StyleDef, StyleEntry, is_char_format_word, is_format_word};
 use super::{Align, Fmt, Reader, VAlign, model};
-use wordcraft_doc::props::{CharProps, EmphasisMark, Highlight, TabAlign, TabLeader, TabStop, Underline, VertAlign};
+use wordcraft_doc::props::{
+    CharProps, CombineBrackets, EastAsianLayout, EmphasisMark, FitText, Highlight, TabAlign, TabLeader, TabStop, Underline, VertAlign,
+};
 
 impl Reader {
     pub(super) fn word(&mut self, w: &str, p: Option<i32>, starred: bool, first_in_group: bool) {
@@ -251,6 +253,9 @@ impl Reader {
             "saauto" => self.st.sa_auto = Some(on),
             "hyphpar" => self.st.no_hyph = Some(!on),
             "nosnaplinegrid" => self.st.snap_grid = Some(false),
+            "nocwrap" => self.st.no_cwrap = true,
+            "nowwrap" => self.st.no_wwrap = true,
+            "nooverflow" => self.st.no_overflow = true,
             "faauto" | "fahang" | "facenter" | "faroman" | "favar" | "fafixed" => self.st.font_align = font_alignment(w),
             "adjustright" => self.st.adjust_right = true,
             "intbl" => self.st.intbl = true,
@@ -948,7 +953,12 @@ impl Reader {
                     };
                 }
             }
-            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" => {
+            "f" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.font = Some(value);
+                }
+            }
+            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" | "b" | "i" => {
                 if let Some(level) = self.list_cur.last_mut() {
                     let chr = &mut level.chr;
                     match word {
@@ -961,6 +971,8 @@ impl Reader {
                         "ulnone" => chr.underline = Some(Underline::None),
                         "caps" => chr.caps = Some(on),
                         "scaps" => chr.small_caps = Some(on),
+                        "b" => chr.bold = Some(on),
+                        "i" => chr.italic = Some(on),
                         _ => chr.strike = Some(on),
                     }
                 }
@@ -1109,12 +1121,28 @@ impl Reader {
             "noproof" => self.set_extra(|x| x.no_proof = on.then_some(true)),
             // Hidden in Web view (RTF 1.9.1): kept, as web-hidden text.
             "webhidden" => self.set_extra(|x| x.web_hidden = on.then_some(true)),
+            // Special vanish: the hidden mark of a style separator.
+            "spv" => self.set_extra(|x| x.spec_vanish = on.then_some(true)),
+            // Two lines in one (the parameter names the brackets) and horizontal in vertical
+            // (1 compresses the text to the line).
+            "twoinone" => {
+                let brackets = match pv {
+                    1 => CombineBrackets::Round,
+                    2 => CombineBrackets::Square,
+                    3 => CombineBrackets::Angle,
+                    4 => CombineBrackets::Curly,
+                    _ => CombineBrackets::None,
+                };
+                self.east_asian_layout(|l| (l.combine, l.combine_brackets) = (Some(true), Some(brackets)));
+            }
+            "horzvert" => self.east_asian_layout(|l| (l.vert, l.vert_compress) = (Some(true), Some(pv == 1))),
+            "fittext" => self.fit_text(pv),
             // Snap to grid: on is the default and stored as nothing; only off is kept.
             "cgrid" => self.set_extra(|x| x.snap_to_grid = (!on).then_some(false)),
             // The text's languages (an LCID; 1024 "no language" or one not known leaves it unset).
             "lang" | "langnp" => self.set_extra(|x| x.lang = super::lid::lcid_tag(pv).map(String::from)),
-            "langfe" | "langfenp" => self.set_extra(|x| x.lang_ea = super::lid::lcid_tag(pv).map(String::from)),
-            "alang" => self.set_extra(|x| x.lang_bidi = super::lid::lcid_tag(pv).map(String::from)),
+            "langfe" | "langfenp" => self.set_extra(|x| x.lang_ea = super::lid::lcid_tag(pv).map(Box::from)),
+            "alang" => self.set_extra(|x| x.lang_bidi = super::lid::lcid_tag(pv).map(Box::from)),
             "accnone" => self.set_extra(|x| x.emphasis = None),
             "accdot" => self.set_extra(|x| x.emphasis = Some(EmphasisMark::Dot)),
             "acccomma" => self.set_extra(|x| x.emphasis = Some(EmphasisMark::Comma)),
@@ -1260,6 +1288,36 @@ impl Reader {
             self.st.fmt.code = false;
             self.st.fmt.font = Some(n);
             self.st.mono = None;
+        }
+    }
+
+    /// Sets part of the run's East Asian layout: a run without one starts a new region with a
+    /// fresh id; one that has one (both kinds on one run) adds to it.
+    fn east_asian_layout(&mut self, f: impl FnOnce(&mut EastAsianLayout)) {
+        let mut l = self.st.fmt.extra.as_ref().and_then(|x| x.east_asian_layout.clone()).unwrap_or_default();
+        if l.id.is_none() {
+            self.eal_ids = self.eal_ids.saturating_add(1);
+            l.id = Some(self.eal_ids);
+        }
+        f(&mut l);
+        self.set_extra(|x| x.east_asian_layout = Some(l));
+    }
+
+    /// `\fittextN`: N twips starts a new Fit Text region with a fresh id; -1 continues the last
+    /// region (nothing when there is none).
+    fn fit_text(&mut self, pv: i32) {
+        let fit = if pv >= 0 {
+            self.fit_ids = self.fit_ids.saturating_add(1);
+            let t = FitText { width: pv.min(31_680) as f32 / 20.0, id: Some(self.fit_ids) };
+            self.last_fit = Some(t);
+            Some(t)
+        } else if pv == -1 {
+            self.last_fit
+        } else {
+            None
+        };
+        if let Some(t) = fit {
+            self.set_extra(|x| x.fit_text = (t.width > 0.0).then_some(t));
         }
     }
 

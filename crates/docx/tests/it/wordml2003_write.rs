@@ -278,3 +278,76 @@ fn headers_past_the_inlined_byte_budget_fail_the_export() {
     let out = write_wordml2003(&d);
     assert!(matches!(out, Err(wordcraft_docx::DocxError::Limit(_))), "expected a limit error, got {:?}", out.map(|x| x.len()));
 }
+
+/// A 144 x 36 pt text box built in code, holding `text`, placed as `float` says.
+fn text_box_obj(d: &mut Document, text: &str, float: wordcraft_doc::para::Float) -> InlineObject {
+    let id = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(text, CharProps::default()))]);
+    InlineObject::Shape {
+        kind: wordcraft_doc::para::ShapeKind::TextBox,
+        w: 144.0,
+        h: 36.0,
+        fill: None,
+        stroke: None,
+        stroke_width: 0.75,
+        float,
+        story: Some(id),
+        effects: Default::default(),
+        freeform: None,
+        extra: Default::default(),
+    }
+}
+
+/// Each text box in the body after reopening: its frame and text (#7358).
+fn reopened_boxes(xml: &[u8]) -> Vec<(f32, f32, wordcraft_doc::para::Float, String)> {
+    let back = read_xml(xml).expect("read");
+    paras(&back)
+        .iter()
+        .flat_map(|p| p.objects.iter())
+        .filter_map(|o| {
+            let id = o.text_boxes().into_iter().next()?;
+            let (w, h, f) = o.frame()?;
+            Some((w, h, f.clone(), part_text(&back, Some(id))))
+        })
+        .collect()
+}
+
+/// An inline text box stays inline, at its size, with its text (#7358).
+#[test]
+fn inline_text_box_round_trips_as_vml() {
+    let mut d = Document::new();
+    let o = text_box_obj(&mut d, "Inline box words", Default::default());
+    let mut p = Paragraph::with_text("Around", CharProps::default());
+    p.insert_object(3, o, &CharProps::default()).unwrap();
+    d.body = vec![para_block(p)];
+    let xml = write_wordml2003(&d).expect("write");
+    let s = String::from_utf8_lossy(&xml);
+    assert!(!s.contains("<w:drawing"));
+    let b = reopened_boxes(&xml);
+    assert_eq!(b.len(), 1, "{b:?}");
+    let (w, h, f, text) = &b[0];
+    assert!(text.contains("Inline box words"), "{text:?}");
+    assert_eq!(f.wrap, wordcraft_doc::para::Wrap::Inline);
+    assert!((w - 144.0).abs() < 0.5 && (h - 36.0).abs() < 0.5, "{w} x {h}");
+}
+
+/// A floating box behind the text stays behind it, at its place relative to the margin (#7358).
+#[test]
+fn text_box_behind_text_round_trips_as_vml() {
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    let mut d = Document::new();
+    let float = Float { wrap: Wrap::BehindText, h_rel: Anchor::Margin, v_rel: Anchor::Paragraph, x: 30.0, y: 12.0, ..Float::default() };
+    let o = text_box_obj(&mut d, "Behind words", float);
+    let mut p = Paragraph::with_text("Text in front", CharProps::default());
+    p.insert_object(0, o, &CharProps::default()).unwrap();
+    d.body = vec![para_block(p)];
+    let xml = write_wordml2003(&d).expect("write");
+    let b = reopened_boxes(&xml);
+    assert_eq!(b.len(), 1, "{b:?}");
+    let (_, _, f, text) = &b[0];
+    assert!(text.contains("Behind words"), "{text:?}");
+    assert_eq!(f.wrap, Wrap::BehindText);
+    assert_eq!((f.h_rel, f.v_rel), (Anchor::Margin, Anchor::Paragraph));
+    assert!((f.x - 30.0).abs() < 0.5 && (f.y - 12.0).abs() < 0.5, "at {}, {}", f.x, f.y);
+    let back = read_xml(&xml).expect("read");
+    assert!(paras(&back).iter().any(|p| p.plain_text().contains("Text in front")));
+}
