@@ -204,3 +204,53 @@ fn font_dialog_and_text_effects_are_one_undo_step() {
     let p = props(h.state());
     assert!(p.bold != Some(true) && p.text_effects.is_none(), "one Undo removes both");
 }
+
+/// Text with a top bevel, depth and a light angle.
+fn three_d_text() -> TextEffects {
+    use wordcraft_doc::effects::{Bevel, BevelPreset, LightRig3d, Rotation3d, Shape3d};
+    TextEffects {
+        bevel: Some(Bevel { preset: BevelPreset::Angle, width: 3.0, height: 2.0 }),
+        three_d: Some(Shape3d {
+            depth: 4.5,
+            depth_color: Some(Rgb(0xFF, 0, 0)),
+            light: LightRig3d { rot: Some(Rotation3d { rev: 1_800_000, ..Rotation3d::default() }), ..LightRig3d::default() },
+            ..Shape3d::default()
+        }),
+        ..TextEffects::default()
+    }
+}
+
+#[test]
+fn form_reads_three_d_format_and_sends_only_what_changed() {
+    use wordcraft_doc::effects::{BevelPreset, Material};
+    let fx = three_d_text();
+    let mut f = TextEffectsForm::of(Some(&fx));
+    assert_eq!(f.three_d.top_bevel, fx.bevel, "top bevel read back");
+    assert_eq!((f.three_d.depth, f.three_d.depth_color.as_str()), (4.5, "FF0000"));
+    assert!(f.params().is_empty(), "an unchanged form sends nothing");
+    assert_eq!(f.preview(), Some(fx.clone()), "an unchanged form previews the text as it is");
+    f.three_d.material = Material::Metal;
+    let params = f.params();
+    assert_eq!(params.keys().collect::<Vec<_>>(), ["three_d"], "{params:?}");
+    let preview = f.preview().unwrap_or_default();
+    assert_eq!(preview.three_d.map(|d| d.material), Some(Material::Metal));
+    assert_eq!(preview.bevel.map(|b| b.preset), Some(BevelPreset::Angle), "the bevel is kept");
+}
+
+#[test]
+fn three_d_format_from_the_dialog_applies() {
+    use wordcraft_doc::effects::{BevelPreset, Material};
+    let fx = applied(&[json!({"three_d": {"top_bevel": {"preset": "angle"}, "depth": {"size": 4}}})], |f| {
+        f.three_d.material = Material::Plastic;
+        f.three_d.contour = 1.0;
+    })
+    .unwrap_or_default();
+    let d = fx.three_d.unwrap_or_default();
+    assert_eq!((d.material, d.contour, d.depth), (Material::Plastic, 1.0, 4.0));
+    assert_eq!(fx.bevel.map(|b| b.preset), Some(BevelPreset::Angle));
+    // Reset clears all of 3-D Format.
+    let fx = applied(&[json!({"three_d": {"top_bevel": {"preset": "angle"}, "depth": {"size": 4}}})], |f| {
+        f.three_d = TextEffectsForm::of(None).three_d;
+    });
+    assert!(fx.is_none(), "{fx:?}");
+}

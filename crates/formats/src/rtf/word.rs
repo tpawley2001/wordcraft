@@ -227,6 +227,11 @@ impl Reader {
             "qc" => self.st.align = Some(Align::Center),
             "qr" => self.st.align = Some(Align::Right),
             "qj" => self.st.align = Some(Align::Justify),
+            // Kashida justification: the parameter is the share of the line kashida take (RTF 1.9.1).
+            "qk" => {
+                self.st.align = Some(Align::Justify);
+                self.st.kashida = Some(kashida_level(pv));
+            }
             "qd" => self.st.align = Some(Align::Distribute),
             "s" => self.st.style = pv,
             // A character style: the document style its stylesheet entry became, if one did.
@@ -724,6 +729,10 @@ impl Reader {
                     "qc" => def.align = Some(Align::Center),
                     "qr" => def.align = Some(Align::Right),
                     "qj" => def.align = Some(Align::Justify),
+                    "qk" => {
+                        def.align = Some(Align::Justify);
+                        def.kashida = Some(kashida_level(value));
+                    }
                     "qd" => def.align = Some(Align::Distribute),
                     "faauto" | "fahang" | "facenter" | "faroman" | "favar" | "fafixed" => def.font_align = font_alignment(word),
                     "adjustright" => def.adjust_right = true,
@@ -1450,6 +1459,16 @@ pub(super) fn push_tab_stop(tabs: &mut Vec<TabStop>, pending: (&mut TabAlign, &m
 
 /// The font alignment a paragraph word names (RTF 1.9.1 "Paragraph formatting properties");
 /// `\fafixed` has no model value and reads as automatic, as Word reads it.
+/// The kashida level of `\qkN` (`\qk0` low, `\qk10` medium, `\qk20` high; others to the nearest).
+pub(super) fn kashida_level(n: i32) -> wordcraft_doc::props::Kashida {
+    use wordcraft_doc::props::Kashida;
+    match n {
+        ..5 => Kashida::Low,
+        5..15 => Kashida::Medium,
+        _ => Kashida::High,
+    }
+}
+
 pub(super) fn font_alignment(word: &str) -> Option<wordcraft_doc::props::TextAlignment> {
     use wordcraft_doc::props::TextAlignment;
     match word {

@@ -317,6 +317,9 @@ pub struct Line {
     pub right: f32,
     /// The line ends at a hyphenation point: (style, glyph, advance) of the hyphen drawn there.
     pub hyphen: Option<(u32, u32, f32)>,
+    /// Kashida justification: the clusters whose box is wider than their glyphs by a kashida
+    /// (a stretched join to the letter before, drawn as a tatweel). Drawing only: no text.
+    pub kashida: Vec<usize>,
     /// The text continues the previous line's row on the far side of a floating object (same top
     /// and height): one row, two lines. Row counts (line numbers, keeping rows on one page) skip it.
     pub beside: bool,
@@ -327,6 +330,10 @@ pub struct Line {
     pub vis: Vec<VisCl>,
     /// The paragraph reads right to left (its start edge is on the right).
     pub rtl: bool,
+    /// Each cluster's baseline shift from the line's baseline (points, down positive) under the
+    /// paragraph's `w:textAlignment`: one per cluster of the line. Empty when every cluster sits
+    /// on the baseline.
+    pub shifts: Vec<f32>,
 }
 
 /// Where a cluster of a bidirectional line is drawn.
@@ -358,6 +365,11 @@ impl VisCl {
 pub const PARA_MARK_WIDTH: f32 = 5.0;
 
 impl Line {
+    /// How far cluster `k`'s baseline sits below the line's (0 when the line keeps its baseline).
+    pub fn shift_at(&self, k: usize) -> f32 {
+        k.checked_sub(self.c0).and_then(|i| self.shifts.get(i)).copied().unwrap_or(0.0)
+    }
+
     /// The height a highlight or character shading fills from the line's top (see [`Line::band`]).
     pub fn band_height(&self) -> f32 {
         self.band.map_or(self.height, |b| if b.is_finite() { b.clamp(0.0, self.height.max(0.0)) } else { self.height })

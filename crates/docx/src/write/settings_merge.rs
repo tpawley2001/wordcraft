@@ -9,10 +9,14 @@
 //! byte for byte; owned children come from the generated part (or go, when the model turned
 //! them off); owned children the original lacks are inserted at their CT_Settings position; in
 //! `w:compat` only the `compatibilityMode` setting and the `w:balanceSingleByteDoubleByteWidth`,
-//! `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8` and
-//! `w:useWord97LineBreakRules` switches are replaced. Kept children that refer to a
+//! `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8`,
+//! `w:useWord97LineBreakRules` and `w:growAutofit` switches are replaced. Kept children that refer to a
 //! relationship (`r:id`, e.g. a mail merge data source) are dropped: their relationships aren't
 //! carried. Anything unexpected returns `None`, and the generated part is written as before.
+//! `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8` and
+//! `w:useWord97LineBreakRules` switches are replaced. Kept children that refer to a
+//! relationship (`r:id`) are dropped unless owned: `w:mailMerge` is regenerated with its
+//! relationships remapped by `super::mail_merge`. Anything unexpected returns `None`, and the generated part is written as before.
 
 /// Children of `w:settings` the model writes (`super::settings_xml`).
 const OWNED: &[&str] = &[
@@ -33,6 +37,7 @@ const OWNED: &[&str] = &[
     "w:bookFoldPrintingSheets",
     "w:printTwoOnOne",
     "w:attachedTemplate",
+    "w:mailMerge",
     "w:linkStyles",
     "w:stylePaneFormatFilter",
     "w:stylePaneSortMethod",
@@ -331,6 +336,8 @@ const BALANCE_SBCS_DBCS: &str = "w:balanceSingleByteDoubleByteWidth";
 const WORD97_LINE_BREAK_RULES: &str = "w:useWord97LineBreakRules";
 const WRAP_TRAIL_SPACES: &str = "w:wrapTrailSpaces";
 const FOOTNOTE_LAYOUT_LIKE_WW8: &str = "w:footnoteLayoutLikeWW8";
+const GROW_AUTOFIT: &str = "w:growAutofit";
+const ADJUST_LINE_HEIGHT_IN_TABLE: &str = "w:adjustLineHeightInTable";
 const DO_NOT_VERT_ALIGN_IN_TXBX: &str = "w:doNotVertAlignInTxbx";
 
 /// `compat` (a `w:compat` element) with a self-closing `<w:compat/>` written as start and end tags.
@@ -372,8 +379,8 @@ fn after(name: &str) -> Option<&'static [&'static str]> {
 
 /// The original `w:compat` with its `compatibilityMode` and the switches the model owns
 /// (`w:balanceSingleByteDoubleByteWidth`, `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`,
-/// `w:footnoteLayoutLikeWW8`, `w:useWord97LineBreakRules`, `w:doNotVertAlignInTxbx`) taken from
-/// the generated one.
+/// `w:footnoteLayoutLikeWW8`, `w:adjustLineHeightInTable`, `w:useWord97LineBreakRules`,
+/// `w:growAutofit`, `w:doNotVertAlignInTxbx`) taken from the generated one.
 fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     let mut s = merge_compat_mode(orig, generated)?;
     s = merge_switch(&s, generated, SUPPRESS_TOP_SPACING_WP, AFTER_SUPPRESS_TOP_SPACING_WP)?;
@@ -381,6 +388,8 @@ fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     s = merge_switch(&s, generated, BALANCE_SBCS_DBCS, &later_than_balance)?;
     s = merge_switch(&s, generated, WRAP_TRAIL_SPACES, after(WRAP_TRAIL_SPACES)?)?;
     s = merge_switch(&s, generated, FOOTNOTE_LAYOUT_LIKE_WW8, after(FOOTNOTE_LAYOUT_LIKE_WW8)?)?;
+    s = merge_switch(&s, generated, GROW_AUTOFIT, after(GROW_AUTOFIT)?)?;
+    s = merge_switch(&s, generated, ADJUST_LINE_HEIGHT_IN_TABLE, after(ADJUST_LINE_HEIGHT_IN_TABLE)?)?;
     s = merge_switch(&s, generated, WORD97_LINE_BREAK_RULES, after(WORD97_LINE_BREAK_RULES)?)?;
     merge_switch(&s, generated, DO_NOT_VERT_ALIGN_IN_TXBX, after(DO_NOT_VERT_ALIGN_IN_TXBX)?)
 }
@@ -415,6 +424,14 @@ fn merge_compat_mode(orig: &str, generated: &str) -> Option<String> {
 pub fn has_unowned(original: &[u8]) -> bool {
     let Some(xml) = std::str::from_utf8(original).ok() else { return false };
     let Some((_, _, kids)) = children(xml, "w:settings") else { return false };
+    if kids.iter().any(|child| child.name == "w:mailMerge") {
+        let Some(parsed) = crate::xml::parse(original).ok() else { return false };
+        if kids.len() == parsed.els().count()
+            && kids.iter().zip(parsed.els()).any(|(child, element)| child.name == "w:mailMerge" && element.name != "w:mailMerge")
+        {
+            return true;
+        }
+    }
     kids.iter().any(|k| match k.name.as_str() {
         "w:zoom" => false,
         // Anything in `w:compat` beyond its own tag and the compatibility mode.
@@ -430,14 +447,40 @@ pub fn has_unowned(original: &[u8]) -> bool {
 pub fn merge(original: &[u8], generated: &[u8]) -> Option<Vec<u8>> {
     let orig = std::str::from_utf8(original).ok()?;
     let gen_s = std::str::from_utf8(generated).ok()?;
-    let (o_open, o_close, o_kids) = children(orig, "w:settings")?;
+    let (o_open, o_close, mut o_kids) = children(orig, "w:settings")?;
     let (_, _, g_kids) = children(gen_s, "w:settings")?;
+    // Mail merge is regenerated from the namespace-aware tree. Recognise the same children
+    // here, including local/default aliases, so an unreferenced original is not kept beside it.
+    // Keep every other child's existing byte-preserving merge policy.
+    if g_kids.iter().chain(&o_kids).any(|child| child.name == "w:mailMerge") {
+        let parsed = crate::xml::parse(original).ok()?;
+        if parsed.els().count() != o_kids.len() {
+            return None;
+        }
+        for (child, element) in o_kids.iter_mut().zip(parsed.els()) {
+            if element.name == "w:mailMerge" || child.name == "w:mailMerge" {
+                child.name.clone_from(&element.name);
+            }
+        }
+    }
     // Prefixes the generated children use must be declared by the original root.
     let root_tag = orig.get(..o_open)?;
     for p in ["w", "m", "r"] {
         if g_kids.iter().any(|k| k.name.starts_with(&format!("{p}:"))) && !root_tag.contains(&format!("xmlns:{p}=")) {
             return None;
         }
+    }
+    // The kept mail merge is written with `w:` and `r:` and declares neither: the root must bind
+    // them to the Transitional namespaces (a Strict part was converted before the merge).
+    if g_kids.iter().any(|k| k.name == "w:mailMerge")
+        && ![
+            ("w", "http://schemas.openxmlformats.org/wordprocessingml/2006/main"),
+            ("r", "http://schemas.openxmlformats.org/officeDocument/2006/relationships"),
+        ]
+        .iter()
+        .all(|(p, ns)| root_tag.contains(&format!("xmlns:{p}=\"{ns}\"")) || root_tag.contains(&format!("xmlns:{p}='{ns}'")))
+    {
+        return None;
     }
     let g_text = |k: &Child| gen_s.get(k.start..k.end).map(str::to_string);
     let mut used = vec![false; g_kids.len()];
@@ -535,6 +578,37 @@ mod tests {
         assert!(out.contains("<w:useFELayout/>") && out.contains("compatibilityMode"), "{out}");
         assert!(has_unowned(orig.as_bytes()));
         assert!(!has_unowned(GEN.as_bytes()));
+    }
+
+    #[test]
+    fn adjust_line_height_in_table_follows_the_model_both_ways() {
+        let gen_on = GEN.replace("<w:compat>", "<w:compat><w:adjustLineHeightInTable/>");
+        let settings = |compat: &str| format!(r#"<w:settings xmlns:w="w" xmlns:m="m" xmlns:r="r"><w:compat>{compat}</w:compat></w:settings>"#);
+        // Turned on: added before the later option it sits ahead of in the sequence.
+        let on = String::from_utf8(merge(settings("<w:useFELayout/>").as_bytes(), gen_on.as_bytes()).unwrap()).unwrap();
+        assert!(on.contains("<w:adjustLineHeightInTable/><w:useFELayout/>"), "{on}");
+        assert!(on.contains("<w:useFELayout/>") && on.contains("compatibilityMode"), "{on}");
+        assert_eq!(on.matches("<w:adjustLineHeightInTable").count(), 1, "{on}");
+        // Turned off: an original switch, self-closing or with a value, is removed; the others stay.
+        for flag in ["<w:adjustLineHeightInTable/>", r#"<w:adjustLineHeightInTable w:val="1"/>"#] {
+            let off = String::from_utf8(merge(settings(&format!("{flag}<w:useFELayout/>")).as_bytes(), GEN.as_bytes()).unwrap()).unwrap();
+            assert!(!off.contains("adjustLineHeightInTable") && off.contains("<w:useFELayout/>"), "{off}");
+            assert!(off.contains("compatibilityMode"), "{off}");
+        }
+        // Explicitly off in the original, on in the model: the switch is replaced, not kept off.
+        for flag in [
+            r#"<w:adjustLineHeightInTable w:val="0"/>"#,
+            r#"<w:adjustLineHeightInTable w:val="false"/>"#,
+            "<w:adjustLineHeightInTable w:val='off'></w:adjustLineHeightInTable>",
+        ] {
+            let on = String::from_utf8(merge(settings(&format!("{flag}<w:useFELayout/>")).as_bytes(), gen_on.as_bytes()).unwrap()).unwrap();
+            assert_eq!(on.matches("<w:adjustLineHeightInTable").count(), 1, "{flag}: {on}");
+            assert!(on.contains("<w:adjustLineHeightInTable/><w:useFELayout/>"), "{flag}: {on}");
+            assert!(!on.contains("</w:adjustLineHeightInTable>"), "{flag}: {on}");
+        }
+        // Kept as it is when the original and the model agree.
+        let kept = String::from_utf8(merge(settings("<w:adjustLineHeightInTable/>").as_bytes(), gen_on.as_bytes()).unwrap()).unwrap();
+        assert_eq!(kept.matches("<w:adjustLineHeightInTable").count(), 1, "{kept}");
     }
 
     #[test]

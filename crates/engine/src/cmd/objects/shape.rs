@@ -364,20 +364,38 @@ fn turn_units(deg: f32) -> Option<u32> {
 /// object's keys into `e`'s 3-D settings (from the defaults when it has none) and its top bevel;
 /// `null` is Word's Reset, clearing both. Sizes are clamped by `sanitized()`; angles wrap.
 fn merge_three_d(e: &mut wordcraft_doc::effects::ShapeEffects, t: &Value) -> Result<(), CmdError> {
+    merge_three_d_parts(&mut e.bevel, &mut e.three_d, t, true)
+}
+
+/// The 3-D Rotation keys of `three_d`, which only a shape has: text keeps the front camera.
+const ROTATION_KEYS: [&str; 8] = ["preset", "x", "y", "z_rot", "perspective", "distance", "z", "keep_flat"];
+
+/// [`merge_three_d`] on a top bevel and 3-D settings pair, as a shape and text effects
+/// (`format.textEffects {"three_d": ..}`) both keep them. Without `rotation`, the 3-D Rotation
+/// keys are refused, as Word has no 3-D Rotation for text. On an error nothing is changed.
+pub(crate) fn merge_three_d_parts(
+    bevel: &mut Option<wordcraft_doc::effects::Bevel>,
+    three_d: &mut Option<wordcraft_doc::effects::Shape3d>,
+    t: &Value,
+    rotation: bool,
+) -> Result<(), CmdError> {
     use wordcraft_doc::effects::{Bevel, BevelPreset, CameraPreset, LightRigType, MAX_FOV, Material, Rotation3d, Shape3d};
     let o = match t {
         Value::Null => {
-            e.three_d = None;
-            e.bevel = None;
+            *three_d = None;
+            *bevel = None;
             return Ok(());
         }
         Value::Object(o) => o,
         _ => return Err(CmdError::Params("`three_d`: an object or null".into())),
     };
-    let mut d = e.three_d.unwrap_or_default();
-    let mut top = e.bevel;
+    if !rotation && let Some(k) = ROTATION_KEYS.iter().find(|k| o.contains_key(**k)) {
+        return Err(CmdError::Params(format!("`three_d.{k}`: text has no 3-D Rotation")));
+    }
+    let mut d = three_d.unwrap_or_default();
+    let mut top = *bevel;
     // A bevel's preset, width and height merged into `cur`; null removes it.
-    let bevel = |key: &str, cur: Option<Bevel>| -> Result<Option<Bevel>, CmdError> {
+    let merge_bevel = |key: &str, cur: Option<Bevel>| -> Result<Option<Bevel>, CmdError> {
         match o.get(key) {
             None => Ok(cur),
             Some(Value::Null) => Ok(None),
@@ -395,8 +413,8 @@ fn merge_three_d(e: &mut wordcraft_doc::effects::ShapeEffects, t: &Value) -> Res
             Some(_) => Err(CmdError::Params(format!("`{key}`: {{\"preset\"?, \"width\"?, \"height\"?}} or null"))),
         }
     };
-    top = bevel("top_bevel", top)?;
-    d.bottom_bevel = bevel("bottom_bevel", d.bottom_bevel)?;
+    top = merge_bevel("top_bevel", top)?;
+    d.bottom_bevel = merge_bevel("bottom_bevel", d.bottom_bevel)?;
     // Depth and Contour: a size in points and a colour (null: the shape's own colour).
     let sized = |key: &str, size: &mut f32, color: &mut Option<Rgb>| -> Result<(), CmdError> {
         let Some(x) = o.get(key) else { return Ok(()) };
@@ -457,8 +475,11 @@ fn merge_three_d(e: &mut wordcraft_doc::effects::ShapeEffects, t: &Value) -> Res
     if let Some(z) = o.get("distance") {
         d.z = z.as_f64().map(|f| f as f32).ok_or_else(|| CmdError::Params("`distance`: points".into()))?;
     }
-    e.bevel = top;
-    e.three_d = Some(d.sanitized()).filter(|d| *d != Shape3d::default());
+    *bevel = top;
+    // A chosen rotation preset (No Rotation's front view too) is kept, as Word keeps its camera;
+    // otherwise settings that are all defaults leave no 3-D at all.
+    let chosen = o.contains_key("preset");
+    *three_d = Some(d.sanitized()).filter(|d| chosen || *d != Shape3d::default());
     Ok(())
 }
 

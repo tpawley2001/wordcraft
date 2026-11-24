@@ -534,7 +534,10 @@ impl PropCtx {
                         _ => {}
                     }
                 }
-                "w:jc" => p.align = k.attr("w:val").map(align),
+                "w:jc" => {
+                    p.align = k.attr("w:val").map(align);
+                    p.kashida = k.attr("w:val").and_then(kashida);
+                }
                 "w:outlineLvl" => p.outline_level = k.attr("w:val").and_then(u32_of).map(|v| v.min(9) as u8),
                 // [MS-DOCX] "Collapsed by default" (an on/off with `w:val`; `w15:val` seen too).
                 "w15:collapsed" => {
@@ -555,6 +558,17 @@ pub fn align(v: &str) -> Align {
         "both" | "justify" | "lowKashida" | "mediumKashida" | "highKashida" => Align::Justify,
         "distribute" | "thaiDistribute" => Align::Distribute,
         _ => Align::Left,
+    }
+}
+
+/// The kashida level of a `w:jc` value (`lowKashida`… read as justified, [`align`]).
+pub fn kashida(v: &str) -> Option<wordcraft_doc::props::Kashida> {
+    use wordcraft_doc::props::Kashida;
+    match v {
+        "lowKashida" => Some(Kashida::Low),
+        "mediumKashida" => Some(Kashida::Medium),
+        "highKashida" => Some(Kashida::High),
+        _ => None,
     }
 }
 

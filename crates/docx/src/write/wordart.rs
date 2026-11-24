@@ -1,8 +1,8 @@
 //! WordArt text effects as `w14:` run properties ([MS-DOCX] §2.6.1), in the schema's order:
-//! glow, shadow, reflection, text outline, text fill. Lengths are EMUs, angles 60000ths of a
+//! glow, shadow, reflection, text outline, text fill, 3-D scene, 3-D properties. Lengths are EMUs, angles 60000ths of a
 //! degree, percentages 1000ths of a percent.
 
-use wordcraft_doc::effects::ShadowAlign;
+use wordcraft_doc::effects::{Bevel, ShadowAlign, Shape3d};
 use wordcraft_doc::props::Rgb;
 use wordcraft_doc::wordart::{GradPath, TextEffects, TextFill};
 
@@ -134,4 +134,56 @@ pub fn rpr_effects(w: &mut W, fx: &TextEffects) {
         fill(w, f);
         w.close("w14:textFill");
     }
+    if fx.bevel.is_some() || fx.three_d.is_some() {
+        three_d(w, fx.bevel, fx.three_d.unwrap_or_default());
+    }
+}
+
+fn bevel(w: &mut W, name: &str, b: Bevel) {
+    w.empty(name, &[("w14:w", &len(b.width)), ("w14:h", &len(b.height)), ("w14:prst", b.preset.id())]);
+}
+
+/// `w14:scene3d` then `w14:props3d` ([MS-DOCX] §2.6.1.22, §2.6.1.20). Word writes the camera as
+/// orthographicFront; attributes and children at the schema default are left out.
+fn three_d(w: &mut W, top: Option<Bevel>, s: Shape3d) {
+    w.open("w14:scene3d", &[]);
+    w.empty("w14:camera", &[("w14:prst", "orthographicFront")]);
+    let rig = [("w14:rig", s.light.rig.id()), ("w14:dir", s.light.dir.id())];
+    match s.light.rot {
+        Some(r) => {
+            w.open("w14:lightRig", &rig);
+            w.empty("w14:rot", &[("w14:lat", &n(r.lat.into())), ("w14:lon", &n(r.lon.into())), ("w14:rev", &n(r.rev.into()))]);
+            w.close("w14:lightRig");
+        }
+        None => w.empty("w14:lightRig", &rig),
+    }
+    w.close("w14:scene3d");
+    let (depth, contour) = (len(s.depth), len(s.contour));
+    let mut attrs: Vec<(&str, &str)> = Vec::new();
+    if depth != "0" {
+        attrs.push(("w14:extrusionH", &depth));
+    }
+    if contour != "0" {
+        attrs.push(("w14:contourW", &contour));
+    }
+    attrs.push(("w14:prstMaterial", s.material.id()));
+    if top.is_none() && s.bottom_bevel.is_none() && s.depth_color.is_none() && s.contour_color.is_none() {
+        w.empty("w14:props3d", &attrs);
+        return;
+    }
+    w.open("w14:props3d", &attrs);
+    if let Some(b) = top {
+        bevel(w, "w14:bevelT", b);
+    }
+    if let Some(b) = s.bottom_bevel {
+        bevel(w, "w14:bevelB", b);
+    }
+    for (name, c) in [("w14:extrusionClr", s.depth_color), ("w14:contourClr", s.contour_color)] {
+        if let Some(c) = c {
+            w.open(name, &[]);
+            color(w, c, 0.0);
+            w.close(name);
+        }
+    }
+    w.close("w14:props3d");
 }

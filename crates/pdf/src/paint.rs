@@ -130,8 +130,9 @@ pub(crate) fn shape_effects(
     s.set_stroke(None);
 }
 
-/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards (the
-/// raster renderer's, see [`wordcraft_layout::display::shape_reflection`]). `fill`: the shape's
+/// A shape's reflection: its outline mirrored below it in its colour, fading out downwards, its
+/// edge softened by its blur (the raster renderer's, see
+/// [`wordcraft_layout::display::shape_reflection_layers`]). `fill`: the shape's
 /// fill when it can be filled; otherwise the outline (`stroke`, `sw` wide) is reflected.
 pub(crate) fn shape_reflection(
     s: &mut Surface,
@@ -140,21 +141,31 @@ pub(crate) fn shape_reflection(
     (fill, stroke, sw): (Option<&Paint>, Option<Rgb>, f32),
     r: &wordcraft_doc::wordart::Reflection,
 ) {
-    let Some((m, paint)) = wordcraft_layout::display::shape_reflection(*rect, fill, stroke, r) else { return };
-    let Some(p) = shape_path(kind, rect, corner) else { return };
+    let layers = wordcraft_layout::display::shape_reflection_layers(*rect, fill, stroke, r);
+    let base = if sw.is_finite() { sw.clamp(0.25, 200.0) } else { 0.75 };
     let f = |v: f64| v as f32;
-    s.push_transform(&Transform::from_row(f(m[0]), f(m[1]), f(m[2]), f(m[3]), f(m[4]), f(m[5])));
-    let painted = paint_fill(&paint);
-    if fill.is_some() {
-        s.set_stroke(None);
-        s.set_fill(Some(painted));
-    } else {
-        let width = if sw.is_finite() { sw.clamp(0.25, 200.0) } else { 0.75 };
-        s.set_fill(None);
-        s.set_stroke(Some(Stroke { paint: painted.paint, width, opacity: painted.opacity, ..Default::default() }));
+    for (m, grow, paint) in layers {
+        let painted = paint_fill(&paint);
+        let p = if fill.is_some() {
+            // A blur band: the silhouette grown (or shrunk) by the band's amount.
+            let rr = grown(rect, grow, 0.0, 0.0);
+            if !(rr.w > 0.0 && rr.h > 0.0) {
+                continue;
+            }
+            s.set_stroke(None);
+            s.set_fill(Some(painted));
+            shape_path(kind, &rr, corner)
+        } else {
+            let width = (base + 2.0 * grow).max(0.1);
+            s.set_fill(None);
+            s.set_stroke(Some(Stroke { paint: painted.paint, width, opacity: painted.opacity, ..Default::default() }));
+            shape_path(kind, rect, corner)
+        };
+        let Some(p) = p else { continue };
+        s.push_transform(&Transform::from_row(f(m[0]), f(m[1]), f(m[2]), f(m[3]), f(m[4]), f(m[5])));
+        s.draw_path(&p);
+        s.pop();
     }
-    s.draw_path(&p);
-    s.pop();
     s.set_fill(None);
     s.set_stroke(None);
 }

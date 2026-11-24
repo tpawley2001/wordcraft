@@ -9,9 +9,10 @@ use super::{FibSpec, Piece, cfb_file, fib_bytes, plcpcd, read};
 const DOP_PAIR: usize = 31;
 /// Where the test DOP starts in the Table stream (past the Clx).
 const DOP_AT: u32 = 0x100;
-/// Size of a Dop2000 and of a Dop2003 ([MS-DOC] §2.7).
+/// Size of a Dop2000, a Dop2003 and a Dop2007 ([MS-DOC] §2.7).
 const DOP2000: usize = 544;
 const DOP2003: usize = 616;
+const DOP2007: usize = 674;
 /// Where the Copts flags word sits in a Dop2000 or later.
 const COPTS_FLAGS: usize = 512;
 /// `fDontVertAlignInTxbx`.
@@ -53,16 +54,22 @@ fn dop(len: usize, flags: u32) -> Vec<u8> {
 fn the_flag_is_read_from_bit_30() {
     assert!(flag(&dop(DOP2000, DONT_VALIGN)));
     assert!(flag(&dop(DOP2003, DONT_VALIGN)));
+    assert!(flag(&dop(DOP2007, DONT_VALIGN)));
 }
 
 #[test]
 fn neighbouring_bits_are_not_the_flag() {
-    assert!(!flag(&dop(DOP2003, 0)));
-    assert!(!flag(&dop(DOP2003, (1 << 28) | (1 << 29) | (1 << 31) | (1 << 27))));
-    assert!(flag(&dop(DOP2003, DONT_VALIGN | (1 << 28) | (1 << 17))));
+    // A Word 2007 DOP stores every bit, so only bit 30 sets the flag there.
+    assert!(!flag(&dop(DOP2007, 0)));
+    assert!(!flag(&dop(DOP2007, (1 << 28) | (1 << 29) | (1 << 31) | (1 << 27))));
+    assert!(flag(&dop(DOP2007, DONT_VALIGN | (1 << 28) | (1 << 17))));
 }
 
+/// The option was added after Word 2003, so a file saved by Word 97 to 2003 lays out with it on
+/// (the rule P1040 measured in Word: options newer than the saving version are on).
 #[test]
-fn a_dop_too_short_for_the_flags_has_no_flag() {
-    assert!(!flag(&dop(500, 0)));
+fn files_from_word_97_to_2003_have_the_flag_on() {
+    assert!(flag(&dop(500, 0)));
+    assert!(flag(&dop(DOP2000, 0)));
+    assert!(flag(&dop(DOP2003, 0)));
 }

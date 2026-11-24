@@ -253,7 +253,7 @@ fn collect_glyph_run(
     style: &crate::para::StyleRun,
     stop: usize,
 ) -> (usize, Vec<(u32, f32, f32)>, String, Vec<std::ops::Range<usize>>) {
-    let (pl, para, line, x, base) = (ctx.pl, ctx.para, ctx.line, ctx.x, ctx.base);
+    let (pl, para, line, x) = (ctx.pl, ctx.para, ctx.line, ctx.x);
     let si = style_index;
     let st = style;
     let mut k = start;
@@ -275,7 +275,11 @@ fn collect_glyph_run(
         if c.style != si {
             break;
         }
+        if k > start && line.shift_at(k) != line.shift_at(start) {
+            break;
+        }
         let cx = x + line.cl_left(k).unwrap_or(0.0);
+        let base = ctx.base + line.shift_at(k);
         if matches!(c.kind, ClKind::Text | ClKind::Space) {
             let a = text.len();
             // An object's cluster (a field, a note number) stands for the text it shows.
@@ -367,8 +371,7 @@ fn run_stop(ctx: &LineContext<'_, '_, '_>, k: usize, at: usize) -> Option<usize>
 }
 
 fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
-    let (doc, pl, line, x, base, opts, authors, alpha, down) =
-        (ctx.doc, ctx.pl, ctx.line, ctx.x, ctx.base, ctx.opts, ctx.authors, ctx.alpha, ctx.down);
+    let (doc, pl, line, x, opts, authors, alpha, down) = (ctx.doc, ctx.pl, ctx.line, ctx.x, ctx.opts, ctx.authors, ctx.alpha, ctx.down);
     let mut k = line.c0;
     while k < line.c1 {
         let Some(c) = pl.clusters.get(k) else { break };
@@ -385,6 +388,7 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         let run_start = k;
         let (run_end, mut glyphs, text, ranges) = collect_glyph_run(ctx, run_start, si, st, stop);
         k = run_end;
+        let base = ctx.base + line.shift_at(run_start);
         let rc = &st.rc;
         let m = &opts.revisions;
         // Without markup a deletion is never drawn as ordinary text, even in a layout that
@@ -510,7 +514,7 @@ fn run_decorations(
     text_bg: Option<Rgb>,
     out: &mut Vec<Draw>,
 ) {
-    let (pl, line, x, base, alpha) = (ctx.pl, ctx.line, ctx.x, ctx.base, ctx.alpha);
+    let (pl, line, x, base) = (ctx.pl, ctx.line, ctx.x, ctx.base);
     let rc = &st.rc;
     // Decorations across the run (underline skips trailing spaces of the line). Right-to-left
     // text inside a run can split it into several visual spans.
@@ -521,7 +525,6 @@ fn run_decorations(
     {
         end_k -= 1;
     }
-    let (ucentre, uthick, scentre, sthick) = decoration_lines(st);
     let underline = match (ins_mark, del_mark) {
         (Some(InsertMark::Underline), _) | (_, Some(DeleteMark::Underline)) => Underline::Single,
         (Some(InsertMark::DoubleUnderline), _) | (_, Some(DeleteMark::DoubleUnderline)) => Underline::Double,
@@ -529,13 +532,52 @@ fn run_decorations(
     };
     let double = rc.double_strike || del_mark == Some(DeleteMark::DoubleStrikethrough);
     let struck = rc.strike || double || ins_mark == Some(InsertMark::Strikethrough) || del_mark == Some(DeleteMark::Strikethrough);
-    let spans = if underline != Underline::None || struck { line.spans(run_start, end_k) } else { Vec::new() };
-    for (x0, x1) in spans.into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
+    // Decorations follow the baseline of their clusters (`w:textAlignment` can shift parts of a
+    // run, such as an inline picture and the text after it in the same character style).
+    let mut decor_start = run_start;
+    while decor_start < end_k && (underline != Underline::None || struck) {
+        let shift = line.shift_at(decor_start);
+        let mut decor_end = decor_start + 1;
+        while decor_end < end_k && line.shift_at(decor_end) == shift {
+            decor_end += 1;
+        }
+        let base = base + shift;
+        decor_span(ctx, (decor_start, decor_end), st, (base, color, text_bg), (underline, struck, double), (ins_mark, del_mark), out);
+        decor_start = decor_end;
+    }
+    // Emphasis marks (Font › Emphasis mark): one over (or under) each character.
+    if rc.emphasis != wordcraft_doc::props::EmphasisMark::None {
+        for kk in run_start..end_k {
+            if pl.clusters.get(kk).is_none_or(|c| c.kind != ClKind::Text) {
+                continue;
+            }
+            let a = x + line.cl_left(kk).unwrap_or(0.0);
+            let b = x + line.cl_right(kk).unwrap_or(a - x);
+            out.push(emphasis_mark(rc.emphasis, (a + b) / 2.0, base + line.shift_at(kk) - st.shift, st.size, color));
+        }
+    }
+}
+
+/// The underline and strikethrough across clusters `k0..k1` of a run in style `st`, all on
+/// baseline `base`.
+fn decor_span(
+    ctx: &LineContext<'_, '_, '_>,
+    (k0, k1): (usize, usize),
+    st: &crate::para::StyleRun,
+    (base, color, text_bg): (f32, Rgb, Option<Rgb>),
+    (underline, struck, double): (Underline, bool, bool),
+    (ins_mark, del_mark): (Option<InsertMark>, Option<DeleteMark>),
+    out: &mut Vec<Draw>,
+) {
+    let (pl, line, x, alpha) = (ctx.pl, ctx.line, ctx.x, ctx.alpha);
+    let rc = &st.rc;
+    let (ucentre, uthick, scentre, sthick) = decoration_lines(st);
+    for (x0, x1) in line.spans(k0, k1).into_iter().map(|(a, b)| (x + a, x + b)).filter(|(a, b)| b > a) {
         if underline != Underline::None {
             let uy = base - st.shift + ucentre;
             let ucolor = rc.underline_color.unwrap_or(color);
             if underline == Underline::Words {
-                for (a, b) in word_spans(pl, line, (run_start, end_k), x, (x0, x1)) {
+                for (a, b) in word_spans(pl, line, (k0, k1), x, (x0, x1)) {
                     out.push(Draw::Line { x0: a, y0: uy, x1: b, y1: uy, width: uthick, color: ucolor, stroke: Stroke::Solid, alpha, text_bg });
                 }
             } else {
@@ -550,17 +592,6 @@ fn run_decorations(
             let sy = base - st.shift - scentre;
             let (width, stroke) = strike_line(double, sthick);
             out.push(Draw::Line { x0, y0: sy, x1, y1: sy, width, color, stroke, alpha, text_bg });
-        }
-    }
-    // Emphasis marks (Font › Emphasis mark): one over (or under) each character.
-    if rc.emphasis != wordcraft_doc::props::EmphasisMark::None {
-        for kk in run_start..end_k {
-            if pl.clusters.get(kk).is_none_or(|c| c.kind != ClKind::Text) {
-                continue;
-            }
-            let a = x + line.cl_left(kk).unwrap_or(0.0);
-            let b = x + line.cl_right(kk).unwrap_or(a - x);
-            out.push(emphasis_mark(rc.emphasis, (a + b) / 2.0, base - st.shift, st.size, color));
         }
     }
 }
@@ -1111,6 +1142,38 @@ fn draw_label_and_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         }
     }
     draw_hyphen(ctx, out);
+    draw_kashida(ctx, out);
+}
+
+/// Kashida justification: a tatweel stretched across each kashida's gap (beside the glyphs of
+/// the cluster it widened), drawing only (no text).
+fn draw_kashida(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+    for &k in &ctx.line.kashida {
+        let (Some(c), Some(left), Some(right)) = (ctx.pl.clusters.get(k), ctx.line.cl_left(k), ctx.line.cl_right(k)) else { continue };
+        let w = right - left - c.adv;
+        let (Some(style), Some((glyph, adv))) = (ctx.pl.styles.get(c.style as usize), crate::para::kashida::tatweel(ctx.pl, c.style)) else {
+            continue;
+        };
+        if w <= 0.05 || !w.is_finite() {
+            continue;
+        }
+        out.push(Draw::Glyphs {
+            face: style.face,
+            size: style.size,
+            glyphs: vec![(glyph, ctx.x + left + c.adv, ctx.base - style.shift)],
+            color: ctx.ink(&style.rc.color, None),
+            alpha: ctx.alpha,
+            synth_bold: style.synth_bold,
+            synth_italic: style.synth_italic,
+            text: String::new(),
+            link: None,
+            ranges: Vec::new(),
+            text_bg: None,
+            x_scale: style.rc.scale / 100.0 * w / adv,
+            missing_widths: None,
+            list_label: false,
+        });
+    }
 }
 
 fn draw_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
@@ -1118,10 +1181,11 @@ fn draw_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         && let Some(style) = ctx.pl.styles.get(style_index as usize)
     {
         let hx = ctx.x + ctx.line.hyphen_x(advance);
+        let shift = ctx.line.c1.checked_sub(1).map_or(0.0, |k| ctx.line.shift_at(k));
         out.push(Draw::Glyphs {
             face: style.face,
             size: style.size,
-            glyphs: vec![(glyph, hx, ctx.base - style.shift)],
+            glyphs: vec![(glyph, hx, ctx.base + shift - style.shift)],
             color: ctx.ink(&style.rc.color, None),
             alpha: ctx.alpha,
             synth_bold: style.synth_bold,
@@ -1262,14 +1326,15 @@ fn ideographic_space_mark_width(advance: f32, em: f32, native: f32) -> f32 {
 }
 
 fn draw_rubies(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
-    let (pl, line, opts, x, base, alpha) = (ctx.pl, ctx.line, ctx.opts, ctx.x, ctx.base, ctx.alpha);
+    let (pl, line, opts, x, alpha) = (ctx.pl, ctx.line, ctx.opts, ctx.x, ctx.alpha);
     for r in pl.rubies.iter().filter(|r| (line.c0..line.c1).contains(&r.cluster)) {
         let Some(bst) = pl.clusters.get(r.cluster).and_then(|c| pl.styles.get(c.style as usize)) else { continue };
         if bst.rc.del.is_some() && !opts.markup && !opts.original {
             continue;
         }
         let cx = x + line.cl_left(r.cluster).unwrap_or(0.0);
-        let y = base - bst.shift - r.raise;
+        // The ruby follows its base's baseline, shifted with it under `w:textAlignment`.
+        let y = ctx.base + line.shift_at(r.cluster) - bst.shift - r.raise;
         let mut i = 0;
         while let Some(&(style, _)) = r.glyphs.get(i) {
             let n = r.glyphs.get(i..).map_or(0, |g| g.iter().take_while(|(s, _)| *s == style).count()).max(1);
@@ -1311,6 +1376,7 @@ fn inline_objects(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             continue;
         }
         let cx = x + line.cl_left(k).unwrap_or(0.0);
+        let base = base + line.shift_at(k);
         let obj = para.and_then(|p| p.objects.get(oi));
         // Only form data: of the objects, just the legacy check boxes.
         if opts.forms_data_only && !obj.is_some_and(|o| matches!(o, InlineObject::Field { .. })) {
@@ -1401,7 +1467,8 @@ fn tab_leaders(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             _ => style.face.advance(gid) as f32,
         };
         let advance = leader_pitch(units, upem, style.size);
-        let glyphs = leader_xs(ctx.x + left, ctx.x + right, advance).into_iter().map(|gx| (gid, gx, ctx.base)).collect();
+        let y = ctx.base + ctx.line.shift_at(*k);
+        let glyphs = leader_xs(ctx.x + left, ctx.x + right, advance).into_iter().map(|gx| (gid, gx, y)).collect();
         out.push(Draw::Glyphs {
             face: style.face,
             size: style.size,
@@ -1465,7 +1532,8 @@ fn enclosures(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         }
         let (Some(cluster), Some(left)) = (ctx.pl.clusters.get(*k), ctx.line.cl_left(*k)) else { continue };
         let Some(style) = ctx.pl.styles.get(cluster.style as usize) else { continue };
-        let rect = Rect::new(ctx.x + left + enclosure.x, ctx.base - style.shift - enclosure.top, enclosure.w, enclosure.h);
+        let base = ctx.base + ctx.line.shift_at(*k);
+        let rect = Rect::new(ctx.x + left + enclosure.x, base - style.shift - enclosure.top, enclosure.w, enclosure.h);
         out.push(Draw::Shape {
             rect,
             kind: enclosure.kind,

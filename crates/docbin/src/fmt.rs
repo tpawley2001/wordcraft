@@ -747,6 +747,25 @@ impl ParaTwins {
     }
 }
 
+/// sprmPJc / sprmPJc80: the alignment, and the kashida level of 5 (medium), 7 (high) and 8 (low)
+/// kashida justification ([MS-DOC] sprmPJc).
+fn apply_jc(p: &mut ParaProps, v: u8) {
+    use wordcraft_doc::props::Kashida;
+    p.align = Some(match v {
+        1 => Align::Center,
+        2 => Align::Right,
+        3 | 5 | 7 | 8 => Align::Justify,
+        4 => Align::Distribute,
+        _ => Align::Left,
+    });
+    p.kashida = match v {
+        5 => Some(Kashida::Medium),
+        7 => Some(Kashida::High),
+        8 => Some(Kashida::Low),
+        _ => None,
+    };
+}
+
 /// Apply a paragraph-property sprm.
 pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
     let tw = |v: i32| (v as f32 / 20.0).clamp(-1000.0, 1000.0);
@@ -755,15 +774,7 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
         op if is_frame_sprm(op) => apply_frame(p, prl),
         sprm::P_CHG_TABS | sprm::P_CHG_TABS_PAPX => change_tabs(p, prl),
         P_DCS => apply_dcs(p, prl),
-        P_JC | P_JC80 => {
-            p.align = match prl.operand.first().copied().unwrap_or(0) {
-                1 => Some(Align::Center),
-                2 => Some(Align::Right),
-                3 => Some(Align::Justify),
-                4 => Some(Align::Distribute),
-                _ => Some(Align::Left),
-            };
-        }
+        P_JC | P_JC80 => apply_jc(p, prl.operand.first().copied().unwrap_or(0)),
         P_DXA_LEFT | P_DXA_LEFT80 => {
             if let Some(v) = s16(prl) {
                 p.indent_left = Some(tw(v as i32));

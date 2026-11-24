@@ -7,7 +7,7 @@ use super::justify::{
 use super::model::{ClKind, Cluster, Line, LineEnd, ParaEnv};
 use super::paragraph::word_widths;
 use super::tabs::{next_set_tab, next_tab, pl_text_at, ptab_stop, resolve_tab};
-use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, VecDeque, WrapText};
+use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, TextAlignment, VecDeque, WrapText};
 
 /// Narrow cells and float spans must retain their usable width.
 const MIN_LINE_WIDTH: f32 = 1.0;
@@ -110,6 +110,11 @@ struct Scan {
     /// The span's left and right edges, and the row's left edge.
     left: f32,
     right_edge: f32,
+    /// Kashida justification: the share of the span kept free for kashida while the line is
+    /// broken (`right_edge` is that much short of the span's edge until the line is aligned).
+    kashida_room: f32,
+    /// The clusters a kashida widened when the line was aligned (`Line::kashida`).
+    kashida: Vec<usize>,
     row_lo: f32,
     /// The span is narrowed by a floating object.
     narrowed: bool,
@@ -262,7 +267,7 @@ pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, l
         let mut sc = bk.begin_line(pl);
         sc.scan(&mut bk, pl);
         if sc.skip {
-            bk.skip_row(&sc);
+            bk.skip_row(pl, &sc);
             continue;
         }
         let end = bk.close_line(pl, sc);
@@ -502,9 +507,12 @@ impl<'e> Breaker<'e> {
         };
         let line_carry = self.carry.take();
         let x = if self.first { self.place_label(pl, left) } else { line_carry.filter(|c| *c < right_edge - 0.01).map_or(left, |c| c.max(left)) };
+        let kashida_room = if pl.kashida_after.is_empty() { 0.0 } else { super::kashida::reserve(self.rp.kashida) * (right_edge - left).max(0.0) };
         Scan {
             left,
-            right_edge,
+            right_edge: right_edge - kashida_room,
+            kashida_room,
+            kashida: Vec::new(),
             row_lo,
             narrowed,
             beside,
@@ -573,7 +581,7 @@ impl<'e> Breaker<'e> {
     /// The first word doesn't fit the span beside a floating object: try the row's next span,
     /// or the next row. A row with nothing on it moves down one row height at a time until it
     /// clears the first object that ends, so it lands up to a row height below that object.
-    fn skip_row(&mut self, sc: &Scan) {
+    fn skip_row(&mut self, pl: &ParaLayout, sc: &Scan) {
         self.skipped += 1;
         if !self.row_rest.is_empty() {
             // The word goes on to the row's next span, still from the carried place.
@@ -581,7 +589,12 @@ impl<'e> Breaker<'e> {
             return;
         }
         self.top = if self.lines.len() > self.row_first {
-            self.top + even_row(self.lines.get_mut(self.row_first..).unwrap_or_default())
+            self.top
+                + even_row(
+                    self.lines.get_mut(self.row_first..).unwrap_or_default(),
+                    self.rp.text_alignment.unwrap_or_default(),
+                    pl.drop_cap.map_or(0, |d| d.0),
+                )
         } else {
             // Nothing on this row: every row above the first object that ends meets the same
             // objects (and maybe more), so the word fits none of them either. Take the whole
@@ -617,6 +630,7 @@ impl<'e> Breaker<'e> {
         let (c1, j, hyphen) = self.settle_clusters(pl, &mut sc);
         self.raise_after_advances(pl, (sc.c0, c1));
         let v = self.measure(pl, (sc.c0, c1));
+        let shifts = self.text_shifts(pl, (sc.c0, c1), &v);
         self.align(pl, &mut sc, c1);
         let start = pl.clusters.get(sc.c0).map(|c| c.start).unwrap_or(pl.text_len);
         let stop = if c1 > sc.c0 { pl.clusters.get(c1 - 1).map(|c| c.end).unwrap_or(pl.text_len) } else { start };
@@ -641,9 +655,11 @@ impl<'e> Breaker<'e> {
             left: sc.left,
             right: sc.right_edge,
             hyphen,
+            kashida: sc.kashida,
             beside: sc.beside,
             vis: Vec::new(),
             rtl: self.rtl_para,
+            shifts,
         };
         if self.bidi {
             reorder_line(pl, &mut line, self.width);
@@ -993,10 +1009,51 @@ impl<'e> Breaker<'e> {
         Measure { height, baseline, text_asc, text_desc, band }
     }
 
+    /// Each cluster's baseline shift under the paragraph's `w:textAlignment` (ECMA-376 §17.3.1.39),
+    /// for the clusters `c0..c1` of a line measured as `v`. A character's box runs from its ascent
+    /// above its baseline to its descent below it (a picture's rises its height from the baseline).
+    /// `Top` puts each box's top on the line's top, `Bottom` its bottom on the line's bottom, and
+    /// `Center` its middle on the line's middle. Empty when the characters stay on the baseline.
+    fn text_shifts(&self, pl: &ParaLayout, (c0, c1): (usize, usize), v: &Measure) -> Vec<f32> {
+        let align = self.rp.text_alignment.unwrap_or_default();
+        if matches!(align, TextAlignment::Auto | TextAlignment::Baseline) {
+            return Vec::new();
+        }
+        let base = v.baseline - self.top;
+        let dropped = pl.drop_cap.map_or(0, |d| d.0);
+        let clusters = pl.clusters.get(c0..c1).unwrap_or_default();
+        clusters
+            .iter()
+            .enumerate()
+            .map(|(k, c)| {
+                // A drop cap is placed by its own rules; a cluster without a style has no box.
+                let Some(st) = pl.styles.get(c.style as usize) else { return 0.0 };
+                if c0 + k < dropped {
+                    return 0.0;
+                }
+                let (a, d) = if matches!(c.kind, ClKind::Object(_)) && (c.obj_h > 0.0 || c.obj_d > 0.0) {
+                    (c.obj_h, c.obj_d)
+                } else {
+                    let (a, d) = st.line_extent();
+                    (a.max(c.obj_h + st.shift), d)
+                };
+                let at = match align {
+                    TextAlignment::Top => a,
+                    TextAlignment::Bottom => v.height - d,
+                    TextAlignment::Center => (v.height - a - d) / 2.0 + a,
+                    TextAlignment::Auto | TextAlignment::Baseline => base,
+                };
+                at - base
+            })
+            .collect()
+    }
+
     /// Alignment / justification of the line (trailing spaces hang).
     fn align(&mut self, pl: &mut ParaLayout, sc: &mut Scan, c1: usize) {
         let rp = &self.rp;
         let c0 = sc.c0;
+        // The room kept for kashida while breaking is the line's again.
+        sc.right_edge += std::mem::take(&mut sc.kashida_room);
         let content_end = content_end(pl, sc, c1);
         let slack = sc.right_edge - content_end;
         let last_tab = (c0..c1).rev().find(|k| pl.clusters.get(*k).is_some_and(|c| c.kind == ClKind::Tab));
@@ -1041,6 +1098,11 @@ impl<'e> Breaker<'e> {
                 let rooms = rtf_squeeze.then_some(self.space_rooms.as_slice());
                 shrink_line_spaces(pl, xs, (align_from, c1), (content_end, slack), cap, (rtf_squeeze, rtf_squeeze), rooms);
             }
+        } else if justify && slack > 0.0 && rp.align == Align::Justify && !pl.kashida_after.is_empty() {
+            sc.kashida = super::kashida::justify(pl, &mut sc.xs, (c0, c1), slack);
+            if sc.kashida.is_empty() {
+                justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), false);
+            }
         } else if justify && slack > 0.0 {
             justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), rp.align == Align::Distribute);
         }
@@ -1054,7 +1116,11 @@ impl<'e> Breaker<'e> {
             self.row_rest.clear();
         }
         if self.row_rest.is_empty() {
-            self.top += even_row(self.lines.get_mut(self.row_first..).unwrap_or_default());
+            self.top += even_row(
+                self.lines.get_mut(self.row_first..).unwrap_or_default(),
+                self.rp.text_alignment.unwrap_or_default(),
+                pl.drop_cap.map_or(0, |d| d.0),
+            );
         }
         if self.i >= self.n {
             // A paragraph ending with a line break gets an empty last line.
@@ -1107,9 +1173,11 @@ impl<'e> Breaker<'e> {
             left,
             right,
             hyphen: None,
+            kashida: Vec::new(),
             beside: false,
             vis: Vec::new(),
             rtl: self.rtl_para,
+            shifts: Vec::new(),
         });
         self.top += h;
     }
@@ -1418,6 +1486,16 @@ impl Scan {
             return false;
         }
         if ptab.is_none() && stop.pos > self.right_edge + 0.01 && stop.align == TabAlign::Left {
+            if self.custom_stop_used_past_indent(bk, stop) {
+                // Like Word, a custom left stop past the right indent is used: the text after
+                // the tab goes there on this line, past the indent (a TOC entry's dot leader
+                // and page number), instead of wrapping.
+                self.place_tab(pl, stop);
+                self.overflow = true;
+                self.last_break = Some(j);
+                self.j += 1;
+                return false;
+            }
             // Not when only markers (a bookmark, say) are before it: the line is empty.
             if has_content(pl, self.c0, j) {
                 // Tab past the right indent wraps: like Word, it starts the next line
@@ -1445,6 +1523,16 @@ impl Scan {
         self.last_break = Some(j);
         self.j += 1;
         false
+    }
+
+    /// Whether a left tab to `stop`, past the line's right indent, still goes to it on this line.
+    /// Measured in Word: a custom stop is used before compatibility mode 15 wherever it is, and
+    /// in mode 15 when it is inside the right margin; otherwise the tab wraps (#1840). Not where
+    /// a float narrows the line: its edge is not the right indent.
+    fn custom_stop_used_past_indent(&self, bk: &Breaker, stop: TabStop) -> bool {
+        let custom = next_set_tab(self.x, &bk.rp.tabs, bk.hanging_at).is_some_and(|t| (t.pos - stop.pos).abs() < 0.01);
+        let at_indent = !self.narrowed && self.right_edge >= bk.base_right - 0.01;
+        custom && at_indent && (bk.tab_overflow || stop.pos < bk.width - 0.01)
     }
 
     /// Give the tab at `j` its room to `stop`, or wait for the text after it (a right, centre or

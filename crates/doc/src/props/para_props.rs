@@ -13,6 +13,17 @@ pub enum Align {
     Distribute,
 }
 
+/// Arabic kashida justification (`w:jc` `lowKashida`, `mediumKashida`, `highKashida`, ISO 29500
+/// §17.18.44): the paragraph is justified ([`Align::Justify`]) and its Arabic words are stretched
+/// at the joins between letters, more at each level. Only means something with `Align::Justify`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kashida {
+    Low,
+    Medium,
+    High,
+}
+
 impl Align {
     /// Alignment is logical (`Left` is the start edge, ISO 29500 `start`): the alignment as seen
     /// on the page, or the logical one for a visual choice, in a paragraph that reads right to
@@ -89,9 +100,10 @@ impl ParagraphTextDirection {
 
 /// Vertical alignment of characters of different sizes on a line (`w:textAlignment`,
 /// ECMA-376 §17.3.1.39).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TextAlignment {
+    #[default]
     Auto,
     Top,
     Center,
@@ -529,6 +541,9 @@ pub struct ParaProps {
     pub style: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
+    /// Kashida justification level of a justified paragraph (set and inherited with `align`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kashida: Option<Kashida>,
     /// Left indent, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_left: Option<f32>,
@@ -680,6 +695,10 @@ impl ParaProps {
     }
 
     fn overlay_layout(&mut self, patch: &ParaProps) {
+        // The kashida level is part of the alignment: a patch that sets one sets (or clears) both.
+        if patch.align.is_some() {
+            self.kashida = patch.kashida;
+        }
         overlay_fields!(self, patch; style, align, indent_left, indent_right, indent_first, indent_left_chars, indent_right_chars, indent_first_chars,
             space_before, space_after, space_before_auto, space_after_auto, line_spacing, contextual_spacing, mirror_indents, adjust_right_indent, tabs, shading, borders, div_id);
     }
@@ -750,6 +769,7 @@ impl ParaProps {
             snap_to_grid,
             div_id,
             text_alignment,
+            kashida,
         } = self;
         ParaProps {
             style: keep(style, &own.style, &inherited.style),
@@ -800,6 +820,7 @@ impl ParaProps {
             snap_to_grid: keep(snap_to_grid, &own.snap_to_grid, &inherited.snap_to_grid),
             div_id: keep(div_id, &own.div_id, &inherited.div_id),
             text_alignment: keep(text_alignment, &own.text_alignment, &inherited.text_alignment),
+            kashida: keep(kashida, &own.kashida, &inherited.kashida),
         }
     }
     pub fn overlaid(mut self, patch: &ParaProps) -> ParaProps {

@@ -404,6 +404,8 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.auto_space_dn = p.auto_space_dn;
         x.text_alignment = p.text_alignment;
     }
+    // Kept for every format: the writers that know no kashida write plain justification.
+    x.kashida = p.kashida.filter(|_| p.align == Some(wordcraft_doc::Align::Justify));
     x.shading = p.shading.filter(|_| opts.shading);
     if opts.indent_chars {
         x.indent_left_chars = p.indent_left_chars;
@@ -479,6 +481,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         auto_space_de: p.auto_space_de,
         auto_space_dn: p.auto_space_dn,
         text_alignment: p.text_alignment,
+        kashida: p.kashida,
         ..Default::default()
     };
     (x != wordcraft_doc::props::ParaProps::default()).then(|| Box::new(x))

@@ -1,7 +1,7 @@
 //! The Document Properties (`Dop`, [MS-DOC] §2.7) in the Table stream, located by the FIB's
 //! `fcDop`/`lcbDop`. The `DopBase` document options and the compatibility options the layout
 //! engine models are read; every option whose containing structure lies beyond `lcbDop` keeps its
-//! default, except that Dop95/Dop97 predate HTML paragraph auto spacing and therefore sum paragraph spacing.
+//! default, except that the `Copts` flags-word options newer than the saving Word version are on.
 
 use wordcraft_doc::Settings;
 use wordcraft_doc::section::{MAX_NOTE_START, NotePos, NoteRestart};
@@ -37,14 +37,23 @@ const OFF_COPTS_FLAGS: usize = OFF_COPTS + 4;
 /// `Copts.fFtnLayoutLikeWW8` (bit B of the word after `copts80`; [MS-DOC] §2.7.1): lay out
 /// footnotes as Word 6.x/95/97 did.
 const F_FTN_LAYOUT_LIKE_WW8: u32 = 1 << 1;
+/// `Copts.fDontAdjustLineHeightInTable` (bit 3 of the word after `copts80`; [MS-DOC] §2.7.1): the
+/// document grid's line pitch is not added to lines in table cells (`w:adjustLineHeightInTable` off).
+const F_DONT_ADJUST_LINE_HEIGHT_IN_TABLE: u32 = 1 << 3;
+/// `Copts.fGrowAutoFit`: AutoFit tables may grow into the page margins (`w:growAutofit`).
+const F_GROW_AUTOFIT: u32 = 1 << 17;
 /// `Copts.fDontUseHTMLParagraphAutoSpacing` (bit C of the word after `copts80`; [MS-DOC] §2.7.1).
 const F_DONT_USE_HTML_AUTO_SPACING: u32 = 1 << 2;
 /// `Copts.fAllowSpaceOfSameStyleInTable` (bit V of the word after `copts80`; [MS-DOC] §2.7.1).
 const F_ALLOW_SPACE_OF_SAME_STYLE_IN_TABLE: u32 = 1 << 21;
+/// `Copts.fWW11IndentRules` (bit W of the word after `copts80`; [MS-DOC] §2.7.1): don't suppress
+/// paragraph indentation next to floating objects (`w:doNotSuppressIndentation`).
+const F_WW11_INDENT_RULES: u32 = 1 << 22;
 /// Size of `Dop2000` ([MS-DOC] §2.7, Dop2000).
 const DOP2000_LEN: usize = 544;
-/// Size of `Dop2003` ([MS-DOC] §2.7, Dop2003); the Word 2003 options of `Copts` are only meaningful in
-/// a DOP at least this long.
+/// Size of `Dop2002` ([MS-DOC] §2.7, Dop2002).
+const DOP2002_LEN: usize = 594;
+/// Size of `Dop2003` ([MS-DOC] §2.7, Dop2003).
 const DOP2003_LEN: usize = 616;
 /// Size of `Dop2007` ([MS-DOC] §2.7, Dop2007): a shorter DOP is a Word 97-2003 file.
 const DOP2007_LEN: usize = 674;
@@ -171,10 +180,9 @@ fn apply_notes(dop: &[u8], settings: &mut Settings) {
     }
 }
 
-/// Apply the DOP's compatibility options to `settings`. A DOP outside the Table stream is
-/// ignored (the defaults stay). A valid Dop95/Dop97 sums paragraph spacing because HTML
-/// paragraph auto spacing was introduced with Dop2000. A DOP shorter than Dop2007 splits a page
-/// break from its paragraph mark. Files written by Word 2000 or earlier (`version`, the FIB's
+/// Apply the DOP's compatibility options to `settings`. A DOP outside the Table stream or empty is
+/// ignored (the defaults stay). The `Copts` flags-word options newer than the Word version that
+/// saved the file (told by the DOP size) are on whatever their stored bits, as in Word. Files written by Word 2000 or earlier (`version`, the FIB's
 /// nFib) also carry the document-wide note options.
 pub(crate) fn apply(table: &[u8], pair: Option<(u32, u32)>, settings: &mut Settings, version: u16) {
     let Some((fc, lcb)) = pair else { return };
@@ -184,6 +192,9 @@ pub(crate) fn apply(table: &[u8], pair: Option<(u32, u32)>, settings: &mut Setti
         apply_notes(dop, settings);
     }
     apply_base(dop, settings);
+    // A .doc adds the grid's line pitch to lines in table cells unless its Copts says not to;
+    // a DOP too short to hold the flag (Word 97) keeps that default.
+    settings.adjust_line_height_in_table = true;
     if dop.len() >= DOP95_LEN
         && let Some(copts60) = u16_at(dop, OFF_COPTS60)
     {
@@ -198,23 +209,40 @@ pub(crate) fn apply(table: &[u8], pair: Option<(u32, u32)>, settings: &mut Setti
         settings.no_leading = copts80 & F_NO_EXT_LEADING != 0;
         settings.wp_justification = copts80 & F_WP_JUST != 0;
     }
-    if (DOP95_LEN..DOP2000_LEN).contains(&dop.len()) {
-        settings.sum_paragraph_spacing = true;
+    if dop.is_empty() {
+        return;
     }
-    if dop.len() >= DOP2000_LEN
-        && let Some(flags) = u32_at(dop, OFF_COPTS_FLAGS)
-    {
+    // The flags word is absent before Dop2000; every option newer than the saving version is on.
+    let stored = if dop.len() >= DOP2000_LEN { u32_at(dop, OFF_COPTS_FLAGS).unwrap_or(0) } else { 0 };
+    let flags = stored | implied_flags(dop.len());
+    if dop.len() >= DOP95_LEN {
         settings.sum_paragraph_spacing = flags & F_DONT_USE_HTML_AUTO_SPACING != 0;
-        settings.footnote_layout_like_ww8 = flags & F_FTN_LAYOUT_LIKE_WW8 != 0;
-        settings.do_not_vert_align_in_txbx = flags & F_DONT_VERT_ALIGN_IN_TXBX != 0;
-        if dop.len() >= DOP2003_LEN {
-            settings.allow_space_of_same_style_in_table = flags & F_ALLOW_SPACE_OF_SAME_STYLE_IN_TABLE != 0;
-        }
     }
-    // Word 97-2003 always split a page break from the paragraph mark after it; from Dop2007 on
-    // the option is a `Copts` flag. An empty DOP (`lcbDop` 0) is no DOP.
-    settings.split_pg_break_and_para_mark =
-        !dop.is_empty() && (dop.len() < DOP2007_LEN || u32_at(dop, OFF_COPTS_FLAGS).is_some_and(|flags| flags & F_SPLIT_PG_BREAK_AND_PARA_MARK != 0));
+    settings.footnote_layout_like_ww8 = flags & F_FTN_LAYOUT_LIKE_WW8 != 0;
+    settings.do_not_vert_align_in_txbx = flags & F_DONT_VERT_ALIGN_IN_TXBX != 0;
+    settings.grow_autofit = flags & F_GROW_AUTOFIT != 0;
+    settings.adjust_line_height_in_table = flags & F_DONT_ADJUST_LINE_HEIGHT_IN_TABLE == 0;
+    settings.allow_space_of_same_style_in_table = flags & F_ALLOW_SPACE_OF_SAME_STYLE_IN_TABLE != 0;
+    settings.do_not_suppress_indentation = flags & F_WW11_INDENT_RULES != 0;
+    settings.split_pg_break_and_para_mark = flags & F_SPLIT_PG_BREAK_AND_PARA_MARK != 0;
+}
+
+/// The `Copts` flags-word bits Word treats as on for a file saved by the Word version a DOP of
+/// `len` bytes belongs to ([MS-DOC] §2.7): the options added after that version, which lay the
+/// document out as that version did. Bit 25 (`underlineTabInNumList`) already existed in Word 2002.
+fn implied_flags(len: usize) -> u32 {
+    const BIT_25: u32 = 1 << 25;
+    if len < DOP2000_LEN {
+        u32::MAX
+    } else if len < DOP2002_LEN {
+        u32::MAX << 10
+    } else if len < DOP2003_LEN {
+        (u32::MAX << 16) & !BIT_25
+    } else if len < DOP2007_LEN {
+        (u32::MAX << 18) & !BIT_25
+    } else {
+        0
+    }
 }
 
 fn u16_at(b: &[u8], at: usize) -> Option<u16> {

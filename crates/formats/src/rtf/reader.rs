@@ -630,8 +630,10 @@ impl Reader {
             // These four turn their option off; with parameter 0 the word is ignored.
             "expshrtn" => d.expand_shift_return |= on,
             "ftnlytwnine" => d.no_footnote_layout_like_ww8 |= on,
+            "nolnhtadjtbl" => d.no_adjust_line_height_in_table |= on,
             "spltpgpar" => d.no_split_pg_break_and_para_mark |= on,
             "nocxsptable" => d.no_space_of_same_style_in_table |= on,
+            "nouicompat" => d.nouicompat = true,
             "notabind" => d.no_tab_hang_ind = Some(on),
             "notvatxbx" => d.no_vert_align_in_txbx = Some(on),
             "truncex" => d.no_leading = Some(on),
@@ -1358,6 +1360,12 @@ pub(super) struct DocSettingWords {
     no_footnote_layout_like_ww8: bool,
     no_split_pg_break_and_para_mark: bool,
     no_space_of_same_style_in_table: bool,
+    /// `\nolnhtadjtbl` (don't add the document grid's line pitch to lines in table cells): like
+    /// the four above, the option is on unless the word turns it off.
+    no_adjust_line_height_in_table: bool,
+    /// `\nouicompat` (written by Word 2007 and later): Word opens the file in compatibility
+    /// mode 12, and in mode 11 without it (measured in Word).
+    nouicompat: bool,
     /// Compatibility options (RTF 1.9.1 document formatting properties): `\notabind` (no
     /// automatic tab stop at a hanging indent), `\truncex` (no leading between rows of text),
     /// `\sprslnsp` (line spacing like WordPerfect 5.x), `\wpjst` (justification like
@@ -1448,7 +1456,9 @@ impl DocSettingWords {
         }
         s.do_not_expand_shift_return = !self.expand_shift_return;
         s.footnote_layout_like_ww8 = !self.no_footnote_layout_like_ww8;
+        s.adjust_line_height_in_table = !self.no_adjust_line_height_in_table;
         s.split_pg_break_and_para_mark = !self.no_split_pg_break_and_para_mark;
+        s.compat_mode = if self.nouicompat { wordcraft_doc::LEGACY_COMPAT_MODE } else { wordcraft_doc::WORD2003_COMPAT_MODE };
         s.allow_space_of_same_style_in_table = !self.no_space_of_same_style_in_table;
         for (v, field) in [
             (self.link_styles, &mut s.link_styles),
