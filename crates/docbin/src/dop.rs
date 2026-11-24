@@ -51,6 +51,9 @@ const DOP2007_LEN: usize = 674;
 /// `Copts.fSplitPgBreakAndParaMark` (bit 27 of the word after `copts80`; [MS-DOC] §2.7.1): the
 /// paragraph mark after a page break starts the new page.
 const F_SPLIT_PG_BREAK_AND_PARA_MARK: u32 = 1 << 27;
+/// `Copts.fDontVertAlignInTxbx` (bit 30 of the word after `copts80`; [MS-DOC] §2.7.1): text-box
+/// text ignores its vertical alignment.
+const F_DONT_VERT_ALIGN_IN_TXBX: u32 = 1 << 30;
 
 /// Bytes of the `DopBase` ([MS-DOC] §2.7.3) holding every option `apply_base` reads.
 const DOPBASE_READ_LEN: usize = 20;
@@ -203,6 +206,7 @@ pub(crate) fn apply(table: &[u8], pair: Option<(u32, u32)>, settings: &mut Setti
     {
         settings.sum_paragraph_spacing = flags & F_DONT_USE_HTML_AUTO_SPACING != 0;
         settings.footnote_layout_like_ww8 = flags & F_FTN_LAYOUT_LIKE_WW8 != 0;
+        settings.do_not_vert_align_in_txbx = flags & F_DONT_VERT_ALIGN_IN_TXBX != 0;
         if dop.len() >= DOP2003_LEN {
             settings.allow_space_of_same_style_in_table = flags & F_ALLOW_SPACE_OF_SAME_STYLE_IN_TABLE != 0;
         }

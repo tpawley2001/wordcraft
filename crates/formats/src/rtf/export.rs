@@ -585,6 +585,7 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
         (!set.split_pg_break_and_para_mark, "\\spltpgpar"),
         (!set.allow_space_of_same_style_in_table, "\\nocxsptable"),
         (set.no_tab_hang_ind, "\\notabind"),
+        (set.do_not_vert_align_in_txbx, "\\notvatxbx"),
         (set.no_leading, "\\truncex"),
         (set.ext_leading_2pt_only, "\\sprslnsp"),
         (set.wp_justification, "\\wpjst"),
