@@ -51,3 +51,5 @@ use css::css_unescape;
 mod display_none_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_mseq_styles;

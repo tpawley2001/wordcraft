@@ -200,7 +200,7 @@ fn node(k: &El, depth: usize, budget: &mut usize, out: &mut Arg) {
             out.push(MNode::Nary {
                 chr: chr(pr, "chr").flatten().unwrap_or('∫'),
                 lim_loc,
-                grow: prop(pr, "grow", false),
+                grow: pr.and_then(|p| child(p, "grow")).map(|_| prop(pr, "grow", false)),
                 sub_hide: prop(pr, "subhide", false),
                 sup_hide: prop(pr, "suphide", false),
                 sub: sub_arg(k, "sub", d, budget),
