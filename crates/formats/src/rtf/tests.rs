@@ -2043,3 +2043,4 @@ fn long_toggle_parameter_turns_bold_on_like_word() {
     assert_eq!(p.text(), "w");
     assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
+mod wide_and_mac_pictures;
