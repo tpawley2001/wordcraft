@@ -107,8 +107,8 @@ pub(super) struct Annotation {
 pub(super) struct Writer {
     pub(super) marks: Vec<Mark>,
     pub(super) t: Tables,
-    /// List definitions: per list, the ordered flag per level.
-    pub(super) lists: Vec<[bool; 9]>,
+    /// List definitions: per list, its `\listlevel` groups.
+    pub(super) lists: Vec<String>,
     /// Authors of tracked changes (`\revtbl` entries after "Unknown"), when the text has any.
     pub(super) authors: Option<Vec<String>>,
     /// The character formatting the current paragraph's style gives its runs (heading bold and
@@ -582,8 +582,11 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
         // Word reads these four as on unless the word turns them off.
         (!set.do_not_expand_shift_return, "\\expshrtn"),
         (!set.footnote_layout_like_ww8, "\\ftnlytwnine"),
+        (!set.adjust_line_height_in_table, "\\nolnhtadjtbl"),
         (!set.split_pg_break_and_para_mark, "\\spltpgpar"),
         (!set.allow_space_of_same_style_in_table, "\\nocxsptable"),
+        // Word opens an RTF file in compatibility mode 12 with this word and 11 without it.
+        (set.compat_mode >= wordcraft_doc::LEGACY_COMPAT_MODE, "\\nouicompat"),
         (set.no_tab_hang_ind, "\\notabind"),
         (set.no_leading, "\\truncex"),
         (set.ext_leading_2pt_only, "\\sprslnsp"),
@@ -894,8 +897,20 @@ fn own_style_entries(doc: &Document, t: &mut Tables) -> String {
         if let Some(p) = s.priority {
             out.push_str(&format!("\\spriority{p}"));
         }
-        if s.hidden {
+        // A style hidden with no visibility flag of its own (e.g. from .doc) is written as
+        // semi-hidden and shown again once used, as the .docx writer does.
+        let plain_hidden = s.hidden && !s.semi_hidden && !s.unhide_when_used && !s.hidden_everywhere;
+        if s.semi_hidden || plain_hidden {
             out.push_str("\\ssemihidden");
+        }
+        if s.unhide_when_used || plain_hidden {
+            out.push_str("\\sunhideused");
+        }
+        if s.hidden_everywhere {
+            out.push_str("\\shidden");
+        }
+        if s.auto_redefine {
+            out.push_str("\\sautoupd");
         }
         if s.locked {
             out.push_str("\\slocked");
@@ -984,6 +999,17 @@ fn off_unless_written_words(x: Option<&wordcraft_doc::props::ParaProps>) -> Stri
 }
 
 /// The RTF word for font alignment `fa` (RTF 1.9.1 "Paragraph formatting properties").
+/// The justify word: `\\qj`, or `\\qkN` with the share of the line kashida take (RTF 1.9.1).
+fn justify_word(kashida: Option<wordcraft_doc::props::Kashida>) -> &'static str {
+    use wordcraft_doc::props::Kashida;
+    match kashida {
+        None => "\\qj",
+        Some(Kashida::Low) => "\\qk0",
+        Some(Kashida::Medium) => "\\qk10",
+        Some(Kashida::High) => "\\qk20",
+    }
+}
+
 fn font_align_word(fa: wordcraft_doc::props::TextAlignment) -> &'static str {
     use wordcraft_doc::props::TextAlignment;
     match fa {
@@ -1007,7 +1033,7 @@ fn style_def_words(s: &wordcraft_doc::styles::Style, t: &mut Tables, out: &mut S
             Some(Align::Left) => out.push_str("\\ql"),
             Some(Align::Center) => out.push_str("\\qc"),
             Some(Align::Right) => out.push_str("\\qr"),
-            Some(Align::Justify) => out.push_str("\\qj"),
+            Some(Align::Justify) => out.push_str(justify_word(p.kashida)),
             Some(Align::Distribute) => out.push_str("\\qd"),
             None => {}
         }
@@ -1607,6 +1633,9 @@ impl Writer {
         if f.hidden {
             ctl.push_str("\\v");
         }
+        if f.extra.as_ref().and_then(|x| x.web_hidden) == Some(true) {
+            ctl.push_str("\\webhidden");
+        }
         ctl
     }
 
@@ -1901,7 +1930,7 @@ impl Writer {
         match p.align {
             Some(Align::Center) => out.push_str("\\qc"),
             Some(Align::Right) => out.push_str("\\qr"),
-            Some(Align::Justify) => out.push_str("\\qj"),
+            Some(Align::Justify) => out.push_str(justify_word(p.extra.as_ref().and_then(|x| x.kashida))),
             Some(Align::Distribute) => out.push_str("\\qd"),
             _ => out.push_str("\\ql"),
         }
@@ -2015,6 +2044,7 @@ impl Writer {
                                     // Level kinds from the whole run of list paragraphs.
                                     let mut kinds = [li.ordered; 9];
                                     let mut seen = [false; 9];
+                                    let mut labels: [Option<model::Label>; 9] = [None; 9];
                                     for q in blocks.iter().skip(i) {
                                         let FBlock::Para(q) = q else { break };
                                         let Some(ql) = q.list else { break };
@@ -2028,8 +2058,20 @@ impl Writer {
                                             *s = true;
                                             *k = ql.ordered;
                                         }
+                                        // The level's label: the first item's that shows one.
+                                        if let Some(slot) = labels.get_mut(l)
+                                            && slot.is_none()
+                                        {
+                                            *slot = ql.label.filter(|lb| lb.format != wordcraft_doc::section::NumFormat::None);
+                                        }
                                     }
-                                    self.lists.push(kinds);
+                                    let defs: String = (0..9)
+                                        .map(|l| {
+                                            let ordered = kinds.get(l).copied().unwrap_or(false);
+                                            level_def(ordered, l, labels.get(l).copied().flatten(), &mut self.t)
+                                        })
+                                        .collect();
+                                    self.lists.push(defs);
                                     counter.reset();
                                     self.lists.len()
                                 }
@@ -2279,20 +2321,83 @@ fn in_table(itap: usize) -> String {
     }
 }
 
-fn level_def(ordered: bool, l: usize) -> String {
+/// A `\listlevel` group for 0-based level `l`: the label's number format, alignment, text and
+/// own formatting when the list's items give one (`label`), else Word's default numbered or
+/// bulleted level.
+fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Tables) -> String {
+    use wordcraft_doc::section::NumFormat;
     let indent = 720 * (l + 1);
+    let label = label.filter(|lb| ordered == (lb.format != NumFormat::Bullet));
+    let jc = match label.and_then(|lb| lb.align) {
+        Some(Align::Center) => 1,
+        Some(Align::Right) => 2,
+        _ => 0,
+    };
+    let chr = label.map(|lb| label_chr_words(&lb.chr, t)).unwrap_or_default();
+    let head = |nfc: i32| {
+        format!("{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc{jc}\\leveljcn{jc}\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0")
+    };
     if ordered {
-        let nfc = [0, 4, 2].get(l % 3).copied().unwrap_or(0);
-        format!(
-            "{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0{{\\leveltext\\'02\\'{l:02x}.;}}{{\\levelnumbers\\'01;}}\\fi-360\\li{indent}\\lin{indent}}}"
-        )
+        let nfc = label.and_then(|lb| super::state::format_nfc(lb.format)).or_else(|| [0, 4, 2].get(l % 3).copied()).unwrap_or(0);
+        let text = label.map_or_else(|| format!("%{}.", l + 1), |lb| lb.text(l as u8));
+        let (body, numbers) = level_text(&text);
+        format!("{}{{\\leveltext{body};}}{{\\levelnumbers{numbers};}}{chr}\\fi-360\\li{indent}\\lin{indent}}}", head(nfc))
     } else {
         let ch = ['\u{2022}', '\u{25E6}', '\u{25AA}'].get(l % 3).copied().unwrap_or('\u{2022}');
-        format!(
-            "{{\\listlevel\\levelnfc23\\levelnfcn23\\leveljc0\\leveljcn0\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0{{\\leveltext\\'01\\u{}?;}}{{\\levelnumbers;}}\\fi-360\\li{indent}\\lin{indent}}}",
-            ch as u32 as i16
-        )
+        format!("{}{{\\leveltext\\'01\\u{}?;}}{{\\levelnumbers;}}{chr}\\fi-360\\li{indent}\\lin{indent}}}", head(23), ch as u32 as i16)
     }
+}
+
+/// A Word level text (`%1.`, `(%1)`, `%1.%2.`) as the body of an RTF `{\leveltext …}` (its
+/// length, then its characters with `\'0N` for level N+1's number) and its `{\levelnumbers …}`
+/// (where each number is).
+fn level_text(text: &str) -> (String, String) {
+    let mut body = String::new();
+    let mut numbers = String::new();
+    let mut len = 0usize;
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        let digit = if c == '%' { chars.peek().and_then(|d| d.to_digit(10)).filter(|d| (1..=9).contains(d)) } else { None };
+        if let Some(d) = digit {
+            chars.next();
+            len += 1;
+            body.push_str(&format!("\\'{:02x}", d - 1));
+            numbers.push_str(&format!("\\'{len:02x}"));
+        } else {
+            len += c.len_utf16();
+            body.push_str(&esc(&c.to_string()));
+        }
+    }
+    (format!("\\'{:02x}{body}", len.min(255)), numbers)
+}
+
+/// The character words of a label's own formatting, inside its `\listlevel`.
+fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
+    use wordcraft_doc::props::Underline;
+    let mut out = String::new();
+    if let Some(h) = c.half_points {
+        out.push_str(&format!("\\fs{h}"));
+    }
+    if let Some(rgb) = c.color {
+        out.push_str(&format!("\\cf{}", t.color(rgb)));
+    }
+    match c.underline {
+        Some(Underline::None) => out.push_str("\\ulnone"),
+        Some(Underline::Dotted) => out.push_str("\\uld"),
+        Some(Underline::Double) => out.push_str("\\uldb"),
+        Some(Underline::Words) => out.push_str("\\ulw"),
+        Some(_) => out.push_str("\\ul"),
+        None => {}
+    }
+    for (word, v) in [("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
+        if let Some(on) = v {
+            out.push_str(&format!("\\{word}{}", if on { "" } else { "0" }));
+        }
+    }
+    if !out.is_empty() {
+        out.push(' ');
+    }
+    out
 }
 
 /// The control words of tab stop `t`: alignment, leader, then `\txN` (`\tbN` for a bar tab).
@@ -2341,7 +2446,7 @@ fn mark_fmt(m: &wordcraft_doc::props::CharProps) -> Fmt {
 /// What the RTF writer keeps of the document's flow: the body, table cells, headers and footers,
 /// and the text of notes and comments alike. An empty paragraph's mark formatting sets its height.
 fn rtf_flow_opts() -> model::FlowOpts {
-    model::FlowOpts { marks: true, outline_apart: true, auto_space: true, style_look: true, ..model::FlowOpts::tracked() }
+    model::FlowOpts { marks: true, outline_apart: true, auto_space: true, style_look: true, labels: true, ..model::FlowOpts::tracked() }
 }
 
 /// RTF text of a document.
@@ -2548,12 +2653,10 @@ fn export_with(m: &Meta, doc: &Document, w: &Writer, own_styles: &str, body: &st
     }
     if !w.lists.is_empty() {
         out.push_str("{\\*\\listtable");
-        for (i, kinds) in w.lists.iter().enumerate() {
+        for (i, defs) in w.lists.iter().enumerate() {
             let id = i + 1;
             out.push_str(&format!("\n{{\\list\\listtemplateid{id}\\listhybrid"));
-            for (l, k) in kinds.iter().enumerate() {
-                out.push_str(&level_def(*k, l));
-            }
+            out.push_str(defs);
             out.push_str(&format!("{{\\listname ;}}\\listid{id}}}"));
         }
         out.push_str("}\n{\\*\\listoverridetable");

@@ -2,6 +2,8 @@
 // craft-libs, which a dependency's tests can't share); its install helper resolves this parent import.
 use wordcraft_proof::cs::install_dictionary;
 mod asian_layout;
+mod goto_location;
+mod text_from_file_link;
 mod combine_characters;
 mod frames;
 mod czech_test_dict;
@@ -163,6 +165,7 @@ mod reveal_formatting_pane;
 mod para_tools;
 mod revision_checks;
 mod selection_pane;
+mod shape_3d_format;
 mod shape_bevel;
 mod shape_format_painter;
 mod smart_cut_paste;

@@ -16,7 +16,7 @@ fn toggle(s: &mut Session, v: &Value, f: fn(&mut crate::ViewState) -> &mut bool)
 }
 
 /// The Format Shape pane's sections `view.formatShapePane` can open at.
-pub const FORMAT_SHAPE_SECTIONS: [&str; 5] = ["fill", "shadow", "reflection", "glow", "softEdges"];
+pub const FORMAT_SHAPE_SECTIONS: [&str; 7] = ["fill", "shadow", "reflection", "glow", "softEdges", "threeDFormat", "threeDRotation"];
 
 /// `view.formatShapePane`: shows or hides the pane; opening it asks for a section ("fill" unless
 /// `section` names another).
@@ -263,7 +263,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params(r#"{"value"?: bool}"#)
             .pure(),
         CommandSpec::new("view.formatShapePane", "Format Shape Pane", "Shape Format › Shape Styles", format_shape_pane)
-            .params(r#"{"value"?: bool, "section"?: "fill" | "shadow" | "reflection" | "glow" | "softEdges"}  (opening shows the section: Fill & Line for "fill", the default and any unknown value; the Effects tab with that section expanded otherwise)"#)
+            .params(r#"{"value"?: bool, "section"?: "fill" | "shadow" | "reflection" | "glow" | "softEdges" | "threeDFormat" | "threeDRotation"}  (opening shows the section: Fill & Line for "fill", the default and any unknown value; the Effects tab with that section expanded otherwise)"#)
             .pure(),
         CommandSpec::new("view.newWindow", "New Window", "View › Window", |s, _| {
             s.push_ui_request(json!({"open": "newWindow"}));

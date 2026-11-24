@@ -62,6 +62,9 @@ const T_TABLE_WIDTH: u16 = 0xF614;
 /// cell range / the whole table ([MS-DOC] §2.6.4, §2.9.43).
 const T_CELL_PADDING: u16 = 0xD632;
 const T_CELL_PADDING_DEFAULT: u16 = 0xD634;
+/// `sprmTCellSpacingDefault` ([MS-DOC] 2.6.3): a CSSA operand giving the spacing between the
+/// table's cells, as `w:tblCellSpacing`.
+const T_CELL_SPACING_DEFAULT: u16 = 0xD633;
 // Floating-table positioning ([MS-DOC] §2.6.4): the TAP counterparts of the paragraph frame
 // sprms, with the same operands (PositionCodeOperand, XAS, YAS, twips).
 const T_PC: u16 = 0x360D;
@@ -124,6 +127,8 @@ pub(crate) struct RowInfo {
     /// `sprmTCellPaddingDefault` with `sprmTDxaGapHalf` for an unset left or right side. A row
     /// that defines its cells but stores neither has zero margins (the gap half starts at 0).
     pub(crate) cell_margins: Option<[f32; 4]>,
+    /// Spacing between cells (points) from `sprmTCellSpacingDefault`; `None` when absent or 0.
+    cell_spacing: Option<f32>,
     /// The table's preferred width from `sprmTTableWidth`.
     width: Option<TableWidth>,
     /// Per-cell margin overrides from `sprmTCellPadding`, one slot per cell.
@@ -449,6 +454,7 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
                 }
             }
             T_CELL_PADDING => set_cell_padding(&mut r.cell_padding, prl.operand),
+            T_CELL_SPACING_DEFAULT => r.cell_spacing = cell_spacing(prl.operand),
             T_PC | T_DXA_ABS | T_DYA_ABS | T_DXA_FROM_TEXT | T_DYA_FROM_TEXT => {
                 let op = match prl.op {
                     T_PC => fmt::P_PC,
@@ -598,6 +604,14 @@ fn cssa(operand: &[u8]) -> Option<(u8, u8, [Option<f32>; 4])> {
         }
     }
     Some((*first, *lim, sides))
+}
+
+/// A `sprmTCellSpacingDefault` CSSA operand (after its cb byte): the spacing (points) when its
+/// width is in twips (ftsDxa or ftsDxaSys) and nonzero; `None` otherwise or when truncated.
+fn cell_spacing(operand: &[u8]) -> Option<f32> {
+    let [_, _, _, _, fts, w0, w1, ..] = operand else { return None };
+    let w = u16::from_le_bytes([*w0, *w1]);
+    ((*fts == 0x03 || *fts == 0x13) && w > 0).then(|| (f32::from(w) / 20.0).min(1584.0))
 }
 
 /// Set each side `new` gives, keeping the rest: a later Prl wins for the same side.
@@ -768,6 +782,7 @@ impl TableBuilder {
             self.props.bidi_visual = info.bidi.unwrap_or(false);
             // As is the table's own fill (never copied into the cells).
             self.props.shading = info.table_shading;
+            self.props.cell_spacing = info.cell_spacing;
         }
         if self.grid.is_empty() {
             // Column widths from the table's first `sprmTDefTable`.
@@ -841,6 +856,10 @@ impl TableBuilder {
             row.props.hidden = row_hidden;
             row.props.w_before = info.w_before;
             row.props.w_after = info.w_after;
+            // A later row whose spacing differs from the table's keeps its own.
+            if !self.rows.is_empty() && info.cell_spacing != self.props.cell_spacing {
+                row.props.cell_spacing = Some(info.cell_spacing.unwrap_or(0.0));
+            }
             if let Some(m) = row_margins {
                 for c in row.cells.iter_mut().filter(|c| c.props.margins.is_none()) {
                     let sides = c.props.partial_margins.get_or_insert([None; 4]);

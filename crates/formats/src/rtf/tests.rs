@@ -1878,7 +1878,9 @@ fn compound_borders_round_trip() {
 }
 
 mod asian_auto_space;
+mod associated_chars;
 mod bookmark_ranges;
+mod kashida;
 mod cell_margins;
 mod cell_pref_width;
 mod char_border;
@@ -1901,7 +1903,9 @@ mod gutter;
 mod highlight_proof_emphasis;
 mod run_language;
 mod html_auto_spacing;
+mod compat_mode_nouicompat;
 mod footnote_layout_ww8;
+mod adjust_line_height_in_table;
 mod saved_view;
 mod info_company;
 mod info_props;
@@ -1914,6 +1918,7 @@ mod compat_pair;
 mod last_para_no_par;
 mod latent_styles;
 mod legacy_pn;
+mod legacy_pn_formats;
 mod link_screen_tip;
 mod mark_and_default_font;
 mod nested_tables;
@@ -1956,6 +1961,7 @@ mod tabs_spacing;
 mod template_and_track_moves;
 mod track_formatting;
 mod form_shading;
+mod style_ui_flags;
 mod track_and_print_data;
 mod trailing_data;
 mod underline_styles;

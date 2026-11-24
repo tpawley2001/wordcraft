@@ -484,12 +484,21 @@ pub struct Settings {
     /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
     /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
     pub allow_space_of_same_style_in_table: bool,
+    /// `w:growAutofit` (ECMA-376 Part 4 §14.8.3.22; a `.doc`'s `Copts.fGrowAutoFit`): "allow tables
+    /// to AutoFit into the page margins". Below compatibility mode 15 an AutoFit table keeps its
+    /// columns as wide as their words need and may run wider than the text area, into the margins.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub grow_autofit: bool,
     /// `w:doNotSuppressIndentation` (a `.doc`'s `Copts.fWW11IndentRules`): Word 2003's indent
     /// rules beside floating objects. An unnumbered paragraph's line starts right after a floating
     /// object before it on the line, its own indent ignored (ECMA-376 Part 4 §14.8.3.12). Word 2013's
     /// layout (compatibility mode 15) does not use it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub do_not_suppress_indentation: bool,
+    /// `w:adjustLineHeightInTable` (ECMA-376 §17.15.3.1): the document grid's line pitch also
+    /// applies to lines in table cells. Off when absent, so cell text keeps its own line height.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub adjust_line_height_in_table: bool,
     /// Drawing grid spacing in points, across and down (View › Gridlines); ECMA-376's default is 1/8 inch.
     pub grid_h: f32,
     pub grid_v: f32,
@@ -982,7 +991,9 @@ impl Default for Settings {
             use_word97_line_break_rules: false,
             no_tab_hang_ind: false,
             allow_space_of_same_style_in_table: false,
+            grow_autofit: false,
             do_not_suppress_indentation: false,
+            adjust_line_height_in_table: false,
             grid_h: DEFAULT_GRID,
             grid_v: DEFAULT_GRID,
             // Word's blank document: a horizontal gridline every 2 units (0.25 in), none vertical.

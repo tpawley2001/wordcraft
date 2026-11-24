@@ -105,6 +105,7 @@ impl WithExtra for CharProps {
         self.lang_bidi = name(&x.lang_bidi, 64);
         self.lang_ea = name(&x.lang_ea, 64);
         self.no_proof = x.no_proof.filter(|b| *b);
+        self.web_hidden = x.web_hidden.filter(|b| *b);
         self.snap_to_grid = x.snap_to_grid.filter(|b| !*b);
         // No highlight over a highlighted style is kept as such.
         self.highlight = x.highlight;
@@ -230,6 +231,7 @@ fn para_props(p: &Para, list_num: Option<u32>) -> ParaProps {
         out.auto_space_de = x.auto_space_de.or(out.auto_space_de);
         out.auto_space_dn = x.auto_space_dn.or(out.auto_space_dn);
         out.text_alignment = x.text_alignment.or(out.text_alignment);
+        out.kashida = x.kashida.or(out.kashida);
         out.adjust_right_indent = x.adjust_right_indent.or(out.adjust_right_indent);
         // An outline level apart from its heading style's.
         out.outline_level = x.outline_level.map(|l| l.min(8)).or(out.outline_level);
@@ -813,6 +815,7 @@ impl<'a> Builder<'a> {
                     if let Some(a) = l.align {
                         level.align = a;
                     }
+                    l.chr.apply(&mut level.chr);
                 }
                 level
             })

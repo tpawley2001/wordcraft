@@ -13,6 +13,17 @@ pub enum Align {
     Distribute,
 }
 
+/// Arabic kashida justification (`w:jc` `lowKashida`, `mediumKashida`, `highKashida`, ISO 29500
+/// §17.18.44): the paragraph is justified ([`Align::Justify`]) and its Arabic words are stretched
+/// at the joins between letters, more at each level. Only means something with `Align::Justify`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Kashida {
+    Low,
+    Medium,
+    High,
+}
+
 impl Align {
     /// Alignment is logical (`Left` is the start edge, ISO 29500 `start`): the alignment as seen
     /// on the page, or the logical one for a visual choice, in a paragraph that reads right to
@@ -89,9 +100,10 @@ impl ParagraphTextDirection {
 
 /// Vertical alignment of characters of different sizes on a line (`w:textAlignment`,
 /// ECMA-376 §17.3.1.39).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TextAlignment {
+    #[default]
     Auto,
     Top,
     Center,
@@ -203,13 +215,14 @@ pub enum BorderStyle {
     DotDash,
     Wave,
     // ECMA-376 Part 1, 17.18.2 `ST_Border` compound, 3-D and inset/outset lines. Kept so a save writes
-    // the source's `w:val`; drawn as their nearest basic style (`draw_as`) until layout paints them.
+    // the source's `w:val`. The compound and 3-D lines are drawn line by line (`Border::lines`);
+    // the dashed and wavy ones as their nearest basic style (`draw_as`).
     DotDotDash,
     DoubleWave,
     DashDotStroked,
     /// The compound lines of thin and thick strokes (`thinThickSmallGap` to
-    /// `thinThickThinLargeGap`), kept so a file writes back the line it read; drawn as a single
-    /// line of the border's width.
+    /// `thinThickThinLargeGap`), kept so a file writes back the line it read; drawn as the
+    /// stack of lines `Border::lines` gives.
     ThinThickSmallGap,
     ThickThinSmallGap,
     ThinThickThinSmallGap,
@@ -317,6 +330,25 @@ impl BorderStyle {
     }
 }
 
+/// The colour a line of a border is drawn in: the border's own colour, or one of the three shades a
+/// 3-D (emboss / engrave) border is drawn with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BorderShade {
+    Own,
+    Light,
+    Mid,
+    Dark,
+}
+
+/// One of the parallel lines a border is drawn as: `offset` from the top (horizontal borders) or left
+/// (vertical borders) edge of the border's band, `width` thick, both in points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BorderLine {
+    pub offset: f32,
+    pub width: f32,
+    pub shade: BorderShade,
+}
+
 /// One border line.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, Default)]
 #[serde(default)]
@@ -333,16 +365,80 @@ impl Border {
     pub fn single(width: f32) -> Border {
         Border { style: BorderStyle::Single, width, color: None, space: 0.0 }
     }
-    /// The width the border takes when drawn: a double border is line, gap, line, each `width`
-    /// thick. Other compound styles are drawn `width` wide here until measured against Word.
+    /// The width the border's band takes across its direction when drawn, points: the end of the
+    /// last of its [`Border::lines`] (Word: a double border is 3 x its width, a triple 5 x, a
+    /// thin-thick large gap 3 pt border 5.25 pt), or the width itself for a thick line.
     pub fn drawn_width(&self) -> f32 {
-        match self.style {
-            BorderStyle::Double => 3.0 * self.width,
-            _ => self.width,
+        if self.style == BorderStyle::Thick {
+            return self.width;
         }
+        self.lines().iter().map(|l| l.offset + l.width).fold(self.width.max(0.0), f32::max)
     }
     pub fn is_visible(&self) -> bool {
         self.style != BorderStyle::None && self.width > 0.0
+    }
+    /// The parallel lines the border is drawn as, across its direction, from the top (horizontal
+    /// borders) or left (vertical borders) edge of its band: the same order on every side, so a
+    /// thin-thick border's thick line is the upper line of a top and of a bottom border. With
+    /// `w` the width, as Word draws them: a double is `w`, gap `w`, `w`; a triple three such lines;
+    /// the small-gap compound lines put a 0.75 pt line 0.75 pt from the `w` one, the medium-gap
+    /// ones a `w / 2` line `w / 2` away, the large-gap ones a 0.75 pt line and a 1.5 pt one
+    /// `0.75` apart with `w` between (thin-thick: 1.5 pt, `w` gap, 0.75 pt); a 3-D emboss is a
+    /// light, a mid and a dark line, the outer two 0.75 pt (1.5 pt above a 1.5 pt width), an
+    /// engrave the same dark to light. The dashed and wavy styles, inset and outset are one line.
+    /// Empty for an invisible border.
+    pub fn lines(&self) -> Vec<BorderLine> {
+        use BorderShade::{Dark, Light, Mid, Own};
+        if !self.is_visible() || !self.width.is_finite() {
+            return Vec::new();
+        }
+        let w = self.width;
+        let line = |offset: f32, width: f32, shade: BorderShade| BorderLine { offset, width, shade };
+        let own = |v: &[(f32, f32)]| v.iter().map(|&(o, t)| line(o, t, Own)).collect();
+        let o = if w <= 1.5 { 0.75 } else { 1.5 };
+        match self.style {
+            BorderStyle::Double => own(&[(0.0, w), (2.0 * w, w)]),
+            BorderStyle::Triple => own(&[(0.0, w), (2.0 * w, w), (4.0 * w, w)]),
+            BorderStyle::ThinThickSmallGap => own(&[(0.0, w), (w + 0.75, 0.75)]),
+            BorderStyle::ThickThinSmallGap => own(&[(0.0, 0.75), (1.5, w)]),
+            BorderStyle::ThinThickThinSmallGap => own(&[(0.0, 0.75), (1.5, w), (w + 2.25, 0.75)]),
+            BorderStyle::ThinThickMediumGap => own(&[(0.0, w), (1.5 * w, 0.5 * w)]),
+            BorderStyle::ThickThinMediumGap => own(&[(0.0, 0.5 * w), (w, w)]),
+            BorderStyle::ThinThickThinMediumGap => own(&[(0.0, 0.5 * w), (w, w), (2.5 * w, 0.5 * w)]),
+            BorderStyle::ThinThickLargeGap => own(&[(0.0, 1.5), (w + 1.5, 0.75)]),
+            BorderStyle::ThickThinLargeGap => own(&[(0.0, 0.75), (w + 0.75, 1.5)]),
+            BorderStyle::ThinThickThinLargeGap => own(&[(0.0, 0.75), (w + 0.75, 1.5), (2.0 * w + 2.25, 0.75)]),
+            BorderStyle::ThreeDEmboss => vec![line(0.0, o, Light), line(o, w, Mid), line(o + w, o, Dark)],
+            BorderStyle::ThreeDEngrave => vec![line(0.0, o, Dark), line(o, w, Mid), line(o + w, o, Light)],
+            _ => own(&[(0.0, w)]),
+        }
+    }
+    /// Whether the border is drawn as more than one line or in a 3-D shade (a stack of
+    /// [`Border::lines`]) rather than one stroke of its style.
+    pub fn is_stacked(&self) -> bool {
+        let lines = self.lines();
+        lines.len() > 1 || lines.iter().any(|l| l.shade != BorderShade::Own)
+    }
+    /// The colour of a line drawn in `shade`: the border's colour (black for auto) for `Own`; for
+    /// the 3-D shades, as Word draws them, auto gives light grey (192), dark grey (96) and black,
+    /// and a colour `c` gives `c`, 0.42 x `c` and `c / 3` per channel (red: 255, 107, 85).
+    pub fn shade_color(&self, shade: BorderShade) -> Rgb {
+        let Some(c) = self.color else {
+            return match shade {
+                BorderShade::Own | BorderShade::Dark => Rgb::BLACK,
+                BorderShade::Light => Rgb(192, 192, 192),
+                BorderShade::Mid => Rgb(96, 96, 96),
+            };
+        };
+        let scale = |k: f32| {
+            let ch = |v: u8| (f32::from(v) * k).round().clamp(0.0, 255.0) as u8;
+            Rgb(ch(c.0), ch(c.1), ch(c.2))
+        };
+        match shade {
+            BorderShade::Own | BorderShade::Light => c,
+            BorderShade::Mid => scale(0.42),
+            BorderShade::Dark => scale(1.0 / 3.0),
+        }
     }
 }
 
@@ -445,6 +541,9 @@ pub struct ParaProps {
     pub style: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub align: Option<Align>,
+    /// Kashida justification level of a justified paragraph (set and inherited with `align`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kashida: Option<Kashida>,
     /// Left indent, points.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub indent_left: Option<f32>,
@@ -596,6 +695,10 @@ impl ParaProps {
     }
 
     fn overlay_layout(&mut self, patch: &ParaProps) {
+        // The kashida level is part of the alignment: a patch that sets one sets (or clears) both.
+        if patch.align.is_some() {
+            self.kashida = patch.kashida;
+        }
         overlay_fields!(self, patch; style, align, indent_left, indent_right, indent_first, indent_left_chars, indent_right_chars, indent_first_chars,
             space_before, space_after, space_before_auto, space_after_auto, line_spacing, contextual_spacing, mirror_indents, adjust_right_indent, tabs, shading, borders, div_id);
     }
@@ -666,6 +769,7 @@ impl ParaProps {
             snap_to_grid,
             div_id,
             text_alignment,
+            kashida,
         } = self;
         ParaProps {
             style: keep(style, &own.style, &inherited.style),
@@ -716,6 +820,7 @@ impl ParaProps {
             snap_to_grid: keep(snap_to_grid, &own.snap_to_grid, &inherited.snap_to_grid),
             div_id: keep(div_id, &own.div_id, &inherited.div_id),
             text_alignment: keep(text_alignment, &own.text_alignment, &inherited.text_alignment),
+            kashida: keep(kashida, &own.kashida, &inherited.kashida),
         }
     }
     pub fn overlaid(mut self, patch: &ParaProps) -> ParaProps {

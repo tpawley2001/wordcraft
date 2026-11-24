@@ -878,7 +878,7 @@ impl<'a> Flow<'a> {
                 && !fresh
                 && !split
                 && (pushed
-                    || !self.stays_at_bottom(pb, l, !free || ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT)
+                    || !self.stays_at_bottom(pb, l, !free || !crate::floats::split_mark(&ctx.doc.settings))
                     || self.after_hanging_leading(pb, l))
             {
                 break;
@@ -942,9 +942,10 @@ impl<'a> Flow<'a> {
     /// page behind it, as in Word), and so does an empty paragraph closing a section before a new
     /// page (measured in Word: it stays on a full page instead of starting one of its own).
     /// Measured in Word: a paragraph of only a page break is an ordinary line, and when its mark's
-    /// text doesn't fit it goes to the next page, blank page and all (`moves`). Before Word 2013
-    /// layout (compatibility mode below 15) the paragraph stays on the full page, as Word 97-2003
-    /// files show, unless footnotes need the room (measured in Word, `tests::break_line_notes`).
+    /// text doesn't fit it goes to the next page, blank page and all (`moves`). With "Split apart
+    /// page break and paragraph mark" on (`w:splitPgBreakAndParaMark`, which Word ignores from
+    /// compatibility mode 15) the paragraph stays on the full page, in every mode from 11 to 14,
+    /// unless footnotes need the room (measured in Word, `tests::break_line_notes`).
     fn stays_at_bottom(&self, pb: &PageBuilder, l: &para::Line, moves: bool) -> bool {
         let p = self.p;
         let mark_only_after = moves
@@ -1110,6 +1111,7 @@ impl<'a> Flow<'a> {
     /// Put the lines `l0..fit.l1` on the page, with their notes, objects and line numbers.
     fn emit(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms, (lead, fit, notes): (f32, Fit, &[(usize, u32)])) {
         let (l0, l1, n) = (self.l0, fit.l1, self.n());
+        let top_here = (l0 == 0 || self.after_page_break(pb)) && !self.top_moves_on(pb, &fit);
         if fit.mark_over && !pb.web {
             pb.mark_floor = Some(pb.note_floor());
         }
@@ -1139,7 +1141,7 @@ impl<'a> Flow<'a> {
         }
         let mut items = Vec::new();
         let mut edges = Edges {
-            top: if l0 == 0 { rooms.top } else { 0.0 },
+            top: if top_here { rooms.top } else { 0.0 },
             bottom: if l1 >= n { rooms.bottom } else { 0.0 },
             up: 0.0,
             joined: [l0 == 0 && rooms.above, l1 >= n && rooms.below],
@@ -1211,6 +1213,22 @@ impl<'a> Flow<'a> {
             pb.content_bottom = pb.content_bottom.max(pb.y);
         }
         self.l0 = l1;
+    }
+
+    /// The lines from `l0` go on after a page break in this paragraph: they start the new page
+    /// below the paragraph's top border, drawn there (Word).
+    fn after_page_break(&self, pb: &PageBuilder) -> bool {
+        !pb.web && self.l0.checked_sub(1).and_then(|k| self.pl.lines.get(k)).is_some_and(|l| l.end == LineEnd::PageBreak)
+    }
+
+    /// The lines `l0..fit.l1` end at a page break with more of the paragraph's text after it:
+    /// its top border goes on to the next page with that text, and this piece shows none (Word).
+    /// A break followed only by the paragraph mark keeps the border here.
+    fn top_moves_on(&self, pb: &PageBuilder, fit: &Fit) -> bool {
+        !pb.web
+            && !fit.mark_with_break
+            && fit.l1 < self.n()
+            && fit.l1.checked_sub(1).and_then(|k| self.pl.lines.get(k)).is_some_and(|l| l.end == LineEnd::PageBreak)
     }
 
     /// Start the next page or column if the lines just placed end one, or are not the last.
@@ -1629,11 +1647,18 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         f.advance_down(pb, rooms.top);
         // A paragraph's first line may start below its top (pushed down by a floating object).
         let Some(first) = f.pl.lines.get(f.l0) else { break };
-        let lead = if f.l0 == 0 { first.top.max(0.0) + rooms.top } else { f.below_late(pb, first.height) };
+        let lead = if f.l0 == 0 {
+            first.top.max(0.0) + rooms.top
+        } else {
+            f.below_late(pb, first.height) + if f.after_page_break(pb) { rooms.top } else { 0.0 }
+        };
         let notes = para_notes(ctx.doc, p, &f.pl);
         let mut fit = f.fit_lines(ctx, pb, &notes, lead);
         let (end, widowed) = f.settled_end(ctx, pb, &fit);
         fit.l1 = end;
+        // The top border goes on with the text after a page break: the piece before it takes
+        // no room for it (it ends at the break, so more room fits no more lines).
+        let lead = if f.l0 == 0 && f.top_moves_on(pb, &fit) { lead - rooms.top } else { lead };
         // On a fresh column an unfitting line can overflow. Strict widow control instead moves
         // the lines on without emitting anything and must release their late floats as well.
         let overflow = end == f.l0 && pb.fresh() && !widowed;
@@ -2066,7 +2091,7 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
                 eq_number: ctx.eq_count,
                 read_line_spacing: if ctx.opts.view == ViewMode::Read { ctx.opts.read_line_spacing } else { None },
                 text_spacing: ctx.opts.view == ViewMode::Read && ctx.opts.read_text_spacing,
-                grid: ctx.grid,
+                grid: ctx.para_grid(),
                 fitted: &[],
                 draft_font: ctx.opts.draft_font(),
                 font_substitutes: &ctx.opts.font_substitutes,

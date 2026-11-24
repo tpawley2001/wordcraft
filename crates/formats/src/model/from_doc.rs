@@ -131,6 +131,7 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 underline: e.underline.filter(|u| f.underline && *u != Underline::Single),
                 underline_color: e.underline_color,
                 no_proof: set(e.no_proof),
+                web_hidden: set(e.web_hidden),
                 snap_to_grid: e.snap_to_grid.filter(|b| !*b),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
                 border: e.border.filter(|b| b.is_visible()),
@@ -403,6 +404,8 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.auto_space_dn = p.auto_space_dn;
         x.text_alignment = p.text_alignment;
     }
+    // Kept for every format: the writers that know no kashida write plain justification.
+    x.kashida = p.kashida.filter(|_| p.align == Some(wordcraft_doc::Align::Justify));
     x.shading = p.shading.filter(|_| opts.shading);
     if opts.indent_chars {
         x.indent_left_chars = p.indent_left_chars;
@@ -478,6 +481,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         auto_space_de: p.auto_space_de,
         auto_space_dn: p.auto_space_dn,
         text_alignment: p.text_alignment,
+        kashida: p.kashida,
         ..Default::default()
     };
     (x != wordcraft_doc::props::ParaProps::default()).then(|| Box::new(x))
@@ -533,7 +537,10 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
             // 17.9.26) before its definition's.
             start: doc.numbering.num(n.num).and_then(|x| x.start_overrides.iter().find(|(l, _)| *l == n.level).map(|(_, v)| *v)).unwrap_or(lv.start),
             list: n.num,
-            label: Some(super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)),
+            label: Some(super::types::Label {
+                chr: super::types::LabelChr::of(&lv.chr),
+                ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
+            }),
             font: None,
         })
     });
@@ -718,7 +725,10 @@ fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
 fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, opts: FlowOpts) -> Option<ListInfo> {
     let mut li = list?;
     if !opts.lists {
-        (li.list, li.label) = (0, None);
+        li.list = 0;
+        if !opts.labels {
+            li.label = None;
+        }
     } else if matches!(kind, Kind::Heading(_)) && li.level < 6 && (p.props.numbering.is_none() || numbered_by_outline(doc, p, &li)) {
         return None;
     }

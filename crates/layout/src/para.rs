@@ -7,7 +7,7 @@ use std::sync::Arc;
 use wordcraft_doc::math::MathJc;
 use wordcraft_doc::numbering::{Level, LevelSuffix};
 use wordcraft_doc::para::{COLUMN_BREAK, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, RubyAlign, SOFT_HYPHEN, WrapText};
-use wordcraft_doc::props::{Align, CharProps, CombineBrackets, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop};
+use wordcraft_doc::props::{Align, CharProps, CombineBrackets, LineSpacing, ParaProps, TabAlign, TabLeader, TabStop, TextAlignment};
 use wordcraft_doc::resolve::{ResolvedChar, ResolvedPara};
 use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::{Document, Paragraph};
@@ -22,6 +22,7 @@ mod chars;
 mod eqfield;
 mod grid;
 mod justify;
+pub(crate) mod kashida;
 #[cfg(test)]
 mod ligature_default_tests;
 #[cfg(test)]
@@ -94,6 +95,10 @@ pub struct ParaLayout {
     /// Clusters no line may start with, not even when a word too long for the line is split: a
     /// footnote or endnote mark and what is glued to it (see `glue_note_marks`), sorted.
     pub(crate) no_line_start: Vec<u32>,
+    /// Kashida justification: the clusters after which a kashida stretches the join to the next
+    /// letter, one per Arabic word, sorted (see `kashida::kashida_points`). Empty unless the
+    /// paragraph is justified with a kashida level.
+    pub(crate) kashida_after: Vec<u32>,
     /// Bidi embedding level of each byte of the paragraph text (UAX #9, before the per-line
     /// rule L1). Empty when the paragraph is plain left-to-right text.
     pub bidi_levels: Vec<u8>,
@@ -321,6 +326,9 @@ impl ParaLayout {
             let next_start = self.lines.get(i + 1).map(|n| n.start);
             match next_start {
                 Some(ns) if off < ns => return i,
+                // A field result wrapped over several lines: each line of it starts at the field,
+                // and the caret before the field is on the first, which runs on past it.
+                Some(ns) if off == ns && l.stop > ns => return i,
                 Some(_) => {}
                 None => return i,
             }

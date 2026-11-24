@@ -21,9 +21,11 @@ mod bidi;
 mod blank_side_page;
 mod bookmarks;
 mod border_band;
+mod border_compound_draw;
 mod break_line_notes;
 mod break_only_legacy;
 mod break_then_float;
+mod break_top_border;
 mod budget;
 mod button_fields;
 mod button_switches;
@@ -50,6 +52,7 @@ mod display_hide_body;
 mod double_strike_geometry;
 mod early_float_anchor_moves;
 mod early_float_stays;
+mod east_asian_hint;
 mod emphasis_line_height;
 mod emphasis_under_dot;
 mod endnote_default_separator;
@@ -63,6 +66,8 @@ mod ext_leading_2pt;
 mod ext_leading_2pt_fonts;
 mod ext_leading_2pt_script;
 mod field_picture_overflow;
+mod field_result_wrap;
+mod field_result_wrap_pieces;
 mod first_page_once;
 mod fit_text;
 mod float_row_step;
@@ -74,7 +79,11 @@ mod footnote_notice_room;
 mod footnotes_in_columns;
 mod form_field_shading;
 mod frame_page_break;
+mod french_caps;
 mod grid;
+mod grid_lines_and_chars;
+mod grid_table_rows;
+mod grow_autofit;
 mod header_extent;
 mod header_extent_fixtures;
 mod header_half_page;
@@ -94,6 +103,7 @@ mod hyphenation_zone_compat;
 mod inline_drawing_reach;
 mod item_display_clip;
 mod item_display_warp;
+mod kashida;
 mod keep_lines_float;
 mod keep_next_above_notes;
 mod keep_next_above_notes_rows;
@@ -154,6 +164,7 @@ mod picture_glue_touching;
 mod picture_line_at_least;
 mod position_multiple_spacing;
 mod pushed_by_earlier_float;
+mod reflection_blur;
 mod row_end_anchor_columns;
 mod row_exception_no_borders;
 mod row_split_one_line_cell;
@@ -184,6 +195,7 @@ mod symbol_font_lines;
 mod symbol_missing_box;
 mod tab_past_margin;
 mod tab_to_right_indent;
+mod table_cell_spacing;
 mod table_contact;
 mod table_hanging;
 mod table_no_wrap;
@@ -191,6 +203,8 @@ mod tall_footer_leading;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
 mod table_first_line;
+mod text_alignment;
+mod text_reflection_blur;
 #[rustfmt::skip]
 mod textbox;
 mod trailing_page_break;
@@ -16903,9 +16917,19 @@ fn triple_table_borders_draw_triple_lines() {
     d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
     let l = lay(&d);
     let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
-    let mut strokes: Vec<_> = items.iter().filter_map(|i| if let display::Draw::Line { stroke, .. } = i { Some(*stroke) } else { None }).collect();
-    strokes.sort_by_key(|s| format!("{s:?}"));
-    assert_eq!(strokes, vec![display::Stroke::Double, display::Stroke::Solid, display::Stroke::Triple, display::Stroke::Triple]);
+    // Each line of a stacked border is a solid line of its own (Word draws a triple as three).
+    let lines: Vec<_> = items
+        .iter()
+        .filter_map(|i| if let display::Draw::Line { x0, y0, x1, y1, stroke, .. } = i { Some((*x0, *y0, *x1, *y1, *stroke)) } else { None })
+        .collect();
+    assert!(lines.iter().all(|l| l.4 == display::Stroke::Solid), "{lines:?}");
+    let h: Vec<f32> = lines.iter().filter(|l| (l.1 - l.3).abs() < 0.01).map(|l| l.1).collect();
+    let v: Vec<f32> = lines.iter().filter(|l| (l.0 - l.2).abs() < 0.01).map(|l| l.0).collect();
+    let mid_y = (h.iter().copied().fold(f32::MAX, f32::min) + h.iter().copied().fold(f32::MIN, f32::max)) / 2.0;
+    let mid_x = (v.iter().copied().fold(f32::MAX, f32::min) + v.iter().copied().fold(f32::MIN, f32::max)) / 2.0;
+    let count = |xs: &[f32], below: bool, mid: f32| xs.iter().filter(|&&x| (x < mid) == below).count();
+    assert_eq!((count(&h, true, mid_y), count(&h, false, mid_y)), (3, 2), "triple top, double bottom: {lines:?}");
+    assert_eq!((count(&v, true, mid_x), count(&v, false, mid_x)), (3, 1), "triple left, single right: {lines:?}");
 }
 
 #[test]

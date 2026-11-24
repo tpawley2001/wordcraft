@@ -626,6 +626,22 @@ impl Reader<'_> {
         crate::smart_art::spec_of(self.graphic_part(&data)?.as_ref())
     }
 
+    /// A SmartArt diagram's data part (`dgm:relIds r:dm`).
+    pub(super) fn diagram_data_part(&mut self, gd: &El, rels: &Rels) -> Option<String> {
+        super::part_of(rels, gd.child("dgm:relIds")?.attr("r:dm")?, rt::DIAGRAM_DATA)
+    }
+
+    /// The items of a SmartArt diagram with no drawing part, laid out from its data part at
+    /// `data` with the nearest built-in layout (as Word lays such a diagram out itself).
+    pub(super) fn diagram_from_data(&mut self, gd: &El, rels: &Rels, data: &str, w: f32, h: f32) -> Vec<GraphicItem> {
+        let Some(root) = self.graphic_part(data) else { return Vec::new() };
+        let lo_part = gd.child("dgm:relIds").and_then(|r| r.attr("r:lo")).and_then(|id| super::part_of(rels, id, rt::DIAGRAM_LAYOUT));
+        let lo_root = lo_part.and_then(|p| self.graphic_part(&p));
+        let lo = lo_root.as_deref().filter(|e| e.name == "dgm:layoutDef").and_then(|e| e.attr("uniqueId"));
+        let Some(spec) = crate::smart_art::foreign_spec(&root, lo) else { return Vec::new() };
+        crate::smart_art::smart_art_items(&spec, &self.doc.settings.theme_colors, w, h)
+    }
+
     /// The items of the SmartArt drawing part at `path`, fitted to `w` × `h` points.
     pub(super) fn diagram_drawing(&mut self, path: &str, w: f32, h: f32) -> Vec<GraphicItem> {
         let Some(root) = self.graphic_part(path) else { return Vec::new() };

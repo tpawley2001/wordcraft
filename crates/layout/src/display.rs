@@ -34,11 +34,11 @@ pub(crate) use lines::{leader_pitch, leader_xs};
 pub(crate) use objects::inline_rect;
 pub use objects::seg_path;
 pub use options::{BalloonMode, ChangeBar, CommentDisplay, DeleteMark, DisplayOptions, FieldShading, FormattingMarks, InsertMark, MarkupOptions};
-pub(crate) use page::rule_width;
+pub(crate) use page::band_width;
 pub use page::{CHANGE_BAR, ItemDisplay, MOVE_COLOR, SIMPLE_MARKUP_BAR, object_display, page_display, page_layers, revision_color};
 pub use paint::{
-    Paint, Stroke, UNDERLINE_DOUBLE_WAVE_GAP, UNDERLINE_WAVE_HALF_PERIOD, UNDERLINE_WAVE_PEN, paint_for, shape_reflection, shape_shadow_matrix,
-    underline_waves,
+    Paint, Stroke, UNDERLINE_DOUBLE_WAVE_GAP, UNDERLINE_WAVE_HALF_PERIOD, UNDERLINE_WAVE_PEN, paint_for, shape_reflection, shape_reflection_layers,
+    shape_shadow_matrix, underline_waves,
 };
 
 /// A font that isn't installed and that Word has character widths for (Aptos, Verdana,

@@ -91,6 +91,7 @@ impl ParaLayout {
             issues: self.issues.iter().filter_map(|(s, e, g)| clip(&(*s..*e), b0, b1).map(|r| (r.start, r.end, *g))).collect(),
             drop_cap: self.drop_cap.filter(|_| share.first).map(|(k, l, w)| (k.min(k1 - k0), l, w)),
             hyph_after: self.hyph_after.iter().filter(|k| k_in(**k)).map(|k| k.saturating_sub(u32::try_from(k0).unwrap_or(u32::MAX))).collect(),
+            kashida_after: self.kashida_after.iter().filter(|k| k_in(**k)).map(|k| k.saturating_sub(u32::try_from(k0).unwrap_or(u32::MAX))).collect(),
             no_line_start: self.no_line_start.iter().filter(|k| k_in(**k)).map(|k| k.saturating_sub(u32::try_from(k0).unwrap_or(u32::MAX))).collect(),
             bidi_levels: if self.bidi_levels.is_empty() { Vec::new() } else { self.bidi_levels.get(b0..b1).map(<[u8]>::to_vec).unwrap_or_default() },
             drop_cap_w: self.drop_cap_w,
@@ -156,8 +157,10 @@ fn view_line(l: &Line, (k0, k1): (usize, usize), (b0, b1): (usize, usize), last:
         left,
         right,
         hyphen: if goes_on { None } else { l.hyphen },
+        kashida: l.kashida.iter().filter(|k| (a..b).contains(*k)).map(|k| k.saturating_sub(k0)).collect(),
         beside: l.beside,
         vis,
+        shifts: l.shifts.get(i..j).map(<[f32]>::to_vec).unwrap_or_default(),
         rtl: l.rtl,
     }
 }

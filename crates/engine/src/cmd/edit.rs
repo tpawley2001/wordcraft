@@ -133,7 +133,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .pure(),
         CommandSpec::new("edit.find", "Find", "Home › Editing", find)
             .key("Mod+F")
-            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "matchPrefix"?: bool, "matchSuffix"?: bool, "ignorePunct"?: bool, "ignoreSpace"?: bool, "matchDiacritics"?: bool (default true; false: é finds e, Hebrew points and Arabic harakat are skipped), "matchKashida"?: bool (default true; false skips the tatweel), "matchAlefHamza"?: bool (default true; false: أ إ آ ٱ find ا) — the three apply to a normal search, not wildcards or regex, "wildcards"?: bool, "special"?: bool (^p ^t ^# … codes, default true), "regex"?: bool, "format"?: {"bold"?, "italic"?, "underline"?: bool, "font"?: string, "size"?: pt, "color"?: "RRGGBB|auto", "highlight"?: name|"none", "style"?: name, "strikethrough"?, "doubleStrikethrough"?, "superscript"?, "subscript"?, "smallCaps"?, "allCaps"?, "hidden"?: bool, "alignment"?: "left|center|right|justify", "outlineLevel"?: 0 (Body Text)..9, "language"?: tag} | null (No Formatting; text may be empty to find by format alone), "replaceFormat"?: {same} | null}"#)
+            .params(r#"{"text": string, "matchCase"?: bool, "wholeWord"?: bool, "matchPrefix"?: bool, "matchSuffix"?: bool, "ignorePunct"?: bool, "ignoreSpace"?: bool, "soundsLike"?: bool (Sounds like (English): words with the same Soundex code as the one-word query), "allWordForms"?: bool (Find all word forms (English): any inflection of the query's words; Replace writes the replacement in each match's form) — both imply whole words and ignore case, exclusive with each other and with wildcards, ignored by regex, "matchDiacritics"?: bool (default true; false: é finds e, Hebrew points and Arabic harakat are skipped), "matchKashida"?: bool (default true; false skips the tatweel), "matchAlefHamza"?: bool (default true; false: أ إ آ ٱ find ا) — the three apply to a normal search, not wildcards or regex, "wildcards"?: bool, "special"?: bool (^p ^t ^# … codes, default true), "regex"?: bool, "format"?: {"bold"?, "italic"?, "underline"?: bool, "font"?: string, "size"?: pt, "color"?: "RRGGBB|auto", "highlight"?: name|"none", "style"?: name, "strikethrough"?, "doubleStrikethrough"?, "superscript"?, "subscript"?, "smallCaps"?, "allCaps"?, "hidden"?: bool, "alignment"?: "left|center|right|justify", "outlineLevel"?: 0 (Body Text)..9, "language"?: tag} | null (No Formatting; text may be empty to find by format alone), "replaceFormat"?: {same} | null}"#)
             .pure(),
         CommandSpec::new("edit.findSelectAll", "Find In", "Home › Editing › Find › Find In", find_select_all)
             .params(r#"{"text"?: string, …options of edit.find, "story"?: "main" (default) | "headersFooters"} — selects every match in that story as separate pieces (edits and formatting then act on each, one undo step), as Word's Find In does. "headersFooters" takes the header or footer the caret is in, else the first one with a match; pieces are in one story, so matches in other headers and footers are counted in "inOtherStories", not selected. No match leaves the selection as it was. Returns {"count": n (matches selected), "inOtherStories"?: n}"#)
@@ -182,7 +182,7 @@ pub fn specs() -> Vec<CommandSpec> {
         // on the Mac Cmd+G is Find Next, as in Word for Mac.
         CommandSpec::new("edit.goto", "Go To", "Home › Editing › Find", goto)
             .key(super::mac_or("Mod+Alt+G / F5", "Mod+G / F5 / Mod+Alt+G"))
-            .params(r#"{"page"?: n, "pageBy"?: int (pages forward, negative back, from the caret's page), "bookmark"?: string (selects its text), "paragraph"?: n} | {"what": "page|section|line|bookmark|comment|footnote|endnote|field|table|graphic|equation|object|heading", "n"?: n (1-based, clamped), "by"?: int (+k after / -k before the selection; neither = Next), "name"?: string (bookmark; comment reviewer; field type such as PAGE)}; none opens Find and Replace on its Go To tab"#)
+            .params(r#"{"page"?: n, "pageBy"?: int (pages forward, negative back, from the caret's page), "bookmark"?: string (selects its text), "paragraph"?: n} | {"location": string (Go To box text, at most 64 chars: n or pN page N, +n / -n pages from the caret, pNsM or sMpN the page numbered N in section M, sM the start of section M, lN line N; case and spaces ignored; empty opens the dialog)} | {"what": "page|section|line|bookmark|comment|footnote|endnote|field|table|graphic|equation|object|heading", "n"?: n (1-based, clamped), "by"?: int (+k after / -k before the selection; neither = Next), "name"?: string (bookmark; comment reviewer; field type such as PAGE)}; none opens Find and Replace on its Go To tab"#)
             .pure(),
         CommandSpec::new("edit.goBack", "Go Back", "Navigation", |s, _| {
             let p = s.go_back().ok_or_else(|| CmdError::Failed("no edits to go back to yet".into()))?;
@@ -740,7 +740,12 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
         return Ok(out.collect());
     }
     let opts = find_opts(f, s.view.field_codes);
-    let c = find_pattern::compile(&f.query, &opts).map_err(CmdError::Params)?;
+    // Sounds like and Find all word forms (English) read Find what their own way.
+    let mode = super::find_forms::Mode::of(f);
+    let c = match &mode {
+        Some(m) => m.compile(&f.query),
+        None => find_pattern::compile(&f.query, &opts).map_err(CmdError::Params)?,
+    };
     let re = meta::Regex::builder()
         .syntax(syntax::Config::new().case_insensitive(c.case_insensitive))
         .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
@@ -897,6 +902,9 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                     continue;
                 }
                 let (Some(ms), Some(me)) = (orig(m.start(), false), orig(m.end(), true)) else { continue };
+                if mode.as_ref().is_some_and(|md| !md.keeps(hay.get(ms..me).unwrap_or(""))) {
+                    continue;
+                }
                 let (Some(a), Some(b)) = (pos_of(ms, false), pos_of(me, true)) else { continue };
                 // Text and a format: every character of the match has the format.
                 if cond.as_ref().is_some_and(|c| !c.range_matches(s, &a, &b)) {
@@ -914,7 +922,11 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                     } else {
                         me
                     };
-                    find_pattern::expand(pc, hay.get(ms..end).unwrap_or(""), &group, &s.clipboard_text)
+                    let r = find_pattern::expand(pc, hay.get(ms..end).unwrap_or(""), &group, &s.clipboard_text);
+                    match &mode {
+                        Some(md) => md.replacement(hay.get(ms..end).unwrap_or(""), r),
+                        None => r,
+                    }
                 });
                 out.push(Found { a, b, rep, field });
                 if out.len() >= 100_000 {
@@ -1039,6 +1051,25 @@ fn read_opts(s: &mut Session, v: &Value) -> Result<(), CmdError> {
     }
     if let Some(b) = p::bool(v, "wildcards") {
         s.find.wildcards = b;
+        if b {
+            s.find.sounds_like = false;
+            s.find.all_word_forms = false;
+        }
+    }
+    // Sounds like and Find all word forms exclude each other and wildcards, as in Word.
+    if let Some(b) = p::bool(v, "soundsLike") {
+        s.find.sounds_like = b;
+        if b {
+            s.find.all_word_forms = false;
+            s.find.wildcards = false;
+        }
+    }
+    if let Some(b) = p::bool(v, "allWordForms") {
+        s.find.all_word_forms = b;
+        if b {
+            s.find.sounds_like = false;
+            s.find.wildcards = false;
+        }
     }
     if let Some(b) = p::bool(v, "special") {
         s.find.literal = !b;
@@ -1375,6 +1406,9 @@ pub(super) fn goto(s: &mut Session, v: &Value) -> CmdResult {
     if let Some(what) = p::str(v, "what") {
         return goto_what(s, v, what);
     }
+    if let Some(text) = p::str(v, "location") {
+        return goto_location(s, text);
+    }
     // Relative pages, Go To's "+2" / "-1": from the page the caret is on.
     let by = v.get("pageBy").and_then(Value::as_i64);
     let rel = by.map(|by| {
@@ -1419,6 +1453,119 @@ pub(super) fn goto(s: &mut Session, v: &Value) -> CmdResult {
     }
     s.push_ui_request(json!({"open": "goto"}));
     sel_result(s)
+}
+
+/// The longest Go To location accepted, in characters after trimming.
+const MAX_LOCATION_CHARS: usize = 64;
+
+/// Where a Go To location code points.
+#[derive(Debug, PartialEq)]
+enum Location {
+    /// Nothing typed: open the Go To dialog.
+    Empty,
+    /// A physical page (1-based).
+    Page(u32),
+    /// Pages on (or back, when negative) from the caret's page.
+    By(i64),
+    /// Section `section`'s first page whose displayed number is `page` (both 1-based).
+    SectionPage { section: u32, page: u32 },
+    /// The start of a section (1-based).
+    Section(u32),
+    /// A line of the main text (1-based).
+    Line(u32),
+}
+
+/// Parses Word's Go To location codes: `N` / `pN` (page N), `+N` / `-N` (pages from the
+/// caret), `pNsM` / `sMpN` (the page numbered N in section M), `sM` (section M) and `lN`
+/// (line N). Letters are case-insensitive and whitespace is ignored. `None` isn't a location.
+fn parse_location(text: &str) -> Option<Location> {
+    let t: String = text.chars().filter(|c| !c.is_whitespace()).map(|c| c.to_ascii_lowercase()).collect();
+    let number = |d: &str| -> Option<u32> { (!d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())).then(|| d.parse().ok()).flatten() };
+    if t.is_empty() {
+        return Some(Location::Empty);
+    }
+    if let Some(d) = t.strip_prefix('+') {
+        return number(d).map(|n| Location::By(i64::from(n)));
+    }
+    if let Some(d) = t.strip_prefix('-') {
+        return number(d).map(|n| Location::By(-i64::from(n)));
+    }
+    if t.bytes().all(|b| b.is_ascii_digit()) {
+        return number(&t).filter(|n| *n > 0).map(Location::Page);
+    }
+    // Letter-number pairs, each letter at most once.
+    let (mut p, mut s, mut l) = (None, None, None);
+    let mut rest = t.as_str();
+    while let Some(letter) = rest.chars().next() {
+        let tail = &rest[letter.len_utf8()..];
+        let end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+        let n = number(&tail[..end])?;
+        let slot = match letter {
+            'p' => &mut p,
+            's' => &mut s,
+            'l' => &mut l,
+            _ => return None,
+        };
+        if slot.replace(n).is_some() {
+            return None;
+        }
+        rest = &tail[end..];
+    }
+    match (p, s, l) {
+        (Some(n), None, None) if n > 0 => Some(Location::Page(n)),
+        (Some(n), Some(m), None) if n > 0 => Some(Location::SectionPage { section: m, page: n }),
+        (None, Some(m), None) => Some(Location::Section(m)),
+        (None, None, Some(n)) if n > 0 => Some(Location::Line(n)),
+        _ => None,
+    }
+}
+
+/// Go To a location code typed in the Go To box or named by a GOTOBUTTON field (see
+/// [`parse_location`]); a failure leaves the caret where it is.
+fn goto_location(s: &mut Session, text: &str) -> CmdResult {
+    let text = text.trim();
+    if text.chars().count() > MAX_LOCATION_CHARS {
+        return Err(CmdError::Params(format!("a Go To location is at most {MAX_LOCATION_CHARS} characters")));
+    }
+    let loc = parse_location(text).ok_or_else(|| CmdError::Failed(format!("`{text}` isn't a location")))?;
+    // Each section's last body block.
+    let sections: Vec<usize> = s.doc.sections().iter().map(|(end, _)| *end).collect();
+    let section = |m: u32| -> Result<usize, CmdError> {
+        usize::try_from(m).ok().filter(|m| (1..=sections.len()).contains(m)).ok_or_else(|| {
+            CmdError::Failed(format!(
+                "section {m} doesn't exist; the document has {} section{}",
+                sections.len(),
+                if sections.len() == 1 { "" } else { "s" }
+            ))
+        })
+    };
+    match loc {
+        Location::Empty => goto(s, &json!({})),
+        Location::Page(n) => goto(s, &json!({"page": n})),
+        Location::By(by) => goto(s, &json!({"pageBy": by})),
+        Location::Line(n) => goto_line(s, Some(u64::from(n)), None),
+        Location::SectionPage { section: m, page: n } => {
+            let m = section(m)?;
+            let ids = crate::print::page_ids(&s.layout());
+            let idx = crate::print::first_page_numbered(&ids, m, n).ok_or_else(|| CmdError::Failed(format!("section {m} has no page {n}")))?;
+            goto(s, &json!({"page": idx + 1}))
+        }
+        Location::Section(m) => {
+            let m = section(m)?;
+            // Section m's first block follows the paragraph that ends section m - 1.
+            let start = if m == 1 { 0 } else { sections.get(m - 2).map_or(0, |end| end + 1) };
+            let path = s.doc.para_paths(StoryRef::Body).into_iter().find(|p| p.0.first().is_some_and(|top| *top as usize >= start));
+            let Some(path) = path else { return Err(CmdError::Failed(format!("section {m} has no text"))) };
+            let page = s.layout().pages.iter().position(|pg| pg.section + 1 == m);
+            s.sel = Selection::caret(Pos { story: StoryRef::Body, path, off: 0 });
+            s.goal_x = None;
+            if let Some(page) = page {
+                s.page_hint = page;
+            }
+            s.push_ui_request(json!({"scrollTo": "caret"}));
+            sel_result(s)
+        }
+    }
 }
 
 /// Go To's "Go to what": the `n`-th object of a kind (clamped to the document's), or `by` objects

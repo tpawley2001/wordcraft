@@ -147,3 +147,16 @@ fn rtl_paragraph_indents_are_the_logical_ones() {
     ]));
     assert_eq!((reordered.indent_left, reordered.indent_right), (Some(36.0), Some(72.0)));
 }
+
+/// [MS-DOC] sprmPJc / sprmPJc80: 5, 7 and 8 are medium, high and low kashida justification
+/// (`w:jc` `mediumKashida`, `highKashida`, `lowKashida`); 3 stays plain justification.
+#[test]
+fn kashida_justification_levels_are_kept() {
+    use wordcraft_doc::props::Kashida;
+    for (v, want) in [(3u8, None), (5, Some(Kashida::Medium)), (7, Some(Kashida::High)), (8, Some(Kashida::Low))] {
+        for op in [P_JC, P_JC80] {
+            let p = one(grpprl(&[(P_F_BIDI, &[1]), (op, &[v])]));
+            assert_eq!((p.align, p.kashida), (Some(Align::Justify), want), "sprm {op:#x} = {v}");
+        }
+    }
+}

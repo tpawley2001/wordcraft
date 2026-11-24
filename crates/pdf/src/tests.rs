@@ -1015,12 +1015,13 @@ fn triple_borders_export_three_lines() {
     assert_eq!(paths(BorderStyle::Double), single + 1);
     assert_eq!(paths(BorderStyle::Triple), single + 2);
 
-    // The three lines run along the border, side by side: one on the single line's centre and one
-    // either side of it, each 3 stroke widths away (1.8 x the line width apart, drawn 0.6 x wide).
+    // The three lines run along the border, side by side, as Word draws a triple: each the border's
+    // width, 2 widths apart (centre to centre), the band (5 widths) starting where the single line
+    // does, the border's distance from the text.
     let flat = |style: BorderStyle| -> Vec<(kurbo::Point, kurbo::Point, f64)> {
         stroked_segments(&pdf(style)).into_iter().filter(|(a, b, _)| (a.y - b.y).abs() < 1e-3 && (a.x - b.x).abs() > 1.0).collect()
     };
-    let centre = match flat(BorderStyle::Single).as_slice() {
+    let single = match flat(BorderStyle::Single).as_slice() {
         [(a, _, _)] => a.y,
         other => panic!("one single border line, got {other:?}"),
     };
@@ -1031,13 +1032,35 @@ fn triple_borders_export_three_lines() {
     for (a, b, _) in &triple {
         assert!((a.x - x0).abs() < 1e-3 && (b.x - x1).abs() < 1e-3, "the lines span the same run: {triple:?}");
     }
-    let width = triple[0].2;
-    assert!(width > 0.0 && triple.iter().all(|t| (t.2 - width).abs() < 1e-3), "equally thin lines: {triple:?}");
+    assert!(triple.iter().all(|t| (t.2 - 0.75).abs() < 1e-3), "each line the border's width: {triple:?}");
     let ys: Vec<f64> = triple.iter().map(|t| t.0.y).collect();
-    assert!((ys[1] - centre).abs() < 1e-2, "the middle line sits on the border's centre: {ys:?} vs {centre}");
+    // The line nearest the text is where a single line of the same width is (the PDF's y may run
+    // either way, so it is one of the two ends of the stack).
+    assert!([ys[0], ys[2]].iter().any(|y| (y - single).abs() < 1e-2), "the band starts where the single line does: {ys:?} vs {single}");
     for gap in [ys[1] - ys[0], ys[2] - ys[1]] {
-        assert!((gap - 3.0 * width).abs() < 1e-2, "the lines are 3 stroke widths apart across the border: {ys:?}, width {width}");
+        assert!((gap - 1.5).abs() < 1e-2, "the lines are 2 widths apart across the border: {ys:?}");
     }
+}
+
+/// A thin-thick small gap border exports as Word draws it: a line of the border's width and a
+/// 0.75 pt one, 0.75 pt apart.
+#[test]
+fn thin_thick_small_gap_border_exports_two_lines() {
+    use wordcraft_doc::props::{Border, BorderStyle, Borders};
+    let mut p = Paragraph::with_text("Ruled", CharProps::default());
+    p.props.borders =
+        Some(Borders { bottom: Some(Border { style: BorderStyle::ThinThickSmallGap, width: 3.0, color: None, space: 1.0 }), ..Default::default() });
+    let mut d = Document::new();
+    d.body = vec![para_block(p)];
+    let pdf = export(&d, &PdfOptions { tagged: false, ..Default::default() }).unwrap();
+    let mut flat: Vec<_> = stroked_segments(&pdf).into_iter().filter(|(a, b, _)| (a.y - b.y).abs() < 1e-3 && (a.x - b.x).abs() > 1.0).collect();
+    assert_eq!(flat.len(), 2, "two horizontal strokes: {flat:?}");
+    flat.sort_by(|l, r| l.0.y.total_cmp(&r.0.y));
+    let mut widths: Vec<f64> = flat.iter().map(|f| f.2).collect();
+    widths.sort_by(f64::total_cmp);
+    assert!((widths[0] - 0.75).abs() < 1e-3 && (widths[1] - 3.0).abs() < 1e-3, "a 3 pt and a 0.75 pt line: {flat:?}");
+    let gap = (flat[1].0.y - flat[1].2 / 2.0) - (flat[0].0.y + flat[0].2 / 2.0);
+    assert!((gap - 0.75).abs() < 1e-2, "0.75 pt apart, edge to edge: {gap}");
 }
 
 #[test]

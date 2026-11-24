@@ -13,6 +13,7 @@ mod button_field_nested;
 mod cell_end_paragraph;
 mod cell_borders;
 mod cell_padding;
+mod cell_spacing;
 mod cell_text_flow;
 mod cfb_tolerance;
 mod deleted_row;
@@ -28,9 +29,11 @@ mod char_snap_grid;
 mod contextual_spacing;
 mod para_grid_flags;
 mod para_sprms;
+mod dop_adjust_line_height;
 mod dop_base;
 mod dop_options;
 mod dop_note_options;
+mod dop_grow_autofit;
 mod dop_no_tab_hang_ind;
 mod dop_wp_justification;
 mod drawing;
@@ -1919,9 +1922,9 @@ fn table_borders_read_border_types_as_paragraphs_do() {
     let want = [
         (S::Dotted, true, 1.0),
         (S::Triple, true, 1.0),
-        (S::Wave, true, 1.0),
+        (S::DoubleWave, true, 1.0),
         (S::None, false, 0.0),
-        (S::Single, true, 12.0),
+        (S::ThreeDEmboss, true, 12.0),
         (S::None, false, 0.25),
     ];
     assert_eq!(seen, want.map(Some));
