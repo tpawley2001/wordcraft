@@ -142,9 +142,11 @@ The binary Word reader imports SummaryInformation text properties: title, subjec
 keywords, description, last editor and revision. Code-page strings use their declared
 Windows single-byte encoding, UTF-8 or UTF-16LE; UnicodeString lengths are counted in UTF-16
 units. Metadata streams are capped at 2 MiB and individual values at 64 KiB. Invalid optional
-metadata is skipped without losing the document body. Creation/modification timestamps and
-DocumentSummaryInformation/custom properties are not imported by this change; DOC/DOT
-remain read-only formats and encrypted legacy documents remain unsupported.
+metadata is skipped without losing the document body. Custom properties (text, number, yes/no,
+date) are read from the user-defined set of DocumentSummaryInformation in stored order, so a DOCX
+saved from the file keeps them (#7350); Word's hidden `_PID_` entries and blobs are skipped. Each
+style keeps its following-paragraph style and its linked paragraph/character style (#7352).
+DOC/DOT remain read-only formats and encrypted legacy documents remain unsupported.
 
 Tests create OLE property sets in Rust and exercise the public document reader for normal
 DOCs, templates, accented/Cyrillic/Unicode properties and malformed lengths/offsets. A local
@@ -484,6 +486,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-24 · trivial · P1070: .doc custom document properties and each style's following-paragraph and linked style are kept on open, as in Word (#7350, #7352). Readiness estimates unchanged.
 > 2026-11-23 · trivial · P1032: DOCX: a run's 3-D text effects (`w14:scene3d`, `w14:props3d`: bevels, depth, contour, material, lighting) are kept on open and save; before, a save dropped them. Not drawn yet.
 > 2026-11-22 · trivial · P0966: .doc frame and floating-table positions (sprmPDxaAbs/PDyaAbs, sprmTDxaAbs/TDyaAbs) are read as Word stores them, one twip more than the position, with 0 as Left / Inline; a frame positioned Inline (.doc, DOCX `w:yAlign="inline"`, RTF `\posyil`) keeps that position on open and save (it was saved as `w:y="0"`, at the top of the page). Readiness estimates unchanged.
 > 2026-11-22 · trivial · P0970: DOCX page background gradients (`v:fill type="gradient"` / `gradientRadial`) and patterns (`type="pattern"`) are read, drawn on screen and in PDF and written back (from storytold/wordcraft#5991). Readiness estimates unchanged.
