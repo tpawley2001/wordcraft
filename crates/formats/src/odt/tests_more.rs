@@ -46,6 +46,7 @@ mod shapes;
 mod spacing;
 mod strokes;
 mod style_look;
+mod style_shading_and_nested_shapes;
 mod tables;
 mod tabs;
 mod text_boxes;
