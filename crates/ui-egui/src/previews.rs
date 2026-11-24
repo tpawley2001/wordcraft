@@ -834,7 +834,7 @@ pub fn table_style_tile(ui: &mut Ui, app: &mut WordApp, style: &str) -> Response
 }
 
 /// A style tile's right-click menu, as in Word: Update <style> to Match Selection, Modify…,
-/// Select All n Instance(s), Rename… and Remove from Style Gallery.
+/// Select All n Instance(s), Clear Formatting of n Instance(s), Rename… and Remove from Style Gallery.
 pub(crate) fn style_tile_menu(ui: &mut Ui, app: &mut WordApp, id: &str) {
     let Some(name) = app.session.doc.styles.get(id).map(crate::i18n::style_name) else {
         return;
@@ -856,6 +856,11 @@ pub(crate) fn style_tile_menu(ui: &mut Ui, app: &mut WordApp, id: &str) {
     };
     if ui.add_enabled(n > 0, egui::Button::new(label)).clicked() {
         let _ = app.run("select.styleInstances", json!({"style": id}));
+        ui.close();
+    }
+    let clear = crate::i18n::fmt(tl!("Clear Formatting of {n} Instance(s)"), &[("n", &n.to_string())]);
+    if ui.add_enabled(n > 0, egui::Button::new(clear)).clicked() {
+        let _ = app.run("styles.clearInstances", json!({"style": id}));
         ui.close();
     }
     if ui.button(tl!("Rename…")).clicked() {

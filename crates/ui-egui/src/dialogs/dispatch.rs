@@ -455,13 +455,13 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         }
                     }
                 });
-                const ALIGNS: [(&str, &str); 4] = [("left", "Left"), ("center", "Center"), ("right", "Right"), ("justify", "Justify")];
+                let aligns = super::paragraph::alignment_choices(*rtl, app.session.editing_lang.as_deref(), align);
                 ui.horizontal(|ui| {
                     let align_label = ui.label(tl!("Alignment:"));
                     let shown =
-                        if mixed.contains("align") { "" } else { ALIGNS.iter().find(|(v, _)| v == align).map_or(align.as_str(), |(_, l)| tl!(l)) };
+                        if mixed.contains("align") { "" } else { aligns.iter().find(|(v, _)| v == align).map_or(align.as_str(), |(_, l)| tl!(l)) };
                     let combo = craft_ui::ComboBox::from_id_salt("para_align").selected_text(shown).show_ui(ui, |ui| {
-                        for (v, l) in ALIGNS {
+                        for (v, l) in aligns {
                             if ui.selectable_value(align, v.to_string(), tl!(l)).clicked() {
                                 mixed.remove("align");
                             }
