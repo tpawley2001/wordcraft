@@ -259,6 +259,9 @@ impl Conv {
             return Vec::new();
         }
         let mut el = El { name: rename(&e.name), attrs: attrs(e), kids: self.kids(e, part, depth) };
+        if let Some(change) = self.format_change(e, part, depth) {
+            el.kids.push(Node::El(change));
+        }
         if el.name == "v:imagedata"
             && let Some(target) = e.attr("src").and_then(|s| self.media.get(s)).cloned()
             && let Some(r) = self.rels.get_mut(part)
@@ -390,7 +393,38 @@ impl Conv {
             }
         }
         refs.extend(rest);
+        if let Some(change) = self.format_change(e, part, depth) {
+            refs.push(Node::El(change));
+        }
         El { name: "w:sectPr".into(), attrs: attrs(e), kids: refs }
+    }
+
+    /// The first `Word.Formatting` annotation in a property element (`w:rPr`, `w:pPr`, `w:tblPr`,
+    /// `w:trPr`, `w:tcPr`, `w:sectPr`) as its tracked change (`w:rPrChange`…), the properties
+    /// before the change from `aml:content` (empty without it).
+    fn format_change(&mut self, e: &El, part: usize, depth: usize) -> Option<El> {
+        if !matches!(e.name.as_str(), "w:rPr" | "w:pPr" | "w:tblPr" | "w:trPr" | "w:tcPr" | "w:sectPr") {
+            return None;
+        }
+        let ann = e.els().find(|k| k.name == "aml:annotation" && k.attr("w:type") == Some("Word.Formatting"))?;
+        let mut a = vec![("w:id".to_string(), ann.attr("aml:id").filter(|v| v.parse::<i64>().is_ok()).unwrap_or("0").to_string())];
+        if let Some(v) = ann.attr("aml:author") {
+            a.push(("w:author".into(), v.to_string()));
+        }
+        if let Some(v) = ann.attr("aml:createdate") {
+            a.push(("w:date".into(), v.to_string()));
+        }
+        let old = ann
+            .child("aml:content")
+            .and_then(|c| c.child(&e.name))
+            .and_then(|k| {
+                self.node(k, part, depth + 2).into_iter().find_map(|n| match n {
+                    Node::El(x) if x.name == e.name => Some(x),
+                    _ => None,
+                })
+            })
+            .unwrap_or_else(|| El { name: e.name.clone(), attrs: Vec::new(), kids: Vec::new() });
+        Some(El { name: format!("{}Change", e.name), attrs: a, kids: vec![Node::El(old)] })
     }
 
     /// `w:styles` → `styles.xml`, with the document's default fonts (`w:fonts/w:defaultFonts`).
