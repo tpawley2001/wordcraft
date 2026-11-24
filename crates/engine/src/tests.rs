@@ -9257,7 +9257,7 @@ fn hostile_chart_data_is_capped() {
     let _ = s.layout();
     let back = wordcraft_docx::read(&wordcraft_docx::write(&s.doc).unwrap()).unwrap();
     assert_eq!(first_chart(&back), Some(c));
-    for bad in [json!({"type": "radar"}), json!({"data": {"series": 5}}), json!({"data": {"series": []}})] {
+    for bad in [json!({"type": "surface"}), json!({"data": {"series": 5}}), json!({"data": {"series": []}})] {
         assert!(s.run("insert.chart", &bad).is_err(), "{bad}");
     }
     // A chart without a model (from another program) is shown, not edited.
