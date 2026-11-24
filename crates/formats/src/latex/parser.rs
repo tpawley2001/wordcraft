@@ -119,6 +119,30 @@ struct Ctx {
     align: Option<Align>,
 }
 
+/// An open list environment.
+struct OpenList {
+    ordered: bool,
+    /// The list its items belong to ([`ListInfo::list`]).
+    id: u32,
+    /// The number its next new list starts at (`\setcounter`, enumitem's `start=`).
+    start: u32,
+    /// Whether an item of this environment has been read under `id`.
+    items: bool,
+}
+
+/// The largest list start number kept (a counter past it starts there).
+const MAX_START: i64 = 32_767;
+
+/// A list start from a counter's value: the number the next `\item` shows (it steps the counter
+/// first), at least 1.
+fn start_after(value: &str) -> u32 {
+    value.trim().parse::<i64>().map_or(1, |n| clamp_start(n.saturating_add(1)))
+}
+
+fn clamp_start(n: i64) -> u32 {
+    n.clamp(1, MAX_START) as u32
+}
+
 pub(super) struct Parser<'a> {
     pub(super) t: &'a [Tok],
     pub(super) pos: usize,
@@ -130,8 +154,11 @@ pub(super) struct Parser<'a> {
     ctx: Ctx,
     /// Text that followed an optional argument's `]` in the same token, emitted next.
     pending: Option<String>,
-    /// Open lists: ordered?
-    lists: Vec<bool>,
+    /// Open lists, outermost first.
+    lists: Vec<OpenList>,
+    /// The last list id given out ([`ListInfo::list`]); table cells go on from it, so every list
+    /// of the document has its own.
+    pub(super) next_list: u32,
     page_break: bool,
     depth: usize,
     meta: model::Meta,
@@ -150,6 +177,7 @@ impl<'a> Parser<'a> {
             ctx: Ctx::default(),
             pending: None,
             lists: Vec::new(),
+            next_list: 0,
             page_break: false,
             depth,
             meta: Default::default(),
@@ -165,6 +193,37 @@ impl<'a> Parser<'a> {
     }
     fn ctx(&self) -> Ctx {
         self.ctx
+    }
+
+    /// The alignment paragraphs take when they set none (a table column's).
+    pub(super) fn set_align(&mut self, align: Option<Align>) {
+        self.ctx.align = align;
+    }
+
+    fn new_list_id(&mut self) -> u32 {
+        self.next_list = self.next_list.saturating_add(1);
+        self.next_list
+    }
+
+    /// `\setcounter{enumi}{n}` (`enumii`… for the enumerates inside): the next item of that
+    /// enumerate shows n + 1. After items of the list, the items that follow are a new list.
+    fn set_counter(&mut self, counter: &str, value: &str) {
+        let Some(k) = ["enumi", "enumii", "enumiii", "enumiv"].iter().position(|c| *c == counter.trim()) else {
+            return;
+        };
+        let start = start_after(value);
+        let Some(at) = self.lists.iter().enumerate().filter(|(_, l)| l.ordered).nth(k).map(|(i, _)| i) else {
+            return;
+        };
+        let fresh = self.lists.get(at).is_some_and(|l| l.items);
+        let id = if fresh { self.new_list_id() } else { 0 };
+        if let Some(l) = self.lists.get_mut(at) {
+            if fresh {
+                l.id = id;
+                l.items = false;
+            }
+            l.start = start;
+        }
     }
 
     /// A bookmark here. `text` looks back past the bookmarks that end the paragraph to see what
@@ -715,6 +774,11 @@ impl<'a> Parser<'a> {
                 self.with_arg(|_| {});
             }
             "begin" | "end" => {}
+            "setcounter" => {
+                let counter = self.arg_raw();
+                let value = self.arg_raw();
+                self.set_counter(&counter, &value);
+            }
             n if DROP_WITH_ARGS.contains(&n) => self.drop_args(n),
             _ => {
                 // Unknown: drop the command, keep its arguments' text.
@@ -732,8 +796,9 @@ impl<'a> Parser<'a> {
         self.flush();
         let level = self.lists.len().saturating_sub(1).min(8) as u8;
         self.para = Para::default();
-        if let Some(&ordered) = self.lists.last() {
-            self.para.list = Some(ListInfo { ordered, level, start: 1, ..Default::default() });
+        if let Some(l) = self.lists.last_mut() {
+            l.items = true;
+            self.para.list = Some(ListInfo { ordered: l.ordered, level, start: l.start, list: l.id, ..Default::default() });
         }
         let label = self.opt_arg();
         if let Some(l) = label {
@@ -750,13 +815,24 @@ impl<'a> Parser<'a> {
                 self.run(Some(name));
             }
             "itemize" | "enumerate" | "description" | "list" | "compactitem" | "compactenum" | "inparaenum" => {
-                let _ = self.opt_arg();
+                let opts = self.opt_arg();
                 if name == "list" {
                     let _ = self.arg_raw();
                     let _ = self.arg_raw();
                 }
                 self.flush();
-                self.lists.push(matches!(name, "enumerate" | "compactenum" | "inparaenum"));
+                // enumitem's `start=n`.
+                let start = opts
+                    .as_deref()
+                    .and_then(|o| o.split(',').find_map(|kv| kv.split_once('=').filter(|(k, _)| k.trim() == "start").map(|(_, v)| v.trim())))
+                    .map_or(1, |v| v.parse::<i64>().map_or(1, clamp_start));
+                // Each environment is a list of its own; one inside another numbers a level of it.
+                let id = match self.lists.last() {
+                    Some(l) => l.id,
+                    None => self.new_list_id(),
+                };
+                let ordered = matches!(name, "enumerate" | "compactenum" | "inparaenum");
+                self.lists.push(OpenList { ordered, id, start, items: false });
                 self.run(Some(name));
                 self.flush();
                 self.lists.pop();
@@ -796,7 +872,7 @@ impl<'a> Parser<'a> {
                 let spec: String = self.arg_source().chars().take(MAX_SPEC).collect();
                 let toks = self.until_end(name);
                 self.flush();
-                let t = table(toks, &spec, self.depth);
+                let t = table(toks, &spec, self.depth, &mut self.next_list);
                 if !t.rows.is_empty() {
                     self.blocks.push(FBlock::Table(t));
                 }
