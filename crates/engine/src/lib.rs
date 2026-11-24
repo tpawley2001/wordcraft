@@ -253,3 +253,7 @@ mod find_fields_tests;
 #[cfg(test)]
 #[path = "tests/find_folding.rs"]
 mod find_folding_tests;
+
+#[cfg(test)]
+#[path = "tests/find_sounds_like.rs"]
+mod find_sounds_like_tests;
