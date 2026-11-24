@@ -145,11 +145,15 @@ fn script_properties(a: &Attrs, x: &mut wordcraft_doc::props::CharProps, faces: 
     if let Some(s) = get(a, "style:font-style-complex") {
         x.italic_cs = Some(matches!(s.trim(), "italic" | "oblique"));
     }
-    if let Some(l) = language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian") {
-        x.lang_ea = Some(l);
+    if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-asian")
+        .or_else(|| language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian"))
+    {
+        x.lang_ea = Some(l.into());
     }
-    if let Some(l) = language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex") {
-        x.lang_bidi = Some(l);
+    if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-complex")
+        .or_else(|| language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex"))
+    {
+        x.lang_bidi = Some(l.into());
     }
 }
 
@@ -267,7 +271,22 @@ fn east_asian_layout(a: &Attrs) -> Option<wordcraft_doc::props::EastAsianLayout>
 
 /// The language `fo:language`, `fo:script` and `fo:country` state: see [`language_tag`].
 fn language(a: &Attrs) -> Option<String> {
-    language_tag(a, "fo:language", "fo:script", "fo:country")
+    rfc_language_tag(a, "style:rfc-language-tag").or_else(|| language_tag(a, "fo:language", "fo:script", "fo:country"))
+}
+
+/// A whole BCP 47 tag in the attribute `name` (ODF 1.3 §20.343 `style:rfc-language-tag` and its
+/// `-asian`/`-complex` forms), which states what the separate attributes can't (`de-DE-1901`);
+/// `None` when it is absent, malformed or states no language (`zxx`, `none`).
+fn rfc_language_tag(a: &Attrs, name: &str) -> Option<String> {
+    let v = get(a, name)?.trim();
+    if !(2..=64).contains(&v.len()) {
+        return None;
+    }
+    let mut parts = v.split('-');
+    let first = parts.next()?;
+    let first_ok = (2..=8).contains(&first.len()) && first.chars().all(|c| c.is_ascii_alphabetic());
+    let rest_ok = parts.all(|s| (1..=8).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric()));
+    (first_ok && rest_ok && !first.eq_ignore_ascii_case("zxx") && !first.eq_ignore_ascii_case("none")).then(|| v.to_string())
 }
 
 /// The language the attributes `language`, `script` and `country` state, as a tag (`de-DE`,
@@ -294,6 +313,8 @@ struct StyleInfo {
     column_break: bool,
     /// `fo:keep-with-next`: `Some(true)` for "always", `Some(false)` for "auto".
     keep_next: Option<bool>,
+    /// `text:number-lines` (ODF 1.3 §19.845): whether its lines are counted by line numbering.
+    number_lines: Option<bool>,
     outline: Option<u8>,
     border_bottom: bool,
     /// `fo:background-color` of a table-cell style's `style:table-cell-properties`.
@@ -304,6 +325,8 @@ struct StyleInfo {
     /// `style:vertical-align` of a table-cell style's `style:table-cell-properties`.
     cell_valign: Option<VAlign>,
     cell_direction: Option<wordcraft_doc::props::TextDirection>,
+    /// A ruby style's alignment (ODF 1.3 §20.349 `style:ruby-align`).
+    ruby_align: Option<wordcraft_doc::para::RubyAlign>,
     /// `fo:border*` of a table-cell style: each side as stated (`none` an explicit no line).
     cell_borders: Option<Borders>,
     /// `fo:padding*` of a table-cell style (top, left, bottom, right), each as stated.
@@ -347,6 +370,9 @@ struct StyleInfo {
     declared_auto: bool,
     /// `style:contextual-spacing` of a paragraph style.
     contextual: Option<bool>,
+    /// The most consecutive hyphenated lines a paragraph style states (§20.200
+    /// `fo:hyphenation-ladder-count`), 0 for no limit.
+    ladder: Option<u32>,
     /// East Asian typography of a paragraph style: see [`ParaLook::asian`].
     asian: Asian,
     /// `style:writing-mode` of a paragraph style: right to left or not.
@@ -499,6 +525,8 @@ pub(super) struct ParaLook {
     /// Lines kept together, widow and orphan control, a page break after it, hyphenation.
     pub(super) keep_lines: Option<bool>,
     pub(super) widow_control: Option<bool>,
+    /// Left out of line numbering (`text:number-lines="false"`), or counted, as stated.
+    pub(super) suppress_line_numbers: Option<bool>,
     pub(super) break_after: bool,
     pub(super) hyphenate: Option<bool>,
     /// Borders (when a side shows) and background.
@@ -673,6 +701,16 @@ fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
     match name {
         "paragraph-properties" => paragraph_properties(a, s),
         "tab-stops" => s.tabs = Some(Vec::new()),
+        "ruby-properties" => {
+            use wordcraft_doc::para::RubyAlign;
+            s.ruby_align = Some(match get(a, "style:ruby-align").map(str::trim) {
+                Some("left") => RubyAlign::Left,
+                Some("right") => RubyAlign::Right,
+                Some("distribute-letter") => RubyAlign::DistributeLetter,
+                Some("distribute-space") => RubyAlign::DistributeSpace,
+                _ => RubyAlign::Center,
+            });
+        }
         // One line drops nothing.
         "drop-cap" => {
             let lines = get(a, "style:lines").and_then(|l| l.trim().parse::<u32>().ok()).unwrap_or(1);
@@ -1023,6 +1061,9 @@ fn asian(a: &Attrs) -> Asian {
 
 /// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
 fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
+    if let Some(n) = get(a, "fo:hyphenation-ladder-count").and_then(ladder_count) {
+        s.ladder = Some(n);
+    }
     s.align = match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("center") => Some(Align::Center),
         Some("end") | Some("right") => Some(Align::Right),
@@ -1050,6 +1091,11 @@ fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
     match get(a, "fo:keep-with-next") {
         Some("always") => s.keep_next = Some(true),
         Some("auto") => s.keep_next = Some(false),
+        _ => {}
+    }
+    match get(a, "text:number-lines").map(str::trim) {
+        Some("true") => s.number_lines = Some(true),
+        Some("false") => s.number_lines = Some(false),
         _ => {}
     }
     if let Some(v) = get(a, "style:page-number") {
@@ -1201,13 +1247,8 @@ impl HyphenOptions {
     }
 
     fn read_para(&mut self, a: &Attrs) {
-        if let Some(v) = get(a, "fo:hyphenation-ladder-count").map(str::trim) {
-            self.ladder = match v {
-                "no-limit" => Some(0),
-                // A number too large for `u32` is still a (very high) limit.
-                n if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse::<u32>().unwrap_or(u32::MAX).min(32767)),
-                _ => None,
-            };
+        if let Some(v) = get(a, "fo:hyphenation-ladder-count") {
+            self.ladder = ladder_count(v);
         }
         if let Some(z) = get(a, "loext:hyphenation-zone").and_then(length).filter(|z| z.is_finite()) {
             self.zone = Some(z.clamp(0.0, MAX_LEN));
@@ -1218,6 +1259,17 @@ impl HyphenOptions {
         if let Some(v) = get(a, "loext:hyphenation-no-caps") {
             self.no_caps = Some(v.trim() == "true");
         }
+    }
+}
+
+/// A `fo:hyphenation-ladder-count` value (§20.200): the most consecutive hyphenated lines, 0 for
+/// `no-limit`; `None` when it is neither.
+fn ladder_count(v: &str) -> Option<u32> {
+    match v.trim() {
+        "no-limit" => Some(0),
+        // A number too large for `u32` is still a (very high) limit.
+        n if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse::<u32>().unwrap_or(u32::MAX).min(32767)),
+        _ => None,
     }
 }
 
@@ -1680,6 +1732,16 @@ impl Styles {
         self.data_styles.get(name).map(String::as_str).filter(|p| !p.is_empty())
     }
 
+    /// A ruby style's alignment (whole chain); centred when it states none.
+    pub(super) fn ruby_align(&self, name: &str) -> wordcraft_doc::para::RubyAlign {
+        self.chain(name).iter().find_map(|(_, s)| s.ruby_align).unwrap_or_default()
+    }
+
+    /// The font size (points) text style `name` states, through its chain.
+    pub(super) fn stated_size(&self, name: &str) -> Option<f32> {
+        self.chain(name).iter().find_map(|(_, s)| s.fmt.size).filter(|s| s.is_finite())
+    }
+
     /// Vertical alignment of a table-cell style (whole chain).
     pub(super) fn cell_valign(&self, name: &str) -> Option<VAlign> {
         self.chain(name).iter().find_map(|(_, s)| s.cell_valign)
@@ -1778,6 +1840,12 @@ impl Styles {
         HyphenOptions { ladder: d.ladder.or(s.ladder), zone: d.zone.or(s.zone), no_caps: d.no_caps.or(s.no_caps) }
     }
 
+    /// The most consecutive hyphenated lines paragraph style `name` (automatic or named) or one
+    /// of its parents states first; the default paragraph style is not looked at.
+    pub(super) fn para_ladder(&self, name: &str) -> Option<u32> {
+        self.chain(name).into_iter().find_map(|(_, s)| s.ladder)
+    }
+
     pub(super) fn named_style(&self, odt: &str) -> Option<NamedStyle> {
         if !self.is_named(odt) {
             return None;
@@ -1823,6 +1891,7 @@ impl Styles {
             shading: s.para_shading.flatten(),
             contextual: s.contextual,
             rtl: s.rtl,
+            suppress_line_numbers: s.number_lines.map(|n| !n),
             ..Default::default()
         };
         let name = s.display.clone().unwrap_or_else(|| odt.replace("_20_", " "));
@@ -1899,6 +1968,7 @@ impl Styles {
         let drop_cap = own().find_map(|(_, s)| s.drop_cap);
         let keep_lines = own().find_map(|(_, s)| s.keep_lines);
         let widow_control = own().find_map(|(_, s)| s.widow_control);
+        let suppress_line_numbers = own().find_map(|(_, s)| s.number_lines).map(|n| !n);
         // A page break after the paragraph: its own style's (automatic or common).
         let break_after = own().take(1).any(|(_, s)| s.break_after);
         let hyphenate = chain.iter().find_map(|(_, s)| s.hyphenate);
@@ -1925,6 +1995,7 @@ impl Styles {
             drop_cap,
             keep_lines,
             widow_control,
+            suppress_line_numbers,
             break_after,
             hyphenate,
         }

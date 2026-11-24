@@ -132,7 +132,11 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 underline_color: e.underline_color,
                 no_proof: set(e.no_proof),
                 web_hidden: set(e.web_hidden),
+                spec_vanish: set(e.spec_vanish),
                 snap_to_grid: e.snap_to_grid.filter(|b| !*b),
+                // Two lines in one, horizontal in vertical and Fit Text, with their region ids.
+                east_asian_layout: e.east_asian_layout.clone().filter(|l| *l != Default::default()),
+                fit_text: e.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
                 border: e.border.filter(|b| b.is_visible()),
                 highlight,
@@ -399,6 +403,7 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.keep_lines = p.keep_lines;
         x.suppress_line_numbers = p.suppress_line_numbers;
         x.kinsoku = p.kinsoku;
+        x.word_wrap = p.word_wrap;
         x.overflow_punct = p.overflow_punct;
         x.auto_space_de = p.auto_space_de;
         x.auto_space_dn = p.auto_space_dn;
@@ -470,6 +475,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         drop_cap: p.drop_cap.filter(|l| *l > 1),
         drop_cap_distance: p.drop_cap_distance.filter(|_| p.drop_cap.is_some_and(|l| l > 1)),
         keep_lines: p.keep_lines.filter(|k| *k),
+        suppress_line_numbers: p.suppress_line_numbers,
         outline_level,
         widow_control: p.widow_control.filter(|w| !*w),
         // Hyphenated (the document hyphenates and the paragraph doesn't opt out): `Some(false)`.
@@ -477,6 +483,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         // East Asian typography and font alignment, as stated.
         snap_to_grid: p.snap_to_grid,
         kinsoku: p.kinsoku,
+        word_wrap: p.word_wrap,
         overflow_punct: p.overflow_punct,
         auto_space_de: p.auto_space_de,
         auto_space_dn: p.auto_space_dn,
@@ -541,7 +548,9 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
                 chr: super::types::LabelChr::of(&lv.chr),
                 ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
             }),
-            font: None,
+            // A numbered label's own font (a bullet's is its glyph's); a name too long to keep
+            // inline is left out.
+            font: lv.chr.font.as_deref().filter(|_| !matches!(lv.format, NumFormat::Bullet | NumFormat::None)).and_then(super::types::LabelFont::new),
         })
     });
     (kind, list)
@@ -650,6 +659,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 inset: part.and_then(|p| p.body.inset.is_some().then(|| p.body.insets_pt())),
                 auto_fit: part.is_some_and(|p| p.body.auto_fit),
                 vert: part.map(|p| p.body.vert).unwrap_or_default(),
+                anchor: part.map(|p| p.body.anchor).unwrap_or_default(),
                 // Kept only while it is still the freeform it was read as.
                 geometry: extra.odf_geometry.clone().filter(|_| (kind == ShapeKind::Freeform && freeform.is_some()) || kind == ShapeKind::Rectangle),
                 conn: (opts.boxes && (extra.id != 0 || extra.start.is_some() || extra.end.is_some()))
@@ -964,13 +974,15 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                     let linear = if linear.is_empty() { wordcraft_doc::math::to_linear(&math.nodes) } else { linear.clone() };
                     out.inlines.push(Inline::Equation { linear, display: *display });
                 }
-                Some(InlineObject::Ruby { base, ruby, .. }) => {
+                Some(InlineObject::Ruby { base, ruby, align, size, base_size, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
-                    // The base text and reading, in the run's formatting; the guide's own
-                    // attributes (alignment, size, raise) stay in the document model.
-                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone() });
+                    // The base text and reading, in the run's formatting, its alignment and a
+                    // reading size other than the default for its base size; the raise stays
+                    // in the document model.
+                    let size = Some(*size).filter(|s| (s - crate::model::ruby_default_size(*base_size)).abs() > 0.01);
+                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone(), align: *align, size });
                 }
                 Some(InlineObject::BookmarkStart { name }) if name != "_GoBack" => {
                     if !buf.is_empty() {

@@ -440,10 +440,10 @@ pub struct CharProps {
     pub italic_cs: Option<bool>,
     /// BCP 47 language of complex-script text (`w:lang/@w:bidi`, e.g. `fa-IR`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub lang_bidi: Option<String>,
+    pub lang_bidi: Option<Box<str>>,
     /// BCP 47 language of East Asian text (`w:lang/@w:eastAsia`, e.g. `zh-CN`, `ja-JP`, `ko-KR`).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub lang_ea: Option<String>,
+    pub lang_ea: Option<Box<str>>,
     /// East Asian typography: two lines in one and horizontal in vertical (`w:eastAsianLayout`).
     /// The layout applies two lines in one (`combine`, 割注); horizontal in vertical (`vert`) is
     /// still kept for round trip only.
@@ -456,6 +456,15 @@ pub struct CharProps {
     /// instead of the address. Only meaningful on a run that has `link`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub link_tip: Option<Box<str>>,
+    /// A hyperlink's location in its target document (`w:hyperlink/@w:docLocation`, ECMA-376
+    /// Part 1 §17.16.22), kept for round trip. Only meaningful on a run that has `link`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub link_location: Option<Box<str>>,
+    /// Where the line after a text-wrapping break restarts relative to floating objects
+    /// (`w:br/@w:clear`, §17.3.3.1). Only meaningful on a line break character (`'\n'`); kept
+    /// for round trip, the layout doesn't use it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_clear: Option<BreakClear>,
     /// Tracked insertion: index into `Document::revisions`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ins: Option<u32>,
@@ -465,6 +474,37 @@ pub struct CharProps {
     /// Tracked formatting change (`w:rPrChange`): the formatting before it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fmt_change: Option<Box<PropChange<CharProps>>>,
+}
+
+/// Where the line after a text-wrapping break restarts (`ST_BrClear`, ECMA-376 Part 1
+/// §17.18.3): below floating objects on the left, on the right, or on both sides. `none` is an
+/// ordinary line break, which is no setting at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BreakClear {
+    Left,
+    Right,
+    All,
+}
+
+impl BreakClear {
+    /// OOXML `w:clear` value.
+    pub fn ooxml(self) -> &'static str {
+        match self {
+            BreakClear::Left => "left",
+            BreakClear::Right => "right",
+            BreakClear::All => "all",
+        }
+    }
+    /// The setting an OOXML `w:clear` value names; `none` and unknown values are none.
+    pub fn from_ooxml(v: &str) -> Option<BreakClear> {
+        match v.trim() {
+            "left" => Some(BreakClear::Left),
+            "right" => Some(BreakClear::Right),
+            "all" => Some(BreakClear::All),
+            _ => None,
+        }
+    }
 }
 
 /// East Asian typography settings of a run (ISO/IEC 29500-1 §17.3.2.10, `w:eastAsianLayout`):
@@ -590,6 +630,7 @@ impl CharProps {
     pub fn unlinked(&self) -> CharProps {
         let mut c = self.clone();
         c.link_tip = None;
+        c.link_location = None;
         if c.link.take().is_some() && c.style.as_deref() == Some("Hyperlink") {
             c.style = None;
         }
@@ -620,7 +661,7 @@ impl CharProps {
     }
 
     fn minus_document_marks(&mut self, base: &CharProps) {
-        drop_same_fields!(self, base; link, link_tip, ins, del, ligatures, num_form, num_spacing, stylistic_sets, contextual_alternates);
+        drop_same_fields!(self, base; link, link_tip, link_location, break_clear, ins, del, ligatures, num_form, num_spacing, stylistic_sets, contextual_alternates);
     }
 
     /// Apply every `Some` field of `patch` on top of `self`.
@@ -651,7 +692,7 @@ impl CharProps {
     }
 
     fn overlay_document_marks(&mut self, patch: &CharProps) {
-        overlay_fields!(self, patch; link, link_tip, ins, del, fmt_change, ligatures, num_form, num_spacing, stylistic_sets, contextual_alternates);
+        overlay_fields!(self, patch; link, link_tip, link_location, break_clear, ins, del, fmt_change, ligatures, num_form, num_spacing, stylistic_sets, contextual_alternates);
     }
     /// The part of the resolved set `self` (a style's base chain with its own settings applied)
     /// that belongs to the style itself: each field `own` (its own settings alone) sets, or that
@@ -715,6 +756,8 @@ impl CharProps {
             east_asian_layout,
             link,
             link_tip,
+            link_location,
+            break_clear,
             ins,
             del,
             fmt_change,
@@ -772,6 +815,8 @@ impl CharProps {
             east_asian_layout: keep(east_asian_layout, &own.east_asian_layout, &inherited.east_asian_layout),
             link: keep(link, &own.link, &inherited.link),
             link_tip: keep(link_tip, &own.link_tip, &inherited.link_tip),
+            link_location: keep(link_location, &own.link_location, &inherited.link_location),
+            break_clear: keep(break_clear, &own.break_clear, &inherited.break_clear),
             ins: keep(ins, &own.ins, &inherited.ins),
             del: keep(del, &own.del, &inherited.del),
             fmt_change: keep(fmt_change, &own.fmt_change, &inherited.fmt_change),
@@ -801,6 +846,9 @@ impl CharProps {
         CharProps {
             link: self.link.clone(),
             link_tip: self.link_tip.clone(),
+            link_location: self.link_location.clone(),
+            // A break stays the break it is.
+            break_clear: self.break_clear,
             ins: self.ins,
             del: self.del,
             fmt_change: self.fmt_change.clone(),
@@ -811,6 +859,6 @@ impl CharProps {
     }
     /// Just the formatting: without the link, revision marks and tracked formatting change.
     pub fn formatting(&self) -> CharProps {
-        CharProps { link: None, link_tip: None, ins: None, del: None, fmt_change: None, ..self.clone() }
+        CharProps { link: None, link_tip: None, link_location: None, ins: None, del: None, fmt_change: None, ..self.clone() }
     }
 }

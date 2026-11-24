@@ -74,6 +74,9 @@ pub(super) struct Graphic {
     /// Which way a text box's text runs (§20.404 `style:writing-mode`; LibreOffice's upward
     /// `bt-lr` is its own `loext:writing-mode`).
     vert: Option<wordcraft_doc::props::TextVert>,
+    /// Where a shape's or text box's text sits between its top and bottom (ODF 1.3 Part 3 §20
+    /// `draw:textarea-vertical-align`).
+    text_valign: Option<wordcraft_doc::props::VAlign>,
     /// The anchor and position a style gives frames that state none (§20.299 `text:anchor-type`,
     /// `svg:x`, `svg:y` in `style:graphic-properties`: LibreOffice's label and Graphics styles).
     anchor: Option<String>,
@@ -98,6 +101,17 @@ fn clip_rect(v: &str) -> Option<[f32; 4]> {
         .collect::<Option<Vec<f32>>>()?;
     let [t, r, b, l]: [f32; 4] = parts.try_into().ok()?;
     Some([t, r, b, l].map(|v| v.clamp(0.0, MAX_LEN)))
+}
+
+/// A `draw:textarea-vertical-align` value as where text sits: `justify`, and anything unknown,
+/// stand at the top.
+fn textarea_valign(v: &str) -> wordcraft_doc::props::VAlign {
+    use wordcraft_doc::props::VAlign;
+    match v.trim() {
+        "middle" => VAlign::Center,
+        "bottom" => VAlign::Bottom,
+        _ => VAlign::Top,
+    }
 }
 
 /// A frame's contour (§10.4.11 `draw:contour-polygon`: its `draw:points` in its `svg:viewBox`)
@@ -180,6 +194,7 @@ impl Graphic {
                     TextDirection::Horizontal => TextVert::Horz,
                 }
             }),
+            text_valign: get(a, "draw:textarea-vertical-align").map(textarea_valign),
             contour_mode: s("style:wrap-contour-mode"),
             anchor: s("text:anchor-type"),
             x: s("svg:x"),
@@ -238,6 +253,7 @@ impl Graphic {
         self.clip = self.clip.or(parent.clip);
         self.wrap_contour = self.wrap_contour.or(parent.wrap_contour);
         self.vert = self.vert.or(parent.vert);
+        self.text_valign = self.text_valign.or(parent.text_valign);
         fill(&mut self.contour_mode, &parent.contour_mode);
         fill(&mut self.anchor, &parent.anchor);
         fill(&mut self.x, &parent.x);
@@ -308,6 +324,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: Default::default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }
@@ -336,6 +353,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: self.vert.unwrap_or_default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }

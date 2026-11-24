@@ -18,11 +18,12 @@ mod notes;
 mod tables;
 mod tracked;
 
-use drawing::{OpenGroup, read_formula};
+use drawing::{Nest, OpenGroup, read_formula};
 use indexes::{OpenIndex, is_index};
 use notes::{OpenField, OpenNote, balance_comments};
 use tables::TableB;
 use tracked::{DelState, Region, change_mark};
+use wordcraft_doc::para::RubyAlign;
 
 /// Most bibliography sources read.
 const MAX_SOURCES: usize = 10_000;
@@ -53,12 +54,15 @@ pub(super) struct Body<'a> {
     pub(super) shape_places: HashMap<u32, (wordcraft_doc::para::ShapeKind, [f32; 4], wordcraft_doc::para::Float, usize)>,
     /// Paragraphs started so far: which paragraph a shape is in.
     pub(super) para_seq: usize,
+    /// The hyphenation limits the text's paragraphs' own styles state (see
+    /// [`Styles::para_ladder`]): each value and how many paragraphs have it, first seen first.
+    ladders: Vec<(u32, usize)>,
     /// Index entries over text whose end hasn't come (in the paragraph being read): their id,
     /// keys and where they start: an inline, and a byte offset in it when it is text.
     index_marks: Vec<(String, (Option<String>, Option<String>), (usize, usize))>,
-    /// A ruby being read: its base text, ruby text, which of them the text goes to (`true`:
-    /// the ruby), and the base's formatting.
-    ruby: Option<(String, String, Option<bool>, Fmt)>,
+    /// A ruby being read: its base and reading, which of them text goes to (`Some(true)`: the
+    /// reading), its run's formatting, its alignment and the reading's stated size.
+    ruby: Option<(String, String, Option<bool>, Fmt, RubyAlign, Option<f32>)>,
     /// A placeholder being read (§7.7.2 `text:placeholder`): its text, its run's formatting.
     placeholder: Option<(String, Fmt, &'static str, String)>,
     /// The form controls of `office:forms`, placed where a `draw:control` names them.
@@ -211,6 +215,8 @@ pub(super) struct Body<'a> {
     member_at: Option<(f32, f32)>,
     /// The note or comment being read.
     note: Option<OpenNote>,
+    /// The text boxes' and shapes' text put aside for shapes and text boxes in it, outermost first.
+    nests: Vec<Nest>,
     /// The list being read (its flow number, [`ListInfo::list`]), the last one, the next number,
     /// lists by `xml:id`, and a start value an item set for the items from it on.
     list_id: u32,
@@ -241,6 +247,7 @@ impl<'a> Body<'a> {
             conn_ids: HashMap::new(),
             shape_places: HashMap::new(),
             para_seq: 0,
+            ladders: Vec::new(),
             manifest: None,
             containers: vec![Vec::new()],
             loose: Vec::new(),
@@ -315,6 +322,7 @@ impl<'a> Body<'a> {
             group: None,
             member_at: None,
             note: None,
+            nests: Vec::new(),
             comment_names: HashMap::new(),
             next_comment: 0,
             list_id: 0,
@@ -671,12 +679,23 @@ impl<'a> Body<'a> {
             Ev::Start(q, a) if q == "draw:control" => self.place_control(&a),
             Ev::End(q) if q == "draw:control" => {}
             // Ruby (ODF 1.3 §6.4): its base and ruby text, read on their own.
-            Ev::Start(q, _) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
-                self.ruby = Some((String::new(), String::new(), None, self.cur_fmt()));
+            // Its alignment from its ruby style (§20.349 `style:ruby-align`); `style:ruby-position`
+            // is not read: horizontal ruby is drawn above, as Word has no place below.
+            Ev::Start(q, a) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
+                let align = get(&a, "text:style-name").map(|s| self.styles.ruby_align(s)).unwrap_or_default();
+                self.ruby = Some((String::new(), String::new(), None, self.cur_fmt(), align, None));
             }
-            Ev::Start(q, _) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
+            Ev::Start(q, a) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
+                // The reading's size: its text style's font size.
+                let size = (q == "text:ruby-text")
+                    .then(|| get(&a, "text:style-name").and_then(|s| self.styles.stated_size(s)))
+                    .flatten()
+                    .filter(|s| (1.0..=1584.0).contains(s));
                 if let Some(r) = &mut self.ruby {
                     r.2 = Some(q == "text:ruby-text");
+                    if size.is_some() {
+                        r.5 = size;
+                    }
                 }
             }
             Ev::End(q) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
@@ -685,10 +704,10 @@ impl<'a> Body<'a> {
                 }
             }
             Ev::End(q) if q == "text:ruby" && self.ruby.is_some() => {
-                if let Some((base, ruby, _, fmt)) = self.ruby.take() {
+                if let Some((base, ruby, _, fmt, align, size)) = self.ruby.take() {
                     let (base, ruby) = (base.trim().to_string(), ruby.trim().to_string());
                     match (base.is_empty(), ruby.is_empty()) {
-                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, fmt }),
+                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, fmt, align, size }),
                         // A guide over nothing, or reading nothing: its text.
                         (false, true) | (true, false) => self.push_inline(Inline::Text(if base.is_empty() { ruby } else { base }, fmt)),
                         (true, true) => {}
@@ -721,7 +740,7 @@ impl<'a> Body<'a> {
                 }
             }
             Ev::Text(t) if self.ruby.is_some() => {
-                if let Some((base, ruby, Some(in_ruby), _)) = &mut self.ruby {
+                if let Some((base, ruby, Some(in_ruby), ..)) = &mut self.ruby {
                     let s = if *in_ruby { ruby } else { base };
                     let room = MAX_FIELD_RESULT.saturating_sub(s.len());
                     s.extend(t.chars().take(room));
@@ -751,6 +770,27 @@ impl<'a> Body<'a> {
         std::mem::take(&mut self.forms.hidden)
     }
 
+    /// Count the hyphenation limit paragraph style `style` states, if it does.
+    fn count_ladder(&mut self, style: Option<&str>) {
+        let Some(n) = style.and_then(|s| self.styles.para_ladder(s)) else { return };
+        match self.ladders.iter_mut().find(|(v, _)| *v == n) {
+            Some((_, count)) => *count = count.saturating_add(1),
+            None => self.ladders.push((n, 1)),
+        }
+    }
+
+    /// The hyphenation limit most of the text's paragraphs' own styles state (on a tie, the
+    /// one stated first); `None` when none states one.
+    pub(super) fn ladder(&self) -> Option<u32> {
+        let mut best: Option<(u32, usize)> = None;
+        for &(v, count) in &self.ladders {
+            if best.is_none_or(|(_, c)| count > c) {
+                best = Some((v, count));
+            }
+        }
+        best.map(|(v, _)| v)
+    }
+
     /// Whether the reader is in the text itself: not in a table, note, comment or frame.
     pub(in crate::odt) fn at_body_level(&self) -> bool {
         self.tables.is_empty() && self.cells.is_empty() && self.note.is_none() && self.frame.is_none() && self.containers.len() == 1
@@ -759,6 +799,7 @@ impl<'a> Body<'a> {
     pub(super) fn take_blocks(&mut self) -> Vec<FBlock> {
         // What truncated XML left open: a field, a note or comment (its paragraph goes on).
         self.end_field();
+        self.pop_nests(true);
         if self.note.is_some() {
             self.end_note();
         }
@@ -883,6 +924,9 @@ impl Body<'_> {
         if self.note.is_none() {
             self.para_seq = self.para_seq.wrapping_add(1);
         }
+        if self.note.is_none() && self.frame.is_none() {
+            self.count_ladder(style);
+        }
         let look = style.map(|s| self.styles.para(s)).unwrap_or_default();
         let (mut kind, align, mut pb, rule, keep_next, base) = (look.kind, look.align, look.page_break, look.rule, look.keep_next, look.fmt);
         // The section break starts the new page; no page break besides.
@@ -944,6 +988,9 @@ impl Body<'_> {
         }
         if look.widow_control == Some(false) {
             p.extra.get_or_insert_with(Default::default).widow_control = Some(false);
+        }
+        if let Some(v) = look.suppress_line_numbers {
+            p.extra.get_or_insert_with(Default::default).suppress_line_numbers = Some(v);
         }
         // Hyphenated: `Some(false)` (not suppressed); the document then hyphenates (see
         // `import::hyphenation`).
@@ -1264,6 +1311,13 @@ impl Body<'_> {
                 let start = local(q) == "change-start";
                 change_mark(&self.regions, &mut self.active_ins, RevisionKind::Insert, start, a);
                 change_mark(&self.regions, &mut self.active_fmt, RevisionKind::Format, start, a);
+            }
+            // Drawing shapes (ODF 1.3 §10.3) anchored in a text box's or shape's text, with their text.
+            "rect" | "ellipse" | "circle" | "custom-shape" | "polygon" | "polyline" | "path" | "regular-polygon"
+                if q.starts_with("draw:") && self.can_nest() =>
+            {
+                self.push_nest(self.depth);
+                self.start_shape(q, a);
             }
             "note" | "annotation" | "text-box" | "sequence-decls" | "forms" | "variable-decls" | "user-field-decls" | "index-title-template" => {
                 self.skip = 1;
@@ -1828,6 +1882,19 @@ impl Body<'_> {
 
     fn end(&mut self, q: &str) {
         self.depth = self.depth.saturating_sub(1);
+        // The text ending with shapes in a text box's or shape's text still open (malformed):
+        // they end first.
+        if q == "office:text" {
+            self.pop_nests(true);
+        }
+        self.end_element(q);
+        // A shape or text box in a text box's or shape's text ended: that text goes on.
+        if !self.nests.is_empty() {
+            self.pop_nests(false);
+        }
+    }
+
+    fn end_element(&mut self, q: &str) {
         if self.end_note_or_field(q) {
             return;
         }

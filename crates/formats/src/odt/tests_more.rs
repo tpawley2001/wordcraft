@@ -26,6 +26,8 @@ mod groups;
 mod headers;
 mod indexes;
 mod kept;
+mod lang_tags_and_ruby;
+mod line_number_exclusions;
 mod lists;
 mod lossless;
 mod named_styles;
@@ -43,10 +45,14 @@ mod rotation;
 mod rtl;
 mod ruby;
 mod settings;
+// The protected acceptance test converts a `Blocks` (a `Vec`) into itself.
+#[allow(clippy::useless_conversion)]
+mod shape_text_area;
 mod shapes;
 mod spacing;
 mod strokes;
 mod style_look;
+mod style_shading_and_nested_shapes;
 mod tables;
 mod tabs;
 mod text_boxes;

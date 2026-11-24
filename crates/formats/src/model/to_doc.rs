@@ -8,7 +8,7 @@ use super::{
     ParaProps, Paragraph, PropChange, Revision, RevisionKind, Rgb, RowProps, Run, Style, StyleKind, Table, TextColor, Underline, VMerge, VertAlign,
     levels_for, para_block,
 };
-use wordcraft_doc::para::{GroupChild, MAX_GROUP_CHILDREN};
+use wordcraft_doc::para::{GroupChild, MAX_GROUP_CHILDREN, ruby_raise};
 
 pub fn char_props(f: &Fmt) -> CharProps {
     let on = |b: bool| if b { Some(true) } else { None };
@@ -102,10 +102,13 @@ impl WithExtra for CharProps {
         self.bold_cs = x.bold_cs;
         self.rtl = x.rtl.filter(|b| *b);
         self.italic_cs = x.italic_cs;
-        self.lang_bidi = name(&x.lang_bidi, 64);
-        self.lang_ea = name(&x.lang_ea, 64);
+        let tag = |s: &Option<Box<str>>| s.as_deref().map(clean_text).filter(|v| !v.is_empty() && v.len() <= 64).map(Box::from);
+        self.lang_bidi = tag(&x.lang_bidi);
+        self.lang_ea = tag(&x.lang_ea);
         self.no_proof = x.no_proof.filter(|b| *b);
         self.web_hidden = x.web_hidden.filter(|b| *b);
+        self.spec_vanish = x.spec_vanish.filter(|b| *b);
+        self.fit_text = x.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0);
         self.snap_to_grid = x.snap_to_grid.filter(|b| !*b);
         // No highlight over a highlighted style is kept as such.
         self.highlight = x.highlight;
@@ -227,6 +230,7 @@ fn para_props(p: &Para, list_num: Option<u32>) -> ParaProps {
         out.space_after_auto = x.space_after_auto.or(out.space_after_auto);
         out.snap_to_grid = x.snap_to_grid.or(out.snap_to_grid);
         out.kinsoku = x.kinsoku.or(out.kinsoku);
+        out.word_wrap = x.word_wrap.or(out.word_wrap);
         out.overflow_punct = x.overflow_punct.or(out.overflow_punct);
         out.auto_space_de = x.auto_space_de.or(out.auto_space_de);
         out.auto_space_dn = x.auto_space_dn.or(out.auto_space_dn);
@@ -479,6 +483,7 @@ impl<'a> Builder<'a> {
                     part.body.inset = look.inset.map(|i| i.map(emu));
                     part.body.auto_fit = look.auto_fit;
                     part.body.vert = look.vert;
+                    part.body.anchor = look.anchor;
                 }
                 let (stroke, stroke_width) = match look.line {
                     Some((c, w)) if w.is_finite() && w > 0.0 => (Some(c), w.min(12.0)),
@@ -710,7 +715,7 @@ impl<'a> Builder<'a> {
                         append(&mut out, "", &CharProps { ins, del, ..Default::default() }, Some(obj));
                     }
                 }
-                Inline::Ruby { base, ruby, fmt } => {
+                Inline::Ruby { base, ruby, fmt, align, size } => {
                     let (base, ruby) = (clean_text(base), clean_text(ruby));
                     let cp = self.budget(char_props(fmt));
                     // A source without a base or without a reading (malformed markup) is just its
@@ -720,7 +725,15 @@ impl<'a> Builder<'a> {
                     } else {
                         // Ruby attributes a format without them doesn't state (HTML): the
                         // Phonetic Guide's defaults for a new guide over this run's text.
-                        let obj = ruby_object(base, ruby, cp.size.unwrap_or(RUBY_BASE_SIZE));
+                        let mut obj = ruby_object(base, ruby, cp.size.unwrap_or(RUBY_BASE_SIZE));
+                        if let InlineObject::Ruby { align: a, size: s, raise, base_size, .. } = &mut obj {
+                            *a = *align;
+                            // A reading size the source states.
+                            if let Some(v) = size.filter(|v| v.is_finite()) {
+                                *s = v.clamp(1.0, 1584.0);
+                                *raise = ruby_raise(0.0, *base_size, *s).clamp(0.0, 1584.0);
+                            }
+                        }
                         append(&mut out, "", &cp, Some(obj));
                     }
                 }
