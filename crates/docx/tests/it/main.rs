@@ -1,6 +1,7 @@
 mod adjust_line_height_order;
 mod alt_chunks;
 mod anchor_options;
+mod base64_padding_bits;
 mod bidi;
 mod bidi_embeddings;
 mod bidi_runs;
