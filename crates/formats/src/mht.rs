@@ -13,6 +13,8 @@ use std::sync::Arc;
 
 use wordcraft_doc::Document;
 
+#[cfg(test)]
+mod tests_base;
 mod write;
 pub use write::{export, export_html};
 
