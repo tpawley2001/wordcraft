@@ -554,6 +554,62 @@ fn cell_width(css: &str, attrs: &[(String, String)]) -> Option<f32> {
     from_css.last().or_else(from_attr).filter(|w| w.is_finite() && *w > 1.0 && *w <= 1584.0)
 }
 
+/// A cell's CSS padding as its own margins, points, in the model's order (top, left, bottom,
+/// right), declarations applied in source order (CSS 2.1 §8.4). A declaration with any value
+/// that isn't a non-negative length (percentages, keywords, garbage) is ignored as a whole.
+fn cell_padding(css: &str) -> [Option<f32>; 4] {
+    // A padding length: a unit is needed except for 0; `css_len_pt` also reads keywords,
+    // percentages and bare pixel counts, none of which padding takes.
+    fn len(v: &str) -> Option<f32> {
+        let v = v.trim();
+        if v.ends_with('%') || !v.starts_with(|c: char| c.is_ascii_digit() || c == '.' || c == '+') {
+            return None;
+        }
+        let unitless = v.parse::<f32>().ok();
+        let pt = match unitless {
+            Some(x) if x == 0.0 => Some(0.0),
+            Some(_) => None,
+            None => css_len_pt(v),
+        }?;
+        (pt.is_finite() && pt >= 0.0).then_some(pt.min(1584.0))
+    }
+    // CSS side order: top, right, bottom, left; model index for each.
+    const MODEL: [usize; 4] = [0, 3, 2, 1];
+    let mut out = [None; 4];
+    for (k, v) in decls(css) {
+        let side = match k.as_str() {
+            "padding" => None,
+            "padding-top" => Some(0),
+            "padding-right" => Some(1),
+            "padding-bottom" => Some(2),
+            "padding-left" => Some(3),
+            _ => continue,
+        };
+        let Some(vals) = v.split_whitespace().map(len).collect::<Option<Vec<f32>>>() else { continue };
+        let css_sides = match (side, vals.as_slice()) {
+            (Some(s), &[a]) => {
+                if let Some(m) = MODEL.get(s) {
+                    if let Some(slot) = out.get_mut(*m) {
+                        *slot = Some(a);
+                    }
+                }
+                continue;
+            }
+            (None, &[a]) => [a, a, a, a],
+            (None, &[a, b]) => [a, b, a, b],
+            (None, &[a, b, c]) => [a, b, c, b],
+            (None, &[a, b, c, d]) => [a, b, c, d],
+            _ => continue,
+        };
+        for (m, val) in MODEL.iter().zip(css_sides) {
+            if let Some(slot) = out.get_mut(*m) {
+                *slot = Some(val);
+            }
+        }
+    }
+    out
+}
+
 fn attr<'a>(attrs: &'a [(String, String)], name: &str) -> Option<&'a str> {
     attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
@@ -1196,7 +1252,7 @@ impl<'r> Builder<'r> {
                     borders: cell_borders(&css),
                     valign,
                     margins: None,
-                    own_margins: [None; 4],
+                    own_margins: cell_padding(&css),
                     no_wrap: false,
                     direction: Default::default(),
                     picture: None,
