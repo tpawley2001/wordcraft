@@ -326,18 +326,7 @@ impl Reader<'_> {
                 if sc.fields.iter().any(|f| f.phase == Phase::Instr) {
                     return;
                 }
-                let ty = k.attr("w:type").map(|t| t.trim().to_ascii_lowercase());
-                let c = match ty.as_deref() {
-                    Some("page") => "\u{000C}",
-                    Some("column") => "\u{000E}",
-                    _ => "\n",
-                };
-                // A text-wrapping break's Clear setting (§17.3.3.1) is a property of the break
-                // character alone; page and column breaks have none.
-                match k.attr("w:clear").and_then(BreakClear::from_ooxml).filter(|_| c == "\n") {
-                    Some(clear) => self.emit_text(sc, pb, c, &CharProps { break_clear: Some(clear), ..props.clone() }),
-                    None => self.emit_text(sc, pb, c, props),
-                }
+                self.read_break(sc, pb, k, props);
             }
             "w:cr" if !sc.fields.iter().any(|f| f.phase == Phase::Instr) => {
                 self.emit_text(sc, pb, "\n", props);
@@ -507,6 +496,21 @@ impl Reader<'_> {
             props: Box::new(rp),
         };
         self.emit_obj(sc, pb, obj, &bp);
+    }
+
+    /// A `w:br`: a line, page or column break character. A text-wrapping break's Clear setting
+    /// (§17.3.3.1) is a property of the break character alone; page and column breaks have none.
+    fn read_break(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps) {
+        let ty = k.attr("w:type").map(|t| t.trim().to_ascii_lowercase());
+        let c = match ty.as_deref() {
+            Some("page") => "\u{000C}",
+            Some("column") => "\u{000E}",
+            _ => "\n",
+        };
+        match k.attr("w:clear").and_then(BreakClear::from_ooxml).filter(|_| c == "\n") {
+            Some(clear) => self.emit_text(sc, pb, c, &CharProps { break_clear: Some(clear), ..props.clone() }),
+            None => self.emit_text(sc, pb, c, props),
+        }
     }
 
     pub(super) fn emit_text(&mut self, sc: &mut StoryCtx, pb: &mut PB, s: &str, props: &CharProps) {

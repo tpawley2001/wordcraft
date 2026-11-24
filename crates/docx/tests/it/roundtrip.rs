@@ -178,6 +178,9 @@ fn every_char_prop_round_trips() {
         }),
         link: None,
         link_tip: None,
+        // A link's location and a break's Clear setting are not `w:rPr` properties (tests/br_clear_doc_location.rs).
+        link_location: None,
+        break_clear: None,
         ins: None,
         del: None,
         fmt_change: None,

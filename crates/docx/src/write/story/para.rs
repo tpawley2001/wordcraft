@@ -324,22 +324,7 @@ impl Writer<'_> {
                     w.close("w:hyperlink");
                 }
                 if let Some((l, tip, location)) = want {
-                    let id;
-                    let mut attrs = match l.strip_prefix('#') {
-                        Some(anchor) => vec![("w:anchor", anchor)],
-                        None => {
-                            id = rels.add(rt::HYPERLINK, l, true);
-                            vec![("r:id", id.as_str())]
-                        }
-                    };
-                    if let Some(tip) = tip {
-                        attrs.push(("w:tooltip", tip));
-                    }
-                    if let Some(location) = location {
-                        attrs.push(("w:docLocation", location));
-                    }
-                    attrs.push(("w:history", "1"));
-                    w.open("w:hyperlink", &attrs);
+                    open_hyperlink(w, rels, l, tip, location);
                     open_link = Some((l.to_string(), tip.map(str::to_string), location.map(str::to_string)));
                 }
             }
@@ -379,11 +364,7 @@ impl Writer<'_> {
                         match pc {
                             Piece::Text(t) if !t.is_empty() => w.leaf(if del { "w:delText" } else { "w:t" }, &[("xml:space", "preserve")], t),
                             Piece::Tab => w.empty("w:tab", &[]),
-                            // A text-wrapping break's Clear setting (§17.3.3.1, ST_BrClear).
-                            Piece::Br(None) => match props.break_clear {
-                                Some(clear) => w.empty("w:br", &[("w:type", "textWrapping"), ("w:clear", clear.ooxml())]),
-                                None => w.empty("w:br", &[]),
-                            },
+                            Piece::Br(None) => line_break(w, props),
                             Piece::Br(Some(t)) => w.empty("w:br", &[("w:type", t)]),
                             Piece::NbHyphen => w.empty("w:noBreakHyphen", &[]),
                             Piece::SoftHyphen => w.empty("w:softHyphen", &[]),
@@ -482,4 +463,34 @@ impl Writer<'_> {
             }
         }
     }
+}
+
+/// A line break (`w:br`), with its text-wrapping Clear setting when it has one (§17.3.3.1,
+/// ST_BrClear).
+fn line_break(w: &mut W, props: &CharProps) {
+    match props.break_clear {
+        Some(clear) => w.empty("w:br", &[("w:type", "textWrapping"), ("w:clear", clear.ooxml())]),
+        None => w.empty("w:br", &[]),
+    }
+}
+
+/// A `w:hyperlink` start tag for `link` (a URL, or `#bookmark`), with its ScreenTip and its
+/// location in the target (`w:docLocation`, §17.16.22) when it has them.
+fn open_hyperlink(w: &mut W, rels: &mut PartRels, link: &str, tip: Option<&str>, location: Option<&str>) {
+    let id;
+    let mut attrs = match link.strip_prefix('#') {
+        Some(anchor) => vec![("w:anchor", anchor)],
+        None => {
+            id = rels.add(rt::HYPERLINK, link, true);
+            vec![("r:id", id.as_str())]
+        }
+    };
+    if let Some(tip) = tip {
+        attrs.push(("w:tooltip", tip));
+    }
+    if let Some(location) = location {
+        attrs.push(("w:docLocation", location));
+    }
+    attrs.push(("w:history", "1"));
+    w.open("w:hyperlink", &attrs);
 }
