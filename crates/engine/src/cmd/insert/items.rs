@@ -486,21 +486,30 @@ pub fn format_date_at_in(fmt: &str, lang: Option<&str>, unix: u64, offset_secs: 
     format_date_parts_in(fmt, lang, y, m as usize, d, hms, days)
 }
 
-/// Month and weekday names of a language, as Word writes them in date fields: full names, the
-/// three-letter forms (`MMM`, `ddd`) being their first three letters, without a full stop.
-/// Weekdays start on Thursday (1970-01-01).
+/// Month and weekday names of a language, as Word writes them in date fields. Weekdays start on
+/// Thursday (1970-01-01).
 struct DateNames {
     /// Full month names (January through December).
     months: [&'static str; 12],
+    /// `MMM` month names; `None` takes the first three letters of the full name.
+    short_months: Option<[&'static str; 12]>,
+    /// Month names Word writes for `MMMM` when the picture also holds a day number (`d MMMM`):
+    /// the genitive in Polish and Russian. `None` keeps `months`.
+    genitive_months: Option<[&'static str; 12]>,
     /// Weekday names starting on Thursday (1970-01-01).
     days: [&'static str; 7],
+    /// `ddd` weekday names; `None` takes the first three letters of the full name.
+    short_days: Option<[&'static str; 7]>,
     /// The picture of a `DATE` field without `\@`.
     default: &'static str,
 }
 
 const ENGLISH: DateNames = DateNames {
     months: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"],
+    short_months: None,
+    genitive_months: None,
     days: ["Thursday", "Friday", "Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"],
+    short_days: None,
     default: "M/d/yyyy",
 };
 
@@ -508,14 +517,167 @@ const ENGLISH: DateNames = DateNames {
 /// `ddd` = `qui`, and `dd/MM/yyyy` for a field without a picture.
 const PORTUGUESE: DateNames = DateNames {
     months: ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"],
+    short_months: None,
+    genitive_months: None,
     days: ["quinta-feira", "sexta-feira", "sábado", "domingo", "segunda-feira", "terça-feira", "quarta-feira"],
+    short_days: None,
     default: "dd/MM/yyyy",
+};
+
+/// French (`fr`), measured in Word (16.0.20625) on 2026-11-25.
+const FRENCH: DateNames = DateNames {
+    months: ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"],
+    short_months: Some(["janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.", "nov.", "déc."]),
+    genitive_months: None,
+    days: ["jeudi", "vendredi", "samedi", "dimanche", "lundi", "mardi", "mercredi"],
+    short_days: Some(["jeu.", "ven.", "sam.", "dim.", "lun.", "mar.", "mer."]),
+    default: "dd/MM/yyyy",
+};
+
+/// Spanish (`es`), measured in Word (16.0.20625) on 2026-11-25.
+const SPANISH: DateNames = DateNames {
+    months: ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"],
+    short_months: Some(["ene.", "feb.", "mar.", "abr.", "may.", "jun.", "jul.", "ago.", "sep.", "oct.", "nov.", "dic."]),
+    genitive_months: None,
+    days: ["jueves", "viernes", "sábado", "domingo", "lunes", "martes", "miércoles"],
+    short_days: Some(["ju.", "vi.", "sá.", "do.", "lu.", "ma.", "mi."]),
+    default: "dd/MM/yyyy",
+};
+
+/// Dutch (`nl`), measured in Word (16.0.20625) on 2026-11-25.
+const DUTCH: DateNames = DateNames {
+    months: ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september", "oktober", "november", "december"],
+    short_months: Some(["jan", "feb", "mrt", "apr", "mei", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]),
+    genitive_months: None,
+    days: ["donderdag", "vrijdag", "zaterdag", "zondag", "maandag", "dinsdag", "woensdag"],
+    short_days: Some(["do", "vr", "za", "zo", "ma", "di", "wo"]),
+    default: "dd-MM-yyyy",
+};
+
+/// Swedish (`sv`), measured in Word (16.0.20625) on 2026-11-25.
+const SWEDISH: DateNames = DateNames {
+    months: ["januari", "februari", "mars", "april", "maj", "juni", "juli", "augusti", "september", "oktober", "november", "december"],
+    short_months: Some(["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]),
+    genitive_months: None,
+    days: ["torsdag", "fredag", "lördag", "söndag", "måndag", "tisdag", "onsdag"],
+    short_days: Some(["tor", "fre", "lör", "sön", "mån", "tis", "ons"]),
+    default: "yyyy-MM-dd",
+};
+
+/// Polish (`pl`), measured in Word (16.0.20625) on 2026-11-25.
+const POLISH: DateNames = DateNames {
+    months: ["styczeń", "luty", "marzec", "kwiecień", "maj", "czerwiec", "lipiec", "sierpień", "wrzesień", "październik", "listopad", "grudzień"],
+    short_months: Some(["sty", "lut", "mar", "kwi", "maj", "cze", "lip", "sie", "wrz", "paź", "lis", "gru"]),
+    genitive_months: Some([
+        "stycznia",
+        "lutego",
+        "marca",
+        "kwietnia",
+        "maja",
+        "czerwca",
+        "lipca",
+        "sierpnia",
+        "września",
+        "października",
+        "listopada",
+        "grudnia",
+    ]),
+    days: ["czwartek", "piątek", "sobota", "niedziela", "poniedziałek", "wtorek", "środa"],
+    short_days: Some(["czw.", "pt.", "sob.", "niedz.", "pon.", "wt.", "śr."]),
+    default: "dd.MM.yyyy",
+};
+
+/// Russian (`ru`), measured in Word (16.0.20625) on 2026-11-25.
+const RUSSIAN: DateNames = DateNames {
+    months: ["январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август", "сентябрь", "октябрь", "ноябрь", "декабрь"],
+    short_months: Some(["янв", "фев", "мар", "апр", "май", "июн", "июл", "авг", "сен", "окт", "ноя", "дек"]),
+    genitive_months: Some(["января", "февраля", "марта", "апреля", "мая", "июня", "июля", "августа", "сентября", "октября", "ноября", "декабря"]),
+    days: ["четверг", "пятница", "суббота", "воскресенье", "понедельник", "вторник", "среда"],
+    short_days: Some(["чт", "пт", "сб", "вс", "пн", "вт", "ср"]),
+    default: "dd.MM.yyyy",
+};
+
+/// Turkish (`tr`): capitalised, as Word writes them, measured in Word (16.0.20625) on 2026-11-25.
+const TURKISH: DateNames = DateNames {
+    months: ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"],
+    short_months: Some(["Oca", "Şub", "Mar", "Nis", "May", "Haz", "Tem", "Ağu", "Eyl", "Eki", "Kas", "Ara"]),
+    genitive_months: None,
+    days: ["Perşembe", "Cuma", "Cumartesi", "Pazar", "Pazartesi", "Salı", "Çarşamba"],
+    short_days: Some(["Per", "Cum", "Cmt", "Paz", "Pzt", "Sal", "Çar"]),
+    default: "dd.MM.yyyy",
+};
+
+/// Danish (`da`), measured in Word (16.0.20625) on 2026-11-25.
+const DANISH: DateNames = DateNames {
+    months: ["januar", "februar", "marts", "april", "maj", "juni", "juli", "august", "september", "oktober", "november", "december"],
+    short_months: Some(["jan", "feb", "mar", "apr", "maj", "jun", "jul", "aug", "sep", "okt", "nov", "dec"]),
+    genitive_months: None,
+    days: ["torsdag", "fredag", "lørdag", "søndag", "mandag", "tirsdag", "onsdag"],
+    short_days: Some(["to", "fr", "lø", "sø", "ma", "ti", "on"]),
+    default: "dd-MM-yyyy",
+};
+
+/// Norwegian Bokmål (`nb`, also `no` and `nn`), measured in Word (16.0.20625) on 2026-11-25.
+const NORWEGIAN: DateNames = DateNames {
+    months: ["januar", "februar", "mars", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "desember"],
+    short_months: Some(["jan", "feb", "mar", "apr", "mai", "jun", "jul", "aug", "sep", "okt", "nov", "des"]),
+    genitive_months: None,
+    days: ["torsdag", "fredag", "lørdag", "søndag", "mandag", "tirsdag", "onsdag"],
+    short_days: Some(["tor.", "fre.", "lør.", "søn.", "man.", "tir.", "ons."]),
+    default: "dd.MM.yyyy",
+};
+
+/// Finnish (`fi`), measured in Word (16.0.20625) on 2026-11-25.
+const FINNISH: DateNames = DateNames {
+    months: [
+        "tammikuu",
+        "helmikuu",
+        "maaliskuu",
+        "huhtikuu",
+        "toukokuu",
+        "kesäkuu",
+        "heinäkuu",
+        "elokuu",
+        "syyskuu",
+        "lokakuu",
+        "marraskuu",
+        "joulukuu",
+    ],
+    short_months: Some(["tammi", "helmi", "maalis", "huhti", "touko", "kesä", "heinä", "elo", "syys", "loka", "marras", "joulu"]),
+    genitive_months: None,
+    days: ["torstai", "perjantai", "lauantai", "sunnuntai", "maanantai", "tiistai", "keskiviikko"],
+    short_days: Some(["to", "pe", "la", "su", "ma", "ti", "ke"]),
+    default: "d.M.yyyy",
+};
+
+/// Hungarian (`hu`, #7652), measured in Word (16.0.20625) on 2026-11-25.
+const HUNGARIAN: DateNames = DateNames {
+    months: ["január", "február", "március", "április", "május", "június", "július", "augusztus", "szeptember", "október", "november", "december"],
+    short_months: Some(["jan.", "febr.", "márc.", "ápr.", "máj.", "jún.", "júl.", "aug.", "szept.", "okt.", "nov.", "dec."]),
+    genitive_months: None,
+    days: ["csütörtök", "péntek", "szombat", "vasárnap", "hétfő", "kedd", "szerda"],
+    short_days: Some(["Cs", "P", "Szo", "V", "H", "K", "Sze"]),
+    default: "yyyy. MM. dd.",
 };
 
 /// Choose month and weekday names according to the primary language subtag.
 fn date_names(lang: Option<&str>) -> &'static DateNames {
-    let primary = lang.and_then(|l| l.trim().split(['-', '_']).next()).unwrap_or("");
-    if primary.eq_ignore_ascii_case("pt") { &PORTUGUESE } else { &ENGLISH }
+    let primary = lang.and_then(|l| l.trim().split(['-', '_']).next()).unwrap_or("").to_ascii_lowercase();
+    match primary.as_str() {
+        "pt" => &PORTUGUESE,
+        "fr" => &FRENCH,
+        "es" => &SPANISH,
+        "nl" => &DUTCH,
+        "sv" => &SWEDISH,
+        "pl" => &POLISH,
+        "ru" => &RUSSIAN,
+        "tr" => &TURKISH,
+        "da" => &DANISH,
+        "nb" | "no" | "nn" => &NORWEGIAN,
+        "fi" => &FINNISH,
+        "hu" => &HUNGARIAN,
+        _ => &ENGLISH,
+    }
 }
 
 /// The picture Word gives a `DATE` field that has no `\@` switch, in the field's language.
@@ -566,9 +728,22 @@ fn format_date_parts_checked(
 ) -> (String, bool) {
     let mut valid = true;
     let names = date_names(lang);
-    let month = names.months.get(m.saturating_sub(1)).copied().unwrap_or(names.months[0]);
-    let day = names.days.get(days_since.rem_euclid(7) as usize).copied().unwrap_or(names.days[0]);
-    let three = |s: &str| -> String { s.chars().take(3).collect() };
+    let mi = m.saturating_sub(1).min(11);
+    let di = days_since.rem_euclid(7) as usize;
+    let full_months = match names.genitive_months {
+        Some(genitive) if picture_has_day_number(fmt) => genitive,
+        _ => names.months,
+    };
+    let month = full_months.get(mi).copied().unwrap_or(names.months[0]);
+    let short_month: String = match names.short_months {
+        Some(short) => short.get(mi).copied().unwrap_or_default().to_string(),
+        None => names.months.get(mi).copied().unwrap_or_default().chars().take(3).collect(),
+    };
+    let day = names.days.get(di).copied().unwrap_or(names.days[0]);
+    let short_day: String = match names.short_days {
+        Some(short) => short.get(di).copied().unwrap_or_default().to_string(),
+        None => day.chars().take(3).collect(),
+    };
     let mut out = String::new();
     let chars: Vec<char> = fmt.chars().collect();
     let mut i = 0;
@@ -635,11 +810,11 @@ fn format_date_parts_checked(
             ('y' | 'Y', 4..) => out.push_str(&format!("{y:04}")),
             ('y' | 'Y', _) => out.push_str(&format!("{:02}", y % 100)),
             ('M', 4..) => out.push_str(month),
-            ('M', 3) => out.push_str(&three(month)),
+            ('M', 3) => out.push_str(&short_month),
             ('M', 2) => out.push_str(&format!("{m:02}")),
             ('M', 1) => out.push_str(&m.to_string()),
             ('d' | 'D', 4..) => out.push_str(day),
-            ('d' | 'D', 3) => out.push_str(&three(day)),
+            ('d' | 'D', 3) => out.push_str(&short_day),
             ('d' | 'D', 2) => out.push_str(&format!("{d:02}")),
             ('d' | 'D', 1) => out.push_str(&d.to_string()),
             ('H', 2..) => out.push_str(&format!("{hh:02}")),
@@ -659,6 +834,34 @@ fn format_date_parts_checked(
         i += n;
     }
     (out, valid)
+}
+
+/// Whether a date picture holds a day-of-month item (`d` or `dd`, not `ddd`/`dddd`) outside quoted
+/// text. Day runs read in pieces of at most four letters, as in [`format_date_parts_checked`].
+fn picture_has_day_number(fmt: &str) -> bool {
+    let chars: Vec<char> = fmt.chars().collect();
+    let mut i = 0;
+    let mut quoted = false;
+    while let Some(&c) = chars.get(i) {
+        if c == '\'' {
+            quoted = !quoted;
+            i += 1;
+            continue;
+        }
+        if quoted || !c.eq_ignore_ascii_case(&'d') {
+            i += 1;
+            continue;
+        }
+        let mut n = 1;
+        while chars.get(i + n).is_some_and(|x| x.eq_ignore_ascii_case(&'d')) {
+            n += 1;
+        }
+        if matches!(n % 4, 1 | 2) {
+            return true;
+        }
+        i += n;
+    }
+    false
 }
 
 /// Write the Japanese picture item at `chars[i]` (a run of `n` equal letters), returning how many

@@ -239,6 +239,14 @@ results show no decimals. Because `B/.` carries a slash and a full stop, it is m
 the ends of the text, so `1/.5` and `1,250.50/2` are not read as balboa amounts. Interface lists
 (styles, fonts) still sort by code point.
 
+Date fields (DATE, TIME, CREATEDATE, SAVEDATE, PRINTDATE, QUOTE, MERGEFIELD `\@` and Insert ›
+Date & Time) write month and weekday names in the field's language: English, Portuguese, French,
+Spanish, Dutch, Swedish, Polish, Russian, Turkish, Danish, Norwegian, Finnish and Hungarian
+([#7652](https://github.com/storytold/wordcraft/issues/7652)), with Word's own short forms for
+`MMM`/`ddd` (`janv.`, `mrt`, `szept.`), the genitive month after a day number in Polish and Russian
+(`5 marca`, `5 марта`) and each language's picture for a DATE without `\@` (`25/11/2026`,
+`2026-11-25`, `2026. 11. 25.`), as measured in Word 16.0. Other languages use English names.
+
 Russian (`ru`) sorting keeps ё with е (a secondary diaeresis difference), before ж. Composed and decomposed ё and й have the same keys and index headings; the stored text is unchanged. Tests cover Russian locale aliases, case, representative words and these two canonical pairs. This is a narrow Cyrillic correction, not full Unicode normalization or CLDR collation. Ordering reference: [Unicode CLDR Russian collation chart](https://unicode.org/cldr/charts/42/collation/ru.html).
 
 Vietnamese (`vi`) sorting follows its alphabet, `a ă â b c d đ e ê g h i k l m n o ô ơ p q r s t u ư v x y`
@@ -306,6 +314,7 @@ WordCraft keeps 2,54 cm).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-25 | minor | Date fields write month and weekday names, Word's short forms and the default picture in French, Spanish, Dutch, Swedish, Polish (genitive after a day), Russian (genitive after a day), Turkish, Danish, Norwegian, Finnish and Hungarian (#7652), measured in Word 16.0 |
 | 2026-11-20 | trivial | Latin American currency signs in table numbers: `R$`, `US$`, `Arg$`, `CUP$`, `RD$`, `MX$` and `C$` may touch the number; `Bs.`/`Bs`/`Bs.S`, `S/.`/`S/`, `$U`, `Q` and `L` are words of their own, as Word 16.0 reads them. Regional separators follow CLDR (`es-PE` and `es-CU` write `1,250.50`), and whole amounts without cents (`R$ 1.250`, `S/. 1,250`) read as integers; ISO codes already worked (#3550, from storytold/wordcraft#3552) |
 | 2026-11-16 | minor | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |
 | 2026-11-16 | minor | Text is shaped in its run's language (`w:lang`): fonts' forms for the language (OpenType `locl`) are drawn, e.g. Serbian italic б, г, д, п, т instead of the Russian ones, also in the bundled Source Serif 4 (#5068) |
