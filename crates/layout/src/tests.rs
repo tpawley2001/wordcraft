@@ -10,6 +10,7 @@ use wordcraft_doc::{Pos, Table};
 
 mod advance_field;
 mod autofit_preferred;
+mod autofit_span_min;
 mod autospace;
 mod autospace_legacy_lists;
 mod balance_dbcs_char_spacing;
