@@ -10,7 +10,7 @@ use wordcraft_fonts::ShapeContext;
 
 use super::{
     Arc, COLUMN_BREAK, CharProps, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout, Paragraph,
-    ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
+    ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text_in,
 };
 
 /// A run's formatting resolved in the paragraph's style and table.
@@ -580,7 +580,7 @@ impl<'a> Shaped<'a> {
                 let (t, page_dep) =
                     match (!locked).then(|| crate::fields::doc_property_on_page(cx.env.doc, instr, code_paras, cx.env.fields, page)).flatten() {
                         Some(t) => (t, true),
-                        None => shown_field_text(instr, result, locked, cx.env.fields, page),
+                        None => shown_field_text_in(instr, result, locked, cx.env.fields, page, rc.lang.as_deref()),
                     };
                 self.has_page_fields |= page_dep;
                 // A SYMBOL field's character is already Unicode: a run in a symbol font must not

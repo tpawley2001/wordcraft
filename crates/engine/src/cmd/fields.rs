@@ -207,9 +207,12 @@ fn set_locked(s: &mut Session, value: bool) -> CmdResult {
 
 /// The text a simple field shows now (page numbers from the current layout).
 fn shown_text(s: &mut Session, f: &FieldAt) -> String {
-    let Some(InlineObject::Field { instr, result, locked, .. }) = s.doc.para_at(&f.at).and_then(|p| p.object_at(f.at.off)).cloned() else {
+    let Some(p) = s.doc.para_at(&f.at) else { return String::new() };
+    let Some(InlineObject::Field { instr, result, locked, .. }) = p.object_at(f.at.off).cloned() else {
         return String::new();
     };
+    // The capitalization switches follow the field's language, as layout draws it.
+    let lang = s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(f.at.off)).lang;
     let l = s.layout();
     let page = l.caret(&f.at).and_then(|c| l.pages.get(c.page));
     let section = page.map(|p| (p.section + 1) as u32).unwrap_or(1);
@@ -231,7 +234,7 @@ fn shown_text(s: &mut Session, f: &FieldAt) -> String {
         filepath: fn_path.into(),
         ..Default::default()
     };
-    wordcraft_layout::fields::shown_field_text(&instr, &result, locked, &ctx, ctx.page).0
+    wordcraft_layout::fields::shown_field_text_in(&instr, &result, locked, &ctx, ctx.page, lang.as_deref()).0
 }
 
 /// What simple fields show in one story, read the way layout draws them, for Find, Reading
