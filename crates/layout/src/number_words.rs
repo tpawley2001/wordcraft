@@ -384,7 +384,7 @@ mod es {
 
     /// 1 to 999, empty for 0. Word writes 100 as "ciento".
     fn group(n: u32) -> String {
-        let rest = if n % 100 > 0 { below_100(n % 100) } else { String::new() };
+        let rest = if !n.is_multiple_of(100) { below_100(n % 100) } else { String::new() };
         spaced([pick(&HUNDREDS, n / 100), rest.as_str()])
     }
 
@@ -633,7 +633,7 @@ mod nl {
             return "nul".into();
         }
         let mut s = head(n);
-        if n % 100 > 0 {
+        if !n.is_multiple_of(100) {
             s.push_str(&below_100(n % 100));
         }
         s
@@ -819,7 +819,7 @@ mod sv {
             return "noll".into();
         }
         let mut s = head(n);
-        if n % 100 > 0 {
+        if !n.is_multiple_of(100) {
             s.push_str(&below_100(n % 100));
         }
         s
