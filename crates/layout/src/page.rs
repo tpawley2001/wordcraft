@@ -968,6 +968,31 @@ pub(crate) fn page_frame<'a>(pb: &PageBuilder<'a>, mirror: bool) -> PageFrame<'a
     PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror }
 }
 
+/// With Different odd and even pages and no mirrored margins (`on`: [`Ctx::even_gutter`]), an
+/// even page has its gutter on the right, and [`super::headers::mirror_even_pages`] moves what is
+/// laid out on it left by the gutter. The section `s` as page `number` then has it (the gutter on
+/// the right, as `w:rtlGutter` puts it), for measuring floats from the page; `None` on odd pages
+/// and when nothing moves.
+pub(crate) fn even_gutter_sect(on: bool, s: &SectionProps, number: u32) -> Option<SectionProps> {
+    let moves = on && number.is_multiple_of(2) && !s.rtl_gutter && s.gutter.is_finite() && s.gutter > 0.0;
+    moves.then(|| SectionProps { rtl_gutter: true, ..s.clone() })
+}
+
+impl<'a> PageFrame<'a> {
+    /// This frame on a page whose gutter moves to the right (`even`: [`even_gutter_sect`]): the
+    /// page's margins as they end up, and the box's origin where the move takes it, so that what
+    /// is placed from the page edge stays there once the page's content has moved.
+    pub(crate) fn gutter_moved<'b>(self, even: Option<&'b SectionProps>) -> PageFrame<'b>
+    where
+        'a: 'b,
+    {
+        match even {
+            Some(s) if !self.mirror => PageFrame { sect: s, origin: (self.origin.0 - s.gutter, self.origin.1), ..self },
+            _ => self,
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "tests/footnotes_in_columns_more.rs"]
 mod footnotes_in_columns_more;

@@ -122,6 +122,7 @@ fn new_ctx<'a>(
         quiet_marks: Vec::new(),
         stacked_marks: Vec::new(),
         mirror: false,
+        even_gutter: false,
         table_keys: Vec::new(),
         folded: Vec::new(),
         fitted: HashMap::new(),
@@ -1008,7 +1009,9 @@ fn fill_headers_footers(
     }
     headers_footers(ctx, pages, sections, &found);
     if ctx.doc.settings.mirrors() {
-        mirror_even_pages(pages, sections);
+        mirror_even_pages(pages, sections, false);
+    } else if ctx.even_gutter {
+        mirror_even_pages(pages, sections, true);
     }
     None
 }
@@ -1058,6 +1061,7 @@ pub(crate) fn layout_pass(
     let sections = &hf.sections;
     let mode = Mode::of(opts.view);
     ctx.mirror = doc.settings.mirrors() && !mode.reflow;
+    ctx.even_gutter = doc.settings.even_odd_headers && !doc.settings.mirrors() && !mode.reflow;
     (ctx.stacked_marks, ctx.quiet_marks) = section_marks(doc, opts, sections, !mode.reflow);
     let outline = (opts.view == ViewMode::Outline).then(|| OutlinePass::new(doc, opts.outline.clone().unwrap_or_default()));
     // Outline view collapses headings its own way (view state); the other views hide what

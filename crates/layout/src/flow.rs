@@ -6,7 +6,7 @@ use super::floats::{
     late_floats, no_room_beside_shifted, place_late, place_objects, split_mark, square_float_past,
 };
 use super::notes::{DECOR_STORY, NoteBox, para_notes};
-use super::page::{BreakSpot, PageBuilder, PageFrame, item_bottom};
+use super::page::{BreakSpot, PageBuilder, PageFrame, even_gutter_sect, item_bottom};
 use super::placed::Placed;
 use super::{
     Arc, Block, Counters, Document, HashMap, InlineObject, Level, LineEnd, Page, ParaLayout, Paragraph, Path, Rect, StoryRef, TextDirection,
@@ -1168,8 +1168,11 @@ impl<'a> Flow<'a> {
         }
         self.space_here = 0.0;
         // Pictures, shapes and text boxes in these lines (web view: floats placed by this piece).
+        let even = even_gutter_sect(ctx.even_gutter, pb.sect, pb.number);
         let at = ObjFrame {
-            page: Some(PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }),
+            page: Some(
+                PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref()),
+            ),
             col: (x, col_w),
             para_y: if pb.web { y } else { self.anchor_y },
             table_chr: None,
@@ -1863,8 +1866,11 @@ pub(crate) fn place_outline_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragr
     let bottom_room = edges.bottom;
     let mut items = Vec::new();
     push_para(&mut items, (StoryRef::Body, &[block as u32]), &pl, (0, l1), (x, y), width, edges);
+    let even = even_gutter_sect(ctx.even_gutter, pb.sect, pb.number);
     let at = ObjFrame {
-        page: Some(PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }),
+        page: Some(
+            PageFrame { sect: pb.sect, margin_top: None, origin: (0.0, 0.0), number: pb.number, mirror: ctx.mirror }.gutter_moved(even.as_ref()),
+        ),
         col: (x, width),
         para_y: y,
         table_chr: None,

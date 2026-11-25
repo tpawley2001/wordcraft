@@ -406,8 +406,13 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         let h = ctx.float_height(o, w, h);
                         if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float))
                         {
-                            let page =
-                                PageFrame { sect: &pin.sect, margin_top: pin.margin_top, origin: (0.0, 0.0), number: pin.number, mirror: pin.mirror };
+                            let page = PageFrame {
+                                sect: &pin.sect,
+                                margin_top: pin.margin_top,
+                                origin: (pin.origin_x, 0.0),
+                                number: pin.number,
+                                mirror: pin.mirror,
+                            };
                             pinned.insert(oi, float_rect(Some(page), (0.0, width), para_top, w, h, float));
                             continue;
                         }
