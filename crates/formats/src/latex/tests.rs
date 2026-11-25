@@ -151,8 +151,11 @@ fn assert_article_blocks(ps: &[Para]) {
     assert_eq!(find("On Sample Documents").kind, Kind::Title);
     assert_eq!(find("Introduction").kind, Kind::Heading(1));
     assert_eq!(find("Lists").kind, Kind::Heading(2));
-    assert_eq!(find("First").list, Some(ListInfo { ordered: false, level: 0, start: 1, ..Default::default() }));
-    assert_eq!(find("Nested one").list, Some(ListInfo { ordered: true, level: 1, start: 1, ..Default::default() }));
+    // Each list environment is a list of its own; one nested in it numbers a level of the same list.
+    let id = find("First").list.map_or(0, |l| l.list);
+    assert_ne!(id, 0);
+    assert_eq!(find("First").list, Some(ListInfo { ordered: false, level: 0, start: 1, list: id, ..Default::default() }));
+    assert_eq!(find("Nested one").list, Some(ListInfo { ordered: true, level: 1, start: 1, list: id, ..Default::default() }));
     assert!(ps.iter().any(|p| p.text().trim() == "b) Nested two" && p.list.is_some()), "{:?}", texts(ARTICLE));
     assert_eq!(find("Quoted text.").kind, Kind::Quote);
     assert_eq!(find("Centered.").align, Some(Align::Center));
@@ -467,7 +470,7 @@ fn a_tabular_row_keeps_the_cells_a_table_row_holds() {
     // document keeps MAX_COLS cells a row, so the rest are left out while parsing.
     let wide = vec!["\\multicolumn{63}{c}{x}"; 5000].join("&");
     let toks = tokenize(&format!("{wide}\\\\ a & b \\\\"));
-    let t = table::table(&toks, "", 0);
+    let t = table::table(&toks, "", 0, &mut 0);
     assert_eq!(t.rows.first().map(Vec::len), Some(wordcraft_doc::table::MAX_COLS));
     assert_eq!(t.rows.get(1).map(Vec::len), Some(2));
 }

@@ -121,6 +121,8 @@ pub enum Stroke {
     UnderlineDash,
     UnderlineDotDash,
     UnderlineDotDotDash,
+    /// A long-dash underline: dashes and gaps twice as long as [`Stroke::UnderlineDash`]'s.
+    UnderlineDashLong,
     /// A double underline: two lines filling the band the line's width covers, each `line`
     /// thousandths of that band thick (see [`Stroke::underline_double`]).
     UnderlineDouble {
@@ -131,6 +133,9 @@ pub enum Stroke {
     UnderlineWave,
     /// Two wavy underlines, one at the top and one at the bottom of the band.
     UnderlineDoubleWave,
+    /// A heavy wavy underline: [`Stroke::UnderlineWave`]'s zig-zag drawn with a heavier pen
+    /// ([`UNDERLINE_WAVE_HEAVY_PEN`]).
+    UnderlineWavyHeavy,
 }
 
 impl Stroke {
@@ -152,9 +157,11 @@ impl Stroke {
             | Stroke::UnderlineDash
             | Stroke::UnderlineDotDash
             | Stroke::UnderlineDotDotDash
+            | Stroke::UnderlineDashLong
             | Stroke::UnderlineDouble { .. }
             | Stroke::UnderlineWave
-            | Stroke::UnderlineDoubleWave => None,
+            | Stroke::UnderlineDoubleWave
+            | Stroke::UnderlineWavyHeavy => None,
         }
     }
 
@@ -169,8 +176,15 @@ impl Stroke {
             Stroke::UnderlineDash => Some(&[3.96, 1.92]),
             Stroke::UnderlineDotDash => Some(&[3.0, 0.96, 0.96, 0.96]),
             Stroke::UnderlineDotDotDash => Some(&[2.16, 0.72, 0.72, 0.72, 0.72, 0.72]),
+            // Not measured: twice the dash's lengths, as Word's long dash looks.
+            Stroke::UnderlineDashLong => Some(&[7.92, 3.84]),
             _ => None,
         }
+    }
+
+    /// The pen a wavy underline stroke is drawn with, in points.
+    pub fn underline_wave_pen(self) -> f32 {
+        if self == Stroke::UnderlineWavyHeavy { UNDERLINE_WAVE_HEAVY_PEN } else { UNDERLINE_WAVE_PEN }
     }
 
     /// A double underline drawn along a line `width` thick: each of its two lines as (offset of
@@ -190,6 +204,8 @@ impl Stroke {
 pub const UNDERLINE_WAVE_HALF_PERIOD: f32 = 1.2;
 /// The pen a wavy underline is drawn with, in points (Word: 0.24 pt at every size).
 pub const UNDERLINE_WAVE_PEN: f32 = 0.24;
+/// The pen a heavy wavy underline is drawn with, in points (not measured: twice the light pen).
+pub const UNDERLINE_WAVE_HEAVY_PEN: f32 = 0.48;
 /// The room between the two waves of a double wavy underline, in points.
 pub const UNDERLINE_DOUBLE_WAVE_GAP: f32 = 0.3;
 /// At most this many points in one wave (a hostile extent can't make it endless).
@@ -212,7 +228,7 @@ pub fn underline_waves(stroke: Stroke, (x0, y0, x1, y1): (f32, f32, f32, f32), w
     let (nx, ny) = (-uy, ux);
     // Each wave: (offset of its band's top from the line's centre, its height).
     let bands: Vec<(f32, f32)> = match stroke {
-        Stroke::UnderlineWave => vec![(-width / 2.0, width)],
+        Stroke::UnderlineWave | Stroke::UnderlineWavyHeavy => vec![(-width / 2.0, width)],
         Stroke::UnderlineDoubleWave => {
             let h = ((width - UNDERLINE_DOUBLE_WAVE_GAP) / 2.0).max(0.0);
             vec![(-width / 2.0, h), (width / 2.0 - h, h)]

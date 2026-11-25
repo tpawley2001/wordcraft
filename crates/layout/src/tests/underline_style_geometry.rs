@@ -164,7 +164,7 @@ fn double_thick_and_wavy_bands_match_word_for_times_new_roman_and_arial() {
 
 /// One paragraph "Hxgabcdefgh" in `font` at `size` pt with `underline`: the glyphs' baseline and
 /// the long horizontal lines drawn (x0, x1, y, width, stroke).
-fn lay(font: &str, size: f32, underline: Underline) -> (f32, Vec<(f32, f32, f32, f32, Stroke)>) {
+pub(super) fn lay(font: &str, size: f32, underline: Underline) -> (f32, Vec<(f32, f32, f32, f32, Stroke)>) {
     crate::test_fonts();
     let mut d = Document::new();
     let run = CharProps { font: Some(font.into()), size: Some(size), underline: Some(underline), ..CharProps::default() };

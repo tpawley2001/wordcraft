@@ -22,14 +22,16 @@ pub fn revision_color(i: u32) -> Rgb {
 /// lines' thickness, which comes from the font (`lines::underline_line`); this one is a stand-in.
 pub(super) fn stroke_of(u: Underline) -> Stroke {
     match u {
-        Underline::Dotted => Stroke::UnderlineDotted,
-        Underline::Dash => Stroke::UnderlineDash,
-        Underline::DotDash => Stroke::UnderlineDotDash,
-        Underline::DotDotDash => Stroke::UnderlineDotDotDash,
+        Underline::Dotted | Underline::DottedHeavy => Stroke::UnderlineDotted,
+        Underline::Dash | Underline::DashedHeavy => Stroke::UnderlineDash,
+        Underline::DashLong | Underline::DashLongHeavy => Stroke::UnderlineDashLong,
+        Underline::DotDash | Underline::DashDotHeavy => Stroke::UnderlineDotDash,
+        Underline::DotDotDash | Underline::DashDotDotHeavy => Stroke::UnderlineDotDotDash,
         Underline::Double => Stroke::UnderlineDouble { line: 250 },
         Underline::Wave => Stroke::UnderlineWave,
+        Underline::WavyHeavy => Stroke::UnderlineWavyHeavy,
         Underline::DoubleWave => Stroke::UnderlineDoubleWave,
-        _ => Stroke::Solid,
+        Underline::None | Underline::Single | Underline::Words | Underline::Thick => Stroke::Solid,
     }
 }
 
