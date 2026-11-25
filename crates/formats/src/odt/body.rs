@@ -1231,6 +1231,24 @@ impl Body<'_> {
         }
     }
 
+    /// An element inside one being skipped: a custom shape's equations and handles are still
+    /// collected for its geometry.
+    fn start_skipped(&mut self, q: &str, a: &Attrs) {
+        if self.skip == 1
+            && q == "draw:equation"
+            && let Some(g) = &mut self.geometry
+        {
+            g.equation(a);
+        }
+        if self.skip == 1
+            && (q == "draw:equation" || q == "draw:handle")
+            && let Some(xml) = &mut self.geometry_xml
+        {
+            xml.push_str(&element_xml(q, a, true));
+        }
+        self.skip += 1;
+    }
+
     fn start(&mut self, q: &str, a: &Attrs) {
         self.depth += 1;
         if q == "office:text" {
@@ -1238,19 +1256,7 @@ impl Body<'_> {
             return;
         }
         if self.skip > 0 {
-            if self.skip == 1
-                && q == "draw:equation"
-                && let Some(g) = &mut self.geometry
-            {
-                g.equation(a);
-            }
-            if self.skip == 1
-                && (q == "draw:equation" || q == "draw:handle")
-                && let Some(xml) = &mut self.geometry_xml
-            {
-                xml.push_str(&element_xml(q, a, true));
-            }
-            self.skip += 1;
+            self.start_skipped(q, a);
             return;
         }
         if !self.in_text {
