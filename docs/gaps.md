@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-24 · trivial · P1096: #14: .doc comments open with their text, author, initials, date and commented range instead of being dropped (from storytold/wordcraft#5936, #5934). Readiness estimates unchanged.
+
 > 2026-11-24 · trivial · P1054: #7: File › Options › Save › Keep the last AutoRecovered version if I close without saving (on by default, `file.options` `keepLastAutoRecovered`): Don't Save (closing a document, or quitting) keeps its last recovery copy, listed in File › Recover; a kept copy is deleted at startup once it is 4 days old, crash copies are not (see [recovery.md](recovery.md)). Readiness estimates unchanged.
 
 > 2026-11-23 · trivial · P1051: #13: Insert › Chart and Change Chart Type make 100% stacked column and bar, stacked and 100% stacked line and area, Radar, Radar with Markers and Filled Radar charts, saved to .docx (and .odt) and reopened editable. Readiness estimates unchanged.

@@ -977,7 +977,7 @@ impl<'a> Builder<'a> {
         let mut tb = Table::new(1, cols, width);
         // A table from a format that keeps cell formatting (ODT) has its cells' own borders and no
         // table style of Word's kind: Table Grid's single spacing would change its text.
-        if t.borderless || t.extra.as_deref().is_some_and(|x| !placement_only(x)) {
+        if t.borderless || t.extra.as_deref().is_some_and(|x| !x.keeps_style && !placement_only(x)) {
             tb.props.style = None;
         }
         if t.widths.len() == cols && t.widths.iter().all(|w| w.is_finite() && *w > 1.0) {
