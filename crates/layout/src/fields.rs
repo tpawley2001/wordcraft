@@ -277,6 +277,12 @@ fn case_switches(instr: &str) -> Vec<CaseSwitch> {
         .collect()
 }
 
+/// [`apply_case_switch`] for a field whose text is in `lang` (a `w:lang` tag such as `tr-TR`).
+pub fn apply_case_switch_in(instr: &str, text: String, lang: Option<&str>) -> String {
+    let _ = lang;
+    apply_case_switch(instr, text)
+}
+
 /// `text` with the field's capitalization switches applied in the order they appear, so
 /// `\* Lower \* Caps` shows "WEEKLY REPORT" as "Weekly Report". `\* Upper` capitalizes every
 /// letter, `\* Lower` makes every letter lowercase, `\* Caps` capitalizes the first letter of each
