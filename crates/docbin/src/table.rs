@@ -185,17 +185,24 @@ pub(crate) struct RowInfo {
     w_after: Option<f32>,
 }
 
-/// Applies a `sprmTCellBrcType` operand: entry i's four types replace the line style of cell i's
+/// Applies `sprmTCellBrcType` operands in order: entry i's four types replace the line style of cell i's
 /// [top, left, bottom, right] borders, keeping width, colour and space. Type 0 removes the side;
 /// a side without a border stays without one. A cb that is not a multiple of 4 voids the sprm;
 /// a truncated operand gives only its complete entries.
+fn apply_cell_brc_types(cells: &mut [[Option<Border>; 4]], operands: &[&[u8]]) {
+    for operand in operands {
+        apply_cell_brc_type(cells, operand);
+    }
+}
+
+/// One `sprmTCellBrcType` operand, as [`apply_cell_brc_types`] describes.
 fn apply_cell_brc_type(cells: &mut [[Option<Border>; 4]], operand: &[u8]) {
     let Some((&cb, rest)) = operand.split_first() else { return };
     if cb % 4 != 0 {
         return;
     }
     let entries = rest.get(..usize::from(cb)).unwrap_or(rest);
-    for (cell, types) in cells.iter_mut().zip(entries.chunks_exact(4)) {
+    for (cell, types) in cells.iter_mut().zip(entries.as_chunks::<4>().0) {
         for (side, &ty) in cell.iter_mut().zip(types) {
             if ty == 0 {
                 *side = None;
@@ -521,9 +528,7 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
             _ => {}
         }
     }
-    for operand in brc_types {
-        apply_cell_brc_type(&mut r.cell_borders, operand);
-    }
+    apply_cell_brc_types(&mut r.cell_borders, &brc_types);
     // A row's table properties start from zeroes ([MS-DOC] 2.6.3): a row that defines its cells
     // without a `sprmTDxaGapHalf` has a gap half of 0, so no left or right cell margin (not the
     // 5.4 pt that a table without margins gets in a .docx).
