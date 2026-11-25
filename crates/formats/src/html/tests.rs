@@ -1218,6 +1218,8 @@ fn inline_marks(f: &Flow) -> Vec<String> {
                     Inline::Equation { linear, display: false } => format!("[{linear}]"),
                     Inline::Equation { linear, display: true } => format!("[[{linear}]]"),
                     Inline::Image(_) => "<img>".into(),
+                    Inline::FieldStart(code) => format!("{{{code}|"),
+                    Inline::FieldEnd => "}".into(),
                     _ => String::new(),
                 })
                 .collect::<String>()
@@ -1310,6 +1312,128 @@ fn ms_equation_fallback_stays_when_no_equation_is_read_or_it_is_unclosed() {
 }
 
 #[test]
+fn support_fields_comments_import_as_fields_around_their_result() {
+    // #5581's reproduction (Better Notes for Zotero): the whole field in one comment.
+    let html = r#"<!DOCTYPE html><html><body>
+<p>Before <!--[if supportFields]>
+<span style='mso-element:field-begin'></span>
+ADDIN ZOTERO_ITEM CSL_CITATION {&quot;citationID&quot;:&quot;a&quot;,&quot;citationItems&quot;:[]}
+<span style='mso-element:field-separator'></span>
+<span>(Cached, 2021)</span>
+<span style='mso-element:field-end'></span>
+<![endif]--> after</p>
+</body></html>"#;
+    let marks = inline_marks(&parse(html));
+    assert_eq!(marks.len(), 1, "{marks:?}");
+    let m = &marks[0];
+    assert!(m.starts_with("Before {ADDIN ZOTERO_ITEM CSL_CITATION {\"citationID\":\"a\",\"citationItems\":[]}|"), "{m}");
+    assert!(m.contains("(Cached, 2021)") && m.ends_with("} after"), "{m}");
+}
+
+#[test]
+fn word_pages_keep_a_fields_result_between_two_comments() {
+    // Word's own web pages: the result is ordinary HTML between the comments, with its formatting.
+    let html = "<p>Page <!--[if supportFields]><span style='mso-element:field-begin'></span><span style='mso-spacerun:yes'> </span>PAGE <span style='mso-element:field-separator'></span><![endif]--><b>3</b><!--[if supportFields]><span style='mso-element:field-end'></span><![endif]--> of</p>";
+    let f = parse(html);
+    assert_eq!(inline_marks(&f), ["Page {PAGE|3} of"]);
+    let Some(FBlock::Para(p)) = f.blocks.first() else { panic!("no paragraph") };
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, fmt) if t == "3" && fmt.bold)), "{:?}", p.inlines);
+}
+
+#[test]
+fn support_fields_edge_cases_stay_balanced() {
+    // A field without a separator has an empty result; one nested in another's code is part of
+    // that code; a field the page leaves open ends with it; a mark's empty span doesn't close an
+    // enclosing span.
+    let no_sep =
+        "<p>a<!--[if supportFields]><span style='mso-element:field-begin'></span>AUTHOR<span style='mso-element:field-end'></span><![endif]-->b</p>";
+    assert_eq!(inline_marks(&parse(no_sep)), ["a{AUTHOR|}b"]);
+    let nested = "<p><!--[if supportFields]><span style='mso-element:field-begin'></span>IF <span style='mso-element:field-begin'></span>PAGE<span style='mso-element:field-separator'></span>2<span style='mso-element:field-end'></span> = 2 yes<span style='mso-element:field-separator'></span><![endif]-->yes<!--[if supportFields]><span style='mso-element:field-end'></span><![endif]--></p>";
+    assert_eq!(inline_marks(&parse(nested)), ["{IF PAGE2 = 2 yes|yes}"]);
+    let open = "<p>a<!--[if supportFields]><span style='mso-element:field-begin'></span>DATE<span style='mso-element:field-separator'></span><![endif]-->today</p>";
+    assert_eq!(inline_marks(&parse(open)), ["a{DATE|today}"]);
+    let wrapped = "<p><i>x<!--[if supportFields]><span style='mso-element:field-begin'></span>PAGE<span style='mso-element:field-separator'></span><![endif]-->1<!--[if supportFields]><span style='mso-element:field-end'></span><![endif]-->y</i></p>";
+    let f = parse(wrapped);
+    assert_eq!(inline_marks(&f), ["x{PAGE|1}y"]);
+    let Some(FBlock::Para(p)) = f.blocks.first() else { panic!("no paragraph") };
+    assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, fmt) if t == "y" && fmt.italic)), "{:?}", p.inlines);
+    // Junk: stray ends and separators, no code, unclosed comments, many begins.
+    for html in [
+        "<p>a<!--[if supportFields]><span style='mso-element:field-end'></span><span style='mso-element:field-separator'></span><![endif]-->b</p>",
+        "<p>a<!--[if supportFields]><span style='mso-element:field-begin'></span><span style='mso-element:field-separator'></span>r<span style='mso-element:field-end'></span><![endif]-->b</p>",
+        "<p>a<!--[if supportFields]><span style='mso-element:field-begin'></span>PAGE",
+        "<p>a<!--[if supportFields]>",
+    ] {
+        let marks = inline_marks(&parse(html));
+        let opens = marks.iter().map(|m| m.matches('{').count()).sum::<usize>();
+        let closes = marks.iter().map(|m| m.matches('}').count()).sum::<usize>();
+        assert_eq!(opens, closes, "{html}: {marks:?}");
+    }
+    let many = format!(
+        "<p><!--[if supportFields]>{}<![endif]-->z</p>",
+        "<span style='mso-element:field-begin'></span>F<span style='mso-element:field-separator'></span>".repeat(200)
+    );
+    let marks = inline_marks(&parse(&many));
+    assert_eq!(marks.iter().map(|m| m.matches('{').count()).sum::<usize>(), 64);
+    assert_eq!(marks.iter().map(|m| m.matches('}').count()).sum::<usize>(), 64);
+}
+
+#[test]
+fn field_marks_never_take_page_text() {
+    // A field that never gets past its begin mark leaves the page as it was: only a comment
+    // holds a code's text.
+    let lone = "<!--[if supportFields]><span style='mso-element:field-begin'></span><![endif]--><p>Para 1</p><p>Para 2</p>";
+    assert_eq!(inline_marks(&parse(lone)), ["Para 1", "Para 2"]);
+    let coded = "<p><!--[if supportFields]><span style='mso-element:field-begin'></span>PAGE<![endif]-->text</p><p>more</p>";
+    assert_eq!(inline_marks(&parse(coded)), ["{PAGE|}text", "more"]);
+    // A code can span comments (Word puts other comments between them).
+    let spanned = r"<p><!--[if supportFields]><span style='mso-element:field-begin'></span>PAGE <![endif]--> <!--[if gte mso 9]><xml></xml><![endif]--><!--[if supportFields]>\* ARABIC<span style='mso-element:field-separator'></span><![endif]-->1<!--[if supportFields]><span style='mso-element:field-end'></span><![endif]--></p>";
+    assert_eq!(inline_marks(&parse(spanned)), [r"{PAGE \* ARABIC|1}"]);
+    // A mark on an element with no end tag, or with content, doesn't skip the page after it.
+    let void = r#"<p>a<br style="mso-element:field-end">b</p><p>c</p>"#;
+    let marks = inline_marks(&parse(void));
+    assert_eq!(marks.last().map(String::as_str), Some("c"));
+    assert!(marks.concat().contains('b'), "{marks:?}");
+    let content = "<p><span style='mso-element:field-separator'>Smith 2020</span> after</p>";
+    assert_eq!(inline_marks(&parse(content)), ["Smith 2020 after"]);
+    // The mark's own end tag is skipped through white space, and closes nothing else.
+    let spaced = "<p><b>x<span style='mso-element:field-end'> </span >y</b></p>";
+    let f = parse(spaced);
+    assert_eq!(inline_marks(&f), ["xy"]);
+}
+
+#[test]
+fn support_fields_comments_read_raw_text_as_the_page_does() {
+    let f = parse("<p>a<!--[if supportFields]><style>p{color:#ff0000}</style><script>hidden()</script><![endif]-->b</p>");
+    assert_eq!(inline_marks(&f), ["ab"]);
+}
+
+#[test]
+fn support_fields_result_keeps_its_own_spaces() {
+    let mark = |m: &str| format!("<span style='mso-element:field-{m}'></span>");
+    let one = |r: &str| format!("<p>a<!--[if supportFields]>{}F{}{r}{}<![endif]-->b</p>", mark("begin"), mark("separator"), mark("end"));
+    assert_eq!(inline_marks(&parse(&one(" "))), ["a{F| }b"]);
+    assert_eq!(inline_marks(&parse(&one("<b>x</b> <b>y</b>"))), ["a{F|x y}b"]);
+    // Line breaks around a mark are the source's layout.
+    assert_eq!(inline_marks(&parse(&one("\n<b>x</b>\n"))), ["a{F|x}b"]);
+}
+
+#[test]
+fn nested_support_fields_openers_dont_exhaust_the_stack() {
+    // Comments don't nest: each opener inside runs to the end, and is read on in a loop.
+    let deep = format!("<p>a<!--{}x-->b</p>", "[if supportFields]><span style='mso-element:field-begin'></span>F<!--".repeat(200_000));
+    let marks = inline_marks(&parse(&deep));
+    let opens = marks.iter().map(|m| m.matches('{').count()).sum::<usize>();
+    assert_eq!(opens, marks.iter().map(|m| m.matches('}').count()).sum::<usize>());
+    // A field never separated keeps the code its comment holds, and
+    // only the first openers are read.
+    assert!(marks.concat().matches('F').count() <= 17, "{marks:?}");
+    // One nested opener: what follows it is still read.
+    let one = "<p>a<!--[if supportFields]><span style='mso-element:field-begin'></span>PAGE<span style='mso-element:field-separator'></span><!--[if supportFields]>1<span style='mso-element:field-end'></span><![endif]-->b</p>";
+    assert_eq!(inline_marks(&parse(one)), ["a{PAGE|1}b"]);
+}
+
+#[test]
 fn ms_equation_fallback_ends_at_its_own_endif() {
     // Word's fallback holds a VML section of its own: the fallback ends at the endif matching it.
     let vml = r#"<p>a<!--[if gte msEquation 12]><m:oMath><m:r><m:t>q</m:t></m:r></m:oMath><![endif]--><![if !msEquation]><span><![if !vml]><img width=20 height=30 src="data:image/png;base64,iVBORw0KGgo="><![endif]>v</span><![endif]>b</p>"#;
@@ -1333,4 +1457,27 @@ fn many_unclosed_ms_equation_fallbacks_import_quickly() {
     assert_eq!(marks.len(), 1);
     assert_eq!(marks[0].matches("[q]").count(), 40_000);
     assert!(marks[0].starts_with("a[q]") && marks[0].ends_with("[q]b"), "{}", marks[0].get(..40).unwrap_or(""));
+}
+
+#[test]
+fn an_unclosed_field_result_ends_with_its_paragraph() {
+    // No field-end: updating the field must not replace the paragraphs after it.
+    let html = "<p>a<!--[if supportFields]><span style='mso-element:field-begin'></span>DATE<span style='mso-element:field-separator'></span><![endif]-->today</p><p>next</p><p>last</p>";
+    assert_eq!(inline_marks(&parse(html)), ["a{DATE|today}", "next", "last"]);
+    // Nested in one paragraph, and a closed field spanning paragraphs stays whole.
+    let begin = |c: &str| format!("<span style='mso-element:field-begin'></span>{c}<span style='mso-element:field-separator'></span>");
+    let nested = format!("<p><!--[if supportFields]>{}{}<![endif]-->x</p><p>y</p>", begin("A"), begin("B"));
+    assert_eq!(inline_marks(&parse(&nested)), ["{A|{B|x}}", "y"]);
+    let whole = format!(
+        "<p><!--[if supportFields]>{}<![endif]-->x</p><p>y<!--[if supportFields]><span style='mso-element:field-end'></span><![endif]--></p>",
+        begin("BIBLIOGRAPHY")
+    );
+    assert_eq!(inline_marks(&parse(&whole)), ["{BIBLIOGRAPHY|x", "y}"]);
+}
+
+#[test]
+fn a_field_codes_data_keeps_its_spaces() {
+    // Only the source's line breaks go: a double space can be data in a citation's JSON.
+    let html = "<p><!--[if supportFields]><span style='mso-element:field-begin'></span>\nADDIN ZOTERO_ITEM\n  CSL_CITATION {&quot;t&quot;:&quot;a  b&quot;}\n<span style='mso-element:field-separator'></span>r<span style='mso-element:field-end'></span><![endif]--></p>";
+    assert_eq!(inline_marks(&parse(html)), ["{ADDIN ZOTERO_ITEM CSL_CITATION {\"t\":\"a  b\"}|r}"]);
 }
