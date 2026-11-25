@@ -187,6 +187,7 @@ mod paste_first_para_style;
 mod ctrl_g_goes_to;
 mod table_edge_extend_keys;
 mod alignment_tab;
+mod alt_chunk_word_xml;
 mod cross_ref_missing;
 mod fillin_ask_fields;
 mod cross_ref_self;
