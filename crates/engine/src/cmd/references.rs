@@ -14,6 +14,8 @@ mod autotext;
 mod captions;
 mod compare;
 mod conditional;
+mod document_dates;
+pub use document_dates::document_date_text;
 mod fields;
 mod includetext;
 mod link;
