@@ -57,6 +57,7 @@ mod table_autofit_word;
 mod insert_table_remember;
 mod table_default_style;
 mod drop_cap_from_style;
+mod char_shading_none;
 mod define_number_format;
 mod define_number_size_underline;
 mod drop_cap_in_margin;
@@ -8236,7 +8237,7 @@ fn props_colours_take_hex_strings() {
             "para": {"shading": "1B1611", "borders": {"bottom": {"style": "single", "width": 1, "color": "#1B1611"}}}}),
     );
     let st = s.doc.styles.get("Heading1").unwrap();
-    assert_eq!((st.chr.underline_color, st.chr.shading, st.chr.border.and_then(|b| b.color)), (Some(ink), Some(ink), Some(ink)));
+    assert_eq!((st.chr.underline_color, st.chr.shading.and_then(|s| s.rgb()), st.chr.border.and_then(|b| b.color)), (Some(ink), Some(ink), Some(ink)));
     assert_eq!((st.para.shading, st.para.borders.and_then(|b| b.bottom).and_then(|b| b.color)), (Some(ink), Some(ink)));
 
     run(&mut s, "text.insert", json!({"text": "Hello"}));
@@ -10287,10 +10288,10 @@ fn shading_selected_text_shades_the_text_and_no_color_clears_it() {
     run(&mut s, "select.text", json!({"text": "Orange"}));
     run(&mut s, "para.shading", json!({"color": "FFA500"}));
     let p = s.doc.para_at(&s.sel.focus).unwrap();
-    assert_eq!((p.props.shading, p.props_of_char(0).shading, p.props_of_char(7).shading), (None, orange, None));
+    assert_eq!((p.props.shading, p.props_of_char(0).shading.and_then(|s| s.rgb()), p.props_of_char(7).shading.and_then(|s| s.rgb())), (None, orange, None));
     // Highlight › No Color doesn't take it off; Shading › No Color does.
     run(&mut s, "format.highlight", json!({"color": "none"}));
-    assert_eq!(s.doc.para_at(&s.sel.focus).unwrap().props_of_char(0).shading, orange);
+    assert_eq!(s.doc.para_at(&s.sel.focus).unwrap().props_of_char(0).shading.and_then(|s| s.rgb()), orange);
     run(&mut s, "para.shading", json!({"color": null}));
     assert_eq!(s.doc.para_at(&s.sel.focus).unwrap().props_of_char(0).shading, None);
     // A caret, or the whole paragraph, shades the paragraph and leaves the text alone.
@@ -10314,7 +10315,7 @@ More"}),
     run(&mut s, "select.text", json!({"text": "Word"}));
     run(&mut s, "para.shading", json!({"color": "FFA500"}));
     let p = s.doc.para_at(&s.sel.focus).unwrap();
-    assert_eq!((p.props.shading, p.props_of_char(0).shading), (None, orange));
+    assert_eq!((p.props.shading, p.props_of_char(0).shading.and_then(|s| s.rgb())), (None, orange));
     // A selected text box shades its anchor's paragraph, not every line of the box.
     let mut s = self::s();
     run(&mut s, "text.insert", json!({"text": "Anchor"}));
@@ -10336,7 +10337,7 @@ More"}),
     run(&mut s, "select.range", json!({"anchor": start, "focus": end}));
     run(&mut s, "para.shading", json!({"color": "FFA500"}));
     let p = s.doc.para_at(&end).unwrap();
-    assert_eq!((p.props.shading, p.props_of_char(start.off).shading), (None, orange), "the field is shaded");
+    assert_eq!((p.props.shading, p.props_of_char(start.off).shading.and_then(|s| s.rgb())), (None, orange), "the field is shaded");
     run(&mut s, "para.shading", json!({"color": null}));
     assert_eq!(s.doc.para_at(&end).unwrap().props_of_char(start.off).shading, None);
     // Borders and Shading › Apply to: Paragraph shades the paragraph, whatever is selected.
@@ -10362,7 +10363,7 @@ fn shading_all_of_a_cells_last_paragraph_shades_the_paragraph() {
         run(&mut s, "para.shading", json!({"color": "FFA500"}));
         let p = s.doc.para_at(&cell).unwrap();
         let want = if paragraph { (orange, None) } else { (None, orange) };
-        assert_eq!((p.props.shading, p.props_of_char(0).shading), want, "{from}..{to}");
+        assert_eq!((p.props.shading, p.props_of_char(0).shading.and_then(|s| s.rgb())), want, "{from}..{to}");
     }
 }
 

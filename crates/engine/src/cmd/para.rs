@@ -199,6 +199,7 @@ pub fn specs() -> Vec<CommandSpec> {
                     return super::table::shade_cells(s, c);
                 }
                 if shades_text(s) {
+                    let c = super::format::text_shade(s, c);
                     return super::format::apply(s, &|x| x.shading = c);
                 }
             }

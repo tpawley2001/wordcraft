@@ -17,7 +17,7 @@ fn form(instr: &str, result: &str, ff: &str) -> InlineObject {
 fn doc(no_shade: bool, red_result: bool) -> Document {
     let mut d = Document::from_text("x y z ");
     d.settings.do_not_shade_form_data = no_shade;
-    let red = CharProps { shading: red_result.then_some(Rgb(0xFF, 0, 0)), ..Default::default() };
+    let red = CharProps { shading: red_result.then_some(Rgb(0xFF, 0, 0).into()), ..Default::default() };
     let dd = r#"<w:ffData><w:name w:val="List"/><w:ddList><w:result w:val="1"/><w:listEntry w:val="Red"/><w:listEntry w:val="Beta"/></w:ddList></w:ffData>"#;
     let cb = r#"<w:ffData><w:name w:val="Box"/><w:checkBox><w:sizeAuto/><w:default w:val="0"/></w:checkBox></w:ffData>"#;
     let tx = r#"<w:ffData><w:name w:val="Text1"/><w:textInput/></w:ffData>"#;

@@ -1,8 +1,8 @@
 //! Property writers, in ECMA-376 schema element order.
 
 use wordcraft_doc::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, ParaProps, RowProps, TabAlign,
-    TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
+    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, ParaProps, RowProps, Shade,
+    TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
 };
 
 use crate::units::{n, twips};
@@ -103,8 +103,11 @@ pub fn rpr_inner(w: &mut W, c: &CharProps) {
     if let Some(b) = &c.border {
         border_el(w, "w:bdr", b);
     }
-    if let Some(s) = c.shading {
-        w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]);
+    match c.shading {
+        Some(Shade::Color(s)) => w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", &s.hex())]),
+        // No Color over a style's shading.
+        Some(Shade::None) => w.empty("w:shd", &[("w:val", "clear"), ("w:color", "auto"), ("w:fill", "auto")]),
+        None => {}
     }
     if let Some(f) = c.fit_text.filter(|f| f.width.is_finite() && f.width > 0.0) {
         let val = twips(f.width.min(1584.0));

@@ -70,7 +70,7 @@ fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
         },
         size: e.size,
         font: if code || in_code { None } else { e.shown_font().map(Arc::from) },
-        background: e.highlight.and_then(|h| h.rgb()).or(e.shading),
+        background: e.highlight.and_then(|h| h.rgb()).or(e.shading.and_then(wordcraft_doc::props::Shade::rgb)),
         ins: None,
         del: None,
         fmt_change: None,
@@ -297,9 +297,9 @@ fn state_para_look(doc: &Document, look: Option<&str>, p: &ParaProps, out: &mut 
 
 /// The highlight in `e` (effective character properties) and, with one, the shading under it;
 /// without a highlight the shading is [`Fmt::background`] alone.
-fn highlight_of(e: &CharProps) -> (Option<wordcraft_doc::props::Highlight>, Option<wordcraft_doc::props::Rgb>) {
+fn highlight_of(e: &CharProps) -> (Option<wordcraft_doc::props::Highlight>, Option<wordcraft_doc::props::Shade>) {
     let highlight = e.highlight.filter(|h| h.rgb().is_some());
-    (highlight, highlight.and(e.shading))
+    (highlight, highlight.and(e.shading.and_then(wordcraft_doc::props::Shade::rgb)).map(wordcraft_doc::props::Shade::Color))
 }
 
 /// The formatting in `e` (effective character properties) that only [`Fmt::extra`] holds;

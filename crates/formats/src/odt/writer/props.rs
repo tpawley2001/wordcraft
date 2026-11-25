@@ -110,7 +110,7 @@ pub(in crate::odt) fn props_text(cp: &wordcraft_doc::props::CharProps) -> String
             _ => None,
         },
         // As a run's (`model::from_doc`): the highlight's colour, else the shading.
-        background: cp.highlight.and_then(|h| h.rgb()).or(cp.shading),
+        background: cp.highlight.and_then(|h| h.rgb()).or(cp.shading.and_then(wordcraft_doc::props::Shade::rgb)),
         size: cp.size,
         font: cp.font.as_deref().map(std::sync::Arc::from),
         extra: Some(Box::new(cp.clone())),
