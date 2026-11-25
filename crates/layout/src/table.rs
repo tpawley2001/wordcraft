@@ -2147,24 +2147,51 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
     any.then_some(cols)
 }
 
-// Share a span's extra minimum in preferred-column proportions. Each column keeps
-// its own text minimum; automatic tables share the extra equally.
+/// Shares a span's extra minimum (its longest word beyond what its columns already need). In a
+/// table whose grid holds preferred widths, the span's minimum is met while its columns' grid
+/// widths add up to it (Word keeps such a grid): when it fits inside them with room to spare, the
+/// extra first fills each column's room up to its grid width, and only what doesn't fit there is
+/// shared in grid proportion. Content that fills the span (a banner as wide as its columns) shares
+/// all of its extra in grid proportion. Each column keeps its own text minimum; automatic tables
+/// share the extra equally.
 fn share_span_min(cols: &mut [(f32, f32)], grid: Option<&[f32]>, need: f32) {
     let extra = (need - cols.iter().map(|c| c.0).sum::<f32>()).max(0.0);
     let weight = |w: &f32| if w.is_finite() { w.clamp(0.0, UNBOUNDED) } else { 0.0 };
     let total = grid.map_or(0.0, |grid| grid.iter().take(cols.len()).map(weight).sum::<f32>());
-    if total > 0.0 {
-        if let Some(grid) = grid {
+    match grid {
+        Some(grid) if total > 0.0 => {
+            let spanned: f32 = grid.iter().take(cols.len()).map(weight).sum();
+            let rest = if need + SPAN_SLACK < spanned { fill_grid_room(cols, grid, extra, weight) } else { extra };
             for (c, w) in cols.iter_mut().zip(grid) {
-                c.0 += extra * weight(w) / total;
+                c.0 += rest * weight(w) / total;
             }
         }
-        return;
+        _ => {
+            let share = extra / cols.len().max(1) as f32;
+            for c in cols {
+                c.0 += share;
+            }
+        }
     }
-    let share = extra / cols.len().max(1) as f32;
-    for c in cols {
-        c.0 += share;
+}
+
+/// How far, in points, a span's minimum must stay inside its columns' grid widths for the grid to
+/// hold it as saved.
+const SPAN_SLACK: f32 = 1.0;
+
+/// Puts up to `extra` into the room each column has below its grid width, in proportion to that
+/// room; returns what is left over.
+fn fill_grid_room(cols: &mut [(f32, f32)], grid: &[f32], extra: f32, weight: impl Fn(&f32) -> f32) -> f32 {
+    let room = |c: &(f32, f32), w: &f32| (weight(w) - c.0).max(0.0);
+    let total: f32 = cols.iter().zip(grid).map(|(c, w)| room(c, w)).sum();
+    if total <= 0.0 || extra <= 0.0 {
+        return extra;
     }
+    let used = extra.min(total);
+    for (c, w) in cols.iter_mut().zip(grid) {
+        c.0 += used * room(c, w) / total;
+    }
+    extra - used
 }
 
 /// The grid columns row `row` leaves empty before its first cell and after its last one (which
