@@ -1091,6 +1091,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         section_masters,
     } = parse_tracked(bytes, (page.page_w, page.page_h))?;
     let mut doc = model::to_doc(&flow);
+    super::writer::positional::equations_from_alignment(&mut doc);
     kept.store(&mut doc);
     // Elements can't hold a NUL: it parts them.
     if !hidden_controls.is_empty() {
@@ -1158,6 +1159,8 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     }
     doc.last_section = last;
     page_parts::add(&mut doc, parts);
+    // Headers' and footers' equations too.
+    super::writer::positional::equations_from_alignment(&mut doc);
     one_size_for_all_scripts(&mut doc);
     if let Some(t) = track {
         doc.settings.track_changes = t;

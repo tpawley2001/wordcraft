@@ -6,6 +6,7 @@ mod charts;
 mod drawing;
 mod indexes;
 mod notes;
+pub(in crate::odt) mod positional;
 mod props;
 mod tables;
 mod tracked;
