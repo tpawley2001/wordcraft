@@ -82,6 +82,7 @@ mod paper_source;
 mod row_edges_grid;
 mod row_mark_anchor;
 mod row_no_gap_margins;
+mod cell_brc_type;
 mod row_table_borders;
 mod phonetic_guide;
 mod pict_blip;

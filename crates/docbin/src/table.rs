@@ -39,6 +39,10 @@ const T_DEF_TABLE: u16 = 0xD608;
 const T_SET_BRC_80: u16 = 0xD620;
 /// `sprmTSetBrc`: the same with an 8-byte `Brc` ([MS-DOC] 2.9.305).
 const T_SET_BRC: u16 = 0xD62F;
+/// `sprmTCellBrcType` ([MS-DOC] 2.9.314): cb, then four BrcType bytes (top, left, bottom, right)
+/// for each of the row's first cb / 4 cells, replacing the line style of their borders. Word
+/// applies it after `sprmTDefTable` and `sprmTSetBrc80` / `sprmTSetBrc` ([MS-DOC] 2.6.3).
+const T_CELL_BRC_TYPE: u16 = 0xD662;
 const T_DEF_TABLE_SHD_80: u16 = 0xD609;
 /// `sprmTDefTableShd` / `Shd2nd` / `Shd3rd`: 10-byte `Shd`s for cells 0-21, 22-43, 44-62.
 const T_DEF_TABLE_SHD: u16 = 0xD612;
@@ -181,6 +185,34 @@ pub(crate) struct RowInfo {
     w_after: Option<f32>,
 }
 
+/// Applies `sprmTCellBrcType` operands in order: entry i's four types replace the line style of cell i's
+/// [top, left, bottom, right] borders, keeping width, colour and space. Type 0 removes the side;
+/// a side without a border stays without one. A cb that is not a multiple of 4 voids the sprm;
+/// a truncated operand gives only its complete entries.
+fn apply_cell_brc_types(cells: &mut [[Option<Border>; 4]], operands: &[&[u8]]) {
+    for operand in operands {
+        apply_cell_brc_type(cells, operand);
+    }
+}
+
+/// One `sprmTCellBrcType` operand, as [`apply_cell_brc_types`] describes.
+fn apply_cell_brc_type(cells: &mut [[Option<Border>; 4]], operand: &[u8]) {
+    let Some((&cb, rest)) = operand.split_first() else { return };
+    if cb % 4 != 0 {
+        return;
+    }
+    let entries = rest.get(..usize::from(cb)).unwrap_or(rest);
+    for (cell, types) in cells.iter_mut().zip(entries.as_chunks::<4>().0) {
+        for (side, &ty) in cell.iter_mut().zip(types) {
+            if ty == 0 {
+                *side = None;
+            } else if let Some(b) = side.as_mut() {
+                b.style = fmt::brc_style(ty);
+            }
+        }
+    }
+}
+
 /// The table style options of a `grfatl` (Fatl, [MS-DOC] 2.9.69); the same bits as the
 /// transitional `w:tblLook w:val` mask. The old AutoFormat bits (0x0001-0x0010) are ignored.
 fn look_from_fatl(bits: u16) -> TableLook {
@@ -312,6 +344,8 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
     // in order: `sprmTDefTable`'s rgdxaCenter[0], or `sprmTDxaLeft` less the final gap half.
     let mut edge0: Option<Edge0> = None;
     let mut padding: [Option<f32>; 4] = [None; 4];
+    // `sprmTCellBrcType` operands, applied once the row's borders are all read.
+    let mut brc_types: Vec<&[u8]> = Vec::new();
     for prl in sprm::iter(papx) {
         // The membership sprms are paragraph sprms (sgc 1); the rest here are table sprms
         // (sgc 5), so match opcodes directly.
@@ -337,6 +371,7 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
             }
             T_SET_BRC_80 => apply_set_brc(&mut r.cell_borders, prl.operand, 7, fmt::brc80),
             T_SET_BRC => apply_set_brc(&mut r.cell_borders, prl.operand, 11, brc8),
+            T_CELL_BRC_TYPE => brc_types.push(prl.operand),
             T_TEXT_FLOW => apply_text_flow_sprm(&mut r.text_flow, prl.operand),
             T_TLP => r.look = tlp_look(prl.operand).or(r.look),
             T_F_BIDI => r.bidi = s16(&prl).map(|v| v != 0).or(r.bidi),
@@ -493,6 +528,7 @@ pub(crate) fn decode_in(papx: &[u8], version: u16, prc: Option<&[u8]>) -> RowInf
             _ => {}
         }
     }
+    apply_cell_brc_types(&mut r.cell_borders, &brc_types);
     // A row's table properties start from zeroes ([MS-DOC] 2.6.3): a row that defines its cells
     // without a `sprmTDxaGapHalf` has a gap half of 0, so no left or right cell margin (not the
     // 5.4 pt that a table without margins gets in a .docx).
