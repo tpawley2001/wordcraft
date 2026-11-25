@@ -40,7 +40,7 @@ impl Reader {
         if self.destination_word(w, p, on, pv) || self.page_border_word(w, pv) {
             return;
         }
-        if self.underline_word(w, on, pv) || self.char_effect_word(w, on, pv) {
+        if self.underline_word(w, on, pv) || self.char_effect_word(w, on, pv) || self.ptab_word(w) {
             return;
         }
         match w {
