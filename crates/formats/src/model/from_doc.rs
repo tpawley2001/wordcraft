@@ -1054,7 +1054,10 @@ fn graphic_inline(
     graphic: &wordcraft_doc::graphic::Graphic,
     opts: FlowOpts,
 ) -> Option<Inline> {
-    if let Some(spec) = graphic.chart.as_ref().filter(|_| opts.boxes) {
+    // A chart WordCraft can't edit is written from its data only where paragraphs keep all
+    // their formatting (ODT); other formats keep its drawing or alt text.
+    let data = graphic.chart_data.as_ref().filter(|_| opts.paras);
+    if let Some(spec) = graphic.chart.as_ref().or(data).filter(|_| opts.boxes) {
         return Some(Inline::Chart(crate::model::Chart {
             spec: spec.clone(),
             w,

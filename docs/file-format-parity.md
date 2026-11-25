@@ -486,6 +486,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-24 · trivial · P1080: a chart from Word that WordCraft can't edit is saved to ODT as an ODF chart object holding its type, categories, series, title and legend (read from the chart part's caches), not as a group of rectangles and text boxes; it stays read-only, and DOCX saves still write its chart part and workbook as read (#7236). Readiness estimates unchanged.
 > 2026-11-24 · trivial · P1070: .doc custom document properties and each style's following-paragraph and linked style are kept on open, as in Word (#7350, #7352). Readiness estimates unchanged.
 > 2026-11-23 · trivial · P1032: DOCX: a run's 3-D text effects (`w14:scene3d`, `w14:props3d`: bevels, depth, contour, material, lighting) are kept on open and save; before, a save dropped them. Not drawn yet.
 > 2026-11-22 · trivial · P0966: .doc frame and floating-table positions (sprmPDxaAbs/PDyaAbs, sprmTDxaAbs/TDyaAbs) are read as Word stores them, one twip more than the position, with 0 as Left / Inline; a frame positioned Inline (.doc, DOCX `w:yAlign="inline"`, RTF `\posyil`) keeps that position on open and save (it was saved as `w:y="0"`, at the top of the page). Readiness estimates unchanged.
