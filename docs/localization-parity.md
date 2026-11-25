@@ -306,6 +306,7 @@ WordCraft keeps 2,54 cm).
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-25 | trivial | Time pictures: `am/pm` and `a/p` write the field language's designator (none in French, Spanish, Dutch, Swedish, Russian, Danish, Portuguese; `ÖÖ`/`ÖS`, `a.m.`/`p.m.`, `ap.`/`ip.`, `de.`/`du.`, `πμ`/`μμ`, `午前`/`午後`, `上午`/`下午`, `오전`/`오후`), capitalised for an all-capitals `AM/PM`; a TIME field without `\@` takes the language's default picture (`h.mm am/pm` in Swedish and Finnish, `am/pm h:mm` in Hungarian), as measured in Word (#7652) |
 | 2026-11-20 | trivial | Latin American currency signs in table numbers: `R$`, `US$`, `Arg$`, `CUP$`, `RD$`, `MX$` and `C$` may touch the number; `Bs.`/`Bs`/`Bs.S`, `S/.`/`S/`, `$U`, `Q` and `L` are words of their own, as Word 16.0 reads them. Regional separators follow CLDR (`es-PE` and `es-CU` write `1,250.50`), and whole amounts without cents (`R$ 1.250`, `S/. 1,250`) read as integers; ISO codes already worked (#3550, from storytold/wordcraft#3552) |
 | 2026-11-16 | minor | P0673: Vietnamese sorting follows the Vietnamese alphabet (`ă â đ ê ô ơ ư` letters of their own), files the digraphs `ch gi kh ng nh ph th tr` after their first letter and compares the five tones as accents, as in Word (#4317, from #4483). Other languages' order unchanged; readiness estimates unchanged. |
 | 2026-11-16 | minor | Text is shaped in its run's language (`w:lang`): fonts' forms for the language (OpenType `locl`) are drawn, e.g. Serbian italic б, г, д, п, т instead of the Russian ones, also in the bundled Source Serif 4 (#5068) |
