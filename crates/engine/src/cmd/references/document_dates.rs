@@ -7,11 +7,14 @@ use crate::cmd::insert::format_date_parts_in;
 const US_PICTURE: &str = "M/d/yyyy h:mm:ss AM/PM";
 
 /// The default picture for `lang`, `None` for a language not measured (US form). Matched by
-/// primary subtag, except English, where British English has its own form.
+/// primary subtag, except British English and Mexican Spanish, which have their own forms.
 fn language_picture(lang: &str) -> Option<&'static str> {
     let lower = lang.to_ascii_lowercase().replace('_', "-");
     if lower == "en-gb" {
         return Some("dd/MM/yyyy HH:mm:ss");
+    }
+    if lower == "es-mx" {
+        return Some("dd/MM/yyyy hh:mm:ss am/pm");
     }
     let primary = lower.split('-').next().unwrap_or("");
     Some(match primary {
@@ -26,6 +29,7 @@ fn language_picture(lang: &str) -> Option<&'static str> {
         "fi" => "d.M.yyyy H.mm.ss",
         "hu" => "yyyy. MM. dd. H:mm:ss",
         "el" => "d/M/yyyy h:mm:ss am/pm",
+        "ar" => "dd/MM/yyyy hh:mm:ss am/pm",
         "ja" => "yyyy/MM/dd H:mm:ss",
         "zh" => "yyyy/M/d H:mm:ss",
         "ko" => "yyyy-MM-dd",

@@ -250,7 +250,7 @@ A DATE without `\@` also follows the text's region (`en-GB` and `it` `25/11/2026
 `fr-CH` `25.11.2026`, `en-CA` and `ko` `2026-11-25`, `ja` and `zh` `2026/11/25`, `hr`
 `25.11.2026.`), from a table measured in Word 16.0; an unlisted region takes its language's default.
 CREATEDATE, SAVEDATE and PRINTDATE without `\@` show the language's short date and long time as Word does
-(`05.03.2026 13:07:00` in `de`, `2026/03/05 13:07:00` in `ja`, `2026-03-05 PM 1:07:00` in `ko`); other languages keep `3/5/2026 1:07:00 PM`.
+(`05.03.2026 13:07:00` in `de`, `2026/03/05 13:07:00` in `ja`, `2026-03-05 PM 1:07:00` in `ko`, `05/03/2026 01:07:00 p. m.` in `es-MX`, `05/03/2026 01:07:00 م` in `ar`); other languages keep `3/5/2026 1:07:00 PM`.
 AM/PM designators and a TIME without `\@` also follow the region: none in German and Italian, `AM`/`PM`
 in Austrian and Swiss German and Swiss French and Italian, `a. m.` in Mexican Spanish, `dop.`/`odp.` in Czech,
 `a.m.` in Romanian, Hebrew and Arabic designators, and `午前11時44分`, `11时44分`, `오전 11시 44분` for a bare TIME
