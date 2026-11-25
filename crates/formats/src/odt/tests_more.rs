@@ -55,6 +55,7 @@ mod shape_text_area;
 mod shapes;
 mod spacing;
 mod strokes;
+mod style_caps_sizes;
 mod style_look;
 mod style_shading_and_nested_shapes;
 mod tables;
