@@ -115,10 +115,13 @@ fn numeric_field_limits_refresh_history_and_save() {
 #[test]
 fn numeric_field_limits_leave_numbering_and_decimal_controls_unchanged() {
     use wordcraft_doc::section::NumFormat;
-    assert_eq!(NumFormat::UpperRoman.format(32_768), format!("{}DCCLXVIII", "M".repeat(32)));
+    // List labels as Word draws them: roman numerals start again after 32,767, word numbers cap
+    // the first letter only.
+    assert_eq!(NumFormat::UpperRoman.format(32_768), "I");
+    assert_eq!(NumFormat::UpperRoman.format(32_767), format!("{}DCCLXVII", "M".repeat(32)));
     assert_eq!(NumFormat::Decimal.format(1_000_000), "1000000");
-    assert_eq!(NumFormat::CardinalText.format(21), "Twenty-One");
-    assert_eq!(NumFormat::OrdinalText.format(21), "Twenty-First");
+    assert_eq!(NumFormat::CardinalText.format(21), "Twenty-one");
+    assert_eq!(NumFormat::OrdinalText.format(21), "Twenty-first");
     for (format, value, expected) in [("CardText", "0", "zero"), ("OrdText", "1", "first"), ("roman", "1", "i"), ("ROMAN", "1", "I")] {
         let mut s = column_table("en-US", &[value, ""]);
         let instr = format!("=A1 \\* {format}");

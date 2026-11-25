@@ -1,15 +1,18 @@
 //! East Asian list and page number formats (ECMA-376 §17.18.59 ST_NumberFormat): Chinese,
 //! Japanese and Korean counting systems (with units 十/百/千 and myriads 万/億), legal (financial)
 //! numerals, digit-by-digit ideographs, the heavenly stems and earthly branches, kana and hangul
-//! sequences and enclosed numbers. Written from the number systems' rules; a value outside a
-//! sequence's range falls back to plain decimal.
+//! sequences and enclosed numbers. Written from the number systems' rules, with Word's own
+//! choices where they differ (measured in Word's list labels): kana, hangul and the sixty-year
+//! cycle start again after their last item, ranges Word doesn't count past show nothing, and an
+//! enclosed number past its set falls back to plain decimal.
 
 /// Whether a counting system writes the "one" before a unit.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OmitOne {
     /// Always written: legal numerals (壹拾, 壱百).
     Never,
-    /// Dropped only before a leading ten: 十, 十一, 十万 but 一百一十 (Chinese).
+    /// Dropped only before the ten of a number from 10 to 19: 十, 十一, but 一百一十 and 一十万
+    /// (Chinese).
     LeadingTen,
     /// Dropped before 十, 百 and 千 inside every group of four: 十, 百, 千 but 一万 (Japanese,
     /// Korean).
@@ -27,13 +30,17 @@ struct Counting {
     /// The character written once for a run of zeros between two digits (Chinese 零); `None`
     /// skips zeros (Japanese, Korean).
     zero: Option<char>,
+    /// The label for 0.
+    nought: char,
     omit_one: OmitOne,
+    /// Whether "one" is written before a myriad: 一万 (Chinese, Japanese) or 만 (Korean).
+    one_myriad: bool,
 }
 
 impl Counting {
     fn format(&self, n: u32) -> String {
         if n == 0 {
-            return self.zero.unwrap_or('〇').to_string();
+            return self.nought.to_string();
         }
         let groups = [n / 100_000_000, (n / 10_000) % 10_000, n % 10_000];
         let mut out = String::new();
@@ -41,6 +48,10 @@ impl Counting {
         for (gi, &g) in groups.iter().enumerate() {
             if g == 0 {
                 zero_pending |= !out.is_empty();
+                continue;
+            }
+            if g == 1 && gi < 2 && !self.one_myriad && out.is_empty() {
+                out.extend(self.myriads.get(1 - gi));
                 continue;
             }
             let ds = [g / 1000, (g / 100) % 10, (g / 10) % 10, g % 10];
@@ -64,7 +75,7 @@ impl Counting {
                     && unit.is_some()
                     && match self.omit_one {
                         OmitOne::Never => false,
-                        OmitOne::LeadingTen => pos == 2 && out.is_empty(),
+                        OmitOne::LeadingTen => pos == 2 && gi == 2 && out.is_empty(),
                         OmitOne::Units => true,
                     };
                 if !omit {
@@ -88,74 +99,122 @@ impl Counting {
 
 const CN_DIGITS: [char; 10] = ['〇', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
 
-const CHINESE: Counting =
-    Counting { digits: CN_DIGITS, units: ['十', '百', '千'], myriads: ['万', '亿'], zero: Some('零'), omit_one: OmitOne::LeadingTen };
-const TAIWANESE: Counting =
-    Counting { digits: CN_DIGITS, units: ['十', '百', '千'], myriads: ['萬', '億'], zero: Some('零'), omit_one: OmitOne::LeadingTen };
+/// Word writes a zero gap in Chinese counting as 〇 (一百〇一), Taiwanese as 零 (一百零一).
+const CHINESE: Counting = Counting {
+    digits: CN_DIGITS,
+    units: ['十', '百', '千'],
+    myriads: ['万', '亿'],
+    zero: Some('〇'),
+    nought: '〇',
+    omit_one: OmitOne::LeadingTen,
+    one_myriad: true,
+};
+const TAIWANESE: Counting = Counting {
+    digits: CN_DIGITS,
+    units: ['十', '百', '千'],
+    myriads: ['萬', '億'],
+    zero: Some('零'),
+    nought: '零',
+    omit_one: OmitOne::LeadingTen,
+    one_myriad: true,
+};
+/// Word writes ten thousand in simplified legal numerals as 萬 (壹萬), not 万.
 const CHINESE_LEGAL: Counting = Counting {
     digits: ['零', '壹', '贰', '叁', '肆', '伍', '陆', '柒', '捌', '玖'],
     units: ['拾', '佰', '仟'],
-    myriads: ['万', '亿'],
+    myriads: ['萬', '亿'],
     zero: Some('零'),
+    nought: '零',
     omit_one: OmitOne::Never,
+    one_myriad: true,
 };
 const TRADITIONAL_LEGAL: Counting = Counting {
     digits: ['零', '壹', '貳', '參', '肆', '伍', '陸', '柒', '捌', '玖'],
     units: ['拾', '佰', '仟'],
     myriads: ['萬', '億'],
     zero: Some('零'),
+    nought: '零',
     omit_one: OmitOne::Never,
+    one_myriad: true,
 };
-const JAPANESE: Counting =
-    Counting { digits: CN_DIGITS, units: ['十', '百', '千'], myriads: ['万', '億'], zero: None, omit_one: OmitOne::Units };
+const JAPANESE: Counting = Counting {
+    digits: CN_DIGITS,
+    units: ['十', '百', '千'],
+    myriads: ['万', '億'],
+    zero: None,
+    nought: '〇',
+    omit_one: OmitOne::Units,
+    one_myriad: true,
+};
 const JAPANESE_LEGAL: Counting = Counting {
     digits: ['〇', '壱', '弐', '参', '四', '伍', '六', '七', '八', '九'],
     units: ['拾', '百', '阡'],
     myriads: ['萬', '億'],
     zero: None,
+    nought: '〇',
     omit_one: OmitOne::Never,
+    one_myriad: true,
 };
 const KOREAN: Counting = Counting {
     digits: ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'],
     units: ['십', '백', '천'],
     myriads: ['만', '억'],
     zero: None,
+    nought: '영',
     omit_one: OmitOne::Units,
+    one_myriad: false,
 };
 
-/// 一, 二 … 十, 十一 … 九十九 (Chinese counting); from 100 on, digit by digit (一〇〇).
+/// The largest value Word writes in most counting systems; above it the label is empty.
+const MAX_COUNTING: u32 = 999_999;
+
+/// `label(n)` up to `max`; empty above it, as Word draws it.
+fn up_to(n: u32, max: u32, label: impl FnOnce(u32) -> String) -> String {
+    if n > max { String::new() } else { label(n) }
+}
+
+/// Digits 0 to 9 written by Word for digit-by-digit Chinese counting: 一○○ with ○ (U+25CB WHITE
+/// CIRCLE) for zero.
+const CIRCLE_DIGITS: [char; 10] = ['○', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+/// 一, 二 … 十, 十一 … 九十九 (Chinese counting); from 100 on, digit by digit (一○○).
 pub(crate) fn chinese_counting(n: u32) -> String {
-    if n < 100 { CHINESE.format(n) } else { digits(n, &CN_DIGITS) }
+    if n < 100 { CHINESE.format(n) } else { digits(n, &CIRCLE_DIGITS) }
 }
 
-/// Chinese counting with every unit: 一百零一, 一千, 一万.
+/// Chinese counting with every unit: 一百〇一, 一千, 一万, 一十万; empty above 999,999.
 pub(crate) fn chinese_counting_thousand(n: u32) -> String {
-    CHINESE.format(n)
+    up_to(n, MAX_COUNTING, |n| CHINESE.format(n))
 }
 
-/// Simplified Chinese legal (financial) numerals: 壹, 贰, 叁 … 壹拾.
+/// Simplified Chinese legal (financial) numerals: 壹, 贰, 叁 … 壹拾, 壹萬; empty above 999,999.
 pub(crate) fn chinese_legal_simplified(n: u32) -> String {
-    CHINESE_LEGAL.format(n)
+    up_to(n, MAX_COUNTING, |n| CHINESE_LEGAL.format(n))
 }
 
-/// Traditional Chinese legal numerals: 壹, 貳, 參 … 壹拾.
+/// Traditional Chinese legal numerals: 壹, 貳, 參 … 壹拾; empty above 999,999.
 pub(crate) fn ideograph_legal_traditional(n: u32) -> String {
-    TRADITIONAL_LEGAL.format(n)
+    up_to(n, MAX_COUNTING, |n| TRADITIONAL_LEGAL.format(n))
 }
 
-/// Taiwanese counting: like Chinese counting below 100, digit by digit above.
+/// Taiwanese counting: like Chinese counting below 100, digit by digit above (一○○).
 pub(crate) fn taiwanese_counting(n: u32) -> String {
-    if n < 100 { TAIWANESE.format(n) } else { digits(n, &CN_DIGITS) }
+    if n < 100 { TAIWANESE.format(n) } else { digits(n, &CIRCLE_DIGITS) }
 }
 
-/// Taiwanese counting with every unit: 一百零一, 一千, 一萬.
+/// Taiwanese counting with every unit: 一百零一, 一千, 一萬; empty above 999,999.
 pub(crate) fn taiwanese_counting_thousand(n: u32) -> String {
-    TAIWANESE.format(n)
+    up_to(n, MAX_COUNTING, |n| TAIWANESE.format(n))
 }
 
-/// Japanese counting: 一 … 十, 十一, 百, 千, 一万.
+/// Taiwanese digits, one per decimal digit, zero as ○: 一○, 一○一.
+pub(crate) fn taiwanese_digital(n: u32) -> String {
+    digits(n, &CIRCLE_DIGITS)
+}
+
+/// Japanese counting: 一 … 十, 十一, 百, 千, 一万; empty above 999,999.
 pub(crate) fn japanese_counting(n: u32) -> String {
-    JAPANESE.format(n)
+    up_to(n, MAX_COUNTING, |n| JAPANESE.format(n))
 }
 
 /// Japanese legal numerals: 壱, 弐, 参 … 壱拾.
@@ -163,29 +222,24 @@ pub(crate) fn japanese_legal(n: u32) -> String {
     JAPANESE_LEGAL.format(n)
 }
 
-/// Japanese digits with 万/億 marking each group of four: 一二, 一万二三四五.
+/// Japanese digits, one per decimal digit: 一二, 九九九九. Word draws nothing above 9,999.
 pub(crate) fn japanese_digital_ten_thousand(n: u32) -> String {
-    let groups = [(n / 100_000_000, Some('億')), ((n / 10_000) % 10_000, Some('万')), (n % 10_000, None)];
-    let mut out = String::new();
-    for (g, mark) in groups {
-        let s = digits(g, &CN_DIGITS);
-        if out.is_empty() {
-            if g == 0 && mark.is_some() {
-                continue;
-            }
-        } else {
-            // Inner groups keep their four places: 一万〇〇〇一.
-            out.extend(std::iter::repeat_n('〇', 4usize.saturating_sub(s.chars().count())));
-        }
-        out.push_str(&s);
-        out.extend(mark);
-    }
-    out
+    up_to(n, 9_999, |n| digits(n, &CN_DIGITS))
 }
 
-/// Sino-Korean numbers in hangul: 일, 이, 삼 … 십, 십일, 백.
+/// Sino-Korean numbers in hangul: 일, 이, 삼 … 십, 십일, 백, 만; empty above 999,999.
 pub(crate) fn korean_counting(n: u32) -> String {
-    KOREAN.format(n)
+    up_to(n, MAX_COUNTING, |n| KOREAN.format(n))
+}
+
+/// Korean hanja digits, one per decimal digit, zero as 零: 一零, 一零一; empty above 999,999.
+/// Word draws 0 alone with the compatibility ideograph 零 (U+F9B2).
+pub(crate) fn korean_digital2(n: u32) -> String {
+    const SET: [char; 10] = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+    if n == 0 {
+        return '\u{F9B2}'.to_string();
+    }
+    up_to(n, MAX_COUNTING, |n| digits(n, &SET))
 }
 
 /// Sino-Korean digits in hangul, one per digit: 일, 일영, 일일.
@@ -196,10 +250,14 @@ pub(crate) fn korean_digital(n: u32) -> String {
 const KO_ONES: [&str; 10] = ["", "하나", "둘", "셋", "넷", "다섯", "여섯", "일곱", "여덟", "아홉"];
 const KO_TENS: [&str; 10] = ["", "열", "스물", "서른", "마흔", "쉰", "예순", "일흔", "여든", "아흔"];
 
-/// Native Korean numbers: 하나, 둘, 셋 … 열, 열하나 … 아흔아홉 (decimal from 100 on).
+/// Native Korean numbers: 하나, 둘, 셋 … 열, 열하나 … 아흔아홉; from 100 on Sino-Korean words (백,
+/// 천, 만이천삼백사십오); 0 as a digit; empty from 10,000,000.
 pub(crate) fn korean_legal(n: u32) -> String {
-    if n == 0 || n > 99 {
+    if n == 0 {
         return n.to_string();
+    }
+    if n > 99 {
+        return up_to(n, 9_999_999, |n| KOREAN.format(n));
     }
     let (t, o) = ((n / 10) as usize, (n % 10) as usize);
     format!("{}{}", KO_TENS.get(t).copied().unwrap_or(""), KO_ONES.get(o).copied().unwrap_or(""))
@@ -215,7 +273,8 @@ fn digits(n: u32, set: &[char; 10]) -> String {
 }
 
 const STEMS: [char; 10] = ['甲', '乙', '丙', '丁', '戊', '己', '庚', '辛', '壬', '癸'];
-const BRANCHES: [char; 12] = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戌', '亥'];
+/// The earthly branches as Word draws them: the eleventh is 戍 (U+620D), not 戌 (U+620C).
+const BRANCHES: [char; 12] = ['子', '丑', '寅', '卯', '辰', '巳', '午', '未', '申', '酉', '戍', '亥'];
 
 /// The ten heavenly stems: 甲, 乙, 丙 … 癸.
 pub(crate) fn ideograph_traditional(n: u32) -> String {
@@ -227,12 +286,10 @@ pub(crate) fn ideograph_zodiac(n: u32) -> String {
     nth(&BRANCHES, n)
 }
 
-/// The sixty-year cycle: 甲子, 乙丑, 丙寅 … 癸亥.
+/// The sixty-year cycle: 甲子, 乙丑, 丙寅 … 癸亥, then 甲子 again.
 pub(crate) fn ideograph_zodiac_traditional(n: u32) -> String {
-    if !(1..=60).contains(&n) {
-        return n.to_string();
-    }
-    let i = (n - 1) as usize;
+    let Some(i) = n.checked_sub(1) else { return n.to_string() };
+    let i = (i % 60) as usize;
     [STEMS.get(i % 10), BRANCHES.get(i % 12)].into_iter().flatten().collect()
 }
 
@@ -271,9 +328,9 @@ pub(crate) fn decimal_enclosed_paren(n: u32) -> String {
     enclosed(n, 0x2474, 20)
 }
 
-/// ㊀ ㊁ ㊂ … ㊉ (circled ideographs).
+/// ㈠ ㈡ ㈢ … ㈩ (Word draws the parenthesized ideographs for this format).
 pub(crate) fn ideograph_enclosed_circle(n: u32) -> String {
-    enclosed(n, 0x3280, 10)
+    enclosed(n, 0x3220, 10)
 }
 
 /// Full-width digits: １, ２ … １０.
@@ -283,13 +340,17 @@ pub(crate) fn decimal_full_width(n: u32) -> String {
 
 const AIUEO: &str = "アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモヤユヨラリルレロワヲン";
 const AIUEO_HALF: &str = "ｱｲｳｴｵｶｷｸｹｺｻｼｽｾｿﾀﾁﾂﾃﾄﾅﾆﾇﾈﾉﾊﾋﾌﾍﾎﾏﾐﾑﾒﾓﾔﾕﾖﾗﾘﾙﾚﾛﾜｦﾝ";
-const IROHA: &str = "イロハニホヘトチリヌルヲワカヨタレソツネナラムウヰノオクヤマケフコエテアサキユメミシヱヒモセス";
-const IROHA_HALF: &str = "ｲﾛﾊﾆﾎﾍﾄﾁﾘﾇﾙｦﾜｶﾖﾀﾚｿﾂﾈﾅﾗﾑｳヰﾉｵｸﾔﾏｹﾌｺｴﾃｱｻｷﾕﾒﾐｼヱﾋﾓｾｽ";
+/// The 47 kana of the iroha poem and ン: Word counts 48 before starting again.
+const IROHA: &str = "イロハニホヘトチリヌルヲワカヨタレソツネナラムウヰノオクヤマケフコエテアサキユメミシヱヒモセスン";
+const IROHA_HALF: &str = "ｲﾛﾊﾆﾎﾍﾄﾁﾘﾇﾙｦﾜｶﾖﾀﾚｿﾂﾈﾅﾗﾑｳヰﾉｵｸﾔﾏｹﾌｺｴﾃｱｻｷﾕﾒﾐｼヱﾋﾓｾｽﾝ";
 const GANADA: &str = "가나다라마바사아자차카타파하";
 const CHOSUNG: &str = "ㄱㄴㄷㄹㅁㅂㅅㅇㅈㅊㅋㅌㅍㅎ";
 
+/// The `n`th (1-based) item of a sequence, starting again from its first item after its last
+/// (Word's kana and hangul lists: the 47th aiueo label is ｱ again). 0 shows as decimal.
 fn nth_of(set: &str, n: u32) -> String {
-    n.checked_sub(1).and_then(|i| set.chars().nth(i as usize)).map(|c| c.to_string()).unwrap_or_else(|| n.to_string())
+    let count = set.chars().count() as u32;
+    n.checked_sub(1).filter(|_| count > 0).and_then(|i| set.chars().nth((i % count) as usize)).map(|c| c.to_string()).unwrap_or_else(|| n.to_string())
 }
 
 /// Half-width katakana in gojūon order: ｱ, ｲ, ｳ …
@@ -329,26 +390,27 @@ mod tests {
     #[test]
     fn chinese_no_zero_after_group_trailing_zeros() {
         assert_eq!(chinese_counting_thousand(201_000), "二十万一千");
-        assert_eq!(chinese_counting_thousand(120_000), "十二万");
-        assert_eq!(chinese_counting_thousand(100_100), "十万零一百");
+        assert_eq!(chinese_counting_thousand(120_000), "一十二万");
+        assert_eq!(chinese_counting_thousand(100_100), "一十万〇一百");
         assert_eq!(taiwanese_counting_thousand(201_000), "二十萬一千");
-        assert_eq!(chinese_counting_thousand(100_000_001), "一亿零一");
-        assert_eq!(chinese_counting_thousand(100_010_000), "一亿零一万");
-        assert_eq!(chinese_counting_thousand(120_000_001), "一亿二千万零一");
+        assert_eq!(CHINESE.format(100_000_001), "一亿〇一");
+        assert_eq!(CHINESE.format(100_010_000), "一亿〇一万");
+        assert_eq!(CHINESE.format(120_000_001), "一亿二千万〇一");
+        assert_eq!(chinese_counting_thousand(1_000_000), "", "Word draws nothing above 999,999");
     }
 
     #[test]
     fn chinese_counting_systems() {
         let c = |n| chinese_counting(n);
         assert_eq!([c(1), c(2), c(3), c(10), c(11), c(20), c(21), c(99)], ["一", "二", "三", "十", "十一", "二十", "二十一", "九十九"]);
-        assert_eq!([c(100), c(101), c(1000)], ["一〇〇", "一〇一", "一〇〇〇"]);
+        assert_eq!([c(100), c(101), c(1000)], ["一○○", "一○一", "一○○○"]);
         let t = |n| chinese_counting_thousand(n);
         assert_eq!(
             [t(10), t(11), t(20), t(101), t(110), t(111), t(1000), t(1010)],
-            ["十", "十一", "二十", "一百零一", "一百一十", "一百一十一", "一千", "一千零一十"]
+            ["十", "十一", "二十", "一百〇一", "一百一十", "一百一十一", "一千", "一千〇一十"]
         );
-        assert_eq!([t(10_000), t(10_001), t(100_100), t(1_000_000), t(100_000_001)], ["一万", "一万零一", "十万零一百", "一百万", "一亿零一"]);
-        assert_eq!(t(u32::MAX), "四十二亿九千四百九十六万七千二百九十五");
+        assert_eq!([t(10_000), t(10_001), t(100_100), t(999_999)], ["一万", "一万〇一", "一十万〇一百", "九十九万九千九百九十九"]);
+        assert_eq!(CHINESE.format(u32::MAX), "四十二亿九千四百九十六万七千二百九十五");
         let l = |n| chinese_legal_simplified(n);
         assert_eq!([l(1), l(3), l(10), l(11), l(101), l(1000)], ["壹", "叁", "壹拾", "壹拾壹", "壹佰零壹", "壹仟"]);
         assert_eq!([taiwanese_counting_thousand(10_001), ideograph_legal_traditional(20)], ["一萬零一", "貳拾"]);
@@ -361,11 +423,11 @@ mod tests {
         assert_eq!([j(10), j(11), j(20), j(101), j(1000), j(10_000), j(10_001)], ["十", "十一", "二十", "百一", "千", "一万", "一万一"]);
         assert_eq!([japanese_legal(10), japanese_legal(1000)], ["壱拾", "壱阡"]);
         let d = |n| japanese_digital_ten_thousand(n);
-        assert_eq!([d(12), d(10_000), d(12_345), d(100_000_000)], ["一二", "一万〇〇〇〇", "一万二三四五", "一億〇〇〇〇万〇〇〇〇"]);
+        assert_eq!([d(12), d(9_999), d(10_000)], ["一二", "九九九九", ""]);
         assert_eq!([korean_counting(11), korean_counting(20), korean_counting(101)], ["십일", "이십", "백일"]);
         assert_eq!(
             [korean_digital(10), korean_legal(1), korean_legal(11), korean_legal(20), korean_legal(100)],
-            ["일영", "하나", "열하나", "스물", "100"]
+            ["일영", "하나", "열하나", "스물", "백"]
         );
     }
 
@@ -373,14 +435,14 @@ mod tests {
     fn sequences_and_enclosed_numbers() {
         assert_eq!([ideograph_traditional(1), ideograph_traditional(10), ideograph_traditional(11)], ["甲", "癸", "11"]);
         assert_eq!([ideograph_zodiac(1), ideograph_zodiac(12), ideograph_zodiac(13)], ["子", "亥", "13"]);
-        assert_eq!([ideograph_zodiac_traditional(1), ideograph_zodiac_traditional(11), ideograph_zodiac_traditional(60)], ["甲子", "甲戌", "癸亥"]);
+        assert_eq!([ideograph_zodiac_traditional(1), ideograph_zodiac_traditional(11), ideograph_zodiac_traditional(60)], ["甲子", "甲戍", "癸亥"]);
         assert_eq!([decimal_enclosed_circle(1), decimal_enclosed_circle(20), decimal_enclosed_circle(21)], ["①", "⑳", "21"]);
         assert_eq!([decimal_enclosed_circle_chinese(10), decimal_enclosed_circle_chinese(11)], ["⑩", "11"]);
-        assert_eq!([decimal_enclosed_fullstop(1), decimal_enclosed_paren(20), ideograph_enclosed_circle(1)], ["⒈", "⒇", "㊀"]);
+        assert_eq!([decimal_enclosed_fullstop(1), decimal_enclosed_paren(20), ideograph_enclosed_circle(1)], ["⒈", "⒇", "㈠"]);
         assert_eq!(decimal_full_width(10), "１０");
-        assert_eq!([aiueo_full_width(1), aiueo_full_width(46), aiueo_full_width(47), aiueo(2)], ["ア", "ン", "47", "ｲ"]);
+        assert_eq!([aiueo_full_width(1), aiueo_full_width(46), aiueo_full_width(47), aiueo(2)], ["ア", "ン", "ア", "ｲ"]);
         assert_eq!([iroha_full_width(1), iroha_full_width(47), iroha(3)], ["イ", "ス", "ﾊ"]);
         assert_eq!([ganada(1), chosung(14), ganada(0)], ["가", "ㅎ", "0"]);
-        assert_eq!([AIUEO.chars().count(), AIUEO_HALF.chars().count(), IROHA.chars().count(), IROHA_HALF.chars().count()], [46, 46, 47, 47]);
+        assert_eq!([AIUEO.chars().count(), AIUEO_HALF.chars().count(), IROHA.chars().count(), IROHA_HALF.chars().count()], [46, 46, 48, 48]);
     }
 }

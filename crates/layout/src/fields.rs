@@ -241,7 +241,7 @@ fn number_format(word: &str) -> Option<NumFormat> {
         w if w.eq_ignore_ascii_case("ArabicDash") => NumFormat::NumberInDash,
         w if w.eq_ignore_ascii_case("DollarText") => NumFormat::DollarText,
         w if w.eq_ignore_ascii_case("Hex") => NumFormat::Hex,
-        // Chinese numerals: counting (一百零一), legal (壹佰零壹), digit by digit (一〇一).
+        // Chinese numerals: counting (一百〇一), legal (壹佰零壹), digit by digit (一〇一).
         w if w.eq_ignore_ascii_case("ChineseNum1") => NumFormat::ChineseCountingThousand,
         w if w.eq_ignore_ascii_case("ChineseNum2") => NumFormat::ChineseLegalSimplified,
         w if w.eq_ignore_ascii_case("ChineseNum3") => NumFormat::IdeographDigital,
@@ -418,7 +418,10 @@ fn value_text(fmt: NumFormat, value: f64) -> Option<String> {
     let n = whole_number(fmt, value)?;
     let in_range = |max: u32| u32::try_from(n).ok().filter(|n| *n <= max);
     match fmt {
-        NumFormat::CardinalText | NumFormat::OrdinalText => in_range(MAX_TEXT_NUMBER).map(|n| fmt.format(n).to_lowercase()),
+        // The field words, not the list label (which caps the first letter only and has Word's
+        // list quirks).
+        NumFormat::CardinalText => in_range(MAX_TEXT_NUMBER).map(|n| wordcraft_doc::section::cardinal_text(n).to_lowercase()),
+        NumFormat::OrdinalText => in_range(MAX_TEXT_NUMBER).map(|n| wordcraft_doc::section::ordinal_text(n).to_lowercase()),
         NumFormat::LowerRoman | NumFormat::UpperRoman => in_range(32_767).map(|n| if n == 0 { " ".into() } else { fmt.format(n) }),
         NumFormat::LowerLetter | NumFormat::UpperLetter => in_range(780).map(|n| if n == 0 { " ".into() } else { fmt.format(n) }),
         NumFormat::Hex => in_range(65_535).map(|n| format!("{n:X}")),
