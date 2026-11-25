@@ -43,6 +43,7 @@ pub mod fields;
 pub mod hit;
 pub mod kinsoku;
 pub mod math;
+pub mod number_words;
 pub mod outline;
 pub mod para;
 pub mod qr;
