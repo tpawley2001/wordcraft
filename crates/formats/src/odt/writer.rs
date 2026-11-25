@@ -409,8 +409,10 @@ impl Writer {
             props.push_str(" style:writing-mode=\"rl-tb\"");
         }
         // How its lines break across pages (§20.247, §20.251, §20.250).
-        if p.extra.as_ref().and_then(|x| x.keep_lines) == Some(true) {
-            props.push_str(" fo:keep-together=\"always\"");
+        match p.extra.as_ref().and_then(|x| x.keep_lines) {
+            Some(true) => props.push_str(" fo:keep-together=\"always\""),
+            Some(false) => props.push_str(" fo:keep-together=\"auto\""),
+            None => {}
         }
         if p.extra.as_ref().and_then(|x| x.widow_control) == Some(false) {
             props.push_str(" fo:widows=\"0\" fo:orphans=\"0\"");

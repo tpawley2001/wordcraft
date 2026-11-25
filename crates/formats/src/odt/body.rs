@@ -931,8 +931,9 @@ impl Body<'_> {
             let x = p.extra.get_or_insert_with(Default::default);
             (x.drop_cap, x.drop_cap_distance) = (Some(lines), (distance > 0.0).then_some(distance));
         }
-        if look.keep_lines == Some(true) {
-            p.extra.get_or_insert_with(Default::default).keep_lines = Some(true);
+        // Kept, or (over a custom style, which may keep them) stated free to break.
+        if look.keep_lines == Some(true) || (look.keep_lines == Some(false) && p.extra.as_ref().is_some_and(|x| x.style.is_some())) {
+            p.extra.get_or_insert_with(Default::default).keep_lines = look.keep_lines;
         }
         if look.widow_control == Some(false) {
             p.extra.get_or_insert_with(Default::default).widow_control = Some(false);
