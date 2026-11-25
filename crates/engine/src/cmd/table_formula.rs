@@ -167,13 +167,14 @@ pub fn evaluate_text_field(doc: &wordcraft_doc::Document, default_lang: Option<&
 /// `\* Lower`, `\* Caps`, `\* FirstCap`) then apply to the text in order. Other `\*` switches leave the
 /// text as it is. Quoted text, such as a `\#` picture, is not a switch. `lang` is the result's
 /// language: the number words are in it (German, French, Spanish and more; see
-/// [`wordcraft_layout::fields::field_value_in`]).
+/// [`wordcraft_layout::fields::field_value_in`]) and the capitalization switches follow it (see
+/// [`wordcraft_layout::fields::apply_case_switch_in`]).
 fn format_switches(switches: &str, value: f64, text: String, lang: Option<&str>) -> String {
     use wordcraft_doc::section::NumFormat;
     match wordcraft_layout::fields::format_switch(switches) {
-        Some(NumFormat::Decimal) if picture_of(switches).is_some() => wordcraft_layout::fields::apply_case_switch(switches, text),
+        Some(NumFormat::Decimal) if picture_of(switches).is_some() => wordcraft_layout::fields::apply_case_switch_in(switches, text, lang),
         Some(fmt) => wordcraft_layout::fields::field_value_in(switches, fmt, value, lang),
-        None => wordcraft_layout::fields::apply_case_switch(switches, text),
+        None => wordcraft_layout::fields::apply_case_switch_in(switches, text, lang),
     }
 }
 

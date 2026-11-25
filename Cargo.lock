@@ -6880,6 +6880,7 @@ dependencies = [
  "serde_json",
  "unicode-bidi",
  "unicode-linebreak",
+ "unicode-normalization",
  "unicode-segmentation",
  "wordcraft-doc",
  "wordcraft-fonts",

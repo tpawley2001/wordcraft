@@ -14,7 +14,7 @@ use wordcraft_doc::{Document, Paragraph};
 use wordcraft_fonts::FaceRef;
 
 use crate::NumeralMode;
-use crate::fields::{FIELD_SHADING, FieldCtx, field_code_text, reference_link, shown_field_text};
+use crate::fields::{FIELD_SHADING, FieldCtx, field_code_text, reference_link, shown_field_text_in};
 
 mod bidi;
 mod builder;

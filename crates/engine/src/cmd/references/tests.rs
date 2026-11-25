@@ -1727,6 +1727,19 @@ fn output_header_footer_session_export_layout_shows_the_file_name() {
 }
 
 #[test]
+fn quote_case_switch_follows_the_field_language() {
+    let updated = |lang: &str| {
+        let mut s = Session::new(wordcraft_doc::Document::new());
+        s.run("review.language", &json!({"lang": lang, "default": true})).unwrap();
+        s.run("insert.field", &json!({"instr": r#"QUOTE "istanbul" \* Upper"#, "result": "stale"})).unwrap();
+        s.run("references.updateFields", &json!({})).unwrap();
+        fields(&s).into_iter().map(|(_, result)| result).collect::<Vec<_>>()
+    };
+    assert_eq!(updated("tr-TR"), ["\u{130}STANBUL"], "Turkish capitalizes i as dotted I");
+    assert_eq!(updated("en-US"), ["ISTANBUL"]);
+}
+
+#[test]
 fn quote_update_preserves_unsupported_forms_and_locked_results() {
     let mut s = Session::new(wordcraft_doc::Document::new());
     let cases = [

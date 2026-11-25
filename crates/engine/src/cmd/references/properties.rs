@@ -60,7 +60,13 @@ pub(super) fn count_text(instr: &str, n: usize) -> String {
 /// A field's computed text with its capitalization switches (`\* Upper`, `\* Lower`, `\* Caps`,
 /// `\* FirstCap`) applied in order.
 pub(super) fn text_result(instr: &str, text: String) -> String {
-    wordcraft_layout::fields::apply_case_switch(instr, text)
+    text_result_in(instr, text, None)
+}
+
+/// [`text_result`] for a field in a run of language `lang`, which the capitalization switches
+/// follow (Turkish dotted and dotless i, Greek capitals without accents).
+pub(super) fn text_result_in(instr: &str, text: String, lang: Option<&str>) -> String {
+    wordcraft_layout::fields::apply_case_switch_in(instr, text, lang)
 }
 
 /// The result of a DATE or TIME field with picture `pic` in language `lang`: Word's error for a
@@ -76,7 +82,7 @@ pub(super) fn date_field_result(instr: &str, pic: &str, lang: Option<&str>) -> S
         (Some(n), Some(fmt)) if crate::cmd::table_formula::number_format_covers(fmt, f64::from(n)) => {
             wordcraft_layout::fields::field_number(instr, fmt, n)
         }
-        _ => text_result(instr, text),
+        _ => text_result_in(instr, text, lang),
     }
 }
 
