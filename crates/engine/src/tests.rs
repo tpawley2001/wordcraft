@@ -91,6 +91,7 @@ mod email_links;
 mod mail_duplicates;
 mod embed_field_update;
 mod document_dates;
+mod document_date_defaults_word;
 mod docvariable_field;
 mod envelope_options;
 mod find_apostrophes;
