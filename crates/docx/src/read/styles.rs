@@ -389,6 +389,8 @@ impl Reader<'_> {
                     // `multilevel` is what the writer derives for the nine levels read here.
                     .filter(|v| matches!(*v, "singleLevel" | "hybridMultilevel"))
                     .map(str::to_string),
+                // ST_OnOff; absent is off.
+                restart_after_break: a.attr("w15:restartNumberingAfterBreak").is_some_and(|v| matches!(v.trim(), "1" | "true" | "on")),
             });
         }
         let mut nums = Vec::new();

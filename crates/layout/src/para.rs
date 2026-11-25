@@ -14,10 +14,12 @@ use wordcraft_doc::{Document, Paragraph};
 use wordcraft_fonts::FaceRef;
 
 use crate::NumeralMode;
-use crate::fields::{FIELD_SHADING, FieldCtx, field_code_text, reference_link, shown_field_text};
+use crate::fields::{FIELD_SHADING, FieldCtx, field_code_text, reference_link, shown_field_text_in};
 
 mod bidi;
 mod builder;
+#[cfg(test)]
+mod caps_word_tests;
 mod chars;
 mod eqfield;
 mod grid;
@@ -50,7 +52,8 @@ use lines::break_lines;
 pub(crate) use lines::takes_room;
 pub(crate) use model::border_room;
 pub use model::{
-    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout, StyleRun, VisCl,
+    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout,
+    RunLangs, StyleRun, VisCl,
 };
 #[cfg(test)]
 pub(crate) use paragraph::glue_objects;

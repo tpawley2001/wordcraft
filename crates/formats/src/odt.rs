@@ -55,6 +55,7 @@ mod objects;
 mod package;
 mod parts;
 mod path;
+mod picture_look;
 mod shapes;
 mod strokes;
 mod styles;

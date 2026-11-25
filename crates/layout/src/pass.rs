@@ -174,10 +174,10 @@ fn section_marks(doc: &Document, opts: &LayoutOptions, sections: &[(usize, &Sect
     let (stacked, mut quiet): (Vec<_>, Vec<_>) = (1..sections.len())
         .filter(|&si| effective_start(sections, si, paper) == Some(SectionStart::Continuous))
         .filter_map(|si| sections.get(si - 1).map(|(end, _)| *end))
-        .filter(|end| doc.body.get(*end).and_then(|b| b.as_para()).is_some_and(|p| p.text.is_empty()))
+        .filter(|end| doc.body.get(*end).and_then(|b| b.as_para()).is_some_and(|p| bare_mark(doc, opts, p)))
         .partition(|end| {
             // Only a leading run mark is quiet; later marks stack at the page bottom (Word, #3907).
-            end.checked_sub(1).and_then(|i| doc.body.get(i)).and_then(|b| b.as_para()).is_some_and(|p| p.section.is_some() && p.text.is_empty())
+            end.checked_sub(1).and_then(|i| doc.body.get(i)).and_then(|b| b.as_para()).is_some_and(|p| p.section.is_some() && bare_mark(doc, opts, p))
         });
     if !opts.show_hidden {
         quiet.extend(doc.body.iter().enumerate().filter_map(|(i, b)| {
@@ -187,6 +187,21 @@ fn section_marks(doc: &Document, opts: &LayoutOptions, sections: &[(usize, &Sect
     quiet.sort_unstable();
     quiet.dedup();
     (stacked, quiet)
+}
+
+/// A paragraph with no text but floating pictures, shapes or text boxes (anchored, not in line)
+/// lays out as an empty one: as a continuous section's closing mark it takes no room after
+/// content, as in Word. Any character, in-line object, field or note reference makes it a
+/// normal paragraph.
+fn bare_mark(doc: &Document, opts: &LayoutOptions, p: &Paragraph) -> bool {
+    if p.text.is_empty() {
+        return true;
+    }
+    if p.text.chars().any(|c| c != wordcraft_doc::para::OBJ) {
+        return false;
+    }
+    let left_out = left_out_objects(doc, p, None, opts.show_hidden, opts.hides_deleted(StoryRef::Body));
+    p.text.chars().count() == p.objects.len() && p.objects.iter().enumerate().all(|(k, o)| o.is_floating() && !left_out(k))
 }
 
 /// An in-line picture, shape or chart, a note reference mark, or a field shown as something other
@@ -1114,6 +1129,11 @@ pub(crate) fn layout_pass(
         pb.foot_top = sec.tops.foot;
         pb.even_foot_top = sec.tops.even_foot;
         pb.even_body_top = Some(sec.tops.even);
+        if si > 0 {
+            // Lists set to restart after a section break count from their start again in the
+            // body; headers, footers, notes and text boxes keep their own counts.
+            ctx.counters.section_start_indexed(&ctx.numbering);
+        }
         let last = (*end).min(doc.body.len().saturating_sub(1));
         let balance = prepare_section_end(&mut pb, sections, (si, mode.web, !mode.reflow));
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));

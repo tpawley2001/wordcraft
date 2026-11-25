@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::props::Borders;
 
+mod scripts;
+
 /// How a section's text sits on its pages, top to bottom (`w:vAlign`, ECMA-376 §17.6.23,
 /// ST_VerticalJc). Table cells and text boxes use [`crate::props::VAlign`], which has no
 /// Justified.
@@ -289,9 +291,10 @@ impl NumFormat {
     pub fn from_ooxml(s: &str) -> NumFormat {
         NumFormat::ALL.into_iter().find(|f| f.ooxml() == s).unwrap_or(NumFormat::Decimal)
     }
-    /// Format `n` (1-based). Formats WordCraft doesn't draw yet (Hebrew, Hindi, Thai letters
-    /// and counting, Vietnamese, text amounts) show decimal, as do values past a sequence's end
-    /// (the 21st item of ①…⑳). Thai numbers are the decimal number in Thai digits (๑, ๒ … ๑๐).
+    /// Format `n` (1-based). Formats WordCraft doesn't draw yet (`hebrew1`, `hindiNumbers`) show
+    /// decimal, as do the text amounts and half-width decimal (as Word shows them in a list) and
+    /// values past a sequence's end (the 21st item of ①…⑳). Thai numbers are the decimal number
+    /// in Thai digits (๑, ๒ … ๑๐); `hex` is upper-case hexadecimal.
     pub fn format(self, n: u32) -> String {
         use crate::cjk_numbers as cjk;
         match self {
@@ -303,15 +306,25 @@ impl NumFormat {
             NumFormat::LowerLetter => letters(n),
             NumFormat::RussianUpper => russian_letters(n).to_uppercase(),
             NumFormat::RussianLower => russian_letters(n),
-            NumFormat::ArabicAlpha => repeated_letter(&ARABIC_ALPHA, n),
-            NumFormat::ArabicAbjad => repeated_letter(&ARABIC_ABJAD, n),
+            NumFormat::ArabicAlpha => scripts::repeated_letter(&ARABIC_ALPHA, n, 392),
+            NumFormat::ArabicAbjad => scripts::repeated_letter(&ARABIC_ABJAD, n, 392),
+            NumFormat::Hebrew2 => scripts::hebrew2(n),
+            NumFormat::HindiVowels => scripts::hindi_consonant_letters(n),
+            NumFormat::HindiConsonants => scripts::hindi_vowel_letters(n),
+            NumFormat::HindiCounting => scripts::hindi_counting(n),
+            NumFormat::ThaiLetters => scripts::thai_letters(n),
+            NumFormat::ThaiCounting => scripts::thai_counting(n),
+            NumFormat::VietnameseCounting => scripts::vietnamese_counting(n),
+            NumFormat::Hex => format!("{n:X}"),
             NumFormat::Ordinal => format!("{n}{}", ordinal_suffix(n)),
-            NumFormat::CardinalText => cardinal_text(n),
-            NumFormat::OrdinalText => ordinal_text(n),
+            NumFormat::CardinalText => list_text(n, cardinal_text),
+            NumFormat::OrdinalText => list_ordinal_text(n),
             NumFormat::Bullet | NumFormat::None => String::new(),
             NumFormat::Chicago => chicago(n),
             NumFormat::NumberInDash => format!("- {n} -"),
-            NumFormat::IdeographDigital | NumFormat::KoreanDigital2 | NumFormat::TaiwaneseDigital => cjk::ideograph_digital(n),
+            NumFormat::IdeographDigital => cjk::ideograph_digital(n),
+            NumFormat::TaiwaneseDigital => cjk::taiwanese_digital(n),
+            NumFormat::KoreanDigital2 => cjk::korean_digital2(n),
             NumFormat::JapaneseCounting => cjk::japanese_counting(n),
             NumFormat::JapaneseLegal => cjk::japanese_legal(n),
             NumFormat::JapaneseDigitalTenThousand => cjk::japanese_digital_ten_thousand(n),
@@ -341,16 +354,8 @@ impl NumFormat {
             NumFormat::Chosung => cjk::chosung(n),
             NumFormat::Decimal
             | NumFormat::DecimalHalfWidth
-            | NumFormat::Hex
-            | NumFormat::VietnameseCounting
             | NumFormat::Hebrew1
-            | NumFormat::Hebrew2
-            | NumFormat::HindiVowels
-            | NumFormat::HindiConsonants
             | NumFormat::HindiNumbers
-            | NumFormat::HindiCounting
-            | NumFormat::ThaiLetters
-            | NumFormat::ThaiCounting
             | NumFormat::BahtText
             | NumFormat::DollarText => n.to_string(),
         }
@@ -362,15 +367,10 @@ fn thai_digits(n: u32) -> String {
     n.to_string().chars().filter_map(|c| c.to_digit(10).and_then(|d| char::from_u32(0x0E50 + d))).collect()
 }
 
-/// Chicago Manual of Style note marks: *, †, ‡, §, then doubled (**, ††, …) and so on.
+/// Chicago Manual of Style note marks: *, †, ‡, §, then doubled (**, ††, …) up to 30 copies,
+/// then from * again (the 121st label is *), as Word draws them.
 fn chicago(n: u32) -> String {
-    const MARKS: [char; 4] = ['*', '\u{2020}', '\u{2021}', '\u{a7}'];
-    if n == 0 {
-        return String::new();
-    }
-    let i = (n - 1) as usize;
-    let k = (i / 4 + 1).min(10);
-    std::iter::repeat_n(MARKS.get(i % 4).copied().unwrap_or('*'), k).collect()
+    wrapped_letter(&['*', '\u{2020}', '\u{2021}', '\u{a7}'], n)
 }
 
 fn ordinal_suffix(n: u32) -> &'static str {
@@ -383,8 +383,10 @@ fn ordinal_suffix(n: u32) -> &'static str {
     }
 }
 
-/// Lowercase roman numerals (0 → empty; values above 3999 use repeated `m`).
-pub fn roman(mut n: u32) -> String {
+/// Lowercase roman numerals (0 → empty; values above 3999 use repeated `m`). Word counts up to
+/// 32,767 and then starts again at i: 32,768 is i, 65,536 is ii.
+pub fn roman(n: u32) -> String {
+    let Some(mut n) = n.checked_sub(1).map(|i| i % 32_767 + 1) else { return String::new() };
     const T: [(u32, &str); 13] = [
         (1000, "m"),
         (900, "cm"),
@@ -401,7 +403,6 @@ pub fn roman(mut n: u32) -> String {
         (1, "i"),
     ];
     let mut s = String::new();
-    n = n.min(50_000);
     for (v, r) in T {
         while n >= v {
             s.push_str(r);
@@ -411,53 +412,42 @@ pub fn roman(mut n: u32) -> String {
     s
 }
 
-/// Word-style letters: a..z, aa..zz, aaa.. (repeated letter, not base-26).
+const LATIN_LETTERS: [char; 26] =
+    ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l', 'm', 'n', 'o', 'p', 'q', 'r', 's', 't', 'u', 'v', 'w', 'x', 'y', 'z'];
+
+/// Word-style letters: a..z, aa..zz, aaa.. (repeated letter, not base-26), up to 30 z, then a
+/// again (the 781st label is a).
 pub fn letters(n: u32) -> String {
-    if n == 0 {
-        return String::new();
-    }
-    let n = n.min(780);
-    let k = (n - 1) / 26 + 1;
-    let c = (b'a' + ((n - 1) % 26) as u8) as char;
-    std::iter::repeat_n(c, k as usize).collect()
+    wrapped_letter(&LATIN_LETTERS, n)
+}
+
+/// One symbol of `set`, repeated once per pass through it, up to 30 passes; then the labels start
+/// again from the first symbol. 0 gives an empty label. This is how Word counts with letters
+/// and Chicago marks.
+fn wrapped_letter(set: &[char], n: u32) -> String {
+    let len = set.len() as u32;
+    let Some(i) = n.checked_sub(1).filter(|_| len > 0) else { return String::new() };
+    let m = i % (len * 30);
+    set.get((m % len) as usize).map(|&c| std::iter::repeat_n(c, (m / len + 1) as usize).collect()).unwrap_or_default()
 }
 
 /// The 29 letters Word counts Russian lists with: а..я without ё, й, ъ and ь (ы stays).
 const RUSSIAN_LETTERS: [char; 29] =
     ['а', 'б', 'в', 'г', 'д', 'е', 'ж', 'з', 'и', 'к', 'л', 'м', 'н', 'о', 'п', 'р', 'с', 'т', 'у', 'ф', 'х', 'ц', 'ч', 'ш', 'щ', 'ы', 'э', 'ю', 'я'];
 
-/// Word-style Russian letters: а..я, аа..яя, ааа.. (repeated letter, as [`letters`]).
+/// Word-style Russian letters: а..я, аа..яя, ааа.. (repeated letter, wrapping after 30 я, as
+/// [`letters`]).
 pub fn russian_letters(n: u32) -> String {
-    if n == 0 {
-        return String::new();
-    }
-    let len = RUSSIAN_LETTERS.len() as u32;
-    let n = n.min(len * 30);
-    let k = (n - 1) / len + 1;
-    let c = RUSSIAN_LETTERS.get(((n - 1) % len) as usize).copied().unwrap_or('а');
-    std::iter::repeat_n(c, k as usize).collect()
+    wrapped_letter(&RUSSIAN_LETTERS, n)
 }
 
 /// `arabicAlpha`: the 28 letters in alphabetical (hijā'ī) order.
-const ARABIC_ALPHA: [char; 28] =
-    ['أ', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي'];
+const ARABIC_ALPHA: [&str; 28] =
+    ["أ", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "ه", "و", "ي"];
 
 /// `arabicAbjad`: the 28 letters in abjad order (أبجد هوز حطي كلمن سعفص قرشت ثخذ ضظغ).
-const ARABIC_ABJAD: [char; 28] =
-    ['أ', 'ب', 'ج', 'د', 'ه', 'و', 'ز', 'ح', 'ط', 'ي', 'ك', 'ل', 'م', 'ن', 'س', 'ع', 'ف', 'ص', 'ق', 'ر', 'ش', 'ت', 'ث', 'خ', 'ذ', 'ض', 'ظ', 'غ'];
-
-/// One letter of `alphabet`, repeated once per pass through it (as [`letters`]: a..z, aa..zz).
-fn repeated_letter(alphabet: &[char], n: u32) -> String {
-    let Some(&first) = alphabet.first() else { return n.to_string() };
-    if n == 0 {
-        return String::new();
-    }
-    let len = alphabet.len() as u32;
-    let n = n.min(len * 30);
-    let k = (n - 1) / len + 1;
-    let c = alphabet.get(((n - 1) % len) as usize).copied().unwrap_or(first);
-    std::iter::repeat_n(c, k as usize).collect()
-}
+const ARABIC_ABJAD: [&str; 28] =
+    ["أ", "ب", "ج", "د", "ه", "و", "ز", "ح", "ط", "ي", "ك", "ل", "م", "ن", "س", "ع", "ف", "ص", "ق", "ر", "ش", "ت", "ث", "خ", "ذ", "ض", "ظ", "غ"];
 
 const ONES: [&str; 20] = [
     "zero",
@@ -524,6 +514,24 @@ pub fn ordinal_text(n: u32) -> String {
         l => format!("{l}th"),
     };
     capitalize(&format!("{head}{last}"))
+}
+
+/// Cardinal or ordinal words as a list label: only the first letter is a capital ("Twenty-one",
+/// "One hundred first"), and nothing above 999,999, as Word draws them. Field switches use
+/// [`cardinal_text`] and [`ordinal_text`] instead, with their own capitalization.
+fn list_text(n: u32, words: fn(u32) -> String) -> String {
+    if n > 999_999 {
+        return String::new();
+    }
+    let lower = words(n).to_lowercase();
+    let mut chars = lower.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
+/// `ordinalText` list label. Word-measured quirk: a level starting at 99,999 shows "One hundred
+/// thousandth"; every other value is its own ordinal.
+fn list_ordinal_text(n: u32) -> String {
+    list_text(if n == 99_999 { 100_000 } else { n }, ordinal_text)
 }
 
 fn capitalize(s: &str) -> String {
@@ -1134,23 +1142,41 @@ mod tests {
         assert_eq!(NumFormat::LowerLetter.format(0), "");
         assert_eq!(NumFormat::Ordinal.format(12), "12th");
         assert_eq!(NumFormat::Ordinal.format(22), "22nd");
-        assert_eq!(NumFormat::CardinalText.format(21), "Twenty-One");
-        assert_eq!(NumFormat::OrdinalText.format(21), "Twenty-First");
+        assert_eq!(NumFormat::CardinalText.format(21), "Twenty-one");
+        assert_eq!(NumFormat::OrdinalText.format(21), "Twenty-first");
         assert_eq!(NumFormat::OrdinalText.format(20), "Twentieth");
-        assert_eq!(NumFormat::OrdinalText.format(112), "One Hundred Twelfth");
+        assert_eq!(NumFormat::OrdinalText.format(112), "One hundred twelfth");
+        assert_eq!(cardinal_text(21), "Twenty-One", "field switches keep their own capitalization");
         assert_eq!(NumFormat::DecimalZero.format(3), "03");
         assert!(!NumFormat::UpperRoman.format(u32::MAX).is_empty());
-        assert_eq!(NumFormat::LowerLetter.format(u32::MAX).len(), 30);
+        assert!((1..=30).contains(&NumFormat::LowerLetter.format(u32::MAX).len()));
         assert_eq!([NumFormat::Chicago.format(1), NumFormat::Chicago.format(6)], ["*", "\u{2020}\u{2020}"]);
         assert_eq!(NumFormat::ChineseCounting.format(11), "十一");
-        assert_eq!(NumFormat::ChineseCountingThousand.format(101), "一百零一");
+        assert_eq!(NumFormat::ChineseCountingThousand.format(101), "一百〇一");
         assert_eq!(NumFormat::DecimalEnclosedCircle.format(3), "③");
         assert_eq!(NumFormat::Hebrew1.format(3), "3", "formats not drawn yet show decimal");
         assert_eq!(NumFormat::RussianLower.format(0), "");
-        assert_eq!(NumFormat::RussianUpper.format(u32::MAX).chars().count(), 30);
+        assert!((1..=30).contains(&NumFormat::RussianUpper.format(u32::MAX).chars().count()));
+        // Word draws nothing for these past their range (cardinal text above 999,999 and so on).
+        let blank_when_large = [
+            NumFormat::Bullet,
+            NumFormat::None,
+            NumFormat::CardinalText,
+            NumFormat::OrdinalText,
+            NumFormat::JapaneseCounting,
+            NumFormat::JapaneseDigitalTenThousand,
+            NumFormat::ChineseCountingThousand,
+            NumFormat::TaiwaneseCountingThousand,
+            NumFormat::ChineseLegalSimplified,
+            NumFormat::IdeographLegalTraditional,
+            NumFormat::KoreanCounting,
+            NumFormat::KoreanDigital2,
+            NumFormat::KoreanLegal,
+        ];
         for f in NumFormat::ALL {
             assert_eq!(NumFormat::from_ooxml(f.ooxml()), f, "{f:?} round-trips");
-            assert!(f == NumFormat::Bullet || f == NumFormat::None || !f.format(u32::MAX).is_empty(), "{f:?}");
+            assert!(blank_when_large.contains(&f) || !f.format(u32::MAX).is_empty(), "{f:?}");
+            assert!(!f.format(1).is_empty() || f == NumFormat::Bullet || f == NumFormat::None, "{f:?}");
         }
         assert_eq!(NumFormat::from_ooxml("klingon"), NumFormat::Decimal, "unknown formats are decimal");
     }
@@ -1163,8 +1189,8 @@ mod tests {
         assert_eq!(NumFormat::ThaiNumbers.format(0), "๐");
         assert_eq!(NumFormat::ThaiNumbers.format(u32::MAX), "๔๒๙๔๙๖๗๒๙๕");
         assert_eq!(NumFormat::from_ooxml("thaiNumbers"), NumFormat::ThaiNumbers);
-        // Formats not drawn yet still show decimal.
-        assert_eq!(NumFormat::ThaiLetters.format(3), "3");
+        // Thai letters are their own format, not Thai digits.
+        assert_eq!(NumFormat::ThaiLetters.format(3), "ค");
     }
 
     #[test]

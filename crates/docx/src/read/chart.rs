@@ -292,6 +292,10 @@ struct Chart {
     /// Number of categories (scatter: points per series at most).
     n: usize,
     cats: Vec<String>,
+    /// The outer levels of multi-level category labels, innermost first: each a list of groups
+    /// (first category, the category after the last, label). Empty for one-level labels or
+    /// with `c:noMultiLvlLbl`.
+    cat_levels: Vec<Vec<(usize, usize, String)>>,
     accents: Vec<Rgb>,
     title: Option<String>,
     title_style: TitleStyle,
@@ -300,6 +304,8 @@ struct Chart {
     /// fractions of the chart.
     legend_box: Option<[f32; 4]>,
     legend_text: TextProps,
+    /// The legend entries deleted in the file (`c:legendEntry` with `c:delete`), by `c:idx`.
+    legend_deleted: Vec<usize>,
     /// The data table under the plot (`c:dTable`).
     data_table: Option<DataTable>,
     /// The plot area's own fill (`c:plotArea/c:spPr`), solid or gradient.
@@ -371,6 +377,8 @@ mod invert_tests;
 mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;
+#[cfg(test)]
+mod multilevel_tests;
 #[cfg(test)]
 mod pie3d_explode_tests;
 #[cfg(test)]

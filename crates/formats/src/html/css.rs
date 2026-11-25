@@ -222,6 +222,29 @@ pub(super) fn css_unescape(s: &str) -> String {
     o
 }
 
+/// The most text is spaced, raised or lowered, points (Word's limit).
+const MAX_SHIFT: f32 = 1584.0;
+
+/// A CSS length in points (not a keyword or percentage), `em` relative to the element's font size `em`.
+pub(super) fn em_len(v: &str, em: f32) -> Option<f32> {
+    let l = v.trim().to_ascii_lowercase();
+    let l = l.as_str();
+    // Percentages are of a line height or a box width, which text formatting doesn't have.
+    if !l.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '+')) || l.ends_with('%') {
+        return None;
+    }
+    let pt = css_len_pt(l)?;
+    let pt = if l.ends_with("em") && !l.ends_with("rem") { pt * em / 12.0 } else { pt };
+    pt.is_finite().then_some(pt)
+}
+
+/// Drop [`Fmt::extra`] when it no longer holds anything, so runs without it stay one run.
+fn tidy_extra(f: &mut Fmt) {
+    if f.extra.as_deref().is_some_and(|x| *x == wordcraft_doc::props::CharProps::default()) {
+        f.extra = None;
+    }
+}
+
 /// What an element inherits from the element enclosing it, before its own tag or CSS applies.
 #[derive(Clone, Copy)]
 pub(super) struct Parent {
@@ -301,6 +324,24 @@ pub(super) fn apply_style(
             "vertical-align" => {
                 f.sup = lv == "super";
                 f.sub = lv == "sub";
+                // A length raises or lowers the text by it (Word's position); a keyword doesn't.
+                let shift = em_len(&lv, f.size.unwrap_or(12.0)).map(|p| p.clamp(-MAX_SHIFT, MAX_SHIFT));
+                f.extra.get_or_insert_with(Default::default).position = shift;
+                tidy_extra(f);
+            }
+            "letter-spacing" => {
+                let spacing = if lv.trim() == "normal" { None } else { em_len(&lv, f.size.unwrap_or(12.0)) };
+                if spacing.is_some() || lv.trim() == "normal" {
+                    f.extra.get_or_insert_with(Default::default).spacing = spacing.map(|p| p.clamp(-MAX_SHIFT, MAX_SHIFT));
+                    tidy_extra(f);
+                }
+            }
+            "font-variant" | "font-variant-caps" => {
+                let small = lv.split_whitespace().any(|t| t == "small-caps");
+                if small || lv.trim() == "normal" {
+                    f.extra.get_or_insert_with(Default::default).small_caps = small.then_some(true);
+                    tidy_extra(f);
+                }
             }
             "text-align" => {
                 *align = match lv.as_str() {

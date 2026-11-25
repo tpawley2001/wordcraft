@@ -3,6 +3,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::number_words::{self, NumberLang};
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
+use wordcraft_doc::para::{CodeParas, code_hash};
 use wordcraft_doc::section::NumFormat;
 
 /// Context for fields that depend on where text lands.
@@ -239,7 +243,7 @@ fn number_format(word: &str) -> Option<NumFormat> {
         w if w.eq_ignore_ascii_case("ArabicDash") => NumFormat::NumberInDash,
         w if w.eq_ignore_ascii_case("DollarText") => NumFormat::DollarText,
         w if w.eq_ignore_ascii_case("Hex") => NumFormat::Hex,
-        // Chinese numerals: counting (一百零一), legal (壹佰零壹), digit by digit (一〇一).
+        // Chinese numerals: counting (一百〇一), legal (壹佰零壹), digit by digit (一〇一).
         w if w.eq_ignore_ascii_case("ChineseNum1") => NumFormat::ChineseCountingThousand,
         w if w.eq_ignore_ascii_case("ChineseNum2") => NumFormat::ChineseLegalSimplified,
         w if w.eq_ignore_ascii_case("ChineseNum3") => NumFormat::IdeographDigital,
@@ -277,6 +281,16 @@ fn case_switches(instr: &str) -> Vec<CaseSwitch> {
         .collect()
 }
 
+/// [`apply_case_switch`] for a field whose text is in `lang` (a `w:lang` tag such as `tr-TR`), as
+/// Word does: in Turkish and Azerbaijani `i` capitalizes to `İ` and `I` lowercases to `ı`; in Greek
+/// `\* Upper` drops the accents of the letters it capitalizes (`άλφα` gives "ΑΛΦΑ", `élan` "ELAN"),
+/// while capitals already in the text keep theirs. In every language `İ` lowercases to `i`, and
+/// `\* Caps` and `\* FirstCap` raise a digraph to its title-case letter (`ǆ` gives `ǅ`).
+pub fn apply_case_switch_in(instr: &str, text: String, lang: Option<&str>) -> String {
+    let rules = CaseLang::of(lang);
+    case_switches(instr).into_iter().fold(text, |text, case| apply_case(text, case, rules))
+}
+
 /// `text` with the field's capitalization switches applied in the order they appear, so
 /// `\* Lower \* Caps` shows "WEEKLY REPORT" as "Weekly Report". `\* Upper` capitalizes every
 /// letter, `\* Lower` makes every letter lowercase, `\* Caps` capitalizes the first letter of each
@@ -284,13 +298,41 @@ fn case_switches(instr: &str) -> Vec<CaseSwitch> {
 /// capitalizes the first letter of the first word and leaves the rest. A word is a run of letters
 /// and digits, hyphens, slashes and other punctuation start a new one, and an apostrophe inside a
 /// word does not (`o'neil` gives "O'neil"). A letter whose capital is more than one letter (ß)
-/// stays as it is. Without a switch, the function returns `text` unchanged.
+/// stays as it is. Without a switch, the function returns `text` unchanged. The language-neutral
+/// form of [`apply_case_switch_in`].
 pub fn apply_case_switch(instr: &str, text: String) -> String {
-    case_switches(instr).into_iter().fold(text, apply_case)
+    apply_case_switch_in(instr, text, None)
+}
+
+/// The case rules of a field's language.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaseLang {
+    /// Turkish and Azerbaijani: dotted and dotless i are separate letters.
+    Turkic,
+    /// Greek: capitals made by `\* Upper` lose their accents.
+    Greek,
+    Other,
+}
+
+impl CaseLang {
+    /// The rules for a `w:lang` tag, by its primary subtag.
+    fn of(lang: Option<&str>) -> Self {
+        let primary = lang.and_then(|l| l.split(['-', '_']).next()).unwrap_or("");
+        if primary.eq_ignore_ascii_case("tr") || primary.eq_ignore_ascii_case("az") {
+            Self::Turkic
+        } else if primary.eq_ignore_ascii_case("el") {
+            Self::Greek
+        } else {
+            Self::Other
+        }
+    }
 }
 
 /// `c` in capitals when that is one letter (ß has no single-letter capital).
-fn upper_char(c: char) -> char {
+fn upper_char(c: char, lang: CaseLang) -> char {
+    if lang == CaseLang::Turkic && c == 'i' {
+        return '\u{130}';
+    }
     let mut up = c.to_uppercase();
     match (up.next(), up.next()) {
         (Some(u), None) => u,
@@ -298,13 +340,45 @@ fn upper_char(c: char) -> char {
     }
 }
 
-/// `c` in lowercase when that is one letter.
-fn lower_char(c: char) -> char {
+/// `c` as the first letter of a capitalized word: its title-case letter for the digraphs that have
+/// one (`ǆ` gives `ǅ`), else its capital.
+fn title_char(c: char, lang: CaseLang) -> char {
+    match c {
+        '\u{1C4}'..='\u{1C6}' => '\u{1C5}',
+        '\u{1C7}'..='\u{1C9}' => '\u{1C8}',
+        '\u{1CA}'..='\u{1CC}' => '\u{1CB}',
+        '\u{1F1}'..='\u{1F3}' => '\u{1F2}',
+        _ => upper_char(c, lang),
+    }
+}
+
+/// `c` in lowercase when that is one letter; `İ` is `i` (`ı` in Turkish, where `I` is `ı` too).
+fn lower_char(c: char, lang: CaseLang) -> char {
+    match (c, lang) {
+        ('I', CaseLang::Turkic) => return '\u{131}',
+        ('\u{130}', _) => return 'i',
+        _ => {}
+    }
     let mut low = c.to_lowercase();
     match (low.next(), low.next()) {
         (Some(l), None) => l,
         _ => c,
     }
+}
+
+/// `text` in capitals; in Greek a letter that was not a capital loses its accents and other marks.
+fn upper_text(text: &str, lang: CaseLang) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let u = upper_char(c, lang);
+        if lang == CaseLang::Greek && u != c {
+            let bare: String = std::iter::once(u).nfd().filter(|m| !is_combining_mark(*m)).collect();
+            out.extend(bare.nfc());
+        } else {
+            out.push(u);
+        }
+    }
+    out
 }
 
 fn is_apostrophe(c: char) -> bool {
@@ -323,14 +397,18 @@ fn starts_word(chars: &[char], i: usize) -> bool {
     }
 }
 
-/// `text` with one capitalization switch applied (see [`apply_case_switch`]).
-fn apply_case(text: String, case: CaseSwitch) -> String {
+/// `text` with one capitalization switch applied (see [`apply_case_switch_in`]).
+fn apply_case(text: String, case: CaseSwitch, lang: CaseLang) -> String {
     match case {
-        CaseSwitch::Upper => text.chars().map(upper_char).collect(),
-        CaseSwitch::Lower => text.chars().map(lower_char).collect(),
+        CaseSwitch::Upper => upper_text(&text, lang),
+        CaseSwitch::Lower => text.chars().map(|c| lower_char(c, lang)).collect(),
         CaseSwitch::Caps => {
             let chars: Vec<char> = text.chars().collect();
-            chars.iter().enumerate().map(|(i, &c)| if c.is_alphabetic() && starts_word(&chars, i) { upper_char(c) } else { lower_char(c) }).collect()
+            chars
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| if c.is_alphabetic() && starts_word(&chars, i) { title_char(c, lang) } else { lower_char(c, lang) })
+                .collect()
         }
         CaseSwitch::FirstCap => {
             // The first letter, digit or apostrophe decides: only a letter is raised.
@@ -339,7 +417,7 @@ fn apply_case(text: String, case: CaseSwitch) -> String {
                 .map(|c| {
                     let first = !raised && (c.is_alphanumeric() || is_apostrophe(c));
                     raised |= first;
-                    if first { upper_char(c) } else { c }
+                    if first { title_char(c, lang) } else { c }
                 })
                 .collect()
         }
@@ -355,6 +433,45 @@ const MAX_TEXT_NUMBER: u32 = 999_999;
 /// Formats `n` in `fmt` as a field shows it (see [`field_value`]).
 pub fn field_number(instr: &str, fmt: NumFormat, n: u32) -> String {
     field_value(instr, fmt, f64::from(n))
+}
+
+/// [`field_value`] for a field whose result is in `lang` (a `w:lang` tag such as `de-DE`):
+/// `\* CardText`, `\* OrdText`, `\* Ordinal` and `\* DollarText` write German, French, Spanish,
+/// Italian, Dutch, Portuguese and Swedish words as Word does (see [`crate::number_words`]), with the
+/// same ranges, rounding and error text. Any other language, or `None`, writes English.
+pub fn field_value_in(instr: &str, fmt: NumFormat, value: f64, lang: Option<&str>) -> String {
+    let Some(lang) = lang.and_then(NumberLang::from_tag) else {
+        return field_value(instr, fmt, value);
+    };
+    let text = match fmt {
+        NumFormat::DollarText => dollar_parts(value).map(|(whole, cents)| number_words::dollar(lang, whole, cents)),
+        NumFormat::CardinalText => text_number(fmt, value).map(|n| number_words::cardinal(lang, n)),
+        NumFormat::OrdinalText => text_number(fmt, value).map(|n| number_words::ordinal(lang, n)),
+        NumFormat::Ordinal => whole_number(fmt, value).map(|n| number_words::ordinal_number(lang, n)),
+        _ => return field_value(instr, fmt, value),
+    };
+    apply_case_switch(instr, text.unwrap_or_else(|| NUMBER_FORMAT_ERROR.to_string()))
+}
+
+/// `value` rounded as a `\*` format writes it (see [`field_value`]), or `None` when it can't.
+fn whole_number(fmt: NumFormat, value: f64) -> Option<i64> {
+    // Word rounds half away from zero, except that a fraction between a half and one is an error.
+    let size = value.abs();
+    let bounded_format = !matches!(fmt, NumFormat::Decimal | NumFormat::NumberInDash | NumFormat::Ordinal);
+    if !size.is_finite() || (bounded_format && size > 1e15) || (0.5..1.0).contains(&size) {
+        return None;
+    }
+    let rounded = value.round();
+    // `i64::MAX as f64` rounds up to 2^63, so use an exclusive upper bound.
+    if rounded < i64::MIN as f64 || rounded >= -(i64::MIN as f64) {
+        return None;
+    }
+    Some(rounded as i64)
+}
+
+/// `value` rounded for cardinal or ordinal text, which write 0 to 999,999.
+fn text_number(fmt: NumFormat, value: f64) -> Option<u32> {
+    whole_number(fmt, value).and_then(|n| u32::try_from(n).ok()).filter(|n| *n <= MAX_TEXT_NUMBER)
 }
 
 /// Formats `value` in `fmt` as a field shows it, then applies the field's capitalization switches
@@ -374,21 +491,13 @@ fn value_text(fmt: NumFormat, value: f64) -> Option<String> {
     if fmt == NumFormat::DollarText {
         return dollar_text(value);
     }
-    // Word rounds half away from zero, except that a fraction between a half and one is an error.
-    let size = value.abs();
-    let bounded_format = !matches!(fmt, NumFormat::Decimal | NumFormat::NumberInDash | NumFormat::Ordinal);
-    if !size.is_finite() || (bounded_format && size > 1e15) || (0.5..1.0).contains(&size) {
-        return None;
-    }
-    let rounded = value.round();
-    // `i64::MAX as f64` rounds up to 2^63, so use an exclusive upper bound.
-    if rounded < i64::MIN as f64 || rounded >= -(i64::MIN as f64) {
-        return None;
-    }
-    let n = rounded as i64;
+    let n = whole_number(fmt, value)?;
     let in_range = |max: u32| u32::try_from(n).ok().filter(|n| *n <= max);
     match fmt {
-        NumFormat::CardinalText | NumFormat::OrdinalText => in_range(MAX_TEXT_NUMBER).map(|n| fmt.format(n).to_lowercase()),
+        // The field words, not the list label (which caps the first letter only and has Word's
+        // list quirks).
+        NumFormat::CardinalText => in_range(MAX_TEXT_NUMBER).map(|n| wordcraft_doc::section::cardinal_text(n).to_lowercase()),
+        NumFormat::OrdinalText => in_range(MAX_TEXT_NUMBER).map(|n| wordcraft_doc::section::ordinal_text(n).to_lowercase()),
         NumFormat::LowerRoman | NumFormat::UpperRoman => in_range(32_767).map(|n| if n == 0 { " ".into() } else { fmt.format(n) }),
         NumFormat::LowerLetter | NumFormat::UpperLetter => in_range(780).map(|n| if n == 0 { " ".into() } else { fmt.format(n) }),
         NumFormat::Hex => in_range(65_535).map(|n| format!("{n:X}")),
@@ -415,6 +524,12 @@ fn value_text(fmt: NumFormat, value: f64) -> Option<String> {
 /// round up to 100 show 00 without adding to the whole part (1.995 gives "one and 00/100").
 /// `None` for NaN, or for a whole part below 0 or past 999,999 (shown as [`NUMBER_FORMAT_ERROR`]).
 pub fn dollar_text(value: f64) -> Option<String> {
+    // `whole` is within 0..=999,999.
+    dollar_parts(value).map(|(whole, cents)| format!("{} and {cents:02}/100", NumFormat::CardinalText.format(whole).to_lowercase()))
+}
+
+/// The whole part and cents `\* DollarText` writes for `value` (see [`dollar_text`]).
+fn dollar_parts(value: f64) -> Option<(u32, u32)> {
     let whole = value.trunc();
     if !value.is_finite() || !(0.0..=f64::from(MAX_TEXT_NUMBER)).contains(&whole) {
         return None;
@@ -424,7 +539,7 @@ pub fn dollar_text(value: f64) -> Option<String> {
     let first_two = decimals.next().unwrap_or(0) * 10 + decimals.next().unwrap_or(0);
     let cents = (first_two + u32::from(decimals.next().unwrap_or(0) >= 5)) % 100;
     // `whole` is within 0..=999,999 here.
-    Some(format!("{} and {cents:02}/100", NumFormat::CardinalText.format(whole as u32).to_lowercase()))
+    Some((whole as u32, cents))
 }
 
 /// The text argument of a field such as `TITLE "Quarterly report"`: the quoted text after the
@@ -465,6 +580,12 @@ pub fn field_text(instr: &str, result: &str, ctx: &FieldCtx) -> (String, bool) {
 
 /// Display text for a field on page `page` (see [`field_text`]).
 pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (String, bool) {
+    field_text_in(instr, result, ctx, page, None)
+}
+
+/// [`field_text_on`] for a field in a run of language `lang`, which its capitalization switches
+/// follow (see [`apply_case_switch_in`]).
+pub fn field_text_in(instr: &str, result: &str, ctx: &FieldCtx, page: u32, lang: Option<&str>) -> (String, bool) {
     let name = field_name(instr);
     let fmt = format_switch(instr);
     match name.as_str() {
@@ -488,8 +609,8 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
             }
             None => (result.to_string(), false),
         },
-        "TITLE" if result.is_empty() => (apply_case_switch(instr, text_argument(instr).unwrap_or_else(|| ctx.title.to_string())), false),
-        "AUTHOR" if result.is_empty() => (apply_case_switch(instr, text_argument(instr).unwrap_or_else(|| ctx.author.to_string())), false),
+        "TITLE" if result.is_empty() => (apply_case_switch_in(instr, text_argument(instr).unwrap_or_else(|| ctx.title.to_string()), lang), false),
+        "AUTHOR" if result.is_empty() => (apply_case_switch_in(instr, text_argument(instr).unwrap_or_else(|| ctx.author.to_string()), lang), false),
         "FILENAME" if result.is_empty() => {
             let text = if has_switch(instr, 'p') && !ctx.filepath.is_empty() {
                 ctx.filepath.to_string()
@@ -498,7 +619,7 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
             } else {
                 "Document1".into()
             };
-            (apply_case_switch(instr, text), false)
+            (apply_case_switch_in(instr, text, lang), false)
         }
         "SYMBOL" => (symbol_field_text(instr, result), false),
         // GOTOBUTTON and MACROBUTTON show the text in their code, whatever result is stored.
@@ -506,21 +627,138 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
         // ASK and SET only assign text to a bookmark: they never show a result (ECMA-376 §17.16.5).
         "ASK" | "SET" => (String::new(), false),
         "STYLEREF" => match &ctx.styleref {
-            Some((ix, at)) => (ix.eval(instr, *at), true),
+            Some((ix, at)) => (ix.eval_in(instr, *at, lang), true),
             None => (result.to_string(), false),
         },
         _ => (result.to_string(), false),
     }
 }
 
+/// Word's text for a DOCPROPERTY field whose name is neither a custom property nor a built-in one.
+pub const UNKNOWN_DOC_PROPERTY: &str = "Error! Unknown document property name.";
+
+/// Word's built-in property names a DOCPROPERTY field accepts (lower case). A name built from
+/// nested page fields that lands on one keeps the field's stored result in layout: Update Field
+/// works those out.
+const BUILT_IN_DOC_PROPERTIES: [&str; 26] = [
+    "title",
+    "subject",
+    "author",
+    "keywords",
+    "comments",
+    "category",
+    "lastsavedby",
+    "revisionnumber",
+    "company",
+    "manager",
+    "hyperlinkbase",
+    "createtime",
+    "lastsavedtime",
+    "lastprinted",
+    "words",
+    "characters",
+    "characterswithspaces",
+    "paragraphs",
+    "pages",
+    "bytes",
+    "lines",
+    "nameofapplication",
+    "odmadocid",
+    "security",
+    "template",
+    "totaleditingtime",
+];
+
+/// The property name of a `DOCPROPERTY` field: the word (or quoted text) after the field name,
+/// before any switch (`DOCPROPERTY "Project Name" \* MERGEFORMAT`).
+pub fn doc_property_arg(instr: &str) -> Option<String> {
+    let rest = instr.trim().split_once(char::is_whitespace)?.1.trim_start();
+    let name = match rest.strip_prefix('"') {
+        Some(q) => q.split('"').next().unwrap_or(""),
+        None => rest.split([' ', '\\']).next().unwrap_or(""),
+    };
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Is this nested field's text different from page to page?
+fn page_dependent_nested(instr: &str) -> bool {
+    matches!(field_name(instr).as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION")
+}
+
+/// The names of the nested PAGE, NUMPAGES, SECTIONPAGES and SECTION fields in the property name
+/// of field `o`, when it is an unlocked DOCPROPERTY field whose code is unedited since it was read
+/// (see [`doc_property_on_page`]); empty for any other object.
+pub fn doc_property_page_fields(o: &wordcraft_doc::para::InlineObject) -> Vec<String> {
+    let wordcraft_doc::para::InlineObject::Field { instr, locked: false, code_paras: Some(code), .. } = o else { return Vec::new() };
+    if field_name(instr) != "DOCPROPERTY" || code.code != code_hash(instr) || code.nested_len.len() != code.nested.len() {
+        return Vec::new();
+    }
+    code.nested.iter().map(|n| field_name(&n.instr)).filter(|n| matches!(n.as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION")).collect()
+}
+
+/// The code of a field read with nested fields (`code`), with the stored text of each nested
+/// PAGE, NUMPAGES, SECTIONPAGES and SECTION field replaced by its text on page `page`. `None` when
+/// the code has no such nested field, was edited since it was read, or its nested fields don't
+/// fit it.
+fn code_on_page(instr: &str, code: &CodeParas, ctx: &FieldCtx, page: u32) -> Option<String> {
+    if code.code != code_hash(instr) || code.nested_len.len() != code.nested.len() || !code.nested.iter().any(|n| page_dependent_nested(&n.instr)) {
+        return None;
+    }
+    let mut out = String::with_capacity(instr.len() + 8);
+    let mut from = 0usize;
+    for (nested, &len) in code.nested.iter().zip(&code.nested_len) {
+        let end = nested.at.checked_add(len)?;
+        if nested.at < from {
+            return None;
+        }
+        out.push_str(instr.get(from..nested.at)?);
+        let stored = instr.get(nested.at..end)?;
+        if page_dependent_nested(&nested.instr) {
+            out.push_str(&field_text_on(&nested.instr, stored, ctx, page).0);
+        } else {
+            out.push_str(stored);
+        }
+        from = end;
+    }
+    out.push_str(instr.get(from..)?);
+    Some(out)
+}
+
+/// What an unlocked DOCPROPERTY field whose property name holds a nested PAGE, NUMPAGES,
+/// SECTIONPAGES or SECTION field shows on page `page`: the custom property its name has there
+/// (with the field's `\*` case switches), or Word's [`UNKNOWN_DOC_PROPERTY`] when there is no
+/// property of that name (measured with Microsoft 365 Word, storytold/wordcraft#7639). `None` for
+/// any other field, and for a name that is one of Word's built-in properties (the field keeps its
+/// stored result).
+pub fn doc_property_on_page(doc: &wordcraft_doc::Document, instr: &str, code: Option<&CodeParas>, ctx: &FieldCtx, page: u32) -> Option<String> {
+    if field_name(instr) != "DOCPROPERTY" {
+        return None;
+    }
+    let shown = code_on_page(instr, code?, ctx, page)?;
+    let name = doc_property_arg(&shown)?;
+    if let Some(v) = doc.custom_prop(&name) {
+        return Some(apply_case_switch(instr, v.to_string()));
+    }
+    let key = name.trim().to_ascii_lowercase();
+    if BUILT_IN_DOC_PROPERTIES.contains(&key.as_str()) {
+        return None;
+    }
+    Some(UNKNOWN_DOC_PROPERTY.to_string())
+}
+
 /// What a field that may be `locked` shows on page `page`: [`field_text_on`], except that a locked
 /// `SYMBOL` field shows its stored result, as updating keeps it. Layout, unlink and Find all read
 /// fields through this, so unlinking writes what is on screen.
 pub fn shown_field_text(instr: &str, result: &str, locked: bool, ctx: &FieldCtx, page: u32) -> (String, bool) {
+    shown_field_text_in(instr, result, locked, ctx, page, None)
+}
+
+/// [`shown_field_text`] for a field in a run of language `lang` (see [`field_text_in`]).
+pub fn shown_field_text_in(instr: &str, result: &str, locked: bool, ctx: &FieldCtx, page: u32, lang: Option<&str>) -> (String, bool) {
     if locked && field_name(instr) == "SYMBOL" {
         return (result.to_string(), false);
     }
-    field_text_on(instr, result, ctx, page)
+    field_text_in(instr, result, ctx, page, lang)
 }
 
 /// The display text of a `GOTOBUTTON` or `MACROBUTTON` field (ECMA-376 Part 1 §17.16.5.24,

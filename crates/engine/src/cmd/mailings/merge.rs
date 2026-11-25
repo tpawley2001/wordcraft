@@ -334,7 +334,7 @@ fn field_value(s: &Session, instr: &str, row: usize, name: &str) -> String {
     {
         v = super::super::table_formula::format_picture(x, &pic);
     }
-    wordcraft_layout::fields::apply_case_switch(instr, v)
+    wordcraft_layout::fields::apply_case_switch_in(instr, v, lang.as_deref())
 }
 
 /// A record value as a merge field's date picture reads it: ISO `YYYY-MM-DD`, optionally followed

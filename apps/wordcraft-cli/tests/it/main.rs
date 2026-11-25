@@ -1,5 +1,6 @@
 #[cfg(unix)]
 mod closed_stdout;
+mod convert_chart_odt;
 mod convert_fields;
 mod convert_fields_stories;
 mod convert_filename;

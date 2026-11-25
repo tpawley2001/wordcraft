@@ -6,6 +6,7 @@ mod goto_location;
 mod text_from_file_link;
 mod combine_characters;
 mod frames;
+mod date_names_word;
 mod czech_test_dict;
 mod display_for_review;
 mod click_and_type;
@@ -49,13 +50,16 @@ mod find_objects_word;
 mod find_field_text_word;
 mod find_wildcards_word;
 mod formula_result_word;
+mod formula_operators_word;
 mod numeric_format_switch_word;
+mod numeric_picture_word;
 mod date_picture_word;
 mod insert_table_autofit;
 mod table_autofit_word;
 mod insert_table_remember;
 mod table_default_style;
 mod drop_cap_from_style;
+mod char_shading_none;
 mod define_number_format;
 mod define_number_size_underline;
 mod drop_cap_in_margin;
@@ -112,6 +116,7 @@ mod ime_noop;
 mod autoformat_now;
 mod extend_selection;
 mod listnum_fields;
+mod listnum_switches_word;
 mod seq_word;
 mod quote_date_picture;
 mod time_picture_runs;
@@ -130,12 +135,14 @@ mod gutter_at_top;
 mod rtl_gutter;
 mod output_header_footer_counts;
 mod output_header_footer_session;
+mod save_as_moves_document;
 mod save_pdf_output_fields;
 mod save_png_output_fields;
 mod output_header_footer_fields;
 mod printdate_output;
 mod date_field_defaults;
 mod savedate_output;
+mod output_docproperty_nested_page;
 mod output_if_fields;
 mod output_if_nested_fresh;
 mod output_if_nested_trigger;
@@ -187,6 +194,7 @@ mod paste_first_para_style;
 mod ctrl_g_goes_to;
 mod table_edge_extend_keys;
 mod alignment_tab;
+mod alt_chunk_word_xml;
 mod cross_ref_missing;
 mod fillin_ask_fields;
 mod cross_ref_self;
@@ -7462,7 +7470,7 @@ fn mailings_results_are_new_untitled_documents() {
 }
 
 /// #2376: a note.txt opened and saved stayed unsaved, so closing asked to save it forever. Saving
-/// the document's own file is a save in any format; Save As to plain text elsewhere is a copy.
+/// the document's own file is a save in any format; Save As to plain text elsewhere moves there (#7772).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn saving_a_text_file_over_itself_saves_the_document() {
@@ -7485,15 +7493,15 @@ fn saving_a_text_file_over_itself_saves_the_document() {
         run(&mut s, "file.save", json!({"path": path.to_string_lossy()}));
         assert!(!s.dirty, "{name}: saved by its own path");
 
-        // Plain text somewhere else is still a copy: the document keeps its file and its changes.
-        // (Markdown saved as Markdown moves there: see the test below.)
+        // Plain text somewhere else is that file from now on, as in Word (#7772).
+        // (Markdown saved as Markdown moves there too: see the test below.)
         run(&mut s, "text.insert", json!({"text": "!"}));
         let copy = dir.join(format!("copy-{name}"));
         run(&mut s, "file.saveAs", json!({"path": copy.to_string_lossy()}));
         assert!(copy.exists());
         if name == "note.txt" {
-            assert!(s.dirty, "{name}: a copy elsewhere leaves it unsaved");
-            assert_eq!(s.path.as_deref(), Some(path.as_path()));
+            assert!(!s.dirty, "{name}: Save As elsewhere saves the document there");
+            assert_eq!(s.path.as_deref(), Some(copy.as_path()));
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -7526,13 +7534,13 @@ fn markdown_saved_as_markdown_moves_to_the_new_file() {
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "First\n", "{name}: the first file is left alone");
     }
 
-    // Markdown to plain text is still a copy.
+    // Markdown saved as plain text is the text file from now on, as in Word (#7772).
     let mut s = s();
     run(&mut s, "file.open", json!({"path": first.to_string_lossy()}));
     run(&mut s, "text.insert", json!({"text": "Hello "}));
     run(&mut s, "file.saveAs", json!({"path": dir.join("copy.txt").to_string_lossy()}));
-    assert!(s.dirty, "a text copy leaves it unsaved");
-    assert_eq!(s.path.as_deref(), Some(first.as_path()));
+    assert!(!s.dirty, "saved as the text file");
+    assert_eq!(s.path.as_deref(), Some(dir.join("copy.txt").as_path()));
 
     // So is plain text to Markdown.
     let note = dir.join("note.txt");
@@ -8233,7 +8241,7 @@ fn props_colours_take_hex_strings() {
             "para": {"shading": "1B1611", "borders": {"bottom": {"style": "single", "width": 1, "color": "#1B1611"}}}}),
     );
     let st = s.doc.styles.get("Heading1").unwrap();
-    assert_eq!((st.chr.underline_color, st.chr.shading, st.chr.border.and_then(|b| b.color)), (Some(ink), Some(ink), Some(ink)));
+    assert_eq!((st.chr.underline_color, st.chr.shading.and_then(|s| s.rgb()), st.chr.border.and_then(|b| b.color)), (Some(ink), Some(ink), Some(ink)));
     assert_eq!((st.para.shading, st.para.borders.and_then(|b| b.bottom).and_then(|b| b.color)), (Some(ink), Some(ink)));
 
     run(&mut s, "text.insert", json!({"text": "Hello"}));
@@ -10284,10 +10292,10 @@ fn shading_selected_text_shades_the_text_and_no_color_clears_it() {
     run(&mut s, "select.text", json!({"text": "Orange"}));
     run(&mut s, "para.shading", json!({"color": "FFA500"}));
     let p = s.doc.para_at(&s.sel.focus).unwrap();
-    assert_eq!((p.props.shading, p.props_of_char(0).shading, p.props_of_char(7).shading), (None, orange, None));
+    assert_eq!((p.props.shading, p.props_of_char(0).shading.and_then(|s| s.rgb()), p.props_of_char(7).shading.and_then(|s| s.rgb())), (None, orange, None));
     // Highlight › No Color doesn't take it off; Shading › No Color does.
     run(&mut s, "format.highlight", json!({"color": "none"}));
-    assert_eq!(s.doc.para_at(&s.sel.focus).unwrap().props_of_char(0).shading, orange);
+    assert_eq!(s.doc.para_at(&s.sel.focus).unwrap().props_of_char(0).shading.and_then(|s| s.rgb()), orange);
     run(&mut s, "para.shading", json!({"color": null}));
     assert_eq!(s.doc.para_at(&s.sel.focus).unwrap().props_of_char(0).shading, None);
     // A caret, or the whole paragraph, shades the paragraph and leaves the text alone.
@@ -10311,7 +10319,7 @@ More"}),
     run(&mut s, "select.text", json!({"text": "Word"}));
     run(&mut s, "para.shading", json!({"color": "FFA500"}));
     let p = s.doc.para_at(&s.sel.focus).unwrap();
-    assert_eq!((p.props.shading, p.props_of_char(0).shading), (None, orange));
+    assert_eq!((p.props.shading, p.props_of_char(0).shading.and_then(|s| s.rgb())), (None, orange));
     // A selected text box shades its anchor's paragraph, not every line of the box.
     let mut s = self::s();
     run(&mut s, "text.insert", json!({"text": "Anchor"}));
@@ -10333,7 +10341,7 @@ More"}),
     run(&mut s, "select.range", json!({"anchor": start, "focus": end}));
     run(&mut s, "para.shading", json!({"color": "FFA500"}));
     let p = s.doc.para_at(&end).unwrap();
-    assert_eq!((p.props.shading, p.props_of_char(start.off).shading), (None, orange), "the field is shaded");
+    assert_eq!((p.props.shading, p.props_of_char(start.off).shading.and_then(|s| s.rgb())), (None, orange), "the field is shaded");
     run(&mut s, "para.shading", json!({"color": null}));
     assert_eq!(s.doc.para_at(&end).unwrap().props_of_char(start.off).shading, None);
     // Borders and Shading › Apply to: Paragraph shades the paragraph, whatever is selected.
@@ -10359,7 +10367,7 @@ fn shading_all_of_a_cells_last_paragraph_shades_the_paragraph() {
         run(&mut s, "para.shading", json!({"color": "FFA500"}));
         let p = s.doc.para_at(&cell).unwrap();
         let want = if paragraph { (orange, None) } else { (None, orange) };
-        assert_eq!((p.props.shading, p.props_of_char(0).shading), want, "{from}..{to}");
+        assert_eq!((p.props.shading, p.props_of_char(0).shading.and_then(|s| s.rgb())), want, "{from}..{to}");
     }
 }
 
@@ -12868,7 +12876,7 @@ fn table_formula_reads_cell_references_and_functions() {
 fn table_formula_with_an_unknown_function_is_an_error_and_inserts_nothing() {
     let mut s = formula_table();
     let err = s.run("table.formula", &json!({"formula": "=MEDIAN(ABOVE)"})).err().map(|e| e.to_string()).unwrap_or_default();
-    assert!(err.contains("MEDIAN"), "{err}");
+    assert_eq!(err, "Syntax Error, ABOVE", "Word stops at the token after the unknown function's `(`");
     assert_eq!(formula_result(&s, 4, 1), None);
     assert!(s.run("table.formula", &json!({"formula": "=SUM()"})).is_err(), "empty parentheses are a syntax error, as in Word");
 }

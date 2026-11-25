@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::props::{
-    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline,
-    VertAlign,
+    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, Shade, TabAlign, TabStop, TextColor,
+    Underline, VertAlign,
 };
 use crate::styles::{Style, StyleKind, StyleSheet, list_indents, style_chain};
 
@@ -78,12 +78,21 @@ pub struct ResolvedChar {
     /// The hyperlink's ScreenTip, shown on hover instead of the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub link_tip: Option<Box<str>>,
+    /// The hyperlink's location in its target document (`w:docLocation`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_location: Option<Box<str>>,
     pub ins: Option<u32>,
     pub del: Option<u32>,
     /// The revision of a tracked formatting change (`w:rPrChange`) of the run.
     pub fmt: Option<u32>,
     pub no_proof: bool,
     pub lang: Option<String>,
+    /// The language of the run's East Asian text (`w:lang/@w:eastAsia`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang_ea: Option<String>,
+    /// The language of the run's complex-script text (`w:lang/@w:bidi`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang_bidi: Option<String>,
     /// Right-to-left run (`w:rtl`).
     pub rtl: bool,
     /// The whole run uses the complex-script properties (`w:cs`).
@@ -121,7 +130,7 @@ impl ResolvedChar {
             double_strike: c.double_strike.unwrap_or(false),
             color: c.color.unwrap_or_default(),
             highlight: c.highlight.and_then(Highlight::rgb),
-            shading: c.shading,
+            shading: c.shading.and_then(Shade::rgb),
             border: c.border.filter(Border::is_visible),
             vert_align: c.vert_align.unwrap_or_default(),
             caps: c.caps.unwrap_or(false),
@@ -148,11 +157,14 @@ impl ResolvedChar {
             text_effects: c.text_effects.as_deref().map(crate::wordart::TextEffects::sanitized).filter(|t| !t.is_empty()).map(Box::new),
             link: c.link.clone(),
             link_tip: c.link_tip.clone(),
+            link_location: c.link_location.clone(),
             ins: c.ins,
             del: c.del,
             fmt: c.fmt_change.as_ref().map(|f| f.rev),
             no_proof: c.no_proof.unwrap_or(false),
             lang: c.lang.clone(),
+            lang_ea: c.lang_ea.as_deref().map(String::from),
+            lang_bidi: c.lang_bidi.as_deref().map(String::from),
             rtl: c.rtl.unwrap_or(false),
             cs: c.cs.unwrap_or(false),
             font_cs: c.font_cs.clone().or_else(|| c.font.clone()).unwrap_or_else(|| crate::styles::BODY_FONT.to_string()),

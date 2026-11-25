@@ -32,7 +32,7 @@ fn run_shading(d: &Document, needle: &str) -> Option<Rgb> {
         let s: String = chars[at..(at + r.len).min(chars.len())].iter().collect();
         at += r.len;
         if s.contains(needle) {
-            return r.props.shading;
+            return r.props.shading.and_then(|s| s.rgb());
         }
     }
     panic!("no run with {needle:?} in {:?}", p.text);
@@ -125,5 +125,5 @@ fn percent_shading_round_trips_as_its_colour() {
     assert_eq!(cell_shading(&back), [Some(QUARTER_BLUE_ON_RED), Some(Rgb(178, 178, 178))]);
     let p = back.body.iter().filter_map(|b| b.as_para()).find(|p| p.text.contains("Half")).expect("the paragraph");
     assert_eq!(p.props.shading, Some(GREY_20));
-    assert_eq!(p.runs.iter().find_map(|r| r.props.shading), Some(Rgb(255, 127, 127)));
+    assert_eq!(p.runs.iter().find_map(|r| r.props.shading.and_then(|s| s.rgb())), Some(Rgb(255, 127, 127)));
 }

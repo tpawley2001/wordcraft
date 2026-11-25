@@ -5,8 +5,8 @@ use std::collections::HashMap;
 use wordcraft_doc::para::cap_alt;
 use wordcraft_doc::props::{
     Align, Border, BorderStyle, Borders, CellProps, CharProps, CombineBrackets, EastAsianLayout, HeightRule, Highlight, LineSpacing, NumRef,
-    ParaProps, ParagraphTextDirection, Rgb, RowProps, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextAlignment, TextColor,
-    TextDirection, Underline, VAlign, VMerge, VertAlign,
+    ParaProps, ParagraphTextDirection, Rgb, RowProps, Shade, TabAlign, TabLeader, TabStop, TableFloat, TableLook, TableProps, TextAlignment,
+    TextColor, TextDirection, Underline, VAlign, VMerge, VertAlign,
 };
 use wordcraft_doc::section::{
     Columns, DocGrid, DocGridType, LineNumberRestart, LineNumbering, MAX_CHAR_SPACE, MAX_GRID_PITCH, NotePos, NoteProps, NoteRestart, NumFormat,
@@ -299,6 +299,16 @@ impl PropCtx {
         shd_fill(e)
     }
 
+    /// A run's `w:shd`: its fill, or explicitly no shading when it is a `clear` or `nil` pattern
+    /// with no fill colour (`w:fill="auto"` or none), which Word writes for No Color over a style's
+    /// shading (ECMA-376 Part 1 §17.3.2.32, §17.18.78). Other patterns without a colour stay unset.
+    fn run_shade(&self, e: &El) -> Option<Shade> {
+        if let Some(c) = self.shd_fill(e) {
+            return Some(Shade::Color(c));
+        }
+        matches!(e.attr("w:val"), None | Some("clear" | "nil")).then_some(Shade::None)
+    }
+
     /// The character properties `e` (a `w:rPr`) sets: direct formatting, plus the fonts, size,
     /// weight and posture of the complex-script and East Asian text beside them.
     pub fn rpr(&self, e: &El) -> CharProps {
@@ -382,7 +392,7 @@ impl PropCtx {
                         self.theme_color(k, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| k.attr("w:color").and_then(Rgb::parse));
                 }
                 "w:bdr" => c.border = Some(self.border(k)),
-                "w:shd" => c.shading = self.shd_fill(k),
+                "w:shd" => c.shading = self.run_shade(k),
                 "w:vertAlign" => {
                     c.vert_align = k.attr("w:val").map(|v| match v {
                         "superscript" => VertAlign::Superscript,
@@ -396,8 +406,8 @@ impl PropCtx {
                 }
                 "w:lang" => {
                     c.lang = k.attr("w:val").map(str::trim).filter(|v| !v.is_empty() && v.len() < 64).map(str::to_string);
-                    c.lang_bidi = k.attr("w:bidi").map(str::trim).filter(|v| !v.is_empty() && v.len() < 64).map(str::to_string);
-                    c.lang_ea = k.attr("w:eastAsia").map(str::trim).filter(|v| !v.is_empty() && v.len() < 64).map(str::to_string);
+                    c.lang_bidi = k.attr("w:bidi").map(str::trim).filter(|v| !v.is_empty() && v.len() < 64).map(Box::from);
+                    c.lang_ea = k.attr("w:eastAsia").map(str::trim).filter(|v| !v.is_empty() && v.len() < 64).map(Box::from);
                 }
                 "w14:ligatures" => c.ligatures = k.attr("w14:val").and_then(wordcraft_doc::props::Ligatures::from_ooxml),
                 "w14:numForm" => c.num_form = k.attr("w14:val").and_then(wordcraft_doc::props::NumForm::from_ooxml),

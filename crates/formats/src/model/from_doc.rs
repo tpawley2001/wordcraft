@@ -70,7 +70,7 @@ fn fmt_of(doc: &Document, cp: &CharProps, in_code: bool) -> Fmt {
         },
         size: e.size,
         font: if code || in_code { None } else { e.shown_font().map(Arc::from) },
-        background: e.highlight.and_then(|h| h.rgb()).or(e.shading),
+        background: e.highlight.and_then(|h| h.rgb()).or(e.shading.and_then(wordcraft_doc::props::Shade::rgb)),
         ins: None,
         del: None,
         fmt_change: None,
@@ -132,7 +132,11 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 underline_color: e.underline_color,
                 no_proof: set(e.no_proof),
                 web_hidden: set(e.web_hidden),
+                spec_vanish: set(e.spec_vanish),
                 snap_to_grid: e.snap_to_grid.filter(|b| !*b),
+                // Two lines in one, horizontal in vertical and Fit Text, with their region ids.
+                east_asian_layout: e.east_asian_layout.clone().filter(|l| *l != Default::default()),
+                fit_text: e.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
                 border: e.border.filter(|b| b.is_visible()),
                 highlight,
@@ -293,9 +297,9 @@ fn state_para_look(doc: &Document, look: Option<&str>, p: &ParaProps, out: &mut 
 
 /// The highlight in `e` (effective character properties) and, with one, the shading under it;
 /// without a highlight the shading is [`Fmt::background`] alone.
-fn highlight_of(e: &CharProps) -> (Option<wordcraft_doc::props::Highlight>, Option<wordcraft_doc::props::Rgb>) {
+fn highlight_of(e: &CharProps) -> (Option<wordcraft_doc::props::Highlight>, Option<wordcraft_doc::props::Shade>) {
     let highlight = e.highlight.filter(|h| h.rgb().is_some());
-    (highlight, highlight.and(e.shading))
+    (highlight, highlight.and(e.shading.and_then(wordcraft_doc::props::Shade::rgb)).map(wordcraft_doc::props::Shade::Color))
 }
 
 /// The formatting in `e` (effective character properties) that only [`Fmt::extra`] holds;
@@ -399,6 +403,7 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.keep_lines = p.keep_lines;
         x.suppress_line_numbers = p.suppress_line_numbers;
         x.kinsoku = p.kinsoku;
+        x.word_wrap = p.word_wrap;
         x.overflow_punct = p.overflow_punct;
         x.auto_space_de = p.auto_space_de;
         x.auto_space_dn = p.auto_space_dn;
@@ -469,7 +474,9 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         bidi: p.bidi.filter(|b| *b),
         drop_cap: p.drop_cap.filter(|l| *l > 1),
         drop_cap_distance: p.drop_cap_distance.filter(|_| p.drop_cap.is_some_and(|l| l > 1)),
-        keep_lines: p.keep_lines.filter(|k| *k),
+        // Not kept: only over a custom style, which may keep them.
+        keep_lines: p.keep_lines.filter(|k| *k || p.style.as_deref().is_some_and(|id| is_custom_style(doc, id))),
+        suppress_line_numbers: p.suppress_line_numbers,
         outline_level,
         widow_control: p.widow_control.filter(|w| !*w),
         // Hyphenated (the document hyphenates and the paragraph doesn't opt out): `Some(false)`.
@@ -477,6 +484,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         // East Asian typography and font alignment, as stated.
         snap_to_grid: p.snap_to_grid,
         kinsoku: p.kinsoku,
+        word_wrap: p.word_wrap,
         overflow_punct: p.overflow_punct,
         auto_space_de: p.auto_space_de,
         auto_space_dn: p.auto_space_dn,
@@ -541,7 +549,9 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
                 chr: super::types::LabelChr::of(&lv.chr),
                 ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
             }),
-            font: None,
+            // A numbered label's own font (a bullet's is its glyph's); a name too long to keep
+            // inline is left out.
+            font: lv.chr.font.as_deref().filter(|_| !matches!(lv.format, NumFormat::Bullet | NumFormat::None)).and_then(super::types::LabelFont::new),
         })
     });
     (kind, list)
@@ -650,6 +660,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 inset: part.and_then(|p| p.body.inset.is_some().then(|| p.body.insets_pt())),
                 auto_fit: part.is_some_and(|p| p.body.auto_fit),
                 vert: part.map(|p| p.body.vert).unwrap_or_default(),
+                anchor: part.map(|p| p.body.anchor).unwrap_or_default(),
                 // Kept only while it is still the freeform it was read as.
                 geometry: extra.odf_geometry.clone().filter(|_| (kind == ShapeKind::Freeform && freeform.is_some()) || kind == ShapeKind::Rectangle),
                 conn: (opts.boxes && (extra.id != 0 || extra.start.is_some() || extra.end.is_some()))
@@ -663,7 +674,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             let path = freeform.clone().filter(|_| kind == ShapeKind::Freeform);
             Some(Inline::Shape { kind, w: w * sx, h: h * sy, float: kept_float(float), blocks, look, path })
         }
-        InlineObject::Image { media, w, h, alt, float, ole, crop, .. } => {
+        InlineObject::Image { media, w, h, alt, float, ole, crop, fx } => {
             let data = doc.media.get(media)?;
             let alt = if o.is_decorative() { "" } else { alt.as_str() };
             Some(Inline::Image(Img {
@@ -674,7 +685,10 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 alt: alt.to_string(),
                 float: kept_float(float),
                 object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
+                ole: ole.as_deref().and_then(|e| super::ole_object::load(doc, e)),
                 crop: if opts.paras || opts.crop { *crop } else { [0.0; 4] },
+                title: float.alt.title.clone(),
+                fx: fx.clamped(),
             }))
         }
         InlineObject::Group { w, h, float, ch_w, ch_h, children, .. } if depth < MAX_GROUP_DEPTH => {
@@ -711,17 +725,35 @@ fn flow_comment(doc: &Document, c: &wordcraft_doc::Comment, parent: Option<u32>,
 /// Whether `li`, the list of heading `p`, is the number its outline level has from its heading
 /// style's list, not a list of its own: it states that level, and the heading style of that level
 /// numbers with that list there. Past Heading 6 no such style gives the written outline a number.
+/// A list over the same definition as the style's counts on with it (Word's rule), so it is that
+/// number too.
 fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
-    use wordcraft_doc::props::NumRef;
-    p.props.outline_level == Some(li.level)
-        && li.level < 6
-        && doc.styles.para_style_props(&format!("Heading{}", li.level + 1)).0.numbering == Some(NumRef { num: li.list, level: li.level })
+    p.props.outline_level == Some(li.level) && li.level < 6 && outline_list(doc, li.list, li.level)
+}
+
+/// Whether list `num` at `level` is the heading numbering of that level: the list Heading
+/// `level + 1` numbers with, or another over the same definition.
+fn outline_list(doc: &Document, num: u32, level: u8) -> bool {
+    let Some(s) = doc.styles.para_style_props(&format!("Heading{}", level + 1)).0.numbering.filter(|s| s.level == level) else { return false };
+    let of = |n: u32| doc.numbering.num(n).map(|x| x.abstract_id);
+    s.num == num || (of(num).is_some() && of(num) == of(s.num))
+}
+
+/// The restart of a heading numbered through its own list over its heading style's definition
+/// (as Word restarts a numbered heading) with a start of its own at its level: the number it shows.
+fn outline_restart(doc: &Document, p: &Paragraph, kind: Kind) -> Option<Option<u32>> {
+    let n = p.props.numbering.filter(|n| n.num != 0 && n.level < 6)?;
+    if !matches!(kind, Kind::Heading(_)) || doc.styles.resolve_para(&p.props).outline_level != Some(n.level) || !outline_list(doc, n.num, n.level) {
+        return None;
+    }
+    let start = doc.numbering.num(n.num)?.start_overrides.iter().find(|(l, _)| *l == n.level).map(|(_, v)| *v)?;
+    Some(Some(start))
 }
 
 /// A paragraph's list membership as the flow keeps it: without the list's identity and label
 /// unless `opts` asks for them, and none for a heading numbered only through its style or
-/// [`numbered_by_outline`], which a format with heading numbering of its own (ODT's outline style)
-/// numbers instead, in its first six levels.
+/// [`numbered_by_outline`] (or restarting it, [`outline_restart`]), which a format with heading
+/// numbering of its own (ODT's outline style) numbers instead, in its first six levels.
 fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, opts: FlowOpts) -> Option<ListInfo> {
     let mut li = list?;
     if !opts.lists {
@@ -729,7 +761,10 @@ fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, 
         if !opts.labels {
             li.label = None;
         }
-    } else if matches!(kind, Kind::Heading(_)) && li.level < 6 && (p.props.numbering.is_none() || numbered_by_outline(doc, p, &li)) {
+    } else if matches!(kind, Kind::Heading(_))
+        && li.level < 6
+        && (p.props.numbering.is_none() || numbered_by_outline(doc, p, &li) || outline_restart(doc, p, kind).is_some())
+    {
         return None;
     }
     Some(li)
@@ -806,6 +841,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
         list_value,
         list_format,
         list_outer,
+        outline_restart: outline_restart(doc, p, kind),
         align: p.props.align,
         page_break: p.props.page_break_before.unwrap_or(false),
         keep_next: p.props.keep_next.unwrap_or(false),
@@ -864,6 +900,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                         list_value: None,
                         list_format: None,
                         list_outer: Vec::new(),
+                        outline_restart: None,
                         align: p.props.align,
                         page_break: true,
                         keep_next: p.props.keep_next.unwrap_or(false),
@@ -923,7 +960,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                 continue;
             }
             match obj {
-                Some(o @ InlineObject::Image { media, w, h, alt, float, ole, crop, .. }) => {
+                Some(o @ InlineObject::Image { media, w, h, alt, float, ole, crop, fx }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
@@ -939,7 +976,10 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                             alt: alt.to_string(),
                             float: kept_float(float).filter(|_| opts.paras),
                             object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
+                            ole: ole.as_deref().and_then(|e| super::ole_object::load(doc, e)),
                             crop: if opts.paras || opts.crop { *crop } else { [0.0; 4] },
+                            title: float.alt.title.clone(),
+                            fx: fx.clamped(),
                         })),
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
@@ -960,13 +1000,15 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                     let linear = if linear.is_empty() { wordcraft_doc::math::to_linear(&math.nodes) } else { linear.clone() };
                     out.inlines.push(Inline::Equation { linear, display: *display });
                 }
-                Some(InlineObject::Ruby { base, ruby, .. }) => {
+                Some(InlineObject::Ruby { base, ruby, align, size, base_size, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
-                    // The base text and reading, in the run's formatting; the guide's own
-                    // attributes (alignment, size, raise) stay in the document model.
-                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone() });
+                    // The base text and reading, in the run's formatting, its alignment and a
+                    // reading size other than the default for its base size; the raise stays
+                    // in the document model.
+                    let size = Some(*size).filter(|s| (s - crate::model::ruby_default_size(*base_size)).abs() > 0.01);
+                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone(), align: *align, size });
                 }
                 Some(InlineObject::BookmarkStart { name }) if name != "_GoBack" => {
                     if !buf.is_empty() {
@@ -1038,7 +1080,10 @@ fn graphic_inline(
     graphic: &wordcraft_doc::graphic::Graphic,
     opts: FlowOpts,
 ) -> Option<Inline> {
-    if let Some(spec) = graphic.chart.as_ref().filter(|_| opts.boxes) {
+    // A chart WordCraft can't edit is written from its data only where paragraphs keep all
+    // their formatting (ODT); other formats keep its drawing or alt text.
+    let data = graphic.chart_data.as_ref().filter(|_| opts.paras);
+    if let Some(spec) = graphic.chart.as_ref().or(data).filter(|_| opts.boxes) {
         return Some(Inline::Chart(crate::model::Chart {
             spec: spec.clone(),
             w,
@@ -1128,7 +1173,10 @@ fn graphic_group(
                     alt: String::new(),
                     float: None,
                     object: None,
+                    ole: None,
                     crop: *crop,
+                    title: String::new(),
+                    fx: Default::default(),
                 };
                 Some(Member { x: rect[0] * sx, y: rect[1] * sy, inline: Inline::Image(img) })
             }
@@ -1499,7 +1547,10 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                         alt: String::new(),
                         float: None,
                         object: None,
+                        ole: None,
                         crop: [0.0; 4],
+                        title: String::new(),
+                        fx: Default::default(),
                     };
                     Some(Box::new(crate::model::CellPic { img, repeat: p.repeat, align: p.align }))
                 }),
@@ -1584,6 +1635,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
             bidi_visual: false,
             float: None,
             row_gaps: Vec::new(),
+            keeps_style: false,
         }
     });
     // Kept whole for formats that ask for it: its header rows count even without the rest.

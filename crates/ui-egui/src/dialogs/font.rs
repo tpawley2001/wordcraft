@@ -233,17 +233,24 @@ pub(super) fn underline_style(name: &str) -> Option<wordcraft_doc::props::Underl
 }
 
 /// The Underline style box's entries, in Word's order: (none), Words only, then the lines.
-pub(super) const UNDERLINE_STYLES: [(&str, &str); 11] = [
+pub(super) const UNDERLINE_STYLES: [(&str, &str); 18] = [
     ("none", "(none)"),
     ("words", "Words only"),
     ("single", "Single"),
     ("double", "Double"),
     ("thick", "Thick"),
     ("dotted", "Dotted"),
+    ("dottedHeavy", "Dotted heavy"),
     ("dash", "Dashed"),
+    ("dashedHeavy", "Dashed heavy"),
+    ("dashLong", "Long dash"),
+    ("dashLongHeavy", "Long dash heavy"),
     ("dotDash", "Dot dash"),
+    ("dashDotHeavy", "Dot-dash heavy"),
     ("dotDotDash", "Dot dot dash"),
+    ("dashDotDotHeavy", "Dot-dot-dash heavy"),
     ("wave", "Wave"),
+    ("wavyHeavy", "Wavy heavy"),
     ("wavyDouble", "Double wave"),
 ];
 

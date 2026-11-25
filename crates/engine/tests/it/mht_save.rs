@@ -70,8 +70,8 @@ fn save_as_writes_the_file_and_print_markup_adds_the_comment_list() {
     let back = io::open_path(&plain).unwrap();
     assert_eq!(lines(&back), lines(&s.doc));
     assert!(!back.plain_text(StoryRef::Body).contains("Reviewer Ana"));
-    // Like a web page, the copy doesn't become the document's file.
-    assert_eq!(s.path.as_deref(), Some(own.as_path()));
+    // As in Word, a single file web page becomes the document's file (#7772).
+    assert_eq!(s.path.as_deref(), Some(plain.as_path()));
     let marked = dir.path("marked.mhtml");
     s.run("file.saveAs", &json!({"path": marked, "markup": true})).unwrap();
     let text = io::open_path(&marked).unwrap().plain_text(StoryRef::Body);

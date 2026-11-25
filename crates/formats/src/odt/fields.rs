@@ -11,6 +11,7 @@
 
 use super::writer::x;
 use super::xml::{Attrs, get};
+use std::collections::HashMap;
 
 /// Longest bookmark name a reference field keeps; a longer one leaves the field as text.
 const MAX_REF_NAME: usize = 1024;
@@ -502,6 +503,57 @@ pub(super) fn sequence_name(instr: &str) -> Option<&str> {
     let mut words = instr.split_whitespace();
     words.next().filter(|c| c.eq_ignore_ascii_case("SEQ"))?;
     words.next().filter(|n| !n.starts_with('\\') && n.len() <= MAX_REF_NAME)
+}
+
+/// The most sequence declarations read from one document.
+const MAX_SEQ_DECLS: usize = 1000;
+
+/// The chapter-numbered sequences `xml` declares (ODF 1.3 §7.4.11 `text:sequence-decl`): each
+/// name with the heading level whose number its values show (`text:display-outline-level`,
+/// Word's 1 to 9) and the character between the two (`text:separation-character`, "." when
+/// unstated). Sequences at level 0, or at a level that can't be read, aren't among them.
+pub(super) fn chapter_sequences(xml: &[u8]) -> HashMap<String, (u32, char)> {
+    let mut out = HashMap::new();
+    if !xml.windows(19).any(|w| w == b"text:sequence-decl ") {
+        return out;
+    }
+    super::events(xml, |ev| {
+        if let super::Ev::Start(q, a) = ev
+            && q == "text:sequence-decl"
+            && out.len() < MAX_SEQ_DECLS
+            && let Some(name) = get(&a, "text:name").map(str::trim).filter(|n| !n.is_empty())
+            && let Some(level) = get(&a, "text:display-outline-level").and_then(|l| l.trim().parse::<u32>().ok()).filter(|l| *l > 0)
+        {
+            let sep = get(&a, "text:separation-character").and_then(|s| s.chars().next()).unwrap_or('.');
+            out.entry(name.to_string()).or_insert((level.min(9), sep));
+        }
+    });
+    out
+}
+
+/// The heading level `STYLEREF N \s` (or `STYLEREF "Heading N" \s`) shows the number of, 1 to 9:
+/// the chapter number of a Word chapter caption.
+pub(super) fn chapter_number_level(instr: &str) -> Option<u32> {
+    let rest = instr.trim_start();
+    let code = rest.split_whitespace().next()?;
+    if !code.eq_ignore_ascii_case("STYLEREF") {
+        return None;
+    }
+    let target = rest.get(code.len()..)?.trim_start();
+    let (target, switches) = match target.strip_prefix('"') {
+        Some(q) => q.split_once('"')?,
+        None => target.split_once(char::is_whitespace).unwrap_or((target, "")),
+    };
+    let level = target.trim().strip_prefix("Heading").unwrap_or(target).trim().parse::<u32>().ok().filter(|l| (1..=9).contains(l))?;
+    switches.split_whitespace().any(|w| w.eq_ignore_ascii_case("\\s")).then_some(level)
+}
+
+/// The heading level a `SEQ name ... \s N` field restarts at, 1 to 9.
+pub(super) fn sequence_restart_level(instr: &str) -> Option<u32> {
+    sequence_name(instr)?;
+    let mut words = instr.split_whitespace();
+    words.find(|w| w.eq_ignore_ascii_case("\\s"))?;
+    words.next()?.parse::<u32>().ok().filter(|l| (1..=9).contains(l))
 }
 
 /// The SET field (ECMA-376 §17.16.5.58) a `text:variable-set` with attributes `a` is: its name and

@@ -3,7 +3,7 @@ use super::prompts::Prompts;
 use super::properties::{
     BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
-    text_result,
+    text_result, text_result_in,
 };
 use super::toc::{heading_style_level, update_toc, update_toc_pages};
 use super::{
@@ -267,11 +267,7 @@ struct ListNumCount {
 
 impl ListNumCount {
     fn result(&mut self, field: &FieldCode, heading: Option<u8>) -> String {
-        let level = field
-            .arg('l')
-            .and_then(|v| v.parse::<u8>().ok())
-            .filter(|l| (1..=9).contains(l))
-            .unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
+        let level = field.arg('l').and_then(listnum_level).unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
         let index = usize::from(level.saturating_sub(1));
         let start = field.arg('s').and_then(|v| v.parse::<u32>().ok());
         for (i, (n, started)) in self.levels.iter_mut().zip(self.started.iter_mut()).enumerate() {
@@ -311,6 +307,28 @@ impl ListNumCount {
         let n = self.levels.get(index).copied().unwrap_or(0);
         format!("{prefix}{}{suffix}", fmt.format(n))
     }
+}
+
+/// The level a LISTNUM `\l` argument numbers at, or `None` when it isn't an integer. Word
+/// (measured in Microsoft 365) numbers `\l 0` at level 1 and any level above 9 at 9; a negative
+/// level also numbers at 9, as if read as a very large number.
+fn listnum_level(arg: &str) -> Option<u8> {
+    let (negative, digits) = match arg.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, arg.strip_prefix('+').unwrap_or(arg)),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if negative {
+        return Some(9);
+    }
+    let significant = digits.trim_start_matches('0');
+    Some(match significant.parse::<u8>() {
+        _ if significant.is_empty() => 1,
+        Ok(l) => l.min(9),
+        Err(_) => 9,
+    })
 }
 
 /// The number format, prefix and suffix of a level in the outline style (`OutlineDefault`).
@@ -974,17 +992,17 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     },
                     _ => (name, instr.as_str()),
                 };
+                let lang = field_lang(doc, p, k);
                 let fresh = match name.as_str() {
                     "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" if new_property_value(instr).is_none() => {
-                        Some(text_result(instr, summary_property(&doc.core, &name).to_string()))
+                        Some(text_result_in(instr, summary_property(&doc.core, &name).to_string(), lang.as_deref()))
                     }
-                    "LASTSAVEDBY" => Some(text_result(instr, doc.core.last_modified_by.clone())),
+                    "LASTSAVEDBY" => Some(text_result_in(instr, doc.core.last_modified_by.clone(), lang.as_deref())),
                     "DATE" | "TIME" => {
-                        let lang = field_lang(doc, p, k);
                         let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));
                         Some(date_field_result(instr, &pic, lang.as_deref()))
                     }
-                    "QUOTE" => quote_literal(instr).map(|text| text_result(instr, text)),
+                    "QUOTE" => quote_literal(instr).map(|text| text_result_in(instr, text, lang.as_deref())),
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
                     "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
@@ -1393,17 +1411,18 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 continue;
             }
             let name = wordcraft_layout::fields::field_name(instr);
+            // The capitalization switches follow the field's language (Turkish i, Greek capitals).
+            let lang = offsets.get(k).and_then(|&off| s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(off)).lang);
             match name.as_str() {
                 "IF" | "COMPARE" => {
                     if let InlineObject::Field { code_paras, .. } = o {
                         updates.extend(condition_result(&name, instr, code_paras.as_deref()).map(|text| (k, text)));
                     }
                 }
-                "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
+                "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result_in(instr, text, lang.as_deref())))),
                 // A font with no symbol table here keeps a stored result its code gives no character for.
                 "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_field_text(instr, result))),
                 "DATE" | "TIME" => {
-                    let lang = field_lang(&s.doc, p, k);
                     let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));
                     updates.push((k, date_field_result(instr, &pic, lang.as_deref())));
                 }
@@ -1460,7 +1479,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     } else {
                         None
                     };
-                    updates.extend(r.map(|r| (k, if name == "PAGEREF" { r } else { text_result(instr, r) })));
+                    updates.extend(r.map(|r| (k, if name == "PAGEREF" { r } else { text_result_in(instr, r, lang.as_deref()) })));
                 }
                 // A value given a name (the layout draws nothing for it; its result stays).
                 "SET" => {
@@ -1478,9 +1497,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     if let Some(v) = new_property_value(instr) {
                         set_summary_property(&mut core, &name, v);
                     }
-                    updates.push((k, text_result(instr, summary_property(&core, &name).to_string())));
+                    updates.push((k, text_result_in(instr, summary_property(&core, &name).to_string(), lang.as_deref())));
                 }
-                "LASTSAVEDBY" => updates.push((k, text_result(instr, core.last_modified_by.clone()))),
+                "LASTSAVEDBY" => updates.push((k, text_result_in(instr, core.last_modified_by.clone(), lang.as_deref()))),
                 // The user's name and initials (File › Options › General); a quoted text after
                 // the name is shown instead.
                 "USERNAME" | "USERINITIALS" => {
@@ -1489,7 +1508,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         None if name == "USERNAME" => s.author.clone(),
                         None => s.user_initials(),
                     };
-                    updates.push((k, text_result(instr, v)));
+                    updates.push((k, text_result_in(instr, v, lang.as_deref())));
                 }
                 // The user's mailing address (File › Options › Advanced); a quoted text after the
                 // name is shown instead, and the option is kept.
@@ -1502,7 +1521,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 "FILENAME" => {
                     let (fn_name, fn_path) = s.resolved_filenames();
                     let text = if has_switch(instr, 'p') { fn_path } else { fn_name };
-                    updates.push((k, text_result(instr, text)));
+                    updates.push((k, text_result_in(instr, text, lang.as_deref())));
                 }
                 // The text of another local file, read only here, on an explicit update.
                 "INCLUDETEXT" => updates.push((k, super::includetext::include_text(s, instr))),
@@ -1771,19 +1790,20 @@ mod listnum_tests {
         }
         let mut count = ListNumCount { last_heading: 9, ..Default::default() };
         assert_eq!(count.result(&FieldCode::parse(r"LISTNUM \l 99999999999999999999"), None), "i.");
-        assert_eq!(count.result(&FieldCode::parse(r"LISTNUM \l 0 \s 4294967295"), None), NumFormat::LowerRoman.format(u32::MAX) + ".");
+        assert_eq!(count.result(&FieldCode::parse(r"LISTNUM \l 9 \s 4294967295"), None), NumFormat::LowerRoman.format(u32::MAX) + ".");
         assert_eq!(count.result(&FieldCode::parse("LISTNUM"), None), NumFormat::LowerRoman.format(u32::MAX) + ".");
     }
 
     /// PR #5881 review: switch values out of range or not numbers fall back, each on a fresh
-    /// counter set: a bad `\l` takes level 1 (no heading before it), `\s 0` starts at 0, and a
+    /// counter set: `\l 0` takes level 1 and a level above 9 or below 0 takes level 9 (as in Word),
+    /// a `\l` that isn't a number takes level 1 (no heading before it), `\s 0` starts at 0, and a
     /// `\s` that isn't a number is ignored.
     #[test]
     fn listnum_switch_fallbacks() {
         for (instr, want) in [
-            (r"LISTNUM \l 10", "1)"),
+            (r"LISTNUM \l 10", "i."),
             (r"LISTNUM \l 0", "1)"),
-            (r"LISTNUM \l -1", "1)"),
+            (r"LISTNUM \l -1", "i."),
             (r"LISTNUM \l x", "1)"),
             (r"LISTNUM \s 0", "0)"),
             (r"LISTNUM \s -3", "1)"),

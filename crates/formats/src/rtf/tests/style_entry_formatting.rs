@@ -85,7 +85,7 @@ fn a_highlighter_colour_is_the_style_highlight() {
 #[test]
 fn a_highlight_in_another_colour_is_character_shading_as_on_a_run() {
     for c in chr_of(r"\highlight4") {
-        assert_eq!((c.highlight, c.shading), (None, Some(ODD)));
+        assert_eq!((c.highlight, c.shading.and_then(|s| s.rgb())), (None, Some(ODD)));
     }
 }
 
@@ -114,7 +114,7 @@ fn underline_colour_reaches_the_style() {
 fn character_shading_reaches_the_style() {
     for words in [r"\chcbpat1", r"\cb1"] {
         for c in chr_of(words) {
-            assert_eq!((c.shading, c.highlight), (Some(RED), None), "{words}");
+            assert_eq!((c.shading.and_then(|s| s.rgb()), c.highlight), (Some(RED), None), "{words}");
         }
     }
     for c in chr_of(r"\chcbpat0") {
@@ -127,7 +127,7 @@ fn a_character_shading_pattern_is_its_blend_in_any_order() {
     // 25 % blue over red: (0*2500 + 255*7500 + 4999) / 10000 = 191; (255*2500 + 4999) / 10000 = 64.
     for words in [r"\chshdng2500\chcfpat2\chcbpat1", r"\chcbpat1\chcfpat2\chshdng2500"] {
         for c in chr_of(words) {
-            assert_eq!(c.shading, Some(Rgb(191, 0, 64)), "{words}");
+            assert_eq!(c.shading.and_then(|s| s.rgb()), Some(Rgb(191, 0, 64)), "{words}");
         }
     }
 }

@@ -39,17 +39,17 @@ const TABLE: [(&str, Underline); 18] = [
     ("uldb", Underline::Double),
     ("ulth", Underline::Thick),
     ("uld", Underline::Dotted),
-    ("ulthd", Underline::Dotted),
+    ("ulthd", Underline::DottedHeavy),
     ("uldash", Underline::Dash),
-    ("ulldash", Underline::Dash),
-    ("ulthdash", Underline::Dash),
-    ("ulthldash", Underline::Dash),
+    ("ulldash", Underline::DashLong),
+    ("ulthdash", Underline::DashedHeavy),
+    ("ulthldash", Underline::DashLongHeavy),
     ("uldashd", Underline::DotDash),
-    ("ulthdashd", Underline::DotDash),
+    ("ulthdashd", Underline::DashDotHeavy),
     ("uldashdd", Underline::DotDotDash),
-    ("ulthdashdd", Underline::DotDotDash),
+    ("ulthdashdd", Underline::DashDotDotHeavy),
     ("ulwave", Underline::Wave),
-    ("ulhwave", Underline::Wave),
+    ("ulhwave", Underline::WavyHeavy),
     ("ululdbwave", Underline::DoubleWave),
     // A plain single underline again, so the table ends on the common case.
     ("ul", Underline::Single),
@@ -142,4 +142,25 @@ fn export_writes_word_s_control_words() {
     }
     let plain = export(&open(r"\pard no underline here\par"));
     assert!(!plain.contains(r"\ul"), "no underline words for plain text:\n{plain}");
+}
+
+#[test]
+fn heavy_and_long_dash_words_are_their_own_styles_and_written_back() {
+    let d = open(r"{\ulthdash a}{\ulldash b}{\ulhwave c}{\ulthd d}{\ulthldash e}{\ulthdashd f}{\ulthdashdd g}\par");
+    let want = [
+        ("a", r"\ulthdash", Underline::DashedHeavy),
+        ("b", r"\ulldash", Underline::DashLong),
+        ("c", r"\ulhwave", Underline::WavyHeavy),
+        ("d", r"\ulthd", Underline::DottedHeavy),
+        ("e", r"\ulthldash", Underline::DashLongHeavy),
+        ("f", r"\ulthdashd", Underline::DashDotHeavy),
+        ("g", r"\ulthdashdd", Underline::DashDotDotHeavy),
+    ];
+    for (t, _, u) in want {
+        assert_eq!(run(&d, t).underline, Some(u), "{t}");
+    }
+    let out = export(&d);
+    for (_, w, _) in want {
+        assert!(out.contains(&format!("{w} ")) || out.contains(&format!("{w}\\")), "{w} in:\n{out}");
+    }
 }

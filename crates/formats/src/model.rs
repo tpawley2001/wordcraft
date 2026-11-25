@@ -17,6 +17,7 @@ mod color;
 mod from_doc;
 mod media;
 pub mod odf_object;
+pub(crate) mod ole_object;
 mod to_doc;
 mod types;
 
@@ -26,14 +27,14 @@ pub use from_doc::{
     is_custom_char_style, is_custom_style, is_fixed_char_style, is_fixed_style, is_mono, para_kind, part_flow, style_look, tabs_from_indent,
 };
 pub use media::{base64_decode, base64_encode, data_uri, decode_bounded, image_px, make_img, mime_of, percent_decode, sized_img, sniff_image};
-pub use to_doc::{char_props, part_blocks, to_doc, to_doc_in};
+pub use to_doc::{OUTLINE_PENDING, char_props, part_blocks, to_doc, to_doc_in};
 pub use types::{
     Affix, BoxLook, CODE_STYLE, Cell, CellPic, Chain, Chart, Conn, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Group, Img, Inline,
     Kind, Label, LabelChr, LabelFont, ListInfo, MAX_DEPTH, MAX_FONT_NAME, MAX_GROUP_DEPTH, MAX_LINK, MAX_STYLE_ID, MONO_FONT, Member, Meta, ObjRev,
-    OdfObject, Para, RUBY_BASE_SIZE, RevMark, RowGap, Spacing, TableExtra, clean_text, equations_as_text, flatten_tables, kept_font, kept_link,
-    ranged_anchors, ruby_as_text, ruby_object, shows_nothing, style_id,
+    OdfObject, OleObject, Para, RUBY_BASE_SIZE, RevMark, RowGap, Spacing, TableExtra, clean_text, equations_as_text, flatten_tables, kept_font,
+    kept_link, ranged_anchors, ruby_as_text, ruby_object, shows_nothing, style_id,
 };
-pub(crate) use types::{Dropped, begin_import, dropped};
+pub(crate) use types::{Dropped, begin_import, dropped, ruby_default_size};
 
 thread_local! {
     /// The kinds of [`Dropped`] already reported for the document being imported on this thread.
@@ -82,6 +83,38 @@ mod tests {
             .iter()
             .any(|b| matches!(b, FBlock::Para(p) if p.inlines.iter().any(|i| matches!(i, Inline::Field { result, .. } if result == "SECRETVALUE"))));
         assert!(kept);
+    }
+
+    /// A chart WordCraft can't edit but whose data was read becomes a chart in the ODT flow
+    /// (written as an ODF chart object), and stays out of other formats' flows (#7236).
+    #[test]
+    fn a_chart_with_only_its_data_becomes_a_chart_for_odt() {
+        use wordcraft_doc::chart::{ChartSpec, ChartType};
+        use wordcraft_doc::graphic::{Graphic, GraphicKind};
+        let data = std::sync::Arc::new(ChartSpec::sample(ChartType::Column));
+        let graphic = Graphic { kind: GraphicKind::Chart, w: 300.0, h: 200.0, chart_data: Some(data.clone()), ..Default::default() };
+        let obj = wordcraft_doc::para::InlineObject::Graphic {
+            w: 300.0,
+            h: 200.0,
+            alt: String::new(),
+            float: Default::default(),
+            graphic: std::sync::Arc::new(graphic),
+        };
+        let mut doc = wordcraft_doc::Document::from_text("Chart");
+        doc.insert_object(&wordcraft_doc::Pos::body(0, 0), obj, &Default::default()).unwrap();
+        let charts = |opts: FlowOpts| {
+            from_doc_with(&doc, opts)
+                .blocks
+                .iter()
+                .flat_map(|b| match b {
+                    FBlock::Para(p) => p.inlines.iter().filter_map(|i| if let Inline::Chart(c) = i { Some(c.spec.clone()) } else { None }).collect(),
+                    _ => Vec::new(),
+                })
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(charts(FlowOpts { paras: true, boxes: true, ..Default::default() }), [data]);
+        assert!(charts(FlowOpts::tracked()).is_empty(), "RTF's flow");
+        assert!(charts(FlowOpts { boxes: true, ..Default::default() }).is_empty(), "plain text's flow");
     }
 
     #[test]
