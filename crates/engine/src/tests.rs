@@ -115,6 +115,7 @@ mod ime_noop;
 mod autoformat_now;
 mod extend_selection;
 mod listnum_fields;
+mod listnum_switches_word;
 mod seq_word;
 mod quote_date_picture;
 mod time_picture_runs;
