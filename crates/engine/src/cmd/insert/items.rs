@@ -1,6 +1,7 @@
 use super::PartKind;
 use super::date_defaults::region_date_picture;
 use super::header_footer::hf_part;
+use super::time_defaults::{region_am_pm, region_time_picture};
 use super::{
     Align, Block, CharProps, CmdError, CmdResult, InlineObject, Paragraph, Rgb, Selection, Session, StoryRef, TabAlign, TabStop, TextColor, Value,
     delete_selection, json, p, para_block, sel_result, type_text, type_text_with_lang,
@@ -689,6 +690,9 @@ fn primary_subtag(lang: Option<&str>) -> &str {
 /// The picture Word gives a `TIME` field that has no `\@` switch, in the field's language
 /// (Word-measured: Swedish and Finnish use a dot, Hungarian puts the designator first).
 pub fn default_time_picture(lang: Option<&str>) -> &'static str {
+    if let Some(picture) = lang.and_then(region_time_picture) {
+        return picture;
+    }
     let primary = primary_subtag(lang).to_ascii_lowercase();
     match primary.as_str() {
         "sv" | "fi" => "h.mm am/pm",
@@ -700,6 +704,9 @@ pub fn default_time_picture(lang: Option<&str>) -> &'static str {
 /// The morning and afternoon designators Word writes for `am/pm` and `a/p` in a language, in
 /// that language's own case (Word-measured). Some languages have none: Word writes nothing.
 fn am_pm_designators(lang: Option<&str>) -> (&'static str, &'static str) {
+    if let Some(designators) = lang.and_then(region_am_pm) {
+        return designators;
+    }
     let primary = primary_subtag(lang).to_ascii_lowercase();
     match primary.as_str() {
         "tr" => ("ÖÖ", "ÖS"),
