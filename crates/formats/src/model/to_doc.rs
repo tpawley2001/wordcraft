@@ -142,6 +142,33 @@ fn rule_borders() -> Borders {
 }
 
 /// Append text (without object characters) or one inline object to the end of `p`.
+/// A phonetic guide over `base` with the attributes a source states (alignment, reading size,
+/// raise, base size, reading font); what it doesn't state gets the Phonetic Guide's defaults for
+/// a new guide over a run in `cp`.
+fn ruby_with(
+    base: String,
+    ruby: String,
+    cp: &CharProps,
+    (align, size, up, bs): (wordcraft_doc::para::RubyAlign, Option<f32>, Option<f32>, Option<f32>),
+    font: &Option<String>,
+) -> InlineObject {
+    let mut obj = ruby_object(base, ruby, bs.filter(|v| v.is_finite()).or(cp.size).unwrap_or(RUBY_BASE_SIZE));
+    if let InlineObject::Ruby { align: a, size: s, raise, base_size, props, .. } = &mut obj {
+        *a = align;
+        // A reading size the source states.
+        if let Some(v) = size.filter(|v| v.is_finite()) {
+            *s = v.clamp(1.0, 1584.0);
+            *raise = ruby_raise(0.0, *base_size, *s).clamp(0.0, 1584.0);
+        }
+        // A raise and reading font the source states (RTF, DOCX).
+        if let Some(v) = up.filter(|v| v.is_finite()) {
+            *raise = v.clamp(0.0, 1584.0);
+        }
+        props.font.clone_from(font);
+    }
+    obj
+}
+
 fn append(p: &mut Paragraph, text: &str, props: &CharProps, obj: Option<InlineObject>) {
     let text: std::borrow::Cow<str> = if text.contains(OBJ) { text.chars().filter(|c| *c != OBJ).collect::<String>().into() } else { text.into() };
     let piece = match obj {
@@ -738,20 +765,7 @@ impl<'a> Builder<'a> {
                     } else {
                         // Ruby attributes a format without them doesn't state (HTML): the
                         // Phonetic Guide's defaults for a new guide over this run's text.
-                        let mut obj = ruby_object(base, ruby, bs.filter(|v| v.is_finite()).or(cp.size).unwrap_or(RUBY_BASE_SIZE));
-                        if let InlineObject::Ruby { align: a, size: s, raise, base_size, props, .. } = &mut obj {
-                            *a = *align;
-                            // A reading size the source states.
-                            if let Some(v) = size.filter(|v| v.is_finite()) {
-                                *s = v.clamp(1.0, 1584.0);
-                                *raise = ruby_raise(0.0, *base_size, *s).clamp(0.0, 1584.0);
-                            }
-                            // A raise and reading font the source states (RTF, DOCX).
-                            if let Some(v) = up.filter(|v| v.is_finite()) {
-                                *raise = v.clamp(0.0, 1584.0);
-                            }
-                            props.font.clone_from(font);
-                        }
+                        let obj = ruby_with(base, ruby, &cp, (*align, *size, *up, *bs), font);
                         append(&mut out, "", &cp, Some(obj));
                     }
                 }
