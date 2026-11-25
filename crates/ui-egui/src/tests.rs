@@ -5363,7 +5363,8 @@ fn a_save_that_drops_content_does_not_continue() {
         assert!(dir.join(format!("novel.{ext}")).exists(), "{ext}: the copy was written");
         assert_eq!(prompt(&a), None);
         assert!(body_text(&a).contains(UNSAVED), "{ext}: the document is kept");
-        assert!(a.session.dirty);
+        // A page image is a copy; plain text becomes the document's file, as in Word (#7772).
+        assert_eq!(a.session.dirty, ext == "png", "{ext}");
         assert!(a.status_msg.is_some(), "{ext}: the status bar says why");
         let _ = std::fs::remove_dir_all(&dir);
     }

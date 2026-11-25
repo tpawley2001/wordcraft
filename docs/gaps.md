@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-25 · trivial · P1108: Save As plain text (.txt) or a web page (.htm, .html, .mht, .mhtml) makes that file the document, as in Word: the title shows it, it is no longer modified, and the next Save writes it again; PDF, page images and LaTeX stay copies (#7772). Readiness estimates unchanged.
+
 > 2026-11-24 · trivial · P1096: #14: .doc comments open with their text, author, initials, date and commented range instead of being dropped (from storytold/wordcraft#5936, #5934). Readiness estimates unchanged.
 
 > 2026-11-24 · trivial · P1054: #7: File › Options › Save › Keep the last AutoRecovered version if I close without saving (on by default, `file.options` `keepLastAutoRecovered`): Don't Save (closing a document, or quitting) keeps its last recovery copy, listed in File › Recover; a kept copy is deleted at startup once it is 4 days old, crash copies are not (see [recovery.md](recovery.md)). Readiness estimates unchanged.

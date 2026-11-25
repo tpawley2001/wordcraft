@@ -620,12 +620,16 @@ fn save(s: &mut Session, v: &Value) -> CmdResult {
         return Err(CmdError::Failed(e));
     }
     let encrypted = password.is_some() && crate::io::can_encrypt(&path.to_string_lossy());
-    // A save in a format that doesn't keep everything (plain text, Markdown, a page image) is a
-    // copy, except over the document's own file: a note.txt opened and saved is saved (#2376).
-    // A Markdown file saved as another one loses nothing its own save wouldn't: it moves there.
+    // As in Word, saving as a document format, plain text or a web page makes that file the
+    // document: the window shows it, and the next save writes it again in that format (#7772).
+    // An export (PDF, a page image, LaTeX) is a copy, and so is Markdown from a document that
+    // wasn't Markdown, except over the document's own file: a note.txt opened and saved is saved
+    // (#2376). A Markdown file saved as another one loses nothing its own save wouldn't: it moves.
     let own_file = s.path.as_deref() == Some(path.as_path());
     let markdown_to_markdown = super::md_source::is_markdown_file(&path) && s.path.as_deref().is_some_and(super::md_source::is_markdown_file);
-    if own_file || markdown_to_markdown || ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml"].contains(&ext.as_str()) {
+    let moves_there = ["docx", "docm", "dotx", "dotm", "odt", "ott", "fodt", "rtf", "json", "xml", "txt", "text", "htm", "html", "mht", "mhtml"]
+        .contains(&ext.as_str());
+    if own_file || markdown_to_markdown || moves_there {
         s.path = Some(path.clone());
         s.dirty = false;
         s.relayout();
