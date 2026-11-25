@@ -37,6 +37,8 @@ pub use table_props::{
 };
 
 #[cfg(test)]
+mod underline_heavy_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

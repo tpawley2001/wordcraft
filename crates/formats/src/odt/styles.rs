@@ -106,11 +106,18 @@ fn underline_kind(a: &Attrs) -> Underline {
     let bold = get(a, "style:text-underline-width").is_some_and(|w| matches!(w.trim(), "bold" | "thick" | "medium"));
     let words = get(a, "style:text-underline-mode").is_some_and(|m| m.trim() == "skip-white-space");
     match style {
+        "dotted" if bold => Underline::DottedHeavy,
         "dotted" => Underline::Dotted,
-        "dash" | "long-dash" => Underline::Dash,
+        "dash" if bold => Underline::DashedHeavy,
+        "dash" => Underline::Dash,
+        "long-dash" if bold => Underline::DashLongHeavy,
+        "long-dash" => Underline::DashLong,
+        "dot-dash" if bold => Underline::DashDotHeavy,
         "dot-dash" => Underline::DotDash,
+        "dot-dot-dash" if bold => Underline::DashDotDotHeavy,
         "dot-dot-dash" => Underline::DotDotDash,
         "wave" if double => Underline::DoubleWave,
+        "wave" if bold => Underline::WavyHeavy,
         "wave" => Underline::Wave,
         _ if double => Underline::Double,
         _ if bold => Underline::Thick,
