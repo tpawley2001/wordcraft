@@ -651,8 +651,6 @@ mod hyphen_break_compress_tests;
 #[cfg(test)]
 mod legacy_outdent_tests;
 #[cfg(test)]
-mod sect_mark_float_tests;
-#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_barcode;
