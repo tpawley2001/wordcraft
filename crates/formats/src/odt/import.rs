@@ -310,6 +310,9 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             bidi: look.rtl.filter(|r| *r),
             // The document's nine levels; ODF's tenth is the last of them.
             outline_level: def.outline.map(|o| o.clamp(1, 9) - 1),
+            // A drop cap the style gives its paragraphs (ODF 1.3 §17.9).
+            drop_cap: look.drop_cap.map(|(lines, _)| lines.min(10)).filter(|l| *l > 1),
+            drop_cap_distance: look.drop_cap.map(|(_, d)| d).filter(|d| d.is_finite() && *d > 0.0).map(|d| d.min(1584.0)),
             ..Default::default()
         };
         let name = super::writer::generating_style(name).map_or_else(|| def.name.clone(), |(_, n)| n);

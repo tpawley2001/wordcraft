@@ -163,7 +163,7 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         if let Some(bg) = pp.shading {
             attrs.push_str(&format!(" fo:background-color=\"#{}\"", bg.hex().to_ascii_lowercase()));
         }
-        let tabs = pp
+        let mut tabs = pp
             .tabs
             .as_deref()
             .map(|tabs| {
@@ -174,6 +174,11 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
                 super::writer::tab_stops(&tabs)
             })
             .unwrap_or_default();
+        // A drop cap the style gives its paragraphs (§17.9), after the tab stops.
+        if let Some(lines) = pp.drop_cap.filter(|l| *l > 1).map(|l| l.min(10)) {
+            let d = pp.drop_cap_distance.filter(|d| d.is_finite()).map_or(0.0, |d| d.clamp(0.0, 1584.0));
+            tabs.push_str(&format!("<style:drop-cap style:lines=\"{lines}\" style:length=\"1\" style:distance=\"{}\"/>", pt(d)));
+        }
         let parent = odf_parent(doc, st.based_on.as_deref());
         let outline = pp.outline_level.filter(|l| *l < 9).map(|l| outline_attrs(doc, l + 1, pp, on_outline.contains(&id))).unwrap_or_default();
         s.push_str(&format!(
