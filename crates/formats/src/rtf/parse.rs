@@ -681,14 +681,11 @@ fn set_widow_control_off(doc: &mut Document) {
     }
 }
 
-/// Turn the place markers the reader left in the text into note references and comment ranges,
-/// and add the notes' and comments' stories to `doc`.
+/// Turn the place markers the reader left in the text into note references, comment ranges and
+/// positional tabs, and add the notes' and comments' stories to `doc`.
 fn place_notes_and_comments(doc: &mut Document, notes: Vec<NoteData>, comments: Vec<CommentData>) {
     use wordcraft_doc::para::NoteKind;
     use wordcraft_doc::{Comment, PartKind};
-    if notes.is_empty() && comments.is_empty() {
-        return;
-    }
     // (kind, part id, custom mark) per note, by index.
     let mut note_parts: Vec<(NoteKind, u32, String)> = Vec::new();
     for n in notes {
@@ -839,6 +836,8 @@ impl Placer {
                 'L' => (Some(InlineObject::note_separator(n == 1)), Default::default()),
                 'B' => (self.by_rtf.get(&n).map(|&id| InlineObject::CommentStart { id }), Default::default()),
                 'E' => (self.by_rtf.get(&n).map(|&id| InlineObject::CommentEnd { id }), Default::default()),
+                // A positional tab, in the formatting its marker was read in.
+                super::ptab::TAG => (super::ptab::decode(n), p.props_of_char(a).clone()),
                 _ => (None, Default::default()),
             };
             if p.delete(a, end).is_err() {

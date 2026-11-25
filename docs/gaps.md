@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-24 · trivial · P1096: #14: .doc comments open with their text, author, initials, date and commented range instead of being dropped (from storytold/wordcraft#5936, #5934). Readiness estimates unchanged.
+
 > 2026-11-24 · trivial · P1054: #7: File › Options › Save › Keep the last AutoRecovered version if I close without saving (on by default, `file.options` `keepLastAutoRecovered`): Don't Save (closing a document, or quitting) keeps its last recovery copy, listed in File › Recover; a kept copy is deleted at startup once it is 4 days old, crash copies are not (see [recovery.md](recovery.md)). Readiness estimates unchanged.
 
 > 2026-11-23 · trivial · P1051: #13: Insert › Chart and Change Chart Type make 100% stacked column and bar, stacked and 100% stacked line and area, Radar, Radar with Markers and Filled Radar charts, saved to .docx (and .odt) and reopened editable. Readiness estimates unchanged.
@@ -451,6 +453,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-24 | trivial | P1079: ODT pictures keep their title, mirroring and brightness, contrast and transparency on open and save; the title was run into the description and the rest was dropped, so DOCX → ODT → DOCX lost them (#7218, #7219, #7220) |
 | 2026-11-22 | trivial | Separate pieces of text (#788, from storytold/wordcraft#2616): Ctrl/⌘+drag and Ctrl/⌘+double-click add pieces; Select All Text With Similar Formatting and Find and Replace › Find In select every match as pieces, as in Word (the 2026-11-20 gap is closed). Find In › Headers and Footers selects one header or footer story's matches at a time. |
 | 2026-11-21 | trivial | P0869: #15 narrowed: Insert Table of Authorities opens Word's dialog (category, Use passim, Keep original formatting, tab leader, Mark Citation…); `references.tableOfAuthorities` takes `keepFormatting` and `tabLeader`. Readiness estimates unchanged |
 | 2026-11-20 | trivial | Select Text with Similar Formatting selects only the first matching run and returns every match as `ranges` (#4834); Word's multi-part selection of all matches is still a gap. |
@@ -1021,4 +1024,5 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 | 2026-11-24 | trivial | DOCX (gap #1): text-wrapping breaks keep their Clear setting (`w:br w:clear`, kept on the break character; layout unchanged) and hyperlinks keep their location in the target (`w:docLocation`, at most 255 characters) on save, as in Word (#7112, #7123). Readiness unchanged |
 | 2026-11-24 | trivial | P1057: #13 narrowed: charts from Word draw exploded 3-D pie slices (`c:explosion` on the series or a data point), moved out along their bisector with their cut walls showing; the pie shrinks so the farthest slice fits. Of-pie charts still not. Readiness unchanged |
 | 2026-11-24 | trivial | P1052: #7 narrowed: Home › Styles gallery: a tile's right-click menu has Clear Formatting of n Instance(s) after Select All n Instance(s) (greyed when nothing uses the style); every paragraph in a paragraph style goes back to Normal with no direct formatting or numbering, as Clear All Formatting does, and every stretch in a character style loses the style and its direct character formatting, as Reset Character Formatting does, in the current story in one undo step (`styles.clearInstances`). Readiness unchanged |
+| 2026-11-24 | trivial | P1078: LaTeX: each `enumerate` is its own list and keeps its start number (`\setcounter{enumi}`, enumitem `start=`), and `tabular` cells take their column's or `\multicolumn`'s alignment (`c`, `r`, `>{\centering}p`, `m`/`b` vertical), on open and save (#7214, #7216). Readiness unchanged |
 | 2026-11-23 | trivial | P1048: #10 narrowed: DOCX drawings sized relative to the page or a margin (`wp14:sizeRelH`/`wp14:sizeRelV`, a percentage of the page, text area or one margin) take that size from their section, follow Size, Margins, Orientation and Page Setup changes, become absolute when resized by hand, and are written back (#6770). Readiness unchanged |

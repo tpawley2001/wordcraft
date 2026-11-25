@@ -407,25 +407,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
             }
         }
         C_KUL => {
-            p.underline = match prl.operand.first().copied().unwrap_or(0) {
-                0x00 => Some(Underline::None),
-                0x01 => Some(Underline::Single),
-                0x02 => Some(Underline::Words),
-                0x03 => Some(Underline::Double),
-                0x04 => Some(Underline::Dotted),
-                0x06 => Some(Underline::Thick),
-                0x07 => Some(Underline::Dash),
-                0x09 => Some(Underline::DotDash),
-                0x0A => Some(Underline::DotDotDash),
-                0x0B => Some(Underline::Wave),
-                0x14 => Some(Underline::Dotted),
-                0x17 => Some(Underline::Thick),
-                0x18 => Some(Underline::Dash),
-                0x19 => Some(Underline::DotDash),
-                0x1A => Some(Underline::DotDotDash),
-                0x1B => Some(Underline::DoubleWave),
-                _ => Some(Underline::Single),
-            };
+            p.underline = Some(kul(prl.operand.first().copied().unwrap_or(0)));
         }
         C_ICO => {
             if let Some(rgb) = ICO.get(prl.operand.first().copied().unwrap_or(0) as usize) {
@@ -1455,5 +1437,30 @@ mod para_twins {
     fn the_paragraphs_own_bidi_off_beats_a_right_to_left_style() {
         let p = read(&[0x41, 0x24, 0x00, 0x03, 0x24, 0x02], true);
         assert_eq!((p.bidi, p.align), (Some(false), Some(Align::Right)));
+    }
+}
+
+/// The underline style of a Kul value ([MS-DOC] 2.9.127); anything unknown is a single line.
+pub(crate) fn kul(v: u8) -> Underline {
+    match v {
+        0x00 => Underline::None,
+        0x01 => Underline::Single,
+        0x02 => Underline::Words,
+        0x03 => Underline::Double,
+        0x04 => Underline::Dotted,
+        0x06 => Underline::Thick,
+        0x07 => Underline::Dash,
+        0x09 => Underline::DotDash,
+        0x0A => Underline::DotDotDash,
+        0x0B => Underline::Wave,
+        0x14 => Underline::DottedHeavy,
+        0x17 => Underline::DashedHeavy,
+        0x19 => Underline::DashDotHeavy,
+        0x1A => Underline::DashDotDotHeavy,
+        0x1B => Underline::WavyHeavy,
+        0x27 => Underline::DashLong,
+        0x2B => Underline::DoubleWave,
+        0x37 => Underline::DashLongHeavy,
+        _ => Underline::Single,
     }
 }

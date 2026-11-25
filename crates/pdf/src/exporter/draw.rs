@@ -5,7 +5,7 @@ use super::{
     shape_reflection, vector_picture,
 };
 use wordcraft_doc::picfx::PicFx;
-use wordcraft_layout::display::{UNDERLINE_WAVE_PEN, underline_waves};
+use wordcraft_layout::display::underline_waves;
 
 impl Exporter<'_> {
     /// Paint one display item on the PDF surface in its current point-coordinate system.
@@ -274,7 +274,11 @@ impl Exporter<'_> {
                 s.set_stroke(Some(stroke(w, Some(StrokeDash { array, offset: 0.0 }), LineCap::Butt)));
                 seg(s, 0.0, 0.0);
             }
-            LineStyle::UnderlineDotted | LineStyle::UnderlineDash | LineStyle::UnderlineDotDash | LineStyle::UnderlineDotDotDash => {
+            LineStyle::UnderlineDotted
+            | LineStyle::UnderlineDash
+            | LineStyle::UnderlineDotDash
+            | LineStyle::UnderlineDotDotDash
+            | LineStyle::UnderlineDashLong => {
                 // Underline patterns are in points, not line widths.
                 let array = style.underline_pattern().unwrap_or(&[]).to_vec();
                 s.set_stroke(Some(stroke(w, Some(StrokeDash { array, offset: 0.0 }), LineCap::Butt)));
@@ -288,8 +292,8 @@ impl Exporter<'_> {
                     seg(s, -dy / len * off, dx / len * off);
                 }
             }
-            LineStyle::UnderlineWave | LineStyle::UnderlineDoubleWave => {
-                s.set_stroke(Some(stroke(UNDERLINE_WAVE_PEN, None, LineCap::Butt)));
+            LineStyle::UnderlineWave | LineStyle::UnderlineDoubleWave | LineStyle::UnderlineWavyHeavy => {
+                s.set_stroke(Some(stroke(style.underline_wave_pen(), None, LineCap::Butt)));
                 for wave in underline_waves(style, (x0, y0, x1, y1), width) {
                     let mut pb = PathBuilder::new();
                     for (i, (x, y)) in wave.into_iter().enumerate() {

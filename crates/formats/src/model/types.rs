@@ -189,6 +189,11 @@ pub struct Img {
     /// How much is cut off its left, top, right and bottom, fractions of its size (0..1), for
     /// formats that keep it (ODT).
     pub crop: [f32; 4],
+    /// Its short title (`wp:docPr/@title`, ODF `svg:title`), apart from its description; kept
+    /// here because an in-line picture has no `float` to hold it.
+    pub title: String,
+    /// Its brightness, contrast and transparency, for formats that keep them (ODT).
+    pub fx: wordcraft_doc::picfx::PicFx,
 }
 
 /// An embedded object WordCraft shows but doesn't edit, kept whole for saving back (ODF 1.3
@@ -257,6 +262,11 @@ pub enum Inline {
         base: String,
         ruby: String,
         fmt: Fmt,
+        /// How the reading lines up over the base text.
+        align: RubyAlign,
+        /// The reading's size in points; `None` for the Phonetic Guide's default for the base
+        /// size.
+        size: Option<f32>,
     },
     /// A field (page number, date, document property, cross-reference): its Word field code
     /// (`PAGE`, `REF name \h`…) and the result it last showed, in its run's formatting. Only
@@ -378,6 +388,8 @@ pub struct BoxLook {
     pub chain: Option<Box<Chain>>,
     /// Which way a text box's text runs (turned down or up).
     pub vert: wordcraft_doc::props::TextVert,
+    /// Where its text sits between its top and bottom.
+    pub anchor: wordcraft_doc::props::VAlign,
     /// A custom shape's geometry as read (ODT; see `ShapeExtra::odf_geometry`).
     pub geometry: Option<std::sync::Arc<String>>,
 }
@@ -410,6 +422,7 @@ impl Default for BoxLook {
             conn: None,
             chain: None,
             vert: Default::default(),
+            anchor: Default::default(),
             geometry: None,
         }
     }
@@ -608,7 +621,7 @@ pub const RUBY_BASE_SIZE: f32 = 10.5;
 
 /// Ruby text size for a base of `base_size` points: half the base size, rounded down to a half
 /// point, as the Phonetic Guide command sets it.
-fn ruby_default_size(base_size: f32) -> f32 {
+pub(crate) fn ruby_default_size(base_size: f32) -> f32 {
     (base_size.floor() / 2.0).max(1.0)
 }
 
@@ -1217,6 +1230,9 @@ pub struct TableExtra {
     /// Each row's empty grid columns before and after its cells, with their widths, by row, for
     /// formats that state each row's edges (RTF); empty when no row starts or ends short.
     pub row_gaps: Vec<RowGap>,
+    /// It keeps its table style whatever sizes it gives: its borders come from the style, not
+    /// from its cells (HTML).
+    pub keeps_style: bool,
 }
 
 /// The grid columns a row leaves empty before its first cell and after its last

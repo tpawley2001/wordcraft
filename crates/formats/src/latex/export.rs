@@ -34,6 +34,9 @@ pub fn export(doc: &Document) -> String {
     if w.uses.color {
         o.push_str("\\usepackage[table]{xcolor}\n");
     }
+    if w.uses.array {
+        o.push_str("\\usepackage{array}\n");
+    }
     if w.uses.multirow {
         o.push_str("\\usepackage{multirow}\n");
     }
@@ -63,8 +66,21 @@ struct Uses {
     ulem: bool,
     color: bool,
     multirow: bool,
+    array: bool,
     math: bool,
 }
+
+/// An open `itemize`/`enumerate`.
+struct OpenList {
+    ordered: bool,
+    /// The list its items belong to (`ListInfo::list`; 0: not known).
+    id: u32,
+    /// The number the next item shows if it goes on in this environment.
+    next: Option<u32>,
+}
+
+/// The counter of the `depth`th (1-based) nested `enumerate`.
+const ENUM_COUNTERS: [&str; 4] = ["enumi", "enumii", "enumiii", "enumiv"];
 
 #[derive(Default)]
 pub(super) struct Writer {
@@ -81,20 +97,41 @@ const SECTIONS: [&str; 6] = ["section", "subsection", "subsubsection", "paragrap
 
 impl Writer {
     fn blocks(&mut self, blocks: &[FBlock]) {
-        let mut lists: Vec<bool> = Vec::new();
+        let mut lists: Vec<OpenList> = Vec::new();
         let mut i = 0;
         while let Some(b) = blocks.get(i) {
-            let list = if let FBlock::Para(p) = b { p.list } else { None };
+            let list = if let FBlock::Para(p) = b { p.list.map(|li| (li, p.list_value)) } else { None };
             match list {
-                Some(li) => {
+                Some((li, value)) => {
                     let depth = (li.level.min(3) + 1) as usize;
-                    while lists.len() > depth || (lists.len() == depth && lists.last() != Some(&li.ordered)) {
+                    // Another list, or a number that doesn't go on from the item before, closes
+                    // the environment at this depth and opens a new one.
+                    let goes_on = |l: &OpenList| {
+                        l.ordered == li.ordered
+                            && (li.list == 0 || l.id == 0 || l.id == li.list)
+                            && (!li.ordered || l.next.is_none() || value.is_none() || l.next == value)
+                    };
+                    while lists.len() > depth || (lists.len() == depth && !lists.last().is_some_and(goes_on)) {
                         self.close_list(&mut lists);
                     }
                     while lists.len() < depth {
                         let env = if li.ordered { "enumerate" } else { "itemize" };
-                        self.out.push_str(&format!("{}\\begin{{{env}}}\n", "  ".repeat(lists.len())));
-                        lists.push(li.ordered);
+                        let indent = "  ".repeat(lists.len());
+                        self.out.push_str(&format!("{indent}\\begin{{{env}}}\n"));
+                        let innermost = lists.len() + 1 == depth;
+                        let start = if innermost { value.unwrap_or(li.start) } else { 1 };
+                        let nth = lists.iter().filter(|l| l.ordered).count();
+                        if li.ordered
+                            && start != 1
+                            && let Some(counter) = ENUM_COUNTERS.get(nth)
+                        {
+                            self.out.push_str(&format!("{indent}\\setcounter{{{counter}}}{{{}}}\n", start.saturating_sub(1)));
+                        }
+                        lists.push(OpenList { ordered: li.ordered, id: li.list, next: None });
+                    }
+                    if let Some(l) = lists.last_mut() {
+                        l.id = li.list;
+                        l.next = value.map(|v| v.saturating_add(1));
                     }
                 }
                 None => {
@@ -154,9 +191,9 @@ impl Writer {
         }
     }
 
-    fn close_list(&mut self, lists: &mut Vec<bool>) {
-        if let Some(ordered) = lists.pop() {
-            let env = if ordered { "enumerate" } else { "itemize" };
+    fn close_list(&mut self, lists: &mut Vec<OpenList>) {
+        if let Some(l) = lists.pop() {
+            let env = if l.ordered { "enumerate" } else { "itemize" };
             self.out.push_str(&format!("{}\\end{{{env}}}\n", "  ".repeat(lists.len())));
             if lists.is_empty() && !self.in_cell {
                 self.out.push('\n');
@@ -334,11 +371,42 @@ impl Writer {
         } else {
             vec![LINE_WIDTH / cols as f32; cols]
         };
-        let col = |w: f32| format!("p{{{}pt}}", num((w - 2.0 * TABCOLSEP).max(12.0)));
+        // A column whose cells with text are all centred (all right aligned) says so in its spec.
+        let mut col_align: Vec<Option<Option<Align>>> = vec![None; cols];
+        for row in &t.rows {
+            let mut g = 0usize;
+            for c in row {
+                let span = (c.colspan.clamp(1, 63) as usize).min(cols.saturating_sub(g).max(1));
+                if span == 1
+                    && !c.covered
+                    && let Some(own) = cell_align(c)
+                    && let Some(a) = col_align.get_mut(g)
+                {
+                    *a = match *a {
+                        None => Some(own),
+                        Some(x) if x == own => Some(x),
+                        Some(_) => Some(None),
+                    };
+                }
+                g += span;
+            }
+        }
+        let col_align: Vec<Option<Align>> = col_align.into_iter().map(Option::flatten).collect();
+        if col_align.iter().any(Option::is_some) {
+            self.uses.array = true;
+        }
+        let col = |w: f32, align: Option<Align>| {
+            let prefix = match align {
+                Some(Align::Center) => ">{\\centering\\arraybackslash}",
+                Some(Align::Right) => ">{\\raggedleft\\arraybackslash}",
+                _ => "",
+            };
+            format!("{prefix}p{{{}pt}}", num((w - 2.0 * TABCOLSEP).max(12.0)))
+        };
         let spec: String = if t.borderless {
-            widths.iter().map(|w| col(*w)).collect::<Vec<_>>().join(" ")
+            widths.iter().zip(&col_align).map(|(w, a)| col(*w, *a)).collect::<Vec<_>>().join(" ")
         } else {
-            let s: String = widths.iter().map(|w| format!("{}|", col(*w))).collect();
+            let s: String = widths.iter().zip(&col_align).map(|(w, a)| format!("{}|", col(*w, *a))).collect();
             format!("|{s}")
         };
         let mut o = if t.borderless {
@@ -352,7 +420,26 @@ impl Writer {
             for c in row {
                 let span = (c.colspan.clamp(1, 63) as usize).min(cols.saturating_sub(g).max(1));
                 let w: f32 = widths.get(g..(g + span).min(widths.len())).map(|s| s.iter().sum()).unwrap_or(72.0);
-                let mut body = if c.covered { String::new() } else { self.cell(c) };
+                // The cell's own alignment goes in its column's spec or in a `\multicolumn` of
+                // its own, not in environments inside it.
+                let own = if c.covered { None } else { cell_align(c) };
+                let column = if span == 1 { col_align.get(g).copied().flatten() } else { None };
+                let own_spec = own.filter(|a| span > 1 || *a != column);
+                let mut body = match own {
+                    _ if c.covered => String::new(),
+                    Some(Some(a)) => {
+                        let mut plain = c.clone();
+                        for b in &mut plain.blocks {
+                            if let FBlock::Para(p) = b
+                                && p.align == Some(a)
+                            {
+                                p.align = None;
+                            }
+                        }
+                        self.cell(&plain)
+                    }
+                    _ => self.cell(c),
+                };
                 if c.rowspan > 1 && !c.covered {
                     self.uses.multirow = true;
                     body = format!("\\multirow{{{}}}{{=}}{{{body}}}", c.rowspan.min(1000));
@@ -361,12 +448,16 @@ impl Writer {
                     self.uses.color = true;
                     body = format!("\\cellcolor[HTML]{{{}}}{body}", hex(sh));
                 }
-                if span > 1 {
+                if span > 1 || own_spec.is_some() {
+                    let align = own_spec.flatten();
+                    if align.is_some() {
+                        self.uses.array = true;
+                    }
                     let col_spec = if t.borderless {
-                        col(w)
+                        col(w, align)
                     } else {
                         let left = if g == 0 { "|" } else { "" };
-                        format!("{left}{}|", col(w))
+                        format!("{left}{}|", col(w, align))
                     };
                     body = format!("\\multicolumn{{{span}}}{{{col_spec}}}{{{body}}}");
                 }
@@ -398,10 +489,30 @@ impl Writer {
         self.uses.ulem |= sub.uses.ulem;
         self.uses.color |= sub.uses.color;
         self.uses.multirow |= sub.uses.multirow;
+        self.uses.array |= sub.uses.array;
         self.uses.math |= sub.uses.math;
         let s = sub.out.trim().trim_end_matches("\\par").trim_end().to_string();
         s.lines().filter(|l| !l.trim().is_empty()).collect::<Vec<_>>().join("\n")
     }
+}
+
+/// How a cell aligns its text, when it has some: `Some(Some(Center))` or `Some(Some(Right))`
+/// when every paragraph with text is centred (right aligned), `Some(None)` otherwise.
+fn cell_align(c: &Cell) -> Option<Option<Align>> {
+    let mut all: Option<Option<Align>> = None;
+    for b in &c.blocks {
+        let a = match b {
+            FBlock::Para(p) if p.is_empty() => continue,
+            FBlock::Para(p) if p.list.is_none() && matches!(p.kind, Kind::Normal) => p.align.filter(|a| matches!(a, Align::Center | Align::Right)),
+            _ => None,
+        };
+        all = match all {
+            None => Some(a),
+            Some(x) if x == a => Some(x),
+            Some(_) => Some(None),
+        };
+    }
+    all
 }
 
 fn hex(c: Rgb) -> String {

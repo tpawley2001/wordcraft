@@ -15,6 +15,9 @@ pub(super) enum Tok {
     /// The markup inside an `<!--[if gte msEquation 12]>…<![endif]-->` conditional comment: Word's
     /// Office Math for readers that understand it (#5582).
     OfficeMath(String),
+    /// The markup inside an `<!--[if supportFields]>…<![endif]-->` conditional comment: Word's
+    /// field marks, codes and (from Better Notes for Zotero) results (#5581).
+    SupportFields(String),
 }
 
 pub(super) struct Lexer<'a> {
@@ -46,6 +49,22 @@ impl<'a> Lexer<'a> {
             None => self.pos = self.s.len(),
         }
         found.map(|k| start + k).unwrap_or(self.s.len())
+    }
+
+    /// Skip the end tag of `tag` (ASCII case-insensitive) when it comes next, past white space
+    /// only; whether it did.
+    pub(super) fn skip_end_tag_here(&mut self, tag: &str) -> bool {
+        let rest = self.rest();
+        let ws = rest.len() - rest.trim_start().len();
+        let after = rest.as_bytes().get(ws..).unwrap_or(&[]);
+        let end = 2usize.saturating_add(tag.len());
+        let named = after.get(..2) == Some(b"</".as_slice()) && after.get(2..end).is_some_and(|n| n.eq_ignore_ascii_case(tag.as_bytes()));
+        if !named || !after.get(end).is_some_and(|c| c.is_ascii_whitespace() || *c == b'>') {
+            return false;
+        }
+        self.pos += ws + end;
+        self.skip_past(">");
+        true
     }
 
     /// Skip past the next matching end tag `</tag...>` (ASCII case-insensitive), or to the end.
@@ -96,8 +115,11 @@ impl<'a> Lexer<'a> {
                 let from = self.pos;
                 let to = self.skip_past("-->");
                 let body = self.s.get(from..to).unwrap_or("");
-                if let Some(math) = office_math(body) {
+                if let Some(math) = conditional(body, "[if gte msequation") {
                     return Some(Tok::OfficeMath(math.to_string()));
+                }
+                if let Some(fields) = conditional(body, "[if supportfields]") {
+                    return Some(Tok::SupportFields(fields.to_string()));
                 }
             }
             return Some(Tok::Text(String::new()));
@@ -195,12 +217,12 @@ impl<'a> Lexer<'a> {
     }
 }
 
-/// The markup of a comment body that is Word's `[if gte msEquation …]>…<![endif]` conditional
-/// section (an unclosed one runs to the comment's end).
-fn office_math(body: &str) -> Option<&str> {
-    const OPEN: &str = "[if gte msequation";
-    let head = body.get(..OPEN.len())?;
-    if !head.eq_ignore_ascii_case(OPEN) {
+/// The markup of a comment body that is a Word conditional section opening with `open` (lower
+/// case: `[if gte msequation`, `[if supportfields]`), up to its `<![endif]` (an unclosed one runs
+/// to the comment's end).
+fn conditional<'a>(body: &'a str, open: &str) -> Option<&'a str> {
+    let head = body.get(..open.len())?;
+    if !head.eq_ignore_ascii_case(open) {
         return None;
     }
     let inner = body.get(body.find(']')?.checked_add(1)?..)?;

@@ -203,6 +203,8 @@ pub(super) struct Reader {
     pub(super) synth: i32,
     /// Custom note marks: the groups read in the body.
     pub(super) note_mark: super::note_marks::MarkTrack,
+    /// The leader word of the next positional tab, with the group depth it was read at.
+    pub(super) ptab_leader: Option<(usize, wordcraft_doc::props::TabLeader)>,
 }
 
 impl Reader {
@@ -767,6 +769,7 @@ impl Reader {
             _ => {}
         }
         let Some(mut prev) = self.stack.pop() else { return };
+        self.ptab_group_closed();
         if self.in_date.is_some_and(|(_, d)| self.depth() < d) {
             self.in_date = None;
         }

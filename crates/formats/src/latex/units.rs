@@ -1,7 +1,8 @@
-use super::Rgb;
 use super::export::{LINE_WIDTH, TABCOLSEP};
 use super::limits::MAX_NEST;
 use super::math::{balanced, closers};
+use super::{Align, Rgb};
+use wordcraft_doc::props::VAlign;
 
 /// Font size declarations (points, for the default 10 pt article).
 pub(super) fn size_of(name: &str) -> Option<f32> {
@@ -106,31 +107,81 @@ pub(super) fn length_pt(s: &str) -> Option<f32> {
     (v.is_finite() && v > 0.0 && v < 10_000.0).then_some(v)
 }
 
-/// Column widths of a `tabular` column spec, when every column has one (`p{3cm}`).
-pub(super) fn spec_widths(spec: &str) -> (usize, Vec<f32>) {
-    let (cols, widths) = spec_widths_at(spec, 0);
-    (cols.min(wordcraft_doc::table::MAX_COLS), if widths.len() == cols { widths } else { Vec::new() })
+/// How a `tabular` column aligns its cells' paragraphs: `c`, `r`, `>{\centering}p{…}`… (`None`:
+/// left, the default), and `m{…}`/`b{…}` cells vertically.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct ColAlign {
+    pub(super) align: Option<Align>,
+    pub(super) valign: Option<VAlign>,
 }
 
-/// [`spec_widths`] at nesting `depth` of `*{n}{…}` repeats. The column count saturates and the
-/// widths stop growing past [`wordcraft_doc::table::MAX_COLS`], so nested repeats can't overflow
-/// or exhaust memory; the returned widths are empty unless every column has one.
-fn spec_widths_at(spec: &str, depth: usize) -> (usize, Vec<f32>) {
+/// Column widths of a `tabular` column spec, when every column has one (`p{3cm}`).
+#[cfg(test)]
+pub(super) fn spec_widths(spec: &str) -> (usize, Vec<f32>) {
+    let (cols, widths, _) = spec_columns(spec);
+    (cols, widths)
+}
+
+/// The column count, the widths (when every column has one, as [`spec_widths`]) and each column's
+/// alignment (at most [`wordcraft_doc::table::MAX_COLS`]) of a `tabular` column spec.
+pub(super) fn spec_columns(spec: &str) -> (usize, Vec<f32>, Vec<ColAlign>) {
+    let (cols, widths, aligns) = spec_widths_at(spec, 0);
+    (cols.min(wordcraft_doc::table::MAX_COLS), if widths.len() == cols { widths } else { Vec::new() }, aligns)
+}
+
+/// The alignment an array-package `>{…}` prefix gives its column's paragraphs.
+fn prefix_align(prefix: &str) -> Option<Option<Align>> {
+    if prefix.contains("\\centering") {
+        Some(Some(Align::Center))
+    } else if prefix.contains("\\raggedleft") {
+        Some(Some(Align::Right))
+    } else if prefix.contains("\\raggedright") {
+        Some(None)
+    } else {
+        None
+    }
+}
+
+/// [`spec_columns`] at nesting `depth` of `*{n}{…}` repeats. The column count saturates and the
+/// widths and alignments stop growing past [`wordcraft_doc::table::MAX_COLS`], so nested repeats
+/// can't overflow or exhaust memory; the returned widths are empty unless every column has one.
+fn spec_widths_at(spec: &str, depth: usize) -> (usize, Vec<f32>, Vec<ColAlign>) {
     let max_cols = wordcraft_doc::table::MAX_COLS;
     let chars: Vec<char> = spec.chars().collect();
     let braces = closers(&chars, '{', '}');
     let mut cols = 0usize;
     let mut widths = Vec::new();
+    let mut aligns: Vec<ColAlign> = Vec::new();
     let mut all = true;
+    // The alignment a `>{…}` prefix gives the next column.
+    let mut prefix: Option<Option<Align>> = None;
     let mut i = 0;
     while let Some(&c) = chars.get(i) {
+        let mut col = |align: Option<Align>, valign: Option<VAlign>, prefix: &mut Option<Option<Align>>| {
+            if aligns.len() < max_cols {
+                aligns.push(ColAlign { align: prefix.take().unwrap_or(align), valign });
+            }
+            *prefix = None;
+        };
         match c {
             'l' | 'c' | 'r' | 'X' | 'S' | 'L' | 'C' | 'R' | 'J' => {
                 cols = cols.saturating_add(1);
                 all = false;
+                let align = match c {
+                    'c' => Some(Align::Center),
+                    'r' => Some(Align::Right),
+                    _ => None,
+                };
+                col(align, None, &mut prefix);
             }
             'p' | 'm' | 'b' => {
                 cols = cols.saturating_add(1);
+                let valign = match c {
+                    'm' => Some(VAlign::Center),
+                    'b' => Some(VAlign::Bottom),
+                    _ => None,
+                };
+                col(None, valign, &mut prefix);
                 match balanced(&chars, &braces, i + 1) {
                     Some((w, end)) => {
                         match length_pt(&w) {
@@ -151,7 +202,7 @@ fn spec_widths_at(spec: &str, depth: usize) -> (usize, Vec<f32>) {
                 {
                     if depth < MAX_NEST {
                         let n: usize = n.trim().parse().unwrap_or(1).min(64);
-                        let (c2, w2) = spec_widths_at(&inner, depth + 1);
+                        let (c2, w2, a2) = spec_widths_at(&inner, depth + 1);
                         cols = cols.saturating_add(c2.saturating_mul(n));
                         if w2.len() == c2 {
                             for _ in 0..n {
@@ -163,16 +214,26 @@ fn spec_widths_at(spec: &str, depth: usize) -> (usize, Vec<f32>) {
                         } else {
                             all = false;
                         }
+                        for _ in 0..n {
+                            if aligns.len() >= max_cols {
+                                break;
+                            }
+                            aligns.extend(a2.iter().take(max_cols - aligns.len()));
+                        }
                     } else {
                         all = false;
                     }
+                    prefix = None;
                     i = end2;
                     continue;
                 }
             }
             '@' | '!' | '>' | '<' => {
-                // `@{…}`, `>{…}`: skip the argument.
-                if let Some((_, end)) = balanced(&chars, &braces, i + 1) {
+                // `@{…}`, `>{…}`: skip the argument; a `>{…}` prefix may align the next column.
+                if let Some((arg, end)) = balanced(&chars, &braces, i + 1) {
+                    if c == '>' {
+                        prefix = prefix_align(&arg).or(prefix);
+                    }
                     i = end;
                     continue;
                 }
@@ -181,5 +242,5 @@ fn spec_widths_at(spec: &str, depth: usize) -> (usize, Vec<f32>) {
         }
         i += 1;
     }
-    (cols, if all && widths.len() == cols { widths } else { Vec::new() })
+    (cols, if all && widths.len() == cols { widths } else { Vec::new() }, aligns)
 }

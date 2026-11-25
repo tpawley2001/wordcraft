@@ -843,3 +843,27 @@ fn a_headings_text_sizes_are_measured_against_the_heading() {
     std::sync::Arc::make_mut(&mut d.styles).get_mut(&id).unwrap().chr.size = Some(24.0);
     assert_eq!(sizes(&d), want(24.0));
 }
+
+/// A bold dash, long dash, bold wave… are Word's heavy and long-dash underlines (#7121), and
+/// are written back as they were read.
+#[test]
+fn heavy_and_long_dash_underlines_are_read_and_written_back() {
+    let table = [
+        (r#"style:text-underline-style="dash" style:text-underline-width="bold""#, Underline::DashedHeavy),
+        (r#"style:text-underline-style="long-dash""#, Underline::DashLong),
+        (r#"style:text-underline-style="long-dash" style:text-underline-width="bold""#, Underline::DashLongHeavy),
+        (r#"style:text-underline-style="dotted" style:text-underline-width="bold""#, Underline::DottedHeavy),
+        (r#"style:text-underline-style="dot-dash" style:text-underline-width="bold""#, Underline::DashDotHeavy),
+        (r#"style:text-underline-style="dot-dot-dash" style:text-underline-width="bold""#, Underline::DashDotDotHeavy),
+        (r#"style:text-underline-style="wave" style:text-underline-width="bold""#, Underline::WavyHeavy),
+        (r#"style:text-underline-style="dash""#, Underline::Dash),
+    ];
+    let attrs: Vec<&str> = table.iter().map(|(a, _)| *a).collect();
+    let d = spans(&attrs);
+    let want: Vec<Option<Underline>> = table.iter().map(|(_, u)| Some(*u)).collect();
+    let read: Vec<Option<Underline>> = runs(&d).iter().map(|p| p.underline).collect();
+    assert_eq!(read, want, "read");
+    let back = import(&export(&d).unwrap()).unwrap();
+    let again: Vec<Option<Underline>> = runs(&back).iter().map(|p| p.underline).collect();
+    assert_eq!(again, want, "after a save");
+}

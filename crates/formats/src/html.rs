@@ -31,6 +31,7 @@ mod builder;
 mod css;
 mod entity;
 mod export;
+mod fields;
 mod import;
 mod lexer;
 mod math_ruby;
@@ -51,6 +52,8 @@ use css::css_unescape;
 mod cell_padding_tests;
 #[cfg(test)]
 mod display_none_tests;
+#[cfg(test)]
+mod table_size_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

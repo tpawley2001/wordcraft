@@ -301,7 +301,7 @@ impl Reader {
 
     /// The formatting of text read now: the group's, with what its own words turned off and its
     /// revision marks.
-    fn text_fmt(&mut self) -> Fmt {
+    pub(super) fn text_fmt(&mut self) -> Fmt {
         let mut f = self.st.fmt.clone();
         super::styles::mark_stated_off(&mut f, self.st.off);
         let r = self.st.rev;

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use wordcraft_doc::para::{CodeParas, code_hash};
 use wordcraft_doc::section::NumFormat;
 
 /// Context for fields that depend on where text lands.
@@ -511,6 +512,118 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
         },
         _ => (result.to_string(), false),
     }
+}
+
+/// Word's text for a DOCPROPERTY field whose name is neither a custom property nor a built-in one.
+pub const UNKNOWN_DOC_PROPERTY: &str = "Error! Unknown document property name.";
+
+/// Word's built-in property names a DOCPROPERTY field accepts (lower case). A name built from
+/// nested page fields that lands on one keeps the field's stored result in layout: Update Field
+/// works those out.
+const BUILT_IN_DOC_PROPERTIES: [&str; 26] = [
+    "title",
+    "subject",
+    "author",
+    "keywords",
+    "comments",
+    "category",
+    "lastsavedby",
+    "revisionnumber",
+    "company",
+    "manager",
+    "hyperlinkbase",
+    "createtime",
+    "lastsavedtime",
+    "lastprinted",
+    "words",
+    "characters",
+    "characterswithspaces",
+    "paragraphs",
+    "pages",
+    "bytes",
+    "lines",
+    "nameofapplication",
+    "odmadocid",
+    "security",
+    "template",
+    "totaleditingtime",
+];
+
+/// The property name of a `DOCPROPERTY` field: the word (or quoted text) after the field name,
+/// before any switch (`DOCPROPERTY "Project Name" \* MERGEFORMAT`).
+pub fn doc_property_arg(instr: &str) -> Option<String> {
+    let rest = instr.trim().split_once(char::is_whitespace)?.1.trim_start();
+    let name = match rest.strip_prefix('"') {
+        Some(q) => q.split('"').next().unwrap_or(""),
+        None => rest.split([' ', '\\']).next().unwrap_or(""),
+    };
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+/// Is this nested field's text different from page to page?
+fn page_dependent_nested(instr: &str) -> bool {
+    matches!(field_name(instr).as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION")
+}
+
+/// The names of the nested PAGE, NUMPAGES, SECTIONPAGES and SECTION fields in the property name
+/// of field `o`, when it is an unlocked DOCPROPERTY field whose code is unedited since it was read
+/// (see [`doc_property_on_page`]); empty for any other object.
+pub fn doc_property_page_fields(o: &wordcraft_doc::para::InlineObject) -> Vec<String> {
+    let wordcraft_doc::para::InlineObject::Field { instr, locked: false, code_paras: Some(code), .. } = o else { return Vec::new() };
+    if field_name(instr) != "DOCPROPERTY" || code.code != code_hash(instr) || code.nested_len.len() != code.nested.len() {
+        return Vec::new();
+    }
+    code.nested.iter().map(|n| field_name(&n.instr)).filter(|n| matches!(n.as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION")).collect()
+}
+
+/// The code of a field read with nested fields (`code`), with the stored text of each nested
+/// PAGE, NUMPAGES, SECTIONPAGES and SECTION field replaced by its text on page `page`. `None` when
+/// the code has no such nested field, was edited since it was read, or its nested fields don't
+/// fit it.
+fn code_on_page(instr: &str, code: &CodeParas, ctx: &FieldCtx, page: u32) -> Option<String> {
+    if code.code != code_hash(instr) || code.nested_len.len() != code.nested.len() || !code.nested.iter().any(|n| page_dependent_nested(&n.instr)) {
+        return None;
+    }
+    let mut out = String::with_capacity(instr.len() + 8);
+    let mut from = 0usize;
+    for (nested, &len) in code.nested.iter().zip(&code.nested_len) {
+        let end = nested.at.checked_add(len)?;
+        if nested.at < from {
+            return None;
+        }
+        out.push_str(instr.get(from..nested.at)?);
+        let stored = instr.get(nested.at..end)?;
+        if page_dependent_nested(&nested.instr) {
+            out.push_str(&field_text_on(&nested.instr, stored, ctx, page).0);
+        } else {
+            out.push_str(stored);
+        }
+        from = end;
+    }
+    out.push_str(instr.get(from..)?);
+    Some(out)
+}
+
+/// What an unlocked DOCPROPERTY field whose property name holds a nested PAGE, NUMPAGES,
+/// SECTIONPAGES or SECTION field shows on page `page`: the custom property its name has there
+/// (with the field's `\*` case switches), or Word's [`UNKNOWN_DOC_PROPERTY`] when there is no
+/// property of that name (measured with Microsoft 365 Word, storytold/wordcraft#7639). `None` for
+/// any other field, and for a name that is one of Word's built-in properties (the field keeps its
+/// stored result).
+pub fn doc_property_on_page(doc: &wordcraft_doc::Document, instr: &str, code: Option<&CodeParas>, ctx: &FieldCtx, page: u32) -> Option<String> {
+    if field_name(instr) != "DOCPROPERTY" {
+        return None;
+    }
+    let shown = code_on_page(instr, code?, ctx, page)?;
+    let name = doc_property_arg(&shown)?;
+    if let Some(v) = doc.custom_prop(&name) {
+        return Some(apply_case_switch(instr, v.to_string()));
+    }
+    let key = name.trim().to_ascii_lowercase();
+    if BUILT_IN_DOC_PROPERTIES.contains(&key.as_str()) {
+        return None;
+    }
+    Some(UNKNOWN_DOC_PROPERTY.to_string())
 }
 
 /// What a field that may be `locked` shows on page `page`: [`field_text_on`], except that a locked

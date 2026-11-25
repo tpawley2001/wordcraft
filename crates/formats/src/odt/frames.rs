@@ -74,11 +74,20 @@ pub(super) struct Graphic {
     /// Which way a text box's text runs (§20.404 `style:writing-mode`; LibreOffice's upward
     /// `bt-lr` is its own `loext:writing-mode`).
     vert: Option<wordcraft_doc::props::TextVert>,
+    /// Where a shape's or text box's text sits between its top and bottom (ODF 1.3 Part 3 §20
+    /// `draw:textarea-vertical-align`).
+    text_valign: Option<wordcraft_doc::props::VAlign>,
     /// The anchor and position a style gives frames that state none (§20.299 `text:anchor-type`,
     /// `svg:x`, `svg:y` in `style:graphic-properties`: LibreOffice's label and Graphics styles).
     anchor: Option<String>,
     x: Option<String>,
     y: Option<String>,
+    /// A picture's mirroring (`style:mirror`) and corrections (`draw:luminance`,
+    /// `draw:contrast`, `draw:image-opacity`), as written.
+    mirror: Option<String>,
+    luminance: Option<String>,
+    contrast: Option<String>,
+    image_opacity: Option<String>,
 }
 
 /// A `fo:clip` value, `rect(top, right, bottom, left)` (commas or spaces between; `auto` is 0):
@@ -94,31 +103,69 @@ fn clip_rect(v: &str) -> Option<[f32; 4]> {
     Some([t, r, b, l].map(|v| v.clamp(0.0, MAX_LEN)))
 }
 
+/// A `draw:textarea-vertical-align` value as where text sits: `justify`, and anything unknown,
+/// stand at the top.
+fn textarea_valign(v: &str) -> wordcraft_doc::props::VAlign {
+    use wordcraft_doc::props::VAlign;
+    match v.trim() {
+        "middle" => VAlign::Center,
+        "bottom" => VAlign::Bottom,
+        _ => VAlign::Top,
+    }
+}
+
 /// A frame's contour (§10.4.11 `draw:contour-polygon`: its `draw:points` in its `svg:viewBox`)
 /// as a wrap polygon in WordCraft's wrap space (21600 across the object each way). `None` without
 /// three usable points.
 pub(super) fn contour_polygon(a: &Attrs) -> Option<std::sync::Arc<wordcraft_doc::wrap::WrapPolygon>> {
+    let [x0, y0, vw, vh] = contour_view_box(a)?;
+    let nums: Vec<f64> = get(a, "draw:points")?.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
+    let points: Vec<(f64, f64)> = nums.as_chunks::<2>().0.iter().map(|p| (p[0] - x0, p[1] - y0)).collect();
+    contour_in_wrap_space(&points, vw, vh)
+}
+
+/// A frame's contour stored as a path (§10.4.11 `draw:contour-path`: its `svg:d` in its
+/// `svg:viewBox`) as a wrap polygon: the first subpath with three points or more. `None` without
+/// one.
+pub(super) fn contour_path(a: &Attrs) -> Option<std::sync::Arc<wordcraft_doc::wrap::WrapPolygon>> {
+    let [x0, y0, vw, vh] = contour_view_box(a)?;
+    // The path reader gives points from the view box corner.
+    let shape = super::path::path(get(a, "svg:d")?, Some([x0 as f32, y0 as f32, vw as f32, vh as f32]))?;
+    let sub = shape.paths.iter().find(|p| p.pts.len() >= 3)?;
+    let mut pts = sub.pts.as_slice();
+    // The polygon closes itself: a closing point that repeats the first is dropped.
+    if let Some((last, head)) = pts.split_last()
+        && head.len() >= 3
+        && head.first() == Some(last)
+    {
+        pts = head;
+    }
+    let points: Vec<(f64, f64)> = pts.iter().map(|[x, y]| (f64::from(*x), f64::from(*y))).collect();
+    contour_in_wrap_space(&points, vw, vh)
+}
+
+/// A contour's `svg:viewBox` (min x, min y, width, height): four finite numbers, a width and a
+/// height above 0.
+fn contour_view_box(a: &Attrs) -> Option<[f64; 4]> {
     let vb: Vec<f64> = get(a, "svg:viewBox")?.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
     let [x0, y0, vw, vh]: [f64; 4] = vb.try_into().ok()?;
-    if !(vw.is_finite() && vh.is_finite() && vw > 0.0 && vh > 0.0 && x0.is_finite() && y0.is_finite()) {
-        return None;
-    }
+    (vw.is_finite() && vh.is_finite() && vw > 0.0 && vh > 0.0 && x0.is_finite() && y0.is_finite()).then_some([x0, y0, vw, vh])
+}
+
+/// Contour `points` (from the corner of a `vw` × `vh` view box) as a wrap polygon in WordCraft's
+/// wrap space.
+fn contour_in_wrap_space(points: &[(f64, f64)], vw: f64, vh: f64) -> Option<std::sync::Arc<wordcraft_doc::wrap::WrapPolygon>> {
     let space = f64::from(wordcraft_doc::wrap::WRAP_SPACE);
-    let nums: Vec<f64> = get(a, "draw:points")?.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
     // Points well outside the view box mean another coordinate system than the frame's (as
-    // LibreOffice writes for some pictures): the outline is then worked out from the object.
-    let outside =
-        nums.as_chunks::<2>().0.iter().any(|p| p[0] < x0 - vw * 0.1 || p[0] > x0 + vw * 1.1 || p[1] < y0 - vh * 0.1 || p[1] > y0 + vh * 1.1);
-    if outside {
+    // some files have for pictures): the outline is then worked out from the object.
+    if points.iter().any(|&(x, y)| x < -vw * 0.1 || x > vw * 1.1 || y < -vh * 0.1 || y > vh * 1.1) {
         return None;
     }
-    let points = nums
-        .as_chunks::<2>()
-        .0
+    let points = points
         .iter()
         .take(wordcraft_doc::wrap::MAX_WRAP_POINTS)
-        .filter(|p| p.iter().all(|v| v.is_finite()))
-        .map(|p| (((p[0] - x0) / vw * space).round() as i64, ((p[1] - y0) / vh * space).round() as i64));
+        .filter(|(x, y)| x.is_finite() && y.is_finite())
+        .map(|(x, y)| ((x / vw * space).round() as i64, (y / vh * space).round() as i64));
     wordcraft_doc::wrap::WrapPolygon::new(true, points).map(std::sync::Arc::new)
 }
 
@@ -174,11 +221,28 @@ impl Graphic {
                     TextDirection::Horizontal => TextVert::Horz,
                 }
             }),
+            text_valign: get(a, "draw:textarea-vertical-align").map(textarea_valign),
             contour_mode: s("style:wrap-contour-mode"),
             anchor: s("text:anchor-type"),
             x: s("svg:x"),
             y: s("svg:y"),
+            mirror: s("style:mirror"),
+            luminance: s("draw:luminance"),
+            contrast: s("draw:contrast"),
+            image_opacity: s("draw:image-opacity"),
         }
+    }
+
+    /// A picture's mirroring (left to right, top to bottom) and corrections.
+    pub(super) fn picture_look(&self) -> ((bool, bool), wordcraft_doc::picfx::PicFx) {
+        let fx = super::picture_look::read_fx(self.luminance.as_deref(), self.contrast.as_deref(), self.image_opacity.as_deref());
+        (self.mirror.as_deref().map(super::picture_look::read_mirror).unwrap_or_default(), fx)
+    }
+
+    /// Whether the picture corrections it states are in range: a frame with others is written
+    /// afresh, with them clamped, not kept as read.
+    pub(super) fn picture_fx_in_range(&self) -> bool {
+        super::picture_look::fx_in_range(self.luminance.as_deref(), self.contrast.as_deref(), self.image_opacity.as_deref())
     }
 
     /// A watermark's look from its shape's style: its fill colour, and whether it is see-through.
@@ -216,10 +280,15 @@ impl Graphic {
         self.clip = self.clip.or(parent.clip);
         self.wrap_contour = self.wrap_contour.or(parent.wrap_contour);
         self.vert = self.vert.or(parent.vert);
+        self.text_valign = self.text_valign.or(parent.text_valign);
         fill(&mut self.contour_mode, &parent.contour_mode);
         fill(&mut self.anchor, &parent.anchor);
         fill(&mut self.x, &parent.x);
         fill(&mut self.y, &parent.y);
+        fill(&mut self.mirror, &parent.mirror);
+        fill(&mut self.luminance, &parent.luminance);
+        fill(&mut self.contrast, &parent.contrast);
+        fill(&mut self.image_opacity, &parent.image_opacity);
         self.grow = self.grow.or(parent.grow);
         fill(&mut self.dash, &parent.dash);
         fill(&mut self.gradient, &parent.gradient);
@@ -282,6 +351,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: Default::default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }
@@ -310,6 +380,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: self.vert.unwrap_or_default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }
