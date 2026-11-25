@@ -189,7 +189,7 @@ pub(crate) fn is_ico(i: u8) -> bool {
 /// ECMA-376 `ST_Border` value of each type; 0x02, thick, is in the BRC of Microsoft's Word 97-2007
 /// specification). Compound, 3-D and inset/outset lines read as their own style and are drawn
 /// through `BorderStyle::draw_as`; 0x05 (hairline), 0x04 and page-border art read as single lines.
-fn brc_style(t: u8) -> BorderStyle {
+pub(crate) fn brc_style(t: u8) -> BorderStyle {
     match t {
         0x00 => BorderStyle::None,
         0x02 => BorderStyle::Thick,
