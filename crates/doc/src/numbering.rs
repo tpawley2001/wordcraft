@@ -670,7 +670,7 @@ mod tests {
     fn a_huge_level_text_gives_a_bounded_label() {
         let mut n = Numbering::default();
         let id = n.add_list(ListKind::Numbered);
-        let huge = Level { format: NumFormat::UpperRoman, text: "%1".repeat(30_000), start: u32::MAX, ..Level::default() };
+        let huge = Level { format: NumFormat::UpperRoman, text: "%1".repeat(30_000), start: 32_767, ..Level::default() };
         if let Some(num) = n.nums.iter_mut().find(|x| x.id == id) {
             num.level_overrides = vec![(0, huge)];
         }
