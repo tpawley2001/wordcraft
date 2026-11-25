@@ -181,7 +181,7 @@ pub(super) fn hindi_counting(n: u32) -> String {
     if n % 1000 >= 100 {
         parts.push(format!("{} सौ", word(n % 1000 / 100)));
     }
-    if n % 100 != 0 {
+    if !n.is_multiple_of(100) {
         parts.push(word(n % 100).to_string());
     }
     parts.join(" ")
