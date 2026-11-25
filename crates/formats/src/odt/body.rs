@@ -1284,6 +1284,15 @@ impl Body<'_> {
                 let h =
                     if local(q) == "h" { Some(get(a, "text:outline-level").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)) } else { None };
                 self.start_para(get(a, "text:style-name"), h);
+                // A heading restarting its numbering (ODF 1.3 §19.863) from the number it shows
+                // (§19.874), else from its level's start; a start that is no number is left out.
+                if h.is_some()
+                    && get(a, "text:restart-numbering").is_some_and(|v| v.trim() == "true")
+                    && let Some(p) = self.para.as_mut()
+                {
+                    let start = get(a, "text:start-value").and_then(|v| v.trim().parse::<i64>().ok()).map(|v| v.clamp(0, 32_767) as u32);
+                    p.outline_restart = Some(start);
+                }
             }
             "table" if q.starts_with("table:") => {
                 // Drawings waiting for a paragraph get their own before a table.

@@ -713,17 +713,35 @@ fn flow_comment(doc: &Document, c: &wordcraft_doc::Comment, parent: Option<u32>,
 /// Whether `li`, the list of heading `p`, is the number its outline level has from its heading
 /// style's list, not a list of its own: it states that level, and the heading style of that level
 /// numbers with that list there. Past Heading 6 no such style gives the written outline a number.
+/// A list over the same definition as the style's counts on with it (Word's rule), so it is that
+/// number too.
 fn numbered_by_outline(doc: &Document, p: &Paragraph, li: &ListInfo) -> bool {
-    use wordcraft_doc::props::NumRef;
-    p.props.outline_level == Some(li.level)
-        && li.level < 6
-        && doc.styles.para_style_props(&format!("Heading{}", li.level + 1)).0.numbering == Some(NumRef { num: li.list, level: li.level })
+    p.props.outline_level == Some(li.level) && li.level < 6 && outline_list(doc, li.list, li.level)
+}
+
+/// Whether list `num` at `level` is the heading numbering of that level: the list Heading
+/// `level + 1` numbers with, or another over the same definition.
+fn outline_list(doc: &Document, num: u32, level: u8) -> bool {
+    let Some(s) = doc.styles.para_style_props(&format!("Heading{}", level + 1)).0.numbering.filter(|s| s.level == level) else { return false };
+    let of = |n: u32| doc.numbering.num(n).map(|x| x.abstract_id);
+    s.num == num || (of(num).is_some() && of(num) == of(s.num))
+}
+
+/// The restart of a heading numbered through its own list over its heading style's definition
+/// (as Word restarts a numbered heading) with a start of its own at its level: the number it shows.
+fn outline_restart(doc: &Document, p: &Paragraph, kind: Kind) -> Option<Option<u32>> {
+    let n = p.props.numbering.filter(|n| n.num != 0 && n.level < 6)?;
+    if !matches!(kind, Kind::Heading(_)) || doc.styles.resolve_para(&p.props).outline_level != Some(n.level) || !outline_list(doc, n.num, n.level) {
+        return None;
+    }
+    let start = doc.numbering.num(n.num)?.start_overrides.iter().find(|(l, _)| *l == n.level).map(|(_, v)| *v)?;
+    Some(Some(start))
 }
 
 /// A paragraph's list membership as the flow keeps it: without the list's identity and label
 /// unless `opts` asks for them, and none for a heading numbered only through its style or
-/// [`numbered_by_outline`], which a format with heading numbering of its own (ODT's outline style)
-/// numbers instead, in its first six levels.
+/// [`numbered_by_outline`] (or restarting it, [`outline_restart`]), which a format with heading
+/// numbering of its own (ODT's outline style) numbers instead, in its first six levels.
 fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, opts: FlowOpts) -> Option<ListInfo> {
     let mut li = list?;
     if !opts.lists {
@@ -731,7 +749,10 @@ fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, 
         if !opts.labels {
             li.label = None;
         }
-    } else if matches!(kind, Kind::Heading(_)) && li.level < 6 && (p.props.numbering.is_none() || numbered_by_outline(doc, p, &li)) {
+    } else if matches!(kind, Kind::Heading(_))
+        && li.level < 6
+        && (p.props.numbering.is_none() || numbered_by_outline(doc, p, &li) || outline_restart(doc, p, kind).is_some())
+    {
         return None;
     }
     Some(li)
@@ -808,6 +829,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
         list_value,
         list_format,
         list_outer,
+        outline_restart: outline_restart(doc, p, kind),
         align: p.props.align,
         page_break: p.props.page_break_before.unwrap_or(false),
         keep_next: p.props.keep_next.unwrap_or(false),
@@ -866,6 +888,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                         list_value: None,
                         list_format: None,
                         list_outer: Vec::new(),
+                        outline_restart: None,
                         align: p.props.align,
                         page_break: true,
                         keep_next: p.props.keep_next.unwrap_or(false),
