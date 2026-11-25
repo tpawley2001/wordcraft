@@ -2795,7 +2795,7 @@ fn nil_shading_paints_no_fill() {
     assert_eq!(t.rows[0].cells[1].props.shading, Some(Rgb(0xC0, 0, 0)));
     let p = paras(&d);
     assert_eq!(p[0].props.shading, None);
-    assert_eq!(p[0].props_of_char(0).shading, None);
+    assert_eq!(p[0].props_of_char(0).shading.and_then(|s| s.rgb()), None);
 }
 
 /// A border's theme colour wins over its stale `w:color`: a template's white rule showed as black.
