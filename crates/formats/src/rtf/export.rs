@@ -754,6 +754,15 @@ fn set_look(look: Option<Fmt>) -> Option<Fmt> {
 }
 
 /// The look [`LOOK`] gives.
+/// The attributes an [`Inline::Ruby`] states, for [`Writer::ruby`]-style output.
+struct RubyAttrs<'a> {
+    align: wordcraft_doc::para::RubyAlign,
+    size: Option<f32>,
+    raise: Option<f32>,
+    base_size: Option<f32>,
+    font: &'a Option<String>,
+}
+
 fn look() -> Option<Fmt> {
     LOOK.with(|m| m.try_borrow().ok().and_then(|m| m.clone()))
 }
@@ -1447,22 +1456,19 @@ impl Writer {
         }
     }
 
-    fn run_plain(&mut self, t: &str, f: &Fmt, out: &mut String) {
-        let mut body = RunBody::default();
-        body.text(t);
-        self.run_body(body, f, out);
-    }
-
-    /// A run of escaped text (and control words) in formatting `f`.
-    fn run_body(&mut self, b: RunBody, f: &Fmt, out: &mut String) {
+    /// The control words of a run in formatting `f`: a tracked formatting change, revision
+    /// marks, the character formatting and Fit Text.
+    fn run_ctl(&mut self, f: &Fmt) -> String {
         let mut ctl = String::new();
         if let Some(c) = &f.fmt_change {
             // RTF 1.9.1, as Word writes it: the properties the change altered, as they were,
-            // then who changed it and when, all in the group. The group goes first so a control
-            // word, not the group, ends the run's properties.
+            // then who changed it and when, in the group. The group goes first so a control
+            // word, not the group, ends the run's properties. Word reads the author and date
+            // only among the run's own words (measured), so they follow the group too; the copy
+            // in the group is for readers that look there.
             let old = self.char_diff(&c.old, f);
             let words = self.rev_words("\\crauth", "\\crdate", &c.mark);
-            ctl.push_str(&format!("{{\\*\\oldcprops {old}{words}}}"));
+            ctl.push_str(&format!("{{\\*\\oldcprops {old}{words}}}{words}"));
         }
         ctl.push_str(&self.rev_ctl(f.ins.as_ref(), f.del.as_ref()));
         let words = match look() {
@@ -1480,6 +1486,37 @@ impl Writer {
             }
             self.fit_prev = Some(fit);
         }
+        ctl
+    }
+
+    /// A phonetic guide, as Word writes it: an EQ field (see [`super::ruby`]) whose instruction
+    /// is in the base run's formatting, with an empty result in that formatting.
+    fn ruby(&mut self, base: &str, ruby: &str, r: RubyAttrs, f: &Fmt, out: &mut String) {
+        // What the source didn't state: the Phonetic Guide's defaults for the base size.
+        let mut look = super::ruby::default_look(r.base_size.filter(|v| v.is_finite()).or(f.size));
+        look.align = r.align;
+        if let Some(v) = r.size.filter(|v| v.is_finite()) {
+            look.size = v;
+        }
+        if let Some(v) = r.raise.filter(|v| v.is_finite()) {
+            look.raise = v;
+        }
+        look.font.clone_from(r.font);
+        let code = esc(&super::ruby::field_code(base, ruby, &look));
+        let ctl = self.run_ctl(f);
+        let result = if ctl.is_empty() { String::new() } else { format!("{{{ctl} }}") };
+        out.push_str(&format!("{{\\field{{\\*\\fldinst {{{ctl} {code}}}}}{{\\fldrslt {result}}}}}"));
+    }
+
+    fn run_plain(&mut self, t: &str, f: &Fmt, out: &mut String) {
+        let mut body = RunBody::default();
+        body.text(t);
+        self.run_body(body, f, out);
+    }
+
+    /// A run of escaped text (and control words) in formatting `f`.
+    fn run_body(&mut self, b: RunBody, f: &Fmt, out: &mut String) {
+        let ctl = self.run_ctl(f);
         let link = f.link.as_deref().filter(|l| wordcraft_doc::link::is_safe_href(l));
         // A control word last in the run needs a delimiter only when nothing closes it.
         let RunBody { text: mut t, open_word } = b;
@@ -1964,8 +2001,10 @@ impl Writer {
                     out.push_str(&format!("{{\\*\\bkmkstart {a}}}{{\\*\\bkmkend {a}}}"));
                 }
                 Inline::AnchorEnd(a) if is_ranged(a) => out.push_str(&format!("{{\\*\\bkmkend {}}}", esc(a))),
-                // RTF keeps no ruby yet: its base text, in the run's formatting.
-                Inline::Ruby { base, fmt, .. } => self.run(base, fmt, out),
+                Inline::Ruby { base, ruby, fmt, align, size, raise, base_size, font } => {
+                    let r = RubyAttrs { align: *align, size: *size, raise: *raise, base_size: *base_size, font };
+                    self.ruby(base, ruby, r, fmt, out)
+                }
                 // ASK and SET show nothing (see `model::shows_nothing`).
                 Inline::Field { instr, .. } if model::shows_nothing(instr) => {}
                 Inline::Field { instr, result, fmt, form, locked } => {

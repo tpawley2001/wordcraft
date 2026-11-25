@@ -396,35 +396,68 @@ impl Reader {
             }
             "field" => self.start_field(),
             "fldlock" => self.lock_field(),
-            "fldrslt" => {
-                let instr = self.st.field.and_then(|i| self.fields.get(i));
-                let link = instr.and_then(|s| hyperlink(s));
-                if link.is_some() {
-                    self.st.fmt.link = link.as_deref().and_then(model::kept_link);
-                    // The ScreenTip (`\o "text"`) goes with a kept link only; the result group's
-                    // end restores the formatting before it, so it never outlives its field.
-                    self.st.fmt.link_tip =
-                        self.st.fmt.link.as_ref().and(instr).and_then(|s| wordcraft_doc::link::hyperlink_tip(s)).map(std::sync::Arc::from);
-                } else if self.field_inline()
-                    && let Some(instr) = self.st.field.and_then(|i| self.fields.get(i)).filter(|s| !s.trim().is_empty())
-                {
-                    // Each result starts its own field, even when it is empty or follows the
-                    // same instruction without intervening text.
-                    if let Some(i) = self.st.field {
-                        self.field_at.entry(i).or_insert(self.para.inlines.len());
-                    }
-                    self.para.inlines.push(super::Inline::Field {
-                        instr: instr.clone(),
-                        result: String::new(),
-                        fmt: self.st.fmt.clone(),
-                        locked: self.st.field.is_some_and(|i| self.locked_fields.contains(&i)),
-                        form: self.st.field.and_then(|i| self.forms.get(&i)).map(|ff| ff.to_xml()).unwrap_or_default(),
-                    });
-                    self.para_has = true;
-                }
-            }
+            "fldrslt" => self.field_result(),
             _ => {}
         }
+    }
+
+    /// At a field's result (`\fldrslt`): a phonetic guide, a hyperlink's formatting or a field
+    /// inline.
+    fn field_result(&mut self) {
+        if self.ruby_result() {
+            return;
+        }
+        let instr = self.st.field.and_then(|i| self.fields.get(i));
+        let link = instr.and_then(|s| hyperlink(s));
+        if link.is_some() {
+            self.st.fmt.link = link.as_deref().and_then(model::kept_link);
+            // The ScreenTip (`\o "text"`) goes with a kept link only; the result group's
+            // end restores the formatting before it, so it never outlives its field.
+            self.st.fmt.link_tip = self.st.fmt.link.as_ref().and(instr).and_then(|s| wordcraft_doc::link::hyperlink_tip(s)).map(std::sync::Arc::from);
+        } else if self.field_inline()
+            && let Some(instr) = self.st.field.and_then(|i| self.fields.get(i)).filter(|s| !s.trim().is_empty())
+        {
+            // Each result starts its own field, even when it is empty or follows the
+            // same instruction without intervening text.
+            if let Some(i) = self.st.field {
+                self.field_at.entry(i).or_insert(self.para.inlines.len());
+            }
+            self.para.inlines.push(super::Inline::Field {
+                instr: instr.clone(),
+                result: String::new(),
+                fmt: self.st.fmt.clone(),
+                locked: self.st.field.is_some_and(|i| self.locked_fields.contains(&i)),
+                form: self.st.field.and_then(|i| self.forms.get(&i)).map(|ff| ff.to_xml()).unwrap_or_default(),
+            });
+            self.para_has = true;
+        }
+    }
+
+    /// At a field's result: when the field is Word's phonetic guide (an EQ field, see
+    /// [`super::ruby`]), the guide goes in, its base text in the instruction run's formatting, and
+    /// the result's own text is dropped.
+    fn ruby_result(&mut self) -> bool {
+        let Some(i) = self.st.field else { return false };
+        let Some(r) = self.fields.get(i).and_then(|s| super::ruby::parse(s)) else { return false };
+        let fmt = self.field_fmt.get(&i).cloned().unwrap_or_else(|| self.st.fmt.clone());
+        // Its size: the run's, else its paragraph style's, else RTF's default 12 pt.
+        let style = self.style_kind(&self.st).and_then(|k| self.style_base(k, self.st.style).size);
+        let base_size = fmt.size.or(style).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(12.0);
+        if self.ruby_fields.insert(i) {
+            let l = r.look;
+            self.para.inlines.push(super::Inline::Ruby {
+                base: r.base,
+                ruby: r.ruby,
+                fmt,
+                align: l.align,
+                size: Some(l.size),
+                raise: Some(l.raise),
+                base_size: Some(base_size),
+                font: l.font,
+            });
+            self.para_has = true;
+        }
+        true
     }
 
     /// Enters destination `d`, setting up what it collects.
@@ -802,6 +835,9 @@ impl Reader {
                 }
                 true
             }
+            // The instruction's own run formatting is kept for it (a phonetic guide's base
+            // text is in it); the instruction's group ends it.
+            Dest::FldInst if instruction_run_word(word) => false,
             Dest::Info(_) | Dest::FldInst | Dest::Bookmark(_) | Dest::Generator | Dest::FfText(_) | Dest::Template | Dest::Panose | Dest::FontAlt
                 if !matches!(word, "u" | "uc") =>
             {
@@ -1545,6 +1581,12 @@ pub(super) fn font_alignment(word: &str) -> Option<wordcraft_doc::props::TextAli
         "favar" => Some(TextAlignment::Bottom),
         _ => None,
     }
+}
+
+/// Character formatting words a field instruction's run keeps (a phonetic guide's base text is in
+/// it); the instruction's group ends them.
+fn instruction_run_word(word: &str) -> bool {
+    matches!(word, "plain" | "b" | "i" | "strike" | "fs" | "f" | "cf" | "ul" | "ulnone" | "super" | "sub" | "nosupersub" | "caps" | "scaps")
 }
 
 #[cfg(test)]

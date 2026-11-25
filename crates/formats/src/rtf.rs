@@ -49,6 +49,7 @@ mod objects;
 mod parse;
 mod ptab;
 mod reader;
+mod ruby;
 mod state;
 mod styles;
 mod text;

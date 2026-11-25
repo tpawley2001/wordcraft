@@ -279,6 +279,12 @@ pub enum Inline {
         /// The reading's size in points; `None` for the Phonetic Guide's default for the base
         /// size.
         size: Option<f32>,
+        /// How far the reading is raised, in points; `None` for the Phonetic Guide's default.
+        raise: Option<f32>,
+        /// The base text size the guide was set for, in points; `None` for the run's size.
+        base_size: Option<f32>,
+        /// The reading's font; `None` for the base text's.
+        font: Option<String>,
     },
     /// A field (page number, date, document property, cross-reference): its Word field code
     /// (`PAGE`, `REF name \h`…) and the result it last showed, in its run's formatting. Only

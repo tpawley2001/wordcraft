@@ -116,6 +116,10 @@ pub(super) struct Reader {
     pub(super) plain_fields: HashSet<usize>,
     /// Locked fields (`\fldlock`), by index in `fields`: their stored result is kept.
     pub(super) locked_fields: HashSet<usize>,
+    /// The formatting of each field's instruction text (its first run), by index in `fields`.
+    pub(super) field_fmt: HashMap<usize, Fmt>,
+    /// Fields read as a phonetic guide (Word's ruby EQ field): their cached result is dropped.
+    pub(super) ruby_fields: HashSet<usize>,
     /// The `\object` group being read.
     pub(super) obj: Option<Box<super::objects::ObjRead>>,
     /// The `\mmath` group being read.

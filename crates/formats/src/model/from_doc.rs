@@ -1000,15 +1000,25 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                     let linear = if linear.is_empty() { wordcraft_doc::math::to_linear(&math.nodes) } else { linear.clone() };
                     out.inlines.push(Inline::Equation { linear, display: *display });
                 }
-                Some(InlineObject::Ruby { base, ruby, align, size, base_size, .. }) => {
+                Some(InlineObject::Ruby { base, ruby, align, size, raise, base_size, props, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
                     // The base text and reading, in the run's formatting, its alignment and a
                     // reading size other than the default for its base size; the raise stays
-                    // in the document model.
+                    // in the document model for formats that don't state it; the raise, base size
+                    // and reading font go along for formats that do (RTF).
                     let size = Some(*size).filter(|s| (s - crate::model::ruby_default_size(*base_size)).abs() > 0.01);
-                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone(), align: *align, size });
+                    out.inlines.push(Inline::Ruby {
+                        base: base.clone(),
+                        ruby: ruby.clone(),
+                        fmt: f.clone(),
+                        align: *align,
+                        size,
+                        raise: Some(*raise),
+                        base_size: Some(*base_size),
+                        font: props.font.clone(),
+                    });
                 }
                 Some(InlineObject::BookmarkStart { name }) if name != "_GoBack" => {
                     if !buf.is_empty() {

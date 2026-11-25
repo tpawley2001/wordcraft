@@ -639,7 +639,7 @@ impl Writer {
                     prev_space = false;
                 }
                 // Ruby (§6.4): the base text in its formatting, the ruby text over it.
-                Inline::Ruby { base, ruby, fmt, align, size } => {
+                Inline::Ruby { base, ruby, fmt, align, size, .. } => {
                     self.ruby(base, ruby, fmt, *align, *size, out);
                     prev_space = false;
                 }
