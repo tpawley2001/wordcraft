@@ -132,7 +132,11 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 underline_color: e.underline_color,
                 no_proof: set(e.no_proof),
                 web_hidden: set(e.web_hidden),
+                spec_vanish: set(e.spec_vanish),
                 snap_to_grid: e.snap_to_grid.filter(|b| !*b),
+                // Two lines in one, horizontal in vertical and Fit Text, with their region ids.
+                east_asian_layout: e.east_asian_layout.clone().filter(|l| *l != Default::default()),
+                fit_text: e.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
                 border: e.border.filter(|b| b.is_visible()),
                 highlight,
@@ -399,6 +403,7 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.keep_lines = p.keep_lines;
         x.suppress_line_numbers = p.suppress_line_numbers;
         x.kinsoku = p.kinsoku;
+        x.word_wrap = p.word_wrap;
         x.overflow_punct = p.overflow_punct;
         x.auto_space_de = p.auto_space_de;
         x.auto_space_dn = p.auto_space_dn;
@@ -470,6 +475,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         drop_cap: p.drop_cap.filter(|l| *l > 1),
         drop_cap_distance: p.drop_cap_distance.filter(|_| p.drop_cap.is_some_and(|l| l > 1)),
         keep_lines: p.keep_lines.filter(|k| *k),
+        suppress_line_numbers: p.suppress_line_numbers,
         outline_level,
         widow_control: p.widow_control.filter(|w| !*w),
         // Hyphenated (the document hyphenates and the paragraph doesn't opt out): `Some(false)`.
@@ -477,6 +483,7 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         // East Asian typography and font alignment, as stated.
         snap_to_grid: p.snap_to_grid,
         kinsoku: p.kinsoku,
+        word_wrap: p.word_wrap,
         overflow_punct: p.overflow_punct,
         auto_space_de: p.auto_space_de,
         auto_space_dn: p.auto_space_dn,
@@ -652,6 +659,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 inset: part.and_then(|p| p.body.inset.is_some().then(|| p.body.insets_pt())),
                 auto_fit: part.is_some_and(|p| p.body.auto_fit),
                 vert: part.map(|p| p.body.vert).unwrap_or_default(),
+                anchor: part.map(|p| p.body.anchor).unwrap_or_default(),
                 // Kept only while it is still the freeform it was read as.
                 geometry: extra.odf_geometry.clone().filter(|_| (kind == ShapeKind::Freeform && freeform.is_some()) || kind == ShapeKind::Rectangle),
                 conn: (opts.boxes && (extra.id != 0 || extra.start.is_some() || extra.end.is_some()))
@@ -665,7 +673,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             let path = freeform.clone().filter(|_| kind == ShapeKind::Freeform);
             Some(Inline::Shape { kind, w: w * sx, h: h * sy, float: kept_float(float), blocks, look, path })
         }
-        InlineObject::Image { media, w, h, alt, float, ole, crop, .. } => {
+        InlineObject::Image { media, w, h, alt, float, ole, crop, fx } => {
             let data = doc.media.get(media)?;
             let alt = if o.is_decorative() { "" } else { alt.as_str() };
             Some(Inline::Image(Img {
@@ -677,6 +685,8 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 float: kept_float(float),
                 object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
                 crop: if opts.paras || opts.crop { *crop } else { [0.0; 4] },
+                title: float.alt.title.clone(),
+                fx: fx.clamped(),
             }))
         }
         InlineObject::Group { w, h, float, ch_w, ch_h, children, .. } if depth < MAX_GROUP_DEPTH => {
@@ -948,7 +958,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                 continue;
             }
             match obj {
-                Some(o @ InlineObject::Image { media, w, h, alt, float, ole, crop, .. }) => {
+                Some(o @ InlineObject::Image { media, w, h, alt, float, ole, crop, fx }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
@@ -965,6 +975,8 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                             float: kept_float(float).filter(|_| opts.paras),
                             object: ole.as_deref().filter(|_| opts.boxes).and_then(|e| super::odf_object::load(doc, e)),
                             crop: if opts.paras || opts.crop { *crop } else { [0.0; 4] },
+                            title: float.alt.title.clone(),
+                            fx: fx.clamped(),
                         })),
                         None if !alt.is_empty() => buf.push_str(alt),
                         None => {}
@@ -985,13 +997,15 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
                     let linear = if linear.is_empty() { wordcraft_doc::math::to_linear(&math.nodes) } else { linear.clone() };
                     out.inlines.push(Inline::Equation { linear, display: *display });
                 }
-                Some(InlineObject::Ruby { base, ruby, .. }) => {
+                Some(InlineObject::Ruby { base, ruby, align, size, base_size, .. }) => {
                     if !buf.is_empty() {
                         out.push_text(&std::mem::take(&mut buf), &f);
                     }
-                    // The base text and reading, in the run's formatting; the guide's own
-                    // attributes (alignment, size, raise) stay in the document model.
-                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone() });
+                    // The base text and reading, in the run's formatting, its alignment and a
+                    // reading size other than the default for its base size; the raise stays
+                    // in the document model.
+                    let size = Some(*size).filter(|s| (s - crate::model::ruby_default_size(*base_size)).abs() > 0.01);
+                    out.inlines.push(Inline::Ruby { base: base.clone(), ruby: ruby.clone(), fmt: f.clone(), align: *align, size });
                 }
                 Some(InlineObject::BookmarkStart { name }) if name != "_GoBack" => {
                     if !buf.is_empty() {
@@ -1063,7 +1077,10 @@ fn graphic_inline(
     graphic: &wordcraft_doc::graphic::Graphic,
     opts: FlowOpts,
 ) -> Option<Inline> {
-    if let Some(spec) = graphic.chart.as_ref().filter(|_| opts.boxes) {
+    // A chart WordCraft can't edit is written from its data only where paragraphs keep all
+    // their formatting (ODT); other formats keep its drawing or alt text.
+    let data = graphic.chart_data.as_ref().filter(|_| opts.paras);
+    if let Some(spec) = graphic.chart.as_ref().or(data).filter(|_| opts.boxes) {
         return Some(Inline::Chart(crate::model::Chart {
             spec: spec.clone(),
             w,
@@ -1154,6 +1171,8 @@ fn graphic_group(
                     float: None,
                     object: None,
                     crop: *crop,
+                    title: String::new(),
+                    fx: Default::default(),
                 };
                 Some(Member { x: rect[0] * sx, y: rect[1] * sy, inline: Inline::Image(img) })
             }
@@ -1525,6 +1544,8 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                         float: None,
                         object: None,
                         crop: [0.0; 4],
+                        title: String::new(),
+                        fx: Default::default(),
                     };
                     Some(Box::new(crate::model::CellPic { img, repeat: p.repeat, align: p.align }))
                 }),
@@ -1609,6 +1630,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
             bidi_visual: false,
             float: None,
             row_gaps: Vec::new(),
+            keeps_style: false,
         }
     });
     // Kept whole for formats that ask for it: its header rows count even without the rest.

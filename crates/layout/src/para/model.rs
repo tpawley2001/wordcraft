@@ -141,6 +141,56 @@ pub struct StyleRun {
     /// `face` stands in for the run's font, which isn't installed and has Word's widths
     /// ([`crate::display::missing_font_width`]): its characters take those widths.
     pub missing_widths: bool,
+    /// The languages of the run's text, shared by every glyph run drawn in this style.
+    pub langs: RunLangs,
+}
+
+/// Which of a run's languages a character takes: East Asian text its East Asian language,
+/// complex-script text its complex-script language, other letters its language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LangClass {
+    Latin,
+    EastAsian,
+    Complex,
+}
+
+/// A run's three languages (`w:lang`'s `w:val`, `w:eastAsia` and `w:bidi`), each a tag a PDF can
+/// carry (ASCII, not empty), shared so a glyph run takes its language without an allocation.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunLangs {
+    pub latin: Option<Arc<str>>,
+    pub east_asian: Option<Arc<str>>,
+    pub complex: Option<Arc<str>>,
+}
+
+impl RunLangs {
+    pub fn of(rc: &ResolvedChar) -> RunLangs {
+        let tag = |l: &Option<String>| l.as_deref().filter(|l| !l.is_empty() && l.is_ascii()).map(Arc::from);
+        RunLangs { latin: tag(&rc.lang), east_asian: tag(&rc.lang_ea), complex: tag(&rc.lang_bidi) }
+    }
+
+    /// The language of text of class `class`.
+    pub fn get(&self, class: LangClass) -> Option<&Arc<str>> {
+        match class {
+            LangClass::Latin => self.latin.as_ref(),
+            LangClass::EastAsian => self.east_asian.as_ref(),
+            LangClass::Complex => self.complex.as_ref(),
+        }
+    }
+
+    /// The class of `c` in a run formatted `rc`: `None` for spaces, punctuation and digits, which
+    /// take the language of the text around them.
+    pub fn class(rc: &ResolvedChar, c: char) -> Option<LangClass> {
+        if super::grid::east_asian(c) {
+            Some(LangClass::EastAsian)
+        } else if rc.uses_complex(c) && (c.is_alphabetic() || wordcraft_doc::bidi::is_complex_script(c)) {
+            Some(LangClass::Complex)
+        } else if c.is_alphabetic() {
+            Some(LangClass::Latin)
+        } else {
+            None
+        }
+    }
 }
 
 impl StyleRun {

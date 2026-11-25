@@ -81,6 +81,23 @@ pub(in crate::odt) fn crop_fractions([t, r, b, l]: [f32; 4], data: &[u8]) -> [f3
     if c[0] + c[2] < 0.99 && c[1] + c[3] < 0.99 { c } else { [0.0; 4] }
 }
 
+/// A text box's or shape's text put aside while a drawing shape or a text box anchored in it is
+/// read (ODF 1.3 §10.3, §10.4.3): the note reading that text, and the outer shape's state, back
+/// when the inner one ends.
+pub(in crate::odt) struct Nest {
+    /// The inner shape's element depth (a text box's frame's): when it ends, the outer text goes on.
+    pub(in crate::odt) depth: usize,
+    note: Option<super::OpenNote>,
+    shape_kind: Option<wordcraft_doc::para::ShapeKind>,
+    shape_flip: (bool, bool),
+    shape_path: Option<std::sync::Arc<wordcraft_doc::freeform::Freeform>>,
+    watermark_shape: Option<((f32, f32), f32, Option<wordcraft_doc::props::Rgb>, bool, bool)>,
+    geometry: Option<Box<crate::odt::geometry::Pending>>,
+    geometry_xml: Option<String>,
+    shape_geometry: Option<std::sync::Arc<String>>,
+    frame_clip: Option<[f32; 4]>,
+}
+
 /// Largest size or offset read in a group, points (22 inches).
 pub(in crate::odt) const MAX_LEN: f32 = 1584.0;
 
@@ -88,6 +105,72 @@ pub(in crate::odt) const MAX_LEN: f32 = 1584.0;
 const MAX_CONN_IDS: usize = 10_000;
 
 impl Body<'_> {
+    /// Whether a drawing shape or a text box starting here is read with its text, inside the text
+    /// box or shape whose text is being read: not in a comment, a note, deleted text or a group,
+    /// and no deeper than WordCraft shows text boxes ([`wordcraft_doc::MAX_TEXT_BOX_DEPTH`]).
+    pub(in crate::odt) fn can_nest(&self) -> bool {
+        self.frame.is_none() && self.frame_box.is_none() && self.nests_box()
+    }
+
+    /// Whether a text box starting in the frame being read is read with its text, the frame
+    /// being in a text box's or shape's text (see [`Self::can_nest`]).
+    pub(in crate::odt) fn nests_box(&self) -> bool {
+        self.note.as_ref().is_some_and(|n| n.text_box.is_some() && n.comment.is_none())
+            && self.del.is_none()
+            && !self.in_tc
+            && self.group_at.is_none()
+            && self.group.is_none()
+            && self.nests.len() + 1 < wordcraft_doc::MAX_TEXT_BOX_DEPTH
+    }
+
+    /// Put the text being read (a text box's or shape's) aside for a shape starting in it at
+    /// `depth` (see [`Nest`]).
+    pub(in crate::odt) fn push_nest(&mut self, depth: usize) {
+        let nest = Nest {
+            depth,
+            note: self.note.take(),
+            shape_kind: self.shape_kind.take(),
+            shape_flip: std::mem::take(&mut self.shape_flip),
+            shape_path: self.shape_path.take(),
+            watermark_shape: self.watermark_shape.take(),
+            geometry: self.geometry.take(),
+            geometry_xml: self.geometry_xml.take(),
+            shape_geometry: self.shape_geometry.take(),
+            frame_clip: self.frame_clip.take(),
+        };
+        self.nests.push(nest);
+    }
+
+    /// The inner shape's element ended (the depth is now `depth`): what of it is still open
+    /// (malformed) ends, and the outer text goes on. With `all`, every shape put aside ends so.
+    pub(in crate::odt) fn pop_nests(&mut self, all: bool) {
+        while let Some(n) = self.nests.last() {
+            if !all && n.depth <= self.depth {
+                return;
+            }
+            if self.note.is_some() {
+                self.end_note();
+            }
+            if self.frame.is_some() {
+                self.end_frame();
+            }
+            let Some(n) = self.nests.pop() else { return };
+            self.note = n.note;
+            self.shape_kind = n.shape_kind;
+            self.shape_flip = n.shape_flip;
+            self.shape_path = n.shape_path;
+            self.watermark_shape = n.watermark_shape;
+            self.geometry = n.geometry;
+            self.geometry_xml = n.geometry_xml;
+            self.shape_geometry = n.shape_geometry;
+            self.frame_clip = n.frame_clip;
+            self.frame = None;
+            self.frame_box = None;
+            self.frame_float = None;
+            self.frame_look = model::BoxLook::default();
+        }
+    }
+
     /// End a frame or drawing shape: its picture, equation, text box or shape goes into the
     /// paragraph.
     pub(in crate::odt) fn end_frame(&mut self) {
@@ -101,6 +184,17 @@ impl Body<'_> {
                 let (h, v) = std::mem::take(&mut self.shape_flip);
                 f.flip_h |= h;
                 f.flip_v ^= v;
+            }
+            // A picture's mirroring, from its style.
+            let ((mirror_h, mirror_v), fx) = std::mem::take(&mut self.frame_pic);
+            let title = std::mem::take(&mut self.frame_title);
+            if boxed.is_none()
+                && eq.is_none()
+                && chart.is_none()
+                && let Some(f) = &mut float
+            {
+                f.flip_h |= mirror_h;
+                f.flip_v |= mirror_v;
             }
             // Kept when it floats, or turns or mirrors the object in line.
             let float =
@@ -158,6 +252,7 @@ impl Body<'_> {
                     shown.map(|mut img| {
                         fit_to(&mut img, fit);
                         img.float = float.map(Box::new);
+                        (img.title, img.fx) = (title.trim().to_string(), fx);
                         img.object = Some(std::sync::Arc::new(o));
                         Inline::Image(img)
                     })
@@ -165,6 +260,7 @@ impl Body<'_> {
                 (None, None) => img.and_then(|data| picture(data, w, h, alt.trim())).map(|mut img| {
                     fit_to(&mut img, fit);
                     img.float = float.map(Box::new);
+                    (img.title, img.fx) = (title.trim().to_string(), fx);
                     if let Some(clip) = self.frame_clip.take() {
                         img.crop = crop_fractions(clip, &img.data);
                     }

@@ -3,7 +3,7 @@
 
 use std::io::{Read, Seek};
 
-use wordcraft_doc::CoreProps;
+use wordcraft_doc::{CoreProps, CustomProp};
 
 const MAX_STREAM: u64 = 2 << 20;
 const MAX_STRING: usize = 64 << 10;
@@ -20,6 +20,138 @@ pub(crate) fn read<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>) -> Option<Co
         return None;
     }
     parse(&bytes)
+}
+
+/// FMTID of the user-defined property set (`FMTID_UserDefinedProperties`, [MS-OLEPS] §1.3.2).
+const USER_FMTID: &[u8] = &[0x05, 0xd5, 0xcd, 0xd5, 0x9c, 0x2e, 0x1b, 0x10, 0x93, 0x97, 0x08, 0x00, 0x2b, 0x2c, 0xf9, 0xae];
+const MAX_PROPERTIES: usize = 4096;
+const MAX_NAME: usize = 255;
+
+/// The custom document properties (File › Properties › Custom) in the user-defined set of the
+/// `\x05DocumentSummaryInformation` stream ([MS-DOC] §2.1.7, [MS-OSHARED] §2.3.3.2.2), in the
+/// order of the set's property table. A broken set yields none.
+pub(crate) fn read_custom<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>) -> Vec<CustomProp> {
+    let Ok(stream) = comp.open_stream("/\u{5}DocumentSummaryInformation") else { return Vec::new() };
+    if stream.len() > MAX_STREAM {
+        return Vec::new();
+    }
+    let mut bytes = Vec::new();
+    if stream.take(MAX_STREAM + 1).read_to_end(&mut bytes).is_err() || bytes.len() as u64 > MAX_STREAM {
+        return Vec::new();
+    }
+    parse_custom(&bytes).unwrap_or_default()
+}
+
+fn parse_custom(bytes: &[u8]) -> Option<Vec<CustomProp>> {
+    if bytes.get(..2)? != [0xfe, 0xff] || u16::from_le_bytes(bytes.get(2..4)?.try_into().ok()?) > 1 {
+        return None;
+    }
+    let sets = (u32_at(bytes, 24)? as usize).min(2);
+    let offset = (0..sets).find_map(|i| {
+        let at = 28 + i * 20;
+        (bytes.get(at..at + 16)? == USER_FMTID).then(|| u32_at(bytes, at + 16)).flatten()
+    })? as usize;
+    let size = u32_at(bytes, offset)? as usize;
+    let set = bytes.get(offset..offset.checked_add(size)?)?;
+    let count = u32_at(set, 4)? as usize;
+    if count > MAX_PROPERTIES {
+        return None;
+    }
+    let table_end = 8 + count * 8;
+    let entries: Vec<(u32, usize)> =
+        set.get(8..table_end)?.as_chunks::<8>().0.iter().filter_map(|e| Some((u32_at(e, 0)?, u32_at(e, 4)? as usize))).collect();
+    // A value runs to the next property's offset (or the end of the set), so a forged length
+    // cannot read another property's bytes.
+    let value = |start: usize| -> Option<&[u8]> {
+        if start < table_end {
+            return None;
+        }
+        let end = entries.iter().map(|e| e.1).filter(|n| *n > start).min().unwrap_or(set.len()).min(set.len());
+        set.get(start..end)
+    };
+    let of = |id: u32| entries.iter().find(|e| e.0 == id).and_then(|e| value(e.1));
+    let codepage = of(1)
+        .and_then(|cp| if u32_at(cp, 0)? & 0xffff == 2 { Some(u16::from_le_bytes(cp.get(4..6)?.try_into().ok()?)) } else { None })
+        .unwrap_or(1252);
+    let names = dictionary(of(0)?, codepage)?;
+    let mut out: Vec<CustomProp> = Vec::new();
+    for &(id, start) in &entries {
+        if id < 2 {
+            continue;
+        }
+        let Some(name) = names.iter().find(|n| n.0 == id).map(|n| n.1.as_str()) else { continue };
+        if name.is_empty() || name.starts_with("_PID_") || out.iter().any(|p| p.name == name) {
+            continue;
+        }
+        let Some((kind, v)) = value(start).and_then(|v| typed_value(v, codepage)) else { continue };
+        out.push(CustomProp { name: name.to_owned(), kind: kind.to_owned(), value: v, ..Default::default() });
+    }
+    Some(out)
+}
+
+/// The dictionary (property 0, [MS-OLEPS] §2.17): property ids and their names.
+fn dictionary(bytes: &[u8], codepage: u16) -> Option<Vec<(u32, String)>> {
+    let count = u32_at(bytes, 0)? as usize;
+    if count > MAX_PROPERTIES {
+        return None;
+    }
+    let mut at = 4usize;
+    let mut out = Vec::new();
+    for _ in 0..count {
+        let id = u32_at(bytes, at)?;
+        let len = u32_at(bytes, at + 4)? as usize; // characters, with the terminating null
+        if len > MAX_NAME + 1 {
+            return None;
+        }
+        at += 8;
+        let name = if codepage == 1200 {
+            let raw = bytes.get(at..at + len * 2)?;
+            at += len * 2;
+            at = at.next_multiple_of(4);
+            let units = raw.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).take_while(|u| *u != 0);
+            char::decode_utf16(units).map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)).collect()
+        } else {
+            let raw = bytes.get(at..at + len)?;
+            at += len;
+            let raw = raw.split(|b| *b == 0).next().unwrap_or_default();
+            if codepage == 65001 {
+                String::from_utf8_lossy(raw).into_owned()
+            } else if wordcraft_doc::encoding::SINGLE_BYTE_CODE_PAGES.contains(&codepage) {
+                raw.iter().map(|b| wordcraft_doc::encoding::windows_byte(codepage, *b)).collect()
+            } else {
+                return None;
+            }
+        };
+        out.push((id, name));
+    }
+    Some(out)
+}
+
+/// A typed property value as its OOXML variant kind and text, or `None` for kinds a custom
+/// property can't hold (blobs, vectors…) and values with no text form.
+fn typed_value(value: &[u8], codepage: u16) -> Option<(&'static str, String)> {
+    let vt = u32_at(value, 0)? & 0xffff;
+    let body = |n: usize| value.get(4..4 + n);
+    match vt {
+        30 | 31 => {
+            // `text` reads the full type word; give it the bare variant type.
+            let mut v = vt.to_le_bytes().to_vec();
+            v.extend_from_slice(value.get(4..)?);
+            Some(("lpwstr", text(&v, codepage)?))
+        }
+        3 => Some(("i4", i32::from_le_bytes(body(4)?.try_into().ok()?).to_string())),
+        5 => {
+            let f = f64::from_le_bytes(body(8)?.try_into().ok()?);
+            f.is_finite().then(|| ("r8", f.to_string()))
+        }
+        11 => Some(("bool", (i16::from_le_bytes(body(2)?.try_into().ok()?) != 0).to_string())),
+        64 => {
+            let mut v = 64u32.to_le_bytes().to_vec();
+            v.extend_from_slice(body(8)?);
+            Some(("filetime", filetime_iso(&v)?))
+        }
+        _ => None,
+    }
 }
 
 fn u32_at(bytes: &[u8], offset: usize) -> Option<u32> {
