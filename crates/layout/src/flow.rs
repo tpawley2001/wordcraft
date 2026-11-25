@@ -1985,6 +1985,12 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, new_page: bool, coun
                 // Its border room, unless it joins the paragraph before (or after) in one box.
                 let own = Edges::own(&pl, 0, pl.lines.len());
                 let top = if joined(&ctx.styles, &ctx.doc.body, next, Some(at), None) { 0.0 } else { own.top };
+                // A link beginning with a page or column break already has its first line (the
+                // empty part before the break) on this page: the keep is met and the chain ends
+                // before it (Word leaves the kept paragraph where it is).
+                if starts_with_break(p, &pl) {
+                    return room;
+                }
                 // A link holding a page or column break ends the chain at its break line: what
                 // follows starts a new page or column anyway (Word).
                 if let Some(h) = up_to_break(&pl) {
@@ -2036,6 +2042,18 @@ fn up_to_break(pl: &ParaLayout) -> Option<f32> {
     let k = pl.lines.iter().position(|l| matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak))?;
     let (first, last) = (pl.lines.first()?, pl.lines.get(k)?);
     Some(last.top + last.height - first.top)
+}
+
+/// Whether laid-out paragraph `p` begins with a page or column break: its first line ends at
+/// one and holds nothing before it but zero-width markers.
+fn starts_with_break(p: &Paragraph, pl: &ParaLayout) -> bool {
+    let Some(first) = pl.lines.first() else { return false };
+    if !matches!(first.end, LineEnd::PageBreak | LineEnd::ColumnBreak) {
+        return false;
+    }
+    let text = p.text.get(first.start..first.stop).unwrap_or_default();
+    let stop = first.start + text.trim_end_matches([wordcraft_doc::para::PAGE_BREAK, wordcraft_doc::para::COLUMN_BREAK]).len();
+    only_markers(p, first.start..stop)
 }
 
 /// Whether body block `block` is a paragraph with keep with next.
