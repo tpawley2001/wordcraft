@@ -1947,6 +1947,7 @@ mod para_style_words;
 mod percent_shading;
 mod picture_crop;
 mod row_cell_padding;
+mod row_edge_indent;
 mod script_fonts;
 mod section_extras;
 mod section_revisions;

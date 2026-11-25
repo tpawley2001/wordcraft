@@ -1116,10 +1116,10 @@ impl Reader {
             .then(|| Box::new(model::TableExtra { heights, keep_rows, ..Default::default() }));
         // Its first row's table style and look.
         let ts = std::mem::take(&mut self.table_style);
-        // Its first row's position: a zero edge with no alignment is the default. When that row
-        // starts short of the grid, the table starts where the grid does.
-        let edge = if shift != 0 && ts.align.is_none() { Some(ts.edge().unwrap_or(0).saturating_sub(shift)).filter(|&e| e != 0) } else { ts.edge() };
-        let indent = edge.map(|e| e as f32 / 20.0);
+        // Its first row's position: its first cell's text, its left border plus its left cell
+        // padding (a zero indent with no alignment is the default). When that row starts short
+        // of the grid, the table's border is where the grid starts.
+        let indent = ts.indent(shift).map(|e| e as f32 / 20.0);
         if ts.align.is_some() || indent.is_some() {
             let x = extra.get_or_insert_with(Default::default);
             (x.align, x.indent) = (ts.align, indent);

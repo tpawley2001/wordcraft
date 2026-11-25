@@ -673,17 +673,30 @@ impl RowStyle {
         if m.iter().zip(word).all(|(v, w)| (v - w).abs() < 0.01) { None } else { Some(m) }
     }
 
-    /// The table's left edge from the left margin in twips, when the row states one: `\tblind`
-    /// in twips (`\tblindtype3`) less the gap, else `\trleft`. A centred or right-aligned row
-    /// has none.
-    pub(super) fn edge(&self) -> Option<i32> {
+    /// The row's left cell padding in twips: what moves its first cell's text in from its left
+    /// border (`\trleft`). A row that keeps its table style's padding takes its gap, else Word's
+    /// default of 108 twips.
+    pub(super) fn left_padding(&self) -> i32 {
+        if self.keeps_style_padding() {
+            return if self.gap > 0 { self.gap.min(31_680) } else { 108 };
+        }
+        self.padding().get(1).map_or(0, |p| (p * 20.0).round() as i32)
+    }
+
+    /// The table's indent from the left margin in twips (where its first cell's text starts, as
+    /// Word places an RTF table), when the row states one, with its left border moved `shift`
+    /// twips left: `\tblind` in twips (`\tblindtype3`), which is already the text position,
+    /// else `\trleft` (the left border) plus the left cell padding. A centred or right-aligned
+    /// row has none, and neither has an indent of 0.
+    pub(super) fn indent(&self, shift: i32) -> Option<i32> {
         if self.align.is_some() {
             return None;
         }
         let e = match self.ind {
-            Some(n) if self.ind_type == 3 => n.saturating_sub(self.gap),
-            _ => self.left,
+            Some(n) if self.ind_type == 3 => n,
+            _ => self.left.saturating_add(self.left_padding()),
         };
+        let e = e.saturating_sub(shift);
         (e != 0).then_some(e)
     }
 }
