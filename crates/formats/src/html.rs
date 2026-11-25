@@ -52,6 +52,8 @@ mod cell_padding_tests;
 #[cfg(test)]
 mod display_none_tests;
 #[cfg(test)]
+mod table_size_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_mseq_styles;
