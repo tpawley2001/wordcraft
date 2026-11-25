@@ -136,6 +136,7 @@ mod output_header_footer_fields;
 mod printdate_output;
 mod date_field_defaults;
 mod savedate_output;
+mod output_docproperty_nested_page;
 mod output_if_fields;
 mod output_if_nested_fresh;
 mod output_if_nested_trigger;

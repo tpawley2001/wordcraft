@@ -49,6 +49,7 @@ mod deleted_mark_join;
 mod deleted_rows;
 mod deleted_section_break;
 mod display_hide_body;
+mod docproperty_nested_page;
 mod double_strike_geometry;
 mod early_float_anchor_moves;
 mod early_float_stays;
