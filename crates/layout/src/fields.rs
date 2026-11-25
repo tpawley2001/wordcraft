@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::number_words::{self, NumberLang};
 use wordcraft_doc::para::{CodeParas, code_hash};
 use wordcraft_doc::section::NumFormat;
 
@@ -358,6 +359,45 @@ pub fn field_number(instr: &str, fmt: NumFormat, n: u32) -> String {
     field_value(instr, fmt, f64::from(n))
 }
 
+/// [`field_value`] for a field whose result is in `lang` (a `w:lang` tag such as `de-DE`):
+/// `\* CardText`, `\* OrdText`, `\* Ordinal` and `\* DollarText` write German, French, Spanish,
+/// Italian, Dutch, Portuguese and Swedish words as Word does (see [`crate::number_words`]), with the
+/// same ranges, rounding and error text. Any other language, or `None`, writes English.
+pub fn field_value_in(instr: &str, fmt: NumFormat, value: f64, lang: Option<&str>) -> String {
+    let Some(lang) = lang.and_then(NumberLang::from_tag) else {
+        return field_value(instr, fmt, value);
+    };
+    let text = match fmt {
+        NumFormat::DollarText => dollar_parts(value).map(|(whole, cents)| number_words::dollar(lang, whole, cents)),
+        NumFormat::CardinalText => text_number(fmt, value).map(|n| number_words::cardinal(lang, n)),
+        NumFormat::OrdinalText => text_number(fmt, value).map(|n| number_words::ordinal(lang, n)),
+        NumFormat::Ordinal => whole_number(fmt, value).map(|n| number_words::ordinal_number(lang, n)),
+        _ => return field_value(instr, fmt, value),
+    };
+    apply_case_switch(instr, text.unwrap_or_else(|| NUMBER_FORMAT_ERROR.to_string()))
+}
+
+/// `value` rounded as a `\*` format writes it (see [`field_value`]), or `None` when it can't.
+fn whole_number(fmt: NumFormat, value: f64) -> Option<i64> {
+    // Word rounds half away from zero, except that a fraction between a half and one is an error.
+    let size = value.abs();
+    let bounded_format = !matches!(fmt, NumFormat::Decimal | NumFormat::NumberInDash | NumFormat::Ordinal);
+    if !size.is_finite() || (bounded_format && size > 1e15) || (0.5..1.0).contains(&size) {
+        return None;
+    }
+    let rounded = value.round();
+    // `i64::MAX as f64` rounds up to 2^63, so use an exclusive upper bound.
+    if rounded < i64::MIN as f64 || rounded >= -(i64::MIN as f64) {
+        return None;
+    }
+    Some(rounded as i64)
+}
+
+/// `value` rounded for cardinal or ordinal text, which write 0 to 999,999.
+fn text_number(fmt: NumFormat, value: f64) -> Option<u32> {
+    whole_number(fmt, value).and_then(|n| u32::try_from(n).ok()).filter(|n| *n <= MAX_TEXT_NUMBER)
+}
+
 /// Formats `value` in `fmt` as a field shows it, then applies the field's capitalization switches
 /// (`\* CardText \* Caps` shows "Twenty-One", every hyphen-separated part capitalized). A format writes a whole number, so `value` is rounded
 /// first (2.5 gives 3, -2.5 gives -3); one between 0.5 and 1 in size, or past the format's range,
@@ -375,18 +415,7 @@ fn value_text(fmt: NumFormat, value: f64) -> Option<String> {
     if fmt == NumFormat::DollarText {
         return dollar_text(value);
     }
-    // Word rounds half away from zero, except that a fraction between a half and one is an error.
-    let size = value.abs();
-    let bounded_format = !matches!(fmt, NumFormat::Decimal | NumFormat::NumberInDash | NumFormat::Ordinal);
-    if !size.is_finite() || (bounded_format && size > 1e15) || (0.5..1.0).contains(&size) {
-        return None;
-    }
-    let rounded = value.round();
-    // `i64::MAX as f64` rounds up to 2^63, so use an exclusive upper bound.
-    if rounded < i64::MIN as f64 || rounded >= -(i64::MIN as f64) {
-        return None;
-    }
-    let n = rounded as i64;
+    let n = whole_number(fmt, value)?;
     let in_range = |max: u32| u32::try_from(n).ok().filter(|n| *n <= max);
     match fmt {
         NumFormat::CardinalText | NumFormat::OrdinalText => in_range(MAX_TEXT_NUMBER).map(|n| fmt.format(n).to_lowercase()),
@@ -416,6 +445,12 @@ fn value_text(fmt: NumFormat, value: f64) -> Option<String> {
 /// round up to 100 show 00 without adding to the whole part (1.995 gives "one and 00/100").
 /// `None` for NaN, or for a whole part below 0 or past 999,999 (shown as [`NUMBER_FORMAT_ERROR`]).
 pub fn dollar_text(value: f64) -> Option<String> {
+    // `whole` is within 0..=999,999.
+    dollar_parts(value).map(|(whole, cents)| format!("{} and {cents:02}/100", NumFormat::CardinalText.format(whole).to_lowercase()))
+}
+
+/// The whole part and cents `\* DollarText` writes for `value` (see [`dollar_text`]).
+fn dollar_parts(value: f64) -> Option<(u32, u32)> {
     let whole = value.trunc();
     if !value.is_finite() || !(0.0..=f64::from(MAX_TEXT_NUMBER)).contains(&whole) {
         return None;
@@ -425,7 +460,7 @@ pub fn dollar_text(value: f64) -> Option<String> {
     let first_two = decimals.next().unwrap_or(0) * 10 + decimals.next().unwrap_or(0);
     let cents = (first_two + u32::from(decimals.next().unwrap_or(0) >= 5)) % 100;
     // `whole` is within 0..=999,999 here.
-    Some(format!("{} and {cents:02}/100", NumFormat::CardinalText.format(whole as u32).to_lowercase()))
+    Some((whole as u32, cents))
 }
 
 /// The text argument of a field such as `TITLE "Quarterly report"`: the quoted text after the

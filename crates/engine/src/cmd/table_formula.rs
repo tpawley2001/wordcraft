@@ -116,33 +116,28 @@ pub fn evaluate_field_with(
 ) -> Result<String, CmdError> {
     let (formula, switch) = split_switch(instr);
     let (value, look) = evaluate_look(Some(t), doc, default_lang, r, c, formula)?;
+    // The result's language: the cell's text, else the table's, else the document's.
+    let out_lang = doc
+        .and_then(|d| {
+            t.rows.get(r).and_then(|row| row.cells.get(c)).and_then(|cl| {
+                cl.blocks.iter().filter_map(|b| b.as_para()).find(|p| !p.plain_text().trim().is_empty()).and_then(|p| super::para_lang(d, p))
+            })
+        })
+        .or_else(|| {
+            doc.and_then(|d| {
+                t.rows.iter().flat_map(|row| row.cells.iter()).take(100).find_map(|cl| {
+                    cl.blocks.iter().filter_map(|b| b.as_para()).find(|p| !p.plain_text().trim().is_empty()).and_then(|p| super::para_lang(d, p))
+                })
+            })
+        })
+        .or_else(|| default_lang.map(str::to_string));
     let text = match (switch.and_then(picture_of), look.filter(|l| *l != Look::default())) {
         (Some(picture), _) => format_picture(value, &picture),
         (None, Some(look)) => format_look(value, look),
-        (None, None) => {
-            let out_lang = doc
-                .and_then(|d| {
-                    t.rows.get(r).and_then(|row| row.cells.get(c)).and_then(|cl| {
-                        cl.blocks.iter().filter_map(|b| b.as_para()).find(|p| !p.plain_text().trim().is_empty()).and_then(|p| super::para_lang(d, p))
-                    })
-                })
-                .or_else(|| {
-                    doc.and_then(|d| {
-                        t.rows.iter().flat_map(|row| row.cells.iter()).take(100).find_map(|cl| {
-                            cl.blocks
-                                .iter()
-                                .filter_map(|b| b.as_para())
-                                .find(|p| !p.plain_text().trim().is_empty())
-                                .and_then(|p| super::para_lang(d, p))
-                        })
-                    })
-                })
-                .or_else(|| default_lang.map(str::to_string));
-            format_plain(value, out_lang.as_deref())
-        }
+        (None, None) => format_plain(value, out_lang.as_deref()),
     };
     Ok(match switch {
-        Some(switch) => format_switches(switch, value, text),
+        Some(switch) => format_switches(switch, value, text, out_lang.as_deref()),
         None => text,
     })
 }
@@ -158,7 +153,7 @@ pub fn evaluate_text_field(doc: &wordcraft_doc::Document, default_lang: Option<&
         (None, None) => format_plain(value, default_lang),
     };
     Ok(match switch {
-        Some(switch) => format_switches(switch, value, text),
+        Some(switch) => format_switches(switch, value, text, default_lang),
         None => text,
     })
 }
@@ -170,12 +165,14 @@ pub fn evaluate_text_field(doc: &wordcraft_doc::Document, default_lang: Option<&
 /// represented in specified format." for one it can't write. `\* Arabic` writes the rounded result
 /// only without a picture, which then writes the text. The capitalization switches (`\* Upper`,
 /// `\* Lower`, `\* Caps`, `\* FirstCap`) then apply to the text in order. Other `\*` switches leave the
-/// text as it is. Quoted text, such as a `\#` picture, is not a switch.
-fn format_switches(switches: &str, value: f64, text: String) -> String {
+/// text as it is. Quoted text, such as a `\#` picture, is not a switch. `lang` is the result's
+/// language: the number words are in it (German, French, Spanish and more; see
+/// [`wordcraft_layout::fields::field_value_in`]).
+fn format_switches(switches: &str, value: f64, text: String, lang: Option<&str>) -> String {
     use wordcraft_doc::section::NumFormat;
     match wordcraft_layout::fields::format_switch(switches) {
         Some(NumFormat::Decimal) if picture_of(switches).is_some() => wordcraft_layout::fields::apply_case_switch(switches, text),
-        Some(fmt) => wordcraft_layout::fields::field_value(switches, fmt, value),
+        Some(fmt) => wordcraft_layout::fields::field_value_in(switches, fmt, value, lang),
         None => wordcraft_layout::fields::apply_case_switch(switches, text),
     }
 }
@@ -1987,6 +1984,15 @@ mod tests {
             p.insert_object(0, InlineObject::BookmarkStart { name: (*name).into() }, &CharProps::default()).unwrap();
         }
         doc
+    }
+
+    #[test]
+    fn number_words_follow_the_formula_language() {
+        // Measured in Word (P1109): the words are the field's language, English without one.
+        let doc = wordcraft_doc::Document::from_text("x");
+        assert_eq!(evaluate_text_field(&doc, Some("de-DE"), r"= 21 \* CardText").as_deref(), Ok("Einundzwanzig"));
+        assert_eq!(evaluate_text_field(&doc, Some("sv-SE"), r"= 21 \* Ordinal").as_deref(), Ok("21:a"));
+        assert_eq!(evaluate_text_field(&doc, None, r"= 21 \* CardText").as_deref(), Ok("twenty-one"));
     }
 
     #[test]
