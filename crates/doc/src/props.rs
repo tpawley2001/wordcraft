@@ -23,8 +23,8 @@ mod para_props;
 mod table_props;
 
 pub use char_props::{
-    CharProps, CombineBrackets, DEFAULT_FONT_SIZE, EastAsianLayout, EmphasisMark, FitText, Highlight, Ligatures, NumChange, NumForm, NumSpacing,
-    PropChange, StyleSet, Underline, VertAlign,
+    BreakClear, CharProps, CombineBrackets, DEFAULT_FONT_SIZE, EastAsianLayout, EmphasisMark, FitText, Highlight, Ligatures, NumChange, NumForm,
+    NumSpacing, PropChange, StyleSet, Underline, VertAlign,
 };
 pub use color::{Rgb, TextColor};
 pub use para_props::{
@@ -36,6 +36,8 @@ pub use table_props::{
     anchor_ooxml, valign_from_anchor,
 };
 
+#[cfg(test)]
+mod underline_heavy_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

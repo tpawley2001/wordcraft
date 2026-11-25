@@ -299,9 +299,9 @@ fn set_flag(props: &mut Option<bool>, prl: &Prl, base: Option<bool>) {
 }
 
 /// A language sprm: the LID's tag, when it names a known language.
-fn set_lang(lang: &mut Option<String>, prl: &Prl) {
+fn set_lang<T: for<'a> From<&'a str>>(lang: &mut Option<T>, prl: &Prl) {
     if let Some(tag) = u16_of(prl).and_then(crate::lid::lcid_tag) {
-        *lang = Some(tag.to_string());
+        *lang = Some(T::from(tag));
     }
 }
 
@@ -407,25 +407,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
             }
         }
         C_KUL => {
-            p.underline = match prl.operand.first().copied().unwrap_or(0) {
-                0x00 => Some(Underline::None),
-                0x01 => Some(Underline::Single),
-                0x02 => Some(Underline::Words),
-                0x03 => Some(Underline::Double),
-                0x04 => Some(Underline::Dotted),
-                0x06 => Some(Underline::Thick),
-                0x07 => Some(Underline::Dash),
-                0x09 => Some(Underline::DotDash),
-                0x0A => Some(Underline::DotDotDash),
-                0x0B => Some(Underline::Wave),
-                0x14 => Some(Underline::Dotted),
-                0x17 => Some(Underline::Thick),
-                0x18 => Some(Underline::Dash),
-                0x19 => Some(Underline::DotDash),
-                0x1A => Some(Underline::DotDotDash),
-                0x1B => Some(Underline::DoubleWave),
-                _ => Some(Underline::Single),
-            };
+            p.underline = Some(kul(prl.operand.first().copied().unwrap_or(0)));
         }
         C_ICO => {
             if let Some(rgb) = ICO.get(prl.operand.first().copied().unwrap_or(0) as usize) {
@@ -1008,13 +990,43 @@ pub(crate) fn stylesheet(raw: &[crate::stsh::RawStyle], ids: &[String], fonts: &
             let (borders, cell_margins) = crate::table::style_parts(&st.tapx);
             wordcraft_doc::styles::TableStyleParts { borders, cell_margins, ..Default::default() }
         });
-        sheet.styles.push(Style { id, name, kind, based_on: base, chr, para, table, builtin: st.sti < crate::stsh::STI_USER, ..Default::default() });
+        let (next, linked) = next_and_link(raw, ids, istd);
+        sheet.styles.push(Style {
+            id,
+            name,
+            kind,
+            based_on: base,
+            next,
+            linked,
+            chr,
+            para,
+            table,
+            builtin: st.sti < crate::stsh::STI_USER,
+            ..Default::default()
+        });
     }
     sheet
 }
 
 /// Most `istdBase` links followed; a longer chain (or a cycle) in a corrupt file stops there.
 const MAX_STYLE_DEPTH: usize = 16;
+
+/// The ids of a style's following-paragraph style (`istdNext`) and linked style (`istdLink`).
+/// A following style is kept only on a paragraph style naming another non-empty style (its own
+/// index means the same style, as no `w:next` does); a link only between a paragraph style and a
+/// character style.
+fn next_and_link(raw: &[crate::stsh::RawStyle], ids: &[String], istd: usize) -> (Option<String>, Option<String>) {
+    let Some(st) = raw.get(istd) else { return (None, None) };
+    let other = |i: u16| {
+        let i = usize::from(i);
+        (i != istd).then(|| raw.get(i)).flatten().filter(|s| !s.name.is_empty()).map(|s| (s, ids.get(i).cloned()))
+    };
+    let is_para = |s: &crate::stsh::RawStyle| !matches!(s.stk, 2..=4);
+    let next = if is_para(st) { other(st.istd_next).and_then(|(_, id)| id) } else { None };
+    let pair = |s: &crate::stsh::RawStyle| (is_para(st) && s.stk == 2) || (st.stk == 2 && is_para(s));
+    let linked = if st.istd_link == 0 { None } else { other(st.istd_link).filter(|(s, _)| pair(s)).and_then(|(_, id)| id) };
+    (next, linked)
+}
 
 /// The parent of style `istd`: its zero-based `istdBase` ([MS-DOC] §2.9.260), when that names
 /// another existing, named style (0x0FFF means none).
@@ -1321,8 +1333,26 @@ mod style_list_indent_tests {
         let normal = [prl(0x2461, &[3]), prl(0x845D, &170i16.to_le_bytes()), prl(0x845E, &1134i16.to_le_bytes())].concat();
         let numbered = [prl(0x460B, &1i16.to_le_bytes()), prl(0x260A, &[0]), own.to_vec()].concat();
         let raw = vec![
-            RawStyle { sti: 0, stk: 1, istd_base: 0x0FFF, name: "Normal".into(), papx: normal, chpx: Vec::new(), tapx: Vec::new() },
-            RawStyle { sti: 0x0FFE, stk: 1, istd_base: 0, name: "Numbered".into(), papx: numbered, chpx: Vec::new(), tapx: Vec::new() },
+            RawStyle {
+                sti: 0,
+                stk: 1,
+                istd_base: 0x0FFF,
+                name: "Normal".into(),
+                papx: normal,
+                chpx: Vec::new(),
+                tapx: Vec::new(),
+                ..Default::default()
+            },
+            RawStyle {
+                sti: 0x0FFE,
+                stk: 1,
+                istd_base: 0,
+                name: "Numbered".into(),
+                papx: numbered,
+                chpx: Vec::new(),
+                tapx: Vec::new(),
+                ..Default::default()
+            },
         ];
         let fonts = vec!["Times New Roman".to_string()];
         let ids = style_ids(&raw);
@@ -1407,5 +1437,30 @@ mod para_twins {
     fn the_paragraphs_own_bidi_off_beats_a_right_to_left_style() {
         let p = read(&[0x41, 0x24, 0x00, 0x03, 0x24, 0x02], true);
         assert_eq!((p.bidi, p.align), (Some(false), Some(Align::Right)));
+    }
+}
+
+/// The underline style of a Kul value ([MS-DOC] 2.9.127); anything unknown is a single line.
+pub(crate) fn kul(v: u8) -> Underline {
+    match v {
+        0x00 => Underline::None,
+        0x01 => Underline::Single,
+        0x02 => Underline::Words,
+        0x03 => Underline::Double,
+        0x04 => Underline::Dotted,
+        0x06 => Underline::Thick,
+        0x07 => Underline::Dash,
+        0x09 => Underline::DotDash,
+        0x0A => Underline::DotDotDash,
+        0x0B => Underline::Wave,
+        0x14 => Underline::DottedHeavy,
+        0x17 => Underline::DashedHeavy,
+        0x19 => Underline::DashDotHeavy,
+        0x1A => Underline::DashDotDotHeavy,
+        0x1B => Underline::WavyHeavy,
+        0x27 => Underline::DashLong,
+        0x2B => Underline::DoubleWave,
+        0x37 => Underline::DashLongHeavy,
+        _ => Underline::Single,
     }
 }

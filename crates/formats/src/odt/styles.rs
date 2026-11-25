@@ -20,6 +20,8 @@ struct FmtDelta {
     size: Option<f32>,
     /// A size in percent of the inherited one (`fo:font-size="130%"`).
     size_pct: Option<f32>,
+    /// A length added to the inherited size (`style:font-size-rel`, ODF 1.3 §20.286), points.
+    size_rel: Option<f32>,
     font: Option<Arc<str>>,
     code: Option<bool>,
     /// What [`Fmt::extra`] holds, as set here (unset fields leave the inherited ones).
@@ -71,6 +73,9 @@ impl FmtDelta {
         if let Some(p) = self.size_pct {
             f.size = Some((f.size.unwrap_or(12.0) * p / 100.0).clamp(1.0, 1638.0));
         }
+        if let Some(r) = self.size_rel {
+            f.size = Some((f.size.unwrap_or(12.0) + r).clamp(1.0, 1638.0));
+        }
         if let Some(fam) = &self.font {
             f.font = Some(fam.clone());
         }
@@ -106,11 +111,18 @@ fn underline_kind(a: &Attrs) -> Underline {
     let bold = get(a, "style:text-underline-width").is_some_and(|w| matches!(w.trim(), "bold" | "thick" | "medium"));
     let words = get(a, "style:text-underline-mode").is_some_and(|m| m.trim() == "skip-white-space");
     match style {
+        "dotted" if bold => Underline::DottedHeavy,
         "dotted" => Underline::Dotted,
-        "dash" | "long-dash" => Underline::Dash,
+        "dash" if bold => Underline::DashedHeavy,
+        "dash" => Underline::Dash,
+        "long-dash" if bold => Underline::DashLongHeavy,
+        "long-dash" => Underline::DashLong,
+        "dot-dash" if bold => Underline::DashDotHeavy,
         "dot-dash" => Underline::DotDash,
+        "dot-dot-dash" if bold => Underline::DashDotDotHeavy,
         "dot-dot-dash" => Underline::DotDotDash,
         "wave" if double => Underline::DoubleWave,
+        "wave" if bold => Underline::WavyHeavy,
         "wave" => Underline::Wave,
         _ if double => Underline::Double,
         _ if bold => Underline::Thick,
@@ -145,11 +157,15 @@ fn script_properties(a: &Attrs, x: &mut wordcraft_doc::props::CharProps, faces: 
     if let Some(s) = get(a, "style:font-style-complex") {
         x.italic_cs = Some(matches!(s.trim(), "italic" | "oblique"));
     }
-    if let Some(l) = language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian") {
-        x.lang_ea = Some(l);
+    if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-asian")
+        .or_else(|| language_tag(a, "style:language-asian", "style:script-asian", "style:country-asian"))
+    {
+        x.lang_ea = Some(l.into());
     }
-    if let Some(l) = language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex") {
-        x.lang_bidi = Some(l);
+    if let Some(l) = rfc_language_tag(a, "style:rfc-language-tag-complex")
+        .or_else(|| language_tag(a, "style:language-complex", "style:script-complex", "style:country-complex"))
+    {
+        x.lang_bidi = Some(l.into());
     }
 }
 
@@ -267,7 +283,22 @@ fn east_asian_layout(a: &Attrs) -> Option<wordcraft_doc::props::EastAsianLayout>
 
 /// The language `fo:language`, `fo:script` and `fo:country` state: see [`language_tag`].
 fn language(a: &Attrs) -> Option<String> {
-    language_tag(a, "fo:language", "fo:script", "fo:country")
+    rfc_language_tag(a, "style:rfc-language-tag").or_else(|| language_tag(a, "fo:language", "fo:script", "fo:country"))
+}
+
+/// A whole BCP 47 tag in the attribute `name` (ODF 1.3 §20.343 `style:rfc-language-tag` and its
+/// `-asian`/`-complex` forms), which states what the separate attributes can't (`de-DE-1901`);
+/// `None` when it is absent, malformed or states no language (`zxx`, `none`).
+fn rfc_language_tag(a: &Attrs, name: &str) -> Option<String> {
+    let v = get(a, name)?.trim();
+    if !(2..=64).contains(&v.len()) {
+        return None;
+    }
+    let mut parts = v.split('-');
+    let first = parts.next()?;
+    let first_ok = (2..=8).contains(&first.len()) && first.chars().all(|c| c.is_ascii_alphabetic());
+    let rest_ok = parts.all(|s| (1..=8).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric()));
+    (first_ok && rest_ok && !first.eq_ignore_ascii_case("zxx") && !first.eq_ignore_ascii_case("none")).then(|| v.to_string())
 }
 
 /// The language the attributes `language`, `script` and `country` state, as a tag (`de-DE`,
@@ -294,6 +325,8 @@ struct StyleInfo {
     column_break: bool,
     /// `fo:keep-with-next`: `Some(true)` for "always", `Some(false)` for "auto".
     keep_next: Option<bool>,
+    /// `text:number-lines` (ODF 1.3 §19.845): whether its lines are counted by line numbering.
+    number_lines: Option<bool>,
     outline: Option<u8>,
     border_bottom: bool,
     /// `fo:background-color` of a table-cell style's `style:table-cell-properties`.
@@ -304,6 +337,8 @@ struct StyleInfo {
     /// `style:vertical-align` of a table-cell style's `style:table-cell-properties`.
     cell_valign: Option<VAlign>,
     cell_direction: Option<wordcraft_doc::props::TextDirection>,
+    /// A ruby style's alignment (ODF 1.3 §20.349 `style:ruby-align`).
+    ruby_align: Option<wordcraft_doc::para::RubyAlign>,
     /// `fo:border*` of a table-cell style: each side as stated (`none` an explicit no line).
     cell_borders: Option<Borders>,
     /// `fo:padding*` of a table-cell style (top, left, bottom, right), each as stated.
@@ -347,6 +382,9 @@ struct StyleInfo {
     declared_auto: bool,
     /// `style:contextual-spacing` of a paragraph style.
     contextual: Option<bool>,
+    /// The most consecutive hyphenated lines a paragraph style states (§20.200
+    /// `fo:hyphenation-ladder-count`), 0 for no limit.
+    ladder: Option<u32>,
     /// East Asian typography of a paragraph style: see [`ParaLook::asian`].
     asian: Asian,
     /// `style:writing-mode` of a paragraph style: right to left or not.
@@ -355,10 +393,11 @@ struct StyleInfo {
     drop_cap: Option<(u8, f32)>,
     /// How its lines break across pages: `fo:keep-together` (`always`: kept together),
     /// `fo:widows`/`fo:orphans` (widow and orphan control on with any, off with none), and
-    /// `fo:break-after` (`page`: the next paragraph starts a page).
+    /// `fo:break-after` (`Some(true)`, `page`: the next paragraph starts a page; `Some(false)`:
+    /// stated, but no page break).
     keep_lines: Option<bool>,
     widow_control: Option<bool>,
-    break_after: bool,
+    break_after: Option<bool>,
     /// `fo:hyphenate` of its text properties: its words may be hyphenated.
     hyphenate: Option<bool>,
     /// `fo:border*` of a paragraph style, each side's padding as its distance from the text.
@@ -499,6 +538,8 @@ pub(super) struct ParaLook {
     /// Lines kept together, widow and orphan control, a page break after it, hyphenation.
     pub(super) keep_lines: Option<bool>,
     pub(super) widow_control: Option<bool>,
+    /// Left out of line numbering (`text:number-lines="false"`), or counted, as stated.
+    pub(super) suppress_line_numbers: Option<bool>,
     pub(super) break_after: bool,
     pub(super) hyphenate: Option<bool>,
     /// Borders (when a side shows) and background.
@@ -673,6 +714,16 @@ fn style_child(name: &str, q: &str, a: &Attrs, s: &mut StyleInfo) -> bool {
     match name {
         "paragraph-properties" => paragraph_properties(a, s),
         "tab-stops" => s.tabs = Some(Vec::new()),
+        "ruby-properties" => {
+            use wordcraft_doc::para::RubyAlign;
+            s.ruby_align = Some(match get(a, "style:ruby-align").map(str::trim) {
+                Some("left") => RubyAlign::Left,
+                Some("right") => RubyAlign::Right,
+                Some("distribute-letter") => RubyAlign::DistributeLetter,
+                Some("distribute-space") => RubyAlign::DistributeSpace,
+                _ => RubyAlign::Center,
+            });
+        }
         // One line drops nothing.
         "drop-cap" => {
             let lines = get(a, "style:lines").and_then(|l| l.trim().parse::<u32>().ok()).unwrap_or(1);
@@ -945,6 +996,12 @@ fn text_properties(a: &Attrs, style: &mut StyleInfo, faces: &HashMap<String, Str
         fmt.size_pct = Some(pct.min(10_000.0));
     } else if let Some(size) = get(a, "fo:font-size").and_then(length).filter(|size| (1.0..=1638.0).contains(size)) {
         fmt.size = Some(size);
+    } else if get(a, "fo:font-size").is_none()
+        && let Some(rel) = get(a, "style:font-size-rel").filter(|v| !v.trim().ends_with('%')).and_then(length).filter(|v| v.is_finite())
+    {
+        // Added to the size inherited (an absolute size in the same element wins); a percent is
+        // no valid value here.
+        fmt.size_rel = Some(rel.clamp(-1638.0, 1638.0));
     }
     if let Some(family) = family_of(a, faces) {
         let family = family.split(',').next().unwrap_or("").trim().trim_matches(['\'', '"']).to_string();
@@ -1023,6 +1080,9 @@ fn asian(a: &Attrs) -> Asian {
 
 /// A paragraph style's `style:paragraph-properties` (ODF 1.3 §17.6) into `s`.
 fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
+    if let Some(n) = get(a, "fo:hyphenation-ladder-count").and_then(ladder_count) {
+        s.ladder = Some(n);
+    }
     s.align = match get(a, "fo:text-align").map(|v| v.trim().to_ascii_lowercase()).as_deref() {
         Some("center") => Some(Align::Center),
         Some("end") | Some("right") => Some(Align::Right),
@@ -1036,8 +1096,8 @@ fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
     if get(a, "fo:break-before").is_some_and(|b| b.trim().eq_ignore_ascii_case("page")) {
         s.page_break = true;
     }
-    if get(a, "fo:break-after").is_some_and(|b| b.trim().eq_ignore_ascii_case("page")) {
-        s.break_after = true;
+    if let Some(b) = get(a, "fo:break-after") {
+        s.break_after = Some(b.trim().eq_ignore_ascii_case("page"));
     }
     match get(a, "fo:keep-together").map(str::trim) {
         Some("always") => s.keep_lines = Some(true),
@@ -1050,6 +1110,11 @@ fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
     match get(a, "fo:keep-with-next") {
         Some("always") => s.keep_next = Some(true),
         Some("auto") => s.keep_next = Some(false),
+        _ => {}
+    }
+    match get(a, "text:number-lines").map(str::trim) {
+        Some("true") => s.number_lines = Some(true),
+        Some("false") => s.number_lines = Some(false),
         _ => {}
     }
     if let Some(v) = get(a, "style:page-number") {
@@ -1128,7 +1193,8 @@ pub(super) fn num_format(f: &str) -> NumFormat {
     }
 }
 
-/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`) or
+/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`, and in
+/// label-width-and-position mode its indent and hanging) or
 /// `style:list-level-label-alignment` (its indent, `fo:margin-left`, and the label's hanging,
 /// `fo:text-indent`), ODF 1.3 §17.19–17.20, into `slot`'s label.
 fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
@@ -1140,12 +1206,25 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
             Some("start" | "left") => Some(Align::Left),
             _ => label.align,
         };
+        // Label-width-and-position mode (§19.880, the default when unstated): the label starts
+        // `text:space-before` (§19.858) after the paragraph's indent and the text follows after
+        // `text:min-label-width` (§19.857).
+        let legacy = get(a, "text:list-level-position-and-space-mode").is_none_or(|m| m.trim() == "label-width-and-position");
+        if legacy {
+            let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite()).map(|v| v.clamp(-MAX_LEN, MAX_LEN));
+            let (before, width) = (len("text:space-before"), len("text:min-label-width"));
+            if before.is_some() || width.is_some() {
+                let (before, width) = (before.unwrap_or(0.0), width.unwrap_or(0.0));
+                label.indent = model::Label::hundredths((before + width).clamp(-MAX_LEN, MAX_LEN));
+                label.hanging = model::Label::hundredths(width);
+            }
+        }
         return;
     }
     let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if let Some(m) = len("fo:margin-left") {
-        label.indent = model::Label::twips(m.clamp(-MAX_LEN, MAX_LEN));
-        label.hanging = model::Label::twips((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
+        label.indent = model::Label::hundredths(m.clamp(-MAX_LEN, MAX_LEN));
+        label.hanging = model::Label::hundredths((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
     }
 }
 
@@ -1201,13 +1280,8 @@ impl HyphenOptions {
     }
 
     fn read_para(&mut self, a: &Attrs) {
-        if let Some(v) = get(a, "fo:hyphenation-ladder-count").map(str::trim) {
-            self.ladder = match v {
-                "no-limit" => Some(0),
-                // A number too large for `u32` is still a (very high) limit.
-                n if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse::<u32>().unwrap_or(u32::MAX).min(32767)),
-                _ => None,
-            };
+        if let Some(v) = get(a, "fo:hyphenation-ladder-count") {
+            self.ladder = ladder_count(v);
         }
         if let Some(z) = get(a, "loext:hyphenation-zone").and_then(length).filter(|z| z.is_finite()) {
             self.zone = Some(z.clamp(0.0, MAX_LEN));
@@ -1218,6 +1292,17 @@ impl HyphenOptions {
         if let Some(v) = get(a, "loext:hyphenation-no-caps") {
             self.no_caps = Some(v.trim() == "true");
         }
+    }
+}
+
+/// A `fo:hyphenation-ladder-count` value (§20.200): the most consecutive hyphenated lines, 0 for
+/// `no-limit`; `None` when it is neither.
+fn ladder_count(v: &str) -> Option<u32> {
+    match v.trim() {
+        "no-limit" => Some(0),
+        // A number too large for `u32` is still a (very high) limit.
+        n if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => Some(n.parse::<u32>().unwrap_or(u32::MAX).min(32767)),
+        _ => None,
     }
 }
 
@@ -1498,6 +1583,10 @@ impl Styles {
         let s = self.map.get(odt)?;
         let mut fmt = Fmt::default();
         s.fmt.apply(&mut fmt);
+        // A length added to the size is added to the parent styles' size.
+        if s.fmt.size_rel.is_some() {
+            fmt.size = self.named_size(odt);
+        }
         let parent = s.parent.clone().filter(|p| self.is_named_text(p));
         let name: String = s.display.clone().unwrap_or_else(|| odt.replace("_20_", " ")).chars().take(model::MAX_FONT_NAME).collect();
         let off = [s.fmt.bold, s.fmt.italic, s.fmt.underline, s.fmt.strike].map(|v| v == Some(false));
@@ -1522,7 +1611,7 @@ impl Styles {
     /// Whether paragraph style `name`'s named styles state a size. Those that don't leave the size
     /// to WordCraft's style for its kind, so text of any size isn't known to be the style's.
     pub(super) fn states_size(&self, name: &str) -> bool {
-        self.chain(name).iter().any(|(_, s)| !s.auto && (s.fmt.size.is_some() || s.fmt.size_pct.is_some()))
+        self.chain(name).iter().any(|(_, s)| !s.auto && (s.fmt.size.is_some() || s.fmt.size_pct.is_some() || s.fmt.size_rel.is_some()))
     }
 
     pub(super) fn span_fmt(&self, name: &str, base: &Fmt) -> Fmt {
@@ -1680,6 +1769,16 @@ impl Styles {
         self.data_styles.get(name).map(String::as_str).filter(|p| !p.is_empty())
     }
 
+    /// A ruby style's alignment (whole chain); centred when it states none.
+    pub(super) fn ruby_align(&self, name: &str) -> wordcraft_doc::para::RubyAlign {
+        self.chain(name).iter().find_map(|(_, s)| s.ruby_align).unwrap_or_default()
+    }
+
+    /// The font size (points) text style `name` states, through its chain.
+    pub(super) fn stated_size(&self, name: &str) -> Option<f32> {
+        self.chain(name).iter().find_map(|(_, s)| s.fmt.size).filter(|s| s.is_finite())
+    }
+
     /// Vertical alignment of a table-cell style (whole chain).
     pub(super) fn cell_valign(&self, name: &str) -> Option<VAlign> {
         self.chain(name).iter().find_map(|(_, s)| s.cell_valign)
@@ -1778,6 +1877,12 @@ impl Styles {
         HyphenOptions { ladder: d.ladder.or(s.ladder), zone: d.zone.or(s.zone), no_caps: d.no_caps.or(s.no_caps) }
     }
 
+    /// The most consecutive hyphenated lines paragraph style `name` (automatic or named) or one
+    /// of its parents states first; the default paragraph style is not looked at.
+    pub(super) fn para_ladder(&self, name: &str) -> Option<u32> {
+        self.chain(name).into_iter().find_map(|(_, s)| s.ladder)
+    }
+
     pub(super) fn named_style(&self, odt: &str) -> Option<NamedStyle> {
         if !self.is_named(odt) {
             return None;
@@ -1797,8 +1902,9 @@ impl Styles {
         };
         let mut fmt = Fmt::default();
         s.fmt.apply(&mut fmt);
-        // A percent is of what's under it: the parent's size, or with none the default style's.
-        if s.fmt.size_pct.is_some() {
+        // A percent or an added length is of what's under it: the parent's size, or with none the
+        // default style's.
+        if s.fmt.size_pct.is_some() || s.fmt.size_rel.is_some() {
             fmt.size = self.named_size(odt);
         }
         // A style with no parent inherits the default style, not Standard (the document's
@@ -1816,6 +1922,9 @@ impl Styles {
         let look = ParaLook {
             align: s.align,
             keep_next: s.keep_next == Some(true),
+            // Kept lines and a page break before: the document style's (§20.243, §20.191).
+            keep_lines: s.keep_lines,
+            page_break: s.page_break,
             fmt,
             spacing: s.spacing,
             tabs: s.tabs.clone(),
@@ -1823,6 +1932,8 @@ impl Styles {
             shading: s.para_shading.flatten(),
             contextual: s.contextual,
             rtl: s.rtl,
+            drop_cap: s.drop_cap,
+            suppress_line_numbers: s.number_lines.map(|n| !n),
             ..Default::default()
         };
         let name = s.display.clone().unwrap_or_else(|| odt.replace("_20_", " "));
@@ -1875,6 +1986,11 @@ impl Styles {
         let column_break = !pb && chain.iter().take_while(|(_, s)| s.auto).any(|(_, s)| s.column_break);
         let rule = chain.iter().any(|(_, s)| s.border_bottom);
         let mut f = Fmt::default();
+        // A length added to the size (`style:font-size-rel`) is added to what the paragraph's
+        // named styles give it.
+        if chain.iter().take(kind_at).any(|(_, s)| s.fmt.size_rel.is_some()) {
+            f.size = self.named_size(name);
+        }
         let mut spacing = Spacing::default();
         for (_, s) in chain.iter().take(kind_at).rev().filter(|(n, s)| s.auto || *n != "Standard") {
             s.fmt.apply(&mut f);
@@ -1899,8 +2015,10 @@ impl Styles {
         let drop_cap = own().find_map(|(_, s)| s.drop_cap);
         let keep_lines = own().find_map(|(_, s)| s.keep_lines);
         let widow_control = own().find_map(|(_, s)| s.widow_control);
-        // A page break after the paragraph: its own style's (automatic or common).
-        let break_after = own().take(1).any(|(_, s)| s.break_after);
+        let suppress_line_numbers = own().find_map(|(_, s)| s.number_lines).map(|n| !n);
+        // A page break after the paragraph: the nearest statement in its style chain (automatic
+        // or common); the document styles don't carry it.
+        let break_after = chain.iter().find_map(|(_, s)| s.break_after) == Some(true);
         let hyphenate = chain.iter().find_map(|(_, s)| s.hyphenate);
         // Where LibreOffice measures the tab stops from: the indent the paragraph ends up with,
         // whichever style in the chain gives it.
@@ -1925,6 +2043,7 @@ impl Styles {
             drop_cap,
             keep_lines,
             widow_control,
+            suppress_line_numbers,
             break_after,
             hyphenate,
         }

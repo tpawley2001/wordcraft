@@ -9,6 +9,7 @@
 //! capped), so hostile input yields an error or a best-effort document, never a panic.
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+mod annotations;
 mod crypt;
 mod dop;
 mod drawing;
@@ -16,6 +17,7 @@ mod fib;
 mod fieldtype;
 mod fkp;
 mod fmt;
+mod formfield;
 mod lid;
 mod list;
 mod media;
@@ -45,7 +47,7 @@ use wordcraft_doc::props::CharProps;
 use wordcraft_doc::props::NumRef;
 use wordcraft_doc::section::HeaderSet;
 use wordcraft_doc::styles::StyleSheet;
-use wordcraft_doc::{Block, Document, PartKind};
+use wordcraft_doc::{Block, Comment, Document, PartKind};
 
 use fkp::Bins;
 use piece::{PieceTable, PrmRef};
@@ -353,6 +355,7 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     if let Some(core) = metadata::read(&mut comp) {
         doc.core = core;
     }
+    doc.custom_props = metadata::read_custom(&mut comp);
     doc.body.clear();
     let style_ids = fmt::style_ids(&raw_styles);
     let mut styles = fmt::stylesheet(&raw_styles, &style_ids, &fonts, standard_fonts);
@@ -519,7 +522,14 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     }
     // Sorted so the main walk finds each reference by binary search.
     note_links.sort_by_key(|n| n.cp);
-    let marks = notes::parse_bookmarks(&table, &fib);
+    let mut marks = notes::parse_bookmarks(&table, &fib);
+    // Comment stories: each text range becomes a comment's part, and the comment's range is
+    // marked in the main document like a bookmark's. A comment on an empty range, or whose range
+    // is missing, empty or not in the main document, is marked at its reference (0x05, which the walk
+    // drops, as it does the reference mark that starts each comment's own text). A range must end
+    // before the text does: the walk stops there, and the comment would be left without its end.
+    read_comments(&ctx, &table, &fib, hdd_base, &mut doc, &mut marks, &mut pics, max_paragraphs)?;
+    marks.sort_by_key(|(cp, m)| (*cp, matches!(m, notes::Mark::End(_) | notes::Mark::CommentEnd(_))));
     let mut sect_ends: Vec<u32> = sects.iter().map(|s| s.end_cp).collect();
     sect_ends.sort_unstable();
     let main_types = fld(fib::pair::PLCF_FLD_MOM);
@@ -626,6 +636,41 @@ fn merge_drop_caps(blocks: wordcraft_doc::Blocks) -> wordcraft_doc::Blocks {
 
 /// Walks one story into blocks. A walk that spent the shared paragraph budget is refused before
 /// its partial list is assembled, so a flood does not build blocks it will throw away.
+/// The comment stories ([MS-DOC] §2.3.4 annotations): each becomes a comment of `doc` with its
+/// text as a part, and its range (or its reference, see the caller) is marked in `marks`.
+#[allow(clippy::too_many_arguments)]
+fn read_comments(
+    ctx: &WalkCtx<'_>,
+    table: &[u8],
+    fib: &fib::Fib,
+    hdd_base: u32,
+    doc: &mut Document,
+    marks: &mut Vec<(u32, notes::Mark)>,
+    pics: &mut media::Pictures,
+    max_paragraphs: usize,
+) -> Result<(), DocbinError> {
+    let atn_base = hdd_base.saturating_add(fib.ccp.hdd);
+    for a in annotations::parse(table, fib) {
+        // The walk never reaches a mark at or past the end of the text, so this comment would
+        // have no anchor. Skip it rather than keep an orphan.
+        if a.ref_cp >= fib.ccp.text {
+            continue;
+        }
+        let Some((from, to)) = story(atn_base, fib.ccp.atn, a.story) else { continue };
+        if doc.parts.len() >= MAX_PARTS {
+            break;
+        }
+        let blocks = story_blocks(ctx, from, to, pics, max_paragraphs)?;
+        let part = doc.add_part(PartKind::Comment, blocks);
+        let id = doc.comments.len() as u32;
+        doc.comments.insert(id, Comment { author: a.author, initials: a.initials, part, ..Default::default() });
+        let (start, end) = a.range.filter(|(s, e)| s < e && *e < fib.ccp.text).unwrap_or((a.ref_cp, a.ref_cp));
+        marks.push((start, notes::Mark::CommentStart(id)));
+        marks.push((end, notes::Mark::CommentEnd(id)));
+    }
+    Ok(())
+}
+
 fn story_blocks(ctx: &WalkCtx<'_>, a: u32, b: u32, pics: &mut media::Pictures, max_paragraphs: usize) -> Result<wordcraft_doc::Blocks, DocbinError> {
     let paras = walk(ctx, a, b, pics);
     if ctx.paragraphs.exceeded.get() {
@@ -1050,6 +1095,8 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                 let obj = match m {
                     notes::Mark::Start(name) => InlineObject::BookmarkStart { name: name.clone() },
                     notes::Mark::End(name) => InlineObject::BookmarkEnd { name: name.clone() },
+                    notes::Mark::CommentStart(id) => InlineObject::CommentStart { id: *id },
+                    notes::Mark::CommentEnd(id) => InlineObject::CommentEnd { id: *id },
                 };
                 pb.push('\u{FFFC}', CharProps::default());
                 pb.objects.push(obj);
@@ -1155,6 +1202,7 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                 if field_begin(&mut fields, props) {
                     object_id = None;
                     field_type(ctx, cp, &mut fields);
+                    form_data(ctx, cp, &mut fields);
                 }
                 cp = cp.saturating_add(1);
                 continue;
@@ -1174,6 +1222,7 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
             }
             '\u{1}' if shape_fallback(&fields) => {}
             '\u{1}' => {
+                form_data(ctx, cp, &mut fields);
                 // A range field's result is ordinary content: its pictures are not the field's.
                 // A field in another field's result collects its result there.
                 let nested = fields.iter().rev().skip(1).any(|f| !f.range);
@@ -1207,8 +1256,8 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
             '\u{E}' => push_formatted(&mut pb, cp, '\u{E}', ctx, fields.last_mut(), &mut fmt),
             '\u{1E}' => push_formatted(&mut pb, cp, '\u{2011}', ctx, fields.last_mut(), &mut fmt),
             '\u{1F}' => push_formatted(&mut pb, cp, '\u{AD}', ctx, fields.last_mut(), &mut fmt),
-            // Object anchors, comment references and other special characters are dropped
-            // (or handled by later passes).
+            // Object anchors, comment references (their ranges are marks) and other special
+            // characters are dropped (or handled by later passes).
             c if (c as u32) < 0x20 => {}
             c => push_formatted(&mut pb, cp, c, ctx, fields.last_mut(), &mut fmt),
         }
@@ -1562,6 +1611,8 @@ struct FieldBuild {
     /// Paragraph marks inside the code, as the DOCX reader keeps them (offsets in the untrimmed
     /// `instr`), with the space after of the paragraph the first one ends.
     code: CodeMarks,
+    /// A legacy form field's settings, as `w:ffData` XML ([`formfield`]); empty for other fields.
+    form: String,
 }
 
 /// Paragraph marks inside a field's code ([`wordcraft_doc::para::CodeParas`] before the code is
@@ -1624,6 +1675,21 @@ fn field_type(ctx: &WalkCtx<'_>, cp: u32, fields: &mut [OpenField]) {
     let (types, base) = ctx.fld;
     if let Some(f) = fields.last_mut() {
         f.flt = cp.checked_sub(base).and_then(|at| types.at(at));
+    }
+}
+
+/// A legacy form field's settings from the character at `cp` (its `U+0001`, or its begin), when
+/// that character points into the Data stream and the innermost field is a form field still in
+/// its code that has none yet.
+fn form_data(ctx: &WalkCtx<'_>, cp: u32, fields: &mut [OpenField]) {
+    let Some(f) = fields.last_mut() else { return };
+    if f.build.depth != 1 || f.build.sep.is_some() || f.range || !f.build.form.is_empty() || !formfield::is_form(f.flt, &f.build.instr) {
+        return;
+    }
+    let fc = ctx.pieces.fc_of_cp(cp).unwrap_or(0);
+    let chpx = ctx.chpx_bins.chpx(ctx.word, fc);
+    if let Some(xml) = formfield::data_at(chpx).and_then(|at| formfield::ff_data_xml(ctx.data, at)) {
+        f.build.form = xml;
     }
 }
 
@@ -1755,7 +1821,8 @@ fn field_begin(fields: &mut Vec<OpenField>, props: impl FnOnce() -> CharProps) -
         Some(f) if full => f.over_hidden = 1,
         _ => {
             let props = props();
-            let build = FieldBuild { depth: 1, instr: String::new(), sep: None, props, object: false, code: CodeMarks::default() };
+            let build =
+                FieldBuild { depth: 1, instr: String::new(), sep: None, props, object: false, code: CodeMarks::default(), form: String::new() };
             fields.push(OpenField {
                 build,
                 range: false,
@@ -1960,7 +2027,7 @@ fn finish_field(pb: &mut ParaBuild, f: FieldBuild, work: &Work) {
         })
     });
     pb.push('\u{FFFC}', props);
-    pb.objects.push(InlineObject::Field { instr, result: result.text, locked: false, dirty: false, code: false, form: String::new(), code_paras });
+    pb.objects.push(InlineObject::Field { instr, result: result.text, locked: false, dirty: false, code: false, form: f.form, code_paras });
 }
 
 /// The ruby object for a Phonetic Guide field whose object character has `props`. The ruby text

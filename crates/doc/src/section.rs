@@ -4,6 +4,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::props::Borders;
 
+mod scripts;
+
 /// How a section's text sits on its pages, top to bottom (`w:vAlign`, ECMA-376 §17.6.23,
 /// ST_VerticalJc). Table cells and text boxes use [`crate::props::VAlign`], which has no
 /// Justified.
@@ -289,9 +291,10 @@ impl NumFormat {
     pub fn from_ooxml(s: &str) -> NumFormat {
         NumFormat::ALL.into_iter().find(|f| f.ooxml() == s).unwrap_or(NumFormat::Decimal)
     }
-    /// Format `n` (1-based). Formats WordCraft doesn't draw yet (Hebrew, Hindi, Thai letters
-    /// and counting, Vietnamese, text amounts) show decimal, as do values past a sequence's end
-    /// (the 21st item of ①…⑳). Thai numbers are the decimal number in Thai digits (๑, ๒ … ๑๐).
+    /// Format `n` (1-based). Formats WordCraft doesn't draw yet (`hebrew1`, `hindiNumbers`) show
+    /// decimal, as do the text amounts and half-width decimal (as Word shows them in a list) and
+    /// values past a sequence's end (the 21st item of ①…⑳). Thai numbers are the decimal number
+    /// in Thai digits (๑, ๒ … ๑๐); `hex` is upper-case hexadecimal.
     pub fn format(self, n: u32) -> String {
         use crate::cjk_numbers as cjk;
         match self {
@@ -303,8 +306,16 @@ impl NumFormat {
             NumFormat::LowerLetter => letters(n),
             NumFormat::RussianUpper => russian_letters(n).to_uppercase(),
             NumFormat::RussianLower => russian_letters(n),
-            NumFormat::ArabicAlpha => repeated_letter(&ARABIC_ALPHA, n),
-            NumFormat::ArabicAbjad => repeated_letter(&ARABIC_ABJAD, n),
+            NumFormat::ArabicAlpha => scripts::repeated_letter(&ARABIC_ALPHA, n, 392),
+            NumFormat::ArabicAbjad => scripts::repeated_letter(&ARABIC_ABJAD, n, 392),
+            NumFormat::Hebrew2 => scripts::hebrew2(n),
+            NumFormat::HindiVowels => scripts::hindi_consonant_letters(n),
+            NumFormat::HindiConsonants => scripts::hindi_vowel_letters(n),
+            NumFormat::HindiCounting => scripts::hindi_counting(n),
+            NumFormat::ThaiLetters => scripts::thai_letters(n),
+            NumFormat::ThaiCounting => scripts::thai_counting(n),
+            NumFormat::VietnameseCounting => scripts::vietnamese_counting(n),
+            NumFormat::Hex => format!("{n:X}"),
             NumFormat::Ordinal => format!("{n}{}", ordinal_suffix(n)),
             NumFormat::CardinalText => cardinal_text(n),
             NumFormat::OrdinalText => ordinal_text(n),
@@ -341,16 +352,8 @@ impl NumFormat {
             NumFormat::Chosung => cjk::chosung(n),
             NumFormat::Decimal
             | NumFormat::DecimalHalfWidth
-            | NumFormat::Hex
-            | NumFormat::VietnameseCounting
             | NumFormat::Hebrew1
-            | NumFormat::Hebrew2
-            | NumFormat::HindiVowels
-            | NumFormat::HindiConsonants
             | NumFormat::HindiNumbers
-            | NumFormat::HindiCounting
-            | NumFormat::ThaiLetters
-            | NumFormat::ThaiCounting
             | NumFormat::BahtText
             | NumFormat::DollarText => n.to_string(),
         }
@@ -439,25 +442,12 @@ pub fn russian_letters(n: u32) -> String {
 }
 
 /// `arabicAlpha`: the 28 letters in alphabetical (hijā'ī) order.
-const ARABIC_ALPHA: [char; 28] =
-    ['أ', 'ب', 'ت', 'ث', 'ج', 'ح', 'خ', 'د', 'ذ', 'ر', 'ز', 'س', 'ش', 'ص', 'ض', 'ط', 'ظ', 'ع', 'غ', 'ف', 'ق', 'ك', 'ل', 'م', 'ن', 'ه', 'و', 'ي'];
+const ARABIC_ALPHA: [&str; 28] =
+    ["أ", "ب", "ت", "ث", "ج", "ح", "خ", "د", "ذ", "ر", "ز", "س", "ش", "ص", "ض", "ط", "ظ", "ع", "غ", "ف", "ق", "ك", "ل", "م", "ن", "ه", "و", "ي"];
 
 /// `arabicAbjad`: the 28 letters in abjad order (أبجد هوز حطي كلمن سعفص قرشت ثخذ ضظغ).
-const ARABIC_ABJAD: [char; 28] =
-    ['أ', 'ب', 'ج', 'د', 'ه', 'و', 'ز', 'ح', 'ط', 'ي', 'ك', 'ل', 'م', 'ن', 'س', 'ع', 'ف', 'ص', 'ق', 'ر', 'ش', 'ت', 'ث', 'خ', 'ذ', 'ض', 'ظ', 'غ'];
-
-/// One letter of `alphabet`, repeated once per pass through it (as [`letters`]: a..z, aa..zz).
-fn repeated_letter(alphabet: &[char], n: u32) -> String {
-    let Some(&first) = alphabet.first() else { return n.to_string() };
-    if n == 0 {
-        return String::new();
-    }
-    let len = alphabet.len() as u32;
-    let n = n.min(len * 30);
-    let k = (n - 1) / len + 1;
-    let c = alphabet.get(((n - 1) % len) as usize).copied().unwrap_or(first);
-    std::iter::repeat_n(c, k as usize).collect()
-}
+const ARABIC_ABJAD: [&str; 28] =
+    ["أ", "ب", "ج", "د", "ه", "و", "ز", "ح", "ط", "ي", "ك", "ل", "م", "ن", "س", "ع", "ف", "ص", "ق", "ر", "ش", "ت", "ث", "خ", "ذ", "ض", "ظ", "غ"];
 
 const ONES: [&str; 20] = [
     "zero",
@@ -1163,8 +1153,8 @@ mod tests {
         assert_eq!(NumFormat::ThaiNumbers.format(0), "๐");
         assert_eq!(NumFormat::ThaiNumbers.format(u32::MAX), "๔๒๙๔๙๖๗๒๙๕");
         assert_eq!(NumFormat::from_ooxml("thaiNumbers"), NumFormat::ThaiNumbers);
-        // Formats not drawn yet still show decimal.
-        assert_eq!(NumFormat::ThaiLetters.format(3), "3");
+        // Thai letters are their own format, not Thai digits.
+        assert_eq!(NumFormat::ThaiLetters.format(3), "ค");
     }
 
     #[test]

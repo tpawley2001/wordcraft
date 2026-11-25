@@ -47,6 +47,7 @@ mod math;
 mod note_marks;
 mod objects;
 mod parse;
+mod ptab;
 mod reader;
 mod state;
 mod styles;

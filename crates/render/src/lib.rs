@@ -13,7 +13,7 @@ use wordcraft_doc::props::Rgb;
 use wordcraft_fonts::FontDb;
 use wordcraft_layout::Page;
 use wordcraft_layout::display::Paint;
-use wordcraft_layout::display::{DisplayOptions, Draw, Stroke, UNDERLINE_WAVE_PEN, page_layers, underline_waves};
+use wordcraft_layout::display::{DisplayOptions, Draw, Stroke, page_layers, underline_waves};
 use wordcraft_metafile::{Item, Picture, PlacedItem, Seg};
 
 mod media;
@@ -733,8 +733,8 @@ fn draw_line(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     let (dx, dy) = (x1 - x0, y1 - y0);
     let len = (dx * dx + dy * dy).sqrt().max(1e-3);
     match *stroke {
-        Stroke::UnderlineWave | Stroke::UnderlineDoubleWave => {
-            ctx.set_stroke(kurbo::Stroke::new(f64::from(UNDERLINE_WAVE_PEN)).with_caps(kurbo::Cap::Butt));
+        Stroke::UnderlineWave | Stroke::UnderlineDoubleWave | Stroke::UnderlineWavyHeavy => {
+            ctx.set_stroke(kurbo::Stroke::new(f64::from(stroke.underline_wave_pen())).with_caps(kurbo::Cap::Butt));
             let ends = (x0 as f32, y0 as f32, x1 as f32, y1 as f32);
             for wave in underline_waves(*stroke, ends, *width) {
                 let mut p = BezPath::new();

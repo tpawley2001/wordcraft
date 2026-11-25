@@ -81,13 +81,95 @@ fn unaccented_capital(c: char) -> Option<char> {
 /// circumflex accent is drawn as the plain capital (é → E, à → A, î → I), as measured in Word
 /// (16.0.20625): "Table des matières" in All Caps shows TABLE DES MATIERES. Capitals typed with
 /// their accent keep it. Still one document character to one drawn character.
-fn upper_char_for(c: char, lang: Option<&str>) -> char {
+///
+/// Measured in Microsoft 365 Word (2026-11-24): in Turkish and Azerbaijani i is drawn as İ; in
+/// Greek (Greece) the tonos is dropped (ά → Α, ϊ → Ϊ) and final ς is drawn as Σ; and some letters
+/// Unicode gives a capital are drawn unchanged in any language ([`kept_in_caps`]).
+pub(super) fn upper_char_for(c: char, lang: Option<&str>) -> char {
+    if kept_in_caps(c) {
+        return c;
+    }
     if is_french_france(lang)
         && let Some(u) = unaccented_capital(c)
     {
         return u;
     }
+    if c == 'i' && is_turkic(lang) {
+        return '\u{130}';
+    }
+    if lang_is(lang, "el-GR")
+        && let Some(u) = greek_unaccented_capital(c)
+    {
+        return u;
+    }
     upper_char(c)
+}
+
+/// `lang` is `tag`, ignoring ASCII case and with `_` read as `-`.
+fn lang_is(lang: Option<&str>, tag: &str) -> bool {
+    lang.is_some_and(|l| l.len() == tag.len() && l.bytes().zip(tag.bytes()).all(|(a, b)| (if a == b'_' { b'-' } else { a }).eq_ignore_ascii_case(&b)))
+}
+
+/// Turkish (`tr`, `tr-TR`) and Azerbaijani (`az-Latn-AZ`), where Word capitalises i as İ.
+/// Kazakh and Tatar keep i → I, as measured.
+fn is_turkic(lang: Option<&str>) -> bool {
+    ["tr", "tr-TR", "az-Latn-AZ"].iter().any(|t| lang_is(lang, t))
+}
+
+/// The capital without its tonos that Word draws in Greek (Greece): ά → Α, ΐ → Ϊ, ς → Σ.
+fn greek_unaccented_capital(c: char) -> Option<char> {
+    Some(match c {
+        '\u{3AC}' => '\u{391}',
+        '\u{3AD}' => '\u{395}',
+        '\u{3AE}' => '\u{397}',
+        '\u{3AF}' => '\u{399}',
+        '\u{3CC}' => '\u{39F}',
+        '\u{3CD}' => '\u{3A5}',
+        '\u{3CE}' => '\u{3A9}',
+        '\u{390}' | '\u{3CA}' => '\u{3AA}',
+        '\u{3B0}' | '\u{3CB}' => '\u{3AB}',
+        '\u{3C2}' => '\u{3A3}',
+        _ => return None,
+    })
+}
+
+/// Letters Word draws unchanged under All Caps and Small Caps though Unicode gives them a
+/// one-character capital. Measured: µ ſ ϵ, U+0345, ẛ, the IPA letters below, Georgian
+/// Mkhedruli (no Mtavruli), Glagolitic ⰰ, Coptic ⲁ, Cherokee ꭰ, Deseret 𐐨 and Osage 𐓘. The
+/// rest of those blocks, Latin Extended-D and everything above U+FFFF are kept as well, untested
+/// beyond the measured letters.
+fn kept_in_caps(c: char) -> bool {
+    matches!(
+        c,
+        '\u{B5}'
+            | '\u{17F}'
+            | '\u{23F}'
+            | '\u{240}'
+            | '\u{250}'
+            | '\u{251}'
+            | '\u{252}'
+            | '\u{25C}'
+            | '\u{261}'
+            | '\u{265}'
+            | '\u{266}'
+            | '\u{26A}'
+            | '\u{26C}'
+            | '\u{287}'
+            | '\u{29D}'
+            | '\u{29E}'
+            | '\u{345}'
+            | '\u{3F5}'
+            | '\u{1D79}'
+            | '\u{1D8E}'
+            | '\u{1E9B}'
+            | '\u{10D0}'..='\u{10FF}'
+            | '\u{13F8}'..='\u{13FD}'
+            | '\u{2C30}'..='\u{2C5F}'
+            | '\u{2C80}'..='\u{2CFF}'
+            | '\u{A720}'..='\u{A7FF}'
+            | '\u{AB70}'..='\u{ABBF}'
+            | '\u{10000}'..
+    )
 }
 
 /// The character drawn for `c` in a run formatted `rc` ([`upper_char_for`] under All Caps or

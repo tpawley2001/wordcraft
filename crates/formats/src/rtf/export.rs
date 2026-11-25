@@ -5,7 +5,7 @@ use super::{
     Align, Arc, Block, Blocks, Document, FBlock, FTable, Fmt, HashMap, HashSet, Inline, InlineObject, Kind, Meta, Para, Paragraph, RevMark, Rgb,
     VAlign, model,
 };
-use wordcraft_doc::props::EmphasisMark;
+use wordcraft_doc::props::{CombineBrackets, EmphasisMark};
 
 // ---------------------------------------------------------------------------------------------
 // Export
@@ -97,6 +97,38 @@ pub(super) enum Mark {
     Done,
 }
 
+/// A run's escaped text as it is built, with control words (positional tabs) among it.
+#[derive(Default)]
+struct RunBody {
+    text: String,
+    /// The text ends in a control word without its delimiter.
+    open_word: bool,
+}
+
+impl RunBody {
+    fn text(&mut self, s: &str) {
+        let e = esc(s);
+        if e.is_empty() {
+            return;
+        }
+        // A letter, digit, hyphen or space would be read as part of the word before it.
+        if self.open_word && e.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == ' ') {
+            self.text.push(' ');
+        }
+        self.open_word = false;
+        self.text.push_str(&e);
+    }
+
+    fn words(&mut self, w: &str) {
+        self.text.push_str(w);
+        self.open_word = true;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+}
+
 pub(super) struct Annotation {
     author: String,
     initials: String,
@@ -118,6 +150,8 @@ pub(super) struct Writer {
     pub(super) sections: Vec<wordcraft_doc::SectionProps>,
     /// The section being written.
     pub(super) sect_i: usize,
+    /// The last Fit Text region written: a run of the same region continues it (`\fittext-1`).
+    pub(super) fit_prev: Option<wordcraft_doc::props::FitText>,
 }
 
 pub(super) fn has_marks(bl: &Blocks, depth: usize) -> bool {
@@ -756,10 +790,12 @@ fn set_default_langs(langs: [Option<String>; 3]) -> [Option<String>; 3] {
 fn lang_words(x: &wordcraft_doc::props::CharProps, out: &mut String) {
     let defaults = DEFAULT_LANGS.with(|l| l.try_borrow().map(|l| l.clone()).unwrap_or_default());
     let [d, d_ea, d_bidi] = defaults;
-    for (own, def, words) in
-        [(&x.lang, d, &["lang", "langnp"][..]), (&x.lang_ea, d_ea, &["langfe", "langfenp"][..]), (&x.lang_bidi, d_bidi, &["alang"][..])]
-    {
-        let Some(tag) = own.as_deref().filter(|t| def.as_deref().is_none_or(|d| !d.eq_ignore_ascii_case(t))) else { continue };
+    for (own, def, words) in [
+        (x.lang.as_deref(), d, &["lang", "langnp"][..]),
+        (x.lang_ea.as_deref(), d_ea, &["langfe", "langfenp"][..]),
+        (x.lang_bidi.as_deref(), d_bidi, &["alang"][..]),
+    ] {
+        let Some(tag) = own.filter(|t| def.as_deref().is_none_or(|d| !d.eq_ignore_ascii_case(t))) else { continue };
         if let Some(n) = super::lid::tag_lcid(tag) {
             for w in words {
                 out.push_str(&format!("\\{w}{n}"));
@@ -771,12 +807,12 @@ fn lang_words(x: &wordcraft_doc::props::CharProps, out: &mut String) {
 /// The document's default language words for the header: `\deflangN` (1033, US English, when
 /// the default has no LCID), then `\deflangfeN` and `\adeflangN` where those defaults have one.
 fn default_lang_words(d: &wordcraft_doc::props::CharProps) -> String {
-    let lcid = |t: &Option<String>| t.as_deref().and_then(super::lid::tag_lcid);
-    let mut out = format!("\\deflang{}", lcid(&d.lang).unwrap_or(1033));
-    if let Some(n) = lcid(&d.lang_ea) {
+    let lcid = |t: Option<&str>| t.and_then(super::lid::tag_lcid);
+    let mut out = format!("\\deflang{}", lcid(d.lang.as_deref()).unwrap_or(1033));
+    if let Some(n) = lcid(d.lang_ea.as_deref()) {
         out.push_str(&format!("\\deflangfe{n}"));
     }
-    if let Some(n) = lcid(&d.lang_bidi) {
+    if let Some(n) = lcid(d.lang_bidi.as_deref()) {
         out.push_str(&format!("\\adeflang{n}"));
     }
     out
@@ -1022,6 +1058,26 @@ fn font_align_word(fa: wordcraft_doc::props::TextAlignment) -> &'static str {
     }
 }
 
+/// Two lines in one with its brackets (`\twoinoneN`) and horizontal in vertical, compressed to
+/// the line or not (`\horzvertN`).
+fn east_asian_layout_words(l: &wordcraft_doc::props::EastAsianLayout) -> String {
+    let mut out = String::new();
+    if l.combine == Some(true) {
+        let n = match l.combine_brackets {
+            Some(CombineBrackets::Round) => 1,
+            Some(CombineBrackets::Square) => 2,
+            Some(CombineBrackets::Angle) => 3,
+            Some(CombineBrackets::Curly) => 4,
+            Some(CombineBrackets::None) | None => 0,
+        };
+        out.push_str(&format!("\\twoinone{n}"));
+    }
+    if l.vert == Some(true) {
+        out.push_str(if l.vert_compress == Some(true) { "\\horzvert1" } else { "\\horzvert0" });
+    }
+    out
+}
+
 /// The paragraph and character formatting words of style `s`'s own definition, for its
 /// `\stylesheet` entry; its fonts and colours go into `t`.
 fn style_def_words(s: &wordcraft_doc::styles::Style, t: &mut Tables, out: &mut String) {
@@ -1175,6 +1231,13 @@ fn underline_style_word(u: Option<wordcraft_doc::props::Underline>) -> &'static 
         Some(Underline::DotDotDash) => "\\uldashdd",
         Some(Underline::Wave) => "\\ulwave",
         Some(Underline::DoubleWave) => "\\ululdbwave",
+        Some(Underline::DottedHeavy) => "\\ulthd",
+        Some(Underline::DashedHeavy) => "\\ulthdash",
+        Some(Underline::DashLong) => "\\ulldash",
+        Some(Underline::DashLongHeavy) => "\\ulthldash",
+        Some(Underline::DashDotHeavy) => "\\ulthdashd",
+        Some(Underline::DashDotDotHeavy) => "\\ulthdashdd",
+        Some(Underline::WavyHeavy) => "\\ulhwave",
         Some(Underline::None | Underline::Single) | None => "\\ul",
     }
 }
@@ -1297,26 +1360,37 @@ impl Writer {
         s
     }
 
-    /// A run of text; place markers in it become notes and comment ranges.
+    /// A run of text; place markers in it become notes, comment ranges and positional tabs.
     fn run(&mut self, t: &str, f: &Fmt, out: &mut String) {
         if !t.contains(MARK_OPEN) {
             return self.run_plain(t, f, out);
         }
+        // The run's text so far, escaped; positional tabs stay in it, in the run's formatting.
+        let mut body = RunBody::default();
         let mut rest = t;
         while !rest.is_empty() {
             let Some((pre, after)) = rest.split_once(MARK_OPEN) else {
-                self.run_plain(rest, f, out);
+                body.text(rest);
                 break;
             };
-            if !pre.is_empty() {
-                self.run_plain(pre, f, out);
-            }
+            body.text(pre);
             let Some((tok, tail)) = after.split_once(MARK_CLOSE) else {
-                self.run_plain(after, f, out);
+                body.text(after);
                 break;
             };
-            self.mark(tok, out);
+            match super::ptab::token_words(tok) {
+                Some(words) => body.words(&words),
+                None => {
+                    if !body.is_empty() {
+                        self.run_body(std::mem::take(&mut body), f, out);
+                    }
+                    self.mark(tok, out);
+                }
+            }
             rest = tail;
+        }
+        if !body.is_empty() {
+            self.run_body(body, f, out);
         }
     }
 
@@ -1362,6 +1436,13 @@ impl Writer {
     }
 
     fn run_plain(&mut self, t: &str, f: &Fmt, out: &mut String) {
+        let mut body = RunBody::default();
+        body.text(t);
+        self.run_body(body, f, out);
+    }
+
+    /// A run of escaped text (and control words) in formatting `f`.
+    fn run_body(&mut self, b: RunBody, f: &Fmt, out: &mut String) {
         let mut ctl = String::new();
         if let Some(c) = &f.fmt_change {
             // RTF 1.9.1, as Word writes it: the properties the change altered, as they were,
@@ -1377,11 +1458,27 @@ impl Writer {
             None => self.char_ctl(f),
         };
         ctl.push_str(&words);
-        let body = if ctl.is_empty() { esc(t) } else { format!("{{{ctl} {}}}", esc(t)) };
+        // Fit Text: the first run of a region gives its width in twips; the next runs of the
+        // same region continue it.
+        if let Some(fit) = f.extra.as_ref().and_then(|x| x.fit_text).filter(|t| t.width.is_finite() && t.width > 0.0) {
+            if self.fit_prev == Some(fit) && fit.id.is_some() {
+                ctl.push_str("\\fittext-1");
+            } else {
+                ctl.push_str(&format!("\\fittext{}", (fit.width.min(1584.0) * 20.0).round() as i32));
+            }
+            self.fit_prev = Some(fit);
+        }
+        let link = f.link.as_deref().filter(|l| wordcraft_doc::link::is_safe_href(l));
+        // A control word last in the run needs a delimiter only when nothing closes it.
+        let RunBody { text: mut t, open_word } = b;
+        if open_word && ctl.is_empty() && link.is_none() {
+            t.push(' ');
+        }
+        let body = if ctl.is_empty() { t } else { format!("{{{ctl} {t}}}") };
         // A script, `file:`, UNC or other non-web target is written as plain text, as the HTML and
         // Markdown exporters do: Word follows a HYPERLINK field's target on click, and a UNC one
         // leaks the reader's NTLM credentials.
-        match f.link.as_deref().filter(|l| wordcraft_doc::link::is_safe_href(l)) {
+        match link {
             Some(l) => {
                 // In a field's quotes `\\` is one backslash; a quote is stored as `%22`.
                 let target = l.replace('\\', "\\\\").replace('"', "%22");
@@ -1637,6 +1734,12 @@ impl Writer {
         if f.extra.as_ref().and_then(|x| x.web_hidden) == Some(true) {
             ctl.push_str("\\webhidden");
         }
+        if f.extra.as_ref().and_then(|x| x.spec_vanish) == Some(true) {
+            ctl.push_str("\\spv");
+        }
+        if let Some(l) = f.extra.as_ref().and_then(|x| x.east_asian_layout.as_ref()) {
+            ctl.push_str(&east_asian_layout_words(l));
+        }
         ctl
     }
 
@@ -1732,6 +1835,8 @@ impl Writer {
                 let data = if img.data.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A]) { img.data.get(22..).unwrap_or_default() } else { img.data.as_slice() };
                 (data.to_vec(), "\\wmetafile8")
             }
+            // A QuickDraw picture is written back as it was read.
+            "pict" => (img.data.to_vec(), "\\macpict"),
             _ => {
                 // Re-encode other formats as PNG, bounding the decode so a tiny file declaring
                 // huge dimensions can't exhaust memory on export.
@@ -1749,6 +1854,10 @@ impl Writer {
         }
         let (pw, ph) = match blip {
             "\\emfblip" | "\\wmetafile8" => hundredths,
+            // A QuickDraw picture's `\picw`/`\pich` are its frame in pixels (72 per inch).
+            "\\macpict" => wordcraft_metafile::size(&data)
+                .map(|(a, b)| (a.round().clamp(1.0, 31_680.0) as i64, b.round().clamp(1.0, 31_680.0) as i64))
+                .unwrap_or((img.w.round() as i64, img.h.round() as i64)),
             _ => model::image_px(&data).map(|(a, b)| (i64::from(a), i64::from(b))).unwrap_or((1, 1)),
         };
         out.push_str(&format!("{{\\pict{blip}\\picw{pw}\\pich{ph}{}\n", pict_goal(img)));
@@ -1762,7 +1871,28 @@ impl Writer {
     }
 
     fn inlines(&mut self, inl: &[Inline], out: &mut String) {
-        for i in inl.iter() {
+        // RTF has no region id for two lines in one / horizontal in vertical: runs of one region
+        // share a group that states it, which each run's own words then continue.
+        fn region(i: Option<&Inline>) -> Option<&wordcraft_doc::props::EastAsianLayout> {
+            match i {
+                Some(Inline::Text(_, f)) => f.extra.as_ref().and_then(|x| x.east_asian_layout.as_ref()).filter(|l| l.id.is_some()),
+                _ => None,
+            }
+        }
+        let mut open: Option<i32> = None;
+        for (n, i) in inl.iter().enumerate() {
+            let here = region(Some(i));
+            if open.is_some() && here.and_then(|l| l.id) != open {
+                out.push('}');
+                open = None;
+            }
+            if open.is_none()
+                && let Some(l) = here
+                && region(inl.get(n + 1)).and_then(|m| m.id) == l.id
+            {
+                out.push_str(&format!("{{{} ", east_asian_layout_words(l)));
+                open = l.id;
+            }
             match i {
                 Inline::Text(t, f) => self.run(t, f, out),
                 Inline::Image(img) => self.picture(img, out),
@@ -1851,6 +1981,9 @@ impl Writer {
                 | Inline::AnchorEnd(_)
                 | Inline::ObjRev(_) => {}
             }
+        }
+        if open.is_some() {
+            out.push('}');
         }
     }
 
@@ -1982,6 +2115,12 @@ impl Writer {
             if x.snap_to_grid == Some(false) {
                 out.push_str("\\nosnaplinegrid");
             }
+            // Asian line breaking: on is the default; only off is written.
+            for (v, w) in [(x.kinsoku, "\\nocwrap"), (x.word_wrap, "\\nowwrap"), (x.overflow_punct, "\\nooverflow")] {
+                if v == Some(false) {
+                    out.push_str(w);
+                }
+            }
             // Indents in hundredths of a character, beside the twips ones.
             for (word, v) in [("\\culi", x.indent_left_chars), ("\\curi", x.indent_right_chars), ("\\cufi", x.indent_first_chars)] {
                 if let Some(v) = v {
@@ -2062,6 +2201,7 @@ impl Writer {
                                     let mut kinds = [li.ordered; 9];
                                     let mut seen = [false; 9];
                                     let mut labels: [Option<model::Label>; 9] = [None; 9];
+                                    let mut fonts: [Option<model::LabelFont>; 9] = [None; 9];
                                     for q in blocks.iter().skip(i) {
                                         let FBlock::Para(q) = q else { break };
                                         let Some(ql) = q.list else { break };
@@ -2080,12 +2220,16 @@ impl Writer {
                                             && slot.is_none()
                                         {
                                             *slot = ql.label.filter(|lb| lb.format != wordcraft_doc::section::NumFormat::None);
+                                            if let Some(f) = fonts.get_mut(l) {
+                                                *f = slot.and(ql.font);
+                                            }
                                         }
                                     }
                                     let defs: String = (0..9)
                                         .map(|l| {
                                             let ordered = kinds.get(l).copied().unwrap_or(false);
-                                            level_def(ordered, l, labels.get(l).copied().flatten(), &mut self.t)
+                                            let font = fonts.get(l).copied().flatten();
+                                            level_def(ordered, l, labels.get(l).copied().flatten(), font, &mut self.t)
                                         })
                                         .collect();
                                     self.lists.push(defs);
@@ -2339,9 +2483,9 @@ fn in_table(itap: usize) -> String {
 }
 
 /// A `\listlevel` group for 0-based level `l`: the label's number format, alignment, text and
-/// own formatting when the list's items give one (`label`), else Word's default numbered or
-/// bulleted level.
-fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Tables) -> String {
+/// own formatting and font (`font`) when the list's items give one (`label`), else Word's default
+/// numbered or bulleted level.
+fn level_def(ordered: bool, l: usize, label: Option<model::Label>, font: Option<model::LabelFont>, t: &mut Tables) -> String {
     use wordcraft_doc::section::NumFormat;
     let indent = 720 * (l + 1);
     let label = label.filter(|lb| ordered == (lb.format != NumFormat::Bullet));
@@ -2350,7 +2494,8 @@ fn level_def(ordered: bool, l: usize, label: Option<model::Label>, t: &mut Table
         Some(Align::Right) => 2,
         _ => 0,
     };
-    let chr = label.map(|lb| label_chr_words(&lb.chr, t)).unwrap_or_default();
+    let font = label.and(font).filter(|f| !f.as_str().is_empty()).map(|f| t.font(f.as_str()));
+    let chr = label.map(|lb| label_chr_words(&lb.chr, font, t)).unwrap_or_default();
     let head = |nfc: i32| {
         format!("{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc{jc}\\leveljcn{jc}\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0")
     };
@@ -2388,10 +2533,14 @@ fn level_text(text: &str) -> (String, String) {
     (format!("\\'{:02x}{body}", len.min(255)), numbers)
 }
 
-/// The character words of a label's own formatting, inside its `\listlevel`.
-fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
+/// The character words of a label's own formatting, inside its `\listlevel`: `font` is its font's
+/// `\fonttbl` index.
+fn label_chr_words(c: &model::LabelChr, font: Option<usize>, t: &mut Tables) -> String {
     use wordcraft_doc::props::Underline;
     let mut out = String::new();
+    if let Some(f) = font {
+        out.push_str(&format!("\\f{f}"));
+    }
     if let Some(h) = c.half_points {
         out.push_str(&format!("\\fs{h}"));
     }
@@ -2406,7 +2555,7 @@ fn label_chr_words(c: &model::LabelChr, t: &mut Tables) -> String {
         Some(_) => out.push_str("\\ul"),
         None => {}
     }
-    for (word, v) in [("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
+    for (word, v) in [("b", c.bold), ("i", c.italic), ("caps", c.caps), ("scaps", c.small_caps), ("strike", c.strike)] {
         if let Some(on) = v {
             out.push_str(&format!("\\{word}{}", if on { "" } else { "0" }));
         }
@@ -2471,6 +2620,9 @@ pub fn export(doc: &Document) -> String {
     // A drop cap is written as Word stores it: its letter in a paragraph of its own.
     let split = super::frames::split_drop_caps(doc);
     let doc = split.as_ref().unwrap_or(doc);
+    // Positional tabs are written as their control words, from place markers in the text.
+    let ptabs = super::ptab::mark_ptabs(doc);
+    let doc = ptabs.as_ref().unwrap_or(doc);
     let (marked, marks) = match mark_doc(doc) {
         Some((d, m)) => (Some(d), m),
         None => (None, Vec::new()),
@@ -2505,7 +2657,7 @@ pub fn export(doc: &Document) -> String {
     let before = set_own_styles(own);
     let ranged_before = set_ranged(HashSet::new());
     let d = &doc.styles.default_chr;
-    let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.clone(), d.lang_bidi.clone()]);
+    let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.as_deref().map(String::from), d.lang_bidi.as_deref().map(String::from)]);
     let opts = rtf_flow_opts();
     let flow = model::from_doc_with(doc, opts);
     let mut w = Writer {
@@ -2516,6 +2668,7 @@ pub fn export(doc: &Document) -> String {
         base: Fmt::default(),
         sections: Vec::new(),
         sect_i: 0,
+        fit_prev: None,
     };
     let mut body = String::new();
     // Every section starts with its own `\sectd`; `\sect` breaks only where there are several.

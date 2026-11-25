@@ -65,6 +65,12 @@ pub(super) struct Reader {
     /// the border words that follow describe it until a paragraph or cell border side,
     /// `\pard`, `\sectd` or `\sect`.
     pub(super) page_side: Option<char>,
+    /// The last East Asian layout and Fit Text region ids given (RTF has none: each
+    /// `\twoinone`/`\horzvert` and `\fittextN` region gets the next), and the last Fit Text
+    /// region, which `\fittext-1` continues.
+    pub(super) eal_ids: i32,
+    pub(super) fit_ids: u32,
+    pub(super) last_fit: Option<wordcraft_doc::props::FitText>,
     /// Each table row's cell right edges (`\cellx`, twips), for the table's column grid.
     table_rights: Vec<Vec<i32>>,
     /// Each table row's left edge (`\trleft`, twips), which its `\cellx` edges are measured with.
@@ -203,6 +209,8 @@ pub(super) struct Reader {
     pub(super) synth: i32,
     /// Custom note marks: the groups read in the body.
     pub(super) note_mark: super::note_marks::MarkTrack,
+    /// The leader word of the next positional tab, with the group depth it was read at.
+    pub(super) ptab_leader: Option<(usize, wordcraft_doc::props::TabLeader)>,
 }
 
 impl Reader {
@@ -771,6 +779,7 @@ impl Reader {
             _ => {}
         }
         let Some(mut prev) = self.stack.pop() else { return };
+        self.ptab_group_closed();
         if self.in_date.is_some_and(|(_, d)| self.depth() < d) {
             self.in_date = None;
         }

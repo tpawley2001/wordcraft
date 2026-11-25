@@ -109,6 +109,8 @@ pub(in crate::odt) fn props_text(cp: &wordcraft_doc::props::CharProps) -> String
             Some(TextColor::Rgb(c)) => Some(c),
             _ => None,
         },
+        // As a run's (`model::from_doc`): the highlight's colour, else the shading.
+        background: cp.highlight.and_then(|h| h.rgb()).or(cp.shading),
         size: cp.size,
         font: cp.font.as_deref().map(std::sync::Arc::from),
         extra: Some(Box::new(cp.clone())),
@@ -144,6 +146,12 @@ pub(in crate::odt) fn lang_attrs(tag: &str, suffix: &str) -> String {
         }
         if let Some(country) = next {
             p.push_str(&format!(" {ns}:country{suffix}=\"{country}\""));
+            next = parts.next();
+        }
+        // Anything after language[-script][-country] (a variant such as `de-DE-1901`, an
+        // extension): the whole tag as well (ODF 1.3 §20.343 `style:rfc-language-tag`).
+        if next.is_some() {
+            p.push_str(&format!(" style:rfc-language-tag{suffix}=\"{}\"", crate::odt::writer::x(&tag.trim().replace('_', "-"))));
         }
     }
     p
@@ -223,8 +231,15 @@ pub(in crate::odt) fn text_props(f: &Fmt) -> String {
             Some(U::DotDotDash) => ("dot-dot-dash", "single", "auto", ""),
             Some(U::Wave) => ("wave", "single", "auto", ""),
             Some(U::DoubleWave) => ("wave", "double", "auto", ""),
+            Some(U::DottedHeavy) => ("dotted", "single", "bold", ""),
+            Some(U::DashedHeavy) => ("dash", "single", "bold", ""),
+            Some(U::DashLong) => ("long-dash", "single", "auto", ""),
+            Some(U::DashLongHeavy) => ("long-dash", "single", "bold", ""),
+            Some(U::DashDotHeavy) => ("dot-dash", "single", "bold", ""),
+            Some(U::DashDotDotHeavy) => ("dot-dot-dash", "single", "bold", ""),
+            Some(U::WavyHeavy) => ("wave", "single", "bold", ""),
             Some(U::Words) => ("solid", "single", "auto", " style:text-underline-mode=\"skip-white-space\""),
-            _ => ("solid", "single", "auto", ""),
+            Some(U::None | U::Single) | None => ("solid", "single", "auto", ""),
         };
         let color =
             extra.and_then(|e| e.underline_color).map(|c| format!("#{}", c.hex().to_ascii_lowercase())).unwrap_or_else(|| "font-color".into());

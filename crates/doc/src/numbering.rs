@@ -130,6 +130,10 @@ pub struct AbstractNum {
     /// `None`: derived from the levels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multi_level_type: Option<String>,
+    /// Every list using this definition counts again from its start in each new section
+    /// (`w15:restartNumberingAfterBreak`, [MS-DOCX] 2.5.2.1).
+    #[serde(rename = "restartAfterBreak", skip_serializing_if = "std::ops::Not::not")]
+    pub restart_after_break: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -428,6 +432,37 @@ impl Counters {
         Some(self.state.get(&abs.id).copied().unwrap_or([0; 9]))
     }
 
+    /// A new body section begins: every list whose definition restarts after a section break
+    /// ([`AbstractNum::restart_after_break`]) forgets its counts, so its next item counts as if
+    /// the list had not been used yet.
+    pub fn section_start(&mut self, numbering: &Numbering) {
+        for abs in numbering.abstracts.iter().filter(|a| a.restart_after_break) {
+            self.forget(abs.id);
+            for n in numbering.nums.iter().filter(|n| n.abstract_id == abs.id) {
+                self.seen.retain(|(num, _), _| *num != n.id);
+            }
+        }
+    }
+
+    /// Like [`Self::section_start`], using one walk's borrowed definition index.
+    pub fn section_start_indexed(&mut self, numbering: &NumberingIndex<'_>) {
+        let restarting: Vec<u32> = numbering.abstracts.values().filter(|a| a.restart_after_break).map(|a| a.id).collect();
+        if restarting.is_empty() {
+            return;
+        }
+        for &id in &restarting {
+            self.forget(id);
+        }
+        let nums: Vec<u32> = numbering.nums.values().filter(|n| restarting.contains(&n.abstract_id)).map(|n| n.id).collect();
+        self.seen.retain(|(num, _), _| !nums.contains(num));
+    }
+
+    fn forget(&mut self, abstract_id: u32) {
+        self.state.remove(&abstract_id);
+        self.flags.remove(&abstract_id);
+        self.labels.retain(|(a, _), _| *a != abstract_id);
+    }
+
     fn next_label_from(&mut self, n: &Num, abs: &AbstractNum, level: u8) -> Option<(String, Level)> {
         let num = n.id;
         let lv = (level as usize).min(8);
@@ -486,7 +521,10 @@ impl Counters {
         let vals = *st;
         let started = *fl;
         let numeric = def.format != NumFormat::Bullet;
-        let label = if numeric { render_label(level_def, &def, &vals, &started) } else { def.text.clone() };
+        // A bullet level's placeholders show the other levels' numbers, as in Word ("%1" of a
+        // bullet under item 12 reads "12"); a plain bullet keeps its character as it is.
+        let expands = numeric || !template_levels(&def.text).is_empty();
+        let label = if expands { render_label(level_def, &def, &vals, &started) } else { def.text.clone() };
         // A "none" level shows its literal text, but has no number of its own for a reference to
         // show (#4985): it is kept as one that shows none.
         let counted = if def.format == NumFormat::None {
@@ -552,6 +590,8 @@ pub fn template_levels(text: &str) -> Vec<usize> {
 }
 
 /// Render a list label without advancing counters, retaining the existing hostile-input caps.
+/// A placeholder for level 0 or a level the list doesn't define leaves the whole label empty, as
+/// in Word; `%` before anything but a digit stays literal.
 fn render_label<'a>(level_def: impl Fn(usize) -> Option<&'a Level>, def: &Level, vals: &[u32; 9], started: &[LevelFlags; 9]) -> String {
     let mut label = String::new();
     // Word's level text is short; .docx and the lists command already cap it at 64.
@@ -561,14 +601,15 @@ fn render_label<'a>(level_def: impl Fn(usize) -> Option<&'a Level>, def: &Level,
             && let Some(d) = chars.peek().and_then(|d| d.to_digit(10))
         {
             chars.next();
-            let k = (d as usize).saturating_sub(1).min(8);
+            let Some(k) = (d as usize).checked_sub(1) else { return String::new() };
+            let Some(kdef) = level_def(k) else { return String::new() };
             let val = vals.get(k).copied().unwrap_or(0);
             let counted = started.get(k).is_some_and(|f| f.started);
-            let val = if counted { val } else { level_def(k).map(|l| l.start).unwrap_or(1) };
+            let val = if counted { val } else { kdef.start };
             // Legal numbering (w:isLgl) shows every level in Arabic digits, whatever its own
-            // format (二 of a Chinese outline becomes 2 in "2.1"); a "none" level stays empty.
-            let fmt = match level_def(k).map(|l| l.format).unwrap_or(NumFormat::Decimal) {
-                f @ (NumFormat::DecimalZero | NumFormat::None) => f,
+            // format (二 of a Chinese outline becomes 2 in "2.1"); a "none" or bullet level stays empty.
+            let fmt = match kdef.format {
+                f @ (NumFormat::DecimalZero | NumFormat::None | NumFormat::Bullet) => f,
                 _ if def.legal => NumFormat::Decimal,
                 f => f,
             };

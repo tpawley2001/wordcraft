@@ -105,6 +105,8 @@ struct Shaped<'a> {
     ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// Cluster indexes of the markers that end a field.
     field_ends: Vec<usize>,
+    /// Cluster indexes of inline embedded (OLE) objects.
+    ole_objects: Vec<usize>,
     /// ADVANCE fields: their marker clusters' indexes and moves, in order.
     advances: Vec<(usize, Vec<crate::fields::AdvanceMove>)>,
     /// The pieces of field results laid out to wrap ([`Builder::shape_wrapping`]), but each
@@ -255,6 +257,7 @@ impl<'a> Shaped<'a> {
             displays: Vec::new(),
             ptabs: Vec::new(),
             field_ends: Vec::new(),
+            ole_objects: Vec::new(),
             advances: Vec::new(),
             field_breaks: Vec::new(),
             eq_counter,
@@ -490,6 +493,9 @@ impl<'a> Shaped<'a> {
             // reaches as far down as the lowering (Word, measured: a 6 pt picture lowered 30 pt
             // makes a 30 pt line); `obj_h` is then negative. Word's positions run to 1584 pt.
             let raise = if raise.is_finite() { raise.clamp(-1584.0, 1584.0) } else { 0.0 };
+            if matches!(o, InlineObject::Image { ole: Some(e), .. } if e.is_ole_object()) {
+                self.ole_objects.push(self.b.clusters.len());
+            }
             self.b.clusters.push(slot.cluster(ClKind::Object(k), w + el + er + 2.0 * px, (tall + raise, -raise)));
         } else {
             self.push(slot, ClKind::Object(k), 0.0, 0.0);
@@ -498,7 +504,7 @@ impl<'a> Shaped<'a> {
 
     /// A field: a legacy form field, its code in braces, or its result.
     fn field(&mut self, cx: &Cx, (k, o): (usize, &InlineObject), slot: Slot, rc: &Arc<ResolvedChar>) {
-        let InlineObject::Field { instr, result, code, locked, .. } = o else { return };
+        let InlineObject::Field { instr, result, code, locked, code_paras, .. } = o else { return };
         let env = cx.env;
         let form = if env.field_codes != *code { None } else { o.legacy_form() };
         if form.is_some() {
@@ -527,7 +533,7 @@ impl<'a> Shaped<'a> {
             self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
-            self.field_result(cx, k, (instr, result, *locked), slot, rc);
+            self.field_result(cx, k, (instr, result, *locked, code_paras.as_deref()), slot, rc);
         }
     }
 
@@ -542,7 +548,14 @@ impl<'a> Shaped<'a> {
         self.check_boxes.push(k);
     }
 
-    fn field_result(&mut self, cx: &Cx, k: usize, (instr, result, locked): (&str, &str, bool), slot: Slot, rc: &Arc<ResolvedChar>) {
+    fn field_result(
+        &mut self,
+        cx: &Cx,
+        k: usize,
+        (instr, result, locked, code_paras): (&str, &str, bool, Option<&wordcraft_doc::para::CodeParas>),
+        slot: Slot,
+        rc: &Arc<ResolvedChar>,
+    ) {
         let (start, end) = (slot.start, slot.end);
         if let Some(code) = crate::barcode_draw::displaybarcode_code(instr) {
             self.barcode(k, code, slot, rc);
@@ -562,7 +575,13 @@ impl<'a> Shaped<'a> {
                 super::eqfield::eq_field(&mut self.b, &eq, (start, end), rc, &mut self.enclosures, &mut self.rubies);
             }
             None => {
-                let (t, page_dep) = shown_field_text(instr, result, locked, cx.env.fields, cx.env.fields.page_at(start));
+                let page = cx.env.fields.page_at(start);
+                // A DOCPROPERTY named with a nested page number shows the property that page names.
+                let (t, page_dep) =
+                    match (!locked).then(|| crate::fields::doc_property_on_page(cx.env.doc, instr, code_paras, cx.env.fields, page)).flatten() {
+                        Some(t) => (t, true),
+                        None => shown_field_text(instr, result, locked, cx.env.fields, page),
+                    };
                 self.has_page_fields |= page_dep;
                 // A SYMBOL field's character is already Unicode: a run in a symbol font must not
                 // map it again as one of its own codes (© would become Symbol's 0xA9, ♥).
@@ -986,6 +1005,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         displays,
         ptabs,
         field_ends,
+        ole_objects,
         advances,
         left,
         runs,
@@ -1034,6 +1054,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         displays,
         ptabs,
         field_ends,
+        ole_objects,
         advances,
         left_out: Vec::new(),
         enclosures,

@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use wordcraft_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
 use wordcraft_doc::props::{Border, CharProps, Highlight, Ligatures, NumForm, NumSpacing, Rgb, TextColor, Underline, VertAlign};
 use wordcraft_doc::resolve::ResolvedChar;
-use wordcraft_doc::{InlineObject, PartKind, Pos, RevisionKind, StoryRef};
+use wordcraft_doc::styles::PartSet;
+use wordcraft_doc::{InlineObject, PartKind, Path, Pos, RevisionKind, StoryRef};
 
 use super::sel_result;
 use super::tools::{is_turkic, lower_char, upper_char};
@@ -45,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"value"?: bool}"#),
         CommandSpec::new("format.underline", "Underline", "Home › Font", underline)
             .key(super::mac_or("Mod+U", "Mod+U / Mod+Shift+U"))
-            .params(r#"{"value"?: bool, "style"?: "single|double|thick|dotted|dash|dotDash|dotDotDash|wave|words"}"#),
+            .params(r#"{"value"?: bool, "style"?: "single|double|thick|dotted|dottedHeavy|dash|dashedHeavy|dashLong|dashLongHeavy|dotDash|dashDotHeavy|dotDotDash|dashDotDotHeavy|wave|wavyHeavy|wavyDouble|words"}"#),
         CommandSpec::new("format.doubleUnderline", "Double Underline", "Home › Font › Underline", |s, v| {
             underline_toggle(s, v, Underline::Double)
         })
@@ -278,6 +279,28 @@ fn apply_to(s: &mut Session, target: fn(&Session) -> Option<(Pos, Pos)>, f: &dyn
 
 /// Resolved target formatting, sampled up to a paragraph/column-row boundary after 10,000 runs.
 /// Empty targets use pending caret formatting or the selected text box paragraph mark.
+/// The table style's run formatting (the whole table's, then the cell's conditional parts) for
+/// the paragraph at `path`, when it is in a cell of a table with a style: what layout resolves the
+/// paragraph's text against, so the buttons show what the text shows.
+fn table_chr(s: &Session, story: StoryRef, path: &Path) -> Option<CharProps> {
+    let parent = path.parent();
+    let (outer, cell) = parent.split_at_checked(parent.len().checked_sub(3)?)?;
+    let [b, ri, ci] = cell else { return None };
+    let mut table_path = outer.to_vec();
+    table_path.push(*b);
+    let tbl = s.doc.table(story, &Path(table_path))?;
+    let st = s.doc.styles.table_style(tbl.props.style.as_deref()?)?;
+    let (ri, ci) = (*ri as usize, *ci as usize);
+    let cell = tbl.rows.get(ri)?.cells.get(ci)?;
+    let sizes = (st.parts.band_size.unwrap_or(0), st.parts.col_band_size.unwrap_or(0));
+    let region = PartSet::of_cell(&tbl.props.look, sizes, (ri, tbl.rows.len()), (tbl.grid_col(ri, ci), cell.span(), tbl.cols()));
+    let mut chr = st.chr.clone();
+    for part in region.iter() {
+        chr.overlay(&st.part(part).chr);
+    }
+    Some(chr)
+}
+
 fn resolved(s: &Session) -> Vec<ResolvedChar> {
     resolved_with(s, None)
 }
@@ -285,25 +308,27 @@ fn resolved(s: &Session) -> Vec<ResolvedChar> {
 /// [`resolved`], with `edit` applied to each character's direct formatting first (to ask what the
 /// styles alone would give).
 fn resolved_with(s: &Session, edit: Option<&dyn Fn(&mut CharProps)>) -> Vec<ResolvedChar> {
-    let resolve = |style: Option<&str>, c: &CharProps| match edit {
-        None => s.doc.styles.resolve_char(style, c),
+    let resolve = |table: Option<&CharProps>, style: Option<&str>, c: &CharProps| match edit {
+        None => s.doc.styles.resolve_char_in(style, table, c),
         Some(f) => {
             let mut c = c.clone();
             f(&mut c);
-            s.doc.styles.resolve_char(style, &c)
+            s.doc.styles.resolve_char_in(style, table, &c)
         }
     };
     let mut out = Vec::new();
     if let Some(rows) = column_rows(s) {
         for (a, b) in rows {
             let Some(p) = s.doc.para_at(&a) else { continue };
+            let table = table_chr(s, a.story, &a.path);
+            let table = table.as_ref();
             // An empty cell: its mark's formatting.
             if a == b {
-                out.push(resolve(p.props.style.as_deref(), &p.mark));
+                out.push(resolve(table, p.props.style.as_deref(), &p.mark));
             }
             for (r, c) in p.run_ranges() {
                 if r.end > a.off && r.start < b.off {
-                    out.push(resolve(p.props.style.as_deref(), c));
+                    out.push(resolve(table, p.props.style.as_deref(), c));
                 }
             }
             if out.len() > 10_000 {
@@ -320,16 +345,17 @@ fn resolved_with(s: &Session, edit: Option<&dyn Fn(&mut CharProps)>) -> Vec<Reso
     let Some((a, b)) = selected_text_box(s).or_else(|| target(s)).filter(|_| !waiting) else {
         let f = &s.sel.focus;
         let style = s.doc.para_at(f).and_then(|p| p.props.style.clone());
-        out.push(resolve(style.as_deref(), &s.typing_props()));
+        out.push(resolve(table_chr(s, f.story, &f.path).as_ref(), style.as_deref(), &s.typing_props()));
         return out;
     };
     for path in s.doc.paths_between(&a, &b) {
         let Some(p) = s.doc.para(a.story, &path) else { continue };
         let from = if path == a.path { a.off } else { 0 };
         let to = if path == b.path { b.off } else { p.len() };
+        let table = table_chr(s, a.story, &path);
         for (r, c) in p.run_ranges() {
             if r.end > from && r.start < to {
-                out.push(resolve(p.props.style.as_deref(), c));
+                out.push(resolve(table.as_ref(), p.props.style.as_deref(), c));
             }
         }
         if out.len() > 10_000 {
@@ -342,7 +368,7 @@ fn resolved_with(s: &Session, edit: Option<&dyn Fn(&mut CharProps)>) -> Vec<Reso
         // An empty selected text box has only its paragraph mark, which is what gets formatted;
         // so does a selection of just a paragraph break: its own paragraph's mark (#5400).
         let mark = (selected_text_box(s).is_some() || a.path != b.path).then_some(p).flatten().map(|p| &p.mark);
-        out.push(resolve(style.as_deref(), mark.unwrap_or(&s.typing_props())));
+        out.push(resolve(table_chr(s, a.story, &a.path).as_ref(), style.as_deref(), mark.unwrap_or(&s.typing_props())));
     }
     out
 }
@@ -377,7 +403,7 @@ fn shown(s: &Session) -> Vec<ResolvedChar> {
         && target(s).is_some()
         && let Some(p) = s.doc.para_at(&a)
     {
-        return vec![s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_at(a.off))];
+        return vec![s.doc.styles.resolve_char_in(p.props.style.as_deref(), table_chr(s, a.story, &a.path).as_ref(), p.props_at(a.off))];
     }
     resolved(s)
 }
@@ -1332,6 +1358,32 @@ mod tests {
         s.run("format.strikethrough", &json!({})).unwrap();
         let c = s.doc.para_at(&Pos::body(0, 0)).unwrap().props_of_char(0);
         assert_eq!((c.strike, c.double_strike), (Some(true), None));
+    }
+
+    #[test]
+    fn bold_buttons_show_a_table_style_and_a_paragraph_style_switching_each_other_off() {
+        use crate::{Selection, Session};
+        use serde_json::json;
+        use std::sync::Arc;
+        use wordcraft_doc::{Block, CharProps, Document, Paragraph, Path, Pos, StoryRef, Style, StyleKind, Table, para_block};
+        let bold = CharProps { bold: Some(true), ..Default::default() };
+        let mut doc = Document::new();
+        let sheet = Arc::make_mut(&mut doc.styles);
+        sheet.styles.push(Style { id: "TB".into(), name: "TB".into(), kind: StyleKind::Table, chr: bold.clone(), ..Default::default() });
+        sheet.styles.push(Style { id: "PB".into(), name: "PB".into(), kind: StyleKind::Paragraph, chr: bold, ..Default::default() });
+        let mut head = Paragraph::with_text("Head", Default::default());
+        head.props.style = Some("PB".into());
+        let mut table = Table::new(1, 1, 200.0);
+        table.props.style = Some("TB".into());
+        table.rows[0].cells[0].blocks = vec![para_block(head)];
+        doc.body = vec![Arc::new(Block::Table(table)), para_block(Paragraph::new())];
+        let mut s = Session::new(doc);
+        let at = |off| Pos::new(StoryRef::Body, Path(vec![0, 0, 0, 0]), off);
+        s.sel = Selection { anchor: at(0), focus: at(4) };
+        assert_eq!(super::state(&s)["bold"], json!(false), "two style levels turn bold on: the text is not bold");
+        s.run("format.bold", &json!({})).unwrap();
+        assert_eq!(s.doc.para_at(&at(0)).map(|p| p.props_of_char(0).bold), Some(Some(true)));
+        assert_eq!(super::state(&s)["bold"], json!(true));
     }
 
     #[test]
