@@ -20,6 +20,8 @@ struct FmtDelta {
     size: Option<f32>,
     /// A size in percent of the inherited one (`fo:font-size="130%"`).
     size_pct: Option<f32>,
+    /// A length added to the inherited size (`style:font-size-rel`, ODF 1.3 §20.286), points.
+    size_rel: Option<f32>,
     font: Option<Arc<str>>,
     code: Option<bool>,
     /// What [`Fmt::extra`] holds, as set here (unset fields leave the inherited ones).
@@ -70,6 +72,9 @@ impl FmtDelta {
         }
         if let Some(p) = self.size_pct {
             f.size = Some((f.size.unwrap_or(12.0) * p / 100.0).clamp(1.0, 1638.0));
+        }
+        if let Some(r) = self.size_rel {
+            f.size = Some((f.size.unwrap_or(12.0) + r).clamp(1.0, 1638.0));
         }
         if let Some(fam) = &self.font {
             f.font = Some(fam.clone());
@@ -990,6 +995,12 @@ fn text_properties(a: &Attrs, style: &mut StyleInfo, faces: &HashMap<String, Str
         fmt.size_pct = Some(pct.min(10_000.0));
     } else if let Some(size) = get(a, "fo:font-size").and_then(length).filter(|size| (1.0..=1638.0).contains(size)) {
         fmt.size = Some(size);
+    } else if get(a, "fo:font-size").is_none()
+        && let Some(rel) = get(a, "style:font-size-rel").filter(|v| !v.trim().ends_with('%')).and_then(length).filter(|v| v.is_finite())
+    {
+        // Added to the size inherited (an absolute size in the same element wins); a percent is
+        // no valid value here.
+        fmt.size_rel = Some(rel.clamp(-1638.0, 1638.0));
     }
     if let Some(family) = family_of(a, faces) {
         let family = family.split(',').next().unwrap_or("").trim().trim_matches(['\'', '"']).to_string();
@@ -1571,6 +1582,10 @@ impl Styles {
         let s = self.map.get(odt)?;
         let mut fmt = Fmt::default();
         s.fmt.apply(&mut fmt);
+        // A length added to the size is added to the parent styles' size.
+        if s.fmt.size_rel.is_some() {
+            fmt.size = self.named_size(odt);
+        }
         let parent = s.parent.clone().filter(|p| self.is_named_text(p));
         let name: String = s.display.clone().unwrap_or_else(|| odt.replace("_20_", " ")).chars().take(model::MAX_FONT_NAME).collect();
         let off = [s.fmt.bold, s.fmt.italic, s.fmt.underline, s.fmt.strike].map(|v| v == Some(false));
@@ -1595,7 +1610,7 @@ impl Styles {
     /// Whether paragraph style `name`'s named styles state a size. Those that don't leave the size
     /// to WordCraft's style for its kind, so text of any size isn't known to be the style's.
     pub(super) fn states_size(&self, name: &str) -> bool {
-        self.chain(name).iter().any(|(_, s)| !s.auto && (s.fmt.size.is_some() || s.fmt.size_pct.is_some()))
+        self.chain(name).iter().any(|(_, s)| !s.auto && (s.fmt.size.is_some() || s.fmt.size_pct.is_some() || s.fmt.size_rel.is_some()))
     }
 
     pub(super) fn span_fmt(&self, name: &str, base: &Fmt) -> Fmt {
@@ -1886,8 +1901,9 @@ impl Styles {
         };
         let mut fmt = Fmt::default();
         s.fmt.apply(&mut fmt);
-        // A percent is of what's under it: the parent's size, or with none the default style's.
-        if s.fmt.size_pct.is_some() {
+        // A percent or an added length is of what's under it: the parent's size, or with none the
+        // default style's.
+        if s.fmt.size_pct.is_some() || s.fmt.size_rel.is_some() {
             fmt.size = self.named_size(odt);
         }
         // A style with no parent inherits the default style, not Standard (the document's
@@ -1912,6 +1928,7 @@ impl Styles {
             shading: s.para_shading.flatten(),
             contextual: s.contextual,
             rtl: s.rtl,
+            drop_cap: s.drop_cap,
             suppress_line_numbers: s.number_lines.map(|n| !n),
             ..Default::default()
         };
@@ -1965,6 +1982,11 @@ impl Styles {
         let column_break = !pb && chain.iter().take_while(|(_, s)| s.auto).any(|(_, s)| s.column_break);
         let rule = chain.iter().any(|(_, s)| s.border_bottom);
         let mut f = Fmt::default();
+        // A length added to the size (`style:font-size-rel`) is added to what the paragraph's
+        // named styles give it.
+        if chain.iter().take(kind_at).any(|(_, s)| s.fmt.size_rel.is_some()) {
+            f.size = self.named_size(name);
+        }
         let mut spacing = Spacing::default();
         for (_, s) in chain.iter().take(kind_at).rev().filter(|(n, s)| s.auto || *n != "Standard") {
             s.fmt.apply(&mut f);
