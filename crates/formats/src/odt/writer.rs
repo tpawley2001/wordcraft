@@ -454,13 +454,9 @@ impl Writer {
     fn plain_inlines(&mut self, inl: &[Inline], out: &mut String) {
         let mut prev_space = true;
         let last = inl.len().saturating_sub(1);
-        // Inlines already written with the one before them.
-        let mut skip = 0usize;
+        let merged = self.chapter_captions(inl);
+        let inl: &[Inline] = &merged;
         for (idx, i) in inl.iter().enumerate() {
-            if skip > 0 {
-                skip -= 1;
-                continue;
-            }
             match i {
                 Inline::Text(t, f) => {
                     let mut body = String::new();
@@ -566,18 +562,6 @@ impl Writer {
                 // A field around content: an index's is its element (see `index_at`).
                 Inline::FieldStart(_) | Inline::FieldEnd | Inline::ObjRev(_) => {}
                 Inline::CommentEnd(id) => out.push_str(&format!("<office:annotation-end office:name=\"{}\"/>", annotation_name(self.prefix, *id))),
-                // A chapter caption (`STYLEREF N \\s`, a separator, `SEQ name \\s N`): one
-                // sequence numbered within chapters (§7.4.11).
-                Inline::Field { instr, result, fmt, .. }
-                    if let Some(el) = self.chapter_sequence(instr, result, inl.get(idx + 1..).unwrap_or(&[])) =>
-                {
-                    match self.text_style(&Fmt { link: None, ..fmt.clone() }) {
-                        Some(n) => out.push_str(&format!("<text:span text:style-name=\"{n}\">{el}</text:span>")),
-                        None => out.push_str(&el),
-                    }
-                    prev_space = false;
-                    skip = 2;
-                }
                 Inline::Field { instr, result, fmt, locked, .. } => {
                     match self
                         .field_element(instr, result)
@@ -1100,13 +1084,41 @@ impl Writer {
         super::fields::element(instr, &x(result), ds.as_deref())
     }
 
-    /// The `text:sequence` element for a chapter caption starting with field `instr` showing
-    /// `result`, when it is `STYLEREF N \\s` and `rest` goes on with one character of text and
-    /// `SEQ name ... \\s N`; its value is all three shown together ("1-2"). Declares the sequence
-    /// as numbered within chapters (the first caption of a name says how).
-    fn chapter_sequence(&mut self, instr: &str, result: &str, rest: &[Inline]) -> Option<String> {
+    /// `inl` with each chapter caption (`STYLEREF N \\s`, one character of text, `SEQ name ...
+    /// \\s N`) made one `SEQ` showing all three ("1-2"): ODF's sequence numbered within chapters
+    /// (§7.4.11), declared with that level and separator (the first caption of a name says how).
+    fn chapter_captions<'i>(&mut self, inl: &'i [Inline]) -> std::borrow::Cow<'i, [Inline]> {
+        if !inl.iter().any(|i| matches!(i, Inline::Field { instr, .. } if super::fields::chapter_number_level(instr).is_some())) {
+            return std::borrow::Cow::Borrowed(inl);
+        }
+        let mut out = Vec::with_capacity(inl.len());
+        let mut idx = 0;
+        while let Some(i) = inl.get(idx) {
+            match self.chapter_caption(inl.get(idx..).unwrap_or(&[])) {
+                Some(field) => {
+                    out.push(field);
+                    idx += 3;
+                }
+                None => {
+                    out.push(i.clone());
+                    idx += 1;
+                }
+            }
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
+    /// The one `SEQ` field for the chapter caption `inl` starts with, if it starts with one.
+    fn chapter_caption(&mut self, inl: &[Inline]) -> Option<Inline> {
+        let (
+            Some(Inline::Field { instr, result, .. }),
+            Some(Inline::Text(sep, sf)),
+            Some(Inline::Field { instr: seq, result: count, fmt, locked, form }),
+        ) = (inl.first(), inl.get(1), inl.get(2))
+        else {
+            return None;
+        };
         let level = super::fields::chapter_number_level(instr)?;
-        let (Some(Inline::Text(sep, sf)), Some(Inline::Field { instr: seq, result: count, .. })) = (rest.first(), rest.get(1)) else { return None };
         let mut chars = sep.chars();
         let (Some(c), None) = (chars.next(), chars.next()) else { return None };
         if sf.ins.is_some() || sf.del.is_some() || sf.fmt_change.is_some() || c.is_control() {
@@ -1116,10 +1128,9 @@ impl Writer {
             return None;
         }
         let name = super::fields::sequence_name(seq)?;
-        let el = super::fields::element(seq, &x(&format!("{}{c}{}", result.trim(), count.trim())), None)?;
-        self.sequences.insert(name.to_string());
         self.chapter_seqs.entry(name.to_string()).or_insert((level, c));
-        Some(el)
+        let result = format!("{}{c}{}", result.trim(), count.trim());
+        Some(Inline::Field { instr: seq.clone(), result, fmt: fmt.clone(), locked: *locked, form: form.clone() })
     }
 
     /// The date or time style for field code `instr`'s `\@` picture (one per picture).
