@@ -1,4 +1,5 @@
 use super::PartKind;
+use super::date_defaults::region_date_picture;
 use super::header_footer::hf_part;
 use super::{
     Align, Block, CharProps, CmdError, CmdResult, InlineObject, Paragraph, Rgb, Selection, Session, StoryRef, TabAlign, TabStop, TextColor, Value,
@@ -716,7 +717,7 @@ fn am_pm_designators(lang: Option<&str>) -> (&'static str, &'static str) {
 
 /// The picture Word gives a `DATE` field that has no `\@` switch, in the field's language.
 pub fn default_date_picture(lang: Option<&str>) -> &'static str {
-    date_names(lang).default
+    lang.and_then(region_date_picture).unwrap_or_else(|| date_names(lang).default)
 }
 
 /// Format a date and time with a Word picture; `days_since` (days since 1970-01-01) gives the weekday.
