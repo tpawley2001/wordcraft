@@ -249,6 +249,8 @@ Spanish, Dutch, Swedish, Polish, Russian, Turkish, Danish, Norwegian, Finnish an
 A DATE without `\@` also follows the text's region (`en-GB` and `it` `25/11/2026`, `de`, `cs` and
 `fr-CH` `25.11.2026`, `en-CA` and `ko` `2026-11-25`, `ja` and `zh` `2026/11/25`, `hr`
 `25.11.2026.`), from a table measured in Word 16.0; an unlisted region takes its language's default.
+CREATEDATE, SAVEDATE and PRINTDATE without `\@` show the language's short date and long time as Word does
+(`05.03.2026 13:07:00` in `de`, `2026/03/05 13:07:00` in `ja`, `2026-03-05 PM 1:07:00` in `ko`); other languages keep `3/5/2026 1:07:00 PM`.
 
 Russian (`ru`) sorting keeps ё with е (a secondary diaeresis difference), before ж. Composed and decomposed ё and й have the same keys and index headings; the stored text is unchanged. Tests cover Russian locale aliases, case, representative words and these two canonical pairs. This is a narrow Cyrillic correction, not full Unicode normalization or CLDR collation. Ordering reference: [Unicode CLDR Russian collation chart](https://unicode.org/cldr/charts/42/collation/ru.html).
 
@@ -402,3 +404,4 @@ WordCraft keeps 2,54 cm).
 | 2026-10-17 | trivial | Ribbon hints' disabled-control reasons (28 strings such as `select a chart first`, `only in Outline view`) translated in all 22 catalogs, machine-written from the English meaning and pending native-speaker review; a test reads the reasons from the engine's command sources and requires every catalog to have them (#2678) |
 | 2026-10-28 | trivial | Word count counts each Han ideograph and kana as a word, as Word does, so unspaced Chinese and Japanese text is no longer one word per run; Hangul still counts by spaced words (#4547) |
 | 2026-11-25 | minor | A DATE field without a picture follows its text's language and region (`en-GB` `25/11/2026`, `de` `25.11.2026`, `ja` `2026/11/25`), as measured in Word |
+| 2026-11-25 | minor | CREATEDATE, SAVEDATE and PRINTDATE without a picture show the date and time in the field's language (`de` `05.03.2026 13:07:00`, `ja` `2026/03/05 13:07:00`; all showed `3/5/2026 1:07:00 PM`), as measured in Word |

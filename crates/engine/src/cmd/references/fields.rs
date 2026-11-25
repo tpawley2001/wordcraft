@@ -15,10 +15,6 @@ use wordcraft_layout::hit::ObjectHit;
 #[cfg(test)]
 pub(super) use super::properties::BODY_RECOUNTS;
 
-/// The picture CREATEDATE, SAVEDATE and PRINTDATE use when the field has no `\@` picture: the
-/// date and the time, as Word shows them (en-US).
-const DOCUMENT_TIME_PICTURE: &str = "M/d/yyyy h:mm:ss AM/PM";
-
 /// Date fields keep their cached result when the property cannot identify an instant.
 /// `default_picture` is used when the field has no `\@` picture.
 fn document_date_result(instr: &str, value: &str, default_picture: &str) -> Option<String> {
@@ -29,12 +25,19 @@ fn document_date_result(instr: &str, value: &str, default_picture: &str) -> Opti
 
 /// The result of a CREATEDATE, SAVEDATE or PRINTDATE field for the instant `value`. Word keeps
 /// these times to the minute (its DTTM date-time, [MS-DOC] 2.9.65, has no seconds), so the
-/// seconds always show `00`; with no `\@` picture the field shows the date and the time.
+/// seconds always show `00`; with no `\@` picture the field shows the date and the time the way
+/// Word does in the field's language `lang` ([`super::document_date_text`]).
 /// `None` (keep the cached result) when `value` names no instant.
-fn document_time_result(instr: &str, value: &str) -> Option<String> {
+fn document_time_result(instr: &str, value: &str, lang: Option<&str>) -> Option<String> {
     let date = chrono::DateTime::parse_from_rfc3339(value).ok()?;
     let unix = u64::try_from(date.timestamp()).ok()?;
-    Some(date_result_at(instr, unix - unix % 60, DOCUMENT_TIME_PICTURE))
+    let unix = unix - unix % 60;
+    let offset = crate::cmd::local_offset_secs(unix);
+    if let Some(picture) = date_picture(instr) {
+        return Some(text_result(instr, crate::cmd::insert::format_date_at(&picture, unix, offset)));
+    }
+    let (y, m, d, hms, days) = crate::cmd::local_civil(unix, offset);
+    Some(text_result(instr, super::document_date_text(lang, y, m as usize, d, hms, days)))
 }
 
 /// `instr`'s `\@` picture (or `default_picture`) applied to `unix` in local time.
@@ -52,9 +55,10 @@ fn document_info_result(
     counts: &mut BodyCounts,
     name: &str,
     instr: &str,
+    lang: Option<&str>,
 ) -> Option<String> {
     match name {
-        "CREATEDATE" => document_time_result(instr, &core.created),
+        "CREATEDATE" => document_time_result(instr, &core.created, lang),
         "NUMWORDS" => Some(count_text(instr, counts.words(doc))),
         "NUMCHARS" => Some(count_text(instr, counts.non_white_chars(doc))),
         "REVNUM" => Some(count_text(instr, core.revision as usize)),
@@ -829,7 +833,7 @@ fn printdate_results(doc: &wordcraft_doc::Document) -> Vec<FieldResult> {
             for (k, o) in p.objects.iter().enumerate() {
                 let InlineObject::Field { instr, locked: false, .. } = o else { continue };
                 if matches!(wordcraft_layout::fields::field_name(instr).as_str(), "PRINTDATE" | "SAVEDATE")
-                    && let Some(result) = document_time_result(instr, &now)
+                    && let Some(result) = document_time_result(instr, &now, field_lang(doc, p, k).as_deref())
                 {
                     out.push((story, path.clone(), k, result));
                 }
@@ -1006,7 +1010,7 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
                     "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
-                        document_info_result(doc, &doc.core, &mut counts, &name, instr)
+                        document_info_result(doc, &doc.core, &mut counts, &name, instr, lang.as_deref())
                     }
                     _ => ctx.and_then(|ctx| session_result(doc, ctx, &name, instr)),
                 };
@@ -1430,11 +1434,11 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 "DOCPROPERTY" if !explicit && shows_text_count(o) => {}
                 "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
                     let counts = if name == "DOCPROPERTY" { counts_before.as_mut().unwrap_or(&mut counts) } else { &mut counts };
-                    updates.extend(document_info_result(&s.doc, &core, counts, &name, instr).map(|text| (k, text)));
+                    updates.extend(document_info_result(&s.doc, &core, counts, &name, instr, lang.as_deref()).map(|text| (k, text)));
                 }
-                "PRINTDATE" => updates.extend(document_time_result(instr, &core.last_printed).map(|text| (k, text))),
+                "PRINTDATE" => updates.extend(document_time_result(instr, &core.last_printed, lang.as_deref()).map(|text| (k, text))),
                 // When the document was last saved, in local time; not "now".
-                "SAVEDATE" => updates.extend(document_time_result(instr, &core.modified).map(|text| (k, text))),
+                "SAVEDATE" => updates.extend(document_time_result(instr, &core.modified, lang.as_deref()).map(|text| (k, text))),
                 "REF" | "PAGEREF" | "NOTEREF" => {
                     let f = FieldCode::parse(instr);
                     let target = f.args.first().map(|s| s.split('\\').next().unwrap_or("").trim_matches('"')).unwrap_or("");
@@ -1603,7 +1607,8 @@ pub fn refresh_date_fields(doc: &mut wordcraft_doc::Document) {
                 let InlineObject::Field { instr, locked: false, .. } = o else { continue };
                 let name = wordcraft_layout::fields::field_name(instr);
                 if name == "SAVEDATE" {
-                    updates.extend(document_time_result(instr, &doc.core.modified).map(|text| (k, text)));
+                    let lang = field_lang(doc, p, k);
+                    updates.extend(document_time_result(instr, &doc.core.modified, lang.as_deref()).map(|text| (k, text)));
                     continue;
                 }
                 if !matches!(name.as_str(), "DATE" | "TIME") {
