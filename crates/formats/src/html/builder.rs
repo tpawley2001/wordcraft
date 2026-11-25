@@ -1,4 +1,5 @@
 use super::css::{Parent, apply_style, css_len_pt, strip_important};
+use super::css_borders::{char_border, para_borders};
 use super::import::{PAGE_FONT, PAGE_HEADING_SIZES, collapse_ws};
 use super::{
     Align, Arc, Cell, FBlock, FTable, Flow, Fmt, Inline, Kind, LineSpacing, ListInfo, Meta, Para, Spacing, VAlign, data_uri, make_img, model,
@@ -38,6 +39,8 @@ struct El {
     /// A page's `p` or heading: margins its CSS leaves out (or writes invalidly) are HTML's
     /// automatic spacing.
     auto_margins: bool,
+    /// The borders its CSS gives the paragraph it is (blocks only; they don't inherit).
+    borders: Option<wordcraft_doc::props::Borders>,
     align: Option<Align>,
     preserve: bool,
     page_break: bool,
@@ -648,6 +651,7 @@ impl<'r> Builder<'r> {
                 // Margins belong to the paragraph's own block, not to those around it.
                 if !spaced && e.kind != ElKind::Inline {
                     p.spacing = e.spacing;
+                    p.borders = e.borders;
                     if self.page {
                         // Word opens a page's paragraphs with single lines; a margin a span
                         // states replaces the one its paragraph states, and one the paragraph
@@ -1212,7 +1216,34 @@ impl<'r> Builder<'r> {
         let spacing =
             if (kind != ElKind::Inline || self.page) && !matches!(name, "body" | "html") { block_spacing(&css) } else { Spacing::default() };
         let auto_margins = self.page && (name == "p" || matches!(kind, ElKind::Heading(_)));
-        self.stack.push(El { name: name.to_string(), kind, fmt, spacing, auto_margins, align, preserve, page_break, page_break_after, used: false });
+        // `border*` and `padding*`: a paragraph's borders on a block, a character border on a span
+        // (the cells of a table have their own, `cell_borders`).
+        let em = fmt.size.unwrap_or(12.0);
+        let borders = match kind {
+            ElKind::Block | ElKind::Heading(_) | ElKind::Quote | ElKind::Pre | ElKind::Li if !matches!(name, "body" | "html") => {
+                para_borders(&css, em)
+            }
+            ElKind::Inline => {
+                if let Some(b) = char_border(&css, em) {
+                    fmt.extra.get_or_insert_with(Default::default).border = Some(b);
+                }
+                None
+            }
+            _ => None,
+        };
+        self.stack.push(El {
+            name: name.to_string(),
+            kind,
+            fmt,
+            spacing,
+            auto_margins,
+            borders,
+            align,
+            preserve,
+            page_break,
+            page_break_after,
+            used: false,
+        });
     }
 
     pub(super) fn end(&mut self, name: &str) {

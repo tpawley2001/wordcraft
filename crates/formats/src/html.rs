@@ -29,6 +29,7 @@ use crate::model::{
 
 mod builder;
 mod css;
+mod css_borders;
 mod entity;
 mod export;
 mod import;
