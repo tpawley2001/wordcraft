@@ -167,6 +167,8 @@ pub(super) struct Body<'a> {
     active_fmt: Vec<(String, RevMark)>,
     /// The text field being read.
     field: Option<OpenField>,
+    /// The chapter-numbered sequences the document declares: name to (heading level, separator).
+    pub(super) chapter_seqs: HashMap<String, (u32, char)>,
     /// Where the frame being read floats.
     frame_float: Option<wordcraft_doc::para::Float>,
     /// The content of the text box in the frame being read.
@@ -229,6 +231,7 @@ impl<'a> Body<'a> {
             watermark_shape: None,
             break_next: false,
             sources: Vec::new(),
+            chapter_seqs: HashMap::new(),
             ruby: None,
             placeholder: None,
             index_marks: Vec::new(),
