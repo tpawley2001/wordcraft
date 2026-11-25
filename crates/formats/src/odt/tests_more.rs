@@ -35,6 +35,7 @@ mod notes;
 mod numbering_fields;
 mod objects;
 mod outline;
+mod page_grid;
 mod page_setup;
 mod para_borders;
 mod parts;
