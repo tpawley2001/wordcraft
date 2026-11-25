@@ -680,6 +680,40 @@ fn date_names(lang: Option<&str>) -> &'static DateNames {
     }
 }
 
+/// The primary subtag of a language tag (`sv` in `sv-FI`), as written.
+fn primary_subtag(lang: Option<&str>) -> &str {
+    lang.and_then(|l| l.trim().split(['-', '_']).next()).unwrap_or("")
+}
+
+/// The picture Word gives a `TIME` field that has no `\@` switch, in the field's language
+/// (Word-measured: Swedish and Finnish use a dot, Hungarian puts the designator first).
+pub fn default_time_picture(lang: Option<&str>) -> &'static str {
+    let primary = primary_subtag(lang).to_ascii_lowercase();
+    match primary.as_str() {
+        "sv" | "fi" => "h.mm am/pm",
+        "hu" => "am/pm h:mm",
+        _ => "h:mm am/pm",
+    }
+}
+
+/// The morning and afternoon designators Word writes for `am/pm` and `a/p` in a language, in
+/// that language's own case (Word-measured). Some languages have none: Word writes nothing.
+fn am_pm_designators(lang: Option<&str>) -> (&'static str, &'static str) {
+    let primary = primary_subtag(lang).to_ascii_lowercase();
+    match primary.as_str() {
+        "tr" => ("ÖÖ", "ÖS"),
+        "nb" | "no" | "nn" => ("a.m.", "p.m."),
+        "fi" => ("ap.", "ip."),
+        "hu" => ("de.", "du."),
+        "el" => ("πμ", "μμ"),
+        "ja" => ("午前", "午後"),
+        "zh" => ("上午", "下午"),
+        "ko" => ("오전", "오후"),
+        "fr" | "es" | "nl" | "sv" | "ru" | "da" | "pt" => ("", ""),
+        _ => ("AM", "PM"),
+    }
+}
+
 /// The picture Word gives a `DATE` field that has no `\@` switch, in the field's language.
 pub fn default_date_picture(lang: Option<&str>) -> &'static str {
     date_names(lang).default
@@ -711,7 +745,8 @@ pub fn format_date_field_in(fmt: &str, lang: Option<&str>) -> Option<String> {
 /// of exactly three `y`s is not an item (written as the two-digit year, and reported invalid).
 /// Runs of `h`, `H`, `m` or `s` read in pieces of at most two letters (`hhh` is `hh` then `h`).
 /// Lowercase `a` runs show `a` for 1–3 letters, `aa` for more, or AM/PM when followed by `/p`.
-/// Lowercase `a/p`, like `am/pm`, shows AM before noon and PM from noon on. Japanese items
+/// Lowercase `a/p`, like `am/pm`, shows the language's morning designator before noon and its
+/// afternoon one from noon on (`AM`/`PM` in English; nothing in French). Japanese items
 /// (from storytold/wordcraft#2643, results as Word shows them in any language): `g`/`gg`/`ggg` the
 /// era initial, first kanji and name; `e`/`n` the era year (`ee`/`nn` two digits; a single `e`
 /// before `年` in the era's first year is `元`); `A`, `O`, `I`, `C` the day, month, minutes and
@@ -744,6 +779,8 @@ fn format_date_parts_checked(
         Some(short) => short.get(di).copied().unwrap_or_default().to_string(),
         None => day.chars().take(3).collect(),
     };
+    let (morning, afternoon) = am_pm_designators(lang);
+    let designator = if hh < 12 { morning } else { afternoon };
     let mut out = String::new();
     let chars: Vec<char> = fmt.chars().collect();
     let mut i = 0;
@@ -771,9 +808,14 @@ fn format_date_parts_checked(
             }
             continue;
         }
-        // `am/pm` (any case) is one token: AM or PM.
-        if chars.get(i..i + 5).is_some_and(|w| w.iter().collect::<String>().eq_ignore_ascii_case("am/pm")) {
-            out.push_str(if hh < 12 { "AM" } else { "PM" });
+        // `am/pm` (any case) is one token: the language's designator, in capitals when the
+        // token is all capitals and otherwise in the language's own case.
+        if let Some(word) = chars.get(i..i + 5).map(|w| w.iter().collect::<String>()).filter(|w| w.eq_ignore_ascii_case("am/pm")) {
+            if word == "AM/PM" {
+                out.push_str(&designator.to_uppercase())
+            } else {
+                out.push_str(designator)
+            }
             i += 5;
             continue;
         }
@@ -787,7 +829,7 @@ fn format_date_parts_checked(
         if c == 'a' {
             i += n;
             if chars.get(i) == Some(&'/') && chars.get(i + 1) == Some(&'p') {
-                out.push_str(if hh < 12 { "AM" } else { "PM" });
+                out.push_str(designator);
                 i += 2;
             } else {
                 out.push_str(if n <= 3 { "a" } else { "aa" });
