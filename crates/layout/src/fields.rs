@@ -357,6 +357,12 @@ pub fn field_number(instr: &str, fmt: NumFormat, n: u32) -> String {
     field_value(instr, fmt, f64::from(n))
 }
 
+/// [`field_value`] for a field whose result is in `lang` (a `w:lang` tag such as `de-DE`).
+pub fn field_value_in(instr: &str, fmt: NumFormat, value: f64, lang: Option<&str>) -> String {
+    let _ = lang;
+    field_value(instr, fmt, value)
+}
+
 /// Formats `value` in `fmt` as a field shows it, then applies the field's capitalization switches
 /// (`\* CardText \* Caps` shows "Twenty-One", every hyphen-separated part capitalized). A format writes a whole number, so `value` is rounded
 /// first (2.5 gives 3, -2.5 gives -3); one between 0.5 and 1 in size, or past the format's range,
