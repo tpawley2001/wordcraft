@@ -8,6 +8,7 @@ mod chars;
 mod charts;
 mod comments;
 mod connectors;
+mod contour_path;
 mod custom_geometry;
 mod doc_info_fields;
 mod doc_options;
