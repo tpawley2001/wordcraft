@@ -536,6 +536,50 @@ fn scan_operand(text: &str) -> (f64, Look) {
     (sum, look)
 }
 
+/// `x` rounded, halves away from zero, to the number of significant digits `keep` gives for the
+/// decimal exponent of its first digit (0 for 1.5, -2 for 0.015). The digits rounded are those of
+/// the shortest decimal that reads back as `x`, so binary approximation does not move a half.
+fn round_decimal(x: f64, keep: impl FnOnce(i32) -> i64) -> f64 {
+    if !x.is_finite() || x == 0.0 {
+        return x;
+    }
+    let text = format!("{:e}", x.abs());
+    let Some((mantissa, exp)) = text.split_once('e') else { return x };
+    let Ok(mut exp) = exp.parse::<i32>() else { return x };
+    let digits: Vec<u8> = mantissa.bytes().filter(u8::is_ascii_digit).collect();
+    let Ok(k) = usize::try_from(keep(exp)) else { return 0.0 };
+    if k >= digits.len() {
+        return x;
+    }
+    let mut kept: Vec<u8> = digits.get(..k).unwrap_or_default().to_vec();
+    if digits.get(k).is_some_and(|d| *d >= b'5') {
+        let mut carry = true;
+        for digit in kept.iter_mut().rev() {
+            if *digit == b'9' {
+                *digit = b'0';
+            } else {
+                *digit += 1;
+                carry = false;
+                break;
+            }
+        }
+        if carry {
+            kept.insert(0, b'1');
+            exp = exp.saturating_add(1);
+        }
+    }
+    if kept.is_empty() {
+        return 0.0;
+    }
+    let text = format!("0.{}e{}", String::from_utf8_lossy(&kept), i64::from(exp) + 1);
+    text.parse::<f64>().map_or(x, |v| v.copysign(x))
+}
+
+/// `x` rounded to `digits` significant digits, halves away from zero (see [`round_decimal`]).
+fn round_significant(x: f64, digits: i64) -> f64 {
+    round_decimal(x, |_| digits)
+}
+
 /// Round the shortest decimal representation, so binary approximation does not move a half
 /// below the tie. Finite f64 display and the bounded precision keep the digit buffer small.
 fn decimal_digits(value: f64, places: usize) -> String {
@@ -571,6 +615,8 @@ fn decimal_digits(value: f64, places: usize) -> String {
 /// result: `$5 - 10` is `($5.00)`), and otherwise the result keeps at least as many decimals as the
 /// operand wrote, trailing zeros dropped. Literal-only looks use exactly their written precision.
 fn format_look(value: f64, look: Look) -> String {
+    // Word shows at most 14 significant digits (`= 2^64` is `18446744073710000000`).
+    let value = round_significant(value, 14);
     let minimum = if look.literal_only { 0 } else { 2 };
     let places = look.decimals.clamp(minimum, MAX_FORMULA);
     let digits = decimal_digits(value, places);
@@ -619,7 +665,7 @@ fn syntax(msg: String) -> CmdError {
 /// Word's error for a token where an operand is expected: `Syntax Error, ` and the token as typed.
 fn misplaced(tok: &Tok) -> CmdError {
     let text = match tok {
-        Tok::Num(x, _) => format_result(*x),
+        Tok::Num(lit) => lit.text.clone(),
         Tok::Name(name) => name.clone(),
         Tok::Op(c) => c.to_string(),
         Tok::Cmp(op) => (*op).to_string(),
@@ -627,13 +673,19 @@ fn misplaced(tok: &Tok) -> CmdError {
     CmdError::Failed(format!("Syntax Error, {text}"))
 }
 
-/// Word's error for a token left over after a complete expression: a number or a name is
-/// `Missing Operator`, anything else is `Syntax Error, ` and the token.
+/// Word's error for a token left over after a complete expression: a number, a name or a `(` is
+/// `Missing Operator` (`= 4 4`, `= 2(3)`); a function's name (`= 7 MOD 3`) and anything else is
+/// `Syntax Error, ` and the token.
 fn leftover(tok: &Tok) -> CmdError {
     match tok {
-        Tok::Num(..) | Tok::Name(_) => CmdError::Failed("Missing Operator".into()),
+        Tok::Name(name) if is_function(name) && !matches!(name.as_str(), "TRUE" | "FALSE") => misplaced(tok),
+        Tok::Num(..) | Tok::Name(_) | Tok::Op('(') => CmdError::Failed("Missing Operator".into()),
         _ => misplaced(tok),
     }
+}
+
+fn is_function(name: &str) -> bool {
+    FUNCTIONS.contains(&name)
 }
 
 /// Word's error for a formula that ends where an operand or a `)` is still expected.
@@ -655,9 +707,21 @@ fn finite(x: f64) -> Result<f64, CmdError> {
     if x.is_finite() { Ok(x) } else { Err(CmdError::Failed("the result is not a number".into())) }
 }
 
+/// A number as written in a formula.
+#[derive(Clone, Debug, PartialEq)]
+struct NumLit {
+    x: f64,
+    /// The decimals written after the point.
+    decimals: usize,
+    /// Whether a `,` grouped its thousands.
+    thousands: bool,
+    /// The number as typed, for error texts.
+    text: String,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 enum Tok {
-    Num(f64, usize),
+    Num(NumLit),
     /// A name: a function, a keyword, a cell reference (letters then digits) or a bookmark,
     /// upper-cased.
     Name(String),
@@ -666,67 +730,93 @@ enum Tok {
     Cmp(&'static str),
 }
 
-fn parse_num_token(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Result<Tok, CmdError> {
-    let mut lit = String::new();
-    while let Some(&d) = chars.peek() {
+/// The functions a formula can call, by name.
+const FUNCTIONS: &[&str] =
+    &["SUM", "COUNT", "AVERAGE", "MAX", "MIN", "PRODUCT", "ABS", "INT", "SIGN", "ROUND", "MOD", "AND", "OR", "NOT", "IF", "DEFINED", "TRUE", "FALSE"];
+
+/// Read the number starting at `chars[*i]`. Where `commas` is set (outside a function's
+/// argument list) a `,` before three or more digits groups thousands, as Word reads it
+/// (`1,000`, `1,0000`); a `,` before fewer digits ends the number. A letter right after the number
+/// (`1e3`) is Word's `Syntax Error, ` and the number with the letters, in capitals.
+fn parse_num_token(chars: &[char], i: &mut usize, commas: bool) -> Result<Tok, CmdError> {
+    let digit_at = |j: usize| chars.get(j).is_some_and(char::is_ascii_digit);
+    let (mut lit, mut text, mut thousands) = (String::new(), String::new(), false);
+    while let Some(&d) = chars.get(*i) {
         if d.is_ascii_digit() || d == '.' {
             lit.push(d);
-            chars.next();
+        } else if d == ',' && commas && !lit.contains('.') && lit.ends_with(|c: char| c.is_ascii_digit()) && (1..=3).all(|k| digit_at(*i + k)) {
+            thousands = true;
         } else {
             break;
         }
+        text.push(d);
+        *i += 1;
     }
-    let x = lit.parse::<f64>().map_err(|_| syntax(format!("`{lit}` isn't a number")))?;
+    if chars.get(*i).is_some_and(char::is_ascii_alphabetic) {
+        while let Some(&d) = chars.get(*i).filter(|d| d.is_ascii_alphanumeric()) {
+            text.push(d.to_ascii_uppercase());
+            *i += 1;
+        }
+        return Err(CmdError::Failed(format!("Syntax Error, {text}")));
+    }
+    let x = lit.parse::<f64>().map_err(|_| syntax(format!("`{text}` isn't a number")))?;
     let decimals = lit.split_once('.').map_or(0, |(_, frac)| frac.len());
-    Ok(Tok::Num(x, decimals))
+    Ok(Tok::Num(NumLit { x, decimals, thousands, text }))
 }
 
-fn parse_name_token(chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Tok {
+fn parse_name_token(chars: &[char], i: &mut usize) -> Tok {
     let mut name = String::new();
-    while let Some(&d) = chars.peek() {
-        // Bookmark names (`Net_Total`) may hold `_` after their first letter.
-        if d.is_ascii_alphanumeric() || d == '_' {
-            name.push(d.to_ascii_uppercase());
-            chars.next();
-        } else {
-            break;
-        }
+    // Bookmark names (`Net_Total`) may hold `_` after their first letter.
+    while let Some(&d) = chars.get(*i).filter(|d| d.is_ascii_alphanumeric() || **d == '_') {
+        name.push(d.to_ascii_uppercase());
+        *i += 1;
     }
     Tok::Name(name)
 }
 
-fn parse_cmp_token(ch: char, chars: &mut std::iter::Peekable<std::str::Chars<'_>>) -> Tok {
-    chars.next();
-    let next = chars.peek().copied();
+fn parse_cmp_token(chars: &[char], i: &mut usize) -> Tok {
+    let ch = chars.get(*i).copied();
+    *i += 1;
+    let next = chars.get(*i).copied();
     let (op, longer) = match (ch, next) {
-        ('<', Some('=')) => ("<=", true),
-        ('<', Some('>')) => ("<>", true),
-        ('>', Some('=')) => (">=", true),
-        ('<', _) => ("<", false),
-        ('>', _) => (">", false),
+        (Some('<'), Some('=')) => ("<=", true),
+        (Some('<'), Some('>')) => ("<>", true),
+        (Some('>'), Some('=')) => (">=", true),
+        (Some('<'), _) => ("<", false),
+        (Some('>'), _) => (">", false),
         _ => ("=", false),
     };
     if longer {
-        chars.next();
+        *i += 1;
     }
     Tok::Cmp(op)
 }
 
 fn tokenize(s: &str) -> Result<Vec<Tok>, CmdError> {
+    let chars: Vec<char> = s.chars().collect();
     let mut out = Vec::new();
-    let mut chars = s.chars().peekable();
-    while let Some(&ch) = chars.peek() {
+    // For each open parenthesis, whether it opens a function's argument list (where `,`
+    // separates arguments instead of grouping thousands).
+    let mut parens: Vec<bool> = Vec::new();
+    let mut i = 0usize;
+    while let Some(&ch) = chars.get(i) {
         if ch.is_whitespace() {
-            chars.next();
+            i += 1;
         } else if ch.is_ascii_digit() || ch == '.' {
-            out.push(parse_num_token(&mut chars)?);
+            let commas = !parens.last().copied().unwrap_or(false);
+            out.push(parse_num_token(&chars, &mut i, commas)?);
         } else if ch.is_ascii_alphabetic() {
-            out.push(parse_name_token(&mut chars));
-        } else if matches!(ch, '+' | '-' | '*' | '/' | '^' | '(' | ')' | ',' | ':') {
+            out.push(parse_name_token(&chars, &mut i));
+        } else if matches!(ch, '+' | '-' | '*' | '/' | '^' | '(' | ')' | ',' | ':' | '%') {
+            if ch == '(' {
+                parens.push(matches!(out.last(), Some(Tok::Name(_))));
+            } else if ch == ')' {
+                parens.pop();
+            }
             out.push(Tok::Op(ch));
-            chars.next();
+            i += 1;
         } else if matches!(ch, '<'..='>') {
-            out.push(parse_cmp_token(ch, &mut chars));
+            out.push(parse_cmp_token(&chars, &mut i));
         } else {
             return Err(CmdError::Failed(format!("Syntax Error, {ch}")));
         }
@@ -745,7 +835,11 @@ enum Side {
 
 #[derive(Clone, Debug)]
 enum Expr {
-    Num(f64, usize),
+    /// A number as written: its value, its decimals and whether a `,` grouped its thousands.
+    Num(f64, usize, bool),
+    /// A number or a parenthesized expression followed by `%`, divided by 100. `true` when it is a
+    /// number in parentheses, `(50)%`, which Word reads as a negative and shows as `(0.5)`.
+    Percent(Box<Expr>, bool),
     /// A cell: (row, grid column).
     Cell(usize, usize, String),
     /// A rectangle of cells: (row0, grid col0, row1, grid col1), inclusive.
@@ -790,13 +884,16 @@ impl Parser {
         self.depth = self.depth.saturating_sub(1);
     }
 
-    /// The loosest level: one comparison of two sums (comparisons don't chain).
+    /// The loosest level: comparisons of sums, worked out left to right, each giving 1 or 0
+    /// (`= 1<2<3` is `(1<2)<3`, 1, as in Word).
     fn compare(&mut self) -> Result<Expr, CmdError> {
-        let lhs = self.expr()?;
-        let Some(Tok::Cmp(op)) = self.toks.get(self.pos).cloned() else { return Ok(lhs) };
-        self.pos += 1;
-        let rhs = self.expr()?;
-        Ok(Expr::Cmp(op, Box::new(lhs), Box::new(rhs)))
+        let mut lhs = self.expr()?;
+        while let Some(Tok::Cmp(op)) = self.toks.get(self.pos).cloned() {
+            self.pos += 1;
+            let rhs = self.expr()?;
+            lhs = Expr::Cmp(op, Box::new(lhs), Box::new(rhs));
+        }
+        Ok(lhs)
     }
 
     fn expr(&mut self) -> Result<Expr, CmdError> {
@@ -848,13 +945,27 @@ impl Parser {
             self.leave();
             return Ok(Expr::Neg(Box::new(inner)));
         }
-        if self.eat_op('+') {
+        // A `+` after another sign is a no-op (`= -+2`), but a formula can't start with one:
+        // `= +5` is Word's `Syntax Error, +`.
+        if self.pos > 0 && self.eat_op('+') {
             self.enter()?;
             let inner = self.unary()?;
             self.leave();
             return Ok(inner);
         }
-        self.primary()
+        self.postfix()
+    }
+
+    /// An operand, and a `%` after a number or a `)`, which divides it by 100 (`= 5%` is 0.05).
+    /// A second `%` is left over: `= 5%%` is `Syntax Error, %`.
+    fn postfix(&mut self) -> Result<Expr, CmdError> {
+        let paren = self.peek_op('(');
+        let inner = self.primary()?;
+        if !(paren || matches!(inner, Expr::Num(..))) || !self.eat_op('%') {
+            return Ok(inner);
+        }
+        let negative = paren && matches!(inner, Expr::Num(..));
+        Ok(Expr::Percent(Box::new(inner), negative))
     }
 
     fn primary(&mut self) -> Result<Expr, CmdError> {
@@ -863,7 +974,7 @@ impl Parser {
         };
         self.pos += 1;
         match tok {
-            Tok::Num(x, decimals) => Ok(Expr::Num(x, decimals)),
+            Tok::Num(lit) => Ok(Expr::Num(lit.x, lit.decimals, lit.thousands)),
             Tok::Op('(') => {
                 self.enter()?;
                 let inner = self.compare()?;
@@ -874,6 +985,11 @@ impl Parser {
                 Ok(inner)
             }
             Tok::Name(name) => {
+                if self.peek_op('(') && !is_function(&name) {
+                    // Word reads an unknown function's name as an operand and stops at what
+                    // follows its `(`: `= SQRT(4)` is `Syntax Error, 4`.
+                    return Err(self.toks.get(self.pos + 1).map_or_else(unexpected_end, misplaced));
+                }
                 if self.eat_op('(') {
                     self.enter()?;
                     let mut args = Vec::new();
@@ -892,6 +1008,11 @@ impl Parser {
                         }
                     }
                     self.leave();
+                    // ROUND needs its places: `= ROUND(2.5)` is `Syntax Error, 2.5`, the token
+                    // before the `)`.
+                    if name == "ROUND" && args.len() == 1 {
+                        return Err(self.pos.checked_sub(2).and_then(|p| self.toks.get(p)).map_or_else(closed_too_soon, misplaced));
+                    }
                     return Ok(Expr::Call(name, args));
                 }
                 let side = match name.as_str() {
@@ -1144,7 +1265,17 @@ enum Val {
 
 fn eval(e: &Expr, here: &Here) -> Result<Val, CmdError> {
     Ok(match e {
-        Expr::Num(x, decimals) => Val::Num(*x, literal_look(*decimals)),
+        Expr::Num(x, decimals, thousands) => Val::Num(*x, literal_look(*decimals, *thousands)),
+        Expr::Percent(inner, negative) => {
+            let (x, look) = scalar_look(eval(inner, here)?)?;
+            let look = look.map(|l| Look { decimals: l.decimals.saturating_add(2), ..l });
+            if *negative {
+                let parens = Look { parens: true, decimals: 2, literal_only: true, ..Look::default() };
+                Val::Num(-x / 100.0, merge_looks(look, Some(parens)))
+            } else {
+                Val::Num(x / 100.0, look)
+            }
+        }
         Expr::Cell(row, col, name) => {
             let (x, look) = here.cell_operand(*row, *col, name)?;
             Val::Num(x, look)
@@ -1193,10 +1324,16 @@ fn eval(e: &Expr, here: &Here) -> Result<Val, CmdError> {
                     x / y
                 }
                 _ => {
-                    let p = x.powf(y);
-                    finite(p)?
+                    if x < 0.0 && y.fract() != 0.0 {
+                        return Err(CmdError::Failed("Exponent Not an Integer".into()));
+                    }
+                    if x == 0.0 && y < 0.0 {
+                        return Err(CmdError::Failed("Zero Divide".into()));
+                    }
+                    finite(x.powf(y))?
                 }
             };
+            let look = if *op == '^' { merge_looks(look, power_look(value, y)) } else { look };
             Val::Num(value, look)
         }
         Expr::Cmp(op, a, b) => {
@@ -1348,18 +1485,31 @@ fn call(name: &str, args: &[Expr], here: &Here) -> Result<(f64, Option<Look>), C
         return Ok((x, look));
     }
     let decimals = args.iter().map(literal_decimals).max().unwrap_or(0);
-    call_plain(name, args, here).map(|x| (x, literal_look(decimals)))
+    call_plain(name, args, here).map(|x| (x, literal_look(decimals, false)))
 }
 
-fn literal_look(decimals: usize) -> Option<Look> {
-    (decimals > 0).then_some(Look { decimals, literal_only: true, ..Look::default() })
+fn literal_look(decimals: usize, thousands: bool) -> Option<Look> {
+    (decimals > 0 || thousands).then_some(Look { decimals, thousands, literal_only: true, ..Look::default() })
+}
+
+/// The decimals a power with a negative whole exponent shows: all of them when it has at most 14
+/// (`= 10^-5` is `0.00001`, where `= 1/100000` shows `0.0`), as Word shows it; otherwise none of its
+/// own (`= 10^-15` is `0.0`).
+fn power_look(value: f64, exponent: f64) -> Option<Look> {
+    if exponent >= 0.0 || exponent.fract() != 0.0 {
+        return None;
+    }
+    let text = value.abs().to_string();
+    let decimals = text.split_once('.').map_or(0, |(_, frac)| frac.len());
+    (decimals <= 14).then(|| literal_look(decimals, false)).flatten()
 }
 
 /// Non-aggregate functions retain literal precision without inheriting cell adornments.
 /// The formula length and parser depth bound this walk.
 fn literal_decimals(expr: &Expr) -> usize {
     match expr {
-        Expr::Num(_, decimals) => *decimals,
+        Expr::Num(_, decimals, _) => *decimals,
+        Expr::Percent(inner, _) => literal_decimals(inner).saturating_add(2),
         Expr::Neg(inner) => literal_decimals(inner),
         Expr::Bin(_, a, b) | Expr::Cmp(_, a, b) => literal_decimals(a).max(literal_decimals(b)),
         Expr::Call(_, args) => args.iter().map(literal_decimals).max().unwrap_or(0),
@@ -1421,15 +1571,11 @@ fn call_plain(name: &str, args: &[Expr], here: &Here) -> Result<f64, CmdError> {
         }
         "ROUND" => match args {
             [a, b] => {
-                let x = scalar(eval(a, here)?)?;
-                let digits = scalar(eval(b, here)?)?.clamp(-15.0, 15.0).trunc();
-                let scale = 10f64.powi(digits as i32);
-                let scaled = x * scale;
-                if !scaled.is_finite() {
-                    // Too large to have a fractional part at this precision.
-                    return finite(x);
-                }
-                finite(scaled.round() / scale)
+                // Word rounds the decimal number, halves away from zero: the value is read to 15
+                // significant digits first, so `-1.005` (in binary just above -1.005) rounds to -1.01.
+                let x = round_significant(scalar(eval(a, here)?)?, 15);
+                let places = scalar(eval(b, here)?)?.clamp(-15.0, 15.0).trunc() as i64;
+                finite(round_decimal(x, |exp| i64::from(exp) + 1 + places))
             }
             _ => Err(CmdError::Failed("ROUND takes two arguments".into())),
         },
@@ -1543,8 +1689,8 @@ mod tests {
     #[test]
     fn unknown_functions_are_errors_not_sums() {
         let t = table(&[&["1"], &["4"], &["7"], &[""]]);
-        let err = ev(&t, 3, 0, "=MEDIAN(ABOVE)").err().map(|e| e.to_string()).unwrap_or_default();
-        assert!(err.contains("MEDIAN"), "{err}");
+        // Word stops at the token after the unknown function's `(`.
+        assert_eq!(ev(&t, 3, 0, "=MEDIAN(ABOVE)"), Err(CmdError::Failed("Syntax Error, ABOVE".into())));
     }
 
     #[test]
@@ -1639,14 +1785,14 @@ mod tests {
     }
 
     #[test]
-    fn comparisons_give_one_or_zero_and_do_not_chain() {
+    fn comparisons_give_one_or_zero_and_chain_left_to_right() {
         let t = table(&[&["5"], &["3"]]);
         assert_eq!(ev(&t, 1, 0, "=A1>A2"), Ok(1.0));
         assert_eq!(ev(&t, 1, 0, "=A1<=A2"), Ok(0.0));
         assert_eq!(ev(&t, 1, 0, "=A1<>A2"), Ok(1.0));
         assert_eq!(ev(&t, 1, 0, "=A2>=3"), Ok(1.0));
         assert_eq!(ev(&t, 1, 0, "=A1=5"), Ok(1.0));
-        assert_eq!(ev(&t, 1, 0, "=A1<A2<1"), Err(CmdError::Failed("Syntax Error, <".into())));
+        assert_eq!(ev(&t, 1, 0, "=A1<A2<1"), Ok(1.0), "(5<3) is 0, and 0<1");
     }
 
     #[test]
@@ -1822,7 +1968,9 @@ mod tests {
         let t = table(&[&["1"]]);
         assert_eq!(ev(&t, 0, 0, "=2^3^2").unwrap(), 512.0);
         assert_eq!(ev(&t, 0, 0, "=-+-+2").unwrap(), 2.0);
-        for f in [format!("={}1", "1^".repeat(40)), format!("={}1", "+".repeat(40)), format!("={}1", "-+".repeat(20))] {
+        // A formula can't start with `+`, as in Word.
+        assert_eq!(ev(&t, 0, 0, &format!("={}1", "+".repeat(40))), Err(CmdError::Failed("Syntax Error, +".into())));
+        for f in [format!("={}1", "1^".repeat(40)), format!("={}1", "-".repeat(40)), format!("={}1", "-+".repeat(20))] {
             let err = ev(&t, 0, 0, &f).unwrap_err();
             assert!(err.to_string().contains("nested too deeply"), "{f}: {err}");
         }

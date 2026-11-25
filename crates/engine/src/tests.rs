@@ -49,6 +49,7 @@ mod find_objects_word;
 mod find_field_text_word;
 mod find_wildcards_word;
 mod formula_result_word;
+mod formula_operators_word;
 mod numeric_format_switch_word;
 mod numeric_picture_word;
 mod date_picture_word;
@@ -12872,7 +12873,7 @@ fn table_formula_reads_cell_references_and_functions() {
 fn table_formula_with_an_unknown_function_is_an_error_and_inserts_nothing() {
     let mut s = formula_table();
     let err = s.run("table.formula", &json!({"formula": "=MEDIAN(ABOVE)"})).err().map(|e| e.to_string()).unwrap_or_default();
-    assert!(err.contains("MEDIAN"), "{err}");
+    assert_eq!(err, "Syntax Error, ABOVE", "Word stops at the token after the unknown function's `(`");
     assert_eq!(formula_result(&s, 4, 1), None);
     assert!(s.run("table.formula", &json!({"formula": "=SUM()"})).is_err(), "empty parentheses are a syntax error, as in Word");
 }
