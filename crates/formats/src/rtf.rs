@@ -45,6 +45,7 @@ mod latent_styles;
 mod lid;
 mod note_marks;
 mod parse;
+mod ptab;
 mod reader;
 mod state;
 mod styles;

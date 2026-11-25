@@ -52,6 +52,7 @@ impl Reader {
             "nestrow" => self.end_nest_row(),
             "line" | "softline" => self.ch('\n'),
             "tab" => self.ch('\t'),
+            w if self.ptab_word(w) => {}
             "page" | "softpage" => self.ch('\u{000C}'),
             "column" => self.ch('\u{000E}'),
             // Associated characters: values Word fills in, opened as the fields Word makes of them.
