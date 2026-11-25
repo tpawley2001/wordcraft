@@ -133,6 +133,7 @@ mod gutter_at_top;
 mod rtl_gutter;
 mod output_header_footer_counts;
 mod output_header_footer_session;
+mod save_as_moves_document;
 mod save_pdf_output_fields;
 mod save_png_output_fields;
 mod output_header_footer_fields;
@@ -7467,7 +7468,7 @@ fn mailings_results_are_new_untitled_documents() {
 }
 
 /// #2376: a note.txt opened and saved stayed unsaved, so closing asked to save it forever. Saving
-/// the document's own file is a save in any format; Save As to plain text elsewhere is a copy.
+/// the document's own file is a save in any format; Save As to plain text elsewhere moves there (#7772).
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn saving_a_text_file_over_itself_saves_the_document() {
@@ -7490,15 +7491,15 @@ fn saving_a_text_file_over_itself_saves_the_document() {
         run(&mut s, "file.save", json!({"path": path.to_string_lossy()}));
         assert!(!s.dirty, "{name}: saved by its own path");
 
-        // Plain text somewhere else is still a copy: the document keeps its file and its changes.
-        // (Markdown saved as Markdown moves there: see the test below.)
+        // Plain text somewhere else is that file from now on, as in Word (#7772).
+        // (Markdown saved as Markdown moves there too: see the test below.)
         run(&mut s, "text.insert", json!({"text": "!"}));
         let copy = dir.join(format!("copy-{name}"));
         run(&mut s, "file.saveAs", json!({"path": copy.to_string_lossy()}));
         assert!(copy.exists());
         if name == "note.txt" {
-            assert!(s.dirty, "{name}: a copy elsewhere leaves it unsaved");
-            assert_eq!(s.path.as_deref(), Some(path.as_path()));
+            assert!(!s.dirty, "{name}: Save As elsewhere saves the document there");
+            assert_eq!(s.path.as_deref(), Some(copy.as_path()));
         }
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -7531,13 +7532,13 @@ fn markdown_saved_as_markdown_moves_to_the_new_file() {
         assert_eq!(std::fs::read_to_string(&first).unwrap(), "First\n", "{name}: the first file is left alone");
     }
 
-    // Markdown to plain text is still a copy.
+    // Markdown saved as plain text is the text file from now on, as in Word (#7772).
     let mut s = s();
     run(&mut s, "file.open", json!({"path": first.to_string_lossy()}));
     run(&mut s, "text.insert", json!({"text": "Hello "}));
     run(&mut s, "file.saveAs", json!({"path": dir.join("copy.txt").to_string_lossy()}));
-    assert!(s.dirty, "a text copy leaves it unsaved");
-    assert_eq!(s.path.as_deref(), Some(first.as_path()));
+    assert!(!s.dirty, "saved as the text file");
+    assert_eq!(s.path.as_deref(), Some(dir.join("copy.txt").as_path()));
 
     // So is plain text to Markdown.
     let note = dir.join("note.txt");
