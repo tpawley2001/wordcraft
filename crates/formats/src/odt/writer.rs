@@ -165,6 +165,9 @@ pub(super) struct Writer {
     data_styles: Vec<(String, String, String)>,
     /// The sequences (`SEQ`) fields count, declared at the start of the text.
     pub(super) sequences: std::collections::BTreeSet<String>,
+    /// The sequences numbered within chapters (Word's chapter captions): the heading level and
+    /// separator of the first caption of each.
+    pub(super) chapter_seqs: std::collections::BTreeMap<String, (u32, char)>,
     /// Indexes written so far (their names).
     pub(super) indexes: usize,
     /// An index's entries are being written: their links are in LibreOffice's Index Link style.
@@ -503,6 +506,8 @@ impl Writer {
     fn plain_inlines(&mut self, inl: &[Inline], out: &mut String) {
         let mut prev_space = true;
         let last = inl.len().saturating_sub(1);
+        let merged = self.chapter_captions(inl);
+        let inl: &[Inline] = &merged;
         for (idx, i) in inl.iter().enumerate() {
             match i {
                 Inline::Text(t, f) => {
@@ -1128,6 +1133,55 @@ impl Writer {
             self.sequences.insert(seq.to_string());
         }
         super::fields::element(instr, &x(result), ds.as_deref())
+    }
+
+    /// `inl` with each chapter caption (`STYLEREF N \\s`, one character of text, `SEQ name ...
+    /// \\s N`) made one `SEQ` showing all three ("1-2"): ODF's sequence numbered within chapters
+    /// (§7.4.11), declared with that level and separator (the first caption of a name says how).
+    fn chapter_captions<'i>(&mut self, inl: &'i [Inline]) -> std::borrow::Cow<'i, [Inline]> {
+        if !inl.iter().any(|i| matches!(i, Inline::Field { instr, .. } if super::fields::chapter_number_level(instr).is_some())) {
+            return std::borrow::Cow::Borrowed(inl);
+        }
+        let mut out = Vec::with_capacity(inl.len());
+        let mut idx = 0;
+        while let Some(i) = inl.get(idx) {
+            match self.chapter_caption(inl.get(idx..).unwrap_or(&[])) {
+                Some(field) => {
+                    out.push(field);
+                    idx += 3;
+                }
+                None => {
+                    out.push(i.clone());
+                    idx += 1;
+                }
+            }
+        }
+        std::borrow::Cow::Owned(out)
+    }
+
+    /// The one `SEQ` field for the chapter caption `inl` starts with, if it starts with one.
+    fn chapter_caption(&mut self, inl: &[Inline]) -> Option<Inline> {
+        let (
+            Some(Inline::Field { instr, result, .. }),
+            Some(Inline::Text(sep, sf)),
+            Some(Inline::Field { instr: seq, result: count, fmt, locked, form }),
+        ) = (inl.first(), inl.get(1), inl.get(2))
+        else {
+            return None;
+        };
+        let level = super::fields::chapter_number_level(instr)?;
+        let mut chars = sep.chars();
+        let (Some(c), None) = (chars.next(), chars.next()) else { return None };
+        if sf.ins.is_some() || sf.del.is_some() || sf.fmt_change.is_some() || c.is_control() {
+            return None;
+        }
+        if super::fields::sequence_restart_level(seq) != Some(level) {
+            return None;
+        }
+        let name = super::fields::sequence_name(seq)?;
+        self.chapter_seqs.entry(name.to_string()).or_insert((level, c));
+        let result = format!("{}{c}{}", result.trim(), count.trim());
+        Some(Inline::Field { instr: seq.clone(), result, fmt: fmt.clone(), locked: *locked, form: form.clone() })
     }
 
     /// The date or time style for field code `instr`'s `\@` picture (one per picture).
