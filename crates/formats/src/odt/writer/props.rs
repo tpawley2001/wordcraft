@@ -223,8 +223,15 @@ pub(in crate::odt) fn text_props(f: &Fmt) -> String {
             Some(U::DotDotDash) => ("dot-dot-dash", "single", "auto", ""),
             Some(U::Wave) => ("wave", "single", "auto", ""),
             Some(U::DoubleWave) => ("wave", "double", "auto", ""),
+            Some(U::DottedHeavy) => ("dotted", "single", "bold", ""),
+            Some(U::DashedHeavy) => ("dash", "single", "bold", ""),
+            Some(U::DashLong) => ("long-dash", "single", "auto", ""),
+            Some(U::DashLongHeavy) => ("long-dash", "single", "bold", ""),
+            Some(U::DashDotHeavy) => ("dot-dash", "single", "bold", ""),
+            Some(U::DashDotDotHeavy) => ("dot-dot-dash", "single", "bold", ""),
+            Some(U::WavyHeavy) => ("wave", "single", "bold", ""),
             Some(U::Words) => ("solid", "single", "auto", " style:text-underline-mode=\"skip-white-space\""),
-            _ => ("solid", "single", "auto", ""),
+            Some(U::None | U::Single) | None => ("solid", "single", "auto", ""),
         };
         let color =
             extra.and_then(|e| e.underline_color).map(|c| format!("#{}", c.hex().to_ascii_lowercase())).unwrap_or_else(|| "font-color".into());

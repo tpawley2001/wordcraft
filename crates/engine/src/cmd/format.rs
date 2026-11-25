@@ -46,7 +46,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"value"?: bool}"#),
         CommandSpec::new("format.underline", "Underline", "Home › Font", underline)
             .key(super::mac_or("Mod+U", "Mod+U / Mod+Shift+U"))
-            .params(r#"{"value"?: bool, "style"?: "single|double|thick|dotted|dash|dotDash|dotDotDash|wave|words"}"#),
+            .params(r#"{"value"?: bool, "style"?: "single|double|thick|dotted|dottedHeavy|dash|dashedHeavy|dashLong|dashLongHeavy|dotDash|dashDotHeavy|dotDotDash|dashDotDotHeavy|wave|wavyHeavy|wavyDouble|words"}"#),
         CommandSpec::new("format.doubleUnderline", "Double Underline", "Home › Font › Underline", |s, v| {
             underline_toggle(s, v, Underline::Double)
         })

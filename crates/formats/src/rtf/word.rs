@@ -1422,19 +1422,25 @@ pub(super) fn border_style(w: &str) -> Option<wordcraft_doc::props::BorderStyle>
     })
 }
 
-/// The underline an underline control word turns on (RTF 1.9.1); the heavy and long forms
-/// are the style they are drawn as, as `Underline::from_ooxml` reads their OOXML names.
+/// The underline an underline control word turns on (RTF 1.9.1).
 fn underline_style(w: &str) -> Option<Underline> {
     Some(match w {
         "ul" => Underline::Single,
         "ulw" => Underline::Words,
         "uldb" => Underline::Double,
         "ulth" => Underline::Thick,
-        "uld" | "ulthd" => Underline::Dotted,
-        "uldash" | "ulldash" | "ulthdash" | "ulthldash" => Underline::Dash,
-        "uldashd" | "ulthdashd" => Underline::DotDash,
-        "uldashdd" | "ulthdashdd" => Underline::DotDotDash,
-        "ulwave" | "ulhwave" => Underline::Wave,
+        "uld" => Underline::Dotted,
+        "ulthd" => Underline::DottedHeavy,
+        "uldash" => Underline::Dash,
+        "ulthdash" => Underline::DashedHeavy,
+        "ulldash" => Underline::DashLong,
+        "ulthldash" => Underline::DashLongHeavy,
+        "uldashd" => Underline::DotDash,
+        "ulthdashd" => Underline::DashDotHeavy,
+        "uldashdd" => Underline::DotDotDash,
+        "ulthdashdd" => Underline::DashDotDotHeavy,
+        "ulwave" => Underline::Wave,
+        "ulhwave" => Underline::WavyHeavy,
         "ululdbwave" => Underline::DoubleWave,
         _ => return None,
     })

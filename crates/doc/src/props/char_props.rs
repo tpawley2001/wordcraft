@@ -19,20 +19,38 @@ pub enum Underline {
     /// Also read under its `w:u` name, which `format.state` reports, so that name round-trips.
     #[serde(alias = "wavyDouble")]
     DoubleWave,
+    /// `dottedHeavy`: dotted at the thick line's weight.
+    DottedHeavy,
+    /// `dashedHeavy` (Word 2007 also wrote `thickDash`).
+    DashedHeavy,
+    /// `dashLong`: dashes and gaps twice as long as `Dash`.
+    DashLong,
+    DashLongHeavy,
+    DashDotHeavy,
+    DashDotDotHeavy,
+    WavyHeavy,
 }
 
 impl Underline {
-    pub const ALL: [Underline; 11] = [
+    /// Every style, in the order of Word's Font dialog.
+    pub const ALL: [Underline; 18] = [
         Underline::None,
-        Underline::Single,
         Underline::Words,
+        Underline::Single,
         Underline::Double,
         Underline::Thick,
         Underline::Dotted,
+        Underline::DottedHeavy,
         Underline::Dash,
+        Underline::DashedHeavy,
+        Underline::DashLong,
+        Underline::DashLongHeavy,
         Underline::DotDash,
+        Underline::DashDotHeavy,
         Underline::DotDotDash,
+        Underline::DashDotDotHeavy,
         Underline::Wave,
+        Underline::WavyHeavy,
         Underline::DoubleWave,
     ];
     /// The OOXML `w:u/@w:val` name.
@@ -49,15 +67,64 @@ impl Underline {
             Underline::DotDotDash => "dotDotDash",
             Underline::Wave => "wave",
             Underline::DoubleWave => "wavyDouble",
+            Underline::DottedHeavy => "dottedHeavy",
+            Underline::DashedHeavy => "dashedHeavy",
+            Underline::DashLong => "dashLong",
+            Underline::DashLongHeavy => "dashLongHeavy",
+            Underline::DashDotHeavy => "dashDotHeavy",
+            Underline::DashDotDotHeavy => "dashDotDotHeavy",
+            Underline::WavyHeavy => "wavyHeavy",
+        }
+    }
+    /// The heavy styles: drawn at the thick line's weight.
+    pub fn is_heavy(self) -> bool {
+        match self {
+            Underline::Thick
+            | Underline::DottedHeavy
+            | Underline::DashedHeavy
+            | Underline::DashLongHeavy
+            | Underline::DashDotHeavy
+            | Underline::DashDotDotHeavy
+            | Underline::WavyHeavy => true,
+            Underline::None
+            | Underline::Single
+            | Underline::Words
+            | Underline::Double
+            | Underline::Dotted
+            | Underline::Dash
+            | Underline::DashLong
+            | Underline::DotDash
+            | Underline::DotDotDash
+            | Underline::Wave
+            | Underline::DoubleWave => false,
+        }
+    }
+    /// The style with the same pattern at the normal weight (`Thick` gives `Single`).
+    pub fn light(self) -> Underline {
+        match self {
+            Underline::Thick => Underline::Single,
+            Underline::DottedHeavy => Underline::Dotted,
+            Underline::DashedHeavy => Underline::Dash,
+            Underline::DashLongHeavy => Underline::DashLong,
+            Underline::DashDotHeavy => Underline::DotDash,
+            Underline::DashDotDotHeavy => Underline::DotDotDash,
+            Underline::WavyHeavy => Underline::Wave,
+            Underline::None
+            | Underline::Single
+            | Underline::Words
+            | Underline::Double
+            | Underline::Dotted
+            | Underline::Dash
+            | Underline::DashLong
+            | Underline::DotDash
+            | Underline::DotDotDash
+            | Underline::Wave
+            | Underline::DoubleWave => self,
         }
     }
     pub fn from_ooxml(s: &str) -> Underline {
         Underline::ALL.iter().copied().find(|u| u.ooxml() == s).unwrap_or(match s {
-            "thickDash" | "dashLong" | "dashedHeavy" | "dashLongHeavy" => Underline::Dash,
-            "dottedHeavy" => Underline::Dotted,
-            "wavyHeavy" => Underline::Wave,
-            "dashDotHeavy" => Underline::DotDash,
-            "dashDotDotHeavy" => Underline::DotDotDash,
+            "thickDash" => Underline::DashedHeavy,
             _ => Underline::Single,
         })
     }

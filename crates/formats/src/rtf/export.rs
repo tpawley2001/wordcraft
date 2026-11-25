@@ -1177,6 +1177,13 @@ fn underline_style_word(u: Option<wordcraft_doc::props::Underline>) -> &'static 
         Some(Underline::DotDotDash) => "\\uldashdd",
         Some(Underline::Wave) => "\\ulwave",
         Some(Underline::DoubleWave) => "\\ululdbwave",
+        Some(Underline::DottedHeavy) => "\\ulthd",
+        Some(Underline::DashedHeavy) => "\\ulthdash",
+        Some(Underline::DashLong) => "\\ulldash",
+        Some(Underline::DashLongHeavy) => "\\ulthldash",
+        Some(Underline::DashDotHeavy) => "\\ulthdashd",
+        Some(Underline::DashDotDotHeavy) => "\\ulthdashdd",
+        Some(Underline::WavyHeavy) => "\\ulhwave",
         Some(Underline::None | Underline::Single) | None => "\\ul",
     }
 }

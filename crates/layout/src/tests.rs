@@ -214,6 +214,7 @@ mod trailing_page_break;
 mod turned_box_edit;
 mod turned_cell_autofit;
 mod underline_from_font;
+mod underline_heavy;
 mod underline_style_geometry;
 mod vertical;
 mod wp_justification_squeeze;

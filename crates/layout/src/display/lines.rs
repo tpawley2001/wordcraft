@@ -613,11 +613,12 @@ fn decoration_lines(st: &crate::para::StyleRun) -> (f32, f32, f32, f32) {
 
 /// An underline of `style` for the run `st` whose single underline is centred `ucentre` below
 /// the baseline and is `uthick` thick: (centre below the baseline, line width, stroke). Single,
-/// words-only and dashed underlines use the single underline's line; double, thick and wavy
-/// underlines the band from [`underline_band`].
+/// words-only and dashed underlines use the single underline's line; double, thick, heavy and
+/// wavy underlines the band from [`underline_band`] (a heavy dashed underline is the thick
+/// underline's line, drawn in its pattern).
 fn underline_line(style: Underline, st: &crate::para::StyleRun, ucentre: f32, uthick: f32) -> (f32, f32, Stroke) {
     let stroke = stroke_of(style);
-    if !matches!(style, Underline::Double | Underline::Thick | Underline::Wave | Underline::DoubleWave) {
+    if !matches!(style, Underline::Double | Underline::Wave | Underline::DoubleWave | Underline::WavyHeavy) && !style.is_heavy() {
         return (ucentre, uthick, stroke);
     }
     let b = underline_band(ucentre - uthick / 2.0, uthick, st.size);
@@ -628,8 +629,8 @@ fn underline_line(style: Underline, st: &crate::para::StyleRun, ucentre: f32, ut
             let line = (b.line / height * 1000.0).round().clamp(0.0, 500.0) as u16;
             (b.top + height / 2.0, height, Stroke::UnderlineDouble { line })
         }
-        Underline::Thick => (b.top + (b.line + b.gap) / 2.0, b.line + b.gap, Stroke::Solid),
-        _ => (b.top + b.wave / 2.0, b.wave, stroke),
+        Underline::Wave | Underline::DoubleWave | Underline::WavyHeavy => (b.top + b.wave / 2.0, b.wave, stroke),
+        _ => (b.top + (b.line + b.gap) / 2.0, b.line + b.gap, stroke),
     }
 }
 
