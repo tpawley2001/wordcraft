@@ -13,7 +13,7 @@ impl Reader {
         self.finish_multibyte();
         let on = p != Some(0);
         let pv = p.unwrap_or(0);
-        if self.skip_destination_word(w, pv, first_in_group) {
+        if self.embedded_word(w, p) || self.skip_destination_word(w, pv, first_in_group) {
             return;
         }
         if self.shape_word(w, p, starred) {
@@ -541,7 +541,6 @@ impl Reader {
             "pict" => Some(Dest::Pict),
             // An object's `{\result …}` is what Word shows for it; the rest of the object is
             // control data, skipped below.
-            "object" => Some(Dest::Object),
             "result" if self.st.dest == Dest::Object => Some(Dest::Body),
             "bkmkstart" => Some(Dest::Bookmark(false)),
             "bkmkend" => Some(Dest::Bookmark(true)),
@@ -565,7 +564,7 @@ impl Reader {
             | "listtext" | "nonshppict" | "xe" | "tc" | "txe" | "private" | "atnid" | "atnauthor" | "comment" | "shpinst" | "do"
             | "operator" | "company" | "manager" | "category" | "hlinkbase" | "revtime" | "printim" | "buptim" | "version" | "nofpages"
             | "nofwords" | "nofchars" | "edmins" | "vern" | "themedata" | "colorschememapping" | "latentstyles" | "datastore" | "xmlnstbl"
-            | "rsidtbl" | "mmathPr" | "pgdsctbl" | "filetbl" | "listpicture" | "userprops" | "objdata" | "fontemb" | "fontfile"
+            | "rsidtbl" | "mmathPr" | "pgdsctbl" | "filetbl" | "listpicture" | "userprops" | "fontemb" | "fontfile"
             | "mhtmltag" | "htmltag" | "pnseclvl" | "background" | "sp" | "pgptbl"
             // The flat copy of nested tables, for readers without them.
             | "nonesttables" => Some(Dest::Skip),
@@ -579,7 +578,7 @@ impl Reader {
                 self.pn_txt.clear();
                 Some(if w == "pntxtb" { Dest::PnTxtB } else { Dest::PnTxtA })
             }
-            _ => None,
+            _ => self.embedded_destination(w),
         }
     }
 
@@ -665,7 +664,8 @@ impl Reader {
                 self.record_date_part(word, value);
                 true
             }
-            Dest::DocVar => true,
+            Dest::DocVar | Dest::ObjClass | Dest::ObjData => true,
+            Dest::Math => false,
             Dest::LatentStyles | Dest::LsdExcept => self.latent_word(word, param),
             Dest::UserProps => {
                 if word == "proptype" {
@@ -1047,7 +1047,7 @@ impl Reader {
         }
         // An object's `{\result …}` is the one thing in it that's read: it's what Word shows.
         if self.st.dest == Dest::Object && first_in_group {
-            if word == "result" {
+            if matches!(word, "result" | "objclass" | "objdata") {
                 return false;
             }
             // Other object groups contain metadata or payload, never displayed content.

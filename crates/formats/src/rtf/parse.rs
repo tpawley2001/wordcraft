@@ -1,5 +1,5 @@
 use super::reader::Reader;
-use super::state::{CommentData, Dest, DocOpts, HeaderFooter, HfPages, MARK_CLOSE, MARK_OPEN, MAX_PICT, NoteData, PageGeom};
+use super::state::{CommentData, Dest, DocOpts, HeaderFooter, HfPages, MARK_CLOSE, MARK_OPEN, NoteData, PageGeom};
 use super::{Arc, Block, Blocks, Cell, Document, FBlock, Flow, HashMap, InlineObject, Para, Paragraph, model};
 
 /// Parse RTF bytes into the flow model.
@@ -263,11 +263,8 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                         r.skip_chars = r.skip_chars.saturating_sub(1);
                         let n = param.unwrap_or(0).max(0) as usize;
                         let end = i.saturating_add(n).min(bytes.len());
-                        if r.st.dest == Dest::Pict
-                            && let Some(data) = bytes.get(i..end)
-                            && r.pict_hex.len() + data.len() <= MAX_PICT
-                        {
-                            r.pict_hex.extend_from_slice(data);
+                        if let Some(data) = bytes.get(i..end) {
+                            r.bin_data(data);
                         }
                         i = end;
                         continue;
@@ -284,6 +281,7 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                                 | Dest::FontAlt
                                 | Dest::RevTbl
                                 | Dest::Atn(_)
+                                | Dest::Math
                         )
                     {
                         r.skip_chars -= 1;

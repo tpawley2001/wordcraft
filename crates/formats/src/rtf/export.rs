@@ -1806,6 +1806,22 @@ impl Writer {
     }
 
     fn picture(&mut self, img: &model::Img, out: &mut String) {
+        // An embedded OLE object: its object group around the picture (RTF 1.9.1 "Objects").
+        if let Some(obj) = img.ole.as_deref() {
+            let mut pict = String::new();
+            self.pict(img, &mut pict);
+            if !pict.is_empty() {
+                match super::objects::object_group(obj, &pict, (img.w, img.h)) {
+                    Some(g) => out.push_str(&g),
+                    None => out.push_str(&pict),
+                }
+            }
+            return;
+        }
+        self.pict(img, out);
+    }
+
+    fn pict(&mut self, img: &model::Img, out: &mut String) {
         // A metafile's `\picw`/`\pich` are its size in 0.01 mm (#4259).
         let hundredths = ((img.w * 2540.0 / 72.0).round() as i64, (img.h * 2540.0 / 72.0).round() as i64);
         let (data, blip) = match img.ext.as_str() {
@@ -1855,7 +1871,6 @@ impl Writer {
     }
 
     fn inlines(&mut self, inl: &[Inline], out: &mut String) {
-        let inl = model::equations_as_text(inl);
         // RTF has no region id for two lines in one / horizontal in vertical: runs of one region
         // share a group that states it, which each run's own words then continue.
         fn region(i: Option<&Inline>) -> Option<&wordcraft_doc::props::EastAsianLayout> {
@@ -1953,9 +1968,10 @@ impl Writer {
                     out.push_str("}}");
                 }
                 Inline::Control { text: result, fmt, .. } => self.run(result, fmt, out),
+                // An equation (RTF 1.9.1 "Math"), without a fallback picture.
+                Inline::Equation { linear, display } => out.push_str(&super::math::equation(linear, *display)),
                 Inline::Figure(_)
                 | Inline::Chart(_)
-                | Inline::Equation { .. }
                 | Inline::Note { .. }
                 | Inline::Comment { .. }
                 | Inline::CommentEnd(_)

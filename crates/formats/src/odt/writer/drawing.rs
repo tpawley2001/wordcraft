@@ -691,6 +691,7 @@ mod tests {
             alt: String::new(),
             float: None,
             object: None,
+            ole: None,
             crop: [0.0; 4],
             title: String::new(),
             fx: Default::default(),

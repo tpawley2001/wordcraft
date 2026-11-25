@@ -60,6 +60,7 @@ pub fn sized_img(data: Arc<Vec<u8>>, ext: &str, natural: Option<(f32, f32)>, w: 
         alt: alt.to_string(),
         float: None,
         object: None,
+        ole: None,
         crop: [0.0; 4],
         title: String::new(),
         fx: Default::default(),

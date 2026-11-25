@@ -432,7 +432,10 @@ impl<'a> Builder<'a> {
                 if float.alt.title.is_empty() {
                     float.alt.title = clean_text(&img.title);
                 }
-                let ole = img.object.as_deref().and_then(|o| super::odf_object::store(self.doc, o));
+                let ole = match img.ole.as_deref() {
+                    Some(o) => super::ole_object::store(self.doc, o, img, (w, h)),
+                    None => img.object.as_deref().and_then(|o| super::odf_object::store(self.doc, o)),
+                };
                 // A crop of finite fractions that leaves something of the picture.
                 let crop = img.crop.map(|c| if c.is_finite() { c.clamp(0.0, 0.99) } else { 0.0 });
                 let crop = if crop[0] + crop[2] < 0.99 && crop[1] + crop[3] < 0.99 { crop } else { [0.0; 4] };

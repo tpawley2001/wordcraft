@@ -1934,6 +1934,7 @@ mod note_separator_stories;
 mod note_separators;
 mod note_story_paras;
 mod object_result;
+mod objects_and_math;
 mod own_styles;
 mod page_borders;
 mod paper_source;

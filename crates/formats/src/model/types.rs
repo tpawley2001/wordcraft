@@ -186,6 +186,8 @@ pub struct Img {
     pub float: Option<Box<wordcraft_doc::para::Float>>,
     /// The embedded object this picture shows, kept whole (ODT only; see [`OdfObject`]).
     pub object: Option<Arc<OdfObject>>,
+    /// The embedded OLE object this picture shows (RTF `\object\objemb`; see [`OleObject`]).
+    pub ole: Option<Arc<OleObject>>,
     /// How much is cut off its left, top, right and bottom, fractions of its size (0..1), for
     /// formats that keep it (ODT).
     pub crop: [f32; 4],
@@ -209,6 +211,16 @@ pub struct OdfObject {
     /// The replacement picture as read (LibreOffice's own metafile format, say), written back
     /// in place of the picture shown.
     pub replacement: Option<Arc<Vec<u8>>>,
+}
+
+/// An embedded OLE object kept whole for saving back (RTF 1.9.1 "Objects", `\objemb`): its
+/// ProgID, its native data (the object's compound file) and its original size in twips.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OleObject {
+    pub prog_id: String,
+    pub bin: Arc<Vec<u8>>,
+    /// `\objw`/`\objh` (DOCX `w:dxaOrig`/`w:dyaOrig`), when known.
+    pub size: Option<(u32, u32)>,
 }
 
 /// An editable chart in a flow ([`Inline::Chart`]).
