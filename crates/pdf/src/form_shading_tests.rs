@@ -42,7 +42,7 @@ fn doc(no_shade: bool, red: bool) -> Document {
     let dd = r#"<w:ffData><w:name w:val="List"/><w:ddList><w:result w:val="1"/><w:listEntry w:val="Red"/><w:listEntry w:val="Beta"/></w:ddList></w:ffData>"#;
     let cb = r#"<w:ffData><w:name w:val="Box"/><w:checkBox><w:sizeAuto/><w:default w:val="0"/></w:checkBox></w:ffData>"#;
     let tx = r#"<w:ffData><w:name w:val="Text1"/><w:textInput/></w:ffData>"#;
-    let shaded = CharProps { shading: red.then_some(Rgb(0xFF, 0, 0)), ..Default::default() };
+    let shaded = CharProps { shading: red.then_some(Rgb(0xFF, 0, 0).into()), ..Default::default() };
     d.insert_object(&Pos::body(0, 6), form("FORMDROPDOWN", "", dd), &CharProps::default()).unwrap();
     d.insert_object(&Pos::body(0, 4), form("FORMCHECKBOX", "", cb), &CharProps::default()).unwrap();
     d.insert_object(&Pos::body(0, 2), form("FORMTEXT", "Alice", tx), &shaded).unwrap();

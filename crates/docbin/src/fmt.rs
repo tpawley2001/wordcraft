@@ -385,7 +385,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
         // Shd80 ([MS-DOC] §2.9.249); a later sprmCShd carries the exact colours and wins.
         C_SHD80 => {
             if prl.operand.len() >= 2 {
-                p.shading = crate::table::shd80_rgb(prl.operand);
+                p.shading = crate::table::shd80_rgb(prl.operand).map(wordcraft_doc::props::Shade::Color);
             }
         }
         // SDxaOperand-style cb (MUST be 10) followed by a Shd ([MS-DOC] §2.9.248).
@@ -393,7 +393,7 @@ pub(crate) fn apply_char(p: &mut CharProps, prl: &Prl, base: &CharProps, fonts: 
             if let [10, rest @ ..] = prl.operand
                 && let Some(shd) = rest.get(..10)
             {
-                p.shading = crate::table::shd_rgb(shd);
+                p.shading = crate::table::shd_rgb(shd).map(wordcraft_doc::props::Shade::Color);
             }
         }
         C_BRC80 => {

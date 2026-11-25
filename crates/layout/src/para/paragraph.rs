@@ -832,13 +832,17 @@ fn picture_label(b: &mut Builder, rc: &Arc<ResolvedChar>, lvl: &wordcraft_doc::n
 /// alone and it is never small caps, as Word draws it.
 fn label_char(rc: &Arc<ResolvedChar>, level: &CharProps) -> Arc<ResolvedChar> {
     let underline = level.underline.unwrap_or(wordcraft_doc::props::Underline::None);
-    if rc.underline == underline && rc.underline_color == level.underline_color && rc.shading == level.shading && !rc.small_caps {
+    if rc.underline == underline
+        && rc.underline_color == level.underline_color
+        && rc.shading == level.shading.and_then(wordcraft_doc::props::Shade::rgb)
+        && !rc.small_caps
+    {
         return rc.clone();
     }
     let mut r = ResolvedChar::clone(rc);
     r.underline = underline;
     r.underline_color = level.underline_color;
-    r.shading = level.shading;
+    r.shading = level.shading.and_then(wordcraft_doc::props::Shade::rgb);
     r.small_caps = false;
     Arc::new(r)
 }

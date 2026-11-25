@@ -110,13 +110,13 @@ fn shd80(fore: u16, back: u16, ipat: u16) -> [u8; 2] {
 
 #[test]
 fn text_shading_reads_shd80_and_the_exact_shd_after_it() {
-    assert_eq!(one(C_SHD80, &shd80(0, 7, 0)).shading, Some(Rgb(255, 255, 0)), "clear: background ico 7 yellow");
-    assert_eq!(one(C_SHD80, &shd80(9, 0, 1)).shading, Some(Rgb(0, 0, 128)), "solid: foreground ico 9 dark blue");
+    assert_eq!(one(C_SHD80, &shd80(0, 7, 0)).shading.and_then(|s| s.rgb()), Some(Rgb(255, 255, 0)), "clear: background ico 7 yellow");
+    assert_eq!(one(C_SHD80, &shd80(9, 0, 1)).shading.and_then(|s| s.rgb()), Some(Rgb(0, 0, 128)), "solid: foreground ico 9 dark blue");
     assert_eq!(one(C_SHD80, &shd80(0, 0, 0)).shading, None, "automatic");
     // Word 2000+: the palette fallback first, then the exact colour (cvFore auto, cvBack 1C3A70, clear).
     let mut run = grpprl(&[(C_SHD80, &shd80(0, 9, 0))]);
     run.extend(sprm_cb(C_SHD, &[0, 0, 0, 0xFF, 0x1C, 0x3A, 0x70, 0, 0, 0]));
-    assert_eq!(with(run).shading, Some(Rgb(0x1C, 0x3A, 0x70)));
+    assert_eq!(with(run).shading.and_then(|s| s.rgb()), Some(Rgb(0x1C, 0x3A, 0x70)));
     assert_eq!(with(sprm_cb(C_SHD, &[0, 0, 0, 0xFF, 0, 0, 0, 0xFF, 0xFF, 0xFF])).shading, None, "ipat 0xFFFF: automatic");
 }
 

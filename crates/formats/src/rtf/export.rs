@@ -1213,7 +1213,7 @@ fn underline_style_word(u: Option<wordcraft_doc::props::Underline>) -> &'static 
 /// The highlight colour (`\highlight`) and the character shading (`\chcbpat`) of `f`: with a
 /// highlight its background is the highlight colour, and the shading under it is kept apart.
 fn highlight_and_shading(f: &Fmt) -> (Option<Rgb>, Option<Rgb>) {
-    match f.extra.as_deref().and_then(|x| x.highlight.and_then(|h| h.rgb()).map(|c| (c, x.shading))) {
+    match f.extra.as_deref().and_then(|x| x.highlight.and_then(|h| h.rgb()).map(|c| (c, x.shading.and_then(|s| s.rgb())))) {
         Some((c, shading)) => (Some(c), shading),
         None => (None, f.background),
     }

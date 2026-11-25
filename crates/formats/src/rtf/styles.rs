@@ -315,7 +315,7 @@ impl Reader {
             snap_to_grid: d.snap_off.then_some(false),
             vert_align: d.vert_align,
             highlight,
-            shading,
+            shading: shading.map(wordcraft_doc::props::Shade::Color),
             ..Default::default()
         }
     }

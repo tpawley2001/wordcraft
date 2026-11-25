@@ -2777,7 +2777,7 @@ fn theme_colour_wins_over_the_fixed_colour() {
     // text2 maps to dk2 without a w:clrSchemeMapping; hyperlink to hlink.
     assert_eq!(at(5).color, Some(TextColor::Rgb(Rgb(0x44, 0x54, 0x6A))));
     assert_eq!(at(6).color, Some(TextColor::Rgb(Rgb(0x05, 0x63, 0xC1))));
-    let fill = at(7).shading.unwrap();
+    let fill = at(7).shading.and_then(|s| s.rgb()).unwrap();
     assert!(near(Some(TextColor::Rgb(fill)), Rgb(0xFB, 0xE4, 0xD5)), "{fill:?}");
 }
 
@@ -2840,7 +2840,7 @@ fn theme_tint_wins_over_theme_shade() {
     assert!(near(run_border, tinted), "text border {run_border:?}");
     let para_border = p[0].props.borders.and_then(|b| b.top).and_then(|b| b.color).map(TextColor::Rgb);
     assert!(near(para_border, tinted), "paragraph border {para_border:?}");
-    assert!(near(ch.shading.map(TextColor::Rgb), tinted), "shading {:?}", ch.shading);
+    assert!(near(ch.shading.and_then(|s| s.rgb()).map(TextColor::Rgb), tinted), "shading {:?}", ch.shading);
 }
 
 #[test]

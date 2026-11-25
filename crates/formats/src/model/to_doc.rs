@@ -30,7 +30,7 @@ pub fn char_props(f: &Fmt) -> CharProps {
         color: f.color.map(TextColor::Rgb),
         size: f.size.filter(|s| s.is_finite() && *s >= 1.0 && *s <= 1638.0),
         font: if f.code { Some(MONO_FONT.to_string()) } else { f.font.as_deref().filter(|s| !s.is_empty()).map(str::to_string) },
-        shading: f.background,
+        shading: f.background.map(wordcraft_doc::props::Shade::Color),
         ..Default::default()
     }
     .with_extra(f)
