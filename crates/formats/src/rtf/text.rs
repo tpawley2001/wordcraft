@@ -239,6 +239,14 @@ impl Reader {
             // `\picscalex`/`\picscaley` scale the natural size too, when no goal size is given.
             let natural = pt(self.pict_nat.0).zip(pt(self.pict_nat.1)).map(|(a, b)| (a * sx, b * sy));
             Some(model::sized_img(Arc::new(data), ext, natural, w, h, ""))
+        } else if self.pict_kind == 5 {
+            // `\macpict`: the bytes are a QuickDraw picture (no file header). Its natural size is
+            // its frame (72 dpi), else `\picw`/`\pich`; kept as read even when it can't be drawn,
+            // so it still takes its box and is saved again.
+            let stated =
+                (self.pict_nat.0 > 0 && self.pict_nat.1 > 0).then(|| (self.pict_nat.0.min(31_680) as f32, self.pict_nat.1.min(31_680) as f32));
+            let natural = wordcraft_metafile::size(&data).ok().filter(|(a, b)| *a > 0.0 && *b > 0.0).or(stated).map(|(a, b)| (a * sx, b * sy));
+            Some(model::sized_img(Arc::new(data), "pict", natural, w, h, ""))
         } else {
             make_img(data, w, h, "")
         };
@@ -313,7 +321,7 @@ impl Reader {
 
     /// The formatting of text read now: the group's, with what its own words turned off and its
     /// revision marks.
-    fn text_fmt(&mut self) -> Fmt {
+    pub(super) fn text_fmt(&mut self) -> Fmt {
         let mut f = self.st.fmt.clone();
         super::styles::mark_stated_off(&mut f, self.st.off);
         let r = self.st.rev;
@@ -343,6 +351,8 @@ impl Reader {
             Dest::ShapeName | Dest::ShapeValue => self.shape_property_text(s),
             Dest::ShapeInst => {}
             Dest::Body => self.body_text(s),
+            Dest::ObjClass | Dest::ObjData => self.object_text(s),
+            Dest::Math => self.math_text(s),
             Dest::FontTbl => {
                 for c in s.chars() {
                     if c == ';' {

@@ -9,6 +9,8 @@ use super::{
 };
 use crate::display::Paint;
 use crate::fields::FIELD_SHADING;
+use crate::para::RunLangs;
+use std::sync::Arc;
 use wordcraft_doc::graphic::PathSeg;
 use wordcraft_doc::para::ShapeKind;
 use wordcraft_doc::{Paragraph, Pos};
@@ -252,7 +254,7 @@ fn collect_glyph_run(
     style_index: u32,
     style: &crate::para::StyleRun,
     stop: usize,
-) -> (usize, Vec<(u32, f32, f32)>, String, Vec<std::ops::Range<usize>>) {
+) -> (usize, Vec<(u32, f32, f32)>, String, Vec<std::ops::Range<usize>>, Option<Arc<str>>) {
     let (pl, para, line, x) = (ctx.pl, ctx.para, ctx.line, ctx.x);
     let si = style_index;
     let st = style;
@@ -270,6 +272,9 @@ fn collect_glyph_run(
     let mut text = String::with_capacity(n_bytes);
     let mut ranges: Vec<std::ops::Range<usize>> = Vec::with_capacity(n_glyphs);
     let symbol_font = wordcraft_doc::symbol_fonts::is_symbol_font(&st.rc.font);
+    // The run's language: that of its first letter. A letter in another language (East Asian or
+    // complex-script text with a language of its own) starts a new run, so each keeps its own.
+    let mut lang: Option<Option<&Arc<str>>> = None;
     while k < stop {
         let Some(c) = pl.clusters.get(k) else { break };
         if c.style != si {
@@ -277,6 +282,16 @@ fn collect_glyph_run(
         }
         if k > start && line.shift_at(k) != line.shift_at(start) {
             break;
+        }
+        if matches!(c.kind, ClKind::Text) && !symbol_font {
+            let t = para.and_then(|p| p.text.get(c.start..c.end)).unwrap_or("");
+            if let Some(here) = t.chars().find_map(|ch| RunLangs::class(&st.rc, ch)).map(|class| st.langs.get(class)) {
+                match lang {
+                    None => lang = Some(here),
+                    Some(l) if l != here => break,
+                    Some(_) => {}
+                }
+            }
         }
         let cx = x + line.cl_left(k).unwrap_or(0.0);
         let base = ctx.base + line.shift_at(k);
@@ -348,7 +363,9 @@ fn collect_glyph_run(
         }
         k += 1;
     }
-    (k, glyphs, text, ranges)
+    // Text with no letters (digits, punctuation) takes the run's own language.
+    let lang = lang.unwrap_or(st.langs.latin.as_ref()).cloned();
+    (k, glyphs, text, ranges, lang)
 }
 
 /// Where a glyph run starting at cluster `k` (at paragraph offset `at`) must end: the line's end,
@@ -386,7 +403,7 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             continue;
         };
         let run_start = k;
-        let (run_end, mut glyphs, text, ranges) = collect_glyph_run(ctx, run_start, si, st, stop);
+        let (run_end, mut glyphs, text, ranges, lang) = collect_glyph_run(ctx, run_start, si, st, stop);
         k = run_end;
         let base = ctx.base + line.shift_at(run_start);
         let rc = &st.rc;
@@ -493,6 +510,7 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                 x_scale: rc.scale / 100.0,
                 missing_widths: st.missing_widths(),
                 list_label: false,
+                lang,
             });
         }
         if data_only {
@@ -613,11 +631,12 @@ fn decoration_lines(st: &crate::para::StyleRun) -> (f32, f32, f32, f32) {
 
 /// An underline of `style` for the run `st` whose single underline is centred `ucentre` below
 /// the baseline and is `uthick` thick: (centre below the baseline, line width, stroke). Single,
-/// words-only and dashed underlines use the single underline's line; double, thick and wavy
-/// underlines the band from [`underline_band`].
+/// words-only and dashed underlines use the single underline's line; double, thick, heavy and
+/// wavy underlines the band from [`underline_band`] (a heavy dashed underline is the thick
+/// underline's line, drawn in its pattern).
 fn underline_line(style: Underline, st: &crate::para::StyleRun, ucentre: f32, uthick: f32) -> (f32, f32, Stroke) {
     let stroke = stroke_of(style);
-    if !matches!(style, Underline::Double | Underline::Thick | Underline::Wave | Underline::DoubleWave) {
+    if !matches!(style, Underline::Double | Underline::Wave | Underline::DoubleWave | Underline::WavyHeavy) && !style.is_heavy() {
         return (ucentre, uthick, stroke);
     }
     let b = underline_band(ucentre - uthick / 2.0, uthick, st.size);
@@ -628,8 +647,8 @@ fn underline_line(style: Underline, st: &crate::para::StyleRun, ucentre: f32, ut
             let line = (b.line / height * 1000.0).round().clamp(0.0, 500.0) as u16;
             (b.top + height / 2.0, height, Stroke::UnderlineDouble { line })
         }
-        Underline::Thick => (b.top + (b.line + b.gap) / 2.0, b.line + b.gap, Stroke::Solid),
-        _ => (b.top + b.wave / 2.0, b.wave, stroke),
+        Underline::Wave | Underline::DoubleWave | Underline::WavyHeavy => (b.top + b.wave / 2.0, b.wave, stroke),
+        _ => (b.top + (b.line + b.gap) / 2.0, b.line + b.gap, stroke),
     }
 }
 
@@ -1119,6 +1138,7 @@ fn draw_label_and_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                 x_scale: 1.0,
                 missing_widths: None,
                 list_label: true,
+                lang: None,
             });
         }
         if let Some(st) = decor {
@@ -1172,6 +1192,7 @@ fn draw_kashida(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             x_scale: style.rc.scale / 100.0 * w / adv,
             missing_widths: None,
             list_label: false,
+            lang: None,
         });
     }
 }
@@ -1197,6 +1218,7 @@ fn draw_hyphen(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             x_scale: style.rc.scale / 100.0,
             missing_widths: None,
             list_label: false,
+            lang: None,
         });
     }
 }
@@ -1357,6 +1379,7 @@ fn draw_rubies(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
                 x_scale: 1.0,
                 missing_widths: st.missing_widths(),
                 list_label: false,
+                lang: r.text.chars().find_map(|c| RunLangs::class(&st.rc, c)).and_then(|k| st.langs.get(k)).cloned(),
             });
         }
     }
@@ -1484,6 +1507,7 @@ fn tab_leaders(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
             x_scale: 1.0,
             missing_widths: missing,
             list_label: false,
+            lang: None,
         });
     }
 }
@@ -1625,6 +1649,7 @@ fn equation(items: &[MItem], x: f32, base: f32, alpha: f32, screen: bool, out: &
                 x_scale: 1.0,
                 missing_widths: None,
                 list_label: false,
+                lang: None,
             }),
             MItem::Rect { x: rx, y, w, h, color } => {
                 out.push(Draw::Fill { rect: Rect::new(x + rx, base - y - h, *w, *h), color: *color, alpha, text_bg: false })

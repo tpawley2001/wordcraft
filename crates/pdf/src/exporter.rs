@@ -256,6 +256,31 @@ impl Exporter<'_> {
         img
     }
 
+    /// Run `f` inside a Span of the paragraph content at structure entry `i`, in language `lang`
+    /// when given (ISO 32000-1 §14.9.2: it overrides the document's language there).
+    fn para_span(&mut self, s: &mut Surface, i: usize, lang: Option<&str>, f: impl FnOnce(&mut Self, &mut Surface)) {
+        let id = s.start_tagged(ContentTag::Span(SpanTag::empty().with_lang(lang)));
+        f(self, s);
+        s.end_tagged();
+        if let Some(e) = self.tags.get_mut(i) {
+            e.children.push(Node::Leaf(id));
+        }
+    }
+
+    /// Glyphs `d` as the paragraph content at structure entry `idx`: a Span carrying their
+    /// language when it isn't the document's, so a screen reader reads them in it.
+    fn para_text(&mut self, s: &mut Surface, d: &Draw, idx: usize) {
+        if !self.opts.tagged {
+            self.draw(s, d);
+            return;
+        }
+        let lang = match d {
+            Draw::Glyphs { lang: Some(l), .. } if self.doc.styles.default_chr.lang.as_deref() != Some(&**l) => Some(&**l),
+            _ => None,
+        };
+        self.para_span(s, idx, lang, |me, s| me.draw(s, d));
+    }
+
     /// Run `f` inside a marked-content section for `role`.
     fn tagged(&mut self, s: &mut Surface, role: Role, alt: Option<&str>, f: impl FnOnce(&mut Self, &mut Surface)) {
         if !self.opts.tagged {
@@ -268,14 +293,7 @@ impl Exporter<'_> {
                 f(self, s);
                 s.end_tagged();
             }
-            Role::Para(i) => {
-                let id = s.start_tagged(ContentTag::Span(SpanTag::empty()));
-                f(self, s);
-                s.end_tagged();
-                if let Some(e) = self.tags.get_mut(i) {
-                    e.children.push(Node::Leaf(id));
-                }
-            }
+            Role::Para(i) => self.para_span(s, i, None, f),
             Role::Label(i) => {
                 let id = s.start_tagged(ContentTag::Span(SpanTag::empty()));
                 f(self, s);
@@ -331,7 +349,7 @@ impl Exporter<'_> {
                         me.draw(s, d);
                     }
                 }),
-                _ => self.tagged(s, Role::Para(idx), None, |me, s| me.draw(s, it)),
+                _ => self.para_text(s, it, idx),
             }
         }
         s.pop();
@@ -379,7 +397,7 @@ impl Exporter<'_> {
         match d {
             // A list item's number or bullet: its label, apart from its text.
             Draw::Glyphs { list_label: true, .. } => self.tagged(s, Role::Label(idx), None, |me, s| me.draw(s, d)),
-            Draw::Glyphs { .. } => self.tagged(s, Role::Para(idx), None, |me, s| me.draw(s, d)),
+            Draw::Glyphs { .. } => self.para_text(s, d, idx),
             // Turned text (a table cell's text direction): turned as a whole, its label, text
             // and pictures tagged as in straight lines (see `turned_lines`).
             Draw::Turned { .. } => self.turned_lines(s, d, idx),

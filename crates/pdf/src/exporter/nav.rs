@@ -9,7 +9,8 @@ impl Exporter<'_> {
     pub(crate) fn bookmark(&self, name: &str) -> Option<(usize, f32, f32)> {
         let (exact, folded) = self.bookmarks.get_or_init(|| {
             let (mut exact, mut folded) = (HashMap::new(), HashMap::new());
-            for (n, pos) in self.doc.bookmarks() {
+            // Body and text boxes first, so their bookmark wins over a note's of the same name.
+            for (n, pos) in self.doc.bookmarks().into_iter().chain(self.doc.note_bookmarks()) {
                 folded.entry(n.to_ascii_lowercase()).or_insert_with(|| pos.clone());
                 exact.entry(n).or_insert(pos);
             }

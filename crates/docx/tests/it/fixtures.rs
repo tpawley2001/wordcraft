@@ -2777,7 +2777,7 @@ fn theme_colour_wins_over_the_fixed_colour() {
     // text2 maps to dk2 without a w:clrSchemeMapping; hyperlink to hlink.
     assert_eq!(at(5).color, Some(TextColor::Rgb(Rgb(0x44, 0x54, 0x6A))));
     assert_eq!(at(6).color, Some(TextColor::Rgb(Rgb(0x05, 0x63, 0xC1))));
-    let fill = at(7).shading.unwrap();
+    let fill = at(7).shading.and_then(|s| s.rgb()).unwrap();
     assert!(near(Some(TextColor::Rgb(fill)), Rgb(0xFB, 0xE4, 0xD5)), "{fill:?}");
 }
 
@@ -2795,7 +2795,7 @@ fn nil_shading_paints_no_fill() {
     assert_eq!(t.rows[0].cells[1].props.shading, Some(Rgb(0xC0, 0, 0)));
     let p = paras(&d);
     assert_eq!(p[0].props.shading, None);
-    assert_eq!(p[0].props_of_char(0).shading, None);
+    assert_eq!(p[0].props_of_char(0).shading.and_then(|s| s.rgb()), None);
 }
 
 /// A border's theme colour wins over its stale `w:color`: a template's white rule showed as black.
@@ -2840,7 +2840,7 @@ fn theme_tint_wins_over_theme_shade() {
     assert!(near(run_border, tinted), "text border {run_border:?}");
     let para_border = p[0].props.borders.and_then(|b| b.top).and_then(|b| b.color).map(TextColor::Rgb);
     assert!(near(para_border, tinted), "paragraph border {para_border:?}");
-    assert!(near(ch.shading.map(TextColor::Rgb), tinted), "shading {:?}", ch.shading);
+    assert!(near(ch.shading.and_then(|s| s.rgb()).map(TextColor::Rgb), tinted), "shading {:?}", ch.shading);
 }
 
 #[test]
@@ -5885,5 +5885,124 @@ fn hostile_page_background_fills_are_capped() {
         let markup = format!(r#"<w:background><v:background id="_x0000_s1025">{fill}</v:background></w:background>"#);
         let d = read_before_body(&markup, &[], &[]);
         let _ = wordcraft_docx::write(&d).unwrap();
+    }
+}
+
+// ---- Office 2016 charts and 3D models whose fallback is text, not a picture (#7238) ----
+
+/// The fallbacks Word-compatible writers put in a run for a chart or model a reader can't show:
+/// text alone, text with a kept trailing space, and text between a tab and a break.
+const TEXT_FALLBACKS: [&str; 3] = [
+    "<mc:Fallback><w:t>Chart not available.</w:t></mc:Fallback>",
+    r#"<mc:Fallback><w:t xml:space="preserve">Chart not available. </w:t></mc:Fallback>"#,
+    "<mc:Fallback><w:tab/><w:t>Chart not available.</w:t><w:br/></mc:Fallback>",
+];
+
+/// Every paragraph's text, joined.
+fn all_text(d: &Document) -> String {
+    paras(d).iter().map(|p| p.plain_text()).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn office_2016_chart_with_a_text_fallback_keeps_its_chart_and_workbook() {
+    use wordcraft_doc::graphic::{GraphicItem, GraphicKind};
+    for fallback in TEXT_FALLBACKS {
+        let docx = with_fallback(&chartex_docx("cx1", "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex"), fallback);
+        let mut d = wordcraft_docx::read(&docx).unwrap();
+        for round in 0..2 {
+            let g = graphics(&d);
+            let [InlineObject::Graphic { w, h, graphic, .. }] = g.as_slice() else { panic!("{fallback} round {round}: {g:?}") };
+            assert_eq!((*w, *h, graphic.kind), (216.0, 108.0, GraphicKind::Chart), "{fallback} round {round}: the choice's size");
+            // This chart's layout has no data to draw from: the missing-picture box, as with no fallback.
+            assert!(
+                matches!(graphic.items.as_slice(), [GraphicItem::Image { media, .. }] if media.is_empty()),
+                "{fallback} round {round}: the missing-picture box, got {:?}",
+                graphic.items
+            );
+            let shown = all_text(&d);
+            assert!(!shown.contains("not available"), "{fallback} round {round}: the fallback text is not body text: {shown:?}");
+            assert!(shown.contains("Spread"), "{fallback} round {round}: the text before the chart stays: {shown:?}");
+            let out = wordcraft_docx::write(&d).unwrap();
+            let files = unzip(&out);
+            let body = text(&files, "word/document.xml");
+            assert_eq!(attr_values(&body, "mc:Choice", "Requires"), ["cx1"], "{fallback} round {round}: {body}");
+            let doc_rels = text(&files, "word/_rels/document.xml.rels");
+            let [cx_id] =
+                attr_values(&body, "cx:chart", "r:id").try_into().unwrap_or_else(|_| panic!("{fallback} round {round}: chart lost: {body}"));
+            let (kind, target) = rel(&doc_rels, &cx_id);
+            assert!(kind.ends_with("/chartEx"), "{kind}");
+            let chart = part_at("word", &target);
+            assert_eq!(text(&files, &chart), CHARTEX_XML);
+            let (dir, file) = chart.rsplit_once('/').unwrap();
+            let (_, wb) = rel(&text(&files, &format!("{dir}/_rels/{file}.rels")), "rId1");
+            assert_eq!(files.get(&part_at(dir, &wb)).map(Vec::as_slice), Some(WORKBOOK.as_bytes()), "{fallback} round {round}: workbook lost");
+            // The fallback is written back as it was, once, inside the alternate, never as a run of its own.
+            let fallback_text = body.split("<mc:Fallback").nth(1).unwrap_or_else(|| panic!("{fallback} round {round}: no fallback: {body}"));
+            assert!(fallback_text.contains("Chart not available."), "{fallback} round {round}: {body}");
+            assert_eq!(body.matches("Chart not available.").count(), 1, "{fallback} round {round}: {body}");
+            d = wordcraft_docx::read(&out).unwrap();
+        }
+    }
+}
+
+/// A waterfall chart whose fallback is text is drawn from its data, like one with a picture.
+#[test]
+fn office_2016_waterfall_with_a_text_fallback_is_drawn_from_its_data() {
+    use wordcraft_doc::graphic::GraphicItem;
+    let pts: String = [100, 20, 50, -40, 130].iter().enumerate().map(|(k, v)| format!(r#"<cx:pt idx="{k}">{v}</cx:pt>"#)).collect();
+    let chart = format!(
+        r#"<cx:chartSpace xmlns:cx="{CHARTEX_NS}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><cx:chartData><cx:externalData r:id="rId1" cx:autoUpdate="0"/><cx:data id="0"><cx:numDim type="val"><cx:f>Sheet1!$B$2:$B$6</cx:f><cx:lvl ptCount="5" formatCode="General">{pts}</cx:lvl></cx:numDim></cx:data></cx:chartData><cx:chart><cx:title/><cx:plotArea><cx:plotAreaRegion><cx:series layoutId="waterfall"><cx:dataLabels pos="outEnd"><cx:visibility seriesName="0" categoryName="0" value="1"/></cx:dataLabels><cx:dataId val="0"/><cx:layoutPr><cx:subtotals><cx:idx val="0"/><cx:idx val="4"/></cx:subtotals></cx:layoutPr></cx:series></cx:plotAreaRegion><cx:axis id="0"><cx:catScaling gapWidth="0.5"/><cx:tickLabels/></cx:axis><cx:axis id="1"><cx:valScaling/><cx:majorGridlines/><cx:tickLabels/></cx:axis></cx:plotArea><cx:legend pos="t"/></cx:chart></cx:chartSpace>"#
+    );
+    let base = chartex_package("cx1", "http://schemas.microsoft.com/office/drawing/2015/9/8/chartex", false, &chart);
+    for fallback in [TEXT_FALLBACKS[0], ""] {
+        let mut d = wordcraft_docx::read(&with_fallback(&base, fallback)).unwrap();
+        for round in 0..2 {
+            let g = graphics(&d);
+            let [InlineObject::Graphic { graphic, .. }] = g.as_slice() else { panic!("{fallback:?} round {round}: {g:?}") };
+            assert!(!graphic.items.iter().any(|i| matches!(i, GraphicItem::Image { .. })), "{fallback:?} round {round}: drawn: {:?}", graphic.items);
+            let texts: Vec<&str> = graphic
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    GraphicItem::Text { text, .. } => Some(text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            for t in ["Increase", "Decrease", "Total", "-40", "130"] {
+                assert!(texts.contains(&t), "{fallback:?} round {round}: {t} in {texts:?}");
+            }
+            assert!(!all_text(&d).contains("not available"));
+            let out = wordcraft_docx::write(&d).unwrap();
+            let files = unzip(&out);
+            let body = text(&files, "word/document.xml");
+            let doc_rels = text(&files, "word/_rels/document.xml.rels");
+            let [cx_id] = attr_values(&body, "cx:chart", "r:id").try_into().unwrap_or_else(|_| panic!("chart lost: {body}"));
+            assert_eq!(text(&files, &part_at("word", &rel(&doc_rels, &cx_id).1)), chart);
+            d = wordcraft_docx::read(&out).unwrap();
+        }
+    }
+}
+
+#[test]
+fn model_3d_with_a_text_fallback_keeps_its_model() {
+    use wordcraft_doc::graphic::GraphicKind;
+    for fallback in TEXT_FALLBACKS {
+        let fallback = fallback.replace("Chart", "Model");
+        let mut d = wordcraft_docx::read(&with_fallback(&model3d_docx(true), &fallback)).unwrap();
+        for round in 0..2 {
+            let g = graphics(&d);
+            let [InlineObject::Graphic { w, graphic, .. }] = g.as_slice() else { panic!("{fallback} round {round}: {g:?}") };
+            assert_eq!((*w, graphic.kind), (216.0, GraphicKind::Model3d));
+            assert!(!all_text(&d).contains("not available"), "{fallback} round {round}");
+            let out = wordcraft_docx::write(&d).unwrap();
+            let files = unzip(&out);
+            let body = text(&files, "word/document.xml");
+            assert_eq!(attr_values(&body, "mc:Choice", "Requires"), ["am3d"], "{body}");
+            let doc_rels = text(&files, "word/_rels/document.xml.rels");
+            let [model_id] = attr_values(&body, "am3d:model3d", "r:embed").try_into().unwrap_or_else(|_| panic!("model lost: {body}"));
+            assert_eq!(files.get(&part_at("word", &rel(&doc_rels, &model_id).1)).map(Vec::as_slice), Some(GLB));
+            assert_eq!(body.matches("Model not available.").count(), 1, "{body}");
+            d = wordcraft_docx::read(&out).unwrap();
+        }
     }
 }

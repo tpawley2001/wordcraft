@@ -52,6 +52,8 @@ pub struct RunCtx {
     link: Option<String>,
     /// The link's ScreenTip (`w:hyperlink/@w:tooltip`).
     link_tip: Option<Box<str>>,
+    /// The link's location in its target (`w:hyperlink/@w:docLocation`).
+    link_location: Option<Box<str>>,
     ins: Option<u32>,
     del: Option<u32>,
 }

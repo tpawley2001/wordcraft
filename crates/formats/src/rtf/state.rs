@@ -40,6 +40,12 @@ pub(super) enum Dest {
     /// An embedded object (`\object`): its control data is skipped, its `{\result …}` group is
     /// read as body content, which is what Word shows for the object.
     Object,
+    /// An object's class (`{\*\objclass …}`): its text is the ProgID.
+    ObjClass,
+    /// An object's data (`{\*\objdata …}`): hex digits of an OLE 1.0 object stream.
+    ObjData,
+    /// An equation (`{\mmath …}`): its groups are read into [`super::math::MathRead`].
+    Math,
     /// A bookmark's name: its start (`\bkmkstart`, `false`) or its end (`\bkmkend`, `true`).
     Bookmark(bool),
     /// A comment's text-valued word: 1 `\atrfstart`, 2 `\atrfend`, 3 `\atnid`, 4 `\atnauthor`,
@@ -278,13 +284,15 @@ pub(super) struct ListLevelDef {
     /// The level text as written (`{\leveltext …}`): its length, then its characters, a number
     /// standing for each level's placeholder (U+0000 for the first).
     pub(super) text: String,
-    /// The label's own formatting (`\fsN`, `\cfN`, `\ul`… in the level).
+    /// The label's own formatting (`\b`, `\i`, `\fsN`, `\cfN`, `\ul`… in the level).
     pub(super) chr: super::model::LabelChr,
+    /// The label's font (`\fN` in the level, a `\fonttbl` index).
+    pub(super) font: Option<i32>,
 }
 
 impl Default for ListLevelDef {
     fn default() -> Self {
-        ListLevelDef { ordered: true, nfc: None, align: None, text: String::new(), chr: Default::default() }
+        ListLevelDef { ordered: true, nfc: None, align: None, text: String::new(), chr: Default::default(), font: None }
     }
 }
 
@@ -665,17 +673,30 @@ impl RowStyle {
         if m.iter().zip(word).all(|(v, w)| (v - w).abs() < 0.01) { None } else { Some(m) }
     }
 
-    /// The table's left edge from the left margin in twips, when the row states one: `\tblind`
-    /// in twips (`\tblindtype3`) less the gap, else `\trleft`. A centred or right-aligned row
-    /// has none.
-    pub(super) fn edge(&self) -> Option<i32> {
+    /// The row's left cell padding in twips: what moves its first cell's text in from its left
+    /// border (`\trleft`). A row that keeps its table style's padding takes its gap, else Word's
+    /// default of 108 twips.
+    pub(super) fn left_padding(&self) -> i32 {
+        if self.keeps_style_padding() {
+            return if self.gap > 0 { self.gap.min(31_680) } else { 108 };
+        }
+        self.padding().get(1).map_or(0, |p| (p * 20.0).round() as i32)
+    }
+
+    /// The table's indent from the left margin in twips (where its first cell's text starts, as
+    /// Word places an RTF table), when the row states one, with its left border moved `shift`
+    /// twips left: `\tblind` in twips (`\tblindtype3`), which is already the text position,
+    /// else `\trleft` (the left border) plus the left cell padding. A centred or right-aligned
+    /// row has none, and neither has an indent of 0.
+    pub(super) fn indent(&self, shift: i32) -> Option<i32> {
         if self.align.is_some() {
             return None;
         }
         let e = match self.ind {
-            Some(n) if self.ind_type == 3 => n.saturating_sub(self.gap),
-            _ => self.left,
+            Some(n) if self.ind_type == 3 => n,
+            _ => self.left.saturating_add(self.left_padding()),
         };
+        let e = e.saturating_sub(shift);
         (e != 0).then_some(e)
     }
 }
@@ -736,6 +757,11 @@ pub(super) struct St {
     /// `None` until the paragraph says. Automatically adjust right indent when a document grid
     /// is defined (`\adjustright`): off unless the paragraph says (RTF 1.9.1).
     pub(super) font_align: Option<wordcraft_doc::props::TextAlignment>,
+    /// Asian line breaking turned off (RTF 1.9.1): East Asian line-breaking rules (`\nocwrap`),
+    /// whole-word wrapping of Latin text (`\nowwrap`) and hanging punctuation (`\nooverflow`).
+    pub(super) no_cwrap: bool,
+    pub(super) no_wwrap: bool,
+    pub(super) no_overflow: bool,
     /// Kashida justification level (`\qk0`, `\qk10`, `\qk20`), with `align` justified.
     pub(super) kashida: Option<wordcraft_doc::props::Kashida>,
     pub(super) adjust_right: bool,
@@ -851,6 +877,9 @@ impl Default for St {
             no_hyph: None,
             snap_grid: None,
             font_align: None,
+            no_cwrap: false,
+            no_wwrap: false,
+            no_overflow: false,
             kashida: None,
             adjust_right: false,
             field: None,

@@ -2,7 +2,9 @@ use super::reader::apply_section_word;
 use super::state::{CellDef, Dest, FmtRevSt, FontSlot, HeaderFooter, HfPages, MAX_OLD_WORDS, MAX_TABS, Pattern, Pn, PnKind, RevSt, SecFmt, St};
 use super::styles::{StyleDef, StyleEntry, is_char_format_word, is_format_word};
 use super::{Align, Fmt, Reader, VAlign, model};
-use wordcraft_doc::props::{CharProps, EmphasisMark, Highlight, TabAlign, TabLeader, TabStop, Underline, VertAlign};
+use wordcraft_doc::props::{
+    CharProps, CombineBrackets, EastAsianLayout, EmphasisMark, FitText, Highlight, TabAlign, TabLeader, TabStop, Underline, VertAlign,
+};
 
 impl Reader {
     pub(super) fn word(&mut self, w: &str, p: Option<i32>, starred: bool, first_in_group: bool) {
@@ -11,7 +13,7 @@ impl Reader {
         self.finish_multibyte();
         let on = p != Some(0);
         let pv = p.unwrap_or(0);
-        if self.skip_destination_word(w, pv, first_in_group) {
+        if self.embedded_word(w, p) || self.skip_destination_word(w, pv, first_in_group) {
             return;
         }
         if self.shape_word(w, p, starred) {
@@ -38,7 +40,7 @@ impl Reader {
         if self.destination_word(w, p, on, pv) || self.page_border_word(w, pv) {
             return;
         }
-        if self.underline_word(w, on, pv) || self.char_effect_word(w, on, pv) {
+        if self.underline_word(w, on, pv) || self.char_effect_word(w, on, pv) || self.ptab_word(w) {
             return;
         }
         match w {
@@ -251,6 +253,9 @@ impl Reader {
             "saauto" => self.st.sa_auto = Some(on),
             "hyphpar" => self.st.no_hyph = Some(!on),
             "nosnaplinegrid" => self.st.snap_grid = Some(false),
+            "nocwrap" => self.st.no_cwrap = true,
+            "nowwrap" => self.st.no_wwrap = true,
+            "nooverflow" => self.st.no_overflow = true,
             "faauto" | "fahang" | "facenter" | "faroman" | "favar" | "fafixed" => self.st.font_align = font_alignment(w),
             "adjustright" => self.st.adjust_right = true,
             "intbl" => self.st.intbl = true,
@@ -438,9 +443,18 @@ impl Reader {
         // Its size: the run's, else its paragraph style's, else RTF's default 12 pt.
         let style = self.style_kind(&self.st).and_then(|k| self.style_base(k, self.st.style).size);
         let base_size = fmt.size.or(style).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(12.0);
-        let look = model::RubyLook { base_size, ..r.look };
         if self.ruby_fields.insert(i) {
-            self.para.inlines.push(super::Inline::Ruby { base: r.base, ruby: r.ruby, look: Some(look), fmt });
+            let l = r.look;
+            self.para.inlines.push(super::Inline::Ruby {
+                base: r.base,
+                ruby: r.ruby,
+                fmt,
+                align: l.align,
+                size: Some(l.size),
+                raise: Some(l.raise),
+                base_size: Some(base_size),
+                font: l.font,
+            });
             self.para_has = true;
         }
         true
@@ -560,7 +574,6 @@ impl Reader {
             "pict" => Some(Dest::Pict),
             // An object's `{\result …}` is what Word shows for it; the rest of the object is
             // control data, skipped below.
-            "object" => Some(Dest::Object),
             "result" if self.st.dest == Dest::Object => Some(Dest::Body),
             "bkmkstart" => Some(Dest::Bookmark(false)),
             "bkmkend" => Some(Dest::Bookmark(true)),
@@ -584,7 +597,7 @@ impl Reader {
             | "listtext" | "nonshppict" | "xe" | "tc" | "txe" | "private" | "atnid" | "atnauthor" | "comment" | "shpinst" | "do"
             | "operator" | "company" | "manager" | "category" | "hlinkbase" | "revtime" | "printim" | "buptim" | "version" | "nofpages"
             | "nofwords" | "nofchars" | "edmins" | "vern" | "themedata" | "colorschememapping" | "latentstyles" | "datastore" | "xmlnstbl"
-            | "rsidtbl" | "mmathPr" | "pgdsctbl" | "filetbl" | "listpicture" | "userprops" | "objdata" | "fontemb" | "fontfile"
+            | "rsidtbl" | "mmathPr" | "pgdsctbl" | "filetbl" | "listpicture" | "userprops" | "fontemb" | "fontfile"
             | "mhtmltag" | "htmltag" | "pnseclvl" | "background" | "sp" | "pgptbl"
             // The flat copy of nested tables, for readers without them.
             | "nonesttables" => Some(Dest::Skip),
@@ -598,7 +611,7 @@ impl Reader {
                 self.pn_txt.clear();
                 Some(if w == "pntxtb" { Dest::PnTxtB } else { Dest::PnTxtA })
             }
-            _ => None,
+            _ => self.embedded_destination(w),
         }
     }
 
@@ -684,7 +697,8 @@ impl Reader {
                 self.record_date_part(word, value);
                 true
             }
-            Dest::DocVar => true,
+            Dest::DocVar | Dest::ObjClass | Dest::ObjData => true,
+            Dest::Math => false,
             Dest::LatentStyles | Dest::LsdExcept => self.latent_word(word, param),
             Dest::UserProps => {
                 if word == "proptype" {
@@ -975,7 +989,12 @@ impl Reader {
                     };
                 }
             }
-            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" => {
+            "f" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.font = Some(value);
+                }
+            }
+            "fs" | "cf" | "ul" | "uld" | "uldb" | "ulw" | "ulnone" | "caps" | "scaps" | "strike" | "b" | "i" => {
                 if let Some(level) = self.list_cur.last_mut() {
                     let chr = &mut level.chr;
                     match word {
@@ -988,6 +1007,8 @@ impl Reader {
                         "ulnone" => chr.underline = Some(Underline::None),
                         "caps" => chr.caps = Some(on),
                         "scaps" => chr.small_caps = Some(on),
+                        "b" => chr.bold = Some(on),
+                        "i" => chr.italic = Some(on),
                         _ => chr.strike = Some(on),
                     }
                 }
@@ -1012,6 +1033,8 @@ impl Reader {
                 self.pict_mm = value;
             }
             "emfblip" => self.pict_kind = 4,
+            // A QuickDraw picture: laid out at its goal size, drawn by the metafile renderer.
+            "macpict" => self.pict_kind = 5,
             "picw" => self.pict_nat.0 = value,
             "pich" => self.pict_nat.1 = value,
             "picwgoal" => self.pict_w = Some(value.clamp(1, 31_680) as f32 / 20.0),
@@ -1060,7 +1083,7 @@ impl Reader {
         }
         // An object's `{\result …}` is the one thing in it that's read: it's what Word shows.
         if self.st.dest == Dest::Object && first_in_group {
-            if word == "result" {
+            if matches!(word, "result" | "objclass" | "objdata") {
                 return false;
             }
             // Other object groups contain metadata or payload, never displayed content.
@@ -1134,12 +1157,28 @@ impl Reader {
             "noproof" => self.set_extra(|x| x.no_proof = on.then_some(true)),
             // Hidden in Web view (RTF 1.9.1): kept, as web-hidden text.
             "webhidden" => self.set_extra(|x| x.web_hidden = on.then_some(true)),
+            // Special vanish: the hidden mark of a style separator.
+            "spv" => self.set_extra(|x| x.spec_vanish = on.then_some(true)),
+            // Two lines in one (the parameter names the brackets) and horizontal in vertical
+            // (1 compresses the text to the line).
+            "twoinone" => {
+                let brackets = match pv {
+                    1 => CombineBrackets::Round,
+                    2 => CombineBrackets::Square,
+                    3 => CombineBrackets::Angle,
+                    4 => CombineBrackets::Curly,
+                    _ => CombineBrackets::None,
+                };
+                self.east_asian_layout(|l| (l.combine, l.combine_brackets) = (Some(true), Some(brackets)));
+            }
+            "horzvert" => self.east_asian_layout(|l| (l.vert, l.vert_compress) = (Some(true), Some(pv == 1))),
+            "fittext" => self.fit_text(pv),
             // Snap to grid: on is the default and stored as nothing; only off is kept.
             "cgrid" => self.set_extra(|x| x.snap_to_grid = (!on).then_some(false)),
             // The text's languages (an LCID; 1024 "no language" or one not known leaves it unset).
             "lang" | "langnp" => self.set_extra(|x| x.lang = super::lid::lcid_tag(pv).map(String::from)),
-            "langfe" | "langfenp" => self.set_extra(|x| x.lang_ea = super::lid::lcid_tag(pv).map(String::from)),
-            "alang" => self.set_extra(|x| x.lang_bidi = super::lid::lcid_tag(pv).map(String::from)),
+            "langfe" | "langfenp" => self.set_extra(|x| x.lang_ea = super::lid::lcid_tag(pv).map(Box::from)),
+            "alang" => self.set_extra(|x| x.lang_bidi = super::lid::lcid_tag(pv).map(Box::from)),
             "accnone" => self.set_extra(|x| x.emphasis = None),
             "accdot" => self.set_extra(|x| x.emphasis = Some(EmphasisMark::Dot)),
             "acccomma" => self.set_extra(|x| x.emphasis = Some(EmphasisMark::Comma)),
@@ -1285,6 +1324,36 @@ impl Reader {
             self.st.fmt.code = false;
             self.st.fmt.font = Some(n);
             self.st.mono = None;
+        }
+    }
+
+    /// Sets part of the run's East Asian layout: a run without one starts a new region with a
+    /// fresh id; one that has one (both kinds on one run) adds to it.
+    fn east_asian_layout(&mut self, f: impl FnOnce(&mut EastAsianLayout)) {
+        let mut l = self.st.fmt.extra.as_ref().and_then(|x| x.east_asian_layout.clone()).unwrap_or_default();
+        if l.id.is_none() {
+            self.eal_ids = self.eal_ids.saturating_add(1);
+            l.id = Some(self.eal_ids);
+        }
+        f(&mut l);
+        self.set_extra(|x| x.east_asian_layout = Some(l));
+    }
+
+    /// `\fittextN`: N twips starts a new Fit Text region with a fresh id; -1 continues the last
+    /// region (nothing when there is none).
+    fn fit_text(&mut self, pv: i32) {
+        let fit = if pv >= 0 {
+            self.fit_ids = self.fit_ids.saturating_add(1);
+            let t = FitText { width: pv.min(31_680) as f32 / 20.0, id: Some(self.fit_ids) };
+            self.last_fit = Some(t);
+            Some(t)
+        } else if pv == -1 {
+            self.last_fit
+        } else {
+            None
+        };
+        if let Some(t) = fit {
+            self.set_extra(|x| x.fit_text = (t.width > 0.0).then_some(t));
         }
     }
 
@@ -1447,19 +1516,25 @@ pub(super) fn border_style(w: &str) -> Option<wordcraft_doc::props::BorderStyle>
     })
 }
 
-/// The underline an underline control word turns on (RTF 1.9.1); the heavy and long forms
-/// are the style they are drawn as, as `Underline::from_ooxml` reads their OOXML names.
+/// The underline an underline control word turns on (RTF 1.9.1).
 fn underline_style(w: &str) -> Option<Underline> {
     Some(match w {
         "ul" => Underline::Single,
         "ulw" => Underline::Words,
         "uldb" => Underline::Double,
         "ulth" => Underline::Thick,
-        "uld" | "ulthd" => Underline::Dotted,
-        "uldash" | "ulldash" | "ulthdash" | "ulthldash" => Underline::Dash,
-        "uldashd" | "ulthdashd" => Underline::DotDash,
-        "uldashdd" | "ulthdashdd" => Underline::DotDotDash,
-        "ulwave" | "ulhwave" => Underline::Wave,
+        "uld" => Underline::Dotted,
+        "ulthd" => Underline::DottedHeavy,
+        "uldash" => Underline::Dash,
+        "ulthdash" => Underline::DashedHeavy,
+        "ulldash" => Underline::DashLong,
+        "ulthldash" => Underline::DashLongHeavy,
+        "uldashd" => Underline::DotDash,
+        "ulthdashd" => Underline::DashDotHeavy,
+        "uldashdd" => Underline::DotDotDash,
+        "ulthdashdd" => Underline::DashDotDotHeavy,
+        "ulwave" => Underline::Wave,
+        "ulhwave" => Underline::WavyHeavy,
         "ululdbwave" => Underline::DoubleWave,
         _ => return None,
     })

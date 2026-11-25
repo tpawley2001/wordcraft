@@ -1220,6 +1220,7 @@ fn old_formatting_in_a_code_paragraph_has_the_code_font() {
         base: Fmt::default(),
         sections: Vec::new(),
         sect_i: 0,
+        fit_prev: None,
     };
     let mut out = String::new();
     w.para(&p, false, None, "\\par", &mut out);
@@ -1900,7 +1901,9 @@ mod foreign_styles;
 mod form_fields;
 mod frames;
 mod gutter;
+mod asian_inline_layout;
 mod highlight_proof_emphasis;
+mod positional_tabs;
 mod run_language;
 mod html_auto_spacing;
 mod compat_mode_nouicompat;
@@ -1921,6 +1924,7 @@ mod latent_styles;
 mod legacy_pn;
 mod legacy_pn_formats;
 mod link_screen_tip;
+mod list_label_chr;
 mod mark_and_default_font;
 mod nested_tables;
 mod normal_look_words;
@@ -1930,6 +1934,7 @@ mod note_separator_stories;
 mod note_separators;
 mod note_story_paras;
 mod object_result;
+mod objects_and_math;
 mod own_styles;
 mod page_borders;
 mod paper_source;
@@ -1942,6 +1947,7 @@ mod para_style_words;
 mod percent_shading;
 mod picture_crop;
 mod row_cell_padding;
+mod row_edge_indent;
 mod script_fonts;
 mod section_extras;
 mod section_revisions;
@@ -2045,3 +2051,4 @@ fn long_toggle_parameter_turns_bold_on_like_word() {
     assert_eq!(p.text(), "w");
     assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
+mod wide_and_mac_pictures;

@@ -34,7 +34,7 @@ fn run(d: &Document, needle: &str) -> CharProps {
 /// (highlight, shading) of the run holding `needle`; no highlight is `None` either way it is stored.
 fn back(d: &Document, needle: &str) -> (Option<Highlight>, Option<Rgb>) {
     let c = run(d, needle);
-    (c.highlight.filter(|h| *h != Highlight::None), c.shading)
+    (c.highlight.filter(|h| *h != Highlight::None), c.shading.and_then(|s| s.rgb()))
 }
 
 fn mark(d: &Document, needle: &str) -> Option<EmphasisMark> {

@@ -18,11 +18,12 @@ mod notes;
 mod tables;
 mod tracked;
 
-use drawing::{OpenGroup, read_formula};
+use drawing::{Nest, OpenGroup, read_formula};
 use indexes::{OpenIndex, is_index};
 use notes::{OpenField, OpenNote, balance_comments};
 use tables::TableB;
 use tracked::{DelState, Region, change_mark};
+use wordcraft_doc::para::RubyAlign;
 
 /// Most bibliography sources read.
 const MAX_SOURCES: usize = 10_000;
@@ -33,6 +34,9 @@ const MAX_OPEN_MARKS: usize = 64;
 /// An open frame: its size, picture, alt text, equation, chart and other embedded object.
 type Frame =
     (Option<f32>, Option<f32>, Option<Vec<u8>>, String, Option<(String, bool)>, Option<wordcraft_doc::chart::ChartSpec>, Option<model::OdfObject>);
+
+/// The longest picture title read, characters.
+const MAX_TITLE_CHARS: usize = 4096;
 
 pub(super) struct Body<'a> {
     styles: &'a Styles,
@@ -50,12 +54,15 @@ pub(super) struct Body<'a> {
     pub(super) shape_places: HashMap<u32, (wordcraft_doc::para::ShapeKind, [f32; 4], wordcraft_doc::para::Float, usize)>,
     /// Paragraphs started so far: which paragraph a shape is in.
     pub(super) para_seq: usize,
+    /// The hyphenation limits the text's paragraphs' own styles state (see
+    /// [`Styles::para_ladder`]): each value and how many paragraphs have it, first seen first.
+    ladders: Vec<(u32, usize)>,
     /// Index entries over text whose end hasn't come (in the paragraph being read): their id,
     /// keys and where they start: an inline, and a byte offset in it when it is text.
     index_marks: Vec<(String, (Option<String>, Option<String>), (usize, usize))>,
-    /// A ruby being read: its base text, ruby text, which of them the text goes to (`true`:
-    /// the ruby), and the base's formatting.
-    ruby: Option<(String, String, Option<bool>, Fmt)>,
+    /// A ruby being read: its base and reading, which of them text goes to (`Some(true)`: the
+    /// reading), its run's formatting, its alignment and the reading's stated size.
+    ruby: Option<(String, String, Option<bool>, Fmt, RubyAlign, Option<f32>)>,
     /// A placeholder being read (§7.7.2 `text:placeholder`): its text, its run's formatting.
     placeholder: Option<(String, Fmt, &'static str, String)>,
     /// The form controls of `office:forms`, placed where a `draw:control` names them.
@@ -167,6 +174,8 @@ pub(super) struct Body<'a> {
     active_fmt: Vec<(String, RevMark)>,
     /// The text field being read.
     field: Option<OpenField>,
+    /// The chapter-numbered sequences the document declares: name to (heading level, separator).
+    pub(super) chapter_seqs: HashMap<String, (u32, char)>,
     /// Where the frame being read floats.
     frame_float: Option<wordcraft_doc::para::Float>,
     /// The content of the text box in the frame being read.
@@ -176,6 +185,11 @@ pub(super) struct Body<'a> {
     /// The open frame's picture crop (`fo:clip`: top, right, bottom, left, points of its original
     /// size).
     frame_clip: Option<[f32; 4]>,
+    /// The open frame's picture mirroring and corrections, from its graphic style, and its title
+    /// (`svg:title`), with whether that title is being read.
+    frame_pic: ((bool, bool), wordcraft_doc::picfx::PicFx),
+    frame_title: String,
+    in_title: bool,
     /// The open frame's name (`draw:name`), which a linked text box names.
     pub(super) frame_name: Option<String>,
     /// The kind of the drawing shape being read (its text is read as a text box's).
@@ -203,6 +217,8 @@ pub(super) struct Body<'a> {
     member_at: Option<(f32, f32)>,
     /// The note or comment being read.
     note: Option<OpenNote>,
+    /// The text boxes' and shapes' text put aside for shapes and text boxes in it, outermost first.
+    nests: Vec<Nest>,
     /// The list being read (its flow number, [`ListInfo::list`]), the last one, the next number,
     /// lists by `xml:id`, and a start value an item set for the items from it on.
     list_id: u32,
@@ -227,12 +243,14 @@ impl<'a> Body<'a> {
             watermark_shape: None,
             break_next: false,
             sources: Vec::new(),
+            chapter_seqs: HashMap::new(),
             ruby: None,
             placeholder: None,
             index_marks: Vec::new(),
             conn_ids: HashMap::new(),
             shape_places: HashMap::new(),
             para_seq: 0,
+            ladders: Vec::new(),
             manifest: None,
             containers: vec![Vec::new()],
             loose: Vec::new(),
@@ -291,6 +309,9 @@ impl<'a> Body<'a> {
             frame_box: None,
             frame_look: model::BoxLook::default(),
             frame_clip: None,
+            frame_pic: Default::default(),
+            frame_title: String::new(),
+            in_title: false,
             frame_name: None,
             shape_kind: None,
             shape_flip: (false, false),
@@ -304,6 +325,7 @@ impl<'a> Body<'a> {
             group: None,
             member_at: None,
             note: None,
+            nests: Vec::new(),
             comment_names: HashMap::new(),
             next_comment: 0,
             list_id: 0,
@@ -554,7 +576,7 @@ impl<'a> Body<'a> {
         // A body table, kept whole as the paragraphs are.
         match &ev {
             Ev::Start(q, a) => match &mut self.kept_table {
-                Some(k) => k.clean &= keepable(q, a),
+                Some(k) => k.clean &= keepable(q, a) && picture_keepable(self.styles, q, a),
                 None if q == "table:table"
                     && self.tables.is_empty()
                     && !self.raw.is_empty()
@@ -603,7 +625,8 @@ impl<'a> Body<'a> {
                     let paired = q.starts_with("office:annotation")
                         || matches!(q.as_str(), "text:change" | "text:change-start" | "text:change-end")
                         || mark_pair(q).is_some();
-                    k.clean &= (paired || keepable(q, a)) && k.comments.start(q, a, self.depth + 1, self.paras_done);
+                    k.clean &=
+                        (paired || keepable(q, a) && picture_keepable(self.styles, q, a)) && k.comments.start(q, a, self.depth + 1, self.paras_done);
                 }
                 None if (q == "text:p" || q == "text:h")
                     && !self.raw.is_empty()
@@ -659,12 +682,23 @@ impl<'a> Body<'a> {
             Ev::Start(q, a) if q == "draw:control" => self.place_control(&a),
             Ev::End(q) if q == "draw:control" => {}
             // Ruby (ODF 1.3 §6.4): its base and ruby text, read on their own.
-            Ev::Start(q, _) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
-                self.ruby = Some((String::new(), String::new(), None, self.cur_fmt()));
+            // Its alignment from its ruby style (§20.349 `style:ruby-align`); `style:ruby-position`
+            // is not read: horizontal ruby is drawn above, as Word has no place below.
+            Ev::Start(q, a) if q == "text:ruby" && self.para.is_some() && self.field.is_none() => {
+                let align = get(&a, "text:style-name").map(|s| self.styles.ruby_align(s)).unwrap_or_default();
+                self.ruby = Some((String::new(), String::new(), None, self.cur_fmt(), align, None));
             }
-            Ev::Start(q, _) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
+            Ev::Start(q, a) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
+                // The reading's size: its text style's font size.
+                let size = (q == "text:ruby-text")
+                    .then(|| get(&a, "text:style-name").and_then(|s| self.styles.stated_size(s)))
+                    .flatten()
+                    .filter(|s| (1.0..=1584.0).contains(s));
                 if let Some(r) = &mut self.ruby {
                     r.2 = Some(q == "text:ruby-text");
+                    if size.is_some() {
+                        r.5 = size;
+                    }
                 }
             }
             Ev::End(q) if self.ruby.is_some() && matches!(q.as_str(), "text:ruby-base" | "text:ruby-text") => {
@@ -673,10 +707,10 @@ impl<'a> Body<'a> {
                 }
             }
             Ev::End(q) if q == "text:ruby" && self.ruby.is_some() => {
-                if let Some((base, ruby, _, fmt)) = self.ruby.take() {
+                if let Some((base, ruby, _, fmt, align, size)) = self.ruby.take() {
                     let (base, ruby) = (base.trim().to_string(), ruby.trim().to_string());
                     match (base.is_empty(), ruby.is_empty()) {
-                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, look: None, fmt }),
+                        (false, false) => self.push_inline(Inline::Ruby { base, ruby, fmt, align, size, raise: None, base_size: None, font: None }),
                         // A guide over nothing, or reading nothing: its text.
                         (false, true) | (true, false) => self.push_inline(Inline::Text(if base.is_empty() { ruby } else { base }, fmt)),
                         (true, true) => {}
@@ -709,7 +743,7 @@ impl<'a> Body<'a> {
                 }
             }
             Ev::Text(t) if self.ruby.is_some() => {
-                if let Some((base, ruby, Some(in_ruby), _)) = &mut self.ruby {
+                if let Some((base, ruby, Some(in_ruby), ..)) = &mut self.ruby {
                     let s = if *in_ruby { ruby } else { base };
                     let room = MAX_FIELD_RESULT.saturating_sub(s.len());
                     s.extend(t.chars().take(room));
@@ -739,6 +773,27 @@ impl<'a> Body<'a> {
         std::mem::take(&mut self.forms.hidden)
     }
 
+    /// Count the hyphenation limit paragraph style `style` states, if it does.
+    fn count_ladder(&mut self, style: Option<&str>) {
+        let Some(n) = style.and_then(|s| self.styles.para_ladder(s)) else { return };
+        match self.ladders.iter_mut().find(|(v, _)| *v == n) {
+            Some((_, count)) => *count = count.saturating_add(1),
+            None => self.ladders.push((n, 1)),
+        }
+    }
+
+    /// The hyphenation limit most of the text's paragraphs' own styles state (on a tie, the
+    /// one stated first); `None` when none states one.
+    pub(super) fn ladder(&self) -> Option<u32> {
+        let mut best: Option<(u32, usize)> = None;
+        for &(v, count) in &self.ladders {
+            if best.is_none_or(|(_, c)| count > c) {
+                best = Some((v, count));
+            }
+        }
+        best.map(|(v, _)| v)
+    }
+
     /// Whether the reader is in the text itself: not in a table, note, comment or frame.
     pub(in crate::odt) fn at_body_level(&self) -> bool {
         self.tables.is_empty() && self.cells.is_empty() && self.note.is_none() && self.frame.is_none() && self.containers.len() == 1
@@ -747,6 +802,7 @@ impl<'a> Body<'a> {
     pub(super) fn take_blocks(&mut self) -> Vec<FBlock> {
         // What truncated XML left open: a field, a note or comment (its paragraph goes on).
         self.end_field();
+        self.pop_nests(true);
         if self.note.is_some() {
             self.end_note();
         }
@@ -871,6 +927,9 @@ impl Body<'_> {
         if self.note.is_none() {
             self.para_seq = self.para_seq.wrapping_add(1);
         }
+        if self.note.is_none() && self.frame.is_none() {
+            self.count_ladder(style);
+        }
         let look = style.map(|s| self.styles.para(s)).unwrap_or_default();
         let (mut kind, align, mut pb, rule, keep_next, base) = (look.kind, look.align, look.page_break, look.rule, look.keep_next, look.fmt);
         // The section break starts the new page; no page break besides.
@@ -927,11 +986,15 @@ impl Body<'_> {
             let x = p.extra.get_or_insert_with(Default::default);
             (x.drop_cap, x.drop_cap_distance) = (Some(lines), (distance > 0.0).then_some(distance));
         }
-        if look.keep_lines == Some(true) {
-            p.extra.get_or_insert_with(Default::default).keep_lines = Some(true);
+        // Kept, or (over a custom style, which may keep them) stated free to break.
+        if look.keep_lines == Some(true) || (look.keep_lines == Some(false) && p.extra.as_ref().is_some_and(|x| x.style.is_some())) {
+            p.extra.get_or_insert_with(Default::default).keep_lines = look.keep_lines;
         }
         if look.widow_control == Some(false) {
             p.extra.get_or_insert_with(Default::default).widow_control = Some(false);
+        }
+        if let Some(v) = look.suppress_line_numbers {
+            p.extra.get_or_insert_with(Default::default).suppress_line_numbers = Some(v);
         }
         // Hyphenated: `Some(false)` (not suppressed); the document then hyphenates (see
         // `import::hyphenation`).
@@ -1109,7 +1172,10 @@ impl Body<'_> {
             return;
         }
         if self.in_desc {
-            if let Some(fr) = &mut self.frame {
+            if self.in_title {
+                let room = MAX_TITLE_CHARS.saturating_sub(self.frame_title.chars().count());
+                self.frame_title.extend(t.chars().take(room));
+            } else if let Some(fr) = &mut self.frame {
                 fr.3.push_str(t);
             }
             return;
@@ -1169,6 +1235,24 @@ impl Body<'_> {
         }
     }
 
+    /// An element inside one being skipped: a custom shape's equations and handles are still
+    /// collected for its geometry.
+    fn start_skipped(&mut self, q: &str, a: &Attrs) {
+        if self.skip == 1
+            && q == "draw:equation"
+            && let Some(g) = &mut self.geometry
+        {
+            g.equation(a);
+        }
+        if self.skip == 1
+            && (q == "draw:equation" || q == "draw:handle")
+            && let Some(xml) = &mut self.geometry_xml
+        {
+            xml.push_str(&element_xml(q, a, true));
+        }
+        self.skip += 1;
+    }
+
     fn start(&mut self, q: &str, a: &Attrs) {
         self.depth += 1;
         if q == "office:text" {
@@ -1176,19 +1260,7 @@ impl Body<'_> {
             return;
         }
         if self.skip > 0 {
-            if self.skip == 1
-                && q == "draw:equation"
-                && let Some(g) = &mut self.geometry
-            {
-                g.equation(a);
-            }
-            if self.skip == 1
-                && (q == "draw:equation" || q == "draw:handle")
-                && let Some(xml) = &mut self.geometry_xml
-            {
-                xml.push_str(&element_xml(q, a, true));
-            }
-            self.skip += 1;
+            self.start_skipped(q, a);
             return;
         }
         if !self.in_text {
@@ -1250,6 +1322,13 @@ impl Body<'_> {
                 change_mark(&self.regions, &mut self.active_ins, RevisionKind::Insert, start, a);
                 change_mark(&self.regions, &mut self.active_fmt, RevisionKind::Format, start, a);
             }
+            // Drawing shapes (ODF 1.3 §10.3) anchored in a text box's or shape's text, with their text.
+            "rect" | "ellipse" | "circle" | "custom-shape" | "polygon" | "polyline" | "path" | "regular-polygon"
+                if q.starts_with("draw:") && self.can_nest() =>
+            {
+                self.push_nest(self.depth);
+                self.start_shape(q, a);
+            }
             "note" | "annotation" | "text-box" | "sequence-decls" | "forms" | "variable-decls" | "user-field-decls" | "index-title-template" => {
                 self.skip = 1;
             }
@@ -1284,6 +1363,15 @@ impl Body<'_> {
                 let h =
                     if local(q) == "h" { Some(get(a, "text:outline-level").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)) } else { None };
                 self.start_para(get(a, "text:style-name"), h);
+                // A heading restarting its numbering (ODF 1.3 §19.863) from the number it shows
+                // (§19.874), else from its level's start; a start that is no number is left out.
+                if h.is_some()
+                    && get(a, "text:restart-numbering").is_some_and(|v| v.trim() == "true")
+                    && let Some(p) = self.para.as_mut()
+                {
+                    let start = get(a, "text:start-value").and_then(|v| v.trim().parse::<i64>().ok()).map(|v| v.clamp(0, 32_767) as u32);
+                    p.outline_restart = Some(start);
+                }
             }
             "table" if q.starts_with("table:") => {
                 // Drawings waiting for a paragraph get their own before a table.
@@ -1370,8 +1458,10 @@ impl Body<'_> {
                 self.frame_look = g.look(h.is_none(), &self.styles.defs);
                 self.frame_name = get(a, "draw:name").map(|n| n.chars().take(256).collect());
                 self.frame_clip = g.clip;
+                self.frame_pic = g.picture_look();
+                self.frame_title.clear();
             }
-            "image" | "object" | "object-ole" | "desc" | "title" | "contour-polygon" => self.frame_part(q, a),
+            "image" | "object" | "object-ole" | "desc" | "title" | "contour-polygon" | "contour-path" => self.frame_part(q, a),
             // A columned section (ODF 1.3 §5.4) is a continuous section with its columns.
             "section" if q.starts_with("text:") => {
                 self.end_para();
@@ -1432,6 +1522,7 @@ impl Body<'_> {
             bidi_visual: false,
             float: None,
             row_gaps: Vec::new(),
+            keeps_style: false,
         };
         let background = get(a, "table:style-name").and_then(|s| self.styles.table_background(s));
         self.tables.push(TableB {
@@ -1538,11 +1629,13 @@ impl Body<'_> {
                     self.read_object(href, local(q) == "object-ole");
                 }
             }
-            "desc" | "title" if self.frame.is_some() => self.in_desc = true,
+            "desc" | "title" if self.frame.is_some() => (self.in_desc, self.in_title) = (true, local(q) == "title"),
             // The outline a frame's tight or through wrapping follows.
-            "contour-polygon" if self.frame.is_some() => {
-                if let Some(f) = &mut self.frame_float {
-                    f.wrap_polygon = super::frames::contour_polygon(a);
+            "contour-polygon" | "contour-path" if self.frame.is_some() => {
+                if let Some(f) = &mut self.frame_float
+                    && f.wrap_polygon.is_none()
+                {
+                    f.wrap_polygon = if local(q) == "contour-path" { super::frames::contour_path(a) } else { super::frames::contour_polygon(a) };
                 }
             }
             _ => {}
@@ -1811,6 +1904,19 @@ impl Body<'_> {
 
     fn end(&mut self, q: &str) {
         self.depth = self.depth.saturating_sub(1);
+        // The text ending with shapes in a text box's or shape's text still open (malformed):
+        // they end first.
+        if q == "office:text" {
+            self.pop_nests(true);
+        }
+        self.end_element(q);
+        // A shape or text box in a text box's or shape's text ended: that text goes on.
+        if !self.nests.is_empty() {
+            self.pop_nests(false);
+        }
+    }
+
+    fn end_element(&mut self, q: &str) {
         if self.end_note_or_field(q) {
             return;
         }
@@ -1928,7 +2034,7 @@ impl Body<'_> {
                     self.container().push(FBlock::Table(t.finish()));
                 }
             }
-            "desc" | "title" => self.in_desc = false,
+            "desc" | "title" => (self.in_desc, self.in_title) = (false, false),
             "section" if q.starts_with("text:") && self.cols_at == Some(self.depth + 1) => {
                 self.end_para();
                 self.cols_at = None;
@@ -2126,6 +2232,12 @@ fn keepable(q: &str, a: &Attrs) -> bool {
         || q.starts_with("text:change")
         || q.starts_with("form:")
         || (q.ends_with("-start") || q.ends_with("-end")) && !q.starts_with("text:bookmark-"))
+}
+
+/// Whether element `q` can be kept as read for its picture's look: not a frame whose style
+/// states corrections out of range, which the model holds clamped.
+fn picture_keepable(styles: &Styles, q: &str, a: &Attrs) -> bool {
+    q != "draw:frame" || get(a, "draw:style-name").is_none_or(|s| styles.graphic(s).picture_fx_in_range())
 }
 
 /// `blocks` hidden: their text and paragraph marks, and those in their tables' cells.

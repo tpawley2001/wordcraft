@@ -65,6 +65,12 @@ pub(super) struct Reader {
     /// the border words that follow describe it until a paragraph or cell border side,
     /// `\pard`, `\sectd` or `\sect`.
     pub(super) page_side: Option<char>,
+    /// The last East Asian layout and Fit Text region ids given (RTF has none: each
+    /// `\twoinone`/`\horzvert` and `\fittextN` region gets the next), and the last Fit Text
+    /// region, which `\fittext-1` continues.
+    pub(super) eal_ids: i32,
+    pub(super) fit_ids: u32,
+    pub(super) last_fit: Option<wordcraft_doc::props::FitText>,
     /// Each table row's cell right edges (`\cellx`, twips), for the table's column grid.
     table_rights: Vec<Vec<i32>>,
     /// Each table row's left edge (`\trleft`, twips), which its `\cellx` edges are measured with.
@@ -114,6 +120,12 @@ pub(super) struct Reader {
     pub(super) field_fmt: HashMap<usize, Fmt>,
     /// Fields read as a phonetic guide (Word's ruby EQ field): their cached result is dropped.
     pub(super) ruby_fields: HashSet<usize>,
+    /// The `\object` group being read.
+    pub(super) obj: Option<Box<super::objects::ObjRead>>,
+    /// The `\mmath` group being read.
+    pub(super) math: Option<Box<super::math::MathRead>>,
+    /// The equation just read gave nothing: a `{\*\mmathPict …}` right after it is read.
+    pub(super) math_pict: bool,
     // Picture being read.
     pub(super) pict_depth: Option<usize>,
     pub(super) pict_hex: Vec<u8>,
@@ -201,6 +213,8 @@ pub(super) struct Reader {
     pub(super) synth: i32,
     /// Custom note marks: the groups read in the body.
     pub(super) note_mark: super::note_marks::MarkTrack,
+    /// The leader word of the next positional tab, with the group depth it was read at.
+    pub(super) ptab_leader: Option<(usize, wordcraft_doc::props::TabLeader)>,
 }
 
 impl Reader {
@@ -692,6 +706,9 @@ impl Reader {
             return;
         }
         self.stack.push(self.st.clone());
+        if self.st.dest == Dest::Math {
+            self.math_open();
+        }
         // A `{\*\docvar …}` group's first two nested groups are its name and value; any more are skipped.
         if self.st.dest == Dest::DocVar {
             self.st.dest = if self.info_more.var_parts.len() < 2 { Dest::Info(14) } else { Dest::Skip };
@@ -708,6 +725,7 @@ impl Reader {
             return;
         }
         self.mark_group_close();
+        self.math_close();
         self.close_shape_group();
         if self.sub.as_ref().is_some_and(|s| s.depth == self.depth()) {
             self.end_sub();
@@ -765,6 +783,7 @@ impl Reader {
             _ => {}
         }
         let Some(mut prev) = self.stack.pop() else { return };
+        self.ptab_group_closed();
         if self.in_date.is_some_and(|(_, d)| self.depth() < d) {
             self.in_date = None;
         }
@@ -792,6 +811,7 @@ impl Reader {
             self.pict_depth = None;
             self.finish_pict();
         }
+        self.end_object();
         // The end of a `{\*\pn …}` group: the numbering it describes is the paragraph's, unless
         // the paragraph names a Word 97+ list (`\ls`), which wins.
         if self.pn_depth.is_some_and(|d| self.depth() < d) {
@@ -1100,10 +1120,10 @@ impl Reader {
             .then(|| Box::new(model::TableExtra { heights, keep_rows, ..Default::default() }));
         // Its first row's table style and look.
         let ts = std::mem::take(&mut self.table_style);
-        // Its first row's position: a zero edge with no alignment is the default. When that row
-        // starts short of the grid, the table starts where the grid does.
-        let edge = if shift != 0 && ts.align.is_none() { Some(ts.edge().unwrap_or(0).saturating_sub(shift)).filter(|&e| e != 0) } else { ts.edge() };
-        let indent = edge.map(|e| e as f32 / 20.0);
+        // Its first row's position: its first cell's text, its left border plus its left cell
+        // padding (a zero indent with no alignment is the default). When that row starts short
+        // of the grid, the table's border is where the grid starts.
+        let indent = ts.indent(shift).map(|e| e as f32 / 20.0);
         if ts.align.is_some() || indent.is_some() {
             let x = extra.get_or_insert_with(Default::default);
             (x.align, x.indent) = (ts.align, indent);

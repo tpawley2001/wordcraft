@@ -55,8 +55,8 @@ impl WordApp {
     }
 
     /// Save before New/Open/Close (and the mailings that replace the document): true once the
-    /// document is safely written. A save in a format that doesn't keep everything (a page
-    /// image, plain text) writes a copy and leaves the document unsaved, so it doesn't count:
+    /// document is safely written. A save in an export format (a page image, PDF) writes a
+    /// copy and leaves the document unsaved, so it doesn't count:
     /// the command is cancelled and the document stays. A save over the document's own file
     /// (a note.txt that was opened) is a save in any format (#2376). A save that fails (no permission, the
     /// file locked by another app, a missing folder) is the save's error ([`Self::save_failed`]

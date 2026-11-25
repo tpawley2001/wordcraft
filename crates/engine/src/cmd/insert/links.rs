@@ -150,6 +150,7 @@ pub(super) fn link(s: &mut Session, v: &Value) -> CmdResult {
         props.link = Some(url.clone());
         // A new link has only the ScreenTip it is given.
         props.link_tip = tip.clone().flatten();
+        props.link_location = None;
         props.style = style;
         let at = s.sel.focus.clone();
         let end = s.doc.insert_text(&at, &text, &props)?;
@@ -273,6 +274,7 @@ pub(super) fn remove_link(s: &mut Session, _: &Value) -> CmdResult {
     let unlink = |c: &mut CharProps| {
         c.link = None;
         c.link_tip = None;
+        c.link_location = None;
         if c.style.as_deref() == Some("Hyperlink") {
             c.style = None;
         }

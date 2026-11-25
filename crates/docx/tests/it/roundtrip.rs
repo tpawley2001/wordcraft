@@ -102,7 +102,7 @@ fn every_char_prop_round_trips() {
         double_strike: Some(false),
         color: Some(TextColor::Rgb(Rgb(0xAA, 0x10, 0x20))),
         highlight: Some(Highlight::Turquoise),
-        shading: Some(Rgb(0xEE, 0xEE, 0x00)),
+        shading: Some(Rgb(0xEE, 0xEE, 0x00).into()),
         border: Some(Border { style: BorderStyle::Double, width: 1.5, color: Some(Rgb(0xC0, 0, 0)), space: 2.0 }),
         vert_align: Some(VertAlign::Superscript),
         caps: Some(true),
@@ -178,6 +178,9 @@ fn every_char_prop_round_trips() {
         }),
         link: None,
         link_tip: None,
+        // A link's location and a break's Clear setting are not `w:rPr` properties (tests/br_clear_doc_location.rs).
+        link_location: None,
+        break_clear: None,
         ins: None,
         del: None,
         fmt_change: None,
@@ -2207,8 +2210,12 @@ fn self_showing_text_box_saves_bounded() {
 
 #[test]
 fn char_border_written_between_u_and_shd() {
-    let c =
-        CharProps { border: Some(Border::single(0.5)), underline: Some(Underline::Single), shading: Some(Rgb(0xFF, 0xFF, 0)), ..Default::default() };
+    let c = CharProps {
+        border: Some(Border::single(0.5)),
+        underline: Some(Underline::Single),
+        shading: Some(Rgb(0xFF, 0xFF, 0).into()),
+        ..Default::default()
+    };
     let bytes = wordcraft_docx::write(&doc_with(vec![para_runs(&[("x", c)])])).unwrap();
     let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut xml = String::new();

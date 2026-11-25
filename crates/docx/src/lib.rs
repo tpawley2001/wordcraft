@@ -26,6 +26,7 @@ mod theme;
 mod units;
 mod w3cdtf;
 mod wordml2003;
+mod wordml2003_custom;
 mod wordml2003_write;
 mod write;
 mod xml;

@@ -557,6 +557,19 @@ fn value_axis(w: &mut W, id: &str, cross: &str, pos: &str, look: &Look, between:
 /// The chart a chart part holds, when the part is exactly what [`chart_xml`] writes for it (so
 /// editing and saving it loses nothing). `None` for any other chart.
 pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
+    let spec = snapshot_of(space)?;
+    // Editable only when nothing would be lost: writing the model again gives the same part.
+    let again = xml::parse(chart_xml(&spec).as_bytes()).ok()?;
+    same(space, &again, 0).then_some(spec)
+}
+
+/// The data of any chart part whose type the model has (type, categories, series, title,
+/// legend...), read from literals or from the caches of cell references (ECMA-376 Part 1
+/// §21.2.2.27 `cat`, §21.2.2.200 `strCache`, §21.2.2.150 `numCache`, §21.2.2.115
+/// `multiLvlStrCache`), for formats that write a chart from its data. The first chart group of
+/// the plot area decides the type (a combo chart's later groups are left out). `None` for types
+/// the model lacks (stock, bubble, surface, 3-D) and for more data than it holds.
+pub(crate) fn snapshot_of(space: &El) -> Option<ChartSpec> {
     let chart = space.child("c:chart")?;
     let plot = chart.child("c:plotArea")?;
     let ty = plot.els().find(|e| e.name.ends_with("Chart"))?;
@@ -598,10 +611,10 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
         return None;
     }
     let categories = sers.first().and_then(|s| s.child(if scatter { "c:xVal" } else { "c:cat" })).map(literal).unwrap_or_default();
-    let series = sers
+    let series: Vec<ChartSeries> = sers
         .iter()
         .map(|s| ChartSeries {
-            name: s.child("c:tx").and_then(|t| t.child("c:v")).map(|v| v.text()).unwrap_or_default(),
+            name: s.child("c:tx").and_then(series_name).unwrap_or_default(),
             values: s
                 .child(if scatter { "c:yVal" } else { "c:val" })
                 .map(literal)
@@ -612,7 +625,23 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
             trendline: s.child("c:trendline").and_then(trendline_of),
         })
         .collect();
-    let title = chart.child("c:title").and_then(|t| t.find("a:t")).map(|t| t.text());
+    // A point count past the one checked above (another `ptCount` than the first) is still too much.
+    let points = series.iter().map(|s| s.values.len()).chain([categories.len()]).max().unwrap_or(0);
+    if points > wordcraft_doc::chart::MAX_POINTS || series.len().saturating_mul(points) > wordcraft_doc::chart::MAX_CELLS {
+        return None;
+    }
+    let title = match chart.child("c:title") {
+        Some(t) => match t.child("c:tx") {
+            Some(tx) => rich_text(tx),
+            // No text of its own: Word titles a chart of one series with its name, unless the
+            // title was deleted (§21.2.2.7 autoTitleDeleted).
+            None if val(chart, "c:autoTitleDeleted").as_deref() != Some("1") && series.len() == 1 => {
+                series.first().map(|s| s.name.clone()).filter(|n| !n.is_empty())
+            }
+            None => None,
+        },
+        None => None,
+    };
     let legend = chart.child("c:legend").map(|l| match val(l, "c:legendPos").as_deref() {
         Some("l") => LegendPos::Left,
         Some("t") => LegendPos::Top,
@@ -640,9 +669,23 @@ pub(crate) fn spec_of(space: &El) -> Option<ChartSpec> {
         error_bars: sers.first().and_then(|s| s.child("c:errBars")).and_then(error_bars_of),
     }
     .sanitized();
-    // Editable only when nothing would be lost: writing the model again gives the same part.
-    let again = xml::parse(chart_xml(&spec).as_bytes()).ok()?;
-    same(space, &again, 0).then_some(spec)
+    Some(spec)
+}
+
+/// A series name (§21.2.2.215 `tx`): its text, or the cached text of the cell it refers to.
+fn series_name(tx: &El) -> Option<String> {
+    if let Some(v) = tx.child("c:v") {
+        return Some(v.text());
+    }
+    let pt = tx.child("c:strRef")?.child("c:strCache")?.children("c:pt").find(|p| p.attr("idx").is_none_or(|i| i == "0"))?;
+    pt.child("c:v").map(|v| v.text())
+}
+
+/// The text of a title's first paragraph (every run of its `c:rich`), `None` when it has none.
+fn rich_text(tx: &El) -> Option<String> {
+    let p = tx.child("c:rich")?.child("a:p")?;
+    let runs: Vec<String> = p.els().filter_map(|r| r.child("a:t")).map(|t| t.text()).collect();
+    (!runs.is_empty()).then(|| runs.concat())
 }
 
 /// The settings of the value axis [`chart_xml`] writes for a chart of type `kind` (scatter: the Y
@@ -687,10 +730,18 @@ fn looks_of(plot: &El, kind: ChartType) -> (AxisTitles, Gridlines) {
     )
 }
 
-/// The points of a `c:strLit` / `c:numLit` (or a cache) as texts by index, `ptCount` long.
+/// The points of a `c:strLit` / `c:numLit`, or the cache of a `c:strRef` / `c:numRef` (of a
+/// `c:multiLvlStrRef`: its first level, the innermost), as texts by index, `ptCount` long.
 fn literal(e: &El) -> Vec<String> {
-    let Some(lit) = e.els().find(|c| matches!(c.name.as_str(), "c:strLit" | "c:numLit")) else { return Vec::new() };
-    let n = lit
+    let found = e.els().find_map(|c| match c.name.as_str() {
+        "c:strLit" | "c:numLit" => Some((c, c)),
+        "c:strRef" => c.child("c:strCache").map(|k| (k, k)),
+        "c:numRef" => c.child("c:numCache").map(|k| (k, k)),
+        "c:multiLvlStrRef" => c.child("c:multiLvlStrCache").and_then(|k| Some((k, k.child("c:lvl")?))),
+        _ => None,
+    });
+    let Some((counted, lit)) = found else { return Vec::new() };
+    let n = counted
         .child("c:ptCount")
         .and_then(|c| c.attr("val"))
         .and_then(|v| v.parse::<usize>().ok())
@@ -847,5 +898,79 @@ mod tests {
         let dn = dn.child("c:chart").unwrap().child("c:plotArea").unwrap();
         assert_eq!(names(dn), ["c:layout", "c:doughnutChart"]);
         assert_eq!(names(dn.child("c:doughnutChart").unwrap()), ["c:varyColors", "c:ser", "c:firstSliceAng", "c:holeSize"]);
+    }
+
+    /// A chart part as another program writes it: `title` and `plot` (a chart group) in a plot
+    /// area with axes, the series' values in caches of cell references.
+    fn foreign(title: &str, plot: &str) -> El {
+        let x = format!(
+            r#"<c:chartSpace xmlns:c="{NS_C}" xmlns:a="{NS_A}"><c:chart>{title}<c:plotArea><c:layout/>{plot}<c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx></c:plotArea><c:legend><c:legendPos val="t"/></c:legend></c:chart></c:chartSpace>"#
+        );
+        xml::parse(x.as_bytes()).unwrap()
+    }
+
+    /// A series named by a cell (`name`) with cached values `pts` (index, value) out of `count`.
+    fn ser(name: &str, count: usize, pts: &[(usize, &str)], cat: &str) -> String {
+        let pts: String = pts.iter().map(|(i, v)| format!(r#"<c:pt idx="{i}"><c:v>{v}</c:v></c:pt>"#)).collect();
+        format!(
+            r#"<c:ser><c:idx val="0"/><c:order val="0"/><c:tx><c:strRef><c:f>S!$B$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>{name}</c:v></c:pt></c:strCache></c:strRef></c:tx><c:spPr/><c:cat>{cat}</c:cat><c:val><c:numRef><c:f>S!$B$2</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{count}"/>{pts}</c:numCache></c:numRef></c:val></c:ser>"#
+        )
+    }
+
+    const CATS: &str = r#"<c:strRef><c:f>S!$A$2:$A$3</c:f><c:strCache><c:ptCount val="3"/><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt><c:pt idx="2"><c:v>C</c:v></c:pt></c:strCache></c:strRef>"#;
+
+    #[test]
+    fn a_snapshot_reads_values_from_caches_with_gaps() {
+        let line = format!(r#"<c:lineChart><c:grouping val="standard"/>{}</c:lineChart>"#, ser("Sales", 3, &[(0, "1.5"), (2, "3")], CATS));
+        let space = foreign(
+            r#"<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>Two </a:t></a:r><a:r><a:t>runs</a:t></a:r></a:p></c:rich></c:tx></c:title>"#,
+            &line,
+        );
+        let s = snapshot_of(&space).unwrap();
+        assert_eq!(s.kind, ChartType::Line);
+        assert_eq!(s.categories, ["A", "B", "C"]);
+        assert_eq!(s.series.len(), 1);
+        assert_eq!(s.series[0].name, "Sales");
+        assert_eq!(s.series[0].values, [Some(1.5), None, Some(3.0)]);
+        assert_eq!(s.title.as_deref(), Some("Two runs"));
+        assert_eq!(s.legend, Some(LegendPos::Top));
+        // Still not editable.
+        assert_eq!(spec_of(&space), None);
+    }
+
+    #[test]
+    fn a_snapshot_takes_the_innermost_level_of_multi_level_categories() {
+        let cats = r#"<c:multiLvlStrRef><c:f>S!$A$2:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="2"/><c:lvl><c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="1"><c:v>Feb</c:v></c:pt></c:lvl><c:lvl><c:pt idx="0"><c:v>2026</c:v></c:pt></c:lvl></c:multiLvlStrCache></c:multiLvlStrRef>"#;
+        let bar =
+            format!(r#"<c:barChart><c:barDir val="bar"/><c:grouping val="stacked"/>{}</c:barChart>"#, ser("S1", 2, &[(0, "1"), (1, "2")], cats));
+        let s = snapshot_of(&foreign("", &bar)).unwrap();
+        assert_eq!(s.kind, ChartType::BarStacked);
+        assert_eq!(s.categories, ["Jan", "Feb"]);
+    }
+
+    #[test]
+    fn a_snapshot_titles_a_single_series_chart_with_its_name() {
+        let one = format!(r#"<c:pieChart>{}</c:pieChart>"#, ser("Share", 3, &[(0, "1"), (1, "2"), (2, "3")], CATS));
+        let auto = r#"<c:title><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>"#;
+        assert_eq!(snapshot_of(&foreign(auto, &one)).unwrap().title.as_deref(), Some("Share"));
+        // A deleted automatic title, or no title at all, stays without one.
+        let deleted = r#"<c:title><c:overlay val="0"/></c:title><c:autoTitleDeleted val="1"/>"#;
+        assert_eq!(snapshot_of(&foreign(deleted, &one)).unwrap().title, None);
+        assert_eq!(snapshot_of(&foreign("", &one)).unwrap().title, None);
+        // Two series: no automatic title.
+        let two = format!(r#"<c:barChart><c:barDir val="col"/>{}{}</c:barChart>"#, ser("A", 1, &[(0, "1")], CATS), ser("B", 1, &[(0, "2")], CATS));
+        assert_eq!(snapshot_of(&foreign(auto, &two)).unwrap().title, None);
+    }
+
+    #[test]
+    fn a_snapshot_of_more_than_the_model_holds_is_none() {
+        let n = MAX_POINTS + 1;
+        let big = format!(r#"<c:barChart><c:barDir val="col"/>{}</c:barChart>"#, ser("Big", n, &[(n - 1, "1")], CATS));
+        assert_eq!(snapshot_of(&foreign("", &big)), None);
+        let sers: String = (0..=MAX_SERIES).map(|i| ser(&i.to_string(), 1, &[(0, "1")], CATS)).collect();
+        assert_eq!(snapshot_of(&foreign("", &format!(r#"<c:barChart><c:barDir val="col"/>{sers}</c:barChart>"#))), None);
+        // A kind the model lacks.
+        let stock = format!(r#"<c:stockChart>{}</c:stockChart>"#, ser("S", 1, &[(0, "1")], CATS));
+        assert_eq!(snapshot_of(&foreign("", &stock)), None);
     }
 }

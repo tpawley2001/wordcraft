@@ -43,6 +43,7 @@ pub mod fields;
 pub mod hit;
 pub mod kinsoku;
 pub mod math;
+pub mod number_words;
 pub mod outline;
 pub mod para;
 pub mod qr;
@@ -650,6 +651,8 @@ mod form_field_shading_lines_tests;
 mod hyphen_break_compress_tests;
 #[cfg(test)]
 mod legacy_outdent_tests;
+#[cfg(test)]
+mod sect_mark_float_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

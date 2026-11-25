@@ -9,7 +9,8 @@
 //! draw hi-low lines and up/down bars. Pie, doughnut and radar charts draw their first chart type
 //! alone; radar charts (standard, with markers or filled) as spokes, concentric grid polygons and
 //! one polygon per series. Column, line and area charts draw their data table (`c:dTable`) under
-//! the plot, and the category axis where `c:crosses`/`c:crossesAt` puts it. A chart of only other types (bubble, surface) draws a
+//! the plot, and the category axis where `c:crosses`/`c:crossesAt` puts it. Surface charts are
+//! drawn as contours or 3-D surfaces coloured by value band ([`surface`]). A chart of only other types (bubble) draws a
 //! placeholder: its frame, its title and the type it is. Text widths are estimated ([`CHAR_W`] em
 //! a character), so label places are approximate.
 
@@ -36,6 +37,7 @@ mod polar;
 mod smooth;
 mod stock;
 mod sunburst;
+mod surface;
 mod three_d;
 mod trendline;
 
@@ -181,7 +183,8 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
                 Kind::Line | Kind::Area => chart.stacked() && vertical,
                 _ => false,
             };
-        let entries = chart.legend_entries(reverse);
+        // A surface chart's legend lists its value bands, not its series.
+        let entries = if chart.kind == Kind::Surface { surface::legend_entries(&chart) } else { chart.legend_entries(reverse) };
         let look = chart.look(chart.legend_text);
         match chart.legend_box {
             // Placed by hand: drawn in its box over the chart, taking no room from the plot.
@@ -200,6 +203,7 @@ pub(crate) fn chart_items(space: &El, theme: &[Rgb], w: f32, h: f32) -> Vec<Grap
         Kind::Pie if chart.pie3d => pie_3d(&mut out, &chart, area),
         Kind::Pie | Kind::Doughnut => pie(&mut out, &chart, area),
         Kind::Radar => radar(&mut out, &chart, area),
+        Kind::Surface => surface::draw(&mut out, &chart, area),
         _ => cartesian(&mut out, &chart, area),
     }
     out.extend(placed);
@@ -226,7 +230,7 @@ fn title_block(t: &str, style: TitleStyle, auto: ChartLook, area: Rect, w: f32, 
     (item, rest)
 }
 
-/// A chart whose plot area holds only chart types WordCraft doesn't draw (bubble, surface…): its
+/// A chart whose plot area holds only chart types WordCraft doesn't draw (bubble…): its
 /// frame with a light border, its title and a line saying which type it is, so it isn't blank
 /// space. Nothing when the plot area has no chart type at all, or a supported one with nothing
 /// to draw.
@@ -257,7 +261,6 @@ fn placeholder(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h:
 fn unsupported_name(name: &str) -> &'static str {
     match name {
         "c:bubbleChart" => "Bubble chart",
-        "c:surfaceChart" | "c:surface3DChart" => "Surface chart",
         _ => "Chart",
     }
 }
@@ -289,6 +292,10 @@ struct Chart {
     /// Number of categories (scatter: points per series at most).
     n: usize,
     cats: Vec<String>,
+    /// The outer levels of multi-level category labels, innermost first: each a list of groups
+    /// (first category, the category after the last, label). Empty for one-level labels or
+    /// with `c:noMultiLvlLbl`.
+    cat_levels: Vec<Vec<(usize, usize, String)>>,
     accents: Vec<Rgb>,
     title: Option<String>,
     title_style: TitleStyle,
@@ -297,6 +304,8 @@ struct Chart {
     /// fractions of the chart.
     legend_box: Option<[f32; 4]>,
     legend_text: TextProps,
+    /// The legend entries deleted in the file (`c:legendEntry` with `c:delete`), by `c:idx`.
+    legend_deleted: Vec<usize>,
     /// The data table under the plot (`c:dTable`).
     data_table: Option<DataTable>,
     /// The plot area's own fill (`c:plotArea/c:spPr`), solid or gradient.
@@ -328,6 +337,8 @@ struct Chart {
     pie3d: bool,
     /// A pie-of-pie or bar-of-pie chart (`c:ofPieChart`).
     of_pie: Option<OfPie>,
+    /// A surface or contour chart's form and band formats (`c:surfaceChart`, `c:surface3DChart`).
+    surface: Option<surface::Surface>,
 }
 
 #[cfg(test)]
@@ -367,6 +378,10 @@ mod legend_order_tests;
 #[cfg(test)]
 mod log_axis_tests;
 #[cfg(test)]
+mod multilevel_tests;
+#[cfg(test)]
+mod pie3d_explode_tests;
+#[cfg(test)]
 mod pull4507_port_tests;
 #[cfg(test)]
 mod pull4507_tests;
@@ -376,6 +391,8 @@ mod serlines_tests;
 mod smooth_tests;
 #[cfg(test)]
 mod sunburst_tests;
+#[cfg(test)]
+mod surface_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

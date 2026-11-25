@@ -20,7 +20,7 @@ fn check(spacing: LineSpacing, tallest: f32, shading: bool) {
         font: Some(FONT.into()),
         size: Some(12.0),
         highlight: (!shading).then_some(Highlight::Yellow),
-        shading: shading.then_some(wordcraft_doc::Rgb(255, 255, 0)),
+        shading: shading.then_some(wordcraft_doc::Rgb(255, 255, 0).into()),
         ..Default::default()
     };
     let mut p = Paragraph::with_text("Plain ", plain);

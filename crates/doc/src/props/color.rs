@@ -116,6 +116,59 @@ impl<'de> Deserialize<'de> for TextColor {
     }
 }
 
+/// Character shading as set on a run or style: a fill colour, or explicitly no shading. "No
+/// shading" (`<w:shd w:val="clear" w:fill="auto"/>`, ECMA-376 Part 1 §17.3.2.32) overrides shading
+/// inherited from a paragraph or character style, as Format › Shading › No Color does in Word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Shade {
+    Color(Rgb),
+    None,
+}
+
+impl Shade {
+    /// The fill colour, `None` for no shading.
+    pub fn rgb(self) -> Option<Rgb> {
+        match self {
+            Shade::Color(c) => Some(c),
+            Shade::None => None,
+        }
+    }
+    /// `none`, `nil` or `auto` (any case) for no shading, or a colour [`Rgb::parse`] reads.
+    pub fn parse(s: &str) -> Option<Shade> {
+        let t = s.trim();
+        if ["none", "nil", "auto"].iter().any(|n| t.eq_ignore_ascii_case(n)) { Some(Shade::None) } else { Rgb::parse(t).map(Shade::Color) }
+    }
+}
+
+impl From<Rgb> for Shade {
+    fn from(c: Rgb) -> Shade {
+        Shade::Color(c)
+    }
+}
+
+impl Serialize for Shade {
+    /// A colour as an [`Rgb`] (`[r, g, b]`, as before "no shading" existed); no shading as `"none"`.
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Shade::Color(c) => c.serialize(s),
+            Shade::None => s.serialize_str("none"),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Shade {
+    /// Reads what it writes, and the strings [`Shade::parse`] reads.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{Error, Unexpected};
+        match serde_json::Value::deserialize(d)? {
+            serde_json::Value::String(s) => {
+                Shade::parse(&s).ok_or_else(|| D::Error::invalid_value(Unexpected::Str(&s), &"`none`, `RRGGBB` or `#RRGGBB`"))
+            }
+            v => serde_json::from_value::<Rgb>(v).map(Shade::Color).map_err(D::Error::custom),
+        }
+    }
+}
+
 /// `tint` (towards `to` = 255) and `shade` (towards 0): `v` is the share of the original colour kept.
 fn mix(c: Rgb, to: f64, v: f64) -> Rgb {
     let f = |x: u8| (x as f64 * v + to * (1.0 - v)).round().clamp(0.0, 255.0) as u8;

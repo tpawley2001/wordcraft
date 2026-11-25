@@ -298,8 +298,10 @@ pub(crate) fn read_docx(bytes: &[u8], password: Option<&str>) -> Result<Document
 }
 
 /// An alternative format chunk in a format the docx reader leaves to the format importers, as a
-/// document: an MHT web archive, HTML, RTF or plain text, told by its content type, its part's
-/// extension or what it holds. Its pictures fit the text width, as when the file is opened.
+/// document: an MHT web archive, HTML, RTF, a Word XML document (Word 2003 XML or Flat OPC, told
+/// by its root element whatever its content type or name, #7247) or plain text, told by its
+/// content type, its part's extension or what it holds. Its pictures fit the text width, as when
+/// the file is opened.
 fn import_chunk(c: &wordcraft_docx::AltChunk) -> Option<Document> {
     use wordcraft_formats::{html, mht, rtf, txt};
     let full = c.content_type.to_ascii_lowercase();
@@ -315,6 +317,8 @@ fn import_chunk(c: &wordcraft_docx::AltChunk) -> Option<Document> {
         mht::import(b)
     } else if ct.contains("rtf") || ext == "rtf" || b.starts_with(b"{\\rtf") {
         rtf::import(b).ok()?
+    } else if is_word_xml(b) {
+        wordcraft_docx::read_xml(b).ok()?
     } else if ct.contains("html") || matches!(ext.as_str(), "html" | "htm" | "xhtml") {
         html::import_page(&html::decode_as(b, charset), &|_| None)
     } else if ct == "text/plain" || ext == "txt" {
@@ -334,7 +338,8 @@ pub(crate) fn text_width(doc: &Document) -> f32 {
 
 /// Shrink inline pictures wider than `max_w` to it, keeping their proportions. Layout keeps a
 /// picture's size (as Word does), so formats whose pictures come at their pixel size (HTML,
-/// Markdown, ODT, RTF) are fitted when they are read, as Insert › Pictures does.
+/// Markdown, ODT) are fitted when they are read, as Insert › Pictures does. RTF states its
+/// pictures' size and keeps it.
 pub(crate) fn fit_block_pictures(b: &mut wordcraft_doc::Block, max_w: f32) {
     crate::cmd::paste::each_para(b, 0, &mut |p| {
         let mut changed = false;

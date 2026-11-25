@@ -18,6 +18,8 @@ use crate::fields::{FIELD_SHADING, FieldCtx, field_code_text, reference_link, sh
 
 mod bidi;
 mod builder;
+#[cfg(test)]
+mod caps_word_tests;
 mod chars;
 mod eqfield;
 mod grid;
@@ -50,7 +52,8 @@ use lines::break_lines;
 pub(crate) use lines::takes_room;
 pub(crate) use model::border_room;
 pub use model::{
-    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout, StyleRun, VisCl,
+    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout,
+    RunLangs, StyleRun, VisCl,
 };
 #[cfg(test)]
 pub(crate) use paragraph::glue_objects;
@@ -129,6 +132,9 @@ pub struct ParaLayout {
     pub ptabs: Vec<(usize, PTabAlign, PTabBase, TabLeader)>,
     /// The markers that end a field (laid out as zero-width marker clusters): cluster indexes, in order.
     pub field_ends: Vec<usize>,
+    /// Inline embedded (OLE) objects, each its `EMBED` field's whole result: cluster indexes, in
+    /// order.
+    pub ole_objects: Vec<usize>,
     /// ADVANCE fields (laid out as zero-width marker clusters): cluster index and the field's
     /// moves, in cluster order. The line breaker moves the text after each along the line and up
     /// or down ([`crate::fields::AdvanceMove`]); a `\y` move is the page flow's.

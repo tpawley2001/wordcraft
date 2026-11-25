@@ -65,7 +65,7 @@ fn direct(c: &mut CharProps, lang: Option<&String>) {
     if let Some(l) = lang
         && c.lang_bidi.is_none()
     {
-        c.lang_bidi = Some(l.clone());
+        c.lang_bidi = Some(l.as_str().into());
     }
 }
 

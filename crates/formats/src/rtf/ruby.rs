@@ -10,7 +10,18 @@ use wordcraft_doc::para::RubyAlign;
 
 use wordcraft_doc::InlineObject;
 
-use crate::model::{self, RubyLook};
+use crate::model;
+
+/// A phonetic guide's attributes as RTF states them: alignment, reading size, raise and the base
+/// text size (points), and the reading's font.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct RubyLook {
+    pub align: RubyAlign,
+    pub size: f32,
+    pub raise: f32,
+    pub base_size: f32,
+    pub font: Option<String>,
+}
 
 /// The longest reading or base text read, in characters (as the DOCX reader).
 const MAX_TEXT: usize = 4096;

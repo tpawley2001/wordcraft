@@ -120,6 +120,9 @@ pub(crate) struct PageBuilder<'a> {
     pub(crate) foot_top: f32,
     /// The selected even-page footer limit.
     pub(super) even_foot_top: f32,
+    /// Where an even page's body starts when it shows another header than the odd pages (Different
+    /// Odd & Even Pages): `None` takes the top the page is started with.
+    pub(super) even_body_top: Option<f32>,
     /// The wrap areas pages start with ([`EarlyFloats`]) ...
     pub(crate) early: &'a EarlyFloats,
     /// ... and how many of the current page's `excl` they are (its first ones).
@@ -507,6 +510,7 @@ impl PageBuilder<'_> {
         }
         let s = self.sect;
         self.number = self.restart_at.take().unwrap_or_else(|| self.number.saturating_add(1));
+        let body_top = self.page_body_top(body_top, self.number);
         let (w, h) = if self.web { (s.page_w, f32::MAX / 4.0) } else { (s.page_w, s.page_h) };
         let bottom = self.body_bottom(body_top, self.number);
         let body = Rect::new(s.text_left(self.mirror), body_top, s.text_width(), (bottom - body_top).max(36.0));
@@ -609,6 +613,14 @@ impl PageBuilder<'_> {
             self.bottom = self.bottom.min(self.top + h);
         }
     }
+    /// Where page `number`'s body starts when it is started at `body_top`: below the even header
+    /// on an even page that shows one of its own.
+    fn page_body_top(&self, body_top: f32, number: u32) -> f32 {
+        match self.even_body_top {
+            Some(even) if number.is_multiple_of(2) => even,
+            _ => body_top,
+        }
+    }
     /// The bottom of the body on a page started with its body at `body_top`: a footer taller than
     /// the bottom margin pushes it up (Word: no gap), leaving it at least a little room.
     fn body_bottom(&self, body_top: f32, number: u32) -> f32 {
@@ -642,7 +654,9 @@ impl PageBuilder<'_> {
         } else if self.web {
             f32::MAX / 8.0 - body_top
         } else {
-            self.body_bottom(body_top, self.restart_at.unwrap_or_else(|| self.number.saturating_add(1))) - self.stack_h(&self.carry) - body_top
+            let number = self.restart_at.unwrap_or_else(|| self.number.saturating_add(1));
+            let body_top = self.page_body_top(body_top, number);
+            self.body_bottom(body_top, number) - self.stack_h(&self.carry) - body_top
         }
     }
     /// The bottom of the columns without balancing: above the footnotes.

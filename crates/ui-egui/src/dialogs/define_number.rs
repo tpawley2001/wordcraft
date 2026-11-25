@@ -304,7 +304,7 @@ fn number_font(app: &mut WordApp, ui: &mut Ui, f: &mut NumberForm) {
         list.response.labelled_by(size_label.id);
         let underline_label = ui.label(tl!("Underline style:"));
         let shown = UNDERLINE_STYLES.iter().find(|(v, _)| *v == f.underline).map_or("", |(_, l)| tl!(l));
-        let combo = craft_ui::ComboBox::from_id_salt("dnf_underline").width(140.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
+        let combo = craft_ui::ComboBox::from_id_salt("dnf_underline").width(140.0).height(480.0).selected_text(shown).show_ui(ui, |ui| {
             if ui.selectable_label(f.underline.is_empty(), "").clicked() {
                 f.underline.clear();
             }

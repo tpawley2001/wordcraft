@@ -39,6 +39,7 @@ impl Mode {
 struct Tops {
     body: f32,
     first: f32,
+    even: f32,
     foot: f32,
     first_foot: f32,
     even_foot: f32,
@@ -173,10 +174,10 @@ fn section_marks(doc: &Document, opts: &LayoutOptions, sections: &[(usize, &Sect
     let (stacked, mut quiet): (Vec<_>, Vec<_>) = (1..sections.len())
         .filter(|&si| effective_start(sections, si, paper) == Some(SectionStart::Continuous))
         .filter_map(|si| sections.get(si - 1).map(|(end, _)| *end))
-        .filter(|end| doc.body.get(*end).and_then(|b| b.as_para()).is_some_and(|p| p.text.is_empty()))
+        .filter(|end| doc.body.get(*end).and_then(|b| b.as_para()).is_some_and(|p| bare_mark(doc, opts, p)))
         .partition(|end| {
             // Only a leading run mark is quiet; later marks stack at the page bottom (Word, #3907).
-            end.checked_sub(1).and_then(|i| doc.body.get(i)).and_then(|b| b.as_para()).is_some_and(|p| p.section.is_some() && p.text.is_empty())
+            end.checked_sub(1).and_then(|i| doc.body.get(i)).and_then(|b| b.as_para()).is_some_and(|p| p.section.is_some() && bare_mark(doc, opts, p))
         });
     if !opts.show_hidden {
         quiet.extend(doc.body.iter().enumerate().filter_map(|(i, b)| {
@@ -186,6 +187,21 @@ fn section_marks(doc: &Document, opts: &LayoutOptions, sections: &[(usize, &Sect
     quiet.sort_unstable();
     quiet.dedup();
     (stacked, quiet)
+}
+
+/// A paragraph with no text but floating pictures, shapes or text boxes (anchored, not in line)
+/// lays out as an empty one: as a continuous section's closing mark it takes no room after
+/// content, as in Word. Any character, in-line object, field or note reference makes it a
+/// normal paragraph.
+fn bare_mark(doc: &Document, opts: &LayoutOptions, p: &Paragraph) -> bool {
+    if p.text.is_empty() {
+        return true;
+    }
+    if p.text.chars().any(|c| c != wordcraft_doc::para::OBJ) {
+        return false;
+    }
+    let left_out = left_out_objects(doc, p, None, opts.show_hidden, opts.hides_deleted(StoryRef::Body));
+    p.text.chars().count() == p.objects.len() && p.objects.iter().enumerate().all(|(k, o)| o.is_floating() && !left_out(k))
 }
 
 /// An in-line picture, shape or chart, a note reference mark, or a field shown as something other
@@ -313,6 +329,7 @@ fn new_page_builder<'p>(
         beneath: false,
         foot_top: f32::MAX,
         even_foot_top: f32::MAX,
+        even_body_top: None,
         early,
         seeded: 0,
         settle,
@@ -393,6 +410,12 @@ fn section_tops(ctx: &mut Ctx, hf: &HfLinks, (si, sect): (usize, &SectionProps),
     let fb = |i: Option<u32>| hf.defining_width(true, si, i);
     let body = if fixed { sect.margin_top } else { with_pct_base(ctx, hb(heads.default), |c| body_top_for(c, sect, heads.default)) };
     let first = if fixed || !sect.title_page { body } else { with_pct_base(ctx, hb(heads.first), |c| body_top_for(c, sect, heads.first)) };
+    // Even pages start below the even header (top margin when the section has none: none is drawn).
+    let even = if fixed || !ctx.doc.settings.even_odd_headers || heads.even == heads.default {
+        body
+    } else {
+        with_pct_base(ctx, hb(heads.even), |c| body_top_for(c, sect, heads.even))
+    };
     let foot = if fixed { f32::MAX } else { with_pct_base(ctx, fb(feet.default), |c| foot_top_for(c, sect, feet.default)) };
     let first_foot = if fixed || !sect.title_page || feet.first == feet.default {
         foot
@@ -405,7 +428,7 @@ fn section_tops(ctx: &mut Ctx, hf: &HfLinks, (si, sect): (usize, &SectionProps),
     } else {
         with_pct_base(ctx, fb(feet.even), |c| foot_top_for(c, sect, feet.even))
     };
-    Tops { body, first, foot, first_foot, even_foot }
+    Tops { body, first, even, foot, first_foot, even_foot }
 }
 
 /// Set up the walk state for a section before its header and footer room is measured: no grid yet
@@ -482,6 +505,7 @@ fn end_previous_section<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLink
     pb.foot_top = foot_top_for(ctx, prev, pf.default);
     // The blank page shows no footer: its parity picks nothing.
     pb.even_foot_top = pb.foot_top;
+    pb.even_body_top = None;
     pb.new_page(block, top);
     if let Some(page) = pb.pages.last_mut() {
         page.blank = true;
@@ -512,6 +536,7 @@ fn start_section_page<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLinks<
     }
     pb.foot_top = sec.tops.first_foot;
     pb.even_foot_top = if sec.sect.title_page { sec.tops.first_foot } else { sec.tops.even_foot };
+    pb.even_body_top = Some(if sec.sect.title_page { sec.tops.first } else { sec.tops.even });
     pb.new_page(block, sec.tops.first);
 }
 
@@ -1103,6 +1128,12 @@ pub(crate) fn layout_pass(
         prev_turn = turn;
         pb.foot_top = sec.tops.foot;
         pb.even_foot_top = sec.tops.even_foot;
+        pb.even_body_top = Some(sec.tops.even);
+        if si > 0 {
+            // Lists set to restart after a section break count from their start again in the
+            // body; headers, footers, notes and text boxes keep their own counts.
+            ctx.counters.section_start_indexed(&ctx.numbering);
+        }
         let last = (*end).min(doc.body.len().saturating_sub(1));
         let balance = prepare_section_end(&mut pb, sections, (si, mode.web, !mode.reflow));
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));

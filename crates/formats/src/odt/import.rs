@@ -293,6 +293,8 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             indent_first: sp.first,
             align: look.align,
             keep_next: look.keep_next.then_some(true),
+            keep_lines: look.keep_lines,
+            page_break_before: look.page_break.then_some(true),
             borders: look.borders,
             shading: look.shading,
             // LibreOffice measures tabs from the indent (`TabsRelativeToIndent`); Word from the
@@ -308,8 +310,12 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             }),
             contextual_spacing: look.contextual,
             bidi: look.rtl.filter(|r| *r),
+            suppress_line_numbers: look.suppress_line_numbers,
             // The document's nine levels; ODF's tenth is the last of them.
             outline_level: def.outline.map(|o| o.clamp(1, 9) - 1),
+            // A drop cap the style gives its paragraphs (ODF 1.3 §17.9).
+            drop_cap: look.drop_cap.map(|(lines, _)| lines.min(10)).filter(|l| *l > 1),
+            drop_cap_distance: look.drop_cap.map(|(_, d)| d).filter(|d| d.is_finite() && *d > 0.0).map(|d| d.min(1584.0)),
             ..Default::default()
         };
         let name = super::writer::generating_style(name).map_or_else(|| def.name.clone(), |(_, n)| n);
@@ -373,12 +379,13 @@ fn apply_look(doc: &mut Document, kind: model::Kind, look: &super::styles::ParaL
 /// Number the headings as the outline style `levels` does (ODF 1.3 §16.34): one list whose
 /// levels carry the outline's formats, each linked to its heading style, which numbers its
 /// paragraphs through it, as Word's numbered headings do. Levels without a number are left so.
-fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
+/// The list's definition, when it numbers any level.
+fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) -> Option<u32> {
     use wordcraft_doc::numbering::{AbstractNum, ListKind, Num, levels_for};
     use wordcraft_doc::props::NumRef;
     let numbered: Vec<bool> = (0..9).map(|i| levels.get(i).is_some_and(|l| l.ordered)).collect();
     if !numbered.contains(&true) {
-        return;
+        return None;
     }
     let mut out = levels_for(ListKind::Numbered);
     for (i, level) in out.iter_mut().enumerate() {
@@ -450,6 +457,41 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
             p.props.numbering = Some(own.unwrap_or(NumRef { num: 0, level: 0 }));
         }
     });
+    Some(aid)
+}
+
+/// Headings that restart their numbering (`text:restart-numbering`, ODF 1.3 §19.863) each have a
+/// list of their own over the heading numbering's definition (`outline`: its id and levels), from
+/// the number they show or else their level's start, as Word restarts a numbered heading: lists
+/// over one definition share its counts, so the headings after go on from there. Without heading
+/// numbering at their level they have no number.
+fn restart_headings(doc: &mut Document, outline: Option<(u32, &[super::styles::ListLevel])>) {
+    use model::OUTLINE_PENDING;
+    if !doc.numbering.nums.iter().any(|n| n.abstract_id == OUTLINE_PENDING) {
+        return;
+    }
+    let numbered = |level: u8| outline.and_then(|(_, levels)| levels.get(usize::from(level))).filter(|l| l.ordered);
+    let pending: std::collections::HashSet<u32> = doc.numbering.nums.iter().filter(|n| n.abstract_id == OUTLINE_PENDING).map(|n| n.id).collect();
+    // Each restarting list in use, with its level's own start.
+    let mut used = std::collections::HashMap::new();
+    each_body_para(&mut doc.body, 0, &mut |p| {
+        let Some(n) = p.props.numbering.filter(|n| pending.contains(&n.num)) else { return };
+        match numbered(n.level) {
+            Some(l) => {
+                used.insert(n.num, (n.level, l.start));
+            }
+            None => p.props.numbering = None,
+        }
+    });
+    let numbering = Arc::make_mut(&mut doc.numbering);
+    numbering.nums.retain(|n| n.abstract_id != OUTLINE_PENDING || used.contains_key(&n.id));
+    for n in numbering.nums.iter_mut().filter(|n| n.abstract_id == OUTLINE_PENDING) {
+        let (Some((aid, _)), Some(&(level, start))) = (outline, used.get(&n.id)) else { continue };
+        n.abstract_id = aid;
+        if n.start_overrides.is_empty() {
+            n.start_overrides.push((level, start));
+        }
+    }
 }
 
 /// Each paragraph of `blocks`, those in tables too (to 16 levels deep).
@@ -892,7 +934,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     let mut pages = Pages::default();
     if let Some(s) = &styles_xml {
         styles.read(s, false);
-        pages = read_pages(s, paper);
+        pages = read_pages(s, paper, styles.doc_size().unwrap_or(12.0));
     }
     // No page layout at all (no styles.xml, or no master page).
     if pages.first.is_none() {
@@ -935,9 +977,11 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     let mut body = Body::new(&styles, &pages, &mut fetch);
     (body.entries, body.manifest) = (objects.0, Some(objects.1));
     body.raw = &content;
+    body.chapter_seqs = super::fields::chapter_sequences(&content);
     body.spaces_left = spaces_left;
     super::xml::events_at(&content, |ev, at| body.feed_at(ev, at));
     let mut blocks = body.take_blocks();
+    let body_ladder = body.ladder();
     // The file's own definitions: what kept paragraphs refer to, and the style definitions
     // written as read while they stay unchanged.
     let mut kept_defs = super::kept::defs(&content, true);
@@ -970,6 +1014,9 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         blocks.push(FBlock::Para(Para::default()));
     }
     let hyphenate = hyphenation(&mut blocks);
+    // The paragraphs' own styles' limit before the document-wide default's.
+    let mut hyphen_options = styles.hyphen_options();
+    hyphen_options.ladder = body_ladder.or(hyphen_options.ladder);
     let track = body.track;
     let sources = std::mem::take(&mut body.sources);
     resolve_groups(&mut blocks);
@@ -1029,7 +1076,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
         page_doc: pages.doc.clone(),
         parts,
         hyphenate,
-        hyphen_options: styles.hyphen_options(),
+        hyphen_options,
         mirror_margins,
         custom,
         sources,
@@ -1091,6 +1138,7 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
         section_masters,
     } = parse_tracked(bytes, (page.page_w, page.page_h))?;
     let mut doc = model::to_doc(&flow);
+    super::writer::positional::equations_from_alignment(&mut doc);
     kept.store(&mut doc);
     // Elements can't hold a NUL: it parts them.
     if !hidden_controls.is_empty() {
@@ -1153,11 +1201,12 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     }
     add_custom_styles(&mut doc, &named, &named_odt, tabs_from_indent);
     add_char_styles(&mut doc, &char_styles, &char_defs);
-    if let Some(levels) = &outline {
-        number_headings(&mut doc, levels);
-    }
+    let outline_list = outline.as_deref().and_then(|levels| number_headings(&mut doc, levels).map(|aid| (aid, levels)));
+    restart_headings(&mut doc, outline_list);
     doc.last_section = last;
     page_parts::add(&mut doc, parts);
+    // Headers' and footers' equations too.
+    super::writer::positional::equations_from_alignment(&mut doc);
     one_size_for_all_scripts(&mut doc);
     if let Some(t) = track {
         doc.settings.track_changes = t;
@@ -1305,7 +1354,8 @@ fn unstated_page(paper: (f32, f32)) -> SectionProps {
     }
 }
 
-fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
+/// `font_size` is the document's default font size, which a character grid's pitch is over.
+fn read_pages(xml: &[u8], paper: (f32, f32), font_size: f32) -> Pages {
     let mut layouts: HashMap<String, Layout> = HashMap::new();
     let mut cur: Option<String> = None;
     // Inside a layout's footer style (else its header style).
@@ -1423,6 +1473,7 @@ fn read_pages(xml: &[u8], paper: (f32, f32)) -> Pages {
         // What a layout leaves unsaid: the default paper, and no margins.
         let mut sec = unstated_page(paper);
         apply_layout(a, &mut sec);
+        apply_grid(a, &mut sec, font_size);
         sec.line_numbers.clone_from(&lines);
         if pages.first.is_none() {
             pages.doc.page_color = get(a, "fo:background-color").and_then(model::parse_color);
@@ -1486,9 +1537,34 @@ fn first_pages(pages: &mut Pages) {
 /// Replace `sec` with the page setup of the first master page in `styles.xml`, if any.
 #[cfg(test)]
 pub(super) fn apply_page_layout(xml: &[u8], sec: &mut SectionProps) {
-    if let Some(first) = read_pages(xml, default_paper()).first {
+    if let Some(first) = read_pages(xml, default_paper(), 12.0).first {
         *sec = first;
     }
+}
+
+/// A `style:page-layout-properties` element's text direction (§20.404 `style:writing-mode`) and
+/// East Asian layout grid (§20.304-§20.320 `style:layout-grid-*`) into `sec`, as Word reads them:
+/// the line pitch is the base height plus the ruby height, the lines per page aren't used, and
+/// the character pitch is over the default font (`font_size` points).
+fn apply_grid(a: &Attrs, sec: &mut SectionProps, font_size: f32) {
+    use wordcraft_doc::section::{DocGrid, DocGridType, MAX_GRID_PITCH, MIN_GRID_PITCH};
+    if matches!(get(a, "style:writing-mode").map(str::trim), Some("tb-rl" | "tb")) {
+        sec.text_direction = wordcraft_doc::props::TextDirection::Down;
+        sec.text_direction_set = true;
+    }
+    let kind = match get(a, "style:layout-grid-mode").map(str::trim) {
+        Some("line") => DocGridType::Lines,
+        Some("both") => DocGridType::LinesAndChars,
+        _ => return,
+    };
+    let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
+    let ruby = len("style:layout-grid-ruby-height").filter(|v| *v >= 0.0).unwrap_or(0.0);
+    let Some(pitch) = len("style:layout-grid-base-height").map(|b| b + ruby).filter(|p| p.is_finite() && *p > 0.0) else { return };
+    let char_space = match len("style:layout-grid-base-width").filter(|w| *w > 0.0) {
+        Some(w) if kind == DocGridType::LinesAndChars => DocGrid::char_space_for(w, font_size),
+        _ => 0,
+    };
+    sec.doc_grid = Some(DocGrid { kind, line_pitch: pitch.clamp(MIN_GRID_PITCH, MAX_GRID_PITCH), char_space });
 }
 
 /// A `style:page-layout-properties` element's page size, orientation and margins into `sec`.
