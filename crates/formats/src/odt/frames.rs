@@ -74,11 +74,20 @@ pub(super) struct Graphic {
     /// Which way a text box's text runs (§20.404 `style:writing-mode`; LibreOffice's upward
     /// `bt-lr` is its own `loext:writing-mode`).
     vert: Option<wordcraft_doc::props::TextVert>,
+    /// Where a shape's or text box's text sits between its top and bottom (ODF 1.3 Part 3 §20
+    /// `draw:textarea-vertical-align`).
+    text_valign: Option<wordcraft_doc::props::VAlign>,
     /// The anchor and position a style gives frames that state none (§20.299 `text:anchor-type`,
     /// `svg:x`, `svg:y` in `style:graphic-properties`: LibreOffice's label and Graphics styles).
     anchor: Option<String>,
     x: Option<String>,
     y: Option<String>,
+    /// A picture's mirroring (`style:mirror`) and corrections (`draw:luminance`,
+    /// `draw:contrast`, `draw:image-opacity`), as written.
+    mirror: Option<String>,
+    luminance: Option<String>,
+    contrast: Option<String>,
+    image_opacity: Option<String>,
 }
 
 /// A `fo:clip` value, `rect(top, right, bottom, left)` (commas or spaces between; `auto` is 0):
@@ -92,6 +101,17 @@ fn clip_rect(v: &str) -> Option<[f32; 4]> {
         .collect::<Option<Vec<f32>>>()?;
     let [t, r, b, l]: [f32; 4] = parts.try_into().ok()?;
     Some([t, r, b, l].map(|v| v.clamp(0.0, MAX_LEN)))
+}
+
+/// A `draw:textarea-vertical-align` value as where text sits: `justify`, and anything unknown,
+/// stand at the top.
+fn textarea_valign(v: &str) -> wordcraft_doc::props::VAlign {
+    use wordcraft_doc::props::VAlign;
+    match v.trim() {
+        "middle" => VAlign::Center,
+        "bottom" => VAlign::Bottom,
+        _ => VAlign::Top,
+    }
 }
 
 /// A frame's contour (§10.4.11 `draw:contour-polygon`: its `draw:points` in its `svg:viewBox`)
@@ -174,11 +194,28 @@ impl Graphic {
                     TextDirection::Horizontal => TextVert::Horz,
                 }
             }),
+            text_valign: get(a, "draw:textarea-vertical-align").map(textarea_valign),
             contour_mode: s("style:wrap-contour-mode"),
             anchor: s("text:anchor-type"),
             x: s("svg:x"),
             y: s("svg:y"),
+            mirror: s("style:mirror"),
+            luminance: s("draw:luminance"),
+            contrast: s("draw:contrast"),
+            image_opacity: s("draw:image-opacity"),
         }
+    }
+
+    /// A picture's mirroring (left to right, top to bottom) and corrections.
+    pub(super) fn picture_look(&self) -> ((bool, bool), wordcraft_doc::picfx::PicFx) {
+        let fx = super::picture_look::read_fx(self.luminance.as_deref(), self.contrast.as_deref(), self.image_opacity.as_deref());
+        (self.mirror.as_deref().map(super::picture_look::read_mirror).unwrap_or_default(), fx)
+    }
+
+    /// Whether the picture corrections it states are in range: a frame with others is written
+    /// afresh, with them clamped, not kept as read.
+    pub(super) fn picture_fx_in_range(&self) -> bool {
+        super::picture_look::fx_in_range(self.luminance.as_deref(), self.contrast.as_deref(), self.image_opacity.as_deref())
     }
 
     /// A watermark's look from its shape's style: its fill colour, and whether it is see-through.
@@ -216,10 +253,15 @@ impl Graphic {
         self.clip = self.clip.or(parent.clip);
         self.wrap_contour = self.wrap_contour.or(parent.wrap_contour);
         self.vert = self.vert.or(parent.vert);
+        self.text_valign = self.text_valign.or(parent.text_valign);
         fill(&mut self.contour_mode, &parent.contour_mode);
         fill(&mut self.anchor, &parent.anchor);
         fill(&mut self.x, &parent.x);
         fill(&mut self.y, &parent.y);
+        fill(&mut self.mirror, &parent.mirror);
+        fill(&mut self.luminance, &parent.luminance);
+        fill(&mut self.contrast, &parent.contrast);
+        fill(&mut self.image_opacity, &parent.image_opacity);
         self.grow = self.grow.or(parent.grow);
         fill(&mut self.dash, &parent.dash);
         fill(&mut self.gradient, &parent.gradient);
@@ -282,6 +324,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: Default::default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }
@@ -310,6 +353,7 @@ impl Graphic {
             conn: None,
             chain: None,
             vert: self.vert.unwrap_or_default(),
+            anchor: self.text_valign.unwrap_or_default(),
             geometry: None,
         }
     }

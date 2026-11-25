@@ -133,7 +133,15 @@ impl Body<'_> {
         match q {
             "office:annotation" if free && self.comment_names.len() < MAX_COMMENTS => self.start_comment(a),
             // A text box: its content read as a note's, the frame it is in put aside meanwhile.
-            "draw:text-box" if self.frame.is_some() && self.note.is_none() && self.del.is_none() && !self.in_tc && self.frame_box.is_none() => {
+            "draw:text-box"
+                if self.frame.is_some()
+                    && self.frame_box.is_none()
+                    && (self.note.is_none() && self.del.is_none() && !self.in_tc || self.nests_box()) =>
+            {
+                // In a text box's or shape's text: that text put aside until the frame ends.
+                if self.note.is_some() {
+                    self.push_nest(self.depth.saturating_sub(1));
+                }
                 // A least height (ODF 1.3 §20.207 `fo:min-height`): the box grows to its text.
                 if let Some(min) = get(a, "fo:min-height").and_then(length).filter(|v| v.is_finite() && *v >= 0.0)
                     && let Some(fr) = &mut self.frame

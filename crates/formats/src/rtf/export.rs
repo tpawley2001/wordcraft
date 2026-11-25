@@ -5,7 +5,7 @@ use super::{
     Align, Arc, Block, Blocks, Document, FBlock, FTable, Fmt, HashMap, HashSet, Inline, InlineObject, Kind, Meta, Para, Paragraph, RevMark, Rgb,
     VAlign, model,
 };
-use wordcraft_doc::props::EmphasisMark;
+use wordcraft_doc::props::{CombineBrackets, EmphasisMark};
 
 // ---------------------------------------------------------------------------------------------
 // Export
@@ -118,6 +118,8 @@ pub(super) struct Writer {
     pub(super) sections: Vec<wordcraft_doc::SectionProps>,
     /// The section being written.
     pub(super) sect_i: usize,
+    /// The last Fit Text region written: a run of the same region continues it (`\fittext-1`).
+    pub(super) fit_prev: Option<wordcraft_doc::props::FitText>,
 }
 
 pub(super) fn has_marks(bl: &Blocks, depth: usize) -> bool {
@@ -1024,6 +1026,26 @@ fn font_align_word(fa: wordcraft_doc::props::TextAlignment) -> &'static str {
     }
 }
 
+/// Two lines in one with its brackets (`\twoinoneN`) and horizontal in vertical, compressed to
+/// the line or not (`\horzvertN`).
+fn east_asian_layout_words(l: &wordcraft_doc::props::EastAsianLayout) -> String {
+    let mut out = String::new();
+    if l.combine == Some(true) {
+        let n = match l.combine_brackets {
+            Some(CombineBrackets::Round) => 1,
+            Some(CombineBrackets::Square) => 2,
+            Some(CombineBrackets::Angle) => 3,
+            Some(CombineBrackets::Curly) => 4,
+            Some(CombineBrackets::None) | None => 0,
+        };
+        out.push_str(&format!("\\twoinone{n}"));
+    }
+    if l.vert == Some(true) {
+        out.push_str(if l.vert_compress == Some(true) { "\\horzvert1" } else { "\\horzvert0" });
+    }
+    out
+}
+
 /// The paragraph and character formatting words of style `s`'s own definition, for its
 /// `\stylesheet` entry; its fonts and colours go into `t`.
 fn style_def_words(s: &wordcraft_doc::styles::Style, t: &mut Tables, out: &mut String) {
@@ -1177,6 +1199,13 @@ fn underline_style_word(u: Option<wordcraft_doc::props::Underline>) -> &'static 
         Some(Underline::DotDotDash) => "\\uldashdd",
         Some(Underline::Wave) => "\\ulwave",
         Some(Underline::DoubleWave) => "\\ululdbwave",
+        Some(Underline::DottedHeavy) => "\\ulthd",
+        Some(Underline::DashedHeavy) => "\\ulthdash",
+        Some(Underline::DashLong) => "\\ulldash",
+        Some(Underline::DashLongHeavy) => "\\ulthldash",
+        Some(Underline::DashDotHeavy) => "\\ulthdashd",
+        Some(Underline::DashDotDotHeavy) => "\\ulthdashdd",
+        Some(Underline::WavyHeavy) => "\\ulhwave",
         Some(Underline::None | Underline::Single) | None => "\\ul",
     }
 }
@@ -1379,6 +1408,16 @@ impl Writer {
             None => self.char_ctl(f),
         };
         ctl.push_str(&words);
+        // Fit Text: the first run of a region gives its width in twips; the next runs of the
+        // same region continue it.
+        if let Some(fit) = f.extra.as_ref().and_then(|x| x.fit_text).filter(|t| t.width.is_finite() && t.width > 0.0) {
+            if self.fit_prev == Some(fit) && fit.id.is_some() {
+                ctl.push_str("\\fittext-1");
+            } else {
+                ctl.push_str(&format!("\\fittext{}", (fit.width.min(1584.0) * 20.0).round() as i32));
+            }
+            self.fit_prev = Some(fit);
+        }
         let body = if ctl.is_empty() { esc(t) } else { format!("{{{ctl} {}}}", esc(t)) };
         // A script, `file:`, UNC or other non-web target is written as plain text, as the HTML and
         // Markdown exporters do: Word follows a HYPERLINK field's target on click, and a UNC one
@@ -1639,6 +1678,12 @@ impl Writer {
         if f.extra.as_ref().and_then(|x| x.web_hidden) == Some(true) {
             ctl.push_str("\\webhidden");
         }
+        if f.extra.as_ref().and_then(|x| x.spec_vanish) == Some(true) {
+            ctl.push_str("\\spv");
+        }
+        if let Some(l) = f.extra.as_ref().and_then(|x| x.east_asian_layout.as_ref()) {
+            ctl.push_str(&east_asian_layout_words(l));
+        }
         ctl
     }
 
@@ -1755,7 +1800,28 @@ impl Writer {
 
     fn inlines(&mut self, inl: &[Inline], out: &mut String) {
         let inl = model::equations_as_text(inl);
-        for i in inl.iter() {
+        // RTF has no region id for two lines in one / horizontal in vertical: runs of one region
+        // share a group that states it, which each run's own words then continue.
+        fn region(i: Option<&Inline>) -> Option<&wordcraft_doc::props::EastAsianLayout> {
+            match i {
+                Some(Inline::Text(_, f)) => f.extra.as_ref().and_then(|x| x.east_asian_layout.as_ref()).filter(|l| l.id.is_some()),
+                _ => None,
+            }
+        }
+        let mut open: Option<i32> = None;
+        for (n, i) in inl.iter().enumerate() {
+            let here = region(Some(i));
+            if open.is_some() && here.and_then(|l| l.id) != open {
+                out.push('}');
+                open = None;
+            }
+            if open.is_none()
+                && let Some(l) = here
+                && region(inl.get(n + 1)).and_then(|m| m.id) == l.id
+            {
+                out.push_str(&format!("{{{} ", east_asian_layout_words(l)));
+                open = l.id;
+            }
             match i {
                 Inline::Text(t, f) => self.run(t, f, out),
                 Inline::Image(img) => self.picture(img, out),
@@ -1843,6 +1909,9 @@ impl Writer {
                 | Inline::AnchorEnd(_)
                 | Inline::ObjRev(_) => {}
             }
+        }
+        if open.is_some() {
+            out.push('}');
         }
     }
 
@@ -1973,6 +2042,12 @@ impl Writer {
             }
             if x.snap_to_grid == Some(false) {
                 out.push_str("\\nosnaplinegrid");
+            }
+            // Asian line breaking: on is the default; only off is written.
+            for (v, w) in [(x.kinsoku, "\\nocwrap"), (x.word_wrap, "\\nowwrap"), (x.overflow_punct, "\\nooverflow")] {
+                if v == Some(false) {
+                    out.push_str(w);
+                }
             }
             // Indents in hundredths of a character, beside the twips ones.
             for (word, v) in [("\\culi", x.indent_left_chars), ("\\curi", x.indent_right_chars), ("\\cufi", x.indent_first_chars)] {
@@ -2518,6 +2593,7 @@ pub fn export(doc: &Document) -> String {
         base: Fmt::default(),
         sections: Vec::new(),
         sect_i: 0,
+        fit_prev: None,
     };
     let mut body = String::new();
     // Every section starts with its own `\sectd`; `\sect` breaks only where there are several.

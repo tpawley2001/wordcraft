@@ -135,7 +135,7 @@ pub fn inlines_html(inlines: &[Inline]) -> String {
             }
             // A phonetic guide: the base text with its reading in `<rt>` (#1681). HTML ruby has
             // no alignment or size, so the guide's own attributes stay in the document model.
-            Inline::Ruby { base, ruby, fmt } => {
+            Inline::Ruby { base, ruby, fmt, .. } => {
                 let (open, close) = fmt_tags(fmt);
                 let at_start = o.is_empty();
                 o.push_str(&open);

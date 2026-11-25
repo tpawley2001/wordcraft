@@ -16,6 +16,7 @@ mod fib;
 mod fieldtype;
 mod fkp;
 mod fmt;
+mod formfield;
 mod lid;
 mod list;
 mod media;
@@ -353,6 +354,7 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     if let Some(core) = metadata::read(&mut comp) {
         doc.core = core;
     }
+    doc.custom_props = metadata::read_custom(&mut comp);
     doc.body.clear();
     let style_ids = fmt::style_ids(&raw_styles);
     let mut styles = fmt::stylesheet(&raw_styles, &style_ids, &fonts, standard_fonts);
@@ -1155,6 +1157,7 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                 if field_begin(&mut fields, props) {
                     object_id = None;
                     field_type(ctx, cp, &mut fields);
+                    form_data(ctx, cp, &mut fields);
                 }
                 cp = cp.saturating_add(1);
                 continue;
@@ -1174,6 +1177,7 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
             }
             '\u{1}' if shape_fallback(&fields) => {}
             '\u{1}' => {
+                form_data(ctx, cp, &mut fields);
                 // A range field's result is ordinary content: its pictures are not the field's.
                 // A field in another field's result collects its result there.
                 let nested = fields.iter().rev().skip(1).any(|f| !f.range);
@@ -1562,6 +1566,8 @@ struct FieldBuild {
     /// Paragraph marks inside the code, as the DOCX reader keeps them (offsets in the untrimmed
     /// `instr`), with the space after of the paragraph the first one ends.
     code: CodeMarks,
+    /// A legacy form field's settings, as `w:ffData` XML ([`formfield`]); empty for other fields.
+    form: String,
 }
 
 /// Paragraph marks inside a field's code ([`wordcraft_doc::para::CodeParas`] before the code is
@@ -1624,6 +1630,21 @@ fn field_type(ctx: &WalkCtx<'_>, cp: u32, fields: &mut [OpenField]) {
     let (types, base) = ctx.fld;
     if let Some(f) = fields.last_mut() {
         f.flt = cp.checked_sub(base).and_then(|at| types.at(at));
+    }
+}
+
+/// A legacy form field's settings from the character at `cp` (its `U+0001`, or its begin), when
+/// that character points into the Data stream and the innermost field is a form field still in
+/// its code that has none yet.
+fn form_data(ctx: &WalkCtx<'_>, cp: u32, fields: &mut [OpenField]) {
+    let Some(f) = fields.last_mut() else { return };
+    if f.build.depth != 1 || f.build.sep.is_some() || f.range || !f.build.form.is_empty() || !formfield::is_form(f.flt, &f.build.instr) {
+        return;
+    }
+    let fc = ctx.pieces.fc_of_cp(cp).unwrap_or(0);
+    let chpx = ctx.chpx_bins.chpx(ctx.word, fc);
+    if let Some(xml) = formfield::data_at(chpx).and_then(|at| formfield::ff_data_xml(ctx.data, at)) {
+        f.build.form = xml;
     }
 }
 
@@ -1755,7 +1776,8 @@ fn field_begin(fields: &mut Vec<OpenField>, props: impl FnOnce() -> CharProps) -
         Some(f) if full => f.over_hidden = 1,
         _ => {
             let props = props();
-            let build = FieldBuild { depth: 1, instr: String::new(), sep: None, props, object: false, code: CodeMarks::default() };
+            let build =
+                FieldBuild { depth: 1, instr: String::new(), sep: None, props, object: false, code: CodeMarks::default(), form: String::new() };
             fields.push(OpenField {
                 build,
                 range: false,
@@ -1960,7 +1982,7 @@ fn finish_field(pb: &mut ParaBuild, f: FieldBuild, work: &Work) {
         })
     });
     pb.push('\u{FFFC}', props);
-    pb.objects.push(InlineObject::Field { instr, result: result.text, locked: false, dirty: false, code: false, form: String::new(), code_paras });
+    pb.objects.push(InlineObject::Field { instr, result: result.text, locked: false, dirty: false, code: false, form: f.form, code_paras });
 }
 
 /// The ruby object for a Phonetic Guide field whose object character has `props`. The ruby text

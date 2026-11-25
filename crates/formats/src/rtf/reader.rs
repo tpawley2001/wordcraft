@@ -65,6 +65,12 @@ pub(super) struct Reader {
     /// the border words that follow describe it until a paragraph or cell border side,
     /// `\pard`, `\sectd` or `\sect`.
     pub(super) page_side: Option<char>,
+    /// The last East Asian layout and Fit Text region ids given (RTF has none: each
+    /// `\twoinone`/`\horzvert` and `\fittextN` region gets the next), and the last Fit Text
+    /// region, which `\fittext-1` continues.
+    pub(super) eal_ids: i32,
+    pub(super) fit_ids: u32,
+    pub(super) last_fit: Option<wordcraft_doc::props::FitText>,
     /// Each table row's cell right edges (`\cellx`, twips), for the table's column grid.
     table_rights: Vec<Vec<i32>>,
     /// Each table row's left edge (`\trleft`, twips), which its `\cellx` edges are measured with.

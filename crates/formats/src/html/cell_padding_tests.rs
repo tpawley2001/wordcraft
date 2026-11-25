@@ -65,3 +65,20 @@ fn invalid_padding_is_ignored() {
         assert_eq!(*c, (None, None), "cell {i}");
     }
 }
+
+/// A bordered table that gives its width or row heights keeps the table style its borders come
+/// from (#6925).
+#[test]
+fn a_sized_bordered_table_keeps_its_borders() {
+    let style = |html: &str| {
+        let doc = crate::model::to_doc(&super::parse(html));
+        doc.body.iter().find_map(|b| match &**b {
+            Block::Table(t) => Some(t.props.style.clone()),
+            _ => None,
+        })
+    };
+    let plain = style(r#"<table border="1"><tr><td>a</td></tr></table>"#);
+    let sized = style(r#"<table border="1" style="width:100%"><tr style="height:40pt"><td>a</td></tr></table>"#);
+    assert!(plain.as_ref().is_some_and(Option::is_some));
+    assert_eq!(sized, plain);
+}

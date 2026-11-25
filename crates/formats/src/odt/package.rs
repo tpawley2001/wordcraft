@@ -159,6 +159,9 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         if pp.bidi == Some(true) {
             attrs.push_str(" style:writing-mode=\"rl-tb\"");
         }
+        if let Some(off) = pp.suppress_line_numbers {
+            attrs.push_str(&format!(" text:number-lines=\"{}\"", !off));
+        }
         attrs.push_str(&super::writer::border_attrs(pp.borders));
         if let Some(bg) = pp.shading {
             attrs.push_str(&format!(" fo:background-color=\"#{}\"", bg.hex().to_ascii_lowercase()));
@@ -1069,7 +1072,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     w.reserved = std::sync::Arc::new(kept.map(|k| k.files.keys().cloned().collect()).unwrap_or_default());
     w.groups_whole = whole_groups(&flow.blocks);
     // The file's master pages are written as read: what was kept may start them.
-    w.kept_pages = kept.is_some_and(|k| k.pages_as_read(doc));
+    w.kept_pages = kept.is_some_and(|k| pages_kept(k, doc));
     w.accents.clone_from(&accents);
     w.conn_kinds = conn_kinds(&flow.blocks);
     w.sources = doc.sources.iter().map(|s| (s.tag.clone(), s.clone())).collect();
@@ -1089,7 +1092,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
         if new_page {
             // The file's own master page while its pages are as read.
             let own = kept
-                .filter(|kx| kx.pages_as_read(doc) && kx.section_masters.len() == sections.len())
+                .filter(|kx| pages_kept(kx, doc) && kx.section_masters.len() == sections.len())
                 .and_then(|kx| kx.section_masters.get(k).cloned().flatten());
             let name = match &own {
                 Some(m) => m.clone(),
@@ -1278,7 +1281,7 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     // Style definitions as read while nobody changed them: the file's own `office:styles`.
     let styles = styles_as_read(doc, kept, styles, &mut w.kept_used);
     // Page setup as read while nobody changed it: the file's own page layouts and master pages.
-    let styles = match kept.filter(|k| k.pages_as_read(doc)) {
+    let styles = match kept.filter(|k| pages_kept(k, doc)) {
         Some(k) => super::kept::with_pages_as_read(&styles, &k.defs, &k.order),
         None => styles,
     };
@@ -1338,6 +1341,51 @@ fn page_look(doc: &Document, sec: &SectionProps) -> String {
     if let Some(c) = doc.settings.page_color {
         a.push_str(&format!(" fo:background-color=\"#{}\"", c.hex().to_ascii_lowercase()));
     }
+    // Vertical text, lines right to left (§20.404); ODF pages have no bottom-to-top mode.
+    if sec.text_direction == wordcraft_doc::props::TextDirection::Down {
+        a.push_str(" style:writing-mode=\"tb-rl\"");
+    }
+    a.push_str(&page_grid(doc, sec));
+    a
+}
+
+/// Whether the file's page layouts and master pages are written as read: while the page setup
+/// is unchanged, and no page has a document grid, which is written as Word keeps it (see
+/// [`page_grid`]).
+fn pages_kept(k: &wordcraft_doc::kept::KeptXml, doc: &Document) -> bool {
+    use wordcraft_doc::section::DocGridType;
+    k.pages_as_read(doc) && !doc.sections().iter().any(|(_, s)| s.doc_grid.is_some_and(|g| g.kind != DocGridType::Default))
+}
+
+/// The section's document grid as ODF's layout grid (§20.304-§20.320): the line pitch as the
+/// base height with no ruby height, the lines that fit the text area, and for a character grid
+/// the character pitch. Word doesn't draw the grid, so it's neither shown nor printed.
+fn page_grid(doc: &Document, sec: &SectionProps) -> String {
+    use wordcraft_doc::section::DocGridType;
+    let Some(g) = sec.doc_grid else { return String::new() };
+    let mode = match g.kind {
+        DocGridType::Default => return String::new(),
+        DocGridType::Lines => "line",
+        DocGridType::LinesAndChars | DocGridType::SnapToChars => "both",
+    };
+    let pitch = g.line_pitch();
+    let text_h = sec.page_h - sec.margin_top - sec.margin_bottom;
+    let lines = if text_h.is_finite() { (text_h / pitch).floor().clamp(1.0, 10_000.0) as u32 } else { 1 };
+    let mut a = format!(
+        " style:layout-grid-mode=\"{mode}\" style:layout-grid-base-height=\"{}\" style:layout-grid-ruby-height=\"0pt\" style:layout-grid-lines=\"{lines}\"",
+        pt(pitch)
+    );
+    if mode == "both" {
+        let size = doc.styles.resolve_char(Some("Normal"), &wordcraft_doc::CharProps::default()).size;
+        // Four decimals, so the pitch (in 4096ths of a point) reads back as it was.
+        let w = format!("{:.4}", g.char_pitch(size));
+        let w = w.trim_end_matches('0').trim_end_matches('.');
+        a.push_str(&format!(" style:layout-grid-base-width=\"{w}pt\" style:layout-grid-standard-mode=\"true\""));
+        if g.kind == DocGridType::SnapToChars {
+            a.push_str(" style:layout-grid-snap-to=\"true\"");
+        }
+    }
+    a.push_str(" style:layout-grid-display=\"false\" style:layout-grid-print=\"false\"");
     a
 }
 

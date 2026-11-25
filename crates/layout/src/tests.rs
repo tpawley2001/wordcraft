@@ -124,6 +124,7 @@ pub(crate) mod linear;
 mod list_label_decorations;
 mod list_numbers_merged_cells;
 mod list_numbers_per_story;
+mod list_restart_after_break;
 mod list_tab_clear;
 mod math_line_multiple;
 mod metafile_symbol_text;
@@ -214,6 +215,7 @@ mod trailing_page_break;
 mod turned_box_edit;
 mod turned_cell_autofit;
 mod underline_from_font;
+mod underline_heavy;
 mod underline_style_geometry;
 mod vertical;
 mod wp_justification_squeeze;
@@ -11550,7 +11552,7 @@ fn graphic_items_scale_with_their_frame() {
         stroke: Some(Rgb::BLACK),
         stroke_width: 4.0,
     }];
-    let graphic = Graphic { kind: GraphicKind::Chart, items, w: 1000.0, h: 500.0, source: None, chart: None, smart_art: None };
+    let graphic = Graphic { kind: GraphicKind::Chart, items, w: 1000.0, h: 500.0, source: None, chart: None, smart_art: None, chart_data: None };
     let obj = InlineObject::Graphic { w: 500.0, h: 250.0, alt: String::new(), float: Default::default(), graphic: Arc::new(graphic) };
     let mut d = Document::from_text("Chart");
     d.insert_object(&Pos::body(0, 0), obj, &Default::default()).unwrap();

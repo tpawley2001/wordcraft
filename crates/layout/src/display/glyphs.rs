@@ -147,6 +147,7 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
             x_scale,
             missing_widths,
             list_label,
+            lang,
         } = d
         else {
             out.push(d);
@@ -169,6 +170,7 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
                 x_scale,
                 missing_widths,
                 list_label,
+                lang,
             });
             continue;
         }
@@ -193,6 +195,7 @@ pub(super) fn upright_east_asian(items: Vec<Draw>) -> Vec<Draw> {
                 x_scale,
                 missing_widths: missing_widths.clone(),
                 list_label,
+                lang: lang.clone(),
             }
         };
         let mut k0 = 0;

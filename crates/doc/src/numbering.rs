@@ -130,6 +130,10 @@ pub struct AbstractNum {
     /// `None`: derived from the levels.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub multi_level_type: Option<String>,
+    /// Every list using this definition counts again from its start in each new section
+    /// (`w15:restartNumberingAfterBreak`, [MS-DOCX] 2.5.2.1).
+    #[serde(rename = "restartAfterBreak", skip_serializing_if = "std::ops::Not::not")]
+    pub restart_after_break: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -426,6 +430,37 @@ impl Counters {
     pub fn values_indexed(&self, numbering: &NumberingIndex<'_>, num: u32) -> Option<[u32; 9]> {
         let abs = numbering.abstract_of(num)?;
         Some(self.state.get(&abs.id).copied().unwrap_or([0; 9]))
+    }
+
+    /// A new body section begins: every list whose definition restarts after a section break
+    /// ([`AbstractNum::restart_after_break`]) forgets its counts, so its next item counts as if
+    /// the list had not been used yet.
+    pub fn section_start(&mut self, numbering: &Numbering) {
+        for abs in numbering.abstracts.iter().filter(|a| a.restart_after_break) {
+            self.forget(abs.id);
+            for n in numbering.nums.iter().filter(|n| n.abstract_id == abs.id) {
+                self.seen.retain(|(num, _), _| *num != n.id);
+            }
+        }
+    }
+
+    /// Like [`Self::section_start`], using one walk's borrowed definition index.
+    pub fn section_start_indexed(&mut self, numbering: &NumberingIndex<'_>) {
+        let restarting: Vec<u32> = numbering.abstracts.values().filter(|a| a.restart_after_break).map(|a| a.id).collect();
+        if restarting.is_empty() {
+            return;
+        }
+        for &id in &restarting {
+            self.forget(id);
+        }
+        let nums: Vec<u32> = numbering.nums.values().filter(|n| restarting.contains(&n.abstract_id)).map(|n| n.id).collect();
+        self.seen.retain(|(num, _), _| !nums.contains(num));
+    }
+
+    fn forget(&mut self, abstract_id: u32) {
+        self.state.remove(&abstract_id);
+        self.flags.remove(&abstract_id);
+        self.labels.retain(|(a, _), _| *a != abstract_id);
     }
 
     fn next_label_from(&mut self, n: &Num, abs: &AbstractNum, level: u8) -> Option<(String, Level)> {

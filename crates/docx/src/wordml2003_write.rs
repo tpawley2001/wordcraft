@@ -7,14 +7,15 @@
 //! `w:sz-cs`, `w:eastAsia` → `w:fareast`, `w:vMerge` → `w:vmerge`), and what 2003 keeps inline is
 //! moved back inline: hyperlink targets (`w:hlink`), footnotes and endnotes (inside their
 //! reference run), headers and footers (inside `w:sectPr`), comments, bookmarks and tracked
-//! changes (`aml:annotation`), lists (`w:listPr` and a `w:lists` block), pictures (`w:pict` with
-//! `w:binData` in base64), text boxes (a VML `v:textbox` holding the `w:txbxContent`, #7358) and
-//! the core properties (`o:DocumentProperties`).
+//! changes (`aml:annotation`, formatting changes as `Word.Formatting` inside the property element
+//! they revise), picture crop (`v:imagedata` `cropleft`…), lists (`w:listPr` and a `w:lists` block),
+//! pictures (`w:pict` with `w:binData` in base64), text boxes (a VML `v:textbox` holding the
+//! `w:txbxContent`, #7358) and the core properties (`o:DocumentProperties`).
 //!
 //! What the 2003 format cannot carry is dropped or degraded, never an error: drawings other than
-//! pictures and text boxes (shapes, groups, charts, SmartArt, ink), picture crop, rotation and
+//! pictures and text boxes (shapes, groups, charts, SmartArt, ink), picture rotation and
 //! floating position (pictures become inline), content controls (their content stays), math,
-//! revisions of formatting, theme colours and fonts, custom XML, macros, embedded objects and
+//! theme colours and fonts, custom XML, macros, embedded objects and
 //! `docDefaults` other than fonts (folded into the Normal style). Elements outside the 2003
 //! vocabulary are not written, so Word has nothing to reject. Bounded: nesting is capped by the
 //! parser's depth limit, pictures and stories are capped in number.
@@ -34,6 +35,20 @@ const AML_NS: &str = "http://schemas.microsoft.com/aml/2001/core";
 const VML_NS: &str = "urn:schemas-microsoft-com:vml";
 const OFFICE_NS: &str = "urn:schemas-microsoft-com:office:office";
 const W10_NS: &str = "urn:schemas-microsoft-com:office:word";
+
+/// A picture's crop (`a:srcRect`, 1/100000 of the picture) as the VML `cropleft`, `croptop`,
+/// `cropright` and `cropbottom` of its `v:imagedata`, 16.16 fixed point; a zero side is left out.
+fn vml_crop(drawing: &El, shape: &mut El) {
+    let Some(rect) = drawing.find("a:srcRect") else { return };
+    let Some(Node::El(data)) = shape.kids.iter_mut().find(|k| matches!(k, Node::El(e) if e.name == "v:imagedata")) else { return };
+    for (from, to) in [("l", "cropleft"), ("t", "croptop"), ("r", "cropright"), ("b", "cropbottom")] {
+        let v = rect.attr(from).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let fixed = (v.clamp(-100_000.0, 100_000.0) / 100_000.0 * 65_536.0).round() as i64;
+        if fixed != 0 {
+            data.attrs.push((to.into(), format!("{fixed}f")));
+        }
+    }
+}
 
 /// Most pictures written (the reader takes as many).
 const MAX_MEDIA: usize = 4096;
@@ -267,6 +282,15 @@ impl<'a> Conv<'a> {
                 return self.revision(e, rels, parent, depth);
             }
             "w:hyperlink" => return vec![Node::El(self.hyperlink(e, rels, depth))],
+            // The paragraph mark's formatting change, like its insertion or deletion, has no 2003 form.
+            "w:rPr" if parent == "w:pPr" && e.child("w:rPrChange").is_some() => {
+                let mut mark = e.clone();
+                mark.kids.retain(|k| !matches!(k, Node::El(c) if c.name == "w:rPrChange"));
+                return self.node(&mark, rels, parent, depth);
+            }
+            "w:rPrChange" | "w:pPrChange" | "w:tblPrChange" | "w:trPrChange" | "w:tcPrChange" | "w:sectPrChange" => {
+                return self.format_change(e, rels, depth);
+            }
             "w:numPr" if parent == "w:pPr" => return vec![Node::El(list_pr(e))],
             "w:numFmt" if parent == "w:lvl" => return vec![Node::El(nfc(e))],
             "w:sectPr" => return vec![Node::El(self.section(e, rels, depth))],
@@ -348,8 +372,29 @@ impl<'a> Conv<'a> {
             data.attrs.push(("gain".into(), fixed(gain)));
             data.attrs.push(("blacklevel".into(), fixed(black)));
         }
+        vml_crop(drawing, &mut shape);
         kids.push(Node::El(shape));
         vec![Node::El(plain("w:pict", kids))]
+    }
+
+    /// A tracked formatting change (`w:rPrChange`, `w:pPrChange`…, ECMA-376 §17.13.5.29-36) as a
+    /// `Word.Formatting` annotation, the properties before the change in its `aml:content`.
+    fn format_change(&mut self, e: &El, rels: &Rels, depth: usize) -> Vec<Node> {
+        let Some(inner_name) = e.name.strip_suffix("Change") else { return Vec::new() };
+        let n = self.next_ann;
+        self.next_ann = self.next_ann.saturating_add(1);
+        let mut extra = Vec::new();
+        if let Some(v) = e.attr("w:author") {
+            extra.push(("aml:author".to_string(), v.to_string()));
+        }
+        if let Some(v) = e.attr("w:date") {
+            extra.push(("aml:createdate".to_string(), v.to_string()));
+        }
+        let old = match e.child(inner_name) {
+            Some(inner) => self.node(inner, rels, &e.name, depth + 1),
+            None => vec![Node::El(plain(inner_name, Vec::new()))],
+        };
+        vec![Node::El(self.annotation("Word.Formatting", n, extra, Some(old)))]
     }
 
     /// A DrawingML text box (`wps:wsp` holding `wps:txbx`, inline or floating) as a VML text box,

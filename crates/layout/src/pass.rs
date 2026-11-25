@@ -1114,6 +1114,11 @@ pub(crate) fn layout_pass(
         pb.foot_top = sec.tops.foot;
         pb.even_foot_top = sec.tops.even_foot;
         pb.even_body_top = Some(sec.tops.even);
+        if si > 0 {
+            // Lists set to restart after a section break count from their start again in the
+            // body; headers, footers, notes and text boxes keep their own counts.
+            ctx.counters.section_start_indexed(&ctx.numbering);
+        }
         let last = (*end).min(doc.body.len().saturating_sub(1));
         let balance = prepare_section_end(&mut pb, sections, (si, mode.web, !mode.reflow));
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));
