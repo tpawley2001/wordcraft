@@ -1,6 +1,7 @@
 use super::cache::{Key, LayoutCache, Totals, has_page_fields, has_total_fields, hash_of};
 use super::floats::{EarlyFloats, WrapArea};
 use super::headers::HfLinks;
+use super::page::even_gutter_sect;
 use super::placed::Placed;
 use super::{
     Anchor, Arc, Block, CharProps, Counters, DocLayout, Document, FieldCtx, Float, HashMap, HashSet, HideDeleted, InlineObject, LayoutOptions, Level,
@@ -71,6 +72,10 @@ pub(crate) struct Ctx<'a> {
     pub(crate) stacked_marks: Vec<usize>,
     /// Whether even pages are mirrored (mirrored margins, on pages): see [`mirror_even_pages`].
     pub(crate) mirror: bool,
+    /// Whether even pages have their gutter on the right (Different odd and even pages without
+    /// mirrored margins, on pages): see [`mirror_even_pages`] and
+    /// [`even_gutter_sect`].
+    pub(crate) even_gutter: bool,
     /// Cache-key hashes of the table-style text formatting cells were laid out with
     /// ([`Ctx::table_key`]).
     pub(crate) table_keys: Vec<(para::CellText, u64)>,
@@ -130,6 +135,9 @@ pub(crate) struct Pin {
     pub(crate) margin_top: Option<f32>,
     pub(crate) number: u32,
     pub(crate) mirror: bool,
+    /// Where the page's left edge is in page coordinates as laid out: minus the gutter on an
+    /// even page whose gutter moves to the right ([`Ctx::even_gutter`]), else 0.
+    pub(crate) origin_x: f32,
     pub(crate) behind: Vec<Placed>,
     pub(crate) front: Vec<Placed>,
     /// Pinned top-and-bottom wrap areas, in page coordinates.
@@ -161,12 +169,21 @@ pub(crate) fn with_pin<T>(
     if !tables {
         return (f(ctx), Vec::new(), Vec::new(), Vec::new());
     }
+    // An even page whose gutter moves to the right: measured on the page as it ends up.
+    let (sect, origin_x) = match even_gutter_sect(ctx.even_gutter && !ctx.mirror, sect, number) {
+        Some(even) => {
+            let x = -even.gutter;
+            (even, x)
+        }
+        None => (sect.clone(), 0.0),
+    };
     let pin = Pin {
         story: StoryRef::Part(id),
-        sect: sect.clone(),
+        sect,
         margin_top,
         number,
         mirror: ctx.mirror,
+        origin_x,
         behind: Vec::new(),
         front: Vec::new(),
         top_bottom: Vec::new(),
@@ -634,6 +651,7 @@ mod tests {
             quiet_marks: Vec::new(),
             stacked_marks: Vec::new(),
             mirror: false,
+            even_gutter: false,
             table_keys: Vec::new(),
             pin: None,
             footer_wraps: Default::default(),

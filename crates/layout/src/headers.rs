@@ -3,7 +3,7 @@ use super::cache::{Totals, hash_of};
 use super::ctx::{Ctx, with_pct_base, with_pin};
 use super::floats::WrapArea;
 use super::flow::again;
-use super::page::{PageBuilder, PageFrame, page_border_rules};
+use super::page::{PageBuilder, PageFrame, even_gutter_sect, page_border_rules};
 use super::placed::{HfSlot, Placed};
 use super::{
     Arc, Block, Document, HashMap, HashSet, HeaderSet, InlineObject, Page, Path, Rect, SectionProps, SectionStart, StoryRef, ViewMode, fields,
@@ -275,7 +275,9 @@ fn header_obstacles(ctx: &mut Ctx, pb: &PageBuilder) -> (Vec<Rect>, Vec<WrapArea
     let blocks = part.blocks.clone();
     let x = sect.text_left(ctx.mirror);
     let body_top = page.body.y;
-    let frame = PageFrame { sect, margin_top: Some(page.body.y), origin: (x, sect.header), number: page.number, mirror: ctx.mirror };
+    let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
+    let frame = PageFrame { sect, margin_top: Some(page.body.y), origin: (x, sect.header), number: page.number, mirror: ctx.mirror }
+        .gutter_moved(even.as_ref());
     let base = hf.defining_width(false, page.section, Some(id));
     let counters = std::mem::take(&mut ctx.counters);
     let boxes = std::mem::take(&mut ctx.boxes);
@@ -630,7 +632,9 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
             && let Some(part) = ctx.doc.parts.get(&id)
         {
             let blocks = part.blocks.clone();
-            let frame = PageFrame { sect, margin_top: Some(page.body.y), origin: (x, sect.header), number: page.number, mirror: ctx.mirror };
+            let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
+            let frame = PageFrame { sect, margin_top: Some(page.body.y), origin: (x, sect.header), number: page.number, mirror: ctx.mirror }
+                .gutter_moved(even.as_ref());
             let base = hf.defining_width(false, page.section, hid);
             let (mut items, behind, front, _) = with_pin(ctx, id, sect, page.number, frame.margin_top, |ctx| {
                 with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, Some(frame))).items)
@@ -655,7 +659,9 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
             let (h, ..) = with_pin(ctx, id, sect, page.number, None, |ctx| {
                 with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, None)).height)
             });
-            let frame = PageFrame { sect, margin_top: None, origin: (x, sect.page_h - sect.footer - h), number: page.number, mirror: ctx.mirror };
+            let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
+            let frame = PageFrame { sect, margin_top: None, origin: (x, sect.page_h - sect.footer - h), number: page.number, mirror: ctx.mirror }
+                .gutter_moved(even.as_ref());
             let (mut items, behind, front, _) = with_pin(ctx, id, sect, page.number, frame.margin_top, |ctx| {
                 with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, Some(frame))).items)
             });
@@ -672,11 +678,19 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
 
 /// Mirrored margins: even pages have the inside margin (and gutter) on the right, so their
 /// header, text, notes and footer move to start at the outside margin. Page borders, measured
-/// from the page edge, stay.
-pub(crate) fn mirror_even_pages(pages: &mut [Page], sections: &[(usize, &SectionProps)]) {
+/// from the page edge, stay. With `gutter_only` (Different odd and even pages without mirrored
+/// margins, [`Ctx::even_gutter`]) only the gutter moves to the right of even pages, so what is
+/// on them moves left by the gutter; a gutter `w:rtlGutter` already puts on the right stays.
+pub(crate) fn mirror_even_pages(pages: &mut [Page], sections: &[(usize, &SectionProps)], gutter_only: bool) {
     for page in pages.iter_mut().filter(|p| p.number % 2 == 0) {
         let Some((_, s)) = sections.get(page.section) else { continue };
-        let dx = s.margin_right - s.margin_left - s.gutter;
+        let dx = if !gutter_only {
+            s.margin_right - s.margin_left - s.gutter
+        } else if s.rtl_gutter {
+            0.0
+        } else {
+            -s.gutter
+        };
         if dx.abs() < 0.001 || !dx.is_finite() {
             continue;
         }

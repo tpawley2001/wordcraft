@@ -1354,3 +1354,33 @@ fn a_page_reference_into_nested_text_boxes_stops_where_layout_does() {
     let output = layout(&d, &mut LayoutCache::new(), &LayoutOptions { output_page_refs: true, ..Default::default() });
     assert_eq!(shown_in(&output, 0, StoryRef::Body), ["2", "2", "9"]);
 }
+
+#[test]
+fn floats_from_the_page_edge_stay_when_the_even_page_gutter_moves() {
+    crate::test_fonts();
+    // Different odd and even pages without mirrored margins put an even page's gutter on the
+    // right, so its text moves left by the gutter: a shape placed from the page edge stays where
+    // it is, one placed from the margin moves with the text.
+    use super::{rect_shape, shapes};
+    use wordcraft_doc::para::{Anchor, Float, Wrap};
+    let mut d = Document::from_text("Odd page\nEven page");
+    d.last_section.margin_left = 72.0;
+    d.last_section.margin_right = 72.0;
+    d.last_section.gutter = 36.0;
+    d.settings.even_odd_headers = true;
+    if let Some(Block::Para(p)) = d.body.get_mut(1).map(Arc::make_mut) {
+        p.props.page_break_before = Some(true);
+    }
+    for block in 0..2 {
+        for (w, h_rel) in [(20.0, Anchor::Page), (22.0, Anchor::Margin)] {
+            let f = Float { wrap: Wrap::InFrontOfText, h_rel, x: 10.0, ..Default::default() };
+            d.insert_object(&Pos::body(block, 0), rect_shape(w, 10.0, f), &Default::default()).unwrap();
+        }
+    }
+    let l = lay(&d);
+    assert_eq!(l.pages.len(), 2);
+    let at = |page: usize, w: f32| shapes(&l.pages[page].items).iter().find(|r| (r.w - w).abs() < 0.01).unwrap().x;
+    assert!((at(0, 20.0) - at(1, 20.0)).abs() < 0.01, "from the page: {} and {}", at(0, 20.0), at(1, 20.0));
+    let moved = at(0, 22.0) - at(1, 22.0);
+    assert!((moved - 36.0).abs() < 0.01, "from the margin: moved {moved}");
+}
