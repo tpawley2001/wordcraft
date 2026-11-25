@@ -1371,7 +1371,7 @@ impl Body<'_> {
                 self.frame_name = get(a, "draw:name").map(|n| n.chars().take(256).collect());
                 self.frame_clip = g.clip;
             }
-            "image" | "object" | "object-ole" | "desc" | "title" | "contour-polygon" => self.frame_part(q, a),
+            "image" | "object" | "object-ole" | "desc" | "title" | "contour-polygon" | "contour-path" => self.frame_part(q, a),
             // A columned section (ODF 1.3 §5.4) is a continuous section with its columns.
             "section" if q.starts_with("text:") => {
                 self.end_para();
@@ -1540,9 +1540,11 @@ impl Body<'_> {
             }
             "desc" | "title" if self.frame.is_some() => self.in_desc = true,
             // The outline a frame's tight or through wrapping follows.
-            "contour-polygon" if self.frame.is_some() => {
-                if let Some(f) = &mut self.frame_float {
-                    f.wrap_polygon = super::frames::contour_polygon(a);
+            "contour-polygon" | "contour-path" if self.frame.is_some() => {
+                if let Some(f) = &mut self.frame_float
+                    && f.wrap_polygon.is_none()
+                {
+                    f.wrap_polygon = if local(q) == "contour-path" { super::frames::contour_path(a) } else { super::frames::contour_polygon(a) };
                 }
             }
             _ => {}

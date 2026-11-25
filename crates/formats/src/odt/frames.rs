@@ -98,27 +98,54 @@ fn clip_rect(v: &str) -> Option<[f32; 4]> {
 /// as a wrap polygon in WordCraft's wrap space (21600 across the object each way). `None` without
 /// three usable points.
 pub(super) fn contour_polygon(a: &Attrs) -> Option<std::sync::Arc<wordcraft_doc::wrap::WrapPolygon>> {
+    let [x0, y0, vw, vh] = contour_view_box(a)?;
+    let nums: Vec<f64> = get(a, "draw:points")?.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
+    let points: Vec<(f64, f64)> = nums.as_chunks::<2>().0.iter().map(|p| (p[0] - x0, p[1] - y0)).collect();
+    contour_in_wrap_space(&points, vw, vh)
+}
+
+/// A frame's contour stored as a path (§10.4.11 `draw:contour-path`: its `svg:d` in its
+/// `svg:viewBox`) as a wrap polygon: the first subpath with three points or more. `None` without
+/// one.
+pub(super) fn contour_path(a: &Attrs) -> Option<std::sync::Arc<wordcraft_doc::wrap::WrapPolygon>> {
+    let [x0, y0, vw, vh] = contour_view_box(a)?;
+    // The path reader gives points from the view box corner.
+    let shape = super::path::path(get(a, "svg:d")?, Some([x0 as f32, y0 as f32, vw as f32, vh as f32]))?;
+    let sub = shape.paths.iter().find(|p| p.pts.len() >= 3)?;
+    let mut pts = sub.pts.as_slice();
+    // The polygon closes itself: a closing point that repeats the first is dropped.
+    if let Some((last, head)) = pts.split_last()
+        && head.len() >= 3
+        && head.first() == Some(last)
+    {
+        pts = head;
+    }
+    let points: Vec<(f64, f64)> = pts.iter().map(|[x, y]| (f64::from(*x), f64::from(*y))).collect();
+    contour_in_wrap_space(&points, vw, vh)
+}
+
+/// A contour's `svg:viewBox` (min x, min y, width, height): four finite numbers, a width and a
+/// height above 0.
+fn contour_view_box(a: &Attrs) -> Option<[f64; 4]> {
     let vb: Vec<f64> = get(a, "svg:viewBox")?.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
     let [x0, y0, vw, vh]: [f64; 4] = vb.try_into().ok()?;
-    if !(vw.is_finite() && vh.is_finite() && vw > 0.0 && vh > 0.0 && x0.is_finite() && y0.is_finite()) {
-        return None;
-    }
+    (vw.is_finite() && vh.is_finite() && vw > 0.0 && vh > 0.0 && x0.is_finite() && y0.is_finite()).then_some([x0, y0, vw, vh])
+}
+
+/// Contour `points` (from the corner of a `vw` × `vh` view box) as a wrap polygon in WordCraft's
+/// wrap space.
+fn contour_in_wrap_space(points: &[(f64, f64)], vw: f64, vh: f64) -> Option<std::sync::Arc<wordcraft_doc::wrap::WrapPolygon>> {
     let space = f64::from(wordcraft_doc::wrap::WRAP_SPACE);
-    let nums: Vec<f64> = get(a, "draw:points")?.split(|c: char| c == ',' || c.is_whitespace()).filter_map(|v| v.parse().ok()).collect();
     // Points well outside the view box mean another coordinate system than the frame's (as
-    // LibreOffice writes for some pictures): the outline is then worked out from the object.
-    let outside =
-        nums.as_chunks::<2>().0.iter().any(|p| p[0] < x0 - vw * 0.1 || p[0] > x0 + vw * 1.1 || p[1] < y0 - vh * 0.1 || p[1] > y0 + vh * 1.1);
-    if outside {
+    // some files have for pictures): the outline is then worked out from the object.
+    if points.iter().any(|&(x, y)| x < -vw * 0.1 || x > vw * 1.1 || y < -vh * 0.1 || y > vh * 1.1) {
         return None;
     }
-    let points = nums
-        .as_chunks::<2>()
-        .0
+    let points = points
         .iter()
         .take(wordcraft_doc::wrap::MAX_WRAP_POINTS)
-        .filter(|p| p.iter().all(|v| v.is_finite()))
-        .map(|p| (((p[0] - x0) / vw * space).round() as i64, ((p[1] - y0) / vh * space).round() as i64));
+        .filter(|(x, y)| x.is_finite() && y.is_finite())
+        .map(|(x, y)| ((x / vw * space).round() as i64, (y / vh * space).round() as i64));
     wordcraft_doc::wrap::WrapPolygon::new(true, points).map(std::sync::Arc::new)
 }
 

@@ -1261,3 +1261,4 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 | 2026-11-24 | trivial | P1068: RTF reads and writes `\nocwrap`, `\nowwrap`, `\nooverflow`, `\twoinoneN`, `\horzvertN`, `\fittextN` and `\spv` (#7424) |
 | 2026-11-24 | trivial | P1065: DOCX: floating VML shapes sized as a share of the page or a margin area (`mso-width-percent`/`mso-height-percent` with `mso-width-relative`/`mso-height-relative`, default page) take that size, as Word 2007 cover pages need, and keep it on save (`docx` it `vml_relative_size`) |
 | 2026-11-24 | trivial | P1067: Word 2003 XML: saving keeps text boxes and their text as a VML text box (`w:pict`/`v:textbox`/`w:txbxContent`), inline or floating at their place and size, as Word writes them (#7358) |
+| 2026-11-24 | trivial | P1092: ODT: picture wrap outlines stored as `draw:contour-path` are read (#7244) |
