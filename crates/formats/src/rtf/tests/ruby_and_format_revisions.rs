@@ -132,7 +132,7 @@ fn words_ruby_field_opens_as_a_phonetic_guide() {
     let p = doc_paras(&d)[0];
     assert!(p.text.starts_with("A "), "{:?}", p.text);
     assert!(p.text.ends_with(" B"), "{:?}", p.text);
-    assert_eq!(p.props_of_char(p.text.chars().count() - 1).bold, Some(true));
+    assert_eq!(p.props_of_char(p.text.char_indices().last().map_or(0, |(i, _)| i)).bold, Some(true));
     assert_ne!(p.props_of_char(0).bold, Some(true));
 }
 
