@@ -776,6 +776,18 @@ fn set_ranged(names: HashSet<String>) -> HashSet<String> {
 }
 
 thread_local! {
+    /// Whether a table's indent is where its first cell's text starts while [`export`] writes
+    /// the document (compatibility mode below 15, as Word reads every RTF file), so its left
+    /// border (`\trleft`) is one left cell padding before it; otherwise the indent is the border.
+    static INDENT_IS_TEXT: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+}
+
+/// Set what [`INDENT_IS_TEXT`] says, returning what it said before.
+fn set_indent_is_text(on: bool) -> bool {
+    INDENT_IS_TEXT.with(|c| c.replace(on))
+}
+
+thread_local! {
     /// The document's default languages (Latin, East Asian, complex script) while [`export`]
     /// writes it: a run states only the languages that differ from them.
     static DEFAULT_LANGS: std::cell::RefCell<[Option<String>; 3]> = const { std::cell::RefCell::new([None, None, None]) };
@@ -2296,13 +2308,19 @@ impl Writer {
             Some(Align::Center | Align::Right) => 0,
             _ => extra.and_then(|x| x.indent).filter(|i| i.is_finite()).map_or(0, |i| ((i * 20.0).round() as i64).clamp(-31_680, 31_680)),
         };
+        // Its default cell padding: the gap is the left padding, each side stated in twips.
+        let pad = extra.and_then(|x| x.cell_margins).filter(|m| m.iter().all(|v| v.is_finite()));
+        // Its left border: one left cell padding before the indent when the indent is the text's
+        // position (see [`INDENT_IS_TEXT`]).
+        let left = match (align, INDENT_IS_TEXT.with(std::cell::Cell::get)) {
+            (Some(Align::Center | Align::Right), _) | (_, false) => left,
+            _ => left.saturating_sub(pad.map_or(108, |m| ((m[1] * 20.0).round() as i64).clamp(0, 31_680))),
+        };
         // A row that starts short of the grid starts at its first cell's column: its own left edge.
         let gap = extra.and_then(|x| x.row_gaps.get(ri)).copied().unwrap_or_default();
         let mut g = (gap.before as usize).min(widths.len());
         let mut x: f32 = widths.get(..g).map_or(0.0, |w| w.iter().sum());
         let row_left = (x.round() as i64).saturating_add(left);
-        // Its default cell padding: the gap is the left padding, each side stated in twips.
-        let pad = extra.and_then(|x| x.cell_margins).filter(|m| m.iter().all(|v| v.is_finite()));
         match pad {
             Some(m) => {
                 let [t, l, b, r] = m.map(|v| ((v * 20.0).round() as i64).clamp(0, 31_680));
@@ -2656,6 +2674,7 @@ pub fn export(doc: &Document) -> String {
     let looks_before = set_style_looks(Some((plain, looks)));
     let before = set_own_styles(own);
     let ranged_before = set_ranged(HashSet::new());
+    let indent_before = set_indent_is_text(doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT);
     let d = &doc.styles.default_chr;
     let langs_before = set_default_langs([d.lang.clone(), d.lang_ea.as_deref().map(String::from), d.lang_bidi.as_deref().map(String::from)]);
     let opts = rtf_flow_opts();
@@ -2717,6 +2736,7 @@ pub fn export(doc: &Document) -> String {
     set_own_styles(before);
     set_style_looks(looks_before);
     set_ranged(ranged_before);
+    set_indent_is_text(indent_before);
     set_default_langs(langs_before);
     export_with(&flow.meta, doc, &w, &own_entries, &body)
 }

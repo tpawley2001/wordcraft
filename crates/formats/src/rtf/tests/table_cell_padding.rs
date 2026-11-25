@@ -108,10 +108,11 @@ fn padding_alone_leaves_the_tables_style_and_position_as_they_were() {
     let plain = open(&row(r"\trgaph108\trleft0"));
     let padded = open(&row(r"\trgaph108\trleft0\trpaddl300\trpaddfl3"));
     let bare = open(&row(r"\trleft0"));
-    for d in [&padded, &bare] {
+    // The indent is the first cell's text: the left edge (0) plus the left padding.
+    for (d, indent) in [(&padded, 15.0), (&bare, 0.0)] {
         assert_eq!(table(d).props.style, table(&plain).props.style);
         assert_eq!(table(d).props.align, None);
-        assert!(table(d).props.indent.unwrap_or(0.0).abs() < 0.01);
+        assert!((table(d).props.indent.unwrap_or(0.0) - indent).abs() < 0.01, "{:?}", table(d).props.indent);
         assert_eq!(table(d).grid.len(), 2);
         assert!(table(d).grid.iter().all(|w| (w - 144.0).abs() < 0.01), "{:?}", table(d).grid);
         assert_eq!(table(d).props.cell_margin_sides, None, "all four sides are set");
@@ -182,7 +183,8 @@ fn a_documents_default_cell_margins_are_written() {
         }
     }
     let out = export(&d);
-    assert!(out.contains(r"\trgaph40\trleft0"), "{out}");
+    // The text stays where it was (5.4 pt in), so the edge is 2 pt left of it: 68 twips.
+    assert!(out.contains(r"\trgaph40\trleft68"), "{out}");
     assert!(out.contains(r"\trpaddl40\trpaddt20\trpaddb60\trpaddr80\trpaddfl3\trpaddft3\trpaddfb3\trpaddfr3"), "{out}");
     let back = padding(&import(out.as_bytes()).unwrap());
     assert!(same(back, [1.0, 2.0, 3.0, 4.0]), "{back:?}");
