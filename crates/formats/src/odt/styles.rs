@@ -1193,7 +1193,8 @@ pub(super) fn num_format(f: &str) -> NumFormat {
     }
 }
 
-/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`) or
+/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`, and in
+/// label-width-and-position mode its indent and hanging) or
 /// `style:list-level-label-alignment` (its indent, `fo:margin-left`, and the label's hanging,
 /// `fo:text-indent`), ODF 1.3 §17.19–17.20, into `slot`'s label.
 fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
@@ -1205,12 +1206,25 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
             Some("start" | "left") => Some(Align::Left),
             _ => label.align,
         };
+        // Label-width-and-position mode (§19.880, the default when unstated): the label starts
+        // `text:space-before` (§19.858) after the paragraph's indent and the text follows after
+        // `text:min-label-width` (§19.857).
+        let legacy = get(a, "text:list-level-position-and-space-mode").is_none_or(|m| m.trim() == "label-width-and-position");
+        if legacy {
+            let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite()).map(|v| v.clamp(-MAX_LEN, MAX_LEN));
+            let (before, width) = (len("text:space-before"), len("text:min-label-width"));
+            if before.is_some() || width.is_some() {
+                let (before, width) = (before.unwrap_or(0.0), width.unwrap_or(0.0));
+                label.indent = model::Label::hundredths((before + width).clamp(-MAX_LEN, MAX_LEN));
+                label.hanging = model::Label::hundredths(width);
+            }
+        }
         return;
     }
     let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if let Some(m) = len("fo:margin-left") {
-        label.indent = model::Label::twips(m.clamp(-MAX_LEN, MAX_LEN));
-        label.hanging = model::Label::twips((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
+        label.indent = model::Label::hundredths(m.clamp(-MAX_LEN, MAX_LEN));
+        label.hanging = model::Label::hundredths((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
     }
 }
 

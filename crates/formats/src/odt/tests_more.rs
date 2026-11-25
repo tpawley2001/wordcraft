@@ -46,6 +46,7 @@ mod placeholders;
 mod polygons;
 mod ptab_math_jc;
 mod ptab_stops;
+mod restart_legacy_lists;
 mod rotation;
 mod rtl;
 mod ruby;

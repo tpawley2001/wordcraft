@@ -26,7 +26,7 @@ pub use from_doc::{
     is_custom_char_style, is_custom_style, is_fixed_char_style, is_fixed_style, is_mono, para_kind, part_flow, style_look, tabs_from_indent,
 };
 pub use media::{base64_decode, base64_encode, data_uri, decode_bounded, image_px, make_img, mime_of, percent_decode, sized_img, sniff_image};
-pub use to_doc::{char_props, part_blocks, to_doc, to_doc_in};
+pub use to_doc::{OUTLINE_PENDING, char_props, part_blocks, to_doc, to_doc_in};
 pub use types::{
     Affix, BoxLook, CODE_STYLE, Cell, CellPic, Chain, Chart, Conn, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Group, Img, Inline,
     Kind, Label, LabelChr, LabelFont, ListInfo, MAX_DEPTH, MAX_FONT_NAME, MAX_GROUP_DEPTH, MAX_LINK, MAX_STYLE_ID, MONO_FONT, Member, Meta, ObjRev,

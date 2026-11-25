@@ -731,10 +731,10 @@ pub struct Label {
     pub suffix: Affix,
     /// Levels shown, this one and those above it (1: only its own number).
     pub shown: u8,
-    /// Where the level's text starts and how far its label hangs left of it, in twentieths of a
+    /// Where the level's text starts and how far its label hangs left of it, in hundredths of a
     /// point, and how the label sits in that room, when the source says.
-    pub indent: Option<i16>,
-    pub hanging: Option<i16>,
+    pub indent: Option<i32>,
+    pub hanging: Option<i32>,
     pub align: Option<super::Align>,
     /// The label's own character formatting, when the source gives it some.
     pub chr: LabelChr,
@@ -817,21 +817,21 @@ impl Label {
         }
     }
 
-    /// Points as twentieths of a point, on the page.
-    pub fn twips(pt: f32) -> Option<i16> {
-        pt.is_finite().then(|| (pt.clamp(-1584.0, 1584.0) * 20.0).round() as i16)
+    /// Points as hundredths of a point, on the page.
+    pub fn hundredths(pt: f32) -> Option<i32> {
+        pt.is_finite().then(|| (pt.clamp(-1584.0, 1584.0) * 100.0).round() as i32)
     }
 
     /// This label placed `indent` points in with its label `hanging` points left of the text,
     /// aligned `align`.
     pub fn placed(mut self, indent: f32, hanging: f32, align: super::Align) -> Label {
-        (self.indent, self.hanging, self.align) = (Label::twips(indent), Label::twips(hanging), Some(align));
+        (self.indent, self.hanging, self.align) = (Label::hundredths(indent), Label::hundredths(hanging), Some(align));
         self
     }
 
     /// The indent and hanging, in points, when stated.
     pub fn position(&self) -> Option<(f32, f32)> {
-        Some((f32::from(self.indent?) / 20.0, f32::from(self.hanging.unwrap_or(0)) / 20.0))
+        Some((self.indent? as f32 / 100.0, self.hanging.unwrap_or(0) as f32 / 100.0))
     }
 
     /// The bullet of a bulleted level, when it names one.
@@ -904,6 +904,10 @@ pub struct Para {
     /// a list that opens straight at a deeper level (a copy that starts under an item it leaves
     /// out).
     pub list_outer: Vec<(u32, Option<NumFormat>)>,
+    /// A heading that restarts its outline numbering (ODT `text:restart-numbering`, ODF 1.3
+    /// §19.863): `Some(Some(n))` shows `n` (§19.874 `text:start-value`), `Some(None)` its
+    /// level's own start. The headings after it count on from there.
+    pub outline_restart: Option<Option<u32>>,
     pub align: Option<Align>,
     pub page_break: bool,
     /// Keep the paragraph on the same page as the next one (ODT `fo:keep-with-next`).

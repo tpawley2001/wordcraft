@@ -798,7 +798,15 @@ impl Writer {
             Kind::Heading(n) => {
                 // Its own outline level when it sets one apart from its style's.
                 let level = p.extra.as_ref().and_then(|x| x.outline_level).map_or(n.into(), |l| u32::from(l) + 1);
-                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">", level.clamp(1, 10)));
+                out.push_str(&format!("<text:h text:style-name=\"{style}\" text:outline-level=\"{}\"", level.clamp(1, 10)));
+                // A heading restarting its numbering (ODF 1.3 §19.863, §19.874).
+                if let Some(start) = p.outline_restart {
+                    out.push_str(" text:restart-numbering=\"true\"");
+                    if let Some(v) = start {
+                        out.push_str(&format!(" text:start-value=\"{}\"", v.min(32_767)));
+                    }
+                }
+                out.push('>');
                 "</text:h>"
             }
             _ => {
