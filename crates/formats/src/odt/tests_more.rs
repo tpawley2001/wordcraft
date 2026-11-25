@@ -42,6 +42,8 @@ mod parts;
 mod picture_look;
 mod placeholders;
 mod polygons;
+mod ptab_math_jc;
+mod ptab_stops;
 mod rotation;
 mod rtl;
 mod ruby;

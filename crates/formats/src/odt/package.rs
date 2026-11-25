@@ -1039,6 +1039,9 @@ pub fn export_template(doc: &Document) -> Result<Vec<u8>, String> {
 }
 
 fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
+    // Positional tabs and display equations' justification, said as ODF can (#7293, #7233).
+    let prepared = super::writer::positional::prepared(doc);
+    let doc = prepared.as_ref().unwrap_or(doc);
     let flow = model::from_doc_with(
         doc,
         model::FlowOpts {
