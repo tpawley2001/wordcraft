@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 use wordcraft_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
-use wordcraft_doc::props::{Border, CharProps, Highlight, Ligatures, NumForm, NumSpacing, Rgb, TextColor, Underline, VertAlign};
+use wordcraft_doc::props::{Border, CharProps, Highlight, Ligatures, NumForm, NumSpacing, Rgb, Shade, TextColor, Underline, VertAlign};
 use wordcraft_doc::resolve::ResolvedChar;
 use wordcraft_doc::styles::PartSet;
 use wordcraft_doc::{InlineObject, PartKind, Path, Pos, RevisionKind, StoryRef};
@@ -118,7 +118,7 @@ pub fn specs() -> Vec<CommandSpec> {
             // ⌘⌥H hides other apps on macOS.
             .key(super::non_mac("Mod+Alt+H")),
         CommandSpec::new("format.shading", "Character Shading", "Home › Font", |s, v| {
-            let c = p::str(v, "color").and_then(Rgb::parse);
+            let c = text_shade(s, p::str(v, "color").and_then(Rgb::parse));
             apply(s, &|x| x.shading = c)
         })
         .params(r#"{"color": "RRGGBB" | null}"#),
@@ -219,6 +219,17 @@ fn column_rows(s: &Session) -> Option<Vec<(Pos, Pos)>> {
 /// Apply a change to the selection (or the pending caret formatting).
 pub fn apply(s: &mut Session, f: &dyn Fn(&mut CharProps)) -> CmdResult {
     apply_to(s, target, f)
+}
+
+/// The character shading that shading the target `c` sets: the colour, or for No Color (`None`)
+/// no direct value; but where the styles alone would still shade the target, explicit "no
+/// shading", which overrides them (Word, #4777). A target the styles shade only in part gets the
+/// override throughout.
+pub fn text_shade(s: &Session, c: Option<Rgb>) -> Option<Shade> {
+    match c {
+        Some(c) => Some(Shade::Color(c)),
+        None => resolved_with(s, Some(&|x: &mut CharProps| x.shading = None)).iter().any(|r| r.shading.is_some()).then_some(Shade::None),
+    }
 }
 
 /// The selection only, not the word at a caret: what highlighting formats (#4086).

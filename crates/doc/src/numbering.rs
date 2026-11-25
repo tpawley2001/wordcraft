@@ -521,7 +521,10 @@ impl Counters {
         let vals = *st;
         let started = *fl;
         let numeric = def.format != NumFormat::Bullet;
-        let label = if numeric { render_label(level_def, &def, &vals, &started) } else { def.text.clone() };
+        // A bullet level's placeholders show the other levels' numbers, as in Word ("%1" of a
+        // bullet under item 12 reads "12"); a plain bullet keeps its character as it is.
+        let expands = numeric || !template_levels(&def.text).is_empty();
+        let label = if expands { render_label(level_def, &def, &vals, &started) } else { def.text.clone() };
         // A "none" level shows its literal text, but has no number of its own for a reference to
         // show (#4985): it is kept as one that shows none.
         let counted = if def.format == NumFormat::None {
@@ -587,6 +590,8 @@ pub fn template_levels(text: &str) -> Vec<usize> {
 }
 
 /// Render a list label without advancing counters, retaining the existing hostile-input caps.
+/// A placeholder for level 0 or a level the list doesn't define leaves the whole label empty, as
+/// in Word; `%` before anything but a digit stays literal.
 fn render_label<'a>(level_def: impl Fn(usize) -> Option<&'a Level>, def: &Level, vals: &[u32; 9], started: &[LevelFlags; 9]) -> String {
     let mut label = String::new();
     // Word's level text is short; .docx and the lists command already cap it at 64.
@@ -596,14 +601,15 @@ fn render_label<'a>(level_def: impl Fn(usize) -> Option<&'a Level>, def: &Level,
             && let Some(d) = chars.peek().and_then(|d| d.to_digit(10))
         {
             chars.next();
-            let k = (d as usize).saturating_sub(1).min(8);
+            let Some(k) = (d as usize).checked_sub(1) else { return String::new() };
+            let Some(kdef) = level_def(k) else { return String::new() };
             let val = vals.get(k).copied().unwrap_or(0);
             let counted = started.get(k).is_some_and(|f| f.started);
-            let val = if counted { val } else { level_def(k).map(|l| l.start).unwrap_or(1) };
+            let val = if counted { val } else { kdef.start };
             // Legal numbering (w:isLgl) shows every level in Arabic digits, whatever its own
-            // format (二 of a Chinese outline becomes 2 in "2.1"); a "none" level stays empty.
-            let fmt = match level_def(k).map(|l| l.format).unwrap_or(NumFormat::Decimal) {
-                f @ (NumFormat::DecimalZero | NumFormat::None) => f,
+            // format (二 of a Chinese outline becomes 2 in "2.1"); a "none" or bullet level stays empty.
+            let fmt = match kdef.format {
+                f @ (NumFormat::DecimalZero | NumFormat::None | NumFormat::Bullet) => f,
                 _ if def.legal => NumFormat::Decimal,
                 f => f,
             };

@@ -44,7 +44,7 @@ fn a_numeric_picture_formats_the_records_number() {
     for (value, instr, want) in [
         ("1234.5", r##"MERGEFIELD Value \# "$#,##0.00""##, "$1,234.50"),
         ("1234567", r##"MERGEFIELD Value \# "#,##0""##, "1,234,567"),
-        ("-42", r##"MERGEFIELD Value \# "#,##0.00;(#,##0.00)""##, "(42.00)"),
+        ("-42", r##"MERGEFIELD Value \# "#,##0.00;(#,##0.00)""##, "(  42.00)"),
     ] {
         assert_eq!(shows(value, instr), want, "{value} {instr}");
     }

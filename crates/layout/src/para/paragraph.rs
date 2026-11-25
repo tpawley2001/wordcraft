@@ -504,7 +504,7 @@ impl<'a> Shaped<'a> {
 
     /// A field: a legacy form field, its code in braces, or its result.
     fn field(&mut self, cx: &Cx, (k, o): (usize, &InlineObject), slot: Slot, rc: &Arc<ResolvedChar>) {
-        let InlineObject::Field { instr, result, code, locked, .. } = o else { return };
+        let InlineObject::Field { instr, result, code, locked, code_paras, .. } = o else { return };
         let env = cx.env;
         let form = if env.field_codes != *code { None } else { o.legacy_form() };
         if form.is_some() {
@@ -533,7 +533,7 @@ impl<'a> Shaped<'a> {
             self.b.shape_atomic(result, slot.start, slot.end, &linked(rc, instr));
         } else {
             self.fields.push((slot.start, false));
-            self.field_result(cx, k, (instr, result, *locked), slot, rc);
+            self.field_result(cx, k, (instr, result, *locked, code_paras.as_deref()), slot, rc);
         }
     }
 
@@ -548,7 +548,14 @@ impl<'a> Shaped<'a> {
         self.check_boxes.push(k);
     }
 
-    fn field_result(&mut self, cx: &Cx, k: usize, (instr, result, locked): (&str, &str, bool), slot: Slot, rc: &Arc<ResolvedChar>) {
+    fn field_result(
+        &mut self,
+        cx: &Cx,
+        k: usize,
+        (instr, result, locked, code_paras): (&str, &str, bool, Option<&wordcraft_doc::para::CodeParas>),
+        slot: Slot,
+        rc: &Arc<ResolvedChar>,
+    ) {
         let (start, end) = (slot.start, slot.end);
         if let Some(code) = crate::barcode_draw::displaybarcode_code(instr) {
             self.barcode(k, code, slot, rc);
@@ -568,7 +575,13 @@ impl<'a> Shaped<'a> {
                 super::eqfield::eq_field(&mut self.b, &eq, (start, end), rc, &mut self.enclosures, &mut self.rubies);
             }
             None => {
-                let (t, page_dep) = shown_field_text_in(instr, result, locked, cx.env.fields, cx.env.fields.page_at(start), rc.lang.as_deref());
+                let page = cx.env.fields.page_at(start);
+                // A DOCPROPERTY named with a nested page number shows the property that page names.
+                let (t, page_dep) =
+                    match (!locked).then(|| crate::fields::doc_property_on_page(cx.env.doc, instr, code_paras, cx.env.fields, page)).flatten() {
+                        Some(t) => (t, true),
+                        None => shown_field_text_in(instr, result, locked, cx.env.fields, page, rc.lang.as_deref()),
+                    };
                 self.has_page_fields |= page_dep;
                 // A SYMBOL field's character is already Unicode: a run in a symbol font must not
                 // map it again as one of its own codes (© would become Symbol's 0xA9, ♥).
@@ -832,13 +845,17 @@ fn picture_label(b: &mut Builder, rc: &Arc<ResolvedChar>, lvl: &wordcraft_doc::n
 /// alone and it is never small caps, as Word draws it.
 fn label_char(rc: &Arc<ResolvedChar>, level: &CharProps) -> Arc<ResolvedChar> {
     let underline = level.underline.unwrap_or(wordcraft_doc::props::Underline::None);
-    if rc.underline == underline && rc.underline_color == level.underline_color && rc.shading == level.shading && !rc.small_caps {
+    if rc.underline == underline
+        && rc.underline_color == level.underline_color
+        && rc.shading == level.shading.and_then(wordcraft_doc::props::Shade::rgb)
+        && !rc.small_caps
+    {
         return rc.clone();
     }
     let mut r = ResolvedChar::clone(rc);
     r.underline = underline;
     r.underline_color = level.underline_color;
-    r.shading = level.shading;
+    r.shading = level.shading.and_then(wordcraft_doc::props::Shade::rgb);
     r.small_caps = false;
     Arc::new(r)
 }

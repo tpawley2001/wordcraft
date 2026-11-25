@@ -1,5 +1,5 @@
 use super::reader::Reader;
-use super::state::{CommentData, Dest, DocOpts, HeaderFooter, HfPages, MARK_CLOSE, MARK_OPEN, MAX_PICT, NoteData, PageGeom};
+use super::state::{CommentData, Dest, DocOpts, HeaderFooter, HfPages, MARK_CLOSE, MARK_OPEN, NoteData, PageGeom};
 use super::{Arc, Block, Blocks, Cell, Document, FBlock, Flow, HashMap, InlineObject, Para, Paragraph, model};
 
 /// Parse RTF bytes into the flow model.
@@ -263,11 +263,8 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                         r.skip_chars = r.skip_chars.saturating_sub(1);
                         let n = param.unwrap_or(0).max(0) as usize;
                         let end = i.saturating_add(n).min(bytes.len());
-                        if r.st.dest == Dest::Pict
-                            && let Some(data) = bytes.get(i..end)
-                            && r.pict_hex.len() + data.len() <= MAX_PICT
-                        {
-                            r.pict_hex.extend_from_slice(data);
+                        if let Some(data) = bytes.get(i..end) {
+                            r.bin_data(data);
                         }
                         i = end;
                         continue;
@@ -284,6 +281,7 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                                 | Dest::FontAlt
                                 | Dest::RevTbl
                                 | Dest::Atn(_)
+                                | Dest::Math
                         )
                     {
                         r.skip_chars -= 1;
@@ -681,14 +679,11 @@ fn set_widow_control_off(doc: &mut Document) {
     }
 }
 
-/// Turn the place markers the reader left in the text into note references and comment ranges,
-/// and add the notes' and comments' stories to `doc`.
+/// Turn the place markers the reader left in the text into note references, comment ranges and
+/// positional tabs, and add the notes' and comments' stories to `doc`.
 fn place_notes_and_comments(doc: &mut Document, notes: Vec<NoteData>, comments: Vec<CommentData>) {
     use wordcraft_doc::para::NoteKind;
     use wordcraft_doc::{Comment, PartKind};
-    if notes.is_empty() && comments.is_empty() {
-        return;
-    }
     // (kind, part id, custom mark) per note, by index.
     let mut note_parts: Vec<(NoteKind, u32, String)> = Vec::new();
     for n in notes {
@@ -839,6 +834,8 @@ impl Placer {
                 'L' => (Some(InlineObject::note_separator(n == 1)), Default::default()),
                 'B' => (self.by_rtf.get(&n).map(|&id| InlineObject::CommentStart { id }), Default::default()),
                 'E' => (self.by_rtf.get(&n).map(|&id| InlineObject::CommentEnd { id }), Default::default()),
+                // A positional tab, in the formatting its marker was read in.
+                super::ptab::TAG => (super::ptab::decode(n), p.props_of_char(a).clone()),
                 _ => (None, Default::default()),
             };
             if p.delete(a, end).is_err() {

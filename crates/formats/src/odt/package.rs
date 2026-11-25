@@ -153,6 +153,15 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         if pp.keep_next == Some(true) {
             attrs.push_str(" fo:keep-with-next=\"always\"");
         }
+        // Kept lines and a page break before (ODF 1.3 §20.243, §20.191).
+        match pp.keep_lines {
+            Some(true) => attrs.push_str(" fo:keep-together=\"always\""),
+            Some(false) => attrs.push_str(" fo:keep-together=\"auto\""),
+            None => {}
+        }
+        if pp.page_break_before == Some(true) {
+            attrs.push_str(" fo:break-before=\"page\"");
+        }
         if let Some(c) = pp.contextual_spacing {
             attrs.push_str(&format!(" style:contextual-spacing=\"{c}\""));
         }
@@ -1163,8 +1172,19 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let decls = if w.sequences.is_empty() {
         String::new()
     } else {
-        let d: String =
-            w.sequences.iter().map(|n| format!("<text:sequence-decl text:display-outline-level=\"0\" text:name=\"{}\"/>", x(n))).collect();
+        let d: String = w
+            .sequences
+            .iter()
+            .map(|n| match w.chapter_seqs.get(n) {
+                // Numbered within chapters: the heading level and the separator.
+                Some((level, sep)) => format!(
+                    "<text:sequence-decl text:display-outline-level=\"{level}\" text:name=\"{}\" text:separation-character=\"{}\"/>",
+                    x(n),
+                    x(&sep.to_string())
+                ),
+                None => format!("<text:sequence-decl text:display-outline-level=\"0\" text:name=\"{}\"/>", x(n)),
+            })
+            .collect();
         format!("<text:sequence-decls>{d}</text:sequence-decls>")
     };
     let user_decls = user_field_decls(&doc.custom_props);

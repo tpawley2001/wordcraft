@@ -295,7 +295,7 @@ fn highlight_from_the_mark_or_the_level_covers_the_number_and_the_gap() {
 
 #[test]
 fn shading_comes_from_the_level_only() {
-    let shade = CharProps { shading: Some(LIME), ..CharProps::default() };
+    let shade = CharProps { shading: Some(LIME.into()), ..CharProps::default() };
     let l = lay(shade.clone(), plain(), plain());
     let number = l.fills_on_number();
     assert_eq!(number.len(), 1, "the level's shading is drawn: {number:?}");
@@ -311,7 +311,7 @@ fn shading_comes_from_the_level_only() {
     assert_eq!(l.fills_on_number(), vec![]);
     assert_eq!(l.rc.shading, None);
     // A level with both: the highlight shows, as on text.
-    let both = CharProps { shading: Some(LIME), highlight: Some(Highlight::Yellow), ..CharProps::default() };
+    let both = CharProps { shading: Some(LIME.into()), highlight: Some(Highlight::Yellow), ..CharProps::default() };
     let l = lay(both, plain(), plain());
     assert_eq!(l.fills_on_number().iter().map(|f| f.5).collect::<Vec<_>>(), [Highlight::Yellow.rgb().expect("yellow")]);
 }

@@ -393,10 +393,11 @@ struct StyleInfo {
     drop_cap: Option<(u8, f32)>,
     /// How its lines break across pages: `fo:keep-together` (`always`: kept together),
     /// `fo:widows`/`fo:orphans` (widow and orphan control on with any, off with none), and
-    /// `fo:break-after` (`page`: the next paragraph starts a page).
+    /// `fo:break-after` (`Some(true)`, `page`: the next paragraph starts a page; `Some(false)`:
+    /// stated, but no page break).
     keep_lines: Option<bool>,
     widow_control: Option<bool>,
-    break_after: bool,
+    break_after: Option<bool>,
     /// `fo:hyphenate` of its text properties: its words may be hyphenated.
     hyphenate: Option<bool>,
     /// `fo:border*` of a paragraph style, each side's padding as its distance from the text.
@@ -1095,8 +1096,8 @@ fn paragraph_properties(a: &Attrs, s: &mut StyleInfo) {
     if get(a, "fo:break-before").is_some_and(|b| b.trim().eq_ignore_ascii_case("page")) {
         s.page_break = true;
     }
-    if get(a, "fo:break-after").is_some_and(|b| b.trim().eq_ignore_ascii_case("page")) {
-        s.break_after = true;
+    if let Some(b) = get(a, "fo:break-after") {
+        s.break_after = Some(b.trim().eq_ignore_ascii_case("page"));
     }
     match get(a, "fo:keep-together").map(str::trim) {
         Some("always") => s.keep_lines = Some(true),
@@ -1192,7 +1193,8 @@ pub(super) fn num_format(f: &str) -> NumFormat {
     }
 }
 
-/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`) or
+/// A level's `style:list-level-properties` (its label's alignment, `fo:text-align`, and in
+/// label-width-and-position mode its indent and hanging) or
 /// `style:list-level-label-alignment` (its indent, `fo:margin-left`, and the label's hanging,
 /// `fo:text-indent`), ODF 1.3 §17.19–17.20, into `slot`'s label.
 fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
@@ -1204,12 +1206,25 @@ fn level_position(slot: &mut ListLevel, local: &str, a: &Attrs) {
             Some("start" | "left") => Some(Align::Left),
             _ => label.align,
         };
+        // Label-width-and-position mode (§19.880, the default when unstated): the label starts
+        // `text:space-before` (§19.858) after the paragraph's indent and the text follows after
+        // `text:min-label-width` (§19.857).
+        let legacy = get(a, "text:list-level-position-and-space-mode").is_none_or(|m| m.trim() == "label-width-and-position");
+        if legacy {
+            let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite()).map(|v| v.clamp(-MAX_LEN, MAX_LEN));
+            let (before, width) = (len("text:space-before"), len("text:min-label-width"));
+            if before.is_some() || width.is_some() {
+                let (before, width) = (before.unwrap_or(0.0), width.unwrap_or(0.0));
+                label.indent = model::Label::hundredths((before + width).clamp(-MAX_LEN, MAX_LEN));
+                label.hanging = model::Label::hundredths(width);
+            }
+        }
         return;
     }
     let len = |k: &str| get(a, k).and_then(length).filter(|v| v.is_finite());
     if let Some(m) = len("fo:margin-left") {
-        label.indent = model::Label::twips(m.clamp(-MAX_LEN, MAX_LEN));
-        label.hanging = model::Label::twips((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
+        label.indent = model::Label::hundredths(m.clamp(-MAX_LEN, MAX_LEN));
+        label.hanging = model::Label::hundredths((-len("fo:text-indent").unwrap_or(0.0)).clamp(-MAX_LEN, MAX_LEN));
     }
 }
 
@@ -1907,6 +1922,9 @@ impl Styles {
         let look = ParaLook {
             align: s.align,
             keep_next: s.keep_next == Some(true),
+            // Kept lines and a page break before: the document style's (§20.243, §20.191).
+            keep_lines: s.keep_lines,
+            page_break: s.page_break,
             fmt,
             spacing: s.spacing,
             tabs: s.tabs.clone(),
@@ -1998,8 +2016,9 @@ impl Styles {
         let keep_lines = own().find_map(|(_, s)| s.keep_lines);
         let widow_control = own().find_map(|(_, s)| s.widow_control);
         let suppress_line_numbers = own().find_map(|(_, s)| s.number_lines).map(|n| !n);
-        // A page break after the paragraph: its own style's (automatic or common).
-        let break_after = own().take(1).any(|(_, s)| s.break_after);
+        // A page break after the paragraph: the nearest statement in its style chain (automatic
+        // or common); the document styles don't carry it.
+        let break_after = chain.iter().find_map(|(_, s)| s.break_after) == Some(true);
         let hyphenate = chain.iter().find_map(|(_, s)| s.hyphenate);
         // Where LibreOffice measures the tab stops from: the indent the paragraph ends up with,
         // whichever style in the chain gives it.

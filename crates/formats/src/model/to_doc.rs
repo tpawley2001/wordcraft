@@ -30,7 +30,7 @@ pub fn char_props(f: &Fmt) -> CharProps {
         color: f.color.map(TextColor::Rgb),
         size: f.size.filter(|s| s.is_finite() && *s >= 1.0 && *s <= 1638.0),
         font: if f.code { Some(MONO_FONT.to_string()) } else { f.font.as_deref().filter(|s| !s.is_empty()).map(str::to_string) },
-        shading: f.background,
+        shading: f.background.map(wordcraft_doc::props::Shade::Color),
         ..Default::default()
     }
     .with_extra(f)
@@ -432,7 +432,10 @@ impl<'a> Builder<'a> {
                 if float.alt.title.is_empty() {
                     float.alt.title = clean_text(&img.title);
                 }
-                let ole = img.object.as_deref().and_then(|o| super::odf_object::store(self.doc, o));
+                let ole = match img.ole.as_deref() {
+                    Some(o) => super::ole_object::store(self.doc, o, img, (w, h)),
+                    None => img.object.as_deref().and_then(|o| super::odf_object::store(self.doc, o)),
+                };
                 // A crop of finite fractions that leaves something of the picture.
                 let crop = img.crop.map(|c| if c.is_finite() { c.clamp(0.0, 0.99) } else { 0.0 });
                 let crop = if crop[0] + crop[2] < 0.99 && crop[1] + crop[3] < 0.99 { crop } else { [0.0; 4] };
@@ -576,6 +579,16 @@ impl<'a> Builder<'a> {
     fn para(&mut self, p: &Para, list_num: Option<u32>) -> Paragraph {
         let mut out = Paragraph::new();
         out.props = para_props(p, list_num);
+        // A heading restarting its outline numbering: a list of its own over the definition its
+        // heading style numbers with, which the reader gives it ([`OUTLINE_PENDING`]).
+        if let (Some(start), Kind::Heading(n), None) = (p.outline_restart, p.kind, p.list) {
+            let level = out.props.outline_level.unwrap_or(n.saturating_sub(1)).min(8);
+            let numbering = Arc::make_mut(&mut self.doc.numbering);
+            let nid = numbering.nums.iter().map(|n| n.id + 1).max().unwrap_or(1).max(1);
+            let start_overrides = start.map(|s| vec![(level, s.min(32_767))]).unwrap_or_default();
+            numbering.nums.push(Num { id: nid, abstract_id: OUTLINE_PENDING, start_overrides, ..Default::default() });
+            out.props.numbering = Some(NumRef { num: nid, level });
+        }
         if let Some(c) = &p.fmt_change {
             // A list item stays in its list instance (only its level may differ); an old list on a
             // paragraph that is no list now gets an instance of its own, so Reject can restore it.
@@ -1127,6 +1140,10 @@ fn finite_or(v: f32, d: f32) -> f32 {
 }
 
 /// Build a document from a flow.
+/// The definition of a list [`Builder::para`] gives a heading that restarts its outline numbering
+/// ([`Para::outline_restart`]), until the reader that numbers the headings sets it to theirs.
+pub const OUTLINE_PENDING: u32 = u32::MAX;
+
 pub fn to_doc(flow: &Flow) -> Document {
     to_doc_in(flow, wordcraft_doc::SectionProps::default())
 }

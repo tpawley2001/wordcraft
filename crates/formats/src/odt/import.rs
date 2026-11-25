@@ -293,6 +293,8 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             indent_first: sp.first,
             align: look.align,
             keep_next: look.keep_next.then_some(true),
+            keep_lines: look.keep_lines,
+            page_break_before: look.page_break.then_some(true),
             borders: look.borders,
             shading: look.shading,
             // LibreOffice measures tabs from the indent (`TabsRelativeToIndent`); Word from the
@@ -377,12 +379,13 @@ fn apply_look(doc: &mut Document, kind: model::Kind, look: &super::styles::ParaL
 /// Number the headings as the outline style `levels` does (ODF 1.3 §16.34): one list whose
 /// levels carry the outline's formats, each linked to its heading style, which numbers its
 /// paragraphs through it, as Word's numbered headings do. Levels without a number are left so.
-fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
+/// The list's definition, when it numbers any level.
+fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) -> Option<u32> {
     use wordcraft_doc::numbering::{AbstractNum, ListKind, Num, levels_for};
     use wordcraft_doc::props::NumRef;
     let numbered: Vec<bool> = (0..9).map(|i| levels.get(i).is_some_and(|l| l.ordered)).collect();
     if !numbered.contains(&true) {
-        return;
+        return None;
     }
     let mut out = levels_for(ListKind::Numbered);
     for (i, level) in out.iter_mut().enumerate() {
@@ -454,6 +457,41 @@ fn number_headings(doc: &mut Document, levels: &[super::styles::ListLevel]) {
             p.props.numbering = Some(own.unwrap_or(NumRef { num: 0, level: 0 }));
         }
     });
+    Some(aid)
+}
+
+/// Headings that restart their numbering (`text:restart-numbering`, ODF 1.3 §19.863) each have a
+/// list of their own over the heading numbering's definition (`outline`: its id and levels), from
+/// the number they show or else their level's start, as Word restarts a numbered heading: lists
+/// over one definition share its counts, so the headings after go on from there. Without heading
+/// numbering at their level they have no number.
+fn restart_headings(doc: &mut Document, outline: Option<(u32, &[super::styles::ListLevel])>) {
+    use model::OUTLINE_PENDING;
+    if !doc.numbering.nums.iter().any(|n| n.abstract_id == OUTLINE_PENDING) {
+        return;
+    }
+    let numbered = |level: u8| outline.and_then(|(_, levels)| levels.get(usize::from(level))).filter(|l| l.ordered);
+    let pending: std::collections::HashSet<u32> = doc.numbering.nums.iter().filter(|n| n.abstract_id == OUTLINE_PENDING).map(|n| n.id).collect();
+    // Each restarting list in use, with its level's own start.
+    let mut used = std::collections::HashMap::new();
+    each_body_para(&mut doc.body, 0, &mut |p| {
+        let Some(n) = p.props.numbering.filter(|n| pending.contains(&n.num)) else { return };
+        match numbered(n.level) {
+            Some(l) => {
+                used.insert(n.num, (n.level, l.start));
+            }
+            None => p.props.numbering = None,
+        }
+    });
+    let numbering = Arc::make_mut(&mut doc.numbering);
+    numbering.nums.retain(|n| n.abstract_id != OUTLINE_PENDING || used.contains_key(&n.id));
+    for n in numbering.nums.iter_mut().filter(|n| n.abstract_id == OUTLINE_PENDING) {
+        let (Some((aid, _)), Some(&(level, start))) = (outline, used.get(&n.id)) else { continue };
+        n.abstract_id = aid;
+        if n.start_overrides.is_empty() {
+            n.start_overrides.push((level, start));
+        }
+    }
 }
 
 /// Each paragraph of `blocks`, those in tables too (to 16 levels deep).
@@ -939,6 +977,7 @@ fn parse_tracked(bytes: &[u8], paper: (f32, f32)) -> Result<Parsed, String> {
     let mut body = Body::new(&styles, &pages, &mut fetch);
     (body.entries, body.manifest) = (objects.0, Some(objects.1));
     body.raw = &content;
+    body.chapter_seqs = super::fields::chapter_sequences(&content);
     body.spaces_left = spaces_left;
     super::xml::events_at(&content, |ev, at| body.feed_at(ev, at));
     let mut blocks = body.take_blocks();
@@ -1162,9 +1201,8 @@ pub fn import_on(bytes: &[u8], page: &SectionProps) -> Result<Document, String> 
     }
     add_custom_styles(&mut doc, &named, &named_odt, tabs_from_indent);
     add_char_styles(&mut doc, &char_styles, &char_defs);
-    if let Some(levels) = &outline {
-        number_headings(&mut doc, levels);
-    }
+    let outline_list = outline.as_deref().and_then(|levels| number_headings(&mut doc, levels).map(|aid| (aid, levels)));
+    restart_headings(&mut doc, outline_list);
     doc.last_section = last;
     page_parts::add(&mut doc, parts);
     // Headers' and footers' equations too.

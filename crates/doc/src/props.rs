@@ -26,7 +26,7 @@ pub use char_props::{
     BreakClear, CharProps, CombineBrackets, DEFAULT_FONT_SIZE, EastAsianLayout, EmphasisMark, FitText, Highlight, Ligatures, NumChange, NumForm,
     NumSpacing, PropChange, StyleSet, Underline, VertAlign,
 };
-pub use color::{Rgb, TextColor};
+pub use color::{Rgb, Shade, TextColor};
 pub use para_props::{
     Align, Border, BorderLine, BorderShade, BorderStyle, Borders, Kashida, LineSpacing, NumRef, ParaProps, ParagraphTextDirection, TAB_POS_EPS,
     TabAlign, TabLeader, TabStop, TextAlignment, TextFrame,

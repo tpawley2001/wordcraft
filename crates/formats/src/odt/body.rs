@@ -174,6 +174,8 @@ pub(super) struct Body<'a> {
     active_fmt: Vec<(String, RevMark)>,
     /// The text field being read.
     field: Option<OpenField>,
+    /// The chapter-numbered sequences the document declares: name to (heading level, separator).
+    pub(super) chapter_seqs: HashMap<String, (u32, char)>,
     /// Where the frame being read floats.
     frame_float: Option<wordcraft_doc::para::Float>,
     /// The content of the text box in the frame being read.
@@ -241,6 +243,7 @@ impl<'a> Body<'a> {
             watermark_shape: None,
             break_next: false,
             sources: Vec::new(),
+            chapter_seqs: HashMap::new(),
             ruby: None,
             placeholder: None,
             index_marks: Vec::new(),
@@ -983,8 +986,9 @@ impl Body<'_> {
             let x = p.extra.get_or_insert_with(Default::default);
             (x.drop_cap, x.drop_cap_distance) = (Some(lines), (distance > 0.0).then_some(distance));
         }
-        if look.keep_lines == Some(true) {
-            p.extra.get_or_insert_with(Default::default).keep_lines = Some(true);
+        // Kept, or (over a custom style, which may keep them) stated free to break.
+        if look.keep_lines == Some(true) || (look.keep_lines == Some(false) && p.extra.as_ref().is_some_and(|x| x.style.is_some())) {
+            p.extra.get_or_insert_with(Default::default).keep_lines = look.keep_lines;
         }
         if look.widow_control == Some(false) {
             p.extra.get_or_insert_with(Default::default).widow_control = Some(false);
@@ -1231,6 +1235,24 @@ impl Body<'_> {
         }
     }
 
+    /// An element inside one being skipped: a custom shape's equations and handles are still
+    /// collected for its geometry.
+    fn start_skipped(&mut self, q: &str, a: &Attrs) {
+        if self.skip == 1
+            && q == "draw:equation"
+            && let Some(g) = &mut self.geometry
+        {
+            g.equation(a);
+        }
+        if self.skip == 1
+            && (q == "draw:equation" || q == "draw:handle")
+            && let Some(xml) = &mut self.geometry_xml
+        {
+            xml.push_str(&element_xml(q, a, true));
+        }
+        self.skip += 1;
+    }
+
     fn start(&mut self, q: &str, a: &Attrs) {
         self.depth += 1;
         if q == "office:text" {
@@ -1238,19 +1260,7 @@ impl Body<'_> {
             return;
         }
         if self.skip > 0 {
-            if self.skip == 1
-                && q == "draw:equation"
-                && let Some(g) = &mut self.geometry
-            {
-                g.equation(a);
-            }
-            if self.skip == 1
-                && (q == "draw:equation" || q == "draw:handle")
-                && let Some(xml) = &mut self.geometry_xml
-            {
-                xml.push_str(&element_xml(q, a, true));
-            }
-            self.skip += 1;
+            self.start_skipped(q, a);
             return;
         }
         if !self.in_text {
@@ -1353,6 +1363,15 @@ impl Body<'_> {
                 let h =
                     if local(q) == "h" { Some(get(a, "text:outline-level").and_then(|v| v.trim().parse::<u8>().ok()).unwrap_or(1)) } else { None };
                 self.start_para(get(a, "text:style-name"), h);
+                // A heading restarting its numbering (ODF 1.3 §19.863) from the number it shows
+                // (§19.874), else from its level's start; a start that is no number is left out.
+                if h.is_some()
+                    && get(a, "text:restart-numbering").is_some_and(|v| v.trim() == "true")
+                    && let Some(p) = self.para.as_mut()
+                {
+                    let start = get(a, "text:start-value").and_then(|v| v.trim().parse::<i64>().ok()).map(|v| v.clamp(0, 32_767) as u32);
+                    p.outline_restart = Some(start);
+                }
             }
             "table" if q.starts_with("table:") => {
                 // Drawings waiting for a paragraph get their own before a table.

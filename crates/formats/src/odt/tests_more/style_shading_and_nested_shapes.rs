@@ -39,14 +39,14 @@ fn style_xml(styles: &str, name: &str) -> String {
 fn a_character_styles_shading_is_written_as_its_background() {
     let mut d = pink_doc();
     let id = pink_id(&d);
-    assert_eq!(d.styles.get(&id).unwrap().chr.shading, Some(Rgb(0xff, 0xc0, 0xcb)), "read as the style's shading");
+    assert_eq!(d.styles.get(&id).unwrap().chr.shading.and_then(|s| s.rgb()), Some(Rgb(0xff, 0xc0, 0xcb)), "read as the style's shading");
     // Changed in the document (as a style from a DOCX is): written from the model, not as read.
-    std::sync::Arc::make_mut(&mut d.styles).get_mut(&id).unwrap().chr.shading = Some(Rgb(0x00, 0x80, 0x40));
+    std::sync::Arc::make_mut(&mut d.styles).get_mut(&id).unwrap().chr.shading = Some(Rgb(0x00, 0x80, 0x40).into());
     let out = export(&d).unwrap();
     let s = style_xml(&styles_of(&out), &id);
     assert!(s.contains("fo:background-color=\"#008040\""), "{s}");
     let back = import(&out).unwrap();
-    assert_eq!(back.styles.get(&pink_id(&back)).unwrap().chr.shading, Some(Rgb(0x00, 0x80, 0x40)));
+    assert_eq!(back.styles.get(&pink_id(&back)).unwrap().chr.shading.and_then(|s| s.rgb()), Some(Rgb(0x00, 0x80, 0x40)));
 }
 
 #[test]

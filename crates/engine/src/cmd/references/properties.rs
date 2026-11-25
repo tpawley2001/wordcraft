@@ -86,16 +86,7 @@ pub(super) fn date_field_result(instr: &str, pic: &str, lang: Option<&str>) -> S
     }
 }
 
-/// The property name of a `DOCPROPERTY` field: the word (or quoted text) after the field name,
-/// before any switch (`DOCPROPERTY "Project Name" \* MERGEFORMAT`).
-pub(super) fn doc_property_arg(instr: &str) -> Option<String> {
-    let rest = instr.trim().split_once(char::is_whitespace)?.1.trim_start();
-    let name = match rest.strip_prefix('"') {
-        Some(q) => q.split('"').next().unwrap_or(""),
-        None => rest.split([' ', '\\']).next().unwrap_or(""),
-    };
-    (!name.is_empty()).then(|| name.to_string())
-}
+pub(super) use wordcraft_layout::fields::doc_property_arg;
 
 /// The value of a document property under the name a `DOCPROPERTY` field uses: a custom property
 /// when one has this name, else the built-in property (Word's English names, case-insensitively,
@@ -120,7 +111,7 @@ pub(super) fn doc_property(doc: &wordcraft_doc::Document, core: &wordcraft_doc::
 }
 
 /// Word's text for a DOCPROPERTY field whose name is neither a custom property nor a built-in one.
-pub const UNKNOWN_DOC_PROPERTY: &str = "Error! Unknown document property name.";
+pub use wordcraft_layout::fields::UNKNOWN_DOC_PROPERTY;
 
 /// Word's text for a DOCPROPERTY field with no property name (`DOCPROPERTY \* Upper`).
 pub const NO_DOC_PROPERTY_NAME: &str = "Error! No property name supplied.";

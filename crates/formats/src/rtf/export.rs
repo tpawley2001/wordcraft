@@ -97,6 +97,38 @@ pub(super) enum Mark {
     Done,
 }
 
+/// A run's escaped text as it is built, with control words (positional tabs) among it.
+#[derive(Default)]
+struct RunBody {
+    text: String,
+    /// The text ends in a control word without its delimiter.
+    open_word: bool,
+}
+
+impl RunBody {
+    fn text(&mut self, s: &str) {
+        let e = esc(s);
+        if e.is_empty() {
+            return;
+        }
+        // A letter, digit, hyphen or space would be read as part of the word before it.
+        if self.open_word && e.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '-' || c == ' ') {
+            self.text.push(' ');
+        }
+        self.open_word = false;
+        self.text.push_str(&e);
+    }
+
+    fn words(&mut self, w: &str) {
+        self.text.push_str(w);
+        self.open_word = true;
+    }
+
+    fn is_empty(&self) -> bool {
+        self.text.is_empty()
+    }
+}
+
 pub(super) struct Annotation {
     author: String,
     initials: String,
@@ -1213,7 +1245,7 @@ fn underline_style_word(u: Option<wordcraft_doc::props::Underline>) -> &'static 
 /// The highlight colour (`\highlight`) and the character shading (`\chcbpat`) of `f`: with a
 /// highlight its background is the highlight colour, and the shading under it is kept apart.
 fn highlight_and_shading(f: &Fmt) -> (Option<Rgb>, Option<Rgb>) {
-    match f.extra.as_deref().and_then(|x| x.highlight.and_then(|h| h.rgb()).map(|c| (c, x.shading))) {
+    match f.extra.as_deref().and_then(|x| x.highlight.and_then(|h| h.rgb()).map(|c| (c, x.shading.and_then(|s| s.rgb())))) {
         Some((c, shading)) => (Some(c), shading),
         None => (None, f.background),
     }
@@ -1328,26 +1360,37 @@ impl Writer {
         s
     }
 
-    /// A run of text; place markers in it become notes and comment ranges.
+    /// A run of text; place markers in it become notes, comment ranges and positional tabs.
     fn run(&mut self, t: &str, f: &Fmt, out: &mut String) {
         if !t.contains(MARK_OPEN) {
             return self.run_plain(t, f, out);
         }
+        // The run's text so far, escaped; positional tabs stay in it, in the run's formatting.
+        let mut body = RunBody::default();
         let mut rest = t;
         while !rest.is_empty() {
             let Some((pre, after)) = rest.split_once(MARK_OPEN) else {
-                self.run_plain(rest, f, out);
+                body.text(rest);
                 break;
             };
-            if !pre.is_empty() {
-                self.run_plain(pre, f, out);
-            }
+            body.text(pre);
             let Some((tok, tail)) = after.split_once(MARK_CLOSE) else {
-                self.run_plain(after, f, out);
+                body.text(after);
                 break;
             };
-            self.mark(tok, out);
+            match super::ptab::token_words(tok) {
+                Some(words) => body.words(&words),
+                None => {
+                    if !body.is_empty() {
+                        self.run_body(std::mem::take(&mut body), f, out);
+                    }
+                    self.mark(tok, out);
+                }
+            }
             rest = tail;
+        }
+        if !body.is_empty() {
+            self.run_body(body, f, out);
         }
     }
 
@@ -1393,6 +1436,13 @@ impl Writer {
     }
 
     fn run_plain(&mut self, t: &str, f: &Fmt, out: &mut String) {
+        let mut body = RunBody::default();
+        body.text(t);
+        self.run_body(body, f, out);
+    }
+
+    /// A run of escaped text (and control words) in formatting `f`.
+    fn run_body(&mut self, b: RunBody, f: &Fmt, out: &mut String) {
         let mut ctl = String::new();
         if let Some(c) = &f.fmt_change {
             // RTF 1.9.1, as Word writes it: the properties the change altered, as they were,
@@ -1418,11 +1468,17 @@ impl Writer {
             }
             self.fit_prev = Some(fit);
         }
-        let body = if ctl.is_empty() { esc(t) } else { format!("{{{ctl} {}}}", esc(t)) };
+        let link = f.link.as_deref().filter(|l| wordcraft_doc::link::is_safe_href(l));
+        // A control word last in the run needs a delimiter only when nothing closes it.
+        let RunBody { text: mut t, open_word } = b;
+        if open_word && ctl.is_empty() && link.is_none() {
+            t.push(' ');
+        }
+        let body = if ctl.is_empty() { t } else { format!("{{{ctl} {t}}}") };
         // A script, `file:`, UNC or other non-web target is written as plain text, as the HTML and
         // Markdown exporters do: Word follows a HYPERLINK field's target on click, and a UNC one
         // leaks the reader's NTLM credentials.
-        match f.link.as_deref().filter(|l| wordcraft_doc::link::is_safe_href(l)) {
+        match link {
             Some(l) => {
                 // In a field's quotes `\\` is one backslash; a quote is stored as `%22`.
                 let target = l.replace('\\', "\\\\").replace('"', "%22");
@@ -1750,6 +1806,22 @@ impl Writer {
     }
 
     fn picture(&mut self, img: &model::Img, out: &mut String) {
+        // An embedded OLE object: its object group around the picture (RTF 1.9.1 "Objects").
+        if let Some(obj) = img.ole.as_deref() {
+            let mut pict = String::new();
+            self.pict(img, &mut pict);
+            if !pict.is_empty() {
+                match super::objects::object_group(obj, &pict, (img.w, img.h)) {
+                    Some(g) => out.push_str(&g),
+                    None => out.push_str(&pict),
+                }
+            }
+            return;
+        }
+        self.pict(img, out);
+    }
+
+    fn pict(&mut self, img: &model::Img, out: &mut String) {
         // A metafile's `\picw`/`\pich` are its size in 0.01 mm (#4259).
         let hundredths = ((img.w * 2540.0 / 72.0).round() as i64, (img.h * 2540.0 / 72.0).round() as i64);
         let (data, blip) = match img.ext.as_str() {
@@ -1799,7 +1871,6 @@ impl Writer {
     }
 
     fn inlines(&mut self, inl: &[Inline], out: &mut String) {
-        let inl = model::equations_as_text(inl);
         // RTF has no region id for two lines in one / horizontal in vertical: runs of one region
         // share a group that states it, which each run's own words then continue.
         fn region(i: Option<&Inline>) -> Option<&wordcraft_doc::props::EastAsianLayout> {
@@ -1897,9 +1968,10 @@ impl Writer {
                     out.push_str("}}");
                 }
                 Inline::Control { text: result, fmt, .. } => self.run(result, fmt, out),
+                // An equation (RTF 1.9.1 "Math"), without a fallback picture.
+                Inline::Equation { linear, display } => out.push_str(&super::math::equation(linear, *display)),
                 Inline::Figure(_)
                 | Inline::Chart(_)
-                | Inline::Equation { .. }
                 | Inline::Note { .. }
                 | Inline::Comment { .. }
                 | Inline::CommentEnd(_)
@@ -2548,6 +2620,9 @@ pub fn export(doc: &Document) -> String {
     // A drop cap is written as Word stores it: its letter in a paragraph of its own.
     let split = super::frames::split_drop_caps(doc);
     let doc = split.as_ref().unwrap_or(doc);
+    // Positional tabs are written as their control words, from place markers in the text.
+    let ptabs = super::ptab::mark_ptabs(doc);
+    let doc = ptabs.as_ref().unwrap_or(doc);
     let (marked, marks) = match mark_doc(doc) {
         Some((d, m)) => (Some(d), m),
         None => (None, Vec::new()),

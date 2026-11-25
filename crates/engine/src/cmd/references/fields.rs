@@ -267,11 +267,7 @@ struct ListNumCount {
 
 impl ListNumCount {
     fn result(&mut self, field: &FieldCode, heading: Option<u8>) -> String {
-        let level = field
-            .arg('l')
-            .and_then(|v| v.parse::<u8>().ok())
-            .filter(|l| (1..=9).contains(l))
-            .unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
+        let level = field.arg('l').and_then(listnum_level).unwrap_or_else(|| heading.unwrap_or_else(|| self.last_heading.saturating_add(1).min(9)));
         let index = usize::from(level.saturating_sub(1));
         let start = field.arg('s').and_then(|v| v.parse::<u32>().ok());
         for (i, (n, started)) in self.levels.iter_mut().zip(self.started.iter_mut()).enumerate() {
@@ -311,6 +307,28 @@ impl ListNumCount {
         let n = self.levels.get(index).copied().unwrap_or(0);
         format!("{prefix}{}{suffix}", fmt.format(n))
     }
+}
+
+/// The level a LISTNUM `\l` argument numbers at, or `None` when it isn't an integer. Word
+/// (measured in Microsoft 365) numbers `\l 0` at level 1 and any level above 9 at 9; a negative
+/// level also numbers at 9, as if read as a very large number.
+fn listnum_level(arg: &str) -> Option<u8> {
+    let (negative, digits) = match arg.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, arg.strip_prefix('+').unwrap_or(arg)),
+    };
+    if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    if negative {
+        return Some(9);
+    }
+    let significant = digits.trim_start_matches('0');
+    Some(match significant.parse::<u8>() {
+        _ if significant.is_empty() => 1,
+        Ok(l) => l.min(9),
+        Err(_) => 9,
+    })
 }
 
 /// The number format, prefix and suffix of a level in the outline style (`OutlineDefault`).
@@ -1772,19 +1790,20 @@ mod listnum_tests {
         }
         let mut count = ListNumCount { last_heading: 9, ..Default::default() };
         assert_eq!(count.result(&FieldCode::parse(r"LISTNUM \l 99999999999999999999"), None), "i.");
-        assert_eq!(count.result(&FieldCode::parse(r"LISTNUM \l 0 \s 4294967295"), None), NumFormat::LowerRoman.format(u32::MAX) + ".");
+        assert_eq!(count.result(&FieldCode::parse(r"LISTNUM \l 9 \s 4294967295"), None), NumFormat::LowerRoman.format(u32::MAX) + ".");
         assert_eq!(count.result(&FieldCode::parse("LISTNUM"), None), NumFormat::LowerRoman.format(u32::MAX) + ".");
     }
 
     /// PR #5881 review: switch values out of range or not numbers fall back, each on a fresh
-    /// counter set: a bad `\l` takes level 1 (no heading before it), `\s 0` starts at 0, and a
+    /// counter set: `\l 0` takes level 1 and a level above 9 or below 0 takes level 9 (as in Word),
+    /// a `\l` that isn't a number takes level 1 (no heading before it), `\s 0` starts at 0, and a
     /// `\s` that isn't a number is ignored.
     #[test]
     fn listnum_switch_fallbacks() {
         for (instr, want) in [
-            (r"LISTNUM \l 10", "1)"),
+            (r"LISTNUM \l 10", "i."),
             (r"LISTNUM \l 0", "1)"),
-            (r"LISTNUM \l -1", "1)"),
+            (r"LISTNUM \l -1", "i."),
             (r"LISTNUM \l x", "1)"),
             (r"LISTNUM \s 0", "0)"),
             (r"LISTNUM \s -3", "1)"),

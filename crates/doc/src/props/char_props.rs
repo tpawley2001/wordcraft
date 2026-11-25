@@ -1,4 +1,4 @@
-use super::color::{Rgb, TextColor};
+use super::color::{Rgb, Shade, TextColor};
 use super::para_props::Border;
 use super::{Deserialize, Serialize};
 
@@ -400,9 +400,10 @@ pub struct CharProps {
     pub color: Option<TextColor>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub highlight: Option<Highlight>,
-    /// Character shading (background fill).
+    /// Character shading (background fill); `Some(Shade::None)` = explicitly no shading, over
+    /// any the styles give.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shading: Option<Rgb>,
+    pub shading: Option<Shade>,
     /// Character border (`w:bdr`); `style: None` = explicitly no border.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub border: Option<Border>,

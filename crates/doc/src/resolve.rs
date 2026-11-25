@@ -6,8 +6,8 @@ use std::collections::HashMap;
 use serde::{Deserialize, Serialize};
 
 use crate::props::{
-    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, TabAlign, TabStop, TextColor, Underline,
-    VertAlign,
+    Align, Border, Borders, CharProps, CombineBrackets, Highlight, LineSpacing, NumRef, ParaProps, Rgb, Shade, TabAlign, TabStop, TextColor,
+    Underline, VertAlign,
 };
 use crate::styles::{Style, StyleKind, StyleSheet, list_indents, style_chain};
 
@@ -130,7 +130,7 @@ impl ResolvedChar {
             double_strike: c.double_strike.unwrap_or(false),
             color: c.color.unwrap_or_default(),
             highlight: c.highlight.and_then(Highlight::rgb),
-            shading: c.shading,
+            shading: c.shading.and_then(Shade::rgb),
             border: c.border.filter(Border::is_visible),
             vert_align: c.vert_align.unwrap_or_default(),
             caps: c.caps.unwrap_or(false),

@@ -301,7 +301,7 @@ impl Reader {
 
     /// The formatting of text read now: the group's, with what its own words turned off and its
     /// revision marks.
-    fn text_fmt(&mut self) -> Fmt {
+    pub(super) fn text_fmt(&mut self) -> Fmt {
         let mut f = self.st.fmt.clone();
         super::styles::mark_stated_off(&mut f, self.st.off);
         let r = self.st.rev;
@@ -331,6 +331,8 @@ impl Reader {
             Dest::ShapeName | Dest::ShapeValue => self.shape_property_text(s),
             Dest::ShapeInst => {}
             Dest::Body => self.body_text(s),
+            Dest::ObjClass | Dest::ObjData => self.object_text(s),
+            Dest::Math => self.math_text(s),
             Dest::FontTbl => {
                 for c in s.chars() {
                     if c == ';' {

@@ -341,7 +341,7 @@ impl Body<'_> {
 
     /// Put the field read so far into the paragraph.
     pub(in crate::odt) fn end_field(&mut self) {
-        let Some(OpenField { instr, result, mut fmt, anchor, fixed, .. }) = self.field.take() else { return };
+        let Some(OpenField { instr, result, mut fmt, anchor, fixed, name: el, .. }) = self.field.take() else { return };
         fmt.ins = self.open_insertion();
         if self.para.is_none() {
             self.start_para(None, None);
@@ -355,14 +355,34 @@ impl Body<'_> {
                 let at = if before.trim() == label { 0 } else { p.inlines.len() };
                 p.inlines.insert(at, Inline::Anchor(name.clone()));
             }
-            // A fixed field keeps what it shows (§19.807 `text:fixed`): a locked field.
-            p.inlines.push(Inline::Field {
-                instr,
-                result: result.trim().to_string(),
-                fmt,
-                locked: fixed && !result.trim().is_empty(),
-                form: String::new(),
-            });
+            // A sequence numbered within chapters (§7.4.11 `text:display-outline-level`): Word's
+            // chapter caption, the heading's number, the separator and the count restarting at
+            // each heading of that level.
+            let chapter =
+                (el == "text:sequence").then(|| crate::odt::fields::sequence_name(&instr).and_then(|n| self.chapter_seqs.get(n))).flatten().copied();
+            if let Some((level, sep)) = chapter {
+                let shown = result.trim();
+                let (number, count) = shown.rsplit_once(sep).unwrap_or(("", shown));
+                let field = |instr: String, result: &str| Inline::Field {
+                    instr,
+                    result: result.trim().to_string(),
+                    fmt: fmt.clone(),
+                    locked: fixed && !result.trim().is_empty(),
+                    form: String::new(),
+                };
+                p.inlines.push(field(format!("STYLEREF {level} \\s"), number));
+                p.inlines.push(Inline::Text(sep.to_string(), fmt.clone()));
+                p.inlines.push(field(format!("{instr} \\s {level}"), count));
+            } else {
+                // A fixed field keeps what it shows (§19.807 `text:fixed`): a locked field.
+                p.inlines.push(Inline::Field {
+                    instr,
+                    result: result.trim().to_string(),
+                    fmt,
+                    locked: fixed && !result.trim().is_empty(),
+                    form: String::new(),
+                });
+            }
             if let Some(name) = anchor {
                 p.inlines.push(Inline::AnchorEnd(name));
             }
