@@ -293,6 +293,8 @@ fn add_custom_styles(doc: &mut Document, named: &[super::styles::NamedStyle], od
             indent_first: sp.first,
             align: look.align,
             keep_next: look.keep_next.then_some(true),
+            keep_lines: look.keep_lines,
+            page_break_before: look.page_break.then_some(true),
             borders: look.borders,
             shading: look.shading,
             // LibreOffice measures tabs from the indent (`TabsRelativeToIndent`); Word from the
