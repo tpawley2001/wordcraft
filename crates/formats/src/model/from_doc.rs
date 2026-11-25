@@ -1586,6 +1586,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
             bidi_visual: false,
             float: None,
             row_gaps: Vec::new(),
+            keeps_style: false,
         }
     });
     // Kept whole for formats that ask for it: its header rows count even without the rest.

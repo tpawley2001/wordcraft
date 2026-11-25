@@ -1217,6 +1217,9 @@ pub struct TableExtra {
     /// Each row's empty grid columns before and after its cells, with their widths, by row, for
     /// formats that state each row's edges (RTF); empty when no row starts or ends short.
     pub row_gaps: Vec<RowGap>,
+    /// It keeps its table style whatever sizes it gives: its borders come from the style, not
+    /// from its cells (HTML).
+    pub keeps_style: bool,
 }
 
 /// The grid columns a row leaves empty before its first cell and after its last
