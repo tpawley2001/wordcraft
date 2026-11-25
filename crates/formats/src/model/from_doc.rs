@@ -474,7 +474,8 @@ fn para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps) -> Option<Box
         bidi: p.bidi.filter(|b| *b),
         drop_cap: p.drop_cap.filter(|l| *l > 1),
         drop_cap_distance: p.drop_cap_distance.filter(|_| p.drop_cap.is_some_and(|l| l > 1)),
-        keep_lines: p.keep_lines.filter(|k| *k),
+        // Not kept: only over a custom style, which may keep them.
+        keep_lines: p.keep_lines.filter(|k| *k || p.style.as_deref().is_some_and(|id| is_custom_style(doc, id))),
         suppress_line_numbers: p.suppress_line_numbers,
         outline_level,
         widow_control: p.widow_control.filter(|w| !*w),

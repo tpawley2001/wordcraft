@@ -153,6 +153,15 @@ fn custom_styles(doc: &Document, named: &std::collections::BTreeSet<String>, on_
         if pp.keep_next == Some(true) {
             attrs.push_str(" fo:keep-with-next=\"always\"");
         }
+        // Kept lines and a page break before (ODF 1.3 §20.243, §20.191).
+        match pp.keep_lines {
+            Some(true) => attrs.push_str(" fo:keep-together=\"always\""),
+            Some(false) => attrs.push_str(" fo:keep-together=\"auto\""),
+            None => {}
+        }
+        if pp.page_break_before == Some(true) {
+            attrs.push_str(" fo:break-before=\"page\"");
+        }
         if let Some(c) = pp.contextual_spacing {
             attrs.push_str(&format!(" style:contextual-spacing=\"{c}\""));
         }
