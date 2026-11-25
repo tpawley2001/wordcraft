@@ -31,6 +31,7 @@ mod lang_tags_and_ruby;
 mod line_number_exclusions;
 mod lists;
 mod lossless;
+mod named_style_breaks;
 mod named_styles;
 mod notes;
 mod numbering_fields;

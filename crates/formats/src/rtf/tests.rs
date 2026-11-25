@@ -1903,6 +1903,7 @@ mod frames;
 mod gutter;
 mod asian_inline_layout;
 mod highlight_proof_emphasis;
+mod positional_tabs;
 mod run_language;
 mod html_auto_spacing;
 mod compat_mode_nouicompat;
