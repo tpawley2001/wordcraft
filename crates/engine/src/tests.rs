@@ -8,6 +8,7 @@ mod text_from_file_link;
 mod combine_characters;
 mod frames;
 mod date_defaults_word;
+mod time_region_word;
 mod date_names_word;
 mod czech_test_dict;
 mod display_for_review;
