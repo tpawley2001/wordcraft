@@ -40,7 +40,7 @@ impl Reader {
         if self.destination_word(w, p, on, pv) || self.page_border_word(w, pv) {
             return;
         }
-        if self.underline_word(w, on, pv) || self.char_effect_word(w, on, pv) {
+        if self.underline_word(w, on, pv) || self.char_effect_word(w, on, pv) || self.ptab_word(w) {
             return;
         }
         match w {
@@ -52,7 +52,6 @@ impl Reader {
             "nestrow" => self.end_nest_row(),
             "line" | "softline" => self.ch('\n'),
             "tab" => self.ch('\t'),
-            w if self.ptab_word(w) => {}
             "page" | "softpage" => self.ch('\u{000C}'),
             "column" => self.ch('\u{000E}'),
             // Associated characters: values Word fills in, opened as the fields Word makes of them.
