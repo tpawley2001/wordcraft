@@ -104,7 +104,9 @@ pub(crate) fn hash_of<T: Hash>(t: &T) -> u64 {
 }
 
 pub(crate) fn env_hash(doc: &Document, opts: &LayoutOptions) -> u64 {
-    let s = serde_json::to_string(&(&doc.styles, &doc.numbering, doc.settings.default_tab, &doc.settings.footnote_format)).unwrap_or_default();
+    // Custom properties: a DOCPROPERTY named with a nested page number looks its property up in layout.
+    let s = serde_json::to_string(&(&doc.styles, &doc.numbering, doc.settings.default_tab, &doc.settings.footnote_format, &doc.custom_props))
+        .unwrap_or_default();
     // Outline view lays paragraphs out changed (no indents; plain without text formatting).
     let outline = (opts.view == ViewMode::Outline).then(|| opts.outline.as_ref().is_some_and(|o| o.plain));
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -143,6 +145,7 @@ pub(crate) fn has_page_fields(p: &Paragraph) -> bool {
     p.objects.iter().any(|o| match o {
         InlineObject::Field { instr, .. } => {
             matches!(fields::field_name(instr).as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION" | "PAGEREF")
+                || !fields::doc_property_page_fields(o).is_empty()
         }
         _ => false,
     })
@@ -156,7 +159,10 @@ pub(crate) fn has_page_number_fields(p: &Paragraph) -> bool {
 /// Does `p` show a page total, which depends on how many pages the document has?
 pub(crate) fn has_total_fields(p: &Paragraph) -> bool {
     p.objects.iter().any(|o| match o {
-        InlineObject::Field { instr, .. } => matches!(fields::field_name(instr).as_str(), "NUMPAGES" | "SECTIONPAGES"),
+        InlineObject::Field { instr, .. } => {
+            matches!(fields::field_name(instr).as_str(), "NUMPAGES" | "SECTIONPAGES")
+                || fields::doc_property_page_fields(o).iter().any(|n| matches!(n.as_str(), "NUMPAGES" | "SECTIONPAGES"))
+        }
         _ => false,
     })
 }
