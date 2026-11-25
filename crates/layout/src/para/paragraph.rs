@@ -10,7 +10,7 @@ use wordcraft_fonts::ShapeContext;
 
 use super::{
     Arc, COLUMN_BREAK, CharProps, FIELD_SHADING, InlineObject, LINE_BREAK, NoteKind, OBJ, PAGE_BREAK, PTabAlign, PTabBase, ParaLayout, Paragraph,
-    ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text,
+    ResolvedChar, ResolvedPara, TabLeader, field_code_text, reference_link, shown_field_text_in,
 };
 
 /// A run's formatting resolved in the paragraph's style and table.
@@ -568,7 +568,7 @@ impl<'a> Shaped<'a> {
                 super::eqfield::eq_field(&mut self.b, &eq, (start, end), rc, &mut self.enclosures, &mut self.rubies);
             }
             None => {
-                let (t, page_dep) = shown_field_text(instr, result, locked, cx.env.fields, cx.env.fields.page_at(start));
+                let (t, page_dep) = shown_field_text_in(instr, result, locked, cx.env.fields, cx.env.fields.page_at(start), rc.lang.as_deref());
                 self.has_page_fields |= page_dep;
                 // A SYMBOL field's character is already Unicode: a run in a symbol font must not
                 // map it again as one of its own codes (© would become Symbol's 0xA9, ♥).

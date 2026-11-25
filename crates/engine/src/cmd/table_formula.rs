@@ -142,7 +142,7 @@ pub fn evaluate_field_with(
         }
     };
     Ok(match switch {
-        Some(switch) => format_switches(switch, value, text),
+        Some(switch) => format_switches(switch, value, text, default_lang),
         None => text,
     })
 }
@@ -158,7 +158,7 @@ pub fn evaluate_text_field(doc: &wordcraft_doc::Document, default_lang: Option<&
         (None, None) => format_plain(value, default_lang),
     };
     Ok(match switch {
-        Some(switch) => format_switches(switch, value, text),
+        Some(switch) => format_switches(switch, value, text, default_lang),
         None => text,
     })
 }
@@ -170,13 +170,14 @@ pub fn evaluate_text_field(doc: &wordcraft_doc::Document, default_lang: Option<&
 /// represented in specified format." for one it can't write. `\* Arabic` writes the rounded result
 /// only without a picture, which then writes the text. The capitalization switches (`\* Upper`,
 /// `\* Lower`, `\* Caps`, `\* FirstCap`) then apply to the text in order. Other `\*` switches leave the
-/// text as it is. Quoted text, such as a `\#` picture, is not a switch.
-fn format_switches(switches: &str, value: f64, text: String) -> String {
+/// text as it is. Quoted text, such as a `\#` picture, is not a switch. The capitalization switches
+/// follow `lang` (see [`wordcraft_layout::fields::apply_case_switch_in`]).
+fn format_switches(switches: &str, value: f64, text: String, lang: Option<&str>) -> String {
     use wordcraft_doc::section::NumFormat;
     match wordcraft_layout::fields::format_switch(switches) {
-        Some(NumFormat::Decimal) if picture_of(switches).is_some() => wordcraft_layout::fields::apply_case_switch(switches, text),
+        Some(NumFormat::Decimal) if picture_of(switches).is_some() => wordcraft_layout::fields::apply_case_switch_in(switches, text, lang),
         Some(fmt) => wordcraft_layout::fields::field_value(switches, fmt, value),
-        None => wordcraft_layout::fields::apply_case_switch(switches, text),
+        None => wordcraft_layout::fields::apply_case_switch_in(switches, text, lang),
     }
 }
 

@@ -3,7 +3,7 @@ use super::prompts::Prompts;
 use super::properties::{
     BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
     doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
-    text_result,
+    text_result, text_result_in,
 };
 use super::toc::{heading_style_level, update_toc, update_toc_pages};
 use super::{
@@ -974,17 +974,17 @@ fn header_footer_results(doc: &wordcraft_doc::Document, ctx: Option<&OutputConte
                     },
                     _ => (name, instr.as_str()),
                 };
+                let lang = field_lang(doc, p, k);
                 let fresh = match name.as_str() {
                     "TITLE" | "SUBJECT" | "AUTHOR" | "KEYWORDS" | "COMMENTS" if new_property_value(instr).is_none() => {
-                        Some(text_result(instr, summary_property(&doc.core, &name).to_string()))
+                        Some(text_result_in(instr, summary_property(&doc.core, &name).to_string(), lang.as_deref()))
                     }
-                    "LASTSAVEDBY" => Some(text_result(instr, doc.core.last_modified_by.clone())),
+                    "LASTSAVEDBY" => Some(text_result_in(instr, doc.core.last_modified_by.clone(), lang.as_deref())),
                     "DATE" | "TIME" => {
-                        let lang = field_lang(doc, p, k);
                         let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));
                         Some(date_field_result(instr, &pic, lang.as_deref()))
                     }
-                    "QUOTE" => quote_literal(instr).map(|text| text_result(instr, text)),
+                    "QUOTE" => quote_literal(instr).map(|text| text_result_in(instr, text, lang.as_deref())),
                     // Output has no layout to count pages from: DOCPROPERTY Pages keeps its result.
                     "DOCPROPERTY" if doc_property_names_pages(instr) => None,
                     "CREATEDATE" | "NUMWORDS" | "NUMCHARS" | "REVNUM" | "EDITTIME" | "DOCPROPERTY" => {
@@ -1393,17 +1393,18 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 continue;
             }
             let name = wordcraft_layout::fields::field_name(instr);
+            // The capitalization switches follow the field's language (Turkish i, Greek capitals).
+            let lang = offsets.get(k).and_then(|&off| s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(off)).lang);
             match name.as_str() {
                 "IF" | "COMPARE" => {
                     if let InlineObject::Field { code_paras, .. } = o {
                         updates.extend(condition_result(&name, instr, code_paras.as_deref()).map(|text| (k, text)));
                     }
                 }
-                "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result(instr, text)))),
+                "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result_in(instr, text, lang.as_deref())))),
                 // A font with no symbol table here keeps a stored result its code gives no character for.
                 "SYMBOL" => updates.push((k, wordcraft_layout::fields::symbol_field_text(instr, result))),
                 "DATE" | "TIME" => {
-                    let lang = field_lang(&s.doc, p, k);
                     let pic = date_picture(instr).unwrap_or_else(|| default_picture(&name, lang.as_deref()));
                     updates.push((k, date_field_result(instr, &pic, lang.as_deref())));
                 }
@@ -1460,7 +1461,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     } else {
                         None
                     };
-                    updates.extend(r.map(|r| (k, if name == "PAGEREF" { r } else { text_result(instr, r) })));
+                    updates.extend(r.map(|r| (k, if name == "PAGEREF" { r } else { text_result_in(instr, r, lang.as_deref()) })));
                 }
                 // A value given a name (the layout draws nothing for it; its result stays).
                 "SET" => {
@@ -1478,9 +1479,9 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     if let Some(v) = new_property_value(instr) {
                         set_summary_property(&mut core, &name, v);
                     }
-                    updates.push((k, text_result(instr, summary_property(&core, &name).to_string())));
+                    updates.push((k, text_result_in(instr, summary_property(&core, &name).to_string(), lang.as_deref())));
                 }
-                "LASTSAVEDBY" => updates.push((k, text_result(instr, core.last_modified_by.clone()))),
+                "LASTSAVEDBY" => updates.push((k, text_result_in(instr, core.last_modified_by.clone(), lang.as_deref()))),
                 // The user's name and initials (File › Options › General); a quoted text after
                 // the name is shown instead.
                 "USERNAME" | "USERINITIALS" => {
@@ -1489,7 +1490,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         None if name == "USERNAME" => s.author.clone(),
                         None => s.user_initials(),
                     };
-                    updates.push((k, text_result(instr, v)));
+                    updates.push((k, text_result_in(instr, v, lang.as_deref())));
                 }
                 // The user's mailing address (File › Options › Advanced); a quoted text after the
                 // name is shown instead, and the option is kept.
@@ -1502,7 +1503,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 "FILENAME" => {
                     let (fn_name, fn_path) = s.resolved_filenames();
                     let text = if has_switch(instr, 'p') { fn_path } else { fn_name };
-                    updates.push((k, text_result(instr, text)));
+                    updates.push((k, text_result_in(instr, text, lang.as_deref())));
                 }
                 // The text of another local file, read only here, on an explicit update.
                 "INCLUDETEXT" => updates.push((k, super::includetext::include_text(s, instr))),

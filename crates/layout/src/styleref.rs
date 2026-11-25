@@ -370,8 +370,14 @@ impl StyleIndex {
     /// The field's result as shown, the capitalization switches (`\* Upper`, `\* Lower`,
     /// `\* Caps`, `\* FirstCap`) applied. An error message keeps its capitalization, as in Word.
     pub fn eval(&self, instr: &str, at: At) -> String {
+        self.eval_in(instr, at, None)
+    }
+
+    /// [`Self::eval`] for a field in a run of language `lang`, which the capitalization switches
+    /// follow (see [`crate::fields::apply_case_switch_in`]).
+    pub fn eval_in(&self, instr: &str, at: At, lang: Option<&str>) -> String {
         match self.result(&parse(instr), at) {
-            Ok(text) => crate::fields::apply_case_switch(instr, text),
+            Ok(text) => crate::fields::apply_case_switch_in(instr, text, lang),
             Err(error) => error,
         }
     }

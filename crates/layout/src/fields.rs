@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 use wordcraft_doc::section::NumFormat;
 
 /// Context for fields that depend on where text lands.
@@ -277,10 +279,14 @@ fn case_switches(instr: &str) -> Vec<CaseSwitch> {
         .collect()
 }
 
-/// [`apply_case_switch`] for a field whose text is in `lang` (a `w:lang` tag such as `tr-TR`).
+/// [`apply_case_switch`] for a field whose text is in `lang` (a `w:lang` tag such as `tr-TR`), as
+/// Word does: in Turkish and Azerbaijani `i` capitalizes to `İ` and `I` lowercases to `ı`; in Greek
+/// `\* Upper` drops the accents of the letters it capitalizes (`άλφα` gives "ΑΛΦΑ", `élan` "ELAN"),
+/// while capitals already in the text keep theirs. In every language `İ` lowercases to `i`, and
+/// `\* Caps` and `\* FirstCap` raise a digraph to its title-case letter (`ǆ` gives `ǅ`).
 pub fn apply_case_switch_in(instr: &str, text: String, lang: Option<&str>) -> String {
-    let _ = lang;
-    apply_case_switch(instr, text)
+    let rules = CaseLang::of(lang);
+    case_switches(instr).into_iter().fold(text, |text, case| apply_case(text, case, rules))
 }
 
 /// `text` with the field's capitalization switches applied in the order they appear, so
@@ -290,13 +296,41 @@ pub fn apply_case_switch_in(instr: &str, text: String, lang: Option<&str>) -> St
 /// capitalizes the first letter of the first word and leaves the rest. A word is a run of letters
 /// and digits, hyphens, slashes and other punctuation start a new one, and an apostrophe inside a
 /// word does not (`o'neil` gives "O'neil"). A letter whose capital is more than one letter (ß)
-/// stays as it is. Without a switch, the function returns `text` unchanged.
+/// stays as it is. Without a switch, the function returns `text` unchanged. The language-neutral
+/// form of [`apply_case_switch_in`].
 pub fn apply_case_switch(instr: &str, text: String) -> String {
-    case_switches(instr).into_iter().fold(text, apply_case)
+    apply_case_switch_in(instr, text, None)
+}
+
+/// The case rules of a field's language.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum CaseLang {
+    /// Turkish and Azerbaijani: dotted and dotless i are separate letters.
+    Turkic,
+    /// Greek: capitals made by `\* Upper` lose their accents.
+    Greek,
+    Other,
+}
+
+impl CaseLang {
+    /// The rules for a `w:lang` tag, by its primary subtag.
+    fn of(lang: Option<&str>) -> Self {
+        let primary = lang.and_then(|l| l.split(['-', '_']).next()).unwrap_or("");
+        if primary.eq_ignore_ascii_case("tr") || primary.eq_ignore_ascii_case("az") {
+            Self::Turkic
+        } else if primary.eq_ignore_ascii_case("el") {
+            Self::Greek
+        } else {
+            Self::Other
+        }
+    }
 }
 
 /// `c` in capitals when that is one letter (ß has no single-letter capital).
-fn upper_char(c: char) -> char {
+fn upper_char(c: char, lang: CaseLang) -> char {
+    if lang == CaseLang::Turkic && c == 'i' {
+        return '\u{130}';
+    }
     let mut up = c.to_uppercase();
     match (up.next(), up.next()) {
         (Some(u), None) => u,
@@ -304,13 +338,45 @@ fn upper_char(c: char) -> char {
     }
 }
 
-/// `c` in lowercase when that is one letter.
-fn lower_char(c: char) -> char {
+/// `c` as the first letter of a capitalized word: its title-case letter for the digraphs that have
+/// one (`ǆ` gives `ǅ`), else its capital.
+fn title_char(c: char, lang: CaseLang) -> char {
+    match c {
+        '\u{1C4}'..='\u{1C6}' => '\u{1C5}',
+        '\u{1C7}'..='\u{1C9}' => '\u{1C8}',
+        '\u{1CA}'..='\u{1CC}' => '\u{1CB}',
+        '\u{1F1}'..='\u{1F3}' => '\u{1F2}',
+        _ => upper_char(c, lang),
+    }
+}
+
+/// `c` in lowercase when that is one letter; `İ` is `i` (`ı` in Turkish, where `I` is `ı` too).
+fn lower_char(c: char, lang: CaseLang) -> char {
+    match (c, lang) {
+        ('I', CaseLang::Turkic) => return '\u{131}',
+        ('\u{130}', _) => return 'i',
+        _ => {}
+    }
     let mut low = c.to_lowercase();
     match (low.next(), low.next()) {
         (Some(l), None) => l,
         _ => c,
     }
+}
+
+/// `text` in capitals; in Greek a letter that was not a capital loses its accents and other marks.
+fn upper_text(text: &str, lang: CaseLang) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        let u = upper_char(c, lang);
+        if lang == CaseLang::Greek && u != c {
+            let bare: String = std::iter::once(u).nfd().filter(|m| !is_combining_mark(*m)).collect();
+            out.extend(bare.nfc());
+        } else {
+            out.push(u);
+        }
+    }
+    out
 }
 
 fn is_apostrophe(c: char) -> bool {
@@ -329,14 +395,18 @@ fn starts_word(chars: &[char], i: usize) -> bool {
     }
 }
 
-/// `text` with one capitalization switch applied (see [`apply_case_switch`]).
-fn apply_case(text: String, case: CaseSwitch) -> String {
+/// `text` with one capitalization switch applied (see [`apply_case_switch_in`]).
+fn apply_case(text: String, case: CaseSwitch, lang: CaseLang) -> String {
     match case {
-        CaseSwitch::Upper => text.chars().map(upper_char).collect(),
-        CaseSwitch::Lower => text.chars().map(lower_char).collect(),
+        CaseSwitch::Upper => upper_text(&text, lang),
+        CaseSwitch::Lower => text.chars().map(|c| lower_char(c, lang)).collect(),
         CaseSwitch::Caps => {
             let chars: Vec<char> = text.chars().collect();
-            chars.iter().enumerate().map(|(i, &c)| if c.is_alphabetic() && starts_word(&chars, i) { upper_char(c) } else { lower_char(c) }).collect()
+            chars
+                .iter()
+                .enumerate()
+                .map(|(i, &c)| if c.is_alphabetic() && starts_word(&chars, i) { title_char(c, lang) } else { lower_char(c, lang) })
+                .collect()
         }
         CaseSwitch::FirstCap => {
             // The first letter, digit or apostrophe decides: only a letter is raised.
@@ -345,7 +415,7 @@ fn apply_case(text: String, case: CaseSwitch) -> String {
                 .map(|c| {
                     let first = !raised && (c.is_alphanumeric() || is_apostrophe(c));
                     raised |= first;
-                    if first { upper_char(c) } else { c }
+                    if first { title_char(c, lang) } else { c }
                 })
                 .collect()
         }
@@ -471,6 +541,12 @@ pub fn field_text(instr: &str, result: &str, ctx: &FieldCtx) -> (String, bool) {
 
 /// Display text for a field on page `page` (see [`field_text`]).
 pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (String, bool) {
+    field_text_in(instr, result, ctx, page, None)
+}
+
+/// [`field_text_on`] for a field in a run of language `lang`, which its capitalization switches
+/// follow (see [`apply_case_switch_in`]).
+pub fn field_text_in(instr: &str, result: &str, ctx: &FieldCtx, page: u32, lang: Option<&str>) -> (String, bool) {
     let name = field_name(instr);
     let fmt = format_switch(instr);
     match name.as_str() {
@@ -494,8 +570,8 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
             }
             None => (result.to_string(), false),
         },
-        "TITLE" if result.is_empty() => (apply_case_switch(instr, text_argument(instr).unwrap_or_else(|| ctx.title.to_string())), false),
-        "AUTHOR" if result.is_empty() => (apply_case_switch(instr, text_argument(instr).unwrap_or_else(|| ctx.author.to_string())), false),
+        "TITLE" if result.is_empty() => (apply_case_switch_in(instr, text_argument(instr).unwrap_or_else(|| ctx.title.to_string()), lang), false),
+        "AUTHOR" if result.is_empty() => (apply_case_switch_in(instr, text_argument(instr).unwrap_or_else(|| ctx.author.to_string()), lang), false),
         "FILENAME" if result.is_empty() => {
             let text = if has_switch(instr, 'p') && !ctx.filepath.is_empty() {
                 ctx.filepath.to_string()
@@ -504,7 +580,7 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
             } else {
                 "Document1".into()
             };
-            (apply_case_switch(instr, text), false)
+            (apply_case_switch_in(instr, text, lang), false)
         }
         "SYMBOL" => (symbol_field_text(instr, result), false),
         // GOTOBUTTON and MACROBUTTON show the text in their code, whatever result is stored.
@@ -512,7 +588,7 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
         // ASK and SET only assign text to a bookmark: they never show a result (ECMA-376 §17.16.5).
         "ASK" | "SET" => (String::new(), false),
         "STYLEREF" => match &ctx.styleref {
-            Some((ix, at)) => (ix.eval(instr, *at), true),
+            Some((ix, at)) => (ix.eval_in(instr, *at, lang), true),
             None => (result.to_string(), false),
         },
         _ => (result.to_string(), false),
@@ -523,10 +599,15 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
 /// `SYMBOL` field shows its stored result, as updating keeps it. Layout, unlink and Find all read
 /// fields through this, so unlinking writes what is on screen.
 pub fn shown_field_text(instr: &str, result: &str, locked: bool, ctx: &FieldCtx, page: u32) -> (String, bool) {
+    shown_field_text_in(instr, result, locked, ctx, page, None)
+}
+
+/// [`shown_field_text`] for a field in a run of language `lang` (see [`field_text_in`]).
+pub fn shown_field_text_in(instr: &str, result: &str, locked: bool, ctx: &FieldCtx, page: u32, lang: Option<&str>) -> (String, bool) {
     if locked && field_name(instr) == "SYMBOL" {
         return (result.to_string(), false);
     }
-    field_text_on(instr, result, ctx, page)
+    field_text_in(instr, result, ctx, page, lang)
 }
 
 /// The display text of a `GOTOBUTTON` or `MACROBUTTON` field (ECMA-376 Part 1 §17.16.5.24,
