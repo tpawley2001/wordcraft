@@ -1172,8 +1172,19 @@ fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
     let decls = if w.sequences.is_empty() {
         String::new()
     } else {
-        let d: String =
-            w.sequences.iter().map(|n| format!("<text:sequence-decl text:display-outline-level=\"0\" text:name=\"{}\"/>", x(n))).collect();
+        let d: String = w
+            .sequences
+            .iter()
+            .map(|n| match w.chapter_seqs.get(n) {
+                // Numbered within chapters: the heading level and the separator.
+                Some((level, sep)) => format!(
+                    "<text:sequence-decl text:display-outline-level=\"{level}\" text:name=\"{}\" text:separation-character=\"{}\"/>",
+                    x(n),
+                    x(&sep.to_string())
+                ),
+                None => format!("<text:sequence-decl text:display-outline-level=\"0\" text:name=\"{}\"/>", x(n)),
+            })
+            .collect();
         format!("<text:sequence-decls>{d}</text:sequence-decls>")
     };
     let user_decls = user_field_decls(&doc.custom_props);
