@@ -81,7 +81,7 @@ fn unaccented_capital(c: char) -> Option<char> {
 /// circumflex accent is drawn as the plain capital (é → E, à → A, î → I), as measured in Word
 /// (16.0.20625): "Table des matières" in All Caps shows TABLE DES MATIERES. Capitals typed with
 /// their accent keep it. Still one document character to one drawn character.
-fn upper_char_for(c: char, lang: Option<&str>) -> char {
+pub(super) fn upper_char_for(c: char, lang: Option<&str>) -> char {
     if is_french_france(lang)
         && let Some(u) = unaccented_capital(c)
     {
