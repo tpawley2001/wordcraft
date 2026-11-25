@@ -1,6 +1,7 @@
 // A copy of craft-proof's hand-written Czech fixture (`crates/proof/src/cs/test_dict.rs` in
 // craft-libs, which a dependency's tests can't share); its install helper resolves this parent import.
 use wordcraft_proof::cs::install_dictionary;
+mod am_pm_word;
 mod asian_layout;
 mod goto_location;
 mod text_from_file_link;

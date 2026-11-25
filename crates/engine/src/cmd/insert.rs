@@ -18,8 +18,8 @@ mod objects;
 use header_footer::{alignment_tab, create_hf, edit_hf, header_footer, new_empty_headers, strip_headers};
 pub(crate) use header_footer::{entry_into_hf, saved_copy};
 pub use items::{
-    DropCapState, default_date_picture, drop_cap_state, format_date, format_date_at, format_date_at_in, format_date_field_in, format_date_in,
-    format_date_parts, format_date_parts_in,
+    DropCapState, default_date_picture, default_time_picture, drop_cap_state, format_date, format_date_at, format_date_at_in, format_date_field_in,
+    format_date_in, format_date_parts, format_date_parts_in,
 };
 use items::{cover_page, cover_page_entry, date_time, drop_cap, drop_cap_off, field, page_number, remove_cover_page, remove_page_numbers, symbol};
 pub use links::{LinkSpan, MAX_SCREEN_TIP, bookmark_name_ok, bookmark_range, bookmark_span, has_link, link_at_selection, selected_link_tip};

@@ -518,6 +518,12 @@ fn date_names(lang: Option<&str>) -> &'static DateNames {
     if primary.eq_ignore_ascii_case("pt") { &PORTUGUESE } else { &ENGLISH }
 }
 
+/// The picture Word gives a `TIME` field that has no `\@` switch, in the field's language.
+pub fn default_time_picture(_lang: Option<&str>) -> &'static str {
+    // P1117: stub; implement per the spec.
+    "h:mm am/pm"
+}
+
 /// The picture Word gives a `DATE` field that has no `\@` switch, in the field's language.
 pub fn default_date_picture(lang: Option<&str>) -> &'static str {
     date_names(lang).default
