@@ -71,7 +71,14 @@ pub fn import_on(bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Document {
         return crate::txt::import_on(text, page);
     };
     let html = crate::html::decode_as(&root.body, param(&root.content_type, "charset"));
-    let base = root.location.as_deref().unwrap_or("");
+    let location = root.location.as_deref().unwrap_or("");
+    // Relative sources are relative to the page's `<base href>` (itself relative to the page's
+    // location) when it has one (#7249), else to the page's location.
+    let base = match html_base(&html) {
+        Some(href) => resolve(location, &href),
+        None => location.to_string(),
+    };
+    let base = base.as_str();
     // Parts by `Content-Location` (lower case) and `Content-ID`; the first of each wins.
     let mut by_location = HashMap::new();
     let mut by_id = HashMap::new();
@@ -95,6 +102,72 @@ pub fn import_on(bytes: &[u8], page: &wordcraft_doc::SectionProps) -> Document {
         Some(part.body.clone())
     };
     crate::html::import_on(&html, &loader, page)
+}
+
+/// The `href` of the page's first `base` element that has one, entities decoded: looked for
+/// before `</head>` or `<body` and outside `<!-- -->` comments. One pass over `html`.
+fn html_base(html: &str) -> Option<String> {
+    let b = html.as_bytes();
+    let starts = |at: usize, word: &str| b.get(at..at + word.len()).is_some_and(|s| s.eq_ignore_ascii_case(word.as_bytes()));
+    let mut i = 0;
+    while let Some(k) = b.get(i..)?.iter().position(|&c| c == b'<') {
+        i += k;
+        if starts(i, "<!--") {
+            i = html.get(i + 4..)?.find("-->").map(|e| i + 4 + e + 3)?;
+            continue;
+        }
+        let ends_word = |at: usize| b.get(at).is_none_or(|c| c.is_ascii_whitespace() || matches!(c, b'/' | b'>'));
+        if (starts(i, "</head") && ends_word(i + 6)) || (starts(i, "<body") && ends_word(i + 5)) {
+            return None;
+        }
+        if !(starts(i, "<base") && ends_word(i + 5)) {
+            i += 1;
+            continue;
+        }
+        // The base element's attributes, up to its `>`.
+        i += 5;
+        loop {
+            while b.get(i).is_some_and(|c| c.is_ascii_whitespace() || *c == b'/') {
+                i += 1;
+            }
+            match b.get(i) {
+                None => return None,
+                Some(b'>') => break,
+                _ => {}
+            }
+            let name_start = i;
+            while b.get(i).is_some_and(|c| !c.is_ascii_whitespace() && !matches!(c, b'=' | b'>' | b'/')) {
+                i += 1;
+            }
+            let name = html.get(name_start..i)?;
+            while b.get(i).is_some_and(u8::is_ascii_whitespace) {
+                i += 1;
+            }
+            let mut value = None;
+            if b.get(i) == Some(&b'=') {
+                i += 1;
+                while b.get(i).is_some_and(u8::is_ascii_whitespace) {
+                    i += 1;
+                }
+                let (start, end) = match b.get(i) {
+                    Some(&q @ (b'"' | b'\'')) => {
+                        let len = b.get(i + 1..)?.iter().position(|&c| c == q)?;
+                        (i + 1, i + 1 + len)
+                    }
+                    _ => {
+                        let len = b.get(i..)?.iter().position(|c| c.is_ascii_whitespace() || *c == b'>').unwrap_or(b.len() - i);
+                        (i, i + len)
+                    }
+                };
+                value = html.get(start..end);
+                i = if b.get(end).is_some_and(|c| matches!(c, b'"' | b'\'')) { end + 1 } else { end };
+            }
+            if name.eq_ignore_ascii_case("href") {
+                return value.map(|v| crate::html::unescape(v.trim()));
+            }
+        }
+    }
+    None
 }
 
 /// `reference` resolved against the page's location `base`, as RFC 2557 §5 asks (RFC 3986
