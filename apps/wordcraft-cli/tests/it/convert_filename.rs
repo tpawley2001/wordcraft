@@ -45,6 +45,8 @@ fn convert(input: &Path, extra: &[&str]) -> Vec<u8> {
         (b"/ModDate(", b')'),
         (b"/ID[", b']'),
         (b"ID>", b'<'),
+        // XMP history (`stEvt:when`, an XMP Date): the save time again.
+        (b"when>", b'<'),
     ] {
         let mut at = 0;
         while let Some(i) = bytes[at..].windows(open.len()).position(|w| w == open) {
