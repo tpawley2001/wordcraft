@@ -18,7 +18,7 @@ fn props_of<'a>(d: &'a Document, word: &str) -> &'a CharProps {
     for p in paras(d) {
         let text = p.plain_text();
         if let Some(at) = text.find(word) {
-            return p.props_at(at);
+            return p.props_of_char(at);
         }
     }
     panic!("no {word:?}")
