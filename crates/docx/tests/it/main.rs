@@ -70,6 +70,7 @@ mod missing_pictures;
 mod multiple_pages_settings;
 mod nested_block_controls;
 mod nested_txbx;
+mod no_default_table_style;
 mod no_leading;
 mod no_tab_hang_ind;
 mod note_comments;
