@@ -250,7 +250,7 @@ A DATE without `\@` also follows the text's region (`en-GB` and `it` `25/11/2026
 `fr-CH` `25.11.2026`, `en-CA` and `ko` `2026-11-25`, `ja` and `zh` `2026/11/25`, `hr`
 `25.11.2026.`), from a table measured in Word 16.0; an unlisted region takes its language's default.
 CREATEDATE, SAVEDATE and PRINTDATE without `\@` show the language's short date and long time as Word does
-(`05.03.2026 13:07:00` in `de`, `2026/03/05 13:07:00` in `ja`, `2026-03-05 PM 1:07:00` in `ko`); other languages keep `3/5/2026 1:07:00 PM`.
+(`05.03.2026 13:07:00` in `de`, `2026/03/05 13:07:00` in `ja`, `2026-03-05 PM 1:07:00` in `ko`, `05/03/2026 01:07:00 p. m.` in `es-MX`, `05/03/2026 01:07:00 م` in `ar`), and follow the region where Word does (`5/03/2026 1:07:00 PM` in `en-AU`, `2026-03-05 13:07:00` in `fr-CA`, `2026/3/5 1:07:00 PM` in `zh-TW`); other languages keep `3/5/2026 1:07:00 PM`.
 AM/PM designators and a TIME without `\@` also follow the region: none in German and Italian, `AM`/`PM`
 in Austrian and Swiss German and Swiss French and Italian, `a. m.` in Mexican Spanish, `dop.`/`odp.` in Czech,
 `a.m.` in Romanian, Hebrew and Arabic designators, and `午前11時44分`, `11时44分`, `오전 11시 44분` for a bare TIME
@@ -410,3 +410,4 @@ WordCraft keeps 2,54 cm).
 | 2026-11-25 | minor | A DATE field without a picture follows its text's language and region (`en-GB` `25/11/2026`, `de` `25.11.2026`, `ja` `2026/11/25`), as measured in Word |
 | 2026-11-25 | minor | CREATEDATE, SAVEDATE and PRINTDATE without a picture show the date and time in the field's language (`de` `05.03.2026 13:07:00`, `ja` `2026/03/05 13:07:00`; all showed `3/5/2026 1:07:00 PM`), as measured in Word |
 | 2026-11-25 | minor | AM/PM and a TIME field without a picture follow the text's region too (none in German and Italian, `AM` in Swiss German, French and Italian, `a. m.` in Mexican Spanish, `dop.`/`odp.` in Czech, Hebrew and Arabic designators, `午前11時44分` in Japanese), as measured in Word (#7652) |
+| 2026-11-25 | minor | CREATEDATE, SAVEDATE and PRINTDATE without a picture follow the text's region and nine more languages (`en-AU`, `en-CA`, `fr-CA`, `fr-BE`, `zh-TW`, Croatian, Serbian, Bulgarian, Vietnamese, ...), as measured in Word |
