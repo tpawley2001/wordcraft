@@ -186,7 +186,8 @@ fn split_keeping_nested(doc: &wordcraft_doc::Document, row: &table::RowLayout, r
 }
 
 fn row_can_start(doc: &wordcraft_doc::Document, row: &wordcraft_doc::Row, laid: &table::RowLayout, room: f32, page_height: f32) -> bool {
-    if laid.height <= room + 0.01 {
+    // Whole, the row needs the border below it too, as `place_table` places it.
+    if laid.height + laid.edge <= room + 0.01 {
         return true;
     }
     // A kept row that does not fit whole starts the next page (see `place_table`).
@@ -212,9 +213,10 @@ const MAX_KEPT_ROWS: usize = 8;
 /// its repeated header rows and the rows kept with the next after them (`row_keeps_next`, the
 /// same chain `place_table` resolves, walked at most [`MAX_KEPT_ROWS`] rows), then the start of
 /// the row after them as [`row_can_start`] decides it: the whole row when it can't split,
-/// otherwise the least that splits off. None when the first row is neither a header row nor
-/// kept with the next, when the table floats, or when the rows would not fit on a page of
-/// `page_height` (the table flow does not move them then): the caller's fixed start stands.
+/// otherwise the least that splits off (a paragraph kept with the table goes over with it when
+/// that much is not left, as in Word). None when the table floats or has no rows, or when the
+/// rows would not fit on a page of `page_height` (the table flow does not move them then): the
+/// caller's fixed start stands.
 pub(crate) fn kept_rows_room(
     ctx: &mut Ctx,
     doc_table: &wordcraft_doc::Table,
@@ -226,18 +228,10 @@ pub(crate) fn kept_rows_room(
     // The rows as laid out: deleted ones are left out while deletions are hidden.
     let shown = table::shown(ctx, doc_table);
     let t: &wordcraft_doc::Table = &shown;
-    if t.props.float.is_some() || t.rows.len() < 2 {
+    if t.props.float.is_some() || t.rows.is_empty() {
         return None;
     }
     let first = t.rows.iter().take_while(|row| row.props.header).count();
-    // Cheap check before laying the table out: Word takes a row's keep flag from the first
-    // paragraph of its first cell.
-    let opens_kept = |row: &wordcraft_doc::Row| {
-        row.cells.first().and_then(|c| c.blocks.first()).and_then(|b| b.as_para()).is_some_and(|p| ctx.styles.resolve_para(&p.props).keep_next)
-    };
-    if first == 0 && !t.rows.first().is_some_and(opens_kept) {
-        return None;
-    }
     // Laid out ahead of the flow without consuming its state (as `footer_table_wraps`).
     let saved = (
         std::mem::replace(&mut ctx.counters, counters.clone()),
@@ -250,6 +244,12 @@ pub(crate) fn kept_rows_room(
     let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, false));
     (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
+    // Before Word 2013 layout (compatibility mode 15) the header rows may stay alone at the foot
+    // of a page (`place_table`), so a paragraph kept with the table keeps with them only, with
+    // the border below the last of them.
+    if first > 0 && ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT {
+        return (height <= page_height + 0.01).then(|| height + tl.rows.get(first - 1).map_or(0.0, |r| r.edge));
+    }
     let mut ri = first;
     for _ in 0..MAX_KEPT_ROWS {
         match tl.rows.get(ri) {
@@ -260,7 +260,7 @@ pub(crate) fn kept_rows_room(
             _ => break,
         }
     }
-    if ri == 0 || height > page_height + 0.01 {
+    if height > page_height + 0.01 {
         return None;
     }
     let (row, laid) = (t.rows.get(ri)?, tl.rows.get(ri)?);
@@ -269,7 +269,7 @@ pub(crate) fn kept_rows_room(
 
 /// The least room in which [`row_can_start`] lets `laid` start: its height when it can't split.
 fn row_start(doc: &wordcraft_doc::Document, row: &wordcraft_doc::Row, laid: &table::RowLayout, page_height: f32) -> f32 {
-    let (mut lo, mut hi) = (0.0f32, laid.height.max(0.0));
+    let (mut lo, mut hi) = (0.0f32, (laid.height + laid.edge).max(0.0));
     if !hi.is_finite() {
         return 0.0;
     }
@@ -381,9 +381,11 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         t.rows.get(ri).is_some_and(|r| r.props.height_rule == HeightRule::AtLeast && r.props.height.is_some_and(|h| h > room + 0.01))
     };
     // Like Word, repeated header rows don't stay alone at the bottom of a page: when the first row
-    // after them can't start under them there, the table starts on the next page.
+    // after them can't start under them there, the table starts on the next page. Before Word
+    // 2013 layout (compatibility mode 15) they do (measured in modes 12 and 14).
     let first = header_rows.len();
     if !header_rows.is_empty()
+        && ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT
         && !pb.at_top()
         && let Some(row) = tl.rows.get(first)
     {

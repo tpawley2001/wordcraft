@@ -551,7 +551,10 @@ impl<'a> Flow<'a> {
         let closes_page = pb.next_starts_page && self.p.section.is_some();
         let keep_next = self.pl.rp.keep_next && !closes_page && !at_top && !has_break && !self.long_keep_chain(ctx, pb, height);
         let rp = &self.pl.rp;
-        if !(rp.keep_lines || (keep_next && pb.y + height <= pb.bottom + 0.01)) {
+        // It fits by itself where its last line does, that line's leading past its text in the bottom
+        // margin (Word moves a kept double-spaced caption whose text ends above the margin).
+        let own = self.pl.lines.last().map_or(height, |l| height - l.height + fit_height(pb, l, &self.pl, pb.notes.is_empty()));
+        if !(rp.keep_lines || (keep_next && pb.y + own <= pb.bottom + 0.01)) {
             return before;
         }
         let need = if keep_next {
