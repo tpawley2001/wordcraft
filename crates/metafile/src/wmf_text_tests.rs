@@ -178,7 +178,7 @@ fn default_charset_symbol_face_ignores_bytes_after_nul() {
     r.extend([font(-12, 400, false, 1, "Symbol\0zz"), select(0), text_out(b"p", 1, 10)]);
     let t = texts(&wmf(&r));
     assert_eq!(t[0].text, "\u{F070}");
-    assert_eq!(t[0].font, "Symbol");
+    assert_eq!(t[0].font.family, "Symbol");
 }
 
 #[test]
