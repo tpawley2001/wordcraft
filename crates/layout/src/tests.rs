@@ -33,6 +33,7 @@ mod button_switches;
 mod cache_retention;
 mod caps_one_to_one;
 mod cell_floats;
+mod cell_hit;
 mod char_border_room;
 mod cjk;
 mod column_break_line;
