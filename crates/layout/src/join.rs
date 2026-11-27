@@ -11,7 +11,9 @@
 //! A paragraph whose mark is hidden (`w:vanish` on the mark, with or without `w:specVanish`)
 //! runs on into the next paragraph the same way, but the joined paragraph takes the paragraph
 //! formatting of the chain's FIRST paragraph (alignment, indents, space before, numbering), with
-//! the space after of the last (measured in Word 16.0.20527). The other paragraphs' list numbers
+//! the space after of the last (measured in Word 16.0.20527). Below compatibility mode 15 the
+//! lines after the first take the last paragraph's left and right indents, the first line still
+//! starting at the first paragraph's (Word 16.0.20625). The other paragraphs' list numbers
 //! are counted but not drawn. Only paragraphs with text join this way, in the body and in table
 //! cells: an empty paragraph with a hidden mark takes no room as before, and one carrying a
 //! section break stays. A paragraph in a text frame is placed apart, so a hidden mark joins
@@ -305,7 +307,9 @@ fn join_chain(chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
 
 /// The paragraphs of `chain` (joined at hidden marks) as one: their text, runs and objects in
 /// order, with the first paragraph's paragraph formatting except the space after, which is the
-/// last paragraph's, and the last paragraph's mark (the one shown); and where each one's text went.
+/// last paragraph's (below compatibility mode 15 the lines after the first also take the last
+/// paragraph's left and right indents), and the last paragraph's mark (the one shown); and where
+/// each one's text went.
 fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
     let (Some((_, first)), Some((_, last))) = (chain.first(), chain.last()) else { return (Paragraph::new(), Vec::new()) };
     let (mut joined, sources) = join_chain(chain);
@@ -314,6 +318,18 @@ fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<
         let after = doc.styles.resolve_para(&last.props);
         joined.props.space_after = Some(after.space_after);
         joined.props.space_after_auto = Some(after.after_auto);
+        if doc.settings.compat_mode < 15 {
+            // Below compatibility mode 15 Word keeps each paragraph's own left indent: the shared
+            // first line starts where the first paragraph's first line would, the lines after it
+            // (the last paragraph's text) at the last paragraph's indents.
+            let lead = doc.styles.resolve_para(&first.props);
+            joined.props.indent_left = Some(after.indent_left);
+            joined.props.indent_right = Some(after.indent_right);
+            joined.props.indent_first = Some(lead.indent_left + lead.indent_first - after.indent_left);
+            joined.props.indent_left_chars = Some(0.0);
+            joined.props.indent_right_chars = Some(0.0);
+            joined.props.indent_first_chars = Some(0.0);
+        }
     }
     joined.section = None;
     joined.rev = rev_of(3, chain.iter().map(|(_, p)| p.rev), false);
