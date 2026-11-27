@@ -705,6 +705,24 @@ impl<'r> Builder<'r> {
         self.stack.iter().any(|e| e.kind == ElKind::Head)
     }
 
+    /// [`El::shading`] of an element opening with `background` (its own or inherited).
+    fn el_shading(
+        &self,
+        name: &str,
+        kind: ElKind,
+        attrs: &[(String, String)],
+        css: &str,
+        background: Option<wordcraft_doc::Rgb>,
+    ) -> Option<wordcraft_doc::Rgb> {
+        match kind {
+            ElKind::Block | ElKind::Heading(_) | ElKind::Quote | ElKind::Pre | ElKind::Li | ElKind::List(_) if !matches!(name, "body" | "html") => {
+                let own = attr(attrs, "bgcolor").is_some() || decls(css).any(|(k, _)| k == "background" || k == "background-color");
+                if own { background } else { self.block_shading() }
+            }
+            _ => None,
+        }
+    }
+
     /// The shading of the innermost open block ([`El::shading`]).
     fn block_shading(&self) -> Option<wordcraft_doc::Rgb> {
         self.stack.iter().rev().find(|e| e.kind != ElKind::Inline).and_then(|e| e.shading)
@@ -1385,13 +1403,7 @@ impl<'r> Builder<'r> {
             }
             _ => None,
         };
-        let shading = match kind {
-            ElKind::Block | ElKind::Heading(_) | ElKind::Quote | ElKind::Pre | ElKind::Li | ElKind::List(_) if !matches!(name, "body" | "html") => {
-                let own = attr(attrs, "bgcolor").is_some() || decls(&css).any(|(k, _)| k == "background" || k == "background-color");
-                if own { fmt.background } else { self.block_shading() }
-            }
-            _ => None,
-        };
+        let shading = self.el_shading(name, kind, attrs, &css, fmt.background);
         self.stack.push(El {
             name: name.to_string(),
             kind,
