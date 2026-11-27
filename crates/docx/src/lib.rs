@@ -215,6 +215,8 @@ mod tests_wml2003_export_integration;
 #[cfg(test)]
 mod wml2003_import_hyphen;
 #[cfg(test)]
+mod wml2003_import_pages;
+#[cfg(test)]
 mod wml2003_import_vars;
 #[cfg(test)]
 mod wml2003_import_view;
