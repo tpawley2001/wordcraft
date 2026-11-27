@@ -309,7 +309,7 @@ pub(super) fn gridline_segments(page: &Page, all: bool, editing: Option<StoryRef
     let mut rules: std::collections::HashMap<(bool, i64), Vec<(f32, f32, f32)>> = std::collections::HashMap::new();
     for it in body.iter().chain(&page.header).chain(&page.footer) {
         let Placed::Rule { x0, y0, x1, y1, border } = it else { continue };
-        if !border.is_drawn() {
+        if !border.is_visible() {
             continue;
         }
         let (horizontal, c0, c1, s0, s1) = if (y0 - y1).abs() <= ON_EDGE { (true, *y0, *y1, *x0, *x1) } else { (false, *x0, *x1, *y0, *y1) };
