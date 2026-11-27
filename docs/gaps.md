@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-27 · trivial · P1148: Manage Styles opens with the caret paragraph style selected; an optional `style` name or id overrides it, and linked character styles select their paragraph entry (#7950). The selected row scrolls into view once. Readiness estimates unchanged.
+
 > 2026-11-25 · trivial · P1108: Save As plain text (.txt) or a web page (.htm, .html, .mht, .mhtml) makes that file the document, as in Word: the title shows it, it is no longer modified, and the next Save writes it again; PDF, page images and LaTeX stay copies (#7772). Readiness estimates unchanged.
 
 > 2026-11-24 · trivial · P1096: #14: .doc comments open with their text, author, initials, date and commented range instead of being dropped (from storytold/wordcraft#5936, #5934). Readiness estimates unchanged.

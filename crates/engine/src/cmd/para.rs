@@ -259,10 +259,30 @@ pub fn specs() -> Vec<CommandSpec> {
                 return Err(CmdError::Params(format!("unknown sort `{sort}` (recommended|alphabetical)")));
             }
             let list = manage_list(s, sort == "alphabetical");
-            s.push_ui_request(json!({"open": "manageStyles"}));
+            let sheet = &s.doc.styles;
+            let selected = p::str(v, "style").and_then(|name| sheet.find(name)).or_else(|| {
+                let state = super::format::state(s);
+                state.get("style").and_then(Value::as_str).and_then(|name| sheet.find(name))
+            });
+            let selected = selected.map(|st| {
+                // The list represents a linked pair by its paragraph style.
+                if st.kind == StyleKind::Character
+                    && let Some(paragraph) = st.linked.as_deref().and_then(|id| sheet.get(id))
+                    && paragraph.kind == StyleKind::Paragraph
+                    && paragraph.linked.as_deref() == Some(st.id.as_str())
+                {
+                    return &paragraph.id;
+                }
+                &st.id
+            });
+            let mut request = json!({"open": "manageStyles"});
+            if let Some(id) = selected {
+                request["style"] = json!(id);
+            }
+            s.push_ui_request(request);
             Ok(list)
         })
-        .params(r#"{"sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format, props: {chr: CharProps, para: ParaProps}}]"#)
+        .params(r#"{"style"?: string (name or id; defaults to the style at the caret), "sort"?: "recommended|alphabetical"} → [{id, name, type: "paragraph|character|linked|table", builtIn, inGallery, hidden, basedOn, priority, format, props: {chr: CharProps, para: ParaProps}}]"#)
         .pure(),
         CommandSpec::new("styles.paneOptions", "Style Pane Options", "Home › Styles › Styles Pane", pane_options).params(
             r#"{"show"?: "inUse|all", "sort"?: "alphabetical|recommended|font|basedOn|type"} → {"show", "sort"} (the options after the change; none given: a read)"#,
