@@ -933,7 +933,10 @@ fn border_group(
     a.borders.is_some() && a.borders == b.borders && a.indent_left == b.indent_left && a.indent_right == b.indent_right
 }
 
-/// Whether paragraph `i` of `blocks` and the one at `j` are of one border group.
+/// Whether paragraph `i` of `blocks` and the one at `j` are of one border group. The empty
+/// paragraphs standing in for those joined away ([`crate::join::stand_in`]) are passed over: the
+/// paragraph holding a joined chain's text groups with the paragraph beyond them, and they group
+/// with nothing.
 pub(crate) fn joined(
     styles: &wordcraft_doc::resolve::StyleResolver<'_>,
     blocks: &Blocks,
@@ -941,6 +944,14 @@ pub(crate) fn joined(
     j: Option<usize>,
     table: Option<&wordcraft_doc::props::ParaProps>,
 ) -> bool {
+    let stand_in = |k: usize| matches!(blocks.get(k).map(|b| &**b), Some(Block::Para(p)) if crate::join::stand_in(p));
+    if stand_in(i) {
+        return false;
+    }
+    let mut j = j;
+    while let Some(k) = j.filter(|&k| stand_in(k)) {
+        j = if k > i { k.checked_add(1) } else { k.checked_sub(1) };
+    }
     match (blocks.get(i).map(|b| &**b), j.and_then(|j| blocks.get(j)).map(|b| &**b)) {
         (Some(Block::Para(a)), Some(Block::Para(b))) => border_group(styles, a, b, table),
         _ => false,
