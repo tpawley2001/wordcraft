@@ -14,16 +14,10 @@ pub(crate) fn convert(doc_pr: Option<&El>) -> Vec<Node> {
                     Some("off" | "false" | "0") => "0".to_owned(),
                     Some(_) => return None,
                 },
-                "w:consecutiveHyphenLimit" | "w:hyphenationZone" => {
-                    setting.attr("w:val")?.parse::<u32>().ok()?.to_string()
-                }
+                "w:consecutiveHyphenLimit" | "w:hyphenationZone" => setting.attr("w:val")?.parse::<u32>().ok()?.to_string(),
                 _ => return None,
             };
-            Some(Node::El(El {
-                name: setting.name.clone(),
-                attrs: vec![("w:val".into(), value)],
-                kids: Vec::new(),
-            }))
+            Some(Node::El(El { name: setting.name.clone(), attrs: vec![("w:val".into(), value)], kids: Vec::new() }))
         })
         .collect()
 }
