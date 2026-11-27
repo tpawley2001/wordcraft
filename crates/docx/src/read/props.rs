@@ -105,6 +105,45 @@ pub struct PropCtx {
 /// a document (`resolve_list_levels`).
 pub(crate) const LEVEL_ONLY: u32 = u32::MAX;
 
+/// Word interprets a paragraph's list level through its low byte, including negative values.
+/// Bytes 9–12 leave direct numbering unset; higher bytes select the ninth level.
+fn word_list_level(v: i64) -> Option<u8> {
+    match v as u8 {
+        level @ 0..=8 => Some(level),
+        9..=12 => None,
+        _ => Some(8),
+    }
+}
+
+#[cfg(test)]
+mod list_level_tests {
+    use super::{LEVEL_ONLY, PropCtx};
+
+    #[test]
+    fn level_only_properties_wrap_and_can_leave_numbering_unset() {
+        for (value, expected) in [("257", Some(1)), ("-247", None), ("265", None), ("268", None), ("269", Some(8))] {
+            let xml = format!(
+                r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:numPr><w:ilvl w:val="{value}"/></w:numPr></w:pPr>"#
+            );
+            let el = crate::xml::parse(xml.as_bytes()).unwrap();
+            let (props, _) = PropCtx::default().ppr(&el);
+            assert_eq!(props.numbering.map(|n| (n.num, n.level)), expected.map(|level| (LEVEL_ONLY, level)), "{value}");
+        }
+    }
+
+    #[test]
+    fn non_integer_levels_fall_back_to_zero() {
+        for value in ["x", "1.5", "1e1"] {
+            let xml = format!(
+                r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:numPr><w:ilvl w:val="{value}"/><w:numId w:val="1"/></w:numPr></w:pPr>"#
+            );
+            let el = crate::xml::parse(xml.as_bytes()).unwrap();
+            let (props, _) = PropCtx::default().ppr(&el);
+            assert_eq!(props.numbering.map(|n| n.level), Some(0), "{value}");
+        }
+    }
+}
+
 /// The font Word draws a `minorBidi`/`majorBidi` theme slot in when the settings name no bidi
 /// language, or the theme has no font for it.
 const BIDI_THEME_FALLBACK_FONT: &str = "Times New Roman";
@@ -467,8 +506,13 @@ impl PropCtx {
                 }
                 "w:numPr" => {
                     let num = k.child_val("w:numId").and_then(u32_of);
-                    let ilvl = k.child_val("w:ilvl").and_then(u32_of);
-                    let level = ilvl.unwrap_or(0).min(8) as u8;
+                    // Unlike the general unit reader, ilvl accepts integer text only.
+                    let ilvl =
+                        k.child_val("w:ilvl").filter(|v| v.trim().trim_start_matches(['+', '-']).bytes().all(|b| b.is_ascii_digit())).and_then(int);
+                    let Some(level) = word_list_level(ilvl.unwrap_or(0)) else {
+                        p.numbering = None;
+                        continue;
+                    };
                     match (num, ilvl) {
                         (Some(num), _) => p.numbering = Some(NumRef { num, level }),
                         // A level without a list: the list comes from the based-on style, as in
