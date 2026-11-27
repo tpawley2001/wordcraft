@@ -111,6 +111,7 @@ impl Reader<'_> {
         // id explicitly wins, whatever the order.
         let explicit: std::collections::HashSet<&str> =
             root.children("w:style").take(10_000).filter_map(|s| s.attr("w:styleId")).filter(|i| !i.is_empty()).collect();
+        let mut default_table_styles = std::collections::HashSet::new();
         for s in root.children("w:style").take(10_000) {
             let raw_id: String = match s.attr("w:styleId").filter(|i| !i.is_empty()) {
                 Some(i) => i.to_string(),
@@ -217,6 +218,11 @@ impl Reader<'_> {
             // A style defined twice (some generators write their own Heading 1 after a
             // placeholder one) is the last definition, whole: Word drops the earlier one rather
             // than merging the two (observed with synthetic documents).
+            if kind == StyleKind::Table && s.attr("w:default").is_some_and(|v| v == "1" || v == "true") {
+                default_table_styles.insert(id.clone());
+            } else {
+                default_table_styles.remove(&id);
+            }
             match sheet.styles.iter_mut().find(|s| s.id == id) {
                 Some(earlier) => *earlier = st,
                 None => sheet.styles.push(st),
@@ -263,6 +269,7 @@ impl Reader<'_> {
         if !sheet.styles.iter().any(|s| s.quick) {
             sheet.add_default_gallery();
         }
+        self.has_default_table_style = !default_table_styles.is_empty();
         self.doc.styles = Arc::new(sheet);
         Ok(root.child("w:docDefaults").is_some())
     }

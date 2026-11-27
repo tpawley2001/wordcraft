@@ -339,6 +339,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-27 · trivial · P1153: DOCX tables without a default table style use zero cell margins unless direct or inherited style margins are present, including tracked old properties; zero margins survive save/reopen. upstream fixed in storytold/craft-libs#1278. Readiness estimates unchanged.
+
 > 2026-11-25 · trivial · P1108: Save As plain text (.txt) or a web page (.htm, .html, .mht, .mhtml) makes that file the document, as in Word: the title shows it, it is no longer modified, and the next Save writes it again; PDF, page images and LaTeX stay copies (#7772). Readiness estimates unchanged.
 
 > 2026-11-24 · trivial · P1096: #14: .doc comments open with their text, author, initials, date and commented range instead of being dropped (from storytold/wordcraft#5936, #5934). Readiness estimates unchanged.

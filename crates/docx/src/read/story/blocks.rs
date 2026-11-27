@@ -5,7 +5,7 @@ use super::{
 };
 use wordcraft_doc::SubDocument;
 use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, PAGE_BREAK};
-use wordcraft_doc::props::ParaProps;
+use wordcraft_doc::props::{ParaProps, TableProps};
 
 impl Reader<'_> {
     /// Read a story's blocks from a container element (`w:body`, `w:hdr`, `w:tc`, `w:txbxContent`…).
@@ -453,15 +453,28 @@ impl Reader<'_> {
         sc.pending = held;
     }
 
+    /// Without a default table style, the format supplies no implicit cell margins.
+    fn table_margin_defaults(&self, props: &mut TableProps) {
+        if !self.has_default_table_style
+            && props.cell_margins.is_none()
+            && props.style.as_deref().and_then(|id| self.doc.styles.table_style(id)).is_none_or(|s| s.parts.cell_margins.is_none())
+        {
+            // Keep these direct: saving adds Normal Table, whose margins must not take over.
+            props.cell_margins = Some([0.0; 4]);
+        }
+    }
+
     fn read_table(&mut self, sc: &mut StoryCtx, t: &El, rels: &Rels, depth: usize) -> Option<Table> {
         let mut table = Table::default();
         if let Some(p) = t.child("w:tblPr") {
             table.props = self.pc.tblpr(p);
             if let Some(ch) = p.child("w:tblPrChange") {
-                let old = ch.child("w:tblPr").map(|o| self.pc.tblpr(o)).unwrap_or_default();
+                let mut old = ch.child("w:tblPr").map(|o| self.pc.tblpr(o)).unwrap_or_default();
+                self.table_margin_defaults(&mut old);
                 table.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
             }
         }
+        self.table_margin_defaults(&mut table.props);
         let grid_cols = |g: &El| -> Vec<f32> {
             g.children("w:gridCol").take(MAX_COLS).map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect()
         };
@@ -570,4 +583,67 @@ fn range_markers<'a>(parent: &'a El, child: &str) -> (Vec<(&'a El, Vec<&'a El>)>
         }
     }
     (out, run)
+}
+
+#[cfg(test)]
+mod table_margin_tests {
+    use std::io::Write;
+    use wordcraft_doc::Block;
+
+    // Original synthetic ECMA-376 XML, generated here under the repository licence.
+    fn read_table(props: &str, styles: &str) -> wordcraft_doc::Table {
+        let document = format!(
+            r#"<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tblPr>{props}</w:tblPr><w:tr><w:tc><w:p/></w:tc></w:tr></w:tbl></w:body></w:document>"#
+        );
+        let styles = format!(r#"<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">{styles}</w:styles>"#);
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (path, xml) in [
+            ("word/document.xml", document.as_str()),
+            ("word/styles.xml", styles.as_str()),
+            (
+                "_rels/.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="main" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#,
+            ),
+            (
+                "word/_rels/document.xml.rels",
+                r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="styles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#,
+            ),
+        ] {
+            zip.start_file(path, zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(xml.as_bytes()).unwrap();
+        }
+        let doc = crate::read(&zip.finish().unwrap().into_inner()).unwrap();
+        doc.body
+            .iter()
+            .find_map(|b| match &**b {
+                Block::Table(t) => Some(t.clone()),
+                _ => None,
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn tracked_old_table_properties_keep_their_own_margin_defaults() {
+        let table = read_table(
+            r#"<w:tblCellMar><w:left w:w="108" w:type="dxa"/></w:tblCellMar><w:tblPrChange w:id="1" w:author="Editor"><w:tblPr/></w:tblPrChange>"#,
+            "",
+        );
+        let old = &table.props.fmt_change.as_ref().unwrap().old;
+        assert_eq!(old.cell_margins, Some([0.0; 4]));
+        assert_ne!(table.props.cell_margins, old.cell_margins);
+        let table = read_table(
+            r#"<w:tblPrChange w:id="1" w:author="Editor"><w:tblPr><w:tblStyle w:val="Derived"/></w:tblPr></w:tblPrChange>"#,
+            r#"<w:style w:type="table" w:styleId="Base"><w:tblPr><w:tblCellMar><w:left w:w="72"/></w:tblCellMar></w:tblPr></w:style><w:style w:type="table" w:styleId="Derived"><w:basedOn w:val="Base"/></w:style>"#,
+        );
+        assert_eq!(table.props.cell_margins, Some([0.0; 4]));
+        assert_eq!(table.props.fmt_change.as_ref().unwrap().old.cell_margins, None);
+    }
+
+    #[test]
+    fn last_definition_decides_whether_a_table_style_is_default() {
+        let default = r#"<w:style w:type="table" w:styleId="TableNormal" w:default="true"/>"#;
+        let ordinary = r#"<w:style w:type="table" w:styleId="TableNormal"/>"#;
+        assert_eq!(read_table("", &format!("{default}{ordinary}")).props.cell_margins, Some([0.0; 4]));
+        assert_eq!(read_table("", &format!("{ordinary}{default}")).props.cell_margins, None);
+    }
 }
