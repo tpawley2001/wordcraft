@@ -618,11 +618,24 @@ pub fn esc(s: &str) -> String {
     o
 }
 
-/// Escape element text, preserving quotes (drops characters XML can't carry).
+/// Escape element text, writing `'` and `"` as themselves the way Word does (drops characters
+/// XML can't carry).
 pub fn esc_text(s: &str) -> String {
+    esc_content(s, false)
+}
+
+/// Escape a field code for `w:instrText`: like [`esc_text`], but `"` stays `&quot;`, as it is in
+/// the `w:instr` attribute a simple field keeps its code in (the writer saves every field as a
+/// complex one, and the code reads back the same either way).
+pub fn esc_code(s: &str) -> String {
+    esc_content(s, true)
+}
+
+fn esc_content(s: &str, quot: bool) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
+            '"' if quot => o.push_str("&quot;"),
             '&' => o.push_str("&amp;"),
             '<' => o.push_str("&lt;"),
             '>' => o.push_str("&gt;"),
@@ -686,6 +699,12 @@ impl W {
     pub fn leaf(&mut self, name: &str, attrs: &[(&str, &str)], t: &str) {
         self.open(name, attrs);
         self.text(t);
+        self.close(name);
+    }
+    /// `<name>code</name>` for a field code (see [`esc_code`]).
+    pub fn code_leaf(&mut self, name: &str, attrs: &[(&str, &str)], code: &str) {
+        self.open(name, attrs);
+        self.s.push_str(&esc_code(code));
         self.close(name);
     }
     /// `<name w:val="v"/>`.

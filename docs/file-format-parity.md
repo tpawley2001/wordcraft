@@ -1,4 +1,4 @@
-> **Last updated:** 2026-11-27 · **Change:** trivial (P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes retain quote escaping. Readiness estimates unchanged.)
+> **Last updated:** 2026-11-27 · **Change:** trivial (P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes and field codes keep `&quot;`. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-24 · **Change:** trivial (P1073: RTF embedded OLE objects and `\mmath` equations are kept on open and save; earlier: P0984: DOCX: a mail-merge main document keeps its data source and recipient list on save (from storytold/wordcraft#2384); earlier: P1022: RTF `\chdate`, `\chtime`, `\chdpl`, `\chdpa` and `\chpgn` open as DATE, TIME and PAGE fields and `\webhidden` is kept, as in Word; earlier: P1005: a missing Palatino with the font table alternate Book Antiqua is laid out in Book Antiqua, as in Word; earlier: P0986: DOCX: a picture with negative `a:srcRect` sides is padded inside its frame, not stretched, and keeps them on save (from storytold/wordcraft#5206). Readiness estimates unchanged)
 
@@ -548,7 +548,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
-| 2026-11-27 | trivial | P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes retain quote escaping. Readiness estimates unchanged. |
+| 2026-11-27 | trivial | P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes and field codes keep `&quot;`. Readiness estimates unchanged. |
 | 2026-11-24 | trivial | P1099: DOCX: an alternative format chunk (`w:altChunk`) holding a Word XML document (Word 2003 XML or Flat OPC) opens in place instead of being left out, whatever its content type, as in Word (#7247) |
 | 2026-11-24 | trivial | P1071: DOCX: a list definition set to restart after a section break (`w15:restartNumberingAfterBreak` on `w:abstractNum`, [MS-DOCX] 2.5.2.1) is read and written back, and its lists count from their start again in each new body section, as in Word (1. 2. / 1. 2.; #7382). ODT: a paragraph left out of line numbering (`w:suppressLineNumbers`) is written and read as `text:number-lines` on its automatic or named paragraph style (ODF 1.3 §19.845) (#7277). Readiness unchanged |
 | 2026-11-23 | trivial | P1045: DOCX: content controls bound to a custom XML part are two-way, as in Word: an edit is written into the bound element or attribute (only its bytes change), the other controls on the node follow in the same undo step, and date, drop-down, combo box and check box controls show the node's value. Readiness unchanged |
