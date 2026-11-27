@@ -664,6 +664,8 @@ mod tests_comment_pages;
 #[cfg(test)]
 mod tests_comment_ranges;
 #[cfg(test)]
+mod tests_diagram_fallback;
+#[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]
 mod tests_section_marks;
