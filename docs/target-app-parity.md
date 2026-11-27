@@ -254,6 +254,7 @@ can be used without committing Word output.
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-27 | trivial | P1148: Manage Styles opens with the caret paragraph style selected; an optional `style` name or id overrides it, and linked character styles select their paragraph entry (#7950). The selected row scrolls into view once. Readiness estimates unchanged. |
 | 2026-11-23 | trivial | P1051: charts row: Insert › Chart and Change Chart Type add 100% stacked column and bar, stacked and 100% stacked line and area, and radar charts; no percentage change |
 | 2026-11-21 | trivial | P0906: Insert › Cover Page: the title, subtitle and author are plain text content controls bound to the Title, Subject and Author document properties (`w:dataBinding`) and the date a date picker, as in Word; typing on the cover sets the property and the reverse. Readiness estimates unchanged. |
 | 2026-11-21 | trivial | References row: Bibliography menu (Bibliography, References, Works Cited, Insert Bibliography) and Insert Citation › Add New Placeholder…; no percentage change |
