@@ -213,6 +213,10 @@ pub enum DocxError {
 #[cfg(test)]
 mod tests_wml2003_export_integration;
 #[cfg(test)]
+mod wml2003_import_fonts;
+#[cfg(test)]
+mod wml2003_import_grid;
+#[cfg(test)]
 mod wml2003_import_hyphen;
 #[cfg(test)]
 mod wml2003_import_pages;
