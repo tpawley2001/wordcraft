@@ -12,8 +12,11 @@
 //! runs on into the next paragraph the same way, but the joined paragraph takes the paragraph
 //! formatting of the chain's FIRST paragraph (alignment, indents, space before, numbering), with
 //! the space after of the last (measured in Word 16.0.20527). The other paragraphs' list numbers
-//! are counted but not drawn. Only body paragraphs with text join this way: an empty paragraph
-//! with a hidden mark takes no room as before, and one carrying a section break stays.
+//! are counted but not drawn. Only paragraphs with text join this way, in the body and in table
+//! cells: an empty paragraph with a hidden mark takes no room as before, and one carrying a
+//! section break stays. A paragraph in a text frame is placed apart, so a hidden mark joins
+//! neither into nor out of one. Objects anchored in a joined-away paragraph are in the joined
+//! one, so one placed from its paragraph is placed from the top of the shared line, as in Word.
 //!
 //! The join is a matter of layout only. [`plan`] builds the document as laid out: one paragraph
 //! of the chain (the last for deleted marks, the first for hidden ones) holds the text and
@@ -39,7 +42,7 @@ use super::{
     turn_point,
 };
 use wordcraft_doc::para::{OBJ, Run};
-use wordcraft_doc::props::NumRef;
+use wordcraft_doc::props::{NumRef, ParaProps};
 
 /// The most paragraphs one joined paragraph is made of. Hostile input can delete thousands of
 /// marks in a row: the paragraph at the cap ends its chain as a surviving mark would, and a new
@@ -130,7 +133,7 @@ pub(crate) fn plan(doc: &Document, opts: &LayoutOptions) -> Option<Joins> {
     let mut hosts = HashMap::new();
     let mut away = HashSet::new();
     let mut dropped = HashSet::new();
-    let body = join_blocks(doc, &doc.body, &[], 0, modes, (&mut hosts, &mut away, &mut dropped))?;
+    let body = join_blocks(doc, (&doc.body, None), &[], 0, modes, (&mut hosts, &mut away, &mut dropped))?;
     let mut out = doc.clone();
     out.body = body;
     // The source's sections whose break survives, in order (the body's own always does).
@@ -147,26 +150,40 @@ pub(crate) fn plan(doc: &Document, opts: &LayoutOptions) -> Option<Joins> {
 type Found<'a> = (&'a mut HashMap<Path, Vec<Source>>, &'a mut HashSet<Path>, &'a mut HashSet<Path>);
 
 /// `blocks` (at `prefix`) with their chains joined, or `None` when nothing in them joins.
-/// Hidden marks join only in the body itself: an empty paragraph with a hidden mark takes no room
-/// there alone, so a paragraph joined away in a cell would keep a line.
-fn join_blocks(doc: &Document, blocks: &Blocks, prefix: &[u32], depth: usize, modes: Modes, found: Found<'_>) -> Option<Blocks> {
+/// `table` is the paragraph formatting of the table style of the table the blocks are in.
+fn join_blocks(
+    doc: &Document,
+    (blocks, table): (&Blocks, Option<&ParaProps>),
+    prefix: &[u32],
+    depth: usize,
+    modes: Modes,
+    found: Found<'_>,
+) -> Option<Blocks> {
     let (hosts, away, dropped) = found;
     let mut out: Option<Blocks> = None;
     let path = |i: usize| u32::try_from(i).ok().map(|i| Path(prefix.iter().copied().chain([i]).collect()));
     let para = |i: usize| blocks.get(i).and_then(|b| b.as_para());
+    // Why paragraph `i` joins the next one: a hidden mark only when neither is in a text frame.
+    let framed = |p: &Paragraph| doc.styles.resolve_para_in(&p.props, table).frame.is_some();
+    let kind_at = |i: usize| {
+        let p = para(i)?;
+        let next = para(i + 1)?;
+        join_kind(p, modes).filter(|k| *k == Kind::Deleted || !(framed(p) || framed(next)))
+    };
     let mut i = 0;
     while let Some(block) = blocks.get(i) {
         match &**block {
             Block::Table(t) if depth < MAX_JOIN_DEPTH => {
                 let Some(here) = path(i) else { break };
+                let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id)).map(|st| st.para);
                 let mut table: Option<wordcraft_doc::Table> = None;
                 for (r, row) in t.rows.iter().enumerate() {
                     for (c, cell) in row.cells.iter().enumerate() {
                         let (Ok(r32), Ok(c32)) = (u32::try_from(r), u32::try_from(c)) else { continue };
                         let mut at = here.0.clone();
                         at.extend([r32, c32]);
-                        let modes = Modes { hidden: false, ..modes };
-                        if let Some(b) = join_blocks(doc, &cell.blocks, &at, depth + 1, modes, (&mut *hosts, &mut *away, &mut *dropped))
+                        if let Some(b) =
+                            join_blocks(doc, (&cell.blocks, style.as_ref()), &at, depth + 1, modes, (&mut *hosts, &mut *away, &mut *dropped))
                             && let Some(cell) = table.get_or_insert_with(|| t.clone()).rows.get_mut(r).and_then(|row| row.cells.get_mut(c))
                         {
                             cell.blocks = b;
@@ -181,15 +198,15 @@ fn join_blocks(doc: &Document, blocks: &Blocks, prefix: &[u32], depth: usize, mo
                 i += 1;
             }
             Block::Table(_) | Block::SubDocument(_) => i += 1,
-            Block::Para(p) => {
-                let Some(kind) = join_kind(p, modes).filter(|_| para(i + 1).is_some()) else {
+            Block::Para(_) => {
+                let Some(kind) = kind_at(i) else {
                     i += 1;
                     continue;
                 };
                 // The chain is i..=j: every paragraph but j joins the next for the same reason;
                 // j's mark survives (or the chain is at its cap).
                 let mut j = i + 1;
-                while j + 1 - i < MAX_JOINED_PARAS && para(j).and_then(|p| join_kind(p, modes)) == Some(kind) && para(j + 1).is_some() {
+                while j + 1 - i < MAX_JOINED_PARAS && kind_at(j) == Some(kind) {
                     j += 1;
                 }
                 let host = match kind {
@@ -636,7 +653,7 @@ mod tests {
     }
 
     /// A hidden mark on an empty paragraph, on one whose text is all hidden, or on one carrying a
-    /// section break joins nothing; nor does a hidden mark in a table cell.
+    /// section break joins nothing; nor does one before or in a text frame.
     #[test]
     fn hidden_marks_that_join_nothing() {
         assert!(plan(&doc(vec![Block::Para(hid("")), Block::Para(para("B"))]), &LayoutOptions::default()).is_none());
@@ -646,9 +663,23 @@ mod tests {
         let mut sect = hid("A");
         sect.section = Some(Box::new(SectionProps::default()));
         assert!(plan(&doc(vec![Block::Para(sect), Block::Para(para("B"))]), &LayoutOptions::default()).is_none());
-        let mut t = wordcraft_doc::Table::new(1, 1, 100.0);
-        t.rows[0].cells[0].blocks = vec![para_block(hid("A")), para_block(para("B"))];
-        assert!(plan(&doc(vec![Block::Table(t), Block::Para(para("C"))]), &LayoutOptions::default()).is_none());
         assert!(plan(&doc(vec![Block::Para(para("X")), Block::Para(hid("A"))]), &LayoutOptions::default()).is_none());
+        let frame = wordcraft_doc::props::TextFrame { x_align: Some("right".into()), ..Default::default() };
+        let mut framed = para("B");
+        framed.props.frame = Some(frame.clone());
+        assert!(plan(&doc(vec![Block::Para(hid("A")), Block::Para(framed), Block::Para(para("C"))]), &LayoutOptions::default()).is_none());
+        let mut in_frame = hid("A");
+        in_frame.props.frame = Some(frame);
+        assert!(plan(&doc(vec![Block::Para(in_frame), Block::Para(para("B")), Block::Para(para("C"))]), &LayoutOptions::default()).is_none());
+    }
+
+    /// A hidden mark joins inside a table cell too, as a deleted one does.
+    #[test]
+    fn a_hidden_mark_joins_in_a_table_cell() {
+        let mut t = wordcraft_doc::Table::new(1, 1, 100.0);
+        t.rows[0].cells[0].blocks = vec![para_block(hid("A")), para_block(para("B")), para_block(gone("C")), para_block(para("D"))];
+        let plan = plan(&doc(vec![Block::Table(t), Block::Para(hid("E")), Block::Para(para("F"))]), &hidden()).unwrap();
+        assert!(plan.hosts.contains_key(&Path(vec![0, 0, 0, 0])) && plan.hosts.contains_key(&Path(vec![0, 0, 0, 3])));
+        assert!(plan.away.contains(&Path(vec![0, 0, 0, 1])) && plan.away.contains(&Path(vec![2])));
     }
 }
