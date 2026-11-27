@@ -197,7 +197,19 @@ fn para_attrs(p: &Para) -> String {
     if p.page_break {
         css.push("break-before:page;page-break-before:always");
     }
+    let bg = shading_css(p);
+    css.extend(bg.as_deref());
     if css.is_empty() { String::new() } else { format!(" style=\"{}\"", css.join(";")) }
+}
+
+/// The paragraph's shading as its background.
+fn shading_css(p: &Para) -> Option<String> {
+    p.extra.as_ref().and_then(|x| x.shading).map(|c| format!("background-color:#{}", c.hex()))
+}
+
+/// What HTML keeps of a document: the flow, with paragraph shading (as a background).
+fn html_opts() -> model::FlowOpts {
+    model::FlowOpts { shading: true, ..Default::default() }
 }
 
 fn para_html(p: &Para) -> String {
@@ -329,10 +341,15 @@ fn blocks_html(blocks: &[FBlock], out: &mut String, depth: usize) {
                 out.push('\n');
             }
             FBlock::Para(p) if p.kind == Kind::Code => {
-                out.push_str("<pre><code>");
+                // Lines shaded alike share a block, which shows their shading.
+                let bg = shading_css(p);
+                match &bg {
+                    Some(css) => out.push_str(&format!("<pre style=\"{css}\"><code>")),
+                    None => out.push_str("<pre><code>"),
+                }
                 let mut first = true;
                 while let Some(FBlock::Para(q)) = blocks.get(i) {
-                    if q.kind != Kind::Code || q.list.is_some() {
+                    if q.kind != Kind::Code || q.list.is_some() || (!first && shading_css(q) != bg) {
                         break;
                     }
                     if !first {
@@ -404,7 +421,7 @@ fn close_list(stack: &mut Vec<OpenList>, out: &mut String) {
 
 /// A complete HTML document.
 pub fn export(doc: &Document) -> String {
-    let flow = model::from_doc(doc);
+    let flow = model::from_doc_with(doc, html_opts());
     export_flow(&flow, doc.styles.default_chr.lang.as_deref().unwrap_or("en"))
 }
 
@@ -412,7 +429,7 @@ pub fn export(doc: &Document) -> String {
 /// clipboard beside its text, equations as MathML (#816). Its lists count on from `lists`: the
 /// source's list counters where the copy starts, so a copy of items 3 and 4 reads 3 and 4.
 pub fn export_fragment(doc: &Document, lists: wordcraft_doc::numbering::Counters) -> String {
-    let flow = model::from_doc_counting_from(doc, lists);
+    let flow = model::from_doc_counting_with(doc, html_opts(), lists);
     let mut out = String::from("<meta charset=\"utf-8\">");
     blocks_html(&flow.blocks, &mut out, 0);
     out

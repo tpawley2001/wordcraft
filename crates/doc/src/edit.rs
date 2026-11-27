@@ -8,7 +8,7 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::control::{self, MAX_CONTROL_NESTING};
-use crate::para::{InlineObject, Run};
+use crate::para::{InlineObject, OBJ, Run};
 use crate::props::{CharProps, ParaProps};
 use crate::{Block, Blocks, DocError, Document, Paragraph, Part, PartKind, Path, Pos, Result, para_block};
 use crate::{Table, table::MAX_TABLE_DEPTH};
@@ -27,8 +27,42 @@ pub struct Fragment {
 }
 
 impl Fragment {
+    /// The text box stories the fragment's objects show, in the order they reference them; the
+    /// parts map's order when no object references one.
+    fn text_box_ids(&self) -> Vec<u32> {
+        let mut ids = Vec::new();
+        for b in &self.blocks {
+            each_para(b, 0, &mut |p| {
+                for o in &p.objects {
+                    for id in o.text_boxes() {
+                        if !ids.contains(&id) && self.parts.get(&id).is_some_and(|part| part.kind == PartKind::TextBox) {
+                            ids.push(id);
+                        }
+                    }
+                }
+            });
+        }
+        if ids.is_empty() {
+            ids.extend(self.parts.iter().filter(|(_, p)| p.kind == PartKind::TextBox).map(|(id, _)| *id));
+        }
+        ids
+    }
+    /// `text`, the body's text by `story_text`, or when it has no real text (only white space and
+    /// object characters) the text of the fragment's text box stories, a line each: a copied text
+    /// box's text.
+    fn text_or_boxes(&self, d: &Document, text: String, story_text: impl Fn(&Document, crate::StoryRef) -> String) -> String {
+        if self.parts.is_empty() || text.chars().any(|c| !c.is_whitespace() && c != OBJ) {
+            return text;
+        }
+        let boxes: Vec<String> =
+            self.text_box_ids().into_iter().map(|id| story_text(d, crate::StoryRef::Part(id))).filter(|s| !s.is_empty()).collect();
+        if boxes.is_empty() { text } else { boxes.join("\n") }
+    }
+    /// The fragment's text; a selected text box's text when the body has none.
     pub fn plain_text(&self) -> String {
-        self.to_document().plain_text(crate::StoryRef::Body)
+        let d = self.to_document();
+        let text = d.plain_text(crate::StoryRef::Body);
+        self.text_or_boxes(&d, text, |d, s| d.plain_text(s))
     }
     /// The fragment as the body of a new document (default styles).
     pub fn to_document(&self) -> Document {
@@ -104,9 +138,11 @@ impl Fragment {
         found
     }
     /// The text a copy puts on the clipboard: [`Self::plain_text`] with symbol-font characters
-    /// (Wingdings…) as their Unicode equivalents.
+    /// (Wingdings…) as their Unicode equivalents; a selected text box's text when the body has none.
     pub fn clipboard_text(&self) -> String {
-        self.to_document().shown_text(crate::StoryRef::Body)
+        let d = self.to_document();
+        let text = d.shown_text(crate::StoryRef::Body);
+        self.text_or_boxes(&d, text, |d, s| d.shown_text(s))
     }
     /// Add `piece` at the end, followed by a paragraph mark unless it already ends with one: how
     /// Word's Spike collects what it cuts. The piece's text box stories get ids after this
@@ -173,6 +209,52 @@ fn deeper_than_walk(b: &Block, depth: usize) -> bool {
             .flat_map(|r| &r.cells)
             .any(|c| depth + 1 > crate::PARA_WALK_DEPTH || c.blocks.iter().any(|x| deeper_than_walk(x, depth + 1))),
     }
+}
+
+/// The paragraph formatting of the table style of the table holding `pos`, if any.
+fn table_style_para(doc: &Document, pos: &Pos) -> Option<ParaProps> {
+    let (tp, _, _) = pos.path.cell()?;
+    let id = doc.table(pos.story, &tp)?.props.style.as_deref()?;
+    Some(doc.styles.table_style(id)?.para)
+}
+
+/// The first (or `last`) paragraph in `blk`, a block in a list the paragraph walk reaches at
+/// `depth`, as [`crate::text_walk::walk`] finds them; `prefix` is the block's path.
+fn edge_para_in_block(blk: &Block, prefix: &mut Vec<u32>, depth: usize, last: bool) -> Option<Path> {
+    if depth > crate::PARA_WALK_DEPTH {
+        return None;
+    }
+    match blk {
+        Block::Para(_) => Some(Path(prefix.clone())),
+        Block::SubDocument(_) => None,
+        Block::Table(t) => {
+            let cells: Vec<(usize, usize, &crate::table::Cell)> =
+                t.rows.iter().enumerate().flat_map(|(r, row)| row.cells.iter().enumerate().map(move |(c, cell)| (r, c, cell))).collect();
+            let mut find = |(r, c, cell): &(usize, usize, &crate::table::Cell)| {
+                let blocks: Vec<(usize, &Arc<Block>)> = cell.blocks.iter().enumerate().collect();
+                let mut in_block = |(i, b): &(usize, &Arc<Block>)| {
+                    prefix.extend([*r as u32, *c as u32, *i as u32]);
+                    let found = edge_para_in_block(b, prefix, depth + 1, last);
+                    prefix.truncate(prefix.len() - 3);
+                    found
+                };
+                if last { blocks.iter().rev().find_map(&mut in_block) } else { blocks.iter().find_map(&mut in_block) }
+            };
+            if last { cells.iter().rev().find_map(&mut find) } else { cells.iter().find_map(&mut find) }
+        }
+    }
+}
+
+/// `para`'s text from `from` to `to`; with `clear_section`, without its section break (a copy
+/// that ends inside the paragraph doesn't reach its mark).
+fn trim_para(para: &Paragraph, from: usize, to: usize, clear_section: bool) -> Paragraph {
+    let mut p = para.clone();
+    let _ = p.delete(to.min(p.len()), p.len());
+    let _ = p.delete(0, from.min(p.len()));
+    if clear_section {
+        p.section = None;
+    }
+    p
 }
 
 fn order(a: &Pos, b: &Pos) -> (Pos, Pos) {
@@ -1473,6 +1555,29 @@ impl Document {
         out
     }
 
+    /// The paragraphs from `a` to `b` in document order, the ends trimmed: a copy that doesn't keep
+    /// the tables it runs through.
+    fn copy_para_range(&self, a: &Pos, b: &Pos) -> Vec<Block> {
+        let (a, b) = order(a, b);
+        let mut out = Vec::new();
+        for p in self.paths_between(&a, &b) {
+            if let Some(para) = self.para(a.story, &p) {
+                let from = if p == a.path { a.off } else { 0 };
+                let to = if p == b.path { b.off } else { para.len() };
+                out.push(Block::Para(trim_para(para, from, to, p == b.path && b.off < para.len())));
+            }
+        }
+        out
+    }
+
+    /// The shading the paragraph at `pos` shows: its own, its style's or its table style's.
+    pub fn para_shading_at(&self, pos: &Pos) -> Option<crate::Rgb> {
+        let p = self.para_at(pos)?;
+        self.styles.resolve_para_in(&p.props, table_style_para(self, pos).as_ref()).shading
+    }
+
+    /// The blocks `a..b` covers: the end paragraphs trimmed, and the tables between them, or
+    /// covered whole at an end, as tables (#5906).
     fn copy_blocks(&self, a: &Pos, b: &Pos) -> Vec<Block> {
         let (a, b) = order(a, b);
         let mut out = Vec::new();
@@ -1485,15 +1590,9 @@ impl Document {
                 let Some(blk) = bl.get(i) else { break };
                 match &**blk {
                     Block::Para(p) => {
-                        let mut p = p.clone();
                         let to = if i == b.path.last() { b.off } else { p.len() };
                         let from = if i == a.path.last() { a.off } else { 0 };
-                        let _ = p.delete(to.min(p.len()), p.len());
-                        let _ = p.delete(0, from.min(p.len()));
-                        if i == b.path.last() && to < self.para(a.story, &b.path).map(Paragraph::len).unwrap_or(0) {
-                            p.section = None;
-                        }
-                        out.push(Block::Para(p));
+                        out.push(Block::Para(trim_para(p, from, to, i == b.path.last() && to < p.len())));
                     }
                     Block::Table(_) | Block::SubDocument(_) => out.push((**blk).clone()),
                 }
@@ -1507,16 +1606,65 @@ impl Document {
             out.push(blk.clone());
             return out;
         }
-        for p in self.paths_between(&a, &b) {
-            if let Some(para) = self.para(a.story, &p) {
-                let mut q = para.clone();
-                let to = if p == b.path { b.off } else { q.len() };
-                let from = if p == a.path { a.off } else { 0 };
-                let _ = q.delete(to.min(q.len()), q.len());
-                let _ = q.delete(0, from.min(q.len()));
-                q.section = None;
-                out.push(Block::Para(q));
+        // The innermost block list holding both ends: paths are block, row, cell, block, ...
+        let common = a.path.0.iter().zip(&b.path.0).take_while(|(x, y)| x == y).count();
+        let level = common - common % 3;
+        let depth = level / 3;
+        let prefix = a.path.0.get(..level).unwrap_or_default();
+        let block_path = |i: usize| {
+            let mut v = prefix.to_vec();
+            v.push(i as u32);
+            Path(v)
+        };
+        let (Some(&ia), Some(&ib)) = (a.path.0.get(level), b.path.0.get(level)) else {
+            return self.copy_para_range(&a, &b);
+        };
+        let (ia, ib) = (ia as usize, ib as usize);
+        let Some(bl) = self.container(a.story, &block_path(ia)).filter(|_| ia < ib) else {
+            return self.copy_para_range(&a, &b);
+        };
+        // The first or last paragraph the walk reaches in block `i`, a table.
+        let edge_para = |i: usize, last: bool| -> Option<Path> {
+            let blk = bl.get(i)?;
+            if !matches!(&**blk, Block::Table(_)) {
+                return None;
             }
+            edge_para_in_block(blk, &mut block_path(i).0, depth, last)
+        };
+        let a_top = a.path.0.len() == level + 1;
+        let b_top = b.path.0.len() == level + 1;
+        let b_at_end = self.para(b.story, &b.path).is_some_and(|p| b.off >= p.len());
+        // A table is copied whole when the range covers it all; one with cells the walk skips
+        // never is, as the range can't reach them.
+        let walked = |i: usize| bl.get(i).is_some_and(|blk| !deeper_than_walk(blk, depth));
+        let a_covers = a.off == 0 && (a_top || (walked(ia) && edge_para(ia, false).as_ref() == Some(&a.path)));
+        let b_covers = b_at_end && (b_top || (walked(ib) && edge_para(ib, true).as_ref() == Some(&b.path)));
+
+        let Some(first) = bl.get(ia) else { return self.copy_para_range(&a, &b) };
+        if a_covers {
+            out.push((**first).clone());
+        } else if a_top {
+            if let Block::Para(p) = &**first {
+                out.push(Block::Para(trim_para(p, a.off, p.len(), false)));
+            }
+        } else if let Some(last_in_a) = edge_para(ia, true) {
+            let off = self.para(a.story, &last_in_a).map_or(0, Paragraph::len);
+            out.extend(self.copy_para_range(&a, &Pos { story: a.story, path: last_in_a, off }));
+        }
+        for i in ia + 1..ib {
+            if let Some(blk) = bl.get(i) {
+                out.push((**blk).clone());
+            }
+        }
+        let Some(lastb) = bl.get(ib) else { return out };
+        if b_covers {
+            out.push((**lastb).clone());
+        } else if b_top {
+            if let Block::Para(p) = &**lastb {
+                out.push(Block::Para(trim_para(p, 0, b.off, b.off < p.len())));
+            }
+        } else if let Some(first_in_b) = edge_para(ib, false) {
+            out.extend(self.copy_para_range(&Pos { story: b.story, path: first_in_b, off: 0 }, &b));
         }
         out
     }
@@ -1657,9 +1805,11 @@ impl Document {
         if blocks.is_empty() {
             return Ok(pos.clone());
         }
-        if self.para_at(pos).is_none() {
+        let Some(dest_para) = self.para_at(pos) else {
             return Err(DocError::BadPath(pos.path.to_string()));
-        }
+        };
+        let dest_empty = dest_para.is_empty();
+        let dest_shading = self.para_shading_at(pos);
         let mut parts = frag.parts.clone();
         if !media_remap.is_empty() {
             for b in &mut blocks {
@@ -1695,6 +1845,7 @@ impl Document {
             && let Some(Block::Para(src)) = blocks.first()
         {
             let src = src.clone();
+            let src_shading = self.styles.resolve_para(&src.props).shading;
             let target = self.para_mut(pos.story, &pos.path)?;
             let tail = target.split_off(pos.off)?;
             let para_id = target.para_id.or(tail.para_id);
@@ -1706,6 +1857,12 @@ impl Document {
             target.append(src);
             target.append(tail);
             target.props = keep;
+            // Paragraph shading is the pasted text's background (an HTML container's background
+            // is paragraph shading), so an empty unshaded paragraph takes the source's. Pasted
+            // into text, without a paragraph mark, the paragraph's formatting stays (#6157).
+            if dest_empty && dest_shading.is_none() {
+                target.props.shading = src_shading;
+            }
             target.section = sect;
             target.para_id = para_id;
             return Ok(Pos { off: pos.off + added, ..pos.clone() });
@@ -1720,13 +1877,23 @@ impl Document {
         let mut idx = left.last() + 1;
         match first {
             Block::Para(p) => {
+                let src_shading = self.styles.resolve_para(&p.props).shading;
                 let l = self.para_mut(pos.story, &left)?;
                 let keep = l.props.clone();
+                let keep_empty = keep.is_empty();
+                let keep_shading = keep.shading;
                 let mut p2 = p;
                 let pprops = p2.props.clone();
                 p2.section = None;
                 l.append(p2);
-                l.props = if keep.is_empty() { pprops } else { keep };
+                l.props = if keep_empty { pprops } else { keep };
+                if dest_shading.is_some() {
+                    // A shaded destination stays shaded: when it takes the source's style, its
+                    // shading becomes direct so the source style's doesn't win (#6157).
+                    l.props.shading = if keep_empty && l.props.style.is_some() { dest_shading } else { keep_shading };
+                } else if dest_empty && !keep_empty && l.props.shading.is_none() {
+                    l.props.shading = src_shading;
+                }
             }
             t @ (Block::Table(_) | Block::SubDocument(_)) => {
                 self.insert_block(pos.story, &left.with_last(idx), t)?;

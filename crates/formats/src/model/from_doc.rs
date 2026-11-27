@@ -411,7 +411,12 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
     }
     // Kept for every format: the writers that know no kashida write plain justification.
     x.kashida = p.kashida.filter(|_| p.align == Some(wordcraft_doc::Align::Justify));
-    x.shading = p.shading.filter(|_| opts.shading);
+    // A format that doesn't write the document's styles states a style's shading too.
+    x.shading = match (opts.shading, opts.styles) {
+        (false, _) => None,
+        (true, true) => p.shading,
+        (true, false) => p.shading.or_else(|| doc.styles.resolve_para(p).shading),
+    };
     if opts.indent_chars {
         x.indent_left_chars = p.indent_left_chars;
         x.indent_right_chars = p.indent_right_chars;
@@ -1683,6 +1688,11 @@ pub fn from_doc(doc: &Document) -> Flow {
 /// numbers they show there.
 pub fn from_doc_counting_from(doc: &Document, counters: Counters) -> Flow {
     flow_of(doc, FlowOpts::default(), counters)
+}
+
+/// [`from_doc_counting_from`] keeping what `opts` asks for.
+pub fn from_doc_counting_with(doc: &Document, opts: FlowOpts, counters: Counters) -> Flow {
+    flow_of(doc, opts, counters)
 }
 
 /// [`from_doc`] keeping tracked changes: deleted text stays, and text carries its insertion and
