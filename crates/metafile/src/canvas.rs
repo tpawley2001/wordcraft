@@ -73,6 +73,16 @@ pub(crate) struct Font {
     pub charset: u8,
 }
 
+impl Font {
+    /// The NUL-terminated face name; unused units after the terminator may contain garbage.
+    pub(crate) fn face_name(&self) -> String {
+        let units = self.face.split(|u| *u == 0).next().unwrap_or_default();
+        let name = String::from_utf16_lossy(units);
+        let name = name.trim();
+        if name.is_empty() { DEFAULT_FONT_FACE.to_string() } else { name.to_string() }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Obj {
     Pen(Pen),
@@ -717,8 +727,6 @@ impl Canvas {
         let angle = (base.1 - origin.1).atan2(base.0 - origin.0) - escapement.to_radians();
         let size = len((0.0, height.abs()));
         let dx = dx.iter().map(|d| len((*d, 0.0)).copysign(*d)).collect();
-        let name = String::from_utf16_lossy(&font.face);
-        let name = name.trim_end_matches('\0').trim();
         let raw = RawText {
             text,
             origin,
@@ -726,7 +734,7 @@ impl Canvas {
             cell: height > 0.0,
             angle: if angle.is_finite() { angle } else { 0.0 },
             dx,
-            font: if name.is_empty() { DEFAULT_FONT_FACE.to_string() } else { name.to_string() },
+            font: font.face_name(),
             bold: font.weight >= 600,
             italic: font.italic,
             color: self.text_color,

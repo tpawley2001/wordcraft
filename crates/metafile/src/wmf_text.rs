@@ -38,8 +38,7 @@ fn encoding(charset: u8) -> &'static Encoding {
 
 /// Whether a font's bytes are symbol codes: SYMBOL_CHARSET, or DEFAULT_CHARSET with the face Symbol.
 fn is_symbol(f: &Font) -> bool {
-    f.charset == SYMBOL_CHARSET
-        || (f.charset == DEFAULT_CHARSET && String::from_utf16_lossy(&f.face).trim_end_matches('\0').trim().eq_ignore_ascii_case("symbol"))
+    f.charset == SYMBOL_CHARSET || (f.charset == DEFAULT_CHARSET && f.face_name().eq_ignore_ascii_case("symbol"))
 }
 
 /// Decodes `bytes` as characters of `font`, with each character's byte count (two for a
