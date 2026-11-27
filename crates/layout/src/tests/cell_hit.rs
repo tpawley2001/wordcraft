@@ -108,6 +108,10 @@ fn clicking_in_a_turned_cell_on_an_all_turned_page_stays_in_that_cell() {
     t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Left", Default::default()))];
     t.rows[0].cells[1].props.text_direction = TextDirection::Up;
     t.rows[0].cells[1].blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("Right", Default::default()))];
+    // Turned text never makes a row taller (#5634), so give the row its own height: the click
+    // below must land inside cell 0, not below the table.
+    t.rows[0].props.height = Some(72.0);
+    t.rows[0].props.height_rule = wordcraft_doc::props::HeightRule::Exact;
     d.body = vec![wordcraft_doc::Block::Table(t).into()];
     let l = lay(&d);
 
@@ -120,6 +124,7 @@ fn clicking_in_a_turned_cell_on_an_all_turned_page_stays_in_that_cell() {
             _ => None,
         })
         .unwrap();
+    assert!(left_cell.h >= 72.0 - 0.5, "the row must keep its 72 pt height, got {}", left_cell.h);
 
     let click_right = l.hit(0, left_cell.right() - 4.0, left_cell.y + 10.0, StoryRef::Body).unwrap();
     assert_eq!(click_right.path, Path(vec![0, 0, 0, 0]), "click on right of turned cell 0 must stay in cell 0, got {:?}", click_right.path);
