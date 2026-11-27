@@ -23,6 +23,8 @@ mod wmf;
 mod wmf_text;
 
 #[cfg(test)]
+mod emf_face_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod wmf_text_tests;
