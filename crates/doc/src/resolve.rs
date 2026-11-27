@@ -613,6 +613,9 @@ impl<'a> StyleResolver<'a> {
                 }
             }
         }
+        // Word ignores highlight from the run style chain, including explicit no-highlight.
+        // Clear only this resolved level so the stored styles retain it for saving.
+        run.highlight = None;
         let mut cp = defaults.clone();
         for level in [&table, &para, &run] {
             cp.overlay(level);
