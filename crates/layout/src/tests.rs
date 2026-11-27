@@ -107,6 +107,7 @@ mod hyphenation_zone_compat;
 mod inline_drawing_reach;
 mod item_display_clip;
 mod item_display_warp;
+mod joined_anchor;
 mod kashida;
 mod keep_lines_float;
 mod keep_next_above_notes;
