@@ -490,6 +490,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-27 · trivial · P07-011: DOCX saves replace the original zoom in place or insert it in settings order; page-width zoom and the mail-merge data source's matching relationship survive saving (from storytold/wordcraft#7524). Readiness estimates unchanged.
 > 2026-11-25 · trivial · P1111: a LISTNUM field's `\l` level outside 1-9 numbers as in Word (measured in Microsoft 365): `\l 0` at level 1, above 9 or negative at level 9. Readiness estimates unchanged.
 > 2026-11-24 · trivial · P1098: RTF positional (alignment) tabs open and save with their alignment, margin or indent base and leader, as in Word; before, the reader dropped them and the writer wrote a plain `\tab` (#7294). Readiness estimates unchanged.
 > 2026-11-24 · trivial · P1096: .doc comments open with their text, author, initials, date and commented range instead of being dropped (from storytold/wordcraft#5936, #5934). Readiness estimates unchanged.

@@ -22,6 +22,7 @@
 const OWNED: &[&str] = &[
     "w:writeProtection",
     "w:view",
+    "w:zoom",
     "w:removePersonalInformation",
     "w:removeDateAndTime",
     "w:displayBackgroundShape",
@@ -433,7 +434,6 @@ pub fn has_unowned(original: &[u8]) -> bool {
         }
     }
     kids.iter().any(|k| match k.name.as_str() {
-        "w:zoom" => false,
         // Anything in `w:compat` beyond its own tag and the compatibility mode.
         "w:compat" => xml.get(k.start..k.end).is_some_and(|c| {
             let mode = usize::from(c.contains("w:name=\"compatibilityMode\""));
