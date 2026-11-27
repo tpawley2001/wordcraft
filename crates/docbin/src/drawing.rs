@@ -228,6 +228,8 @@ fn spa_float(flags: u16, p: &crate::officeart::Props) -> Float {
         dist_bottom: emu(db, 0.0),
         // Only Tight and Through wrapping follow the polygon.
         wrap_polygon: if matches!(wrap, Wrap::Tight | Wrap::Through) { p.wrap_polygon().map(std::sync::Arc::new) } else { None },
+        // Layout in table cell off: placed as if the table weren't there.
+        outside_cell: p.layout_in_cell == Some(false),
         ..Float::default()
     }
 }

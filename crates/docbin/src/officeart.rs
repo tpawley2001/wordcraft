@@ -368,6 +368,9 @@ pub(crate) struct Props {
     pub(crate) wrap_polygon: Option<WrapPolygon>,
     /// `fEditedWrap` (Group Shape Boolean Properties): the polygon was edited by hand.
     pub(crate) edited_wrap: bool,
+    /// `fLayoutInCell` (Group Shape Boolean Properties, bit 15), when `fUsefLayoutInCell` (bit 31)
+    /// is set: whether a floating shape anchored in a table cell is laid out inside that cell.
+    pub(crate) layout_in_cell: Option<bool>,
     /// `dxTextLeft`, `dyTextTop`, `dxTextRight`, `dyTextBottom` ([MS-ODRAW] §2.3.21): a text
     /// box's internal margins (left, top, right, bottom), EMUs, signed.
     pub(crate) text_inset: [Option<u32>; 4],
@@ -460,6 +463,10 @@ impl Props {
                     // fEditedWrap (bit 6) is valid when fUsefEditedWrap (bit 22) is set.
                     if op & (1 << 22) != 0 {
                         self.edited_wrap = op & (1 << 6) != 0;
+                    }
+                    // fLayoutInCell (bit 15) is valid when fUsefLayoutInCell (bit 31) is set.
+                    if op & (1 << 31) != 0 {
+                        self.layout_in_cell = Some(op & (1 << 15) != 0);
                     }
                 }
                 0x0081..=0x0084 => self.text_inset[(pid - 0x0081) as usize] = Some(op),
