@@ -651,7 +651,9 @@ fn read_write_protection(k: &El, s: &mut wordcraft_doc::Settings) {
 
 fn read_protection(k: &El, s: &mut wordcraft_doc::Settings) {
     let on = |v: &str| !matches!(v, "0" | "false" | "off");
-    if !k.attr("w:enforcement").is_some_and(on) {
+    // Word enforces the protection when w:enforcement is absent ([MS-OI29500] 2.1.402 c),
+    // although ECMA-376 says an absent attribute means not enforced.
+    if !k.attr("w:enforcement").is_none_or(on) {
         return;
     }
     let edit = k.attr("w:edit").filter(|e| matches!(*e, "readOnly" | "comments" | "trackedChanges" | "forms"));
