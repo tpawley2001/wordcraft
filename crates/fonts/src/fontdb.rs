@@ -30,7 +30,7 @@ pub use face::{FALLBACK_FAMILY, FaceRef, FontFace, bundled};
 use fallback_data::{Coverage, RUN_FALLBACK_CACHE_CHARS, SYS_FALLBACK_MAX_FILE, file_coverage, ranges_hold};
 #[cfg(not(target_arch = "wasm32"))]
 use fallback_data::{CoverageIndex, SysFallback};
-use fallback_data::{FallbackCache, RunFallbackCache};
+use fallback_data::{DiagramFallbackCache, FallbackCache, RunFallbackCache};
 #[cfg(not(target_arch = "wasm32"))]
 use names::CatalogEntry;
 pub(crate) use names::face_names;
@@ -40,6 +40,10 @@ use names::{MAX_FILE_FACES, enumerate_faces, make_face};
 use names::{MAX_NAME_CHARS, file_face_names, font_faces, mini_font, name};
 #[cfg(test)]
 pub(crate) use names::{last_resort_face, legacy_family};
+
+/// A callback the race tests run inside a fallback search.
+#[cfg(test)]
+type TestHook = Box<dyn FnOnce(&FontDb) + Send>;
 
 static GLOBAL: std::sync::OnceLock<FontDb> = std::sync::OnceLock::new();
 
@@ -58,6 +62,17 @@ pub struct FontDb {
     /// every font loaded.
     fallbacks: RwLock<FallbackCache>,
     run_fallbacks: RwLock<RunFallbackCache>,
+    /// Graphic-wide fallback faces ([`FontDb::fallback_for_diagram`]).
+    diagram_fallbacks: RwLock<DiagramFallbackCache>,
+    /// How many graphic-wide fallback searches ran (the cache tests count them).
+    #[cfg(test)]
+    diagram_searches: std::sync::atomic::AtomicU64,
+    /// Run at the end of the next graphic-wide fallback search (race tests).
+    #[cfg(test)]
+    diagram_search_hook: Mutex<Option<TestHook>>,
+    /// Run before the next graphic-wide fallback answer is cached (race tests).
+    #[cfg(test)]
+    diagram_publish_hook: Mutex<Option<TestHook>>,
     #[cfg(not(target_arch = "wasm32"))]
     catalog: RwLock<Vec<CatalogEntry>>,
     /// Fonts the user added at run time, and the folder they are stored in (#582).
@@ -122,6 +137,13 @@ impl FontDb {
             hinters: Mutex::new(HashMap::new()),
             fallbacks: RwLock::new(FallbackCache::default()),
             run_fallbacks: RwLock::new(RunFallbackCache::default()),
+            diagram_fallbacks: RwLock::new(DiagramFallbackCache::default()),
+            #[cfg(test)]
+            diagram_searches: std::sync::atomic::AtomicU64::new(0),
+            #[cfg(test)]
+            diagram_search_hook: Mutex::new(None),
+            #[cfg(test)]
+            diagram_publish_hook: Mutex::new(None),
             #[cfg(not(target_arch = "wasm32"))]
             catalog: RwLock::new(Vec::new()),
             user: RwLock::new(user::UserFonts::default()),
@@ -155,11 +177,12 @@ impl FontDb {
         let _ = on;
     }
 
-    /// Forget the cached fallback choices (per character and per run), so the next lookups search
-    /// again.
+    /// Forget the cached fallback choices (per character, per run and per graphic), so the next
+    /// lookups search again.
     fn drop_fallback_caches(&self) {
-        self.fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner).map.clear();
+        *self.fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner) = FallbackCache::default();
         *self.run_fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner) = RunFallbackCache::default();
+        *self.diagram_fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner) = DiagramFallbackCache::default();
     }
 
     /// Process-wide database: the bundled fonts, then the installed system fonts, cataloged the

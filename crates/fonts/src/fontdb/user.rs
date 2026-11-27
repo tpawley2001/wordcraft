@@ -558,8 +558,10 @@ impl FontDb {
 
     /// Forget cached fallback choices and tell watchers ([`FontDb::generation`]).
     fn fonts_changed(&self) {
-        self.fallbacks.write().unwrap_or_else(|e| e.into_inner()).map.clear();
+        // Counted first: a search that began before this change sees a new generation and doesn't
+        // cache its answer after the caches are dropped.
         self.generation.fetch_add(1, Ordering::AcqRel);
+        self.drop_fallback_caches();
     }
 
     /// Remove the user fonts that added `family` (a typographic or legacy family name): their

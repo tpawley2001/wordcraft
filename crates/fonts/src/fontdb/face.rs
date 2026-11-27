@@ -413,6 +413,30 @@ impl FontFace {
     pub fn is_east_asian(&self) -> bool {
         self.skrifa().is_some_and(|f| east_asian_font(&f))
     }
+    /// Is this a serif face (Mincho, Song, Times) rather than a sans one (Gothic, Hei, Arial)? The
+    /// family name decides when one of its words is a known sans or serif name (sans first);
+    /// otherwise the OS/2 family class (1-5 and 7 are serif, 8 sans), then the PANOSE serif style
+    /// of a Latin text face (2-10 serif, 11-15 sans). Unknown: not serif. A graphic's labels
+    /// fall back to a face of their primary font's kind (#5672).
+    pub fn is_serif(&self) -> bool {
+        let words = family_words(&self.family);
+        let named = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+        if named(SANS_WORDS) {
+            return false;
+        }
+        if named(SERIF_WORDS) {
+            return true;
+        }
+        use skrifa::raw::TableProvider;
+        let Some(os2) = self.skrifa().and_then(|f| f.os2().ok()) else { return false };
+        match os2.s_family_class().to_be_bytes()[0] {
+            1..=5 | 7 => return true,
+            8 => return false,
+            _ => {}
+        }
+        // PANOSE Latin text (family 2): serif styles 2-10 (11-15 are sans).
+        matches!(os2.panose_10(), [2, 2..=10, ..])
+    }
     /// The OS/2 table's average character width (`xAvgCharWidth`) in em, if the font has an OS/2
     /// table with a usable value.
     pub fn avg_char_width_em(&self) -> Option<f32> {
@@ -457,6 +481,94 @@ impl FontFace {
         let Some(first) = advances.next() else { return false };
         advances.all(|a| (a - first).abs() < 0.5)
     }
+}
+
+/// Family-name words that make a face sans ([`FontFace::is_serif`]).
+const SANS_WORDS: &[&str] = &[
+    "sans",
+    "gothic",
+    "hei",
+    "yahei",
+    "simhei",
+    "zenhei",
+    "heiti",
+    "meiryo",
+    "pingfang",
+    "dotum",
+    "gulim",
+    "malgun",
+    "arial",
+    "calibri",
+    "aptos",
+    "carlito",
+    "inter",
+    "helvetica",
+    "segoe",
+    "tahoma",
+    "verdana",
+];
+
+/// Family-name words that make a face serif ([`FontFace::is_serif`]).
+const SERIF_WORDS: &[&str] = &[
+    "serif",
+    "mincho",
+    "song",
+    "songti",
+    "simsun",
+    "nsimsun",
+    "fangsong",
+    "ming",
+    "mingti",
+    "batang",
+    "sun",
+    "times",
+    "cambria",
+    "georgia",
+    "garamond",
+    "palatino",
+    "century",
+    "bookman",
+    "baskerville",
+    "caladea",
+    "tinos",
+];
+
+/// The lowercase words of a family name: split at anything not a letter or digit, where a lower
+/// case letter meets a capital ("DiagBothGothic"), before the last capital of an acronym followed
+/// by a lower case letter ("MS PMincho": "p", "mincho"), and between letters and digits; then the
+/// whole name run together ("simsun" for "SimSun").
+fn family_words(name: &str) -> Vec<String> {
+    let mut words: Vec<String> = Vec::new();
+    let mut word = String::new();
+    let chars: Vec<char> = name.chars().collect();
+    for (i, &c) in chars.iter().enumerate() {
+        if !c.is_alphanumeric() {
+            if !word.is_empty() {
+                words.push(std::mem::take(&mut word).to_lowercase());
+            }
+            continue;
+        }
+        let prev = i.checked_sub(1).and_then(|p| chars.get(p)).copied().filter(|p| p.is_alphanumeric());
+        let next_lower = chars.get(i + 1).is_some_and(|n| n.is_lowercase());
+        let split = prev.is_some_and(|p| {
+            (p.is_lowercase() && c.is_uppercase())
+                || (p.is_uppercase() && c.is_uppercase() && next_lower)
+                || (p.is_alphabetic() && c.is_numeric())
+                || (p.is_numeric() && c.is_alphabetic())
+        });
+        if split && !word.is_empty() {
+            words.push(std::mem::take(&mut word).to_lowercase());
+        }
+        word.push(c);
+    }
+    if !word.is_empty() {
+        words.push(word.to_lowercase());
+    }
+    let whole: String = chars.iter().filter(|c| c.is_alphanumeric()).collect::<String>().to_lowercase();
+    if !whole.is_empty() && !words.contains(&whole) {
+        words.push(whole);
+    }
+    words
 }
 
 pub(super) static NEXT_ID: AtomicU32 = AtomicU32::new(1);
@@ -530,4 +642,28 @@ fn decoration_metrics(centre: f64, thick: f64, upem: f64, max_centre: f64) -> Op
     }
     let (c, t) = (centre / upem, thick / upem);
     ((0.0..=max_centre).contains(&c) && t.is_finite()).then_some((c, t))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn kind(name: &str) -> (bool, bool) {
+        let words = family_words(name);
+        let named = |list: &[&str]| words.iter().any(|w| list.contains(&w.as_str()));
+        (named(SANS_WORDS), named(SERIF_WORDS))
+    }
+
+    /// Whole words decide, not substrings: "Heisei" is no "hei", "Sunflower" no "sun" (#5672).
+    #[test]
+    fn family_words_tell_serif_from_sans() {
+        assert_eq!(kind("Heisei Mincho"), (false, true));
+        assert_eq!(kind("Sunflower"), (false, false));
+        for sans in ["SimHei", "STHeiti", "BIZ UDPGothic", "MS PGothic", "Microsoft YaHei", "WenQuanYi Zen Hei", "Source Sans 3", "DiagBothGothic"] {
+            assert!(kind(sans).0, "{sans}");
+        }
+        for serif in ["SimSun", "NSimSun", "BIZ UDPMincho", "MS PMincho", "Shippori Mincho", "Source Serif 4", "DiagBothMincho"] {
+            assert_eq!(kind(serif), (false, true), "{serif}");
+        }
+    }
 }

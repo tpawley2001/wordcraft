@@ -1020,3 +1020,152 @@ fn a_cached_rtl_fallback_is_chosen_again_after_a_rescan() {
         let _ = std::fs::remove_dir_all(dir);
     }
 }
+
+/// A graphic's fallback face is of its primary font's kind (serif or sans), while the body-text
+/// fallback order doesn't depend on the primary's kind (#5672); a font replaced by another,
+/// leaving as many faces loaded, still drops the cached fallbacks.
+#[test]
+fn diagram_fallback_matches_the_primary_fonts_serif_kind() {
+    use crate::fontdb::fallback_data::fallback_order;
+    let dir = font_dir("serif-sans-fallback");
+    std::fs::write(dir.join("TestMincho.ttf"), mapping("SourceSans3-Regular.ttf", "Test Mincho 1", 0xF_0010, 0xF_0011)).unwrap();
+    std::fs::write(dir.join("TestGothic.ttf"), mapping("SourceSans3-Regular.ttf", "Test Gothic 1", 0xF_0010, 0xF_0011)).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    db.set_system_fallback(false);
+    let mincho = db.face("Test Mincho 1", "Regular");
+    let gothic = db.face("Test Gothic 1", "Regular");
+    assert!(mincho.is_serif());
+    assert!(!gothic.is_serif());
+    let sans = db.face("Source Sans 3", "Regular");
+    let serif = db.face("Source Serif 4", "Regular");
+    assert!(!sans.is_serif());
+    assert!(serif.is_serif());
+
+    let run = ['\u{F0010}', '\u{F0011}'];
+    assert_eq!(db.fallback_for_diagram(&run, sans.id(), sans.is_serif()).unwrap().family, "Test Gothic 1");
+    assert_eq!(db.fallback_for_diagram(&run, serif.id(), serif.is_serif()).unwrap().family, "Test Mincho 1");
+
+    // Body text: the same order whatever the primary's kind.
+    let faces = db.read_faces();
+    let at = |order: &[&Arc<FontFace>], family: &str| order.iter().position(|f| f.family == family).unwrap();
+    let for_sans = fallback_order(&faces, sans.id(), false, None);
+    let for_serif = fallback_order(&faces, serif.id(), false, None);
+    assert_eq!(at(&for_sans, "Test Mincho 1") < at(&for_sans, "Test Gothic 1"), at(&for_serif, "Test Mincho 1") < at(&for_serif, "Test Gothic 1"));
+    drop(faces);
+
+    db.install_font("UserGothic.ttf", &mapping("SourceSans3-Regular.ttf", "User1 Gothic1", 0xF_0001, 0xF_0002)).unwrap();
+    let user_run = ['\u{F0001}', '\u{F0002}'];
+    assert_eq!(db.fallback_for('\u{F0001}', serif.id()).unwrap().family, "User1 Gothic1");
+    assert_eq!(db.fallback_for_run(&user_run, serif.id(), false, false).unwrap().family, "User1 Gothic1");
+    let count = db.read_faces().len();
+    db.remove_user_font("User1 Gothic1").unwrap();
+    db.install_font("UserMincho.ttf", &mapping("SourceSans3-Regular.ttf", "User2 Mincho2", 0xF_0001, 0xF_0002)).unwrap();
+    assert_eq!(db.read_faces().len(), count);
+    assert_eq!(db.fallback_for('\u{F0001}', serif.id()).unwrap().family, "User2 Mincho2");
+    assert_eq!(db.fallback_for_run(&user_run, serif.id(), false, false).unwrap().family, "User2 Mincho2");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A loaded face of the wrong kind doesn't end the search: the installed fonts are searched for
+/// one of the right kind, past a preferred family that doesn't map the characters and an earlier
+/// file of the wrong kind; without one, the loaded face is kept.
+#[test]
+fn diagram_fallback_searches_installed_fonts_when_the_loaded_face_is_the_wrong_kind() {
+    let dir = font_dir("diag-mismatch");
+    let regular = "SourceSans3-Regular.ttf";
+    std::fs::write(dir.join("00_MalgunGothic.ttf"), mapping(regular, "Malgun Gothic", 0x0041, 0x005A)).unwrap();
+    std::fs::write(dir.join("AA_SysMincho.ttf"), mapping(regular, "AA Sys Mincho", 0xF_0020, 0xF_0021)).unwrap();
+    std::fs::write(dir.join("SysGothic.ttf"), mapping(regular, "Sys Gothic 11", 0xF_0020, 0xF_0021)).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    db.add_document_fonts(vec![(mapping(regular, "Load Mincho 1", 0xF_0020, 0xF_0021), "Load Mincho 1".to_string())]);
+    assert!(db.face("Load Mincho 1", "Regular").is_serif());
+
+    let sans = db.fallback_for_diagram(&['\u{F0020}'], 0, false).unwrap();
+    assert_eq!(sans.family, "Sys Gothic 11");
+    assert_eq!(db.fallback_for_diagram(&['\u{F0020}', '\u{F0021}'], 0, false).unwrap().family, "Sys Gothic 11");
+    // With the only sans face excluded, the loaded serif face is kept.
+    assert_eq!(db.fallback_for_diagram(&['\u{F0020}'], sans.id(), false).unwrap().family, "Load Mincho 1");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A graphic's fallback is cached after the installed-font search (a redraw doesn't search
+/// again) until a font is added, or replaced leaving as many faces loaded.
+#[test]
+fn diagram_fallback_is_cached_until_fonts_change() {
+    use std::sync::atomic::Ordering::Relaxed;
+    let dir = font_dir("diag-fallback-cache");
+    let regular = "SourceSans3-Regular.ttf";
+    std::fs::write(dir.join("CacheGothic.ttf"), mapping(regular, "Cache Gothic1", 0xF_0030, 0xF_0031)).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    db.add_document_fonts(vec![(mapping(regular, "Loaded Gothic", 0xF_0030, 0xF_0031), "Loaded Gothic".to_string())]);
+    let primary = db.face("Source Serif 4", "Regular");
+    let run = ['\u{F0030}', '\u{F0031}'];
+
+    let first = db.fallback_for_diagram(&run, primary.id(), true).unwrap();
+    assert_eq!(first.family, "Loaded Gothic", "no serif face covers the run");
+    let reads = db.coverage.lock().unwrap().reads;
+    assert!(reads > 0, "the installed fonts were searched");
+    assert_eq!(db.diagram_searches.load(Relaxed), 1);
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), true).unwrap().id(), first.id());
+    assert_eq!(db.diagram_searches.load(Relaxed), 1, "a redraw reuses the answer");
+    assert_eq!(db.coverage.lock().unwrap().reads, reads);
+
+    db.install_font("UserMincho.ttf", &mapping(regular, "User Mincho 1", 0xF_0030, 0xF_0031)).unwrap();
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), true).unwrap().family, "User Mincho 1");
+    assert_eq!(db.diagram_searches.load(Relaxed), 2);
+    let count = db.read_faces().len();
+    db.remove_user_font("User Mincho 1").unwrap();
+    db.install_font("UserMincho.ttf", &mapping(regular, "User Mincho 2", 0xF_0030, 0xF_0031)).unwrap();
+    assert_eq!(db.read_faces().len(), count);
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), true).unwrap().family, "User Mincho 2");
+    assert_eq!(db.diagram_searches.load(Relaxed), 3);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A face added (by `add_font`, which leaves the generation alone) while a graphic's fallback is
+/// searched for, or before the answer is cached, keeps the older answer out of the cache: the
+/// next lookup finds the new face.
+#[test]
+fn diagram_fallback_chosen_before_a_face_was_added_is_not_cached() {
+    let dir = font_dir("diag-concurrent-add-font");
+    let regular = "SourceSans3-Regular.ttf";
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    let primary = db.face("Source Sans 3", "Regular");
+    let generation = db.generation();
+    let stale = |db: &FontDb| db.diagram_fallbacks.read().unwrap().faces != db.read_faces().len();
+
+    // Added after an installed-font search settled for a serif face.
+    assert!(db.add_font(mapping(regular, "Load Mincho A", 0xF_0040, 0xF_0041)) > 0);
+    let arriving = mapping(regular, "New Gothic AA", 0xF_0040, 0xF_0041);
+    *db.diagram_search_hook.lock().unwrap() = Some(Box::new(move |db: &FontDb| assert!(db.add_font(arriving) > 0)));
+    let run = ['\u{F0040}', '\u{F0041}'];
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().family, "Load Mincho A");
+    assert_eq!(db.generation(), generation);
+    assert!(stale(&db));
+    let second = db.fallback_for_diagram(&run, primary.id(), false).unwrap();
+    assert_eq!(second.family, "New Gothic AA");
+    assert!(!stale(&db));
+    let searches = db.diagram_searches.load(std::sync::atomic::Ordering::Relaxed);
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().id(), second.id());
+    assert_eq!(db.diagram_searches.load(std::sync::atomic::Ordering::Relaxed), searches);
+
+    // Added after a loaded face of the right kind (italic) was chosen without a system search.
+    assert!(db.add_font(mapping("SourceSans3-It.ttf", "Load Gothic C", 0xF_0060, 0xF_0061)) > 0);
+    let arriving = mapping(regular, "New Gothic CC", 0xF_0060, 0xF_0061);
+    *db.diagram_search_hook.lock().unwrap() = Some(Box::new(move |db: &FontDb| assert!(db.add_font(arriving) > 0)));
+    let run = ['\u{F0060}', '\u{F0061}'];
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().family, "Load Gothic C");
+    assert!(stale(&db));
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().family, "New Gothic CC");
+
+    // Added after the search, before the answer is cached.
+    assert!(db.add_font(mapping(regular, "Load Mincho B", 0xF_0050, 0xF_0051)) > 0);
+    let arriving = mapping(regular, "New Gothic BB", 0xF_0050, 0xF_0051);
+    *db.diagram_publish_hook.lock().unwrap() = Some(Box::new(move |db: &FontDb| assert!(db.add_font(arriving) > 0)));
+    let run = ['\u{F0050}', '\u{F0051}'];
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().family, "Load Mincho B");
+    assert_eq!(db.generation(), generation);
+    assert!(stale(&db));
+    assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().family, "New Gothic BB");
+    let _ = std::fs::remove_dir_all(dir);
+}
