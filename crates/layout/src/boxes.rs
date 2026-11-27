@@ -473,9 +473,11 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 let mut edges = Edges::own(&pl, 0, pl.lines.len());
                 if above {
                     edges.top = 0.0;
+                    edges.draw[0] = false;
                 }
                 if below {
                     edges.bottom = 0.0;
+                    edges.draw[1] = false;
                 }
                 edges.joined = [above, below];
                 let lead = pl.lines.first().map_or(0.0, |l| l.top.max(0.0)) + edges.top;
@@ -949,9 +951,9 @@ pub(crate) fn joined(
 
 /// The room a paragraph's top or bottom border takes in the text flow: its distance from the
 /// text plus its whole band (Word: a triple 1 pt border takes 5 pt, a thin-thick large gap 3 pt
-/// one 5.25 pt).
+/// one 5.25 pt). A width-0 border, drawn at the thinnest line, takes only its distance.
 fn border_room(b: Option<Border>) -> f32 {
-    b.filter(Border::is_visible).map_or(0.0, |b| {
+    b.filter(Border::is_drawn).map_or(0.0, |b| {
         let extent = b.space + b.drawn_width();
         if extent.is_finite() { extent.max(0.0) } else { 0.0 }
     })
@@ -961,13 +963,16 @@ fn border_room(b: Option<Border>) -> f32 {
 /// bottom borders (0: none drawn there — the paragraph goes on from or into one of its border
 /// group, or it is split there) and how far its shading and side borders reach up to join the
 /// paragraph above in its group, and whether it goes on from the paragraph above and into the one
-/// below in that group (its side lines don't run on past those ends).
+/// below in that group (its side lines don't run on past those ends). `draw` says whether its
+/// top and bottom borders are drawn at its ends at all, for a width-0 border, which is drawn
+/// but may take no room.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Edges {
     pub(crate) top: f32,
     pub(crate) bottom: f32,
     pub(crate) up: f32,
     pub(crate) joined: [bool; 2],
+    pub(crate) draw: [bool; 2],
 }
 
 impl Edges {
@@ -979,6 +984,7 @@ impl Edges {
             bottom: if l1 >= pl.lines.len() { border_room(b.bottom) } else { 0.0 },
             up: 0.0,
             joined: [false; 2],
+            draw: [l0 == 0, l1 >= pl.lines.len()],
         }
     }
 }
@@ -1018,8 +1024,10 @@ pub(crate) fn push_para(
         // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
         let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.drawn_width() / 2.0);
         let (cl, cr) = (lx + half(b.left), rx - half(b.right));
-        let tb = b.top.filter(|t| e.top > 0.0 && t.is_visible());
-        let bb = b.bottom.filter(|t| e.bottom > 0.0 && t.is_visible());
+        // A line with width takes room where it is drawn; a width-0 one is drawn where `e` says.
+        let here = |t: &Border, room: f32, draw: bool| if t.is_visible() { room > 0.0 } else { draw && t.is_drawn() };
+        let tb = b.top.filter(|t| here(t, e.top, e.draw[0]));
+        let bb = b.bottom.filter(|t| here(t, e.bottom, e.draw[1]));
         let ty = tb.map_or(top, |t| y - t.space - t.drawn_width() / 2.0);
         let by = bb.map_or(bottom, |t| y + h + t.space + t.drawn_width() / 2.0);
         // Beside a float, the top and bottom lines stop where the text stops (Word): each line
@@ -1085,7 +1093,7 @@ fn box_rules_along(
     joined: [bool; 2],
     rows: [Option<Vec<Span>>; 2],
 ) {
-    let [top, bottom, left, right] = sides.map(|b| b.filter(Border::is_visible));
+    let [top, bottom, left, right] = sides.map(|b| b.filter(Border::is_drawn));
     let half = |t: &Border| display::band_width(t) / 2.0;
     // A stacked border (double, triple, compound, 3-D) goes as one rule per line, so each line
     // can meet the line of the same depth (from the outside in) of the border it turns into.

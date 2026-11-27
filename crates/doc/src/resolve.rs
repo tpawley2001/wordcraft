@@ -32,7 +32,7 @@ pub struct ResolvedChar {
     pub color: TextColor,
     pub highlight: Option<Rgb>,
     pub shading: Option<Rgb>,
-    /// Visible character border only (`nil`/`none` resolve to `None`).
+    /// Drawn character border only, width 0 included (`nil`/`none` resolve to `None`).
     pub border: Option<Border>,
     pub vert_align: VertAlign,
     pub caps: bool,
@@ -131,7 +131,7 @@ impl ResolvedChar {
             color: c.color.unwrap_or_default(),
             highlight: c.highlight.and_then(Highlight::rgb),
             shading: c.shading.and_then(Shade::rgb),
-            border: c.border.filter(Border::is_visible),
+            border: c.border.filter(Border::is_drawn),
             vert_align: c.vert_align.unwrap_or_default(),
             caps: c.caps.unwrap_or(false),
             small_caps: c.small_caps.unwrap_or(false),
@@ -382,10 +382,10 @@ impl ResolvedPara {
             tabs,
             tab_clears,
             shading: p.shading,
-            borders: p.borders.filter(Borders::any_visible),
+            borders: p.borders.filter(Borders::any_drawn),
             padding: p.borders.map_or([0.0; 4], |b| {
                 [b.top, b.left, b.bottom, b.right]
-                    .map(|s| s.filter(|l| !l.is_visible() && l.space.is_finite() && l.space > 0.0).map_or(0.0, |l| l.space.min(1584.0)))
+                    .map(|s| s.filter(|l| !l.is_drawn() && l.space.is_finite() && l.space > 0.0).map_or(0.0, |l| l.space.min(1584.0)))
             }),
             bidi: p.bidi.unwrap_or(false),
             drop_cap: p.drop_cap.unwrap_or(0).min(10),

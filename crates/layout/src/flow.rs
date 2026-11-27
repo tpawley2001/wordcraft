@@ -1145,6 +1145,7 @@ impl<'a> Flow<'a> {
             bottom: if l1 >= n { rooms.bottom } else { 0.0 },
             up: 0.0,
             joined: [l0 == 0 && rooms.above, l1 >= n && rooms.below],
+            draw: [top_here && !rooms.above, l1 >= n && !rooms.below],
         };
         if l0 == 0
             && rooms.above

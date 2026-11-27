@@ -224,6 +224,7 @@ mod underline_style_geometry;
 mod vertical;
 mod wp_justification_squeeze;
 mod wrap_trail_spaces;
+mod zero_width_border;
 
 const WRAP_TEST_FONT: &str = "Source Sans 3";
 

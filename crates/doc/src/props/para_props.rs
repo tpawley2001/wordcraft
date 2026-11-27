@@ -362,6 +362,9 @@ pub struct Border {
 }
 
 impl Border {
+    /// The thinnest line Word draws, points (1/8 pt): a width-0 border (`w:sz="0"` or no `w:sz`)
+    /// is drawn at it while taking no room.
+    pub const THINNEST: f32 = 0.125;
     pub fn single(width: f32) -> Border {
         Border { style: BorderStyle::Single, width, color: None, space: 0.0 }
     }
@@ -374,8 +377,24 @@ impl Border {
         }
         self.lines().iter().map(|l| l.offset + l.width).fold(self.width.max(0.0), f32::max)
     }
+    /// The border has a line that takes room (width above 0).
     pub fn is_visible(&self) -> bool {
         self.style != BorderStyle::None && self.width > 0.0
+    }
+    /// The border draws a line: a style other than none, at any width. A width-0 border is drawn
+    /// as Word's thinnest line ([`Border::THINNEST`]) and takes no room beyond its space.
+    pub fn is_drawn(&self) -> bool {
+        self.style != BorderStyle::None && self.width >= 0.0
+    }
+    /// The width the border's line is written or drawn at: its own, or [`Border::THINNEST`] for a
+    /// drawn width-0 border.
+    pub fn line_width(&self) -> f32 {
+        if self.is_drawn() && self.width <= 0.0 { Border::THINNEST } else { self.width }
+    }
+    /// The border as a format without width-0 lines writes it: a drawn border at its
+    /// [`Border::line_width`], `None` for one that draws nothing.
+    pub fn drawn_line(&self) -> Option<Border> {
+        self.is_drawn().then_some(Border { width: self.line_width(), ..*self })
     }
     /// The parallel lines the border is drawn as, across its direction, from the top (horizontal
     /// borders) or left (vertical borders) edge of its band: the same order on every side, so a
@@ -465,6 +484,23 @@ impl Borders {
     }
     pub fn any_visible(&self) -> bool {
         [self.top, self.left, self.bottom, self.right, self.between, self.inside_v].iter().flatten().any(Border::is_visible)
+    }
+    /// The borders with each width-0 drawn side at [`Border::THINNEST`] (for formats without
+    /// width-0 lines); other sides as they are.
+    pub fn thinnest_drawn(&self) -> Borders {
+        let side = |b: Option<Border>| b.map(|b| b.drawn_line().unwrap_or(b));
+        Borders {
+            top: side(self.top),
+            left: side(self.left),
+            bottom: side(self.bottom),
+            right: side(self.right),
+            between: side(self.between),
+            inside_v: side(self.inside_v),
+        }
+    }
+    /// Any side draws a line, width-0 sides included ([`Border::is_drawn`]).
+    pub fn any_drawn(&self) -> bool {
+        [self.top, self.left, self.bottom, self.right, self.between, self.inside_v].iter().flatten().any(Border::is_drawn)
     }
     /// A side is drawn, or a paragraph side without a line holds padding (ODF's, which keeps
     /// its room in LibreOffice's layout).

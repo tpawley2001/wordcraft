@@ -391,7 +391,7 @@ impl PropCtx {
                     c.underline_color =
                         self.theme_color(k, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| k.attr("w:color").and_then(Rgb::parse));
                 }
-                "w:bdr" => c.border = Some(self.border(k)),
+                "w:bdr" => c.border = Some(self.text_border(k)),
                 "w:shd" => c.shading = self.run_shade(k),
                 "w:vertAlign" => {
                     c.vert_align = k.attr("w:val").map(|v| match v {
@@ -478,7 +478,7 @@ impl PropCtx {
                         (None, None) => {}
                     }
                 }
-                "w:pBdr" => p.borders = Some(self.borders(k)),
+                "w:pBdr" => p.borders = Some(self.text_borders(k)),
                 "w:shd" => p.shading = self.shd_fill(k),
                 "w:tabs" => {
                     let tabs: Vec<TabStop> = k.children("w:tab").take(64).filter_map(tab_stop).collect();
@@ -621,25 +621,44 @@ fn shd_fill(e: &El) -> Option<Rgb> {
 
 impl PropCtx {
     /// One border (`CT_Border`); its theme colour supersedes `w:color`, as for text.
-    pub fn border(&self, e: &El) -> Border {
+    /// A paragraph (`w:pBdr`), character (`w:bdr`) or page (`w:pgBorders`) border side: one
+    /// without `w:sz` is width 0 like `w:sz="0"`, as Word reads it — drawn at its thinnest line
+    /// and taking no room (ECMA-376 Part 1 §17.3.4 gives no default).
+    pub fn text_border(&self, e: &El) -> Border {
+        self.border_or(e, 0.0)
+    }
+
+    /// A border side whose missing `w:sz` is `default_width` points (table and cell borders:
+    /// 1/2 pt).
+    fn border_or(&self, e: &El, default_width: f32) -> Border {
         let style = BorderStyle::from_ooxml(e.attr("w:val").unwrap_or("single"));
-        let width = e.attr("w:sz").and_then(|v| measure(v, 8.0)).unwrap_or(0.5).clamp(0.0, 12.0);
+        let width = e.attr("w:sz").and_then(|v| measure(v, 8.0)).unwrap_or(default_width).clamp(0.0, 12.0);
         let color = self.theme_color(e, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| e.attr("w:color").and_then(Rgb::parse));
         let space = e.attr("w:space").and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, 31.0);
         Border { style, width, color, space }
     }
 
-    /// `w:pBdr`, `w:tblBorders`, `w:tcBorders`, `w:pgBorders`.
+    /// `w:tblBorders`, `w:tcBorders` (sides without `w:sz` are 1/2 pt).
     pub fn borders(&self, e: &El) -> Borders {
+        self.borders_or(e, 0.5)
+    }
+
+    /// `w:pBdr`, `w:pgBorders` (sides without `w:sz` are width 0, [`PropCtx::text_border`]).
+    pub fn text_borders(&self, e: &El) -> Borders {
+        self.borders_or(e, 0.0)
+    }
+
+    fn borders_or(&self, e: &El, default_width: f32) -> Borders {
+        let side = |k: &El| Some(self.border_or(k, default_width));
         let mut b = Borders::default();
         for k in e.els() {
             match k.local() {
-                "top" => b.top = Some(self.border(k)),
-                "left" | "start" => b.left = Some(self.border(k)),
-                "bottom" => b.bottom = Some(self.border(k)),
-                "right" | "end" => b.right = Some(self.border(k)),
-                "between" | "insideH" => b.between = Some(self.border(k)),
-                "insideV" => b.inside_v = Some(self.border(k)),
+                "top" => b.top = side(k),
+                "left" | "start" => b.left = side(k),
+                "bottom" => b.bottom = side(k),
+                "right" | "end" => b.right = side(k),
+                "between" | "insideH" => b.between = side(k),
+                "insideV" => b.inside_v = side(k),
                 _ => {}
             }
         }
@@ -1036,7 +1055,7 @@ pub fn sectpr(pc: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                 }
             }
             "w:pgBorders" => {
-                s.page_borders = Some(pc.borders(k));
+                s.page_borders = Some(pc.text_borders(k));
                 s.page_borders_from_text = k.attr("w:offsetFrom") != Some("page");
                 s.page_borders_display = k.attr("w:display").map(str::to_string);
                 s.page_borders_z_order = k.attr("w:zOrder").map(str::to_string);

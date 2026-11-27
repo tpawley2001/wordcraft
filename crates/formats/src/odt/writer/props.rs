@@ -270,7 +270,7 @@ pub(in crate::odt) fn text_props(f: &Fmt) -> String {
     }
     // A border around the text (Word's `w:bdr`): LibreOffice's text border, which ODF 1.3 has no
     // attribute of its own for (`loext:border`, `loext:padding`).
-    if let Some(b) = extra.and_then(|e| e.border).filter(|b| b.is_visible()) {
+    if let Some(b) = extra.and_then(|e| e.border).and_then(|b| b.drawn_line()) {
         p.push_str(&format!(" loext:border=\"{}\" loext:padding=\"{}\"", odf_border(Some(b)), pt(b.space.clamp(0.0, 31.0))));
     }
     if f.sup {
@@ -374,7 +374,10 @@ pub(in crate::odt) fn border_attrs(b: Option<Borders>) -> String {
     let mut p = String::new();
     // A side without a line may still hold padding (read from ODF), which keeps its room.
     let padded = |l: &Border| !l.is_visible() && l.space.is_finite() && l.space > 0.0;
-    let Some(b) = b.filter(|b| b.any_visible() || [b.top, b.left, b.bottom, b.right].iter().flatten().any(padded)) else { return p };
+    // A width-0 side (Word's thinnest line) is written at that line: ODF has no width-0 line.
+    let Some(b) = b.map(|b| b.thinnest_drawn()).filter(|b| b.any_visible() || [b.top, b.left, b.bottom, b.right].iter().flatten().any(padded)) else {
+        return p;
+    };
     for (side, line) in [("top", b.top), ("left", b.left), ("bottom", b.bottom), ("right", b.right)] {
         let shown = line.filter(|l| l.is_visible());
         p.push_str(&format!(" fo:border-{side}=\"{}\"", odf_border(shown)));
