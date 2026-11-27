@@ -202,3 +202,6 @@ pub enum DocxError {
     #[error("encrypted document: {0}")]
     Encryption(String),
 }
+
+#[cfg(test)]
+mod tests_wml2003_export_integration;
