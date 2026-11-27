@@ -131,6 +131,7 @@ mod list_numbers_per_story;
 mod list_restart_after_break;
 mod list_tab_clear;
 mod math_line_multiple;
+mod merged_cell_page_break;
 mod metafile_symbol_text;
 mod missing_arabic_widths;
 mod missing_font_leaders;
