@@ -658,3 +658,10 @@ fn word_diff(doc: &Document, a: &Paragraph, b: &Paragraph, ctx: &mut DiffCtx<'_>
     }
     p
 }
+
+/// Rewrites media keys in an inline object and all nested group children via `map`, returning
+/// whether any media key changed. Stub for the acceptance tests: to be implemented.
+#[allow(dead_code)]
+pub(super) fn remap_object_media(_root: &mut InlineObject, _map: &mut dyn FnMut(&str) -> Option<String>) -> bool {
+    false
+}
