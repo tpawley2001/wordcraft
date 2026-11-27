@@ -1,7 +1,9 @@
 use super::face::{FALLBACK_FAMILY, FontFace};
 #[cfg(not(target_arch = "wasm32"))]
 use super::fallback_data::{CoverageIndex, IndexedFile, SYS_MISSES_MAX, SYSTEM_FALLBACKS, file_stamp, ranges_hold, read_fallback_file};
-use super::fallback_data::{FALLBACK_CACHE_MAX, RTL_FALLBACKS, RUN_FALLBACK_CACHE_CHARS, RUN_FALLBACK_CACHE_MAX, arabic_block, fallback_order};
+use super::fallback_data::{
+    DiagramFallbackKey, FALLBACK_CACHE_MAX, RTL_FALLBACKS, RUN_FALLBACK_CACHE_CHARS, RUN_FALLBACK_CACHE_MAX, arabic_block, fallback_order,
+};
 use super::{Arc, FontDb};
 #[cfg(not(target_arch = "wasm32"))]
 use super::{HashMap, Ordering};
@@ -29,14 +31,16 @@ impl FontDb {
         Some(if styled.family.eq_ignore_ascii_case(&base.family) && styled.covers(c) && styled.id != exclude { styled } else { base })
     }
 
-    /// The fallback search, cached per (character, excluded face) until more faces load or the
-    /// system fonts are cataloged again.
+    /// The fallback search, cached per (character, excluded face) until more faces load, fonts
+    /// are added or removed ([`FontDb::generation`]) or the system fonts are cataloged again.
     fn cached_fallback(&self, c: char, exclude: u32) -> Option<Arc<FontFace>> {
         let generation = self.catalog_generation();
+        let fonts = self.generation();
         let n = self.read_faces().len();
         {
             let cache = self.fallbacks.read().unwrap_or_else(std::sync::PoisonError::into_inner);
             if cache.faces == n
+                && cache.generation == fonts
                 && let Some(hit) = cache.map.get(&(c, exclude))
             {
                 return hit.clone();
@@ -45,19 +49,20 @@ impl FontDb {
         let (found, n) = self.search_fallback(c, exclude);
         // Keyed by the face count the answer was chosen from (a system fallback may have loaded
         // fonts, and another thread may have loaded more since: an answer from before that load
-        // is returned but not cached under the new count).
-        if n != self.read_faces().len() {
+        // is returned but not cached under the new count). Likewise a font added or removed meanwhile.
+        if n != self.read_faces().len() || fonts != self.generation() {
             return found;
         }
         let mut cache = self.fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // Checked under the lock: a rescan counts itself before it drops the caches, so an answer
-        // chosen from the old catalog is either refused here or dropped by the rescan.
-        if generation != self.catalog_generation() {
+        // Checked under the lock: a rescan or a font change counts itself before it drops the
+        // caches, so an answer chosen before it is either refused here or dropped by it.
+        if generation != self.catalog_generation() || fonts != self.generation() || n != self.read_faces().len() {
             return found;
         }
-        if cache.faces != n || cache.map.len() >= FALLBACK_CACHE_MAX {
+        if cache.faces != n || cache.generation != fonts || cache.map.len() >= FALLBACK_CACHE_MAX {
             cache.map.clear();
             cache.faces = n;
+            cache.generation = fonts;
         }
         cache.map.insert((c, exclude), found.clone());
         found
@@ -177,10 +182,12 @@ impl FontDb {
         set.dedup();
         let key = (set, exclude, bold, italic);
         let generation = self.catalog_generation();
+        let fonts = self.generation();
         let n = self.read_faces().len();
         {
             let cache = self.run_fallbacks.read().unwrap_or_else(std::sync::PoisonError::into_inner);
             if cache.faces == n
+                && cache.generation == fonts
                 && let Some(hit) = cache.map.get(&key)
             {
                 return hit.clone();
@@ -191,13 +198,19 @@ impl FontDb {
         // a miss count as stale, not as the answer for the new count.
         let (found, n) = self.search_run(&key.0, exclude, bold, italic);
         let mut cache = self.run_fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner);
-        // A rescan since the search began: not cached (see `cached_fallback`).
-        if generation != self.catalog_generation() {
+        // A rescan or a font added or removed since the search began: not cached (see
+        // `cached_fallback`).
+        if generation != self.catalog_generation() || fonts != self.generation() {
             return found;
         }
-        if cache.faces != n || cache.map.len() >= RUN_FALLBACK_CACHE_MAX || cache.chars.saturating_add(key.0.len()) > RUN_FALLBACK_CACHE_CHARS {
+        if cache.faces != n
+            || cache.generation != fonts
+            || cache.map.len() >= RUN_FALLBACK_CACHE_MAX
+            || cache.chars.saturating_add(key.0.len()) > RUN_FALLBACK_CACHE_CHARS
+        {
             cache.map.clear();
             cache.faces = n;
+            cache.generation = fonts;
             cache.chars = 0;
         }
         cache.chars = cache.chars.saturating_add(key.0.len());
@@ -297,6 +310,148 @@ impl FontDb {
         (found, faces.len())
     }
 
+    /// One fallback face for every character a graphic's labels (a SmartArt diagram's nodes, a
+    /// chart's labels) lack, so they don't mix a serif face in one node with a sans face in the
+    /// next: the first face covering all of `chars` in the run fallback order, those whose
+    /// [`FontFace::is_serif`] is `prefer_serif` first, the way Word keeps a sans diagram's
+    /// Chinese labels in one sans face (#5672). When the best loaded face is of the other kind,
+    /// installed fonts are searched for one of the right kind before settling for it. The face
+    /// is upright and regular; `None` when no face covers them all.
+    ///
+    /// Cached per (character set, excluded face, preference) until the loaded faces change, fonts
+    /// are added or removed ([`FontDb::generation`]) or the system fonts are cataloged again, so a
+    /// redraw doesn't repeat the system search. Body text never uses it.
+    pub fn fallback_for_diagram(&self, chars: &[char], exclude: u32, prefer_serif: bool) -> Option<Arc<FontFace>> {
+        let mut set: Vec<char> = chars.iter().copied().filter(|c| !crate::is_default_ignorable(*c)).collect();
+        if set.is_empty() {
+            return None;
+        }
+        set.sort_unstable();
+        set.dedup();
+        let key: DiagramFallbackKey = (set, exclude, prefer_serif);
+        {
+            let n = self.read_faces().len();
+            let cache = self.diagram_fallbacks.read().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if cache.faces == n
+                && cache.generation == self.generation()
+                && let Some(hit) = cache.map.get(&key)
+            {
+                return hit.clone();
+            }
+        }
+        // The search may look at the installed fonts: cataloged first, so the first scan doesn't
+        // count as a rescan during the search and keep its answer out of the cache.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).enabled {
+            self.ensure_catalog();
+        }
+        let generation = self.catalog_generation();
+        let fonts = self.generation();
+        // Keyed by the face count the search chose from: a face loaded meanwhile (by another
+        // thread, or `add_font`) may be a better answer, so an older one isn't cached under the
+        // newer count; nor one chosen before fonts were added or removed or cataloged again.
+        let (found, n) = self.search_diagram(&key.0, exclude, prefer_serif);
+        if n != self.read_faces().len() || fonts != self.generation() || key.0.len() > RUN_FALLBACK_CACHE_CHARS {
+            return found;
+        }
+        #[cfg(test)]
+        if let Some(hook) = self.diagram_publish_hook.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            hook(self);
+        }
+        let mut cache = self.diagram_fallbacks.write().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if n != self.read_faces().len() || fonts != self.generation() || generation != self.catalog_generation() {
+            return found;
+        }
+        if cache.faces != n
+            || cache.generation != fonts
+            || cache.map.len() >= RUN_FALLBACK_CACHE_MAX
+            || cache.chars.saturating_add(key.0.len()) > RUN_FALLBACK_CACHE_CHARS
+        {
+            cache.map.clear();
+            cache.faces = n;
+            cache.generation = fonts;
+            cache.chars = 0;
+        }
+        cache.chars = cache.chars.saturating_add(key.0.len());
+        cache.map.insert(key, found.clone());
+        found
+    }
+
+    /// The face for a graphic's missing characters, and the number of loaded faces it was chosen
+    /// from. A loaded face of the wrong kind (or none) sends the search to the installed fonts:
+    /// first per character, then for the whole set; the loaded face stays the answer when none of
+    /// the right kind covers them all.
+    fn search_diagram(&self, chars: &[char], exclude: u32, prefer_serif: bool) -> (Option<Arc<FontFace>>, usize) {
+        #[cfg(test)]
+        self.diagram_searches.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        #[cfg(not(target_arch = "wasm32"))]
+        if chars.iter().any(|c| crate::is_rtl(*c) || arabic_block(*c)) {
+            self.load_rtl_fallbacks();
+        }
+        #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
+        let (mut base, mut checked) = self.loaded_diagram_covering(chars, exclude, prefer_serif);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let fits = |f: &Option<Arc<FontFace>>| f.as_ref().is_some_and(|f| f.is_serif() == prefer_serif);
+            let style = Some((exclude, prefer_serif));
+            if !fits(&base) {
+                for c in chars {
+                    if self.read_faces().iter().any(|f| f.id != exclude && f.covers(*c) && f.is_serif() == prefer_serif) {
+                        continue;
+                    }
+                    if self.system_fallback_matching(*c, style) {
+                        let (found, n) = self.loaded_diagram_covering(chars, exclude, prefer_serif);
+                        if found.is_some() || base.is_none() {
+                            (base, checked) = (found, n);
+                        }
+                        if fits(&base) {
+                            break;
+                        }
+                    }
+                }
+            }
+            if !fits(&base) {
+                self.indexed_run_fallback_matching(chars, style);
+                let (found, n) = self.loaded_diagram_covering(chars, exclude, prefer_serif);
+                if found.is_some() || base.is_none() {
+                    (base, checked) = (found, n);
+                }
+            }
+        }
+        #[cfg(test)]
+        if let Some(hook) = self.diagram_search_hook.lock().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+            hook(self);
+        }
+        (base, checked)
+    }
+
+    /// The first loaded face covering every char, in the run fallback order with faces of the
+    /// preferred kind ranked before the others of the same script rank, and the number of loaded
+    /// faces it was chosen from.
+    fn loaded_diagram_covering(&self, chars: &[char], exclude: u32, prefer_serif: bool) -> (Option<Arc<FontFace>>, usize) {
+        let faces = self.read_faces();
+        let rtl = chars.iter().any(|c| crate::is_rtl(*c) || arabic_block(*c));
+        let complex = chars.iter().copied().find(|c| crate::needs_layout_tables(*c));
+        let mut order: Vec<&Arc<FontFace>> = faces.iter().filter(|f| f.id != exclude && chars.iter().all(|c| f.covers(*c))).collect();
+        let rank =
+            |f: &FontFace| if rtl { RTL_FALLBACKS.iter().position(|n| f.family.eq_ignore_ascii_case(n)).unwrap_or(RTL_FALLBACKS.len()) } else { 0 };
+        let shaping = |f: &FontFace| match complex {
+            Some(c) => (!f.has_layout_tables(), crate::fallback_rank(c, &f.family)),
+            None => (false, 0),
+        };
+        order.sort_by_cached_key(|f| {
+            (
+                rank(f),
+                shaping(f),
+                f.is_serif() != prefer_serif,
+                !f.family.eq_ignore_ascii_case(FALLBACK_FAMILY),
+                f.italic,
+                (f.weight - 400.0).abs() as i32,
+            )
+        });
+        (order.first().map(|f| Arc::clone(f)), faces.len())
+    }
+
     /// Load every installed [`RTL_FALLBACKS`] family (each tried once). The right-to-left
     /// fallback ranks those families above the other loaded faces, but only chooses among faces
     /// already loaded: without this, Hebrew or Arabic text fell back to whatever loaded face
@@ -346,6 +501,15 @@ impl FontDb {
     /// Misses are remembered.
     #[cfg(not(target_arch = "wasm32"))]
     fn system_fallback(&self, c: char) -> bool {
+        self.system_fallback_matching(c, None)
+    }
+
+    /// [`Self::system_fallback`], with `style` = (excluded face, serif preference) counting only a
+    /// face other than the excluded one of that kind as covering `c`, so a loaded face of the
+    /// other kind doesn't end the search before the installed fonts are looked at (#5672). Such a
+    /// search remembers `c` as a miss only when no loaded face covers it at all.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn system_fallback_matching(&self, c: char, style: Option<(u32, bool)>) -> bool {
         if c.is_control() || c.is_whitespace() {
             return false;
         }
@@ -355,7 +519,7 @@ impl FontDb {
                 return false;
             }
         }
-        let covered = |db: &FontDb| db.read_faces().iter().any(|f| f.covers(c));
+        let covered = |db: &FontDb| db.read_faces().iter().any(|f| f.covers(c) && fits_style(f, style));
         let cataloged: Vec<String> = self.read_catalog().iter().map(|e| e.family.clone()).collect();
         let rtl = crate::is_rtl(c) || arabic_block(c);
         let preferred = RTL_FALLBACKS.iter().filter(|_| rtl);
@@ -377,14 +541,16 @@ impl FontDb {
                 return true;
             }
         }
-        if self.indexed_fallback(c) {
+        if self.indexed_fallback(c, style) {
             return true;
         }
-        let mut sys = self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if sys.misses.len() >= SYS_MISSES_MAX {
-            sys.misses.clear();
+        if style.is_none() || !self.read_faces().iter().any(|f| f.covers(c)) {
+            let mut sys = self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            if sys.misses.len() >= SYS_MISSES_MAX {
+                sys.misses.clear();
+            }
+            sys.misses.insert(c);
         }
-        sys.misses.insert(c);
         false
     }
 
@@ -428,10 +594,10 @@ impl FontDb {
 
     /// Load the first cataloged font file (in path order) that maps `c`, reading the character
     /// maps of each file not yet indexed as the search reaches it. Returns whether a loaded face
-    /// now covers `c`.
+    /// now covers `c` (one fitting `style`, see [`Self::system_fallback_matching`]).
     #[cfg(not(target_arch = "wasm32"))]
-    fn indexed_fallback(&self, c: char) -> bool {
-        self.load_indexed(&[c], false)
+    fn indexed_fallback(&self, c: char, style: Option<(u32, bool)>) -> bool {
+        self.load_indexed(&[c], false, style)
     }
 
     /// Load the family of the first cataloged font file (in path order) that maps every char of a
@@ -439,20 +605,28 @@ impl FontDb {
     /// before the Regular.
     #[cfg(not(target_arch = "wasm32"))]
     fn indexed_run_fallback(&self, chars: &[char]) {
+        self.indexed_run_fallback_matching(chars, None);
+    }
+
+    /// [`Self::indexed_run_fallback`], stopping only at a loaded face that fits `style` (see
+    /// [`Self::system_fallback_matching`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    fn indexed_run_fallback_matching(&self, chars: &[char], style: Option<(u32, bool)>) {
         if !self.sys.lock().unwrap_or_else(std::sync::PoisonError::into_inner).enabled || chars.iter().any(|c| c.is_control()) {
             return;
         }
-        self.load_indexed(chars, true);
+        self.load_indexed(chars, true, style);
     }
 
     /// Load the cataloged font files (in path order) that map every char of `chars`, reading the
     /// character maps of each file not yet indexed as the search reaches it, until a loaded face
     /// covers them all; with `whole_family`, each such file's family is loaded with it (whatever
     /// of it isn't loaded yet). A collection's faces only together may map them: the search then
-    /// goes on. Returns whether a loaded face now covers them all.
+    /// goes on. Returns whether a loaded face now covers them all (one fitting `style`, see
+    /// [`Self::system_fallback_matching`]).
     #[cfg(not(target_arch = "wasm32"))]
-    fn load_indexed(&self, chars: &[char], whole_family: bool) -> bool {
-        let covered = |db: &FontDb| db.read_faces().iter().any(|f| chars.iter().all(|c| f.covers(*c)));
+    fn load_indexed(&self, chars: &[char], whole_family: bool, style: Option<(u32, bool)>) -> bool {
+        let covered = |db: &FontDb| db.read_faces().iter().any(|f| fits_style(f, style) && chars.iter().all(|c| f.covers(*c)));
         let cps: Vec<u32> = chars.iter().map(|c| u32::from(*c)).collect();
         let maps_all = |ranges: &[(u32, u32)]| cps.iter().all(|cp| ranges_hold(ranges, *cp));
         let mut index = self.coverage_index();
@@ -489,4 +663,11 @@ impl FontDb {
         }
         false
     }
+}
+
+/// Is `f` a face a styled system search may stop at: any face without a style, else one other
+/// than the excluded face whose serif kind is the preferred one.
+#[cfg(not(target_arch = "wasm32"))]
+fn fits_style(f: &FontFace, style: Option<(u32, bool)>) -> bool {
+    style.is_none_or(|(exclude, prefer_serif)| f.id != exclude && f.is_serif() == prefer_serif)
 }
