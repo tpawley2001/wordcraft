@@ -47,6 +47,7 @@ mod continuous_resized_section;
 mod custom_note_marks;
 mod default_note_separator;
 mod deleted_cell_end;
+mod deleted_mark_borders;
 mod deleted_mark_join;
 mod deleted_rows;
 mod deleted_section_break;

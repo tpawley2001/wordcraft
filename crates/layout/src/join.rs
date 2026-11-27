@@ -252,14 +252,26 @@ fn join_blocks(
 
 /// A layout revision of its own for a paragraph made here, from the revisions of the
 /// paragraphs it was made from: an edit in any of them lays it out again. The top bit keeps it
-/// apart from the document's own revisions (a counter).
-fn rev_of(tag: u8, revs: impl Iterator<Item = u64>) -> u64 {
+/// apart from the document's own revisions (a counter); the next one marks the empty paragraphs
+/// standing in for those joined away ([`stand_in`]).
+fn rev_of(tag: u8, revs: impl Iterator<Item = u64>, stand_in: bool) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     tag.hash(&mut h);
     for r in revs {
         r.hash(&mut h);
     }
-    h.finish() | (1 << 63)
+    (h.finish() & !STAND_IN) | MADE | if stand_in { STAND_IN } else { 0 }
+}
+
+/// The revision bit of a paragraph made here.
+const MADE: u64 = 1 << 63;
+/// The revision bit of an empty paragraph made here to stand in for one joined away.
+const STAND_IN: u64 = 1 << 62;
+
+/// Whether `p` is an empty paragraph standing in for one joined away (in no room). It takes no
+/// part in border groups: the paragraphs on either side of it group as if it weren't there.
+pub(crate) fn stand_in(p: &Paragraph) -> bool {
+    p.rev & (MADE | STAND_IN) == MADE | STAND_IN && p.text.is_empty()
 }
 
 /// The paragraphs of `chain` as one: their text, runs and objects in order, with the last
@@ -286,7 +298,7 @@ fn join_chain(chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
         objects,
         section: last.section.clone(),
         para_id: None,
-        rev: rev_of(1, chain.iter().map(|(_, p)| p.rev)),
+        rev: rev_of(1, chain.iter().map(|(_, p)| p.rev), false),
     };
     (joined, sources)
 }
@@ -304,7 +316,7 @@ fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<
         joined.props.space_after_auto = Some(after.after_auto);
     }
     joined.section = None;
-    joined.rev = rev_of(3, chain.iter().map(|(_, p)| p.rev));
+    joined.rev = rev_of(3, chain.iter().map(|(_, p)| p.rev), false);
     (joined, sources)
 }
 
@@ -319,7 +331,7 @@ fn hidden_placeholder(p: &Paragraph) -> Paragraph {
     q.mark = p.mark.clone();
     q.mark.hidden = Some(true);
     q.section = p.section.clone();
-    q.rev = rev_of(4, std::iter::once(p.rev));
+    q.rev = rev_of(4, std::iter::once(p.rev), true);
     q
 }
 
@@ -334,7 +346,7 @@ fn placeholder(p: &Paragraph) -> Paragraph {
     q.props.numbering = Some(NumRef { num: 0, level: 0 });
     q.props.page_break_before = Some(false);
     q.props.keep_next = Some(true);
-    q.rev = rev_of(2, std::iter::once(p.rev));
+    q.rev = rev_of(2, std::iter::once(p.rev), true);
     q
 }
 
