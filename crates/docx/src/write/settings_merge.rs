@@ -177,7 +177,7 @@ const ORDER: &[&str] = &[
     "w:listSeparator",
 ];
 
-fn rank(name: &str) -> usize {
+pub(crate) fn rank(name: &str) -> usize {
     ORDER.iter().position(|n| *n == name).unwrap_or(ORDER.len())
 }
 
