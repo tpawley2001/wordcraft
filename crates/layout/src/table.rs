@@ -63,6 +63,8 @@ pub(crate) fn merge_in_part(ctx: &mut Ctx, row: &RowLayout, m: &MergeAlign, (fir
     }
     let below = last.checked_sub(first).and_then(|i| m.belows.get(i)).copied().unwrap_or(0.0);
     if let Some((again, insets, len)) = m.turned.as_ref() {
+        // Without its content it can't be laid out again: it stays as it is.
+        again.blocks.as_ref()?;
         let short = (part - below - insets).clamp(4.0, TURNED_LIMIT);
         return (short < len - 0.01).then(|| place_turned(ctx, again, short, None));
     }
