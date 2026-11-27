@@ -7,7 +7,7 @@
 use wordcraft_doc::FitState;
 
 use crate::DocxError;
-use crate::xml::{El, esc};
+use crate::xml::{El, esc_text};
 
 /// The part this crate writes and reads back.
 pub(crate) const PART: &str = "customxml/wordcraftfit.xml";
@@ -26,7 +26,7 @@ pub(crate) fn is_state(root: &El) -> bool {
 /// Serialize `fit` as the custom XML store.
 pub(crate) fn write(fit: &FitState) -> Result<Vec<u8>, DocxError> {
     let json = serde_json::to_string(fit).map_err(|e| DocxError::Xml(e.to_string()))?;
-    Ok(format!(r#"<?xml version="1.0" encoding="UTF-8"?><{ROOT} xmlns="{NS}" kind="{KIND}"><fitState>{}</fitState></{ROOT}>"#, esc(&json))
+    Ok(format!(r#"<?xml version="1.0" encoding="UTF-8"?><{ROOT} xmlns="{NS}" kind="{KIND}"><fitState>{}</fitState></{ROOT}>"#, esc_text(&json))
         .into_bytes())
 }
 

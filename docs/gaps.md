@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-27 · **Change:** trivial (P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes retain quote escaping. Readiness estimates unchanged.)
+
 # Where WordCraft falls short of Word
 
 > **Last reviewed:** 2026-10-10 · **Last updated:** 2026-11-21 · **Change:** trivial (#3 narrowed: linked text boxes read the shared layout in place and copy from their top down, from storytold/wordcraft#5454; earlier: Restrict Editing builds its style list once per document change instead of on every repaint (#4695); earlier: Manage Styles reports each style's own typed character and paragraph properties for automation (#4835); the short description and style-editing semantics are unchanged)
@@ -455,6 +457,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-27 | trivial | P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes retain quote escaping. Readiness estimates unchanged. |
 | 2026-11-24 | trivial | P1079: ODT pictures keep their title, mirroring and brightness, contrast and transparency on open and save; the title was run into the description and the rest was dropped, so DOCX → ODT → DOCX lost them (#7218, #7219, #7220) |
 | 2026-11-22 | trivial | Separate pieces of text (#788, from storytold/wordcraft#2616): Ctrl/⌘+drag and Ctrl/⌘+double-click add pieces; Select All Text With Similar Formatting and Find and Replace › Find In select every match as pieces, as in Word (the 2026-11-20 gap is closed). Find In › Headers and Footers selects one header or footer story's matches at a time. |
 | 2026-11-21 | trivial | P0869: #15 narrowed: Insert Table of Authorities opens Word's dialog (category, Use passim, Keep original formatting, tab leader, Mark Citation…); `references.tableOfAuthorities` takes `keepFormatting` and `tabLeader`. Readiness estimates unchanged |

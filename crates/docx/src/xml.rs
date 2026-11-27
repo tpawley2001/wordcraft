@@ -363,7 +363,7 @@ impl El {
             s.push('>');
             for n in &e.kids {
                 match n {
-                    Node::Text(t) => s.push_str(&esc(t)),
+                    Node::Text(t) => s.push_str(&esc_text(t)),
                     Node::El(c) => go(c, s, depth + 1),
                 }
             }
@@ -598,7 +598,7 @@ fn xml_char_ok(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
 }
 
-/// Escape text for element content or attribute values (drops characters XML can't carry).
+/// Escape attribute values (drops characters XML can't carry).
 pub fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
@@ -608,6 +608,24 @@ pub fn esc(s: &str) -> String {
             '>' => o.push_str("&gt;"),
             '"' => o.push_str("&quot;"),
             '\'' => o.push_str("&apos;"),
+            '\t' => o.push_str("&#9;"),
+            '\n' => o.push_str("&#10;"),
+            '\r' => o.push_str("&#13;"),
+            c if xml_char_ok(c) => o.push(c),
+            _ => {}
+        }
+    }
+    o
+}
+
+/// Escape element text, preserving quotes (drops characters XML can't carry).
+pub fn esc_text(s: &str) -> String {
+    let mut o = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => o.push_str("&amp;"),
+            '<' => o.push_str("&lt;"),
+            '>' => o.push_str("&gt;"),
             '\t' => o.push_str("&#9;"),
             '\n' => o.push_str("&#10;"),
             '\r' => o.push_str("&#13;"),
@@ -662,7 +680,7 @@ impl W {
         self.s.push('>');
     }
     pub fn text(&mut self, t: &str) {
-        self.s.push_str(&esc(t));
+        self.s.push_str(&esc_text(t));
     }
     /// `<name>text</name>`.
     pub fn leaf(&mut self, name: &str, attrs: &[(&str, &str)], t: &str) {
