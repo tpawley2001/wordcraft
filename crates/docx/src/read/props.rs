@@ -115,35 +115,6 @@ fn word_list_level(v: i64) -> Option<u8> {
     }
 }
 
-#[cfg(test)]
-mod list_level_tests {
-    use super::{LEVEL_ONLY, PropCtx};
-
-    #[test]
-    fn level_only_properties_wrap_and_can_leave_numbering_unset() {
-        for (value, expected) in [("257", Some(1)), ("-247", None), ("265", None), ("268", None), ("269", Some(8))] {
-            let xml = format!(
-                r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:numPr><w:ilvl w:val="{value}"/></w:numPr></w:pPr>"#
-            );
-            let el = crate::xml::parse(xml.as_bytes()).unwrap();
-            let (props, _) = PropCtx::default().ppr(&el);
-            assert_eq!(props.numbering.map(|n| (n.num, n.level)), expected.map(|level| (LEVEL_ONLY, level)), "{value}");
-        }
-    }
-
-    #[test]
-    fn non_integer_levels_fall_back_to_zero() {
-        for value in ["x", "1.5", "1e1"] {
-            let xml = format!(
-                r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:numPr><w:ilvl w:val="{value}"/><w:numId w:val="1"/></w:numPr></w:pPr>"#
-            );
-            let el = crate::xml::parse(xml.as_bytes()).unwrap();
-            let (props, _) = PropCtx::default().ppr(&el);
-            assert_eq!(props.numbering.map(|n| n.level), Some(0), "{value}");
-        }
-    }
-}
-
 /// The font Word draws a `minorBidi`/`majorBidi` theme slot in when the settings name no bidi
 /// language, or the theme has no font for it.
 const BIDI_THEME_FALLBACK_FONT: &str = "Times New Roman";
@@ -1155,5 +1126,34 @@ fn east_asian_layout(e: &El) -> EastAsianLayout {
         combine_brackets: e.attr("w:combineBrackets").and_then(|v| CombineBrackets::from_ooxml(v.trim())),
         vert: flag("w:vert"),
         vert_compress: flag("w:vertCompress"),
+    }
+}
+
+#[cfg(test)]
+mod list_level_tests {
+    use super::{LEVEL_ONLY, PropCtx};
+
+    #[test]
+    fn level_only_properties_wrap_and_can_leave_numbering_unset() {
+        for (value, expected) in [("257", Some(1)), ("-247", None), ("265", None), ("268", None), ("269", Some(8))] {
+            let xml = format!(
+                r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:numPr><w:ilvl w:val="{value}"/></w:numPr></w:pPr>"#
+            );
+            let el = crate::xml::parse(xml.as_bytes()).unwrap();
+            let (props, _) = PropCtx::default().ppr(&el);
+            assert_eq!(props.numbering.map(|n| (n.num, n.level)), expected.map(|level| (LEVEL_ONLY, level)), "{value}");
+        }
+    }
+
+    #[test]
+    fn non_integer_levels_fall_back_to_zero() {
+        for value in ["x", "1.5", "1e1"] {
+            let xml = format!(
+                r#"<w:pPr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:numPr><w:ilvl w:val="{value}"/><w:numId w:val="1"/></w:numPr></w:pPr>"#
+            );
+            let el = crate::xml::parse(xml.as_bytes()).unwrap();
+            let (props, _) = PropCtx::default().ppr(&el);
+            assert_eq!(props.numbering.map(|n| n.level), Some(0), "{value}");
+        }
     }
 }
