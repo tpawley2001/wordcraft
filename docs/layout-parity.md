@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-27 · **Change:** trivial (P1147: character-style highlighting is ignored, including explicit no-highlight, as measured in Word 365. Document defaults, table styles, paragraph styles and direct formatting still supply highlight; stored styles keep it for saving. Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-23 · **Change:** trivial (P1043: a custom left tab stop past the right indent is used, as in Word, so table of contents page numbers stay on their entry's line; mode 15 still wraps a stop at or past the margin. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-21 · **Change:** trivial (P0879: ADVANCE fields move the text after them right, left, up, down or to a set position (`\r` `\l` `\u` `\d` `\x` `\y`), as in Word. Readiness estimates unchanged.)
@@ -491,6 +493,8 @@ The front-of-text opt-out is retained from the earlier implementation; this patc
 Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei, Microsoft YaHei, PMingLiU and Yu Gothic now use Word's measured line metrics (P0504; `fonts/tests/missing_font_line_east_asian.rs`). Localized names remain unmeasured; broader pagination differences in gap #4 remain open.
 
 ## Revision history
+
+> 2026-11-27 · trivial · P1147: character-style highlighting is ignored, including explicit no-highlight, as measured in Word 365. Document defaults, table styles, paragraph styles and direct formatting still supply highlight; stored styles keep it for saving. Readiness estimates unchanged.
 
 > 2026-11-25 · trivial · P1112: Tables: in an auto-fit table whose grid holds preferred widths, a merged cell whose longest word fits across the grid widths of the columns it spans leaves those columns at their saved widths, as in Word; only a word wider than the spanned columns together widens them, and content that fills the span exactly still shares by grid weight (`autofit_span_min`).
 
