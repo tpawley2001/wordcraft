@@ -563,6 +563,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-27 | trivial | P1131: Word 2003 XML save keeps document settings in `w:docPr` (default tab stop, Asian character spacing, compatibility flags, saved view and zoom, hyphenation, document variables, facing pages and booklet, print and form options) in schema order; it always wrote print view at 100% and dropped the rest |
 | 2026-11-24 | trivial | P1062: Word 2003 XML save keeps legacy form fields' settings (`w:ffData`: name, help and status text, text, check box and drop-down settings); they were dropped, so the form reopened with unnamed default fields (#7362) |
 | 2026-11-21 | trivial | A picture copied on its own pastes into another document with its image, as in Word: the copy's HTML carries the picture as a data: URI and a copy with no text still goes on the system clipboard (from storytold/wordcraft#5033); readiness estimates unchanged |
 | 2026-11-20 | trivial | Restrict Editing reuses its window-owned ordered paragraph and character style list across unchanged repaints. Document edits, Undo/Redo and replacement refresh the list; translated labels remain live. Checkbox and enforcement membership checks use an index while preserving the ordered selection, filtering, All/None, cancellation and protection behavior. Other panes, permissions scans, balloons, the Table Styles gallery and list virtualization remain separate (#4693, Restrict Editing portion of #3636). Readiness estimates are unchanged. |

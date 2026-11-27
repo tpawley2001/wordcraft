@@ -59,6 +59,59 @@ const MAX_INLINED_BYTES: usize = 64 << 20;
 /// A picture's longest side, points (a corrupt extent must not give a huge frame).
 const MAX_PICT_PT: f64 = 31_680.0;
 
+/// The `w:docPr` children this writer produces, in the order of the Office 2003 XML Reference
+/// Schemas' `docPrElt` sequence (wordnet.xsd). Each exporter module writes one group of settings;
+/// the groups interleave in the schema, so their elements are sorted here into one sequence.
+const DOC_PR_ORDER: &[&str] = &[
+    "w:view",
+    "w:zoom",
+    "w:printPostScriptOverText",
+    "w:printFormsData",
+    "w:mirrorMargins",
+    "w:gutterAtTop",
+    "w:defaultTabStop",
+    "w:autoHyphenation",
+    "w:consecutiveHyphenLimit",
+    "w:hyphenationZone",
+    "w:doNotHyphenateCaps",
+    "w:evenAndOddHeaders",
+    "w:bookFoldRevPrinting",
+    "w:bookFoldPrinting",
+    "w:bookFoldPrintingSheets",
+    "w:doNotShadeFormData",
+    "w:characterSpacingControl",
+    "w:printTwoOnOne",
+    "w:compat",
+    "w:docVars",
+];
+
+/// The document settings as `w:docPr` children: every exporter's elements, in schema order, each
+/// element name once (an element outside the known sequence is not written).
+fn doc_pr(doc: &Document) -> Vec<Node> {
+    let mut ranked: Vec<(usize, Node)> = [
+        crate::wml2003_export_view::export(doc),
+        crate::wml2003_export_print::export(doc),
+        crate::wml2003_export_pages::export(doc),
+        crate::wml2003_export_tabs::export(doc),
+        crate::wml2003_export_hyphen::export(doc),
+        crate::wml2003_export_compat::export(doc),
+        crate::wml2003_export_vars::export(doc),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(|n| {
+        let rank = match &n {
+            Node::El(e) => DOC_PR_ORDER.iter().position(|name| *name == e.name)?,
+            _ => return None,
+        };
+        Some((rank, n))
+    })
+    .collect();
+    ranked.sort_by_key(|(rank, _)| *rank);
+    ranked.dedup_by_key(|(rank, _)| *rank);
+    ranked.into_iter().map(|(_, n)| n).collect()
+}
+
 /// Write `doc` as a Word 2003 XML Document.
 pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
     let parts: BTreeMap<String, Vec<u8>> = crate::write::write_parts(doc, Flavor::Document)?.into_iter().collect();
@@ -96,10 +149,7 @@ pub fn write(doc: &Document) -> Result<Vec<u8>, DocxError> {
         kids.push(Node::El(l));
     }
     kids.push(Node::El(c.styles()));
-    kids.push(Node::El(plain(
-        "w:docPr",
-        vec![Node::El(attr_el("w:view", &[("w:val", "print")])), Node::El(attr_el("w:zoom", &[("w:percent", "100")]))],
-    )));
+    kids.push(Node::El(plain("w:docPr", doc_pr(doc))));
     kids.push(Node::El(plain("w:body", vec![Node::El(plain("wx:sect", body))])));
 
     let attrs = [

@@ -25,6 +25,13 @@ mod test_log;
 mod theme;
 mod units;
 mod w3cdtf;
+mod wml2003_export_compat;
+mod wml2003_export_hyphen;
+mod wml2003_export_pages;
+mod wml2003_export_print;
+mod wml2003_export_tabs;
+mod wml2003_export_vars;
+mod wml2003_export_view;
 mod wordml2003;
 mod wordml2003_custom;
 mod wordml2003_write;
@@ -202,3 +209,6 @@ pub enum DocxError {
     #[error("encrypted document: {0}")]
     Encryption(String),
 }
+
+#[cfg(test)]
+mod tests_wml2003_export_integration;
