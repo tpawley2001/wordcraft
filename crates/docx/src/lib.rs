@@ -204,4 +204,6 @@ pub enum DocxError {
 }
 
 #[cfg(test)]
+mod wml2003_import_hyphen;
+#[cfg(test)]
 mod wml2003_import_view;
