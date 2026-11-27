@@ -205,6 +205,7 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
     wr.embeds.custom_xml_rels("P", &mut root);
     wr.embeds.unmodelled_rels("D", &mut rels);
     wr.embeds.unmodelled_rels("P", &mut root);
+    push_bibliography_store(doc, &mut rels, &mut entries, &mut overrides);
     if let Some(fit) = &doc.fit_state {
         rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", crate::fit::PART), false);
         push_part(&mut entries, &mut overrides, crate::fit::PART, crate::fit::write(fit)?, "application/xml", PartRels::default());
@@ -269,27 +270,6 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         root.add(rt::CUSTOM, "docProps/custom.xml", false);
         entries.push(("docProps/custom.xml".into(), crate::custom::write(&doc.custom_props)));
         overrides.push(("/docProps/custom.xml".into(), "application/vnd.openxmlformats-officedocument.custom-properties+xml".into()));
-    }
-    if !doc.sources.is_empty() {
-        root.add(rt::CUSTOM_XML, "customXml/item1.xml", false);
-        let mut item_rels = PartRels::default();
-        item_rels.add(rt::CUSTOM_XML_PROPS, "itemProps1.xml", false);
-        push_part(
-            &mut entries,
-            &mut overrides,
-            "customXml/item1.xml",
-            bibliography_xml(doc),
-            "application/vnd.openxmlformats-officedocument.customXml+xml",
-            item_rels,
-        );
-        push_part(
-            &mut entries,
-            &mut overrides,
-            "customXml/itemProps1.xml",
-            bibliography_props_xml(),
-            "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
-            PartRels::default(),
-        );
     }
     entries.insert(0, ("_rels/.rels".into(), root.xml()));
 
@@ -723,6 +703,28 @@ fn write_comments(
         push_part(entries, overrides, "word/commentsExtended.xml", w.into_bytes(), &format!("{CT_WML}commentsExtended+xml"), PartRels::default());
         write_comment_ids(doc, comment_paras, entries, overrides, rels);
     }
+}
+
+/// The bibliography's data store (`b:Sources`), related from the main document as Word expects
+/// (Word looks for it only there). Its names are reserved up front, so no kept custom XML part
+/// takes them (`embed::EmbedWriter::new`).
+fn push_bibliography_store(doc: &Document, rels: &mut PartRels, entries: &mut Vec<(String, Vec<u8>)>, overrides: &mut Vec<(String, String)>) {
+    if doc.sources.is_empty() {
+        return;
+    }
+    let (item, props) = ("customXml/item1.xml", "customXml/itemProps1.xml");
+    rels.add(rt::CUSTOM_XML, &crate::package::relative("word/document.xml", item), false);
+    let mut item_rels = PartRels::default();
+    item_rels.add(rt::CUSTOM_XML_PROPS, &crate::package::relative(item, props), false);
+    push_part(entries, overrides, item, bibliography_xml(doc), "application/vnd.openxmlformats-officedocument.customXml+xml", item_rels);
+    push_part(
+        entries,
+        overrides,
+        props,
+        bibliography_props_xml(),
+        "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+        PartRels::default(),
+    );
 }
 
 /// The cover-page properties store, related from the main document under free names, when a
