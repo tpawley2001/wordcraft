@@ -32,6 +32,13 @@ mod wml2003_export_print;
 mod wml2003_export_tabs;
 mod wml2003_export_vars;
 mod wml2003_export_view;
+mod wml2003_import_fonts;
+mod wml2003_import_grid;
+mod wml2003_import_hyphen;
+mod wml2003_import_pages;
+mod wml2003_import_print;
+mod wml2003_import_vars;
+mod wml2003_import_view;
 mod wordml2003;
 mod wordml2003_custom;
 mod wordml2003_write;
@@ -212,19 +219,5 @@ pub enum DocxError {
 
 #[cfg(test)]
 mod tests_wml2003_export_integration;
-#[cfg(test)]
-mod wml2003_import_fonts;
-#[cfg(test)]
-mod wml2003_import_grid;
-#[cfg(test)]
-mod wml2003_import_hyphen;
-#[cfg(test)]
-mod wml2003_import_pages;
-#[cfg(test)]
-mod wml2003_import_print;
-#[cfg(test)]
-mod wml2003_import_vars;
-#[cfg(test)]
-mod wml2003_import_view;
 #[cfg(test)]
 mod tests_wml2003_import_integration;

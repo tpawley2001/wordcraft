@@ -6,7 +6,7 @@ pub(crate) mod font_embed;
 pub use font_embed::{COMMON_SYSTEM_FONTS, FaceStyle, FontFile, MAX_EMBED_FILE_BYTES, NotEmbeddable, embeddable, is_common_system_font};
 mod glossary;
 mod mail_merge;
-mod settings_merge;
+pub(crate) mod settings_merge;
 pub(crate) use mail_merge::{internal_kind as mail_merge_internal_kind, keep_rels as mail_merge_rels};
 pub(crate) use settings_merge::has_unowned as settings_has_unowned;
 mod math;

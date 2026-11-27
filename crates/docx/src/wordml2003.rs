@@ -755,7 +755,9 @@ fn compat_switches(compat: Option<&El>) -> Vec<&'static str> {
 /// .docx save of a Word 2003 XML Document keeps `w:defaultTabStop`, converts the `w:compat`
 /// switches ([`compat_switches`]), writes `w:characterSpacingControl`'s capitalised values with a
 /// lower-case first letter (`CompressPunctuation` → `compressPunctuation`) and states compatibility
-/// mode 11.
+/// mode 11. The saved view and zoom, print and form flags, font-embedding preferences, facing-page
+/// and booklet settings, hyphenation, drawing grid and document variables come from the
+/// `wml2003_import_*` converters.
 fn settings(doc_pr: Option<&El>) -> El {
     let el = |name: &str, attrs: Vec<(String, String)>, kids: Vec<Node>| Node::El(El { name: name.into(), attrs, kids });
     let val = |v: &str| vec![("w:val".to_string(), v.to_string())];
@@ -777,6 +779,28 @@ fn settings(doc_pr: Option<&El>) -> El {
     let mode = [("w:name", "compatibilityMode"), ("w:uri", "http://schemas.microsoft.com/office/word"), ("w:val", "11")];
     compat.push(el("w:compatSetting", mode.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(), Vec::new()));
     kids.push(el("w:compat", Vec::new(), compat));
+    for group in [
+        crate::wml2003_import_view::convert,
+        crate::wml2003_import_print::convert,
+        crate::wml2003_import_fonts::convert,
+        crate::wml2003_import_pages::convert,
+        crate::wml2003_import_hyphen::convert,
+        crate::wml2003_import_grid::convert,
+        crate::wml2003_import_vars::convert,
+    ] {
+        kids.extend(group(doc_pr));
+    }
+    // CT_Settings is a sequence of singletons (ECMA-376 §17.15.1.78): the first of each name is
+    // kept, and the sort is stable so each group's own order stays.
+    let mut seen = std::collections::HashSet::new();
+    kids.retain(|k| match k {
+        Node::El(e) => seen.insert(e.name.clone()),
+        _ => true,
+    });
+    kids.sort_by_key(|k| match k {
+        Node::El(e) => crate::write::settings_merge::rank(&e.name),
+        _ => usize::MAX,
+    });
     El { name: "w:settings".into(), attrs: xml::body_ns(), kids }
 }
 
