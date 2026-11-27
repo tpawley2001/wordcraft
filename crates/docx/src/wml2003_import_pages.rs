@@ -13,16 +13,13 @@ pub(crate) fn convert(doc_pr: Option<&El>) -> Vec<Node> {
         .filter_map(|setting| {
             let val = setting.attrs.iter().find(|(name, _)| name == "w:val").map(|(_, value)| value.as_str());
             let value = match setting.name.as_str() {
-                "w:mirrorMargins"
-                | "w:evenAndOddHeaders"
-                | "w:gutterAtTop"
-                | "w:bookFoldPrinting"
-                | "w:bookFoldRevPrinting"
-                | "w:printTwoOnOne" => match val {
-                    None | Some("on" | "true" | "1") => "1".to_string(),
-                    Some("off" | "false" | "0") => "0".to_string(),
-                    _ => return None,
-                },
+                "w:mirrorMargins" | "w:evenAndOddHeaders" | "w:gutterAtTop" | "w:bookFoldPrinting" | "w:bookFoldRevPrinting" | "w:printTwoOnOne" => {
+                    match val {
+                        None | Some("on" | "true" | "1") => "1".to_string(),
+                        Some("off" | "false" | "0") => "0".to_string(),
+                        _ => return None,
+                    }
+                }
                 "w:bookFoldPrintingSheets" => val?.trim().parse::<u64>().ok()?.to_string(),
                 _ => return None,
             };
