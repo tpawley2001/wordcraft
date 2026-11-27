@@ -2,7 +2,7 @@ use super::builder::{Builder, ImageLoader, parse_sheet};
 use super::fields::Fields;
 use super::lexer::{Lexer, Tok, skip_math_fallback};
 use super::math_ruby::{read_math, read_ruby};
-use super::{Document, Flow, Inline, model};
+use super::{Document, FBlock, Flow, Inline, model};
 
 /// Parse HTML text into the flow model.
 pub fn parse(s: &str) -> Flow {
@@ -144,13 +144,43 @@ pub(super) fn collapse_ws(s: &str) -> String {
 /// Parse HTML into a document.
 pub fn import(s: &str) -> Document {
     model::begin_import();
-    model::to_doc(&parse(s))
+    model::to_doc(&shaded_blocks(parse(s)))
+}
+
+/// `flow` with the background a block gives its text as its paragraphs' shading alone: a
+/// container's background is paragraph shading, not the runs' (CSS doesn't inherit it), while
+/// text highlighted in another colour keeps its own (#6157).
+fn shaded_blocks(mut flow: Flow) -> Flow {
+    fn strip(blocks: &mut [FBlock], depth: usize) {
+        for b in blocks {
+            match b {
+                FBlock::Para(p) => {
+                    let Some(c) = p.extra.as_ref().and_then(|x| x.shading) else { continue };
+                    for i in &mut p.inlines {
+                        if let Inline::Text(_, f) = i
+                            && f.background == Some(c)
+                        {
+                            f.background = None;
+                        }
+                    }
+                }
+                FBlock::Table(t) if depth < model::MAX_DEPTH => {
+                    for c in t.rows.iter_mut().flatten() {
+                        strip(&mut c.blocks, depth + 1);
+                    }
+                }
+                FBlock::Table(_) => {}
+            }
+        }
+    }
+    strip(&mut flow.blocks, 0);
+    flow
 }
 
 /// [`import`], loading pictures that aren't `data:` URIs through `images`.
 pub fn import_with(s: &str, images: ImageLoader) -> Document {
     model::begin_import();
-    model::to_doc(&parse_with(s, images))
+    model::to_doc(&shaded_blocks(parse_with(s, images)))
 }
 
 /// A web page opened as a document, as Word opens one (a file, or a document's HTML
@@ -161,14 +191,14 @@ pub fn import_with(s: &str, images: ImageLoader) -> Document {
 /// the document's own formatting instead (but its CSS still applies).
 pub fn import_page(s: &str, images: ImageLoader) -> Document {
     model::begin_import();
-    model::to_doc(&parse_in(s, images, true))
+    model::to_doc(&shaded_blocks(parse_in(s, images, true)))
 }
 
 /// [`import_page`] onto `page` (its size and margins), which tables size to: HTML gives no page
 /// size, so the caller picks it (the region's paper, #1381).
 pub fn import_on(s: &str, images: ImageLoader, page: &wordcraft_doc::SectionProps) -> Document {
     model::begin_import();
-    model::to_doc_in(&parse_in(s, images, true), page.clone())
+    model::to_doc_in(&shaded_blocks(parse_in(s, images, true)), page.clone())
 }
 
 /// The font of a web page's text when its CSS names none.

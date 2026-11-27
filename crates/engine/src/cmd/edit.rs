@@ -323,6 +323,8 @@ pub(crate) fn copy_result(s: &mut Session) -> Value {
             // The source document's pictures go along as data: URIs, so a paste into another
             // document (or another program) keeps them.
             let mut d = f.to_document_with_media(&s.doc);
+            // The session's styles, so a paragraph's style shading reaches the RTF too (#6157).
+            d.styles = s.doc.styles.clone();
             let rtf = wordcraft_formats::rtf::export(&d);
             let lists = clipboard_lists(s, &mut d);
             (wordcraft_formats::html::export_fragment(&d, lists), rtf)

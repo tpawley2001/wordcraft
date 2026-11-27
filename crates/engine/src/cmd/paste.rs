@@ -171,18 +171,44 @@ pub fn specs() -> Vec<CommandSpec> {
     )]
 }
 
+/// The body of an HTML document (`<html><head>…</head><body>…</body></html>`, how macOS hands
+/// back the HTML a copy put on the clipboard), tag names in any case.
+fn html_body(html: &str) -> Option<&str> {
+    let lower = html.to_ascii_lowercase();
+    let open = lower.find("<body")?;
+    let start = open.checked_add(lower.get(open..)?.find('>')?)?.checked_add(1)?;
+    let end = lower.rfind("</body>")?;
+    if start <= end { html.get(start..end) } else { None }
+}
+
+/// Whether the clipboard's HTML `h` is what our copy put there (`ours`), allowing for the
+/// document macOS wraps it in.
+fn html_is_ours(h: &str, ours: &str) -> bool {
+    h == ours || (!ours.is_empty() && html_body(h).is_some_and(|body| body == ours || body.trim() == ours.trim()))
+}
+
 /// WordCraft's copy, while it is still what the clipboard holds: the front end hasn't said another
-/// program owns it, and the supplied text matches the copy's. Paste and Paste Special both ask this.
+/// program owns it, and each of the text, HTML and RTF it sends is what the copy put on the
+/// clipboard (another program's copy can have the same text). Paste and Paste Special both ask
+/// this.
 pub(crate) fn own_copy<'a>(s: &'a Session, v: &Value) -> Option<&'a Fragment> {
     if !owns_clipboard(v) {
         return None;
     }
     let f = s.clipboard.as_ref()?;
+    let html = p::str(v, "html");
+    let rtf = p::str(v, "rtf");
+    if html.is_some_and(|h| !html_is_ours(h, &s.clipboard_html)) || rtf.is_some_and(|r| r != s.clipboard_rtf) {
+        return None;
+    }
+    let has_rich = html.is_some_and(|h| !h.is_empty()) || rtf.is_some_and(|r| !r.is_empty());
     match p::str(v, "text") {
-        Some(t) if f.clipboard_text() == t.replace("\r\n", "\n") => Some(f),
-        // An external picture or rich payload without text must not revive an older copy.
-        None if ["html", "rtf", "picture"].iter().all(|k| p::str(v, k).is_none()) => Some(f),
-        _ => None,
+        Some(t) if f.clipboard_text() == t.replace("\r\n", "\n") || (t.is_empty() && has_rich) => Some(f),
+        Some(_) => None,
+        None if has_rich => Some(f),
+        // An external picture or empty rich payload without text must not revive an older copy.
+        None if [html, rtf, p::str(v, "picture")].iter().all(Option::is_none) => Some(f),
+        None => None,
     }
 }
 
@@ -703,14 +729,25 @@ pub fn insert(s: &mut Session, mut frag: Fragment) -> Result<(), CmdError> {
         }
     }
     super::outline::open_for_insert(s, &at, frag.blocks.len());
+    // The destination paragraph's formatting, so rejecting a tracked paste restores it (#6157).
+    let before = if track { s.doc.para_at(&at).map(|p| p.props.clone()) } else { None };
+    let dest_shading = s.doc.para_shading_at(&at);
     let end = s.doc.insert_fragment(&at, &frag)?;
-    // The first of several pasted paragraphs brings its paragraph mark and formatting.
+    // The first of several pasted paragraphs brings its paragraph mark and formatting, but a
+    // shaded destination keeps its shading (#6157).
     if frag.blocks.len() > 1
         && let Some(Block::Para(first)) = frag.blocks.first()
     {
         let p = s.doc.para_mut(at.story, &at.path)?;
         p.props = first.props.clone();
         p.touch();
+        if dest_shading.is_some() && s.doc.para_shading_at(&at) != dest_shading {
+            let p = s.doc.para_mut(at.story, &at.path)?;
+            p.props.shading = dest_shading;
+        }
+    }
+    if let Some(before) = before {
+        super::fmt_revisions::record_para_props(s, at.story, &at.path, &before)?;
     }
     // The paragraph marks the paste added are inserted too, so rejecting it joins the
     // paragraphs again. The last paragraph ends with the original mark and keeps it.

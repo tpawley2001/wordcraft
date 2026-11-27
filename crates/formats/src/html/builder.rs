@@ -47,6 +47,9 @@ struct El {
     page_break_after: bool,
     /// Li: a paragraph of this item was already emitted.
     used: bool,
+    /// The background of a block (its own, else its enclosing block's): its paragraphs'
+    /// shading. Not a page's (`body`, `html`) nor a cell's, which is the cell's shading.
+    shading: Option<wordcraft_doc::Rgb>,
 }
 
 struct TableB {
@@ -702,10 +705,19 @@ impl<'r> Builder<'r> {
         self.stack.iter().any(|e| e.kind == ElKind::Head)
     }
 
+    /// The shading of the innermost open block ([`El::shading`]).
+    fn block_shading(&self) -> Option<wordcraft_doc::Rgb> {
+        self.stack.iter().rev().find(|e| e.kind != ElKind::Inline).and_then(|e| e.shading)
+    }
+
     /// Paragraph context from the open elements (innermost first, up to the enclosing cell).
     pub(super) fn start_para(&mut self) -> &mut Para {
         if self.para.is_none() {
             let mut p = Para::default();
+            // A block's background is its paragraphs' shading (#6157).
+            if let Some(c) = self.block_shading() {
+                p.extra.get_or_insert_with(Default::default).shading = Some(c);
+            }
             let mut list_level: Option<(bool, usize)> = None;
             let mut li_at: Option<usize> = None;
             let mut lists = 0usize;
@@ -1373,9 +1385,17 @@ impl<'r> Builder<'r> {
             }
             _ => None,
         };
+        let shading = match kind {
+            ElKind::Block | ElKind::Heading(_) | ElKind::Quote | ElKind::Pre | ElKind::Li | ElKind::List(_) if !matches!(name, "body" | "html") => {
+                let own = attr(attrs, "bgcolor").is_some() || decls(&css).any(|(k, _)| k == "background" || k == "background-color");
+                if own { fmt.background } else { self.block_shading() }
+            }
+            _ => None,
+        };
         self.stack.push(El {
             name: name.to_string(),
             kind,
+            shading,
             fmt,
             spacing,
             auto_margins,
