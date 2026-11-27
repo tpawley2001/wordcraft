@@ -401,6 +401,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     let table_at_top = pb.at_top();
     // Whether the row before was split across a page break: its tail is above the next row.
     let mut prev_split = false;
+    // Cells starting a vertical merge on this page that are placed again if a page break cuts
+    // the merge ([`table::MergeAlign`]).
+    let mut merges: Vec<PendingMerge> = Vec::new();
     for (ri, row) in tl.rows.iter().enumerate() {
         // Measured in Word: only the first row of a run of rows kept with the next is checked
         // against the room left (the first kept row, or the first after a split row's tail).
@@ -478,6 +481,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 // On a fresh page, a nested row taller than the room splits rather than overflowing.
                 (true, false) => table::split_row(cur, nested_keep_cut(ctx.doc, cur, room)).or_else(|| table::split_row(cur, room)),
             };
+            let part_here = split.is_some();
             match split {
                 Some((a, b)) => {
                     place(pb, &a);
@@ -494,6 +498,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 pb.y = below(&footer_areas, free_bottom, x0, x1);
                 continue;
             }
+            // The last row with something on this page.
+            let last_here = if part_here { ri } else { ri.saturating_sub(1) };
+            fit_cut_merges(ctx, pb, &tl, &mut merges, (ri, last_here));
             pb.advance(block, body_top);
             let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);
             below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
@@ -509,12 +516,52 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         }
         prev_split = rest.is_some();
         let last = rest.as_ref().unwrap_or(row);
+        if rest.is_none() {
+            let base = pb.page().map_or(0, |p| p.items.len());
+            merges.extend((0..row.merges.len()).map(|merge| PendingMerge { base, row: ri, merge, top: pb.y }));
+        }
         place(pb, last);
         table_notes(ctx, pb, &last.items);
     }
     // Its own space below (ODT).
     if let Some(s) = t.props.space_after.filter(|s| s.is_finite() && *s > 0.0) {
         pb.y += s.min(MAX_TABLE_SPACE);
+    }
+}
+
+/// A cell starting a vertical merge, placed on the current page: where its row's items start in
+/// the page's items, the row (laid-out index), the merge in [`table::RowLayout::merges`] and the
+/// row's top on the page.
+struct PendingMerge {
+    base: usize,
+    row: usize,
+    merge: usize,
+    top: f32,
+}
+
+/// Before the page breaks in row `ri` (whose last row with something on the page is `last_here`):
+/// place the content of each merge started on the page that runs onto the next one again in its
+/// part on this page, as Word does (#7932). Merges that ended on the page stay as they are.
+fn fit_cut_merges(ctx: &mut Ctx, pb: &mut PageBuilder, tl: &table::TableLayout, merges: &mut Vec<PendingMerge>, (ri, last_here): (usize, usize)) {
+    let x = pb.col_x() + tl.x;
+    let bottom = pb.y;
+    // From the last placed, so replacing a cell's items leaves the earlier ones where they are.
+    for pm in merges.drain(..).rev() {
+        let Some(row) = tl.rows.get(pm.row) else { continue };
+        let Some(m) = row.merges.get(pm.merge) else { continue };
+        if m.last < ri {
+            continue;
+        }
+        let Some(mut items) = table::merge_in_part(ctx, row, m, (pm.row, last_here.max(pm.row)), bottom - pm.top) else { continue };
+        for it in &mut items {
+            it.translate(x, pm.top);
+        }
+        let range = pm.base + m.content.start..pm.base + m.content.end;
+        if let Some(pg) = pb.page()
+            && range.end <= pg.items.len()
+        {
+            pg.items.splice(range, items);
+        }
     }
 }
 
