@@ -132,6 +132,7 @@ mod twips_wrap;
 mod undefined_style;
 mod underline_styles;
 mod vert_align_txbx;
+mod vml_allowincell;
 mod vml_picture_fills;
 mod vml_relative_size;
 mod vml_shapes;

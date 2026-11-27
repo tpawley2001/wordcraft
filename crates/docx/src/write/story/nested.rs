@@ -127,13 +127,15 @@ impl Writer<'_> {
             concat!(
                 r#"<w:pict><v:shapetype id="_x0000_t{spt}" coordsize="21600,21600" o:spt="{spt}"{path}>"#,
                 r#"<v:path textpathok="t"/><v:textpath on="t" fitshape="t"/></v:shapetype>"#,
-                r##"<v:shape id="WordArt{docpr}" type="#_x0000_t{spt}" style="{style}" fillcolor="#{color}"{look}>{children}"##,
+                r##"<v:shape id="WordArt{docpr}" type="#_x0000_t{spt}" style="{style}"{incell} fillcolor="#{color}"{look}>{children}"##,
                 r#"<v:textpath style="{tstyle}" string="{text}"/></v:shape></w:pict>"#
             ),
             spt = spt,
             path = path,
             docpr = docpr,
             style = esc(&style),
+            // Layout in table cell off (Office's default for `o:allowincell` is true).
+            incell = if float.outside_cell && float.wrap != Wrap::Inline { r#" o:allowincell="f""# } else { "" },
             color = color,
             look = look,
             children = children,

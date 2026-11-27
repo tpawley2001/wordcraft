@@ -881,8 +881,13 @@ fn vml_float(shape: &El, style: &str, in_hf: bool) -> Float {
         dist_bottom: dist("mso-wrap-distance-bottom"),
         hidden,
         // Word for Mac draws a VML shape anchored in a header table cell on the page whatever
-        // `o:allowincell` says (user-checked), as for Word's picture and text watermarks.
-        outside_cell: in_hf,
+        // `o:allowincell` says (user-checked), as for Word's picture and text watermarks. In the
+        // body, `o:allowincell` false (Office's default is true) is Layout in table cell off.
+        outside_cell: in_hf
+            || shape.attr("o:allowincell").is_some_and(|v| {
+                let t = v.trim();
+                t.eq_ignore_ascii_case("f") || t.eq_ignore_ascii_case("false") || t == "0"
+            }),
         rel_w: vml_rel_size(style, true),
         rel_h: vml_rel_size(style, false),
         ..Float::default()
