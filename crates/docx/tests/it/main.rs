@@ -9,6 +9,7 @@ mod bidi_tracked;
 mod body_level_breaks;
 mod border_lines;
 mod border_styles;
+mod border_without_size;
 mod cell_margin_inheritance;
 mod char_shading_none;
 mod char_spacing_control;
