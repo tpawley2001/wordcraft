@@ -130,7 +130,6 @@ pub(super) fn get(
     {
         cache.attempts = cache.attempts.saturating_add(1);
         cache.attempted_paths.push(path.to_string());
-        eprintln!("DBG attempt {key:?}");
     }
 
     let rendered = if matches!(key.revision, FileRevision::Unavailable) {
