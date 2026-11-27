@@ -44,6 +44,7 @@ Title Bar|Search|Search (Tell Me)|tools.search
 Home|Clipboard|Paste|edit.paste
 Home|Clipboard|Paste Keep Text Only|edit.pasteText
 Home|Clipboard|Paste Merge Formatting|edit.pasteMerge
+Home|Clipboard|Paste as Nested Table|edit.pasteNestedTable
 Home|Clipboard|Paste Special|edit.pasteSpecial
 Home|Clipboard|Cut|edit.cut
 Home|Clipboard|Copy|edit.copy

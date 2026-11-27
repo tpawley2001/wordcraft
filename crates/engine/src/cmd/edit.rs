@@ -98,6 +98,8 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("edit.paste", "Paste", "Home › Clipboard", paste)
             .key("Mod+V / Shift+Insert")
             .params(r#"{"text"?: string, "html"?: string, "rtf"?: string, "privateClipboard"?: bool}"#),
+        CommandSpec::new("edit.pasteNestedTable", "Paste as Nested Table", "Home › Clipboard › Paste", paste_nested)
+            .params(r#"{"text"?: string, "html"?: string, "rtf"?: string, "privateClipboard"?: bool} (a copied table with the caret in a table cell nests in that cell; Paste instead inserts its rows or overwrites the cells from the caret's)"#),
         CommandSpec::new("edit.pasteText", "Paste: Keep Text Only", "Home › Clipboard › Paste", paste_text)
             .params(r#"{"text"?: string}"#)
             .key("Mod+Shift+Alt+V"),
@@ -443,6 +445,20 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
         None if s.prefs.paste_other == PasteDefault::TextOnly && p::str(v, "text").is_none_or(str::is_empty) => PasteDefault::KeepSource,
         None => s.prefs.paste_other,
     };
+    // A copied table over selected cells overwrites them from the top-left (#6739); anything else
+    // replaces the cells' contents.
+    if s.cell_range().is_some() {
+        if choice != PasteDefault::TextOnly {
+            let mut frag = super::paste::paste_fragment(s, v)?;
+            if choice == PasteDefault::Merge {
+                super::paste::merge_formatting(s, &mut frag);
+            }
+            if super::paste_cells::paste_over_selection(s, &frag)? {
+                return sel_result(s);
+            }
+        }
+        super::column::delete_cell_segments(s)?;
+    }
     match choice {
         PasteDefault::KeepSource => paste_keep_source(s, v),
         PasteDefault::TextOnly => paste_text(s, v),
@@ -461,13 +477,26 @@ fn paste(s: &mut Session, v: &Value) -> CmdResult {
 /// Only does.
 fn paste_keep_source(s: &mut Session, v: &Value) -> CmdResult {
     let start = s.sel.ordered().0;
+    let own = super::paste::own_copy(s, v).is_some();
     match super::paste::paste_content(s, v)? {
         super::paste::Pasted::Fragment(frag) => {
             if super::paste::overwrite_cells(s, &frag)? {
                 return sel_result(s);
             }
-            super::paste::insert(s, frag)?;
+            insert_copy(s, frag, own)?;
         }
+        super::paste::Pasted::Text(text) => super::paste::insert_text(s, &text)?,
+    }
+    super::smart_space::after_paste(s, &start)?;
+    sel_result(s)
+}
+
+/// Paste as Nested Table: like Paste with the source's formatting, but a copied table goes inside
+/// the cell the caret is in instead of laying its rows or cells over the table (#6739).
+fn paste_nested(s: &mut Session, v: &Value) -> CmdResult {
+    let start = s.sel.ordered().0;
+    match super::paste::paste_content(s, v)? {
+        super::paste::Pasted::Fragment(frag) => super::paste::insert_as_is(s, frag)?,
         super::paste::Pasted::Text(text) => super::paste::insert_text(s, &text)?,
     }
     super::smart_space::after_paste(s, &start)?;
@@ -482,13 +511,21 @@ fn paste_merge(s: &mut Session, v: &Value) -> CmdResult {
 
 /// Paste with Merge Formatting; whether it went in as text (rather than over table cells).
 fn merge_into(s: &mut Session, v: &Value) -> Result<bool, CmdError> {
+    let own = super::paste::own_copy(s, v).is_some();
     let mut frag = super::paste::paste_fragment(s, v)?;
     super::paste::merge_formatting(s, &mut frag);
     if super::paste::overwrite_cells(s, &frag)? {
         return Ok(false);
     }
-    super::paste::insert(s, frag)?;
+    insert_copy(s, frag, own)?;
     Ok(true)
+}
+
+/// Paste a fragment at the selection. A table from WordCraft's own copy, with the caret in a
+/// table cell, inserts rows or overwrites cells as Word's Paste does (#6739); one from another
+/// program (a spreadsheet's or web page's HTML, RTF) nests in the cell as before.
+fn insert_copy(s: &mut Session, frag: Fragment, own: bool) -> Result<(), CmdError> {
+    if own { super::paste::insert(s, frag) } else { super::paste::insert_as_is(s, frag) }
 }
 
 /// Most items the Clipboard pane keeps.
@@ -624,11 +661,15 @@ fn paste_clip_item(s: &mut Session, v: &Value) -> CmdResult {
 /// Every collected item, in the order they were copied (one undo step).
 fn paste_all_clips(s: &mut Session, _: &Value) -> CmdResult {
     let all: Vec<Fragment> = s.clip_history.items.iter().rev().map(|x| x.fragment.clone()).collect();
-    let mut r = sel_result(s)?;
-    for f in all {
-        r = paste_clip(s, f)?;
+    if let [one] = all.as_slice() {
+        return paste_clip(s, one.clone());
     }
-    Ok(r)
+    for f in all {
+        // Each item goes in at the end of the one before: laid over the cells, one could
+        // overwrite an earlier item or insert rows ahead of it.
+        super::paste::insert_as_is(s, f)?;
+    }
+    sel_result(s)
 }
 
 fn paste_text(s: &mut Session, v: &Value) -> CmdResult {
