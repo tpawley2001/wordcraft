@@ -1,7 +1,7 @@
 use super::bidi::{Dir, bidi_levels, strong_rtl, visual_order};
 use super::chars::{
     FeatureList, SegKey, caps_char, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, ligature_features,
-    lookup_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
+    lookup_family, lookup_script_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
 };
 use super::grid::{hint_ambiguous, takes_east_asian_font};
 use super::model::{ClKind, Cluster, Enclosed, Glyph, ParaEnv, RubyLayout, StyleRun, SymbolRun};
@@ -406,7 +406,7 @@ impl<'a> Builder<'a> {
         // A font isn't installed when it was substituted, or looked up as a missing roman font or
         // its font table alternate (#2702).
         let resolved_cs = rc_cs.as_ref().map(|r| {
-            let family = lookup_family(self.env.doc, self.env.font_substitutes, &r.font);
+            let family = lookup_script_family(self.env.doc, self.env.font_substitutes, &r.font);
             let resolved = wordcraft_fonts::word::resolve(family, r.bold, r.italic);
             (resolved.face, resolved.substituted || !family.eq_ignore_ascii_case(&r.font))
         });
@@ -426,7 +426,7 @@ impl<'a> Builder<'a> {
                     (f, r, false, true)
                 }
                 None => {
-                    let family = lookup_family(self.env.doc, self.env.font_substitutes, f);
+                    let family = lookup_script_family(self.env.doc, self.env.font_substitutes, f);
                     let resolved = wordcraft_fonts::word::resolve(family, rc.bold, rc.italic);
                     (f, resolved, resolved.substituted || !family.eq_ignore_ascii_case(f), false)
                 }
@@ -511,7 +511,11 @@ impl<'a> Builder<'a> {
             let small = key.small;
             // CJK text drawn from the run's missing East Asian font is measured with that font.
             let line_font = missing.east_asian.filter(|_| !key.complex && sub.chars().any(ea_text));
-            let si = self.style_with_line(rc, key.face, small, line_font);
+            // A complex-script segment the run's complex-script face covers is drawn in that face,
+            // looked up as a script font ([`lookup_script_family`]): `style` would look its font
+            // up as a run font, in Calibri or a core font, which have no Arabic or Hebrew.
+            let face = key.face.or(primary_cs.filter(|_| key.complex));
+            let si = self.style_with_line(rc, face, small, line_font);
             let Some(st) = self.styles.get(si as usize).cloned() else { continue };
             // All Caps and Small Caps draw each letter's one-character capital ([`caps_char`],
             // which follows the run's language): one document character is one drawn character.
