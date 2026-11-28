@@ -344,7 +344,11 @@ Restrict Editing reuses its window-owned ordered paragraph and character style l
 The Styles pane builds its ordered, translated style list once per change and reuses it on every repaint (#4687, #4689): a document edit, Undo/Redo, another document, a change to the pane's options or the interface language rebuilds it on the next frame. Selection, the current-style label, row actions and the mirrored right-to-left rows stay live each frame; each window owns its list and closing the window releases it.
 Header and footer drawings positioned from their paragraph start at the paragraph's top before its space before, where drawn and where moved; one moved to where it already is keeps its paragraph (#2733). An unrotated right-aligned drawing includes its right effect extent. Page- and line-relative positions, nested anchors and rotated alignment are unchanged.
 
+Word 97–2003 `.doc` shape outlines now keep their dash style and line ends keep their arrowhead kind and dimensions, including inside groups (P1228). This narrows the binary-format portion of gap #19; broader format fidelity remains open.
+
 ## Revision history
+
+> 2026-11-28 · trivial · P1228: Word 97–2003 `.doc` shape outlines retain their dash style and line ends retain arrowhead kind, width and length, including group members ([MS-ODRAW] §2.3.8). Synthetic record coverage; readiness estimates unchanged.
 
 > 2026-11-28 · trivial · P1206: Arial, Times New Roman, Courier New, Calibri, Cambria, Palatino Linotype and Book Antiqua ignore font-table alternates and retain normal substitution, as in Word. Other missing fonts keep the alternate-name rule; Calibri paragraphs have identical faces, heights, breaks and x positions with or without an alternate (`para::office_font_alt_tests`). Readiness estimates unchanged.
 > 2026-11-28 · trivial · P1212: RTF paragraphs and paragraph styles keep their direction on open and save (`\rtlpar`, `\ltrpar`); `\pard` resets direction and the later direction word wins (`rtf::rtl_para_edges`). Readiness estimates unchanged.
