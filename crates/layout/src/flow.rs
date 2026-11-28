@@ -347,7 +347,7 @@ impl<'a> Flow<'a> {
         // Floating objects anchored here join the page's wrap areas before the text is laid out; if
         // the paragraph then starts somewhere else (another column or page, or contextual spacing
         // drops its space before), they are placed again there.
-        let space_before = ctx.styles.resolve_para_spaced(&p.props, None, !ctx.doc.settings.sum_paragraph_spacing).space_before;
+        let space_before = ctx.body_space_before(&p.props);
         let excl_mark = pb.excl.len();
         let guess = pb.y + space_before;
         let label = ctx.next_label(p);
@@ -1630,7 +1630,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     // paragraph's own top moved (the first paragraph of a continuous section rising by the space
     // after taken off above it): floats anchored to the paragraph follow it. A space before that
     // contextual spacing dropped leaves the top, and those floats, where they are.
-    let top_then = f.guess - ctx.styles.resolve_para_spaced(&p.props, None, !ctx.doc.settings.sum_paragraph_spacing).space_before;
+    let top_then = f.guess - ctx.body_space_before(&p.props);
     let top_moved = (pb.y - applied_before - top_then).abs() > 0.01;
     if spot(pb) != placed_at || ((pb.y - f.guess).abs() > 0.01 && (top_moved || !body_wraps(ctx, pb).is_empty())) {
         let y0 = pb.y;
@@ -1968,7 +1968,7 @@ fn space_after_over_next(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::R
     if ctx.doc.settings.sum_paragraph_spacing {
         return after;
     }
-    (after - ctx.styles.resolve_para(&next.props).space_before.max(0.0)).max(0.0)
+    (after - ctx.body_space_before(&next.props).max(0.0)).max(0.0)
 }
 
 /// The room the paragraphs after `block` need on the page for keep with next: enough of the

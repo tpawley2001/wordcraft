@@ -166,6 +166,10 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve
         let unit = if rp.snap_to_grid { env.grid.chars } else { None };
         rp.set_char_unit(unit.unwrap_or(size));
     }
+    // Spacing in lines: a line is the section's line pitch when it has a line grid, else 12 pt.
+    if rp.space_lines.iter().any(|l| *l != 0.0) {
+        rp.set_line_unit(env.grid.line.unwrap_or(wordcraft_doc::resolve::LINE_UNIT));
+    }
     list_indents(&mut rp, p, env, styles);
     div_indents(&mut rp, doc);
     // ODF (XSL's box model): padding takes room whether or not a side has a border.
