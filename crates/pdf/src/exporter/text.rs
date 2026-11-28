@@ -173,17 +173,30 @@ impl Exporter<'_> {
         if ![x0, x1, y0, y1].iter().all(|v| ok(*v)) {
             return;
         }
+        // Runs of one link on one line make one area, joined in their own (unturned) coordinates.
+        let turn = self.turn;
         if let Some(prev) = self.links.last_mut()
             && prev.4 == link
-            && (prev.1 - y0).abs() < 0.5
-            && x0 - prev.2 < size
+            && let Some((local, at)) = self.last_link.as_mut()
+            && *at == turn
+            && (local[1] - y0).abs() < 0.5
+            && x0 - local[2] < size
         {
-            prev.0 = prev.0.min(x0);
-            prev.2 = prev.2.max(x1);
+            local[0] = local[0].min(x0);
+            local[2] = local[2].max(x1);
+            let [l, t, r, b] = super::turned_rect(turn, *local);
+            if [l, t, r, b].iter().all(|v| ok(*v)) {
+                (prev.0, prev.1, prev.2, prev.3) = (l, t, r, b);
+            }
+            return;
+        }
+        let [l, t, r, b] = super::turned_rect(turn, [x0, y0, x1, y1]);
+        if ![l, t, r, b].iter().all(|v| ok(*v)) {
             return;
         }
         if self.links.len() < 10_000 {
-            self.links.push((x0, y0, x1, y1, link.to_string()));
+            self.links.push((l, t, r, b, link.to_string()));
+            self.last_link = Some(([x0, y0, x1, y1], turn));
         }
     }
 

@@ -62,6 +62,12 @@ pub(crate) struct Exporter<'a> {
     pub(crate) drawn_lines: HashSet<(StoryRef, DocPath, usize)>,
     /// Link rectangles on the current page: (x0, y0, x1, y1, target).
     pub(crate) links: Vec<(f32, f32, f32, f32, String)>,
+    /// The turns (turned cell text, rotated groups) around the items being drawn, composed: maps
+    /// their own coordinates to the page's, so a link in turned text gets its area on the page.
+    pub(crate) turn: [f32; 6],
+    /// The last link area pushed, in its own (unturned) coordinates, and the turn it was drawn
+    /// in: the next run of the same link on that line extends it before it is turned.
+    pub(crate) last_link: Option<([f32; 4], [f32; 6])>,
     /// Bookmark positions by name (the first of a name wins), gathered once: looking each internal
     /// link up by walking the whole document made a long document with a linked table of contents
     /// take seconds to export.
@@ -70,7 +76,36 @@ pub(crate) struct Exporter<'a> {
     pub(crate) bookmarks: std::cell::OnceCell<(HashMap<String, wordcraft_doc::Pos>, HashMap<String, wordcraft_doc::Pos>)>,
 }
 
+/// No turn: a PDF matrix `[a b c d e f]` mapping (x, y) to (ax + cy + e, bx + dy + f).
+pub(crate) const NO_TURN: [f32; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+
+/// `inner` followed by `outer`: a point in `inner`'s coordinates mapped through both.
+fn then(outer: [f32; 6], inner: [f32; 6]) -> [f32; 6] {
+    let [a, b, c, d, e, f] = outer;
+    let [ia, ib, ic, id, ie, iff] = inner;
+    [a * ia + c * ib, b * ia + d * ib, a * ic + c * id, b * ic + d * id, a * ie + c * iff + e, b * ie + d * iff + f]
+}
+
+/// The page rectangle (left, top, right, bottom) around rectangle `r` turned by `m`: its four
+/// corners mapped, then their extent (a turned run of text gets a tall, narrow area).
+pub(crate) fn turned_rect(m: [f32; 6], [x0, y0, x1, y1]: [f32; 4]) -> [f32; 4] {
+    let [a, b, c, d, e, f] = m;
+    let mut out = [f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY];
+    for (x, y) in [(x0, y0), (x1, y0), (x0, y1), (x1, y1)] {
+        let (px, py) = (a * x + c * y + e, b * x + d * y + f);
+        out = [out[0].min(px), out[1].min(py), out[2].max(px), out[3].max(py)];
+    }
+    out
+}
+
 impl Exporter<'_> {
+    /// Enter a turn `m` inside the current one; returns the current one, to restore on leaving.
+    pub(crate) fn push_turn(&mut self, m: [f32; 6]) -> [f32; 6] {
+        let outer = self.turn;
+        self.turn = then(outer, m);
+        outer
+    }
+
     /// The face a krilla font was made from, by name.
     fn font_name(&self, font: &Font) -> String {
         match self.fonts.values().find(|(_, f)| f.as_ref() == Some(font)) {
@@ -336,8 +371,10 @@ impl Exporter<'_> {
         if !ok(*x) || !ok(*y) {
             return;
         }
-        let [a, b, c, d, e, f] = Draw::turn_matrix(*turn, *x, *y);
+        let m = Draw::turn_matrix(*turn, *x, *y);
+        let [a, b, c, d, e, f] = m;
         s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+        let outer = self.push_turn(m);
         for it in items {
             match it {
                 Draw::Glyphs { list_label: true, .. } => self.tagged(s, Role::Label(idx), None, |me, s| me.draw(s, it)),
@@ -352,6 +389,7 @@ impl Exporter<'_> {
                 _ => self.para_text(s, it, idx),
             }
         }
+        self.turn = outer;
         s.pop();
     }
 
@@ -364,11 +402,14 @@ impl Exporter<'_> {
                 if !ok(*cx) || !ok(*cy) {
                     return;
                 }
-                let [a, b, c, d, e, f] = spin.matrix(*cx, *cy);
+                let m = spin.matrix(*cx, *cy);
+                let [a, b, c, d, e, f] = m;
                 s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+                let outer = self.push_turn(m);
                 for it in items {
                     self.rotated_pictures(s, it);
                 }
+                self.turn = outer;
                 s.pop();
             }
             // A turned picture cut at its line's top and bottom.
