@@ -258,6 +258,12 @@ impl Session {
         }
     }
 
+    /// How wide a picture put in at `pos` may be: the room where it goes (table cell, column, its own
+    /// section), as Word fits an inserted or pasted picture (#5428). STUB: P1166 implements it.
+    pub(crate) fn room_at(&mut self, _pos: &wordcraft_doc::Pos) -> f32 {
+        crate::io::text_width(&self.doc)
+    }
+
     /// Invalidate the cached layout (fonts changed etc.).
     pub fn relayout(&mut self) {
         self.layout = Default::default();

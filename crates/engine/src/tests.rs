@@ -181,6 +181,7 @@ mod reveal_style_source;
 mod reveal_formatting_pane;
 mod para_tools;
 mod paste_table_in_cell;
+mod picture_fits_room;
 mod revision_checks;
 mod selection_pane;
 mod shape_3d_format;
