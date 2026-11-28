@@ -499,6 +499,11 @@ pub struct Settings {
     /// a tab there goes to the next custom or default stop.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub no_tab_hang_ind: bool,
+    /// `w:doNotUseIndentAsNumberingTabStop` (ECMA-376 Part 4 §14.8.3.16): below compatibility
+    /// mode 15 the tab after a list label goes to the first set tab stop past the label, even one
+    /// beyond the hanging indent; the hanging indent's stop is used only when no set stop follows.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dont_use_indent_as_numbering_tab: bool,
     /// Keep contextual paragraph spacing inside legacy table cells (`allowSpaceOfSameStyleInTable`).
     /// Word ignores the layout override in compatibility mode 15, but the flag still round-trips.
     pub allow_space_of_same_style_in_table: bool,
@@ -1011,6 +1016,7 @@ impl Default for Settings {
             use_word97_line_break_rules: false,
             word97_binary: false,
             no_tab_hang_ind: false,
+            dont_use_indent_as_numbering_tab: false,
             allow_space_of_same_style_in_table: false,
             grow_autofit: false,
             do_not_suppress_indentation: false,
