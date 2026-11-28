@@ -508,6 +508,8 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+| 2026-11-28 | trivial | P1223: below compatibility mode 15, `doNotUseIndentAsNumberingTabStop` makes a list label’s tab prefer the next custom stop over the hanging indent, falling back to the indent when none follows, as measured in Word. RTF and binary Word imports enable it; DOCX reads and saves it. Ordinary text tabs are unchanged. |
+
 | 2026-11-28 | trivial | P1217: a missing font named after a core font (`TimesNewRoman`, `Times New (W1)`, `Arial,Bold`) is drawn in that font whatever its family class, and other missing fonts that aren't roman in Calibri, not the generic sans substitutes (Arial on Windows), as in Word; East Asian and complex-script fonts keep their name (from storytold/wordcraft#7068). Readiness estimates unchanged. |
 | 2026-11-14 | trivial | A line in Caladea, the font Cambria is drawn in where it is not installed, takes Cambria's ascent and descent (hhea 1946 / -455 per 2048, no gap) in place of its own: release 1.001, the one Debian packages and craft-fonts carries, has 900 / -250 per 1000, release 1.002 has Cambria's (#6631). Measured in Word for Windows: twelve single-spaced lines of Cambria lie 12.896 pt apart at 11 pt, 9.385 at 8 pt and 16.420 at 14 pt (1.172 em), the first baseline 12.12 pt below an 8 pt Arial line before them at 11 pt; in Caladea 1.001 they lay 12.650, 9.200 and 16.100 pt apart (1.15 em), the first baseline at 11.60 pt, and a line of 8 pt Arial with one Cambria word on it was 9.504 pt tall for Word's 9.384. `fonts::word::tests::caladea_takes_cambrias_line` |
 

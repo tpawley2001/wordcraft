@@ -394,6 +394,9 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
     if doc.settings.grow_autofit {
         w.empty("w:growAutofit", &[]);
     }
+    if doc.settings.dont_use_indent_as_numbering_tab {
+        w.empty("w:doNotUseIndentAsNumberingTabStop", &[]);
+    }
     if doc.settings.allow_space_of_same_style_in_table {
         w.empty("w:allowSpaceOfSameStyleInTable", &[]);
     }

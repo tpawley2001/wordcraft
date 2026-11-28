@@ -50,3 +50,9 @@ fn dop_outside_the_table_stream_keeps_defaults() {
     assert_eq!(doc.settings.do_not_expand_shift_return, d.do_not_expand_shift_return);
     assert_eq!(doc.settings.allow_space_of_same_style_in_table, d.allow_space_of_same_style_in_table);
 }
+
+#[test]
+fn binary_numbering_tabs_prefer_custom_stops_without_a_copts_flag() {
+    let file = text_doc(&[Piece { compressed: true, text: "Body\r".into() }], &[], 0);
+    assert!(read(&file).unwrap().settings.dont_use_indent_as_numbering_tab);
+}

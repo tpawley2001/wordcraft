@@ -188,6 +188,7 @@ mod note_separator_rule_position;
 mod note_separator_rule_weight;
 mod notes_overflow;
 mod notes_overflow_last_line;
+mod numbering_tab_no_indent;
 mod numeral;
 mod ole_object_overflow;
 mod optional_hyphen_mark;
