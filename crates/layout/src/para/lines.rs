@@ -2235,6 +2235,16 @@ fn baseline_offset(spacing: LineSpacing, asc: f32, height: f32, desc: f32) -> f3
     }
 }
 
+/// Where the text of a row at `top` (`h` tall) in a paragraph `width` wide starts, before the
+/// paragraph's own indent: after the floating objects on its left that push it in (0 when none
+/// do, or the row has no room beside them).
+pub(crate) fn row_text_start(exclusions: &[Exclusion], (top, h): (f32, f32), width: f32) -> f32 {
+    match row_spans(exclusions, (top, h, h), (0.0, width), false) {
+        Ok(spans) => spans.front().map_or(0.0, |s| s.0.max(0.0)),
+        Err(_) => 0.0,
+    }
+}
+
 /// The spans of a row at `top` (about `h` tall) between `lo` and `hi` that text can use around
 /// the exclusions, left to right (Square wrapping uses both sides of an object). `Err(y)`: none
 /// here, try again at `y` (below what's in the way). With `tight_indent` (Word 2003's indent

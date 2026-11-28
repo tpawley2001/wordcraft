@@ -686,10 +686,26 @@ fn anchor_floats_but(
     ctx.fields.page_format = pb.page_format;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let placing = !pb.web && place;
-    let mut rects = if placing { place_anchored(ctx, pb, anchor, late, &HashMap::new()) } else { HashMap::new() };
+    let mut rects = if placing { place_anchored(ctx, pb, anchor, late, (&HashMap::new(), None)) } else { HashMap::new() };
     let eq_start = ctx.eq_count;
     let mut rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
     let mut pl = ctx.para_labelled(p, width, None, &rel, label.clone());
+    // Before Word 2013 layout a float offset from its column is measured from where the first
+    // line's text starts beside a float on its left: placed again once that line is known.
+    let mut first_line = None;
+    if placing
+        && p.objects.iter().filter_map(floating).any(|(_, _, f)| legacy_column_offset(ctx, f))
+        && let Some(first) = pl.lines.first().filter(|l| !l.rtl)
+    {
+        first_line = Some((first.top, first.height));
+        let moved = place_anchored(ctx, pb, anchor, late, (&HashMap::new(), first_line));
+        if moved != rects {
+            rects = moved;
+            ctx.eq_count = eq_start;
+            rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
+            pl = ctx.para_labelled(p, width, None, &rel, label.clone());
+        }
+    }
     // Objects placed from a line after the first start at that line (#3978): placed again once
     // the lines are known, and the paragraph laid out around them there. A line that starts below
     // the page's text (on a later page) keeps the paragraph's top, as before.
@@ -706,7 +722,7 @@ fn anchor_floats_but(
         };
         let first = measure(&pl);
         settle_line_drops(first, |drops| {
-            rects = place_anchored(ctx, pb, anchor, late, drops);
+            rects = place_anchored(ctx, pb, anchor, late, (drops, first_line));
             ctx.eq_count = eq_start;
             rel = rel_exclusions(&body_wraps(ctx, pb), col_x, y0);
             pl = ctx.para_labelled(p, width, None, &rel, label.clone());
@@ -714,6 +730,17 @@ fn anchor_floats_but(
         });
     }
     (rects, pl, rel)
+}
+
+/// Whether `float`, anchored in a body paragraph, is offset from its column (no alignment)
+/// before Word 2013 layout (`compatibilityMode` below 15, and `.doc` files): Word measures it
+/// from where the paragraph's first line of text starts after a float on its left pushes it in,
+/// not from the column's edge (Word-measured).
+fn legacy_column_offset(ctx: &Ctx, float: &Float) -> bool {
+    ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT
+        && float.h_rel == Anchor::Column
+        && float.h_align.is_none()
+        && float.wrap != Wrap::Inline
 }
 
 /// The most times [`settle_line_drops`] lays a paragraph out again.
@@ -746,8 +773,17 @@ fn same_drops(a: &HashMap<usize, f32>, b: &HashMap<usize, f32>) -> bool {
 
 /// Places the floating objects of [`anchor_floats`]'s paragraph on the page and adds their wrap
 /// areas (replacing those from an earlier attempt), leaving out those in `late` (in order), objects
-/// placed from a later line `drops` lower ([`line_drops`]). Returns their rectangles by object index.
-fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, late: &[usize], drops: &HashMap<usize, f32>) -> HashMap<usize, Rect> {
+/// placed from a later line `drops` lower ([`line_drops`]). With `first_line` (the band of the
+/// paragraph's first line, top and height below `y0`) a float offset from its column before
+/// Word 2013 layout ([`legacy_column_offset`]) is measured from where that line's text starts
+/// beside the floats on its left. Returns their rectangles by object index.
+fn place_anchored(
+    ctx: &mut Ctx,
+    pb: &mut PageBuilder,
+    anchor: FloatAnchor,
+    late: &[usize],
+    (drops, first_line): (&HashMap<usize, f32>, Option<(f32, f32)>),
+) -> HashMap<usize, Rect> {
     let FloatAnchor { p, block, y0, before, excl_mark, .. } = anchor;
     let (col_x, width) = (pb.col_x(), pb.col_w());
     let mut rects = HashMap::new();
@@ -782,7 +818,12 @@ fn place_anchored(ctx: &mut Ctx, pb: &mut PageBuilder, anchor: FloatAnchor, late
         // Positions relative to the paragraph start above its space before (Word for Windows),
         // those relative to a later line at that line.
         let drop = drops.get(&oi).copied().unwrap_or(0.0);
-        let mut r = float_rect(Some(frame), (col_x, width), top + drop, w, h, float);
+        let lead = first_line.filter(|_| legacy_column_offset(ctx, float)).map_or(0.0, |band| {
+            let own = early.and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, oi))).filter(|k| *k < pb.seeded);
+            let others: Vec<WrapArea> = pb.excl.iter().enumerate().filter(|(k, _)| Some(*k) != own).map(|(_, a)| a.clone()).collect();
+            para::row_text_start(&rel_exclusions(&others, col_x, y0), band, width)
+        });
+        let mut r = float_rect(Some(frame), (col_x + lead, width), top + drop, w, h, float);
         let outline = ctx.wrap_outline(o);
         let outline = outline.as_deref().map(Vec::as_slice);
         // Before `compatibilityMode` 15 a `wp:wrapSquare` object that would end below the
