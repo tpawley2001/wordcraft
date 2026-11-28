@@ -1,7 +1,7 @@
 use super::ctx::{Ctx, page_anchored};
 use super::floats::{
-    ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, left_out_objects, line_drops, place_objects, rel_exclusions,
-    settle_line_drops, wrap_area,
+    ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, from_page_in_cell, left_out_objects, line_drops, place_objects,
+    rel_exclusions, settle_line_drops, wrap_area,
 };
 use super::page::PageFrame;
 use super::placed::Placed;
@@ -276,6 +276,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // text keeps its place beside its own objects, which wrap nothing, and only a top and bottom
     // object reaching down from the text makes the header taller (#6805). Not in a table cell.
     let legacy_header = !in_cell && is_legacy_header(ctx, story);
+    // A body cell before Word 2013 layout: its floats may be placed from the page.
+    let page_cells = in_cell && story == StoryRef::Body && ctx.doc.settings.compat_mode < 15;
     // Contour wraps were measured in mode 14; earlier modes keep using their existing rule.
     let legacy_header_contours = legacy_header && ctx.doc.settings.compat_mode == 14;
     // Top and bottom objects of such a header: where each starts and ends.
@@ -425,6 +427,13 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                             _ => y,
                         };
                         let mut r = float_rect(frame, (0.0, width), float_y, w, h, float);
+                        // Before Word 2013 layout, a body cell's float with Layout in table cell
+                        // off is placed on the page once the pages are known
+                        // (`place_cell_floats_on_pages`): no room in the cell, nothing wrapped.
+                        if from_page_in_cell(ctx, story, in_cell, float) {
+                            floats.insert(oi, r);
+                            continue;
+                        }
                         // Only move an offset-positioned float when its box crosses the outer
                         // cell edge. Cell text margins and wrap distances do not move the object.
                         if let Some((left, right)) = cell_edges
@@ -509,8 +518,10 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         },
                     );
                     for placed in back.iter().chain(front.iter()) {
-                        if let Placed::Object { rect, spin, wrap, .. } = placed
+                        if let Placed::Object { rect, spin, wrap, off, .. } = placed
                             && !matches!(wrap, Wrap::Inline | Wrap::BehindText | Wrap::InFrontOfText)
+                            && !(page_cells
+                                && p.object_at(*off).and_then(floating).is_some_and(|(_, _, f)| from_page_in_cell(ctx, story, in_cell, f)))
                         {
                             float_objects_bottom = float_objects_bottom.max(spin.bounds(*rect).bottom());
                         }

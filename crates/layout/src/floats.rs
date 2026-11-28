@@ -75,6 +75,74 @@ pub(crate) fn floating(o: &InlineObject) -> Option<(f32, f32, &Float)> {
     o.frame().filter(|(_, _, float)| float.wrap != Wrap::Inline)
 }
 
+/// Before Word 2013 layout (compatibility mode below 15): whether floating object `float` of a
+/// paragraph in `story` (`in_cell`: in a table cell) is placed from the page rather than from its
+/// cell. Word does so for a body table cell's float with Layout in table cell off
+/// ([`Float::outside_cell`]) that is measured from the page or its margins on both axes; from
+/// mode 15 it ignores the setting (measured in Word). Header and footer cells go by [`Ctx::pin`].
+pub(crate) fn from_page_in_cell(ctx: &Ctx, story: StoryRef, in_cell: bool, float: &Float) -> bool {
+    in_cell && story == StoryRef::Body && ctx.doc.settings.compat_mode < 15 && float.outside_cell && super::ctx::page_anchored(float)
+}
+
+/// Move the body table cells' floats that are placed from the page ([`from_page_in_cell`]) to
+/// where the page puts them, on the page their anchor's row was laid out on. The cell laid them
+/// out without room or wrapping, so only they move, with what draws them and their text boxes'
+/// text. Done before even pages are mirrored, as `float_rect` measures.
+pub(crate) fn place_cell_floats_on_pages(ctx: &Ctx, pages: &mut [crate::Page], sections: &[(usize, &crate::SectionProps)]) {
+    if ctx.doc.settings.compat_mode >= 15 {
+        return;
+    }
+    for page in pages {
+        let Some((_, sect)) = sections.get(page.section) else { continue };
+        let even = even_gutter_sect(ctx.even_gutter, sect, page.number);
+        let frame = PageFrame { sect, margin_top: None, origin: (0.0, 0.0), number: page.number, mirror: ctx.mirror }.gutter_moved(even.as_ref());
+        // Each object to move: where it is (paragraph and offset), its text boxes' stories, by how much.
+        let mut moves: Vec<(Path, usize, Vec<u32>, f32, f32)> = Vec::new();
+        for item in &page.items {
+            let Placed::Object { rect, story: StoryRef::Body, path, off, text_box, group_boxes, .. } = item else { continue };
+            // In a table: a body paragraph's own path is its block alone.
+            if path.0.len() < 2 {
+                continue;
+            }
+            let Some(float) = ctx.doc.para(StoryRef::Body, path).and_then(|p| p.object_at(*off)).and_then(floating).map(|(_, _, f)| f) else {
+                continue;
+            };
+            if !from_page_in_cell(ctx, StoryRef::Body, true, float) {
+                continue;
+            }
+            let to = float_rect(Some(frame), (0.0, sect.text_width()), 0.0, rect.w, rect.h, float);
+            let (dx, dy) = (to.x - rect.x, to.y - rect.y);
+            if !dx.is_finite() || !dy.is_finite() || (dx.abs() < 0.001 && dy.abs() < 0.001) {
+                continue;
+            }
+            let boxes = text_box.iter().copied().chain(group_boxes.iter().map(|(_, id)| *id)).collect();
+            moves.push((path.clone(), *off, boxes, dx, dy));
+        }
+        for (path, off, boxes, dx, dy) in moves {
+            let object = wordcraft_doc::Pos { story: StoryRef::Body, path: path.clone(), off };
+            for item in &mut page.items {
+                if draws_object(item, &object, &boxes) {
+                    item.translate(dx, dy);
+                }
+            }
+        }
+    }
+}
+
+/// Whether `item` draws `object` (or is its area) or shows the text of one of its text boxes `boxes`.
+fn draws_object(item: &Placed, object: &wordcraft_doc::Pos, boxes: &[u32]) -> bool {
+    let in_box = |story: &StoryRef| matches!(story, StoryRef::Part(id) if boxes.contains(id));
+    match item {
+        Placed::Object { story, path, off, .. } | Placed::Image { story, path, off, .. } | Placed::Graphic { story, path, off, .. } => {
+            (*story == object.story && *path == object.path && *off == object.off) || in_box(story)
+        }
+        Placed::Shape { object: Some(pos), .. } => pos == object || in_box(&pos.story),
+        Placed::Lines { story, .. } | Placed::Cell { story, .. } => in_box(story),
+        Placed::Clip { items, .. } => items.iter().any(|it| draws_object(it, object, boxes)),
+        _ => false,
+    }
+}
+
 /// Where a floating object goes, in the coordinates of the box `frame` places on the page.
 /// `col` is the column (or cell) left edge and width, `y0` the anchor paragraph's top. Without a
 /// frame (table cells, text boxes, notes) positions relative to the page or margins fall back

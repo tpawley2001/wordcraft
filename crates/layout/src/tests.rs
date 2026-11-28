@@ -32,6 +32,7 @@ mod button_fields;
 mod button_switches;
 mod cache_retention;
 mod caps_one_to_one;
+mod cell_float_outside_cell;
 mod cell_floats;
 mod cell_hit;
 mod char_border_room;
