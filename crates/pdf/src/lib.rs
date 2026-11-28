@@ -99,6 +99,8 @@ mod missing_font_width_tests;
 #[cfg(test)]
 mod note_link_tests;
 #[cfg(test)]
+mod rotated_link_tests;
+#[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_run_lang;
