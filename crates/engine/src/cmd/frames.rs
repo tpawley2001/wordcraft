@@ -251,7 +251,7 @@ fn info(s: &Session, paths: &[Path]) -> Value {
     let Some((_, f, _)) = frame_at(s) else { return Value::Null };
     let wrap = if matches!(f.wrap.as_str(), "around" | "auto" | "tight" | "through") { "around" } else { "none" };
     let height = f.h.map_or(Value::Null, |h| json!({"rule": if f.h_exact { "exactly" } else { "atLeast" }, "value": h}));
-    let pos = |align: &Option<String>, at: f32| align.as_ref().map_or(json!(at), |a| json!(a));
+    let pos = |align: &Option<Box<str>>, at: f32| align.as_deref().map_or(json!(at), |a| json!(a));
     let rel = |a: &str, text: &str| match a {
         "margin" => "margin".to_string(),
         "page" => "page".to_string(),

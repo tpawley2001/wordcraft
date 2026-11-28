@@ -551,9 +551,9 @@ pub struct TextFrame {
     pub x: f32,
     pub y: f32,
     /// `left`, `center`, `right`, `inside`, `outside`.
-    pub x_align: Option<String>,
+    pub x_align: Option<Box<str>>,
     /// `top`, `center`, `bottom`, `inside`, `outside` (`inline` is no alignment).
-    pub y_align: Option<String>,
+    pub y_align: Option<Box<str>>,
     /// `text` (the column), `margin` or `page`.
     pub h_anchor: String,
     /// `text` (the paragraph), `margin` or `page`.

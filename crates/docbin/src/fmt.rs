@@ -591,7 +591,7 @@ pub(crate) fn apply_frame(p: &mut ParaProps, prl: &Prl) {
                 _ => None,
             };
             f.x = if align.is_some() { 0.0 } else { plus_one_pt(v) };
-            f.x_align = align.map(str::to_string);
+            f.x_align = align.map(Box::from);
         }
         // YAS_plusOne, likewise; 0 is inline.
         (P_DYA_ABS, _, Some(v)) => {
@@ -605,7 +605,7 @@ pub(crate) fn apply_frame(p: &mut ParaProps, prl: &Prl) {
                 _ => None,
             };
             f.y = if align.is_some() { 0.0 } else { plus_one_pt(v) };
-            f.y_align = align.map(str::to_string);
+            f.y_align = align.map(Box::from);
         }
         (P_DXA_WIDTH, _, Some(v)) => f.w = (v != 0).then(|| len(v).max(0.0)),
         // dyaHeight in bits 0-14; bit 15 (fMinHeight) makes it a minimum rather than exact.

@@ -49,7 +49,7 @@ fn stylistic_sets(k: &El) -> Vec<wordcraft_doc::props::StyleSet> {
 fn text_frame(k: &El) -> wordcraft_doc::props::TextFrame {
     let len = |name: &str| tw(k, name).filter(|v| v.is_finite()).map(|v| v.clamp(-1584.0, 1584.0));
     let word = |name: &str, allowed: &[&str], default: &str| k.attr(name).filter(|v| allowed.contains(v)).unwrap_or(default).to_string();
-    let align = |name: &str, allowed: &[&str]| k.attr(name).filter(|v| allowed.contains(v)).map(str::to_string);
+    let align = |name: &str, allowed: &[&str]| k.attr(name).filter(|v| allowed.contains(v)).map(Box::from);
     wordcraft_doc::props::TextFrame {
         w: len("w:w").filter(|v| *v >= 0.0),
         h: len("w:h").map(f32::abs),
