@@ -49,6 +49,9 @@ pub struct LayoutCache {
     pub(crate) styleref: Option<(Blocks, u64, Arc<styleref::StyleIndex>)>,
     pub hits: u64,
     pub misses: u64,
+    /// For the layout under way: the later paragraphs' own borders and shading of each paragraph
+    /// joined at hidden marks below compatibility mode 15, by its revision ([`crate::join`]).
+    pub(crate) joined_boxes: HashMap<u64, Vec<crate::para::BoxPart>>,
 }
 
 impl LayoutCache {

@@ -353,7 +353,7 @@ impl Ctx<'_> {
         self.cache.used.insert(key.clone());
         if let Some(pl) = self.cache.paras.get(&key) {
             self.cache.hits += 1;
-            return pl.clone();
+            return self.with_box_parts(p, pl.clone());
         }
         self.cache.misses += 1;
         let typing = key.typing;
@@ -362,7 +362,18 @@ impl Ctx<'_> {
             &self.para_env(ParaEnvInput { width, label, table, exclusions, eq_number, typing_word: typing, fitted: &fitted }),
             &self.styles,
         ));
+        let pl = self.with_box_parts(p, pl);
         self.cache.paras.insert(key, pl.clone());
+        pl
+    }
+
+    /// `pl` (the layout of `p`) with the later paragraphs' own borders and shading when `p` holds
+    /// paragraphs joined at hidden marks below compatibility mode 15 ([`para::BoxPart`]).
+    fn with_box_parts(&self, p: &Paragraph, mut pl: Arc<ParaLayout>) -> Arc<ParaLayout> {
+        let parts = self.cache.joined_boxes.get(&p.rev).map_or(&[][..], Vec::as_slice);
+        if pl.box_parts != parts {
+            Arc::make_mut(&mut pl).box_parts = parts.to_vec();
+        }
         pl
     }
 
@@ -388,7 +399,7 @@ impl Ctx<'_> {
         self.cache.used.insert(key.clone());
         if let Some(pl) = self.cache.paras.get(&key) {
             self.cache.hits += 1;
-            return Some(pl.clone());
+            return Some(self.with_box_parts(p, pl.clone()));
         }
         self.cache.misses += 1;
         let pl = Arc::new(para::layout_para_with_styles(
@@ -396,6 +407,7 @@ impl Ctx<'_> {
             &self.para_env(ParaEnvInput { width, label, table: None, exclusions: &[], eq_number, typing_word: None, fitted: &[] }),
             &self.styles,
         ));
+        let pl = self.with_box_parts(p, pl);
         self.cache.paras.insert(key, pl.clone());
         Some(pl)
     }

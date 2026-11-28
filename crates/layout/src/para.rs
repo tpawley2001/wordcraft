@@ -64,6 +64,17 @@ pub(crate) use paragraph::word_widths;
 pub use proof::{ProofRun, is_list_item, paragraph_issues, proof_runs, proof_text};
 pub(crate) use view::Share;
 
+/// A paragraph joined to the one before it at a hidden mark, below compatibility mode 15: its
+/// lines (from the first line starting at or after byte `start` of the joined text) take its own
+/// borders and shading, as Word draws them; the line it shares with the paragraph before takes
+/// that paragraph's.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BoxPart {
+    pub(crate) start: usize,
+    pub(crate) borders: Option<wordcraft_doc::props::Borders>,
+    pub(crate) shading: Option<wordcraft_doc::props::Rgb>,
+}
+
 /// A laid-out paragraph.
 #[derive(Clone, Debug)]
 pub struct ParaLayout {
@@ -107,6 +118,9 @@ pub struct ParaLayout {
     pub bidi_levels: Vec<u8>,
     /// Width of the drop cap letter itself (without the gap to the text).
     pub drop_cap_w: f32,
+    /// Below compatibility mode 15, the later paragraphs of a paragraph joined at hidden marks
+    /// ([`crate::join`]), each drawn with its own borders and shading: empty otherwise.
+    pub(crate) box_parts: Vec<BoxPart>,
     /// Laid-out equations by object index.
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// The legacy check boxes among its objects (inline objects' indexes).

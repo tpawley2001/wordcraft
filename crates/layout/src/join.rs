@@ -13,7 +13,8 @@
 //! formatting of the chain's FIRST paragraph (alignment, indents, space before, numbering), with
 //! the space after of the last (measured in Word 16.0.20527). Below compatibility mode 15 the
 //! lines after the first take the last paragraph's left and right indents, the first line still
-//! starting at the first paragraph's (Word 16.0.20625). The other paragraphs' list numbers
+//! starting at the first paragraph's, and each paragraph keeps its own borders and shading on
+//! its own lines ([`BoxPart`]; Word 16.0.20625). The other paragraphs' list numbers
 //! are counted but not drawn. Only paragraphs with text join this way, in the body and in table
 //! cells: an empty paragraph with a hidden mark takes no room as before, and one carrying a
 //! section break stays. A paragraph in a text frame is placed apart, so a hidden mark joins
@@ -43,6 +44,7 @@ use super::{
     Arc, Block, Blocks, DocLayout, Document, Hash, HashMap, HashSet, Hasher, HideDeleted, LayoutOptions, ParaLayout, Paragraph, Path, StoryRef,
     turn_point,
 };
+use crate::para::BoxPart;
 use wordcraft_doc::para::{OBJ, Run};
 use wordcraft_doc::props::{NumRef, ParaProps};
 
@@ -76,6 +78,9 @@ pub(crate) struct Joins {
     /// Each section of `doc` → its index in the source document's `sections()` (they differ
     /// when a joined-away paragraph carried a section break).
     sections: Vec<usize>,
+    /// Below compatibility mode 15: each paragraph joined at hidden marks (by its revision) → the
+    /// later paragraphs of its chain, which keep their own borders and shading on their own lines.
+    pub(crate) boxes: HashMap<u64, Vec<BoxPart>>,
 }
 
 /// Why a paragraph joins the next one.
@@ -135,7 +140,8 @@ pub(crate) fn plan(doc: &Document, opts: &LayoutOptions) -> Option<Joins> {
     let mut hosts = HashMap::new();
     let mut away = HashSet::new();
     let mut dropped = HashSet::new();
-    let body = join_blocks(doc, (&doc.body, None), &[], 0, modes, (&mut hosts, &mut away, &mut dropped))?;
+    let mut boxes = HashMap::new();
+    let body = join_blocks(doc, (&doc.body, None), &[], 0, modes, (&mut hosts, &mut away, &mut dropped, &mut boxes))?;
     let mut out = doc.clone();
     out.body = body;
     // The source's sections whose break survives, in order (the body's own always does).
@@ -146,10 +152,10 @@ pub(crate) fn plan(doc: &Document, opts: &LayoutOptions) -> Option<Joins> {
         .filter(|(_, (end, _))| u32::try_from(*end).map_or(true, |e| !dropped.contains(&Path(vec![e]))))
         .map(|(k, _)| k)
         .collect();
-    Some(Joins { doc: out, hosts, away, sections })
+    Some(Joins { doc: out, hosts, away, sections, boxes })
 }
 
-type Found<'a> = (&'a mut HashMap<Path, Vec<Source>>, &'a mut HashSet<Path>, &'a mut HashSet<Path>);
+type Found<'a> = (&'a mut HashMap<Path, Vec<Source>>, &'a mut HashSet<Path>, &'a mut HashSet<Path>, &'a mut HashMap<u64, Vec<BoxPart>>);
 
 /// `blocks` (at `prefix`) with their chains joined, or `None` when nothing in them joins.
 /// `table` is the paragraph formatting of the table style of the table the blocks are in.
@@ -161,7 +167,7 @@ fn join_blocks(
     modes: Modes,
     found: Found<'_>,
 ) -> Option<Blocks> {
-    let (hosts, away, dropped) = found;
+    let (hosts, away, dropped, boxes) = found;
     let mut out: Option<Blocks> = None;
     let path = |i: usize| u32::try_from(i).ok().map(|i| Path(prefix.iter().copied().chain([i]).collect()));
     let para = |i: usize| blocks.get(i).and_then(|b| b.as_para());
@@ -184,9 +190,14 @@ fn join_blocks(
                         let (Ok(r32), Ok(c32)) = (u32::try_from(r), u32::try_from(c)) else { continue };
                         let mut at = here.0.clone();
                         at.extend([r32, c32]);
-                        if let Some(b) =
-                            join_blocks(doc, (&cell.blocks, style.as_ref()), &at, depth + 1, modes, (&mut *hosts, &mut *away, &mut *dropped))
-                            && let Some(cell) = table.get_or_insert_with(|| t.clone()).rows.get_mut(r).and_then(|row| row.cells.get_mut(c))
+                        if let Some(b) = join_blocks(
+                            doc,
+                            (&cell.blocks, style.as_ref()),
+                            &at,
+                            depth + 1,
+                            modes,
+                            (&mut *hosts, &mut *away, &mut *dropped, &mut *boxes),
+                        ) && let Some(cell) = table.get_or_insert_with(|| t.clone()).rows.get_mut(r).and_then(|row| row.cells.get_mut(c))
                         {
                             cell.blocks = b;
                         }
@@ -225,8 +236,15 @@ fn join_blocks(
                         }
                         (joined, sources)
                     }
-                    Kind::Hidden => join_hidden(doc, &chain),
+                    Kind::Hidden => {
+                        let (joined, sources, parts) = join_hidden(doc, &chain, table);
+                        if !parts.is_empty() {
+                            boxes.insert(joined.rev, parts);
+                        }
+                        (joined, sources)
+                    }
                 };
+                let boxed = boxes.contains_key(&joined.rev);
                 let slots = out.get_or_insert_with(|| blocks.clone());
                 for (k, (src, p)) in (i..=j).zip(&chain) {
                     let Some(slot) = slots.get_mut(k) else { continue };
@@ -240,7 +258,7 @@ fn join_blocks(
                             dropped.insert(src.clone());
                             placeholder(p)
                         }
-                        Kind::Hidden => hidden_placeholder(p),
+                        Kind::Hidden => hidden_placeholder(p, boxed),
                     };
                     *slot = Arc::new(Block::Para(q));
                     away.insert(src.clone());
@@ -262,18 +280,28 @@ fn rev_of(tag: u8, revs: impl Iterator<Item = u64>, stand_in: bool) -> u64 {
     for r in revs {
         r.hash(&mut h);
     }
-    (h.finish() & !STAND_IN) | MADE | if stand_in { STAND_IN } else { 0 }
+    (h.finish() & !(STAND_IN | BOXED)) | MADE | if stand_in { STAND_IN } else { 0 }
 }
 
 /// The revision bit of a paragraph made here.
 const MADE: u64 = 1 << 63;
 /// The revision bit of an empty paragraph made here to stand in for one joined away.
 const STAND_IN: u64 = 1 << 62;
+/// The revision bit of a stand-in whose paragraph keeps its own borders and shading on its lines
+/// of the joined paragraph (below compatibility mode 15, [`BoxPart`]).
+const BOXED: u64 = 1 << 61;
 
 /// Whether `p` is an empty paragraph standing in for one joined away (in no room). It takes no
 /// part in border groups: the paragraphs on either side of it group as if it weren't there.
 pub(crate) fn stand_in(p: &Paragraph) -> bool {
     p.rev & (MADE | STAND_IN) == MADE | STAND_IN && p.text.is_empty()
+}
+
+/// Whether `p` stands in for a paragraph joined at a hidden mark that keeps its own borders on
+/// its lines of the joined paragraph (below compatibility mode 15): the last of them groups with
+/// the paragraph after the chain in place of the paragraph holding its text.
+pub(crate) fn boxed_stand_in(p: &Paragraph) -> bool {
+    stand_in(p) && p.rev & BOXED != 0
 }
 
 /// The paragraphs of `chain` as one: their text, runs and objects in order, with the last
@@ -308,11 +336,13 @@ fn join_chain(chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
 /// The paragraphs of `chain` (joined at hidden marks) as one: their text, runs and objects in
 /// order, with the first paragraph's paragraph formatting except the space after, which is the
 /// last paragraph's (below compatibility mode 15 the lines after the first also take the last
-/// paragraph's left and right indents), and the last paragraph's mark (the one shown); and where
-/// each one's text went.
-fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<Source>) {
-    let (Some((_, first)), Some((_, last))) = (chain.first(), chain.last()) else { return (Paragraph::new(), Vec::new()) };
+/// paragraph's left and right indents), and the last paragraph's mark (the one shown); where
+/// each one's text went; and, below compatibility mode 15, the later paragraphs' own borders and
+/// shading on their lines (`table`: the table style's paragraph formatting in a cell).
+fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)], table: Option<&ParaProps>) -> (Paragraph, Vec<Source>, Vec<BoxPart>) {
+    let (Some((_, first)), Some((_, last))) = (chain.first(), chain.last()) else { return (Paragraph::new(), Vec::new(), Vec::new()) };
     let (mut joined, sources) = join_chain(chain);
+    let mut parts = Vec::new();
     joined.props = first.props.clone();
     if first.props != last.props {
         let after = doc.styles.resolve_para(&last.props);
@@ -329,25 +359,38 @@ fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)]) -> (Paragraph, Vec<
             joined.props.indent_left_chars = Some(0.0);
             joined.props.indent_right_chars = Some(0.0);
             joined.props.indent_first_chars = Some(0.0);
+            // And its own borders and shading: the shared line takes the first paragraph's
+            // (without its bottom border), the lines after it each later paragraph's (Word
+            // 16.0.20625).
+            parts = chain
+                .iter()
+                .zip(&sources)
+                .skip(1)
+                .map(|((_, p), s)| {
+                    let rp = doc.styles.resolve_para_in(&p.props, table);
+                    BoxPart { start: s.bytes.0, borders: rp.borders, shading: rp.shading }
+                })
+                .collect();
         }
     }
     joined.section = None;
     joined.rev = rev_of(3, chain.iter().map(|(_, p)| p.rev), false);
-    (joined, sources)
+    (joined, sources, parts)
 }
 
 /// What stands in for a paragraph joined at a hidden mark, after the joined paragraph: empty,
 /// with its mark hidden (so it takes no room) and its own paragraph formatting, so its list
 /// number is counted though not drawn and a section break it carries still applies; nothing
 /// breaks a page before it.
-fn hidden_placeholder(p: &Paragraph) -> Paragraph {
+/// `boxed`: it keeps its own borders on its lines of the joined paragraph ([`boxed_stand_in`]).
+fn hidden_placeholder(p: &Paragraph, boxed: bool) -> Paragraph {
     let mut q = Paragraph::new();
     q.props = p.props.clone();
     q.props.page_break_before = Some(false);
     q.mark = p.mark.clone();
     q.mark.hidden = Some(true);
     q.section = p.section.clone();
-    q.rev = rev_of(4, std::iter::once(p.rev), true);
+    q.rev = rev_of(4, std::iter::once(p.rev), true) | if boxed { BOXED } else { 0 };
     q
 }
 
