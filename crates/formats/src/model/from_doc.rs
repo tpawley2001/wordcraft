@@ -515,7 +515,8 @@ fn rev_marks(doc: &Document, cp: &CharProps) -> (Option<RevMark>, Option<RevMark
 /// Paragraph kind and list membership of a document paragraph.
 pub fn para_kind(doc: &Document, p: &Paragraph) -> (Kind, Option<ListInfo>) {
     let blank = p.plain_text().trim().is_empty() && p.objects.iter().all(|o| o.is_marker());
-    props_kind(doc, &p.props, blank, false)
+    let (kind, list) = props_kind(doc, &p.props, blank, false);
+    (kind, list.filter(|_| wordcraft_doc::numbering::takes_list_number(p)))
 }
 
 /// Paragraph kind and list membership of paragraph properties; `blank` = the paragraph shows
@@ -543,7 +544,7 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
     } else {
         Kind::Normal
     };
-    let list = rp.numbering.filter(|_| wordcraft_doc::numbering::takes_list_number(p)).and_then(|n| {
+    let list = rp.numbering.and_then(|n| {
         let lv = doc.numbering.level(n.num, n.level)?;
         Some(ListInfo {
             ordered: !matches!(lv.format, NumFormat::Bullet | NumFormat::None),
@@ -765,6 +766,9 @@ fn outline_restart(doc: &Document, p: &Paragraph, kind: Kind) -> Option<Option<u
 /// [`numbered_by_outline`] (or restarting it, [`outline_restart`]), which a format with heading
 /// numbering of its own (ODT's outline style) numbers instead, in its first six levels.
 fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, opts: FlowOpts) -> Option<ListInfo> {
+    if !wordcraft_doc::numbering::takes_list_number(p) {
+        return None;
+    }
     let mut li = list?;
     if !opts.lists {
         li.list = 0;

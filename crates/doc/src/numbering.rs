@@ -639,7 +639,6 @@ const MAX_LABEL_BYTES: usize = 256;
 mod tests {
     use super::*;
 
-    /// Read-only counter APIs retain the renderer's bounds and never advance a list.
     #[test]
     fn section_break_only_paragraph_takes_no_list_number() {
         use crate::{CharProps, InlineObject, Paragraph, SectionProps};
@@ -655,11 +654,16 @@ mod tests {
         let space = Paragraph { section: Some(Box::new(SectionProps::default())), ..Paragraph::with_text(" ", CharProps::default()) };
         assert!(takes_list_number(&space));
         p.section = Some(Box::new(SectionProps::default()));
-        p.insert_object(p.len(), InlineObject::NoteRef { kind: crate::NoteKind::Footnote, id: 1, custom: String::new() }, &CharProps::default())
-            .unwrap();
+        p.insert_object(
+            p.len(),
+            InlineObject::NoteRef { kind: crate::para::NoteKind::Footnote, id: 1, custom: String::new() },
+            &CharProps::default(),
+        )
+        .unwrap();
         assert!(takes_list_number(&p), "an object without plain text still counts");
     }
 
+    /// Read-only counter APIs retain the renderer's bounds and never advance a list.
     #[test]
     fn reference_labels_are_bounded_and_do_not_advance_counters() {
         let mut n = Numbering::default();
