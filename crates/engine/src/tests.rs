@@ -13,6 +13,7 @@ mod date_names_word;
 mod czech_test_dict;
 mod display_for_review;
 mod click_and_type;
+mod narrow_cell_min_width;
 mod rtf_wide_picture;
 
 use serde_json::json;
