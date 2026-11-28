@@ -156,9 +156,11 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve
             LineSpacing::Exactly(pt) => LineSpacing::Exactly(pt * TEXT_SPACING_LINES),
         };
     }
-    // Indents in characters are measured in the paragraph mark's font size.
+    // Character indents use the grid pitch when snapping, otherwise the paragraph mark’s size.
     if rp.indent_chars.iter().any(|c| *c != 0.0) {
-        rp.set_char_unit(styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size);
+        let size = styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size;
+        let unit = if rp.snap_to_grid { env.grid.chars } else { None };
+        rp.set_char_unit(unit.unwrap_or(size));
     }
     list_indents(&mut rp, p, env, styles);
     div_indents(&mut rp, doc);
