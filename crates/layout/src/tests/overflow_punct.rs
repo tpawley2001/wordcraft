@@ -114,7 +114,8 @@ fn alignment_ignores_the_hanging_mark() {
     for align in [Align::Justify, Align::Right] {
         let d = doc(&text, W, 12.0, None, Some(align));
         let l = lay(&d);
-        let (pl, x) = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, x, .. } = it { Some((para.clone(), *x)) } else { None }).unwrap();
+        let (pl, x) =
+            l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, x, .. } = it { Some((para.clone(), *x)) } else { None }).unwrap();
         let line = &pl.lines[0];
         let comma = text.find('，').unwrap();
         assert_eq!(line.stop, comma + '，'.len_utf8(), "{align:?}: the comma is on line 1");
