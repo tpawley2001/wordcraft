@@ -1,6 +1,6 @@
 //! Missing Verdana, Georgia, Trebuchet MS, Century Gothic, Consolas, Garamond and Comic Sans MS keep
 //! Word's line height (measured in Microsoft 365 Word's PDFs of single-spaced documents; the ascent
-//! is the embedded font descriptor's `/Ascent`, the descent the rest of the line): Verdana 1.215 em
+//! is the embedded font descriptor's `/Ascent`, the descent the rest of the line; Consolas splits at its Windows ascent): Verdana 1.215 em
 //! (10 pt lines 12.12 and 12.24 pt apart), Georgia 1.136 em, Trebuchet MS 1.161 em, Century Gothic
 //! 1.226 em, Consolas 1.172 em, Garamond 1.125 em, Comic Sans MS 1.394 em (11 pt lines 15.36 and
 //! 15.24 pt apart).
@@ -16,7 +16,7 @@ const WORD: [(&str, (f64, f64)); 7] = [
     ("Georgia", (0.917, 0.219)),
     ("Trebuchet MS", (0.939, 0.222)),
     ("Century Gothic", (1.006, 0.220)),
-    ("Consolas", (0.743, 0.429)),
+    ("Consolas", (0.921, 0.251)),
     ("Garamond", (0.862, 0.263)),
     ("Comic Sans MS", (1.102, 0.292)),
 ];
