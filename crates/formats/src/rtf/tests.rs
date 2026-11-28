@@ -2019,6 +2019,7 @@ mod bookmark_ranges;
 mod kashida;
 mod cell_margins;
 mod cell_pref_width;
+mod narrow_columns;
 mod char_border;
 mod char_effects;
 mod char_snap_grid;
