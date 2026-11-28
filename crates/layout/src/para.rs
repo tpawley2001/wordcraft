@@ -113,6 +113,10 @@ pub struct ParaLayout {
     /// letter, one per Arabic word, sorted (see `kashida::kashida_points`). Empty unless the
     /// paragraph is justified with a kashida level.
     pub(crate) kashida_after: Vec<u32>,
+    /// Justification between East Asian characters: the clusters whose first character is East
+    /// Asian text (see `grid::east_asian`), sorted. Empty unless the paragraph is justified and
+    /// not on a character grid.
+    pub(crate) east_asian: Vec<u32>,
     /// Bidi embedding level of each byte of the paragraph text (UAX #9, before the per-line
     /// rule L1). Empty when the paragraph is plain left-to-right text.
     pub bidi_levels: Vec<u8>,

@@ -63,6 +63,9 @@ struct Breaker<'e> {
     tight_indent: bool,
     /// Word stretches a justified line ending in a manual line break unless the document says not to.
     expand_break: bool,
+    /// Compatibility mode 14 and earlier: justification also widens the gap between an East
+    /// Asian character and a space after it (Word-measured).
+    cjk_space_gap: bool,
     /// Hyphenation Options: the zone, and how many lines in a row may end with a hyphen.
     zone: f32,
     hyph_limit: usize,
@@ -357,6 +360,7 @@ impl<'e> Breaker<'e> {
                 // them over the letter.
                 && pl.drop_cap.is_none(),
             expand_break: !settings.do_not_expand_shift_return,
+            cjk_space_gap: settings.compat_mode < 15,
             // From compatibility mode 15 Word ignores the hyphenation zone and uses the default
             // (measured: a 1-inch and a 1-twip zone break exactly like the default).
             zone: Some(settings.hyphenation_zone)
@@ -1123,10 +1127,10 @@ impl<'e> Breaker<'e> {
         } else if justify && slack > 0.0 && rp.align == Align::Justify && !pl.kashida_after.is_empty() {
             sc.kashida = super::kashida::justify(pl, &mut sc.xs, (c0, c1), slack);
             if sc.kashida.is_empty() {
-                justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), (false, hang));
+                justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), (false, hang), self.cjk_space_gap);
             }
         } else if justify && slack > 0.0 {
-            justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), (rp.align == Align::Distribute, hang));
+            justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), (rp.align == Align::Distribute, hang), self.cjk_space_gap);
         }
     }
 
@@ -1323,14 +1327,20 @@ fn content_end(pl: &ParaLayout, sc: &Scan, c1: usize, hang: Option<usize>) -> f3
 }
 
 /// Stretch the line to its right edge: its spaces widen by `slack` between them, or all its
-/// clusters by an equal share when `distribute` (or there are no spaces). A punctuation mark
-/// hanging past the margin at `hang` takes no share: it follows the character before it.
+/// clusters by an equal share when `distribute`. With East Asian text on the line the gaps between
+/// consecutive East Asian characters widen too, each by half a space's share (Word-measured: a
+/// line of ideographs ends at the margin; below compatibility mode 15, `cjk_space_gap`, the gap
+/// between an East Asian character and a space after it widens as well). A line with no spaces
+/// is spread between all its characters when it has East Asian text, else left as it is.
+/// A punctuation mark hanging past the margin at `hang` takes no share: it follows the character
+/// before it.
 fn justify_line(
     pl: &ParaLayout,
     xs: &mut [f32],
     (c0, c1, align_from): (usize, usize, usize),
     (content_end, slack): (f32, f32),
     (distribute, hang): (bool, Option<usize>),
+    cjk_space_gap: bool,
 ) {
     // Spaces before the line's first character (after the last tab) keep their width, as in Word:
     // text indented with spaces stays where the spaces put it. Zero-width markers (a bookmark,
@@ -1343,34 +1353,53 @@ fn justify_line(
         })
     };
     let text_from = (align_from..c1).find(|k| !blank(*k)).unwrap_or(c1);
+    // The gaps are between the first and last characters: spaces hanging at the line's end take
+    // none, so the last character reaches the margin; nor does a punctuation mark hanging past it.
+    let text_to = (text_from..hang.unwrap_or(c1)).rev().find(|k| !blank(*k)).map_or(text_from, |k| k + 1);
     // Spaces inside the content.
     let spaces: Vec<usize> = (text_from..c1)
         .filter(|k| pl.clusters.get(*k).is_some_and(|c| c.kind == ClKind::Space) && xs.get(k - c0).copied().unwrap_or(f32::MAX) < content_end - 0.01)
         .collect();
-    if distribute || spaces.is_empty() {
-        // Distributed across the gaps between the first and last characters: spaces hanging at
-        // the line's end take none, so the last character reaches the margin.
-        let text_to = (text_from..hang.unwrap_or(c1)).rev().find(|k| !blank(*k)).map_or(text_from, |k| k + 1);
+    let east_asian = |k: usize| u32::try_from(k).is_ok_and(|k| pl.east_asian.binary_search(&k).is_ok());
+    let spread_all = !distribute && spaces.is_empty() && text_to >= text_from + 2 && (text_from..text_to).any(east_asian);
+    if distribute || spread_all {
         let cnt = (text_to - text_from).saturating_sub(1).max(1) as f32;
-        if distribute {
-            let per = slack / cnt;
-            for (q, v) in xs.iter_mut().enumerate().skip(text_from - c0) {
-                let k = (q + c0 - text_from) as f32;
-                *v += per * k.min(cnt);
-            }
+        let per = slack / cnt;
+        for (q, v) in xs.iter_mut().enumerate().skip(text_from - c0) {
+            let k = (q + c0 - text_from) as f32;
+            *v += per * k.min(cnt);
         }
         return;
     }
-    let per = slack / spaces.len() as f32;
+    // The gaps after East Asian characters that widen: before the next East Asian character on
+    // the line (zero-width markers between them don't count), and below mode 15 before a space.
+    let next = |k: usize| (k + 1..text_to).find(|j| pl.clusters.get(*j).is_none_or(|c| c.kind != ClKind::Marker));
+    let gaps: Vec<usize> = if pl.east_asian.is_empty() {
+        Vec::new()
+    } else {
+        (text_from..text_to)
+            .filter(|k| east_asian(*k) && next(*k).is_some_and(|j| east_asian(j) || (cjk_space_gap && spaces.binary_search(&j).is_ok())))
+            .collect()
+    };
+    let space_weight = if gaps.is_empty() { 1.0 } else { 2.0 };
+    let total = spaces.len() as f32 * space_weight + gaps.len() as f32;
+    if total <= 0.0 {
+        return;
+    }
+    let unit = slack / total;
     let mut add = 0.0;
-    let mut si = 0;
+    let (mut si, mut gi) = (0, 0);
     for k in text_from..c1 {
         if let Some(v) = xs.get_mut(k - c0) {
             *v += add;
         }
         if spaces.get(si) == Some(&k) {
-            add += per;
+            add += unit * space_weight;
             si += 1;
+        }
+        if gaps.get(gi) == Some(&k) {
+            add += unit;
+            gi += 1;
         }
     }
     if let Some(v) = xs.last_mut() {
