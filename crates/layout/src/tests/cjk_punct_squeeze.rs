@@ -147,7 +147,9 @@ fn a_justified_line_squeezes_just_enough_and_ends_at_the_margin() {
 
 #[test]
 fn a_following_full_stop_is_pulled_in_with_the_overrunning_character() {
-    let t = "注册号；如无注册号，请填写证书上的“证书编号”或“学校编号”等由发证院校（科研单位）编排的号码。其他";
+    // Word's line had curly quotes in the East Asian font (full width); the test faces draw curly
+    // quotes narrow, so corner brackets stand in for them: the same eight full-width marks.
+    let t = "注册号；如无注册号，请填写证书上的「证书编号」或「学校编号」等由发证院校（科研单位）编排的号码。其他";
     let l = first_line(t, JUST_EM, 9.0, Align::Justify, CharSpacing::CompressPunctuation, 11);
     assert_eq!(count(&l.text), 48, "{}", l.text);
     assert!(l.text.ends_with("码。"), "{}", l.text);
