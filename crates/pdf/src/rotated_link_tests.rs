@@ -4,16 +4,19 @@
 use crate::{PdfOptions, export};
 use std::sync::Arc;
 use wordcraft_doc::para::InlineObject;
-use wordcraft_doc::props::TextDirection;
+use wordcraft_doc::props::{HeightRule, TextDirection};
 use wordcraft_doc::{Block, CharProps, Document, Paragraph, Table, para_block};
 
 fn linked(text: &str, target: &str) -> Paragraph {
     Paragraph::with_text(text, CharProps { link: Some(target.into()), ..Default::default() })
 }
 
-/// A body link, then a 1x3 table (100 pt cells): horizontal, Up (btLr) and Down (tbRl), each holding one link.
+/// A body link, then a 1x3 table (100 pt cells, a row at least 150 pt tall so each turned link
+/// is one line): horizontal, Up (btLr) and Down (tbRl), each holding one link.
 fn sample() -> Document {
     let mut t = Table::new(1, 3, 300.0);
+    t.rows[0].props.height = Some(150.0);
+    t.rows[0].props.height_rule = HeightRule::AtLeast;
     let cells = [
         (TextDirection::Horizontal, "Across", "https://example.com/horiz"),
         (TextDirection::Up, "Bottom to top", "https://example.com/btlr"),
@@ -92,6 +95,8 @@ fn internal_link_in_turned_cell_is_clickable() {
     target.insert_object(n, InlineObject::BookmarkEnd { name: "top".into() }, &CharProps::default()).unwrap();
     let mut t = Table::new(1, 2, 300.0);
     t.rows[0].cells[0].blocks = vec![para_block(linked("Back to top", "#top"))];
+    t.rows[0].props.height = Some(150.0);
+    t.rows[0].props.height_rule = HeightRule::AtLeast;
     t.rows[0].cells[0].props.text_direction = TextDirection::Up;
     let mut d = Document::new();
     d.body = vec![para_block(target), Arc::new(Block::Table(t)), para_block(Paragraph::with_text("Below", CharProps::default()))];
