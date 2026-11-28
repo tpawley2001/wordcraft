@@ -344,6 +344,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-28 · trivial · P1198: RTF `\wrapdefault` alone leaves paragraphs unframed, keeping tables in the text flow. Position and size words still create frames with the stated wrap in either order; export is unchanged. Readiness estimates unchanged.
+
 > 2026-11-28 · trivial · P1183: RTF paragraph spacing in lines (`\lisb`/`\lisa`) read and written, including styles; `.doc` paragraph and style spacing in lines (`sprmPDylBefore`/`sprmPDylAfter`) imported. Word-measured gaps use the existing line-unit layout. Readiness estimates unchanged.
 
 > 2026-11-27 · trivial · P1175: Review › Compare compares footnote and endnote text too (`footnotes`, on by default, as in Word): edits inside a note are tracked in that note, an added or removed note shows as an inserted or deleted reference, and formatting changes in notes are formatting revisions (from storytold/wordcraft#5870). Readiness estimates unchanged.

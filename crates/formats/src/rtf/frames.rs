@@ -19,7 +19,7 @@ const MAX_LEN: f32 = 1584.0;
 /// A paragraph's frame and drop cap words, until `\pard` resets them.
 #[derive(Clone, Debug, Default)]
 pub(super) struct FrameSt {
-    /// Some frame word was read: the paragraph is framed (unless it is a drop cap).
+    /// A frame word other than `\wrapdefault` was read (unless it is a drop cap).
     pub(super) framed: bool,
     pub(super) frame: TextFrame,
     /// `\dxfrtext`, and the per-axis `\dfrmtxtx` / `\dfrmtxty` that override it, twips.
@@ -110,7 +110,8 @@ impl FrameSt {
                 _ => return false,
             },
         }
-        if !w.starts_with("dropcap") {
+        // Word also writes the default wrap on ordinary, unframed paragraphs.
+        if w != "wrapdefault" && !w.starts_with("dropcap") {
             self.framed = true;
         }
         if PLACE_WORDS.contains(&w) {
