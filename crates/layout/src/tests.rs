@@ -39,6 +39,7 @@ mod cell_floats;
 mod cell_frame_floats;
 mod cell_hit;
 mod cell_spacing_zero;
+mod century_schoolbook_symbol_line;
 mod char_border_room;
 mod cjk;
 mod cjk_adjacent_closing;
