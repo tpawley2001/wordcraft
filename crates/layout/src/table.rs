@@ -1127,7 +1127,10 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             let (x0, x1) = spaced_x(SpacedCell { x0, x1, g, span, ncols, rtl }, spacing, start_band);
             let m = cell.props.resolved_margins(margins_def);
             let margins = if rtl { [row_top, m[3], row_bottom, m[1]] } else { [row_top, m[1], row_bottom, m[3]] };
-            let (x0, x1) = widen_to_margins((x0, x1), margins[1] + margins[3], rtl, &mut push);
+            // A percentage-wide cell squeezed by shares past 100% keeps its width, its text
+            // clipped (Word: a fixed table's last column at 2 pt).
+            let min = if cell.props.width_pct.is_some() { 0.0 } else { margins[1] + margins[3] };
+            let (x0, x1) = widen_to_margins((x0, x1), min, rtl, &mut push);
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
             // Conditional formatting, later parts winning (ECMA-376 §17.7.6): whole table, column
