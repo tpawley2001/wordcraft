@@ -1491,7 +1491,7 @@ fn inline_picture(
     } else {
         let pic = pic_location(chpx).and_then(|at| pics.get(ctx.data, at)).cloned();
         match (pic, object) {
-            (Some(p), Some((id, emf))) => pics.ole(id, emf, &p).or(Some(p)),
+            (Some(p), Some((id, (print, ext)))) => pics.ole(id, print, ext, &p).or(Some(p)),
             (p, _) => p,
         }
     };

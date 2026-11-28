@@ -166,11 +166,11 @@ impl Pictures {
         }
     }
 
-    /// The picture of embedded object `id`, drawn from its print presentation `emf` at the
-    /// Data stream picture's size and crop `shown`; one media entry per object. `None` when a
-    /// picture count/byte cap is reached.
-    pub(crate) fn ole(&mut self, id: u32, emf: &[u8], shown: &Inline) -> Option<Inline> {
-        let key = self.ole_key(id, emf, "emf")?;
+    /// The picture of embedded object `id`, drawn from its print presentation `bytes` (`ext`:
+    /// emf or wmf) at the Data stream picture's size and crop `shown`; one media entry per
+    /// object. `None` when a picture count/byte cap is reached.
+    pub(crate) fn ole(&mut self, id: u32, bytes: &[u8], ext: &str, shown: &Inline) -> Option<Inline> {
+        let key = self.ole_key(id, bytes, ext)?;
         Some(Inline { key, empty: false, ..shown.clone() })
     }
 
