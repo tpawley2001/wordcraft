@@ -16,7 +16,13 @@ use crate::xml::El;
 /// default themes give (6 350, 12 700 and 19 050 EMU).
 const THEME_LINE_WIDTHS: [f32; 3] = [0.5, 1.0, 1.5];
 
-pub(crate) use wordcraft_doc::preset::{legacy_preset_kind as vml_preset_kind, preset_kind};
+pub(crate) fn preset_kind(prst: &str) -> ShapeKind {
+    wordcraft_doc::preset::preset_kind(prst)
+}
+
+pub(crate) fn vml_preset_kind(spt: u32) -> Option<ShapeKind> {
+    wordcraft_doc::preset::legacy_preset_kind(spt)
+}
 
 /// A shape's fill and outline.
 #[derive(Debug, Default, PartialEq)]
