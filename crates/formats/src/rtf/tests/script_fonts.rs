@@ -118,7 +118,9 @@ fn runs_without_direction_words_read_as_before() {
         assert_eq!((c.font_cs.clone(), c.size_cs, c.bold_cs, c.italic_cs, c.font_ea.clone()), (None, None, None, None, None), "{needle}");
     }
     assert_eq!(run(&d, "Plain").bold, Some(true));
-    assert_ne!(run(&d, "Loose").bold, Some(true), "\\ab with no direction word is ignored");
+    // Word reads a run with no direction word as left-to-right: `\ab` there is the run's own bold
+    // (Microsoft 365 Word, `{\ab A}` is bold; see `script_fonts_default.rs`).
+    assert_eq!(run(&d, "Loose").bold, Some(true), "\\ab with no direction word sets bold");
 }
 
 #[test]

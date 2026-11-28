@@ -132,8 +132,8 @@ impl Reader {
             "crdate" => self.st.chg_c.date = pv as u32,
             "prauth" => self.st.chg_p.auth = pv,
             "prdate" => self.st.chg_p.date = pv as u32,
-            "b" | "ab" => self.script_bold(w == "ab", false, on),
-            "i" | "ai" => self.script_bold(w == "ai", true, on),
+            "b" | "ab" => self.script_bold(false, on),
+            "i" | "ai" => self.script_bold(true, on),
             "rtlch" => {
                 self.st.dir = Some(true);
                 self.set_extra(|x| x.rtl = Some(true));
@@ -148,7 +148,7 @@ impl Reader {
             "loch" => self.st.slot = Some(FontSlot::Low),
             "hich" => self.st.slot = Some(FontSlot::High),
             "dbch" => self.st.slot = Some(FontSlot::DoubleByte),
-            "af" => self.font_word(pv, true),
+            "af" => self.font_word(pv),
             // A property turned off with its own word is kept as stated off (`StatedOff`, laid over
             // the text's style by `lay_own_words`): over a style that turns it on, it stays off.
             "strike" => {
@@ -182,9 +182,9 @@ impl Reader {
                 let size = if pv > 0 { Some((pv as f32 / 2.0).clamp(1.0, 1638.0)) } else { None };
                 match self.st.dir {
                     Some(true) => self.set_extra(|x| x.size_cs = size),
-                    Some(false) => self.st.fmt.size = size,
-                    None if w == "fs" => self.st.fmt.size = size,
-                    None => {}
+                    // With no direction word yet, Word reads the run as left-to-right: `\afs`
+                    // sets the run's own size, as after `\ltrch`.
+                    Some(false) | None => self.st.fmt.size = size,
                 }
             }
             "ansicpg" => {
@@ -204,7 +204,7 @@ impl Reader {
             "adeflang" => self.def_langs[2] = super::lid::lcid_tag(pv).or(self.def_langs[2]),
             "f" => {
                 self.st.cp = self.font_cps.get(&pv).copied();
-                self.font_word(pv, false);
+                self.font_word(pv);
             }
             "cf" => {
                 let c = self.colors.get(pv.max(0) as usize).copied().flatten();
@@ -1291,13 +1291,12 @@ impl Reader {
     }
 
     /// A bold (`\b`, `\ab`) or italic (`\i`, `\ai`) word: complex-script formatting after
-    /// `\rtlch`, the ordinary formatting after `\ltrch` or with no direction word (where the `a`
-    /// form is ignored).
-    fn script_bold(&mut self, assoc: bool, italic: bool, on: bool) {
+    /// `\rtlch`, the ordinary formatting after `\ltrch` or with no direction word (which Word reads
+    /// as left-to-right, for the `a` form too).
+    fn script_bold(&mut self, italic: bool, on: bool) {
         match self.st.dir {
             Some(true) if italic => self.set_extra(|x| x.italic_cs = Some(on)),
             Some(true) => self.set_extra(|x| x.bold_cs = Some(on)),
-            None if assoc => {}
             _ if italic => {
                 self.st.fmt.italic = on;
                 self.st.off.italic = !on;
@@ -1309,10 +1308,11 @@ impl Reader {
         }
     }
 
-    /// A font word (`\fN`, or `\afN` when `assoc`): the slot word before it (`\loch`, `\hich`,
-    /// `\dbch`) decides which font it names, else the direction word before it. The code page of
+    /// A font word (`\fN` or `\afN`): the slot word before it (`\loch`, `\hich`,
+    /// `\dbch`) decides which font it names, else the direction word before it (none reads as
+    /// left-to-right). The code page of
     /// `\fN` is set by the caller whichever font it names.
-    fn font_word(&mut self, pv: i32, assoc: bool) {
+    fn font_word(&mut self, pv: i32) {
         let name = self.fonts.get(&pv).filter(|n| n.len() <= model::MAX_FONT_NAME).cloned();
         let slot = self.st.slot.take();
         let Some(n) = name else { return };
@@ -1320,7 +1320,6 @@ impl Reader {
             (Some(FontSlot::DoubleByte), _) => self.set_extra(|x| x.font_ea = Some(n.to_string())),
             (Some(FontSlot::High), _) => {}
             (None, Some(true)) => self.set_extra(|x| x.font_cs = Some(n.to_string())),
-            (None, None) if assoc => {}
             (Some(FontSlot::Low), _) | (None, _) => self.base_font(pv, n),
         }
     }
