@@ -1067,3 +1067,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 
 | 2026-11-28 | trivial | P1199: layout (gap #1): empty paragraphs holding only a section break and invisible markers take no list label and do not advance list counters; ordinary empty paragraphs, text (including a space), and inline objects still count. Applies to style and direct numbering, exported labels, references, contents and navigation. List membership for automatic and contextual spacing is preserved. Readiness unchanged |
 | 2026-11-28 | trivial | P1203: RTF reads and writes `\nolead` for noLeading (don't add extra space between rows of text), matching the supplied Word measurements; `\nolead0` turns it off and `\truncex` leaves it unchanged. Readiness unchanged |
+| 2026-11-28 | trivial | P1209: an RTF document has no default kerning (RTF kerns only from `\kerningN`), matching the supplied Word measurements; new documents keep their 1 pt default. Readiness unchanged |

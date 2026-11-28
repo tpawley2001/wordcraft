@@ -1917,6 +1917,7 @@ mod jexpand;
 mod justification_flag;
 mod compat_off_words;
 mod compat_options;
+mod default_kerning;
 mod nolead;
 mod compat_defaults;
 mod vert_align_txbx;
