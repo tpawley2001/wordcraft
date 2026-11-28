@@ -431,6 +431,7 @@ fn missing_font_metrics_no_leading(family: &str) -> Option<(f64, f64)> {
 /// Aptos and Aptos Display: `/Ascent` 939, `/Descent` -282; 11 pt at 1.1 lines is 14.76 pt apart.
 /// Verdana: `/Ascent` 1005, the descent the rest of the line; 10 pt lines 12.12 and 12.24 pt apart (1.215 em).
 /// Georgia: `/Ascent` 917, the descent the rest of the line; 11 pt lines 12.48 pt apart (1.136 em).
+/// Arial Black: `/Ascent` 1101, the descent the rest of the line; 12 and 24 pt lines 16.92 and 33.84 pt apart (1.410 em).
 /// Trebuchet MS: `/Ascent` 939, the descent the rest of the line; 24 pt lines 27.84 pt apart (1.161 em).
 /// Century: `/Ascent` 986, the descent the rest of the line; 10, 12, 20 and 36 pt lines
 /// 12.0-12.12, 14.40-14.52, 24.0-24.12 and 43.2-43.35 pt apart (1.2023 em).
@@ -476,6 +477,7 @@ fn missing_font_metrics(family: &str) -> Option<(f64, f64)> {
         "aptos" | "aptos display" => Some((0.939, 0.282)),
         "verdana" => Some((1.005, 0.210)),
         "georgia" => Some((0.917, 0.219)),
+        "arial black" => Some((1.101, 0.309)),
         "trebuchet ms" => Some((0.939, 0.222)),
         "century" => Some((0.986, 0.216)),
         "century gothic" => Some((1.006, 0.220)),
