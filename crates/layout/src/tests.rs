@@ -143,6 +143,7 @@ mod language;
 mod left_tab_past_indent;
 mod legacy_font_effects;
 mod ligature;
+mod line_numbers_header_style;
 mod line_numbers_rtl_frame;
 mod line_numbers_section_mark;
 pub(crate) mod linear;
