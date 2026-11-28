@@ -936,7 +936,9 @@ fn border_group(
 /// Whether paragraph `i` of `blocks` and the one at `j` are of one border group. The empty
 /// paragraphs standing in for those joined away ([`crate::join::stand_in`]) are passed over: the
 /// paragraph holding a joined chain's text groups with the paragraph beyond them, and they group
-/// with nothing.
+/// with nothing. Where the chain's last paragraph keeps its own borders on its lines (below
+/// compatibility mode 15, [`crate::join::boxed_stand_in`]), it is that paragraph that groups
+/// with the paragraph after the chain.
 pub(crate) fn joined(
     styles: &wordcraft_doc::resolve::StyleResolver<'_>,
     blocks: &Blocks,
@@ -948,14 +950,39 @@ pub(crate) fn joined(
     if stand_in(i) {
         return false;
     }
+    let boxed = |k: usize| matches!(blocks.get(k).map(|b| &**b), Some(Block::Para(p)) if crate::join::boxed_stand_in(p));
     let mut j = j;
+    // The chain's last paragraph keeping its own box: the last stand-in passed going down from
+    // the paragraph holding the chain's text, the first going up to it.
+    let mut own = None;
     while let Some(k) = j.filter(|&k| stand_in(k)) {
+        if boxed(k) && (k > i || own.is_none()) {
+            own = Some(k);
+        }
         j = if k > i { k.checked_add(1) } else { k.checked_sub(1) };
     }
-    match (blocks.get(i).map(|b| &**b), j.and_then(|j| blocks.get(j)).map(|b| &**b)) {
+    let down = j.is_some_and(|j| j > i);
+    let (a, b) = match own {
+        Some(k) if down => (k, j),
+        Some(k) => (i, Some(k)),
+        None => (i, j),
+    };
+    match (blocks.get(a).map(|b| &**b), b.and_then(|j| blocks.get(j)).map(|b| &**b)) {
         (Some(Block::Para(a)), Some(Block::Para(b))) => border_group(styles, a, b, table),
         _ => false,
     }
+}
+
+/// The runs of `pl`'s lines drawn with one set of borders and shading, in order: each one's first
+/// line, borders and shading; the first from line 0 with the paragraph's own, then those of the
+/// paragraphs joined to it at hidden marks that keep their own ([`crate::para::BoxPart`]).
+fn box_runs(pl: &ParaLayout) -> Vec<(usize, Option<wordcraft_doc::props::Borders>, Option<wordcraft_doc::props::Rgb>)> {
+    let mut runs = vec![(0, pl.rp.borders, pl.rp.shading)];
+    for part in &pl.box_parts {
+        let from = pl.lines.iter().position(|l| l.start >= part.start).unwrap_or(pl.lines.len());
+        runs.push((from, part.borders, part.shading));
+    }
+    runs
 }
 
 /// The room a paragraph's top or bottom border takes in the text flow: its distance from the
@@ -985,9 +1012,11 @@ impl Edges {
     /// A paragraph on its own: its top and bottom borders at its ends.
     pub(crate) fn own(pl: &ParaLayout, l0: usize, l1: usize) -> Edges {
         let b = pl.rp.borders.unwrap_or_default();
+        // The bottom border is the last joined paragraph's when it keeps its own.
+        let last = pl.box_parts.last().map_or(pl.rp.borders, |p| p.borders).unwrap_or_default();
         Edges {
             top: if l0 == 0 { border_room(b.top) } else { 0.0 },
-            bottom: if l1 >= pl.lines.len() { border_room(b.bottom) } else { 0.0 },
+            bottom: if l1 >= pl.lines.len() { border_room(last.bottom) } else { 0.0 },
             up: 0.0,
             joined: [false; 2],
         }
@@ -995,7 +1024,10 @@ impl Edges {
 }
 
 /// Paragraph lines plus their shading and borders; returns the bottom of the lines. The
-/// shading fills the box out to the borders, the room they take included (Word).
+/// shading fills the box out to the borders, the room they take included (Word). The lines of
+/// paragraphs joined to it at hidden marks that keep their own borders and shading (below
+/// compatibility mode 15) are boxed apart, each with its own ([`box_runs`]): the top border and
+/// the room above go with the first lines, the bottom border and the room below with the last.
 pub(crate) fn push_para(
     items: &mut Vec<Placed>,
     (story, path): (StoryRef, &[u32]),
@@ -1009,6 +1041,46 @@ pub(crate) fn push_para(
         return y;
     };
     let h = last.top + last.height - first.top;
+    let runs = box_runs(pl);
+    let mut fills = Vec::new();
+    let mut rules = Vec::new();
+    for (k, &(from, borders, shading)) in runs.iter().enumerate() {
+        let to = runs.get(k + 1).map_or(pl.lines.len(), |r| r.0);
+        let (a, b) = (from.max(l0), to.min(l1));
+        let Some(top_line) = pl.lines.get(a).filter(|_| a < b) else { continue };
+        let mut pe = e;
+        if a > l0 {
+            (pe.top, pe.up, pe.joined[0]) = (0.0, 0.0, false);
+        }
+        if b < l1 {
+            (pe.bottom, pe.joined[1]) = (0.0, false);
+        }
+        let piece = Piece { lines: (a, b), at: (x, y + top_line.top - first.top), width, edges: pe, borders, shading };
+        push_box(&mut fills, &mut rules, pl, piece);
+    }
+    items.extend(fills);
+    items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl.clone(), l0, l1, x, y, turn: TextDirection::Horizontal });
+    items.extend(rules);
+    y + h
+}
+
+/// Lines of a paragraph boxed with one set of borders and shading ([`push_box`]).
+struct Piece {
+    lines: (usize, usize),
+    at: (f32, f32),
+    width: f32,
+    edges: Edges,
+    borders: Option<wordcraft_doc::props::Borders>,
+    shading: Option<wordcraft_doc::props::Rgb>,
+}
+
+/// The shading (into `fills`) and border lines (into `rules`) of `piece` of `pl`.
+fn push_box(fills: &mut Vec<Placed>, rules: &mut Vec<Placed>, pl: &ParaLayout, piece: Piece) {
+    let Piece { lines: (l0, l1), at: (x, y), width, edges: e, borders, shading } = piece;
+    let (Some(first), Some(last)) = (pl.lines.get(l0), l1.checked_sub(1).and_then(|k| pl.lines.get(k))) else {
+        return;
+    };
+    let h = last.top + last.height - first.top;
     // Indents are logical: a right-to-left paragraph's start indent (and hanging indent) is on the right.
     let start = pl.rp.indent_left.min(pl.rp.indent_left + pl.rp.indent_first);
     let (li, ri) = if pl.rp.bidi { (pl.rp.indent_right, start) } else { (start, pl.rp.indent_right) };
@@ -1016,15 +1088,14 @@ pub(crate) fn push_para(
     let right = x + width - ri;
     let (top, bottom) = (y - e.top - e.up, y + h + e.bottom);
     // The outer edges of the side borders.
-    let sides = pl.rp.borders.unwrap_or_default();
+    let sides = borders.unwrap_or_default();
     let (lx, rx) = (left - border_room(sides.left), right + border_room(sides.right));
-    if let Some(c) = pl.rp.shading {
-        let pad = pl.rp.borders.as_ref().map(|b| b.left.map(|l| l.space).unwrap_or(4.0)).unwrap_or(0.0);
+    if let Some(c) = shading {
+        let pad = borders.as_ref().map(|b| b.left.map(|l| l.space).unwrap_or(4.0)).unwrap_or(0.0);
         let (sl, sr) = (lx.min(left - pad), rx.max(right + pad));
-        items.push(Placed::Fill { rect: Rect::new(sl, top, sr - sl, bottom - top), color: c });
+        fills.push(Placed::Fill { rect: Rect::new(sl, top, sr - sl, bottom - top), color: c });
     }
-    items.push(Placed::Lines { story, path: Path(path.to_vec()), para: pl.clone(), l0, l1, x, y, turn: TextDirection::Horizontal });
-    if let Some(b) = &pl.rp.borders {
+    if let Some(b) = &borders {
         // All four lines lie beyond their distance from the text (`lx`, `rx`: the side lines'
         // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
         let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.drawn_width() / 2.0);
@@ -1039,9 +1110,8 @@ pub(crate) fn push_para(
         let first_row = l0..(l0 + 1..l1).find(|&k| !beside(pl, k)).unwrap_or(l1);
         let last_row = (l0..l1).rev().find(|&k| !beside(pl, k)).unwrap_or(l0)..l1;
         let rows = [first_row, last_row].map(|r| float_spans(pl, r, (x, width), (lx, rx)));
-        box_rules_along(items, (cl, ty, cr, by), [tb, bb, b.left, b.right], e.joined, rows);
+        box_rules_along(rules, (cl, ty, cr, by), [tb, bb, b.left, b.right], e.joined, rows);
     }
-    y + h
 }
 
 /// Line `k` continues its row on the far side of a float.

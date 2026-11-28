@@ -1048,6 +1048,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         kashida_after: Vec::new(),
         bidi_levels: b.levels,
         drop_cap_w,
+        box_parts: Vec::new(),
         maths,
         check_boxes,
         barcodes,

@@ -543,8 +543,10 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
     let top = gutter_top::plan(doc);
     let doc = top.as_ref().unwrap_or(doc);
     let mut l = match join::plan(doc, opts) {
-        Some(joins) => {
+        Some(mut joins) => {
+            cache.joined_boxes = std::mem::take(&mut joins.boxes);
             let mut l = layout_doc(&joins.doc, cache, opts);
+            cache.joined_boxes.clear();
             joins.split(&mut l);
             l
         }
