@@ -498,6 +498,8 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+| 2026-11-27 | trivial | P1173: in compatibility mode 15, a justified line whose last tab is right, centre or decimal keeps its spaces and tab anchor unchanged; only spaces after a final left/default tab may shrink. Ported six regression tests from storytold/wordcraft#5887. RTF and WordPerfect squeezing are unchanged. Readiness estimates unchanged. |
+
 > 2026-11-27 · trivial · P1160: EMF and WMF picture font face names end at the first NUL, ignoring unused trailing units so Wingdings bullets and Tahoma text retain their face. Empty names still use Arial. Synthetic regressions cover the parse; no new native Word comparison.
 
 > 2026-11-27 · trivial · P1147: character-style highlighting is ignored, including explicit no-highlight, as measured in Word 365. Document defaults, table styles, paragraph styles and direct formatting still supply highlight; stored styles keep it for saving. Readiness estimates unchanged.

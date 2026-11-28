@@ -37,7 +37,7 @@ struct Breaker<'e> {
     /// Where default tab stops are counted from (see [`next_tab`]).
     tab_origin: f32,
     /// Word 2013+ (compatibility mode 15) fits more text on a justified line by shrinking its
-    /// spaces (`space_room`); on a line with tabs, only the spaces after the last one.
+    /// spaces (`space_room`); on a line with tabs, only the spaces after a final left/default tab.
     shrink_spaces: bool,
     /// A left, right, centred or justified paragraph of a document opened from RTF fits the word
     /// that overruns the line by shrinking its single spaces (`rtf_space_room`) instead, as far as
@@ -147,6 +147,10 @@ struct Scan {
     pending_tab: Option<(usize, TabStop, f32)>,
     /// The text after a pending decimal tab looked at so far for its '.'.
     decimal: Option<DecimalScan>,
+    /// Whether spaces after the last tab may shrink in Word 2013+ mode.
+    shrink_tab: bool,
+    /// Tabs whose anchors were placed with unshrunk widths.
+    non_left_tabs: Vec<usize>,
     /// The width of the spaces so far on this line, after its last tab.
     space_w: f32,
     /// The width of the spaces before the line's first character.
@@ -535,6 +539,8 @@ impl<'e> Breaker<'e> {
             j: self.i,
             pending_tab: None,
             decimal: None,
+            shrink_tab: true,
+            non_left_tabs: Vec::new(),
             space_w: 0.0,
             lead_space_w: 0.0,
             single_space_room: 0.0,
@@ -1092,8 +1098,10 @@ impl<'e> Breaker<'e> {
         // A line that only fits with shrunk spaces is shrunk, the last line of the paragraph too.
         // The RTF squeeze takes only the spaces after the line's last tab (counted from there).
         let rtf_squeeze = self.rtf_squeeze && sc.blocking_spaces == 0 && sc.rtf_after_tab && sc.pending_tab.is_none();
-        // Word 2013+ shrinks only the spaces after the line's last tab too: the text before it stays put.
-        let shrink = display.is_none() && (self.shrink_spaces || rtf_squeeze) && slack < 0.0;
+        // Word 2013+ shrinks only after a final left/default tab; other tab anchors use
+        // unshrunk widths and must not move.
+        let can_shrink_tab = last_tab.is_none_or(|k| !sc.non_left_tabs.contains(&k));
+        let shrink = display.is_none() && ((self.shrink_spaces && can_shrink_tab) || rtf_squeeze) && slack < 0.0;
         if display.is_none() && self.wp_squeeze && slack < 0.0 {
             let room = wp_line_room(sc.left, sc.right_edge);
             wp_squeeze_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), room);
@@ -1545,6 +1553,10 @@ impl Scan {
     /// decimal tab).
     fn place_tab(&mut self, pl: &mut ParaLayout, stop: TabStop) {
         let j = self.j;
+        self.shrink_tab = stop.align == TabAlign::Left;
+        if !self.shrink_tab {
+            self.non_left_tabs.push(j);
+        }
         match stop.align {
             TabAlign::Left | TabAlign::Bar | TabAlign::Clear => {
                 let w = (stop.pos - self.x).max(0.0);
@@ -1611,7 +1623,7 @@ impl Scan {
             rtf_space_room(self.single_space_room, word_end - self.right_edge, self.word_from, self.right_edge, first)
         } else if bk.wp_squeeze {
             wp_line_room(self.left, self.right_edge)
-        } else if bk.shrink_spaces {
+        } else if bk.shrink_spaces && self.shrink_tab {
             space_room(self.space_w, self.x + advance - pl.auto_space_after(j) - self.word_from)
         } else {
             0.0
@@ -1869,6 +1881,7 @@ impl Scan {
             self.last_break = Some(tj - 1);
             self.pending_tab = None;
             self.leaders.retain(|(k, _)| *k < tj);
+            self.non_left_tabs.retain(|&k| k < tj);
         }
     }
 
