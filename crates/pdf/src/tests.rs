@@ -1672,6 +1672,41 @@ fn metafile_wingdings_text_is_written_as_its_unicode_symbol() {
     assert!(!text.contains('\u{F0A7}'), "not as the Wingdings code: {text:?}");
 }
 
+/// Equation Editor 3.0 previews build tall brackets from Symbol's bracket pieces: without Symbol
+/// they are written as the Unicode 3.2 pieces, not as private-use codes.
+#[test]
+fn metafile_symbol_bracket_pieces_are_written_as_unicode() {
+    if !wordcraft_fonts::word::resolve("Symbol", false, false).substituted {
+        return; // The real font draws its own codes.
+    }
+    let mut recs = emf_font_text_records("Symbol", "\u{F0E6}\u{F0E7}\u{F0E8}");
+    recs.push(emf_rec(14, &[0; 3]));
+    let mut d = Document::new();
+    let media = d.add_media(emf_file(&recs), "emf");
+    let mut p = Paragraph::with_text("Bracket: ", CharProps::default());
+    let n = p.len();
+    p.insert_object(
+        n,
+        InlineObject::Image {
+            media,
+            w: 70.0,
+            h: 70.0,
+            alt: String::new(),
+            float: Default::default(),
+            crop: [0.0; 4],
+            fx: Default::default(),
+            ole: None,
+        },
+        &CharProps::default(),
+    )
+    .unwrap();
+    d.body = vec![para_block(p)];
+    let bytes = export(&d, &PdfOptions { compress: false, tagged: false, ..Default::default() }).unwrap();
+    let text = extract_text(&bytes).concat();
+    assert!(text.contains("\u{239B}\u{239C}\u{239D}"), "the pieces are written as Unicode: {text:?}");
+    assert!(!text.contains('\u{F0E6}'), "not as the Symbol code: {text:?}");
+}
+
 /// #455: a link to a bookmark after a page break inside its paragraph goes to the page the
 /// bookmark is on, not the paragraph's first page.
 /// A bookmark after a page break targets its laid-out start, independent of paragraph origin.
