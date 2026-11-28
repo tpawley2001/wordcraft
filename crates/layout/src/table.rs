@@ -1039,10 +1039,16 @@ pub(crate) fn shown_rows(ctx: &Ctx, t: &Table) -> Option<(Table, Vec<usize>)> {
 }
 
 /// [`shown_rows`] as a table to read row properties from, alongside a layout of `t`.
+/// Its rows' header and can't-split flags are the effective ones, the table style's included
+/// ([`Table::with_style_rows`]).
 pub(crate) fn shown<'t>(ctx: &Ctx, t: &'t Table) -> std::borrow::Cow<'t, Table> {
-    match shown_rows(ctx, t) {
+    let shown = match shown_rows(ctx, t) {
         Some((shown, _)) => std::borrow::Cow::Owned(shown),
         None => std::borrow::Cow::Borrowed(t),
+    };
+    match shown.with_style_rows(&ctx.doc.styles) {
+        Some(styled) => std::borrow::Cow::Owned(styled),
+        None => shown,
     }
 }
 

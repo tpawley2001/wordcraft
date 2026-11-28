@@ -2,6 +2,7 @@ use super::{Level, LevelSuffix, ParaProps, Style, StyleKind, TablePart, VAlign, 
 use crate::write::props::open_change;
 use wordcraft_doc::Document;
 use wordcraft_doc::numbering::PictureBullet;
+use wordcraft_doc::styles::PartFormat;
 
 /// Built-in names Word keeps in lower case in styles.xml.
 fn file_style_name(name: &str) -> String {
@@ -170,6 +171,9 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
             }
             w.close("w:tblPr");
         }
+        // The whole table's row properties (§17.7.6.11), after `w:tblPr`.
+        let whole = t.part(TablePart::WholeTable);
+        style_trpr(w, &whole);
         // The conditional formatting parts (ECMA-376 §17.7.6): paragraph and run properties,
         // then cell borders, shading and vertical alignment. The whole table's text formatting
         // is the style's own (above).
@@ -180,7 +184,10 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
             // The whole table's borders are its table borders (`w:tblPr` above).
             let borders = f.borders.filter(|_| part != TablePart::WholeTable);
             let has_tc = f.fill.is_some() || borders.is_some() || f.v_align.is_some();
-            if !has_rpr && !has_tc && f.align.is_none() {
+            // The whole table's row properties are the style's own `w:trPr` (above).
+            let rows = PartFormat { header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
+            let rows = if part == TablePart::WholeTable { PartFormat::default() } else { rows };
+            if !has_rpr && !has_tc && f.align.is_none() && rows.is_empty() {
                 continue;
             }
             w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
@@ -194,6 +201,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
                 props::rpr_inner(w, &f.chr);
                 w.close("w:rPr");
             }
+            style_trpr(w, &rows);
             if has_tc {
                 w.open("w:tcPr", &[]);
                 if let Some(bs) = borders {
@@ -218,6 +226,23 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
         }
     }
     w.close("w:style");
+}
+
+/// A table style part's row properties as `w:trPr` (CT_TrPr order: `w:cantSplit` before
+/// `w:tblHeader`), when it sets any.
+fn style_trpr(w: &mut W, f: &PartFormat) {
+    if f.header.is_none() && f.cant_split.is_none() {
+        return;
+    }
+    w.open("w:trPr", &[]);
+    for (name, v) in [("w:cantSplit", f.cant_split), ("w:tblHeader", f.header)] {
+        match v {
+            Some(true) => w.empty(name, &[]),
+            Some(false) => w.empty(name, &[("w:val", "0")]),
+            None => {}
+        }
+    }
+    w.close("w:trPr");
 }
 
 fn style_property_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style) {

@@ -159,7 +159,7 @@ fn nested_keep_cut(doc: &wordcraft_doc::Document, row: &table::RowLayout, room: 
         let rect = Rect { y: rect.y - dy, ..*rect };
         let band = bands
             .entry((*story, table.0.as_slice(), *r))
-            .or_insert_with(|| doc.table(*story, table).and_then(|t| t.rows.get(*r)).filter(|r| r.props.cant_split).map(|_| (rect.y, rect.bottom())));
+            .or_insert_with(|| doc.table(*story, table).filter(|t| t.row_cant_split(&doc.styles, *r)).map(|_| (rect.y, rect.bottom())));
         if let Some((top, bottom)) = band {
             *top = top.min(rect.y);
             *bottom = bottom.min(rect.bottom());
