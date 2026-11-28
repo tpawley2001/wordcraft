@@ -331,7 +331,7 @@ fn wrpr(pr: Option<&El>, out: &mut MRun) {
             out.size = Some(pt);
         }
     }
-    if let Some(c) = pr.child("w:color").and_then(|c| c.attr("w:val")).and_then(Rgb::parse) {
+    if let Some(c) = pr.child("w:color").and_then(|c| c.attr("w:val")).and_then(super::hex_color::st_hex_color) {
         out.color = Some(c);
     }
     if out.nor {
