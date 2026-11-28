@@ -625,6 +625,12 @@ impl Reader {
             p.extra.get_or_insert_with(Default::default).style = Some(id);
         }
         if let Some(ls) = st.ls {
+            // List-level indents describe new editor paragraphs. An imported RTF paragraph
+            // takes each indent from its own controls, its style, or the RTF default of zero.
+            let style = self.file_style(st.style);
+            let pt = |v: i32| (v as f32 / 20.0).clamp(-1584.0, 1584.0);
+            p.spacing.left = Some(pt(st.li.or(style.li).unwrap_or(0)));
+            p.spacing.first = Some(pt(st.fi.or(style.fi).unwrap_or(0)));
             let list = self.overrides.get(&ls).and_then(|id| self.lists.get(id));
             let lv = st.ilvl.min(8);
             let def = list.and_then(|l| l.get(lv as usize));
@@ -1331,6 +1337,24 @@ mod legacy_numbering_tests {
         let Block::Para(p) = &**doc.body.first().unwrap() else { panic!("paragraph") };
         assert_eq!(p.props.numbering.unwrap().level, 2);
         assert_eq!(labels(r"\pard{\*\pn\pnlvlbody\pndec{\pntxta .}}a\par"), [Some("1.".into())]);
+    }
+
+    #[test]
+    fn list_paragraph_indents_use_style_then_direct_controls() {
+        // Original synthetic RTF: inherited style indents, direct overrides, and a reset.
+        let doc = crate::rtf::import(
+            br"{\rtf1{\stylesheet{\s0 Normal;}{\s1\li720\fi-180 Base;}{\s2\sbasedon1 Derived;}}
+\pard\s2\ls1 styled\par
+\pard\s2\ls1\lin1080\fi0 direct\par
+\pard\ls1 reset\par
+\pard plain\par}",
+        )
+        .unwrap();
+        let props: Vec<_> = doc.body.iter().filter_map(|b| if let Block::Para(p) = &**b { Some(&p.props) } else { None }).collect();
+        assert_eq!((props[0].indent_left, props[0].indent_first), (Some(36.0), Some(-9.0)));
+        assert_eq!((props[1].indent_left, props[1].indent_first), (Some(54.0), Some(0.0)));
+        assert_eq!((props[2].indent_left, props[2].indent_first), (Some(0.0), Some(0.0)));
+        assert_eq!((props[3].indent_left, props[3].indent_first), (None, None));
     }
 
     #[test]
