@@ -98,6 +98,7 @@ mod header_extent;
 mod header_extent_fixtures;
 mod header_half_page;
 mod header_legacy_float;
+mod header_rows_foot_mode11;
 mod header_space_after;
 mod hf_empty_anchor_legacy;
 mod hf_float_wrap_modes;

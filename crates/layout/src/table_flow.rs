@@ -244,10 +244,10 @@ pub(crate) fn kept_rows_room(
     let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, false));
     (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
-    // Before Word 2013 layout (compatibility mode 15) the header rows may stay alone at the foot
-    // of a page (`place_table`), so a paragraph kept with the table keeps with them only, with
-    // the border below the last of them.
-    if first > 0 && ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT {
+    // In Word 2007-2010 layout (compatibility modes 12 to 14) the header rows may stay alone at
+    // the foot of a page (`place_table`), so a paragraph kept with the table keeps with them only,
+    // with the border below the last of them.
+    if first > 0 && header_rows_may_stay_alone(ctx.doc) {
         return (height <= page_height + 0.01).then(|| height + tl.rows.get(first - 1).map_or(0.0, |r| r.edge));
     }
     let mut ri = first;
@@ -265,6 +265,14 @@ pub(crate) fn kept_rows_room(
     }
     let (row, laid) = (t.rows.get(ri)?, tl.rows.get(ri)?);
     Some(height + row_start(ctx.doc, row, laid, page_height - height))
+}
+
+/// Whether a table's repeated header rows may stay alone at the foot of a page, without the row
+/// after them: in Word 2007-2010 layout (compatibility modes 12 to 14, measured in modes 12 and
+/// 14). Word 2013 layout does not let them, nor does Word for a Word 97-2003 document (mode 11,
+/// measured on .doc files against Word's own PDFs).
+fn header_rows_may_stay_alone(doc: &wordcraft_doc::Document) -> bool {
+    (wordcraft_doc::LEGACY_COMPAT_MODE..wordcraft_doc::COMPAT_MODE_CURRENT).contains(&doc.settings.compat_mode)
 }
 
 /// The least room in which [`row_can_start`] lets `laid` start: its height when it can't split.
@@ -380,16 +388,30 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     let short_of_min = |ri: usize, room: f32| {
         t.rows.get(ri).is_some_and(|r| r.props.height_rule == HeightRule::AtLeast && r.props.height.is_some_and(|h| h > room + 0.01))
     };
-    // Like Word, repeated header rows don't stay alone at the bottom of a page: when the first row
-    // after them can't start under them there, the table starts on the next page. Before Word
-    // 2013 layout (compatibility mode 15) they do (measured in modes 12 and 14).
+    // Repeated header rows are one unit: a page never breaks between two of them, in any mode.
+    // Where they don't all fit (with the border below the last) under what is on the page, but
+    // do on a page, the table starts on the next page.
     let first = header_rows.len();
+    let headers_height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
+    let headers_edge = first.checked_sub(1).and_then(|i| tl.rows.get(i)).map_or(0.0, |r| r.edge);
+    if first > 1
+        && !pb.at_top()
+        && pb.y + headers_height + headers_edge > pb.bottom + 0.01
+        && headers_height + headers_edge <= pb.bottom - body_top + 0.01
+    {
+        pb.advance(block, body_top);
+        let height = tl.rows.first().map_or(0.0, |r| r.height);
+        below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
+    }
+    // Like Word, repeated header rows don't stay alone at the bottom of a page: when the first row
+    // after them can't start under them there, the table starts on the next page. In Word
+    // 2007-2010 layout (compatibility modes 12 to 14) they do ([`header_rows_may_stay_alone`]).
     if !header_rows.is_empty()
-        && ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT
+        && !header_rows_may_stay_alone(ctx.doc)
         && !pb.at_top()
         && let Some(row) = tl.rows.get(first)
     {
-        let room = pb.bottom - pb.y - tl.rows.iter().take(first).map(|r| r.height).sum::<f32>();
+        let room = pb.bottom - pb.y - headers_height;
         let splittable = !t.rows.get(first).is_some_and(|r| r.props.cant_split);
         if row.height + row.edge > room + 0.01
             && (short_of_min(first, room) || keeps_whole(row, room) || !(splittable && split_keeping_nested(ctx.doc, row, room).is_some()))
