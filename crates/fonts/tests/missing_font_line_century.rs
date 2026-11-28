@@ -34,7 +34,9 @@ fn century_name_matches_trimmed_and_case_insensitively_but_not_other_centuries()
     for name in ["century", "CENTURY", "  Century "] {
         assert!(missing_font_line(name, &r).is_some_and(|l| close(l, (0.986, 0.216))), "{name}");
     }
-    for name in ["Century Schoolbook", "New Century Schoolbook"] {
+    // Word spaces Century Schoolbook lines like Century's (measured; see
+    // missing_font_line_century_schoolbook.rs); other Centuries keep their own line.
+    for name in ["New Century Schoolbook", "Century Gothic"] {
         assert!(!missing_font_line(name, &r).is_some_and(|l| close(l, (0.986, 0.216))), "{name}");
     }
 }
