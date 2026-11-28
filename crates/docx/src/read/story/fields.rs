@@ -25,6 +25,14 @@ fn is_range_instr(instr: &str) -> bool {
     crate::read::is_toc(instr) || instr.trim_start().get(..5).is_some_and(|k| k.eq_ignore_ascii_case("ADDIN"))
 }
 
+/// Generated lists whose result runs over paragraphs (a table of authorities, an index, a
+/// bibliography): when that result reaches a paragraph mark the field becomes a range there, so
+/// it is saved around all of its result, as it was read. One whose result stays in its paragraph
+/// keeps a cached text result.
+fn is_list_instr(instr: &str) -> bool {
+    instr.split_whitespace().next().is_some_and(|k| ["TOA", "INDEX", "BIBLIOGRAPHY"].iter().any(|n| k.eq_ignore_ascii_case(n)))
+}
+
 impl Reader<'_> {
     // ---- fields ----
 
@@ -209,9 +217,24 @@ impl Reader<'_> {
 
     /// At a paragraph end, open fields can't keep buffering: emit them (empty result) and
     /// let the rest of their result flow as ordinary text.
+    /// A generated list's field ([`is_list_instr`]) already showing its result becomes a range
+    /// instead: its start, then what it had buffered as ordinary content.
     pub(super) fn spill_fields(&mut self, sc: &mut StoryCtx, pb: &mut PB) {
+        let mut parent_in_instr = false;
         for f in sc.fields.iter_mut() {
+            let in_instr = std::mem::replace(&mut parent_in_instr, !f.spilled && !f.range && f.phase == Phase::Instr);
             if f.spilled || f.range {
+                continue;
+            }
+            if !in_instr && f.phase == Phase::Result && is_list_instr(&f.instr) {
+                f.range = true;
+                pb.push_obj(InlineObject::FieldStart { instr: f.instr.trim().to_string(), locked: f.locked, dirty: f.dirty }, &f.props);
+                for (it, p) in f.buf.drain(..) {
+                    match it {
+                        Item::Text(t) => pb.push_text(&t, &p),
+                        Item::Obj(o) => pb.push_obj(*o, &p),
+                    }
+                }
                 continue;
             }
             f.spilled = true;

@@ -398,6 +398,8 @@ text, multiple/simple fields, table cells, section breaks, missing ends and boun
 The existing styled TOC write/read path remains supported. Update Table and Update Fields refresh
 unlocked top-level body TOC ranges in place through the engine's generator; one undo restores
 the imported range. Locked, nested and table-cell ranges remain preserved without regeneration.
+
+A table of authorities, index or bibliography whose result runs over paragraphs is kept as a range the same way, so Word's Update Table no longer shows it twice (#8005); one whose result stays in its paragraph keeps a cached result.
 Preservation is separate from field evaluation. Native Word reopening and
 refresh, full schema validation and company documents remain untested. Synthetic checks do not
 raise readiness estimates. No Word-derived files are fixtures.
@@ -1306,3 +1308,4 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 | 2026-11-24 | trivial | P1100: DOCX: character shading set to No Color over a style's shading keeps the text unshaded on open and save, and the Character Shading command's No Color removes inherited shading, as in Word (#4777). Readiness estimates unchanged. |
 | 2026-11-24 | trivial | P1101: List, page and note numbers in `hebrew2`, `hindiVowels`, `hindiConsonants`, `hindiCounting`, `thaiLetters`, `thaiCounting`, `vietnameseCounting` and `hex` show the letters and words Word shows (Word swaps the two Hindi letter formats; letters wrap after 392, 304 or 1230 labels, Hindi counting after 9999, Vietnamese counting after 1000), and `arabicAlpha`/`arabicAbjad` wrap after 392 as Word does; they showed decimal (`doc` test `num_formats_word`) |
 | 2026-11-27 | trivial | P1156: Layout in table cell off is read from `.doc` shapes (0x03BF bits 15/31) and from VML `o:allowincell` false on floating shapes in body table cells, so they sit on the page and the cell doesn't grow, as in Word. |
+| 2026-11-27 | trivial | P1167: DOCX: a TOA, INDEX or BIBLIOGRAPHY field whose result spans paragraphs keeps that result on save; it closed right after `separate`, so Word's Update Table showed the table twice (#8005). |
