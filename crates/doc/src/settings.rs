@@ -482,6 +482,11 @@ pub struct Settings {
     /// `w:useWord97LineBreakRules` (ECMA-376 Part 1 §17.15.3.57).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub use_word97_line_break_rules: bool,
+    /// The document was read from a Word 97-2003 (or Word 6/95) binary file. Word lays such files
+    /// out in compatibility mode 11 but keeps a few rules it drops for DOCX files in the same mode
+    /// (widow/orphan control in table cells). Set only by the binary readers; never saved.
+    #[serde(skip)]
+    pub word97_binary: bool,
     /// `w:noTabHangInd` / `Copts60.fNoTabForInd` (no tab stop at the hanging indent): below
     /// compatibility mode 15 a hanging first line has no implicit tab stop at the left indent, so
     /// a tab there goes to the next custom or default stop.
@@ -996,6 +1001,7 @@ impl Default for Settings {
             wp_justification: false,
             balance_sbcs_dbcs_width: false,
             use_word97_line_break_rules: false,
+            word97_binary: false,
             no_tab_hang_ind: false,
             allow_space_of_same_style_in_table: false,
             grow_autofit: false,

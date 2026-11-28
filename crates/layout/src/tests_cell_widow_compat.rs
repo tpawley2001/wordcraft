@@ -106,3 +106,26 @@ fn before_mode_15_a_body_paragraph_keeps_widow_and_orphan_control() {
         }
     }
 }
+
+#[test]
+fn a_word_97_2003_file_keeps_widow_and_orphan_control_in_cells() {
+    // Word opens a .doc in compatibility mode 11 yet keeps widow/orphan control in its table cells
+    // (measured: the same file saved by Word as a mode-11 .docx leaves the lone line instead).
+    for lines in [2, 4] {
+        let text = text_of(lines, true);
+        let mut split = 0;
+        for fill in 20..80 {
+            let mut d = doc(fill, &text, true, 11);
+            d.settings.word97_binary = true;
+            let p = pieces(&lay(&d), fill, true);
+            assert_eq!(p.iter().sum::<usize>(), lines, "{p:?}");
+            if p.len() > 1 {
+                split += 1;
+                assert!(p.iter().all(|&n| n >= 2), "{lines}-line cell paragraph in a .doc split {p:?}");
+            }
+        }
+        if lines == 4 {
+            assert!(split > 0, "the 4-line cell paragraph never crossed the page foot");
+        }
+    }
+}
