@@ -298,7 +298,8 @@ impl Ctx<'_> {
 
     /// The numbering instance for list spacing, including an empty section mark that draws no label.
     pub(crate) fn list_num(&self, p: &Paragraph) -> Option<u32> {
-        self.owners.counted_numbering(&self.styles, &p.props).filter(|n| self.numbering.shows_label(n.num, n.level)).map(|n| n.num)
+        let resolved = if p.props.numbering.is_some() { None } else { self.styles.resolve_para(&p.props).numbering };
+        self.owners.counted(&p.props, resolved).filter(|n| self.numbering.shows_label(n.num, n.level)).map(|n| n.num)
     }
 
     /// Whether automatic spacing drops between two paragraphs with these list instances (`None`:
