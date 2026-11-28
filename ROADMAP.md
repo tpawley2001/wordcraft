@@ -243,6 +243,7 @@ Ranked, to beta (detail and remaining milestones in [docs/roadmap.md](docs/roadm
 
 ## Progress log
 
+- 2026-11-27: P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.
 - 2026-11-21: P0866: Layout: a left tab whose text doesn't fit after its stop goes to the next line with that text and takes the first stop there, as in Word (it used to end the line and leave the text at the margin); a tab at a hanging indent's stop, a leading tab, and a tab whose word wouldn't fit after the next line's first stop stay (#2531, from storytold/wordcraft#2552).
 - 2026-11-21: Each linked text box reads the story's shared layout in place. A box copies the items from its own top down, so only the first box copies the whole layout, and each box keeps room only for the text it shows (from storytold/wordcraft#5454). Readiness unchanged.
 - 2026-11-21: Proofing: a freestanding custom dictionary file such as Word's CUSTOM.DIC (UTF-8, or UTF-16 with BOM) can be the custom dictionary: `file.options` `customDictionary` and File › Options › Proofing › Dictionary file; Add to Dictionary writes to it, keeping its encoding and lines, and a refused file changes no other option (from storytold/wordcraft#5899). Readiness unchanged.
@@ -1342,6 +1343,8 @@ MATH glyphs that reference the same construction now share its immutable variant
 - 2026-11-15: Layout: the first paragraph of a table cell on a page can split even when only one line fits, if the row starts at the top (possibly below its own headers) or continues from the previous page, and a non-exact row marked Can't Split that is taller than a page splits at the page's end, as in Word, instead of the row running off the bottom of the page (#6823). Readiness estimates unchanged.
 
 ## Revision history
+
+> 2026-11-27 · trivial · P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.
 
 > 2026-11-19 · trivial · P0729: DOCX elbow and curved connectors keep their preset (`bentConnector2`–`5`, `curvedConnector2`–`5`) and adjust values: drawn with their bends where the adjust values put them (arrowheads along the end legs) and written back as read; a default connector stays `bentConnector3`/`curvedConnector3` (from #5565). Synthetic round-trip coverage; readiness estimates unchanged.
 > 2026-11-16 · trivial · P0704: docked task panes, including Styles, keep their widths in `ui.json` between runs; finite widths clamp to 96–1200 pt, unreadable widths use defaults, and older preferences still load (from storytold/wordcraft#4459). Docking and floating rectangles unchanged; readiness estimates unchanged.

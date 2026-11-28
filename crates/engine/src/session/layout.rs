@@ -258,6 +258,45 @@ impl Session {
         }
     }
 
+    /// Fit inserted and pasted pictures to the paragraph's available line width, including
+    /// indents and nested cell margins, capped by its own section's column (#5428).
+    /// Measure printed pages even in reflowing views: the size is stored in the document.
+    /// Unlaid-out positions fall back to the narrowest section's text width.
+    pub(crate) fn room_at(&mut self, pos: &wordcraft_doc::Pos) -> f32 {
+        let fallback = crate::io::text_width(&self.doc);
+        let layout = if !self.view.read_mode && !self.view.immersive && self.view.mode == ViewMode::Print {
+            self.layout()
+        } else {
+            self.output_layout_of(&self.doc, false, false, false, false)
+        };
+        let Some((caret, page)) = layout.caret_on(pos, self.page_hint).and_then(|c| Some((c, layout.pages.get(c.page)?))) else {
+            return fallback;
+        };
+        // Continuous sections can share a page; use the body's position to select its section.
+        let at = match (pos.story, pos.path.0.first()) {
+            (StoryRef::Body, Some(b)) => self.doc.section_index_of(*b as usize),
+            _ => page.section,
+        };
+        let section = self.doc.sections().get(at).map(|(_, sp)| sp.for_multiple_pages(self.doc.settings.multiple_pages()));
+        let column = match (&section, pos.story) {
+            (Some(sp), StoryRef::Body) => {
+                let boxes = sp.column_boxes();
+                let x = caret.x - page.body.x;
+                boxes.iter().find(|(cx, w)| x >= cx - 0.5 && x <= cx + w + 0.5).map_or_else(|| sp.text_width(), |(_, w)| *w)
+            }
+            (Some(sp), StoryRef::Part(_)) => sp.text_width(),
+            (None, _) => fallback,
+        };
+        let lines = wordcraft_layout::hit::page_lines(page, pos.story)
+            .iter()
+            .filter(|h| *h.path == pos.path)
+            .map(|h| h.right - h.left)
+            .filter(|w| w.is_finite())
+            .fold(0.0f32, f32::max);
+        let room = if lines >= 1.0 { lines.min(column) } else { column };
+        if room.is_finite() && room >= 1.0 { room } else { fallback }
+    }
+
     /// Invalidate the cached layout (fonts changed etc.).
     pub fn relayout(&mut self) {
         self.layout = Default::default();
