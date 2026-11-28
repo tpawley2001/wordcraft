@@ -207,14 +207,16 @@ fn b4_medium_words_everywhere() {
 }
 
 /// When even the longest words don't fit in the table's width the columns are their minimums,
-/// scaled into the room together, as before this change (Word: 117.0 / 73.7 / 57.8 / 230.4 of a
-/// 478.9 pt table).
+/// scaled into the room together (Word: 117.0 / 73.7 / 57.8 / 230.4 of a 478.9 pt table). Before
+/// Word 2013 the room is the 468 pt text width plus the left and right cell margins (5.4 pt
+/// each): the table starts a cell margin left of the margin and reaches a cell margin past the
+/// right one.
 #[test]
 fn b1_minimums_wider_than_the_room_unchanged() {
     let p = Probe { row2: [C1, "Normal.dotm", C3, C4], ..BASE };
     let got = columns(&p);
     let m = mins(&p);
-    let k = 468.0 / m.iter().sum::<f32>();
+    let k = (468.0 + 2.0 * 5.4) / m.iter().sum::<f32>();
     assert_near(&got, &m.iter().map(|w| w * k).collect::<Vec<_>>(), "b1");
 }
 
