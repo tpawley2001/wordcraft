@@ -500,6 +500,8 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+> 2026-11-28 · trivial · P1184: before compatibility mode 15, a top-level AutoFit table with a point width may grow to the outer cell margins when its content outgrows that width, as measured in Word; content that fits keeps the preferred width. Percentage widths are unchanged. Readiness estimates unchanged.
+
 > 2026-11-27 · trivial · P1179: Tables: AutoFit measures a field's result word by word, widening a column only for the result's first word (with the text touching it), so a cross-reference or document property no longer widens its column to its whole result; a field's begin and end are no line-break opportunities, so `§` and the result after it stay one word, as measured in Word (`table_field_autofit`). Readiness estimates unchanged.
 
 > 2026-11-27 · trivial · P1181: a missing Arial Black keeps Word's measured 1.410 em line (ascent 1.101 em, descent 0.309 em), preserving heading height when substituted. Readiness estimates unchanged.

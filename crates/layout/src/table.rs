@@ -799,10 +799,12 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
         if let Some(content) = content {
             let pins = no_wrap_widths(t, grid.len());
             pin_no_wrap(&mut grid, &pins, total);
-            // A table without a preferred width may grow into the room left beside it: up to the
-            // margins, or, before Word 2013's layout (a table outside cells moved out so its first
-            // cell's text stands at the margin), up to the cell margins beyond them.
-            let reach = if target.is_some() || ctx.doc.settings.compat_mode >= 15 || in_cell {
+            // Automatic and point-width tables before Word 2013's layout may grow to the cell
+            // margins beyond the text area: their first cell's text stands at the left margin.
+            // Percentage widths keep their separately measured reach. A table with a point width
+            // grows only once its columns can give no more (the cap below).
+            let legacy_reach = !t.props.width_pct.is_some_and(|p| p > 0.0) && ctx.doc.settings.compat_mode < 15 && !in_cell;
+            let reach = if !legacy_reach {
                 avail
             } else {
                 let def = default_margins(t, style);
@@ -2928,8 +2930,8 @@ fn autofit(grid: &mut [f32], content: &[(f32, f32)], t: &Table, avail: f32, room
     if short < 0.01 {
         return;
     }
-    // The table grows into the room beside it first (a table without a preferred width); the
-    // donors give the rest, equal widths each until they reach their own content minimum.
+    // The table grows into the room beside it first; the donors give the rest, equal widths
+    // each until they reach their own content minimum.
     let mut remaining = (short - room.max(0.0)).max(0.0);
     let mut rooms: Vec<_> = grid.iter().zip(content).map(|(w, c)| *w - c.0).filter(|room| *room > 0.0).collect();
     rooms.sort_by(f32::total_cmp);
