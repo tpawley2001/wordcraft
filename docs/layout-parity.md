@@ -501,6 +501,8 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 > 2026-11-27 · trivial · P1179: Tables: AutoFit measures a field's result word by word, widening a column only for the result's first word (with the text touching it), so a cross-reference or document property no longer widens its column to its whole result; a field's begin and end are no line-break opportunities, so `§` and the result after it stay one word, as measured in Word (`table_field_autofit`). Readiness estimates unchanged.
 
+> 2026-11-27 · trivial · P1181: a missing Arial Black keeps Word's measured 1.410 em line (ascent 1.101 em, descent 0.309 em), preserving heading height when substituted. Readiness estimates unchanged.
+
 | 2026-11-27 | trivial | P1173: in compatibility mode 15, a justified line whose last tab is right, centre or decimal keeps its spaces and tab anchor unchanged; only spaces after a final left/default tab may shrink. Ported six regression tests from storytold/wordcraft#5887. RTF and WordPerfect squeezing are unchanged. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1171: character indents on a character grid count grid pitches rather than the paragraph mark’s font size when snapping is on, as measured in Word; without a character grid or with snapping off, the mark’s size still applies (from storytold/wordcraft#5003). Readiness estimates unchanged. |
 > 2026-11-27 · trivial · P1160: EMF and WMF picture font face names end at the first NUL, ignoring unused trailing units so Wingdings bullets and Tahoma text retain their face. Empty names still use Arial. Synthetic regressions cover the parse; no new native Word comparison.
