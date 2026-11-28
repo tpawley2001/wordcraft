@@ -728,9 +728,15 @@ fn border_stroke(s: BorderStyle) -> Stroke {
     }
 }
 
-/// The width a border line is drawn at.
+/// The width a border line is drawn at: a width-0 border at Word's thinnest line.
 pub(crate) fn rule_width(b: &Border) -> f32 {
-    if b.style == BorderStyle::Thick { b.width.max(1.5) } else { b.width.max(0.25) }
+    if b.style == BorderStyle::Thick {
+        b.width.max(1.5)
+    } else if b.width <= 0.0 {
+        Border::THINNEST
+    } else {
+        b.width.max(0.25)
+    }
 }
 
 /// A border line from `(x0, y0)` to `(x1, y1)` (paragraph rules and character borders). A

@@ -93,7 +93,7 @@ fn old_fmt(doc: &Document, look: Option<&str>, old: &CharProps, in_code: bool, o
             let (highlight, shading) = highlight_of(&e);
             let x = CharProps {
                 position: e.position.filter(|v| *v != 0.0 && v.is_finite()),
-                border: e.border.filter(|b| b.is_visible()),
+                border: e.border.and_then(|b| b.drawn_line()),
                 highlight,
                 shading,
                 ..Default::default()
@@ -138,7 +138,7 @@ fn run_fmt(doc: &Document, para_style: Option<&str>, look: Option<&str>, props: 
                 east_asian_layout: e.east_asian_layout.clone().filter(|l| *l != Default::default()),
                 fit_text: e.fit_text.filter(|t| t.width.is_finite() && t.width > 0.0),
                 emphasis: e.emphasis.filter(|m| *m != wordcraft_doc::props::EmphasisMark::None),
-                border: e.border.filter(|b| b.is_visible()),
+                border: e.border.and_then(|b| b.drawn_line()),
                 highlight,
                 shading,
                 // The run's direction and its complex-script and East Asian formatting.
@@ -326,7 +326,7 @@ fn extra_of(e: &CharProps) -> Option<Box<CharProps>> {
         shadow: set(e.shadow),
         emboss: set(e.emboss),
         engrave: set(e.engrave),
-        border: e.border.filter(|b| b.is_visible()),
+        border: e.border.and_then(|b| b.drawn_line()),
         lang: e.lang.clone().filter(|l| !l.is_empty()),
         rtl: set(e.rtl),
         font_cs: e.font_cs.clone().filter(|f| !f.is_empty()),
@@ -536,7 +536,7 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
         Kind::Quote
     } else if is_code_style(doc, style) {
         Kind::Code
-    } else if blank && rp.borders.and_then(|b| b.bottom).is_some_and(|b| b.is_visible()) {
+    } else if blank && rp.borders.and_then(|b| b.bottom).is_some_and(|b| b.is_drawn()) {
         Kind::Rule
     } else {
         Kind::Normal
@@ -824,7 +824,8 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
     let (kind, list) = props_kind(doc, &p.props, blank, opts.outline_apart);
     let list = flow_list(doc, kind, list, p, opts);
     let mut done: Vec<Para> = Vec::new();
-    let borders = if kind == Kind::Rule { None } else { p.props.borders.filter(|b| b.takes_room()) };
+    // A width-0 side (Word's thinnest line) is written at that line: no other format has width 0.
+    let borders = if kind == Kind::Rule { None } else { p.props.borders.map(|b| b.thinnest_drawn()).filter(|b| b.takes_room()) };
     // An ordered item's number as the page shows it, its format, and the numbers and formats of
     // the levels above it.
     let counted = count_list_para(doc, p, counters).filter(|_| list.is_some_and(|l| l.ordered));

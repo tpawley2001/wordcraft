@@ -1191,9 +1191,9 @@ fn style_tab_and_char_indent_words(p: &wordcraft_doc::props::ParaProps, out: &mu
 /// (`\\ulnone` for a stated none), strikethrough and double strikethrough, as the text writes them.
 fn style_char_line_words(c: &wordcraft_doc::props::CharProps, t: &mut Tables, out: &mut String) {
     use wordcraft_doc::props::Underline;
-    match c.border {
-        Some(b) if b.is_visible() => border_words("chbrd", 'r', b, true, t, out),
-        Some(_) => out.push_str("\\chbrdr\\brdrnone"),
+    match c.border.and_then(|b| b.drawn_line()) {
+        Some(b) => border_words("chbrd", 'r', b, true, t, out),
+        None if c.border.is_some() => out.push_str("\\chbrdr\\brdrnone"),
         None => {}
     }
     match c.underline {
