@@ -308,7 +308,9 @@ pub(super) fn break_lines(pl: &mut ParaLayout, text: &str, env: &ParaEnv, mark_s
     let mirrored = pl.rp.bidi.then(|| mirrored_exclusions(env.exclusions, width));
     let exclusions = mirrored.as_deref().unwrap_or(env.exclusions);
     let mut bk = Breaker::new(pl, text, (env, exclusions), mark_style, level);
-    bk.opens_with_break = opens_with_break;
+    // A list label goes to the line after an opening page break (`ParaLayout::label_line`), and
+    // its text there already follows the label as on a first line: unchanged.
+    bk.opens_with_break = opens_with_break && pl.label.is_none();
     loop {
         if bk.row_rest.is_empty() {
             bk.keep_lines_row(pl);
