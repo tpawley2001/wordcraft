@@ -63,6 +63,7 @@ mod horizontal_rules;
 mod hps_pos;
 mod keep_break_off;
 mod layout_in_cell;
+mod line_units;
 mod linked_pictures;
 mod list_level_indents;
 mod list_tab_clear;
