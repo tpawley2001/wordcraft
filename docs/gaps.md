@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-27 · **Change:** trivial (P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-27 · **Change:** trivial (P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes and field codes keep `&quot;`. Readiness estimates unchanged.)
 
 # Where WordCraft falls short of Word
@@ -341,6 +343,8 @@ The Styles pane builds its ordered, translated style list once per change and re
 Header and footer drawings positioned from their paragraph start at the paragraph's top before its space before, where drawn and where moved; one moved to where it already is keeps its paragraph (#2733). An unrotated right-aligned drawing includes its right effect extent. Page- and line-relative positions, nested anchors and rotated alignment are unchanged.
 
 ## Revision history
+
+> 2026-11-27 · trivial · P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.
 
 > 2026-11-27 · trivial · P1155: DOCX paragraph and style list levels use the integer’s low byte, as measured in Word: 0–8 selects that level, 9–12 leaves direct numbering unset, and 13–255 selects level 8. Absent or non-integer levels fall back to 0. Numbering definitions and export are unchanged; readiness estimates unchanged.
 

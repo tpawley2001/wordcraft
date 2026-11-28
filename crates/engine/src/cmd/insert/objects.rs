@@ -213,9 +213,9 @@ pub(crate) fn picture_natural_size(bytes: &[u8]) -> Result<(f32, f32, &'static s
 /// app selects a picture the person inserts (`WordApp::run`).
 fn place_picture(s: &mut Session, bytes: Vec<u8>, width: Option<f32>, alt: &str) -> CmdResult {
     let (natural_w, natural_h, ext) = picture_natural_size(&bytes)?;
+    // Fit to the destination cell, column and paragraph indents before adding the picture.
+    let max_w = s.room_at(&s.sel.ordered().0);
     let key = s.doc.add_media(bytes, ext);
-    // Fitted to the text width.
-    let max_w = crate::cmd::page::laid_out_sect(s).text_width();
     let (mut w, mut h) = (natural_w, natural_h);
     if let Some(want) = width {
         // At most 22 inches, as for icons: a huge width made the height of a tall picture infinite.
