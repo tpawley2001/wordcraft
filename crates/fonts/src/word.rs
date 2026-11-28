@@ -438,7 +438,7 @@ fn missing_font_metrics_no_leading(family: &str) -> Option<(f64, f64)> {
 /// Century Gothic: `/Ascent` 1006, the descent the rest of the line; 10 pt lines 12.24 and 12.36 pt apart (1.226 em).
 /// With "Don't add leading between rows of text", 10, 20 and 36 pt lines 11.91, 23.83 and 42.90 pt
 /// apart (1.1916 em), the first line moved up as much: the leading comes off the ascent.
-/// Consolas: `/Ascent` 743, the descent the rest of the line; 8 pt lines 9.36 pt apart (1.172 em).
+/// Consolas: first baseline 0.921 em below the top of the line (not `/Ascent` 743), descent 0.251 em; 8 pt lines 9.36 pt apart (1.172 em).
 /// Garamond: `/Ascent` 862, the descent the rest of the line; 20 pt lines 22.44 to 22.58 pt apart (1.125 em).
 /// Comic Sans MS: `/Ascent` 1102, the descent the rest of the line; 11 pt lines 15.36 and 15.24 pt apart (1.394 em).
 /// Univers: `/Ascent` 989, the descent the rest of the line; 12 pt lines 14.88 pt apart (1.24 em).
@@ -481,7 +481,7 @@ fn missing_font_metrics(family: &str) -> Option<(f64, f64)> {
         "trebuchet ms" => Some((0.939, 0.222)),
         "century" => Some((0.986, 0.216)),
         "century gothic" => Some((1.006, 0.220)),
-        "consolas" => Some((0.743, 0.429)),
+        "consolas" => Some((0.921, 0.251)),
         "garamond" => Some((0.862, 0.263)),
         "comic sans ms" => Some((1.102, 0.292)),
         "univers" => Some((0.989, 0.251)),
