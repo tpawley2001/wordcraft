@@ -693,8 +693,7 @@ pub(crate) fn underline_band(top: f32, thick: f32, size: f32) -> UnderlineBand {
 /// `size` points: a dot or a hollow circle above, a comma (sesame) above, or a dot below.
 ///
 /// Sizes and places are Word's, in units of `size` (measured in Word's PDF export): the dot is
-/// 0.10 across with its centre 1.065 above the baseline (a later measurement reads 0.12, which
-/// the earlier line-height measurement at 24 and 36 pt rules out; kept until they agree); the circle is a ring 0.21 wide and 0.195
+/// 0.12 across with its centre 1.065 above the baseline; the circle is a ring 0.21 wide and 0.195
 /// tall over its 0.041 stroke, centred at the same height; the dot below is 0.1275 wide and 0.135
 /// tall, centred 0.31 below the baseline. The comma is an ideographic comma stroke 0.225 wide
 /// (from 0.0675 left of the centre) and 0.2325 tall (from 1.143 to 0.911 above the baseline),
@@ -749,7 +748,7 @@ fn emphasis_mark(mark: wordcraft_doc::props::EmphasisMark, cx: f32, base: f32, s
                 cap: Default::default(),
             }
         }
-        _ => shape(0.10, 0.10, -1.065, true, 0.0),
+        _ => shape(0.12, 0.12, -1.065, true, 0.0),
     }
 }
 
