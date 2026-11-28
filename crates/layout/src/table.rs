@@ -416,8 +416,10 @@ fn measure_para(p: &wordcraft_doc::Paragraph, env: &crate::para::ParaEnv, styles
     let rp = &pl.rp;
     let indents = rp.indent_left.max(0.0) + rp.indent_right.max(0.0) + rp.indent_first.max(0.0);
     let (mut word, mut min) = (0.0f32, 0.0f32);
-    for c in &pl.clusters {
+    let tails = field_tails(pl.clusters.as_slice());
+    for (c, &tail) in pl.clusters.iter().zip(&tails) {
         match c.kind {
+            _ if tail => {}
             ClKind::Text | ClKind::Object(_) => word += c.adv.max(0.0),
             ClKind::Marker => {}
             _ => {
@@ -448,6 +450,27 @@ fn measure_para(p: &wordcraft_doc::Paragraph, env: &crate::para::ParaEnv, styles
     let min = if min.is_finite() { min } else { 0.0 };
     let max = if max.is_finite() { max.max(min) } else { min };
     (min + indents, max + indents)
+}
+
+/// Which clusters are a field result's words after its first break opportunity. A result is
+/// laid out in pieces that all carry the field's source range. Word widens a column for the
+/// result's first word (with the text touching it before the field) but not for the result's
+/// later words, which wrap in whatever width the column gets.
+fn field_tails(clusters: &[crate::para::Cluster]) -> Vec<bool> {
+    use crate::para::ClKind;
+    let piece = |c: &crate::para::Cluster| matches!(c.kind, ClKind::Text | ClKind::Space);
+    let same =
+        |a: &crate::para::Cluster, b: Option<&crate::para::Cluster>| b.is_some_and(|b| piece(a) && piece(b) && (a.start, a.end) == (b.start, b.end));
+    let mut tails = Vec::with_capacity(clusters.len());
+    let mut tail = false;
+    for (k, c) in clusters.iter().enumerate() {
+        if !same(c, k.checked_sub(1).and_then(|i| clusters.get(i))) {
+            tail = false;
+        }
+        tails.push(tail);
+        tail |= c.break_after && same(c, clusters.get(k + 1));
+    }
+    tails
 }
 
 /// What each grid column of `t` needs for AutoFit to Contents, as (narrowest, widest) in points
@@ -2407,9 +2430,16 @@ fn para_content(pl: &ParaLayout) -> (f32, f32) {
     let indents = pl.rp.indent_left.max(0.0) + pl.rp.indent_right.max(0.0) + pl.rp.indent_first.max(0.0);
     let (mut word, mut line, mut spaces) = (0.0f32, 0.0f32, 0.0f32);
     let (mut lo, mut hi) = (0.0f32, 0.0f32);
-    for c in &pl.clusters {
+    let tails = field_tails(&pl.clusters);
+    for (c, &tail) in pl.clusters.iter().zip(&tails) {
         let adv = if c.adv.is_finite() { c.adv.clamp(0.0, UNBOUNDED) } else { 0.0 };
         match c.kind {
+            // A field result's later words take room on the line but make no word to fit.
+            _ if tail && c.kind == ClKind::Space => spaces += adv,
+            _ if tail => {
+                line += spaces + adv;
+                spaces = 0.0;
+            }
             ClKind::Space => {
                 lo = lo.max(word);
                 word = 0.0;

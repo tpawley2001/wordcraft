@@ -112,6 +112,10 @@ struct Shaped<'a> {
     /// The pieces of field results laid out to wrap ([`Builder::shape_wrapping`]), but each
     /// result's last: their cluster indexes and whether a line may break after them.
     field_breaks: Vec<(usize, bool)>,
+    /// Field results' edges: the result's first and last cluster indexes and whether a line may
+    /// break before and after it, judged from the text on either side (`None`: leave the
+    /// paragraph's own opportunity).
+    field_edges: Vec<FieldEdge>,
     eq_counter: u32,
     /// The byte ranges of runs left out of the layout, in order, adjacent runs merged.
     left: Vec<std::ops::Range<usize>>,
@@ -267,6 +271,7 @@ impl<'a> Shaped<'a> {
             ole_objects: Vec::new(),
             advances: Vec::new(),
             field_breaks: Vec::new(),
+            field_edges: Vec::new(),
             eq_counter,
             left: Vec::new(),
             bare: Vec::new(),
@@ -595,12 +600,36 @@ impl<'a> Shaped<'a> {
                 if crate::fields::field_name(instr) == "SYMBOL" {
                     self.b.shape_atomic_unicode(&t, start, end, &linked(rc, instr));
                 } else {
-                    // A result longer than the line wraps at its own break opportunities.
-                    let room = (cx.env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(1.0);
+                    // A result longer than the line wraps at its own break opportunities. Measured
+                    // for a table column (an unbounded line), every result is laid out in pieces,
+                    // so AutoFit sees its words rather than one long one.
+                    let room = if cx.env.width >= crate::table::MEASURE_WIDE {
+                        0.0
+                    } else {
+                        (cx.env.width - cx.rp.indent_left.max(0.0) - cx.rp.indent_right.max(0.0)).max(1.0)
+                    };
+                    let first = self.b.clusters.len();
                     let pieces = self.b.shape_wrapping(&t, (start, end), &linked(rc, instr), room);
+                    let squeeze = cx.env.doc.settings.squeezes_like_rtf();
                     if !pieces.is_empty() {
-                        let opps = break_positions(&t, cx.rp, cx.env.doc.settings.squeezes_like_rtf());
+                        let opps = break_positions(&t, cx.rp, squeeze);
                         self.field_breaks.extend(pieces.into_iter().map(|(k, at)| (k, opps.contains(&at))));
+                    }
+                    if let Some(last) = self.b.clusters.len().checked_sub(1).filter(|&l| l >= first) {
+                        let before = cx.p.text.get(..start).and_then(|s| s.chars().next_back());
+                        let after = cx.p.text.get(end..).and_then(|s| s.chars().next());
+                        let edge = |a: Option<char>, b: Option<char>| match (a, b) {
+                            (Some(a), Some(b)) if a != OBJ && b != OBJ => {
+                                Some(break_positions(&format!("{a}{b}"), cx.rp, squeeze).contains(&a.len_utf8()))
+                            }
+                            _ => None,
+                        };
+                        self.field_edges.push(FieldEdge {
+                            first,
+                            last,
+                            before: edge(before, t.chars().next()),
+                            after: edge(t.chars().next_back(), after),
+                        });
                     }
                 }
             }
@@ -934,6 +963,15 @@ fn shown_text(cx: &Cx) -> Option<String> {
     Some(shown)
 }
 
+/// Where a field's shown result begins and ends among the clusters, and whether a line may break
+/// on either side of it (`None`: an object or the paragraph's edge is there).
+struct FieldEdge {
+    first: usize,
+    last: usize,
+    before: Option<bool>,
+    after: Option<bool>,
+}
+
 /// Lay out one paragraph.
 pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     layout_para_with_styles(p, env, &wordcraft_doc::resolve::StyleResolver::linear(&env.doc.styles))
@@ -994,6 +1032,18 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     // Inside a wrapping field result the line breaks where the result's own text may.
     for &(k, brk) in &sh.field_breaks {
         if let Some(c) = sh.b.clusters.get_mut(k) {
+            c.break_after = brk;
+        }
+    }
+    // A field's begin and end are no break opportunities of their own (Word): text touching the
+    // result is one word with it, and the line breaks there only where the two texts would.
+    for e in &sh.field_edges {
+        if let (Some(brk), Some(k)) = (e.before, e.first.checked_sub(1))
+            && let Some(c) = sh.b.clusters.get_mut(k)
+        {
+            c.break_after = brk;
+        }
+        if let (Some(brk), Some(c)) = (e.after, sh.b.clusters.get_mut(e.last)) {
             c.break_after = brk;
         }
     }
