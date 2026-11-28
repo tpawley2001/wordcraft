@@ -28,6 +28,8 @@ pub(crate) mod kashida;
 #[cfg(test)]
 mod ligature_default_tests;
 #[cfg(test)]
+mod office_font_alt_tests;
+#[cfg(test)]
 pub(crate) use justify::compress_space_room;
 mod lines;
 mod model;

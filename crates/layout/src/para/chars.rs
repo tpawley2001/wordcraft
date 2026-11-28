@@ -326,6 +326,7 @@ pub(super) const MISSING_ROMAN_FONT: &str = "Cambria";
 
 /// The family to look `font` up as. A font that isn't installed is drawn, as Word draws it
 /// (measured in Word 2024, #2702):
+/// Fonts in [`SHIPPED_OFFICE_FONTS`] keep their name for normal substitution. Other fonts:
 /// 1. in the alternate the font table names for it (`w:altName`), when that one can be drawn:
 ///    installed, or a font one of whose own substitutes is installed. That comes before the
 ///    family class: a roman font with an installed alternate is drawn in the alternate. Not for a
@@ -349,6 +350,10 @@ pub(super) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
     }
     if let Some(symbol) = symbol_class_as(doc, font) {
         return symbol;
+    }
+    let base = wordcraft_fonts::word::charset_base_family(font.trim());
+    if SHIPPED_OFFICE_FONTS.iter().any(|f| f.eq_ignore_ascii_case(base)) {
+        return font;
     }
     let settings = &doc.settings;
     // A fallback list (`Liberation Serif;Times New Roman`) is in a class when one of its
@@ -403,6 +408,10 @@ pub(super) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
         font
     }
 }
+
+/// Fonts that ship with every Windows or Office install: Word never meets one missing, so
+/// its font table alternate never replaces it. Keep the name for normal font substitution.
+const SHIPPED_OFFICE_FONTS: &[&str] = &["Arial", "Times New Roman", "Courier New", "Calibri", "Cambria", "Palatino Linotype", "Book Antiqua"];
 
 /// Symbol fonts that ship with Windows or Office: Word always has them, so it never lays one out
 /// as Symbol, whatever the document's font table says of it.

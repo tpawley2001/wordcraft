@@ -344,6 +344,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-28 · trivial · P1206: Arial, Times New Roman, Courier New, Calibri, Cambria, Palatino Linotype and Book Antiqua ignore font-table alternates and retain normal substitution, as in Word. Other missing fonts keep the alternate-name rule; Calibri paragraphs have identical faces, heights, breaks and x positions with or without an alternate (`para::office_font_alt_tests`). Readiness estimates unchanged.
+
 > 2026-11-28 · trivial · P1194: equation previews using a missing MT Extra show ⋯ ⋮ ⋰ ⋱ and export those Unicode characters in PDF; only the four ellipsis codes map, with 0x4E unverified. Body-text layout and readiness estimates unchanged. See `docs/layout-parity.md`.
 
 > 2026-11-28 · trivial · P1198: RTF `\wrapdefault` alone leaves paragraphs unframed, keeping tables in the text flow. Position and size words still create frames with the stated wrap in either order; export is unchanged. Readiness estimates unchanged.
