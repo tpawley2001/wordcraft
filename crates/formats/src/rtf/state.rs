@@ -281,6 +281,8 @@ pub(super) struct ListLevelDef {
     pub(super) ordered: bool,
     /// The number format code (`\levelnfcN`).
     pub(super) nfc: Option<i32>,
+    /// The first item's number (`\levelstartatN`).
+    pub(super) start: Option<u32>,
     /// `\leveljcN`: 0 left, 1 centred, 2 right.
     pub(super) align: Option<Align>,
     /// The level text as written (`{\leveltext …}`): its length, then its characters, a number
@@ -294,7 +296,7 @@ pub(super) struct ListLevelDef {
 
 impl Default for ListLevelDef {
     fn default() -> Self {
-        ListLevelDef { ordered: true, nfc: None, align: None, text: String::new(), chr: Default::default(), font: None }
+        ListLevelDef { ordered: true, nfc: None, start: None, align: None, text: String::new(), chr: Default::default(), font: None }
     }
 }
 

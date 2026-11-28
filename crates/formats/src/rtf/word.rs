@@ -988,6 +988,11 @@ impl Reader {
                     level.nfc = Some(value);
                 }
             }
+            "levelstartat" => {
+                if let Some(level) = self.list_cur.last_mut() {
+                    level.start = Some(value.clamp(0, 32_767) as u32);
+                }
+            }
             "leveljc" | "leveljcn" => {
                 if let Some(level) = self.list_cur.last_mut() {
                     level.align = match value {
