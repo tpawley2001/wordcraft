@@ -290,6 +290,7 @@ Small follow-ups from the 2026-10-25 field, table and AutoFormat batch (#4232):
 
 - Convert Table to Text has no "Convert nested tables" check box; nested tables always stay tables, which is Word's default (#4155).
 - PAGE with a section page-number format of cardinal or ordinal text (`w:pgNumType`) shows the words in lowercase; only a `\* CardText` or `\* OrdText` switch should lowercase them (#4224).
+- A copied table pasted with the caret in a table cell takes the destination's cell formatting (Word's default keeps the source's), and one from another program (HTML, RTF) nests in the cell instead of inserting rows or overwriting cells (#6739).
 - Paste, Accept and Reject are big split buttons now, as in Word: the icon half pastes, or runs Accept (Reject) and Move to Next; the label half opens the menu (#4205, `widgets::big_split`).
 
 Ink replay, eraser picking, lasso selection and arrow-candidate discovery reuse the paragraph prefixes they have already scanned (#3614). Page item order, stroke geometry and saved data retain their behavior. This narrows the stability work; ink import fidelity, native pen input and broader corpus qualification remain open.
@@ -463,6 +464,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-27 | trivial | P1154: Paste of a copied table with the caret in a table cell inserts its rows above (caret in the first column, same width) or overwrites cells from the caret's, growing the table, as in Word (from storytold/wordcraft#6742); Paste as Nested Table (`edit.pasteNestedTable`) nests it. Pasted cells take the destination's cell formatting, and a table from another program (HTML, RTF) still nests at a caret. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes and field codes keep `&quot;`. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | DOCX: `w:documentProtection` without `w:enforcement` is enforced and kept, as Word does ([MS-OI29500] 2.1.402 c); such files opened unprotected. Readiness estimates unchanged. |
 | 2026-11-24 | trivial | P1079: ODT pictures keep their title, mirroring and brightness, contrast and transparency on open and save; the title was run into the description and the rest was dropped, so DOCX → ODT → DOCX lost them (#7218, #7219, #7220) |
