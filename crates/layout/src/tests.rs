@@ -216,6 +216,7 @@ mod tab_past_margin;
 mod tab_to_right_indent;
 mod table_cell_spacing;
 mod table_contact;
+mod table_field_autofit;
 mod table_hanging;
 mod table_no_wrap;
 mod tall_footer_leading;
