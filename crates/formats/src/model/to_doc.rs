@@ -255,6 +255,9 @@ fn para_props(p: &Para, list_num: Option<u32>) -> ParaProps {
         out.mirror_indents = x.mirror_indents.or(out.mirror_indents);
         out.space_before_auto = x.space_before_auto.or(out.space_before_auto);
         out.space_after_auto = x.space_after_auto.or(out.space_after_auto);
+        let lines = |v: Option<f32>| v.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, 132.0));
+        out.space_before_lines = lines(x.space_before_lines);
+        out.space_after_lines = lines(x.space_after_lines);
         out.snap_to_grid = x.snap_to_grid.or(out.snap_to_grid);
         out.kinsoku = x.kinsoku.or(out.kinsoku);
         out.word_wrap = x.word_wrap.or(out.word_wrap);

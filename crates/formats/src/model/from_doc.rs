@@ -398,6 +398,8 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.mirror_indents = p.mirror_indents;
         x.space_before_auto = p.space_before_auto;
         x.space_after_auto = p.space_after_auto;
+        x.space_before_lines = p.space_before_lines;
+        x.space_after_lines = p.space_after_lines;
         x.suppress_hyphens = p.suppress_hyphens;
         x.snap_to_grid = p.snap_to_grid;
         x.keep_lines = p.keep_lines;

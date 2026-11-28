@@ -786,15 +786,11 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
                 }
             }
         }
-        P_DYL_BEFORE | P_DYL_AFTER => {
-            if let Some(v) = s16(prl) {
-                let lines = Some(f32::from(v.clamp(0, 13200)) / 100.0);
-                if prl.op == P_DYL_BEFORE {
-                    p.space_before_lines = lines;
-                } else {
-                    p.space_after_lines = lines;
-                }
-            }
+        P_DYL_BEFORE => {
+            p.space_before_lines = s16(prl).map(|v| f32::from(v.clamp(0, 13200)) / 100.0).or(p.space_before_lines);
+        }
+        P_DYL_AFTER => {
+            p.space_after_lines = s16(prl).map(|v| f32::from(v.clamp(0, 13200)) / 100.0).or(p.space_after_lines);
         }
         P_DYA_BEFORE => {
             if let Some(v) = s16(prl) {
