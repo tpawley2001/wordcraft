@@ -42,6 +42,7 @@ mod dop_wp_justification;
 mod dop_implied;
 mod annotations;
 mod drawing;
+mod shape_kinds;
 mod emf_blip_repair;
 mod emf_font_faces;
 mod emf_header_repair;
