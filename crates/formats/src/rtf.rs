@@ -97,6 +97,8 @@ mod row_gap_width_edges;
 #[cfg(test)]
 mod row_shading_edges;
 #[cfg(test)]
+mod rtl_para_edges;
+#[cfg(test)]
 mod script_font_edges;
 #[cfg(test)]
 mod shape_regressions;
