@@ -790,6 +790,9 @@ pub(super) struct St {
     pub(super) culi: Option<i32>,
     pub(super) curi: Option<i32>,
     pub(super) cufi: Option<i32>,
+    /// Paragraph spacing in hundredths of a line (`\lisb`, `\lisa`).
+    pub(super) lisb: Option<i32>,
+    pub(super) lisa: Option<i32>,
     /// The paragraph's tab stops (`\tx`, `\tb`), and the alignment (`\tq*`) and leader (`\tl*`)
     /// words read for the next one.
     pub(super) tabs: Vec<TabStop>,
@@ -899,6 +902,8 @@ impl Default for St {
             culi: None,
             curi: None,
             cufi: None,
+            lisb: None,
+            lisa: None,
             tabs: Vec::new(),
             tab_align: TabAlign::Left,
             tab_leader: TabLeader::None,

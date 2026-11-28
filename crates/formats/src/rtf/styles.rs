@@ -274,6 +274,8 @@ impl Reader {
             indent_first_chars: d.cufi.map(chars),
             indent_left_chars: d.culi.map(chars),
             indent_right_chars: d.curi.map(chars),
+            space_before_lines: d.lisb.map(chars),
+            space_after_lines: d.lisa.map(chars),
             shading: self.def_para_shading(d),
             borders: self.def_para_borders(d),
             text_alignment: d.font_align,
@@ -401,6 +403,8 @@ impl Reader {
             out.cufi = out.cufi.or(d.cufi);
             out.culi = out.culi.or(d.culi);
             out.curi = out.curi.or(d.curi);
+            out.lisb = out.lisb.or(d.lisb);
+            out.lisa = out.lisa.or(d.lisa);
             out.spacing = out.spacing.or(d.spacing);
             if out.border.is_none() {
                 (out.border, out.border_color) = (d.border, d.border_color);
@@ -496,6 +500,8 @@ impl Reader {
                 indent_first_chars: d.cufi.map(|v| v as f32 / 100.0),
                 indent_left_chars: d.culi.map(|v| v as f32 / 100.0),
                 indent_right_chars: d.curi.map(|v| v as f32 / 100.0),
+                space_before_lines: d.lisb.map(|v| v as f32 / 100.0),
+                space_after_lines: d.lisa.map(|v| v as f32 / 100.0),
                 ..Default::default()
             };
             let color = d.color.and_then(|i| usize::try_from(i).ok()).and_then(|i| self.colors.get(i).copied().flatten());
@@ -559,6 +565,11 @@ impl Reader {
             extra.indent_left_chars = chars(st.culi);
             extra.indent_right_chars = chars(st.curi);
             extra.indent_first_chars = chars(st.cufi);
+        }
+        if st.lisb.is_some() || st.lisa.is_some() {
+            let extra = p.extra.get_or_insert_with(Default::default);
+            extra.space_before_lines = st.lisb.map(|v| v as f32 / 100.0);
+            extra.space_after_lines = st.lisa.map(|v| v as f32 / 100.0);
         }
         p.spacing = spacing(st);
         p.borders = st.borders.any_visible().then_some(st.borders);
@@ -815,6 +826,9 @@ pub(super) struct StyleDef {
     pub(super) cufi: Option<i32>,
     pub(super) culi: Option<i32>,
     pub(super) curi: Option<i32>,
+    /// Paragraph spacing in hundredths of a line (`\lisb`, `\lisa`).
+    pub(super) lisb: Option<i32>,
+    pub(super) lisa: Option<i32>,
     /// Character spacing in points (`\expnd`, `\expndtw`; the later wins).
     pub(super) spacing: Option<f32>,
     /// The character border (`\chbrdr` and the border words after it), its colour as a
@@ -990,6 +1004,8 @@ pub(super) fn is_format_word(w: &str) -> bool {
             | "culi"
             | "curi"
             | "cufi"
+            | "lisb"
+            | "lisa"
             | "brdrw"
             | "brdrcf"
             | "box"

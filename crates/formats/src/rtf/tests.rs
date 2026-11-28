@@ -1888,6 +1888,7 @@ mod char_border;
 mod char_effects;
 mod char_snap_grid;
 mod char_unit_indents;
+mod line_unit_spacing;
 mod column_widths;
 mod custom_note_marks;
 mod doc_grid;
