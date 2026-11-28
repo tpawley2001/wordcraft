@@ -153,11 +153,13 @@ pub fn wrap_line_height(s: &str, exact: bool) -> Option<i16> {
     Some(signed as i16)
 }
 
-/// ST_OnOff: absent `w:val` = on; `0`, `false`, `off` = off.
+/// ST_OnOff (ECMA-376 Part 1 §22.9.2.7) as Word reads it: off only for `w:val` exactly `0`,
+/// `false` or `off`. Any other value is on, including an absent or empty `w:val`, other letter
+/// cases (`FALSE`, `Off`), values with spaces kept (`" 0"`) and unknown words (Word-measured).
 pub fn on_off(e: &El) -> bool {
     match e.attr("w:val") {
         None => true,
-        Some(v) => !matches!(v.trim(), "0" | "false" | "off" | "False" | "FALSE"),
+        Some(v) => !matches!(v, "0" | "false" | "off"),
     }
 }
 
