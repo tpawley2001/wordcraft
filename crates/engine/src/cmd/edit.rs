@@ -362,9 +362,10 @@ fn clipboard_lists(s: &Session, d: &mut wordcraft_doc::Document) -> wordcraft_do
     d.numbering = s.doc.numbering.clone();
     let (a, _) = s.sel.ordered();
     let mut counters = wordcraft_doc::numbering::Counters::default();
+    let owners = wordcraft_doc::numbering::ListOwners::new(&s.doc.styles, &s.doc.numbering);
     for path in s.doc.para_paths(a.story).into_iter().take_while(|p| *p != a.path) {
         if let Some(p) = s.doc.para(a.story, &path) {
-            wordcraft_formats::model::count_list_para(&s.doc, p, &mut counters);
+            wordcraft_formats::model::count_list_para(&s.doc, &owners, p, &mut counters);
         }
     }
     counters

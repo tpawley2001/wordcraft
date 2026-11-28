@@ -6,7 +6,7 @@ use super::{
     Arc, Block, Blocks, CharProps, Document, InlineObject, NumFormat, NumRef, OBJ, PAGE_BREAK, ParaProps, Paragraph, StyleKind, Table, TextColor,
     Underline, VMerge, VertAlign,
 };
-use wordcraft_doc::numbering::Counters;
+use wordcraft_doc::numbering::{Counters, ListOwners};
 
 pub(super) fn uses_kind(blocks: &[FBlock], k: Kind, depth: usize) -> bool {
     depth <= MAX_DEPTH
@@ -582,7 +582,9 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts) -> Op
         InlineObject::NoteRef { kind, id, custom } if opts.notes => {
             // The note's content without its own mark (a note holds no notes).
             let story = doc.parts.get(id).map(|part| &part.blocks);
-            let mut blocks = story.map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, ..opts }, &mut Counters::default())).unwrap_or_default();
+            let mut blocks = story
+                .map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, ..opts }, &mut ListCount::new(doc, Counters::default())))
+                .unwrap_or_default();
             // The space after the mark is the mark's (see `to_doc`'s `note`); a tab or more
             // spaces there are the note's own.
             if let Some(FBlock::Para(first)) = blocks.first_mut() {
@@ -658,7 +660,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             };
             let inner = FlowOpts { notes: false, comments: false, boxes: false, ..opts };
             let part = story.and_then(|id| doc.parts.get(&id));
-            let blocks = part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, &mut Counters::default())).unwrap_or_default();
+            let blocks = part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, &mut ListCount::new(doc, Counters::default()))).unwrap_or_default();
             let look = BoxLook {
                 fill: fill.clone().filter(|_| kind != ShapeKind::Line),
                 line: stroke.filter(|_| stroke_width.is_finite() && *stroke_width > 0.0).map(|c| (c, stroke_width.min(12.0))),
@@ -724,8 +726,9 @@ fn kept_float(f: &wordcraft_doc::para::Float) -> Option<Box<wordcraft_doc::para:
 
 fn flow_comment(doc: &Document, c: &wordcraft_doc::Comment, parent: Option<u32>, opts: FlowOpts) -> FComment {
     let story = doc.parts.get(&c.part).map(|p| &p.blocks);
-    let blocks =
-        story.map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, comments: false, ..opts }, &mut Counters::default())).unwrap_or_default();
+    let blocks = story
+        .map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, comments: false, ..opts }, &mut ListCount::new(doc, Counters::default())))
+        .unwrap_or_default();
     FComment { author: c.author.clone(), initials: c.initials.clone(), date: c.date.clone(), resolved: c.resolved, parent, blocks }
 }
 
@@ -800,27 +803,45 @@ fn shown_text(o: &InlineObject) -> &str {
     }
 }
 
+/// List counters for one flow, with the paragraph styles that own each list level, built once.
+struct ListCount {
+    counters: Counters,
+    owners: ListOwners,
+}
+
+impl ListCount {
+    fn new(doc: &Document, counters: Counters) -> Self {
+        ListCount { counters, owners: ListOwners::new(&doc.styles, &doc.numbering) }
+    }
+
+    /// For one paragraph flowed alone: its counters start afresh, and every list paragraph counts.
+    fn lone() -> Self {
+        ListCount { counters: Counters::default(), owners: ListOwners::default() }
+    }
+}
+
 pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
-    flow_paras_in(doc, p, FlowOpts::default(), &mut Counters::default())
+    flow_paras_in(doc, p, FlowOpts::default(), &mut ListCount::lone())
 }
 
 /// [`flow_paras`] with what `opts` keeps, for a story built apart from the body (a note's or
 /// comment's text) that must keep what the body keeps.
 pub fn flow_paras_with(doc: &Document, p: &Paragraph, opts: FlowOpts) -> Vec<Para> {
-    flow_paras_in(doc, p, opts, &mut Counters::default())
+    flow_paras_in(doc, p, opts, &mut ListCount::lone())
 }
 
 /// Count `p` in `counters` as the page counts list paragraphs, in document order: its list's
 /// counters advance. The values of its list's levels then, when it is a numbered item.
-pub fn count_list_para(doc: &Document, p: &Paragraph, counters: &mut Counters) -> Option<(NumRef, [u32; 9])> {
-    let n = p.props.numbering.or_else(|| doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
+/// Only a paragraph whose list level `owners` counts for it takes a number ([`ListOwners`]).
+pub fn count_list_para(doc: &Document, owners: &ListOwners, p: &Paragraph, counters: &mut Counters) -> Option<(NumRef, [u32; 9])> {
+    let n = owners.counted_numbering(&doc.styles, &p.props)?;
     counters.next_label(&doc.numbering, n.num, n.level)?;
     Some((n, counters.values(&doc.numbering, n.num)?))
 }
 
 /// [`flow_paras`]; `tracked` keeps tracked changes: deleted text stays, and text carries its
 /// insertion and deletion marks. `counters` count the document's list paragraphs so far.
-fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut Counters) -> Vec<Para> {
+fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut ListCount) -> Vec<Para> {
     let tracked = opts.tracked;
     let blank = p.plain_text().trim().is_empty() && p.objects.iter().all(|o| o.is_marker());
     let (kind, list) = props_kind(doc, &p.props, blank, opts.outline_apart);
@@ -830,7 +851,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut C
     let borders = if kind == Kind::Rule { None } else { p.props.borders.map(|b| b.thinnest_drawn()).filter(|b| b.takes_room()) };
     // An ordered item's number as the page shows it, its format, and the numbers and formats of
     // the levels above it.
-    let counted = count_list_para(doc, p, counters).filter(|_| list.is_some_and(|l| l.ordered));
+    let counted = count_list_para(doc, &counters.owners, p, &mut counters.counters).filter(|_| list.is_some_and(|l| l.ordered));
     let list_value = counted.and_then(|(n, v)| v.get(n.level as usize).copied());
     let list_format = counted.and_then(|(n, _)| doc.numbering.level(n.num, n.level).map(|lv| lv.format));
     let list_outer = counted.map_or_else(Vec::new, |(n, v)| {
@@ -1345,7 +1366,7 @@ fn kept_index(doc: &Document, bl: &Blocks, i: usize) -> Option<(usize, std::sync
     (paras.len() == *n && wordcraft_doc::kept::run_fingerprint(paras.into_iter()) == *run).then(|| (*n, xml.clone()))
 }
 
-fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, counters: &mut Counters) -> Vec<FBlock> {
+fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, counters: &mut ListCount) -> Vec<FBlock> {
     let mut out = Vec::new();
     let mut skip = 0usize;
     for (i, b) in bl.iter().enumerate() {
@@ -1508,7 +1529,7 @@ fn with_cell_text(doc: &Document, blocks: &Blocks, chr: &CharProps, align: Optio
         .collect()
 }
 
-fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counters: &mut Counters) -> FTable {
+fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counters: &mut ListCount) -> FTable {
     let mut rows = Vec::new();
     // Formats that keep cell formatting get the table style's and the table's borders cell by cell.
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
@@ -1714,10 +1735,11 @@ pub fn from_doc_with(doc: &Document, opts: FlowOpts) -> Flow {
 
 /// `blocks` of `doc` (a header, footer or note) as flow blocks, keeping what `opts` asks for.
 pub fn part_flow(doc: &Document, blocks: &Blocks, opts: FlowOpts) -> Vec<FBlock> {
-    flow_blocks(doc, blocks, 0, opts, &mut Counters::default())
+    flow_blocks(doc, blocks, 0, opts, &mut ListCount::new(doc, Counters::default()))
 }
 
-fn flow_of(doc: &Document, tracked: FlowOpts, mut counters: Counters) -> Flow {
+fn flow_of(doc: &Document, tracked: FlowOpts, counters: Counters) -> Flow {
+    let mut counters = ListCount::new(doc, counters);
     let c = &doc.core;
     Flow {
         blocks: flow_blocks(doc, &doc.body, 0, tracked, &mut counters),

@@ -485,7 +485,8 @@ impl Document {
     pub fn story_word_count(&self, s: StoryRef) -> usize {
         let Some(bl) = self.story(s) else { return 0 };
         let mut counters = numbering::Counters::default();
-        story_word_count_of(bl, &self.numbering, &self.styles, &mut counters, 0)
+        let owners = numbering::ListOwners::new(&self.styles, &self.numbering);
+        story_word_count_of(bl, &self.numbering, &self.styles, &owners, &mut counters, 0)
     }
 
     /// The body, then the text boxes, footnotes and endnotes it shows (nested ones too), in

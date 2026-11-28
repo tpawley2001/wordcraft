@@ -218,6 +218,7 @@ pub(crate) fn story_word_count_of(
     bl: &Blocks,
     numbering: &Numbering,
     styles: &styles::StyleSheet,
+    owners: &numbering::ListOwners,
     counters: &mut numbering::Counters,
     depth: usize,
 ) -> usize {
@@ -229,7 +230,7 @@ pub(crate) fn story_word_count_of(
         match &**b {
             Block::SubDocument(_) => {}
             Block::Para(p) => {
-                let n = p.props.numbering.or_else(|| styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0);
+                let n = owners.counted_numbering(styles, &p.props);
                 if let Some(n) = n
                     && let Some((label, def)) = counters.next_label(numbering, n.num, n.level)
                     && !matches!(def.format, section::NumFormat::Bullet | section::NumFormat::None)
@@ -241,7 +242,7 @@ pub(crate) fn story_word_count_of(
             Block::Table(t) => {
                 for row in &t.rows {
                     for c in &row.cells {
-                        total = total.saturating_add(story_word_count_of(&c.blocks, numbering, styles, counters, depth + 1));
+                        total = total.saturating_add(story_word_count_of(&c.blocks, numbering, styles, owners, counters, depth + 1));
                     }
                 }
             }
