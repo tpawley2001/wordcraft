@@ -2216,6 +2216,7 @@ mod picture_crop;
 mod row_cell_padding;
 mod row_edge_indent;
 mod script_fonts;
+mod script_fonts_default;
 mod section_extras;
 mod section_revisions;
 mod section_text_flow;
