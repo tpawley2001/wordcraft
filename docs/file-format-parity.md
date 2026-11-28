@@ -557,6 +557,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-28 | trivial | P1195: DOCX default footnote and endnote separators save with zero space before and after and automatic spacing disabled, preserving their default spacing on reopen. Document-owned separator stories are unchanged. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes and field codes keep `&quot;`. Readiness estimates unchanged. |
 | 2026-11-24 | trivial | P1099: DOCX: an alternative format chunk (`w:altChunk`) holding a Word XML document (Word 2003 XML or Flat OPC) opens in place instead of being left out, whatever its content type, as in Word (#7247) |
 | 2026-11-24 | trivial | P1071: DOCX: a list definition set to restart after a section break (`w15:restartNumberingAfterBreak` on `w:abstractNum`, [MS-DOCX] 2.5.2.1) is read and written back, and its lists count from their start again in each new body section, as in Word (1. 2. / 1. 2.; #7382). ODT: a paragraph left out of line numbering (`w:suppressLineNumbers`) is written and read as `text:number-lines` on its automatic or named paragraph style (ODF 1.3 §19.845) (#7277). Readiness unchanged |
