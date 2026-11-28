@@ -24,7 +24,7 @@ mod typing;
 
 pub use autocorrect::{AUTOCORRECT, AutoCap, AutoCorrectPrefs, SYMBOL_ENTRIES, lenient_autocorrect, symbol_display_text};
 #[cfg(test)]
-use compare::{Op, collapse_noise_matches, lcs_ops};
+use compare::{Op, collapse_noise_matches, lcs_len, lcs_ops};
 pub use compat::{compatibility_mode, mode_version};
 pub use specs::specs;
 pub use typing::{INITIAL_CAPS_EXCEPTIONS, autocorrect, autocorrect_word, emphasis_autoformat, has_emphasis};

@@ -344,6 +344,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-27 · trivial · P1175: Review › Compare compares footnote and endnote text too (`footnotes`, on by default, as in Word): edits inside a note are tracked in that note, an added or removed note shows as an inserted or deleted reference, and formatting changes in notes are formatting revisions (from storytold/wordcraft#5870). Readiness estimates unchanged.
+
 > 2026-11-27 · trivial · P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.
 
 > 2026-11-27 · trivial · P1155: DOCX paragraph and style list levels use the integer’s low byte, as measured in Word: 0–8 selects that level, 9–12 leaves direct numbering unset, and 13–255 selects level 8. Absent or non-integer levels fall back to 0. Numbering definitions and export are unchanged; readiness estimates unchanged.
