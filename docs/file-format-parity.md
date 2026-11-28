@@ -490,6 +490,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-27 · trivial · P1155: DOCX paragraph and style list levels use the integer’s low byte, as measured in Word: 0–8 selects that level, 9–12 leaves direct numbering unset, and 13–255 selects level 8. Absent or non-integer levels fall back to 0. Numbering definitions and export are unchanged; readiness estimates unchanged.
 > 2026-11-27 · trivial · P1153: DOCX tables without a default table style use zero cell margins unless direct or inherited style margins are present, including tracked old properties; zero margins survive save/reopen. upstream fixed in storytold/craft-libs#1278. Readiness estimates unchanged.
 
 > 2026-11-25 · trivial · P1111: a LISTNUM field's `\l` level outside 1-9 numbers as in Word (measured in Microsoft 365): `\l 0` at level 1, above 9 or negative at level 9. Readiness estimates unchanged.
