@@ -49,7 +49,7 @@ pub(crate) use chars::{ligature_features, number_and_set_features, remap_range, 
 pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
 #[cfg(test)]
 use lines::break_lines;
-pub(crate) use lines::takes_room;
+pub(crate) use lines::{row_text_start, takes_room};
 pub(crate) use model::border_room;
 pub use model::{
     CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout,
