@@ -100,7 +100,9 @@ fn with_spacing_every_cell_draws_its_own_box() {
 }
 
 #[test]
-fn no_spacing_keeps_todays_layout() {
+fn spacing_zero_still_separates_the_cells() {
+    // Set to 0, spacing still gives every cell its own borders (Word 365, 2026-11, measured in
+    // `cell_spacing_zero`): the table grows by the extra border bands.
     let a = geo(0.0, 0.5);
     let mut d = doc(0.0, 0.5);
     if let Block::Table(t) = std::sync::Arc::make_mut(&mut d.body[1]) {
@@ -109,5 +111,5 @@ fn no_spacing_keeps_todays_layout() {
     crate::test_fonts();
     let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
     let after = l.caret(&Pos::body(2, 0)).unwrap().top - l.caret(&Pos::body(0, 0)).unwrap().top;
-    assert!((after - a.after).abs() < 0.01, "spacing 0 moved After: {after} vs {}", a.after);
+    assert!(after > a.after + 1.0, "spacing 0 kept the collapsed borders: After at {after} vs {}", a.after);
 }
