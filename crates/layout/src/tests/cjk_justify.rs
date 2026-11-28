@@ -120,14 +120,14 @@ fn a_mixed_line_spreads_both_spaces_and_ideograph_gaps() {
     let x = xs(&pl, 0, &char_offs(&pl, &text, 0, n));
     // extra[i]: what the gap after character i gained.
     let extra: Vec<f32> = (0..n - 1).map(|i| (x[i + 1] - x[i]) - (natural[i + 1] - natural[i])).collect();
-    // 春 春 春 ␠ W o r d ␠ 夏 夏
+    // 春 春 春 ␠ W o r d ␠ 夏 夏 (extra[3] and extra[8] are the spaces' own advances)
     let e = extra[0];
     assert!(e > 0.05, "ideograph gaps widen: {extra:?}");
     assert!((extra[1] - e).abs() < 0.01 && (extra[9] - e).abs() < 0.01, "every ideograph gap gets the same: {extra:?}");
     for i in [4, 5, 6] {
         assert!(extra[i].abs() < 0.01, "letters of 'Word' don't spread: {extra:?}");
     }
-    assert!(extra[3] > e && extra[7] > e, "each space gets more than an ideograph gap: {extra:?}");
+    assert!(extra[3] > e && extra[8] > e, "each space gets more than an ideograph gap: {extra:?}");
     assert!(extra[2].abs() < 0.01, "mode 15: the gap between an ideograph and the space after it takes nothing: {extra:?}");
     let end = x[n - 1] + (natural[n] - natural[n - 1]);
     assert!((end - width).abs() < 0.05, "the line ends at the margin: {end} vs {width}");
