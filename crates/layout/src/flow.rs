@@ -1553,7 +1553,7 @@ fn add_notes(pb: &mut PageBuilder, mut new_notes: Vec<NoteBox>, notes: &[(usize,
 /// paragraph and an empty paragraph that only carries a section mark get none and are not counted.
 fn line_numbers(ctx: &mut Ctx, pb: &mut PageBuilder, (p, pl): (&Paragraph, &ParaLayout), (l0, l1): (usize, usize), y: f32) -> Vec<Placed> {
     let mut items = Vec::new();
-    let numbered = !pb.web && pl.rp.style != "Header" && !pl.rp.suppress_line_numbers && pl.rp.frame.is_none() && !only_section_mark(p);
+    let numbered = !pb.web && !pl.rp.suppress_line_numbers && pl.rp.frame.is_none() && !only_section_mark(p);
     if let Some(ln) = pb.sect.line_numbers.clone().filter(|_| numbered)
         && let Some(first) = pl.lines.get(l0)
     {
