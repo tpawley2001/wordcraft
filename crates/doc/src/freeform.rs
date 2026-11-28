@@ -78,8 +78,33 @@ pub struct FreePath {
 /// `start_deg` to `end_deg` (clockwise, y down), with shape coordinates `geo` (left, top, right,
 /// bottom) mapped onto the box.
 pub fn legacy_arc_path(start_deg: f32, end_deg: f32, geo: [f32; 4], w: f32, h: f32) -> FreePath {
-    let _ = (start_deg, end_deg, geo, w, h);
-    FreePath { pts: Vec::new(), closed: false }
+    // Angles: non-finite values take the defaults (-90 and 0), others are clamped (hostile files).
+    let angle = |v: f32, default: f64| if v.is_finite() { f64::from(v).clamp(-3600.0, 3600.0) } else { default };
+    let start = angle(start_deg, -90.0);
+    let mut end = angle(end_deg, 0.0);
+    while end <= start {
+        end += 360.0;
+    }
+    let sweep = (end - start).min(360.0);
+    // The coordinate window; a side of zero (or non-finite) size takes the defaults.
+    let g = geo.map(|v| if v.is_finite() { f64::from(v) } else { 0.0 });
+    let (gl, gr) = if (g[2] - g[0]).abs() > 0.0 { (g[0], g[2]) } else { (0.0, 21600.0) };
+    let (gt, gb) = if (g[3] - g[1]).abs() > 0.0 { (g[1], g[3]) } else { (0.0, 21600.0) };
+    let size = |v: f32| if v.is_finite() { f64::from(v).clamp(0.0, f64::from(MAX_COORD)) } else { 0.0 };
+    let (bw, bh) = (size(w), size(h));
+    // One point per at most 3 degrees, both ends included.
+    let steps = ((sweep / 3.0).ceil() as usize).clamp(1, MAX_POINTS - 1);
+    let pts = (0..=steps)
+        .map(|i| {
+            let t = (start + sweep * i as f64 / steps as f64).to_radians();
+            let (x, y) = (21600.0 * t.cos(), 21600.0 + 21600.0 * t.sin());
+            let px = (x - gl) / (gr - gl) * bw;
+            let py = (y - gt) / (gb - gt) * bh;
+            let fin = |v: f64| if v.is_finite() { v.clamp(-f64::from(MAX_COORD), f64::from(MAX_COORD)) as f32 } else { 0.0 };
+            [fin(px), fin(py)]
+        })
+        .collect();
+    FreePath { pts, closed: false }
 }
 
 /// A freeform shape's geometry: paths in a `w` × `h` coordinate space that is stretched over the
