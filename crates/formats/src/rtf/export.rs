@@ -1116,6 +1116,9 @@ fn style_def_words(s: &wordcraft_doc::styles::Style, t: &mut Tables, out: &mut S
             Some(Align::Distribute) => out.push_str("\\qd"),
             None => {}
         }
+        if p.bidi == Some(true) {
+            out.push_str("\\rtlpar");
+        }
         for (word, v) in [("li", p.indent_left), ("ri", p.indent_right), ("fi", p.indent_first), ("sb", p.space_before), ("sa", p.space_after)] {
             if let Some(v) = v.filter(|v| v.is_finite()) {
                 out.push_str(&format!("\\{word}{}", tw(v)));
@@ -2176,6 +2179,9 @@ impl Writer {
             Some(Align::Justify) => out.push_str(justify_word(p.extra.as_ref().and_then(|x| x.kashida))),
             Some(Align::Distribute) => out.push_str("\\qd"),
             _ => out.push_str("\\ql"),
+        }
+        if p.extra.as_ref().and_then(|x| x.bidi) == Some(true) {
+            out.push_str("\\rtlpar");
         }
         if p.page_break {
             out.push_str("\\pagebb");

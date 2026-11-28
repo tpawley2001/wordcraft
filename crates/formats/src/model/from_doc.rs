@@ -410,6 +410,7 @@ fn flow_para_extra(doc: &Document, p: &wordcraft_doc::props::ParaProps, opts: Fl
         x.auto_space_de = p.auto_space_de;
         x.auto_space_dn = p.auto_space_dn;
         x.text_alignment = p.text_alignment;
+        x.bidi = p.bidi.filter(|b| *b);
     }
     // Kept for every format: the writers that know no kashida write plain justification.
     x.kashida = p.kashida.filter(|_| p.align == Some(wordcraft_doc::Align::Justify));

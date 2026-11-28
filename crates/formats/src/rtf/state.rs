@@ -768,6 +768,8 @@ pub(super) struct St {
     pub(super) no_overflow: bool,
     /// Kashida justification level (`\qk0`, `\qk10`, `\qk20`), with `align` justified.
     pub(super) kashida: Option<wordcraft_doc::props::Kashida>,
+    /// Paragraph direction: right-to-left (`\rtlpar`) or left-to-right (`\ltrpar`).
+    pub(super) rtl_par: Option<bool>,
     pub(super) adjust_right: bool,
     pub(super) field: Option<usize>,
     /// The code page of the current font's charset (`\fcharset`), when it names one.
@@ -890,6 +892,7 @@ impl Default for St {
             no_wwrap: false,
             no_overflow: false,
             kashida: None,
+            rtl_par: None,
             adjust_right: false,
             field: None,
             cp: None,

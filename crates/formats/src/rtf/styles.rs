@@ -280,6 +280,7 @@ impl Reader {
             borders: self.def_para_borders(d),
             text_alignment: d.font_align,
             kashida: d.kashida.filter(|_| d.align == Some(Align::Justify)),
+            bidi: d.rtl_par,
             // A paragraph entry without `\adjustright` has it off; other entries leave it unset.
             adjust_right_indent: (d.entry == StyleEntry::Para).then_some(d.adjust_right),
             ..Default::default()
@@ -614,6 +615,9 @@ impl Reader {
             x.kashida = kashida;
             x.adjust_right_indent = adjust;
         }
+        if st.rtl_par == Some(true) {
+            p.extra.get_or_insert_with(Default::default).bidi = Some(true);
+        }
         if let Some(f) = st.frame.as_deref() {
             f.apply(p.extra.get_or_insert_with(Default::default));
         }
@@ -818,6 +822,8 @@ pub(super) struct StyleDef {
     pub(super) font_align: Option<wordcraft_doc::props::TextAlignment>,
     /// Kashida justification level (`\qk`).
     pub(super) kashida: Option<wordcraft_doc::props::Kashida>,
+    /// Paragraph direction (`\rtlpar`, `\ltrpar`).
+    pub(super) rtl_par: Option<bool>,
     pub(super) adjust_right: bool,
     /// Tab stops (`\tx`, `\tb`), and the alignment and leader words read for the next one.
     pub(super) tabs: Vec<wordcraft_doc::props::TabStop>,

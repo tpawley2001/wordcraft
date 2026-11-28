@@ -235,6 +235,8 @@ impl Reader {
                 self.st.kashida = Some(kashida_level(pv));
             }
             "qd" => self.st.align = Some(Align::Distribute),
+            "rtlpar" => self.st.rtl_par = Some(true),
+            "ltrpar" => self.st.rtl_par = Some(false),
             "s" => self.st.style = pv,
             // A character style: the document style its stylesheet entry became, if one did.
             "cs" => self.char_style(pv),
@@ -774,6 +776,8 @@ impl Reader {
                         def.kashida = Some(kashida_level(value));
                     }
                     "qd" => def.align = Some(Align::Distribute),
+                    "rtlpar" => def.rtl_par = Some(true),
+                    "ltrpar" => def.rtl_par = Some(false),
                     "faauto" | "fahang" | "facenter" | "faroman" | "favar" | "fafixed" => def.font_align = font_alignment(word),
                     "adjustright" => def.adjust_right = true,
                     // Tab stops, character-unit indents and character spacing, as in the body.

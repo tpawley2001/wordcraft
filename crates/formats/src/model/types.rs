@@ -562,7 +562,8 @@ pub struct FlowOpts {
     /// out), for formats that write it (RTF `\v`).
     pub hidden: bool,
     /// The paragraph's own contextual spacing, mirror indents, automatic space before/after,
-    /// spacing in lines, hyphenation, line-grid snapping, keep lines together and suppress line numbers in
+    /// spacing in lines, hyphenation, line-grid snapping, keep lines together, suppress line numbers and
+    /// right-to-left direction in
     /// [`Para::extra`], also without `paras`.
     pub para_flags: bool,
     /// The paragraph's own shading in [`Para::extra`], also without `paras`.
