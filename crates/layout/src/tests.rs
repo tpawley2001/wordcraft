@@ -116,6 +116,7 @@ mod hidden_rows;
 mod highlight_at_least;
 mod highlight_band;
 mod html_auto_spacing_off;
+mod hyphen_spare_room;
 mod hyphenate_caps_words;
 mod hyphenation_zone_compat;
 mod inline_drawing_reach;
