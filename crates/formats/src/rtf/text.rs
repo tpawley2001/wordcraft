@@ -1,4 +1,4 @@
-use super::state::{Dest, MARK_CLOSE, MARK_OPEN, MAX_FONT_ALTS, MAX_PANOSE_TEXT, MAX_PICT, St};
+use super::state::{Dest, MARK_CLOSE, MARK_OPEN, MAX_FAMILY_FONTS, MAX_FONT_ALTS, MAX_PANOSE_TEXT, MAX_PICT, St};
 use super::{Fmt, Inline, Reader, Rgb, make_img, model};
 use std::sync::Arc;
 
@@ -22,6 +22,7 @@ impl Reader {
                 }
             }
             self.keep_font_alt(&name);
+            self.keep_font_family(&name);
             self.fonts.insert(self.font_cur, name);
             if let Some(cp) = self.font_cp_cur.take() {
                 self.font_cps.insert(self.font_cur, cp);
@@ -30,6 +31,24 @@ impl Reader {
         self.font_panose.clear();
         self.font_alt.clear();
         self.font_charset_cur = 0;
+        self.font_family_cur = None;
+    }
+
+    /// Lists the font `name` as roman (`\froman`) or modern (`\fmodern`, not in an East Asian
+    /// character set: 128, 129, 134, 136, as the DOCX reader leaves them out), so a missing one is
+    /// drawn as Word draws it: in table order, a name once, at most [`MAX_FAMILY_FONTS`] each.
+    fn keep_font_family(&mut self, name: &str) {
+        use super::reader::FontFamily;
+        let Some(family) = self.font_family_cur else { return };
+        let list = match family {
+            FontFamily::Roman => &mut self.doc_set.roman_fonts,
+            FontFamily::Modern if !matches!(self.font_charset_cur, 128 | 129 | 134 | 136) => &mut self.doc_set.modern_fonts,
+            _ => return,
+        };
+        if list.len() >= MAX_FAMILY_FONTS || !self.font_family_seen.insert((family, name.to_string())) {
+            return;
+        }
+        list.push(name.to_string());
     }
 
     /// Text of a `{\*\falt …}` group, held to one byte past [`model::MAX_FONT_NAME`].

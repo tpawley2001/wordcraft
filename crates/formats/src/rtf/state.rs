@@ -106,6 +106,8 @@ pub(super) const MAX_INFO_TEXT: usize = 64 * 1024;
 pub(super) const MAX_PANOSE_TEXT: usize = 21;
 /// Most (font, alternate) pairs one font table brings in (`{\*\falt …}`), as for DOCX.
 pub(super) const MAX_FONT_ALTS: usize = 2000;
+/// Most fonts one font table lists as roman, and as modern (`\froman`, `\fmodern`), as for DOCX.
+pub(super) const MAX_FAMILY_FONTS: usize = 2000;
 /// Most user properties one file may bring in.
 pub(super) const MAX_USER_PROPS: usize = 1_000;
 /// Most latent-style exceptions kept (`{\lsdlockedexcept …}`); Word writes about 380.
