@@ -122,16 +122,15 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
     // Every numbered paragraph advances the list counters, so an entry carries the number its
     // heading shows (`1.1`), followed by the level's separator, as Word writes it.
     let mut counters = Counters::default();
+    let owners = wordcraft_doc::numbering::ListOwners::new(&s.doc.styles, &s.doc.numbering);
     for path in s.doc.para_paths(StoryRef::Body) {
         let Some(p) = s.doc.para(StoryRef::Body, &path) else { continue };
         // A paragraph deleted as a whole under Track Changes is gone once accepted: it takes no
         // number, so the headings after it keep theirs (#4535).
         let gone = p.mark.del.is_some() && p.final_text().is_empty();
-        let number = p
-            .props
-            .numbering
-            .or_else(|| s.doc.styles.resolve_para(&p.props).numbering)
-            .filter(|n| n.num != 0 && !gone)
+        let number = owners
+            .counted_numbering(&s.doc.styles, &p.props)
+            .filter(|_| !gone)
             .and_then(|n| counters.next_label(&s.doc.numbering, n.num, n.level))
             .filter(|(label, def)| !label.is_empty() && !matches!(def.format, NumFormat::Bullet | NumFormat::None))
             .map(|(label, def)| match def.suffix {

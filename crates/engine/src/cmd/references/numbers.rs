@@ -43,13 +43,14 @@ fn in_merged_cell(doc: &wordcraft_doc::Document, path: &Path) -> bool {
 /// layout does (cells merged into the one above count nothing). Bullets have no number.
 pub(super) fn para_numbers(doc: &wordcraft_doc::Document) -> std::collections::HashMap<Path, ParaNumber> {
     let mut counters = Counters::default();
+    let owners = wordcraft_doc::numbering::ListOwners::new(&doc.styles, &doc.numbering);
     let mut out = std::collections::HashMap::new();
     for path in doc.para_paths(StoryRef::Body) {
         if in_merged_cell(doc, &path) {
             continue;
         }
         let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
-        let Some(n) = p.props.numbering.or_else(|| doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0) else { continue };
+        let Some(n) = owners.counted_numbering(&doc.styles, &p.props) else { continue };
         let Some((_, def)) = counters.next_label(&doc.numbering, n.num, n.level) else { continue };
         if def.format == NumFormat::Bullet {
             continue;

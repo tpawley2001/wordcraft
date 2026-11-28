@@ -202,10 +202,11 @@ pub fn caret_number(s: &Session) -> Option<u32> {
         return None;
     }
     let mut counters = wordcraft_doc::numbering::Counters::default();
+    let owners = wordcraft_doc::numbering::ListOwners::new(&s.doc.styles, &s.doc.numbering);
     let mut last = None;
     for path in s.doc.para_paths(f.story).into_iter().filter(|q| *q <= f.path) {
         let para = s.doc.para(f.story, &path)?;
-        let n = para.props.numbering.or_else(|| s.doc.styles.resolve_para(&para.props).numbering).filter(|n| n.num != 0);
+        let n = owners.counted_numbering(&s.doc.styles, &para.props);
         last = n.and_then(|n| {
             counters.next_label(&s.doc.numbering, n.num, n.level)?;
             counters.values(&s.doc.numbering, n.num)?.get(usize::from(n.level)).copied()

@@ -208,11 +208,15 @@ fn odf_padding(rp: &mut ResolvedPara) {
 
 /// List level indents apply unless the paragraph sets its own, or, for a list from the style,
 /// the style giving the list (or one based on it) does (`indents_over_list`). A paragraph
-/// that switches its style's list off (`num: 0`) drops the styles' indents, as Word does.
+/// that switches its style's list off (`num: 0`) drops the styles' indents, as Word does. A
+/// paragraph whose style carries a list level another style owns shows no label but still takes
+/// the level's indents (`ListOwners`), as in Word.
 fn list_indents(rp: &mut ResolvedPara, p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) {
     let own_left = p.props.indent_left.is_some() || p.props.indent_left_chars.is_some_and(|c| c != 0.0);
     let own_first = p.props.indent_first.is_some() || p.props.indent_first_chars.is_some_and(|c| c != 0.0);
-    if let Some((_, lvl)) = &env.label {
+    let unlabelled =
+        || p.props.numbering.is_none().then_some(rp.numbering).flatten().filter(|n| n.num != 0).and_then(|n| env.doc.numbering.level(n.num, n.level));
+    if let Some(lvl) = env.label.as_ref().map(|(_, l)| l).or_else(unlabelled) {
         let (style_left, style_first) =
             if p.props.numbering.is_some() { (false, false) } else { styles.indents_over_list(p.props.style.as_deref().unwrap_or("Normal")) };
         if !own_left && !style_left {

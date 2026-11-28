@@ -85,6 +85,7 @@ fn new_ctx<'a>(
         doc,
         numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
         styles: wordcraft_doc::resolve::StyleResolver::new(&doc.styles),
+        owners: wordcraft_doc::numbering::ListOwners::new(&doc.styles, &doc.numbering),
         cache,
         opts,
         hide_deleted: opts.hides_deleted(StoryRef::Body),

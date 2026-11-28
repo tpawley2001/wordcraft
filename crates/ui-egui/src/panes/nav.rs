@@ -286,15 +286,13 @@ pub(super) fn nav_headings(doc: &Document) -> Vec<(Path, u8, String)> {
     HEADING_BUILDS.with(|n| n.set(n.get() + 1));
     // Every numbered paragraph advances the list counters, headings or not.
     let mut counters = Counters::default();
+    let owners = wordcraft_doc::numbering::ListOwners::new(&doc.styles, &doc.numbering);
     let mut items = Vec::new();
     for path in doc.para_paths(StoryRef::Body) {
         let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
         let rp = doc.styles.resolve_para(&p.props);
-        let number = p
-            .props
-            .numbering
-            .or(rp.numbering)
-            .filter(|n| n.num != 0)
+        let number = owners
+            .counted(&p.props, rp.numbering)
             .and_then(|n| counters.next_label(&doc.numbering, n.num, n.level))
             .filter(|(label, def)| !label.is_empty() && !matches!(def.format, NumFormat::Bullet | NumFormat::None));
         if let Some(lv) = rp.outline_level {

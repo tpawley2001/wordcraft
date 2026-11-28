@@ -989,17 +989,86 @@ mod tests {
 /// Which paragraph style owns each (abstract list, level): Word labels and counts a style-numbered
 /// paragraph only when its style is the owner or based on it.
 ///
-/// STUB (acceptance tests first): counts every paragraph, as before.
+/// The owner of a level is the paragraph style the level names (`w:pStyle` in `w:lvl`, ECMA-376
+/// §17.9.23) when the sheet has it, else the first paragraph style in the sheet whose own list
+/// reference (§17.3.1.19) points at that level of that abstract list, through any `w:num`. Other
+/// styles carrying the same level keep its indents but show no number and don't advance it, as
+/// measured in Word. Direct numbering always counts. Build it once per pass over a document.
 #[derive(Clone, Debug, Default)]
-pub struct ListOwners {}
+pub struct ListOwners {
+    /// `w:num` id to its abstract list id.
+    abstract_of: HashMap<u32, u32>,
+    /// (abstract list, level) to the owning paragraph style's id.
+    owners: HashMap<(u32, u8), String>,
+    /// Paragraph style id to the style it is based on.
+    parent: HashMap<String, String>,
+}
 
 impl ListOwners {
-    pub fn new(_styles: &crate::styles::StyleSheet, _numbering: &Numbering) -> Self {
-        Self {}
+    pub fn new(styles: &crate::styles::StyleSheet, numbering: &Numbering) -> Self {
+        use crate::styles::StyleKind;
+        let mut abstract_of = HashMap::with_capacity(numbering.nums.len());
+        for n in &numbering.nums {
+            abstract_of.entry(n.id).or_insert(n.abstract_id);
+        }
+        let mut parent = HashMap::new();
+        let mut paragraph_styles = std::collections::HashSet::new();
+        for st in styles.styles.iter().filter(|s| s.kind == StyleKind::Paragraph) {
+            paragraph_styles.insert(st.id.as_str());
+            if let Some(b) = &st.based_on {
+                parent.entry(st.id.clone()).or_insert_with(|| b.clone());
+            }
+        }
+        let mut owners = HashMap::new();
+        let mut seen = std::collections::HashSet::new();
+        for a in &numbering.abstracts {
+            if !seen.insert(a.id) {
+                continue;
+            }
+            for (i, lv) in a.levels.iter().enumerate().take(9) {
+                if let (Some(st), Ok(i)) = (lv.style.as_deref(), u8::try_from(i))
+                    && paragraph_styles.contains(st)
+                {
+                    owners.entry((a.id, i)).or_insert_with(|| st.to_string());
+                }
+            }
+        }
+        for st in styles.styles.iter().filter(|s| s.kind == StyleKind::Paragraph) {
+            let Some(n) = st.para.numbering.filter(|n| n.num != 0) else { continue };
+            let Some(a) = abstract_of.get(&n.num) else { continue };
+            owners.entry((*a, n.level)).or_insert_with(|| st.id.clone());
+        }
+        ListOwners { abstract_of, owners, parent }
     }
 
-    /// The list reference to count and label for a paragraph with these props.
+    /// The list reference to count and label for a paragraph with these props: direct numbering as
+    /// is; style numbering only when the paragraph's style owns the level (or is based on the owner);
+    /// None otherwise (and None when there is no numbering or num is 0).
     pub fn counted_numbering(&self, styles: &crate::styles::StyleSheet, p: &crate::props::ParaProps) -> Option<crate::props::NumRef> {
-        p.numbering.or_else(|| styles.resolve_para(p).numbering).filter(|n| n.num != 0)
+        match p.numbering {
+            Some(n) => (n.num != 0).then_some(n),
+            None => self.counted(p, styles.resolve_para(p).numbering),
+        }
+    }
+
+    /// [`Self::counted_numbering`] given the paragraph's resolved list reference (`resolved`, from
+    /// its direct formatting over its style chain), for callers that have resolved it already.
+    pub fn counted(&self, p: &crate::props::ParaProps, resolved: Option<crate::props::NumRef>) -> Option<crate::props::NumRef> {
+        if let Some(n) = p.numbering {
+            return (n.num != 0).then_some(n);
+        }
+        let n = resolved.filter(|n| n.num != 0)?;
+        let Some(owner) = self.abstract_of.get(&n.num).and_then(|a| self.owners.get(&(*a, n.level))) else { return Some(n) };
+        let mut cur = p.style.as_deref().unwrap_or("Normal");
+        for _ in 0..32 {
+            if cur == owner {
+                return Some(n);
+            }
+            match self.parent.get(cur) {
+                Some(b) => cur = b,
+                None => break,
+            }
+        }
+        None
     }
 }

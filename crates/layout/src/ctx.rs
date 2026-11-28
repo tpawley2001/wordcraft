@@ -26,6 +26,9 @@ pub(crate) struct Ctx<'a> {
     pub(crate) doc: &'a Document,
     pub(crate) numbering: wordcraft_doc::numbering::NumberingIndex<'a>,
     pub(crate) styles: wordcraft_doc::resolve::StyleResolver<'a>,
+    /// Which paragraph style owns each list level (style-numbered paragraphs of other styles
+    /// show no number).
+    pub(crate) owners: wordcraft_doc::numbering::ListOwners,
     pub(crate) cache: &'a mut LayoutCache,
     pub(crate) opts: &'a LayoutOptions,
     pub(crate) counters: Counters,
@@ -290,20 +293,12 @@ impl Ctx<'_> {
     /// document order (only for paragraphs that will show).
     /// Whether `p` gets a list label ([`Ctx::next_label`] is `Some`), without counting it.
     pub(crate) fn has_label(&self, p: &Paragraph) -> bool {
-        p.props
-            .numbering
-            .or_else(|| self.styles.resolve_para(&p.props).numbering)
-            .filter(|n| n.num != 0)
-            .is_some_and(|n| self.numbering.shows_label(n.num, n.level))
+        self.counted_numbering(p).is_some_and(|n| self.numbering.shows_label(n.num, n.level))
     }
 
     /// The numbering instance (`w:num`) of `p` when it shows a list label.
     pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
-        p.props
-            .numbering
-            .or_else(|| self.styles.resolve_para(&p.props).numbering)
-            .filter(|n| n.num != 0 && self.numbering.shows_label(n.num, n.level))
-            .map(|n| n.num)
+        self.counted_numbering(p).filter(|n| self.numbering.shows_label(n.num, n.level)).map(|n| n.num)
     }
 
     /// Whether automatic spacing drops between two paragraphs with these list instances (`None`:
@@ -331,11 +326,18 @@ impl Ctx<'_> {
         (next..self.doc.body.len()).find(|b| !self.is_folded(*b))
     }
 
+    /// The list reference `p` is counted and labelled at: direct numbering, or its style's when
+    /// the style owns the list level ([`wordcraft_doc::numbering::ListOwners`]).
+    pub(crate) fn counted_numbering(&self, p: &Paragraph) -> Option<wordcraft_doc::props::NumRef> {
+        let resolved = if p.props.numbering.is_some() { None } else { self.styles.resolve_para(&p.props).numbering };
+        self.owners.counted(&p.props, resolved)
+    }
+
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {
         if deleted_away(self.doc, self.hide_deleted, p) {
             return None;
         }
-        let n = p.props.numbering.or_else(|| self.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0)?;
+        let n = self.counted_numbering(p)?;
         self.counters.next_label_indexed(&self.numbering, n.num, n.level)
     }
 
@@ -652,6 +654,7 @@ mod tests {
             doc: &doc,
             numbering: wordcraft_doc::numbering::NumberingIndex::new(&doc.numbering),
             styles: wordcraft_doc::resolve::StyleResolver::new(&doc.styles),
+            owners: wordcraft_doc::numbering::ListOwners::new(&doc.styles, &doc.numbering),
             cache: &mut cache,
             opts: &opts,
             counters: Default::default(),
