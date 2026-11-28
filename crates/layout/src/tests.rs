@@ -222,6 +222,7 @@ mod styleref_args;
 mod styleref_case;
 mod styleref_errors;
 mod sub_document;
+mod suppress_top_spacing;
 mod symbol_advance;
 mod symbol_encoded;
 mod symbol_field;

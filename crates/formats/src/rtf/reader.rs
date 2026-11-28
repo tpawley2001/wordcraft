@@ -660,6 +660,7 @@ impl Reader {
             "notvatxbx" => d.no_vert_align_in_txbx = Some(on),
             "truncex" => d.no_leading = Some(on),
             "sprslnsp" => d.ext_leading_2pt_only = Some(on),
+            "sprstsp" => d.suppress_top_spacing = Some(on),
             "wpjst" => d.wp_justification = Some(on),
             "dntblnsbdb" => d.no_balance_sbcs_dbcs_width = Some(on),
             "lnbrkrule" => d.no_word97_line_break_rules = Some(on),
@@ -1403,6 +1404,8 @@ pub(super) struct DocSettingWords {
     no_vert_align_in_txbx: Option<bool>,
     no_leading: Option<bool>,
     ext_leading_2pt_only: Option<bool>,
+    /// `\sprstsp` (suppress extra line spacing at top of page).
+    suppress_top_spacing: Option<bool>,
     wp_justification: Option<bool>,
     /// `\dntblnsbdb` (don't balance single-byte and double-byte character widths) and
     /// `\lnbrkrule` (don't use Word 97 line breaking rules for Asian text): each turns off an
@@ -1511,6 +1514,7 @@ impl DocSettingWords {
             (self.no_vert_align_in_txbx, &mut s.do_not_vert_align_in_txbx),
             (self.no_leading, &mut s.no_leading),
             (self.ext_leading_2pt_only, &mut s.ext_leading_2pt_only),
+            (self.suppress_top_spacing, &mut s.suppress_top_spacing),
             (self.wp_justification, &mut s.wp_justification),
             (self.track_changes, &mut s.track_changes),
             (self.print_forms_data, &mut s.print_forms_data),

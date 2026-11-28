@@ -6,7 +6,7 @@
 
 use wordcraft_doc::Document;
 
-fn settings_xml(d: &Document) -> String {
+pub(crate) fn settings_xml(d: &Document) -> String {
     let bytes = wordcraft_docx::write(d).unwrap();
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
     let mut xml = String::new();
@@ -14,12 +14,12 @@ fn settings_xml(d: &Document) -> String {
     xml
 }
 
-fn rt(d: &Document) -> Document {
+pub(crate) fn rt(d: &Document) -> Document {
     wordcraft_docx::read(&wordcraft_docx::write(d).unwrap()).unwrap()
 }
 
 /// A saved document whose `w:compat` holds `compat` (inserted as its first children).
-fn with_compat(compat: &str) -> Document {
+pub(crate) fn with_compat(compat: &str) -> Document {
     let mut d = Document::new();
     d.settings.compat_mode = 11;
     let bytes = wordcraft_docx::write(&d).unwrap();

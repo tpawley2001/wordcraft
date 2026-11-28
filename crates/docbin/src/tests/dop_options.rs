@@ -215,3 +215,11 @@ fn ftn_layout_like_ww8_word97_dop_has_it_and_no_dop_keeps_the_default() {
     assert!(doc_with_dop(Some(&vec![0u8; DOP97])).settings.footnote_layout_like_ww8);
     assert!(!doc_with_dop(None).settings.footnote_layout_like_ww8);
 }
+
+/// `Copts60.fSuppressTopSpacing` ([MS-DOC] §2.7.2): bit H (0x0080) of the u16 at Dop offset 84.
+#[test]
+fn suppress_top_spacing_bit_h_is_read() {
+    assert!(doc_with_dop(Some(&dop_copts60(0x0080))).settings.suppress_top_spacing);
+    assert!(!doc_with_dop(Some(&dop_copts60(0xff7f))).settings.suppress_top_spacing);
+    assert!(!doc_with_dop(None).settings.suppress_top_spacing);
+}
