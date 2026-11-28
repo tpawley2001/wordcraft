@@ -1175,6 +1175,7 @@ fn style_caps_words(c: &wordcraft_doc::props::CharProps, out: &mut String) {
 /// A style entry's tab stops in position order, then its indents in hundredths of a character
 /// (`\\cufi`, `\\culi`, `\\curi`).
 fn style_tab_and_char_indent_words(p: &wordcraft_doc::props::ParaProps, out: &mut String) {
+    line_spacing_words(p, out);
     let mut tabs: Vec<_> = p.tabs.iter().flatten().filter(|t| t.pos.is_finite()).collect();
     tabs.sort_by(|a, b| a.pos.total_cmp(&b.pos));
     for t in tabs {
@@ -1183,6 +1184,16 @@ fn style_tab_and_char_indent_words(p: &wordcraft_doc::props::ParaProps, out: &mu
     for (word, v) in [("\\cufi", p.indent_first_chars), ("\\culi", p.indent_left_chars), ("\\curi", p.indent_right_chars)] {
         if let Some(v) = v.filter(|v| v.is_finite()) {
             out.push_str(&format!("{word}{}", (v.clamp(-1584.0, 1584.0) * 100.0).round() as i64));
+        }
+    }
+}
+
+/// Paragraph spacing in hundredths of a line, including an explicit zero.
+fn line_spacing_words(p: &wordcraft_doc::props::ParaProps, out: &mut String) {
+    for (word, v) in [("\\lisb", p.space_before_lines), ("\\lisa", p.space_after_lines)] {
+        if let Some(v) = v {
+            let lines = if v.is_finite() { v.clamp(0.0, 132.0) } else { 0.0 };
+            out.push_str(&format!("{word}{}", (lines * 100.0).round() as i64));
         }
     }
 }
@@ -2178,6 +2189,7 @@ impl Writer {
                     out.push_str(&format!("{word}{}", (v.clamp(-1584.0, 1584.0) * 100.0).round() as i64));
                 }
             }
+            line_spacing_words(x, &mut out);
             out.push_str(&super::frames::frame_words(x));
         }
         // A kind's fixed formatting, unless the paragraph states its style's look (`para`) and

@@ -77,6 +77,9 @@ const P_DXA_FIRST80: u16 = 0x8411; // sprmPDxaLeft1_80
 const P_DXC_RIGHT: u16 = 0x4455;
 const P_DXC_LEFT: u16 = 0x4456;
 const P_DXC_FIRST: u16 = 0x4457;
+// Paragraph spacing in hundredths of a line (sprmPDylBefore, sprmPDylAfter).
+const P_DYL_BEFORE: u16 = 0x4458;
+const P_DYL_AFTER: u16 = 0x4459;
 const P_DYA_BEFORE: u16 = 0xA413;
 const P_DYA_AFTER: u16 = 0xA414;
 // Automatic (HTML) space before/after, Bool8 (sprmPFDyaBeforeAuto, sprmPFDyaAfterAuto).
@@ -780,6 +783,16 @@ pub(crate) fn apply_para(p: &mut ParaProps, prl: &Prl) {
                     P_DXC_RIGHT => p.indent_right_chars = chars,
                     P_DXC_LEFT => p.indent_left_chars = chars,
                     _ => p.indent_first_chars = chars,
+                }
+            }
+        }
+        P_DYL_BEFORE | P_DYL_AFTER => {
+            if let Some(v) = s16(prl) {
+                let lines = Some(f32::from(v.clamp(0, 13200)) / 100.0);
+                if prl.op == P_DYL_BEFORE {
+                    p.space_before_lines = lines;
+                } else {
+                    p.space_after_lines = lines;
                 }
             }
         }
