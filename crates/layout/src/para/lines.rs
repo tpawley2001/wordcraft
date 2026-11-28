@@ -91,7 +91,12 @@ struct Breaker<'e> {
     /// The document grid's line pitch, for paragraphs that snap to it.
     grid: Option<Grid>,
     bidi: bool,
+    /// The height of the row being laid out, as far as it is known before its line is measured,
+    /// for meeting floating objects: from the font of its first character
+    /// ([`Breaker::start_row`]), else the paragraph mark's ([`Breaker::mark_h`]).
     est_h: f32,
+    /// The height of a line sized by the paragraph mark alone.
+    mark_h: f32,
     table_h: f32,
     first_x0: Option<f32>,
     hcache: Vec<(u32, u32, f32)>,
@@ -313,6 +318,7 @@ pub(super) fn break_lines(pl: &mut ParaLayout, text: &str, env: &ParaEnv, mark_s
     bk.opens_with_break = opens_with_break && pl.label.is_none();
     loop {
         if bk.row_rest.is_empty() {
+            bk.start_row(pl);
             bk.keep_lines_row(pl);
         }
         let mut sc = bk.begin_line(pl);
@@ -339,19 +345,8 @@ impl<'e> Breaker<'e> {
         let settings = &env.doc.settings;
         let grid = Some(env.grid).filter(|g| g.line.is_some() && rp.snap_to_grid);
         // The estimate matches what `measure` lays out, so a float is met by the line that is drawn.
-        let est_h = pl
-            .styles
-            .get(mark_style as usize)
-            .map(|st| {
-                let natural = st.ascent + st.descent;
-                match (rp.line_spacing, grid) {
-                    (LineSpacing::Multiple(m), Some(g)) => g.multiple_height(natural, m),
-                    (LineSpacing::Multiple(m), None) => natural * m,
-                    _ => natural,
-                }
-            })
-            .unwrap_or(14.0)
-            .max(1.0);
+        // Rows of text are estimated again from their own font as they start (`Breaker::start_row`).
+        let est_h = row_estimate(pl, rp.line_spacing, grid.as_ref(), mark_style);
         Breaker {
             level,
             text,
@@ -414,6 +409,7 @@ impl<'e> Breaker<'e> {
             grid,
             bidi: rp.bidi || !pl.bidi_levels.is_empty(),
             est_h,
+            mark_h: est_h,
             // Exact spacing fixes the table-contact boundary even when the mark has other metrics.
             // Keep the existing estimate for shapes and for non-exact spacing.
             table_h: if let LineSpacing::Exactly(h) = rp.line_spacing { h } else { est_h },
@@ -435,6 +431,35 @@ impl<'e> Breaker<'e> {
             raised: Vec::new(),
             raised_styles: Vec::new(),
             mark_wraps: false,
+        }
+    }
+
+    /// A new row starts at cluster `self.i`: estimates its height from the font of its first
+    /// character that sizes a line (not a space, tab, marker or floating object's anchor), as
+    /// `measure` sizes a line of text without the paragraph mark. A row starting with an inline
+    /// object, a break or nothing, or the first row under a list label, keeps the paragraph
+    /// mark's estimate. Word keeps a line above an object wrapped top and bottom when its line
+    /// box ends at the object's top, whatever the size of the mark (measured: Times New Roman
+    /// 10 pt text before a 12 pt mark).
+    fn start_row(&mut self, pl: &ParaLayout) {
+        let first_text = pl
+            .clusters
+            .get(self.i..)
+            .into_iter()
+            .flatten()
+            .find(|c| match c.kind {
+                ClKind::Space | ClKind::Tab | ClKind::Marker => false,
+                ClKind::Object(_) => c.adv != 0.0 || c.obj_h != 0.0,
+                _ => true,
+            })
+            .filter(|c| c.kind == ClKind::Text && !c.warichu);
+        let labelled = self.lines.is_empty() && pl.label.is_some();
+        self.est_h = match first_text {
+            Some(c) if !labelled && self.i >= pl.drop_cap.map_or(0, |d| d.0) => row_estimate(pl, self.rp.line_spacing, self.grid.as_ref(), c.style),
+            _ => self.mark_h,
+        };
+        if !matches!(self.rp.line_spacing, LineSpacing::Exactly(_)) {
+            self.table_h = self.est_h;
         }
     }
 
@@ -2200,6 +2225,23 @@ impl Scan {
             self.j = b;
         }
     }
+}
+
+/// The height of a line of text in style `style` alone under `spacing` (at least 1 pt; 14 pt for
+/// a style not in the layout).
+fn row_estimate(pl: &ParaLayout, spacing: LineSpacing, grid: Option<&Grid>, style: u32) -> f32 {
+    pl.styles
+        .get(style as usize)
+        .map(|st| {
+            let natural = st.ascent + st.descent;
+            match (spacing, grid) {
+                (LineSpacing::Multiple(m), Some(g)) => g.multiple_height(natural, m),
+                (LineSpacing::Multiple(m), None) => natural * m,
+                _ => natural,
+            }
+        })
+        .unwrap_or(14.0)
+        .max(1.0)
 }
 
 /// Narrowest span text flows into beside a floating object, points. Word puts an empty
