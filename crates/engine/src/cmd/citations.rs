@@ -124,6 +124,8 @@ mod tests_edit_citation;
 #[cfg(test)]
 mod tests_figures_options;
 #[cfg(test)]
+mod tests_imported_lists;
+#[cfg(test)]
 mod tests_next_citation;
 #[cfg(test)]
 mod tests_toa_categories;
