@@ -50,7 +50,7 @@ pub(super) fn para_numbers(doc: &wordcraft_doc::Document) -> std::collections::H
             continue;
         }
         let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
-        let Some(n) = owners.counted_numbering(&doc.styles, &p.props) else { continue };
+        let Some(n) = owners.counted_numbering(&doc.styles, &p.props).filter(|_| wordcraft_doc::numbering::takes_list_number(p)) else { continue };
         let Some((_, def)) = counters.next_label(&doc.numbering, n.num, n.level) else { continue };
         if def.format == NumFormat::Bullet {
             continue;

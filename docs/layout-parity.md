@@ -1157,4 +1157,6 @@ Repeated table-cell control, 12 October 2026: four same-style contextual paragra
 
 | 2026-11-28 | trivial | P1182: Word 97-2003 binary files keep widow/orphan control in table cells; DOCX in modes 11, 12 and 14 keeps the lone-line rule. The supplied Word measurements restore two long .doc forms to 109 and 99 pages. Both binary readers mark the source format in memory only. Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1188: Symbol's 22 bracket pieces and line extensions map to the Unicode 3.2 pieces (U+239B–U+23AE, U+23AF, U+23D0), so tall brackets in old Equation Editor pictures show instead of boxes. Readiness estimates unchanged. |
+
+| 2026-11-28 | trivial | P1199: empty section-break-only paragraphs take no list label or counter increment, for style and direct numbering, matching the supplied Word measurements. Invisible markers do not make them count; ordinary empty paragraphs, spaces and other inline objects still count. Numbering properties and indents remain intact. Readiness unchanged |
 | 2026-11-28 | trivial | P1204: the text after a page or column break that opens a paragraph starts at the first-line indent, so a hanging caption after the break starts at the margin, as in Word (Word-measured, modes 11 and 15); a break in the middle of a paragraph is unchanged. Readiness estimates unchanged. |

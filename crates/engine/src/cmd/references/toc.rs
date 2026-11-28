@@ -130,6 +130,7 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
         let gone = p.mark.del.is_some() && p.final_text().is_empty();
         let number = owners
             .counted_numbering(&s.doc.styles, &p.props)
+            .filter(|_| wordcraft_doc::numbering::takes_list_number(p))
             .filter(|_| !gone)
             .and_then(|n| counters.next_label(&s.doc.numbering, n.num, n.level))
             .filter(|(label, def)| !label.is_empty() && !matches!(def.format, NumFormat::Bullet | NumFormat::None))

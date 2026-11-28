@@ -528,7 +528,7 @@ pub(crate) fn chapter_numbers(doc: &Document, pages: &mut [Page], sections: &[(u
     for path in doc.para_paths(StoryRef::Body) {
         let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
         let props = doc.styles.resolve_para(&p.props);
-        let Some(n) = owners.counted(&p.props, props.numbering) else { continue };
+        let Some(n) = owners.counted(&p.props, props.numbering).filter(|_| wordcraft_doc::numbering::takes_list_number(p)) else { continue };
         let Some((label, definition)) = counters.next_label(&doc.numbering, n.num, n.level) else { continue };
         if matches!(definition.format, wordcraft_doc::section::NumFormat::Bullet | wordcraft_doc::section::NumFormat::None) {
             continue;

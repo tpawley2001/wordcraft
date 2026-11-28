@@ -515,7 +515,8 @@ fn rev_marks(doc: &Document, cp: &CharProps) -> (Option<RevMark>, Option<RevMark
 /// Paragraph kind and list membership of a document paragraph.
 pub fn para_kind(doc: &Document, p: &Paragraph) -> (Kind, Option<ListInfo>) {
     let blank = p.plain_text().trim().is_empty() && p.objects.iter().all(|o| o.is_marker());
-    props_kind(doc, &p.props, blank, false)
+    let (kind, list) = props_kind(doc, &p.props, blank, false);
+    (kind, list.filter(|_| wordcraft_doc::numbering::takes_list_number(p)))
 }
 
 /// Paragraph kind and list membership of paragraph properties; `blank` = the paragraph shows
@@ -765,6 +766,9 @@ fn outline_restart(doc: &Document, p: &Paragraph, kind: Kind) -> Option<Option<u
 /// [`numbered_by_outline`] (or restarting it, [`outline_restart`]), which a format with heading
 /// numbering of its own (ODT's outline style) numbers instead, in its first six levels.
 fn flow_list(doc: &Document, kind: Kind, list: Option<ListInfo>, p: &Paragraph, opts: FlowOpts) -> Option<ListInfo> {
+    if !wordcraft_doc::numbering::takes_list_number(p) {
+        return None;
+    }
     let mut li = list?;
     if !opts.lists {
         li.list = 0;
@@ -834,7 +838,7 @@ pub fn flow_paras_with(doc: &Document, p: &Paragraph, opts: FlowOpts) -> Vec<Par
 /// counters advance. The values of its list's levels then, when it is a numbered item.
 /// Only a paragraph whose list level `owners` counts for it takes a number ([`ListOwners`]).
 pub fn count_list_para(doc: &Document, owners: &ListOwners, p: &Paragraph, counters: &mut Counters) -> Option<(NumRef, [u32; 9])> {
-    let n = owners.counted_numbering(&doc.styles, &p.props)?;
+    let n = owners.counted_numbering(&doc.styles, &p.props).filter(|_| wordcraft_doc::numbering::takes_list_number(p))?;
     counters.next_label(&doc.numbering, n.num, n.level)?;
     Some((n, counters.values(&doc.numbering, n.num)?))
 }

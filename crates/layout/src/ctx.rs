@@ -296,9 +296,10 @@ impl Ctx<'_> {
         self.counted_numbering(p).is_some_and(|n| self.numbering.shows_label(n.num, n.level))
     }
 
-    /// The numbering instance (`w:num`) of `p` when it shows a list label.
-    pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
-        self.counted_numbering(p).filter(|n| self.numbering.shows_label(n.num, n.level)).map(|n| n.num)
+    /// The numbering instance for list spacing, including an empty section mark that draws no label.
+    pub(crate) fn list_num(&self, p: &Paragraph) -> Option<u32> {
+        let resolved = if p.props.numbering.is_some() { None } else { self.styles.resolve_para(&p.props).numbering };
+        self.owners.counted(&p.props, resolved).filter(|n| self.numbering.shows_label(n.num, n.level)).map(|n| n.num)
     }
 
     /// Whether automatic spacing drops between two paragraphs with these list instances (`None`:
@@ -330,7 +331,7 @@ impl Ctx<'_> {
     /// the style owns the list level ([`wordcraft_doc::numbering::ListOwners`]).
     pub(crate) fn counted_numbering(&self, p: &Paragraph) -> Option<wordcraft_doc::props::NumRef> {
         let resolved = if p.props.numbering.is_some() { None } else { self.styles.resolve_para(&p.props).numbering };
-        self.owners.counted(&p.props, resolved)
+        self.owners.counted(&p.props, resolved).filter(|_| wordcraft_doc::numbering::takes_list_number(p))
     }
 
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {

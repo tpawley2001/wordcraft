@@ -159,6 +159,12 @@ pub struct Numbering {
     pub num_id_mac_at_cleanup: Option<u32>,
 }
 
+/// Whether `p` takes part in list numbering at all: Word gives no number to, and doesn't count,
+/// a paragraph that only holds a section break (no text, no visible inline object).
+pub fn takes_list_number(p: &crate::Paragraph) -> bool {
+    p.section.is_none() || !p.plain_text().is_empty() || p.objects.iter().any(|o| !o.is_invisible_marker())
+}
+
 /// Borrowed definition lookups for a walk over immutable numbering. The first occurrence of
 /// each id wins, as in the linear methods; the public vectors and saved data are unchanged.
 pub struct NumberingIndex<'a> {
@@ -632,6 +638,30 @@ const MAX_LABEL_BYTES: usize = 256;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn section_break_only_paragraph_takes_no_list_number() {
+        use crate::{CharProps, InlineObject, Paragraph, SectionProps};
+
+        let mut p = Paragraph { section: Some(Box::new(SectionProps::default())), ..Default::default() };
+        assert!(!takes_list_number(&p));
+        p.insert_object(0, InlineObject::BookmarkStart { name: "mark".into() }, &CharProps::default()).unwrap();
+        p.insert_object(p.len(), InlineObject::BookmarkEnd { name: "mark".into() }, &CharProps::default()).unwrap();
+        assert!(!takes_list_number(&p));
+        p.section = None;
+        assert!(takes_list_number(&p));
+        assert!(takes_list_number(&Paragraph::default()));
+        let space = Paragraph { section: Some(Box::new(SectionProps::default())), ..Paragraph::with_text(" ", CharProps::default()) };
+        assert!(takes_list_number(&space));
+        p.section = Some(Box::new(SectionProps::default()));
+        p.insert_object(
+            p.len(),
+            InlineObject::NoteRef { kind: crate::para::NoteKind::Footnote, id: 1, custom: String::new() },
+            &CharProps::default(),
+        )
+        .unwrap();
+        assert!(takes_list_number(&p), "an object without plain text still counts");
+    }
 
     /// Read-only counter APIs retain the renderer's bounds and never advance a list.
     #[test]
