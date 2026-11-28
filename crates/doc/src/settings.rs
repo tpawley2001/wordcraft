@@ -490,7 +490,8 @@ pub struct Settings {
     pub use_word97_line_break_rules: bool,
     /// The document was read from a Word 97-2003 (or Word 6/95) binary file. Word lays such files
     /// out in compatibility mode 11 but keeps a few rules it drops for DOCX files in the same mode
-    /// (widow/orphan control in table cells). Set only by the binary readers; never saved.
+    /// (widow/orphan control in table cells; repeated header rows laid out as one unit, as in
+    /// mode 15). Set only by the binary readers; never saved.
     #[serde(skip)]
     pub word97_binary: bool,
     /// `w:noTabHangInd` / `Copts60.fNoTabForInd` (no tab stop at the hanging indent): below

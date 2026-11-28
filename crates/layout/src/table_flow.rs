@@ -267,10 +267,21 @@ pub(crate) fn kept_rows_room(
     Some(height + row_start(ctx.doc, row, laid, page_height - height))
 }
 
+/// Whether a table's repeated header rows are laid out as one unit that a page never breaks and
+/// that moves on with the table when it doesn't fit ([`place_table`]). Word does this from Word
+/// 2007 layout (compatibility mode 12) and for Word 97-2003 binary files. For RTF files and DOCX
+/// files in Word 2003 layout (mode 11 and below) it lays them out like ordinary rows on the
+/// table's first page: a page may break between them, they may stay alone at the foot of a page,
+/// and they repeat only on pages after the one holding the last of them (Word-measured).
+fn header_rows_are_one_unit(doc: &wordcraft_doc::Document) -> bool {
+    doc.settings.compat_mode >= wordcraft_doc::LEGACY_COMPAT_MODE || doc.settings.word97_binary
+}
+
 /// Whether a table's repeated header rows may stay alone at the foot of a page, without the row
 /// after them: in Word 2007-2010 layout (compatibility modes 12 to 14, measured in modes 12 and
-/// 14). Word 2013 layout does not let them, nor does Word for a Word 97-2003 document (mode 11,
-/// measured on .doc files against Word's own PDFs).
+/// 14). Word 2013 layout does not let them, nor does Word for a Word 97-2003 binary file (mode
+/// 11, measured on .doc files against Word's own PDFs); RTF and mode-11 DOCX files don't keep
+/// them as a unit at all ([`header_rows_are_one_unit`]).
 fn header_rows_may_stay_alone(doc: &wordcraft_doc::Document) -> bool {
     (wordcraft_doc::LEGACY_COMPAT_MODE..wordcraft_doc::COMPAT_MODE_CURRENT).contains(&doc.settings.compat_mode)
 }
@@ -388,13 +399,15 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     let short_of_min = |ri: usize, room: f32| {
         t.rows.get(ri).is_some_and(|r| r.props.height_rule == HeightRule::AtLeast && r.props.height.is_some_and(|h| h > room + 0.01))
     };
-    // Repeated header rows are one unit: a page never breaks between two of them, in any mode.
-    // Where they don't all fit (with the border below the last) under what is on the page, but
-    // do on a page, the table starts on the next page.
+    // Repeated header rows are one unit ([`header_rows_are_one_unit`]): a page never breaks
+    // between two of them. Where they don't all fit (with the border below the last) under what
+    // is on the page, but do on a page, the table starts on the next page.
     let first = header_rows.len();
     let headers_height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
     let headers_edge = first.checked_sub(1).and_then(|i| tl.rows.get(i)).map_or(0.0, |r| r.edge);
+    let one_unit = header_rows_are_one_unit(ctx.doc);
     if first > 1
+        && one_unit
         && !pb.at_top()
         && pb.y + headers_height + headers_edge > pb.bottom + 0.01
         && headers_height + headers_edge <= pb.bottom - body_top + 0.01
@@ -405,8 +418,10 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     }
     // Like Word, repeated header rows don't stay alone at the bottom of a page: when the first row
     // after them can't start under them there, the table starts on the next page. In Word
-    // 2007-2010 layout (compatibility modes 12 to 14) they do ([`header_rows_may_stay_alone`]).
+    // 2007-2010 layout (compatibility modes 12 to 14) they do ([`header_rows_may_stay_alone`]),
+    // and where they are not one unit (RTF and Word 2003-layout DOCX) they break like ordinary rows.
     if !header_rows.is_empty()
+        && one_unit
         && !header_rows_may_stay_alone(ctx.doc)
         && !pb.at_top()
         && let Some(row) = tl.rows.get(first)
