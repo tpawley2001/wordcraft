@@ -338,6 +338,7 @@ const BALANCE_SBCS_DBCS: &str = "w:balanceSingleByteDoubleByteWidth";
 const WORD97_LINE_BREAK_RULES: &str = "w:useWord97LineBreakRules";
 const WRAP_TRAIL_SPACES: &str = "w:wrapTrailSpaces";
 const FOOTNOTE_LAYOUT_LIKE_WW8: &str = "w:footnoteLayoutLikeWW8";
+const NUMBERING_TAB: &str = "w:doNotUseIndentAsNumberingTabStop";
 const GROW_AUTOFIT: &str = "w:growAutofit";
 const ADJUST_LINE_HEIGHT_IN_TABLE: &str = "w:adjustLineHeightInTable";
 const DO_NOT_VERT_ALIGN_IN_TXBX: &str = "w:doNotVertAlignInTxbx";
@@ -382,7 +383,7 @@ fn after(name: &str) -> Option<&'static [&'static str]> {
 /// The original `w:compat` with its `compatibilityMode` and the switches the model owns
 /// (`w:balanceSingleByteDoubleByteWidth`, `w:suppressTopSpacing`, `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`,
 /// `w:footnoteLayoutLikeWW8`, `w:adjustLineHeightInTable`, `w:useWord97LineBreakRules`,
-/// `w:growAutofit`, `w:doNotVertAlignInTxbx`) taken from the generated one.
+/// `w:growAutofit`, `w:doNotUseIndentAsNumberingTabStop`, `w:doNotVertAlignInTxbx`) taken from the generated one.
 fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     let mut s = merge_compat_mode(orig, generated)?;
     s = merge_switch(&s, generated, SUPPRESS_TOP_SPACING_WP, AFTER_SUPPRESS_TOP_SPACING_WP)?;
@@ -393,6 +394,7 @@ fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     s = merge_switch(&s, generated, BALANCE_SBCS_DBCS, &later_than_balance)?;
     s = merge_switch(&s, generated, WRAP_TRAIL_SPACES, after(WRAP_TRAIL_SPACES)?)?;
     s = merge_switch(&s, generated, FOOTNOTE_LAYOUT_LIKE_WW8, after(FOOTNOTE_LAYOUT_LIKE_WW8)?)?;
+    s = merge_switch(&s, generated, NUMBERING_TAB, after(NUMBERING_TAB)?)?;
     s = merge_switch(&s, generated, GROW_AUTOFIT, after(GROW_AUTOFIT)?)?;
     s = merge_switch(&s, generated, ADJUST_LINE_HEIGHT_IN_TABLE, after(ADJUST_LINE_HEIGHT_IN_TABLE)?)?;
     s = merge_switch(&s, generated, WORD97_LINE_BREAK_RULES, after(WORD97_LINE_BREAK_RULES)?)?;

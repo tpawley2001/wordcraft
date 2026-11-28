@@ -280,3 +280,36 @@ fn formatting_switch_locks_follow_the_model_and_settings_order() {
     let off = xml.replace("<w:styleLockTheme/>", "<w:styleLockTheme w:val=\"off\"/>");
     assert!(!wordcraft_docx::read(&with_settings(&off)).unwrap().settings.style_lock_theme);
 }
+
+#[test]
+fn numbering_tab_option_reads_on_off_and_merges_once() {
+    for (element, enabled) in [
+        ("<w:doNotUseIndentAsNumberingTabStop/>", true),
+        (r#"<w:doNotUseIndentAsNumberingTabStop w:val="true"/>"#, true),
+        (r#"<w:doNotUseIndentAsNumberingTabStop w:val="0"/>"#, false),
+        (r#"<w:doNotUseIndentAsNumberingTabStop w:val="false"/>"#, false),
+        ("", false),
+    ] {
+        let settings = SETTINGS.replace("<w:compat>", &format!("<w:compat>{element}"));
+        let mut doc = wordcraft_docx::read(&with_settings(&settings)).unwrap();
+        assert_eq!(doc.settings.dont_use_indent_as_numbering_tab, enabled);
+        for wanted in [true, false, true] {
+            doc.settings.dont_use_indent_as_numbering_tab = wanted;
+            let bytes = wordcraft_docx::write(&doc).unwrap();
+            let xml = text(&unzip(&bytes), "word/settings.xml");
+            assert_eq!(xml.matches("<w:doNotUseIndentAsNumberingTabStop").count(), usize::from(wanted));
+            doc = wordcraft_docx::read(&bytes).unwrap();
+            assert_eq!(doc.settings.dont_use_indent_as_numbering_tab, wanted);
+        }
+    }
+}
+
+#[test]
+fn numbering_tab_option_writes_from_a_new_document() {
+    let mut doc = wordcraft_doc::Document::new();
+    doc.settings.compat_mode = 11;
+    doc.settings.dont_use_indent_as_numbering_tab = true;
+    let back = wordcraft_docx::read(&wordcraft_docx::write(&doc).unwrap()).unwrap();
+    assert!(back.settings.dont_use_indent_as_numbering_tab);
+    assert_eq!(back.settings.compat_mode, 11);
+}

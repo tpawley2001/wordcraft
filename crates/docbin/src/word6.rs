@@ -157,6 +157,7 @@ pub(crate) fn read<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>, word: &[u8],
     // Word 6/95 files are laid out in Compatibility Mode too; 11 is the oldest mode modelled.
     doc.settings.compat_mode = wordcraft_doc::WORD2003_COMPAT_MODE;
     doc.settings.word97_binary = true;
+    doc.settings.dont_use_indent_as_numbering_tab = true;
     doc.settings.roman_fonts = crate::roman_fonts(fonts.iter().map(|f| (f.ff, f.name.as_str())));
     doc.settings.modern_fonts = crate::modern_fonts(fonts.iter().map(|f| (f.ff, f.chs, f.name.as_str())));
     let last = sects.len().saturating_sub(1);

@@ -136,6 +136,7 @@ impl Reader<'_> {
                     s.balance_sbcs_dbcs_width = k.children("w:balanceSingleByteDoubleByteWidth").any(on_off);
                     s.use_word97_line_break_rules = k.children("w:useWord97LineBreakRules").any(on_off);
                     s.no_tab_hang_ind = k.children("w:noTabHangInd").any(on_off);
+                    s.dont_use_indent_as_numbering_tab = k.children("w:doNotUseIndentAsNumberingTabStop").any(on_off);
                     s.do_not_expand_shift_return = k.children("w:doNotExpandShiftReturn").any(on_off);
                     s.wrap_trail_spaces = k.children("w:wrapTrailSpaces").any(on_off);
                     s.adjust_line_height_in_table = k.children("w:adjustLineHeightInTable").any(on_off);

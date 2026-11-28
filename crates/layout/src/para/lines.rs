@@ -43,6 +43,8 @@ struct Breaker<'e> {
     after_opening_break: bool,
     default_tab: f32,
     hanging_at: Option<f32>,
+    /// The label suffix prefers custom stops to the hanging indent in older modes.
+    numbering_tab_skips_indent: bool,
     /// Where default tab stops are counted from (see [`next_tab`]).
     tab_origin: f32,
     /// Word 2013+ (compatibility mode 15) fits more text on a justified line by shrinking its
@@ -365,6 +367,7 @@ impl<'e> Breaker<'e> {
             opens_with_break: false,
             after_opening_break: false,
             default_tab: settings.default_tab,
+            numbering_tab_skips_indent: settings.dont_use_indent_as_numbering_tab && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
             // `w:noTabHangInd` (below compatibility mode 15) removes the hanging indent's implicit stop.
             hanging_at: if rp.indent_first < 0.0 && !(settings.no_tab_hang_ind && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT) {
                 Some(rp.indent_left)
@@ -633,7 +636,8 @@ impl<'e> Breaker<'e> {
             // no tab: the text starts there, as in Word (#4985), and not at the next stop.
             LevelSuffix::Tab if lab.width <= 0.01 && (end - self.rp.indent_left).abs() <= 0.01 => end,
             LevelSuffix::Tab => {
-                let t = next_tab(end, &self.rp.tabs, self.default_tab, self.hanging_at, self.tab_origin).pos;
+                let custom = self.numbering_tab_skips_indent.then(|| next_set_tab(end, &self.rp.tabs, None)).flatten();
+                let t = custom.unwrap_or_else(|| next_tab(end, &self.rp.tabs, self.default_tab, self.hanging_at, self.tab_origin)).pos;
                 // The level's own tab stop after the number, when it comes first. A paragraph
                 // whose tabs clear a stop at that position (its style's or its own) doesn't use
                 // it: the text goes to the next stop, as in Word.

@@ -1507,6 +1507,7 @@ impl DocSettingWords {
         s.split_pg_break_and_para_mark = !self.no_split_pg_break_and_para_mark;
         s.compat_mode = if self.nouicompat { wordcraft_doc::LEGACY_COMPAT_MODE } else { wordcraft_doc::WORD2003_COMPAT_MODE };
         s.allow_space_of_same_style_in_table = !self.no_space_of_same_style_in_table;
+        s.dont_use_indent_as_numbering_tab = true;
         for (v, field) in [
             (self.link_styles, &mut s.link_styles),
             (self.remove_personal_info, &mut s.remove_personal_info),

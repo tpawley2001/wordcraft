@@ -81,3 +81,15 @@ fn the_start_survives_a_save() {
     let again = import(out.as_bytes()).unwrap();
     assert_eq!(labels(&again), ["3.", "4.", "5."]);
 }
+
+// Synthetic r3/r4 paragraphs from the task's measured formatting, without compatibility words.
+#[test]
+fn numbering_tabs_prefer_custom_stops_by_default() {
+    for tabs in [r"\tx1800", ""] {
+        let body = format!(r"\pard\plain\ls1\ilvl0{tabs}\fi-360\li1080\f0\fs20 Body\par");
+        let doc = import(rtf(r"\levelnfc4\levelstartat1", "", &body).as_bytes()).unwrap();
+        assert!(doc.settings.dont_use_indent_as_numbering_tab);
+        let p = doc_paras(&doc).into_iter().find(|p| p.props.numbering.is_some()).unwrap();
+        assert_eq!(p.props.tabs.as_ref().is_some_and(|ts| ts.iter().any(|t| (t.pos - 90.0).abs() < 0.01)), !tabs.is_empty());
+    }
+}
