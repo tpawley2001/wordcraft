@@ -258,6 +258,7 @@ impl Ctx<'_> {
         let mut p = Paragraph::with_text(&n.to_string(), CharProps { style, ..Default::default() });
         p.props.space_after = Some(0.0);
         p.props.space_before = Some(0.0);
+        (p.props.space_before_lines, p.props.space_after_lines) = (Some(0.0), Some(0.0));
         let env = para::ParaEnv {
             doc: self.doc,
             width: 60.0,
@@ -543,6 +544,16 @@ impl Ctx<'_> {
     /// where the text is a table cell's own (see [`Ctx::cell_grid_off`]).
     pub(crate) fn para_grid(&self) -> para::Grid {
         if self.cell_grid_off { para::Grid { line: None, ..self.grid } } else { self.grid }
+    }
+
+    /// The space before a body paragraph with properties `props`, as its layout will have it:
+    /// spacing in lines measured in the section's line pitch (see `paragraph_props`).
+    pub(crate) fn body_space_before(&self, props: &wordcraft_doc::props::ParaProps) -> f32 {
+        let mut rp = self.styles.resolve_para_spaced(props, None, !self.doc.settings.sum_paragraph_spacing);
+        if rp.space_lines.iter().any(|l| *l != 0.0) {
+            rp.set_line_unit(self.para_grid().line.unwrap_or(wordcraft_doc::resolve::LINE_UNIT));
+        }
+        rp.space_before
     }
 
     fn para_env<'b>(&'b self, input: ParaEnvInput<'b>) -> para::ParaEnv<'b> {

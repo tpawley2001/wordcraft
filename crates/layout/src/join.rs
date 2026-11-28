@@ -348,6 +348,8 @@ fn join_hidden(doc: &Document, chain: &[(Path, &Paragraph)], table: Option<&Para
         let after = doc.styles.resolve_para(&last.props);
         joined.props.space_after = Some(after.space_after);
         joined.props.space_after_auto = Some(after.after_auto);
+        // Spacing in lines goes along, so layout measures it in the section's line pitch.
+        joined.props.space_after_lines = Some(after.space_lines[1]);
         if doc.settings.compat_mode < 15 {
             // Below compatibility mode 15 Word keeps each paragraph's own left indent: the shared
             // first line starts where the first paragraph's first line would, the lines after it

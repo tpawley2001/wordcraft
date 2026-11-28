@@ -72,7 +72,7 @@ impl FrameSt {
     /// Applies the frame or drop cap word `w` with parameter `pv`; false when `w` is neither.
     fn word(&mut self, w: &str, pv: i32) -> bool {
         let f = &mut self.frame;
-        let set = |s: &str| Some(s.to_string());
+        let set = |s: &str| Some(Box::<str>::from(s));
         match w {
             "dropcapli" => self.drop_lines = Some(pv.clamp(1, 10) as u8),
             "dropcapt" => self.drop_margin = pv == 2,

@@ -49,7 +49,7 @@ fn stylistic_sets(k: &El) -> Vec<wordcraft_doc::props::StyleSet> {
 fn text_frame(k: &El) -> wordcraft_doc::props::TextFrame {
     let len = |name: &str| tw(k, name).filter(|v| v.is_finite()).map(|v| v.clamp(-1584.0, 1584.0));
     let word = |name: &str, allowed: &[&str], default: &str| k.attr(name).filter(|v| allowed.contains(v)).unwrap_or(default).to_string();
-    let align = |name: &str, allowed: &[&str]| k.attr(name).filter(|v| allowed.contains(v)).map(str::to_string);
+    let align = |name: &str, allowed: &[&str]| k.attr(name).filter(|v| allowed.contains(v)).map(Box::from);
     wordcraft_doc::props::TextFrame {
         w: len("w:w").filter(|v| *v >= 0.0),
         h: len("w:h").map(f32::abs),
@@ -505,6 +505,14 @@ impl PropCtx {
                     }
                     if let Some(v) = tw_u16(k, "w:after") {
                         p.space_after = Some(v.max(0.0));
+                    }
+                    // Line units (hundredths of a line), which win when non-zero.
+                    let lines = |a: &str| k.attr(a).and_then(int).map(|v| v.clamp(0, 13_200) as f32 / 100.0);
+                    if let Some(v) = lines("w:beforeLines") {
+                        p.space_before_lines = Some(v);
+                    }
+                    if let Some(v) = lines("w:afterLines") {
+                        p.space_after_lines = Some(v);
                     }
                     // HTML-style automatic spacing; "0" switches an inherited one off.
                     let auto = |name| k.attr(name).map(|v| matches!(v.trim(), "1" | "true" | "on"));

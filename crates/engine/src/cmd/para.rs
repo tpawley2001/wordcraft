@@ -19,7 +19,10 @@ mod styles;
 mod tabs_borders;
 mod tools;
 
-use format::{align, asian_typography, collapsed, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props, tog};
+use format::{
+    align, asian_typography, cancel_line_spacing, collapsed, cur, direction, hanging_indent, line_spacing, ls, remove_hanging, set_align, set_props,
+    tog,
+};
 pub use format::{cur as selection_para, drop_direct_indents, fmt, indent, outdent};
 pub(crate) use lists::restart_at;
 pub use lists::{ListButtons, list_buttons, manage_list, style_description, touch_all};
@@ -114,7 +117,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 if let Some(on) = a_auto {
                     p.space_after_auto = Some(on);
                 }
-            })
+            })?;
+            cancel_line_spacing(s, b.is_some(), a.is_some())
         })
         .params(r#"{"before"?: pt, "after"?: pt, "beforeAuto"?: bool, "afterAuto"?: bool (automatic, HTML-style spacing: 14 pt)}"#),
         CommandSpec::new("para.addSpaceBefore", "Add Space Before Paragraph", "Home › Paragraph › Line Spacing", |s, _| {
@@ -125,7 +129,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 if rp.before_auto {
                     p.space_before_auto = Some(false);
                 }
-            })
+            })?;
+            cancel_line_spacing(s, true, false)
         })
         .key("Mod+0"),
         CommandSpec::new("para.removeSpaceAfter", "Remove Space After Paragraph", "Home › Paragraph › Line Spacing", |s, _| {
@@ -136,7 +141,8 @@ pub fn specs() -> Vec<CommandSpec> {
                 if rp.after_auto {
                     p.space_after_auto = Some(false);
                 }
-            })
+            })?;
+            cancel_line_spacing(s, false, true)
         }),
         // Back to the paragraph style: direct indents, spacing, alignment and a directly applied
         // bullet or number go (as in Word); the style and drop cap stay. A list the style
