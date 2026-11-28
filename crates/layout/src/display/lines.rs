@@ -691,42 +691,65 @@ pub(crate) fn underline_band(top: f32, thick: f32, size: f32) -> UnderlineBand {
 
 /// An emphasis mark `mark` for a character centred at `cx` on baseline `base`, in a font of
 /// `size` points: a dot or a hollow circle above, a comma (sesame) above, or a dot below.
+///
+/// Sizes and places are Word's, in units of `size` (measured in Word's PDF export): the dot is
+/// 0.10 across with its centre 1.065 above the baseline (a later measurement reads 0.12, which
+/// the earlier line-height measurement at 24 and 36 pt rules out; kept until they agree); the circle is a ring 0.21 wide and 0.195
+/// tall over its 0.041 stroke, centred at the same height; the dot below is 0.1275 wide and 0.135
+/// tall, centred 0.31 below the baseline. The comma is an ideographic comma stroke 0.225 wide
+/// (from 0.0675 left of the centre) and 0.2325 tall (from 1.143 to 0.911 above the baseline),
+/// pointed at its top left and swelling to a round end at the bottom right.
 fn emphasis_mark(mark: wordcraft_doc::props::EmphasisMark, cx: f32, base: f32, size: f32, color: Rgb) -> Draw {
     use wordcraft_doc::props::EmphasisMark as E;
     let size = if size.is_finite() { size.clamp(1.0, 1638.0) } else { 12.0 };
-    // Word's dot is about 0.10 x the size across; below the text the dot keeps its old size.
-    let r = if mark == E::UnderDot { size * 0.07 } else { size * 0.05 };
-    // Above the tallest letters (centre 1.065 x the size above the baseline, as Word draws it),
-    // or below the descenders.
-    let cy = if mark == E::UnderDot { base + size * 0.32 } else { base - size * 1.065 };
-    let disc = |r: f32, fill: bool| Draw::Shape {
-        rect: Rect::new(cx - r, cy - r, r * 2.0, r * 2.0),
-        kind: ShapeKind::Ellipse,
-        fill: fill.then_some(Paint::Solid(color, 1.0)),
-        stroke: (!fill).then_some(color),
-        stroke_width: size * 0.03,
-        dash: Vec::new(),
-        cap: Default::default(),
-        effects: Default::default(),
-        corner: None,
-    };
-    match mark {
-        E::Circle => disc(r * 1.3, false),
-        // A teardrop leaning right, as the sesame mark is drawn.
-        E::Comma => Draw::Path {
-            segs: vec![
-                PathSeg::Move(cx - r * 0.4, cy - r * 1.4),
-                PathSeg::Cubic(cx + r * 1.2, cy - r * 0.6, cx + r * 1.0, cy + r * 1.0, cx - r * 0.2, cy + r * 1.4),
-                PathSeg::Cubic(cx + r * 0.2, cy + r * 0.4, cx - r * 0.6, cy - r * 0.4, cx - r * 0.4, cy - r * 1.4),
-                PathSeg::Close,
-            ],
-            fill: Some(Paint::Solid(color, 1.0)),
-            stroke: None,
-            stroke_width: 0.0,
+    // A point `u` across from the centre and `v` below the baseline, in units of the size.
+    let at = |u: f32, v: f32| (cx + u * size, base + v * size);
+    let shape = |w: f32, h: f32, cy: f32, fill: bool, stroke_width: f32| {
+        let (x, y) = at(-w / 2.0, cy - h / 2.0);
+        Draw::Shape {
+            rect: Rect::new(x, y, w * size, h * size),
+            kind: ShapeKind::Ellipse,
+            fill: fill.then_some(Paint::Solid(color, 1.0)),
+            stroke: (!fill).then_some(color),
+            stroke_width: stroke_width * size,
             dash: Vec::new(),
             cap: Default::default(),
-        },
-        _ => disc(r, true),
+            effects: Default::default(),
+            corner: None,
+        }
+    };
+    match mark {
+        // The ring's rect is its outer extent less the stroke.
+        E::Circle => shape(0.21 - 0.041, 0.195 - 0.041, -1.065, false, 0.041),
+        E::UnderDot => shape(0.1275, 0.135, 0.31, true, 0.0),
+        E::Comma => {
+            let mv = |u: f32, v: f32| {
+                let (x, y) = at(u, v);
+                PathSeg::Move(x, y)
+            };
+            let cubic = |u1: f32, v1: f32, u2: f32, v2: f32, u: f32, v: f32| {
+                let ((x1, y1), (x2, y2), (x, y)) = (at(u1, v1), at(u2, v2), at(u, v));
+                PathSeg::Cubic(x1, y1, x2, y2, x, y)
+            };
+            Draw::Path {
+                segs: vec![
+                    // From the pointed top-left tip down the upper edge to the right of the end,
+                    mv(-0.0675, -1.143),
+                    cubic(0.0, -1.13, 0.09, -1.08, 0.1575, -0.96),
+                    // round under the end,
+                    cubic(0.1575, -0.93, 0.12, -0.911, 0.07, -0.911),
+                    // and back up the lower edge to the tip.
+                    cubic(-0.01, -0.911, -0.01, -1.0, -0.0675, -1.143),
+                    PathSeg::Close,
+                ],
+                fill: Some(Paint::Solid(color, 1.0)),
+                stroke: None,
+                stroke_width: 0.0,
+                dash: Vec::new(),
+                cap: Default::default(),
+            }
+        }
+        _ => shape(0.10, 0.10, -1.065, true, 0.0),
     }
 }
 
