@@ -623,7 +623,7 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
         (set.compat_mode >= wordcraft_doc::LEGACY_COMPAT_MODE, "\\nouicompat"),
         (set.no_tab_hang_ind, "\\notabind"),
         (set.do_not_vert_align_in_txbx, "\\notvatxbx"),
-        (set.no_leading, "\\truncex"),
+        (set.no_leading, "\\nolead"),
         (set.ext_leading_2pt_only, "\\sprslnsp"),
         (set.suppress_top_spacing, "\\sprstsp"),
         (set.wp_justification, "\\wpjst"),

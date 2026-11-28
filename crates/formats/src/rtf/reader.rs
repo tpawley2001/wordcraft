@@ -658,7 +658,7 @@ impl Reader {
             "nouicompat" => d.nouicompat = true,
             "notabind" => d.no_tab_hang_ind = Some(on),
             "notvatxbx" => d.no_vert_align_in_txbx = Some(on),
-            "truncex" => d.no_leading = Some(on),
+            "nolead" => d.no_leading = Some(on),
             "sprslnsp" => d.ext_leading_2pt_only = Some(on),
             "sprstsp" => d.suppress_top_spacing = Some(on),
             "wpjst" => d.wp_justification = Some(on),
@@ -1396,7 +1396,7 @@ pub(super) struct DocSettingWords {
     /// mode 12, and in mode 11 without it (measured in Word).
     nouicompat: bool,
     /// Compatibility options (RTF 1.9.1 document formatting properties): `\notabind` (no
-    /// automatic tab stop at a hanging indent), `\truncex` (no leading between rows of text),
+    /// automatic tab stop at a hanging indent), `\nolead` (no leading between rows of text),
     /// `\sprslnsp` (line spacing like WordPerfect 5.x), `\wpjst` (justification like
     /// WordPerfect 6.x).
     no_tab_hang_ind: Option<bool>,
