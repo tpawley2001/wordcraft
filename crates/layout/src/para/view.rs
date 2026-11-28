@@ -97,6 +97,7 @@ impl ParaLayout {
             bidi_levels: if self.bidi_levels.is_empty() { Vec::new() } else { self.bidi_levels.get(b0..b1).map(<[u8]>::to_vec).unwrap_or_default() },
             drop_cap_w: self.drop_cap_w,
             box_parts: Vec::new(),
+            gone: self.gone,
             maths: self.maths.iter().filter(|(i, _)| (o0..o1).contains(i)).map(|(i, m)| (i - o0, m.clone())).collect(),
             check_boxes: objects(&self.check_boxes),
             barcodes: self.barcodes.iter().filter(|(i, _)| (o0..o1).contains(i)).map(|(i, b)| (i - o0, b.clone())).collect(),

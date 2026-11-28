@@ -1119,6 +1119,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         bidi_levels: b.levels,
         drop_cap_w,
         box_parts: Vec::new(),
+        gone: false,
         maths,
         check_boxes,
         barcodes,
@@ -1351,6 +1352,7 @@ fn collapse(pl: &mut ParaLayout) {
     // Its shading and borders would be drawn across the page at no height.
     pl.rp.shading = None;
     pl.rp.borders = None;
+    pl.gone = true;
 }
 
 fn break_text<'a>(source: &'a str, skip: &[std::ops::Range<usize>]) -> (std::borrow::Cow<'a, str>, Vec<(usize, usize)>) {

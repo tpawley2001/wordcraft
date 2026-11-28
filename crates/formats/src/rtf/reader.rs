@@ -950,9 +950,11 @@ impl Reader {
     /// The paragraph mark's formatting of `p` when it holds no text: the character formatting in
     /// effect at its end (RTF 1.9.1, Paragraph Text), which sets an empty line's height. A
     /// monospaced font keeps its name.
+    /// A paragraph with text keeps only a hidden mark: `\v` on at its end hides the mark too, and
+    /// the paragraph then joins the next one (or, its text hidden as well, shows as nothing).
     fn empty_mark(&self, p: &Para) -> Option<Box<wordcraft_doc::props::CharProps>> {
         if !p.textless() {
-            return None;
+            return self.st.fmt.hidden.then(|| Box::new(wordcraft_doc::props::CharProps { hidden: Some(true), ..Default::default() }));
         }
         let f = &self.st.fmt;
         let plain = Fmt { link: None, link_tip: None, ins: None, del: None, fmt_change: None, ..f.clone() };
