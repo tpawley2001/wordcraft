@@ -1,5 +1,5 @@
 use super::model::ClKind;
-use super::proof::{ProofRun, lang_at};
+use super::proof::{ProofRun, caps_at, lang_at};
 use super::{ParaLayout, SOFT_HYPHEN};
 
 /// Word's default hyphenation zone (0.25"), points.
@@ -278,16 +278,21 @@ pub(super) fn hyphenation_points(
                 (Some(a), false) => {
                     // The patterns are for Latin-script languages: never hyphenate Persian/Arabic words.
                     // Words in capitals (`NASA`, `README`) only when the document allows it.
+                    // So are words drawn in capitals by All Caps or Small Caps formatting, as in Word:
+                    // decided by the run of the word's first letter, found by its place in `p.text`.
                     let all_caps = |w: &str| w.chars().filter(|c| c.is_alphabetic()).all(char::is_uppercase);
+                    let first_at = |w: &str| {
+                        let first = w.chars().next().map_or(1, char::len_utf8);
+                        to_para(a + first).map(|e| e.saturating_sub(first))
+                    };
                     if let Some(w) = text.get(a..i)
                         && w.chars().count() >= lim.min_word
                         && !w.chars().any(wordcraft_fonts::is_rtl)
                         && !wordcraft_proof::vi::is_vietnamese_word(w)
-                        && (caps || !all_caps(w))
+                        && (caps || !(all_caps(w) || first_at(w).is_some_and(|e| caps_at(runs, e))))
                     {
-                        // The word's language: its first letter's run, found by its place in `p.text`.
-                        let first = w.chars().next().map_or(1, char::len_utf8);
-                        let lang = to_para(a + first).map(|e| lang_at(runs, e.saturating_sub(first))).unwrap_or_default();
+                        // The word's language: its first letter's run.
+                        let lang = first_at(w).map(|e| lang_at(runs, e)).unwrap_or_default();
                         let offs: Vec<usize> = w.char_indices().map(|(o, _)| o).collect();
                         // The hyphenator drops every point of an all-capitals word (it takes it for an
                         // acronym); Word hyphenates it where the lower-case word breaks. Only when each

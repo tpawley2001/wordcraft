@@ -2,17 +2,24 @@ use super::{CharProps, Document, Paragraph, ResolvedChar};
 
 /// One run's proofing: its bytes in the paragraph, its language (`w:lang`, resolved through the
 /// styles: the document default, paragraph and character styles, direct formatting) and whether
-/// it is left unchecked ("Do not check spelling or grammar", hidden text, hyperlinks).
+/// it is left unchecked ("Do not check spelling or grammar", hidden text, hyperlinks), and
+/// whether All Caps or Small Caps formatting draws its letters as capitals.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ProofRun {
     pub range: std::ops::Range<usize>,
     pub lang: wordcraft_proof::ProofLang,
     pub skip: bool,
+    pub caps: bool,
 }
 
 impl ProofRun {
     pub(super) fn of(range: std::ops::Range<usize>, rc: &ResolvedChar) -> ProofRun {
-        ProofRun { range, lang: wordcraft_proof::ProofLang::from_tag(rc.lang.as_deref()), skip: rc.no_proof || rc.hidden || rc.link.is_some() }
+        ProofRun {
+            range,
+            lang: wordcraft_proof::ProofLang::from_tag(rc.lang.as_deref()),
+            skip: rc.no_proof || rc.hidden || rc.link.is_some(),
+            caps: rc.caps || rc.small_caps,
+        }
     }
 }
 
@@ -27,6 +34,12 @@ pub fn proof_runs(doc: &Document, p: &Paragraph, table: Option<&CharProps>) -> V
 pub(super) fn lang_at(runs: &[ProofRun], off: usize) -> wordcraft_proof::ProofLang {
     let k = runs.partition_point(|r| r.range.end <= off);
     runs.get(k).filter(|r| r.range.start <= off).map(|r| r.lang).unwrap_or_default()
+}
+
+/// Whether the run holding byte `off` draws its letters as capitals (All Caps or Small Caps).
+pub(super) fn caps_at(runs: &[ProofRun], off: usize) -> bool {
+    let k = runs.partition_point(|r| r.range.end <= off);
+    runs.get(k).is_some_and(|r| r.range.start <= off && r.caps)
 }
 
 /// Spelling and grammar issues in a paragraph, in order: each word in its run's language
@@ -154,7 +167,7 @@ mod tests {
     use super::*;
 
     fn run(range: std::ops::Range<usize>, skip: bool) -> ProofRun {
-        ProofRun { range, lang: Default::default(), skip }
+        ProofRun { range, lang: Default::default(), skip, caps: false }
     }
 
     /// The lookup finds what a look at every run finds, overlapping and empty runs included.
