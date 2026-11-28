@@ -105,8 +105,10 @@ fn four_character_column_keeps_the_mark_run_together() {
     assert!(l.iter().skip(1).all(|s| !s.starts_with('」') && !s.starts_with('。')), "{l:?}");
 }
 
-/// Justified and right-aligned lines are measured without the hanging mark: the ideographs keep
-/// their natural advance and the last one ends at the margin.
+/// Justified and right-aligned lines are measured without the hanging mark: the last ideograph
+/// ends at the margin. Right-aligned ideographs keep their natural advance; a justified line of
+/// ideographs is spread between its characters to the margin (Word-measured, #3401), and the
+/// hanging mark takes no share of the spread.
 #[test]
 fn alignment_ignores_the_hanging_mark() {
     let n = capacity();
@@ -123,16 +125,19 @@ fn alignment_ignores_the_hanging_mark() {
         let comma_x = pl.x_of(0, comma).unwrap() + x;
         let per = (comma_x - first) / n as f32;
         let adv = advance(12.0);
-        assert!((per - adv).abs() < 0.05, "{align:?}: ideographs at their natural {adv} pt advance (not squeezed for the mark), got {per}");
         let right_edge = d.last_section.page_w - d.last_section.margin_right;
         if align == Align::Right {
+            assert!((per - adv).abs() < 0.05, "{align:?}: ideographs at their natural {adv} pt advance (not squeezed for the mark), got {per}");
             assert!((comma_x - right_edge).abs() < 0.6, "{align:?}: the last ideograph ends at the margin ({comma_x} vs {right_edge})");
         } else {
-            // Justified: the line starts at the left margin like any other (this branch doesn't
-            // spread a line of ideographs without spaces over the column's slack, with or
-            // without a hanging mark: that is a separate gap, left out here).
+            // Justified: the line starts at the left margin and its n ideographs are spread over
+            // their n - 1 gaps so the last one ends at the margin; the comma hangs past it.
             let left = d.last_section.margin_left;
             assert!((first - left).abs() < 0.05, "{align:?}: the line starts at the margin ({first} vs {left})");
+            assert!(per >= adv - 0.05, "{align:?}: never squeezed for the mark ({per} vs {adv})");
+            assert!((comma_x - right_edge).abs() < 0.05, "{align:?}: the last ideograph ends at the margin ({comma_x} vs {right_edge})");
+            let last = pl.x_of(0, comma - '春'.len_utf8()).unwrap() + x;
+            assert!((comma_x - last - adv).abs() < 0.05, "{align:?}: the last ideograph keeps its advance, the gaps take the slack");
         }
     }
 }

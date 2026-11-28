@@ -1053,6 +1053,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         hyph_after: Vec::new(),
         no_line_start: Vec::new(),
         kashida_after: Vec::new(),
+        east_asian: Vec::new(),
         bidi_levels: b.levels,
         drop_cap_w,
         box_parts: Vec::new(),
@@ -1101,6 +1102,9 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     glue_note_marks(&mut pl);
     if pl.rp.align == wordcraft_doc::props::Align::Justify && pl.rp.kashida.is_some() {
         pl.kashida_after = super::kashida::kashida_points(&p.text, &pl.clusters);
+    }
+    if pl.rp.align == wordcraft_doc::props::Align::Justify && !(pl.rp.snap_to_grid && env.grid.chars.is_some()) {
+        pl.east_asian = east_asian_clusters(&p.text, &pl.clusters);
     }
     break_lines(&mut pl, &p.text, env, mark_style, env.label.as_ref().map(|(_, l)| l));
     if gone {
@@ -1393,6 +1397,17 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
     // Asian typography: kinsoku and breaking Latin words anywhere.
     crate::kinsoku::apply(text, &mut found, rp.kinsoku, rp.word_wrap);
     found
+}
+
+/// The clusters of `text` whose first character is East Asian text, sorted: a justified line
+/// spreads its slack between them (see `lines::justify_line`).
+fn east_asian_clusters(text: &str, clusters: &[Cluster]) -> Vec<u32> {
+    clusters
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.kind == ClKind::Text && text.get(c.start..c.end).and_then(|s| s.chars().next()).is_some_and(super::grid::east_asian))
+        .filter_map(|(k, _)| u32::try_from(k).ok())
+        .collect()
 }
 
 #[cfg(test)]
