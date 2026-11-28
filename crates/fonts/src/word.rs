@@ -1498,6 +1498,21 @@ mod tests {
     }
 
     #[test]
+    fn caladea_takes_cambrias_line() {
+        // Cambria: hhea 1946 / -455 per 2048, no gap; Word's PDFs give /Ascent 950 /Descent -222
+        // and its lines lie 1.172 em apart in Word (storytold/wordcraft#6632).
+        let (a, d) = borrowed_line("Caladea", 1000.0, true).expect("Caladea takes Cambria's line");
+        assert!((a - 950.2).abs() < 0.05 && (d - 222.2).abs() < 0.05, "{a} {d}");
+        assert_eq!(borrowed_line(" CALADEA ", 2048.0, true), Some((1946.0, 455.0)));
+        // No line gap: the same without leading.
+        assert_eq!(borrowed_line("Caladea", 2048.0, false), Some((1946.0, 455.0)));
+        // The fonts it and the other substitutes stand in for, and those substitutes, keep theirs.
+        for family in ["Cambria", "Cambria Math", "Carlito", "Liberation Serif", "Caladea Pro"] {
+            assert_eq!(borrowed_line(family, 2048.0, true), None, "{family}");
+        }
+    }
+
+    #[test]
     fn no_leading_lines_leave_out_the_line_gap() {
         // Word's line pitch (pt) with "Don't add leading between rows of text" and without it:
         // size x (ascender + descender [+ gap]) / 2048.
