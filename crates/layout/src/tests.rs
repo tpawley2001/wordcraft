@@ -100,6 +100,7 @@ mod hf_float_wrap_modes;
 mod hf_frame_flow;
 mod hf_top_bottom_wrap;
 mod hidden_mark_borders;
+mod hidden_mark_indents;
 mod hidden_mark_join;
 mod hidden_rows;
 mod highlight_at_least;
