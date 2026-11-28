@@ -6,7 +6,8 @@
 //!   lower than a plain line would, i.e. 0.2875 x size more above the baseline (all three marks).
 //!   A line with dots below (underDot) is as far from the line above as a plain line.
 //!   The dot's centre is 1.065 x size above the text baseline and the dot is ~0.10 x size across
-//!   (24 pt: 25.4 pt above, 2.4 pt across; 36 pt: 38.6 pt above, 3.5 pt across).
+//!   (24 pt: 25.4 pt above, 2.4 pt across; 36 pt: 38.6 pt above, 3.5 pt across); re-measured
+//!   2026-11-28 at 600 dpi from the PDF's ink edges, the dot is 0.12 x size across.
 //! Checked the same day in Arial (identical to Times New Roman), Cambria (0.295 x size) and Calibri
 //! (0.305 x size): the extra height is close to 0.2875 x size whatever the text font.
 //! The bundled test fonts differ from Times New Roman, so these tests pin the rule relative to
@@ -101,7 +102,9 @@ fn the_dot_sits_1_065_of_the_size_above_the_baseline() {
         for (cy, w) in dots {
             let above = m - cy;
             assert!((above - 1.065 * size).abs() < 0.3, "{size} pt: dot centre {above} above the baseline, want {}", 1.065 * size);
-            assert!((w - 0.10 * size).abs() < 0.3, "{size} pt: dot {w} across, want {}", 0.10 * size);
+            // 0.12 x size across: re-measured at 600 dpi from Word's PDF ink edges on 2026-11-28
+            // (the 0.10 above came from a coarser pixel reading).
+            assert!((w - 0.12 * size).abs() < 0.3, "{size} pt: dot {w} across, want {}", 0.12 * size);
         }
     }
 }
