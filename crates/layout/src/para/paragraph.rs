@@ -1094,7 +1094,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     if pl.rp.align == wordcraft_doc::props::Align::Justify && pl.rp.kashida.is_some() {
         pl.kashida_after = super::kashida::kashida_points(&p.text, &pl.clusters);
     }
-    break_lines(&mut pl, env, mark_style, env.label.as_ref().map(|(_, l)| l));
+    break_lines(&mut pl, &p.text, env, mark_style, env.label.as_ref().map(|(_, l)| l));
     if gone {
         collapse(&mut pl);
     }

@@ -31,6 +31,22 @@ const NO_START: &str = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッ�
 /// East Asian characters a line may not end with: opening brackets and quotes, currency signs.
 const NO_END: &str = "〈《「『【〔〖〘〚〝（［｛｟｢＄￡￥";
 
+/// The closing punctuation [`closing_punct`] covers: [`NO_START`]'s marks without the small kana
+/// and the prolonged sound mark, which may not start a line either but don't end text.
+const CLOSING_PUNCT: &str = "、。，．・：；？！゛゜ヽヾゝゞ々〻〉》」』】〕〗〙〛〞〟）］｝｠｡｣､･ﾞﾟ％￠";
+
+/// Whether `c` is closing punctuation: a mark that ends text and may not start a line (the
+/// ideographic comma and full stop, closing brackets and quotes, the middle dot, ...). With the
+/// paragraph's `w:overflowPunct` one that would start the next line hangs past the right margin.
+pub fn closing_punct(c: char) -> bool {
+    CLOSING_PUNCT.contains(c)
+}
+
+/// Whether kinsoku forbids `c` at the start of a line (行頭禁則).
+pub(crate) fn no_line_start(c: char) -> bool {
+    NO_START.contains(c)
+}
+
 /// Whether `c` is East Asian text: CJK ideographs, kana, bopomofo, CJK punctuation, and
 /// fullwidth/halfwidth forms (not spaces, not combining sound marks).
 pub fn is_east_asian(c: char) -> bool {
@@ -181,7 +197,19 @@ fn is_hangul(c: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{AsianSide, apply, auto_space};
+    use super::{AsianSide, apply, auto_space, closing_punct, no_line_start};
+
+    #[test]
+    fn closing_punctuation_is_the_marks_of_the_no_start_set() {
+        for c in ['、', '。', '，', '．', '・', '：', '；', '？', '！', '」', '』', '】', '〕', '）', '｡', '｣', '％'] {
+            assert!(closing_punct(c) && no_line_start(c), "{c} closes text");
+        }
+        // Small kana and the prolonged sound mark may not start a line but end no text; opening
+        // brackets, ideographs and Latin punctuation are no closing punctuation either.
+        for c in ['っ', 'ャ', 'ー', '「', '（', '漢', 'あ', '.', ',', 'A', ' '] {
+            assert!(!closing_punct(c), "{c} does not close text");
+        }
+    }
 
     #[test]
     fn auto_space_pairs() {

@@ -16,6 +16,8 @@ const MIN_LINE_WIDTH: f32 = 1.0;
 /// are broken in, from one to the next.
 struct Breaker<'e> {
     level: Option<&'e Level>,
+    /// The paragraph's text, which the clusters' byte ranges index.
+    text: &'e str,
     rp: wordcraft_doc::resolve::ResolvedPara,
     mark_style: u32,
     /// The last line ends with an inline embedded object reaching past its right edge: the
@@ -171,6 +173,8 @@ struct Scan {
     hanging_tab: Option<usize>,
     /// The first word doesn't fit a span narrowed by a floating object: it moves on whole.
     skip: bool,
+    /// `w:overflowPunct`: the closing punctuation mark that hangs past the line's right margin.
+    hang: Option<usize>,
     /// Where tabs behind a float had left the text when this line began.
     line_carry: Option<f32>,
     /// Where a tab that ran behind a float went.
@@ -258,11 +262,11 @@ fn step_below(top: f32, step: f32, bottom: f32) -> f32 {
 
 /// Break a paragraph into lines, measure each line, apply the paragraph's alignment and place
 /// the list label. Fills `pl.lines`, `pl.height` and the label's position.
-pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, level: Option<&Level>) {
+pub(super) fn break_lines(pl: &mut ParaLayout, text: &str, env: &ParaEnv, mark_style: u32, level: Option<&Level>) {
     let width = env.width.max(MIN_LINE_WIDTH);
     let mirrored = pl.rp.bidi.then(|| mirrored_exclusions(env.exclusions, width));
     let exclusions = mirrored.as_deref().unwrap_or(env.exclusions);
-    let mut bk = Breaker::new(pl, (env, exclusions), mark_style, level);
+    let mut bk = Breaker::new(pl, text, (env, exclusions), mark_style, level);
     loop {
         if bk.row_rest.is_empty() {
             bk.keep_lines_row(pl);
@@ -285,7 +289,7 @@ pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, l
 }
 
 impl<'e> Breaker<'e> {
-    fn new(pl: &ParaLayout, (env, exclusions): (&'e ParaEnv<'e>, &'e [Exclusion]), mark_style: u32, level: Option<&'e Level>) -> Self {
+    fn new(pl: &ParaLayout, text: &'e str, (env, exclusions): (&'e ParaEnv<'e>, &'e [Exclusion]), mark_style: u32, level: Option<&'e Level>) -> Self {
         let rp = pl.rp.clone();
         let width = env.width.max(MIN_LINE_WIDTH);
         let settings = &env.doc.settings;
@@ -306,6 +310,7 @@ impl<'e> Breaker<'e> {
             .max(1.0);
         Breaker {
             level,
+            text,
             mark_style,
             keep_lines_open: rp.keep_lines && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT && exclusions.iter().any(|e| !e.table),
             exclusions: std::borrow::Cow::Borrowed(exclusions),
@@ -546,6 +551,7 @@ impl<'e> Breaker<'e> {
             overflow: false,
             hanging_tab: None,
             skip: false,
+            hang: None,
             line_carry,
             behind_float: None,
         }
@@ -1059,7 +1065,10 @@ impl<'e> Breaker<'e> {
         let c0 = sc.c0;
         // The room kept for kashida while breaking is the line's again.
         sc.right_edge += std::mem::take(&mut sc.kashida_room);
-        let content_end = content_end(pl, sc, c1);
+        // A mark hanging past the margin (`w:overflowPunct`) is no part of the line's content; a
+        // break before it (a hyphenation point) leaves it to the next line.
+        let hang = sc.hang.filter(|h| *h >= c0 && *h < c1);
+        let content_end = content_end(pl, sc, c1, hang);
         let slack = sc.right_edge - content_end;
         let last_tab = (c0..c1).rev().find(|k| pl.clusters.get(*k).is_some_and(|c| c.kind == ClKind::Tab));
         let align_from = last_tab.map(|k| k + 1).unwrap_or(c0);
@@ -1106,10 +1115,10 @@ impl<'e> Breaker<'e> {
         } else if justify && slack > 0.0 && rp.align == Align::Justify && !pl.kashida_after.is_empty() {
             sc.kashida = super::kashida::justify(pl, &mut sc.xs, (c0, c1), slack);
             if sc.kashida.is_empty() {
-                justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), false);
+                justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), (false, hang));
             }
         } else if justify && slack > 0.0 {
-            justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), rp.align == Align::Distribute);
+            justify_line(pl, &mut sc.xs, (c0, c1, align_from), (content_end, slack), (rp.align == Align::Distribute, hang));
         }
     }
 
@@ -1283,9 +1292,13 @@ fn style_space_room(st: &super::model::StyleRun, proportional: bool) -> SpaceRoo
     }
 }
 
-/// Where the line's content ends: trailing spaces and markers hang.
-fn content_end(pl: &ParaLayout, sc: &Scan, c1: usize) -> f32 {
-    let mut content_end = sc.xs.last().copied().unwrap_or(sc.line_start_x);
+/// Where the line's content ends: trailing spaces and markers hang, and so does the punctuation
+/// mark at `hang` that `w:overflowPunct` lets past the margin (the line's last cluster).
+fn content_end(pl: &ParaLayout, sc: &Scan, c1: usize, hang: Option<usize>) -> f32 {
+    let (mut content_end, c1) = match hang.and_then(|h| sc.xs.get(h - sc.c0).map(|x| (*x, h))) {
+        Some((x, h)) => (x, h),
+        None => (sc.xs.last().copied().unwrap_or(sc.line_start_x), c1),
+    };
     for k in (sc.c0..c1).rev() {
         match pl.clusters.get(k).map(|c| c.kind) {
             Some(ClKind::Space) | Some(ClKind::Marker) | Some(ClKind::LineBreak) | Some(ClKind::PageBreak) | Some(ClKind::ColumnBreak) => {
@@ -1302,8 +1315,15 @@ fn content_end(pl: &ParaLayout, sc: &Scan, c1: usize) -> f32 {
 }
 
 /// Stretch the line to its right edge: its spaces widen by `slack` between them, or all its
-/// clusters by an equal share when `distribute` (or there are no spaces).
-fn justify_line(pl: &ParaLayout, xs: &mut [f32], (c0, c1, align_from): (usize, usize, usize), (content_end, slack): (f32, f32), distribute: bool) {
+/// clusters by an equal share when `distribute` (or there are no spaces). A punctuation mark
+/// hanging past the margin at `hang` takes no share: it follows the character before it.
+fn justify_line(
+    pl: &ParaLayout,
+    xs: &mut [f32],
+    (c0, c1, align_from): (usize, usize, usize),
+    (content_end, slack): (f32, f32),
+    (distribute, hang): (bool, Option<usize>),
+) {
     // Spaces before the line's first character (after the last tab) keep their width, as in Word:
     // text indented with spaces stays where the spaces put it. Zero-width markers (a bookmark,
     // hidden text), floating objects' anchors and the break a line ends with don't count as a
@@ -1322,7 +1342,7 @@ fn justify_line(pl: &ParaLayout, xs: &mut [f32], (c0, c1, align_from): (usize, u
     if distribute || spaces.is_empty() {
         // Distributed across the gaps between the first and last characters: spaces hanging at
         // the line's end take none, so the last character reaches the margin.
-        let text_to = (text_from..c1).rev().find(|k| !blank(*k)).map_or(text_from, |k| k + 1);
+        let text_to = (text_from..hang.unwrap_or(c1)).rev().find(|k| !blank(*k)).map_or(text_from, |k| k + 1);
         let cnt = (text_to - text_from).saturating_sub(1).max(1) as f32;
         if distribute {
             let per = slack / cnt;
@@ -1621,7 +1641,10 @@ impl Scan {
             || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + 0.01
             || c.kind == ClKind::Space
             || c.kind == ClKind::Marker;
-        if !fits && pl.is_edit_boundary(c.start) && (c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room)) {
+        let hangs = !fits && self.hangs(bk, pl, c);
+        if hangs {
+            self.hang = Some(j);
+        } else if !fits && pl.is_edit_boundary(c.start) && (c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room)) {
             self.wrap(bk, pl);
             return true;
         }
@@ -1665,9 +1688,34 @@ impl Scan {
         }
         if c.break_after {
             self.note_break(bk, pl, c, shrink);
+        } else if hangs {
+            // The hang is only worth anything if the line ends after the mark.
+            self.last_break = Some(j);
         }
         self.j += 1;
         false
+    }
+
+    /// `w:overflowPunct` (on by default): whether the cluster `c`, which doesn't fit, is a closing
+    /// punctuation mark that hangs past the right margin instead of starting the next line and
+    /// pulling the character before it down with it. It must start on the line, after something
+    /// that takes room, and be alone: before another mark that may not start a line (`。」`) the
+    /// run goes down together with the character before it, as without the option, so no line
+    /// starts with a closing mark either way. Not beside a floating object, whose edge is no margin.
+    fn hangs(&self, bk: &Breaker, pl: &ParaLayout, c: &Cluster) -> bool {
+        let first_char = |c: &Cluster| if c.kind == ClKind::Text { bk.text.get(c.start..c.end).and_then(|s| s.chars().next()) } else { None };
+        let j = self.j;
+        if !bk.rp.overflow_punct
+            || self.narrowed
+            || self.hang.is_some()
+            || self.x > self.right_edge + 0.01
+            || !first_char(c).is_some_and(crate::kinsoku::closing_punct)
+            || !(self.c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room))
+        {
+            return false;
+        }
+        let next = pl.clusters.iter().skip(j + 1).find(|n| n.kind != ClKind::Marker);
+        !next.and_then(first_char).is_some_and(crate::kinsoku::no_line_start)
     }
 
     /// With `Settings::wrap_trail_spaces`, whether the space `c` at `j` starts the next line
