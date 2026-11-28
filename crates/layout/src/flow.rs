@@ -1995,6 +1995,11 @@ fn next_first_line(ctx: &mut Ctx, block: usize, width: f32, new_page: bool, coun
                 // Its border room, unless it joins the paragraph before (or after) in one box.
                 let own = Edges::own(&pl, 0, pl.lines.len());
                 let top = if joined(&ctx.styles, &ctx.doc.body, next, Some(at), None) { 0.0 } else { own.top };
+                // An empty paragraph closing a section before a new page stays on a full page
+                // (`Flow::stays_at_bottom`), so the kept paragraph before it needs no room for it.
+                if new_page && p.section.is_some() && p.text.is_empty() {
+                    return room;
+                }
                 // A link beginning with a page or column break already has its first line (the
                 // empty part before the break) on this page: the keep is met and the chain ends
                 // before it (Word leaves the kept paragraph where it is).
