@@ -2171,13 +2171,11 @@ fn footnotes_below_text_stay_put_below_an_empty_section_mark_without_room() {
 }
 
 #[test]
-fn a_numbered_empty_section_mark_keeps_its_label_clear_of_notes_below_the_text() {
-    // #3974's saved floor is for a mark that draws nothing. Numbered, the empty mark closing the
-    // section draws its list label; with a large space after and the footnotes set below the
-    // text, the note goes below the label, not over it, wherever the label's line fits.
+fn a_numbered_empty_section_mark_draws_no_label_and_leaves_notes_in_place() {
+    // An empty numbered section mark draws no label and leaves notes below the text
+    // where they would be with the same mark unnumbered.
     use wordcraft_doc::props::NumRef;
     use wordcraft_doc::section::{NotePos, NoteProps};
-    let mut checked = 0;
     for before in (400..=700).map(|b| b as f32) {
         let (mut d, id, at) = section_mark_note_doc(before, &["One", "Two"], true, true);
         d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
@@ -2185,17 +2183,19 @@ fn a_numbered_empty_section_mark_keeps_its_label_clear_of_notes_below_the_text()
         let mark = para_props(&mut d, at);
         (mark.numbering, mark.space_after) = (Some(NumRef { num, level: 0 }), Some(200.0));
         let l = lay(&d);
-        let (mark, _) = para_pieces(&l, at);
-        let note = note_pieces(&l, id);
-        let Some((&(0, _, _, mark_bottom), &(0, _, _, note_top))) = mark.first().zip(note.first()) else { continue };
-        checked += 1;
-        assert!(
-            mark_bottom <= note_top - NOTE_SEP + 0.01,
-            "space before {before}: the note's separator at {} overlaps the numbered mark ending at {mark_bottom}",
-            note_top - NOTE_SEP
-        );
+        let mut checked = false;
+        for item in l.pages.iter().flat_map(|page| &page.items) {
+            if let Placed::Lines { path, para, .. } = item
+                && *path == Path::top(at)
+            {
+                checked = true;
+                assert!(para.label.is_none(), "space before {before}: the empty mark draws no label");
+            }
+        }
+        assert!(checked, "space before {before}: the mark is laid out");
+        para_props(&mut d, at).numbering = None;
+        assert_eq!(note_pieces(&l, id), note_pieces(&lay(&d), id), "space before {before}: numbering the mark moved the note");
     }
-    assert!(checked > 0, "the sweep puts the numbered mark and the note on one page");
 }
 
 #[test]
@@ -20596,7 +20596,7 @@ fn continuous_sections_running_off_a_page_go_onto_the_next() {
 }
 
 /// Bulleted empty marks past a full page's bottom draw nothing there, not even their bullets;
-/// those that fit keep theirs (#3907 review: a stray bullet below the column).
+/// empty section marks draw no bullets even when they fit (#3907 review).
 #[test]
 fn stacked_marks_past_the_bottom_draw_no_label() {
     use wordcraft_doc::ListKind;
@@ -20621,7 +20621,7 @@ fn stacked_marks_past_the_bottom_draw_no_label() {
         }
         if *y < bottom - 0.01 { inside += 1 } else { below += 1 }
     }
-    assert!(inside > 10, "marks that fit keep their bullets: {inside}");
+    assert_eq!(inside, 0, "empty section marks draw no bullet");
     // Nor their line numbers (CodeRabbit).
     for i in 1..=marks {
         if let Some(s) = d.para_mut(StoryRef::Body, &Path::top(i)).unwrap().section.as_mut() {

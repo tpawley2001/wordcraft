@@ -48,7 +48,7 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
             && (ctx.opts.show_hidden || !ctx.styles.resolve_char(p.props.style.as_deref(), &p.mark).hidden)
             && !pb.at_top()
             && let Some(above) = prev.as_mut()
-            && drops_space_after(ctx, above, &ctx.styles.resolve_para(&p.props), ctx.label_num(p))
+            && drops_space_after(ctx, above, &ctx.styles.resolve_para(&p.props), ctx.list_num(p))
         {
             y_left -= above.2;
             above.2 = 0.0;
@@ -63,10 +63,10 @@ pub(crate) fn place_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, blo
             // above it drops only as it would before the mark itself.
             // (Only a section's closing mark: a hidden empty paragraph is no paragraph at all.)
             if p.section.is_some() {
-                let (style, labelled) = (ctx.styles.resolve_para(&p.props).style, ctx.has_label(p));
+                let (style, list_item) = (ctx.styles.resolve_para(&p.props).style, ctx.list_num(p).is_some());
                 prev = prev.map(|(above, ctxl, after, after_auto, listed)| {
                     let same = above == style;
-                    (style.clone(), ctxl && same, after, after_auto, listed.filter(|_| labelled))
+                    (style.clone(), ctxl && same, after, after_auto, listed.filter(|_| list_item))
                 });
             }
             (pb.y, pb.prev, pb.content_bottom, pb.line_no) = (y_left, prev, content_bottom, line_no);
@@ -351,7 +351,7 @@ impl<'a> Flow<'a> {
         let excl_mark = pb.excl.len();
         let guess = pb.y + space_before;
         let label = ctx.next_label(p);
-        let list = label.as_ref().and_then(|_| ctx.label_num(p));
+        let list = (!crate::ctx::deleted_away(ctx.doc, ctx.hide_deleted, p)).then(|| ctx.list_num(p)).flatten();
         let eq_start = ctx.eq_count;
         let (float_rects, pl, rel, late) =
             anchor_floats(ctx, pb, FloatAnchor { p, block, y0: guess, before: space_before, excl_mark, label: &label, place: true }, &[]);
@@ -1965,7 +1965,7 @@ fn drops_space_after(
 /// when contextual spacing or automatic spacing between list items drops it before the next
 /// paragraph. Same tests as the spacing between paragraphs in `place_para_in_flow`: contextual
 /// spacing removes this paragraph's space after only when this one asks for it, and the next
-/// counts as a list item when it gets a label.
+/// counts as a list item even when its empty section mark draws no label.
 fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::ResolvedPara, list: Option<u32>) -> f32 {
     let after = rp.space_after.max(0.0);
     if after <= 0.0 {
@@ -1976,7 +1976,7 @@ fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::Resolv
         if nrp.style == rp.style && rp.contextual_spacing {
             return 0.0;
         }
-        if rp.after_auto && ctx.list_items_join(list, ctx.label_num(next)) {
+        if rp.after_auto && ctx.list_items_join(list, ctx.list_num(next)) {
             return 0.0;
         }
     }

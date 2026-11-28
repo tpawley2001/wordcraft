@@ -296,9 +296,12 @@ impl Ctx<'_> {
         self.counted_numbering(p).is_some_and(|n| self.numbering.shows_label(n.num, n.level))
     }
 
-    /// The numbering instance (`w:num`) of `p` when it shows a list label.
-    pub(crate) fn label_num(&self, p: &Paragraph) -> Option<u32> {
-        self.counted_numbering(p).filter(|n| self.numbering.shows_label(n.num, n.level)).map(|n| n.num)
+    /// The numbering instance for list spacing, including an empty section mark that draws no label.
+    pub(crate) fn list_num(&self, p: &Paragraph) -> Option<u32> {
+        self.owners
+            .counted_numbering(&self.styles, &p.props)
+            .filter(|n| self.numbering.shows_label(n.num, n.level))
+            .map(|n| n.num)
     }
 
     /// Whether automatic spacing drops between two paragraphs with these list instances (`None`:

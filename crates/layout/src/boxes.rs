@@ -318,7 +318,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
             Block::SubDocument(_) => {}
             Block::Para(p) => {
                 let label = ctx.next_label(p);
-                let list = label.as_ref().and_then(|_| ctx.label_num(p));
+                let list = (!crate::ctx::deleted_away(ctx.doc, ctx.hide_deleted, p)).then(|| ctx.list_num(p)).flatten();
                 let end_mark = (in_cell && i + 1 == blocks.len()).then(|| cell_end_mark(ctx, p)).flatten();
                 let laid = end_mark.as_ref().unwrap_or(p);
                 // Laid out again below (in a frame, around floats): each time from the same
