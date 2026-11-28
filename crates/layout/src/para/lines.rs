@@ -197,6 +197,21 @@ struct Scan {
     behind_float: Option<f32>,
 }
 
+/// Room (in em of the hyphen's font size) Word leaves over after an automatic hyphen: it takes a
+/// hyphenation point only when the line has at least this much to spare beyond "prefix-".
+/// Word-measured (Microsoft 365, compatibility mode 11, Times New Roman and Arial): the needed
+/// spare varies by break, from 0.04 to 0.65 em; this is the smallest seen across the measured breaks.
+const HYPHEN_SPARE_EM: f32 = 0.04;
+
+/// The spare room an automatic hyphenation point after `c` needs (see [`HYPHEN_SPARE_EM`]). An
+/// optional hyphen the user typed (U+00AD, a marker cluster) needs none.
+fn auto_hyphen_spare(pl: &ParaLayout, c: &Cluster) -> f32 {
+    if c.kind != ClKind::Text {
+        return 0.0;
+    }
+    pl.styles.get(c.style as usize).map_or(0.0, |st| HYPHEN_SPARE_EM * st.size)
+}
+
 /// The stop of the positional tab at cluster `j`, if it is one.
 fn ptab_at(bk: &Breaker, pl: &ParaLayout, j: usize) -> Option<TabStop> {
     let rp = &bk.rp;
@@ -2051,7 +2066,7 @@ impl Scan {
             self.word_first_end = None;
         } else if self.hyph_ok
             && !pl.clusters.get(j + 1).is_some_and(|n| n.kind == ClKind::Text && n.g1 <= n.g0)
-            && self.x + hyphen_glyph(pl, c.style, &mut bk.hcache).2 <= self.right_edge + shrink + 0.01
+            && self.x + hyphen_glyph(pl, c.style, &mut bk.hcache).2 + auto_hyphen_spare(pl, c) <= self.right_edge + shrink + 0.01
         {
             self.last_break = Some(j);
         }
