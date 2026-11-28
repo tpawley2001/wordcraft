@@ -1127,10 +1127,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             let (x0, x1) = spaced_x(SpacedCell { x0, x1, g, span, ncols, rtl }, spacing, start_band);
             let m = cell.props.resolved_margins(margins_def);
             let margins = if rtl { [row_top, m[3], row_bottom, m[1]] } else { [row_top, m[1], row_bottom, m[3]] };
-            // A percentage-wide cell squeezed by shares past 100% keeps its width, its text
-            // clipped (Word: a fixed table's last column at 2 pt).
-            let min = if cell.props.width_pct.is_some() { 0.0 } else { margins[1] + margins[3] };
-            let (x0, x1) = widen_to_margins((x0, x1), min, rtl, &mut push);
+            let (x0, x1) = widen_to_margins((x0, x1), min_cell_width(cell, margins), rtl, &mut push);
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
             // Conditional formatting, later parts winning (ECMA-376 §17.7.6): whole table, column
@@ -1321,6 +1318,13 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, spaced: spaced_rows, tborders };
     finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing })
+}
+
+/// The narrowest a cell is laid out: its left and right margins together. A percentage-wide cell
+/// squeezed by shares past 100% keeps its width instead, its text clipped (Word: a fixed table's
+/// last column at 2 pt).
+fn min_cell_width(cell: &wordcraft_doc::Cell, margins: [f32; 4]) -> f32 {
+    if cell.props.width_pct.is_some() { 0.0 } else { margins[1] + margins[3] }
 }
 
 /// A cell `(x0, x1)` moved along by what earlier cells of its row gained (`push`) and, when it is
