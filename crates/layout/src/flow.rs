@@ -2124,7 +2124,8 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
     // A paragraph a hidden deletion removes whole takes no number (#4861).
     let label = ctx
         .owners
-        .counted(&p.props, rp.numbering).filter(|_| wordcraft_doc::numbering::takes_list_number(p))
+        .counted(&p.props, rp.numbering)
+        .filter(|_| wordcraft_doc::numbering::takes_list_number(p))
         .filter(|_| !crate::ctx::deleted_away(ctx.doc, ctx.hide_deleted, p))
         .and_then(|n| counters.next_label_indexed(&ctx.numbering, n.num, n.level));
     match ctx.para_ahead(p, width, label.clone()) {
