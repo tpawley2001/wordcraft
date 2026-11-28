@@ -34,6 +34,13 @@ struct Breaker<'e> {
     width: f32,
     base_right: f32,
     first_left: f32,
+    /// The paragraph begins with a page or column break (see [`break_lines`]).
+    opens_with_break: bool,
+    /// The line being built follows that opening break: Word starts it at the first-line
+    /// indent (a hanging indent's outdent and implicit tab stop apply), though it is not the
+    /// paragraph's first line (measured in Word, compatibility modes 11 and 15). A break later in
+    /// the paragraph leaves a continuation line.
+    after_opening_break: bool,
     default_tab: f32,
     hanging_at: Option<f32>,
     /// Where default tab stops are counted from (see [`next_tab`]).
@@ -293,11 +300,17 @@ fn step_below(top: f32, step: f32, bottom: f32) -> f32 {
 
 /// Break a paragraph into lines, measure each line, apply the paragraph's alignment and place
 /// the list label. Fills `pl.lines`, `pl.height` and the label's position.
-pub(super) fn break_lines(pl: &mut ParaLayout, text: &str, env: &ParaEnv, mark_style: u32, level: Option<&Level>) {
+///
+/// `opens_with_break`: the paragraph begins with a page or column break
+/// ([`crate::flow::opens_with_break`]); the line after it starts at the first-line position.
+pub(super) fn break_lines(pl: &mut ParaLayout, text: &str, env: &ParaEnv, mark_style: u32, level: Option<&Level>, opens_with_break: bool) {
     let width = env.width.max(MIN_LINE_WIDTH);
     let mirrored = pl.rp.bidi.then(|| mirrored_exclusions(env.exclusions, width));
     let exclusions = mirrored.as_deref().unwrap_or(env.exclusions);
     let mut bk = Breaker::new(pl, text, (env, exclusions), mark_style, level);
+    // A list label goes to the line after an opening page break (`ParaLayout::label_line`), and
+    // its text there already follows the label as on a first line: unchanged.
+    bk.opens_with_break = opens_with_break && pl.label.is_none();
     loop {
         if bk.row_rest.is_empty() {
             bk.keep_lines_row(pl);
@@ -349,6 +362,8 @@ impl<'e> Breaker<'e> {
             width,
             base_right: (width - rp.indent_right).max(1.0),
             first_left: rp.indent_left + rp.indent_first,
+            opens_with_break: false,
+            after_opening_break: false,
             default_tab: settings.default_tab,
             // `w:noTabHangInd` (below compatibility mode 15) removes the hanging indent's implicit stop.
             hanging_at: if rp.indent_first < 0.0 && !(settings.no_tab_hang_ind && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT) {
@@ -487,15 +502,22 @@ impl<'e> Breaker<'e> {
         self.i = 0;
         self.top = start;
         self.first = true;
+        self.after_opening_break = false;
         self.row_rest.clear();
         self.row_first = 0;
         self.skipped = 0;
         self.wrapped_tab = None;
     }
 
+    /// Whether the line being built starts at the first-line indent: the paragraph's first line,
+    /// or the line after a page or column break that opens it.
+    fn first_position(&self) -> bool {
+        self.first || self.after_opening_break
+    }
+
     /// The left edge of the row's first span: the indent, behind a drop cap on its lines.
     fn row_left(&self, pl: &ParaLayout) -> f32 {
-        let lo = if self.first { self.first_left } else { self.rp.indent_left };
+        let lo = if self.first_position() { self.first_left } else { self.rp.indent_left };
         match pl.drop_cap {
             Some((_, dl, dw)) if dw > 0.0 && self.lines.len() < dl as usize => self.first_left.max(self.rp.indent_left) + dw,
             _ => lo,
@@ -537,7 +559,7 @@ impl<'e> Breaker<'e> {
 
     /// The start of a line: its span, and the list label if it is the first.
     fn begin_line(&mut self, pl: &mut ParaLayout) -> Scan {
-        let row_lo = if self.first { self.first_left } else { self.rp.indent_left };
+        let row_lo = if self.first_position() { self.first_left } else { self.rp.indent_left };
         // A span that ends before the carried place is passed over: the text goes to the row's next
         // span. On the row's last one (spaces after the last tab can carry past its end) it starts at
         // the span's left instead of past the margin; not compared with Word.
@@ -714,6 +736,7 @@ impl<'e> Breaker<'e> {
             reorder_line(pl, &mut line, self.width);
         }
         self.lines.push(line);
+        self.after_opening_break = self.opens_with_break && self.lines.len() == 1 && matches!(end, LineEnd::PageBreak | LineEnd::ColumnBreak);
         self.first = false;
         self.skipped = 0;
         self.i = j;
@@ -1709,7 +1732,7 @@ impl Scan {
             }
         }
         self.place_tab(pl, stop);
-        if bk.first && bk.hanging_at.is_some_and(|h| (stop.pos - h).abs() < 0.01) {
+        if bk.first_position() && bk.hanging_at.is_some_and(|h| (stop.pos - h).abs() < 0.01) {
             self.hanging_tab = Some(j);
         }
         self.last_break = Some(j);

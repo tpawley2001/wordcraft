@@ -2086,13 +2086,13 @@ fn up_to_break(pl: &ParaLayout) -> Option<f32> {
 /// Whether laid-out paragraph `p` begins with a page or column break: its first line ends at
 /// one and holds nothing before it but zero-width markers.
 fn starts_with_break(p: &Paragraph, pl: &ParaLayout) -> bool {
-    let Some(first) = pl.lines.first() else { return false };
-    if !matches!(first.end, LineEnd::PageBreak | LineEnd::ColumnBreak) {
-        return false;
-    }
-    let text = p.text.get(first.start..first.stop).unwrap_or_default();
-    let stop = first.start + text.trim_end_matches([wordcraft_doc::para::PAGE_BREAK, wordcraft_doc::para::COLUMN_BREAK]).len();
-    only_markers(p, first.start..stop)
+    pl.lines.first().is_some_and(|first| matches!(first.end, LineEnd::PageBreak | LineEnd::ColumnBreak)) && opens_with_break(p)
+}
+
+/// Whether paragraph `p`'s first page or column break holds nothing before it but zero-width
+/// markers: the line it ends is the paragraph's first and only that break's.
+pub(crate) fn opens_with_break(p: &Paragraph) -> bool {
+    p.text.find([wordcraft_doc::para::PAGE_BREAK, wordcraft_doc::para::COLUMN_BREAK]).is_some_and(|b| only_markers(p, 0..b))
 }
 
 /// Whether body block `block` is a paragraph with keep with next.

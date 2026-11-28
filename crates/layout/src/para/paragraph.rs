@@ -1168,7 +1168,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     if pl.rp.align == wordcraft_doc::props::Align::Justify && !(pl.rp.snap_to_grid && env.grid.chars.is_some()) {
         pl.east_asian = east_asian_clusters(&p.text, &pl.clusters);
     }
-    break_lines(&mut pl, &p.text, env, mark_style, env.label.as_ref().map(|(_, l)| l));
+    break_lines(&mut pl, &p.text, env, mark_style, env.label.as_ref().map(|(_, l)| l), crate::flow::opens_with_break(p));
     if gone {
         collapse(&mut pl);
     }
