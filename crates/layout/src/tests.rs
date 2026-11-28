@@ -14883,7 +14883,14 @@ fn list_indents_and_style_indents_combine_like_word() {
     use wordcraft_doc::styles::{Style, StyleKind};
     let text_x = |style: &str, own: ParaProps| {
         let mut d = Document::new();
-        let num = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered);
+        // A list each: a list level belongs to one paragraph style, so styles sharing one list would
+        // leave all but the first unnumbered (`ListOwners`).
+        let mut list = || ParaProps {
+            numbering: Some(NumRef { num: Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Numbered), level: 0 }),
+            ..Default::default()
+        };
+        let (both, base, on_indent) = (list(), list(), list());
+        let num = both.numbering.map_or(0, |n| n.num);
         let style_of = |id: &str, based: Option<&str>, para: ParaProps| Style {
             id: id.into(),
             name: id.into(),
@@ -14892,14 +14899,13 @@ fn list_indents_and_style_indents_combine_like_word() {
             para,
             ..Default::default()
         };
-        let list = ParaProps { numbering: Some(NumRef { num, level: 0 }), ..Default::default() };
         let ind = ParaProps { indent_left: Some(64.8), ..Default::default() };
         // List and indent in one style; list in the base, indent in the derived one; the reverse.
-        Arc::make_mut(&mut d.styles).upsert(style_of("Both", None, ParaProps { indent_left: Some(64.8), ..list.clone() }));
-        Arc::make_mut(&mut d.styles).upsert(style_of("ListBase", None, list.clone()));
+        Arc::make_mut(&mut d.styles).upsert(style_of("Both", None, ParaProps { indent_left: Some(64.8), ..both }));
+        Arc::make_mut(&mut d.styles).upsert(style_of("ListBase", None, base));
         Arc::make_mut(&mut d.styles).upsert(style_of("IndentOnList", Some("ListBase"), ind.clone()));
         Arc::make_mut(&mut d.styles).upsert(style_of("IndentBase", None, ind));
-        Arc::make_mut(&mut d.styles).upsert(style_of("ListOnIndent", Some("IndentBase"), list.clone()));
+        Arc::make_mut(&mut d.styles).upsert(style_of("ListOnIndent", Some("IndentBase"), on_indent));
         let own =
             ParaProps { style: Some(style.into()), numbering: own.numbering.map(|n| NumRef { num: if n.num == 0 { 0 } else { num }, ..n }), ..own };
         let mut p = wordcraft_doc::Paragraph::with_text("Text", Default::default());
