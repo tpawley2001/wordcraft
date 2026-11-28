@@ -985,3 +985,21 @@ mod tests {
         assert_eq!(indexed.seen, linear.seen);
     }
 }
+
+/// Which paragraph style owns each (abstract list, level): Word labels and counts a style-numbered
+/// paragraph only when its style is the owner or based on it.
+///
+/// STUB (acceptance tests first): counts every paragraph, as before.
+#[derive(Clone, Debug, Default)]
+pub struct ListOwners {}
+
+impl ListOwners {
+    pub fn new(_styles: &crate::styles::StyleSheet, _numbering: &Numbering) -> Self {
+        Self {}
+    }
+
+    /// The list reference to count and label for a paragraph with these props.
+    pub fn counted_numbering(&self, styles: &crate::styles::StyleSheet, p: &crate::props::ParaProps) -> Option<crate::props::NumRef> {
+        p.numbering.or_else(|| styles.resolve_para(p).numbering).filter(|n| n.num != 0)
+    }
+}
