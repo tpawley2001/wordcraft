@@ -76,6 +76,8 @@ pub(crate) struct Reader<'p> {
     pub pc: PropCtx,
     /// Whether the source defines a default table style (§17.7.4.17).
     has_default_table_style: bool,
+    /// Default table style to apply implicitly, excluding Word's Normal Table names.
+    default_table_style_id: Option<String>,
     revs: HashMap<(u8, String, String, Option<String>), u32>,
     /// Move ranges (`w:moveFromRangeStart` …) seen so far.
     pub moves: MoveCtx,
@@ -178,6 +180,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         doc,
         pc: PropCtx::default(),
         has_default_table_style: false,
+        default_table_style_id: None,
         revs: HashMap::new(),
         moves: MoveCtx::default(),
         media_by_path: HashMap::new(),
