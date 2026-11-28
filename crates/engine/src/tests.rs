@@ -107,6 +107,7 @@ mod shrink_font_steps;
 mod sort_number_date_word;
 mod grid_settings;
 mod spacing_lines;
+mod style_header_rows;
 mod embed_fonts_save;
 mod fonts;
 mod font_substitution;
