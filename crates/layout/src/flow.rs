@@ -1371,6 +1371,30 @@ impl<'a> Flow<'a> {
     /// The room a top-and-bottom late float placed with this piece takes above its first line,
     /// when the piece starts after a page or column break (`w:br`): the text after the break
     /// starts below the object anchored there (Word). `height` is the first line's.
+    /// "Suppress extra line spacing at top of page" (`Settings::suppress_top_spacing`): how far
+    /// the first line of a page moves up, its height shrinking by as much so the next line keeps
+    /// its pitch. Measured in Word (12 and 18 pt text): an At least line of H pt moves up by
+    /// H - 9.6 pt, an Exactly line (its baseline at 0.8 H) by 0.8 H - 9.6 pt; other spacings, and
+    /// lines with anything above them on the page, stay.
+    fn top_spacing_cut(&self, ctx: &Ctx, pb: &PageBuilder) -> f32 {
+        /// Where Word puts the first line's text instead (unverified: most likely 0.8 em of the
+        /// 12 pt default font).
+        const KEPT: f32 = 9.6;
+        if !ctx.doc.settings.suppress_top_spacing || pb.web || !pb.fresh() {
+            return 0.0;
+        }
+        // A first line pushed down by a floating object is not at the top.
+        if self.l0 == 0 && self.pl.lines.first().is_some_and(|l| l.top > 0.01) {
+            return 0.0;
+        }
+        let cut = match self.pl.rp.line_spacing {
+            wordcraft_doc::props::LineSpacing::AtLeast(h) => h - KEPT,
+            wordcraft_doc::props::LineSpacing::Exactly(h) => 0.8 * h - KEPT,
+            wordcraft_doc::props::LineSpacing::Multiple(_) => 0.0,
+        };
+        if cut.is_finite() { cut.max(0.0) } else { 0.0 }
+    }
+
     fn below_late(&self, pb: &PageBuilder, height: f32) -> f32 {
         let after_break =
             self.l0.checked_sub(1).and_then(|k| self.pl.lines.get(k)).is_some_and(|l| matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak));
@@ -1658,7 +1682,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
             first.top.max(0.0) + rooms.top
         } else {
             f.below_late(pb, first.height) + if f.after_page_break(pb) { rooms.top } else { 0.0 }
-        };
+        } - f.top_spacing_cut(ctx, pb);
         let notes = para_notes(ctx.doc, p, &f.pl);
         let mut fit = f.fit_lines(ctx, pb, &notes, lead);
         let (end, widowed) = f.settled_end(ctx, pb, &fit);

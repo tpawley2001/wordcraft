@@ -449,6 +449,12 @@ pub struct Settings {
     /// leading; a Courier New line is one em tall. Read and saved as `w:suppressTopSpacingWP`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ext_leading_2pt_only: bool,
+    /// `w:suppressTopSpacing` (ECMA-376 Part 4 §14.8.3.43), RTF `\sprstsp`, the .doc
+    /// `Copts60.fSuppressTopSpacing` (Suppress extra line spacing at top of page): the first line
+    /// of a page with At least or Exactly line spacing moves up (see the layout crate's
+    /// `para::builder`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub suppress_top_spacing: bool,
     /// `w:splitPgBreakAndParaMark` (set for Word 97-2003 files): below compatibility mode 15 the
     /// paragraph mark after a page break is an empty line at the top of the new page instead of
     /// staying on the break's page.
@@ -994,6 +1000,7 @@ impl Default for Settings {
             wrap_trail_spaces: false,
             char_spacing: CharSpacing::DoNotCompress,
             ext_leading_2pt_only: false,
+            suppress_top_spacing: false,
             split_pg_break_and_para_mark: false,
             do_not_vert_align_in_txbx: false,
             footnote_layout_like_ww8: false,

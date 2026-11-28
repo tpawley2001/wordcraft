@@ -625,6 +625,7 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
         (set.do_not_vert_align_in_txbx, "\\notvatxbx"),
         (set.no_leading, "\\truncex"),
         (set.ext_leading_2pt_only, "\\sprslnsp"),
+        (set.suppress_top_spacing, "\\sprstsp"),
         (set.wp_justification, "\\wpjst"),
         (!set.balance_sbcs_dbcs_width, "\\dntblnsbdb"),
         (!set.use_word97_line_break_rules, "\\lnbrkrule"),

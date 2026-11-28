@@ -131,6 +131,7 @@ impl Reader<'_> {
                     s.sum_paragraph_spacing = k.children("w:doNotUseHTMLParagraphAutoSpacing").any(on_off);
                     s.no_leading = k.children("w:noLeading").any(on_off);
                     s.ext_leading_2pt_only = k.children("w:suppressTopSpacingWP").any(on_off);
+                    s.suppress_top_spacing = k.children("w:suppressTopSpacing").any(on_off);
                     s.wp_justification = k.children("w:wpJustification").any(on_off);
                     s.balance_sbcs_dbcs_width = k.children("w:balanceSingleByteDoubleByteWidth").any(on_off);
                     s.use_word97_line_break_rules = k.children("w:useWord97LineBreakRules").any(on_off);
