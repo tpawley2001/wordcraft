@@ -151,6 +151,7 @@ mod line_numbers_rtl_frame;
 mod line_numbers_section_mark;
 pub(crate) mod linear;
 mod list_label_decorations;
+mod list_number_section_break;
 mod list_numbers_merged_cells;
 mod list_numbers_per_story;
 mod list_restart_after_break;
