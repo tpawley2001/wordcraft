@@ -37,6 +37,7 @@ mod cell_float_outside_cell;
 mod cell_floats;
 mod cell_frame_floats;
 mod cell_hit;
+mod cell_spacing_zero;
 mod char_border_room;
 mod cjk;
 mod cjk_adjacent_closing;
