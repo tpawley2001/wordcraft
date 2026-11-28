@@ -65,8 +65,7 @@ pub fn symbol_char(family: &str, c: char) -> Option<char> {
         0x20..=0xFF => u,
         _ => return None,
     };
-    // P1194 behaviour specification: L/M/O were observed in Word's equation previews;
-    // N is the unverified up-right member of the same ellipsis set. Other codes stay unmapped.
+    // MT Extra's ellipses (L, M, O seen in Word's equation pictures; N, the up-right one, unverified).
     // Keep MT Extra out of is_symbol_font: it has separate body-text layout rules.
     let t = match table(family) {
         Some(t) => t,
