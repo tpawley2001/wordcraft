@@ -4,7 +4,9 @@
 
 use std::collections::HashMap;
 
+use wordcraft_doc::connector::{ArrowKind, ArrowSize, ArrowStyle, ShapeExtra};
 use wordcraft_doc::fill::Fill;
+use wordcraft_doc::line_dash::LineDash;
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, GroupChild, InlineObject, ShapeKind, Wrap, WrapText};
 use wordcraft_doc::props::{LineSpacing, Rgb, VAlign};
 use wordcraft_doc::{Align, CharProps, Document, Paragraph, PartKind, TextColor, para_block};
@@ -294,8 +296,50 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
         story,
         freeform: None,
         effects: Default::default(),
-        extra: Default::default(),
+        extra: ShapeExtra {
+            dash: match p.line_dashing {
+                1 => LineDash::SystemDash,
+                2 => LineDash::SystemDot,
+                3 => LineDash::SystemDashDot,
+                4 => LineDash::SystemDashDotDot,
+                5 => LineDash::Dot,
+                6 => LineDash::Dash,
+                7 => LineDash::LongDash,
+                8 => LineDash::DashDot,
+                9 => LineDash::LongDashDot,
+                10 => LineDash::LongDashDotDot,
+                _ => LineDash::Solid,
+            },
+            arrow_start: p.arrow_start != 0,
+            arrow_end: p.arrow_end != 0,
+            start_style: arrow_style(p.arrow_start, p.arrow_start_width, p.arrow_start_length),
+            end_style: arrow_style(p.arrow_end, p.arrow_end_width, p.arrow_end_length),
+            ..Default::default()
+        },
     })
+}
+
+/// Decode an OfficeArt line end, retaining default style when that end has no arrow.
+fn arrow_style(kind: u32, width: Option<u32>, length: Option<u32>) -> ArrowStyle {
+    if kind == 0 {
+        return ArrowStyle::default();
+    }
+    let size = |value| match value {
+        Some(0) => ArrowSize::Small,
+        Some(2) => ArrowSize::Large,
+        _ => ArrowSize::Medium,
+    };
+    ArrowStyle {
+        kind: match kind {
+            2 => ArrowKind::Stealth,
+            3 => ArrowKind::Diamond,
+            4 => ArrowKind::Oval,
+            5 => ArrowKind::Arrow,
+            _ => ArrowKind::Triangle,
+        },
+        width: size(width),
+        length: size(length),
+    }
 }
 
 /// A WordArt shape (`msosptTextPlainText` 136 to `msosptTextCanDown` 175) as a text box holding
@@ -427,6 +471,24 @@ fn members_into(nodes: &[Node], t: (f32, f32, f32, f32), pt: (f32, f32), depth: 
                     out.push(GroupChild { x: fit(x0 + ox * sx), y: fit(y0 + oy * sy), obj });
                 }
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod line_style_tests {
+    use super::*;
+
+    #[test]
+    fn absent_arrows_ignore_sizes_and_unknown_values_use_defaults() {
+        assert_eq!(arrow_style(0, Some(2), Some(0)), ArrowStyle::default());
+        assert_eq!(arrow_style(u32::MAX, Some(u32::MAX), Some(3)), ArrowStyle::default());
+        assert_eq!(arrow_style(1, None, None), ArrowStyle::default());
+        for (value, kind) in [(3, ArrowKind::Diamond), (4, ArrowKind::Oval)] {
+            let style = arrow_style(value, Some(0), Some(2));
+            assert_eq!(style.kind, kind);
+            assert_eq!(style.width, ArrowSize::Small);
+            assert_eq!(style.length, ArrowSize::Large);
         }
     }
 }
