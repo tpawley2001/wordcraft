@@ -1055,3 +1055,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 | 2026-11-23 | trivial | P1048: #10 narrowed: DOCX drawings sized relative to the page or a margin (`wp14:sizeRelH`/`wp14:sizeRelV`, a percentage of the page, text area or one margin) take that size from their section, follow Size, Margins, Orientation and Page Setup changes, become absolute when resized by hand, and are written back (#6770). Readiness unchanged |
 
 | 2026-11-28 | trivial | P1182: layout (gap #1): Word 97-2003 binary files retain widow/orphan control in table cells, matching the supplied Word measurements; DOCX in modes 11, 12 and 14 still permits lone lines. Readiness unchanged |
+| 2026-11-28 | trivial | P1193: layout (gap #1): an automatic hyphenation point is taken only when at least 0.04 em of the font size is left on the line after the hyphen, as measured in Word; optional hyphens the user typed are unchanged. Readiness unchanged |
