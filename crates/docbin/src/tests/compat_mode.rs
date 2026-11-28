@@ -15,6 +15,13 @@ fn doc_is_laid_out_in_word_2003_mode() {
 }
 
 #[test]
+fn doc_is_marked_as_word97_binary() {
+    let f = text_doc(&[Piece { compressed: true, text: "Hello\r".into() }], &[], 0);
+    let doc = read(&f).expect("opens");
+    assert!(doc.settings.word97_binary, "a Word 97-2003 file keeps its binary-only layout rules");
+}
+
+#[test]
 fn dop_outside_the_table_stream_keeps_defaults() {
     // Same layout as `text_doc`, with a DOP pair pointing far past the end of the Table stream.
     let text = "Hello\r";
