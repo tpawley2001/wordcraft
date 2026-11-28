@@ -292,7 +292,7 @@ pub(super) fn nav_headings(doc: &Document) -> Vec<(Path, u8, String)> {
         let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
         let rp = doc.styles.resolve_para(&p.props);
         let number = owners
-            .counted(&p.props, rp.numbering)
+            .counted(&p.props, rp.numbering).filter(|_| wordcraft_doc::numbering::takes_list_number(p))
             .and_then(|n| counters.next_label(&doc.numbering, n.num, n.level))
             .filter(|(label, def)| !label.is_empty() && !matches!(def.format, NumFormat::Bullet | NumFormat::None));
         if let Some(lv) = rp.outline_level {

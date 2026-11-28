@@ -1061,3 +1061,5 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 
 | 2026-11-28 | trivial | P1182: layout (gap #1): Word 97-2003 binary files retain widow/orphan control in table cells, matching the supplied Word measurements; DOCX in modes 11, 12 and 14 still permits lone lines. Readiness unchanged |
 | 2026-11-28 | trivial | P1193: layout (gap #1): an automatic hyphenation point is taken only when at least 0.04 em of the font size is left on the line after the hyphen, as measured in Word; optional hyphens the user typed are unchanged. Readiness unchanged |
+
+| 2026-11-28 | trivial | P1199: layout (gap #1): empty paragraphs holding only a section break and invisible markers take no list label and do not advance list counters; ordinary empty paragraphs, text (including a space), and inline objects still count. Applies to style and direct numbering, exported labels, references, contents and navigation. Readiness unchanged |

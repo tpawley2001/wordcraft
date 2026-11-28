@@ -229,7 +229,7 @@ impl StyleIndex {
             let ord = ordinals.entry(style.clone()).or_insert(0);
             *ord = ord.saturating_add(1);
             let ordinal = *ord;
-            let num = owners.counted_numbering(&doc.styles, &p.props);
+            let num = owners.counted_numbering(&doc.styles, &p.props).filter(|_| wordcraft_doc::numbering::takes_list_number(p));
             let (mut label, mut levels, mut level) = (None, Vec::new(), 0u8);
             if let Some(n) = num
                 && let Some((l, def)) = counters.next_label_indexed(&numbering, n.num, n.level)

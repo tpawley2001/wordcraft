@@ -98,7 +98,7 @@ fn count(doc: &Document, owners: &wordcraft_doc::numbering::ListOwners, story: S
         if !path_counts(doc, story, &path, p) {
             continue;
         }
-        if let Some(n) = owners.counted_numbering(&doc.styles, &p.props) {
+        if let Some(n) = owners.counted_numbering(&doc.styles, &p.props).filter(|_| wordcraft_doc::numbering::takes_list_number(p)) {
             let _ = counters.next_label(&doc.numbering, n.num, n.level);
         }
     }

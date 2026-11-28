@@ -189,7 +189,11 @@ pub fn underline_named(name: &str) -> Option<Underline> {
 /// The caret's list, if it is in one.
 pub fn caret_list(s: &Session) -> Option<u32> {
     let para = s.doc.para_at(&s.sel.focus)?;
-    para.props.numbering.or_else(|| s.doc.styles.resolve_para(&para.props).numbering).filter(|n| n.num != 0).map(|n| n.num)
+    para.props
+        .numbering
+        .or_else(|| s.doc.styles.resolve_para(&para.props).numbering)
+        .filter(|n| n.num != 0 && wordcraft_doc::numbering::takes_list_number(para))
+        .map(|n| n.num)
 }
 
 /// The number the caret's paragraph shows (3 for `3.`), counting the story's lists up to it:
@@ -197,7 +201,7 @@ pub fn caret_list(s: &Session) -> Option<u32> {
 /// paragraph numbered only by its style (Set Numbering Value changes the paragraph's own list).
 pub fn caret_number(s: &Session) -> Option<u32> {
     let f = &s.sel.focus;
-    let own = s.doc.para_at(f)?.props.numbering.filter(|n| n.num != 0)?;
+    let own = s.doc.para_at(f)?.props.numbering.filter(|n| n.num != 0 && wordcraft_doc::numbering::takes_list_number(para))?;
     if s.doc.numbering.level(own.num, own.level).is_none_or(|l| matches!(l.format, NumFormat::Bullet | NumFormat::None)) {
         return None;
     }
@@ -206,7 +210,7 @@ pub fn caret_number(s: &Session) -> Option<u32> {
     let mut last = None;
     for path in s.doc.para_paths(f.story).into_iter().filter(|q| *q <= f.path) {
         let para = s.doc.para(f.story, &path)?;
-        let n = owners.counted_numbering(&s.doc.styles, &para.props);
+        let n = owners.counted_numbering(&s.doc.styles, &para.props).filter(|_| wordcraft_doc::numbering::takes_list_number(para));
         last = n.and_then(|n| {
             counters.next_label(&s.doc.numbering, n.num, n.level)?;
             counters.values(&s.doc.numbering, n.num)?.get(usize::from(n.level)).copied()
@@ -308,7 +312,9 @@ pub fn define_bullet(s: &mut Session, v: &Value) -> CmdResult {
     // A paragraph's level, from its own numbering or its style's (List Bullet 2 numbers its
     // paragraphs at level 2 without any of their own).
     let styles = s.doc.styles.clone();
-    let level_of = |pp: &wordcraft_doc::props::ParaProps| styles.resolve_para(pp).numbering.filter(|n| n.num != 0).map_or(0, |n| n.level);
+    let level_of = |pp: &wordcraft_doc::props::ParaProps| {
+        styles.resolve_para(pp).numbering.filter(|n| n.num != 0 && wordcraft_doc::numbering::takes_list_number(para)).map_or(0, |n| n.level)
+    };
     let story = s.sel.focus.story;
     let used: std::collections::BTreeSet<u8> =
         super::selected_paths(s).iter().filter_map(|p| s.doc.para(story, p)).map(|x| level_of(&x.props)).collect();
@@ -383,7 +389,11 @@ fn get(s: &mut Session, v: &Value) -> CmdResult {
 /// level lose their own direct indents, so the level's show.
 fn adjust_indents(s: &mut Session, v: &Value) -> CmdResult {
     let para = s.doc.para_at(&s.sel.focus).ok_or_else(|| CmdError::Failed("not in a list".into()))?;
-    let n = para.props.numbering.or_else(|| s.doc.styles.resolve_para(&para.props).numbering).filter(|n| n.num != 0);
+    let n = para
+        .props
+        .numbering
+        .or_else(|| s.doc.styles.resolve_para(&para.props).numbering)
+        .filter(|n| n.num != 0 && wordcraft_doc::numbering::takes_list_number(para));
     let n = n.ok_or_else(|| CmdError::Failed("not in a list".into()))?;
     let level = n.level.min((LEVELS - 1) as u8);
     let current = s.doc.numbering.level(n.num, level).cloned().ok_or_else(|| CmdError::Failed("no such list".into()))?;
@@ -586,7 +596,7 @@ fn define(s: &mut Session, v: &Value) -> CmdResult {
         let normal_for_lists = s.prefs.normal_style_for_lists;
         super::para::fmt(s, &|pp| {
             // Paragraphs already in a list keep their level.
-            let level = pp.numbering.filter(|n| n.num != 0).map(|n| n.level).unwrap_or(0);
+            let level = pp.numbering.filter(|n| n.num != 0 && wordcraft_doc::numbering::takes_list_number(para)).map(|n| n.level).unwrap_or(0);
             pp.numbering = Some(NumRef { num, level });
             pp.indent_left = None;
             pp.indent_first = None;

@@ -330,7 +330,7 @@ impl Ctx<'_> {
     /// the style owns the list level ([`wordcraft_doc::numbering::ListOwners`]).
     pub(crate) fn counted_numbering(&self, p: &Paragraph) -> Option<wordcraft_doc::props::NumRef> {
         let resolved = if p.props.numbering.is_some() { None } else { self.styles.resolve_para(&p.props).numbering };
-        self.owners.counted(&p.props, resolved)
+        self.owners.counted(&p.props, resolved).filter(|_| wordcraft_doc::numbering::takes_list_number(p))
     }
 
     pub(crate) fn next_label(&mut self, p: &Paragraph) -> Option<(String, Level)> {

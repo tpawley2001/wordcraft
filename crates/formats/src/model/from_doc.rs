@@ -543,7 +543,7 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
     } else {
         Kind::Normal
     };
-    let list = rp.numbering.and_then(|n| {
+    let list = rp.numbering.filter(|_| wordcraft_doc::numbering::takes_list_number(p)).and_then(|n| {
         let lv = doc.numbering.level(n.num, n.level)?;
         Some(ListInfo {
             ordered: !matches!(lv.format, NumFormat::Bullet | NumFormat::None),
@@ -834,7 +834,7 @@ pub fn flow_paras_with(doc: &Document, p: &Paragraph, opts: FlowOpts) -> Vec<Par
 /// counters advance. The values of its list's levels then, when it is a numbered item.
 /// Only a paragraph whose list level `owners` counts for it takes a number ([`ListOwners`]).
 pub fn count_list_para(doc: &Document, owners: &ListOwners, p: &Paragraph, counters: &mut Counters) -> Option<(NumRef, [u32; 9])> {
-    let n = owners.counted_numbering(&doc.styles, &p.props)?;
+    let n = owners.counted_numbering(&doc.styles, &p.props).filter(|_| wordcraft_doc::numbering::takes_list_number(p))?;
     counters.next_label(&doc.numbering, n.num, n.level)?;
     Some((n, counters.values(&doc.numbering, n.num)?))
 }
