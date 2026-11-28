@@ -103,6 +103,19 @@ fn tokens(xml: &str) -> Vec<String> {
     out
 }
 
+/// The text of each paragraph (field codes and field-character markers left out).
+fn paragraph_texts(tk: &[String]) -> Vec<String> {
+    let mut out = vec![String::new()];
+    for s in tk {
+        if s == "¶" {
+            out.push(String::new());
+        } else if !s.starts_with('[') && !s.starts_with('{') {
+            out.last_mut().unwrap().push_str(s);
+        }
+    }
+    out
+}
+
 /// After a round trip: one field with the given keyword; its `[separate]` comes before `first`,
 /// its `[end]` after `last` and before `After`, and each line is written once.
 fn assert_spans(xml: &str, keyword: &str, lines: &[&str]) {
@@ -133,7 +146,8 @@ fn assert_spans(xml: &str, keyword: &str, lines: &[&str]) {
     for l in lines {
         let flat: String = l.to_string();
         assert!(inside.contains(&flat), "{keyword}: result line {l:?} is inside the field's result: {tk:?}");
-        assert_eq!(tk.concat().matches(&flat).count(), 1, "{keyword}: {l:?} written once: {tk:?}");
+        // Whole paragraphs, not substrings: "A" must not count "Apple, 1".
+        assert_eq!(paragraph_texts(&tk).iter().filter(|p| **p == flat).count(), 1, "{keyword}: {l:?} written once: {tk:?}");
     }
     let after = tk.iter().position(|s| s == "After").unwrap();
     assert!(end < after, "{keyword}: the field ends before the paragraph after it: {tk:?}");
