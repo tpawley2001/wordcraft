@@ -801,7 +801,8 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
             pin_no_wrap(&mut grid, &pins, total);
             // Automatic and point-width tables before Word 2013's layout may grow to the cell
             // margins beyond the text area: their first cell's text stands at the left margin.
-            // Percentage widths keep their separately measured reach.
+            // Percentage widths keep their separately measured reach. A table with a point width
+            // grows only once its columns can give no more (the cap below).
             let legacy_reach = !t.props.width_pct.is_some_and(|p| p > 0.0) && ctx.doc.settings.compat_mode < 15 && !in_cell;
             let reach = if !legacy_reach {
                 avail
@@ -813,7 +814,7 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
             match preferred_autofit(t, &content, avail, depth) {
                 Some(widths) => grid.copy_from_slice(&widths),
                 None => {
-                    let room = if target.is_some() && !legacy_reach { 0.0 } else { (reach - total).max(0.0) };
+                    let room = if target.is_some() { 0.0 } else { (reach - total).max(0.0) };
                     autofit(&mut grid, &content, t, avail, room, target);
                 }
             }
