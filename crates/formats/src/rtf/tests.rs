@@ -556,16 +556,16 @@ fn table_grid_keeps_a_column_for_each_cell_of_the_widest_row() {
 }
 
 #[test]
-fn table_grid_merges_columns_import_would_widen() {
-    // Columns under 6 pt that no row needs: import raises each one to 6 pt, so this table of
-    // 3 pt columns doubled in width. Merged, it keeps its 60 pt.
+fn table_grid_keeps_narrow_columns_every_row_gives() {
+    // Columns under 6 pt that each end some row's cell: Word keeps every row's own edge, so the
+    // 20 rows give 20 grid columns of 3 pt and the table keeps its 60 pt.
     let mut rtf = String::from(r"{\rtf1\ansi ");
     for k in 1..=20 {
         rtf.push_str(&rtf_row(&[k * 60, 1200]));
     }
     rtf.push_str(r"\pard\par}");
     let (widths, _) = grid_of(rtf.as_bytes());
-    assert!(widths.iter().all(|&w| w >= 6.0), "{widths:?}");
+    assert_eq!(widths, vec![3.0; 20]);
     let d = import(rtf.as_bytes()).unwrap();
     let t = d.body.iter().find_map(|b| if let wordcraft_doc::Block::Table(t) = &**b { Some(t) } else { None }).unwrap();
     assert_eq!(t.grid.iter().sum::<f32>(), 60.0, "{:?}", t.grid);
@@ -2143,6 +2143,7 @@ mod asian_auto_space;
 mod associated_chars;
 mod bookmark_ranges;
 mod kashida;
+mod staggered_columns;
 mod cell_margins;
 mod cell_pref_width;
 mod narrow_columns;
