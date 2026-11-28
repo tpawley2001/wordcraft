@@ -660,6 +660,8 @@ mod tests_barcode;
 #[cfg(test)]
 mod tests_barcode_draw;
 #[cfg(test)]
+mod tests_cell_widow_compat;
+#[cfg(test)]
 mod tests_comment_pages;
 #[cfg(test)]
 mod tests_comment_ranges;
