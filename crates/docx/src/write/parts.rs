@@ -607,7 +607,18 @@ fn write_notes(
                     w.open(tag, &[("w:type", kind), ("w:id", id)]);
                     w.open("w:p", &[]);
                     w.open("w:pPr", &[]);
-                    w.empty("w:spacing", &[("w:after", "0"), ("w:line", "240"), ("w:lineRule", "auto")]);
+                    // Match layout's default separator without inheriting Normal's paragraph gaps.
+                    w.empty(
+                        "w:spacing",
+                        &[
+                            ("w:before", "0"),
+                            ("w:beforeAutospacing", "0"),
+                            ("w:after", "0"),
+                            ("w:afterAutospacing", "0"),
+                            ("w:line", "240"),
+                            ("w:lineRule", "auto"),
+                        ],
+                    );
                     w.close("w:pPr");
                     w.open("w:r", &[]);
                     w.empty(if kind == "separator" { "w:separator" } else { "w:continuationSeparator" }, &[]);

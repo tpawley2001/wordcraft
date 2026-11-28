@@ -474,6 +474,7 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-28 | trivial | P1195: DOCX default footnote and endnote separators save with zero space before and after and automatic spacing disabled, preserving their default spacing on reopen. Document-owned separator stories are unchanged. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1154: Paste of a copied table with the caret in a table cell inserts its rows above (caret in the first column, same width) or overwrites cells from the caret's, growing the table, as in Word (from storytold/wordcraft#6742); Paste as Nested Table (`edit.pasteNestedTable`) nests it. Pasted cells take the destination's cell formatting, and a table from another program (HTML, RTF) still nests at a caret. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | P1149: DOCX saves write straight quotes and apostrophes literally in element text, preserving raw-XML template tags (#7815); attributes and field codes keep `&quot;`. Readiness estimates unchanged. |
 | 2026-11-27 | trivial | DOCX: `w:documentProtection` without `w:enforcement` is enforced and kept, as Word does ([MS-OI29500] 2.1.402 c); such files opened unprotected. Readiness estimates unchanged. |
