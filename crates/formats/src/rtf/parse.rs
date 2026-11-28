@@ -618,6 +618,9 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
     dp.space_before = Some(0.0);
     dp.space_after = Some(0.0);
     dp.line_spacing = Some(wordcraft_doc::props::LineSpacing::Multiple(1.0));
+    // RTF has no kerning unless a run or style asks for it (`\kerningN`); the built-in 1 pt
+    // default is for new documents only.
+    Arc::make_mut(&mut doc.styles).default_chr.kern = None;
     if latent_styles.is_some() {
         Arc::make_mut(&mut doc.styles).latent_styles = latent_styles;
     }
