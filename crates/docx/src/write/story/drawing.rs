@@ -871,5 +871,8 @@ fn body_flags(body: &wordcraft_doc::TextBody) -> Vec<(&'static str, &'static str
     if body.upright {
         attrs.push(("upright", "1"));
     }
+    if body.no_wrap {
+        attrs.push(("wrap", "none"));
+    }
     attrs
 }

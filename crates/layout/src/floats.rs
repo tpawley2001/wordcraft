@@ -26,6 +26,18 @@ fn turn_box_text(items: &mut [Placed], rect: Rect, spin: Spin) {
     }
 }
 
+/// Where the upright text of a box with frame `rect`, turned by `spin`, is laid out: a box turned by
+/// 45°–135° or 225°–315° shows its frame on its side, so the text runs across the turned bounds
+/// (as wide as the frame is tall, about the same centre). Other angles keep the frame.
+fn upright_text_rect(rect: Rect, spin: Spin) -> Rect {
+    let deg = if spin.deg.is_finite() { spin.deg.rem_euclid(360.0) } else { 0.0 };
+    if !((45.0..135.0).contains(&deg) || (225.0..315.0).contains(&deg)) {
+        return rect;
+    }
+    let (cx, cy) = (rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    Rect::new(cx - rect.h / 2.0, cy - rect.w / 2.0, rect.h, rect.w)
+}
+
 /// Which of `p`'s objects (by index) the layout leaves out ([`para::left_out`]): anchored in hidden
 /// text unless `show_hidden`, in a tracked deletion with `hide_deleted`, or a hidden drawing
 /// (`Float::hidden`, whatever is shown). `table_chr` is the
@@ -73,6 +85,16 @@ pub(crate) fn left_out_objects(
 /// A floating (not inline) picture, chart or shape: its size and placement.
 pub(crate) fn floating(o: &InlineObject) -> Option<(f32, f32, &Float)> {
     o.frame().filter(|(_, _, float)| float.wrap != Wrap::Inline)
+}
+
+/// The width floating `o`, saved `w` wide, is placed at: a text box that doesn't wrap is as wide as
+/// its lines, so it lines up and text wraps around it at that width. A turned box keeps the
+/// rectangle it turns about.
+pub(crate) fn placed_width(ctx: &mut Ctx, o: &InlineObject, w: f32) -> f32 {
+    match o {
+        InlineObject::Shape { story: Some(id), float, .. } if float.rot == 0.0 => textbox::no_wrap_width(ctx, *id, w),
+        _ => w,
+    }
 }
 
 /// Before Word 2013 layout (compatibility mode below 15): whether floating object `float` of a
@@ -814,6 +836,7 @@ fn place_anchored(
             ctx.floats_above.insert((block, oi), None);
             continue;
         }
+        let w = placed_width(ctx, o, w);
         let h = ctx.float_height(o, w, h);
         // Positions relative to the paragraph start above its space before (Word for Windows),
         // those relative to a later line at that line.
@@ -1145,6 +1168,7 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                             Some(first) if li > 0 && float.v_rel == Anchor::Line => (line.top - first.top).max(0.0),
                             _ => 0.0,
                         };
+                        let w = placed_width(ctx, obj, w);
                         let h = ctx.float_height(obj, w, h);
                         float_rect(at.page, at.col, at.para_y + drop, w, h, float)
                     }
@@ -1214,9 +1238,12 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 group_boxes,
             });
             for (id, rect, spin) in boxes {
-                let mut items = textbox::box_items(ctx, id, rect, depth);
-                let layer = if float.wrap == Wrap::BehindText { &mut behind } else { &mut front };
                 let upright = ctx.doc.parts.get(&id).is_some_and(|part| part.body.upright);
+                // Upright text in a box turned about a quarter turn runs across the box's turned
+                // bounds, as the page shows them.
+                let text_rect = if upright { upright_text_rect(rect, spin) } else { rect };
+                let mut items = textbox::box_items(ctx, id, text_rect, depth);
+                let layer = if float.wrap == Wrap::BehindText { &mut behind } else { &mut front };
                 if !upright {
                     turn_box_text(&mut items, rect, spin);
                 }

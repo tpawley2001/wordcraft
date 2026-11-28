@@ -1,7 +1,7 @@
 use super::ctx::{Ctx, page_anchored};
 use super::floats::{
     ObjFrame, ObjectPlacement, WrapArea, align_in, float_rect, floating, from_page_in_cell, left_out_objects, line_drops, place_objects,
-    rel_exclusions, settle_line_drops, wrap_area,
+    placed_width, rel_exclusions, settle_line_drops, wrap_area,
 };
 use super::page::PageFrame;
 use super::placed::Placed;
@@ -363,6 +363,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         let mut floats = HashMap::new();
                         for (oi, o) in p.objects.iter().enumerate() {
                             let Some((w, h, float)) = floating(o).filter(|_| !left_out(oi)) else { continue };
+                            let w = placed_width(ctx, o, w);
                             let h = ctx.float_height(o, w, h);
                             let float_y = if matches!(float.v_rel, Anchor::Paragraph | Anchor::Line) { r.y } else { y };
                             floats.insert(oi, float_rect(frame, (0.0, width), float_y, w, h, float));
@@ -439,6 +440,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                         if left_out(oi) {
                             continue;
                         }
+                        let w = placed_width(ctx, o, w);
                         let h = ctx.float_height(o, w, h);
                         if let Some(pin) = ctx.pin.as_ref().filter(|pin| in_cell && pin.story == story && float.outside_cell && page_anchored(float))
                         {
