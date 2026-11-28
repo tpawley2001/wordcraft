@@ -2294,6 +2294,7 @@ impl Writer {
                                     // Level kinds from the whole run of list paragraphs.
                                     let mut kinds = [li.ordered; 9];
                                     let mut seen = [false; 9];
+                                    let mut starts = [None; 9];
                                     let mut labels: [Option<model::Label>; 9] = [None; 9];
                                     let mut fonts: [Option<model::LabelFont>; 9] = [None; 9];
                                     for q in blocks.iter().skip(i) {
@@ -2308,6 +2309,9 @@ impl Writer {
                                         {
                                             *s = true;
                                             *k = ql.ordered;
+                                            if let Some(start) = starts.get_mut(l) {
+                                                *start = Some(ql.start);
+                                            }
                                         }
                                         // The level's label: the first item's that shows one.
                                         if let Some(slot) = labels.get_mut(l)
@@ -2323,7 +2327,14 @@ impl Writer {
                                         .map(|l| {
                                             let ordered = kinds.get(l).copied().unwrap_or(false);
                                             let font = fonts.get(l).copied().flatten();
-                                            level_def(ordered, l, labels.get(l).copied().flatten(), font, &mut self.t)
+                                            level_def(
+                                                ordered,
+                                                l,
+                                                starts.get(l).copied().flatten(),
+                                                labels.get(l).copied().flatten(),
+                                                font,
+                                                &mut self.t,
+                                            )
                                         })
                                         .collect();
                                     self.lists.push(defs);
@@ -2585,9 +2596,10 @@ fn in_table(itap: usize) -> String {
 /// A `\listlevel` group for 0-based level `l`: the label's number format, alignment, text and
 /// own formatting and font (`font`) when the list's items give one (`label`), else Word's default
 /// numbered or bulleted level.
-fn level_def(ordered: bool, l: usize, label: Option<model::Label>, font: Option<model::LabelFont>, t: &mut Tables) -> String {
+fn level_def(ordered: bool, l: usize, start: Option<u32>, label: Option<model::Label>, font: Option<model::LabelFont>, t: &mut Tables) -> String {
     use wordcraft_doc::section::NumFormat;
     let indent = 720 * (l + 1);
+    let start = start.unwrap_or(1);
     let label = label.filter(|lb| ordered == (lb.format != NumFormat::Bullet));
     let jc = match label.and_then(|lb| lb.align) {
         Some(Align::Center) => 1,
@@ -2597,7 +2609,9 @@ fn level_def(ordered: bool, l: usize, label: Option<model::Label>, font: Option<
     let font = label.and(font).filter(|f| !f.as_str().is_empty()).map(|f| t.font(f.as_str()));
     let chr = label.map(|lb| label_chr_words(&lb.chr, font, t)).unwrap_or_default();
     let head = |nfc: i32| {
-        format!("{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc{jc}\\leveljcn{jc}\\levelfollow0\\levelstartat1\\levelspace0\\levelindent0")
+        format!(
+            "{{\\listlevel\\levelnfc{nfc}\\levelnfcn{nfc}\\leveljc{jc}\\leveljcn{jc}\\levelfollow0\\levelstartat{start}\\levelspace0\\levelindent0"
+        )
     };
     if ordered {
         let nfc = label.and_then(|lb| super::state::format_nfc(lb.format)).or_else(|| [0, 4, 2].get(l % 3).copied()).unwrap_or(0);
