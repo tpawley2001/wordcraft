@@ -2,6 +2,9 @@
 //! other, and only in Word 2007-2010 layout (modes 12 to 14) may they stay there without the row
 //! after them. A Word 97-2003 document (mode 11) moves them on with the table, as Word 2013
 //! layout does (measured on .doc files against Word's own PDFs).
+//!
+//! These documents describe Word 97-2003 binary files, so mode 11 sets `word97_binary`: RTF and
+//! mode-11 DOCX files break their header rows like ordinary rows (`header_rows_word2003`).
 
 use super::*;
 use wordcraft_doc::props::LineSpacing;
@@ -12,6 +15,7 @@ fn doc(mode: u32, room: f32) -> Document {
     let fill = 50;
     let mut d = Document::from_text(&format!("{}filler", "filler\n".repeat(fill - 1)));
     d.settings.compat_mode = mode;
+    d.settings.word97_binary = true;
     // 54 lines of 12 pt fill the page: 50 leave 48 pt.
     let push = (48.0 - room).max(0.0);
     for i in 0..fill {
