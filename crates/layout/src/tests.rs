@@ -120,6 +120,7 @@ mod hidden_mark_borders_mode14;
 mod hidden_mark_box_mode14;
 mod hidden_mark_indents;
 mod hidden_mark_join;
+mod hidden_para_spacing;
 mod hidden_rows;
 mod highlight_at_least;
 mod highlight_band;
