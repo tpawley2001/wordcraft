@@ -734,7 +734,7 @@ impl Exporter<'_> {
                 cells.entry(at).or_default().extend(moved);
             }
         }
-        let heads = table.rows.iter().take_while(|r| r.props.header).count();
+        let heads = (0..table.rows.len()).take_while(|r| table.row_header(&self.doc.styles, *r)).count();
         let grid = table.cols();
         // The grid columns row `r` leaves out before and after its cells (`w:gridBefore`,
         // `w:gridAfter`, or a row shorter than the table).

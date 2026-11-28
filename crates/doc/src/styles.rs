@@ -321,6 +321,13 @@ pub struct PartFormat {
     pub align: Option<Align>,
     /// Vertical alignment in the cells (`w:tcPr/w:vAlign`).
     pub v_align: Option<VAlign>,
+    /// The part's rows repeat as header rows (`w:trPr/w:tblHeader`, ECMA-376 §17.7.6.11); see
+    /// [`crate::Table::row_header`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub header: Option<bool>,
+    /// The part's rows don't break across pages (`w:trPr/w:cantSplit`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cant_split: Option<bool>,
 }
 
 impl PartFormat {
@@ -340,6 +347,8 @@ impl PartFormat {
         };
         self.align = patch.align.or(self.align);
         self.v_align = patch.v_align.or(self.v_align);
+        self.header = patch.header.or(self.header);
+        self.cant_split = patch.cant_split.or(self.cant_split);
     }
 }
 
@@ -394,11 +403,19 @@ impl TableStyleParts {
             borders,
             align: extra.align,
             v_align: extra.v_align,
+            header: extra.header,
+            cant_split: extra.cant_split,
         };
         match p {
-            TablePart::WholeTable => {
-                PartFormat { chr: CharProps::default(), fill: self.fill, borders: self.borders, align: None, v_align: extra.v_align }
-            }
+            TablePart::WholeTable => PartFormat {
+                chr: CharProps::default(),
+                fill: self.fill,
+                borders: self.borders,
+                align: None,
+                v_align: extra.v_align,
+                header: extra.header,
+                cant_split: extra.cant_split,
+            },
             TablePart::FirstRow => named(&self.header_chr, self.header_fill, self.header_borders),
             TablePart::LastRow => {
                 // The built-in top rule is the region's top edge unless its borders set one.
@@ -422,39 +439,39 @@ impl TableStyleParts {
     /// Replace part `p`'s formatting (for the whole table only its fill, borders and vertical
     /// alignment: [`Style::set_table_part`] stores the rest).
     pub fn set_part(&mut self, p: TablePart, f: PartFormat) {
-        let align_only = PartFormat { align: f.align, v_align: f.v_align, ..PartFormat::default() };
+        let regional = PartFormat { align: f.align, v_align: f.v_align, header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
         let PartFormat { chr, fill, borders, .. } = f.clone();
         let rest = match p {
             TablePart::WholeTable => {
                 self.fill = fill;
                 self.borders = borders;
-                PartFormat { v_align: f.v_align, ..PartFormat::default() }
+                PartFormat { v_align: f.v_align, header: f.header, cant_split: f.cant_split, ..PartFormat::default() }
             }
             TablePart::FirstRow => {
                 (self.header_chr, self.header_fill, self.header_borders) = (chr, fill, borders);
-                align_only
+                regional
             }
             TablePart::LastRow => {
                 (self.total_chr, self.total_fill) = (chr, fill);
                 self.total_border_top = borders.and_then(|b| b.top);
                 self.total_borders = borders.map(|b| Borders { top: None, ..b }).filter(|b| *b != Borders::default());
-                align_only
+                regional
             }
             TablePart::FirstCol => {
                 (self.first_col_chr, self.first_col_fill, self.first_col_borders) = (chr, fill, borders);
-                align_only
+                regional
             }
             TablePart::LastCol => {
                 (self.last_col_chr, self.last_col_fill, self.last_col_borders) = (chr, fill, borders);
-                align_only
+                regional
             }
             TablePart::Band1Vert => {
                 (self.col_band_chr, self.col_band_fill, self.col_band_borders) = (chr, fill, borders);
-                align_only
+                regional
             }
             TablePart::Band1Horz => {
                 (self.band_chr, self.band_fill, self.band_borders) = (chr, fill, borders);
-                align_only
+                regional
             }
             _ => f,
         };

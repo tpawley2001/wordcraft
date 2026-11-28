@@ -2,7 +2,7 @@ use super::{
     AbstractNum, DocxError, El, LegacyLevel, Level, LevelSuffix, Num, NumFormat, PartFormat, PropChange, Reader, RevisionKind, Style, StyleKind,
     StyleSheet, TablePart, TableStyleParts, VAlign, flag, int, props, tw, u32_of,
 };
-use crate::units::{MAX_LEN_PT, measure, tw_i16};
+use crate::units::{MAX_LEN_PT, measure, on_off, tw_i16};
 use std::sync::Arc;
 use wordcraft_doc::numbering::PictureBullet;
 
@@ -333,11 +333,23 @@ impl Reader<'_> {
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).map(|n| n.min(1000));
             t.col_band_size = tp.child_val("w:tblStyleColBandSize").and_then(u32_of).map(|n| n.min(1000));
         }
+        // Row properties (§17.7.6.11): Word keeps a header row and can't-split there.
+        let row_flags = |tr: Option<&El>| {
+            let flag = |name: &str| tr.and_then(|r| r.child(name)).map(on_off);
+            (flag("w:tblHeader"), flag("w:cantSplit"))
+        };
+        let (header, cant_split) = row_flags(s.child("w:trPr"));
+        if header.is_some() || cant_split.is_some() {
+            t.regions.insert(TablePart::WholeTable, PartFormat { header, cant_split, ..PartFormat::default() });
+        }
         for c in s.children("w:tblStylePr").take(64) {
             let Some(part) = c.attr("w:type").and_then(TablePart::from_ooxml) else { continue };
             let tc = c.child("w:tcPr");
             let ppr = c.child("w:pPr").map(|p| self.pc.ppr(p).0);
+            let (header, cant_split) = row_flags(c.child("w:trPr"));
             let f = PartFormat {
+                header,
+                cant_split,
                 chr: c.child("w:rPr").map(|r| self.pc.rpr(r)).unwrap_or_default(),
                 fill: tc.and_then(|p| p.child("w:shd")).and_then(|e| self.pc.shd_fill(e)),
                 borders: tc.and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.borders(b)),
@@ -361,8 +373,9 @@ impl Reader<'_> {
                 if let Some(b) = c.child("w:tblPr").and_then(|p| p.child("w:tblBorders")) {
                     t.borders = Some(self.pc.borders(b));
                 }
-                if f.v_align.is_some() {
-                    t.regions.insert(part, PartFormat { v_align: f.v_align, ..PartFormat::default() });
+                let own = PartFormat { v_align: f.v_align, header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
+                if !own.is_empty() {
+                    t.regions.entry(part).or_default().overlay(&own);
                 }
             } else {
                 t.set_part(part, f);

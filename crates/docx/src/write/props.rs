@@ -631,7 +631,18 @@ pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>, del: Option<&
     let change = change.zip(r.fmt_change.as_ref());
     let gaps = r.grid_before > 0 || r.grid_after > 0 || r.w_before.is_some() || r.w_after.is_some();
     let own = r.cell_spacing.is_some() || r.align.is_some();
-    if r.height.is_none() && !r.header && !r.cant_split && !r.hidden && !gaps && r.div_id.is_none() && !own && change.is_none() && del.is_none() {
+    if r.height.is_none()
+        && !r.header
+        && !r.cant_split
+        && !r.header_off
+        && !r.cant_split_off
+        && !r.hidden
+        && !gaps
+        && r.div_id.is_none()
+        && !own
+        && change.is_none()
+        && del.is_none()
+    {
         return;
     }
     w.open("w:trPr", &[]);
@@ -719,6 +730,8 @@ fn trpr_inner(w: &mut W, r: &RowProps) {
     }
     if r.cant_split {
         w.empty("w:cantSplit", &[]);
+    } else if r.cant_split_off {
+        w.empty("w:cantSplit", &[("w:val", "0")]);
     }
     if let Some(h) = r.height {
         let rule = match r.height_rule {
@@ -730,6 +743,8 @@ fn trpr_inner(w: &mut W, r: &RowProps) {
     }
     if r.header {
         w.empty("w:tblHeader", &[]);
+    } else if r.header_off {
+        w.empty("w:tblHeader", &[("w:val", "0")]);
     }
     cell_spacing(w, r.cell_spacing);
     if let Some(a) = r.align {

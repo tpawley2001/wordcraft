@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::control::ControlWrap;
 use crate::props::{CellProps, PropChange, RowProps, TableProps, VMerge};
+use crate::styles::{PartFormat, StyleSheet, TablePart};
 use crate::{Blocks, Paragraph, para_block};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Default)]
@@ -72,6 +73,18 @@ pub struct Table {
     pub grid_change: Option<Box<PropChange<Vec<f32>>>>,
 }
 
+/// A table style's row flags (header, can't split): for the first row and the others.
+struct StyleRows {
+    first: (bool, bool),
+    rest: (bool, bool),
+}
+
+impl StyleRows {
+    fn row(&self, ri: usize) -> (bool, bool) {
+        if ri == 0 { self.first } else { self.rest }
+    }
+}
+
 /// Hard limits that keep hostile input from exhausting memory.
 pub const MAX_ROWS: usize = 32_767;
 pub const MAX_COLS: usize = 63;
@@ -83,6 +96,54 @@ pub const MAX_COLS: usize = 63;
 pub const MAX_TABLE_DEPTH: usize = 18;
 
 impl Table {
+    /// Whether row `ri` repeats as a header row: its own `w:tblHeader` when it states one, else
+    /// its table style's (ECMA-376 §17.7.6.11): the first-row part's for row 0 while the table's
+    /// look has the header row on, then the whole table's.
+    pub fn row_header(&self, styles: &StyleSheet, ri: usize) -> bool {
+        let Some(row) = self.rows.get(ri) else { return false };
+        if row.props.header || row.props.header_off {
+            return row.props.header;
+        }
+        self.style_rows(styles).is_some_and(|s| s.row(ri).0)
+    }
+    /// Whether row `ri` may not break across pages, decided as [`Table::row_header`].
+    pub fn row_cant_split(&self, styles: &StyleSheet, ri: usize) -> bool {
+        let Some(row) = self.rows.get(ri) else { return false };
+        if row.props.cant_split || row.props.cant_split_off {
+            return row.props.cant_split;
+        }
+        self.style_rows(styles).is_some_and(|s| s.row(ri).1)
+    }
+    /// This table with each row's header and can't-split flags as [`Table::row_header`] and
+    /// [`Table::row_cant_split`] decide them, for code that reads the rows' own; `None` when the
+    /// table style changes no row.
+    pub fn with_style_rows(&self, styles: &StyleSheet) -> Option<Table> {
+        let s = self.style_rows(styles)?;
+        let changes = |ri: usize, r: &Row| {
+            let (h, c) = s.row(ri);
+            (h && !r.props.header && !r.props.header_off) || (c && !r.props.cant_split && !r.props.cant_split_off)
+        };
+        if !self.rows.iter().enumerate().any(|(ri, r)| changes(ri, r)) {
+            return None;
+        }
+        let mut t = self.clone();
+        for (ri, r) in t.rows.iter_mut().enumerate() {
+            let (h, c) = s.row(ri);
+            r.props.header = r.props.header || (h && !r.props.header_off);
+            r.props.cant_split = r.props.cant_split || (c && !r.props.cant_split_off);
+        }
+        Some(t)
+    }
+    fn style_rows(&self, styles: &StyleSheet) -> Option<StyleRows> {
+        let parts = styles.table_style(self.props.style.as_deref()?)?.parts;
+        let whole = parts.part(TablePart::WholeTable);
+        let first = if self.props.look.header_row { parts.part(TablePart::FirstRow) } else { PartFormat::default() };
+        let rows = StyleRows {
+            first: (first.header.or(whole.header).unwrap_or(false), first.cant_split.or(whole.cant_split).unwrap_or(false)),
+            rest: (whole.header.unwrap_or(false), whole.cant_split.unwrap_or(false)),
+        };
+        (rows.first != (false, false) || rows.rest != (false, false)).then_some(rows)
+    }
     /// Grid columns `lo..hi` that [`Table::slice`] copies for `rows`/`cols` (widened over merged cells),
     /// and whether any cell touches them (Cut clears the same cells it copies).
     pub fn slice_bounds(&self, rows: (usize, usize), cols: (usize, usize)) -> (usize, usize, bool) {
