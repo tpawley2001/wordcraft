@@ -64,3 +64,26 @@ fn one_advance_per_character_survives_the_mapping() {
         assert!(g.cluster < drawn.len() && drawn.is_char_boundary(g.cluster), "cluster {} in {drawn:?}", g.cluster);
     }
 }
+
+#[test]
+fn mt_extra_ellipses_draw_as_unicode_symbols() {
+    crate::test_fonts();
+    assert!(!wordcraft_doc::symbol_fonts::is_symbol_font("MT Extra"));
+    for stored in ["LMNO", "\u{F04C}\u{F04D}\u{F04E}\u{F04F}"] {
+        let t = run("MT Extra", stored);
+        assert_eq!(wordcraft_doc::symbol_fonts::map_text("MT Extra", stored), "⋯⋮⋰⋱");
+        let installed = !wordcraft_fonts::word::resolve("MT Extra", false, false).substituted;
+        if installed {
+            assert_eq!(metafile_drawn_text(&t), stored);
+            continue;
+        }
+        assert_eq!(metafile_drawn_text(&t), "⋯⋮⋰⋱");
+        let (face, glyphs) = metafile_text_run(&t);
+        assert_eq!(glyphs.len(), 4);
+        for g in glyphs {
+            assert_ne!(g.gid, 0);
+            // A mapped ellipsis must have ink, rather than an unrelated blank PUA glyph.
+            assert!(!wordcraft_fonts::FontDb::global().outline(&face, g.gid).elements().is_empty());
+        }
+    }
+}

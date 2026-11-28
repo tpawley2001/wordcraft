@@ -106,7 +106,7 @@ fn record(cv: &mut Canvas, typ: u32, r: Bytes) {
         82 => create_font(cv, r),
         22 => r.u32(8).map(|a| cv.set_text_align(a)),
         24 => r.u32(8).map(|c| cv.set_text_color(colorref(c))),
-        84 => ext_text_out_w(cv, r),
+        83 | 84 => ext_text_out(cv, r, typ == 84),
         40 => r.u32(8).map(|i| cv.delete_object(i)),
         27 => xy32(r, 8).map(|p| cv.move_to(p)),
         54 => xy32(r, 8).map(|p| cv.line_to(p)),
@@ -277,18 +277,30 @@ fn create_font(cv: &mut Canvas, r: Bytes) -> Option<()> {
     Some(())
 }
 
-/// EMR_EXTTEXTOUTW: an EmrText at 36 with the reference point, the character count at 44, the string
-/// offset at 48, the options at 52 and the dx array offset at 72 (offsets from the record start).
+/// EMR_EXTTEXTOUTA/W ([MS-EMF] §2.3.5.7–8, EmrText §2.2.5): an EmrText at 36 with the
+/// reference point, character count at 44, string offset at 48, options at 52 and dx array
+/// offset at 72 (offsets from the record start).
 /// Glyph-index strings are skipped: they cannot be mapped back to characters.
-fn ext_text_out_w(cv: &mut Canvas, r: Bytes) -> Option<()> {
+fn ext_text_out(cv: &mut Canvas, r: Bytes, wide: bool) -> Option<()> {
     let at = xy32(r, 36)?;
     let n = r.u32(44)? as usize;
     let (off, options, off_dx) = (r.u32(48)? as usize, r.u32(52)?, r.u32(72)? as usize);
     if options & ETO_GLYPH_INDEX != 0 || n == 0 {
         return None;
     }
-    let units: Vec<u16> = r.slice(off, n.checked_mul(2)?)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
-    // dx has one entry per UTF-16 unit (two with ETO_PDY); a character takes the sum of its units.
+    let decoded: Vec<(char, usize)> = if wide {
+        let units = r.slice(off, n.checked_mul(2)?)?.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c));
+        char::decode_utf16(units)
+            .map(|ch| {
+                let c = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
+                (c, c.len_utf16())
+            })
+            .collect()
+    } else {
+        crate::wmf_text::decode(r.slice(off, n)?, cv.font().as_ref())
+    };
+    // dx has one entry per UTF-16 unit or ANSI byte (two with ETO_PDY).
+    // A decoded character takes the sum of its input units.
     let step = if options & ETO_PDY != 0 { 8 } else { 4 };
     let raw_dx: Vec<f64> = match r.slice(off_dx, n.checked_mul(step)?) {
         Some(b) if off_dx != 0 => b.chunks_exact(step).filter_map(|c| Some(f64::from(i32::from_le_bytes(c.get(..4)?.try_into().ok()?)))).collect(),
@@ -297,10 +309,7 @@ fn ext_text_out_w(cv: &mut Canvas, r: Bytes) -> Option<()> {
     let mut text = String::new();
     let mut dx = Vec::new();
     let mut i = 0;
-    for ch in char::decode_utf16(units.iter().copied()) {
-        let c = ch.unwrap_or(char::REPLACEMENT_CHARACTER);
-        // A replacement stands for one unpaired unit.
-        let w = if c == char::REPLACEMENT_CHARACTER { 1 } else { c.len_utf16() };
+    for (c, w) in decoded {
         if !raw_dx.is_empty() {
             dx.push(raw_dx.get(i..i + w).map_or(0.0, |s| s.iter().sum()));
         }

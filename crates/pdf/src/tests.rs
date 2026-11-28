@@ -1707,6 +1707,52 @@ fn metafile_symbol_bracket_pieces_are_written_as_unicode() {
     assert!(!text.contains('\u{F0E6}'), "not as the Symbol code: {text:?}");
 }
 
+/// Original synthetic EMF records, built here from MS-EMF's text record layout.
+/// Equation preview ellipses must have Unicode PDF text, for both 8-bit and private-use codes.
+#[test]
+fn metafile_mt_extra_ellipses_are_written_as_unicode_symbols() {
+    if !wordcraft_fonts::word::resolve("MT Extra", false, false).substituted {
+        return; // The installed font keeps its own glyphs.
+    }
+    for (stored, ansi) in [("LMNO", false), ("\u{F04C}\u{F04D}\u{F04E}\u{F04F}", false), ("LMNO", true)] {
+        let mut recs = emf_font_text_records("MT Extra", stored);
+        if ansi {
+            // LOGFONT charset 2 selects symbol bytes, as in an equation preview.
+            recs[0][35] = 2;
+            let out = recs.last_mut().unwrap();
+            out[..4].copy_from_slice(&83u32.to_le_bytes());
+            out.truncate(76);
+            out.extend(stored.as_bytes());
+            let size = out.len() as u32;
+            out[4..8].copy_from_slice(&size.to_le_bytes());
+        }
+        recs.push(emf_rec(14, &[0; 3]));
+        let mut d = Document::new();
+        let media = d.add_media(emf_file(&recs), "emf");
+        let mut p = Paragraph::new();
+        p.insert_object(
+            0,
+            InlineObject::Image {
+                media,
+                w: 70.0,
+                h: 70.0,
+                alt: String::new(),
+                float: Default::default(),
+                crop: [0.0; 4],
+                fx: Default::default(),
+                ole: None,
+            },
+            &CharProps::default(),
+        )
+        .unwrap();
+        d.body = vec![para_block(p)];
+        let bytes = export(&d, &PdfOptions { compress: false, tagged: false, ..Default::default() }).unwrap();
+        let text = extract_text(&bytes).concat();
+        assert!(text.contains("⋯⋮⋰⋱"), "the ellipses are Unicode PDF text ({stored:?}, ANSI={ansi}): {text:?}");
+        assert!(!text.chars().any(|c| ('\u{F04C}'..='\u{F04F}').contains(&c)), "no MT Extra private-use codes: {text:?}");
+    }
+}
+
 /// #455: a link to a bookmark after a page break inside its paragraph goes to the page the
 /// bookmark is on, not the paragraph's first page.
 /// A bookmark after a page break targets its laid-out start, independent of paragraph origin.

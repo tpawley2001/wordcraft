@@ -43,7 +43,7 @@ fn is_symbol(f: &Font) -> bool {
 
 /// Decodes `bytes` as characters of `font`, with each character's byte count (two for a
 /// double-byte character).
-fn decode(bytes: &[u8], font: Option<&Font>) -> Vec<(char, usize)> {
+pub(crate) fn decode(bytes: &[u8], font: Option<&Font>) -> Vec<(char, usize)> {
     let charset = font.map_or(DEFAULT_CHARSET, |f| f.charset);
     if font.is_some_and(is_symbol) {
         return bytes.iter().map(|b| (char::from_u32(0xF000 + u32::from(*b)).unwrap_or(char::REPLACEMENT_CHARACTER), 1)).collect();
