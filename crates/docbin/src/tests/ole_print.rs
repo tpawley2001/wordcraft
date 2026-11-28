@@ -214,3 +214,65 @@ fn eprint_repair_leaves_wrong_first_records_and_truncated_headers_unchanged() {
         assert_eq!(bytes, before);
     }
 }
+
+/// A minimal Windows Metafile: 18-byte header (type 1, header 9 words, version 0x0300, size in
+/// words, `tag` as the object count so two files differ) and META_EOF (3 words).
+fn wmf(tag: u16) -> Vec<u8> {
+    let mut v = Vec::new();
+    v.extend_from_slice(&1u16.to_le_bytes());
+    v.extend_from_slice(&9u16.to_le_bytes());
+    v.extend_from_slice(&0x0300u16.to_le_bytes());
+    v.extend_from_slice(&12u32.to_le_bytes()); // 24 bytes = 12 words
+    v.extend_from_slice(&tag.to_le_bytes());
+    v.extend_from_slice(&3u32.to_le_bytes()); // largest record, words
+    v.extend_from_slice(&0u16.to_le_bytes());
+    v.extend_from_slice(&[3, 0, 0, 0, 0, 0]); // META_EOF
+    v
+}
+
+/// A `\x03PRINT` stream: MFPF (MM_ANISOTROPIC, 2540 x 1270 HIMETRIC, no handle) then the WMF.
+fn print_stream(wmf: &[u8]) -> Vec<u8> {
+    let mut v = Vec::new();
+    v.extend_from_slice(&8u16.to_le_bytes());
+    v.extend_from_slice(&2540i16.to_le_bytes());
+    v.extend_from_slice(&1270i16.to_le_bytes());
+    v.extend_from_slice(&0u16.to_le_bytes());
+    v.extend_from_slice(wmf);
+    v
+}
+
+#[test]
+fn an_embedded_object_shows_its_print_metafile_at_the_data_pictures_size() {
+    let (doc, _png) = ole_doc(ole_char(OBJ_ID));
+    let print = wmf(5);
+    let doc = with_object_pool(doc, &format!("_{OBJ_ID}"), &[("\u{3}PRINT", &print_stream(&print)), ("\u{1}Ole", &[0u8; 20])]);
+    let (bytes, w, h) = first_image(&doc);
+    assert_eq!(bytes, print, "the picture is the object's PRINT metafile, without its 8-byte MFPF");
+    assert_eq!((w, h), (72.0, 36.0), "size is the Data picture's PICF goal size (1440 x 720 twips)");
+}
+
+#[test]
+fn an_eprint_wins_over_a_print_stream() {
+    let (doc, _png) = ole_doc(ole_char(OBJ_ID));
+    let eprint = emf(500);
+    let doc = with_object_pool(doc, &format!("_{OBJ_ID}"), &[("\u{3}EPRINT", &eprint), ("\u{3}PRINT", &print_stream(&wmf(5)))]);
+    assert_eq!(first_image(&doc).0, eprint);
+}
+
+#[test]
+fn a_print_stream_that_is_not_a_metafile_leaves_the_data_picture() {
+    // Bad WMF header (header size 7, not 9).
+    let mut bad = wmf(5);
+    bad[2] = 7;
+    let (doc, png) = ole_doc(ole_char(OBJ_ID));
+    let doc = with_object_pool(doc, &format!("_{OBJ_ID}"), &[("\u{3}PRINT", &print_stream(&bad))]);
+    assert_eq!(first_image(&doc).0, png);
+    // Shorter than the MFPF.
+    let (doc, png) = ole_doc(ole_char(OBJ_ID));
+    let doc = with_object_pool(doc, &format!("_{OBJ_ID}"), &[("\u{3}PRINT", &[8u8, 0, 1, 0][..])]);
+    assert_eq!(first_image(&doc).0, png);
+    // The WMF's declared size runs past the stream.
+    let (doc, png) = ole_doc(ole_char(OBJ_ID));
+    let doc = with_object_pool(doc, &format!("_{OBJ_ID}"), &[("\u{3}PRINT", &print_stream(&wmf(5)[..18]))]);
+    assert_eq!(first_image(&doc).0, png);
+}

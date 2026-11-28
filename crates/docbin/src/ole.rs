@@ -2,11 +2,13 @@
 //! [MS-OLEDS] presentation streams). An `EMBED` field's code holds a `\x01` with sprmCFOle2 = 1
 //! whose sprmCPicLocation is the id of the object's storage `ObjectPool/_<id>`. When that storage
 //! holds a `\x03EPRINT` stream (a plain EMF), Word prints that picture instead of the field
-//! result's Data stream picture.
+//! result's Data stream picture. Without a usable EPRINT, a `\x03PRINT` stream ([MS-DOC]
+//! §2.1.4.2: an 8-byte MFPF, then a Windows Metafile) is the print picture instead, at the same
+//! size.
 //!
 //! Word 97-2003 also writes objects (Equation Editor equations) whose reference is the `\x01` in
 //! the field's result, with no picture in the Data stream. Word draws those from the storage: its
-//! `\x03EPRINT` when there is one, else the Windows Metafile in `\x03META` (after an 8-byte
+//! `\x03EPRINT` (else `\x03PRINT`) when there is one, else the Windows Metafile in `\x03META` (after an 8-byte
 //! METAFILEPICT16 header), at the goal size in `\x03PIC`. An object whose only presentation is
 //! a QuickDraw `\x03PICT` (Mac Word) is not drawn from it: Word shows a white box framed by a
 //! 0.72 pt black line inside its edges, at the METAFILEPICT extents in `\x03PIC` ([`placeholder`]).
@@ -37,6 +39,8 @@ const ENHMETA_SIGNATURE: u32 = 0x464D_4520;
 const MIN_HEADER: u32 = 88;
 /// `\x03META`: the METAFILEPICT16 header (mm, xExt, yExt, hMF) before the metafile.
 const META_PICT_HEADER: usize = 8;
+/// `\x03PRINT`: the MFPF (mm, xExt, yExt, swHMF) before the metafile ([MS-DOC] §2.1.4.2).
+const PRINT_MFPF: usize = 8;
 /// `\x03PIC`: the METAFILEPICT mapping mode and extents (HIMETRIC for MM_ISOTROPIC and
 /// MM_ANISOTROPIC).
 const PIC_MM: usize = 10;
@@ -69,12 +73,14 @@ const OLE_OBJECT_CT: &str = "application/vnd.openxmlformats-officedocument.oleOb
 const REL_OLE_OBJECT: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject";
 const REL_IMAGE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
 
-/// The print presentations (EMF bytes) of the document's embedded objects, by storage id, and
-/// the pictures of objects referenced from a field result.
+/// The print presentations of the document's embedded objects, by storage id, and the pictures
+/// of objects referenced from a field result.
 #[derive(Default)]
 pub(crate) struct Prints {
-    by_id: HashMap<u32, Vec<u8>>,
-    /// Storage id → (WMF bytes from `\x03META`, for objects without an EPRINT).
+    /// Storage id → print presentation: an EMF from `\x03EPRINT` or a WMF from `\x03PRINT`, with
+    /// its media extension.
+    by_id: HashMap<u32, (Vec<u8>, &'static str)>,
+    /// Storage id → WMF bytes from `\x03META`, for objects without an EPRINT or PRINT.
     metas: HashMap<u32, Vec<u8>>,
     /// Storage id → goal size in points from `\x03PIC` (for a PICT placeholder, its box size).
     goals: HashMap<u32, (f32, f32)>,
@@ -101,8 +107,8 @@ pub(crate) struct ResultObject<'a> {
 }
 
 impl Prints {
-    /// Read every `ObjectPool/_<id>/\x03EPRINT` that is a well-formed EMF, each no larger than
-    /// the per-picture cap and all together within the document's media byte cap.
+    /// Read every `ObjectPool/_<id>/\x03EPRINT` that is a well-formed EMF (else `\x03PRINT` that
+    /// holds a well-formed WMF), each no larger than the per-picture cap and all together within the document's media byte cap.
     pub(crate) fn read<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>) -> Self {
         let mut prints = Prints::default();
         let ids: Vec<u32> = match comp.read_storage("/ObjectPool") {
@@ -123,17 +129,17 @@ impl Prints {
                 let goal_twips = pic.map(|p| (p.goal[0], p.goal[1])).filter(|&(x, y)| x > 0 && y > 0 && x <= MAX_GOAL_TWIPS && y <= MAX_GOAL_TWIPS);
                 prints.stored.insert(id, Stored { bin: Arc::new(bin), prog_id: comp_obj_prog_id(comp, id), goal_twips });
             }
-            let (bytes, is_meta) = match eprint(comp, id) {
-                Some(b) => (b, false),
+            let (bytes, ext) = match eprint(comp, id).map(|b| (b, "emf")).or_else(|| print(comp, id).map(|b| (b, "wmf"))) {
+                Some(print) => print,
                 None => match meta(comp, id) {
-                    Some(b) => (b, true),
+                    Some(b) => (b, ""),
                     None => {
                         // Only a QuickDraw PICT: Word's framed box, at the extents (else the goal).
                         let size = pic.and_then(pic_extents).or(goal);
                         match size.filter(|_| has_pict(comp, id)) {
                             Some(size) => {
                                 prints.goals.insert(id, size);
-                                (placeholder(size), true)
+                                (placeholder(size), "")
                             }
                             None => continue,
                         }
@@ -142,30 +148,30 @@ impl Prints {
             };
             let Some(t) = total.checked_add(bytes.len()).filter(|&t| t <= media::MAX_MEDIA_BYTES) else { break };
             total = t;
-            if is_meta {
+            if ext.is_empty() {
                 prints.metas.insert(id, bytes);
             } else {
-                prints.by_id.insert(id, bytes);
+                prints.by_id.insert(id, (bytes, ext));
             }
         }
         prints
     }
 
-    /// The picture of object `id` referenced from a field result: its EPRINT (else its META
+    /// The picture of object `id` referenced from a field result: its EPRINT or PRINT (else its META
     /// metafile, else a PICT-only object's placeholder at its extents) at its PIC goal size. `None`
     /// without a usable picture or size.
     pub(crate) fn result_object(&self, id: u32) -> Option<ResultObject<'_>> {
         let &(w, h) = self.goals.get(&id)?;
         let (bytes, ext) = match self.by_id.get(&id) {
-            Some(emf) => (emf.as_slice(), "emf"),
+            Some((print, ext)) => (print.as_slice(), *ext),
             None => (self.metas.get(&id)?.as_slice(), "wmf"),
         };
         Some(ResultObject { bytes, ext, w, h })
     }
 
-    /// The print presentation of the object in storage `id`.
-    pub(crate) fn get(&self, id: u32) -> Option<&[u8]> {
-        self.by_id.get(&id).map(Vec::as_slice)
+    /// The print presentation of the object in storage `id` and its media extension (emf or wmf).
+    pub(crate) fn get(&self, id: u32) -> Option<(&[u8], &'static str)> {
+        self.by_id.get(&id).map(|(b, ext)| (b.as_slice(), *ext))
     }
 }
 
@@ -193,6 +199,23 @@ fn eprint<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>, id: u32) -> Option<Ve
     s.by_ref().take(cap.saturating_add(1)).read_to_end(&mut v).ok()?;
     repair_emf_header(&mut v);
     (v.len() as u64 <= cap && is_emf(&v)).then_some(v)
+}
+
+/// The Windows Metafile in the object's `\x03PRINT` stream (after its MFPF), if it is
+/// well-formed and within the per-picture cap.
+fn print<F: Read + Seek>(comp: &mut cfb::CompoundFile<F>, id: u32) -> Option<Vec<u8>> {
+    let mut s = comp.open_stream(format!("/ObjectPool/_{id}/\u{3}PRINT")).ok()?;
+    let cap = (officeart::MAX_METAFILE as u64).saturating_add(PRINT_MFPF as u64);
+    if s.len() > cap {
+        return None;
+    }
+    let mut v = Vec::new();
+    s.by_ref().take(cap.saturating_add(1)).read_to_end(&mut v).ok()?;
+    if v.len() as u64 > cap {
+        return None;
+    }
+    let wmf = v.get(PRINT_MFPF..)?;
+    is_wmf(wmf).then(|| wmf.to_vec())
 }
 
 /// Repairs an EMF's `EMR_HEADER` counts and NUL-terminates full 32-unit font face names
