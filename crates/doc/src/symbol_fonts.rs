@@ -1,4 +1,5 @@
-//! Word's symbol fonts — Symbol, Wingdings, Wingdings 2, Wingdings 3 and Webdings — mapped to
+//! Word's symbol fonts — Symbol, Wingdings, Wingdings 2, Wingdings 3 and Webdings — and
+//! MT Extra’s four ellipses mapped to
 //! standard Unicode characters, so text set in them shows the intended symbols when the font
 //! isn't installed (they are proprietary and never bundled) and exports as real characters.
 //!
@@ -47,7 +48,7 @@ fn table(family: &str) -> Option<&'static [u32; 224]> {
 }
 
 /// Whether `family` is one of Word's symbol fonts (Symbol, Wingdings, Wingdings 2, Wingdings 3,
-/// Webdings), whose characters [`symbol_char`] maps.
+/// Webdings). MT Extra has only a sparse ellipsis mapping and retains its own layout rules.
 pub fn is_symbol_font(family: &str) -> bool {
     table(family).is_some()
 }
@@ -56,7 +57,6 @@ pub fn is_symbol_font(family: &str) -> bool {
 /// font's code stored as U+F020–U+F0FF or as U+0020–U+00FF (except the soft hyphen U+00AD).
 /// `None` for other fonts, other characters and codes with no Unicode equivalent.
 pub fn symbol_char(family: &str, c: char) -> Option<char> {
-    let t = table(family)?;
     let u = u32::from(c);
     let code = match u {
         0xF020..=0xF0FF => u - 0xF000,
@@ -65,6 +65,21 @@ pub fn symbol_char(family: &str, c: char) -> Option<char> {
         0x20..=0xFF => u,
         _ => return None,
     };
+    // MT Extra's ellipses (L, M, O seen in Word's equation pictures; N, the up-right one, unverified).
+    // Keep MT Extra out of is_symbol_font: it has separate body-text layout rules.
+    let t = match table(family) {
+        Some(t) => t,
+        None if family.split(';').any(|f| f.trim().eq_ignore_ascii_case("MT Extra")) => {
+            return match code {
+                0x4C => Some('⋯'),
+                0x4D => Some('⋮'),
+                0x4E => Some('⋰'),
+                0x4F => Some('⋱'),
+                _ => None,
+            };
+        }
+        None => return None,
+    };
     let i = usize::try_from(code.checked_sub(0x20)?).ok()?;
     t.get(i).copied().filter(|v| *v != 0).and_then(char::from_u32)
 }
@@ -72,7 +87,7 @@ pub fn symbol_char(family: &str, c: char) -> Option<char> {
 /// `text` (in a run set in `family`) with every symbol-font character replaced by its Unicode
 /// equivalent; unchanged for other fonts.
 pub fn map_text(family: &str, text: &str) -> String {
-    if !is_symbol_font(family) {
+    if !is_symbol_font(family) && !family.split(';').any(|f| f.trim().eq_ignore_ascii_case("MT Extra")) {
         return text.to_string();
     }
     text.chars().map(|c| symbol_char(family, c).unwrap_or(c)).collect()

@@ -344,6 +344,8 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
+> 2026-11-28 · trivial · P1194: equation previews using a missing MT Extra show ⋯ ⋮ ⋰ ⋱ and export those Unicode characters in PDF; only the four ellipsis codes map, with 0x4E unverified. Body-text layout and readiness estimates unchanged. See `docs/layout-parity.md`.
+
 > 2026-11-28 · trivial · P1198: RTF `\wrapdefault` alone leaves paragraphs unframed, keeping tables in the text flow. Position and size words still create frames with the stated wrap in either order; export is unchanged. Readiness estimates unchanged.
 
 > 2026-11-28 · trivial · P1183: RTF paragraph spacing in lines (`\lisb`/`\lisa`) read and written, including styles; `.doc` paragraph and style spacing in lines (`sprmPDylBefore`/`sprmPDylAfter`) imported. Word-measured gaps use the existing line-unit layout. Readiness estimates unchanged.

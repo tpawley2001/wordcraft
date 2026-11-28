@@ -148,12 +148,11 @@ pub fn watermark_run(wm: &wordcraft_doc::Watermark, max_chars: usize) -> Option<
 }
 
 /// The characters a metafile text run draws: a run set in a symbol font (Symbol, Wingdings,
-/// Webdings) that is not installed shows its codes as their Unicode symbols, as body text does
+/// Webdings, or MT Extra’s ellipses) that is not installed shows its codes as their Unicode symbols, as body text does
 /// (see `wordcraft_doc::symbol_fonts`); an installed symbol font, and any other font, draws the
 /// run's own text. One character for one, so `t.dx` still gives each its advance.
 pub fn metafile_drawn_text(t: &wordcraft_metafile::Text) -> String {
-    if !wordcraft_doc::symbol_fonts::is_symbol_font(t.font.as_str()) || !wordcraft_fonts::word::resolve(t.font.as_str(), t.bold, t.italic).substituted
-    {
+    if !wordcraft_fonts::word::resolve(t.font.as_str(), t.bold, t.italic).substituted {
         return t.text.clone();
     }
     wordcraft_doc::symbol_fonts::map_text(t.font.as_str(), &t.text)
