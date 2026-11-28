@@ -28,6 +28,10 @@ pub(super) struct Reader {
     pub(super) font_alt: String,
     /// The fonts given an alternate so far: a later entry for one adds no second pair.
     pub(super) font_alt_seen: std::collections::HashSet<String>,
+    /// The current font-table entry's family word (`\froman`, `\fmodern`…); `None` until one.
+    pub(super) font_family_cur: Option<FontFamily>,
+    /// The fonts listed as roman or modern so far: a name is listed once.
+    pub(super) font_family_seen: std::collections::HashSet<(FontFamily, String)>,
     /// The document's code page (`\ansicpg`); 0 until it names one (Windows-1252 then).
     pub(super) ansicpg: u16,
     /// The default font (`\deff`), whose charset applies before any `\f`.
@@ -1424,6 +1428,19 @@ pub(super) struct DocSettingWords {
     pub(super) symbol_class_fonts: Vec<String>,
     /// The font table's (font, alternate) pairs (`{\*\falt …}`), in table order.
     pub(super) font_alt_names: Vec<(String, String)>,
+    /// The fonts the font table classes as roman (`\froman`) and as modern (`\fmodern`, not in
+    /// an East Asian character set), in table order.
+    pub(super) roman_fonts: Vec<String>,
+    pub(super) modern_fonts: Vec<String>,
+}
+
+/// The font family words of a font-table entry that feed the document's font lists.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub(super) enum FontFamily {
+    Roman,
+    Modern,
+    /// `\fnil`, `\fswiss`, `\fscript`, `\fdecor`, `\ftech`, `\fbidi`.
+    Other,
 }
 
 impl DocSettingWords {
@@ -1436,6 +1453,8 @@ impl DocSettingWords {
         s.sum_paragraph_spacing = !self.html_auto_spacing;
         s.symbol_class_fonts.clone_from(&self.symbol_class_fonts);
         s.font_alt_names.clone_from(&self.font_alt_names);
+        s.roman_fonts.clone_from(&self.roman_fonts);
+        s.modern_fonts.clone_from(&self.modern_fonts);
         if let Some(v) = self.view {
             s.view = v;
         }

@@ -916,7 +916,11 @@ impl Reader {
                 self.font_charset_cur = 0;
                 self.font_panose.clear();
                 self.font_alt.clear();
+                self.font_family_cur = None;
             }
+            "froman" => self.font_family_cur = Some(super::reader::FontFamily::Roman),
+            "fmodern" => self.font_family_cur = Some(super::reader::FontFamily::Modern),
+            "fnil" | "fswiss" | "fscript" | "fdecor" | "ftech" | "fbidi" => self.font_family_cur = Some(super::reader::FontFamily::Other),
             "fcharset" => {
                 self.font_cp_cur = wordcraft_doc::encoding::charset_code_page(value);
                 self.font_charset_cur = u8::try_from(value).unwrap_or(0);
