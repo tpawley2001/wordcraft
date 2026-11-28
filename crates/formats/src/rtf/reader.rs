@@ -752,7 +752,8 @@ impl Reader {
                     self.info_text = t;
                 }
             }
-            Dest::Info(k) => {
+            // The property's own group end (a nested group inside it only changes formatting).
+            Dest::Info(k) if self.stack.last().is_none_or(|p| p.dest != Dest::Info(k)) => {
                 let mut t = std::mem::take(&mut self.info_text).trim().to_string();
                 super::state::truncate_chars(&mut t, super::state::MAX_INFO_TEXT);
                 match k {
