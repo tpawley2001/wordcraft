@@ -112,10 +112,10 @@ impl Writer<'_> {
         let comma = open + e.shape.symbol().len_utf8();
         let (head, rest) = code.split_at(comma.min(code.len()));
         let text = rest.get(1..rest.len().saturating_sub(1)).unwrap_or("");
-        run(w, &sym, &|w| w.leaf(tag, &[("xml:space", "preserve")], &format!(" {head}")));
-        run(w, props, &|w| w.leaf(tag, &[("xml:space", "preserve")], ","));
-        run(w, &txt, &|w| w.leaf(tag, &[("xml:space", "preserve")], text));
-        run(w, props, &|w| w.leaf(tag, &[("xml:space", "preserve")], ")"));
+        run(w, &sym, &|w| w.code_leaf(tag, &[("xml:space", "preserve")], &format!(" {head}")));
+        run(w, props, &|w| w.code_leaf(tag, &[("xml:space", "preserve")], ","));
+        run(w, &txt, &|w| w.code_leaf(tag, &[("xml:space", "preserve")], text));
+        run(w, props, &|w| w.code_leaf(tag, &[("xml:space", "preserve")], ")"));
         run(w, props, &|w| w.empty("w:fldChar", &[("w:fldCharType", "end")]));
     }
 
@@ -182,13 +182,13 @@ impl Writer<'_> {
                         _ => part.to_string(),
                     };
                     if !text.is_empty() {
-                        run(w, &|w| w.leaf(tag, &[("xml:space", "preserve")], &text));
+                        run(w, &|w| w.code_leaf(tag, &[("xml:space", "preserve")], &text));
                     }
                 }
             }
             None => {
                 let instr_text = format!(" {code} ");
-                run(w, &|w| w.leaf(tag, &[("xml:space", "preserve")], &instr_text));
+                run(w, &|w| w.code_leaf(tag, &[("xml:space", "preserve")], &instr_text));
             }
         }
         run(w, &|w| w.empty("w:fldChar", &[("w:fldCharType", "separate")]));

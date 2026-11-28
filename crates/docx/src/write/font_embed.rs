@@ -311,7 +311,7 @@ pub(crate) fn add_embeds(mut table: El, embeds: Vec<FamilyEmbeds>) -> Vec<u8> {
     for k in &table.kids {
         match k {
             Node::El(e) => x.push_str(&e.to_xml()),
-            Node::Text(t) => x.push_str(&xml::esc(t)),
+            Node::Text(t) => x.push_str(&xml::esc_text(t)),
         }
     }
     x.push_str("</w:fonts>");
