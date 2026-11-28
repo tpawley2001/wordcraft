@@ -376,6 +376,8 @@ pub(crate) struct Props {
     pub(crate) text_inset: [Option<u32>; 4],
     /// `anchorText` (`MSOANCHOR`): where the text sits between the box's top and bottom.
     pub(crate) anchor_text: Option<u32>,
+    /// `wrapText` (`MSOWRAPMODE`): how the text wraps inside the shape; 2 is not at all.
+    pub(crate) wrap_text: Option<u32>,
     /// `txflTextFlow` (`MSOTXFL`): the direction the text runs in the box.
     pub(crate) text_flow: Option<u32>,
     /// `fFitShapeToText` (Text Boolean Properties): the box grows to its text.
@@ -470,6 +472,7 @@ impl Props {
                     }
                 }
                 0x0081..=0x0084 => self.text_inset[(pid - 0x0081) as usize] = Some(op),
+                0x0085 => self.wrap_text = Some(op),
                 0x0087 => self.anchor_text = Some(op),
                 0x0088 => self.text_flow = Some(op),
                 // fFitShapeToText (bit 1) is valid when fUsefFitShapeToText (bit 17) is set.
@@ -522,6 +525,11 @@ impl Props {
             _ => wordcraft_doc::props::TextVert::Horz,
         };
         body.auto_fit = self.fit_shape_to_text.unwrap_or(false);
+        // Wrap text in shape off: each line as long as its text.
+        body.no_wrap = self.wrap_text == Some(2);
+        // A Word 97-2003 shape's text doesn't turn with the shape: Word draws it upright.
+        let rot = if self.rot.is_finite() { self.rot.rem_euclid(360.0) } else { 0.0 };
+        body.upright = rot != 0.0 && rot != 360.0;
         body
     }
 

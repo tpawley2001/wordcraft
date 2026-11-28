@@ -251,6 +251,7 @@ mod text_alignment;
 mod text_reflection_blur;
 #[rustfmt::skip]
 mod textbox;
+mod textbox_no_wrap;
 mod trailing_page_break;
 mod turned_box_edit;
 mod turned_cell_autofit;

@@ -114,6 +114,7 @@ mod tc80_cell_valign;
 mod tc80_horizontal_merge;
 mod tc80_no_wrap;
 mod tc80_vertical_merge;
+mod turned_shape_text;
 mod text_box_flow;
 mod text_box_margins;
 mod toggle_char_style;

@@ -123,6 +123,32 @@ fn upright_box_text_stays() {
 }
 
 #[test]
+fn upright_text_in_a_quarter_turned_box_uses_the_turned_bounds() {
+    // A Word 97-2003 flowchart label: the shape's frame is 40 pt wide and 160 pt tall, turned
+    // 90 degrees (or -90), so on the page it is 160 wide and 40 tall. Word draws the label
+    // horizontally on one line across those turned bounds; laid out in the unturned 40 pt width
+    // it broke into a column of short pieces.
+    for turn in [90.0, -90.0, 270.0] {
+        let mut d = Document::from_text("x");
+        let id = text_box(&mut d, 0, "Initial Team Briefing", 40.0, 160.0, TextBody { upright: true, anchor: VAlign::Center, ..Default::default() });
+        let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+        p.objects[0].float_mut().unwrap().set_spin(Spin::new(turn, false, false));
+        let l = lay(&d);
+        let ls = lines(&l, id);
+        assert!(!ls.is_empty(), "turn {turn}: the label is drawn");
+        assert!(ls.iter().all(|(.., dir, _, _)| *dir == TextDirection::Horizontal), "turn {turn}: {ls:?}");
+        let shown: usize = ls.iter().map(|(.., l0, l1)| l1 - l0).sum();
+        assert_eq!(shown, 1, "turn {turn}: one line across the turned bounds");
+    }
+    // Not upright: the text turns with the box, as before.
+    let mut d = Document::from_text("x");
+    let id = text_box(&mut d, 0, "Initial Team Briefing", 40.0, 160.0, TextBody::default());
+    let p = d.para_mut(StoryRef::Body, &Path::top(0)).unwrap();
+    p.objects[0].float_mut().unwrap().set_spin(Spin::new(90.0, false, false));
+    assert_ne!(lines(&lay(&d), id)[0].2, TextDirection::Horizontal);
+}
+
+#[test]
 fn linked_boxes_continue_the_text() {
     crate::test_fonts();
     let mut d = Document::from_text("one\ntwo");
