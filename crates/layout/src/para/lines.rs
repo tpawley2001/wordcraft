@@ -197,7 +197,6 @@ struct Scan {
     behind_float: Option<f32>,
 }
 
-/// The stop of the positional tab at cluster `j`, if it is one.
 /// Room (in em of the hyphen's font size) Word leaves over after an automatic hyphen: it takes a
 /// hyphenation point only when the line has at least this much to spare beyond "prefix-".
 /// Word-measured (Microsoft 365, compatibility mode 11, Times New Roman and Arial): the needed
@@ -213,6 +212,7 @@ fn auto_hyphen_spare(pl: &ParaLayout, c: &Cluster) -> f32 {
     pl.styles.get(c.style as usize).map_or(0.0, |st| HYPHEN_SPARE_EM * st.size)
 }
 
+/// The stop of the positional tab at cluster `j`, if it is one.
 fn ptab_at(bk: &Breaker, pl: &ParaLayout, j: usize) -> Option<TabStop> {
     let rp = &bk.rp;
     pl.ptabs.iter().find(|t| t.0 == j).map(|&(_, a, b, l)| ptab_stop(a, b, l, bk.width, (rp.indent_left, rp.indent_right)))
