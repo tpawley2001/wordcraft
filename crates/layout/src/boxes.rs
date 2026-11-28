@@ -295,6 +295,9 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // table and its cells' paragraphs run with their text.
     let frames = !ctx.in_framed_table
         && !matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
+    // Nor in a table cell for a frame placed against the page or the margin: Word keeps its text
+    // in the cell (from storytold/wordcraft#6523).
+    let cell_frame = |fr: &wordcraft_doc::props::TextFrame| !in_cell || fr.v_anchor == "text";
     // Word, before Word 2013 (compatibility mode below 15): a Top and Bottom object anchored in a
     // header or footer doesn't move that header's or footer's own lines of text (they run as if it
     // were in front of the text); it still counts for where the body starts. From mode 15 the
@@ -334,7 +337,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // footer's own text out as if its frame were not there, drawn over it, whatever
                 // the frame's wrap (measured in Word's PDF export). A header's frame is an
                 // obstacle for the body text in every mode (`frame_wraps`).
-                if let Some(fr) = pl.rp.frame.clone().filter(|_| frames) {
+                if let Some(fr) = pl.rp.frame.clone().filter(|fr| frames && cell_frame(fr)) {
                     let fw = fr.w.unwrap_or_else(|| natural_width(&pl)).clamp(1.0, 1584.0);
                     let pf = if (fw - width).abs() > 0.01 {
                         ctx.eq_count = eq_start;
@@ -350,6 +353,37 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                     let float = frame_float(&fr);
                     let r = float_rect(frame, (0.0, width), y, fw, h, &float);
                     push_para(&mut items, (story, &path), &pf, (0, pf.lines.len()), (r.x, r.y), fw, Edges::own(&pf, 0, pf.lines.len()));
+                    // A cell's frame (one placed against the text): its pictures, shapes and text
+                    // boxes are drawn where they would be without the frame, the ones placed from
+                    // the paragraph from the frame's top.
+                    if in_cell && !p.objects.is_empty() {
+                        let left_out = left_out_objects(ctx.doc, p, table.map(|t| &t.chr), ctx.opts.show_hidden, ctx.hide_deleted);
+                        let mut floats = HashMap::new();
+                        for (oi, o) in p.objects.iter().enumerate() {
+                            let Some((w, h, float)) = floating(o).filter(|_| !left_out(oi)) else { continue };
+                            let h = ctx.float_height(o, w, h);
+                            let float_y = if matches!(float.v_rel, Anchor::Paragraph | Anchor::Line) { r.y } else { y };
+                            floats.insert(oi, float_rect(frame, (0.0, width), float_y, w, h, float));
+                        }
+                        let at = ObjFrame { page: frame, col: (0.0, width), para_y: r.y, table_chr: table.map(|t| &t.chr), pinned: None, late: None };
+                        let placement = ObjectPlacement {
+                            story,
+                            path: &path,
+                            p,
+                            pl: &pf,
+                            lines: (0, pf.lines.len()),
+                            origin: (r.x, r.y),
+                            at: &at,
+                            floats: &floats,
+                            first_piece: true,
+                            depth,
+                        };
+                        let (back, front) = place_objects(ctx, &placement);
+                        let at = behind.min(items.len());
+                        behind += back.len();
+                        items.splice(at..at, back);
+                        items.extend(front);
+                    }
                     let legacy = ctx.doc.settings.compat_mode < 15;
                     frame_areas(r, wrap_area(r, &float, None), (hf_over, legacy), (&mut excl, &mut float_tables, &mut frame_wraps));
                     continue;

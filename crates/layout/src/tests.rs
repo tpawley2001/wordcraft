@@ -14471,6 +14471,29 @@ fn a_text_frame_in_a_cell_floats_beside_the_text() {
     assert!(frame.x > text.x + 200.0, "right-aligned in the cell: {} vs {}", frame.x, text.x);
 }
 
+/// A cell paragraph framed against the page or the margin stays in its cell in Word (from
+/// storytold/wordcraft#6523).
+#[test]
+fn a_page_anchored_frame_in_a_cell_stays_in_the_cell() {
+    crate::test_fonts();
+    use wordcraft_doc::props::TextFrame;
+    for anchor in ["page", "margin"] {
+        let mut d = Document::from_text("Above");
+        let mut t = Table::new(1, 1, 300.0);
+        let mut framed = wordcraft_doc::Paragraph::with_text("Divider", Default::default());
+        framed.props.frame =
+            Some(TextFrame { y: 777.5, h_anchor: "page".into(), v_anchor: anchor.into(), wrap: "around".into(), ..Default::default() });
+        let text = wordcraft_doc::Paragraph::with_text("Cell text", Default::default());
+        t.rows[0].cells[0].blocks = vec![wordcraft_doc::para_block(framed), wordcraft_doc::para_block(text)];
+        d.insert_block(StoryRef::Body, &Path::top(1), wordcraft_doc::Block::Table(t)).unwrap();
+        let l = lay(&d);
+        let at = |i: u32| l.caret(&Pos { story: StoryRef::Body, path: Path(vec![1, 0, 0, i]), off: 0 }).unwrap();
+        let (frame, text) = (at(0), at(1));
+        assert!(text.top > frame.top + 5.0, "{anchor}: the framed paragraph takes its line: {} vs {}", frame.top, text.top);
+        assert_eq!(l.pages.len(), 1, "{anchor}: no page for the frame's offset");
+    }
+}
+
 /// A table whose cells' paragraphs all carry the same text frame stands in it (adjacent
 /// paragraphs with identical frame properties form one frame, ECMA-376 Part 1 §17.3.1.11), and
 /// the whole table is placed where the frame says, as in Word's print of such a form: a form laid
