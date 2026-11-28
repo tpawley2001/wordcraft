@@ -111,8 +111,8 @@ impl Reader<'_> {
         // id explicitly wins, whatever the order.
         let explicit: std::collections::HashSet<&str> =
             root.children("w:style").take(10_000).filter_map(|s| s.attr("w:styleId")).filter(|i| !i.is_empty()).collect();
-        let mut default_table_styles = std::collections::HashSet::new();
-        for s in root.children("w:style").take(10_000) {
+        let mut default_table_styles = std::collections::HashMap::new();
+        for (order, s) in root.children("w:style").take(10_000).enumerate() {
             let raw_id: String = match s.attr("w:styleId").filter(|i| !i.is_empty()) {
                 Some(i) => i.to_string(),
                 None => {
@@ -219,7 +219,9 @@ impl Reader<'_> {
             // placeholder one) is the last definition, whole: Word drops the earlier one rather
             // than merging the two (observed with synthetic documents).
             if kind == StyleKind::Table && s.attr("w:default").is_some_and(|v| v == "1" || v == "true") {
-                default_table_styles.insert(id.clone());
+                let name = s.child_val("w:name").unwrap_or("").trim();
+                let applies = !name.eq_ignore_ascii_case("Normal Table") && name != "Table Normal";
+                default_table_styles.insert(id.clone(), (order, applies));
             } else {
                 default_table_styles.remove(&id);
             }
@@ -271,6 +273,12 @@ impl Reader<'_> {
         }
         self.has_default_table_style = !default_table_styles.is_empty();
         self.doc.styles = Arc::new(sheet);
+        // Redefinitions replace the whole style; choose by the surviving definition's order.
+        self.default_table_style_id = default_table_styles
+            .into_iter()
+            .max_by_key(|(_, (order, _))| *order)
+            .filter(|(id, (_, applies))| *applies && self.doc.styles.table_style(id).is_some())
+            .map(|(id, _)| id);
         Ok(root.child("w:docDefaults").is_some())
     }
 

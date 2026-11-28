@@ -29,6 +29,7 @@ mod custom_note_marks;
 mod custom_xml;
 mod default_size;
 mod default_table_style;
+mod default_table_style_applies;
 mod deleted_rows_tracked;
 mod doc_defaults_builtin_font;
 mod doc_vars;

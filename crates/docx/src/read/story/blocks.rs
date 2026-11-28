@@ -470,9 +470,15 @@ impl Reader<'_> {
             table.props = self.pc.tblpr(p);
             if let Some(ch) = p.child("w:tblPrChange") {
                 let mut old = ch.child("w:tblPr").map(|o| self.pc.tblpr(o)).unwrap_or_default();
+                if ch.child("w:tblPr").is_none_or(|p| p.child("w:tblStyle").is_none()) {
+                    old.style = self.default_table_style_id.clone();
+                }
                 self.table_margin_defaults(&mut old);
                 table.props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
             }
+        }
+        if t.child("w:tblPr").is_none_or(|p| p.child("w:tblStyle").is_none()) {
+            table.props.style = self.default_table_style_id.clone();
         }
         self.table_margin_defaults(&mut table.props);
         let grid_cols = |g: &El| -> Vec<f32> {
@@ -637,6 +643,30 @@ mod table_margin_tests {
         );
         assert_eq!(table.props.cell_margins, Some([0.0; 4]));
         assert_eq!(table.props.fmt_change.as_ref().unwrap().old.cell_margins, None);
+    }
+
+    #[test]
+    fn implicit_default_applies_to_tracked_properties_but_keeps_explicit_styles() {
+        let styles = r#"<w:style w:type="table" w:styleId="Custom" w:default="true"><w:name w:val=" My Default "/></w:style>"#;
+        let table = read_table(r#"<w:tblStyle w:val="Missing"/><w:tblPrChange w:id="1"><w:tblPr/></w:tblPrChange>"#, styles);
+        assert_eq!(table.props.style.as_deref(), Some("Missing"));
+        assert_eq!(table.props.fmt_change.as_ref().unwrap().old.style.as_deref(), Some("Custom"));
+        let table = read_table(r#"<w:tblPrChange w:id="1"><w:tblPr><w:tblStyle w:val="Missing"/></w:tblPr></w:tblPrChange>"#, styles);
+        assert_eq!(table.props.style.as_deref(), Some("Custom"));
+        assert_eq!(table.props.fmt_change.as_ref().unwrap().old.style.as_deref(), Some("Missing"));
+        assert_eq!(read_table(r#"<w:tblStyle/>"#, styles).props.style, None);
+    }
+
+    #[test]
+    fn implicit_default_uses_last_surviving_definition() {
+        let first = r#"<w:style w:type="table" w:styleId="First" w:default="1"><w:name w:val="First"/></w:style>"#;
+        let second = r#"<w:style w:type="table" w:styleId="Second" w:default="true"><w:name w:val="Second"/></w:style>"#;
+        assert_eq!(read_table("", &format!("{first}{second}")).props.style.as_deref(), Some("Second"));
+        assert_eq!(read_table("", &format!("{first}{second}{first}")).props.style.as_deref(), Some("First"));
+        let replacement = r#"<w:style w:type="table" w:styleId="Second"/>"#;
+        assert_eq!(read_table("", &format!("{first}{second}{replacement}")).props.style.as_deref(), Some("First"));
+        let normal = r#"<w:style w:type="table" w:styleId="Second" w:default="1"><w:name w:val=" NORMAL TABLE "/></w:style>"#;
+        assert_eq!(read_table("", &format!("{first}{second}{normal}")).props.style, None);
     }
 
     #[test]
