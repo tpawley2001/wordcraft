@@ -81,6 +81,8 @@ fn wrap(text: &str, kinsoku: bool) -> (Vec<char>, String) {
     d.last_section.margin_right = 18.0;
     if let Ok(p) = d.para_mut(StoryRef::Body, &Path::top(0)) {
         p.props.kinsoku = Some(kinsoku);
+        // The kinsoku push-out, not the hanging mark `w:overflowPunct` allows (tests/overflow_punct.rs).
+        p.props.overflow_punct = Some(false);
     }
     let pl = first_para(&lay(&d));
     let heads = pl.lines.iter().skip(1).filter_map(|l| text.get(l.start..).and_then(|s| s.chars().next())).collect();
