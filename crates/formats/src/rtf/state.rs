@@ -783,8 +783,10 @@ pub(super) struct St {
     pub(super) shading: i32,
     pub(super) sb: Option<i32>,
     pub(super) sa: Option<i32>,
-    pub(super) sl: i32,
-    pub(super) slmult: bool,
+    /// `\sl`, `None` when not stated: an explicit zero differs from an absent one.
+    pub(super) sl: Option<i32>,
+    /// `\slmult`, `None` when not stated.
+    pub(super) slmult: Option<bool>,
     pub(super) li: Option<i32>,
     pub(super) ri: Option<i32>,
     pub(super) fi: Option<i32>,
@@ -896,8 +898,8 @@ impl Default for St {
             shading: 0,
             sb: None,
             sa: None,
-            sl: 0,
-            slmult: false,
+            sl: None,
+            slmult: None,
             li: None,
             ri: None,
             fi: None,

@@ -1083,7 +1083,16 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut L
             {
                 (li.list, li.label) = (0, None);
             }
-            let old = Para { kind, list, align: c.old.align, page_break: c.old.page_break_before.unwrap_or(false), ..Default::default() };
+            let old = Para {
+                kind,
+                list,
+                align: c.old.align,
+                page_break: c.old.page_break_before.unwrap_or(false),
+                spacing: direct_spacing(&c.old),
+                borders: c.old.borders,
+                extra: flow_para_extra(doc, &c.old, opts),
+                ..Default::default()
+            };
             Box::new(FmtChange { mark: rev_mark(doc, c.rev), old })
         });
     }

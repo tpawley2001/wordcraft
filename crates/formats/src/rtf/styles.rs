@@ -1,5 +1,5 @@
 use super::export::HEAD_SIZES;
-use super::state::{Pn, PnKind, St, pattern_shading};
+use super::state::{Dest, Pn, PnKind, St, pattern_shading};
 use super::{Align, Fmt, Kind, ListInfo, Para, Reader, model};
 use model::Label;
 use std::collections::{HashMap, HashSet};
@@ -259,7 +259,7 @@ impl Reader {
         let pt = |v: i32| (v as f32 / 20.0).clamp(-1584.0, 1584.0);
         let gap = |v: i32| pt(v).max(0.0);
         let chars = |v: i32| v as f32 / 100.0;
-        let line = d.sl.and_then(|sl| spacing(&St { sl, slmult: d.slmult.unwrap_or(false), ..Default::default() }).line);
+        let line = d.sl.and_then(|sl| spacing(&St { sl: Some(sl), slmult: d.slmult, ..Default::default() }).line);
         let para = ParaProps {
             align: d.align,
             indent_left: d.li.map(pt),
@@ -483,7 +483,7 @@ impl Reader {
             }
             let d = self.file_style(id);
             let pt = |v: i32| (v as f32 / 20.0).clamp(-1584.0, 1584.0);
-            let st = St { sl: d.sl.unwrap_or(0), slmult: d.slmult.unwrap_or(false), ..Default::default() };
+            let st = St { sl: d.sl, slmult: d.slmult, ..Default::default() };
             let line = spacing(&st).line.unwrap_or(LineSpacing::Multiple(1.0));
             let para = ParaProps {
                 align: Some(d.align.unwrap_or(Align::Left)),
@@ -1050,12 +1050,14 @@ fn spacing(st: &St) -> model::Spacing {
     use wordcraft_doc::props::LineSpacing;
     let pt = |v: i32| (v as f32 / 20.0).clamp(-1584.0, 1584.0);
     let gap = |v: Option<i32>| v.map(|v| pt(v).max(0.0));
-    let sl = st.sl;
+    let sl = st.sl.unwrap_or(0);
     let line = if sl == 0 {
-        None
+        // Old paragraph formatting (`\oldpprops`) can state a zero minimum: `\sl0\slmult0`.
+        (st.sl == Some(0) && st.slmult == Some(false) && st.dest == Dest::OldProps(true)).then_some(LineSpacing::AtLeast(0.0))
     } else if sl < 0 {
-        Some(LineSpacing::Exactly(pt(sl.saturating_neg()).max(1.0)))
-    } else if st.slmult {
+        // Word's range for exact spacing: 0.7 pt to 1584 pt.
+        Some(LineSpacing::Exactly(pt(sl.saturating_neg()).max(0.7)))
+    } else if st.slmult == Some(true) {
         // \sl240\slmult1 is single spacing.
         Some(LineSpacing::Multiple((sl as f32 / 240.0).clamp(0.06, 132.0)))
     } else {

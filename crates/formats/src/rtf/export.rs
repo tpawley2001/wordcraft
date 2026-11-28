@@ -2056,7 +2056,7 @@ impl Writer {
         out.push_str(&ctl);
         if let Some(c) = &p.fmt_change {
             // RTF 1.9.1: the paragraph formatting before the change, then who changed it and when.
-            let old = self.para_ctl(&c.old, itap);
+            let old = self.old_para_ctl(&c.old, itap);
             // The old list is the same list instance (only its level may differ).
             let list = match (c.old.list, &ls) {
                 (Some(li), Some((n, _))) => format!("\\ls{n}\\ilvl{}", li.level.min(8)),
@@ -2124,6 +2124,36 @@ impl Writer {
             out.push_str(end);
         }
         out.push('\n');
+    }
+
+    /// The previous paragraph formatting of a tracked change: `para_ctl`'s words, with its line
+    /// spacing stated even when it is a zero minimum or an exact value below Word's 0.7 pt, and
+    /// its visible borders, so Reject Change can restore them after reopening.
+    fn old_para_ctl(&mut self, p: &Para, itap: usize) -> String {
+        use wordcraft_doc::props::LineSpacing;
+        let line = p.spacing.line;
+        let mut bare = p.clone();
+        bare.spacing.line = None;
+        let mut out = self.para_ctl(&bare, itap);
+        let tw = |pt: f32, lo: f32| (pt.clamp(lo, 1584.0) * 20.0).round() as i32;
+        match line {
+            Some(LineSpacing::Multiple(m)) if m.is_finite() => {
+                out.push_str(&format!("\\sl{}\\slmult1", (m.clamp(0.06, 132.0) * 240.0).round() as i32));
+            }
+            Some(LineSpacing::AtLeast(pt)) if pt.is_finite() => out.push_str(&format!("\\sl{}\\slmult0", tw(pt, 0.0))),
+            Some(LineSpacing::Exactly(pt)) if pt.is_finite() => out.push_str(&format!("\\sl-{}\\slmult0", tw(pt, 0.7))),
+            _ => {}
+        }
+        if p.kind != Kind::Rule
+            && let Some(b) = &p.borders
+        {
+            for (side, opt) in [('t', &b.top), ('l', &b.left), ('b', &b.bottom), ('r', &b.right)] {
+                if let Some(border) = opt.filter(|x| x.is_visible()) {
+                    self.write_border("brdr", side, border, &mut out);
+                }
+            }
+        }
+        out
     }
 
     /// The paragraph formatting control words of `p`, from `\pard\plain` (its list left out),
