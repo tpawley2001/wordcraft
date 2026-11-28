@@ -652,7 +652,7 @@ mod form_field_shading_lines_tests;
 #[cfg(test)]
 mod hyphen_break_compress_tests;
 #[cfg(test)]
-mod hyphen_break_rtf_tests;
+mod hyphen_break_dash_tests;
 #[cfg(test)]
 mod legacy_outdent_tests;
 #[cfg(test)]
