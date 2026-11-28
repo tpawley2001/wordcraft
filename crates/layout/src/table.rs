@@ -1114,6 +1114,9 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             .iter()
             .map(|c| c.props.resolved_margins(margins_def))
             .fold((0.0f32, 0.0f32), |(top, bottom), m| (top.max(m[0]), bottom.max(m[2])));
+        // How far the row's later cells move along because an earlier cell was widened to its
+        // margins (towards the row's end: right, or left in a right-to-left table).
+        let mut push = 0.0f32;
         for (ci, cell) in row.cells.iter().enumerate() {
             let span = cell.span();
             let x0 = colx.get(g).copied().unwrap_or(acc);
@@ -1124,6 +1127,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             let (x0, x1) = spaced_x(SpacedCell { x0, x1, g, span, ncols, rtl }, spacing, start_band);
             let m = cell.props.resolved_margins(margins_def);
             let margins = if rtl { [row_top, m[3], row_bottom, m[1]] } else { [row_top, m[1], row_bottom, m[3]] };
+            let (x0, x1) = widen_to_margins((x0, x1), margins[1] + margins[3], rtl, &mut push);
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
             let region = region_of(t, style.as_ref(), ri, g, span, ncols);
             // Conditional formatting, later parts winning (ECMA-376 §17.7.6): whole table, column
@@ -1314,6 +1318,18 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, spaced: spaced_rows, tborders };
     finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing })
+}
+
+/// A cell `(x0, x1)` moved along by what earlier cells of its row gained (`push`) and, when it is
+/// narrower than its left and right margins together (`min`), made that wide, its gain added to
+/// `push` for the cells after it. Word lays a 3 pt cell with 5.4 pt margins out about 10.8 pt wide
+/// and moves the rest of that row along, so its text stays inside it (Word for Windows, RTF
+/// `\trgaph108` tables, 2026-11); ordinary cells keep their edges.
+fn widen_to_margins((x0, x1): (f32, f32), min: f32, rtl: bool, push: &mut f32) -> (f32, f32) {
+    let gain = (min - (x1 - x0)).max(0.0);
+    let p = *push;
+    *push += gain;
+    if rtl { (x0 - p - gain, x1 - p) } else { (x0 + p, x1 + p + gain) }
 }
 
 /// The gaps a row with spacing `spacing` between its cells keeps above and below its cells (row
