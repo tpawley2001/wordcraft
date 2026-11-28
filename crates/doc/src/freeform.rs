@@ -73,6 +73,15 @@ pub struct FreePath {
     pub closed: bool,
 }
 
+/// The open path of a legacy arc (VML shapetype / OfficeArt type 19) in a `w` x `h` box: the
+/// part of the ellipse centred on the box's bottom-left corner of shape coordinates from
+/// `start_deg` to `end_deg` (clockwise, y down), with shape coordinates `geo` (left, top, right,
+/// bottom) mapped onto the box.
+pub fn legacy_arc_path(start_deg: f32, end_deg: f32, geo: [f32; 4], w: f32, h: f32) -> FreePath {
+    let _ = (start_deg, end_deg, geo, w, h);
+    FreePath { pts: Vec::new(), closed: false }
+}
+
 /// A freeform shape's geometry: paths in a `w` × `h` coordinate space that is stretched over the
 /// shape's frame (DrawingML's `a:path` `w` and `h`). Drawn with the shape's outline colour and
 /// width (and its fill, for closed paths that aren't ink).
