@@ -1323,10 +1323,18 @@ pub fn win_line_leading(ascender: i16, descender: i16, line_gap: i16, win_ascent
 /// spacing, 11 and 20 pt): Times lines lie exactly as far apart as Times New Roman's (hhea 1825 /
 /// -443, gap 87 per 2048), Courier's as Courier New's (1705 / -615, no gap). On Windows, Word
 /// draws a "Times" document in Times New Roman anyway.
+///
+/// Caladea stands in for Cambria and takes Cambria's line (hhea 1946 / -455 per 2048, no gap):
+/// its 1.001 release, the one Debian and Ubuntu package, is 900 / -250 per 1000 instead, so a
+/// Cambria line came out 1.15 em tall with its baseline 0.05 em too high, and a line of another
+/// font with one Cambria character on it grew downwards. Measured in Word for Windows at 8, 11
+/// and 14 pt: lines of Cambria, of Cambria Math and of Caladea 1.002 (950 / -222) all lie
+/// 1.172 em apart.
 fn borrowed_line(family: &str, upem: f64, leading: bool) -> Option<(f64, f64)> {
     let (a, d) = match family.trim().to_ascii_lowercase().as_str() {
         "times" => hhea_line_leading(1825, -443, 87, leading),
         "courier" => hhea_line_leading(1705, -615, 0, leading),
+        "caladea" => hhea_line_leading(1946, -455, 0, leading),
         _ => return None,
     };
     Some((a * upem / 2048.0, d * upem / 2048.0))
@@ -1335,8 +1343,8 @@ fn borrowed_line(family: &str, upem: f64, leading: bool) -> Option<(f64, f64)> {
 /// Line metrics for a face in font units: (ascent, descent), both positive, the way word
 /// processors measure single line spacing: the hhea values with the line gap above the ascent
 /// (Word puts the first baseline that far below the line top), falling back to OS/2
-/// usWinAscent/usWinDescent; Times and Courier borrow their Windows counterparts' (see
-/// [`borrowed_line`]).
+/// usWinAscent/usWinDescent; Times and Courier borrow their Windows counterparts', Caladea
+/// Cambria's (see [`borrowed_line`]).
 pub fn line_metrics(face: &crate::FontFace) -> (f64, f64) {
     face_line(face, true)
 }
@@ -1491,7 +1499,7 @@ mod tests {
         assert_eq!(borrowed_line("Times", 2048.0, true), Some((1912.0, 443.0)));
         assert_eq!(borrowed_line(" times ", 1000.0, true), Some((1912.0 / 2.048, 443.0 / 2.048)));
         assert_eq!(borrowed_line("Courier", 2048.0, true), Some((1705.0, 615.0)));
-        // Only those two: the Windows fonts themselves, and other Mac fonts, keep their own.
+        // The Windows fonts themselves, and other Mac fonts, keep their own.
         for family in ["Times New Roman", "Courier New", "Helvetica", "Hoefler Text", "Palatino", ""] {
             assert_eq!(borrowed_line(family, 2048.0, true), None, "{family}");
         }
