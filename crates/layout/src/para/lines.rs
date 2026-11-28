@@ -1352,33 +1352,37 @@ const CLOSING_MARKS: &str = "、。，．；：）〕］｝〉》」』】”’
 /// ideograph in the same style in the paragraph, else as the font size (`size_of`).
 pub(super) fn halve_adjacent_closing_marks(clusters: &mut [Cluster], text: &str, size_of: impl Fn(u32) -> Option<f32>) {
     let first = |c: &Cluster| text.get(c.start..c.end).and_then(|s| s.chars().next());
-    let full = |style: u32| {
-        clusters
-            .iter()
-            .find(|n| n.style == style && n.kind == ClKind::Text && first(n).is_some_and(|ch| matches!(ch as u32, 0x4E00..=0x9FFF)))
-            .map(|n| n.adv)
-            .or_else(|| size_of(style))
-    };
+    // The first ideograph's advance per style, found in one pass.
+    let mut ideograph: Vec<Option<f32>> = Vec::new();
+    for n in clusters.iter() {
+        if n.kind == ClKind::Text && first(n).is_some_and(|ch| matches!(ch as u32, 0x4E00..=0x9FFF)) {
+            let i = n.style as usize;
+            if ideograph.len() <= i {
+                ideograph.resize(i + 1, None);
+            }
+            if let Some(slot) = ideograph.get_mut(i) {
+                slot.get_or_insert(n.adv);
+            }
+        }
+    }
+    let full = |style: u32| ideograph.get(style as usize).copied().flatten().or_else(|| size_of(style));
     let closing = |c: &Cluster| {
         c.kind == ClKind::Text
             && text.get(c.start..c.end).is_some_and(|s| s.chars().count() == 1 && s.chars().next().is_some_and(|ch| CLOSING_MARKS.contains(ch)))
             && full(c.style).is_some_and(|w| w > 0.0 && c.adv >= w * 0.9)
     };
-    let mut halve = Vec::new();
-    for (k, c) in clusters.iter().enumerate() {
-        if !closing(c) {
+    // Walk backwards, remembering whether the next character is a full-width closing mark.
+    // Zero-width markers (bookmarks, hidden text) don't count as the next character.
+    let mut next_closing = false;
+    for c in clusters.iter_mut().rev() {
+        if c.kind == ClKind::Marker && c.adv == 0.0 {
             continue;
         }
-        // The next character: zero-width markers (bookmarks, hidden text) don't count.
-        let next = clusters.iter().skip(k + 1).find(|n| !(n.kind == ClKind::Marker && n.adv == 0.0));
-        if next.is_some_and(closing) {
-            halve.push(k);
-        }
-    }
-    for k in halve {
-        if let Some(c) = clusters.get_mut(k) {
+        let is_closing = closing(c);
+        if is_closing && next_closing {
             c.adv /= 2.0;
         }
+        next_closing = is_closing;
     }
 }
 
