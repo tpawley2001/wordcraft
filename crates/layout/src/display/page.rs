@@ -868,12 +868,6 @@ fn item_in(doc: &Document, it: &Placed, opts: &DisplayOptions, authors: &Authors
                 },
                 &mut items,
             );
-            // Link areas are axis-aligned page rectangles: turned text gets none.
-            for d in &mut items {
-                if let Draw::Glyphs { link, .. } = d {
-                    *link = None;
-                }
-            }
             if *turn == TextDirection::Down {
                 items = upright_east_asian(items);
             }

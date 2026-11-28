@@ -215,22 +215,28 @@ impl Exporter<'_> {
                 if !ok(*x) || !ok(*y) {
                     return;
                 }
-                let [a, b, c, d, e, f] = Draw::turn_matrix(*turn, *x, *y);
+                let m = Draw::turn_matrix(*turn, *x, *y);
+                let [a, b, c, d, e, f] = m;
                 s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+                let outer = self.push_turn(m);
                 for it in items {
                     self.draw(s, it);
                 }
+                self.turn = outer;
                 s.pop();
             }
             Draw::Rotated { cx, cy, spin, items } => {
                 if !ok(*cx) || !ok(*cy) {
                     return;
                 }
-                let [a, b, c, d, e, f] = spin.matrix(*cx, *cy);
+                let m = spin.matrix(*cx, *cy);
+                let [a, b, c, d, e, f] = m;
                 s.push_transform(&Transform::from_row(a, b, c, d, e, f));
+                let outer = self.push_turn(m);
                 for it in items {
                     self.draw(s, it);
                 }
+                self.turn = outer;
                 s.pop();
             }
         }

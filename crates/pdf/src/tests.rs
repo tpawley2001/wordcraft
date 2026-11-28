@@ -1709,6 +1709,8 @@ fn bookmark_destination_is_the_page_of_its_start() {
         anchor: None,
         drawn_lines: HashSet::new(),
         links: Vec::new(),
+        turn: crate::exporter::NO_TURN,
+        last_link: None,
         bookmarks: std::cell::OnceCell::new(),
     };
     let (page, x, y) = ex.bookmark("target").unwrap();

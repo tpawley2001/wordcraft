@@ -178,6 +178,8 @@ fn write_attempt<'a>(
         anchor: None,
         drawn_lines: HashSet::new(),
         links: Vec::new(),
+        turn: crate::exporter::NO_TURN,
+        last_link: None,
         bookmarks: std::cell::OnceCell::new(),
     };
     if let Some(o) = ex.outline(pages) {

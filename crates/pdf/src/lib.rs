@@ -106,6 +106,8 @@ mod tests;
 mod tests_run_lang;
 #[cfg(test)]
 mod tests_run_lang_scripts;
+#[cfg(test)]
+mod turned_row_link_tests;
 
 #[cfg(test)]
 mod appendix_forms_tests;
