@@ -92,15 +92,41 @@ pub fn parse(instr: &str) -> StyleRefCode {
             }
             words.push((w, true));
         } else {
+            // A backslash starts a switch even straight after text (`Title\l`). A one-letter
+            // switch takes only its letter: text glued after it continues the argument the switch
+            // interrupted (`Tit\le` names the style `Tite`), as in Word. A general switch
+            // (`\*`, `\@`, `\#`) keeps glued text as its argument (`\*Upper`).
             let mut w = String::new();
+            let mut interrupted: Option<usize> = None;
             while let Some(&c) = chars.peek() {
                 if c.is_whitespace() || c == '"' {
                     break;
                 }
-                w.push(c);
                 chars.next();
+                if c != '\\' {
+                    w.push(c);
+                    continue;
+                }
+                if !w.is_empty() {
+                    interrupted = Some(words.len());
+                    words.push((std::mem::take(&mut w), false));
+                }
+                let mut switch = String::from('\\');
+                switch.extend(chars.next_if(|c| !c.is_whitespace() && *c != '"' && *c != '\\'));
+                let mut rest = String::new();
+                while let Some(c) = chars.next_if(|c| !c.is_whitespace() && *c != '"' && *c != '\\') {
+                    rest.push(c);
+                }
+                if matches!(switch.chars().nth(1), Some('*' | '@' | '#')) {
+                    switch.push_str(&rest);
+                } else if let Some((arg, _)) = interrupted.and_then(|i| words.get_mut(i)) {
+                    arg.push_str(&rest);
+                }
+                words.push((switch, false));
             }
-            words.push((w, false));
+            if !w.is_empty() {
+                words.push((w, false));
+            }
         }
     }
     let mut code = StyleRefCode::default();
@@ -116,8 +142,11 @@ pub fn parse(instr: &str) -> StyleRefCode {
             Some(Some('p')) => code.position = true,
             Some(Some('t')) => code.suppress = true,
             // General switches (`\* MERGEFORMAT`, `\@ …`, `\# …`) take a word.
+            // (`\*Upper` written as one word has its argument already.)
             Some(Some('*' | '@' | '#')) => {
-                it.next();
+                if w.chars().count() == 2 {
+                    it.next();
+                }
             }
             Some(_) => {}
             None => {

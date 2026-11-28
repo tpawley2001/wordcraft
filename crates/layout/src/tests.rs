@@ -225,6 +225,7 @@ mod styleref;
 mod styleref_args;
 mod styleref_case;
 mod styleref_errors;
+mod styleref_glued_switches;
 mod sub_document;
 mod suppress_top_spacing;
 mod symbol_advance;
