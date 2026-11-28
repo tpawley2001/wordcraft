@@ -1019,6 +1019,10 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     }
     let run_ends: Vec<usize> = p.run_ranges().map(|(range, _)| range.end).collect();
     sh.b.fit_text(&run_ends);
+    {
+        let sizes: Vec<f32> = sh.b.styles.iter().map(|st| st.size).collect();
+        super::lines::halve_adjacent_closing_marks(&mut sh.b.clusters, &p.text, |s| sizes.get(s as usize).copied());
+    }
     if rp.snap_to_grid {
         snap_chars(&mut sh.b, &p.text, &env.grid);
     }
