@@ -366,7 +366,7 @@ impl<'a> Shaped<'a> {
             && let Some(brackets) = rc.combine
             && rc.rtl == cx.rp.bidi
             && !text.chars().any(|c| matches!(c, '\t' | LINE_BREAK | PAGE_BREAK | COLUMN_BREAK | OBJ | '\r'))
-            && self.b.shape_warichu(text, range.start, rc, (brackets, &break_positions(text, cx.rp, false)), &mut self.rubies)
+            && self.b.shape_warichu(text, range.start, rc, (brackets, &break_positions(text, cx.rp, KeepDashed::Off)), &mut self.rubies)
         {
             return;
         }
@@ -614,7 +614,7 @@ impl<'a> Shaped<'a> {
                     };
                     let first = self.b.clusters.len();
                     let pieces = self.b.shape_wrapping(&t, (start, end), &linked(rc, instr), room);
-                    let squeeze = cx.env.doc.settings.squeezes_like_rtf();
+                    let squeeze = KeepDashed::of(&cx.env.doc.settings);
                     if !pieces.is_empty() {
                         let opps = break_positions(&t, cx.rp, squeeze);
                         self.field_breaks.extend(pieces.into_iter().map(|(k, at)| (k, opps.contains(&at))));
@@ -754,9 +754,9 @@ fn border_room_advances(b: &mut Builder) {
 }
 
 /// Mark the clusters a line may break after.
-/// `keep_hyphenated`: no break after a hyphen between two letters (see [`break_positions`]).
-fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &ResolvedPara, keep_hyphenated: bool) {
-    let opps: std::collections::HashSet<usize> = break_positions(&bt.text, rp, keep_hyphenated).into_iter().filter_map(|i| bt.to_para(i)).collect();
+/// `keep`: which dashes inside a word a line never ends after (see [`break_positions`]).
+fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &ResolvedPara, keep: KeepDashed) {
+    let opps: std::collections::HashSet<usize> = break_positions(&bt.text, rp, keep).into_iter().filter_map(|i| bt.to_para(i)).collect();
     for c in clusters.iter_mut() {
         c.break_after = opps.contains(&c.end) || matches!(c.kind, ClKind::Object(_) | ClKind::Tab);
     }
@@ -1035,8 +1035,8 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     skip.extend(sh.bare.iter().cloned());
     let bt = BreakText::new(&p.text, skip);
     // Below compatibility mode 15 with Compress punctuation, and in documents opened from RTF,
-    // Word keeps hyphenated words whole (the same documents squeeze their spaces).
-    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, doc.settings.squeezes_like_rtf());
+    // Word keeps hyphenated and dashed words whole (the same documents squeeze their spaces).
+    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings));
     // Inside a wrapping field result the line breaks where the result's own text may.
     for &(k, brk) in &sh.field_breaks {
         if let Some(c) = sh.b.clusters.get_mut(k) {
@@ -1374,10 +1374,46 @@ fn word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Where a line may break in `text`. With `keep_hyphenated`, never after a hyphen-minus (U+002D)
-/// between two letters: Word moves the whole hyphenated word to the next line (a word longer than
-/// the line still breaks wherever it must).
-fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_hyphenated: bool) -> Vec<usize> {
+/// Which dashes inside a word a line never ends after.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum KeepDashed {
+    /// Break after every dash as usual.
+    Off,
+    /// No break after a hyphen-minus, an en dash or an em dash inside a word.
+    All,
+    /// As `All`, but the line may still end after an en dash (compatibility mode 14).
+    NotEnDash,
+}
+
+impl KeepDashed {
+    /// Where the space squeeze applies (`Settings::squeezes_like_rtf`), Word keeps dashed words
+    /// whole; outside RTF, mode 14 and later still break after an en dash.
+    fn of(settings: &wordcraft_doc::Settings) -> Self {
+        if !settings.squeezes_like_rtf() {
+            Self::Off
+        } else if !settings.rtf_justification && settings.compat_mode >= 14 {
+            Self::NotEnDash
+        } else {
+            Self::All
+        }
+    }
+
+    /// Is `c` a dash this keeps a line from ending after, inside a word?
+    fn keeps(self, c: char) -> bool {
+        match self {
+            Self::Off => false,
+            Self::All => matches!(c, '-' | '\u{2013}' | '\u{2014}'),
+            Self::NotEnDash => matches!(c, '-' | '\u{2014}'),
+        }
+    }
+}
+
+/// Where a line may break in `text`. With `keep` on, never before or after a hyphen-minus (U+002D)
+/// or an em dash (U+2014) inside a word (no whitespace on either side), nor an en dash (U+2013)
+/// unless `keep` is [`KeepDashed::NotEnDash`]: Word moves the whole word to the next line, whatever
+/// is around the dash (letters, digits, punctuation, another hyphen, a quotation mark). A word
+/// longer than the line still breaks wherever it must.
+fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep: KeepDashed) -> Vec<usize> {
     let mut found = Vec::new();
     for (i, o) in unicode_linebreak::linebreaks(text) {
         // Word keeps "and/or" and web addresses whole: no break right after a slash before a letter,
@@ -1416,8 +1452,10 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
     // gains no break. Word also breaks between two hyphens in a row ("--------" is a ruled line
     // that wraps at any hyphen), where UAX #14 keeps them together (LB21): without it a row of
     // hyphens after a gap moves to the next line whole instead of filling the line first. Only
-    // U+002D is added here; a non-breaking hyphen (U+2011) and a minus sign (U+2212) stay
-    // unbreakable, and the other dashes keep their ordinary UAX #14 breaks.
+    // U+002D is added here; Word also breaks after a hyphen before an opening double quotation mark
+    // (`ab-“cdef`), where UAX #14 forbids a break before the quotation mark. A non-breaking hyphen
+    // (U+2011) and a minus sign (U+2212) stay unbreakable, and the other dashes keep their ordinary
+    // UAX #14 breaks.
     let hyphen_breaks: Vec<usize> = text
         .match_indices('-')
         .filter_map(|(pos, _)| {
@@ -1426,7 +1464,7 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
             match next.next() {
                 Some(n) if n.is_ascii_digit() => Some(i),
                 Some('/') => next.next().is_some_and(char::is_alphabetic).then_some(i),
-                Some('-') => Some(i),
+                Some('-' | '\u{201C}') => Some(i),
                 _ => None,
             }
         })
@@ -1444,12 +1482,17 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep_h
     // UAX #14 breaks between a full stop and an opening parenthesis; Word keeps
     // "2023.(Example" whole and wraps it at the space before.
     found.retain(|&i| !(text.get(..i).is_some_and(|t| t.ends_with('.')) && text.get(i..).is_some_and(|t| t.starts_with('('))));
-    if keep_hyphenated {
+    if keep != KeepDashed::Off {
+        // A kept dash inside a word: no break after it, nor before it (UAX #14 allows one before
+        // an em dash), so the word moves whole.
+        let inside = |before: Option<char>, dash: Option<char>, after: Option<char>| {
+            dash.is_some_and(|c| keep.keeps(c)) && before.is_some_and(|c| !c.is_whitespace()) && after.is_some_and(|c| !c.is_whitespace())
+        };
         found.retain(|&i| {
             let mut before = text.get(..i).unwrap_or_default().chars().rev();
-            !(before.next() == Some('-')
-                && before.next().is_some_and(char::is_alphabetic)
-                && text.get(i..).and_then(|t| t.chars().next()).is_some_and(char::is_alphabetic))
+            let mut after = text.get(i..).unwrap_or_default().chars();
+            let (b1, a1) = (before.next(), after.next());
+            !(inside(before.next(), b1, a1) || inside(b1, a1, after.next()))
         });
     }
     // Asian typography: kinsoku and breaking Latin words anywhere.
