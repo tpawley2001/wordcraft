@@ -54,6 +54,10 @@ struct Breaker<'e> {
     /// only): half a space in a fixed-pitch font, down to half the average character width in a
     /// proportional one, unless the document's proportional fonts don't squeeze.
     space_rooms: Vec<SpaceRoom>,
+    /// `w:characterSpacingControl` compresses punctuation, below compatibility mode 15: a line
+    /// takes the one character that overruns it by squeezing its full-width marks (see
+    /// [`Scan::squeeze_punct`]).
+    punct_squeeze: bool,
     /// With `\wraptrsp` (`Settings::wrap_trail_spaces`) that word stays only when its first
     /// character overruns the edge by less than half the space before it. In every paragraph,
     /// the option also wraps trailing spaces ([`Scan::space_wraps`]).
@@ -175,6 +179,11 @@ struct Scan {
     skip: bool,
     /// `w:overflowPunct`: the closing punctuation mark that hangs past the line's right margin.
     hang: Option<usize>,
+    /// Compress punctuation: the overrun the line's marks give up, and the first and last
+    /// clusters of the text that came onto the line by it (see [`Scan::squeeze_punct`]).
+    punct_squeeze: Option<(f32, usize, usize)>,
+    /// The punctuation squeeze was looked at on this line: it is tried once.
+    punct_tried: bool,
     /// Where tabs behind a float had left the text when this line began.
     line_carry: Option<f32>,
     /// Where a tab that ran behind a float went.
@@ -344,6 +353,8 @@ impl<'e> Breaker<'e> {
             } else {
                 Vec::new()
             },
+            punct_squeeze: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT
+                && settings.char_spacing != wordcraft_doc::CharSpacing::DoNotCompress,
             wrap_trail_spaces: settings.wrap_trail_spaces,
             tight_indent: settings.do_not_suppress_indentation
                 && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT
@@ -552,6 +563,8 @@ impl<'e> Breaker<'e> {
             hanging_tab: None,
             skip: false,
             hang: None,
+            punct_squeeze: None,
+            punct_tried: false,
             line_carry,
             behind_float: None,
         }
@@ -1068,8 +1081,11 @@ impl<'e> Breaker<'e> {
         // A mark hanging past the margin (`w:overflowPunct`) is no part of the line's content; a
         // break before it (a hyphenation point) leaves it to the next line.
         let hang = sc.hang.filter(|h| *h >= c0 && *h < c1);
+        // The text the punctuation squeeze brought on is on the line: its marks give up the overrun.
+        let squeezed =
+            sc.punct_squeeze.filter(|s| s.2 < c1).is_some_and(|(overrun, from, _)| squeeze_marks(pl, self.text, &mut sc.xs, (c0, c1, from), overrun));
         let content_end = content_end(pl, sc, c1, hang);
-        let slack = sc.right_edge - content_end;
+        let slack = if squeezed { (sc.right_edge - content_end).max(0.0) } else { sc.right_edge - content_end };
         let last_tab = (c0..c1).rev().find(|k| pl.clusters.get(*k).is_some_and(|c| c.kind == ClKind::Tab));
         let align_from = last_tab.map(|k| k + 1).unwrap_or(c0);
         let display = pl.displays.iter().find(|(ci, _)| *ci >= c0 && *ci < c1).map(|d| d.1);
@@ -1312,6 +1328,61 @@ fn content_end(pl: &ParaLayout, sc: &Scan, c1: usize, hang: Option<usize>) -> f3
         }
     }
     content_end
+}
+
+/// Compress punctuation: whether the cluster `k` on the line starting at cluster `c0` is a
+/// full-width mark that may give up half its advance, and how much that is. A closing mark (`，。）”`)
+/// gives up its right half, an opening one (`（“`) its left half, which is the room before it: not
+/// at the line's start. `？！` and ideographs don't squeeze. True for opening marks.
+fn squeezable_mark(pl: &ParaLayout, text: &str, c0: usize, k: usize) -> Option<(bool, f32)> {
+    const CLOSING: &str = "、。，．；：）〕］｝〉》」』】”’";
+    const OPENING: &str = "（〔［｛〈《「『【“‘";
+    let c = pl.clusters.get(k)?;
+    if c.kind != ClKind::Text {
+        return None;
+    }
+    let ch = text.get(c.start..c.end)?.chars().next()?;
+    let opening = OPENING.contains(ch);
+    if !(opening || CLOSING.contains(ch)) || (opening && k == c0) {
+        return None;
+    }
+    // Full-width: as wide as an ideograph in the same style on the line (1 em in the usual CJK
+    // fonts), else as the font size.
+    let ideograph = |n: &Cluster| {
+        n.style == c.style
+            && n.kind == ClKind::Text
+            && text.get(n.start..n.end).and_then(|s| s.chars().next()).is_some_and(|ch| matches!(ch as u32, 0x4E00..=0x9FFF))
+    };
+    let full = match pl.clusters.iter().skip(c0).take(k.saturating_sub(c0) + 64).find(|n| ideograph(n)) {
+        Some(n) => n.adv,
+        None => pl.styles.get(c.style as usize)?.size,
+    };
+    (full > 0.0 && c.adv >= full * 0.9).then_some((opening, c.adv / 2.0))
+}
+
+/// Compress punctuation: the line's full-width marks before cluster `from` give up `overrun`
+/// between them, evenly (each at most half its advance): what comes after a closing mark moves
+/// left, and an opening mark moves left itself. False when the line has no such mark.
+fn squeeze_marks(pl: &ParaLayout, text: &str, xs: &mut [f32], (c0, c1, from): (usize, usize, usize), overrun: f32) -> bool {
+    let marks = (c0..from.min(c1)).filter(|k| squeezable_mark(pl, text, c0, *k).is_some()).count();
+    if marks == 0 {
+        return false;
+    }
+    let per = overrun / marks as f32;
+    let mut moved = 0.0;
+    // `xs` ends with where the line's content ends, which moves too.
+    for (q, v) in xs.iter_mut().enumerate() {
+        let k = c0 + q;
+        let mark = if k < from && k < c1 { squeezable_mark(pl, text, c0, k) } else { None };
+        if let Some((true, half)) = mark {
+            moved += per.min(half);
+        }
+        *v -= moved;
+        if let Some((false, half)) = mark {
+            moved += per.min(half);
+        }
+    }
+    true
 }
 
 /// Stretch the line to its right edge: its spaces widen by `slack` between them, or all its
@@ -1636,12 +1707,16 @@ impl Scan {
         } else {
             0.0
         };
-        let fits = absorbs
+        let punct_room = self.punct_squeeze.filter(|s| j <= s.2).map_or(0.0, |s| s.0);
+        let mut fits = absorbs
             || self.overflow
-            || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + 0.01
+            || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + punct_room + 0.01
             || c.kind == ClKind::Space
             || c.kind == ClKind::Marker;
         let hangs = !fits && self.hangs(bk, pl, c);
+        if !fits && !hangs && self.squeeze_punct(bk, pl, c, advance) {
+            fits = true;
+        }
         if hangs {
             self.hang = Some(j);
         } else if !fits && pl.is_edit_boundary(c.start) && (c0..j).any(|k| pl.clusters.get(k).is_some_and(takes_room)) {
@@ -1716,6 +1791,40 @@ impl Scan {
         }
         let next = pl.clusters.iter().skip(j + 1).find(|n| n.kind != ClKind::Marker);
         !next.and_then(first_char).is_some_and(crate::kinsoku::no_line_start)
+    }
+
+    /// Compress punctuation (`w:characterSpacingControl`, below compatibility mode 15): whether
+    /// the cluster `c`, which doesn't fit (and doesn't hang), comes onto the line by squeezing the
+    /// line's full-width marks. As measured in Word, left-aligned and justified alike: the
+    /// character, with the characters after it that may not start a line (a following `。`),
+    /// stays when its overrun is no more than the marks can give up (half of each), and the marks
+    /// then give up exactly the overrun, evenly ([`squeeze_marks`]). Only once per line: Word
+    /// never squeezes a second character on, however much room the marks have left.
+    fn squeeze_punct(&mut self, bk: &Breaker, pl: &ParaLayout, c: &Cluster, advance: f32) -> bool {
+        if !bk.punct_squeeze || self.punct_tried || self.overflow || self.narrowed || self.pending_tab.is_some() || c.kind != ClKind::Text {
+            return false;
+        }
+        self.punct_tried = true;
+        let j = self.j;
+        let (mut end, mut last) = (self.x + advance, j);
+        for (k, n) in pl.clusters.iter().enumerate().skip(j + 1) {
+            if n.kind == ClKind::Marker || !pl.is_edit_boundary(n.start) {
+                continue;
+            }
+            let first = if n.kind == ClKind::Text { bk.text.get(n.start..n.end).and_then(|s| s.chars().next()) } else { None };
+            if !first.is_some_and(crate::kinsoku::no_line_start) {
+                break;
+            }
+            end += pl.atomic_advance(k);
+            last = k;
+        }
+        let overrun = end - pl.auto_space_after(last) - self.right_edge;
+        let room: f32 = (self.c0..j).filter_map(|k| squeezable_mark(pl, bk.text, self.c0, k)).map(|(_, half)| half).sum();
+        if overrun <= 0.0 || overrun > room + 0.001 {
+            return false;
+        }
+        self.punct_squeeze = Some((overrun, j, last));
+        true
     }
 
     /// With `Settings::wrap_trail_spaces`, whether the space `c` at `j` starts the next line

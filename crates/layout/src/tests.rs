@@ -39,6 +39,7 @@ mod cell_hit;
 mod char_border_room;
 mod cjk;
 mod cjk_punct_squeeze;
+mod cjk_punct_squeeze_full_stop;
 mod column_break_line;
 mod column_top_float;
 mod columns_line_numbers_word;
