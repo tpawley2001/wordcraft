@@ -774,7 +774,9 @@ fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &Resol
 ///
 /// Touching sized objects (only markers between them) go with that word as one unit, as in Word:
 /// `glue` is where the run of sized objects starts while only objects and markers follow it;
-/// markers between them and the text keep no break either.
+/// markers between them and the text keep no break either. Inside the run the line never breaks,
+/// whatever ends it (a space, a tab, the paragraph end); only a run wider than the line is split,
+/// at the last object that fits, as a long word is.
 pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
     let mut glue: Option<usize> = None;
     for i in 0..clusters.len() {
@@ -787,7 +789,14 @@ pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
                 }
                 glue = None;
             }
-            (ClKind::Object(_), true) => glue = glue.or(Some(i)),
+            // Touching sized objects never part, whatever ends the run: the line breaks only
+            // after its last object (or inside it when the run alone is wider than the line).
+            (ClKind::Object(_), true) => {
+                for c in glue.and_then(|g| clusters.get_mut(g..i)).into_iter().flatten() {
+                    c.break_after = false;
+                }
+                glue = glue.or(Some(i));
+            }
             _ => glue = None,
         }
     }
