@@ -39,6 +39,8 @@ mod cell_frame_floats;
 mod cell_hit;
 mod char_border_room;
 mod cjk;
+mod cjk_adjacent_closing;
+mod cjk_adjacent_closing_long;
 mod cjk_justify;
 mod cjk_punct_squeeze;
 mod column_break_line;

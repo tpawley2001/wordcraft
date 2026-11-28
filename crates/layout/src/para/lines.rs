@@ -1342,12 +1342,55 @@ fn content_end(pl: &ParaLayout, sc: &Scan, c1: usize, hang: Option<usize>) -> f3
     content_end
 }
 
+/// Full-width closing marks: they give up their right half when squeezed.
+const CLOSING_MARKS: &str = "、。，．；：）〕］｝〉》」』】”’";
+
+/// A full-width closing mark directly followed by another one (`，。`) loses its right half, in
+/// every Compress punctuation setting and compatibility mode (Word-measured, justified). The
+/// second mark keeps its advance. A halved mark is no longer full-width, so the Compress
+/// punctuation squeeze ([`squeezable_mark`]) leaves it alone. Full-width: as wide as an
+/// ideograph in the same style in the paragraph, else as the font size (`size_of`).
+pub(super) fn halve_adjacent_closing_marks(clusters: &mut [Cluster], text: &str, size_of: impl Fn(u32) -> Option<f32>) {
+    let first = |c: &Cluster| text.get(c.start..c.end).and_then(|s| s.chars().next());
+    // The first ideograph's advance per style, found in one pass.
+    let mut ideograph: Vec<Option<f32>> = Vec::new();
+    for n in clusters.iter() {
+        if n.kind == ClKind::Text && first(n).is_some_and(|ch| matches!(ch as u32, 0x4E00..=0x9FFF)) {
+            let i = n.style as usize;
+            if ideograph.len() <= i {
+                ideograph.resize(i + 1, None);
+            }
+            if let Some(slot) = ideograph.get_mut(i) {
+                slot.get_or_insert(n.adv);
+            }
+        }
+    }
+    let full = |style: u32| ideograph.get(style as usize).copied().flatten().or_else(|| size_of(style));
+    let closing = |c: &Cluster| {
+        c.kind == ClKind::Text
+            && text.get(c.start..c.end).is_some_and(|s| s.chars().count() == 1 && s.chars().next().is_some_and(|ch| CLOSING_MARKS.contains(ch)))
+            && full(c.style).is_some_and(|w| w > 0.0 && c.adv >= w * 0.9)
+    };
+    // Walk backwards, remembering whether the next character is a full-width closing mark.
+    // Zero-width markers (bookmarks, hidden text) don't count as the next character.
+    let mut next_closing = false;
+    for c in clusters.iter_mut().rev() {
+        if c.kind == ClKind::Marker && c.adv == 0.0 {
+            continue;
+        }
+        let is_closing = closing(c);
+        if is_closing && next_closing {
+            c.adv /= 2.0;
+        }
+        next_closing = is_closing;
+    }
+}
+
 /// Compress punctuation: whether the cluster `k` on the line starting at cluster `c0` is a
 /// full-width mark that may give up half its advance, and how much that is. A closing mark (`，。）”`)
 /// gives up its right half, an opening one (`（“`) its left half, which is the room before it: not
 /// at the line's start. `？！` and ideographs don't squeeze. True for opening marks.
 fn squeezable_mark(pl: &ParaLayout, text: &str, c0: usize, k: usize) -> Option<(bool, f32)> {
-    const CLOSING: &str = "、。，．；：）〕］｝〉》」』】”’";
     const OPENING: &str = "（〔［｛〈《「『【“‘";
     let c = pl.clusters.get(k)?;
     if c.kind != ClKind::Text {
@@ -1355,7 +1398,7 @@ fn squeezable_mark(pl: &ParaLayout, text: &str, c0: usize, k: usize) -> Option<(
     }
     let ch = text.get(c.start..c.end)?.chars().next()?;
     let opening = OPENING.contains(ch);
-    if !(opening || CLOSING.contains(ch)) || (opening && k == c0) {
+    if !(opening || CLOSING_MARKS.contains(ch)) || (opening && k == c0) {
         return None;
     }
     // Full-width: as wide as an ideograph in the same style on the line (1 em in the usual CJK
