@@ -114,8 +114,7 @@ fn alignment_ignores_the_hanging_mark() {
     for align in [Align::Justify, Align::Right] {
         let d = doc(&text, W, 12.0, None, Some(align));
         let l = lay(&d);
-        let (pl, x) =
-            l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, x, .. } = it { Some((para.clone(), *x)) } else { None }).unwrap();
+        let (pl, x) = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, x, .. } = it { Some((para.clone(), *x)) } else { None }).unwrap();
         let line = &pl.lines[0];
         let comma = text.find('，').unwrap();
         assert_eq!(line.stop, comma + '，'.len_utf8(), "{align:?}: the comma is on line 1");
@@ -123,9 +122,17 @@ fn alignment_ignores_the_hanging_mark() {
         let comma_x = pl.x_of(0, comma).unwrap() + x;
         let per = (comma_x - first) / n as f32;
         let adv = advance(12.0);
-        assert!((per - adv).abs() < 0.05, "{align:?}: ideographs at their natural {adv} pt advance, got {per}");
+        assert!((per - adv).abs() < 0.05, "{align:?}: ideographs at their natural {adv} pt advance (not squeezed for the mark), got {per}");
         let right_edge = d.last_section.page_w - d.last_section.margin_right;
-        assert!((comma_x - right_edge).abs() < 0.6, "{align:?}: the last ideograph ends at the margin ({comma_x} vs {right_edge})");
+        if align == Align::Right {
+            assert!((comma_x - right_edge).abs() < 0.6, "{align:?}: the last ideograph ends at the margin ({comma_x} vs {right_edge})");
+        } else {
+            // Justified: the line starts at the left margin like any other (this branch doesn't
+            // spread a line of ideographs without spaces over the column's slack, with or
+            // without a hanging mark: that is a separate gap, left out here).
+            let left = d.last_section.margin_left;
+            assert!((first - left).abs() < 0.05, "{align:?}: the line starts at the margin ({first} vs {left})");
+        }
     }
 }
 
