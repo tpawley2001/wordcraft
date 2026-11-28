@@ -342,8 +342,9 @@ Header and footer drawings positioned from their paragraph start at the paragrap
 
 ## Revision history
 
-> 2026-11-27 · trivial · P1155: DOCX paragraph and style list levels use the integer’s low byte, as measured in Word: 0–8 selects that level, 9–12 leaves direct numbering unset, and 13–255 selects level 8. Absent or non-integer levels fall back to 0. Numbering definitions and export are unchanged; readiness estimates unchanged.
+> 2026-11-27 · trivial · P1160: EMF and WMF picture font face names end at the first NUL, ignoring unused trailing units so Wingdings bullets and Tahoma text retain their face. Empty names still use Arial. Synthetic regressions cover the parse; readiness estimates unchanged.
 
+> 2026-11-27 · trivial · P1155: DOCX paragraph and style list levels use the integer’s low byte, as measured in Word: 0–8 selects that level, 9–12 leaves direct numbering unset, and 13–255 selects level 8. Absent or non-integer levels fall back to 0. Numbering definitions and export are unchanged; readiness estimates unchanged.
 > 2026-11-27 · trivial · P1153: DOCX tables without a default table style use zero cell margins unless direct or inherited style margins are present, including tracked old properties; zero margins survive save/reopen. upstream fixed in storytold/craft-libs#1278. Readiness estimates unchanged.
 
 > 2026-11-27 · trivial · P1148: Manage Styles opens with the caret paragraph style selected; an optional `style` name or id overrides it, and linked character styles select their paragraph entry (#7950). The selected row scrolls into view once. Readiness estimates unchanged.

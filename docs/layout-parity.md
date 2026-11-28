@@ -495,6 +495,8 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+> 2026-11-27 · trivial · P1160: EMF and WMF picture font face names end at the first NUL, ignoring unused trailing units so Wingdings bullets and Tahoma text retain their face. Empty names still use Arial. Synthetic regressions cover the parse; no new native Word comparison.
+
 > 2026-11-27 · trivial · P1147: character-style highlighting is ignored, including explicit no-highlight, as measured in Word 365. Document defaults, table styles, paragraph styles and direct formatting still supply highlight; stored styles keep it for saving. Readiness estimates unchanged.
 
 > 2026-11-25 · trivial · P1112: Tables: in an auto-fit table whose grid holds preferred widths, a merged cell whose longest word fits across the grid widths of the columns it spans leaves those columns at their saved widths, as in Word; only a word wider than the spanned columns together widens them, and content that fills the span exactly still shares by grid weight (`autofit_span_min`).

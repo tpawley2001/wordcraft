@@ -173,6 +173,15 @@ fn default_charset_symbol_face_keeps_symbol_codes() {
 }
 
 #[test]
+fn default_charset_symbol_face_ignores_bytes_after_nul() {
+    let mut r = prologue();
+    r.extend([font(-12, 400, false, 1, "Symbol\0zz"), select(0), text_out(b"p", 1, 10)]);
+    let t = texts(&wmf(&r));
+    assert_eq!(t[0].text, "\u{F070}");
+    assert_eq!(t[0].font.family, "Symbol");
+}
+
+#[test]
 fn hostile_lengths_do_not_panic() {
     let mut r = prologue();
     // A TEXTOUT claiming 30000 bytes in a short record; an EXTTEXTOUT cut after its options; a
