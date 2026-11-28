@@ -503,8 +503,9 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
-> 2026-11-28 · trivial · P1191: a list level belongs to one paragraph style (the one the level names, else the first in the sheet carrying it); other styles carrying the same level keep its indents but show no number and don't count, as measured in Word. Direct numbering is unchanged. Readiness estimates unchanged.
+> 2026-11-28 · trivial · P1192: with Hyphenate words in CAPS off, a word drawn in capitals by All Caps or Small Caps formatting takes no automatic hyphen, like a word typed in capitals, as measured in Word (`layout::tests::hyphenate_caps_formatting`). Readiness estimates unchanged
 
+> 2026-11-28 · trivial · P1191: a list level belongs to one paragraph style (the one the level names, else the first in the sheet carrying it); other styles carrying the same level keep its indents but show no number and don't count, as measured in Word. Direct numbering is unchanged. Readiness estimates unchanged.
 > 2026-11-28 · trivial · P1184: before compatibility mode 15, a top-level AutoFit table with a point width may grow to the outer cell margins when its content outgrows that width, as measured in Word; content that fits keeps the preferred width. Percentage widths are unchanged. Readiness estimates unchanged.
 > 2026-11-28 · trivial · P1187: a full-width closing mark directly before another closing mark (`，。`) takes half its width, in every compression setting and compatibility mode, as measured in Word. Readiness estimates unchanged.
 
