@@ -89,6 +89,7 @@ mod form_field_shading;
 mod frame_page_break;
 mod french_caps;
 mod grid;
+mod grid_char_indents;
 mod grid_lines_and_chars;
 mod grid_table_rows;
 mod grow_autofit;
