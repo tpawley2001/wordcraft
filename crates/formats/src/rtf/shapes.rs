@@ -5,7 +5,8 @@ use super::shape_picture::PicPlace;
 use super::state::{Dest, Output};
 use super::{Inline, Reader};
 use wordcraft_doc::legacy_arrows::legacy_arrow_path;
-use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap, WrapText};
+use wordcraft_doc::preset::legacy_preset_kind;
 
 pub(super) struct Shape {
     depth: usize,
@@ -29,6 +30,8 @@ pub(super) struct Shape {
     pic: PicPlace,
     /// The depth of its `\shprslt` group while that holds a picture frame's picture.
     rslt_depth: Option<usize>,
+    /// Its `\shpinst` came without a `\shp` of its own (a group's, or a stray one).
+    bare: bool,
 }
 
 impl Shape {
@@ -50,6 +53,7 @@ impl Shape {
             inst: false,
             pic: PicPlace::default(),
             rslt_depth: None,
+            bare: false,
         }
     }
 
@@ -57,6 +61,13 @@ impl Shape {
     /// the picture, which floats as the shape says.
     fn is_picture(&self) -> bool {
         self.blocks.is_none() && self.text_depth.is_none() && self.spt.is_none_or(|t| t == 75)
+    }
+
+    /// Whether it is a preset shape drawn even without text: its `shapeType` names a preset
+    /// geometry ([MS-ODRAW] 2.4.24 MSOSPT, see [`legacy_preset_kind`]). Text boxes (202) without
+    /// text, lines, picture frames, freeforms and WordArt are not.
+    fn is_drawn_preset(&self) -> bool {
+        !self.bare && self.spt.is_some_and(|t| !matches!(t, 20 | 32 | 202) && legacy_preset_kind(t).is_some())
     }
 
     /// Reads a placement word of `\shp` or `\shpinst`; whether it was one.
@@ -77,6 +88,15 @@ impl Shape {
             "shpbymargin" => self.float.v_rel = Anchor::Margin,
             "shpbypara" => self.float.v_rel = Anchor::Paragraph,
             "shpfblwtxt" => self.behind = v != 0,
+            // 0 both sides, 1 left, 2 right, 3 the larger side.
+            "shpwrk" => {
+                self.float.wrap_text = match v {
+                    1 => WrapText::Left,
+                    2 => WrapText::Right,
+                    3 => WrapText::Largest,
+                    _ => WrapText::BothSides,
+                }
+            }
             "shpz" => self.float.z = v.saturating_add(1).max(0) as u32,
             "shpwr" => {
                 self.float.wrap = match v {
@@ -127,12 +147,18 @@ impl Reader {
             // A `\shpinst` outside a `\shp`: the enclosing group stands for it.
             let mut s = Shape::new(depth.saturating_sub(1));
             s.inst = true;
+            s.bare = true;
             self.shapes.push(s);
             self.st.dest = Dest::ShapeInst;
             return true;
         }
         // The fallback result is skipped when the shape itself is drawn.
-        if w == "shprslt" && self.shapes.last().is_some_and(|s| s.blocks.is_some() || s.spt.is_some_and(|t| matches!(t, 78 | 99 | 100 | 102))) {
+        if w == "shprslt"
+            && self
+                .shapes
+                .last()
+                .is_some_and(|s| s.blocks.is_some() || s.is_drawn_preset() || s.spt.is_some_and(|t| matches!(t, 78 | 99 | 100 | 102)))
+        {
             self.st.dest = Dest::Skip;
             return true;
         }
@@ -208,8 +234,9 @@ impl Reader {
         {
             match s.name.trim() {
                 "shapeType" => {
-                    s.kind = if v == 202 { ShapeKind::TextBox } else { ShapeKind::Rectangle };
                     s.spt = u32::try_from(v).ok();
+                    // Lines keep being read as boxes (they are drawn only with text).
+                    s.kind = s.spt.filter(|t| !matches!(t, 20 | 32)).and_then(legacy_preset_kind).unwrap_or(ShapeKind::Rectangle);
                 }
                 // A plain colour; system and scheme colours (high byte set) are not read.
                 "fillColor" if (0..0x0100_0000).contains(&v) => {
@@ -271,12 +298,16 @@ impl Reader {
                     }
                 })
                 .map(|path| std::sync::Arc::new(wordcraft_doc::freeform::Freeform { w, h, paths: vec![path], ..Default::default() }.sanitized()));
-            let Some(blocks) = s.blocks.or_else(|| path.as_ref().map(|_| Vec::new())) else { return };
+            // A preset shape is drawn without text too, as Word does.
+            let drawn = path.is_some() || s.is_drawn_preset();
+            let Some(blocks) = s.blocks.or_else(|| drawn.then(Vec::new)) else { return };
             if path.is_some() {
                 s.kind = ShapeKind::Freeform;
-                if let (Some(c), Some(fill)) = (s.fill_color, s.look.fill.as_mut()) {
-                    *fill = wordcraft_doc::fill::Fill::solid(c);
-                }
+            }
+            if (drawn || s.spt == Some(202))
+                && let (Some(c), Some(fill)) = (s.fill_color, s.look.fill.as_mut())
+            {
+                *fill = wordcraft_doc::fill::Fill::solid(c);
             }
             s.float.x = left as f32 / 20.0;
             s.float.y = top as f32 / 20.0;
