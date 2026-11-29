@@ -71,6 +71,8 @@ impl Reader {
             "enspace" => self.ch('\u{2002}'),
             "qmspace" => self.ch('\u{2005}'),
             "zwj" => self.ch('\u{200D}'),
+            "ltrmark" => self.ch('\u{200E}'),
+            "rtlmark" => self.ch('\u{200F}'),
             "zwnj" => self.ch('\u{200C}'),
             "zwbo" => self.ch('\u{200B}'),
             "zwnbo" => self.ch('\u{2060}'),
@@ -1578,7 +1580,8 @@ pub(super) fn border_style(w: &str) -> Option<wordcraft_doc::props::BorderStyle>
 /// The underline an underline control word turns on (RTF 1.9.1).
 fn underline_style(w: &str) -> Option<Underline> {
     Some(match w {
-        "ul" => Underline::Single,
+        // Word opens a hairline underline as a single underline.
+        "ul" | "ulhair" => Underline::Single,
         "ulw" => Underline::Words,
         "uldb" => Underline::Double,
         "ulth" => Underline::Thick,
