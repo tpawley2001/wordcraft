@@ -770,19 +770,20 @@ fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &Resol
 
 /// An inline object that takes room on the line (an inline picture, equation, legacy form check
 /// box or inline shape) is a character of the word it touches: Word keeps it and the text right
-/// after it (no space between) on one line. Zero-size objects (float anchors, empty separators)
-/// keep their break.
+/// after it (no space between) on one line. Zero-size objects (hidden pictures, empty separators)
+/// keep their break; floating objects' anchors are below.
 ///
 /// Touching sized objects (only markers between them) go with that word as one unit, as in Word:
 /// `glue` is where the run of sized objects starts while only objects and markers follow it;
 /// markers between them and the text keep no break either. Inside the run the line never breaks,
 /// whatever ends it (a space, a tab, the paragraph end); only a run wider than the line is split,
 /// at the last object that fits, as a long word is.
+#[cfg(test)]
 pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
     glue_objects_across(clusters, |_| false);
 }
 
-/// [`glue_objects`], where `anchor(k)` tells the objects that are floating (a text box or picture
+/// The glue above, where `anchor(k)` tells the objects that are floating (a text box or picture
 /// wrapped other than in line with text): their zero-size cluster is the object's anchor, which
 /// takes no part in a run of touching objects. A run goes on across it as across a marker, and an
 /// anchor right before a run (only markers and anchors between) keeps no break: it stays on the
