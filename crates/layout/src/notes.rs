@@ -266,6 +266,22 @@ pub(crate) struct NoteBox {
     /// The rest of a note that didn't fit on an earlier page (drawn below the continuation
     /// separator).
     pub(crate) cont: bool,
+    /// The space after the note's last paragraph, inside `h`: when the note is the last on its
+    /// page, Word lets it hang into the bottom margin, so it doesn't count when fitting the notes
+    /// (Microsoft 365 Word, compatibility mode 11).
+    pub(crate) hang: f32,
+}
+
+/// The height a page's note stack needs to fit (without separator): all of every note but the
+/// space after the last note's last paragraph ([`NoteBox::hang`]).
+pub(crate) fn stack_fit_h<'a>(notes: impl IntoIterator<Item = &'a NoteBox>) -> f32 {
+    let mut last = 0.0;
+    let mut sum = 0.0;
+    for n in notes {
+        sum += n.h;
+        last = n.hang;
+    }
+    (sum - last).max(0.0)
 }
 
 /// The vertical extent of an item laid out in a horizontal frame.
@@ -364,7 +380,8 @@ impl NoteBox {
             }
         }
         let rest = (self.h - start).max(0.0);
-        (NoteBox { id: self.id, items: head, h: cut, cont: self.cont }, NoteBox { id: self.id, items: tail, h: rest, cont: true })
+        let hang = self.hang.min(rest);
+        (NoteBox { id: self.id, items: head, h: cut, cont: self.cont, hang: 0.0 }, NoteBox { id: self.id, items: tail, h: rest, cont: true, hang })
     }
 }
 
@@ -423,7 +440,10 @@ pub(crate) fn footnote_box(ctx: &mut Ctx, id: u32, width: f32) -> Option<NoteBox
             h = (h - up).max(0.0);
         }
     }
-    Some(NoteBox { id, items, h, cont: false })
+    // What is left below the note's own items of its last paragraph's space after.
+    let floor = items.iter().map(|it| v_span(it).1).fold(0.0f32, f32::max);
+    let hang = end(Some(id), true).map_or(0.0, |last| after_of(&last).min(h - floor).max(0.0));
+    Some(NoteBox { id, items, h, cont: false, hang })
 }
 
 /// The footnotes before and after footnote `id` in document order (as numbered in
@@ -494,7 +514,7 @@ pub(crate) fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>,
         // A note longer than the room left continues at a line break in the next column or on
         // a new page (Word). Each page takes at least a line, so this ends; the page cap is a
         // backstop (the rest then runs off the last page).
-        let mut note = NoteBox { id, items, h, cont: false };
+        let mut note = NoteBox { id, items, h, cont: false, hang: 0.0 };
         loop {
             let room = pb.bottom - pb.y;
             let cut = if note.h <= room + 0.01 || added >= MAX_NOTE_PAGES {

@@ -1495,10 +1495,14 @@ fn notes_on_line(ctx: &mut Ctx, pb: &PageBuilder, l: &para::Line, notes: &[(usiz
 /// The bottom of the room for text on a page with the notes of the lines before (`new_notes`)
 /// and those of this line (`line_notes`) at its foot.
 fn notes_limit(pb: &PageBuilder, new_notes: &[NoteBox], line_notes: &[NoteBox]) -> f32 {
-    let height = |notes: &[NoteBox]| notes.iter().map(|n| n.h).sum::<f32>();
-    let extra =
-        height(line_notes) + if pb.notes.is_empty() && new_notes.is_empty() && !line_notes.is_empty() { pb.seps().area_h(false) } else { 0.0 };
-    pb.bottom - height(new_notes) - if pb.notes.is_empty() && !new_notes.is_empty() { pb.seps().area_h(false) } else { 0.0 } - extra
+    if new_notes.is_empty() && line_notes.is_empty() {
+        return pb.bottom;
+    }
+    // `pb.bottom` is above the page's notes so far: move it up by what the added notes take,
+    // the space after only of the last one hanging ([`PageBuilder::stack_h`]).
+    let all = || pb.notes.iter().chain(new_notes).chain(line_notes);
+    let all_h = all().next().map_or(0.0, |first| pb.seps().area_h(first.cont) + crate::notes::stack_fit_h(all()));
+    pb.bottom - (all_h - pb.notes_h())
 }
 
 /// How much of the line has to fit. Multiple spacing above single puts its extra leading below
