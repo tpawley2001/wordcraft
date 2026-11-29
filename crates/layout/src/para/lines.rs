@@ -1479,7 +1479,8 @@ pub(super) fn halve_adjacent_closing_marks(clusters: &mut [Cluster], text: &str,
 /// Compress punctuation: whether the cluster `k` on the line starting at cluster `c0` is a
 /// full-width mark that may give up half its advance, and how much that is. A closing mark (`，。）”`)
 /// gives up its right half, an opening one (`（“`) its left half, which is the room before it: not
-/// at the line's start. `？！` and ideographs don't squeeze. True for opening marks.
+/// at the line's start. `？！` and ideographs don't squeeze, nor marks tagged with an East Asian
+/// language other than Chinese or Japanese. True for opening marks.
 fn squeezable_mark(pl: &ParaLayout, text: &str, c0: usize, k: usize) -> Option<(bool, f32)> {
     const OPENING: &str = "（〔［｛〈《「『【“‘";
     let c = pl.clusters.get(k)?;
@@ -1490,6 +1491,15 @@ fn squeezable_mark(pl: &ParaLayout, text: &str, c0: usize, k: usize) -> Option<(
     let opening = OPENING.contains(ch);
     if !(opening || CLOSING_MARKS.contains(ch)) || (opening && k == c0) {
         return None;
+    }
+    // Word squeezes only Chinese or Japanese text (`w:lang w:eastAsia`, primary subtag `zh` or
+    // `ja`); an English-, French- or Korean-tagged mark keeps its advance (Word-measured). Text
+    // with no East Asian language squeezes.
+    if let Some(lang) = pl.styles.get(c.style as usize).and_then(|s| s.langs.east_asian.as_deref()) {
+        let primary = lang.split(['-', '_']).next().unwrap_or(lang);
+        if !(primary.eq_ignore_ascii_case("zh") || primary.eq_ignore_ascii_case("ja")) {
+            return None;
+        }
     }
     // Full-width: as wide as an ideograph in the same style on the line (1 em in the usual CJK
     // fonts), else as the font size.
