@@ -18,6 +18,7 @@ mod balance_dbcs_char_spacing;
 mod balance_pinned_floats;
 mod balance_sbcs_spaces;
 mod balanced_tail;
+mod bar_tab;
 mod barcode_field;
 mod bidi;
 mod blank_side_page;
