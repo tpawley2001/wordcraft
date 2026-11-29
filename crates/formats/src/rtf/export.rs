@@ -420,6 +420,11 @@ fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Ta
         if !word.is_empty() {
             let pitch = if g.line_pitch.is_finite() { (g.line_pitch * 20.0).round() as i64 } else { 0 };
             o.push_str(&format!("{word}\\sectlinegrid{}", pitch.clamp(1, 31_680)));
+            let max = wordcraft_doc::section::MAX_CHAR_SPACE;
+            let char_space = g.char_space.clamp(-max, max);
+            if char_space != 0 {
+                o.push_str(&format!("\\sectexpand{char_space}"));
+            }
         }
     }
     if s.rtl {

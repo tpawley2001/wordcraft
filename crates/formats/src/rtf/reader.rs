@@ -1333,8 +1333,10 @@ pub(super) fn apply_section_word(sec: &mut SecFmt, w: &str, p: Option<i32>) -> b
         "sectspecifyl" => sec.grid_kind = Some(wordcraft_doc::section::DocGridType::Lines),
         "sectspecifycl" => sec.grid_kind = Some(wordcraft_doc::section::DocGridType::LinesAndChars),
         "sectlinegrid" => sec.line_grid = Some(pv),
-        // Read and ignored: their meaning is not confirmed, so they set no grid and no char space.
-        "sectspecifygen" | "sectexpand" => {}
+        // The grid's character pitch adjustment, DOCX `w:charSpace` in the same unit (Word-measured).
+        "sectexpand" => sec.char_space = Some(pv),
+        // Read and ignored: Word keeps the grid kind and char space whatever it says (Word-measured).
+        "sectspecifygen" => {}
         "rtlsect" => sec.rtl = true,
         "ltrsect" => sec.rtl = false,
         // Word draws 1, 3 and 5 top to bottom (5 stacking from the left, which the model has no

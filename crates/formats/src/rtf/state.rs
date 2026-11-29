@@ -1233,6 +1233,9 @@ pub(super) struct SecFmt {
     /// twips. A pitch alone turns no grid on, so the kind decides whether there is one.
     pub(super) grid_kind: Option<wordcraft_doc::section::DocGridType>,
     pub(super) line_grid: Option<i32>,
+    /// `\sectexpandN`: the grid's character pitch adjustment, in 4096ths of a point (DOCX
+    /// `w:docGrid w:charSpace`). Like the pitch, it turns no grid on by itself.
+    pub(super) char_space: Option<i32>,
     /// `\pgbrdrt` … `\pgbrdrr` with their border words: the page borders.
     pub(super) page_borders: wordcraft_doc::props::Borders,
     /// `\endnhere`: the section includes its endnotes (when they go at each section's end).
@@ -1305,7 +1308,9 @@ impl SecFmt {
                 Some(n) => n as f32 / 20.0,
                 None => wordcraft_doc::section::DocGrid::default().line_pitch,
             };
-            s.doc_grid = Some(wordcraft_doc::section::DocGrid { kind, line_pitch, char_space: 0 });
+            let max = wordcraft_doc::section::MAX_CHAR_SPACE;
+            let char_space = self.char_space.unwrap_or(0).clamp(-max, max);
+            s.doc_grid = Some(wordcraft_doc::section::DocGrid { kind, line_pitch, char_space });
         }
         let b = &self.page_borders;
         if [b.top, b.left, b.bottom, b.right].iter().any(Option::is_some) {
