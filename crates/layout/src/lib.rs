@@ -492,10 +492,15 @@ pub struct Page {
     pub number: u32,
     /// Numbered chapter and separator at the top of this page, or empty when unavailable.
     pub chapter: String,
+    /// The body's items in drawing order: floating objects in front of the text after all of it.
     pub items: Vec<Placed>,
     /// How many of the first `items` are the page's page borders (none where its section has
     /// none, or where their `w:display` leaves this page out).
     pub borders: usize,
+    /// Where each of `items` comes in reading order (its anchor's), when that isn't its place in
+    /// `items`: floating objects in front of the text are drawn after it (#5534) but read after
+    /// their anchor. Empty when the two orders are the same; items past its end are read in place.
+    pub reading: Vec<usize>,
     /// Header / footer items (drawn dimmed while editing the body).
     pub header: Vec<Placed>,
     pub footer: Vec<Placed>,
