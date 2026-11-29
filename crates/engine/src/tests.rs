@@ -76,6 +76,7 @@ mod bidi;
 mod browse_object;
 mod sub_document;
 mod table_keys;
+mod enter_above_table;
 mod building_blocks;
 mod gallery_entries;
 mod page_number_entries;
