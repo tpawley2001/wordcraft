@@ -1127,6 +1127,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         lines: Vec::new(),
         label,
         height: 0.0,
+        col_width: env.width,
         text_len: p.text.len(),
         joined_cluster_starts,
         has_page_fields,

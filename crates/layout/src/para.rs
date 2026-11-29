@@ -98,6 +98,9 @@ pub struct ParaLayout {
     pub label: Option<Label>,
     /// Sum of line heights (without space before/after).
     pub height: f32,
+    /// The width of the column the lines were broken in: where a right-to-left paragraph's tab
+    /// positions are measured back from.
+    pub col_width: f32,
     pub text_len: usize,
     /// Drawing segments that start inside a whole-paragraph grapheme/complex-script cluster.
     /// Font or run formatting can split the drawing, but cannot introduce an edit/wrap stop.

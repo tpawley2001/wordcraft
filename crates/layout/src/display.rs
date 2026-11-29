@@ -207,6 +207,8 @@ impl Draw {
 }
 
 #[cfg(test)]
+mod tests_bar_tab;
+#[cfg(test)]
 mod tests_mark_color;
 #[cfg(test)]
 mod tests_simple_markup;

@@ -84,6 +84,7 @@ impl ParaLayout {
             lines,
             label: if share.first { self.label.clone() } else { None },
             height: self.height,
+            col_width: self.col_width,
             text_len: b1.saturating_sub(b0),
             joined_cluster_starts: self.joined_cluster_starts.iter().filter(|o| (b0..=b1).contains(*o)).map(|o| o - b0).collect(),
             has_page_fields: self.has_page_fields,
