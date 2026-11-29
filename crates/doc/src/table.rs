@@ -846,8 +846,7 @@ mod tests {
         p.props.indent_first = Some(3.0);
         p.props.space_before = Some(6.0);
         p.props.space_after = Some(7.0);
-        // A non-default mark pins the #6325/#6326 boundary: font formatting is a
-        // separate issue (#6326) and must NOT be inherited by the new row.
+        // A non-default mark: since #6326 the new row's empty cell types in it too.
         p.mark.bold = Some(true);
         t.rows[0].cells[0].blocks = vec![para_block(p)];
         let mut q = Paragraph::new();
@@ -868,7 +867,7 @@ mod tests {
         assert_eq!(para.props.indent_first, Some(3.0));
         assert_eq!(para.props.space_before, Some(6.0));
         assert_eq!(para.props.space_after, Some(7.0));
-        assert_eq!(para.mark, crate::CharProps::default(), "font formatting is #6326, not inherited");
+        assert_eq!(para.mark.bold, Some(true), "#6326: the new cell types in the source cell's font");
         let para1 = row.cells[1].blocks[0].as_para().expect("new cell holds a paragraph");
         assert!(para1.text.is_empty(), "new cell stays empty");
         assert_eq!(para1.props.indent_left, Some(8.0));
