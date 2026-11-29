@@ -99,9 +99,12 @@ impl Reader<'_> {
         }
         // A textbox may contain a picture; its descendant blip is not the outer payload.
         let direct_shape = gd.child("wps:wsp");
+        // Word 2007's shapes, pictures and text in a drawing (`lc:lockedCanvas`): read as the
+        // group they are.
+        let locked_canvas = gd.child("lc:lockedCanvas").map(|lc| super::locked_canvas::as_group(lc, &self.doc.settings.theme_colors));
         let mut obj = if let Some(c) = gd.child("wpc:wpc") {
             self.read_canvas(sc, c, rels, w, h, float)
-        } else if let Some(g) = gd.child("wpg:wgp") {
+        } else if let Some(g) = gd.child("wpg:wgp").or(locked_canvas.as_ref()) {
             self.read_group(sc, g, rels, w, h, float)?
         } else if direct_shape.is_none() && gd.find("a:blip").is_some() {
             // A picture (a shape's picture fill has an `a:blip` too).
