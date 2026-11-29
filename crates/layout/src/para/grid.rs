@@ -262,10 +262,23 @@ pub struct Exclusion {
     pub table: bool,
 }
 
+/// How far a line box may reach past the top of an object wrapped top and bottom and still fit
+/// above it, points: Word's twip positions, rounded.
+const TWIP_ROUNDING: f32 = 0.05;
+
 impl Exclusion {
-    /// Whether this area keeps text out of the row, including exact top contact for tables.
+    /// Whether this area keeps text out of the row, including exact top contact for tables. A
+    /// row ending at most 0.05 pt (a twip, rounded) below the top of an object wrapped top and
+    /// bottom stays above it: Word works in twips and keeps a line box ending at 739.04 pt above
+    /// an object at 739.0 pt.
     pub(super) fn intersects_row(&self, top: f32, h: f32, table_h: f32, lo: f32, hi: f32) -> bool {
-        let reaches = if self.table { self.top <= top + table_h } else { self.top < top + h };
+        let reaches = if self.table {
+            self.top <= top + table_h
+        } else if self.top_bottom {
+            self.top < top + h - TWIP_ROUNDING
+        } else {
+            self.top < top + h
+        };
         self.bottom > top && reaches && self.right > lo && self.left < hi
     }
 }

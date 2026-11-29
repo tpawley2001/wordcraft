@@ -236,6 +236,7 @@ mod symbol_field;
 mod symbol_field_codes;
 mod symbol_font_lines;
 mod symbol_missing_box;
+mod tab_fit_line;
 mod tab_past_margin;
 mod tab_to_right_indent;
 mod table_cell_spacing;
@@ -244,6 +245,7 @@ mod table_field_autofit;
 mod table_hanging;
 mod table_no_wrap;
 mod tall_footer_leading;
+mod top_bottom_mark;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
 mod table_first_line;
