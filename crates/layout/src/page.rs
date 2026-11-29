@@ -2,7 +2,7 @@ use super::boxes::{BoxInput, box_rules, layout_box};
 use super::ctx::{Ctx, with_pin};
 use super::floats::{EarlyFloats, WrapArea};
 use super::flow::again;
-use super::notes::{NOTE_SEP_W, NoteBox, NoteSeps, sep_rise, sep_weight, v_span};
+use super::notes::{NOTE_SEP_W, NoteBox, NoteSeps, sep_rise, sep_weight, stack_fit_h, v_span};
 use super::para::ClKind;
 use super::placed::Placed;
 use super::{Block, Border, FloatAlign, Page, ParaLayout, Rect, SectionProps, StoryRef, table};
@@ -272,16 +272,22 @@ impl PageBuilder<'_> {
             self.leave_column_notes();
         }
     }
-    /// Space footnotes take at the bottom of the page.
+    /// Space footnotes need at the bottom of the page to fit.
     pub(crate) fn notes_h(&self) -> f32 {
         self.stack_h(&self.notes)
     }
-    /// The height of a page's note area holding `notes`, with its separator and the room for the
-    /// document's continuation notice ([`NoteSeps::area_h`]).
-    fn stack_h(&self, notes: &[NoteBox]) -> f32 {
+    /// Space footnotes are drawn in when there is room: [`Self::notes_h`] with the last note's
+    /// space after.
+    fn notes_drawn_h(&self) -> f32 {
+        self.notes_h() + self.notes.last().map_or(0.0, |n| n.hang)
+    }
+    /// The height a page's note area holding `notes` needs, with its separator and the room for
+    /// the document's continuation notice ([`NoteSeps::area_h`]); the space after the last
+    /// note's last paragraph may hang into the bottom margin ([`NoteBox::hang`]).
+    pub(crate) fn stack_h(&self, notes: &[NoteBox]) -> f32 {
         match notes.first() {
             None => 0.0,
-            Some(first) => self.seps().area_h(first.cont) + notes.iter().map(|n| n.h).sum::<f32>(),
+            Some(first) => self.seps().area_h(first.cont) + stack_fit_h(notes),
         }
     }
     /// The lowest bottom of the body text and tables on the current page.
@@ -311,11 +317,15 @@ impl PageBuilder<'_> {
         // The note area starts below the text (a page of continued notes alone: at its top).
         let area = self.bottom.max(floor);
         let fits = total <= self.orig_bottom - area + 0.01;
+        // Drawn with the last note's space after above the margin when there is room for it,
+        // otherwise right below the text with that space hanging past it.
+        let hang = self.notes.last().map_or(0.0, |n| n.hang);
+        let low = (self.orig_bottom - total - hang).max(floor.max(self.y).min(self.orig_bottom - total));
         let top = match (fits, self.beneath) {
             (false, _) => area,
             // Below the page's last line of text.
-            (true, true) => mark_floor.unwrap_or_else(|| self.body_floor()).min(self.orig_bottom - total),
-            (true, false) => self.orig_bottom - total,
+            (true, true) => mark_floor.unwrap_or_else(|| self.body_floor()).min(low),
+            (true, false) => low,
         };
         let notes = std::mem::take(&mut self.notes);
         // A page that starts with a continued note gets the continuation separator.
@@ -330,7 +340,8 @@ impl PageBuilder<'_> {
         let mut rest = notes.into_iter();
         while let Some(n) = rest.next() {
             let room = self.orig_bottom - y;
-            if fits || n.h <= room + 0.01 {
+            // Its space after may hang below the margin when it ends the page's notes.
+            if fits || n.h - n.hang <= room + 0.01 {
                 let ny = y;
                 y += n.h;
                 placed.push((n, ny));
@@ -400,7 +411,7 @@ impl PageBuilder<'_> {
         let first = self.page_items_start;
         // The room is measured below the last paragraph's space after: Word for Mac 16.113.4 keeps
         // it inside the justified height (72 pt after leaves the last line 72 pt above the margin).
-        let space = (self.orig_bottom - self.notes_h() - self.y).max(0.0);
+        let space = (self.orig_bottom - self.notes_drawn_h() - self.y).max(0.0);
         let Some(pg) = self.pages.last_mut() else { return };
         let front = pg.items.len().saturating_sub(behind);
         // Blocks that moved on to the next page whole leave a mark at the end: not a gap here.
@@ -430,7 +441,7 @@ impl PageBuilder<'_> {
         if self.web {
             return;
         }
-        let space = (self.orig_bottom - self.notes_h() - self.y).max(0.0) * k;
+        let space = (self.orig_bottom - self.notes_drawn_h() - self.y).max(0.0) * k;
         let start = self.page_items_start;
         if let Some(pg) = self.pages.last_mut() {
             for it in pg.items.iter_mut().skip(start) {
