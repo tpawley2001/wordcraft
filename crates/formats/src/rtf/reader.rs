@@ -206,6 +206,9 @@ pub(super) struct Reader {
     pub(super) latent: super::latent_styles::Latent,
     pub(super) rule_pending: bool,
     pub(super) info_depth: Option<usize>,
+    /// The depth of the outermost `\*\ud` group read for a `\upr` pair in the information group,
+    /// where `\uc` is honoured though the group's other words are skipped.
+    pub(super) ud_depth: Option<usize>,
     // Notes and comments (only when the caller wants them).
     pub(super) marks_on: bool,
     pub(super) sub: Option<Sub>,

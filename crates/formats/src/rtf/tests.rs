@@ -2142,6 +2142,8 @@ fn compound_borders_round_trip() {
 mod asian_auto_space;
 mod associated_chars;
 mod bookmark_ranges;
+mod unicode_upr;
+mod unicode_upr_escaped;
 mod kashida;
 mod staggered_columns;
 mod cell_margins;

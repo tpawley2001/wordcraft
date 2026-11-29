@@ -1103,6 +1103,11 @@ impl Reader {
             self.info_more.edit_minutes = u32::try_from(value).ok();
             return true;
         }
+        // A `\uc` in a `\upr` pair's Unicode group (`{\*\ud\uc0{\author …}}`) counts for the fields in it.
+        if word == "uc" && self.st.dest == Dest::Skip && self.ud_depth.is_some_and(|d| self.depth() >= d) {
+            self.st.uc = value.max(0) as usize;
+            return true;
+        }
         let kept_info = self.in_info()
             && matches!(
                 word,

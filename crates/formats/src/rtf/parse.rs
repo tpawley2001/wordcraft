@@ -187,6 +187,106 @@ fn past_control(bytes: &[u8], i: usize) -> usize {
     k.saturating_add(n)
 }
 
+/// Close a group, and leave the information group or a `\upr` pair's Unicode group it ends.
+fn close_group(r: &mut Reader) {
+    r.close();
+    if r.info_depth.is_some_and(|d| r.depth() < d) {
+        r.info_depth = None;
+    }
+    if r.ud_depth.is_some_and(|d| r.depth() < d) {
+        r.ud_depth = None;
+    }
+}
+
+/// `{\upr{ANSI}{\*\ud{Unicode}}}`: the same content twice (RTF 1.9.1, "Unicode RTF"). Only the
+/// `\ud` group is read, as ordinary content; the ANSI group is passed over unread. With the
+/// `\upr` word ending at `at`, this opens the `\*\ud` group (its own `}` closes it) and returns
+/// where its content starts; `None` (the ANSI group is read) without a complete `\ud` group.
+fn open_unicode_alternative(r: &mut Reader, bytes: &[u8], at: usize, checked_to: &mut usize) -> Option<usize> {
+    if !upr_selectable(r) {
+        return None;
+    }
+    let content = unicode_alternative(bytes, at, checked_to)?;
+    r.open();
+    if r.st.dest == Dest::Skip && r.ud_depth.is_none() {
+        r.ud_depth = Some(r.depth());
+    }
+    Some(content)
+}
+
+/// Whether a `\upr` group read here picks its Unicode copy: wherever its content is read, and
+/// directly in the information group, whose fields (`\title`, `\author`...) Word wraps in it.
+/// In an ignored destination, a picture or an object the pair is passed over as before.
+fn upr_selectable(r: &Reader) -> bool {
+    match r.st.dest {
+        Dest::Pict | Dest::Object => false,
+        Dest::Skip => r.info_depth.is_some_and(|d| d.saturating_add(1) == r.depth()),
+        _ => true,
+    }
+}
+
+/// After the `\upr` word ending at `at`: where the content of its `{\*\ud …}` group starts,
+/// past the ANSI group. `None` (read the ANSI group) when either group is missing or the file
+/// ends inside one. `checked_to` is the end of the last `\ud` group found complete; a pair
+/// inside it needs no second scan of its `\ud` group, so nested pairs are scanned once.
+fn unicode_alternative(bytes: &[u8], at: usize, checked_to: &mut usize) -> Option<usize> {
+    let skip_space = |mut at: usize| {
+        while bytes.get(at).is_some_and(|b| b.is_ascii_whitespace() || *b == 0) {
+            at += 1;
+        }
+        at
+    };
+    let ansi = skip_space(at);
+    if bytes.get(ansi) != Some(&b'{') {
+        return None;
+    }
+    let ud = skip_space(group_end(bytes, ansi)?);
+    let mut k = ud.saturating_add(1);
+    if bytes.get(ud) != Some(&b'{') {
+        return None;
+    }
+    k = skip_space(k);
+    if bytes.get(k..k.saturating_add(2)) != Some(b"\\*".as_slice()) {
+        return None;
+    }
+    k = skip_space(k + 2);
+    if bytes.get(k..k.saturating_add(3)) != Some(b"\\ud".as_slice()) || bytes.get(k + 3).is_some_and(u8::is_ascii_alphanumeric) {
+        return None;
+    }
+    k += 3;
+    if bytes.get(k) == Some(&b' ') {
+        k += 1;
+    }
+    if ud >= *checked_to {
+        *checked_to = group_end(bytes, ud)?;
+    }
+    Some(k)
+}
+
+/// The end (past its `}`) of the group whose `{` is at `at`, lexed as `parse_full` lexes it;
+/// `None` when the file ends first.
+fn group_end(bytes: &[u8], mut at: usize) -> Option<usize> {
+    let mut depth = 0usize;
+    while let Some(&c) = bytes.get(at) {
+        match c {
+            b'{' => {
+                depth = depth.saturating_add(1);
+                at += 1;
+            }
+            b'}' => {
+                depth = depth.saturating_sub(1);
+                at += 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+            }
+            b'\\' => at = past_control(bytes, at),
+            _ => at += 1,
+        }
+    }
+    None
+}
+
 /// `marks`: also read footnotes, endnotes and comments (as place markers in the flow's text, for
 /// [`import`] to turn into objects); without it they are skipped.
 fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
@@ -202,6 +302,8 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
     let mut i = start;
     let mut first_in_group = false;
     let mut starred = false;
+    // The end of the last `\ud` group found complete: groups inside it are complete too.
+    let mut ud_checked_to = 0;
     while let Some(&c) = bytes.get(i) {
         match c {
             b'{' => {
@@ -212,10 +314,7 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                 continue;
             }
             b'}' => {
-                r.close();
-                if r.info_depth.is_some_and(|d| r.depth() < d) {
-                    r.info_depth = None;
-                }
+                close_group(&mut r);
                 first_in_group = false;
                 starred = false;
                 i += 1;
@@ -292,6 +391,16 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                         )
                     {
                         r.skip_chars -= 1;
+                        first_in_group = false;
+                        continue;
+                    }
+                    // `{\upr{ANSI}{\*\ud{Unicode}}}`: read the Unicode group only.
+                    if word == "upr"
+                        && first_in_group
+                        && !starred
+                        && let Some(at) = open_unicode_alternative(&mut r, bytes, i, &mut ud_checked_to)
+                    {
+                        i = at;
                         first_in_group = false;
                         continue;
                     }
