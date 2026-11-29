@@ -3,6 +3,7 @@
 use super::model::BoxLook;
 use super::state::{Dest, Output};
 use super::{Inline, Reader};
+use wordcraft_doc::legacy_arrows::legacy_arrow_path;
 use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
 
 pub(super) struct Shape {
@@ -14,11 +15,13 @@ pub(super) struct Shape {
     float: Float,
     behind: bool,
     kind: ShapeKind,
+    /// The `shapeType` property ([MS-ODRAW] MSOSPT), when given.
+    spt: Option<u32>,
+    /// The `fillColor` property, a COLORREF (red in the low byte).
+    fill_color: Option<wordcraft_doc::props::Rgb>,
     look: BoxLook,
     name: String,
     value: String,
-    /// `fillColor`, applied to the shapes drawn here without text (circular arrows).
-    fill_color: Option<wordcraft_doc::props::Rgb>,
 }
 
 impl Reader {
@@ -38,15 +41,17 @@ impl Reader {
                 float: Float { wrap: Wrap::InFrontOfText, v_rel: Anchor::Paragraph, ..Default::default() },
                 behind: false,
                 kind: ShapeKind::TextBox,
+                spt: None,
+                fill_color: None,
                 look: BoxLook { inset: Some([7.2, 3.6, 7.2, 3.6]), ..Default::default() },
                 name: String::new(),
                 value: String::new(),
-                fill_color: None,
             });
             self.st.dest = Dest::ShapeInst;
             return true;
         }
-        if w == "shprslt" && self.shapes.last().is_some_and(|s| s.blocks.is_some() || s.kind == ShapeKind::Freeform) {
+        // The fallback result is skipped when the shape itself is drawn.
+        if w == "shprslt" && self.shapes.last().is_some_and(|s| s.blocks.is_some() || s.spt.is_some_and(|t| matches!(t, 78 | 99 | 100 | 102))) {
             self.st.dest = Dest::Skip;
             return true;
         }
@@ -129,15 +134,11 @@ impl Reader {
         {
             match s.name.trim() {
                 "shapeType" => {
-                    s.kind = match v {
-                        202 => ShapeKind::TextBox,
-                        // Circular arrows: drawn at Word's default geometry (below).
-                        99 | 100 => ShapeKind::Freeform,
-                        _ => ShapeKind::Rectangle,
-                    }
+                    s.kind = if v == 202 { ShapeKind::TextBox } else { ShapeKind::Rectangle };
+                    s.spt = u32::try_from(v).ok();
                 }
-                // A COLORREF: red in the low byte.
-                "fillColor" => {
+                // A plain colour; system and scheme colours (high byte set) are not read.
+                "fillColor" if (0..0x0100_0000).contains(&v) => {
                     let [r, g, b, _] = v.to_le_bytes();
                     s.fill_color = Some(wordcraft_doc::props::Rgb(r, g, b));
                 }
@@ -175,26 +176,44 @@ impl Reader {
         }
         if self.shapes.last().is_some_and(|s| s.depth == depth)
             && let Some(mut s) = self.shapes.pop()
-            && let Some(blocks) = s.blocks.take().or_else(|| (s.kind == ShapeKind::Freeform).then(Vec::new))
         {
             let [left, top, right, bottom] = s.rect;
-            let w = (i64::from(right) - i64::from(left)).clamp(0, 31680) as f32 / 20.0;
-            let h = (i64::from(bottom) - i64::from(top)).clamp(0, 31680) as f32 / 20.0;
-            // A circular arrow: filled in its fill colour (white unless given) and outlined, as
-            // Word draws it, its head reaching past the box on the right.
-            let path = (s.kind == ShapeKind::Freeform).then(|| {
-                if let (Some(fill), Some(c)) = (s.look.fill.as_mut(), s.fill_color) {
+            let w = (i64::from(right) - i64::from(left)).clamp(20, 31680) as f32 / 20.0;
+            let h = (i64::from(bottom) - i64::from(top)).clamp(20, 31680) as f32 / 20.0;
+            // Circular arrows (99, 100), right-arrow callouts (78) and curved right arrows (102) have
+            // no shape kind of their own: their default outline is drawn as a freeform, with or
+            // without text, filled in its fill colour.
+            let path = s
+                .spt
+                .and_then(|spt| {
+                    if matches!(spt, 99 | 100) {
+                        Some(wordcraft_doc::freeform::legacy_circular_arrow_path(w, h))
+                    } else {
+                        legacy_arrow_path(spt, w, h)
+                    }
+                })
+                .map(|path| std::sync::Arc::new(wordcraft_doc::freeform::Freeform { w, h, paths: vec![path], ..Default::default() }.sanitized()));
+            let Some(blocks) = s.blocks.or_else(|| path.as_ref().map(|_| Vec::new())) else { return };
+            if path.is_some() {
+                s.kind = ShapeKind::Freeform;
+                if let (Some(c), Some(fill)) = (s.fill_color, s.look.fill.as_mut()) {
                     *fill = wordcraft_doc::fill::Fill::solid(c);
                 }
-                let path = wordcraft_doc::freeform::legacy_circular_arrow_path(w, h);
-                std::sync::Arc::new(wordcraft_doc::freeform::Freeform { w, h, paths: vec![path], ..Default::default() }.sanitized())
-            });
+            }
             s.float.x = left as f32 / 20.0;
             s.float.y = top as f32 / 20.0;
             if s.behind && s.float.wrap == Wrap::InFrontOfText {
                 s.float.wrap = Wrap::BehindText;
             }
-            self.para.inlines.push(Inline::Shape { kind: s.kind, w, h, float: Some(Box::new(s.float)), blocks, look: s.look, path });
+            self.para.inlines.push(Inline::Shape {
+                kind: s.kind,
+                w: (i64::from(right) - i64::from(left)).clamp(0, 31680) as f32 / 20.0,
+                h: (i64::from(bottom) - i64::from(top)).clamp(0, 31680) as f32 / 20.0,
+                float: Some(Box::new(s.float)),
+                blocks,
+                look: s.look,
+                path,
+            });
             self.para_has = true;
         }
     }

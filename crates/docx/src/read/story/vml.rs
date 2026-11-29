@@ -243,15 +243,22 @@ impl Reader<'_> {
             Some("round") => wordcraft_doc::connector::LineCap::Round,
             _ => wordcraft_doc::connector::LineCap::Flat,
         };
+        let own_path = shape.attr("path").is_some() || shape.child("v:path").and_then(|p| p.attr("v")).is_some();
+        // Right-arrow callouts (78) and curved right arrows (102) have no shape kind of their own:
+        // their default outline is drawn as a freeform.
+        let arrow = (shape.local() == "shape" && !own_path)
+            .then(|| vml_spt(shape, shapetype, type_id))
+            .flatten()
+            .and_then(|spt| wordcraft_doc::legacy_arrows::legacy_arrow_path(spt, w, h))
+            .map(|path| Arc::new(wordcraft_doc::freeform::Freeform { w, h, paths: vec![path], ..Default::default() }.sanitized()));
         let kind = match shape.local() {
+            _ if arrow.is_some() => Some(ShapeKind::Freeform),
             "line" => Some(ShapeKind::Line),
             "rect" => Some(ShapeKind::Rectangle),
             "roundrect" => Some(ShapeKind::RoundedRectangle),
             "oval" => Some(ShapeKind::Ellipse),
             // A preset, unless the shape's own path replaces its shapetype's geometry.
-            "shape" if shape.attr("path").is_none() && shape.child("v:path").and_then(|p| p.attr("v")).is_none() => {
-                vml_spt(shape, shapetype, type_id).and_then(vml_preset_kind)
-            }
+            "shape" if !own_path => vml_spt(shape, shapetype, type_id).and_then(vml_preset_kind),
             _ => None,
         };
         // Word 2007 WordArt: a `v:shape` whose `v:textpath` draws its `string` (the header watermark
@@ -366,7 +373,7 @@ impl Reader<'_> {
                 stroke_width,
                 float,
                 story,
-                freeform: None,
+                freeform: arrow,
                 effects: Default::default(),
                 extra: ShapeExtra { cap, ..Default::default() },
             });
@@ -492,7 +499,7 @@ impl Reader<'_> {
             stroke_width,
             float,
             story: None,
-            freeform: None,
+            freeform: arrow,
             effects: Default::default(),
             extra,
         })

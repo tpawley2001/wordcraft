@@ -108,3 +108,24 @@ fn circular_arrows_are_filled_freeforms_not_boxes() {
     }
     assert_eq!(kind_and_fill(&objs[2]).0, ShapeKind::Rectangle);
 }
+
+#[test]
+fn right_arrow_callout_and_curved_right_arrow_are_drawn_as_their_outline() {
+    for spt in [78u16, 102] {
+        let objs = shapes(&[spt]);
+        let Some(InlineObject::Shape { kind, w, h, fill, freeform, .. }) = objs.first() else { panic!("spt {spt}: {objs:?}") };
+        assert_eq!(*kind, ShapeKind::Freeform, "spt {spt}");
+        assert!(fill.is_some(), "spt {spt} keeps its fill");
+        let ff = freeform.as_ref().expect("an outline");
+        assert_eq!(ff.paths.len(), 1, "spt {spt}");
+        let path = ff.paths.first().expect("one path");
+        assert!(path.closed, "spt {spt}");
+        let (xs, ys): (Vec<f32>, Vec<f32>) = path.pts.iter().map(|p| (p[0], p[1])).unzip();
+        let span = |v: &[f32]| (v.iter().copied().fold(f32::INFINITY, f32::min), v.iter().copied().fold(f32::NEG_INFINITY, f32::max));
+        let ((x0, x1), (y0, y1)) = (span(&xs), span(&ys));
+        // Fills the box (the curved arrow's lowest barb is just above its bottom).
+        let inside = x0 > -0.1 && y0 > -0.1 && x1 < w + 0.1 && y1 < h + 0.1;
+        let fills = x0 < 0.1 && y0 < 0.1 && x1 > w * 0.95 && y1 > h * 0.95;
+        assert!(inside && fills, "spt {spt}: {x0},{y0} {x1},{y1} in {w}x{h}");
+    }
+}
