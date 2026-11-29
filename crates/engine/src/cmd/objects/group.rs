@@ -115,7 +115,7 @@ pub(super) fn group(s: &mut Session, _: &Value) -> CmdResult {
                 *f = Float { alt, name, ..Float::default() };
                 f.set_spin(spin);
             }
-            GroupChild { x: x - x0, y: y - y0, obj }
+            GroupChild { link: None, x: x - x0, y: y - y0, obj }
         })
         .collect();
     // The group takes the first member's placement; its members keep their own alt text.
