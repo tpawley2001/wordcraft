@@ -31,6 +31,8 @@ pub(crate) fn write_parts(doc: &Document, flavor: Flavor) -> Result<Vec<(String,
 
 /// [`write_parts`], embedding `fonts` when the document asks for embedded fonts.
 pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::font_embed::FontFile]) -> Result<Vec<(String, Vec<u8>)>, DocxError> {
+    // Theme font slots are written while they name the run's font in this theme.
+    let _theme_fonts = super::props::ThemeFontsGuard::set(&doc.settings.major_font, &doc.settings.minor_font);
     // A range field must be whole in the file: drop markers that lost their partner in editing.
     let balanced;
     let doc = if doc.has_unbalanced_field_ranges() {

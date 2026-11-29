@@ -61,6 +61,19 @@ impl Theme {
 
 /// The theme part (`a:theme`).
 pub(crate) fn theme_xml(t: &Theme) -> Vec<u8> {
+    theme_xml_with(t, "")
+}
+
+/// [`theme_xml`] with the East Asian, complex-script and per-script fonts a document's own theme
+/// had (`package::THEME_FONTS` lines), so the theme slots a save keeps still name a font in Word.
+pub(crate) fn theme_xml_with(t: &Theme, kept: &str) -> Vec<u8> {
+    let kept: Vec<[&str; 4]> = kept
+        .lines()
+        .filter_map(|l| {
+            let mut it = l.splitn(4, '\t');
+            Some([it.next()?, it.next()?, it.next()?, it.next()?])
+        })
+        .collect();
     let mut w = W::new();
     let name = if t.name.is_empty() { "Craft" } else { t.name.as_str() };
     w.open("a:theme", &[("xmlns:a", "http://schemas.openxmlformats.org/drawingml/2006/main"), ("name", name)]);
@@ -73,11 +86,15 @@ pub(crate) fn theme_xml(t: &Theme) -> Vec<u8> {
     }
     w.close("a:clrScheme");
     w.open("a:fontScheme", &[("name", name)]);
-    for (tag, face) in [("a:majorFont", &t.major_font), ("a:minorFont", &t.minor_font)] {
+    for (key, tag, face) in [("major", "a:majorFont", &t.major_font), ("minor", "a:minorFont", &t.minor_font)] {
+        let of = |which: &str| kept.iter().find(|[k, kind, w, _]| *k == key && *kind == "face" && *w == which).map_or("", |[.., f]| *f);
         w.open(tag, &[]);
         w.empty("a:latin", &[("typeface", face)]);
-        w.empty("a:ea", &[("typeface", "")]);
-        w.empty("a:cs", &[("typeface", "")]);
+        w.empty("a:ea", &[("typeface", of("ea"))]);
+        w.empty("a:cs", &[("typeface", of("cs"))]);
+        for [_, _, script, f] in kept.iter().filter(|[k, kind, ..]| *k == key && *kind == "script") {
+            w.empty("a:font", &[("script", script), ("typeface", f)]);
+        }
         w.close(tag);
     }
     w.close("a:fontScheme");
