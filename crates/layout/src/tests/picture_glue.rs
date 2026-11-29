@@ -11,7 +11,7 @@ pub(super) fn lines(text: &str, objects: &[(usize, f32, f32)], column: Option<f3
 }
 
 /// [`lines`] with any inline objects (pictures, bookmarks…).
-fn lines_of(text: &str, objects: &[(usize, InlineObject)], column: Option<f32>) -> Vec<String> {
+pub(super) fn lines_of(text: &str, objects: &[(usize, InlineObject)], column: Option<f32>) -> Vec<String> {
     let para = laid_out(text, objects, column);
     para.lines
         .iter()
@@ -34,7 +34,7 @@ fn lines_of(text: &str, objects: &[(usize, InlineObject)], column: Option<f32>) 
 }
 
 /// The laid-out first paragraph of `text` with `objects` inserted (from the end).
-fn laid_out(text: &str, objects: &[(usize, InlineObject)], column: Option<f32>) -> std::sync::Arc<para::ParaLayout> {
+pub(super) fn laid_out(text: &str, objects: &[(usize, InlineObject)], column: Option<f32>) -> std::sync::Arc<para::ParaLayout> {
     crate::test_fonts();
     let mut d = Document::from_text(text);
     // The bundled face the letter counts were taken with, not a missing Aptos's widths.

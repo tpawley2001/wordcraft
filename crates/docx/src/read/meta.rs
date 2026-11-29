@@ -140,6 +140,31 @@ impl Reader<'_> {
                     s.do_not_expand_shift_return = k.children("w:doNotExpandShiftReturn").any(on_off);
                     s.wrap_trail_spaces = k.children("w:wrapTrailSpaces").any(on_off);
                     s.adjust_line_height_in_table = k.children("w:adjustLineHeightInTable").any(on_off);
+                    let f = &mut s.compat_flags;
+                    for (name, field) in [
+                        ("w:spaceForUL", &mut f.space_for_ul),
+                        ("w:ulTrailSpace", &mut f.ul_trail_space),
+                        ("w:alignTablesRowByRow", &mut f.align_tables_row_by_row),
+                        ("w:layoutRawTableWidth", &mut f.layout_raw_table_width),
+                        ("w:shapeLayoutLikeWW8", &mut f.shape_layout_like_ww8),
+                        ("w:forgetLastTabAlignment", &mut f.forget_last_tab_alignment),
+                        ("w:doNotBreakWrappedTables", &mut f.do_not_break_wrapped_tables),
+                        ("w:doNotSnapToGridInCell", &mut f.do_not_snap_to_grid_in_cell),
+                        ("w:cachedColBalance", &mut f.cached_col_balance),
+                        ("w:displayHangulFixedWidth", &mut f.display_hangul_fixed_width),
+                        ("w:doNotBreakConstrainedForcedTable", &mut f.do_not_break_constrained_forced_table),
+                        ("w:doNotVertAlignCellWithSp", &mut f.do_not_vert_align_cell_with_sp),
+                        ("w:usePrinterMetrics", &mut f.use_printer_metrics),
+                        ("w:doNotSuppressParagraphBorders", &mut f.do_not_suppress_paragraph_borders),
+                        ("w:showBreaksInFrames", &mut f.show_breaks_in_frames),
+                        ("w:noSpaceRaiseLower", &mut f.no_space_raise_lower),
+                        ("w:autoSpaceLikeWord95", &mut f.auto_space_like_word95),
+                        ("w:printColBlack", &mut f.print_col_black),
+                        ("w:suppressSpBfAfterPgBrk", &mut f.suppress_sp_bf_after_pg_brk),
+                        ("w:swapBordersFacingPages", &mut f.swap_borders_facing_pages),
+                    ] {
+                        *field = k.children(name).any(on_off);
+                    }
                 }
                 "w:trackRevisions" => s.track_changes = on_off(k),
                 "w:doNotTrackMoves" => s.track_moves = !on_off(k),
@@ -195,6 +220,7 @@ impl Reader<'_> {
                 "w:saveSubsetFonts" => s.save_subset_fonts = on_off(k),
                 "w:embedSystemFonts" => s.embed_system_fonts = on_off(k),
                 "w:doNotShadeFormData" => s.do_not_shade_form_data = on_off(k),
+                "w:noPunctuationKerning" => s.compat_flags.no_punctuation_kerning = on_off(k),
                 "w:printTwoOnOne" => s.two_per_sheet = on_off(k),
                 "w:bookFoldPrinting" => s.book_fold |= on_off(k),
                 // Word's "Reverse book fold" saves this flag alone, in place of the plain one.

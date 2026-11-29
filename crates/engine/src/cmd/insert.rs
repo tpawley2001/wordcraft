@@ -7,7 +7,7 @@ use wordcraft_doc::para::{Float, InlineObject, ShapeKind, Wrap};
 use wordcraft_doc::props::{Align, Border, Borders, CharProps, Rgb, TabAlign, TabStop, TextColor};
 use wordcraft_doc::{Block, Paragraph, PartKind, Path, Pos, StoryRef, Table, para_block};
 
-use super::{delete_selection, sel_result, split_para, type_text, type_text_with_lang};
+use super::{delete_selection, sel_result, split_para, type_page_break, type_text, type_text_with_lang};
 use crate::{CmdError, CmdResult, CommandSpec, Selection, Session, p};
 
 mod date_defaults;
@@ -49,18 +49,10 @@ fn style_separator(s: &mut Session, _: &Value) -> CmdResult {
     sel_result(s)
 }
 
-/// Insert a page break at the caret. At the end of a paragraph the caret moves on to a new
-/// paragraph, which starts the next page (Word); otherwise it would stay after the break, drawn
-/// on the page the break ends, and a second press would be needed to reach the new one. A table
-/// cell takes no page break (layout leaves it a marker), so there the caret stays in the cell's
-/// paragraph rather than gaining an empty one.
+/// Insert a page break at the caret, in a paragraph of its own (see [`type_page_break`]), so the
+/// caret goes on at the top of the next page and one Enter starts a line there, as in Word.
 pub(super) fn page_break(s: &mut Session) -> CmdResult {
-    type_text(s, "\u{000C}")?;
-    let at = s.sel.focus.clone();
-    if at.path.cell().is_none() && s.doc.para_at(&at).is_some_and(|p| at.off >= p.len()) {
-        let at = split_para(s, &at)?;
-        s.sel = Selection::caret(at);
-    }
+    type_page_break(s)?;
     sel_result(s)
 }
 
@@ -69,11 +61,9 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("insert.pageBreak", "Page Break", "Insert › Pages", |s, _| page_break(s)),
         CommandSpec::new("insert.blankPage", "Blank Page", "Insert › Pages", |s, _| {
-            type_text(s, "\u{000C}")?;
-            let at = s.sel.focus.clone();
-            let at = split_para(s, &at)?;
-            s.doc.insert_text(&at, "\u{000C}", &CharProps::default())?;
-            s.sel = Selection::caret(at);
+            // Two breaks: the second one fills the page the first one starts.
+            type_page_break(s)?;
+            type_page_break(s)?;
             sel_result(s)
         }),
         // Word's Insert Style Separator: the paragraph runs on into the next one when hidden

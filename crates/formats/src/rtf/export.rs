@@ -151,6 +151,9 @@ pub(super) struct Writer {
     pub(super) sections: Vec<(wordcraft_doc::SectionProps, Option<RevMark>)>,
     /// The section being written.
     pub(super) sect_i: usize,
+    /// Per section in [`Writer::sections`], its header and footer destinations, written after
+    /// its `\sectd` words.
+    pub(super) sect_stories: Vec<String>,
     /// The last Fit Text region written: a run of the same region continues it (`\fittext-1`).
     pub(super) fit_prev: Option<wordcraft_doc::props::FitText>,
 }
@@ -649,6 +652,16 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
     for w in &set.rtf_compat_words {
         o.push('\\');
         o.push_str(w);
+    }
+    // Each compatibility option that differs from what Word opens an RTF file with, unless its
+    // word was kept above.
+    let mut flags = set.compat_flags;
+    for (w, get, rtf_default) in super::reader::COMPAT_FLAG_WORDS {
+        let kept = set.rtf_compat_words.iter().any(|k| super::reader::split_compat_word(k).0 == w);
+        if *get(&mut flags) != rtf_default && !kept {
+            o.push('\\');
+            o.push_str(w);
+        }
     }
     o
 }
@@ -2352,6 +2365,7 @@ impl Writer {
                         let doc_gutter = self.sections.first().map_or(0.0, |f| f.0.gutter);
                         let next = self.sections.get(self.sect_i).cloned();
                         end = format!("\\sect\n{}", next.map(|(s, m)| self.sect_words(&s, m.as_ref(), doc_gutter)).unwrap_or_default());
+                        end.push_str(self.sect_stories.get(self.sect_i).map_or("", String::as_str));
                         // A body that ends on the break keeps its last section: an empty paragraph holds it.
                         if i + 1 == n {
                             end.push_str("\\pard\\plain \\par");
@@ -2901,6 +2915,7 @@ pub fn export(doc: &Document) -> String {
         base: Fmt::default(),
         sections: Vec::new(),
         sect_i: 0,
+        sect_stories: Vec::new(),
         fit_prev: None,
     };
     let mut body = String::new();
@@ -2931,23 +2946,17 @@ pub fn export(doc: &Document) -> String {
         })
         .collect();
     note_separator_groups(doc, &mut w, opts, &mut body);
+    // Each section's own header and footer stories follow its `\sectd` words; a kind it has no
+    // story of is left out, so it stays linked to the previous section's.
+    let stories: Vec<String> = secs.iter().map(|(s, _)| section_stories(doc, s, &mut w, opts)).collect();
     if let Some((first, mark)) = secs.first() {
         let words = w.sect_words(first, mark.as_ref(), first.gutter);
         body.push_str(&words);
-        for (set, prefix) in [(&first.headers, "header"), (&first.footers, "footer")] {
-            for (id, suffix) in [(set.default, ""), (set.first, "f"), (set.even, "l")] {
-                if let Some(part) = id.and_then(|id| doc.parts.get(&id)) {
-                    body.push_str(&format!("{{\\{prefix}{suffix} "));
-                    let blocks = model::part_flow(doc, &part.blocks, opts);
-                    set_ranged(model::ranged_anchors(&blocks));
-                    w.blocks(&blocks, 0, "\\par", &mut body, 1);
-                    body.push('}');
-                }
-            }
-        }
+        body.push_str(stories.first().map_or("", String::as_str));
     }
     if secs.len() > 1 {
         w.sections = secs;
+        w.sect_stories = stories;
     }
     set_ranged(model::ranged_anchors(&flow.blocks));
     w.blocks(&flow.blocks, 0, "\\par", &mut body, 0);
@@ -2958,6 +2967,30 @@ pub fn export(doc: &Document) -> String {
     set_indent_is_text(indent_before);
     set_default_langs(langs_before);
     export_with(&flow.meta, doc, &w, &own_entries, &body)
+}
+
+/// Section `sec`'s header and footer destinations (RTF 1.9.1 "Headers and Footers"): `\headerf`
+/// first page, `\headerl` even (left) pages, and `\header` the others, `\headerr` (right pages)
+/// when the document has facing pages; the footer forms the same. One a section has no story
+/// for is left out (it stays linked to the previous section's); an empty story writes an empty
+/// destination, which clears the inherited one.
+fn section_stories(doc: &Document, sec: &wordcraft_doc::SectionProps, w: &mut Writer, opts: model::FlowOpts) -> String {
+    let mut out = String::new();
+    let odd = if doc.settings.even_odd_headers { "r" } else { "" };
+    for (set, prefix) in [(&sec.headers, "header"), (&sec.footers, "footer")] {
+        for (id, suffix) in [(set.default, odd), (set.first, "f"), (set.even, "l")] {
+            if let Some(part) = id.and_then(|id| doc.parts.get(&id)) {
+                out.push_str(&format!("{{\\{prefix}{suffix} "));
+                let blocks = model::part_flow(doc, &part.blocks, opts);
+                set_ranged(model::ranged_anchors(&blocks));
+                // At depth 0, as the body, so its tables stay tables; it has no section breaks,
+                // and the sections aren't set yet, so none is written.
+                w.blocks(&blocks, 0, "\\par", &mut out, 0);
+                out.push('}');
+            }
+        }
+    }
+    out
 }
 
 /// The document's own note separator stories (RTF 1.9.1 "Footnotes"): `{\*\ftnsep …}`,

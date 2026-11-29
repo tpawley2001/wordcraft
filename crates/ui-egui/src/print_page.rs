@@ -805,6 +805,8 @@ pub(crate) fn export_name(name: &str, format: &str) -> String {
     // reads, so it is a stem and gets one (`.docx.xml`); a bare extension would be refused.
     match path.extension().and_then(|e| e.to_str()) {
         Some(e) if e.eq_ignore_ascii_case(want) => name.to_string(),
+        // The format's other extension (a Single File Web Page's `.mhtml`) is its own too.
+        Some(e) if wordcraft_engine::io::SAVE_ALIASES.iter().any(|(alias, f)| e.eq_ignore_ascii_case(alias) && *f == want) => name.to_string(),
         Some(e) if is_document_ext(e) => path.with_extension(want).to_string_lossy().into_owned(),
         // `a.` has an empty extension: its dot is dropped before the type's is added.
         _ => format!("{}.{want}", name.trim_end_matches('.')),

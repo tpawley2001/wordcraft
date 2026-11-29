@@ -75,6 +75,7 @@ impl Document {
             endnote_separators: NoteSeparators::default(),
             media: BTreeMap::new(),
             linked_media: BTreeMap::new(),
+            svg_media: BTreeMap::new(),
             passthrough: BTreeMap::new(),
             glossary: Vec::new(),
             media_index: MediaIndex::default(),
@@ -157,6 +158,7 @@ impl Document {
             endnote_separators,
             media,
             linked_media,
+            svg_media,
             passthrough,
             glossary,
             media_index: _,
@@ -181,6 +183,7 @@ impl Document {
             endnote_separators: other_endnotes,
             media: other_media,
             linked_media: other_linked,
+            svg_media: other_svg,
             passthrough: other_passthrough,
             glossary: other_glossary,
             media_index: _,
@@ -204,6 +207,7 @@ impl Document {
             && endnote_separators == other_endnotes
             && same_bytes(media, other_media)
             && linked_media == other_linked
+            && svg_media == other_svg
             && same_bytes(passthrough, other_passthrough)
             && same_glossary(glossary, other_glossary)
     }

@@ -1,16 +1,17 @@
 //! Charts (ECMA-376 Part 1 §21.2): the cached data of a `c:chartSpace` drawn as items in points.
 //!
-//! Bar and column (clustered, stacked or 100% stacked), line, area, stock, pie, doughnut and scatter
-//! charts, their 3-D variants (drawn with depth, [`three_d`]) and pie-of-pie / bar-of-pie charts
+//! Bar and column (clustered, stacked or 100% stacked), line, area, stock, pie, doughnut, scatter
+//! and bubble charts, their 3-D variants (drawn with depth, [`three_d`]) and pie-of-pie / bar-of-pie charts
 //! ([`of_pie`]), with data labels where `c:dLbls` shows them (series name, category name, value and, in pies,
 //! percentage, with the label's separator, number format, position and per-point `c:dLbl`). The chart
 //! types of a plot area (§21.2.2.145) share one frame (combo charts): areas drawn first, then bars,
-//! lines and scatters, each on the primary value axis or a secondary one on the right. Stock charts
+//! lines, scatters and bubbles, each on the primary value axis or a secondary one on the right. Stock charts
 //! draw hi-low lines and up/down bars. Pie, doughnut and radar charts draw their first chart type
 //! alone; radar charts (standard, with markers or filled) as spokes, concentric grid polygons and
 //! one polygon per series. Column, line and area charts draw their data table (`c:dTable`) under
 //! the plot, and the category axis where `c:crosses`/`c:crossesAt` puts it. Surface charts are
-//! drawn as contours or 3-D surfaces coloured by value band ([`surface`]). A chart of only other types (bubble) draws a
+//! drawn as contours or 3-D surfaces coloured by value band ([`surface`]). Bubble charts draw a
+//! circle per point, sized as Word sizes them ([`bubble`]). A chart of only other types draws a
 //! placeholder: its frame, its title and the type it is. Text widths are estimated ([`CHAR_W`] em
 //! a character), so label places are approximate.
 
@@ -25,6 +26,7 @@ use super::drawing_color::{fill as read_fill, fill_colour, slot};
 use crate::units::{int, measure};
 use crate::xml::El;
 
+mod bubble;
 mod canvas;
 pub(crate) mod chartex;
 mod errbars;
@@ -42,12 +44,14 @@ mod three_d;
 mod trendline;
 
 #[cfg(test)]
+use bubble::BUBBLE_COVER;
+#[cfg(test)]
 use canvas::SWATCH;
 pub(super) use canvas::text_w;
 use canvas::{Look, Rect, clip_text, legend, text_in};
 #[cfg(test)]
 use format::{civil, excel_stamp, format_value};
-use model::{Axis, DataTable, Group, Kind, Pos, TextProps};
+use model::{Axis, BubbleOpts, DataTable, Group, Kind, Pos, TextProps};
 #[cfg(test)]
 use of_pie::of_pie_second;
 use of_pie::{OfPie, draw_of_pie};
@@ -230,8 +234,8 @@ fn title_block(t: &str, style: TitleStyle, auto: ChartLook, area: Rect, w: f32, 
     (item, rest)
 }
 
-/// A chart whose plot area holds only chart types WordCraft doesn't draw (bubble…): its
-/// frame with a light border, its title and a line saying which type it is, so it isn't blank
+/// A chart whose plot area holds only chart types WordCraft doesn't draw: its
+/// frame with a light border, its title and a line saying the chart isn't supported, so it isn't blank
 /// space. Nothing when the plot area has no chart type at all, or a supported one with nothing
 /// to draw.
 fn placeholder(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h: f32) {
@@ -252,17 +256,9 @@ fn placeholder(out: &mut Vec<GraphicItem>, space: &El, theme: &[Rgb], w: f32, h:
     }
     let size = text_size(space, auto);
     let lh = size * LINE;
-    let msg = format!("{} (not supported yet)", unsupported_name(&ty.name));
+    let msg = "Chart (not supported yet)";
     let line = Rect { x: area.x, y: area.y + ((area.h - lh) / 2.0).max(0.0), w: area.w, h: lh };
-    text_in(out, line, &clip_text(&msg, area.w, size), Look { size, bold: false, color: auto.text }, TextAlign::Center);
-}
-
-/// What a placeholder calls a chart type element WordCraft doesn't draw.
-fn unsupported_name(name: &str) -> &'static str {
-    match name {
-        "c:bubbleChart" => "Bubble chart",
-        _ => "Chart",
-    }
+    text_in(out, line, &clip_text(msg, area.w, size), Look { size, bold: false, color: auto.text }, TextAlign::Center);
 }
 
 impl Chart {
@@ -288,9 +284,18 @@ struct Chart {
     radar_fill: bool,
     /// Radar: points carry markers (`c:radarStyle` = `marker`).
     radar_marks: bool,
+    /// Points take their own automatic colours (`c:varyColors`, where the chart type and its
+    /// series count allow it).
     vary: bool,
+    /// The legend lists the categories, not the series: pie and doughnut charts, a chart that
+    /// varies colours by point, and one that could (one series, not area or filled radar) with a
+    /// point coloured on its own, as Word does.
+    point_legend: bool,
     /// Number of categories (scatter: points per series at most).
     n: usize,
+    /// How many automatic series colours Word counts: the highest series `c:idx` (else place in
+    /// the file) + 1.
+    series_n: usize,
     cats: Vec<String>,
     /// The outer levels of multi-level category labels, innermost first: each a list of groups
     /// (first category, the category after the last, label). Empty for one-level labels or
@@ -339,6 +344,8 @@ struct Chart {
     of_pie: Option<OfPie>,
     /// A surface or contour chart's form and band formats (`c:surfaceChart`, `c:surface3DChart`).
     surface: Option<surface::Surface>,
+    /// Bubble sizing; `None` for other chart types.
+    bubble: Option<BubbleOpts>,
 }
 
 #[cfg(test)]
@@ -355,6 +362,8 @@ mod axis_title_tests;
 mod bare_style_tests;
 #[cfg(test)]
 mod blanks_tests;
+#[cfg(test)]
+mod bubble_tests;
 #[cfg(test)]
 mod chartex_box_tests;
 #[cfg(test)]
@@ -381,6 +390,8 @@ mod log_axis_tests;
 mod multilevel_tests;
 #[cfg(test)]
 mod pie3d_explode_tests;
+#[cfg(test)]
+mod point_colour_tests;
 #[cfg(test)]
 mod pull4507_port_tests;
 #[cfg(test)]

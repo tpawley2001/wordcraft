@@ -71,6 +71,8 @@ impl Reader {
             "enspace" => self.ch('\u{2002}'),
             "qmspace" => self.ch('\u{2005}'),
             "zwj" => self.ch('\u{200D}'),
+            "ltrmark" => self.ch('\u{200E}'),
+            "rtlmark" => self.ch('\u{200F}'),
             "zwnj" => self.ch('\u{200C}'),
             "zwbo" => self.ch('\u{200B}'),
             "zwnbo" => self.ch('\u{2060}'),
@@ -100,6 +102,9 @@ impl Reader {
             "plain" => {
                 self.st.fmt = Fmt { link: self.st.fmt.link.clone(), link_tip: self.st.fmt.link_tip.clone(), ..Default::default() };
                 self.st.mono = None;
+                // The default font is current again, and its code page with it.
+                self.st.cp = None;
+                self.st.font_set = false;
                 self.st.rev = RevSt::default();
                 self.st.chg_c = FmtRevSt::default();
                 self.st.dir = None;
@@ -118,7 +123,9 @@ impl Reader {
                 let mono = self.st.mono.take();
                 // The run direction and font slot are character formatting too.
                 let (dir, slot, off) = (self.st.dir, self.st.slot, self.st.off);
-                self.st = St { dest, fmt, mono, rev, chg_c, uc, field, dir, slot, off, ..Default::default() };
+                // So is the font, so its code page stays too.
+                let (cp, font_set) = (self.st.cp, self.st.font_set);
+                self.st = St { dest, fmt, mono, rev, chg_c, uc, field, dir, slot, off, cp, font_set, ..Default::default() };
                 self.page_side = None;
             }
             "revised" => self.st.rev.ins = on,
@@ -204,6 +211,7 @@ impl Reader {
             "adeflang" => self.def_langs[2] = super::lid::lcid_tag(pv).or(self.def_langs[2]),
             "f" => {
                 self.st.cp = self.font_cps.get(&pv).copied();
+                self.st.font_set = true;
                 self.font_word(pv);
             }
             "cf" => {
@@ -475,11 +483,12 @@ impl Reader {
     }
 
     /// Enters destination `d`, setting up what it collects.
-    /// A document formatting word read into `doc_opts`. `\jexpand` and `\jcompress` only count
-    /// among the document's own formatting words: in a style, a header or a note they are
-    /// swallowed, so they can't change how the whole document justifies.
+    /// A document formatting word read into `doc_opts`. `\jexpand`, `\jcompress` and `\facingp`
+    /// only count among the document's own formatting words: in a style, a header or a note they
+    /// are swallowed, so they can't change how the whole document justifies or which pages take
+    /// the even-page headers.
     fn doc_opts_word(&mut self, w: &str, p: Option<i32>) -> bool {
-        if matches!(w, "jexpand" | "jcompress") && (self.st.dest != Dest::Body || self.sub.is_some() || self.hf.is_some()) {
+        if matches!(w, "jexpand" | "jcompress" | "facingp") && (self.st.dest != Dest::Body || self.sub.is_some() || self.hf.is_some()) {
             return true;
         }
         self.doc_opts.word(w, p)
@@ -689,9 +698,13 @@ impl Reader {
         true
     }
 
+    /// The words that open a header or footer story. Inside a note or comment one is skipped, as
+    /// a note inside a header is: it belongs to a section, and starting it there would take the
+    /// body read so far with it when the note's group closes (#6304).
     fn start_header_footer_word(&mut self, word: &str) -> bool {
         if !matches!(word, "header" | "footer" | "headerl" | "headerr" | "headerf" | "footerl" | "footerr" | "footerf")
             || self.hf.is_some()
+            || self.sub.is_some()
             || self.st.dest != Dest::Body
             || self.st.intbl
         {
@@ -942,6 +955,7 @@ impl Reader {
                 self.font_cur = value;
                 self.font_name.clear();
                 self.font_cp_cur = None;
+                self.font_cpg_named = false;
                 self.font_charset_cur = 0;
                 self.font_panose.clear();
                 self.font_alt.clear();
@@ -951,12 +965,17 @@ impl Reader {
             "fmodern" => self.font_family_cur = Some(super::reader::FontFamily::Modern),
             "fnil" | "fswiss" | "fscript" | "fdecor" | "ftech" | "fbidi" => self.font_family_cur = Some(super::reader::FontFamily::Other),
             "fcharset" => {
-                self.font_cp_cur = wordcraft_doc::encoding::charset_code_page(value);
+                // The symbol charset doesn't replace a code page the entry named with `\cpg`.
+                let cp = wordcraft_doc::encoding::charset_code_page(value);
+                if !(self.font_cpg_named && cp == Some(wordcraft_doc::encoding::SYMBOL_CODE_PAGE)) {
+                    self.font_cp_cur = cp;
+                }
                 self.font_charset_cur = u8::try_from(value).unwrap_or(0);
             }
             "cpg" => {
                 if let Some(cp) = u16::try_from(value).ok().filter(|cp| wordcraft_doc::encoding::is_text_code_page(*cp)) {
                     self.font_cp_cur = Some(cp);
+                    self.font_cpg_named = true;
                 }
             }
             _ => {}
@@ -1101,6 +1120,11 @@ impl Reader {
         // minutes, kept as DOCX `TotalTime`. A negative time is not a valid one and is dropped.
         if word == "edmins" && self.info_depth.is_some_and(|d| self.depth() >= d) {
             self.info_more.edit_minutes = u32::try_from(value).ok();
+            return true;
+        }
+        // A `\uc` in a `\upr` pair's Unicode group (`{\*\ud\uc0{\author …}}`) counts for the fields in it.
+        if word == "uc" && self.st.dest == Dest::Skip && self.ud_depth.is_some_and(|d| self.depth() >= d) {
+            self.st.uc = value.max(0) as usize;
             return true;
         }
         let kept_info = self.in_info()
@@ -1560,7 +1584,8 @@ pub(super) fn border_style(w: &str) -> Option<wordcraft_doc::props::BorderStyle>
 /// The underline an underline control word turns on (RTF 1.9.1).
 fn underline_style(w: &str) -> Option<Underline> {
     Some(match w {
-        "ul" => Underline::Single,
+        // Word opens a hairline underline as a single underline.
+        "ul" | "ulhair" => Underline::Single,
         "ulw" => Underline::Words,
         "uldb" => Underline::Double,
         "ulth" => Underline::Thick,

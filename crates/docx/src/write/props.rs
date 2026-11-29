@@ -354,6 +354,13 @@ pub fn borders(w: &mut W, tag: &str, b: &Borders, inner: Option<&str>, extra: &[
 /// `w:pPr` content (without the wrapper); `num_change` are the attributes of a tracked list
 /// numbering change (`w:numberingChange`, written in `w:numPr`).
 pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&ChangeAttrs>) {
+    ppr_inner_level(w, p, framed, num_change, None);
+}
+
+/// [`ppr_inner`] for a style that may keep a list level with no list (`Style::list_level_only`):
+/// with no list of its own, that level is written as a `w:numPr` holding only `w:ilvl`.
+pub fn ppr_inner_level(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&ChangeAttrs>, level_only: Option<u8>) {
+    let level_only = level_only.filter(|_| p.numbering.is_none());
     if let Some(s) = &p.style {
         w.val("w:pStyle", s);
     }
@@ -362,11 +369,13 @@ pub fn ppr_inner(w: &mut W, p: &ParaProps, framed: bool, num_change: Option<&Cha
     toggle(w, "w:pageBreakBefore", p.page_break_before);
     write_frame(w, p, framed);
     toggle(w, "w:widowControl", p.widow_control);
-    if p.numbering.is_some() || num_change.is_some() {
+    if p.numbering.is_some() || num_change.is_some() || level_only.is_some() {
         w.open("w:numPr", &[]);
         if let Some(nr) = p.numbering {
             w.val("w:ilvl", &n(nr.level.min(8) as i64));
             w.val("w:numId", &n(nr.num as i64));
+        } else if let Some(level) = level_only {
+            w.val("w:ilvl", &n(level.min(8) as i64));
         }
         if let Some(a) = num_change {
             let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();

@@ -64,20 +64,45 @@ fn hidden_until_used(st: &mut Style) {
 }
 
 impl Reader<'_> {
+    /// Reads the file's default paragraph style under the model id `Normal`. Word applies the last
+    /// paragraph style marked `w:default` (ECMA-376 §17.7.4.17), else the one named `Normal`, else
+    /// the one with the id `Normal` (Word-measured, #8064). Word in other languages gives it a
+    /// translated id (Italian `Normale`); a different style that has the id `Normal` (a custom
+    /// `[Normal]` from a pasted template) is then read as `Normal0` (or the next free number), as
+    /// Word saves it, and every reference to either follows the alias.
+    /// True when the default was renamed `Normal`.
+    fn alias_default_para_style(&mut self, root: &El) -> bool {
+        /// Highest number tried for the renamed custom `Normal`.
+        const MAX_RENAME: u32 = 9_999;
+        let paras = || root.children("w:style").take(10_000).filter(|s| s.attr("w:type") == Some("paragraph"));
+        let marked = |s: &&El| s.attr("w:default").is_some_and(|v| v == "1" || v == "true" || v == "on");
+        let named_normal = |s: &&El| s.child_val("w:name").is_some_and(|n| n.trim().eq_ignore_ascii_case("Normal"));
+        let def = paras()
+            .filter(marked)
+            .last()
+            .or_else(|| paras().find(named_normal))
+            .and_then(|s| s.attr("w:styleId"))
+            .filter(|id| !id.is_empty() && *id != "Normal");
+        let Some(def) = def else { return false };
+        let ids: std::collections::HashSet<&str> = root.children("w:style").take(10_000).filter_map(|s| s.attr("w:styleId")).collect();
+        if ids.contains("Normal") {
+            let Some(free) =
+                (0..=MAX_RENAME).map(|n| format!("Normal{n}")).find(|c| !ids.contains(c.as_str()) && !self.pc.alias.values().any(|v| v == c))
+            else {
+                return false;
+            };
+            self.pc.alias.insert("Normal".into(), free);
+        }
+        self.pc.alias.insert(def.to_string(), "Normal".into());
+        true
+    }
+
     pub(super) fn read_styles(&mut self, path: &str) -> Result<bool, DocxError> {
         /// Largest `w:latentStyles` kept (Word's has ~380 exceptions, ~40 KB).
         const MAX_LATENT_STYLES_XML: usize = 1 << 20;
         let Some(root) = self.xml(path)? else { return Ok(false) };
         // The default paragraph style must be called `Normal` in our model.
-        let has_normal = root.children("w:style").any(|s| s.attr("w:styleId") == Some("Normal"));
-        if !has_normal
-            && let Some(def) = root
-                .children("w:style")
-                .find(|s| s.attr("w:type") == Some("paragraph") && s.attr("w:default").is_some_and(|v| v == "1" || v == "true"))
-            && let Some(id) = def.attr("w:styleId")
-        {
-            self.pc.alias.insert(id.to_string(), "Normal".into());
-        }
+        let renamed_default = self.alias_default_para_style(&root);
         // Word in other languages names the TOC styles' ids in that language (`toc 1` is `Sumrio1`
         // in Portuguese): they take the engine's ids, which Update Table and the writer's TOC
         // recognise the entries by (#3889). Not when the file or an earlier style has that id.
@@ -160,7 +185,10 @@ impl Reader<'_> {
                     .map(str::to_ascii_uppercase),
                 locked: flag(s, "w:locked").unwrap_or(false),
                 // Only where the writer couldn't tell from the id (it flags the English ids).
+                // Another paragraph style marked default once the default was renamed `Normal` is
+                // not the default any more: saved with the flag, it would win on reopen.
                 default: s.attr("w:default").is_some_and(|v| v == "1" || v == "true")
+                    && !(renamed_default && kind == StyleKind::Paragraph)
                     && !matches!(
                         (kind, id.as_str()),
                         (StyleKind::Paragraph, "Normal")
@@ -232,19 +260,25 @@ impl Reader<'_> {
         }
         // Styles that give only a list level take the list from the style they are based on
         // (Heading 3: level 3 of Heading 2's outline list).
-        let fixed: Vec<Option<wordcraft_doc::props::NumRef>> = sheet
+        // With no list in the chain, Word shows no number but keeps the level in the style, so
+        // it is held aside for the save (`list_level_only`).
+        let fixed: Vec<(Option<wordcraft_doc::props::NumRef>, Option<u8>)> = sheet
             .styles
             .iter()
             .map(|s| match s.para.numbering {
                 Some(n) if n.num == props::LEVEL_ONLY => {
                     let base = s.based_on.as_deref().and_then(|b| props::chain_list(&sheet, b));
-                    base.map(|num| wordcraft_doc::props::NumRef { num, level: n.level })
+                    match base {
+                        Some(num) => (Some(wordcraft_doc::props::NumRef { num, level: n.level }), None),
+                        None => (None, Some(n.level)),
+                    }
                 }
-                other => other,
+                other => (other, None),
             })
             .collect();
-        for (s, n) in sheet.styles.iter_mut().zip(fixed) {
+        for (s, (n, level_only)) in sheet.styles.iter_mut().zip(fixed) {
             s.para.numbering = n;
+            s.list_level_only = level_only;
         }
         let old_fixed: Vec<Option<Option<wordcraft_doc::props::NumRef>>> = sheet
             .styles

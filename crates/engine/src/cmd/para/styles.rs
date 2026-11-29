@@ -342,6 +342,9 @@ pub(super) fn modify_style(s: &mut Session, v: &Value) -> CmdResult {
     }
     if let Some(pp) = para {
         st.para.overlay(&pp);
+        if st.para.numbering.is_some() {
+            st.list_level_only = None;
+        }
     }
     if let Some((before, after)) = cancel {
         if before {

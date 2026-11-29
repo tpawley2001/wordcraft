@@ -1481,6 +1481,7 @@ fn old_formatting_in_a_code_paragraph_has_the_code_font() {
         base: Fmt::default(),
         sections: Vec::new(),
         sect_i: 0,
+        sect_stories: Vec::new(),
         fit_prev: None,
     };
     let mut out = String::new();
@@ -2142,6 +2143,8 @@ fn compound_borders_round_trip() {
 mod asian_auto_space;
 mod associated_chars;
 mod bookmark_ranges;
+mod unicode_upr;
+mod unicode_upr_escaped;
 mod kashida;
 mod staggered_columns;
 mod cell_margins;
@@ -2156,6 +2159,7 @@ mod column_widths;
 mod custom_note_marks;
 mod doc_grid;
 mod sect_expand;
+mod symbol_and_section_hf;
 mod doc_page_options;
 mod doc_settings;
 mod doc_vars;
@@ -2165,6 +2169,7 @@ mod endnote_here;
 mod foreign_styles;
 mod form_fields;
 mod frames;
+mod import_text_loss;
 mod gutter;
 mod asian_inline_layout;
 mod highlight_proof_emphasis;
@@ -2181,6 +2186,7 @@ mod jexpand;
 mod justification_flag;
 mod compat_off_words;
 mod compat_words_kept;
+mod compat_flags_model;
 mod compat_options;
 mod default_kerning;
 mod nolead;
@@ -2245,6 +2251,7 @@ mod form_shading;
 mod style_ui_flags;
 mod track_and_print_data;
 mod trailing_data;
+mod ltr_rtl_marks;
 mod underline_styles;
 mod unicode_surrogates;
 mod widow_control;
@@ -2325,6 +2332,7 @@ fn long_toggle_parameter_turns_bold_on_like_word() {
     assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
 mod wide_and_mac_pictures;
+mod shape_picture_float;
 
 /// storytold/wordcraft#5764: a DOCX cell border of width 0 (`w:sz="0"`, or no `w:sz`) is a line
 /// Word draws without giving it room. RTF has no such border, so it is written at the thinnest
