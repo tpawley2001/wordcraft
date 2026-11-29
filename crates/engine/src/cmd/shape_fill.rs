@@ -48,6 +48,7 @@ fn shape_fill(s: &mut Session, v: &Value) -> CmdResult {
                 InlineObject::Shape { fill, extra, .. } => {
                     // A colour or gradient takes a picture fill off.
                     extra.picture = None;
+                    extra.picture_tile = false;
                     fill
                 }
                 o => match super::canvas::style_mut(o) {

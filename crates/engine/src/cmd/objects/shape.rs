@@ -523,6 +523,7 @@ pub(crate) fn picture_fill(s: &mut Session, v: &Value) -> CmdResult {
         if let InlineObject::Shape { fill, extra, .. } = o {
             *fill = None;
             extra.picture = Some(key.clone());
+            extra.picture_tile = false;
         }
     })
 }

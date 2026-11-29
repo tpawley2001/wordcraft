@@ -833,14 +833,12 @@ impl Reader<'_> {
             self.glued.extend(extra.start.iter().chain(extra.end.iter()).map(|e| e.id));
         }
         extra.warp = wsp.child("wps:bodyPr").and_then(|b| b.child("a:prstTxWarp")).and_then(text_warp);
-        // A picture fill (ECMA-376 §20.1.8.14), stretched over the box; a tiled one (`a:tile`)
-        // is stretched too. A picture that isn't in the package is no fill.
+        // A picture fill (ECMA-376 §20.1.8.14), stretched over the box, or tiled (`a:tile`).
+        // A picture that isn't in the package is no fill.
         if !kind.is_open() {
-            extra.picture = sppr
-                .and_then(|s| s.child("a:blipFill"))
-                .and_then(|f| f.child("a:blip"))
-                .and_then(|b| b.attr("r:embed"))
-                .and_then(|id| self.media_for(rels, id));
+            let blip_fill = sppr.and_then(|s| s.child("a:blipFill"));
+            extra.picture = blip_fill.and_then(|f| f.child("a:blip")).and_then(|b| b.attr("r:embed")).and_then(|id| self.media_for(rels, id));
+            extra.picture_tile = extra.picture.is_some() && blip_fill.is_some_and(|f| f.child("a:tile").is_some());
         }
         // A freeform: its custom geometry (#743: in a group too).
         let freeform = sppr.and_then(|s| crate::read::freeform::cust_geom(s, w, h)).map(|mut f| {

@@ -66,7 +66,7 @@ impl Exporter<'_> {
                 s.set_fill(None);
                 s.set_stroke(None);
             }
-            Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width } => {
+            Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width, tile } => {
                 // The filled shape's shadow and glow, under the picture.
                 let fx = effects.sanitized();
                 if !fx.is_empty() && clip.is_empty() {
@@ -82,7 +82,9 @@ impl Exporter<'_> {
                 };
                 let Some(clip) = clip else { return };
                 s.push_clip_path(&clip, &FillRule::NonZero);
-                self.picture(s, rect, media, &[0.0; 4], 1.0, PicFx::default());
+                if !(*tile && self.tiled_picture(s, rect, media)) {
+                    self.picture(s, rect, media, &[0.0; 4], 1.0, PicFx::default());
+                }
                 s.pop();
             }
             Draw::Ink { pts, color, width, alpha } => {
@@ -496,6 +498,28 @@ impl Exporter<'_> {
             }
         }
         self.picture(s, &Rect::new(0.0, 0.0, w, h), &pic.media, &[0.0; 4], 1.0, PicFx::default());
+    }
+
+    /// Picture `media` repeated at its own size (96 dpi) over `rect` from its top-left corner;
+    /// false (nothing drawn) when its size isn't known or the tiles would be too many.
+    fn tiled_picture(&mut self, s: &mut Surface, rect: &Rect, media: &str) -> bool {
+        const MAX_TILES: f32 = 4096.0;
+        let Some((pw, ph)) = self.doc.media.get(media).and_then(|b| wordcraft_geom::picture::background_size(b)) else { return false };
+        let (tw, th) = (pw as f32 * 0.75, ph as f32 * 0.75);
+        let (w, h) = (rect.w, rect.h);
+        if !(w.is_finite() && h.is_finite() && w > 0.0 && h > 0.0 && tw >= 1.0 && th >= 1.0 && (w / tw).ceil() * (h / th).ceil() <= MAX_TILES) {
+            return false;
+        }
+        let mut y = 0.0;
+        while y < h {
+            let mut x = 0.0;
+            while x < w {
+                self.picture(s, &Rect::new(rect.x + x, rect.y + y, tw, th), media, &[0.0; 4], 1.0, PicFx::default());
+                x += tw;
+            }
+            y += th;
+        }
+        true
     }
 
     fn picture(&mut self, s: &mut Surface, rect: &Rect, media: &str, crop: &[f32; 4], alpha: f32, fx: PicFx) {
