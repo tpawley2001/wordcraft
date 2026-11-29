@@ -302,8 +302,12 @@ impl Reader<'_> {
             sheet.default_para.numbering = None;
         }
         // A producer that never writes `w:qFormat` (LibreOffice) still gets Word's usual gallery.
+        // References in the stories to the styles it adds are ignored (Word-measured: an
+        // undefined `Heading1` reads as plain text).
         if !sheet.styles.iter().any(|s| s.quick) {
+            let defined: std::collections::HashSet<String> = sheet.styles.iter().map(|s| s.id.clone()).collect();
             sheet.add_default_gallery();
+            self.pc.unreferenced_styles = sheet.styles.iter().map(|s| s.id.clone()).filter(|id| !defined.contains(id)).collect();
         }
         self.has_default_table_style = !default_table_styles.is_empty();
         self.doc.styles = Arc::new(sheet);

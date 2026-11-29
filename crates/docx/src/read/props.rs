@@ -97,6 +97,13 @@ pub struct PropCtx {
     pub color_map: Option<[usize; 12]>,
     /// Style id renames (e.g. a localized default paragraph style id → `Normal`).
     pub alias: HashMap<String, String>,
+    /// The ids of the built-in styles the reader gives the document that the file itself doesn't
+    /// define (the gallery added for a file that marks no quick style, or every built-in style
+    /// when there is no styles part). A `w:pStyle`/`w:rStyle` naming one is ignored, as Word
+    /// ignores a reference to a style the file doesn't define (ECMA-376 §17.7.4.17), instead of
+    /// taking the built-in look. Other undefined ids are kept for the round trip; they resolve as
+    /// the default paragraph style and no character style already.
+    pub unreferenced_styles: std::collections::HashSet<String>,
     /// The theme's colours (for WordArt effects in theme colours).
     pub theme: Vec<Rgb>,
 }
@@ -218,6 +225,16 @@ impl PropCtx {
         self.alias.get(id).cloned().unwrap_or_else(|| id.to_string())
     }
 
+    /// The style a `w:pStyle`/`w:rStyle` value refers to: `None` when empty or one of
+    /// [`Self::unreferenced_styles`].
+    fn style_ref(&self, v: &str) -> Option<String> {
+        if v.is_empty() {
+            return None;
+        }
+        let id = self.style_id(v);
+        (!self.unreferenced_styles.contains(&id)).then_some(id)
+    }
+
     fn theme_font(&self, t: &str) -> Option<String> {
         let major = t.starts_with("major");
         let latin = if major { &self.major_font } else { &self.minor_font };
@@ -325,7 +342,7 @@ impl PropCtx {
         let mut c = CharProps::default();
         for k in e.els() {
             match k.name.as_str() {
-                "w:rStyle" => c.style = k.attr("w:val").filter(|v| !v.is_empty()).map(|v| self.style_id(v)),
+                "w:rStyle" => c.style = k.attr("w:val").and_then(|v| self.style_ref(v)),
                 "w:rFonts" => {
                     // A theme font supersedes the fixed font beside it (`w:asciiTheme` over
                     // `w:ascii`, `w:hAnsiTheme` over `w:hAnsi`).
@@ -456,7 +473,7 @@ impl PropCtx {
         let mut mark = CharProps::default();
         for k in e.els() {
             match k.name.as_str() {
-                "w:pStyle" => p.style = k.attr("w:val").filter(|v| !v.is_empty()).map(|v| self.style_id(v)),
+                "w:pStyle" => p.style = k.attr("w:val").and_then(|v| self.style_ref(v)),
                 "w:keepNext" => p.keep_next = Some(on_off(k)),
                 "w:keepLines" => p.keep_lines = Some(on_off(k)),
                 "w:pageBreakBefore" => p.page_break_before = Some(on_off(k)),

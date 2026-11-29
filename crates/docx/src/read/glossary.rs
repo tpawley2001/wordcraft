@@ -55,7 +55,11 @@ impl Reader<'_> {
                 let rels = self.pkg.rels(&rel.target);
                 // Pictures in a building block belong to the glossary part, not the main story.
                 let outer = std::mem::replace(&mut self.story, rel.target.as_str().into());
+                // Building blocks bring the styles of the glossary's own styles part, which
+                // isn't read: their references are kept, not checked against the document's.
+                let unreferenced = std::mem::take(&mut self.pc.unreferenced_styles);
                 entries = self.doc_parts(&root, &rels);
+                self.pc.unreferenced_styles = unreferenced;
                 self.story = outer;
             }
         }
