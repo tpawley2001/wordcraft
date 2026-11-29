@@ -48,6 +48,7 @@ mod cjk_adjacent_closing;
 mod cjk_adjacent_closing_long;
 mod cjk_justify;
 mod cjk_punct_squeeze;
+mod cjk_punct_squeeze_limit;
 mod column_break_line;
 mod column_foot_orphan;
 mod column_top_float;
