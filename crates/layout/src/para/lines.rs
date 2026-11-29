@@ -1095,25 +1095,33 @@ impl<'e> Breaker<'e> {
         let pictures = if obj_asc > asc { obj_asc + desc } else { 0.0 };
         // Document grid: the line takes whole line pitches, its text centred in them.
         let grid = self.grid.as_ref();
+        // `centred` is the height the text is centred in, at the bottom of the line: on a grid an
+        // at-least line taller than the text's grid box puts the extra above the box (Word-measured).
         let (height, centred) = match (rp.line_spacing, grid) {
-            (LineSpacing::Multiple(m), Some(g)) => (g.multiple_height(natural, m).max(g.snap_height(pictures)), true),
-            (LineSpacing::AtLeast(v), Some(g)) => (g.snap_height(natural.max(pictures)).max(v), true),
+            (LineSpacing::Multiple(m), Some(g)) => {
+                let h = g.multiple_height(natural, m).max(g.snap_height(pictures));
+                (h, Some(h))
+            }
+            (LineSpacing::AtLeast(v), Some(g)) => {
+                let grid_box = g.snap_height(natural.max(pictures));
+                (grid_box.max(v), Some(grid_box))
+            }
             (LineSpacing::Multiple(m), None) => {
                 // Position grows the single-spacing box once, and so does the room for dots below
                 // the text; only the rest of the text gets the extra spacing. Below single
                 // spacing the text without the dots' room is compressed.
                 let scaled = text_natural - mark_below;
                 let extra = (m - 1.0).max(0.0) * (unshifted - mark_below).max(0.0);
-                ((scaled * m.min(1.0) + mark_below + extra + label_extra).max(text_pictures + extra), false)
+                ((scaled * m.min(1.0) + mark_below + extra + label_extra).max(text_pictures + extra), None)
             }
             // A list label's font is a floor, as with multiple spacing (unmeasured for at-least).
-            (LineSpacing::AtLeast(v), None) if least_alone => ((obj_asc + obj_desc).max(v).max(if label_floor { text_natural } else { 0.0 }), false),
-            (LineSpacing::AtLeast(v), None) => (natural.max(text_pictures).max(v), false),
-            (LineSpacing::Exactly(v), _) => (v, false),
+            (LineSpacing::AtLeast(v), None) if least_alone => ((obj_asc + obj_desc).max(v).max(if label_floor { text_natural } else { 0.0 }), None),
+            (LineSpacing::AtLeast(v), None) => (natural.max(text_pictures).max(v), None),
+            (LineSpacing::Exactly(v), _) => (v, None),
         };
-        let baseline = if centred {
+        let baseline = if let Some(grid_box) = centred {
             let up = asc.max(obj_asc);
-            self.top + ((height - up - desc) / 2.0).max(0.0) + up
+            self.top + (height - grid_box).max(0.0) + ((grid_box - up - desc) / 2.0).max(0.0) + up
         } else if least_alone {
             self.top + height - obj_desc
         } else if let Some(m) = spacing.filter(|_| pictures_alone) {
