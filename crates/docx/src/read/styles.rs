@@ -48,6 +48,15 @@ pub(crate) fn ui_style_name(n: &str) -> String {
     n.to_string()
 }
 
+/// A table style's `w:vAlign` value.
+fn v_align_of(v: &str) -> VAlign {
+    match v {
+        "center" => VAlign::Center,
+        "bottom" => VAlign::Bottom,
+        _ => VAlign::Top,
+    }
+}
+
 /// The outline level (0 for Heading 1) of Word's built-in style named `heading 1` … `heading 9`.
 fn builtin_heading_level(name: &str) -> Option<u8> {
     let name = name.trim();
@@ -236,7 +245,7 @@ impl Reader<'_> {
                 }
             }
             if kind == StyleKind::Table {
-                let parts = self.table_style_parts(s, &mut st);
+                let parts = self.table_style_parts(s);
                 st.table = (parts != TableStyleParts::default()).then_some(parts);
             }
             // CT_Style has no `stylePrChange`. Keep its two valid revision carriers separate: a
@@ -361,15 +370,16 @@ impl Reader<'_> {
         sheet.builtin_word_defaults = true;
     }
 
-    /// A table style's table-level formatting and conditional formats. The `wholeTable` region
-    /// applies to every cell, so its paragraph and run properties go to the style's own (`st`).
-    fn table_style_parts(&self, s: &El, st: &mut Style) -> TableStyleParts {
+    /// A table style's table-level formatting and conditional formats. Word reads nothing from a
+    /// `wholeTable` region, in any compatibility mode, and drops it on save (MS-OI29500 2.1.557):
+    /// what covers every cell is the style's own `w:pPr`, `w:rPr`, `w:trPr` and `w:tcPr`.
+    fn table_style_parts(&self, s: &El) -> TableStyleParts {
         let mut t = TableStyleParts::default();
         if let Some(tp) = s.child("w:tblPr") {
             if let Some(b) = tp.child("w:tblBorders") {
                 t.borders = Some(self.pc.table_borders(b));
             }
-            t.fill = tp.child("w:shd").and_then(|e| self.pc.shd_fill(e));
+            t.table_shading = tp.child("w:shd").and_then(|e| self.pc.shd_fill(e));
             t.cell_margins = tp.child("w:tblCellMar").map(props::margins);
             t.indent = tp.child("w:tblInd").and_then(|k| tw(k, "w:w"));
             t.band_size = tp.child_val("w:tblStyleRowBandSize").and_then(u32_of).map(|n| n.min(1000));
@@ -381,11 +391,20 @@ impl Reader<'_> {
             (flag("w:tblHeader"), flag("w:cantSplit"))
         };
         let (header, cant_split) = row_flags(s.child("w:trPr"));
-        if header.is_some() || cant_split.is_some() {
-            t.regions.insert(TablePart::WholeTable, PartFormat { header, cant_split, ..PartFormat::default() });
+        let tc = s.child("w:tcPr");
+        let v_align = tc.and_then(|p| p.child_val("w:vAlign")).map(v_align_of);
+        let whole = PartFormat { header, cant_split, v_align, ..PartFormat::default() };
+        if !whole.is_empty() {
+            t.regions.insert(TablePart::WholeTable, whole);
+        }
+        if let Some(e) = tc.and_then(|p| p.child("w:shd")) {
+            t.fill = self.pc.shd_fill(e);
+            if let Some(off) = props::PropCtx::shd_off(e, t.fill) {
+                t.fills_off.insert(TablePart::WholeTable, off);
+            }
         }
         for c in s.children("w:tblStylePr").take(64) {
-            let Some(part) = c.attr("w:type").and_then(TablePart::from_ooxml) else { continue };
+            let Some(part) = c.attr("w:type").and_then(TablePart::from_ooxml).filter(|p| *p != TablePart::WholeTable) else { continue };
             let tc = c.child("w:tcPr");
             let ppr = c.child("w:pPr").map(|p| self.pc.ppr(p).0);
             let (header, cant_split) = row_flags(c.child("w:trPr"));
@@ -396,31 +415,12 @@ impl Reader<'_> {
                 fill: tc.and_then(|p| p.child("w:shd")).and_then(|e| self.pc.shd_fill(e)),
                 borders: tc.and_then(|p| p.child("w:tcBorders")).map(|b| self.pc.table_borders(b)),
                 align: ppr.as_ref().and_then(|p| p.align),
-                v_align: tc.and_then(|p| p.child_val("w:vAlign")).map(|v| match v {
-                    "center" => VAlign::Center,
-                    "bottom" => VAlign::Bottom,
-                    _ => VAlign::Top,
-                }),
+                v_align: tc.and_then(|p| p.child_val("w:vAlign")).map(v_align_of),
             };
-            if part == TablePart::WholeTable {
-                // The whole table's paragraph and run properties are the style's own; its
-                // borders the table borders.
-                if let Some(p) = ppr {
-                    st.para.overlay(&p);
-                }
-                st.chr.overlay(&f.chr);
-                if f.fill.is_some() {
-                    t.fill = f.fill;
-                }
-                if let Some(b) = c.child("w:tblPr").and_then(|p| p.child("w:tblBorders")) {
-                    t.borders = Some(self.pc.table_borders(b));
-                }
-                let own = PartFormat { v_align: f.v_align, header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
-                if !own.is_empty() {
-                    t.regions.entry(part).or_default().overlay(&own);
-                }
-            } else {
-                t.set_part(part, f);
+            let fill = f.fill;
+            t.set_part(part, f);
+            if let Some(off) = tc.and_then(|p| p.child("w:shd")).and_then(|e| props::PropCtx::shd_off(e, fill)) {
+                t.fills_off.insert(part, off);
             }
         }
         t
