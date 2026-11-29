@@ -5,6 +5,115 @@
 
 use crate::para::ShapeKind;
 
+/// The shape kind drawn for DrawingML preset geometry `prst` (ECMA-376 Part 1 §20.1.10.56).
+/// Presets WordCraft has no shape for are drawn as the nearest one it has: callouts as the box,
+/// round or cloud they point from, flowchart boxes as rectangles.
+pub fn preset_kind(prst: &str) -> ShapeKind {
+    match prst {
+        "roundRect"
+        | "round1Rect"
+        | "round2SameRect"
+        | "round2DiagRect"
+        | "snipRoundRect"
+        | "wedgeRoundRectCallout"
+        | "flowChartAlternateProcess"
+        | "flowChartTerminator"
+        | "plaque" => ShapeKind::RoundedRectangle,
+        "ellipse" | "wedgeEllipseCallout" | "cloudCallout" | "cloud" | "flowChartConnector" | "donut" | "flowChartOnlineStorage" => {
+            ShapeKind::Ellipse
+        }
+        "flowChartOr" => ShapeKind::FlowchartOr,
+        "triangle" | "flowChartExtract" | "flowChartMerge" => ShapeKind::Triangle,
+        "rtTriangle" => ShapeKind::RightTriangle,
+        "diamond" | "flowChartDecision" => ShapeKind::Diamond,
+        "line" | "lineInv" => ShapeKind::Line,
+        "straightConnector1" => ShapeKind::StraightConnector,
+        "bentConnector2" | "bentConnector3" | "bentConnector4" | "bentConnector5" => ShapeKind::ElbowConnector,
+        "curvedConnector2" | "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => ShapeKind::CurvedConnector,
+        "rightArrow" | "leftRightArrow" | "upDownArrow" | "notchedRightArrow" | "stripedRightArrow" => ShapeKind::Arrow,
+        "leftArrow" => ShapeKind::ArrowLeft,
+        "upArrow" => ShapeKind::ArrowUp,
+        "downArrow" => ShapeKind::ArrowDown,
+        "star4" | "star5" | "star6" | "star7" | "star8" | "star10" | "star12" | "star16" | "star24" | "star32" => ShapeKind::Star,
+        "heart" => ShapeKind::Heart,
+        "hexagon" => ShapeKind::Hexagon,
+        "octagon" => ShapeKind::Octagon,
+        "pentagon" => ShapeKind::Pentagon,
+        "parallelogram" => ShapeKind::Parallelogram,
+        "trapezoid" => ShapeKind::Trapezoid,
+        "plus" => ShapeKind::Plus,
+        "chevron" => ShapeKind::Chevron,
+        "decagon" => ShapeKind::Decagon,
+        _ => ShapeKind::Rectangle,
+    }
+}
+
+/// The shape kind drawn for a legacy VML preset shape type `spt` (`o:spt`, the MSOSPT numbers of
+/// [MS-ODRAW] §2.4.24): that of the DrawingML preset of the same shape, through [`preset_kind`],
+/// so a preset WordCraft has no shape for is drawn as the nearest one; None for shapes with no
+/// preset geometry (freeforms, WordArt text, picture frames) and numbers MSOSPT doesn't define.
+pub fn legacy_preset_kind(spt: u32) -> Option<ShapeKind> {
+    let prst = match spt {
+        // A text box's shapetype: a text box even without text, as DrawingML's `txBox`.
+        202 => return Some(ShapeKind::TextBox),
+        // Not primitive (freeform), WordArt text shapes, picture frame, host control.
+        0 | 24..=31 | 75 | 136..=175 | 201 => return None,
+        // Line and straight connector: corner to corner of the shape's box.
+        20 | 32 => "line",
+        2 => "roundRect",
+        3 => "ellipse",
+        4 => "diamond",
+        5 => "triangle",
+        6 => "rtTriangle",
+        7 => "parallelogram",
+        // Not 8: the legacy trapezoid is drawn the other way up from DrawingML's.
+        9 => "hexagon",
+        10 => "octagon",
+        11 => "plus",
+        12 => "star5",
+        13 => "rightArrow",
+        21 => "plaque",
+        23 => "donut",
+        33 => "bentConnector2",
+        55 => "chevron",
+        56 => "pentagon",
+        34 => "bentConnector3",
+        35 => "bentConnector4",
+        36 => "bentConnector5",
+        37 => "curvedConnector2",
+        38 => "curvedConnector3",
+        39 => "curvedConnector4",
+        40 => "curvedConnector5",
+        58 => "star8",
+        59 => "star16",
+        60 => "star32",
+        62 => "wedgeRoundRectCallout",
+        63 => "wedgeEllipseCallout",
+        66 => "leftArrow",
+        67 => "downArrow",
+        68 => "upArrow",
+        69 => "leftRightArrow",
+        70 => "upDownArrow",
+        74 => "heart",
+        92 => "star24",
+        93 => "stripedRightArrow",
+        94 => "notchedRightArrow",
+        106 => "cloudCallout",
+        110 => "flowChartDecision",
+        116 => "flowChartTerminator",
+        120 => "flowChartConnector",
+        127 => "flowChartExtract",
+        128 => "flowChartMerge",
+        130 => "flowChartOnlineStorage",
+        176 => "flowChartAlternateProcess",
+        187 => "star4",
+        // Every other preset is drawn as its box, as `preset_kind` does.
+        1..=201 => "rect",
+        _ => return None,
+    };
+    Some(preset_kind(prst))
+}
+
 /// The outline of a polygonal preset `kind` in a `w` × `h` box: its corners in drawing order, in
 /// unit coordinates (0..1 across the box). `None` for the other kinds. Corners that the presets
 /// set from the shorter side (a hexagon's, an octagon's…) stay that far in whatever the box's

@@ -248,35 +248,15 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
         return word_art(p, (w, h), pt, float, out);
     }
     let story = b.stories.get(&sp.spid).copied().filter(|_| sp.textbox || sp.spt == 202);
-    let mut kind = match sp.spt {
-        1 => ShapeKind::Rectangle,
-        2 => ShapeKind::RoundedRectangle,
-        3 => ShapeKind::Ellipse,
-        4 => ShapeKind::Diamond,
-        5 => ShapeKind::Triangle,
-        6 => ShapeKind::RightTriangle,
-        7 => ShapeKind::Parallelogram,
-        9 => ShapeKind::Hexagon,
-        10 => ShapeKind::Octagon,
-        11 => ShapeKind::Plus,
-        55 => ShapeKind::Chevron,
-        56 => ShapeKind::Pentagon,
-        12 | 187 => ShapeKind::Star,
-        13 | 69 => ShapeKind::Arrow,
-        66 => ShapeKind::ArrowLeft,
-        67 => ShapeKind::ArrowDown,
-        68 => ShapeKind::ArrowUp,
-        20 | 32 => ShapeKind::Line,
-        74 => ShapeKind::Heart,
-        202 => ShapeKind::TextBox,
-        // A freeform's path is not read: better left out than drawn as a box.
-        0 => return None,
-        _ => ShapeKind::Rectangle,
-    };
+    // A freeform's path is not read: better left out than drawn as a box.
+    if sp.spt == 0 {
+        return None;
+    }
+    let mut kind = wordcraft_doc::preset::legacy_preset_kind(sp.spt as u32).unwrap_or(ShapeKind::Rectangle);
     if story.is_some() && kind == ShapeKind::Rectangle {
         kind = ShapeKind::TextBox;
     }
-    let line = kind == ShapeKind::Line;
+    let line = matches!(kind, ShapeKind::Line | ShapeKind::StraightConnector | ShapeKind::ElbowConnector | ShapeKind::CurvedConnector);
     // Brackets and braces (85 to 88, bracket and brace pairs 185, 186) are unfilled unless
     // `fFilled` says otherwise, as Word's VML shapetypes for them say (`filled="f"`). They are
     // drawn as their box here, which a default fill would make an opaque block over the text.

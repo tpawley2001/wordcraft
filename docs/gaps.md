@@ -1079,3 +1079,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 | 2026-11-28 | trivial | P1221: layout: a table cell narrower than its left and right cell margins is laid out as wide as them and the rest of its row moves along, so its text no longer runs into the next cell, as in Word (Word-measured, RTF `\trgaph108`); the grid and saved widths are unchanged. Readiness unchanged |
 
 | 2026-11-28 | trivial | P1220: RTF table grids keep each row's own cell edges, including staggered 3 pt columns. Only columns of 1 pt or less and excess columns above the 63-column limit merge, narrowest first. Readiness estimates unchanged. |
+| 2026-11-28 | trivial | P1227: #10 narrowed: `.doc` OfficeArt shapes use the DOCX VML preset table for connectors, callouts, flowchart boxes, stars and arrows; connectors are unfilled. Unsupported geometry remains approximated. Readiness estimates unchanged. |
