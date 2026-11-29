@@ -271,6 +271,7 @@ impl Reader {
         };
         if let Some(mut img) = img {
             img.crop = crop;
+            img.float = self.shape_picture_float();
             self.para.inlines.push(Inline::Image(img));
             self.para_has = true;
         }
