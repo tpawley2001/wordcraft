@@ -846,7 +846,11 @@ fn place_anchored(
             let others: Vec<WrapArea> = pb.excl.iter().enumerate().filter(|(k, _)| Some(*k) != own).map(|(_, a)| a.clone()).collect();
             para::row_text_start(&rel_exclusions(&others, col_x, y0), band, width)
         });
-        let mut r = float_rect(Some(frame), (col_x + lead, width), top + drop, w, h, float);
+        // Before Word 2013 layout Word places an object positioned down from its paragraph or line
+        // from the paragraph's top rounded to the nearest twip (Word-measured, mode 11).
+        let snap = twip_snapped(ctx.doc.settings.compat_mode, float);
+        let from = if snap { to_twip(top) } else { top };
+        let mut r = float_rect(Some(frame), (col_x + lead, width), from + drop, w, h, float);
         let outline = ctx.wrap_outline(o);
         let outline = outline.as_deref().map(Vec::as_slice);
         // Before `compatibilityMode` 15 a `wp:wrapSquare` object that would end below the
@@ -870,7 +874,10 @@ fn place_anchored(
         if let (true, Some(s), Some(a)) = (text_before, seed, area.as_ref())
             && (a.0.y > s.0.y + 0.5 || !covers(s, a))
         {
-            let back = Rect { x: r.x - (a.0.x - s.0.x), y: r.y - (a.0.y - s.0.y), ..r };
+            // A seed reaching up into the line before the paragraph (see below) keeps its bottom.
+            let reached = snap && a.1 && s.1 && s.0.h > a.0.h && s.0.h - a.0.h <= crate::para::TWIP_ROUNDING + 0.03;
+            let dy = if reached { a.0.bottom() - s.0.bottom() } else { a.0.y - s.0.y };
+            let back = Rect { x: r.x - (a.0.x - s.0.x), y: r.y - dy, ..r };
             if let Some(b) = wrap_area(back, float, outline).filter(|b| covers(s, b)) {
                 (r, area) = (back, Some(b));
             }
@@ -879,10 +886,26 @@ fn place_anchored(
             let seed = early.and_then(|v| v.iter().find(|(b, k, _)| (*b, *k) == (block, oi))).map(|(_, _, a)| a);
             (r, area) = settle_early(r, area, seed, top, |r| wrap_area(r, float, outline));
         }
+        // Rounded up into the line before its paragraph on this page (a top-and-bottom object at
+        // +0, the paragraph's top rounded down): Word moves that line below the object, so the
+        // page is laid out again with the object known from the start, its area reaching the
+        // line's bottom past the twip a line may end below a top-and-bottom object.
+        let prev_end = pb.para_end.filter(|(pg, col, _)| *pg == pb.pages.len() && *col == pb.col).map(|(.., end)| end);
+        let mut reaches_back = false;
+        if snap
+            && text_before
+            && !early.is_some_and(|v| v.iter().any(|(b, k, _)| (*b, *k) == (block, oi)))
+            && let Some(a) = area.as_mut().filter(|a| a.1 && a.2.is_none())
+            && prev_end.is_some_and(|end| overlaps_line_before(r.y, top, end))
+        {
+            let reach = (a.0.y - r.y).max(0.0) + crate::para::TWIP_ROUNDING;
+            a.0 = Rect { y: a.0.y - reach, h: a.0.h + reach, ..a.0 };
+            reaches_back = true;
+        }
         rects.insert(oi, r);
         // Above the paragraph, beside text laid out before it: the page is laid out again
         // with it known from the start (#2048).
-        let above = area.as_ref().filter(|a| text_before && a.0.y < top - 0.5).map(|a| (page, a.clone()));
+        let above = area.as_ref().filter(|a| text_before && (a.0.y < top - 0.5 || reaches_back)).map(|a| (page, a.clone()));
         ctx.floats_above.insert((block, oi), above);
         if let Some(area) = area {
             match early.and_then(|v| v.iter().position(|(b, k, _)| (*b, *k) == (block, oi))).filter(|k| *k < pb.seeded) {
@@ -896,6 +919,27 @@ fn place_anchored(
         }
     }
     rects
+}
+
+/// Whether `float` is placed from its paragraph's top rounded to the nearest twip: positioned
+/// down from its paragraph or line (`wp:positionV relativeFrom="paragraph"` / `"line"`, ECMA-376
+/// Part 1 §20.4.3.5), not aligned, before Word 2013 layout (`compatibilityMode` below 15). Word
+/// keeps the text's lines at full precision (Word-measured, mode 11; mode 15 keeps the exact top).
+fn twip_snapped(compat_mode: u32, float: &Float) -> bool {
+    compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT && matches!(float.v_rel, Anchor::Paragraph | Anchor::Line) && float.v_align.is_none()
+}
+
+/// `y` (points) rounded to the nearest twip (1/20 pt).
+fn to_twip(y: f32) -> f32 {
+    if y.is_finite() { (y * 20.0).round() / 20.0 } else { y }
+}
+
+/// Whether a line of the text before a paragraph at `top`, ending at `end`, reaches below an
+/// object starting at `obj_top` that its rounding moved up into that line: the line ends at the
+/// paragraph's top or above it, more than a thousandth of a point but less than a twip below the
+/// object's top.
+fn overlaps_line_before(obj_top: f32, top: f32, end: f32) -> bool {
+    end <= top + 0.001 && end > obj_top + 0.001 && end - obj_top < 0.05
 }
 
 /// For the floating objects of `p` placed relative to their line (`Anchor::Line`, ECMA-376

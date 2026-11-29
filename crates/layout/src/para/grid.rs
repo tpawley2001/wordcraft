@@ -264,7 +264,7 @@ pub struct Exclusion {
 
 /// How far a line box may reach past the top of an object wrapped top and bottom and still fit
 /// above it, points: Word's twip positions, rounded.
-const TWIP_ROUNDING: f32 = 0.05;
+pub(crate) const TWIP_ROUNDING: f32 = 0.05;
 
 impl Exclusion {
     /// Whether this area keeps text out of the row, including exact top contact for tables. A

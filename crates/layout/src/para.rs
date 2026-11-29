@@ -52,6 +52,7 @@ pub use chars::{
 };
 #[cfg(test)]
 pub(crate) use chars::{ligature_features, number_and_set_features, remap_range, thai_run_face};
+pub(crate) use grid::TWIP_ROUNDING;
 pub use grid::{Exclusion, Grid, east_asian, is_east_asian};
 #[cfg(test)]
 use lines::break_lines;
