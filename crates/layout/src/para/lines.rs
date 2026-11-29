@@ -6,7 +6,7 @@ use super::justify::{
 };
 use super::model::{ClKind, Cluster, Line, LineEnd, ParaEnv};
 use super::paragraph::word_widths;
-use super::tabs::{next_set_tab, next_tab, pl_text_at, ptab_stop, resolve_tab};
+use super::tabs::{cell_decimal_lead, next_set_tab, next_tab, pl_text_at, ptab_stop, resolve_tab};
 use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, TextAlignment, VecDeque, WrapText};
 
 /// Narrow cells and float spans must retain their usable width.
@@ -42,6 +42,9 @@ struct Breaker<'e> {
     /// the paragraph leaves a continuation line.
     after_opening_break: bool,
     default_tab: f32,
+    /// A table cell paragraph's lone decimal stop and the width of the text that ends at it: the
+    /// first line starts as if a tab began it (see [`cell_decimal_lead`]).
+    cell_decimal: Option<(f32, f32)>,
     hanging_at: Option<f32>,
     /// The label suffix prefers custom stops to the hanging indent in older modes.
     numbering_tab_skips_indent: bool,
@@ -363,6 +366,7 @@ impl<'e> Breaker<'e> {
             base_right: (width - rp.indent_right).max(1.0),
             first_left: rp.indent_left + rp.indent_first,
             opens_with_break: false,
+            cell_decimal: env.table.and_then(|_| cell_decimal_lead(pl, text, &rp.tabs)),
             after_opening_break: false,
             default_tab: settings.default_tab,
             numbering_tab_skips_indent: settings.dont_use_indent_as_numbering_tab && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
@@ -603,7 +607,11 @@ impl<'e> Breaker<'e> {
             }
         };
         let line_carry = self.carry.take();
-        let x = if self.first { self.place_label(pl, left) } else { line_carry.filter(|c| *c < right_edge - 0.01).map_or(left, |c| c.max(left)) };
+        let x = if self.first {
+            self.cell_decimal_start(right_edge, self.place_label(pl, left))
+        } else {
+            line_carry.filter(|c| *c < right_edge - 0.01).map_or(left, |c| c.max(left))
+        };
         let kashida_room = if pl.kashida_after.is_empty() { 0.0 } else { super::kashida::reserve(self.rp.kashida) * (right_edge - left).max(0.0) };
         Scan {
             left,
@@ -646,6 +654,16 @@ impl<'e> Breaker<'e> {
             punct_tried: false,
             line_carry,
             behind_float: None,
+        }
+    }
+
+    /// Where a table cell paragraph with a lone decimal stop starts its first line: its text up to
+    /// the decimal separator ends at the stop, as after a tab; never left of `x` (the indent, or
+    /// after a label) nor so far right that the text passes `right_edge`.
+    fn cell_decimal_start(&self, right_edge: f32, x: f32) -> f32 {
+        match self.cell_decimal {
+            Some((stop, width)) => (stop - width).min(right_edge - width).max(x),
+            None => x,
         }
     }
 

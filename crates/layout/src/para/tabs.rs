@@ -1,4 +1,4 @@
-use super::model::Cluster;
+use super::model::{ClKind, Cluster};
 use super::{PTabAlign, PTabBase, ParaLayout, TabAlign, TabLeader, TabStop};
 
 /// Next tab stop after `x` (column coordinates): explicit stops, the hanging-indent implicit stop,
@@ -71,4 +71,34 @@ pub(super) fn resolve_tab(pl: &mut ParaLayout, pending: &mut Option<(usize, TabS
         }
         *xo += delta;
     }
+}
+
+/// A table cell paragraph whose only custom tab stop is a decimal tab: Word lines its text up on
+/// that stop as if a tab began it ([MS-OI29500] note on ECMA-376 Part 1 §17.18.84 ST_TabJc;
+/// Word-measured). Returns the stop and the width of the text that ends at it: the text up to its
+/// first decimal separator, else up to the end of its first number, else all of it. `None` when
+/// the paragraph has a tab of its own (that tab goes to the stop as usual) or other stops.
+pub(super) fn cell_decimal_lead(pl: &ParaLayout, text: &str, tabs: &[TabStop]) -> Option<(f32, f32)> {
+    let mut set = tabs.iter().filter(|t| !matches!(t.align, TabAlign::Clear | TabAlign::Bar));
+    let stop = set.next().filter(|t| t.align == TabAlign::Decimal && t.pos.is_finite())?;
+    if set.next().is_some() || pl.rp.bidi || pl.clusters.iter().any(|c| c.kind == ClKind::Tab) {
+        return None;
+    }
+    let digit = |c: &Cluster| c.kind == ClKind::Text && text.get(c.start..c.end).and_then(|s| s.chars().next()).is_some_and(|ch| ch.is_ascii_digit());
+    let (mut width, mut in_number) = (0.0f32, false);
+    for c in &pl.clusters {
+        if matches!(c.kind, ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak) || pl_text_at(c) {
+            break;
+        }
+        // Markers (bookmarks, hidden text) take no room and don't end a number.
+        if c.kind != ClKind::Marker {
+            let d = digit(c);
+            if in_number && !d {
+                break;
+            }
+            in_number |= d;
+        }
+        width += c.adv;
+    }
+    Some((stop.pos, width))
 }

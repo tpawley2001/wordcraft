@@ -515,6 +515,7 @@ Missing Batang, Gulim, Leelawadee UI, Malgun Gothic, Meiryo, Microsoft JhengHei,
 
 ## Revision history
 
+| 2026-11-29 | trivial | P1290: a table cell paragraph whose only tab stop is a decimal tab lines its text up on that stop without a typed tab, as in Word ([MS-OI29500] note on ST_TabJc; Word-measured): the first decimal separator, else the end of the first number, else the end of the text sits on the stop; a second stop, a single non-decimal stop or a paragraph outside a table keeps the text at the left edge. Readiness estimates unchanged. |
 | 2026-11-29 | trivial | P1280: in mode 15 a floating table that may not overlap a square-wrapped picture it starts over (`tblOverlap=never` or the picture's `allowOverlap` off) moves beside it instead of covering it, at the same height, as measured in Microsoft 365 Word (narrows storytold/wordcraft#6524). Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1233: the space after the last paragraph of the last footnote on a page may hang into the bottom margin, so a note that fits without it stays whole on its page, as measured in Microsoft 365 Word (a 10-line note with 6 pt after split one line early). Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1232: a paragraph whose text and mark are hidden adds no space between the paragraphs around it, which merge their spacing as if adjacent; RTF `\v` on at `\par` hides the paragraph mark (Microsoft 365 Word 16.0.20625). Readiness estimates unchanged. |
