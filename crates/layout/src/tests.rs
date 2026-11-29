@@ -245,6 +245,7 @@ mod table_field_autofit;
 mod table_hanging;
 mod table_no_wrap;
 mod tall_footer_leading;
+mod top_bottom_anchor_split;
 mod top_bottom_mark;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
