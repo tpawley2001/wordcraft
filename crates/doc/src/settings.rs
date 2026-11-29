@@ -421,6 +421,11 @@ pub struct Settings {
     /// other formats ignore them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rtf_compat_words: Vec<String>,
+    /// Word layout compatibility options RTF stores as document words and DOCX in `w:compat`
+    /// (`w:noPunctuationKerning` directly in `w:settings`); each field = the DOCX option is on.
+    /// STUB (P1260): the struct exists so the acceptance tests compile; nothing reads or writes it yet.
+    #[serde(default, skip_serializing_if = "CompatFlags::is_default")]
+    pub compat_flags: CompatFlags,
     /// Fonts the font table classes as modern (fixed pitch, `w:family w:val="modern"`): Word draws
     /// one that isn't installed, and whose alternate isn't either, in a serif face (#2702). Not
     /// the East Asian ones (`w:charset` 80, 81, 86, 88: MS Gothic, SimHei…).
@@ -1005,6 +1010,7 @@ impl Default for Settings {
             symbol_class_fonts: Vec::new(),
             web_divs: Vec::new(),
             rtf_compat_words: Vec::new(),
+            compat_flags: CompatFlags::default(),
             modern_fonts: Vec::new(),
             font_alt_names: Vec::new(),
             sum_paragraph_spacing: false,
@@ -1100,5 +1106,40 @@ mod tests {
         assert_eq!(v["wpJustification"], serde_json::Value::Bool(true));
         let back: super::Settings = serde_json::from_value(v).unwrap();
         assert!(back.wp_justification);
+    }
+}
+
+/// Word layout compatibility options kept for conversion between RTF and DOCX
+/// ([`Settings::compat_flags`]). STUB (P1260).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CompatFlags {
+    pub space_for_ul: bool,
+    pub ul_trail_space: bool,
+    pub align_tables_row_by_row: bool,
+    pub layout_raw_table_width: bool,
+    pub shape_layout_like_ww8: bool,
+    pub forget_last_tab_alignment: bool,
+    pub do_not_break_wrapped_tables: bool,
+    pub do_not_snap_to_grid_in_cell: bool,
+    pub cached_col_balance: bool,
+    pub display_hangul_fixed_width: bool,
+    pub do_not_break_constrained_forced_table: bool,
+    pub do_not_vert_align_cell_with_sp: bool,
+    pub use_printer_metrics: bool,
+    pub do_not_suppress_paragraph_borders: bool,
+    pub show_breaks_in_frames: bool,
+    pub no_space_raise_lower: bool,
+    pub auto_space_like_word95: bool,
+    pub print_col_black: bool,
+    pub suppress_sp_bf_after_pg_brk: bool,
+    pub swap_borders_facing_pages: bool,
+    pub no_punctuation_kerning: bool,
+}
+
+impl CompatFlags {
+    /// All options off (a DOCX file that names none of them).
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
     }
 }
