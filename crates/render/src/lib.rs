@@ -970,7 +970,7 @@ fn draw_image(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         draw_vector(ctx, &v, &r, crop, *alpha, view);
         return;
     }
-    if doc.linked_media.contains_key(media) {
+    if doc.picture_is_frame(media) {
         // A picture linked to a file we don't have: an empty frame of its size, as Word shows it.
         ctx.set_transform(view);
         ctx.set_paint(color(fr.opts.ink(Rgb(0x40, 0x40, 0x40)), 1.0));

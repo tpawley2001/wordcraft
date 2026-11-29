@@ -208,6 +208,24 @@ impl Reader<'_> {
         Some(key)
     }
 
+    /// The media key of a picture whose embedded part is missing: no bytes, kept as an empty
+    /// frame of its size (`Document::missing_media`). One key serves every such picture.
+    pub fn missing_media_key(&mut self) -> String {
+        const CACHED: &str = "\0missing";
+        if let Some(k) = self.media_by_path.get(CACHED) {
+            return k.clone();
+        }
+        let mut n = 1u32;
+        let mut key = "missing".to_string();
+        while self.doc.media.contains_key(&key) || self.doc.linked_media.contains_key(&key) {
+            n = n.saturating_add(1);
+            key = format!("missing{n}");
+        }
+        self.doc.missing_media.insert(key.clone());
+        self.media_by_path.insert(CACHED.to_string(), key.clone());
+        key
+    }
+
     /// Remember a picture that was dropped at open, in the story being read.
     pub(super) fn note_missing_picture(&mut self, part: &str, reason: MissingPictureReason) {
         let part: String = part.chars().take(1024).collect();

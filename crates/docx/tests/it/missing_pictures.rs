@@ -63,19 +63,19 @@ fn missing(d: &Document) -> Vec<(String, String, MissingPictureReason)> {
     d.missing_pictures.list.iter().map(|m| (m.part.clone(), m.story.clone(), m.reason)).collect()
 }
 
-// Embedded pictures only: a linked one is kept as a frame (`Document::linked_media`).
+// Pictures drawn from bytes only: a linked one or one whose part is missing is kept as a frame
+// (`Document::linked_media`, `Document::missing_media`).
 fn pictures(d: &Document) -> usize {
-    d.body[0]
-        .as_para()
-        .unwrap()
-        .objects
-        .iter()
-        .filter(|o| matches!(o, InlineObject::Image { media, .. } if !d.linked_media.contains_key(media)))
-        .count()
+    d.body[0].as_para().unwrap().objects.iter().filter(|o| matches!(o, InlineObject::Image { media, .. } if !d.picture_is_frame(media))).count()
+}
+
+// Pictures kept as an empty frame because their part is missing.
+fn missing_frames(d: &Document) -> usize {
+    d.body[0].as_para().unwrap().objects.iter().filter(|o| matches!(o, InlineObject::Image { media, .. } if d.missing_media.contains(media))).count()
 }
 
 #[test]
-fn external_missing_and_link_only_pictures_are_recorded_and_still_dropped() {
+fn external_missing_and_link_only_pictures_are_recorded_and_not_drawn() {
     let body = [blip(r#"r:embed="rIdExt""#), blip(r#"r:embed="rIdGone""#), blip(r#"r:link="rIdLink""#), blip(r#"r:embed="rIdNone""#)].concat();
     let rels = [
         image_rel("rIdExt", "http://127.0.0.1:9/never-fetched.png", true),
@@ -85,6 +85,9 @@ fn external_missing_and_link_only_pictures_are_recorded_and_still_dropped() {
     .concat();
     let d = wordcraft_docx::read(&package(&body, &rels, None, &[])).unwrap();
     assert_eq!(pictures(&d), 0, "nothing is drawn for them, as before");
+    // The two whose part is missing keep their place as frames (Word-measured); the external one
+    // is still dropped.
+    assert_eq!(missing_frames(&d), 2, "the missing parts keep their frames");
     assert_eq!(
         missing(&d),
         [

@@ -293,7 +293,10 @@ impl Reader<'_> {
         // as a reader that understands the choice ignores its fallback (ECMA-376 Part 3 §10.2.1).
         let picture = match fallback.and_then(|f| f.child("w:drawing")) {
             Some(d) => match self.read_drawing(sc, d, rels) {
-                Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) => Some((media, w, h, alt, float, crop)),
+                // A fallback whose picture is missing offers nothing to draw: the choice shows.
+                Some(InlineObject::Image { media, w, h, alt, float, crop, .. }) if !self.doc.missing_media.contains(&media) => {
+                    Some((media, w, h, alt, float, crop))
+                }
                 _ => None,
             },
             None => None,
@@ -438,20 +441,35 @@ impl Reader<'_> {
         let blip = pic.find("a:blip")?;
         let props = pic.find("pic:spPr");
         float.set_spin(xfrm_spin(props));
-        let media = match blip.attr("r:embed") {
-            Some(embed) => {
-                let media = self.media_for(rels, embed)?;
-                self.read_svg_blip(blip, rels, &media);
-                media
-            }
-            None => {
+        let media = match (blip.attr("r:embed"), blip.attr("r:link")) {
+            // An embedded picture whose part can't be found (no such relationship, or its part
+            // is absent or empty): recorded as missing, it keeps its place and size as an empty
+            // frame, as Word shows it (`Document::missing_media`). An external target is dropped.
+            (Some(embed), _) => match rels.by_id(embed) {
+                Some(r) if !r.external && !self.pkg.get_shared(&r.target).is_some_and(|b| !b.is_empty()) => {
+                    let target = r.target.clone();
+                    self.note_missing_picture(&target, wordcraft_doc::MissingPictureReason::MissingPart);
+                    self.missing_media_key()
+                }
+                None => {
+                    self.note_missing_picture(embed, wordcraft_doc::MissingPictureReason::MissingPart);
+                    self.missing_media_key()
+                }
+                Some(_) => {
+                    let media = self.media_for(rels, embed)?;
+                    self.read_svg_blip(blip, rels, &media);
+                    media
+                }
+            },
+            (None, Some(link)) => {
                 // A linked picture holds no copy: nothing is fetched. It is recorded as missing and
                 // keeps its place and size as a frame (`Document::linked_media`).
-                let link = blip.attr("r:link")?;
                 let target = rels.by_id(link).map_or_else(|| link.to_string(), |r| r.target.clone());
                 self.note_missing_picture(&target, wordcraft_doc::MissingPictureReason::LinkOnly);
                 self.linked_media_for(rels, link)?
             }
+            // Neither (what Word saves for a picture whose part was missing): the same frame.
+            (None, None) => self.missing_media_key(),
         };
         let mut crop = [0.0f32; 4];
         if let Some(sr) = pic.find("a:srcRect") {
