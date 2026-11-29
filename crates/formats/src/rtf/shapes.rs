@@ -206,6 +206,7 @@ impl Reader {
                 s.float.wrap = Wrap::BehindText;
             }
             self.para.inlines.push(Inline::Shape {
+                link: None,
                 kind: s.kind,
                 w: (i64::from(right) - i64::from(left)).clamp(0, 31680) as f32 / 20.0,
                 h: (i64::from(bottom) - i64::from(top)).clamp(0, 31680) as f32 / 20.0,
