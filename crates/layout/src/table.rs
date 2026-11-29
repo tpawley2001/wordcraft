@@ -622,11 +622,18 @@ struct RegionLook {
     borders: Vec<(TablePart, Borders)>,
 }
 
+/// A cell's shading: its own colour, else its table style's (`styled`), unless its own No Color
+/// (`w:fill="auto"`) covers that.
+fn cell_fill(props: &wordcraft_doc::props::CellProps, styled: Option<Rgb>) -> Option<Rgb> {
+    props.shading.or(if props.shading_auto { None } else { styled })
+}
+
 fn region_look(st: &TableStyleProps, region: Region) -> RegionLook {
     let mut out = RegionLook { fill: None, v_align: None, borders: Vec::new() };
     for part in region.iter() {
         let f = st.part(part);
-        out.fill = f.fill.or(out.fill);
+        // A part that says "no colour" with `w:fill="auto"` covers the parts below it.
+        out.fill = st.parts.fill_over(part, out.fill);
         out.v_align = f.v_align.or(out.v_align);
         // The whole table's borders are the table borders, applied on their own.
         if part != TablePart::WholeTable
@@ -1146,7 +1153,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                 looks.push((region, region_look(st, region)));
             }
             let look = looks.iter().find(|(r, _)| *r == region).map(|(_, l)| l);
-            let fill = cell.props.shading.or(look.and_then(|l| l.fill));
+            let fill = cell_fill(&cell.props, look.and_then(|l| l.fill));
             let text = cell_text.iter().find(|(r, _)| *r == region).map(|(_, c)| c);
             let mut cpath = path.to_vec();
             cpath.push(doc_row(map, ri));

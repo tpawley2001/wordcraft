@@ -10,6 +10,19 @@ pub(crate) fn color_menu(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut 
 /// colour grid, Recent Colors and More Colors… (#606). `value` is hex or `none_value`. An empty
 /// `none_label` leaves the none option out: the field always holds a colour (#1869).
 pub(crate) fn color_field(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut String, none_label: &str, none_value: &str) {
+    let one = [(none_label, none_value)];
+    let choices: &[(&str, &str)] = if none_label.is_empty() { &[] } else { &one };
+    color_choices_field(ui, theme, value, choices);
+}
+
+/// The label of the choice `value` is, or the first choice's when it is none of them.
+pub(crate) fn shown_choice<'a>(value: &str, choices: &[(&'a str, &str)]) -> &'a str {
+    choices.iter().find(|(_, v)| *v == value).or(choices.first()).map_or("", |(l, _)| *l)
+}
+
+/// A colour field whose drop-down offers `choices` that aren't colours, as (label, value), above
+/// the colours. A value that is no colour and none of them shows the first choice.
+pub(crate) fn color_choices_field(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut String, choices: &[(&str, &str)]) {
     ui.horizontal(|ui| {
         let id = ui.scope_id().with("colorField");
         crate::colors::take_field(ui.ctx(), id, value);
@@ -25,11 +38,13 @@ pub(crate) fn color_field(ui: &mut Ui, theme: &[wordcraft_doc::Rgb], value: &mut
             }
         }
         ui.painter().rect_stroke(r, 2.0, egui::Stroke::new(1.0, t.border_strong), egui::StrokeKind::Inside);
-        let label = if c.is_some() || none_label.is_empty() { value.clone() } else { tl!(none_label).to_string() };
+        let label = if c.is_some() || choices.is_empty() { value.clone() } else { tl!(shown_choice(value, choices)).to_string() };
         ui.menu_button(label, |ui| {
-            if !none_label.is_empty() && ui.button(tl!(none_label)).clicked() {
-                *value = none_value.to_string();
-                ui.close();
+            for (label, choice) in choices {
+                if ui.button(tl!(*label)).clicked() {
+                    *value = (*choice).to_string();
+                    ui.close();
+                }
             }
             crate::colors::field_menu(ui, theme, id, value);
         });

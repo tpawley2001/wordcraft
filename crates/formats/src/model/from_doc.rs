@@ -1503,7 +1503,8 @@ fn styled_cell(t: &Table, style: Option<&wordcraft_doc::styles::TableStyleProps>
         let sizes = (st.parts.band_size.unwrap_or(0), st.parts.col_band_size.unwrap_or(0));
         for part in PartSet::of_cell(&t.props.look, sizes, (ri, nrows), (g, span, ncols)).iter() {
             let f = st.part(part);
-            out.fill = f.fill.or(out.fill);
+            // A part that says "no colour" (`w:fill="auto"`) covers the parts below it.
+            out.fill = st.parts.fill_over(part, out.fill);
             out.v_align = f.v_align.or(out.v_align);
             out.chr.overlay(&f.chr);
             out.align = f.align.or(out.align);
@@ -1618,7 +1619,8 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 rowspan,
                 covered: c.props.vmerge == VMerge::Continue,
                 header,
-                shading: c.props.shading.or(styled.as_ref().and_then(|s| s.fill)),
+                // A cell's own "no colour" (`w:fill="auto"`) covers its table style's fill.
+                shading: c.props.shading.or_else(|| if c.props.shading_auto { None } else { styled.as_ref().and_then(|s| s.fill) }),
                 borders: styled.as_ref().map(|s| s.borders).or(c.props.borders),
                 valign: c.props.valign.or(styled.as_ref().and_then(|s| s.v_align)),
                 // Formats that keep cell padding get each cell's, its table's or Word's default.
@@ -1936,5 +1938,46 @@ mod drawing_link_tests {
         assert!(second_members[0].link.is_none(), "later member exceeds the conversion's remaining bytes");
         assert_eq!(second_root.as_deref(), Some("root"), "a fitting root target remains independent of its member");
         assert_eq!(links.bytes, MAX_RUN_STRINGS);
+    }
+}
+
+#[cfg(test)]
+mod table_style_fill_tests {
+    use super::*;
+
+    /// A table style's "no colour" (`w:fill="auto"`) covers the shading beneath it, as in Word: a
+    /// header row that says so over a red whole table, and a cell that says so itself, have no fill.
+    /// A part that says nothing (or `w:val="nil"`) lets the red show.
+    #[test]
+    fn a_no_colour_fill_covers_the_table_style_shading_beneath_it() {
+        use wordcraft_doc::props::{Rgb, TableLook};
+        use wordcraft_doc::styles::{FillOff, Style, StyleKind, TablePart, TableStyleParts};
+        let red = Rgb(0xC0, 0, 0);
+        let mut parts = TableStyleParts { fill: Some(red), ..Default::default() };
+        parts.fills_off.insert(TablePart::FirstRow, FillOff::Auto);
+        parts.fills_off.insert(TablePart::LastRow, FillOff::Nil);
+        let mut d = Document::from_text("");
+        std::sync::Arc::make_mut(&mut d.styles).upsert(Style {
+            id: "Shaded".into(),
+            name: "Shaded".into(),
+            kind: StyleKind::Table,
+            table: Some(parts),
+            ..Default::default()
+        });
+        let mut t = Table::new(3, 2, 200.0);
+        t.props.style = Some("Shaded".into());
+        t.props.look = TableLook { header_row: true, total_row: true, ..Default::default() };
+        for row in &mut t.rows {
+            for c in &mut row.cells {
+                c.blocks = vec![wordcraft_doc::para_block(wordcraft_doc::Paragraph::with_text("x", Default::default()))];
+            }
+        }
+        t.rows[1].cells[1].props.shading_auto = true;
+        d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t))];
+        // As the formats that keep cell formatting (ODT, LaTeX) ask for it.
+        let flow = from_doc_with(&d, FlowOpts { paras: true, ..Default::default() });
+        let Some(FBlock::Table(t)) = flow.blocks.iter().find(|b| matches!(b, FBlock::Table(_))) else { panic!("no table") };
+        let shading: Vec<Vec<Option<Rgb>>> = t.rows.iter().map(|r| r.iter().map(|c| c.shading).collect()).collect();
+        assert_eq!(shading, vec![vec![None, None], vec![Some(red), None], vec![Some(red), Some(red)]]);
     }
 }

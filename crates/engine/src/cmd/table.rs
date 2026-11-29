@@ -66,8 +66,12 @@ fn in_table(s: &Session) -> Option<&'static str> {
 
 /// Shade the selected cells edge to edge (`w:tcPr/w:shd`): Table Design › Shading, and Home ›
 /// Shading when whole cells are selected.
+/// No Color is a state of its own: it also covers the table style's colour, as in Word.
 pub(super) fn shade_cells(s: &mut Session, c: Option<Rgb>) -> CmdResult {
-    with_cells(s, |cl| cl.props.shading = c)
+    with_cells(s, |cl| {
+        cl.props.shading = c;
+        cl.props.shading_auto = c.is_none();
+    })
 }
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -110,7 +114,7 @@ pub fn specs() -> Vec<CommandSpec> {
             r#"{"headerRow"?: bool, "totalRow"?: bool, "bandedRows"?: bool, "firstColumn"?: bool, "lastColumn"?: bool, "bandedColumns"?: bool}"#,
         )),
         t(CommandSpec::new("table.shading", "Shading", "Table Design › Table Styles", |s, v| shade_cells(s, p::str(v, "color").and_then(Rgb::parse)))
-        .params(r#"{"color": "RRGGBB" | null}"#)),
+        .params(r#"{"color": "RRGGBB" | null (No Color, as in Word: written as w:fill="auto", it also covers the table style's colour)}"#)),
         t(CommandSpec::new("table.borders", "Borders", "Table Design › Borders", borders)
             .params(r#"{"kind": "all|outside|inside|none|top|bottom|left|right", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "width"?: pt, "color"?: "RRGGBB"}"#)),
         t(CommandSpec::new("table.cellAlign", "Alignment", "Table Layout › Alignment", |s, v| {
