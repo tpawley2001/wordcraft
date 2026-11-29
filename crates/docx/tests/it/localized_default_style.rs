@@ -6,7 +6,6 @@
 //! - a paragraph that names the custom `Normal` keeps it, and a style based on the translated id
 //!   takes the default's formatting.
 use std::io::Write;
-use wordcraft_doc::props::CharProps;
 use wordcraft_doc::{Block, Document};
 
 const W: &str = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
