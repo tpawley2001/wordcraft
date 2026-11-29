@@ -447,6 +447,12 @@ pub struct Settings {
     /// spaces by up to half their width (see the layout crate's `para::justify`). Not saved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub rtf_justification: bool,
+    /// A paragraph that opens with a page break keeps its space before at the top of the new
+    /// page. Word does this for an RTF file without `\sprsspbf` (Word-measured); for a .docx it
+    /// drops the space whatever `w:suppressSpBfAfterPgBrk` says. Set by the RTF and .doc readers;
+    /// not a Word setting, so not saved to .docx (the RTF writer writes `\sprsspbf` when it is off).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub space_before_after_page_break: bool,
     /// `w:wrapTrailSpaces` / RTF `\wraptrsp` (Wrap trailing spaces onto the next line). In a
     /// document opened from RTF it makes Word stricter about squeezing a justified line (see the
     /// layout crate's `para::justify`).
@@ -1016,6 +1022,7 @@ impl Default for Settings {
             sum_paragraph_spacing: false,
             do_not_expand_shift_return: false,
             rtf_justification: false,
+            space_before_after_page_break: false,
             wrap_trail_spaces: false,
             char_spacing: CharSpacing::DoNotCompress,
             ext_leading_2pt_only: false,
