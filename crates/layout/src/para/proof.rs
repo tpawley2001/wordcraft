@@ -73,7 +73,8 @@ pub fn paragraph_issues(
 }
 
 /// Whether `i` is a grammar issue over a run of spaces after a sentence's end (`.`, `!`, `?` or
-/// `…`, then any closing quotes or brackets) that `spaces` allows (#5648). Every language's
+/// `…`, then any number of closing quotes or brackets: `"` `'` `)` `]` `}` `”` `’` `»` `›` `」` `』`)
+/// that `spaces` allows (#5648). Every language's
 /// grammar marks such a run as an extra space; its message is in that language, so the issue is
 /// told by the text it covers.
 fn allowed_sentence_spaces(text: &str, i: &wordcraft_proof::Issue, spaces: crate::SentenceSpaces) -> bool {
@@ -81,7 +82,10 @@ fn allowed_sentence_spaces(text: &str, i: &wordcraft_proof::Issue, spaces: crate
         return false;
     }
     let Some(run) = text.get(i.start..i.end).filter(|r| !r.is_empty() && r.bytes().all(|b| b == b' ')) else { return false };
-    let before = text.get(..i.start).unwrap_or("").trim_end_matches(['"', '\'', ')', ']', '\u{201d}', '\u{2019}', '\u{bb}']);
+    let before = text
+        .get(..i.start)
+        .unwrap_or("")
+        .trim_end_matches(['"', '\'', ')', ']', '}', '\u{201d}', '\u{2019}', '\u{bb}', '\u{203a}', '\u{300d}', '\u{300f}']);
     before.ends_with(['.', '!', '?', '\u{2026}']) && spaces.allows(run.len())
 }
 
