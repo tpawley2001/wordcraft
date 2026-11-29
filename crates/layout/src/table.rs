@@ -697,6 +697,21 @@ struct TableFrame {
     x: f32,
 }
 
+/// The table's preferred width as `(percentage, points)`. Word takes a width stated in the
+/// FIRST row's table property exceptions (`w:tblPrEx/w:tblW`) as the whole table's, in place of
+/// its own `w:tblW`, and ignores one in any later row ([MS-OI29500] 2.1.167; Word-measured). A
+/// zero or non-finite exception width counts as automatic, so the table keeps its own.
+fn preferred_width(t: &Table) -> (Option<f32>, Option<f32>) {
+    let stated = |v: Option<f32>| v.filter(|w| w.is_finite() && *w > 0.0);
+    if let Some(e) = t.rows.first().and_then(|r| r.props.exceptions.as_ref()) {
+        let (pct, width) = (stated(e.width_pct), stated(e.width));
+        if pct.is_some() || width.is_some() {
+            return (pct, width);
+        }
+    }
+    (t.props.width_pct, t.props.width)
+}
+
 /// The table's column widths before autofit: its grid, or equal shares of `avail` without one,
 /// then the cells' absolute and percentage widths. Nested measurement needs the same preferred
 /// weights as layout before sharing span minima.
@@ -763,7 +778,7 @@ fn legacy_pct_measured(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize) -> b
         };
     ctx.doc.settings.compat_mode < 15
         && top_level
-        && t.props.width_pct.is_some_and(|p| p > 0.0 && p <= 100.0)
+        && preferred_width(t).0.is_some_and(|p| p > 0.0 && p <= 100.0)
         && t.props.float.is_none()
         && !t.props.bidi_visual
         && !matches!(t.props.align, Some(Align::Center | Align::Right))
@@ -779,7 +794,7 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
     // section's width (`Ctx::pct_base`).
     let pct_base = if depth <= 1 { ctx.pct_base.unwrap_or(avail) } else { avail };
     let pct_base = pct_base + legacy_pct_margins(ctx, story, t, depth, style);
-    let target = match (t.props.width_pct, t.props.width) {
+    let target = match preferred_width(t) {
         // Word keeps a percentage past 100%; the cap only bounds hostile input.
         (Some(p), _) if p > 0.0 => Some(pct_base * (p / 100.0).min(MAX_WIDTH_SHARE)),
         (_, Some(w)) if w > 0.0 => Some(w),
@@ -813,7 +828,7 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
             // margins beyond the text area: their first cell's text stands at the left margin.
             // Percentage widths keep their separately measured reach. A table with a point width
             // grows only once its columns can give no more (the cap below).
-            let legacy_reach = !t.props.width_pct.is_some_and(|p| p > 0.0) && ctx.doc.settings.compat_mode < 15 && !in_cell;
+            let legacy_reach = !preferred_width(t).0.is_some_and(|p| p > 0.0) && ctx.doc.settings.compat_mode < 15 && !in_cell;
             let reach = if !legacy_reach {
                 avail
             } else {
@@ -2456,7 +2471,7 @@ pub(crate) fn blocks_content(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, te
             // (its own, else its grid's when it has preferred widths at all).
             Block::Table(nt) if depth < 8 => {
                 let grid = if is_automatic(nt) { 0.0 } else { nt.grid.iter().filter(|w| w.is_finite()).map(|w| w.max(0.0)).sum() };
-                let width = nt.props.width.filter(|w| w.is_finite()).unwrap_or(grid).clamp(0.0, UNBOUNDED);
+                let width = preferred_width(nt).1.filter(|w| w.is_finite()).unwrap_or(grid).clamp(0.0, UNBOUNDED);
                 if nt.props.fixed && width > 0.0 {
                     (width, width)
                 } else {
@@ -2681,7 +2696,7 @@ fn hanging_content(pl: &ParaLayout) -> Option<(f32, f32)> {
 /// Whether nothing in `t` asks for a width (its own or any cell's): its columns then follow
 /// their content alone.
 fn is_automatic(t: &Table) -> bool {
-    t.props.width.is_none() && t.props.width_pct.is_none() && cells_automatic(t)
+    preferred_width(t) == (None, None) && cells_automatic(t)
 }
 
 /// Whether no cell of `t` asks for a width.
@@ -2795,10 +2810,11 @@ fn column_preferred_widths(t: &Table, ncols: usize) -> Option<Vec<f32>> {
 /// point table width only), they widen to `W` in proportion to `p`. When even the longest words
 /// don't fit in `W`, `None`: the general path keeps today's handling.
 fn preferred_autofit(t: &Table, content: &[(f32, f32)], avail: f32, depth: usize) -> Option<Vec<f32>> {
-    if depth > 1 || t.props.fixed || t.props.width_pct.is_some() || !avail.is_finite() || avail <= 0.0 {
+    let (width_pct, width) = preferred_width(t);
+    if depth > 1 || t.props.fixed || width_pct.is_some() || !avail.is_finite() || avail <= 0.0 {
         return None;
     }
-    let table_w = match t.props.width {
+    let table_w = match width {
         Some(w) if w.is_finite() && w > 0.0 => Some(w.min(1584.0)),
         Some(_) => return None,
         None => None,
@@ -2902,7 +2918,8 @@ fn apply_pct_widths(t: &Table, grid: &mut [f32], avail: f32) {
         return;
     }
     let sum: f32 = pcts.iter().sum();
-    let own_width = t.props.width_pct.is_some_and(|p| p > 0.0) || t.props.width.is_some_and(|w| w > 0.0);
+    let (own_pct, own_w) = preferred_width(t);
+    let own_width = own_pct.is_some_and(|p| p > 0.0) || own_w.is_some_and(|w| w > 0.0);
     // A table with its own width is scaled to it afterwards; any positive total will do. A fixed
     // table without one keeps its grid's width.
     let total = if own_width || t.props.fixed { grid.iter().sum() } else { avail };

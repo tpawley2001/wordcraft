@@ -226,6 +226,7 @@ mod pushed_by_earlier_float;
 mod reflection_blur;
 mod row_end_anchor_columns;
 mod row_exception_no_borders;
+mod row_exception_table_width;
 mod row_split_one_line_cell;
 mod rtf_justify_squeeze;
 mod rtf_squeeze_after_tab;
