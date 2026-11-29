@@ -2155,6 +2155,7 @@ mod line_unit_spacing;
 mod column_widths;
 mod custom_note_marks;
 mod doc_grid;
+mod sect_expand;
 mod doc_page_options;
 mod doc_settings;
 mod doc_vars;
