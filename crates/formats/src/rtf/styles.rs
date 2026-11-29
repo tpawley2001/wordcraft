@@ -680,6 +680,34 @@ impl Reader {
         out
     }
 
+    /// The character formatting the stylesheet entry that stands for Normal (`\s0`, or the first
+    /// entry without `\sN`) gives the Normal style: its font, size, bold, italic, underline,
+    /// strikethrough, capitals, colour and spacing. Word keeps it as Normal's definition (the
+    /// default note separator is one line of it) though text in Normal does not show it.
+    /// `None` without such an entry or when it sets none of these.
+    pub(super) fn normal_chr(&self) -> Option<CharProps> {
+        let ids = self.style_ids();
+        let d = self.style_order.iter().find_map(|key| {
+            let d = self.style_defs.get(key).filter(|d| d.entry == StyleEntry::Para)?;
+            matches!(ids.ids.get(key), Some((id, false)) if id == "Normal").then_some(d)
+        })?;
+        let (_, c) = self.def_props(d);
+        let chr = CharProps {
+            font: c.font,
+            size: c.size,
+            bold: c.bold,
+            italic: c.italic,
+            underline: c.underline,
+            strike: c.strike,
+            caps: c.caps,
+            small_caps: c.small_caps,
+            color: c.color,
+            spacing: c.spacing,
+            ..Default::default()
+        };
+        (chr != CharProps::default()).then_some(chr)
+    }
+
     /// The paragraph's shading colour (`\cbpat`, `\cfpat`, `\shading`): the colour the pattern
     /// averages to (see [`pattern_shading`]); `None` for no pattern over an automatic background.
     fn para_shading(&self, st: &St) -> Option<wordcraft_doc::props::Rgb> {

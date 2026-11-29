@@ -40,6 +40,8 @@ struct Parsed {
     own_styles: Vec<wordcraft_doc::styles::Style>,
     /// Font alignment and Automatically adjust right indent of the fixed styles' entries.
     fixed_style_flags: Vec<(String, Option<wordcraft_doc::props::TextAlignment>, bool)>,
+    /// The character formatting the stylesheet's Normal entry gives the Normal style.
+    normal_chr: Option<wordcraft_doc::props::CharProps>,
     notes: Vec<NoteData>,
     comments: Vec<CommentData>,
     /// The note separator stories (`\ftnsep`…), in the order of [`super::state::SEP_WORDS`].
@@ -445,6 +447,7 @@ fn finalize(mut r: Reader) -> Parsed {
     let foreign_styles = r.foreign_styles();
     let own_styles = r.own_styles();
     let fixed_style_flags = r.fixed_style_flags();
+    let normal_chr = r.normal_chr();
     Parsed {
         info,
         flow: Flow { blocks, meta: r.meta },
@@ -457,6 +460,7 @@ fn finalize(mut r: Reader) -> Parsed {
         foreign_styles,
         own_styles,
         fixed_style_flags,
+        normal_chr,
         notes: r.notes,
         comments: r.comments,
         note_seps: std::mem::take(&mut r.note_seps),
@@ -643,6 +647,7 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
         foreign_styles,
         own_styles,
         fixed_style_flags,
+        normal_chr,
         mut notes,
         comments,
         note_seps,
@@ -753,11 +758,99 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
     for style in own_styles {
         Arc::make_mut(&mut doc.styles).upsert(style);
     }
+    if let Some(chr) = normal_chr {
+        set_normal_chr(&mut doc, &chr);
+    }
     // Without `\widowctrl` Word has widow control off for every paragraph that doesn't say.
     if !doc_opts.widow_control {
         set_widow_control_off(&mut doc);
     }
     Ok(doc)
+}
+
+/// Gives the Normal style the character formatting `chr` its stylesheet entry sets, while every
+/// run and paragraph mark keeps the look it had without it: text in an RTF paragraph shows only
+/// what its own words say, as Word draws it, so what Normal's formatting would change in a run's
+/// resolved look becomes direct formatting on the run.
+fn set_normal_chr(doc: &mut Document, chr: &wordcraft_doc::props::CharProps) {
+    use wordcraft_doc::StoryRef;
+    use wordcraft_doc::resolve::StyleResolver;
+    let before = doc.styles.clone();
+    match Arc::make_mut(&mut doc.styles).get_mut("Normal") {
+        Some(s) => s.chr.overlay(chr),
+        None => return,
+    }
+    let after = doc.styles.clone();
+    let (old, new) = (StyleResolver::new(&before), StyleResolver::new(&after));
+    let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(doc.parts.keys().map(|&id| StoryRef::Part(id))).collect();
+    for story in stories {
+        for path in doc.para_paths(story) {
+            let Some(p) = doc.para(story, &path) else { continue };
+            let style = p.props.style.as_deref();
+            let mut mark = p.mark.clone();
+            let mut runs: Vec<_> = p.runs.iter().map(|r| r.props.clone()).collect();
+            let mut changed = keep_look(&mut mark, style, &old, &new);
+            for r in &mut runs {
+                changed |= keep_look(r, style, &old, &new);
+            }
+            if !changed {
+                continue;
+            }
+            if let Ok(p) = doc.para_mut(story, &path) {
+                p.mark = mark;
+                for (r, props) in p.runs.iter_mut().zip(runs) {
+                    r.props = props;
+                }
+                p.touch();
+            }
+        }
+    }
+}
+
+/// Sets on `c` each property of the formatting Normal's character formatting can change whose
+/// resolved value in a paragraph of `style` differs between `old` and `new`, to its `old` value.
+/// Whether any changed.
+fn keep_look(
+    c: &mut wordcraft_doc::props::CharProps,
+    style: Option<&str>,
+    old: &wordcraft_doc::resolve::StyleResolver,
+    new: &wordcraft_doc::resolve::StyleResolver,
+) -> bool {
+    let (a, b) = (old.resolve_char(style, c), new.resolve_char(style, c));
+    if a == b {
+        return false;
+    }
+    if a.font != b.font {
+        c.font = Some(a.font);
+    }
+    if a.size != b.size {
+        c.size = Some(a.size);
+    }
+    if a.bold != b.bold {
+        c.bold = Some(a.bold);
+    }
+    if a.italic != b.italic {
+        c.italic = Some(a.italic);
+    }
+    if a.underline != b.underline {
+        c.underline = Some(a.underline);
+    }
+    if a.strike != b.strike {
+        c.strike = Some(a.strike);
+    }
+    if a.caps != b.caps {
+        c.caps = Some(a.caps);
+    }
+    if a.small_caps != b.small_caps {
+        c.small_caps = Some(a.small_caps);
+    }
+    if a.color != b.color {
+        c.color = Some(a.color);
+    }
+    if a.spacing != b.spacing {
+        c.spacing = Some(a.spacing);
+    }
+    true
 }
 
 /// Turns widow control off for every paragraph that doesn't set it, in every story: the body,
