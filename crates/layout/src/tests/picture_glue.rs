@@ -183,7 +183,9 @@ fn glue_runs_of_sized_objects_before_text() {
     assert_eq!(glued("OzOT"), "||-|");
     assert_eq!(glued("O_OT"), "||-|");
     assert_eq!(glued("mOT"), "|-|");
-    // No text after: nothing is glued; text before a picture isn't glued to it.
-    assert_eq!(glued("OO_"), "|||");
+    // No text after: touching objects still never part, but the run keeps its break after its last
+    // object (Word-measured, see `picture_run_glue`); text before a picture isn't glued to it.
+    assert_eq!(glued("OO_"), "-||");
+    assert_eq!(glued("O_"), "||");
     assert_eq!(glued("TOT"), "|-|");
 }
