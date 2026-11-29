@@ -81,7 +81,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .pure(),
         CommandSpec::new("design.pageBorders", "Page Borders", "Design › Page Background", page_borders).params(
-            r#"{"kind"?: "box|none", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document"}"#,
+            r#"{"kind"?: "box|none", "width"?: pt, "color"?: "RRGGBB", "style"?: "single|double|dotted|dashed|thick|triple|dotDash|wave", "sides"?: {"top"|"left"|"bottom"|"right": {"style"?, "width"?: pt, "color"?: "RRGGBB"} | null} (exactly these sides, instead of `kind`), "applyTo"?: "section|document|firstPage|notFirstPage"} (firstPage / notFirstPage: this section, on its first page only or on every page but its first)"#,
         ),
         CommandSpec::new("design.setDefault", "Set as Default", "Design › Document Formatting", |s, _| {
             s.status = "These settings will be used for new documents.".into();
@@ -481,7 +481,8 @@ fn watermark(s: &mut Session, v: &Value) -> CmdResult {
     sel_result(s)
 }
 
-/// Page borders of the caret's section (or every section with `applyTo: "document"`).
+/// Page borders of the caret's section (or every section with `applyTo: "document"`), on every
+/// page of it or (`applyTo: "firstPage"` / `"notFirstPage"`) its first page only or all but it.
 fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
     let borders = match v.get("sides") {
         Some(sides) => Some(super::para::border_sides(sides, 24.0, 24.0)?).filter(Borders::any_visible),
@@ -493,13 +494,18 @@ fn page_borders(s: &mut Session, v: &Value) -> CmdResult {
             (kind != "none").then(|| Borders::box_(Border { style, width, color, space: 24.0 }))
         }
     };
-    let blocks: Vec<usize> = match p::str(v, "applyTo") {
-        Some("document") => s.doc.sections().iter().map(|(end, _)| *end).collect(),
-        Some("section") | None => vec![super::page::section_end_of_focus(s)],
+    // Which sections, and on which of their pages (`w:display`, ECMA-376 §17.6.10; `None` is every
+    // page), as Word's Apply to: whole document, this section, its first page only, all but it.
+    let (blocks, display): (Vec<usize>, Option<&str>) = match p::str(v, "applyTo") {
+        Some("document") => (s.doc.sections().iter().map(|(end, _)| *end).collect(), None),
+        Some("section") | None => (vec![super::page::section_end_of_focus(s)], None),
+        Some(d @ ("firstPage" | "notFirstPage")) => (vec![super::page::section_end_of_focus(s)], Some(d)),
         Some(x) => return Err(CmdError::Params(format!("unknown `applyTo` `{x}`"))),
     };
     for block in blocks {
-        s.doc.section_mut(block).page_borders = borders;
+        let sect = s.doc.section_mut(block);
+        sect.page_borders = borders;
+        sect.page_borders_display = display.filter(|_| borders.is_some()).map(str::to_string);
     }
     sel_result(s)
 }

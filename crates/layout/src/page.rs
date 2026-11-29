@@ -186,10 +186,11 @@ pub(crate) struct ColumnLines {
 }
 
 /// Page borders, measured from the page edge (Word's default), so they surround the header,
-/// footer and line numbers. The first items of every printed page.
-pub(crate) fn page_border_rules(s: &SectionProps) -> Vec<Placed> {
+/// footer and line numbers. The first items of every printed page whose place in its section
+/// (`page_in_section`, 0 for its first page) `w:display` gives them ([`SectionProps::page_border_on`]).
+pub(crate) fn page_border_rules(s: &SectionProps, page_in_section: usize) -> Vec<Placed> {
     let mut v = Vec::new();
-    if let Some(b) = &s.page_borders {
+    if let Some(b) = s.page_borders.as_ref().filter(|_| s.page_border_on(page_in_section)) {
         let sp = |e: &Option<Border>| e.map(|x| x.space).unwrap_or(24.0);
         let (x0, x1, y0, y1) = (sp(&b.left), s.page_w - sp(&b.right), sp(&b.top), s.page_h - sp(&b.bottom));
         box_rules(&mut v, (x0, y0, x1, y1), [b.top, b.bottom, b.left, b.right], [false; 2]);
@@ -527,12 +528,15 @@ impl PageBuilder<'_> {
         let body = Rect::new(s.text_left(self.mirror), body_top, s.text_width(), (bottom - body_top).max(36.0));
         let mut decor = Vec::new();
         if !self.web {
-            decor = page_border_rules(s);
+            // The page's place in its section: the pages before it of the same section.
+            let in_section = self.pages.iter().rev().take_while(|p| p.section == self.sect_idx).count();
+            decor = page_border_rules(s, in_section);
         }
         self.page_items_start = decor.len();
+        let borders = decor.len();
         self.block_marks.clear();
         self.page_valign = s.valign;
-        self.pages.push(Page { w, h, section: self.sect_idx, number: self.number, body, first_block, items: decor, ..Default::default() });
+        self.pages.push(Page { w, h, section: self.sect_idx, number: self.number, body, first_block, items: decor, borders, ..Default::default() });
         self.behind.push(0);
         self.col = 0;
         self.cols = s.column_boxes();

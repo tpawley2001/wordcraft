@@ -899,8 +899,9 @@ pub struct SectionProps {
     /// so saving writes it back. Borders created in WordCraft leave this `false` (page edge).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub page_borders_from_text: bool,
-    /// `w:display` of the page borders as read (`allPages`, `firstPage`, `notFirstPage`).
-    /// Kept so saving writes it back; WordCraft always draws them on every page.
+    /// `w:display` of the page borders (`allPages`, `firstPage`, `notFirstPage`; ECMA-376
+    /// §17.6.10): the pages of the section they are drawn on, as read and saved back. `None` is
+    /// every page; see [`SectionProps::page_border_on`].
     #[serde(skip_serializing_if = "Option::is_none")]
     pub page_borders_display: Option<String>,
     /// `w:zOrder` of the page borders as read (`front`, `back`). Kept so saving writes it back.
@@ -1001,6 +1002,17 @@ fn is_horizontal(d: &crate::props::TextDirection) -> bool {
 }
 
 impl SectionProps {
+    /// Whether the section's page borders are drawn on its page `page_in_section` (0 for the
+    /// section's first page): `w:display` (ECMA-376 §17.6.10) limits them to the first page
+    /// (`firstPage`) or to every page but it (`notFirstPage`); anything else (`allPages`, an
+    /// unknown value, or none) is every page.
+    pub fn page_border_on(&self, page_in_section: usize) -> bool {
+        match self.page_borders_display.as_deref() {
+            Some("firstPage") => page_in_section == 0,
+            Some("notFirstPage") => page_in_section >= 1,
+            _ => true,
+        }
+    }
     /// This section's page as laid out under `mode`: the sheet's paper size becomes the size of one
     /// page (see [`MultiplePages::page_size`]). The one place that turns paper into page size.
     pub fn for_multiple_pages(&self, mode: MultiplePages) -> SectionProps {

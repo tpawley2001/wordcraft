@@ -493,6 +493,9 @@ pub struct Page {
     /// Numbered chapter and separator at the top of this page, or empty when unavailable.
     pub chapter: String,
     pub items: Vec<Placed>,
+    /// How many of the first `items` are the page's page borders (none where its section has
+    /// none, or where their `w:display` leaves this page out).
+    pub borders: usize,
     /// Header / footer items (drawn dimmed while editing the body).
     pub header: Vec<Placed>,
     pub footer: Vec<Placed>,
