@@ -55,6 +55,8 @@ fn check(allow: &str, want: bool) {
 fn allowincell_false_places_a_body_cell_shape_outside_its_cell() {
     check(r#"o:allowincell="f""#, true);
     check(r#"o:allowincell="false""#, true);
+    check(r#"o:allowincell="0""#, true);
+    check(r#"o:allowincell=" F ""#, true);
 }
 
 #[test]

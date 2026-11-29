@@ -161,3 +161,33 @@ fn own_picture_fill_keeps_image() {
     let media = extra.picture.as_ref().expect("the picture fill");
     assert_eq!(doc.media[media].as_slice(), BLUE_PNG);
 }
+
+/// A picture's soft edge (`a:softEdge` in `pic:spPr`, ECMA-376 §20.1.8.53) survives open and
+/// repeated saves; zero, negative or garbage radii are no soft edge, and a huge one is bounded.
+#[test]
+fn nested_picture_soft_edges_survive_repeated_saves() {
+    use std::io::Read;
+
+    for (input, expected) in [("76200", Some(76_200)), ("0", None), ("-1", None), ("abc", None), ("9223372036854775807", Some(1_270_000))] {
+        let effect = format!(r#"<a:effectLst><a:softEdge rad="{input}"/></a:effectLst></pic:spPr>"#);
+        let mut bytes = package(&INLINE_XML.replace("</pic:spPr>", &effect));
+        for _ in 0..2 {
+            let doc = wordcraft_docx::read(&bytes).unwrap();
+            check_box(&doc);
+            bytes = wordcraft_docx::write(&doc).unwrap();
+            let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).unwrap();
+            let mut xml = String::new();
+            zip.by_name("word/document.xml").unwrap().read_to_string(&mut xml).unwrap();
+            // The text box's DrawingML and VML fallback can both carry the same picture.
+            let mut effects = xml.split("<a:softEdge ").skip(1).peekable();
+            assert_eq!(effects.peek().is_some(), expected.is_some(), "{input}");
+            if let Some(radius) = expected {
+                let attr = format!(r#"rad="{radius}""#);
+                assert!(effects.all(|e| e.starts_with(&attr)), "{xml}");
+            }
+            // A soft edge alone doesn't fill the blip with colour corrections.
+            assert!(!xml.contains("<a:lum") && !xml.contains("<a:alphaModFix"), "{input}");
+        }
+        check_box(&wordcraft_docx::read(&bytes).unwrap());
+    }
+}

@@ -390,7 +390,8 @@ impl Reader<'_> {
     /// A picture: the first `a:blip` in `pic` and its crop.
     fn read_pic(&mut self, pic: &El, rels: &Rels, w: f32, h: f32, alt: String, mut float: Float) -> Option<InlineObject> {
         let blip = pic.find("a:blip")?;
-        float.set_spin(xfrm_spin(pic.find("pic:spPr")));
+        let props = pic.find("pic:spPr");
+        float.set_spin(xfrm_spin(props));
         let media = match blip.attr("r:embed") {
             Some(embed) => self.media_for(rels, embed)?,
             None => {
@@ -413,7 +414,11 @@ impl Reader<'_> {
                 }
             }
         }
-        Some(InlineObject::Image { media, w, h, alt, float, crop, fx: crate::units::blip_fx(blip), ole: None })
+        // A soft edge (ECMA-376 §20.1.8.53 `a:softEdge`, radius in EMUs) in the picture's effects.
+        let radius =
+            props.and_then(|e| e.child("a:effectLst")).and_then(|e| e.child("a:softEdge")).and_then(|e| e.attr("rad")).and_then(int).unwrap_or(0);
+        let fx = crate::units::blip_fx(blip).with_soft_edge_emu(radius);
+        Some(InlineObject::Image { media, w, h, alt, float, crop, fx, ole: None })
     }
 
     /// A `wpg:wgp` group (`w` × `h`): its pictures, shapes and text boxes, nested groups
