@@ -189,10 +189,17 @@ fn mode_15_keeps_one_note_area_for_the_page() {
 }
 
 /// Guard (passes before the change): a one-column section is laid out as before in every mode.
+/// Its paragraphs have no space after: before mode 15 Word doesn't count the page's last line's
+/// space after against the notes (`note_space_after_mode`), so that alone may differ by mode.
 #[test]
 fn one_column_is_unchanged() {
     let pieces = |mode: u32| {
         let mut d = doc(1, mode);
+        for b in &mut d.body {
+            if let wordcraft_doc::Block::Para(p) = std::sync::Arc::make_mut(b) {
+                p.props.space_after = Some(0.0);
+            }
+        }
         let id = footnote(&mut d, &Pos::body(4, 6), &forty_words());
         let l = lay_out(&d);
         (note_pieces(&l, id).iter().map(|p| (p.0, p.1.round() as i32, p.2.round() as i32, p.3)).collect::<Vec<_>>(), body_in(&l, 0, COL1_X).len())

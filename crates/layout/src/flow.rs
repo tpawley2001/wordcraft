@@ -856,11 +856,14 @@ impl<'a> Flow<'a> {
             let limit = notes_limit(pb, &fit.notes, &line_notes);
             let free = pb.notes.is_empty() && fit.notes.is_empty() && line_notes.is_empty();
             let bottom = pb.y + lead + (l.top + fit_height(pb, l, pl, free) - first_top);
-            // On a page with footnotes the paragraph's last line keeps its space after clear of
-            // the separator (Word): if the space doesn't fit, the line goes to the next page (and,
-            // with widow control, one more with it). Without notes the space after may run past
-            // the bottom margin as usual.
-            let tail = if !free && fit.l1 + 1 == n {
+            // In compatibility mode 15, on a page with footnotes the paragraph's last line keeps
+            // its space after clear of the separator (Word): if the space doesn't fit, the line
+            // goes to the next page (and, with widow control, one more with it). Before mode 15
+            // (RTF, .doc, older DOCX) Word doesn't count it: only the line has to fit above the
+            // separator, as on a page without notes, where the space after may run past the
+            // bottom margin as usual.
+            let keeps_after = ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
+            let tail = if keeps_after && !free && fit.l1 + 1 == n {
                 *after_on_page.get_or_insert_with(|| space_after_kept(ctx, self.block, &pl.rp, self.list))
             } else {
                 0.0
