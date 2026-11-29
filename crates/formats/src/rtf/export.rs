@@ -2850,6 +2850,7 @@ fn tab_words(t: &wordcraft_doc::props::TabStop) -> String {
         TabLeader::MiddleDot => "\\tlmdot",
         TabLeader::Hyphen => "\\tlhyph",
         TabLeader::Underscore => "\\tlul",
+        TabLeader::Heavy => "\\tlth",
     };
     format!("{align}{leader}\\tx{at}")
 }

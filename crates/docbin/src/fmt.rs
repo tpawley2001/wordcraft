@@ -525,7 +525,8 @@ fn change_tabs(p: &mut ParaProps, prl: &Prl) {
         let leader = match (tbd >> 3) & 7 {
             1 => TabLeader::Dot,
             2 => TabLeader::Hyphen,
-            3 | 4 => TabLeader::Underscore,
+            3 => TabLeader::Underscore,
+            4 => TabLeader::Heavy,
             5 => TabLeader::MiddleDot,
             _ => TabLeader::None,
         };

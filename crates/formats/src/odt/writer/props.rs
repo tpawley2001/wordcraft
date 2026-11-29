@@ -341,7 +341,7 @@ pub(in crate::odt) fn tab_stops(tabs: &[wordcraft_doc::props::TabStop]) -> Strin
             TabLeader::None => "",
             TabLeader::Dot => " style:leader-style=\"dotted\" style:leader-text=\".\"",
             TabLeader::Hyphen => " style:leader-style=\"solid\" style:leader-text=\"-\"",
-            TabLeader::Underscore => " style:leader-style=\"solid\" style:leader-text=\"_\"",
+            TabLeader::Underscore | TabLeader::Heavy => " style:leader-style=\"solid\" style:leader-text=\"_\"",
             TabLeader::MiddleDot => " style:leader-style=\"dotted\" style:leader-text=\"·\"",
         };
         s.push_str(&format!("<style:tab-stop style:position=\"{}\"{kind}{leader}/>", pt(t.pos)));

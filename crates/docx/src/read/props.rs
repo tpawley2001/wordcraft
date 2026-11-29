@@ -652,7 +652,8 @@ pub(crate) fn tab_leader(v: &str) -> TabLeader {
     match v {
         "dot" => TabLeader::Dot,
         "hyphen" => TabLeader::Hyphen,
-        "underscore" | "heavy" => TabLeader::Underscore,
+        "underscore" => TabLeader::Underscore,
+        "heavy" => TabLeader::Heavy,
         "middleDot" => TabLeader::MiddleDot,
         _ => TabLeader::None,
     }

@@ -173,6 +173,9 @@ pub enum TabLeader {
     Hyphen,
     Underscore,
     MiddleDot,
+    /// A heavy line (ECMA-376 `heavy`, [MS-DOC] tlc 4). Word draws it exactly like
+    /// [`TabLeader::Underscore`]; it is its own value so a save keeps the file's leader.
+    Heavy,
 }
 
 impl TabLeader {
@@ -181,7 +184,7 @@ impl TabLeader {
             TabLeader::None => None,
             TabLeader::Dot => Some('.'),
             TabLeader::Hyphen => Some('-'),
-            TabLeader::Underscore => Some('_'),
+            TabLeader::Underscore | TabLeader::Heavy => Some('_'),
             TabLeader::MiddleDot => Some('·'),
         }
     }

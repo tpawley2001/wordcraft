@@ -309,6 +309,7 @@ pub fn tab_leader(l: TabLeader) -> &'static str {
         TabLeader::Dot => "dot",
         TabLeader::Hyphen => "hyphen",
         TabLeader::Underscore => "underscore",
+        TabLeader::Heavy => "heavy",
         TabLeader::MiddleDot => "middleDot",
     }
 }
