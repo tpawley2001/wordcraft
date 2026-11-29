@@ -21,6 +21,7 @@ const S_CCOLUMNS: u16 = 0x500B;
 const S_DXA_COLUMNS: u16 = 0x900C; // sprmSDxaColumns
 const S_NFC_PGN: u16 = 0x300E; // sprmSNfcPgn
 const S_PGN_RESTART: u16 = 0x3011; // sprmSFPgnRestart
+const S_PGB_PROP: u16 = 0x522F; // sprmSPgbProp: page border options ([MS-DOC] §2.9.255)
 const S_PGN_START: u16 = 0x501C; // sprmSPgnStart97
 const S_PGN_START32: u16 = 0x7044; // sprmSPgnStart: the 32-bit page-number start (Word 2007+)
 const S_CNS_PGN: u16 = 0x3000; // sprmScnsPgn: chapter number separator
@@ -115,6 +116,8 @@ pub(crate) struct PageNumbering {
     lnc: Option<u8>,
     dxa_lnn: Option<i16>,
     lnn_min: Option<i16>,
+    /// sprmSPgbProp's low byte: the page border options, applied once the borders are known.
+    page_border_opts: Option<u8>,
 }
 
 impl Default for PageNumbering {
@@ -122,6 +125,7 @@ impl Default for PageNumbering {
         PageNumbering {
             restart: false,
             start: None,
+            page_border_opts: None,
             uneven: false,
             col_widths: [None; MAX_COLUMNS],
             col_spacing: [0; MAX_COLUMNS],
@@ -210,6 +214,9 @@ pub(crate) fn parse_plc(plc: &[u8], word: &[u8], mut apply: impl FnMut(&mut Sect
         // A section whose borders are all "no border" has none, so a document without page
         // borders keeps the field off and saves as it did.
         props.page_borders = props.page_borders.filter(Borders::any_visible);
+        if props.page_borders.is_some() {
+            props.set_page_border_options(pgn.page_border_opts.unwrap_or(0));
+        }
         // Without an explicit orientation sprm, infer it from the page shape.
         if !explicit_orient {
             if props.page_w < props.page_h {
@@ -457,6 +464,12 @@ pub(crate) fn apply_section(s: &mut SectionProps, pgn: &mut PageNumbering, prl: 
         S_BRC_TOP | S_BRC_LEFT | S_BRC_BOTTOM | S_BRC_RIGHT => {
             if let Some(b) = fmt::brc(prl.operand) {
                 set_page_border(s, prl.op, b);
+            }
+        }
+        // A 16-bit operand whose high byte is unused; a shorter one is ignored.
+        S_PGB_PROP => {
+            if let [lo, _, ..] = prl.operand {
+                pgn.page_border_opts = Some(*lo);
             }
         }
         S_PGN_RESTART => pgn.restart = prl.operand.first().is_some_and(|&v| v != 0),

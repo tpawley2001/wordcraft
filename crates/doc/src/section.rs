@@ -1013,6 +1013,34 @@ impl SectionProps {
             _ => true,
         }
     }
+    /// Sets the page border options from Word's binary page border options value (.doc
+    /// sprmSPgbProp, [MS-DOC] §2.9.255; RTF `\pgbrdroptN`): bits 0-2 the pages (0 every page, 1
+    /// the first only, 2 all but the first), bits 3-4 the depth (1 behind the text), bits 5-7
+    /// where the borders are measured from (0 the text, 1 the page edge). Other values of a
+    /// field read as its 0 value.
+    pub fn set_page_border_options(&mut self, v: u8) {
+        self.page_borders_display = match v & 0x07 {
+            1 => Some("firstPage".into()),
+            2 => Some("notFirstPage".into()),
+            _ => None,
+        };
+        self.page_borders_z_order = ((v >> 3) & 0x03 == 1).then(|| "back".into());
+        self.page_borders_from_text = (v >> 5) & 0x07 != 1;
+    }
+
+    /// The page border options as Word's binary value; the inverse of
+    /// [`SectionProps::set_page_border_options`].
+    pub fn page_border_options(&self) -> u8 {
+        let pages = match self.page_borders_display.as_deref() {
+            Some("firstPage") => 1,
+            Some("notFirstPage") => 2,
+            _ => 0,
+        };
+        let back = if self.page_borders_z_order.as_deref() == Some("back") { 8 } else { 0 };
+        let edge = if self.page_borders_from_text { 0 } else { 32 };
+        pages | back | edge
+    }
+
     /// This section's page as laid out under `mode`: the sheet's paper size becomes the size of one
     /// page (see [`MultiplePages::page_size`]). The one place that turns paper into page size.
     pub fn for_multiple_pages(&self, mode: MultiplePages) -> SectionProps {

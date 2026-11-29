@@ -348,6 +348,10 @@ fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Ta
         o.push_str(&format!("\\binsxn{n}"));
     }
     if let Some(b) = &s.page_borders {
+        let opts = s.page_border_options();
+        if opts != 0 {
+            o.push_str(&format!("\\pgbrdropt{opts}"));
+        }
         for (side, opt) in [('t', b.top), ('l', b.left), ('b', b.bottom), ('r', b.right)] {
             if let Some(border) = opt {
                 border_words("pgbrdr", side, border, true, t, &mut o);

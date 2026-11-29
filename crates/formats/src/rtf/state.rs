@@ -1366,6 +1366,9 @@ pub(super) struct SecFmt {
     pub(super) char_space: Option<i32>,
     /// `\pgbrdrt` … `\pgbrdrr` with their border words: the page borders.
     pub(super) page_borders: wordcraft_doc::props::Borders,
+    /// `\pgbrdroptN`: the page border options (which pages, depth, measured from), as .doc's
+    /// sprmSPgbProp value; `None` when not given (0).
+    pub(super) page_border_opts: Option<u8>,
     /// `\endnhere`: the section includes its endnotes (when they go at each section's end).
     pub(super) endnhere: bool,
 }
@@ -1443,6 +1446,7 @@ impl SecFmt {
         let b = &self.page_borders;
         if [b.top, b.left, b.bottom, b.right].iter().any(Option::is_some) {
             s.page_borders = Some(*b);
+            s.set_page_border_options(self.page_border_opts.unwrap_or(0));
         }
         s
     }
