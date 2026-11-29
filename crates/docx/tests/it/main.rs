@@ -163,4 +163,5 @@ mod wrap16_line_row;
 mod wrap_trail_spaces;
 mod wrap_trail_spaces_merge;
 mod write_protection;
+mod xml_tree;
 mod zero_cell_margins;

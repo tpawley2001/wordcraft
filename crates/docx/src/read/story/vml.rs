@@ -11,22 +11,91 @@ struct VmlGroupSpace {
     depth: usize,
 }
 
+/// The hyperlink templates of one picture: each `v:shapetype`'s `href` (ECMA-376 Part 4,
+/// VML), by its `id`, whether written beside the drawings or inside a group. Built once per
+/// picture so a shape naming a missing template doesn't search the picture again. The first
+/// shapetype with an id wins.
+struct VmlLinks<'a> {
+    pict: &'a El,
+    templates: std::collections::HashMap<&'a str, Option<&'a str>>,
+    /// Whether group members keep their own links (a preview read for its picture alone doesn't).
+    member_links: bool,
+}
+
+impl<'a> VmlLinks<'a> {
+    fn new(pict: &'a El, member_links: bool) -> Self {
+        let mut links = Self { pict, templates: Default::default(), member_links };
+        links.templates_in(pict);
+        for group in pict.els().filter(|e| e.name == "v:group") {
+            links.group(group, 0);
+        }
+        links
+    }
+
+    fn templates_in(&mut self, parent: &'a El) {
+        for shapetype in parent.els().filter(|e| e.name == "v:shapetype") {
+            if let Some(id) = shapetype.attr("id") {
+                self.templates.entry(id).or_insert_with(|| shapetype.attr("href"));
+            }
+        }
+    }
+
+    fn group(&mut self, group: &'a El, depth: usize) {
+        self.templates_in(group);
+        if depth < MAX_VML_GROUP_DEPTH {
+            for nested in group.els().filter(|e| e.name == "v:group") {
+                self.group(nested, depth + 1);
+            }
+        }
+    }
+
+    /// The link of VML element `shape`: its own `href` when it has one (an empty one is no
+    /// link, not its template's), else its shapetype's; trimmed, empty is none. VML has no
+    /// ScreenTip: `title` and `alt` are not one.
+    fn target(&self, shape: &'a El) -> Option<&'a str> {
+        shape
+            .attr("href")
+            .or_else(|| {
+                let id = shape.attr("type")?.trim().trim_start_matches('#');
+                self.templates.get(id).copied().flatten()
+            })
+            .map(str::trim)
+            .filter(|target| !target.is_empty())
+    }
+
+    /// [`Self::target`] of a group member, kept within the document's link budget.
+    fn keep(&self, reader: &mut Reader<'_>, shape: &'a El) -> Option<String> {
+        if !self.member_links {
+            return None;
+        }
+        self.target(shape).and_then(|target| reader.keep_drawing_link(target))
+    }
+}
+
 impl Reader<'_> {
     /// Every legacy VML drawing in one `w:pict`, in document order: a `w:pict` may hold any
     /// number of shapes (ECMA-376 Part 4, VML), and each one is its own object. A `v:group`
     /// becomes an [`InlineObject::Group`]; a shape filled with a picture, the picture with the
     /// shape's fill under it and its outline and text over it (see [`picture_fill_layers`]).
-    pub(super) fn read_vml_all(&mut self, sc: &mut StoryCtx, pict: &El, rels: &Rels) -> Vec<InlineObject> {
-        self.read_vml_linked(sc, pict, rels).into_iter().map(|(o, _)| o).collect()
+    pub(super) fn read_vml_all<'a>(&mut self, sc: &mut StoryCtx, pict: &'a El, rels: &Rels) -> Vec<(InlineObject, Option<&'a str>)> {
+        self.vml_objects(sc, pict, rels, wordcraft_doc::para::MAX_GROUP_CHILDREN, true)
     }
 
-    /// [`Self::read_vml_all`], each object with the `href` of the VML element it was read from
-    /// (trimmed; empty is no link). A group's link is its own, not its members'. VML has no
-    /// ScreenTip: `title` and `alt` are not one.
-    pub(super) fn read_vml_linked(&mut self, sc: &mut StoryCtx, pict: &El, rels: &Rels) -> Vec<(InlineObject, Option<DrawingLink>)> {
+    /// The first `limit` of [`Self::read_vml_all`], each object with the link of the VML element
+    /// it was read from (see [`VmlLinks::target`]). A group's link is its own; its members keep
+    /// theirs when `member_links`.
+    fn vml_objects<'a>(
+        &mut self,
+        sc: &mut StoryCtx,
+        pict: &'a El,
+        rels: &Rels,
+        limit: usize,
+        member_links: bool,
+    ) -> Vec<(InlineObject, Option<&'a str>)> {
+        let links = VmlLinks::new(pict, member_links);
         let mut out = Vec::new();
         for e in pict.els().filter(|e| e.name.starts_with("v:") && e.local() != "shapetype") {
-            if out.len() >= wordcraft_doc::para::MAX_GROUP_CHILDREN {
+            if out.len() >= limit {
                 break;
             }
             if sc.in_hf
@@ -38,27 +107,33 @@ impl Reader<'_> {
                 continue;
             }
             let o = if e.local() == "group" {
-                self.read_vml_group(sc, pict, e, rels)
+                self.read_vml_group(sc, &links, e, rels)
             } else {
                 self.read_vml_shape(sc, pict, e, rels, None).map(|o| self.vml_picture_filled(e, rels, o))
             };
-            let link = e.attr("href").map(str::trim).filter(|h| !h.is_empty()).map(|h| (h.to_string(), None));
-            out.extend(o.map(|o| (o, link)));
+            out.extend(o.map(|o| (o, links.target(e))));
         }
         out
     }
 
-    /// The first VML drawing in `pict`, for the places that show a single one: an OLE object's
-    /// picture and a `mc:Fallback` preview.
-    pub(super) fn read_vml(&mut self, sc: &mut StoryCtx, pict: &El, rels: &Rels) -> Option<InlineObject> {
-        self.read_vml_all(sc, pict, rels).into_iter().next()
+    /// The first VML drawing in `pict` and its link, for the places that show a single one: an
+    /// OLE object's picture and a `mc:Fallback` preview.
+    pub(super) fn read_vml<'a>(&mut self, sc: &mut StoryCtx, pict: &'a El, rels: &Rels) -> Option<(InlineObject, Option<&'a str>)> {
+        self.vml_objects(sc, pict, rels, 1, true).into_iter().next()
+    }
+
+    /// [`Self::read_vml`] for native ink's preview, which keeps only its picture: its members'
+    /// links aren't kept.
+    pub(super) fn read_vml_preview<'a>(&mut self, sc: &mut StoryCtx, pict: &'a El, rels: &Rels) -> Option<(InlineObject, Option<&'a str>)> {
+        self.vml_objects(sc, pict, rels, 1, false).into_iter().next()
     }
 
     /// A `v:group`: its own box from its `style`, its members in the space `coordsize` and
     /// `coordorigin` give it, nested groups flattened into it as [`Self::group_members`] does for
-    /// DrawingML. `None` when it has no member we can show. `pict` is the picture the group sits
-    /// in, where a member's `v:shapetype` is written.
-    fn read_vml_group(&mut self, sc: &mut StoryCtx, pict: &El, grp: &El, rels: &Rels) -> Option<InlineObject> {
+    /// DrawingML, except a linked one, which stays a group with its own link. `None` when it has
+    /// no member we can show. `links.pict` is the picture the group sits in, where a member's
+    /// `v:shapetype` is written.
+    fn read_vml_group<'a>(&mut self, sc: &mut StoryCtx, links: &VmlLinks<'a>, grp: &'a El, rels: &Rels) -> Option<InlineObject> {
         let style = grp.attr("style").unwrap_or("");
         let len = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT);
         let (w, h) = (len("width"), len("height"));
@@ -67,7 +142,15 @@ impl Reader<'_> {
         let (ch_w, ch_h) = vml_coordpair(grp, "coordsize").filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((w.max(1.0), h.max(1.0)));
         let (cx, cy) = vml_coordpair(grp, "coordorigin").unwrap_or((0.0, 0.0));
         let mut children = Vec::new();
-        self.vml_group_members(sc, pict, grp, rels, VmlGroupSpace { origin: (-cx, -cy), scale: (1.0, 1.0), depth: 0 }, &mut children);
+        let mut remaining = wordcraft_doc::para::MAX_GROUP_CHILDREN;
+        self.vml_group_members(
+            sc,
+            links,
+            grp,
+            rels,
+            VmlGroupSpace { origin: (-cx, -cy), scale: (1.0, 1.0), depth: 0 },
+            (&mut children, &mut remaining),
+        );
         if children.is_empty() {
             return None;
         }
@@ -76,49 +159,43 @@ impl Reader<'_> {
 
     /// The members of VML group `g` into `out`, mapped into the outermost group's space by `t`
     /// (x0, y0, sx, sy: outer = x0 + inner × sx). A member is placed by `left`/`top` in that
-    /// space, except a `v:line`, which carries its own offset in `from`. Members are read up to
-    /// [`wordcraft_doc::para::MAX_GROUP_CHILDREN`]; a member filled with a picture gives all its
+    /// space, except a `v:line`, which carries its own offset in `from`. At most `remaining`
+    /// members are read, a budget shared with the groups nested in the outermost one (at most
+    /// [`wordcraft_doc::para::MAX_GROUP_CHILDREN`]); a member filled with a picture gives all its
     /// layers or, when they don't fit, none, and reading stops there without the text box stories
     /// it made.
-    fn vml_group_members(
+    fn vml_group_members<'a>(
         &mut self,
         sc: &mut StoryCtx,
-        pict: &El,
-        g: &El,
+        links: &VmlLinks<'a>,
+        g: &'a El,
         rels: &Rels,
         space: VmlGroupSpace,
-        out: &mut Vec<wordcraft_doc::para::GroupChild>,
+        output: (&mut Vec<wordcraft_doc::para::GroupChild>, &mut usize),
     ) {
+        let (out, remaining) = output;
         let (x0, y0) = space.origin;
         let (sx, sy) = space.scale;
         let max = crate::units::MAX_LEN_PT;
         let fit = |v: f32, lo: f32| wordcraft_geom::finite(v).clamp(lo, max);
         for e in g.els() {
-            if out.len() >= wordcraft_doc::para::MAX_GROUP_CHILDREN {
+            if *remaining == 0 {
                 return;
             }
             if !e.name.starts_with("v:") || e.local() == "shapetype" {
                 continue;
             }
-            let style = e.attr("style").unwrap_or("");
-            let num = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).map_or(0.0, wordcraft_geom::finite);
-            let ((ox, oy), (ew, eh)) = ((num("left"), num("top")), (num("width"), num("height")));
             if e.local() == "group" {
-                if space.depth >= MAX_VML_GROUP_DEPTH {
-                    continue;
-                }
-                // Its members' space maps onto its own box.
-                let (cw, ch) = vml_coordpair(e, "coordsize").filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((ew.max(1.0), eh.max(1.0)));
-                let (cox, coy) = vml_coordpair(e, "coordorigin").unwrap_or((0.0, 0.0));
-                let (kx, ky) = (ew / cw, eh / ch);
-                let nt = (x0 + (ox - cox * kx) * sx, y0 + (oy - coy * ky) * sy, sx * kx, sy * ky);
-                self.vml_group_members(sc, pict, e, rels, VmlGroupSpace { origin: (nt.0, nt.1), scale: (nt.2, nt.3), depth: space.depth + 1 }, out);
+                self.vml_group_member(sc, links, e, rels, space, (&mut *out, &mut *remaining));
                 continue;
             }
-            let room = wordcraft_doc::para::MAX_GROUP_CHILDREN.saturating_sub(out.len());
+            let style = e.attr("style").unwrap_or("");
+            let num = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).map_or(0.0, wordcraft_geom::finite);
+            let (ox, oy) = (num("left"), num("top"));
+            let room = *remaining;
             let parts_before: Option<std::collections::BTreeSet<u32>> =
                 (room < MAX_PICTURE_FILL_LAYERS).then(|| self.doc.parts.keys().copied().collect());
-            let Some(mut obj) = self.read_vml_shape(sc, pict, e, rels, Some((sx, sy))) else { continue };
+            let Some(mut obj) = self.read_vml_shape(sc, links.pict, e, rels, Some((sx, sy))) else { continue };
             // A member is placed by `x`/`y`, so a line's own offset comes off the member itself.
             let (dx, dy) = match obj.float_mut() {
                 Some(f) => {
@@ -137,12 +214,68 @@ impl Reader<'_> {
                 if let Some(before) = parts_before {
                     self.doc.parts.retain(|id, _| before.contains(id));
                 }
+                *remaining = 0;
                 return;
             }
             for (lx, ly, obj) in layers {
-                out.push(wordcraft_doc::para::GroupChild { x: fit(x + lx, -max), y: fit(y + ly, -max), obj });
+                // Each layer is the member's, so each clicks through to its link.
+                let link = links.keep(self, e);
+                *remaining -= 1;
+                out.push(wordcraft_doc::para::GroupChild { x: fit(x + lx, -max), y: fit(y + ly, -max), obj, link });
             }
         }
+    }
+
+    /// A `v:group` inside group `space`. One without a link of its own is flattened into the
+    /// group it sits in; a linked one stays a group, with its members in its own box's space,
+    /// so its link stays its own. It takes its members from the same `remaining` budget, and
+    /// gives its own place back when none of them can be shown.
+    fn vml_group_member<'a>(
+        &mut self,
+        sc: &mut StoryCtx,
+        links: &VmlLinks<'a>,
+        e: &'a El,
+        rels: &Rels,
+        space: VmlGroupSpace,
+        output: (&mut Vec<wordcraft_doc::para::GroupChild>, &mut usize),
+    ) {
+        if space.depth >= MAX_VML_GROUP_DEPTH {
+            return;
+        }
+        let (out, remaining) = output;
+        let (x0, y0) = space.origin;
+        let (sx, sy) = space.scale;
+        let style = e.attr("style").unwrap_or("");
+        let num = |k: &str| vml_style(style, k).and_then(|v| measure(v, 1.0)).map_or(0.0, wordcraft_geom::finite);
+        let ((ox, oy), (ew, eh)) = ((num("left"), num("top")), (num("width"), num("height")));
+        // Its members' space maps onto its own box.
+        let (cw, ch) = vml_coordpair(e, "coordsize").filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((ew.max(1.0), eh.max(1.0)));
+        let (cox, coy) = vml_coordpair(e, "coordorigin").unwrap_or((0.0, 0.0));
+        let Some(link) = links.keep(self, e) else {
+            let (kx, ky) = (ew / cw, eh / ch);
+            let nt = (x0 + (ox - cox * kx) * sx, y0 + (oy - coy * ky) * sy, sx * kx, sy * ky);
+            let inner = VmlGroupSpace { origin: (nt.0, nt.1), scale: (nt.2, nt.3), depth: space.depth + 1 };
+            self.vml_group_members(sc, links, e, rels, inner, (out, remaining));
+            return;
+        };
+        *remaining -= 1;
+        let max = crate::units::MAX_LEN_PT;
+        let fit = |v: f32, lo: f32| wordcraft_geom::finite(v).clamp(lo, max);
+        let (w, h) = (fit(ew * sx, 0.0), fit(eh * sy, 0.0));
+        // Members are kept in the group's shown size: scaling before clamping keeps a member
+        // with a large offset in a large coordinate space in its place.
+        let (kx, ky) = (w / cw, h / ch);
+        let inner = VmlGroupSpace { origin: (-cox * kx, -coy * ky), scale: (kx, ky), depth: space.depth + 1 };
+        let mut children = Vec::new();
+        self.vml_group_members(sc, links, e, rels, inner, (&mut children, &mut *remaining));
+        if children.is_empty() {
+            *remaining += 1;
+            return;
+        }
+        let mut float = vml_float(e, style, sc.in_hf);
+        (float.x, float.y) = (0.0, 0.0);
+        let obj = InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None, picture_fill: false };
+        out.push(wordcraft_doc::para::GroupChild { x: fit(x0 + ox * sx, -max), y: fit(y0 + oy * sy, -max), obj, link: Some(link) });
     }
 
     /// The picture VML `shape` (read as `obj`) is filled with, when Word draws one on it: a frame
@@ -169,7 +302,7 @@ impl Reader<'_> {
             }
             return picture;
         }
-        let children = layers.into_iter().map(|(x, y, obj)| wordcraft_doc::para::GroupChild { x, y, obj }).collect();
+        let children = layers.into_iter().map(|(x, y, obj)| wordcraft_doc::para::GroupChild { x, y, obj, link: None }).collect();
         InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None, picture_fill: true }
     }
 
@@ -507,12 +640,12 @@ impl Reader<'_> {
 
     /// An OLE object (`w:object`, ECMA-376 §17.3.3.19): shown as its picture (VML, or a DrawingML
     /// picture in `w:drawing`), and kept whole so saving writes the object back.
-    pub(super) fn read_object(&mut self, sc: &mut StoryCtx, obj: &El, rels: &Rels) -> Option<InlineObject> {
-        let mut o = match self.read_vml(sc, obj, rels) {
-            Some(o) => o,
-            None => match obj.child("w:drawing").and_then(|d| self.read_drawing(sc, d, rels)) {
-                Some(o) => o,
-                None => return self.read_control(sc, obj, rels),
+    pub(super) fn read_object(&mut self, sc: &mut StoryCtx, obj: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
+        let (mut o, link) = match self.read_vml(sc, obj, rels) {
+            Some((o, target)) => (o, target.and_then(|t| self.keep_drawing_link(t)).map(|t| (t, None))),
+            None => match obj.child("w:drawing").and_then(|d| Some((self.read_drawing(sc, d, rels)?, d))) {
+                Some((o, d)) => (o, self.drawing_link(d, rels)),
+                None => return self.read_control(sc, obj, rels).map(|c| (c, None)),
             },
         };
         // A control with no picture can come back as a plain VML shape (a recognised preset): keep
@@ -521,7 +654,7 @@ impl Reader<'_> {
             && !matches!(o, InlineObject::Image { .. })
             && let Some(c) = self.read_control(sc, obj, rels)
         {
-            return Some(c);
+            return Some((c, None));
         }
         if let InlineObject::Image { ole, .. } = &mut o {
             *ole = self.keep_embedded(obj, rels, &[]);
@@ -529,7 +662,7 @@ impl Reader<'_> {
                 log::warn!("docx: an ActiveX control's parts can't be kept; its image is kept without the control");
             }
         }
-        Some(o)
+        Some((o, link))
     }
 
     /// An ActiveX control (`w:object` with a `w:control`, ECMA-376 §17.3.3.19): usually it has no
@@ -571,7 +704,7 @@ impl Reader<'_> {
     /// an `o:signatureline` (the suggested signer, title, e-mail and instructions). Shown as its
     /// picture, and kept whole like an OLE object so saving writes the signature line back,
     /// still signable in Word, not a plain picture. `None` for any other `w:pict`.
-    pub(super) fn read_signature_line(&mut self, sc: &mut StoryCtx, pict: &El, rels: &Rels) -> Option<InlineObject> {
+    pub(super) fn read_signature_line(&mut self, sc: &mut StoryCtx, pict: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
         let mut drawings = pict.els().filter(|e| e.name.starts_with("v:") && e.local() != "shapetype");
         let shape = drawings.next().filter(|s| s.name == "v:shape")?;
         if drawings.next().is_some() || shape.child("o:signatureline").is_none() {
@@ -581,7 +714,8 @@ impl Reader<'_> {
         if let InlineObject::Image { ole, .. } = &mut o {
             *ole = self.keep_embedded(pict, rels, &[]);
         }
-        Some(o)
+        let link = VmlLinks::new(pict, false).target(shape).and_then(|t| self.keep_drawing_link(t)).map(|t| (t, None));
+        Some((o, link))
     }
 }
 

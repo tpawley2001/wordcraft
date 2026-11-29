@@ -417,8 +417,14 @@ mod tests {
             canvas: None,
             picture_fill: false,
             children: vec![
-                GroupChild { x: 100.0, y: 200.0, obj: shape(ShapeKind::Rectangle, ShapeExtra { id: 7, ..Default::default() }, Float::default()) },
                 GroupChild {
+                    link: None,
+                    x: 100.0,
+                    y: 200.0,
+                    obj: shape(ShapeKind::Rectangle, ShapeExtra { id: 7, ..Default::default() }, Float::default()),
+                },
+                GroupChild {
+                    link: None,
                     x: 10.0,
                     y: 30.0,
                     obj: shape(

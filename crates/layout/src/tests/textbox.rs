@@ -102,7 +102,7 @@ fn rotated_group_text_turns() {
                 ch_w: 100.0,
                 ch_h: 100.0,
                 picture_fill: false,
-                children: vec![wordcraft_doc::para::GroupChild { x: 15.0, y: 40.0, obj: shape }],
+                children: vec![wordcraft_doc::para::GroupChild { link: None, x: 15.0, y: 40.0, obj: shape }],
                 canvas: None,
             }
         } else {
@@ -728,7 +728,7 @@ fn group_story(group: Spin, member: Spin, body: TextBody) -> (DocLayout, u32, Sp
         ch_w: SPIN_GROUP_SIZE,
         ch_h: SPIN_GROUP_SIZE,
         picture_fill: false,
-        children: vec![wordcraft_doc::para::GroupChild { x: 15.0, y: 40.0, obj: shape }],
+        children: vec![wordcraft_doc::para::GroupChild { link: None, x: 15.0, y: 40.0, obj: shape }],
         canvas: None,
     };
     let float = grouped.float_mut().unwrap();
