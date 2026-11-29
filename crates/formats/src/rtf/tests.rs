@@ -2206,6 +2206,7 @@ mod object_result;
 mod objects_and_math;
 mod own_styles;
 mod page_borders;
+mod page_border_options;
 mod paper_source;
 mod para_extras;
 mod para_fa_adjust;
