@@ -20,6 +20,7 @@ mod combine_characters;
 mod comment_annotation_ref;
 mod comment_ids;
 mod comment_save_cost;
+mod compat_flags_model;
 mod compat_pair_flags;
 mod complex_script_inheritance;
 mod content_control_save_cost;

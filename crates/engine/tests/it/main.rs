@@ -45,6 +45,7 @@ mod custom_labels;
 mod font_gradient;
 mod print_section_ranges;
 mod ref_paragraph_numbers;
+mod rtf_docx_compat_flags;
 mod saved_view;
 mod shape_reflection;
 mod table_cell_options;
