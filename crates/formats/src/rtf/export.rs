@@ -316,6 +316,21 @@ fn doc_opts_words(s: &wordcraft_doc::Settings) -> String {
     o
 }
 
+/// The section's page borders: `\pgbrdroptN` (its options, when not all 0), then each side.
+fn page_border_words(s: &wordcraft_doc::SectionProps, t: &mut Tables, o: &mut String) {
+    if let Some(b) = &s.page_borders {
+        let opts = s.page_border_options();
+        if opts != 0 {
+            o.push_str(&format!("\\pgbrdropt{opts}"));
+        }
+        for (side, opt) in [('t', b.top), ('l', b.left), ('b', b.bottom), ('r', b.right)] {
+            if let Some(border) = opt {
+                border_words("pgbrdr", side, border, true, t, o);
+            }
+        }
+    }
+}
+
 /// `\sectd` and a section's own formatting words; page border colours go into `t`.
 fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Tables) -> String {
     use wordcraft_doc::section::{ChapterSep, LineNumberRestart, NotePos, NumFormat, PageVAlign, SectionStart};
@@ -347,17 +362,7 @@ fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Ta
     if let Some(n) = s.paper_src_other.filter(|&n| n != 0) {
         o.push_str(&format!("\\binsxn{n}"));
     }
-    if let Some(b) = &s.page_borders {
-        let opts = s.page_border_options();
-        if opts != 0 {
-            o.push_str(&format!("\\pgbrdropt{opts}"));
-        }
-        for (side, opt) in [('t', b.top), ('l', b.left), ('b', b.bottom), ('r', b.right)] {
-            if let Some(border) = opt {
-                border_words("pgbrdr", side, border, true, t, &mut o);
-            }
-        }
-    }
+    page_border_words(s, t, &mut o);
     o.push_str(&format!(
         "\\marglsxn{}\\margrsxn{}\\margtsxn{}\\margbsxn{}\\headery{}\\footery{}",
         tw(s.margin_left),

@@ -371,6 +371,14 @@ fn apply_chapter_protection_flow(s: &mut SectionProps, prl: &Prl) {
     }
 }
 
+/// sprmSPgbProp's value: a 16-bit operand whose high byte is unused; a shorter one is none.
+fn pgb_prop(operand: &[u8]) -> Option<u8> {
+    match operand {
+        [lo, _, ..] => Some(*lo),
+        _ => None,
+    }
+}
+
 /// Apply a section sprm to the model's section properties. All the measurement sprms here
 /// carry 16-bit twip operands ([MS-DOC] §2.6.4). The page-number restart flag and start value
 /// go to `pgn`, as they only count together.
@@ -466,12 +474,7 @@ pub(crate) fn apply_section(s: &mut SectionProps, pgn: &mut PageNumbering, prl: 
                 set_page_border(s, prl.op, b);
             }
         }
-        // A 16-bit operand whose high byte is unused; a shorter one is ignored.
-        S_PGB_PROP => {
-            if let [lo, _, ..] = prl.operand {
-                pgn.page_border_opts = Some(*lo);
-            }
-        }
+        S_PGB_PROP => pgn.page_border_opts = pgb_prop(prl.operand).or(pgn.page_border_opts),
         S_PGN_RESTART => pgn.restart = prl.operand.first().is_some_and(|&v| v != 0),
         // sprmSPgnStart97 (16-bit) or sprmSPgnStart (32-bit, Word 2007+): the later one wins.
         S_PGN_START | S_PGN_START32 => {
