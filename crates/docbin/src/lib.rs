@@ -34,6 +34,7 @@ mod stsh;
 mod table;
 mod word6;
 
+use std::borrow::Cow;
 use std::io::{Read, Seek};
 use std::sync::Arc;
 
@@ -1120,7 +1121,7 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
             // Toggle operands (0x80/0x81) resolve against the paragraph's own style, which only
             // its mark's PAPX names: look it up before the first character is resolved.
             let found = para_head(ctx, cp, cp_end);
-            pb.props.style = found.and_then(|h| ctx.style_ids.get(usize::from(h.istd))).filter(|id| !id.is_empty()).cloned();
+            pb.props.style = found.as_ref().and_then(|h| ctx.style_ids.get(usize::from(h.istd))).filter(|id| !id.is_empty()).cloned();
             head = Some(found);
         }
         ctx.budget.set(ctx.budget.get() - 1);
@@ -1157,6 +1158,7 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                     Some(h) => (h.istd, h.papx),
                     None => mark_papx(ctx, cp),
                 };
+                let papx: &[u8] = &papx;
                 pb.props.style = ctx.style_ids.get(usize::from(istd)).filter(|id| !id.is_empty()).cloned();
                 let mut row = table::decode_in(papx, ctx.version, table_props(ctx.data, papx));
                 row.cell_mark = c == '\u{7}';
@@ -1182,6 +1184,8 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                 let chpx = ctx.chpx_bins.chpx(ctx.word, fc);
                 let base = pb.props.style.as_deref().and_then(|id| ctx.sheet.get(id)).map(|style| style.chr.clone()).unwrap_or_default();
                 pb.mark = char_props(chpx, ctx.fonts, &base, ctx.raw_styles, ctx.style_ids);
+                // The piece's Prm formats every character of the piece, the mark too (§2.4.6.2).
+                apply_prm(&mut pb.mark, ctx.pieces.piece_prm(cp), ctx.fonts, &base, ctx.work);
                 // A tracked paragraph mark: inserted, or deleted (joining the next paragraph).
                 revise(ctx, &mut pb.mark, chpx, ctx.pieces.piece_prm(cp));
                 head = None;
@@ -1402,19 +1406,91 @@ fn custom_mark(ctx: &WalkCtx, cp: u32, cp_end: u32) -> (String, u32) {
 
 /// A paragraph's mark, found before its characters are walked: its CP and the istd and grpprl
 /// of its PAPX.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct ParaHead<'a> {
     mark: u32,
     istd: u16,
-    papx: &'a [u8],
+    papx: Cow<'a, [u8]>,
 }
 
 /// The PAPX of the paragraph whose mark is at `cp`: it covers the FC range of the paragraph it
-/// ends, so querying at the mark's own FC finds that paragraph's properties.
-fn mark_papx<'a>(ctx: &WalkCtx<'a>, cp: u32) -> (u16, &'a [u8]) {
+/// ends, so querying at the mark's own FC finds that paragraph's properties. The Prm of the
+/// piece holding the mark adds its paragraph sprms after them ([`with_mark_prm`]).
+fn mark_papx<'a>(ctx: &WalkCtx<'a>, cp: u32) -> (u16, Cow<'a, [u8]>) {
     let fc_mark = ctx.pieces.fc_of_cp(cp).unwrap_or(0);
     let (istd, papx) = ctx.papx_bins.papx(ctx.word, fc_mark);
-    (istd, huge_papx(ctx.data, papx).unwrap_or(papx))
+    with_mark_prm(ctx, istd, huge_papx(ctx.data, papx).unwrap_or(papx), ctx.pieces.piece_prm(cp))
+}
+
+/// `sprmPIstd`: the paragraph's style.
+const P_ISTD: u16 = 0x4600;
+
+/// A paragraph's istd and grpprl once the paragraph sprms (sgc 1) of the Prm of the piece that
+/// holds its mark are appended to its PAPX ([MS-DOC] §2.4.6.1 step 5). The last `sprmPIstd`
+/// there naming a paragraph style restyles the paragraph, replacing the paragraph sprms before
+/// it except table membership and depth (§2.6.2). Without such sprms the PAPX is borrowed as
+/// it is. A Prm1 grpprl is charged to the work budget, as in [`apply_prm`].
+fn with_mark_prm<'a>(ctx: &WalkCtx<'a>, istd: u16, papx: &'a [u8], prm: PrmRef<'_>) -> (u16, Cow<'a, [u8]>) {
+    let mut added: Vec<u8> = Vec::new();
+    match prm {
+        PrmRef::Sprm0 { isprm, val } => {
+            if let Some(op) = sprm::from_prm0(isprm).filter(|&op| Prl { op, operand: &[] }.sgc() == 1) {
+                added.extend_from_slice(&op.to_le_bytes());
+                added.push(val);
+            }
+        }
+        PrmRef::Grpprl(Some(g)) if ctx.work.charge(g.len() as u64, Cost::Formatting) => {
+            for prl in sprm::iter(g).filter(|p| p.sgc() == 1) {
+                push_prl(&mut added, &prl);
+            }
+        }
+        PrmRef::Grpprl(_) | PrmRef::None => {}
+    }
+    if added.is_empty() {
+        return (istd, Cow::Borrowed(papx));
+    }
+    let restyle = sprm::iter(&added)
+        .enumerate()
+        .filter(|(_, p)| p.op == P_ISTD)
+        .filter_map(|(i, p)| {
+            let [a, b, ..] = *p.operand else { return None };
+            let istd = u16::from_le_bytes([a, b]);
+            ctx.raw_styles.get(usize::from(istd)).filter(|s| s.stk == 1).map(|_| (i, istd))
+        })
+        .last();
+    let mut all = Vec::with_capacity(papx.len() + added.len());
+    let (istd, at) = match restyle {
+        Some((at, istd)) => {
+            for prl in sprm::iter(papx).chain(sprm::iter(&added).take(at)) {
+                if kept_over_restyle(&prl) {
+                    push_prl(&mut all, &prl);
+                }
+            }
+            (istd, at + 1)
+        }
+        None => {
+            for prl in sprm::iter(papx) {
+                push_prl(&mut all, &prl);
+            }
+            (istd, 0)
+        }
+    };
+    for prl in sprm::iter(&added).skip(at) {
+        push_prl(&mut all, &prl);
+    }
+    (istd, Cow::Owned(all))
+}
+
+/// Whether a paragraph sprm survives a later `sprmPIstd`: table membership, the table
+/// terminating mark, the table depth ([MS-DOC] §2.6.2) and the row's table properties.
+fn kept_over_restyle(prl: &Prl<'_>) -> bool {
+    matches!(prl.op, 0x2416 | 0x2417 | 0x6649 | 0x244B | 0x244C | P_TABLE_PROPS) || prl.sgc() == 5
+}
+
+/// Appends one Prl, opcode and operand as stored, to a grpprl.
+fn push_prl(out: &mut Vec<u8>, prl: &Prl<'_>) {
+    out.extend_from_slice(&prl.op.to_le_bytes());
+    out.extend_from_slice(prl.operand);
 }
 
 /// The mark of the paragraph starting at `cp` (the next 0x0D, 0x07 or section-end 0x0C before

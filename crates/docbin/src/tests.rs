@@ -9,6 +9,7 @@ use super::read;
 
 mod auto_spacing;
 mod prm_para_sprms;
+mod prm_para_sprms_mark_piece;
 mod bookmark_pairs;
 mod button_field_nested;
 mod cell_end_paragraph;
@@ -776,6 +777,9 @@ struct RichExtra {
     /// Linked styles (`StdfPost2000.istdLink`, parallel to `RichSpec::styles`); when not empty
     /// every STD gets the 18-byte base (StdfBase + StdfPost2000) Word 2000 and later write.
     style_link: Vec<u16>,
+    /// When set, the text's final character (its last paragraph mark) is a second piece of its
+    /// own, stored right after the first, with this Prm; the first piece keeps `prm`.
+    mark_piece_prm: Option<u16>,
 }
 
 fn rich_doc(spec: &RichSpec) -> Vec<u8> {
@@ -785,10 +789,26 @@ fn rich_doc(spec: &RichSpec) -> Vec<u8> {
 fn rich_doc_with(spec: &RichSpec, extra: &RichExtra) -> Vec<u8> {
     let text: String = spec.text.into();
     let ccp = text.chars().count() as u32;
-    let mut plc = plcpcd(&[Piece { compressed: false, text: text.clone() }], TEXT_FC);
-    // The single Pcd is last: its Prm is the final two bytes.
-    let n = plc.len();
-    plc[n - 2..].copy_from_slice(&extra.prm.to_le_bytes());
+    let plc = match extra.mark_piece_prm {
+        Some(mark_prm) => {
+            let split = text.char_indices().last().map_or(0, |(i, _)| i);
+            let (body, mark) = text.split_at(split);
+            let pieces = [Piece { compressed: false, text: body.into() }, Piece { compressed: false, text: mark.into() }];
+            let mut plc = plcpcd(&pieces, TEXT_FC);
+            // aCp[3], then two 8-byte Pcds whose Prm is their last two bytes.
+            plc[12 + 6..12 + 8].copy_from_slice(&extra.prm.to_le_bytes());
+            let n = plc.len();
+            plc[n - 2..].copy_from_slice(&mark_prm.to_le_bytes());
+            plc
+        }
+        None => {
+            let mut plc = plcpcd(&[Piece { compressed: false, text: text.clone() }], TEXT_FC);
+            // The single Pcd is last: its Prm is the final two bytes.
+            let n = plc.len();
+            plc[n - 2..].copy_from_slice(&extra.prm.to_le_bytes());
+            plc
+        }
+    };
     let mut clx = Vec::new();
     for g in &extra.prcs {
         clx.push(0x01u8);
