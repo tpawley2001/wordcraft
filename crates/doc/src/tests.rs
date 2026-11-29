@@ -990,3 +990,37 @@ fn missing_pictures_are_capped_deduplicated_and_not_content() {
     assert!(!serde_json::to_string(&d).unwrap().contains("p0"));
     assert_eq!(MissingPictureReason::ExternalTarget.label(), "external target");
 }
+
+#[test]
+fn relink_remaps_row_and_cell_revisions_and_exception_changes() {
+    use crate::props::{CellMergeChange, MergeState, PropChange, TableProps};
+    use crate::{Revision, RevisionKind};
+    let mut d = Document::new();
+    d.revisions.push(Revision::new(RevisionKind::Insert, "Alice", ""));
+    let mut other = Document::new();
+    other.revisions.push(Revision::new(RevisionKind::Insert, "Bob", ""));
+    let mut t = Table::new(1, 1, 200.0);
+    t.rows[0].props.ins = Some(0);
+    // An id the source document doesn't have is dropped.
+    t.rows[0].props.del = Some(99);
+    t.rows[0].props.exceptions = Some(Box::new(TableProps {
+        width: Some(180.0),
+        fmt_change: Some(Box::new(PropChange { rev: 0, old: TableProps { width: Some(120.0), ..Default::default() } })),
+        ..Default::default()
+    }));
+    t.rows[0].cells[0].props.del = Some(0);
+    t.rows[0].cells[0].props.ins = Some(99);
+    t.rows[0].cells[0].props.merge_change = Some(Box::new(CellMergeChange { rev: 0, vmerge: Some(MergeState::Cont), vmerge_orig: None }));
+    other.body = vec![Arc::new(Block::Table(t))];
+
+    let frag = d.adopt_with(other, false);
+    let tbl = frag.blocks.iter().find_map(|b| b.as_table()).expect("adopted table");
+    let bob = d.revisions.iter().position(|r| r.author == "Bob").map(|i| i as u32);
+    assert!(bob.is_some_and(|b| b > 0));
+    assert_eq!(tbl.rows[0].props.ins, bob);
+    assert_eq!(tbl.rows[0].props.del, None);
+    assert_eq!(tbl.rows[0].props.exceptions.as_ref().and_then(|e| e.fmt_change.as_ref()).map(|c| c.rev), bob);
+    let cell = &tbl.rows[0].cells[0].props;
+    assert_eq!((cell.del, cell.ins), (bob, None));
+    assert_eq!(cell.merge_change.as_ref().map(|m| m.rev), bob);
+}

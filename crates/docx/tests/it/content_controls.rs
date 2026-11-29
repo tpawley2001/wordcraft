@@ -409,3 +409,43 @@ fn range_toc_without_control_stays_unwrapped_and_section_break_toc_control_hands
     let xml_sect = document_xml(&write(&d_sect).unwrap());
     assert!(xml_sect.contains("Chapter One") && xml_sect.contains("Section"), "{xml_sect}");
 }
+
+#[test]
+fn table_revisions_round_trip() {
+    let tbl = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2880"/><w:gridCol w:w="2880"/></w:tblGrid><w:tr><w:tblPrEx><w:tblW w:w="2880" w:type="dxa"/><w:tblPrExChange w:id="1" w:author="Alice"><w:tblPrEx><w:tblW w:w="1440" w:type="dxa"/></w:tblPrEx></w:tblPrExChange></w:tblPrEx><w:trPr><w:ins w:id="2" w:author="Bob"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="2880" w:type="dxa"/><w:cellIns w:id="3" w:author="Carol"/></w:tcPr><w:p><w:r><w:t>Cell 1</w:t></w:r></w:p></w:tc><w:tc><w:tcPr><w:tcW w:w="2880" w:type="dxa"/><w:cellDel w:id="4" w:author="Dave"/></w:tcPr><w:p><w:r><w:t>Cell 2</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:trPr><w:del w:id="5" w:author="Eve"/></w:trPr><w:tc><w:tcPr><w:tcW w:w="5760" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr><w:p><w:r><w:t>Row 2</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let d = read(&package(tbl)).unwrap();
+    let t = d.body[0].as_table().unwrap();
+    let ex = t.rows[0].props.exceptions.as_ref().unwrap();
+    assert_eq!(ex.width, Some(144.0));
+    let ex_ch = ex.fmt_change.as_ref().unwrap();
+    assert_eq!(ex_ch.old.width, Some(72.0));
+    let author = |rev: Option<u32>| rev.and_then(|r| d.revisions.get(r as usize)).map(|r| r.author.as_str());
+    assert_eq!(author(Some(ex_ch.rev)), Some("Alice"));
+    assert_eq!(author(t.rows[0].props.ins), Some("Bob"));
+    assert_eq!(author(t.rows[0].cells[0].props.ins), Some("Carol"));
+    assert_eq!(author(t.rows[0].cells[1].props.del), Some("Dave"));
+    assert_eq!(author(t.rows[1].props.del), Some("Eve"));
+    let xml = document_xml(&write(&d).unwrap());
+    assert!(xml.contains(r#"<w:tblPrEx><w:tblW w:w="1440" w:type="dxa"/></w:tblPrEx></w:tblPrExChange>"#), "{xml}");
+    assert!(xml.contains("<w:trPr><w:ins "), "{xml}");
+    assert!(xml.contains("<w:trPr><w:del "), "{xml}");
+    assert!(xml.contains("<w:cellIns "), "{xml}");
+    assert!(xml.contains("<w:cellDel "), "{xml}");
+}
+
+/// `w:tcPr` takes one of `w:cellIns`, `w:cellDel` and `w:cellMerge` (CT_TcPr): a cell inserted
+/// and then deleted is written as a deletion only.
+#[test]
+fn a_cell_both_inserted_and_deleted_is_written_as_a_deletion() {
+    let tbl = r#"<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="2880"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="2880" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>Cell</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let mut d = read(&package(tbl)).unwrap();
+    d.revisions.push(wordcraft_doc::Revision::new(wordcraft_doc::RevisionKind::Insert, "Ann", ""));
+    d.revisions.push(wordcraft_doc::Revision::new(wordcraft_doc::RevisionKind::Delete, "Bob", ""));
+    let (ins, del) = ((d.revisions.len() - 2) as u32, (d.revisions.len() - 1) as u32);
+    let Some(Block::Table(t)) = d.body.first_mut().map(std::sync::Arc::make_mut) else { panic!("a table") };
+    t.rows[0].cells[0].props.ins = Some(ins);
+    t.rows[0].cells[0].props.del = Some(del);
+    let xml = document_xml(&write(&d).unwrap());
+    assert!(xml.contains("<w:cellDel ") && xml.contains(r#"w:author="Bob""#), "{xml}");
+    assert!(!xml.contains("<w:cellIns"), "{xml}");
+}

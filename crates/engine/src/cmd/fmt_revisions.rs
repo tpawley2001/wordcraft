@@ -12,8 +12,8 @@ use std::sync::Arc;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use wordcraft_doc::props::VMerge;
 use wordcraft_doc::props::{CellProps, CharProps, ParaProps, PropChange, RowProps, TableProps};
+use wordcraft_doc::props::{MergeState, VMerge};
 use wordcraft_doc::section::SectionProps;
 use wordcraft_doc::styles::Style;
 use wordcraft_doc::table::{Cell, Row, Table};
@@ -218,10 +218,11 @@ fn strip_table(t: &TableProps) -> TableProps {
     TableProps { fmt_change: None, ..t.clone() }
 }
 fn strip_row(r: &RowProps) -> RowProps {
-    RowProps { fmt_change: None, del: None, ..r.clone() }
+    let exceptions = r.exceptions.as_deref().map(|x| Box::new(strip_table(x)));
+    RowProps { fmt_change: None, ins: None, del: None, exceptions, ..r.clone() }
 }
 fn strip_cell(c: &CellProps) -> CellProps {
-    CellProps { fmt_change: None, span: 0, vmerge: VMerge::None, ..c.clone() }
+    CellProps { fmt_change: None, ins: None, del: None, merge_change: None, span: 0, vmerge: VMerge::None, ..c.clone() }
 }
 fn strip_section(s: &SectionProps) -> SectionProps {
     SectionProps { fmt_change: None, headers: Default::default(), footers: Default::default(), ..s.clone() }
@@ -433,7 +434,7 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
                 }
             }
             Block::Table(t) => {
-                resolve_row_deletions(t, accept);
+                resolve_structure(t, accept);
                 emptied |= t.rows.is_empty();
                 resolve_table(t, accept);
                 for r in &mut t.rows {
@@ -451,16 +452,87 @@ pub fn resolve_containers(blocks: &mut Blocks, accept: bool, depth: usize) {
     }
 }
 
-/// Accept or reject the rows of `t` that are tracked deletions (`RowProps::del`): accepting one
-/// removes the row (a vertical merge starting in it starts in the row below), rejecting one keeps
-/// it as an ordinary row. A table whose rows were all removed is left with none: its container
-/// drops it ([`drop_empty_tables`]).
-pub fn resolve_row_deletions(t: &mut Table, accept: bool) {
-    for r in (0..t.rows.len()).rev() {
-        let Some(row) = t.rows.get_mut(r) else { continue };
-        if row.props.del.take().is_some() && accept {
-            t.delete_row(r);
+/// Accept or reject the tracked structure changes of `t`: its cells' vertical merges
+/// ([`resolve_cell_merge`]), then its rows' and cells' insertions and deletions. An accepted
+/// deletion or a rejected insertion removes the row or cell (a vertical merge starting in a
+/// removed row starts in the row below); otherwise the row or cell stays as an ordinary one. A
+/// row left without cells goes too, and a table whose rows were all removed is left with none:
+/// its container drops it ([`drop_empty_tables`]).
+pub fn resolve_structure(t: &mut Table, accept: bool) {
+    for r in 0..t.rows.len() {
+        for c in (0..t.rows.get(r).map_or(0, |row| row.cells.len())).rev() {
+            resolve_cell_merge(t, r, c, accept);
         }
+    }
+    for r in (0..t.rows.len()).rev() {
+        resolve_row_structure(t, r, None, accept);
+    }
+}
+
+/// Whether a tracked insertion (`ins`) or deletion (`del`) goes away when accepted or rejected.
+fn removed(ins: Option<u32>, del: Option<u32>, accept: bool) -> bool {
+    if accept { del.is_some() } else { ins.is_some() }
+}
+
+/// Accept or reject row `r`'s own insertion or deletion and its cells' (only cell `only` when
+/// given; then the row's own only when `only` is its first cell). Returns whether the row was
+/// removed.
+pub fn resolve_row_structure(t: &mut Table, r: usize, only: Option<usize>, accept: bool) -> bool {
+    let Some(row) = t.rows.get_mut(r) else { return false };
+    if only.is_none_or(|c| c == 0) {
+        let (ins, del) = (row.props.ins.take(), row.props.del.take());
+        if removed(ins, del, accept) {
+            t.delete_row(r);
+            return true;
+        }
+    }
+    for c in (0..row.cells.len()).rev().filter(|&c| only.is_none_or(|o| o == c)) {
+        let Some(cell) = row.cells.get_mut(c) else { continue };
+        let (ins, del) = (cell.props.ins.take(), cell.props.del.take());
+        if removed(ins, del, accept) {
+            row.cells.remove(c);
+        }
+    }
+    if row.cells.is_empty() {
+        t.delete_row(r);
+        return true;
+    }
+    false
+}
+
+/// Accept or reject the tracked vertical merge or split of cell `c` in row `r`
+/// (`CellProps::merge_change`): accepting keeps the cell as it is; rejecting gives it back the
+/// state the change records it had, merged with the cell above (`cont`) or not (`rest`), and
+/// keeps the merges around it well formed. The cells' content stays where it is.
+pub fn resolve_cell_merge(t: &mut Table, r: usize, c: usize, accept: bool) {
+    let Some(m) = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c)).and_then(|x| x.props.merge_change.take()) else { return };
+    if accept {
+        return;
+    }
+    let g = t.grid_col(r, c);
+    // The cell of `row` that starts at grid column `g`, if one does.
+    let at = |t: &Table, row: usize| t.cell_at_grid(row, g).filter(|&i| t.grid_col(row, i) == g);
+    let vmerge = |t: &Table, row: usize| at(t, row).and_then(|i| t.rows.get(row)?.cells.get(i)).map(|x| x.props.vmerge);
+    let state = match m.vmerge_orig {
+        Some(MergeState::Cont) if r > 0 && at(t, r - 1).is_some() => {
+            if vmerge(t, r - 1) == Some(VMerge::None)
+                && let Some(above) = at(t, r - 1).and_then(|i| t.rows.get_mut(r - 1)?.cells.get_mut(i))
+            {
+                above.props.vmerge = VMerge::Restart;
+            }
+            VMerge::Continue
+        }
+        Some(MergeState::Rest) if vmerge(t, r) == Some(VMerge::Continue) => {
+            if vmerge(t, r + 1) == Some(VMerge::Continue) {
+                VMerge::Restart
+            } else {
+                VMerge::None
+            }
+        }
+        _ => return,
+    };
+    if let Some(cell) = t.rows.get_mut(r).and_then(|row| row.cells.get_mut(c)) {
+        cell.props.vmerge = state;
     }
 }
 
@@ -487,17 +559,27 @@ pub fn resolve_table(t: &mut Table, accept: bool) {
     }
 }
 
-/// Accept or reject a row's change.
+/// Accept or reject a row's change and its exceptions' (`w:tblPrExChange`). The row's insertion
+/// and deletion aren't formatting: they stay ([`resolve_row_structure`] resolves them).
 pub fn resolve_row(r: &mut Row, accept: bool) {
+    if let Some(ex) = r.props.exceptions.as_deref_mut()
+        && let Some(ch) = ex.fmt_change.take().filter(|_| !accept)
+    {
+        *ex = TableProps { fmt_change: None, ..ch.old };
+    }
     if let Some(ch) = r.props.fmt_change.take().filter(|_| !accept) {
-        r.props = RowProps { fmt_change: None, ..ch.old };
+        let (ins, del, exceptions) = (r.props.ins, r.props.del, r.props.exceptions.take());
+        r.props = RowProps { fmt_change: None, ins, del, exceptions, ..ch.old };
     }
 }
 
-/// Accept or reject a cell's change. Merges are the table's structure, not formatting: they stay.
+/// Accept or reject a cell's change. Merges, insertions and deletions are the table's
+/// structure, not formatting: they stay.
 pub fn resolve_cell(c: &mut Cell, accept: bool) {
     if let Some(ch) = c.props.fmt_change.take().filter(|_| !accept) {
-        c.props = CellProps { fmt_change: None, span: c.props.span, vmerge: c.props.vmerge, ..ch.old };
+        let p = &mut c.props;
+        let (ins, del, merge_change) = (p.ins, p.del, p.merge_change.take());
+        c.props = CellProps { fmt_change: None, span: p.span, vmerge: p.vmerge, ins, del, merge_change, ..ch.old };
     }
 }
 
@@ -541,12 +623,13 @@ pub fn table_diff(t: &TableProps) -> Vec<Value> {
 pub fn row_diff(r: &RowProps) -> Vec<Value> {
     r.fmt_change
         .as_ref()
-        .map(|ch| diff(&RowProps { fmt_change: None, del: None, ..ch.old.clone() }, &RowProps { fmt_change: None, del: None, ..r.clone() }))
+        .map(|ch| {
+            let strip = |r: &RowProps| RowProps { fmt_change: None, ins: None, del: None, ..r.clone() };
+            diff(&strip(&ch.old), &strip(r))
+        })
         .unwrap_or_default()
 }
 pub fn cell_diff(c: &CellProps) -> Vec<Value> {
-    c.fmt_change
-        .as_ref()
-        .map(|ch| diff(&CellProps { fmt_change: None, ..ch.old.clone() }, &CellProps { fmt_change: None, ..c.clone() }))
-        .unwrap_or_default()
+    let strip = |c: &CellProps| CellProps { fmt_change: None, ins: None, del: None, merge_change: None, ..c.clone() };
+    c.fmt_change.as_ref().map(|ch| diff(&strip(&ch.old), &strip(c))).unwrap_or_default()
 }

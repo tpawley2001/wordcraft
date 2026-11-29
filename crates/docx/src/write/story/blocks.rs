@@ -1,6 +1,6 @@
 use super::grid::saved_grid;
 use super::toc::{toa_spans, written_toc_span};
-use super::{Block, Blocks, CharProps, MAX_DEPTH, PartRels, Table, W, Writer, tblpr, tcpr, trpr, twips};
+use super::{Block, Blocks, CellRevision, CharProps, MAX_DEPTH, PartRels, RowRevisions, Table, W, Writer, tblpr, tcpr, trpr, twips};
 use wordcraft_doc::props::CellProps;
 use wordcraft_doc::table::MAX_COLS;
 
@@ -161,11 +161,16 @@ impl Writer<'_> {
                 open_rows += 1;
             }
             w.open("w:tr", &[]);
-            // The row's own deletion first: its `w:del` precedes `w:trPrChange`, and ids follow
-            // the file's order.
-            let del = r.props.del.filter(|&d| self.doc.revisions.get(d as usize).is_some()).map(|d| self.change_attrs(d));
+            // In the file's order, so ids follow it: the exceptions' change, the row's own
+            // insertion and deletion, then its formatting change.
+            let known = |rev: Option<u32>| rev.filter(|&d| self.doc.revisions.get(d as usize).is_some());
+            let revs = RowRevisions {
+                exceptions: r.props.exceptions.as_ref().and_then(|x| x.fmt_change.as_ref()).map(|c| self.change_attrs(c.rev)),
+                ins: known(r.props.ins).map(|d| self.change_attrs(d)),
+                del: known(r.props.del).map(|d| self.change_attrs(d)),
+            };
             let chg = r.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
-            trpr(w, &r.props, chg.as_ref(), del.as_ref());
+            trpr(w, &r.props, chg.as_ref(), &revs);
             let mut open_cells = 0u32;
             for (i, c) in r.cells.iter().enumerate() {
                 for ctl in &c.controls.open {
@@ -173,11 +178,21 @@ impl Writer<'_> {
                     open_cells += 1;
                 }
                 w.open("w:tc", &[]);
+                // `w:tcPr` takes one structural change: a deletion over an insertion (the cell
+                // inserted and then deleted is gone), else the insertion, else the merge.
+                let rev = match (known(c.props.del), known(c.props.ins), c.props.merge_change.as_deref()) {
+                    (Some(d), _, _) => Some(CellRevision::Del(self.change_attrs(d))),
+                    (None, Some(i), _) => Some(CellRevision::Ins(self.change_attrs(i))),
+                    (None, None, Some(m)) if known(Some(m.rev)).is_some() => {
+                        Some(CellRevision::Merge(self.change_attrs(m.rev), m.vmerge, m.vmerge_orig))
+                    }
+                    _ => None,
+                };
                 let chg = c.props.fmt_change.as_ref().map(|c| self.change_attrs(c.rev));
                 // The span on the saved grid, which differs from the model's when the grid was rebuilt.
                 match spans.get(i) {
-                    Some(&span) if span != c.props.span => tcpr(w, &CellProps { span, ..c.props.clone() }, chg.as_ref()),
-                    _ => tcpr(w, &c.props, chg.as_ref()),
+                    Some(&span) if span != c.props.span => tcpr(w, &CellProps { span, ..c.props.clone() }, chg.as_ref(), rev.as_ref()),
+                    _ => tcpr(w, &c.props, chg.as_ref(), rev.as_ref()),
                 }
                 self.blocks(w, &c.blocks, rels, false, depth + 1);
                 w.close("w:tc");

@@ -1386,12 +1386,14 @@ fn strip_table_props(t: &wordcraft_doc::props::TableProps) -> wordcraft_doc::pro
 
 /// Strip revision bookkeeping from row properties (and any nested row table-property exceptions).
 fn strip_row_props(r: &wordcraft_doc::props::RowProps) -> wordcraft_doc::props::RowProps {
-    wordcraft_doc::props::RowProps { fmt_change: None, exceptions: r.exceptions.as_deref().map(|e| Box::new(strip_table_props(e))), ..r.clone() }
+    let exceptions = r.exceptions.as_deref().map(|e| Box::new(strip_table_props(e)));
+    wordcraft_doc::props::RowProps { fmt_change: None, ins: None, del: None, exceptions, ..r.clone() }
 }
 
 /// Strip revision bookkeeping and structural merge fields from cell properties.
 fn strip_cell_props(c: &wordcraft_doc::props::CellProps) -> wordcraft_doc::props::CellProps {
-    wordcraft_doc::props::CellProps { fmt_change: None, span: 0, vmerge: wordcraft_doc::props::VMerge::None, ..c.clone() }
+    let vmerge = wordcraft_doc::props::VMerge::None;
+    wordcraft_doc::props::CellProps { fmt_change: None, ins: None, del: None, merge_change: None, span: 0, vmerge, ..c.clone() }
 }
 
 /// Build a formatting [`wordcraft_doc::props::PropChange`] when formatting tracking is active and
@@ -1447,7 +1449,8 @@ fn diff_table(
         rb.props = strip_row_props(&rb.props);
         rb.props.fmt_change = record_prop_change(doc, ctx, strip_row_props(&ra.props), &rb.props);
         for (ca, cb) in ra.cells.iter().zip(&mut rb.cells) {
-            cb.props.fmt_change = None;
+            // The revised document's own revisions don't carry over (their ids are its own).
+            (cb.props.ins, cb.props.del, cb.props.merge_change) = (None, None, None);
             cb.props.fmt_change = record_cell_change(doc, ctx, &ca.props, &cb.props);
             if ca.blocks != cb.blocks {
                 cb.blocks = diff_blocks(doc, &ca.blocks, &cb.blocks, ctx, depth + 1);

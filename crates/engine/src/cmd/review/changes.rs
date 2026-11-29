@@ -95,41 +95,47 @@ fn resolve_para(
 }
 
 /// Accept or reject the changes of the table cell `path` is in: the table's, its row's and the
-/// cell's own. With `whole_row`, the row's own deletion too: accepting it removes the row (and
-/// the table when no row is left), rejecting it keeps the row. Returns whether there were any.
+/// cell's own, the cell's insertion, deletion and vertical merge included. With `whole_row`, the
+/// row's own insertion or deletion too. An accepted deletion or a rejected insertion removes the
+/// row or cell (and the table when no row is left); otherwise it stays. Returns whether there
+/// were any.
 fn resolve_cell(s: &mut Session, story: StoryRef, path: &wordcraft_doc::Path, accept: bool, whole_row: bool) -> Result<bool, CmdError> {
     let Some((tp, r, c)) = path.cell() else { return Ok(false) };
-    let mut row_del = false;
+    let mut row_rev = false;
+    let mut cell_rev = false;
     let has = s.doc.table(story, &tp).is_some_and(|t| {
         let row = t.rows.get(r);
-        row_del = whole_row && row.is_some_and(|x| x.props.del.is_some());
-        row_del
+        let cell = row.and_then(|x| x.cells.get(c));
+        row_rev = whole_row && row.is_some_and(|x| x.props.del.is_some() || x.props.ins.is_some());
+        cell_rev = cell.is_some_and(|x| x.props.del.is_some() || x.props.ins.is_some());
+        row_rev
+            || cell_rev
             || t.props.fmt_change.is_some()
             || t.grid_change.is_some()
-            || row.is_some_and(|x| x.props.fmt_change.is_some())
-            || row.and_then(|x| x.cells.get(c)).is_some_and(|x| x.props.fmt_change.is_some())
+            || row.is_some_and(|x| x.props.fmt_change.is_some() || x.props.exceptions.as_ref().is_some_and(|e| e.fmt_change.is_some()))
+            || cell.is_some_and(|x| x.props.fmt_change.is_some() || x.props.merge_change.is_some())
     });
     if !has {
         return Ok(false);
     }
     let t = s.doc.table_mut(story, &tp)?;
     fmt_revisions::resolve_table(t, accept);
+    fmt_revisions::resolve_cell_merge(t, r, c, accept);
     if let Some(row) = t.rows.get_mut(r) {
         fmt_revisions::resolve_row(row, accept);
         if let Some(cell) = row.cells.get_mut(c) {
             fmt_revisions::resolve_cell(cell, accept);
         }
-        if row_del {
-            row.props.del = None;
-            if accept {
-                t.delete_row(r);
-            }
-        }
+    }
+    if row_rev {
+        fmt_revisions::resolve_row_structure(t, r, None, accept);
+    } else if cell_rev {
+        fmt_revisions::resolve_row_structure(t, r, Some(c), accept);
     }
     if t.rows.is_empty() {
         s.doc.remove_block(story, &tp)?;
     }
-    if row_del {
+    if row_rev || cell_rev {
         s.clamp_selection();
     }
     Ok(true)
@@ -184,6 +190,23 @@ fn resolve_style_change(s: &mut Session, t: &StyleTarget, accept: bool) -> bool 
 fn select_change(s: &mut Session, c: &Change) {
     s.sel = Selection { anchor: c.a.clone(), focus: c.b.clone() };
     s.review_style = c.style.clone().zip(c.rev).map(|(style, rev)| StyleTarget { document: s.document_id(), sel: s.sel.clone(), style, rev });
+}
+
+/// The first paragraph of each table cell `path` is in, the innermost cell first.
+fn cell_paras(path: &wordcraft_doc::Path) -> Vec<wordcraft_doc::Path> {
+    let mut out = Vec::new();
+    // A paragraph in a cell is `table…, row, cell, block`: its cell's prefix drops the block, the
+    // cell around that table three more.
+    let mut depth = path.0.len().saturating_sub(1);
+    while depth >= 3 {
+        if let Some(prefix) = path.0.get(..depth) {
+            let mut p = prefix.to_vec();
+            p.push(0);
+            out.push(wordcraft_doc::Path(p));
+        }
+        depth -= 3;
+    }
+    out
 }
 
 /// Whether a selection covers every paragraph in a row, including both cell boundaries.
@@ -609,34 +632,47 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
     };
     // Moves with an end in the range: their other ends go with them.
     let moves = crate::cmd::moves::names_in(s, &a, &b, caret_mark.as_ref());
+    let paths = s.doc.paths_between(&a, &b);
+    // The rows the range has paragraphs in (those of tables in a cell's tables too), each with
+    // whether the range covers it whole.
     let mut row_coverage = Vec::new();
     if ranged {
-        for path in s.doc.paths_between(&a, &b) {
-            let Some((table, row, _)) = path.cell() else { continue };
-            if row_coverage.iter().any(|(seen_table, seen_row, _)| *seen_table == table && *seen_row == row) {
-                continue;
+        for path in &paths {
+            for cell_para in cell_paras(path) {
+                let Some((table, row, _)) = cell_para.cell() else { continue };
+                if row_coverage.iter().any(|(seen_table, seen_row, _)| *seen_table == table && *seen_row == row) {
+                    continue;
+                }
+                let covered = range_covers_row(s, a.story, &cell_para, &a, &b);
+                row_coverage.push((table, row, covered));
             }
-            let covered = range_covers_row(s, a.story, &path, &a, &b);
-            row_coverage.push((table, row, covered));
         }
     }
-    for path in s.doc.paths_between(&a, &b).into_iter().rev() {
-        let len = s.doc.para(a.story, &path).map(|p| p.len()).unwrap_or(0);
-        let from = if path == a.path { a.off } else { 0 };
-        let to = if path == b.path { b.off } else { len };
+    for (i, path) in paths.iter().enumerate().rev() {
+        let len = s.doc.para(a.story, path).map(|p| p.len()).unwrap_or(0);
+        let from = if *path == a.path { a.off } else { 0 };
+        let to = if *path == b.path { b.off } else { len };
         // A paragraph's mark is in the selection when the selection goes on past it.
-        let mark = path != b.path || caret_mark.as_ref() == Some(&path);
-        let props = (ranged && (path != b.path || to > from)) || caret_props.as_ref() == Some(&path);
-        resolve_para(s, a.story, &path, (from, to), (mark, props, true), accept)?;
+        let mark = *path != b.path || caret_mark.as_ref() == Some(path);
+        let props = (ranged && (*path != b.path || to > from)) || caret_props.as_ref() == Some(path);
+        resolve_para(s, a.story, path, (from, to), (mark, props, true), accept)?;
         if ranged {
-            // A row's deletion goes with the row's first paragraph: the last of the row visited
-            // here, so removing the row doesn't move the paths still to come. Only a selection
-            // that covers the whole row resolves it, as in Word.
-            let first = path.last() == 0
-                && path
+            // A cell's changes go with the first of its paragraphs in the range: the last of the
+            // cell visited here, so removing the cell (or its row) doesn't move the paths still
+            // to come. The cells around a table in a cell go after it, on the way out. A row's
+            // own insertion or deletion goes with its first cell's, and only when the range
+            // covers the whole row, as in Word.
+            let prev = i.checked_sub(1).and_then(|i| paths.get(i));
+            for cell_para in cell_paras(path) {
+                let prefix = cell_para.0.get(..cell_para.0.len().saturating_sub(1)).unwrap_or_default();
+                if prev.is_some_and(|p| p.0.starts_with(prefix)) {
+                    continue;
+                }
+                let whole_row = cell_para
                     .cell()
                     .is_some_and(|(table, row, c)| c == 0 && row_coverage.iter().any(|(t, r, covered)| *covered && *t == table && *r == row));
-            resolve_cell(s, a.story, &path, accept, first)?;
+                resolve_cell(s, a.story, &cell_para, accept, whole_row)?;
+            }
         }
     }
     crate::cmd::moves::resolve(s, &moves, accept)?;
@@ -644,6 +680,11 @@ fn resolve_sel(s: &mut Session, accept: bool, next: bool) -> CmdResult {
     s.sel = Selection::caret(a);
     s.clamp_selection();
     if next { select_next_unresolved(s) } else { sel_result(s) }
+}
+
+/// The properties a row's exceptions change (`w:tblPrExChange`) set.
+fn exceptions_diff(r: &wordcraft_doc::Row) -> Vec<Value> {
+    r.props.exceptions.as_deref().map(fmt_revisions::table_diff).unwrap_or_default()
 }
 
 fn changes(s: &Session) -> Vec<Change> {
@@ -665,10 +706,22 @@ fn changes(s: &Session) -> Vec<Change> {
         {
             let row = t.rows.get(r);
             let cell = row.and_then(|x| x.cells.get(c));
+            // A row's own insertion or deletion, then its cell's.
+            let structure = [(c == 0).then_some(row).flatten().map(|x| (x.props.ins, x.props.del)), cell.map(|x| (x.props.ins, x.props.del))];
+            for (ins, del) in structure.into_iter().flatten() {
+                let kind = run_kind(&s.doc, ins, del);
+                if !kind.is_empty() {
+                    out.push(Change { a: mk(&path, 0), b: mk(&path, 0), kind, rev: ins.or(del), props: Vec::new(), style: None });
+                }
+            }
             let found = [
                 (r == 0 && c == 0).then(|| t.props.fmt_change.as_ref().map(|ch| (ch.rev, fmt_revisions::table_diff(&t.props)))).flatten(),
+                (c == 0)
+                    .then(|| row.and_then(|x| x.props.exceptions.as_deref()?.fmt_change.as_ref().map(|ch| (ch.rev, exceptions_diff(x)))))
+                    .flatten(),
                 (c == 0).then(|| row.and_then(|x| x.props.fmt_change.as_ref().map(|ch| (ch.rev, fmt_revisions::row_diff(&x.props))))).flatten(),
                 cell.and_then(|x| x.props.fmt_change.as_ref().map(|ch| (ch.rev, fmt_revisions::cell_diff(&x.props)))),
+                cell.and_then(|x| x.props.merge_change.as_deref().map(|m| (m.rev, vec![json!({"prop": "vmerge", "value": x.props.vmerge})]))),
             ];
             for (rev, props) in found.into_iter().flatten() {
                 out.push(Change::format(mk(&path, 0), mk(&path, 0), rev, props));
@@ -759,7 +812,11 @@ pub fn has_format_changes(doc: &wordcraft_doc::Document) -> bool {
                 || path.cell().and_then(|(tp, r, c)| doc.table(StoryRef::Body, &tp).map(|t| (t, r, c))).is_some_and(|(t, r, c)| {
                     t.props.fmt_change.is_some()
                         || t.grid_change.is_some()
-                        || t.rows.get(r).is_some_and(|x| x.props.fmt_change.is_some() || x.cells.get(c).is_some_and(|x| x.props.fmt_change.is_some()))
+                        || t.rows.get(r).is_some_and(|x| {
+                            x.props.fmt_change.is_some()
+                                || x.props.exceptions.as_ref().is_some_and(|e| e.fmt_change.is_some())
+                                || x.cells.get(c).is_some_and(|x| x.props.fmt_change.is_some() || x.props.merge_change.is_some())
+                        })
                 })
         })
     })
@@ -847,6 +904,10 @@ pub fn has_deletions(doc: &wordcraft_doc::Document) -> bool {
     doc.para_paths(StoryRef::Body).iter().any(|path| {
         doc.para(StoryRef::Body, path)
             .is_some_and(|p| plain_deletion(doc, p.mark.del).is_some() || p.runs.iter().any(|r| plain_deletion(doc, r.props.del).is_some()))
+            || path
+                .cell()
+                .and_then(|(tp, r, c)| doc.table(StoryRef::Body, &tp)?.rows.get(r).map(|row| (row, c)))
+                .is_some_and(|(row, c)| row.props.del.is_some() || row.cells.get(c).is_some_and(|x| x.props.del.is_some()))
     })
 }
 

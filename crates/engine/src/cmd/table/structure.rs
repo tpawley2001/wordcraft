@@ -374,7 +374,7 @@ fn shift_right(s: &mut Session) -> CmdResult {
         && let Some(like) = row.cells.get(c)
     {
         let mut nc = Cell::empty();
-        nc.props = like.props.clone();
+        nc.props = like.props.clone().without_revisions();
         nc.props.span = 1;
         nc.props.vmerge = wordcraft_doc::props::VMerge::None;
         row.cells.insert(c, nc);
