@@ -168,6 +168,8 @@ mod math_line_multiple;
 mod merged_cell_page_break;
 mod metafile_symbol_text;
 mod missing_arabic_widths;
+mod missing_font_han_name;
+mod missing_font_han_name_rows;
 mod missing_font_leaders;
 mod missing_font_line;
 mod missing_font_line_more;
