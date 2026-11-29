@@ -2160,6 +2160,7 @@ mod custom_note_marks;
 mod doc_grid;
 mod sect_expand;
 mod symbol_and_section_hf;
+mod font_code_pages;
 mod doc_page_options;
 mod doc_settings;
 mod doc_vars;
