@@ -107,6 +107,32 @@ pub fn legacy_arc_path(start_deg: f32, end_deg: f32, geo: [f32; 4], w: f32, h: f
     FreePath { pts, closed: false }
 }
 
+/// The closed outline of a legacy circular arrow (OfficeArt types 99 and 100) at its default
+/// geometry in a `w` x `h` box, as Word draws it: the upper half of a ring centred in the box
+/// (outer radii half the box, inner a quarter), and at its right end an arrowhead pointing down,
+/// its base on the box's middle line from `5w/8` to `9w/8` (outside the box) and its tip at
+/// (`7w/8`, `3h/4`).
+pub fn legacy_circular_arrow_path(w: f32, h: f32) -> FreePath {
+    /// Points per half circle.
+    const SEGMENTS: usize = 32;
+    let size = |v: f32| if v.is_finite() { f64::from(v).clamp(0.0, f64::from(MAX_COORD) / 2.0) } else { 0.0 };
+    let (w, h) = (size(w), size(h));
+    let (cx, cy) = (w / 2.0, h / 2.0);
+    // Half an ellipse from angle `from` to `to` (degrees, counter-clockwise on the page, 0 at the
+    // right), radii `rx`, `ry`.
+    let half = |rx: f64, ry: f64, from: f64, to: f64| {
+        (0..=SEGMENTS).map(move |i| {
+            let t = (from + (to - from) * i as f64 / SEGMENTS as f64).to_radians();
+            [cx + rx * t.cos(), cy - ry * t.sin()]
+        })
+    };
+    let mut pts: Vec<[f64; 2]> = half(w / 4.0, h / 4.0, 0.0, 180.0).collect();
+    pts.extend(half(w / 2.0, h / 2.0, 180.0, 0.0));
+    pts.extend([[w + w / 8.0, cy], [w * 7.0 / 8.0, h * 3.0 / 4.0], [w * 5.0 / 8.0, cy]]);
+    let fin = |v: f64| if v.is_finite() { v.clamp(-f64::from(MAX_COORD), f64::from(MAX_COORD)) as f32 } else { 0.0 };
+    FreePath { pts: pts.into_iter().map(|p| p.map(fin)).collect(), closed: true }
+}
+
 /// A freeform shape's geometry: paths in a `w` × `h` coordinate space that is stretched over the
 /// shape's frame (DrawingML's `a:path` `w` and `h`). Drawn with the shape's outline colour and
 /// width (and its fill, for closed paths that aren't ink).

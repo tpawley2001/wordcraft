@@ -59,3 +59,22 @@ fn adjacent_and_empty_box_fields_stay_separate() {
         .collect();
     assert_eq!(results, ["1", "1", ""]);
 }
+
+#[test]
+fn circular_arrow_is_a_filled_freeform() {
+    for spt in [100, 99] {
+        let rtf = format!(
+            r"{{\rtf1 A{{\shp{{\*\shpinst\shpleft0\shptop0\shpright2880\shpbottom2880{{\sp{{\sn shapeType}}{{\sv {spt}}}}}{{\sp{{\sn fillColor}}{{\sv 12632256}}}}}}}}B\par}}"
+        );
+        let d = import(rtf.as_bytes()).unwrap();
+        let objs: Vec<_> = d.body.iter().filter_map(|b| b.as_para()).flat_map(|p| &p.objects).collect();
+        let shapes: Vec<_> = objs.iter().filter(|o| matches!(o, wordcraft_doc::para::InlineObject::Shape { .. })).collect();
+        assert_eq!(shapes.len(), 1, "{spt}: {objs:?}");
+        let wordcraft_doc::para::InlineObject::Shape { kind, w, h, fill, freeform, .. } = shapes[0] else { panic!() };
+        assert_eq!(*kind, wordcraft_doc::para::ShapeKind::Freeform);
+        assert_eq!((*w, *h), (144.0, 144.0));
+        assert_eq!(*fill, Some(wordcraft_doc::fill::Fill::solid(wordcraft_doc::props::Rgb(192, 192, 192))));
+        let f = freeform.as_deref().expect("path");
+        assert!(f.paths.len() == 1 && f.paths[0].closed);
+    }
+}
