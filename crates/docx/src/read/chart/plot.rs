@@ -1,10 +1,11 @@
+use super::bubble::{self, Bubble, bubble_list};
 use super::canvas::{Look, Rect, SWATCH, clip_text, fill, rect_segs, seg, stroke, swatch, text_at_in, text_in, text_w, widest, wrap};
 use super::errbars;
 use super::format::format_value;
 use super::model::{AxisTitle, Blanks, Crosses, DataLabel, DataTable, Group, Grouping, Kind, LabelPos, Series, TickMark, TickPos};
 use super::parse::{category_text, own_fill};
 use super::polar::{draw_data_labels, label_of, label_pos, value_text};
-use super::smooth::stroke_series;
+use super::smooth::{stroke_by_point, stroke_series};
 use super::stock::{draw_drop_lines, draw_stock};
 use super::three_d::{Projection, areas_3d, bars_3d, lines_3d, walls};
 use super::trendline;
@@ -280,8 +281,18 @@ impl Frame {
         (px.is_finite() && py.is_finite()).then_some((px, py))
     }
 
+    /// The value scale.
+    pub(super) fn vs(&self) -> Scale {
+        self.vs
+    }
+
+    /// The x scale of a scatter or bubble chart.
+    pub(super) fn xs(&self) -> Option<Scale> {
+        self.xs
+    }
+
     /// x of a scatter point.
-    fn scat_x(&self, x: f64) -> f32 {
+    pub(super) fn scat_x(&self, x: f64) -> f32 {
         let x = match self.xs {
             Some(s) => self.plot.x + ((x - s.lo) / (s.hi - s.lo)).clamp(0.0, 1.0) as f32 * self.plot.w,
             None => self.plot.x,
@@ -316,25 +327,39 @@ pub(super) struct Axes {
 
 impl Axes {
     /// The axes of chart `c` drawn on `plot`: the automatic steps fit the plot's size (see
-    /// [`nice_scale_fit`]); without `plot`, or for 3-D chart types, the size-free rule.
-    pub(super) fn of(c: &Chart, plot: Option<Rect>) -> Axes {
+    /// [`nice_scale_fit`]), and automatic ends leave room for `bubbles` at that size (see
+    /// [`fit_scale`]); without `plot`, or for 3-D chart types, the size-free rule.
+    pub(super) fn of(c: &Chart, plot: Option<Rect>, bubbles: &[Bubble]) -> Axes {
         let plot = plot.filter(|_| c.groups.iter().all(|g| g.depth.is_none()));
         let fs = |a: &Axis| f64::from(a.label_size.unwrap_or(c.text_size));
         // Word wants about twice the room across as up and down between tick labels.
         let across = |p: Rect, a: &Axis| AxisFit { len_pt: f64::from(p.w), label_pt: 2.0 * fs(a) };
         let val = plot.map(|p| if c.horizontal { across(p, &c.val) } else { AxisFit { len_pt: f64::from(p.h), label_pt: fs(&c.val) } });
-        Axes::with(c, val, plot.map(|p| across(p, &c.cat)))
+        let bubbles = if plot.is_some() { bubbles } else { &[] };
+        let (w, h) = plot.map_or((0.0, 0.0), |p| (f64::from(p.w), f64::from(p.h)));
+        Axes::fitting(c, val, plot.map(|p| across(p, &c.cat)), bubbles, (w, h))
     }
 
     /// The axes of chart `c` with the room its value axes (`val`) and a scatter chart's x axis
     /// (`x`) have.
     pub(super) fn with(c: &Chart, val: Option<AxisFit>, x: Option<AxisFit>) -> Axes {
-        let (vs, vlog, vticks) = value_scale(c, false, &c.val, &c.val_fmt, val);
-        let sec = c.sec.as_ref().filter(|_| c.groups.iter().any(|g| g.secondary)).map(|a| value_scale(c, true, a, &c.sec_fmt, val));
-        let xs = (c.kind == Kind::Scatter).then(|| {
-            // Like the y axis, the x axis reaches zero unless the data is a narrow band.
+        Axes::fitting(c, val, x, &[], (0.0, 0.0))
+    }
+
+    /// [`Axes::with`], with automatic axis ends widened so that each of `bubbles` fits whole in a
+    /// plot `w` x `h` points, as Word widens them (measured: x 1..3 with sizes 1, 4 and 16 at
+    /// 432 x 252 gets 0..3.5, and data 1..10 with the largest bubble at the top gets y -2..12).
+    fn fitting(c: &Chart, val: Option<AxisFit>, x: Option<AxisFit>, bubbles: &[Bubble], (w, h): (f64, f64)) -> Axes {
+        let ys: Vec<(f64, f64)> = bubbles.iter().map(|b| (b.y, b.radius())).collect();
+        let (vs, vlog, vticks) = value_scale(c, false, &c.val, &c.val_fmt, val, (&ys, h));
+        let sec = c.sec.as_ref().filter(|_| c.groups.iter().any(|g| g.secondary)).map(|a| value_scale(c, true, a, &c.sec_fmt, val, (&[], 0.0)));
+        let xs = c.kind.xy().then(|| {
+            // Like the y axis, the x axis reaches zero unless the data is a narrow band; Word's
+            // bubble charts take zero for a single value too (x = 3 gets 0..3.5).
             let (xl, xh) = x_extent(c);
-            nice_scale_fit(xl, xh, !narrow(xl, xh), c.cat.min, c.cat.max, c.cat.major, x)
+            let zero = (c.kind == Kind::Bubble && xl == xh) || !narrow(xl, xh);
+            let discs: Vec<(f64, f64)> = bubbles.iter().map(|b| (b.x, b.radius())).collect();
+            fit_scale((xl, xh), (c.cat.min, c.cat.max), &discs, w, |lo, hi| nice_scale_fit(lo, hi, zero, c.cat.min, c.cat.max, c.cat.major, x))
         });
         // Scatter x values show in the axis's own format, else their cache's (dates included).
         let xfmt = c
@@ -356,7 +381,16 @@ impl Axes {
 /// The scale of the primary (or `secondary`) value axis `a` over the values of the chart types
 /// plotted on it, with its ticks in format `fmt` (divided by the axis' display unit), and the
 /// base when the axis is logarithmic (not for 100% stacked chart types).
-fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str, fit: Option<AxisFit>) -> (Scale, Option<f64>, Vec<(f64, String)>) {
+/// Bubbles (`discs`: centre and radius in points) on an axis `len` points long get room as
+/// [`fit_scale`] gives it.
+fn value_scale(
+    c: &Chart,
+    secondary: bool,
+    a: &Axis,
+    fmt: &str,
+    fit: Option<AxisFit>,
+    (discs, len): (&[(f64, f64)], f64),
+) -> (Scale, Option<f64>, Vec<(f64, String)>) {
     let on = || c.groups.iter().filter(move |g| g.secondary == secondary);
     let (dlo, dhi) = extent(on(), c.n);
     let percent = on().any(|g| g.grouping == Grouping::Percent);
@@ -367,11 +401,57 @@ fn value_scale(c: &Chart, secondary: bool, a: &Axis, fmt: &str, fit: Option<Axis
         return (vs, Some(base), ticks);
     }
     let (vmin, vmax, major) = if percent { (Some(0.0), Some(1.0), a.major) } else { (a.min, a.max, a.major) };
-    // Lines and scatters don't need zero for a narrow range (1000..1050 stays on its own scale).
-    let zero = !on().all(|g| matches!(g.kind, Kind::Line | Kind::Scatter | Kind::Stock)) || !narrow(dlo, dhi);
-    let vs = nice_scale_fit(dlo, dhi, zero, vmin, vmax, major, fit);
+    // Lines, scatters and bubbles don't need zero for a narrow range (1000..1050 stays on its own
+    // scale). Word's bubble charts take zero for a single value too.
+    let bubble = on().any(|g| g.kind == Kind::Bubble);
+    let zero =
+        !on().all(|g| matches!(g.kind, Kind::Line | Kind::Scatter | Kind::Stock | Kind::Bubble)) || (bubble && dlo == dhi) || !narrow(dlo, dhi);
+    let vs = fit_scale((dlo, dhi), (vmin, vmax), discs, len, |lo, hi| nice_scale_fit(lo, hi, zero, vmin, vmax, major, fit));
     let ticks = vs.ticks().into_iter().map(|t| (t, format_value(t / unit, fmt, vs.step / unit))).collect();
     (vs, None, ticks)
+}
+
+/// `scale` (a [`nice_scale_fit`] with its options) for data `dlo..dhi`, widened until every disc
+/// (centre in axis units, radius in points) fits whole on an axis `len` points long: first the
+/// least room that fits them at the data's own span, then, while one still sticks out of the
+/// rounded scale, room at that scale's span. An end the file fixes (`min`, `max`) stays put; the
+/// drawing cuts what crosses it.
+pub(super) fn fit_scale(
+    (dlo, dhi): (f64, f64),
+    (min, max): (Option<f64>, Option<f64>),
+    discs: &[(f64, f64)],
+    len: f64,
+    scale: impl Fn(f64, f64) -> Scale,
+) -> Scale {
+    const ROUNDS: usize = 8;
+    let plain = scale(dlo, dhi);
+    if discs.is_empty() || !(len.is_finite() && len > 0.0) {
+        return plain;
+    }
+    // The ends every disc needs when the axis spans `span` units.
+    let room = |span: f64| {
+        let k = span / len;
+        discs.iter().fold((dlo, dhi), |(lo, hi), (v, r)| (lo.min(v - r * k), hi.max(v + r * k)))
+    };
+    let finite = |(l, h): (f64, f64)| l.is_finite() && h.is_finite();
+    let (mut lo, mut hi) = (dlo, dhi);
+    for _ in 0..ROUNDS {
+        let next = room(hi - lo);
+        if !finite(next) {
+            return plain;
+        }
+        (lo, hi) = next;
+    }
+    let mut s = scale(lo, hi);
+    for _ in 0..ROUNDS {
+        let (l, h) = room(s.hi - s.lo);
+        if !finite((l, h)) || ((min.is_some() || l >= s.lo) && (max.is_some() || h <= s.hi)) {
+            break;
+        }
+        (lo, hi) = (lo.min(l), hi.max(h));
+        s = scale(lo, hi);
+    }
+    s
 }
 
 /// The smallest positive value of the chart types `groups` (what a log axis can show).
@@ -416,7 +496,7 @@ fn reversed(c: &Chart) -> (bool, bool, bool) {
 fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
     let (cl, vl) = (c.look(c.cat.text), c.look(c.val.text));
     let (fc, fv) = (cl.size, vl.size);
-    let scatter = c.kind == Kind::Scatter;
+    let scatter = c.kind.xy();
     let (cat_rev, val_rev, _) = reversed(c);
     let cat_on = !c.cat.deleted && c.cat.tick_pos != TickPos::None && c.data_table.is_none();
     let val_on = !c.val.deleted && c.val.tick_pos != TickPos::None;
@@ -496,32 +576,34 @@ fn axis_margins(c: &Chart, ax: &Axes, area: Rect) -> Margins {
 /// The axes' scales, the margins their labels take and the plot inside `area`, or `None` when
 /// no plot fits. The steps depend on the plot's size, which depends on the tick labels: lay out
 /// with the size-free scales, fit the scales to that plot, and refit once if the plot that gives
-/// changes them.
-fn fit_plot(c: &Chart, area: Rect) -> Option<(Axes, Margins, Rect)> {
+/// changes them. With `bubbles`, which the scales leave room for at the plot's size, refit up to
+/// a few times, until the scales keep still (what still crosses the plot's edge is cut).
+fn fit_plot(c: &Chart, area: Rect, bubbles: &[Bubble]) -> Option<(Axes, Margins, Rect)> {
     let layout = |ax: &Axes| {
         let m = axis_margins(c, ax, area);
         let plot = Rect { x: area.x + m.left, y: area.y + m.top, w: area.w - m.left - m.right, h: area.h - m.top - m.bottom };
         (m, plot)
     };
     let tiny = |p: Rect| p.w < 1.0 || p.h < 1.0;
-    let ax = Axes::of(c, None);
+    let ax = Axes::of(c, None, bubbles);
     let (_, plot) = layout(&ax);
     if tiny(plot) {
         return None;
     }
-    let ax = Axes::of(c, Some(plot));
-    let (m, plot) = layout(&ax);
-    let refit = Axes::of(c, Some(plot));
-    let (ax, m, plot) = if refit.same_scales(&ax) {
-        (ax, m, plot)
-    } else {
-        let (m, plot) = layout(&refit);
-        (refit, m, plot)
-    };
+    let mut ax = Axes::of(c, Some(plot), bubbles);
+    let (mut m, mut plot) = layout(&ax);
+    for _ in 0..if bubbles.is_empty() { 1 } else { 4 } {
+        let refit = Axes::of(c, Some(plot), bubbles);
+        if refit.same_scales(&ax) {
+            break;
+        }
+        (m, plot) = layout(&refit);
+        ax = refit;
+    }
     (!tiny(plot)).then_some((ax, m, plot))
 }
 
-/// A bar, column, line, area, stock or scatter chart in `area`, or several on one frame:
+/// A bar, column, line, area, stock, scatter or bubble chart in `area`, or several on one frame:
 /// gridlines, the chart types back to front, axes, then labels.
 pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     if c.n == 0 {
@@ -554,7 +636,9 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
             area.w -= room;
         }
     }
-    let Some((ax, m, plot)) = fit_plot(c, area) else {
+    // Bubbles are sized from the room the title and legend leave, before the axis titles'.
+    let bubbles = if c.kind == Kind::Bubble { bubble_list(c, full) } else { Vec::new() };
+    let Some((ax, m, plot)) = fit_plot(c, area, &bubbles) else {
         return;
     };
     // 3-D chart types: the front plane gives up room for the depth behind it.
@@ -564,7 +648,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
     // Where the category axis crosses the value axis (§21.2.2.33, §21.2.2.34): as its
     // `c:crosses`/`c:crossesAt` says for columns, bars, lines and areas; at the low end of a
     // scatter chart's y axis; at zero for 3-D charts.
-    let cross = if c.kind == Kind::Scatter { ax.vs.lo } else { cross_value(c.cat.crosses.filter(|_| depth.is_none()), ax.vs) };
+    let cross = if c.kind.xy() { ax.vs.lo } else { cross_value(c.cat.crosses.filter(|_| depth.is_none()), ax.vs) };
     let g = Frame { plot, horiz: c.horizontal, n: c.n, vs: ax.vs, log: ax.vlog, xs: ax.xs, mid: c.val.mid, cat_rev, val_rev, cross };
     if let Some(p) = &depth {
         walls(out, c, &g, &ax.vticks, p);
@@ -587,7 +671,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 Kind::Bar => bars_3d(out, c, grp, f, p, &mut labels),
                 Kind::Line => lines_3d(out, c, grp, f, p, &mut labels),
                 Kind::Area => areas_3d(out, c, grp, f, p, &mut labels),
-                Kind::Stock | Kind::Scatter | Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
+                Kind::Stock | Kind::Scatter | Kind::Bubble | Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
             }
             continue;
         }
@@ -604,6 +688,7 @@ pub(super) fn cartesian(out: &mut Vec<GraphicItem>, c: &Chart, area: Rect) {
                 draw_drop_lines(out, grp, f);
             }
             Kind::Scatter => draw_scatter(out, c, grp, f, &mut labels),
+            Kind::Bubble => bubble::draw(out, c, grp, f, &bubbles, &mut labels),
             Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => {}
         }
     }
@@ -919,7 +1004,7 @@ fn draw_category_labels(out: &mut Vec<GraphicItem>, c: &Chart, g: &Frame, xticks
     let low = g.val(g.vs.lo);
     let at = if c.cat.tick_pos == TickPos::Low { low } else { g.val(g.cross) };
     let shift = at - low;
-    if c.kind == Kind::Scatter {
+    if c.kind.xy() {
         let y = if g.val_rev { plot.y - GAP / 2.0 - lh } else { plot.bottom() + GAP / 2.0 };
         for (t, s) in xticks {
             text_at_in(out, g.scat_x(*t), y, s, look);
@@ -1143,7 +1228,7 @@ fn bars(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: &
         let (j, i) = b.at;
         let s = grp.series.get(j);
         // A gradient-filled series paints each bar with its gradient (a point's own colour wins).
-        match s.and_then(|s| s.shading.as_ref()).filter(|_| !s.is_some_and(|s| s.points.get(i).is_some_and(Option::is_some))) {
+        match s.and_then(|s| s.shading.as_ref()).filter(|_| !s.is_some_and(|s| s.points.get(i).is_some_and(|p| p.fill.is_some()))) {
             Some(shading) => out.push(GraphicItem::Fill { rect: [b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0], fill: shading.clone() }),
             None => fill(out, rect_segs(b.x0, b.y0, b.x1, b.y1), b.color),
         }
@@ -1290,7 +1375,11 @@ fn lines(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, labels: 
                 }
             }
             if grp.kind != Kind::Stock || s.line {
-                stroke_series(out, joined(pts, grp.blanks), s.smooth, c.series_colour(grp, j), s.line_w);
+                if c.segmented(grp, j) {
+                    stroke_by_point(out, &pts, grp.blanks == Blanks::Span, s.smooth, |i| c.line_colour(grp, j, i), s.line_w);
+                } else {
+                    stroke_series(out, joined(pts, grp.blanks), s.smooth, c.series_colour(grp, j), s.line_w);
+                }
             }
         }
     }
@@ -1387,12 +1476,16 @@ fn draw_scatter(out: &mut Vec<GraphicItem>, c: &Chart, grp: &Group, g: &Frame, l
             }
         }
         if s.line {
-            stroke_series(out, joined(pts, grp.blanks), s.smooth, c.series_colour(grp, j), s.line_w);
+            if c.segmented(grp, j) {
+                stroke_by_point(out, &pts, grp.blanks == Blanks::Span, s.smooth, |i| c.line_colour(grp, j, i), s.line_w);
+            } else {
+                stroke_series(out, joined(pts, grp.blanks), s.smooth, c.series_colour(grp, j), s.line_w);
+            }
             continue;
         }
-        for (x, y) in pts.iter().flatten() {
+        for (i, (x, y)) in pts.iter().enumerate().filter_map(|(i, p)| p.map(|p| (i, p))) {
             let rect = [x - MARKER / 2.0, y - MARKER / 2.0, MARKER, MARKER];
-            out.push(GraphicItem::Shape { rect, kind: ShapeKind::Ellipse, fill: Some(c.series_colour(grp, j)), stroke: None, stroke_width: 0.0 });
+            out.push(GraphicItem::Shape { rect, kind: ShapeKind::Ellipse, fill: Some(c.marker_colour(grp, j, i)), stroke: None, stroke_width: 0.0 });
         }
     }
     trendline::draw(out, c, grp, g);
