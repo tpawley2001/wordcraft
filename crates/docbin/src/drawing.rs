@@ -6,6 +6,7 @@ use std::collections::HashMap;
 
 use wordcraft_doc::connector::{ArrowKind, ArrowSize, ArrowStyle, ShapeExtra};
 use wordcraft_doc::fill::Fill;
+use wordcraft_doc::freeform::{Freeform, legacy_arc_path};
 use wordcraft_doc::line_dash::LineDash;
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, GroupChild, InlineObject, ShapeKind, Wrap, WrapText};
 use wordcraft_doc::props::{LineSpacing, Rgb, VAlign};
@@ -252,6 +253,9 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
     if sp.spt == 0 {
         return None;
     }
+    if sp.spt == 19 {
+        return Some(legacy_arc(p, w, h, float, story));
+    }
     let mut kind = wordcraft_doc::preset::legacy_preset_kind(sp.spt as u32).unwrap_or(ShapeKind::Rectangle);
     if story.is_some() && kind == ShapeKind::Rectangle {
         kind = ShapeKind::TextBox;
@@ -276,27 +280,32 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
         story,
         freeform: None,
         effects: Default::default(),
-        extra: ShapeExtra {
-            dash: match p.line_dashing {
-                1 => LineDash::SystemDash,
-                2 => LineDash::SystemDot,
-                3 => LineDash::SystemDashDot,
-                4 => LineDash::SystemDashDotDot,
-                5 => LineDash::Dot,
-                6 => LineDash::Dash,
-                7 => LineDash::LongDash,
-                8 => LineDash::DashDot,
-                9 => LineDash::LongDashDot,
-                10 => LineDash::LongDashDotDot,
-                _ => LineDash::Solid,
-            },
-            arrow_start: p.arrow_start != 0,
-            arrow_end: p.arrow_end != 0,
-            start_style: arrow_style(p.arrow_start, p.arrow_start_width, p.arrow_start_length),
-            end_style: arrow_style(p.arrow_end, p.arrow_end_width, p.arrow_end_length),
-            ..Default::default()
-        },
+        extra: line_extra(p),
     })
+}
+
+/// The outline's dash style and arrowheads.
+fn line_extra(p: &Props) -> ShapeExtra {
+    ShapeExtra {
+        dash: match p.line_dashing {
+            1 => LineDash::SystemDash,
+            2 => LineDash::SystemDot,
+            3 => LineDash::SystemDashDot,
+            4 => LineDash::SystemDashDotDot,
+            5 => LineDash::Dot,
+            6 => LineDash::Dash,
+            7 => LineDash::LongDash,
+            8 => LineDash::DashDot,
+            9 => LineDash::LongDashDot,
+            10 => LineDash::LongDashDotDot,
+            _ => LineDash::Solid,
+        },
+        arrow_start: p.arrow_start != 0,
+        arrow_end: p.arrow_end != 0,
+        start_style: arrow_style(p.arrow_start, p.arrow_start_width, p.arrow_start_length),
+        end_style: arrow_style(p.arrow_end, p.arrow_end_width, p.arrow_end_length),
+        ..Default::default()
+    }
 }
 
 /// Decode an OfficeArt line end, retaining default style when that end has no arrow.
@@ -319,6 +328,32 @@ fn arrow_style(kind: u32, width: Option<u32>, length: Option<u32>) -> ArrowStyle
         },
         width: size(width),
         length: size(length),
+    }
+}
+
+/// An arc (`msosptArc`, type 19) as the open path from its start to its end angle
+/// (`adjustValue`, `adjust2Value`, 16.16 degrees) in its `geoLeft`..`geoBottom` window. It is
+/// never filled: drawn as its box, it was an opaque white block over the drawing.
+fn legacy_arc(p: &Props, w: f32, h: f32, float: Float, story: Option<u32>) -> InlineObject {
+    let angle = |v: Option<i32>, default: f32| v.map_or(default, |v| v as f32 / 65_536.0);
+    let [gl, gt, gr, gb] = p.geo;
+    let geo = [gl.unwrap_or(0), gt.unwrap_or(0), gr.unwrap_or(21_600), gb.unwrap_or(21_600)].map(|v| v as f32);
+    let path = legacy_arc_path(angle(p.adjust[0], -90.0), angle(p.adjust[1], 0.0), geo, w, h);
+    let freeform = Freeform { w, h, paths: vec![path], ..Freeform::default() }.sanitized();
+    let stroke = if p.line == Some(false) { None } else { Some(p.line_color.unwrap_or(Rgb::BLACK)) };
+    let stroke_width = p.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0));
+    InlineObject::Shape {
+        kind: ShapeKind::Freeform,
+        w,
+        h,
+        fill: None,
+        stroke,
+        stroke_width,
+        float,
+        story,
+        freeform: Some(std::sync::Arc::new(freeform)),
+        effects: Default::default(),
+        extra: line_extra(p),
     }
 }
 

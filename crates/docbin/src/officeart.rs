@@ -398,6 +398,12 @@ pub(crate) struct Props {
     pub(crate) gtext: String,
     /// `gtextFont`: the font of the WordArt text (§2.3.22).
     pub(crate) gtext_font: String,
+    /// `geoLeft`, `geoTop`, `geoRight`, `geoBottom` (Geometry Properties): the shape's own
+    /// coordinate window, signed.
+    pub(crate) geo: [Option<i32>; 4],
+    /// `adjustValue`, `adjust2Value`: the first two adjust handles, raw (their meaning depends on
+    /// the shape type).
+    pub(crate) adjust: [Option<i32>; 2],
 }
 
 /// Most UTF-16 units read from a complex string property.
@@ -450,6 +456,13 @@ impl Props {
                 }
                 0x0104 => self.pib = Some(op),
                 0x0106 => self.pib_flags = Some(op),
+                0x0140..=0x0143 => {
+                    if let Some(slot) = self.geo.get_mut(usize::from(pid - 0x0140)) {
+                        *slot = Some(op as i32);
+                    }
+                }
+                0x0147 => self.adjust[0] = Some(op as i32),
+                0x0148 => self.adjust[1] = Some(op as i32),
                 0x0181 => self.fill_color = color(op),
                 // fFilled (bit 4) is valid when fUsefFilled (bit 20) is set.
                 0x01BF if op & (1 << 20) != 0 => self.filled = Some(op & (1 << 4) != 0),
