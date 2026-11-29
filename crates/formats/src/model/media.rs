@@ -28,8 +28,8 @@ pub fn decode_bounded(data: &[u8]) -> Option<image::DynamicImage> {
     wordcraft_geom::picture::decode(data, wordcraft_geom::MAX_DECODED_BYTES).ok()
 }
 
-/// A picture from bytes with an optional display size (points); the natural size (96 dpi) is
-/// used otherwise, shrunk to fit a 6.5" column.
+/// A picture from bytes with an optional display size (points), kept as given; the natural size
+/// (96 dpi) is used otherwise, shrunk to fit a 6.5" column.
 pub fn make_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, alt: &str) -> Option<Img> {
     let data = data.into();
     let ext = sniff_image(&data)?;
@@ -42,16 +42,15 @@ pub fn make_img(data: impl Into<Arc<Vec<u8>>>, w: Option<f32>, h: Option<f32>, a
 pub fn sized_img(data: Arc<Vec<u8>>, ext: &str, natural: Option<(f32, f32)>, w: Option<f32>, h: Option<f32>, alt: &str) -> Img {
     let (pw, ph) = natural.filter(|(a, b)| a.is_finite() && b.is_finite()).unwrap_or((72.0, 72.0));
     let (pw, ph) = (pw.max(1.0), ph.max(1.0));
-    let (mut w, mut h) = match (w.filter(|v| v.is_finite() && *v > 0.0), h.filter(|v| v.is_finite() && *v > 0.0)) {
+    // A size the file states is kept even when wider than the column: Word lays an RTF picture
+    // with a 544 pt `\picwgoal` out 544 pt wide (and as tall as stated) on a 468 pt column.
+    let (w, h) = match (w.filter(|v| v.is_finite() && *v > 0.0), h.filter(|v| v.is_finite() && *v > 0.0)) {
         (Some(w), Some(h)) => (w, h),
         (Some(w), None) => (w, w * ph / pw),
         (None, Some(h)) => (h * pw / ph, h),
+        (None, None) if pw > 468.0 => (468.0, ph * 468.0 / pw),
         (None, None) => (pw, ph),
     };
-    if w > 468.0 {
-        h *= 468.0 / w;
-        w = 468.0;
-    }
     Img {
         link: None,
         data,

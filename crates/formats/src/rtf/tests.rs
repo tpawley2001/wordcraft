@@ -787,6 +787,25 @@ fn shppict_imports_one_image_and_skips_legacy_duplicate() -> Result<(), String> 
     Ok(())
 }
 
+/// A PNG with a `\picwgoal` wider than a 468 pt column keeps its stated size: Word lays a
+/// 544 x 18 pt picture out 18 pt tall (measured in Word 16, Courier New 12 pt, Letter, 1-inch
+/// margins: the next paragraph starts 21 pt higher than after a 39 pt picture), not shrunk to the
+/// column's 468 pt and 15.5 pt tall.
+#[test]
+fn a_png_wider_than_the_column_keeps_its_goal_size() -> Result<(), String> {
+    let png = "89504e470d0a1a0a0000000d4948445200000004000000040802000000269309290000000c49444154789c6360201d000000340001765eaec30000000049454e44ae426082";
+    let f = parse(format!("{{\\rtf1\\ansi{{\\pict\\pngblip\\picw4\\pich4\\picwgoal10880\\pichgoal360 {png}}}\\par}}").as_bytes())?;
+    let got: Vec<(f32, f32)> = f
+        .blocks
+        .iter()
+        .filter_map(|b| if let FBlock::Para(p) = b { Some(p.inlines.clone()) } else { None })
+        .flatten()
+        .filter_map(|i| if let Inline::Image(img) = i { Some((img.w, img.h)) } else { None })
+        .collect();
+    assert_eq!(got, [(544.0, 18.0)]);
+    Ok(())
+}
+
 /// #4259: `\wmetafile8` and `\emfblip` pictures are kept as WMF/EMF media (they were dropped),
 /// sized from `\picwgoal`/`\pichgoal` and `\picscalex`/`\picscaley`, else from `\picw`/`\pich`
 /// (0.01 mm for a metafile). As Word writes a floating picture: the `\shprslt` copy is read.
@@ -815,9 +834,10 @@ fn metafile_pictures_are_imported() -> Result<(), String> {
     let got = images(format!("{{\\rtf1\\ansi Before{shape}After\\par}}"))?;
     let [img] = got.as_slice() else { return Err(format!("{} pictures", got.len())) };
     assert_eq!((img.ext.as_str(), img.data.as_ref()), ("wmf", &wmf));
-    // 21972 twips at 45% is 494.4 pt, shrunk to the 468 pt column like every imported picture.
-    assert_eq!(img.w, 468.0);
-    assert!((img.h - 7272.0 / 20.0 * 0.45 * 468.0 / 494.37).abs() < 0.1, "{}", img.h);
+    // 21972 twips at 45% is 494.4 pt: a stated size is kept even when wider than the 468 pt
+    // column, as Word keeps it (a 544 pt `\picwgoal` picture's line is its stated 18 pt tall).
+    assert!((img.w - 21972.0 / 20.0 * 0.45).abs() < 0.1, "{}", img.w);
+    assert!((img.h - 7272.0 / 20.0 * 0.45).abs() < 0.1, "{}", img.h);
     // No goal size: the natural size, 2540 × 1270 hundredths of a millimetre = 72 × 36 pt; under
     // MM_TEXT (`\wmetafile1`) the same numbers are pixels.
     let hex_of = |b: &[u8]| -> String { b.iter().map(|b| format!("{b:02x}")).collect() };
