@@ -54,7 +54,15 @@ impl Writer<'_> {
         let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, fx, .. } = o else { return };
         // A picture linked to a file (ECMA-376 §20.1.8.13 `r:link`): an external relationship to
         // it, and no media part.
-        let link = self.doc.linked_media.get(media).filter(|_| !self.doc.media.contains_key(media));
+        // A picture whose part was missing from its file: no relationship at all (`<a:blip/>`),
+        // as Word saves it; both of CT_Blip's relationship attributes are optional.
+        let link = self
+            .doc
+            .linked_media
+            .get(media)
+            .map(String::as_str)
+            .or_else(|| self.doc.missing_media.contains(media).then_some(""))
+            .filter(|_| !self.doc.media.contains_key(media));
         let (blip, rid, file) = match link {
             Some(target) => {
                 let name = target.rsplit(['\\', '/']).next().filter(|n| !n.is_empty()).unwrap_or("Picture");

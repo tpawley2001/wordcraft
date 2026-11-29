@@ -968,7 +968,9 @@ fn vml_image_and_inline_drawing() {
     ]);
     let d = wordcraft_docx::read(&bytes).unwrap();
     let p = paras(&d);
-    assert_eq!(p[0].objects.len(), 2);
+    // The third picture's part is missing: it keeps its place as an empty frame (as in Word).
+    assert_eq!(p[0].objects.len(), 3);
+    assert!(matches!(&p[0].objects[2], InlineObject::Image { media, .. } if d.missing_media.contains(media) && !d.media.contains_key(media)));
     match (&p[0].objects[0], &p[0].objects[1]) {
         (InlineObject::Image { media: m1, w: w1, h: h1, alt: a1, .. }, InlineObject::Image { media: m2, w: w2, h: h2, alt: a2, crop, .. }) => {
             assert_eq!((m1.as_str(), *w1, *h1, a1.as_str()), ("pic.png", 72.0, 36.0, "vml pic"));
@@ -2324,8 +2326,14 @@ fn model_3d_whose_picture_is_gone_opens_without_it() {
     for files in [no_part, no_rel] {
         let entries: Vec<_> = files.iter().map(|(name, bytes)| (name.as_str(), bytes.as_slice())).collect();
         let d = wordcraft_docx::read(&zip(&entries)).unwrap();
-        assert_eq!(paras(&d).iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["Model"]);
-        assert!(paras(&d).iter().all(|p| p.objects.is_empty()));
+        assert_eq!(paras(&d).iter().map(|p| p.text.trim_end_matches('\u{FFFC}')).collect::<Vec<_>>(), ["Model"]);
+        // The model is gone; its fallback picture, whose part is missing, keeps its place as an
+        // empty frame (as a picture whose part is missing does in Word), with no picture bytes.
+        let objects: Vec<_> = paras(&d).iter().flat_map(|p| p.objects.iter()).collect();
+        assert!(
+            objects.iter().all(|o| matches!(o, InlineObject::Image { media, .. } if d.missing_media.contains(media) && !d.media.contains_key(media))),
+            "{objects:?}"
+        );
         let saved = unzip(&wordcraft_docx::write(&d).unwrap());
         let body = text(&saved, "word/document.xml");
         assert!(!body.contains("am3d:model3d") && !body.contains("mc:AlternateContent") && !body.contains("r:embed"), "{body}");

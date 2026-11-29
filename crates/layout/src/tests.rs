@@ -179,6 +179,7 @@ mod missing_font_line_windows;
 mod missing_font_univers;
 mod missing_font_widths;
 mod missing_glyphs;
+mod missing_picture_frame;
 mod nb_hyphen_glyph;
 mod nbsp;
 mod nested_cant_split;

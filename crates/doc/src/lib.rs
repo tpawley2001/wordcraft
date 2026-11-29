@@ -148,6 +148,12 @@ pub struct Document {
     /// keep their size and show as an empty frame, and DOCX saves them as `a:blip r:link`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub linked_media: BTreeMap<String, String>,
+    /// Pictures whose embedded image part is missing from the file they came from, by media
+    /// key. Their bytes are in neither `media` nor `linked_media`; like an unfetched linked
+    /// picture they keep their size and show as an empty frame, and DOCX saves them as a blip
+    /// with no relationship (`<a:blip/>`), as Word does.
+    #[serde(skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub missing_media: std::collections::BTreeSet<String>,
     /// The SVG version of a picture, by the media key of the picture (its PNG fallback): the key
     /// of the SVG's bytes in `media`. Kept so DOCX saves the SVG again ([MS-ODRAWXML] 2.26.1.1
     /// `asvg:svgBlip`); the fallback is what is drawn.

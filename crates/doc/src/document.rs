@@ -75,6 +75,7 @@ impl Document {
             endnote_separators: NoteSeparators::default(),
             media: BTreeMap::new(),
             linked_media: BTreeMap::new(),
+            missing_media: Default::default(),
             svg_media: BTreeMap::new(),
             passthrough: BTreeMap::new(),
             glossary: Vec::new(),
@@ -158,6 +159,7 @@ impl Document {
             endnote_separators,
             media,
             linked_media,
+            missing_media,
             svg_media,
             passthrough,
             glossary,
@@ -183,6 +185,7 @@ impl Document {
             endnote_separators: other_endnotes,
             media: other_media,
             linked_media: other_linked,
+            missing_media: other_missing,
             svg_media: other_svg,
             passthrough: other_passthrough,
             glossary: other_glossary,
@@ -207,9 +210,17 @@ impl Document {
             && endnote_separators == other_endnotes
             && same_bytes(media, other_media)
             && linked_media == other_linked
+            && missing_media == other_missing
             && svg_media == other_svg
             && same_bytes(passthrough, other_passthrough)
             && same_glossary(glossary, other_glossary)
+    }
+
+    /// Whether the picture with media key `media` has no bytes to draw because they are
+    /// elsewhere (`linked_media`) or were missing from its file (`missing_media`): it keeps its
+    /// size and shows as an empty frame.
+    pub fn picture_is_frame(&self, media: &str) -> bool {
+        !self.media.contains_key(media) && (self.linked_media.contains_key(media) || self.missing_media.contains(media))
     }
 
     pub fn story(&self, s: StoryRef) -> Option<&Blocks> {

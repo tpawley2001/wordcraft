@@ -72,6 +72,7 @@ mod lock_aspect;
 mod locked_canvas;
 mod malformed;
 mod missing_doc_defaults;
+mod missing_picture_part;
 mod missing_pictures;
 mod multiple_pages_settings;
 mod named_colors;
