@@ -199,9 +199,13 @@ impl Reader<'_> {
                 ..Default::default()
             };
             hidden_until_used(&mut st);
+            // Word ignores everything inside the built-in Default Paragraph Font and No List
+            // styles, keyed on the id whether or not the style is marked default ([MS-OI29500]
+            // 2.1.242): a bold Default Paragraph Font leaves its runs plain.
+            let formatless = matches!((kind, id.as_str()), (StyleKind::Character, "DefaultParagraphFont") | (StyleKind::Numbering, "NoList"));
             let mut old_para = None;
             let mut old_chr = None;
-            if let Some(p) = s.child("w:pPr") {
+            if let Some(p) = s.child("w:pPr").filter(|_| !formatless) {
                 st.para = self.pc.ppr(p).0;
                 if let Some(ch) = p.child("w:pPrChange") {
                     let old = ch.child("w:pPr").map(|o| self.pc.ppr(o).0.formatting()).unwrap_or_default();
@@ -224,7 +228,7 @@ impl Reader<'_> {
                     old.outline_level = Some(level);
                 }
             }
-            if let Some(rp) = s.child("w:rPr") {
+            if let Some(rp) = s.child("w:rPr").filter(|_| !formatless) {
                 st.chr = self.pc.rpr(rp);
                 if let Some(ch) = rp.child("w:rPrChange") {
                     let old = ch.child("w:rPr").map(|o| self.pc.rpr(o).formatting()).unwrap_or_default();
