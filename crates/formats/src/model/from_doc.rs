@@ -1628,6 +1628,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 // The sides the cell sets itself, for formats that write only those (RTF).
                 own_margins: c.props.margins.map(|m| m.map(Some)).or(c.props.partial_margins).unwrap_or([None; 4]),
                 no_wrap: c.props.no_wrap,
+                fit_text: c.props.fit_text,
                 pref_width: c.props.width,
                 pref_width_pct: c.props.width_pct,
                 pref_auto: c.props.width.is_none() && c.props.width_pct.is_none(),

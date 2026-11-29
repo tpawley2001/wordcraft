@@ -75,6 +75,8 @@ use word::hyperlink;
 mod tests;
 
 #[cfg(test)]
+mod cell_fit_text;
+#[cfg(test)]
 mod cell_margin_edges;
 #[cfg(test)]
 mod char_border_edges;

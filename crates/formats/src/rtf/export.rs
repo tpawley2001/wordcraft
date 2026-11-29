@@ -2640,6 +2640,9 @@ impl Writer {
             if c.no_wrap {
                 out.push_str("\\clNoWrap");
             }
+            if c.fit_text {
+                out.push_str("\\clFitText");
+            }
             // Its preferred width: a percentage in fiftieths of a percent, else points in twips.
             if let Some(p) = pref_width_pct.filter(|p| p.is_finite() && *p > 0.0) {
                 out.push_str(&format!("\\clftsWidth2\\clwWidth{}", (p.min(100.0) * 50.0).round() as i32));

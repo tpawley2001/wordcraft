@@ -917,6 +917,9 @@ fn tcpr_inner(w: &mut W, c: &CellProps) {
     if c.text_direction.is_turned() || c.text_direction_set {
         w.val("w:textDirection", c.text_direction.ooxml());
     }
+    if c.fit_text {
+        w.empty("w:tcFitText", &[]);
+    }
     match c.valign {
         None => {}
         Some(VAlign::Top) => w.val("w:vAlign", "top"),
