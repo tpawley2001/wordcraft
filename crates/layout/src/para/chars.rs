@@ -353,6 +353,10 @@ pub(super) const MISSING_SANS_FONT: &str = "Calibri";
 /// (`Liberation Sans;Arial`, #5843), which its own candidates draw, and a font with Word's measured
 /// metrics of its own (Arial Black, Verdana, Univers), which is laid out with them.
 ///
+/// A missing font whose name has a CJK ideograph or Hangul ([`face_named_by_script`]) is drawn in
+/// Microsoft YaHei or Malgun Gothic after rule 2, whatever its family class, and in rule 1 takes
+/// only an alternate that is installed or has Word's measured metrics; East Asian fonts too.
+///
 /// Before all that: the font the user picked to show a missing font in
 /// ([`crate::FontSubstitutes::chosen`]), and a missing font the document's font table marks as a
 /// symbol font, looked up as Symbol ([`symbol_class_as`]).
@@ -362,7 +366,8 @@ pub(crate) fn lookup_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitu
 
 /// The family to look a run's East Asian (`w:eastAsia`) or complex-script (`w:cs`) font up as:
 /// rules 1 and 3 of [`lookup_family`], not the core fonts of rule 2 nor the Calibri of rule 4,
-/// which have no CJK; a missing one keeps its name, and the script's own fallback draws it.
+/// which have no CJK; a missing one keeps its name, and the script's own fallback draws it,
+/// unless its name is Chinese or Korean ([`face_named_by_script`]).
 pub(super) fn lookup_script_family<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str) -> &'f str {
     lookup(doc, subs, font, false)
 }
@@ -394,7 +399,8 @@ fn lookup<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str
         .map(|(_, alt)| alt.as_str())
         .filter(|_| !wordcraft_fonts::word::has_measured_missing_metrics(font) || wordcraft_fonts::word::measured_as_substitute(font));
     let roman = listed(&settings.roman_fonts);
-    if alternate.is_none() && !roman && (!run_font || font.trim().is_empty()) {
+    let named_face = face_named_by_script(font);
+    if alternate.is_none() && !roman && named_face.is_none() && (!run_font || font.trim().is_empty()) {
         return font;
     }
     let db = wordcraft_fonts::FontDb::global();
@@ -406,12 +412,18 @@ fn lookup<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str
     }
     // Calibri has no list of its own because the generic sans list is its (Carlito first).
     // A font with Word's own measurements (Book Antiqua) is laid out with them wherever it's drawn.
+    // For a font with a Chinese or Korean name Word passes over an alternate it can't draw
+    // itself (`仿宋_GB2312` with altName Arial Unicode MS is drawn in Microsoft YaHei).
     let drawable = |f: &&str| {
         !f.is_empty()
             && (installed(f)
-                || wordcraft_fonts::word::has_installed_substitute(f)
-                || f.eq_ignore_ascii_case("Calibri")
-                || (wordcraft_fonts::word::measured_as_substitute(font) && wordcraft_fonts::word::has_measured_missing_metrics(f)))
+                || if named_face.is_some() {
+                    wordcraft_fonts::word::has_measured_missing_metrics(f)
+                } else {
+                    wordcraft_fonts::word::has_installed_substitute(f)
+                        || f.eq_ignore_ascii_case("Calibri")
+                        || (wordcraft_fonts::word::measured_as_substitute(font) && wordcraft_fonts::word::has_measured_missing_metrics(f))
+                })
     };
     // ECMA-376 calls the alternate a comma-separated list, but Word reads the whole value as one
     // name (MS-OE376 2.1.264), so a value with a comma names a font that isn't there.
@@ -431,12 +443,36 @@ fn lookup<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str
         font
     } else if let Some(core) = (run_font && !measured).then(|| core_font_named_by(font)).flatten() {
         core
+    } else if let Some(face) = named_face {
+        face
     } else if roman || modern_alternate_missing {
         MISSING_ROMAN_FONT
     } else if run_font && !measured && !font.contains(';') {
         MISSING_SANS_FONT
     } else {
         font
+    }
+}
+
+/// The face Word draws a missing font in by the script of its name (measured in Word for
+/// Windows 16.0.20625, English install, whatever the font table's charset, family and pitch):
+/// Microsoft YaHei for a name with a CJK ideograph (`仿宋_GB2312`, `方正书宋`; also a Japanese
+/// name with kanji), Malgun Gothic for a Hangul name with none. A name in kana only, full-width
+/// Latin or Latin letters (`FooBar_GB2312`) has none.
+/// A font with substitutes or measured metrics of its own (宋体, 黑体, ＭＳ 明朝) keeps them, and
+/// a fallback list (`;`) is left to its candidates.
+pub(super) fn face_named_by_script(font: &str) -> Option<&'static str> {
+    if font.contains(';') || wordcraft_fonts::word::has_named_substitutes(font) || wordcraft_fonts::word::has_measured_missing_metrics(font) {
+        return None;
+    }
+    let ideograph = |c: char| matches!(c as u32, 0x3400..=0x4DBF | 0x4E00..=0x9FFF | 0xF900..=0xFAFF | 0x20000..=0x2FFFF);
+    let hangul = |c: char| matches!(c as u32, 0xAC00..=0xD7AF | 0x1100..=0x11FF | 0x3130..=0x318F);
+    if font.chars().any(ideograph) {
+        Some("Microsoft YaHei")
+    } else if font.chars().any(hangul) {
+        Some("Malgun Gothic")
+    } else {
+        None
     }
 }
 

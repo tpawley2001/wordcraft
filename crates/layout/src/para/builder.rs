@@ -241,15 +241,20 @@ impl<'a> Builder<'a> {
         } else if ext_2pt {
             None
         } else {
-            // East Asian characters drawn from a missing East Asian font take that font's line.
+            // East Asian characters drawn from a missing East Asian font take that font's line, or
+            // the line of the face Word draws it in by its name (Microsoft YaHei for 仿宋_GB2312).
             line_font
+                .map(|f| super::chars::face_named_by_script(f).unwrap_or(f))
                 .and_then(|f| wordcraft_fonts::word::missing_font_line_leading(f, &wordcraft_fonts::word::resolve(f, rc.bold, rc.italic), leading))
                 .or_else(|| {
                     // A missing font the font table marks as a symbol font has Symbol's line.
                     // A measured name Word draws in another face (Palatino) has the line of the
-                    // font table alternate it is drawn in (Book Antiqua).
+                    // font table alternate it is drawn in (Book Antiqua). A missing font drawn in a
+                    // face picked by the script of its name (Microsoft YaHei for 仿宋_GB2312) has
+                    // that face's line.
+                    let by_name = super::chars::face_named_by_script(&rc.font).is_some_and(|f| f == family);
                     let font = super::chars::symbol_class_as(self.env.doc, &rc.font)
-                        .unwrap_or(if wordcraft_fonts::word::measured_as_substitute(&rc.font) { family } else { &rc.font });
+                        .unwrap_or(if by_name || wordcraft_fonts::word::measured_as_substitute(&rc.font) { family } else { &rc.font });
                     wordcraft_fonts::word::missing_font_line_leading(font, &r, leading)
                 })
         };
