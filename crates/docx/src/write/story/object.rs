@@ -160,12 +160,14 @@ impl Writer<'_> {
                 self.rev_close(w, props);
             }
             InlineObject::PositionalTab { align, relative_to, leader } => {
+                // ST_PTabLeader has no `heavy`; Word draws heavy like underscore.
+                let leader = if *leader == wordcraft_doc::props::TabLeader::Heavy { wordcraft_doc::props::TabLeader::Underscore } else { *leader };
                 self.rev_open(w, props);
                 w.open("w:r", &[]);
                 self.rpr(w, props);
                 w.empty(
                     "w:ptab",
-                    &[("w:relativeTo", relative_to.ooxml()), ("w:alignment", align.ooxml()), ("w:leader", crate::write::props::tab_leader(*leader))],
+                    &[("w:relativeTo", relative_to.ooxml()), ("w:alignment", align.ooxml()), ("w:leader", crate::write::props::tab_leader(leader))],
                 );
                 w.close("w:r");
                 self.rev_close(w, props);

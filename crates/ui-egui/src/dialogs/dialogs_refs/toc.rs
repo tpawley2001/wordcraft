@@ -63,7 +63,7 @@ impl TocForm {
             leader: match leader {
                 Some(wordcraft_doc::props::TabLeader::None) => "none",
                 Some(wordcraft_doc::props::TabLeader::Hyphen) => "hyphen",
-                Some(wordcraft_doc::props::TabLeader::Underscore) => "underscore",
+                Some(wordcraft_doc::props::TabLeader::Underscore | wordcraft_doc::props::TabLeader::Heavy) => "underscore",
                 _ => "dot",
             }
             .into(),

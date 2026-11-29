@@ -3036,6 +3036,25 @@ fn tab_stops_read_from_styles_and_paragraphs() {
     assert_eq!(doc.styles.styles.iter().find(|s| s.name == "Normal").and_then(|s| s.para.tabs.as_ref()).map(Vec::len), Some(2));
 }
 
+/// A heavy leader ([MS-DOC] TBD.tlc 4) opens as heavy, not underscore, so a save keeps it
+/// (Word draws it like underscore and saves it as heavy).
+#[test]
+fn a_heavy_tab_leader_opens_as_heavy() {
+    use wordcraft_doc::props::{TabAlign, TabLeader};
+    let direct = grpprl(&[(0xC60D, &tabs_papx(&[], &[(4320, 4 << 3), (5760, 3 << 3)]))]);
+    let spec = RichSpec {
+        text: "A\tB\r",
+        styles: vec![(1, 0x0FFF, "Normal", Vec::new(), Vec::new())],
+        fonts: vec!["Calibri"],
+        chpx_runs: vec![(0, Vec::new())],
+        papx_entries: vec![(0, 0, direct)],
+    };
+    let doc = read(&rich_doc(&spec)).expect("opens");
+    let p = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    let tabs: Vec<_> = doc.styles.resolve_para(&p.props).tabs.iter().map(|t| (t.align, t.leader)).collect();
+    assert_eq!(tabs, [(TabAlign::Left, TabLeader::Heavy), (TabAlign::Left, TabLeader::Underscore)]);
+}
+
 /// Hostile tab operands (counts past the end, more than 64 stops, cb 255) never panic and
 /// never swallow the sprms after them.
 #[test]

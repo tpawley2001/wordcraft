@@ -34,6 +34,8 @@ const ALIGNS: [(PTabAlign, PTabBase, &str); 6] = [
 /// The marker number of a tab: its index in [`ALIGNS`] and in [`LEADERS`].
 fn code(align: PTabAlign, base: PTabBase, leader: TabLeader) -> Option<i64> {
     let a = ALIGNS.iter().position(|(al, b, _)| *al == align && *b == base)?;
+    // RTF has no heavy positional-tab leader; Word draws heavy like underscore.
+    let leader = if leader == TabLeader::Heavy { TabLeader::Underscore } else { leader };
     let l = LEADERS.iter().position(|(le, _)| *le == leader)?;
     i64::try_from(l * ALIGNS.len() + a).ok()
 }

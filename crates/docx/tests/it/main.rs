@@ -129,6 +129,7 @@ mod subdoc_in_paragraph;
 mod suppress_top_spacing;
 mod suppress_top_spacing_wp;
 mod svg_blip;
+mod tab_leader_heavy;
 mod table_cell_spacing;
 mod table_grid_change;
 mod table_revisions;

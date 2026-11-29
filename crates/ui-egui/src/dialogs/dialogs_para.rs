@@ -264,9 +264,11 @@ pub fn tabs(app: &mut WordApp, ui: &mut Ui, f: &mut TabsForm) -> bool {
                                     }
                                     // Leader, picked in place; the closed box shows just the fill.
                                     let mut l = t.leader;
+                                    // Word's list has no heavy leader; it shows (and draws) as underscore.
+                                    let like = if l == TabLeader::Heavy { TabLeader::Underscore } else { l };
                                     let shown = LEADERS
                                         .iter()
-                                        .find(|(v, _, _)| *v == l)
+                                        .find(|(v, _, _)| *v == like)
                                         .map(|(_, _, fill)| if fill.is_empty() { tl!("None").to_string() } else { (*fill).to_string() })
                                         .unwrap_or_default();
                                     craft_ui::ComboBox::from_id_salt("tab_leader")
