@@ -242,20 +242,25 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         r.read_color_mapping(&p);
     }
     let mut has_doc_defaults = false;
-    // Without a styles part the file defines no style, and every reference is ignored.
-    r.pc.defined_styles = Some(Default::default());
-    if let Some(p) = part(rt::STYLES) {
-        // Not known until the part is read (and unknown, so kept, if it can't be).
-        r.pc.defined_styles = None;
+    let styles_part = part(rt::STYLES);
+    if styles_part.is_none() {
+        // The file defines no style: references to the gallery's (Heading 1, Title, Strong...)
+        // are ignored, as in Word. Other built-in ids (TOC1, Hyperlink, FootnoteReference) are
+        // kept: Update Table finds a table of contents' entries by them.
+        let mut gallery = wordcraft_doc::styles::StyleSheet::empty();
+        gallery.add_default_gallery();
+        r.pc.unreferenced_styles = gallery.styles.into_iter().map(|s| s.id).collect();
+    }
+    if let Some(p) = styles_part {
         // An unreadable styles part does not establish that defaults were omitted.
         has_doc_defaults = true;
         lenient("styles", r.read_styles(&p).map(|present| has_doc_defaults = present));
     }
     if let Some(p) = part(rt::NUMBERING) {
         // List levels keep their style references as before (not measured).
-        let defined = r.pc.defined_styles.take();
+        let unreferenced = std::mem::take(&mut r.pc.unreferenced_styles);
         lenient("numbering", r.read_numbering(&p));
-        r.pc.defined_styles = defined;
+        r.pc.unreferenced_styles = unreferenced;
     }
     // Without a stated mode (or settings at all) Word lays a document out as Word 2007 did.
     r.doc.settings.compat_mode = wordcraft_doc::LEGACY_COMPAT_MODE;

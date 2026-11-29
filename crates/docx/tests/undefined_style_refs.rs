@@ -2,6 +2,9 @@
 //! §17.7.4.17): the paragraph takes the default paragraph style, the run no character style, as
 //! Word reads it (measured in Word 16.0.20625), even though WordCraft offers its built-in Heading 1,
 //! Strong, ... in the gallery. Fixtures are hand-written.
+//!
+//! The rule touches only ids the reader's built-in styles would otherwise resolve; an id nothing
+//! defines is kept by name (`it::undefined_style`).
 
 use std::io::Write;
 
@@ -74,7 +77,10 @@ fn find<'a>(d: &'a Document, text: &str) -> &'a Paragraph {
 fn assert_all_plain(d: &Document) {
     for text in ["Heading1", "Title", "Heading2", "NoSuchStyle", "Strong"] {
         let p = find(d, text);
-        assert_eq!(p.props.style, None, "{text}: no paragraph style");
+        // A built-in id is dropped; an id WordCraft doesn't know either is kept for the round
+        // trip (`it::undefined_style`) and resolves as the default style all the same.
+        let expected = (text == "NoSuchStyle").then_some(text);
+        assert_eq!(p.props.style.as_deref(), expected, "{text}: paragraph style");
         let run = &p.runs[0].props;
         assert_eq!(run.style, None, "{text}: no character style");
         let rc = d.styles.resolve_char(p.props.style.as_deref(), run);
@@ -118,11 +124,22 @@ fn a_style_the_file_defines_is_kept() {
 
 /// The body's reference mark and the note's own mark, as Word draws them (vertical alignment).
 fn note_marks(styles: &str) -> Vec<(Option<String>, VertAlign)> {
+    let d = wordcraft_docx::read(&note_docx(styles)).unwrap();
+    let saved = wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap();
+    let marks = marks_of(&d);
+    assert_eq!(marks_of(&saved), marks, "the same after a save");
+    marks
+}
+
+fn note_docx(styles: &str) -> Vec<u8> {
     let mark = r#"<w:rPr><w:rStyle w:val="FootnoteReference"/></w:rPr>"#;
     let b = format!(r#"<w:p><w:r><w:t>Text</w:t></w:r><w:r>{mark}<w:footnoteReference w:id="1"/></w:r></w:p>"#);
     let f =
         format!(r#"<w:footnote w:id="1"><w:p><w:r>{mark}<w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> Note.</w:t></w:r></w:p></w:footnote>"#);
-    let d = wordcraft_docx::read(&docx(&b, Some(styles), Some(&f))).unwrap();
+    docx(&b, Some(styles), Some(&f))
+}
+
+fn marks_of(d: &Document) -> Vec<(Option<String>, VertAlign)> {
     let paras = d.body.iter().chain(d.parts.values().flat_map(|part| part.blocks.iter())).filter_map(|b| b.as_para());
     let marks: Vec<_> = paras
         .flat_map(|p| p.objects_with_offsets().filter(|(_, o)| matches!(o, InlineObject::NoteRef { .. })).map(move |(at, _)| (p, p.props_at(at + 1))))
@@ -134,8 +151,10 @@ fn note_marks(styles: &str) -> Vec<(Option<String>, VertAlign)> {
 
 #[test]
 fn an_undefined_note_reference_style_leaves_the_marks_on_the_baseline() {
+    // The id isn't a gallery style, so it is kept by name for the round trip, but nothing
+    // defines it: the marks are drawn full size on the baseline, as in Word.
     for (style, align) in note_marks(NORMAL) {
-        assert_eq!(style, None);
+        assert_eq!(style.as_deref(), Some("FootnoteReference"));
         assert_eq!(align, VertAlign::Baseline);
     }
     let defined = format!(

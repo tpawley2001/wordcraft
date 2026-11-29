@@ -57,9 +57,9 @@ impl Reader<'_> {
                 let outer = std::mem::replace(&mut self.story, rel.target.as_str().into());
                 // Building blocks bring the styles of the glossary's own styles part, which
                 // isn't read: their references are kept, not checked against the document's.
-                let defined = self.pc.defined_styles.take();
+                let unreferenced = std::mem::take(&mut self.pc.unreferenced_styles);
                 entries = self.doc_parts(&root, &rels);
-                self.pc.defined_styles = defined;
+                self.pc.unreferenced_styles = unreferenced;
                 self.story = outer;
             }
         }
