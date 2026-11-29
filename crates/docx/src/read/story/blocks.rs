@@ -305,10 +305,11 @@ impl Reader<'_> {
                 .unwrap_or_default();
             props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);
         }
-        if props.numbering.is_some()
-            && let Some(ch) = ppr.child("w:numPr").and_then(|n| n.child("w:numberingChange"))
-        {
-            let original = ch.attr("w:original").unwrap_or("").chars().take(256).collect();
+        if let Some(ch) = ppr.child("w:numPr").and_then(|n| n.child("w:numberingChange")) {
+            // Multi-level numbering caches (`w:original`) routinely exceed 256 chars while staying
+            // bounded against hostile attributes.
+            const MAX_CHANGE_ORIGINAL: usize = 4096;
+            let original = ch.attr("w:original").unwrap_or("").chars().take(MAX_CHANGE_ORIGINAL).collect();
             props.num_change = Some(Box::new(NumChange { rev: self.revision(RevisionKind::Format, ch), original }));
         }
         (props, mark, mark_moves)
