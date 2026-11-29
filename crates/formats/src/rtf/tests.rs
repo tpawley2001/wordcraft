@@ -2169,6 +2169,7 @@ mod endnote_here;
 mod foreign_styles;
 mod form_fields;
 mod frames;
+mod import_text_loss;
 mod gutter;
 mod asian_inline_layout;
 mod highlight_proof_emphasis;
