@@ -127,8 +127,9 @@ fn floating_picture_shape_keeps_its_wrapping_and_anchor() -> Result<(), String> 
     assert_eq!(float.wrap, Wrap::InFrontOfText);
     assert_eq!(float.h_align, Some(FloatAlign::Center));
 
-    // A shape result that is not a picture keeps its paragraph breaks.
-    let non_pic_rtf = r"{\rtf1\ansi{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 1}}}{\shprslt First\par Second}}\par}";
+    // A shape result that is not a picture keeps its paragraph breaks (a shape with no geometry
+    // of its own: a text-less preset such as a rectangle is drawn instead of its result).
+    let non_pic_rtf = r"{\rtf1\ansi{\shp{\*\shpinst{\sp{\sn shapeType}{\sv 0}}}{\shprslt First\par Second}}\par}";
     let non_pic = import(non_pic_rtf.as_bytes())?;
     assert_eq!(non_pic.plain_text(wordcraft_doc::StoryRef::Body).trim(), "First\nSecond");
     Ok(())

@@ -2046,7 +2046,7 @@ impl Writer {
                 Inline::Text(t, f) => self.run(t, f, out),
                 Inline::Image(img) => self.picture(img, out),
                 Inline::Shape { kind, w, h, float, blocks, look, .. } => {
-                    use wordcraft_doc::para::{Anchor, ShapeKind, Wrap};
+                    use wordcraft_doc::para::{Anchor, ShapeKind, Wrap, WrapText};
                     let f = float.as_deref().cloned().unwrap_or_default();
                     let tw = |v: f32| (v * 20.0).round() as i32;
                     let wrap = match f.wrap {
@@ -2074,12 +2074,23 @@ impl Writer {
                         tw(f.y + h),
                         u8::from(f.wrap == Wrap::BehindText)
                     ));
-                    out.push_str(&format!("\\shpz{}", f.z.saturating_sub(1)));
-                    for (name, value) in [
-                        ("shapeType", if *kind == ShapeKind::TextBox { 202 } else { 1 }),
-                        ("fFilled", i32::from(look.fill.is_some())),
-                        ("fLine", i32::from(look.line.is_some())),
-                    ] {
+                    let wrk = match f.wrap_text {
+                        WrapText::BothSides => 0,
+                        WrapText::Left => 1,
+                        WrapText::Right => 2,
+                        WrapText::Largest => 3,
+                    };
+                    out.push_str(&format!("\\shpwrk{wrk}\\shpz{}", f.z.saturating_sub(1)));
+                    // The MSOSPT number ([MS-ODRAW] 2.4.24) the reader maps back to this kind;
+                    // a kind with none (a freeform) is written as a rectangle, and so is a line,
+                    // which the reader takes as a box.
+                    let spt = match kind {
+                        ShapeKind::TextBox => 202,
+                        ShapeKind::Rectangle | ShapeKind::Line => 1,
+                        k => (2..=201).find(|&t| wordcraft_doc::preset::legacy_preset_kind(t) == Some(*k)).unwrap_or(1),
+                    };
+                    for (name, value) in [("shapeType", spt), ("fFilled", u32::from(look.fill.is_some())), ("fLine", u32::from(look.line.is_some()))]
+                    {
                         out.push_str(&format!("{{\\sp{{\\sn {name}}}{{\\sv {value}}}}}"));
                     }
                     if let Some(inset) = look.inset {
@@ -2087,11 +2098,19 @@ impl Writer {
                             out.push_str(&format!("{{\\sp{{\\sn {name}}}{{\\sv {}}}}}", (v * 12700.0).round() as i32));
                         }
                     }
-                    out.push_str("{\\shptxt ");
-                    let base = self.base.clone();
-                    self.blocks(blocks, 0, "\\par", out, 1);
-                    self.base = base;
-                    out.push_str("}}}");
+                    if let Some(wordcraft_doc::fill::Fill::Solid { color, .. }) = &look.fill {
+                        let bgr = i32::from(color.0) | i32::from(color.1) << 8 | i32::from(color.2) << 16;
+                        out.push_str(&format!("{{\\sp{{\\sn fillColor}}{{\\sv {bgr}}}}}"));
+                    }
+                    // A shape without text writes no `\shptxt`, which would make it a text box.
+                    if !blocks.is_empty() || *kind == ShapeKind::TextBox {
+                        out.push_str("{\\shptxt ");
+                        let base = self.base.clone();
+                        self.blocks(blocks, 0, "\\par", out, 1);
+                        self.base = base;
+                        out.push('}');
+                    }
+                    out.push_str("}}");
                 }
                 // RTF 1.9.1 "Bookmarks": a range's end is written where it ends; a point bookmark
                 // gets both marks together, as Word needs an end for each start.
