@@ -385,11 +385,14 @@ fn the_mark_on_a_picture_or_a_canvas() {
     assert!(matches!(o, InlineObject::Group { canvas: Some(_), picture_fill: false, .. }), "{o:?}");
 }
 
-/// Word draws the picture stretched over the shape's box, the outline and text over it, and only
-/// when the fill has an `o:title`; tiles, patterns, a fill without a type, a shape that isn't
-/// filled, a rounded rectangle, a half-transparent fill, a kept aspect, a missing picture and a
-/// fill turned off leave the shape as it was. An opaque picture hides the fill colour, so none is
-/// kept under it. Saved as a DrawingML picture and groups, they read back the same.
+/// Word draws the picture stretched over the shape's box, the outline and text over it, with or
+/// without an `o:title` on the fill (Microsoft 365 Word 16.0.20625, storytold/wordcraft#8097:
+/// the `o:title` premise of #3788 doesn't hold for it). A tile, a rounded rectangle, a
+/// half-transparent fill and a kept aspect keep the picture as the shape's own picture fill
+/// (tiled for the tile); patterns, a fill without a type, a shape that isn't filled, a missing
+/// picture and a fill turned off leave the shape as it was. An opaque picture hides the fill
+/// colour, so none is kept under it. Saved as a DrawingML picture and groups, they read back the
+/// same.
 #[test]
 fn vml_shapes_filled_with_a_picture_are_drawn_with_it() {
     let body = [
@@ -422,22 +425,27 @@ fn vml_shapes_filled_with_a_picture_are_drawn_with_it() {
     assert_eq!(layers(&ps[3].objects[0]), Some((200.0, 100.0, boxed)));
     assert_eq!(part_text(&d, &ps[3].objects[0]), ["boxed"]);
     assert_eq!(image(&ps[4].objects[0]), Some(("fill.png".into(), 100.0, 50.0, Wrap::Inline, 0.0, 0.0, [0.0; 4])));
+    let untitled = vec![Layer::Picture(0.0, 0.0, 200.0, 100.0, 0.0), Layer::Shape(ShapeKind::Rectangle, None, Some(Rgb::BLACK), false)];
+    assert_eq!(layers(&ps[5].objects[0]), Some((200.0, 100.0, untitled)), "no o:title");
+    // The shape, and its own picture fill (whether it is tiled).
     let shape = |i: usize| match &ps[i].objects[0] {
-        InlineObject::Shape { kind, fill, stroke, .. } => Some((*kind, fill.clone(), *stroke)),
+        InlineObject::Shape { kind, fill, stroke, extra, .. } => {
+            Some((*kind, fill.clone(), *stroke, extra.picture.as_ref().map(|m| (m.clone(), extra.picture_tile))))
+        }
         _ => None,
     };
     let black = Some(Rgb::BLACK);
     let white = || solid(Rgb::WHITE);
-    assert_eq!(shape(5), Some((ShapeKind::Rectangle, white(), black)), "no o:title");
-    assert_eq!(shape(6), Some((ShapeKind::Rectangle, white(), black)), "tiled");
-    assert_eq!(shape(7), Some((ShapeKind::Rectangle, solid(CYAN), black)), "no type");
-    assert_eq!(shape(8), Some((ShapeKind::Rectangle, None, black)), "not filled");
-    assert_eq!(shape(9), Some((ShapeKind::RoundedRectangle, white(), black)), "rounded");
+    let pic = |tile: bool| Some(("fill.png".to_string(), tile));
+    assert_eq!(shape(6), Some((ShapeKind::Rectangle, white(), black, pic(true))), "tiled");
+    assert_eq!(shape(7), Some((ShapeKind::Rectangle, solid(CYAN), black, None)), "no type");
+    assert_eq!(shape(8), Some((ShapeKind::Rectangle, None, black, None)), "not filled");
+    assert_eq!(shape(9), Some((ShapeKind::RoundedRectangle, white(), black, pic(false))), "rounded");
     let half = Some(Fill::Solid { color: Rgb::WHITE, transparency: 50.0 });
-    assert_eq!(shape(10), Some((ShapeKind::Rectangle, half, black)), "half transparent");
-    assert_eq!(shape(11), Some((ShapeKind::Rectangle, white(), black)), "aspect kept");
-    assert_eq!(shape(12), Some((ShapeKind::Rectangle, white(), black)), "no picture");
-    assert_eq!(shape(13), Some((ShapeKind::Rectangle, None, black)), "fill turned off");
+    assert_eq!(shape(10), Some((ShapeKind::Rectangle, half, black, pic(false))), "half transparent");
+    assert_eq!(shape(11), Some((ShapeKind::Rectangle, white(), black, pic(false))), "aspect kept");
+    assert_eq!(shape(12), Some((ShapeKind::Rectangle, white(), black, None)), "no picture");
+    assert_eq!(shape(13), Some((ShapeKind::Rectangle, None, black, None)), "fill turned off");
     let again = saved(&d);
     let back = paras(&again);
     assert_eq!(image(&back[0].objects[0]), image(&ps[0].objects[0]));

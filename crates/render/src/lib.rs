@@ -1299,7 +1299,7 @@ fn shape_inner_shadow(ctx: &mut RenderContext, fr: &Frame, geom: &ShapeGeom, sh:
 /// A shape's picture fill: its shadow and glow, then the picture stretched over the box and
 /// clipped to the outline (or a freeform's paths).
 fn draw_shape_picture(ctx: &mut RenderContext, doc: &Document, fr: &Frame, it: &Draw) {
-    let Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width } = it else { return };
+    let Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width, tile } = it else { return };
     let r = kurbo_rect(rect);
     if !r.is_finite() || r.width() <= 0.0 || r.height() <= 0.0 {
         return;
@@ -1320,10 +1320,31 @@ fn draw_shape_picture(ctx: &mut RenderContext, doc: &Document, fr: &Frame, it: &
     let outline = if clip.is_empty() { shape_path(*kind, r, *corner) } else { wordcraft_layout::display::seg_path(clip) };
     ctx.set_transform(fr.view);
     ctx.push_clip_layer(&outline);
+    if *tile && fill_tiled(ctx, doc, media, r) {
+        ctx.pop_layer();
+        return;
+    }
     let image =
         Draw::Image { rect: *rect, media: media.clone(), crop: [0.0; 4], alpha: 1.0, fx: Default::default(), alt: String::new(), decorative: false };
     draw(ctx, doc, &image, fr.view, fr.visible, fr.opts);
     ctx.pop_layer();
+}
+
+/// Fill `r` with raster picture `media` repeated at its own size (96 dpi) from `r`'s top-left
+/// corner; false (nothing drawn) when it isn't a raster picture that decodes.
+fn fill_tiled(ctx: &mut RenderContext, doc: &Document, media: &str, r: kurbo::Rect) -> bool {
+    let Some(bytes) = doc.media.get(media) else { return false };
+    let Some((nw, nh)) = wordcraft_geom::picture::background_size(bytes) else { return false };
+    let Ok(pm) = pixmap_for(doc, media, wordcraft_doc::picfx::PicFx::default()) else { return false };
+    let (pw, ph) = (f64::from(pm.width().max(1)), f64::from(pm.height().max(1)));
+    ctx.set_paint(vello_cpu::Image {
+        image: vello_cpu::ImageSource::Pixmap(pm),
+        sampler: peniko::ImageSampler::default().with_quality(peniko::ImageQuality::Medium).with_extend(peniko::Extend::Repeat),
+    });
+    ctx.set_paint_transform(Affine::translate((r.x0, r.y0)) * Affine::scale_non_uniform(0.75 * f64::from(nw) / pw, 0.75 * f64::from(nh) / ph));
+    ctx.fill_rect(&r);
+    ctx.reset_paint_transform();
+    true
 }
 
 fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {

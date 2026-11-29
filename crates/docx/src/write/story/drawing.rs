@@ -187,9 +187,14 @@ impl Writer<'_> {
             self.used_media.insert(media);
             w.open("a:blipFill", &[("rotWithShape", "1")]);
             w.empty("a:blip", &[("r:embed", &rid)]);
-            w.open("a:stretch", &[]);
-            w.empty("a:fillRect", &[]);
-            w.close("a:stretch");
+            if extra.picture_tile {
+                // At the picture's own size from the box's top-left corner (§20.1.8.58).
+                w.empty("a:tile", &[("tx", "0"), ("ty", "0"), ("sx", "100000"), ("sy", "100000"), ("flip", "none"), ("algn", "tl")]);
+            } else {
+                w.open("a:stretch", &[]);
+                w.empty("a:fillRect", &[]);
+                w.close("a:stretch");
+            }
             w.close("a:blipFill");
         } else {
             write_fill(w, fill.as_ref().filter(|_| !ink && !kind.is_open()));

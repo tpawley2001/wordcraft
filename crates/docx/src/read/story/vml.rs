@@ -109,7 +109,7 @@ impl Reader<'_> {
             let o = if e.local() == "group" {
                 self.read_vml_group(sc, &links, e, rels)
             } else {
-                self.read_vml_shape(sc, pict, e, rels, None).map(|o| self.vml_picture_filled(e, rels, o))
+                self.read_vml_shape(sc, pict, e, rels, None).map(|o| self.vml_picture_filled(pict, e, rels, o))
             };
             out.extend(o.map(|o| (o, links.target(e))));
         }
@@ -208,7 +208,7 @@ impl Reader<'_> {
             let (x, y) = (fit(x0 + (ox + dx) * sx, -max), fit(y0 + (oy + dy) * sy, -max));
             let layers = match self.vml_picture_fill(e, rels, &obj) {
                 Some(fill) => picture_fill_layers(obj, fill, false),
-                None => vec![(0.0, 0.0, obj)],
+                None => vec![(0.0, 0.0, self.vml_shape_picture_fill(links.pict, e, rels, obj))],
             };
             if layers.len() > room {
                 if let Some(before) = parts_before {
@@ -290,9 +290,10 @@ impl Reader<'_> {
 
     /// `obj`, read from VML `shape`, as Word draws it when it is filled with a picture: the
     /// picture alone when nothing else of the shape shows, otherwise a group of its layers (see
-    /// [`picture_fill_layers`]) placed as the shape was. Any other shape as it is.
-    fn vml_picture_filled(&mut self, shape: &El, rels: &Rels, obj: InlineObject) -> InlineObject {
-        let Some(fill) = self.vml_picture_fill(shape, rels, &obj) else { return obj };
+    /// [`picture_fill_layers`]) placed as the shape was. Any other shape filled with a picture
+    /// keeps it as its own picture fill (see [`Self::vml_shape_picture_fill`]).
+    fn vml_picture_filled(&mut self, pict: &El, shape: &El, rels: &Rels, obj: InlineObject) -> InlineObject {
+        let Some(fill) = self.vml_picture_fill(shape, rels, &obj) else { return self.vml_shape_picture_fill(pict, shape, rels, obj) };
         let Some((w, h, float)) = obj.frame().map(|(w, h, f)| (w, h, f.clone())) else { return obj };
         let mut layers = picture_fill_layers(obj, fill, true);
         let alone = matches!(layers.as_slice(), [(_, _, InlineObject::Image { float: f, .. })] if f.spin().is_identity());
@@ -304,6 +305,23 @@ impl Reader<'_> {
         }
         let children = layers.into_iter().map(|(x, y, obj)| wordcraft_doc::para::GroupChild { x, y, obj, link: None }).collect();
         InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None, picture_fill: true }
+    }
+
+    /// `obj`, read from VML `shape` in `pict`, with the picture its `v:fill` (or its shapetype's)
+    /// fills it with as its picture fill, tiled or stretched (see [`vml_fill_picture`]): any
+    /// filled closed shape (an oval, a rounded rectangle, a preset, a text box), whose picture is
+    /// in the package. WordArt, shapes without a fill and shapes already filled with a picture are
+    /// left as they are, and so is a shape whose picture is missing (its colour fill stays).
+    fn vml_shape_picture_fill(&mut self, pict: &El, shape: &El, rels: &Rels, mut obj: InlineObject) -> InlineObject {
+        let InlineObject::Shape { kind, fill: Some(_), extra, .. } = &mut obj else { return obj };
+        if kind.is_open() || extra.picture.is_some() || extra.fit_box || shape.child("v:textpath").is_some() {
+            return obj;
+        }
+        let Some((id, tile)) = vml_fill_picture(pict, shape) else { return obj };
+        let Some(media) = self.media_for(rels, id).filter(|m| self.doc.media.get(m).is_some_and(|b| !b.is_empty())) else { return obj };
+        extra.picture = Some(media);
+        extra.picture_tile = tile;
+        obj
     }
 
     /// One legacy VML picture, text box, line, rectangle, oval or preset shape (best effort).
@@ -801,20 +819,46 @@ fn vml_style<'a>(style: &'a str, key: &str) -> Option<&'a str> {
     style.rsplit(';').filter_map(|d| d.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case(key)).map(|(_, v)| v.trim())
 }
 
-/// The relationship id of the picture a VML shape is filled with: a `v:fill` of type `frame`
-/// (ECMA-376 Part 4, VML `fill`) with an `r:id`. Word draws the picture only when the fill also
-/// has an `o:title` (empty or not); drawn here only opaque (`opacity` 1) and stretched over the
-/// shape (`aspect` `ignore`, the default). A fill turned off leaves the shape unfilled, which
+/// The relationship id of the picture a VML shape is filled with, drawn as layers (see
+/// [`picture_fill_layers`]): a `v:fill` of type `frame` (ECMA-376 Part 4 §19.1.2.5, VML `fill`)
+/// with an `r:id`, opaque (`opacity` 1) and stretched over the shape (`aspect` `ignore`, the
+/// default). Word draws it with or without an `o:title` (Microsoft 365 Word 16.0.20625: a
+/// rectangle and a text box whose frame fill has no `o:title` show the picture over the whole box,
+/// and Word saves it back with a title it makes up). Other picture fills are kept as the shape's
+/// own (see [`vml_fill_picture`]). A fill turned off leaves the shape unfilled, which
 /// [`picture_fillable`] turns down.
 fn vml_frame_fill(shape: &El) -> Option<&str> {
     let fill = shape.child("v:fill")?;
     let frame = fill.attr("type").is_some_and(|t| t.trim().eq_ignore_ascii_case("frame"));
     let opaque = fill.attr("opacity").and_then(vml_fraction).is_none_or(|o| o >= 1.0);
     let stretched = fill.attr("aspect").is_none_or(|a| a.trim().eq_ignore_ascii_case("ignore"));
-    if !frame || !opaque || !stretched || fill.attr("o:title").is_none() {
+    if !frame || !opaque || !stretched {
         return None;
     }
     fill.attr("r:id")
+}
+
+/// The picture VML `shape` (in `pict`, where its shapetype is written) is filled with: the
+/// relationship id (`r:id`, or `o:relid`) of its `v:fill`'s picture, or its shapetype's, when
+/// the fill is a `frame` (stretched over the shape) or a `tile` (repeated at the picture's own
+/// size from the shape's top-left), ECMA-376 Part 4 §19.1.2.5; and whether it is tiled. Word
+/// draws and keeps both on any filled shape, with or without an `o:title` (Microsoft 365 Word
+/// 16.0.20625, an oval, a rectangle and a text box). A fill turned off (`on` false) has none.
+fn vml_fill_picture<'a>(pict: &'a El, shape: &'a El) -> Option<(&'a str, bool)> {
+    let type_id = shape.attr("type").map(|t| t.trim().trim_start_matches('#'));
+    let shapetype = || type_id.and_then(|id| pict.els().find(|e| e.name == "v:shapetype" && e.attr("id") == Some(id)));
+    let fill = shape.child("v:fill").or_else(|| shapetype().and_then(|t| t.child("v:fill")))?;
+    let off = fill.attr("on").is_some_and(|v| {
+        let t = v.trim();
+        t.eq_ignore_ascii_case("f") || t.eq_ignore_ascii_case("false") || t == "0"
+    });
+    let kind = fill.attr("type").map(str::trim)?;
+    let tile = kind.eq_ignore_ascii_case("tile");
+    if off || !(tile || kind.eq_ignore_ascii_case("frame")) {
+        return None;
+    }
+    let id = fill.attr("r:id").or_else(|| fill.attr("o:relid")).filter(|id| !id.trim().is_empty())?;
+    Some((id, tile))
 }
 
 /// The picture a VML shape is filled with: its media key, and whether it may let the shape's
