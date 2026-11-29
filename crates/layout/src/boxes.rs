@@ -1049,6 +1049,18 @@ fn border_room(b: Option<Border>) -> f32 {
     })
 }
 
+/// How far beyond its distance a paragraph's left or right border's inner edge lies from the
+/// text edge, points. Microsoft 365 Word (Nov 2026; RTF and DOCX compatibility modes 14 and 15,
+/// line widths 0.5 to 4.5 pt, distances 0 to 10 pt) draws each side line `distance + 1.5 pt`
+/// from the indent on its side, whatever the width; top and bottom borders take no such gap.
+const SIDE_BORDER_GAP: f32 = 1.5;
+
+/// The room a paragraph's left or right border takes beside the text, out to its outer edge:
+/// [`border_room`] plus [`SIDE_BORDER_GAP`] when it is drawn.
+fn side_border_room(b: Option<Border>) -> f32 {
+    if b.is_some_and(|b| b.is_drawn()) { border_room(b) + SIDE_BORDER_GAP } else { 0.0 }
+}
+
 /// How a piece of a paragraph meets the paragraphs around it: the room taken by its top and
 /// bottom borders (0: none drawn there — the paragraph goes on from or into one of its border
 /// group, or it is split there) and how far its shading and side borders reach up to join the
@@ -1147,15 +1159,15 @@ fn push_box(fills: &mut Vec<Placed>, rules: &mut Vec<Placed>, pl: &ParaLayout, p
     let (top, bottom) = (y - e.top - e.up, y + h + e.bottom);
     // The outer edges of the side borders.
     let sides = borders.unwrap_or_default();
-    let (lx, rx) = (left - border_room(sides.left), right + border_room(sides.right));
+    let (lx, rx) = (left - side_border_room(sides.left), right + side_border_room(sides.right));
     if let Some(c) = shading {
         let pad = borders.as_ref().map(|b| b.left.map(|l| l.space).unwrap_or(4.0)).unwrap_or(0.0);
         let (sl, sr) = (lx.min(left - pad), rx.max(right + pad));
         fills.push(Placed::Fill { rect: Rect::new(sl, top, sr - sl, bottom - top), color: c });
     }
     if let Some(b) = &borders {
-        // All four lines lie beyond their distance from the text (`lx`, `rx`: the side lines'
-        // outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
+        // All four lines lie beyond their distance from the text, the side lines 1.5 pt further
+        // ([`SIDE_BORDER_GAP`]; `lx`, `rx`: their outer edges); `box_rules` runs the top and bottom over the side lines to those edges.
         let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |t| t.drawn_width() / 2.0);
         let (cl, cr) = (lx + half(b.left), rx - half(b.right));
         // A line with width takes room where it is drawn; a width-0 one is drawn where `e` says.
