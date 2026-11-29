@@ -31,6 +31,7 @@ pub mod freeform;
 pub mod graphic;
 pub mod ime_text;
 pub mod kept;
+pub mod legacy_arrows;
 pub mod legacy_form;
 pub mod line_dash;
 pub mod link;
