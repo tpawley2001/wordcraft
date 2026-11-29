@@ -8,6 +8,7 @@ use proptest::prelude::*;
 use super::read;
 
 mod auto_spacing;
+mod prm_para_sprms;
 mod bookmark_pairs;
 mod button_field_nested;
 mod cell_end_paragraph;
