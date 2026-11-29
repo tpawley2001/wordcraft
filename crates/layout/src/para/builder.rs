@@ -4,7 +4,7 @@ use super::chars::{
     lookup_family, lookup_script_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
 };
 use super::grid::{hint_ambiguous, takes_east_asian_font};
-use super::model::{ClKind, Cluster, Enclosed, Glyph, ParaEnv, RubyLayout, StyleRun, SymbolRun};
+use super::model::{ClKind, Cluster, Enclosed, Glyph, NumPart, ParaEnv, RubyLayout, StyleRun, SymbolRun};
 use super::{Arc, CombineBrackets, Document, FaceRef, NumeralMode, ResolvedChar, RubyAlign, SOFT_HYPHEN};
 use wordcraft_fonts::ShapeContext;
 
@@ -684,7 +684,8 @@ impl<'a> Builder<'a> {
                     break_after: false,
                     obj_h: 0.0,
                     obj_d: 0.0,
-                    dot: s == "." || s == ",",
+                    dot: s == ".",
+                    num: NumPart::of(s),
                     warichu: false,
                 });
             }
@@ -955,6 +956,7 @@ impl<'a> Builder<'a> {
                 obj_h: 0.0,
                 obj_d: 0.0,
                 dot: false,
+                num: NumPart::None,
                 warichu: false,
             });
             return;
@@ -1001,6 +1003,7 @@ impl<'a> Builder<'a> {
             obj_h: 0.0,
             obj_d: 0.0,
             dot: false,
+            num: NumPart::None,
             warichu: false,
         });
     }
@@ -1165,6 +1168,7 @@ impl<'a> Builder<'a> {
             obj_h: full_asc,
             obj_d: full_desc,
             dot: false,
+            num: NumPart::None,
             warichu: true,
         });
         true
@@ -1229,6 +1233,7 @@ impl<'a> Builder<'a> {
             obj_h: 0.0,
             obj_d: 0.0,
             dot: false,
+            num: NumPart::None,
             warichu: false,
         });
         Some(k)

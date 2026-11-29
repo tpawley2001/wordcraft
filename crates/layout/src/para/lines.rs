@@ -4,7 +4,7 @@ use super::justify::{
     HYPHENATION_ZONE, MAX_SPACE_SHRINK, RTF_MAX_SPACE_SHRINK, SpaceRoom, hyphen_glyph, rtf_space_room, shrink_line_spaces, space_room, wp_line_room,
     wp_squeeze_line,
 };
-use super::model::{ClKind, Cluster, Line, LineEnd, ParaEnv};
+use super::model::{ClKind, Cluster, Line, LineEnd, NumPart, ParaEnv};
 use super::paragraph::word_widths;
 use super::tabs::{cell_decimal_lead, next_set_tab, next_tab, pl_text_at, ptab_stop, resolve_tab};
 use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, TextAlignment, VecDeque, WrapText};
@@ -262,15 +262,16 @@ pub(crate) fn takes_room(c: &Cluster) -> bool {
     c.kind != ClKind::Marker && !(matches!(c.kind, ClKind::Object(_)) && c.adv == 0.0 && c.obj_h == 0.0)
 }
 
-/// How far the text after a decimal tab has been looked at for its first '.' (see
-/// [`Scan::width_to_decimal`]): the tab, the next cluster to look at, the width before it, and
-/// whether that cluster is the '.'.
+/// How far the text after a decimal tab has been looked at for its alignment point (see
+/// [`Scan::width_to_decimal`]): the tab, the next cluster to look at, the width before it,
+/// whether the point is before that cluster, and whether the text's first number has started.
 #[derive(Clone, Copy, Default)]
 struct DecimalScan {
     tab: usize,
     next: usize,
     width: f32,
     found: bool,
+    number: bool,
 }
 
 /// The objects' exclusions mirrored across a line of `width`, for a right-to-left paragraph.
@@ -742,8 +743,8 @@ impl<'e> Breaker<'e> {
             self.carry = Some(sc.x.max(bx));
         }
         if sc.end == LineEnd::Para || sc.end == LineEnd::Wrap {
-            let xc = sc.x;
-            resolve_tab(pl, &mut sc.pending_tab, &mut sc.xs, sc.c0, xc, &mut sc.x);
+            let (xc, to_dot) = (sc.x, sc.pending_to_dot(pl));
+            resolve_tab(pl, &mut sc.pending_tab, &mut sc.xs, sc.c0, xc, &mut sc.x, to_dot);
         }
         if sc.j >= self.n && sc.end != LineEnd::Wrap && !matches!(sc.end, LineEnd::LineBreak | LineEnd::PageBreak | LineEnd::ColumnBreak) {
             sc.end = LineEnd::Para;
@@ -1622,7 +1623,8 @@ impl Scan {
         let Some(c) = pl.clusters.get(self.j).cloned() else { return true };
         match c.kind {
             ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak => {
-                resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x);
+                let to_dot = self.pending_to_dot(pl);
+                resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x, to_dot);
                 self.xs.push(self.x);
                 self.end = match c.kind {
                     ClKind::LineBreak => LineEnd::LineBreak,
@@ -1675,7 +1677,8 @@ impl Scan {
         let j = self.j;
         // Only the spaces after a line's last tab shrink (measured in Word for Mac).
         self.space_w = 0.0;
-        resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x);
+        let to_dot = self.pending_to_dot(pl);
+        resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x, to_dot);
         let rp = &bk.rp;
         let ptab = ptab_at(bk, pl, j);
         let stop = ptab.unwrap_or_else(|| next_tab(self.x, &rp.tabs, bk.default_tab, bk.hanging_at, bk.tab_origin));
@@ -2103,12 +2106,16 @@ impl Scan {
         field_end || overflowing_ole_object_ends(pl, j)
     }
 
-    /// The width up to the first '.' of the text after the tab at `tj`, up to cluster `j`. The
-    /// text is shifted after each of its clusters, so the clusters already looked at are not
-    /// walked again: a long run without a '.' after a decimal tab is looked at once, not once
-    /// per cluster.
+    /// The width of the text after the tab at `tj`, up to cluster `j`, before its alignment
+    /// point. Measured in Word ([MS-OI29500] 2.1.556 note b): the point is the first '.' found
+    /// before the text's first number has ended; a number starts at a digit and goes on over
+    /// digits and commas, and the first other character ends it, the point then being the
+    /// number's end. Text with no digit and no '.' has no point (it ends at the stop). The text
+    /// is shifted after each of its clusters, so the clusters already looked at are not walked
+    /// again: a long run without a point after a decimal tab is looked at once, not once per
+    /// cluster.
     fn width_to_decimal(&mut self, pl: &ParaLayout, tj: usize, j: usize) -> Option<f32> {
-        let start = DecimalScan { tab: tj, next: tj + 1, width: 0.0, found: false };
+        let start = DecimalScan { tab: tj, next: tj + 1, ..DecimalScan::default() };
         let d = self.decimal.get_or_insert(start);
         if d.tab != tj || d.next > j.saturating_add(1) {
             *d = start;
@@ -2116,14 +2123,28 @@ impl Scan {
         while !d.found && d.next <= j {
             crate::work::steps(1);
             let cc = pl.clusters.get(d.next)?;
-            if pl_text_at(cc) {
-                d.found = true;
-            } else {
-                d.width += cc.adv;
-                d.next += 1;
+            // A '.', the next tab, or (once a number has started) anything but a digit or a
+            // comma ends the search; a marker (a bookmark) is skipped.
+            let ends = pl_text_at(cc) || cc.kind == ClKind::Tab || (d.number && cc.kind != ClKind::Marker && cc.num == NumPart::None);
+            if ends {
+                d.found = d.number || pl_text_at(cc);
+                break;
             }
+            d.number |= cc.num == NumPart::Digit;
+            d.width += cc.adv;
+            d.next += 1;
         }
-        d.found.then_some(d.width)
+        (d.found || d.number).then_some(d.width)
+    }
+
+    /// For a pending decimal tab, the width of the text after it up to its first '.' among the
+    /// clusters before `j`.
+    fn pending_to_dot(&mut self, pl: &ParaLayout) -> Option<f32> {
+        let (tj, stop, _) = self.pending_tab?;
+        if stop.align != TabAlign::Decimal || self.j <= tj + 1 {
+            return None;
+        }
+        self.width_to_decimal(pl, tj, self.j - 1)
     }
 
     /// Text after a decimal/centre/right tab shifts as it grows.
