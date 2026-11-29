@@ -2326,6 +2326,7 @@ fn long_toggle_parameter_turns_bold_on_like_word() {
     assert!(p.inlines.iter().any(|i| matches!(i, Inline::Text(t, f) if t == "w" && f.bold)), "{:?}", p.inlines);
 }
 mod wide_and_mac_pictures;
+mod shape_picture_float;
 
 /// storytold/wordcraft#5764: a DOCX cell border of width 0 (`w:sz="0"`, or no `w:sz`) is a line
 /// Word draws without giving it room. RTF has no such border, so it is written at the thinnest
