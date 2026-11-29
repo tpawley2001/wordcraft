@@ -182,6 +182,10 @@ impl Exporter<'_> {
                     let mut pb = PathBuilder::new();
                     append_path(&mut pb, &l.path);
                     let Some(p) = pb.finish() else { continue };
+                    if let Some(g) = l.band {
+                        art_band(s, &p, &l, g);
+                        continue;
+                    }
                     let Fill { paint, opacity, .. } = paint_fill(&l.paint);
                     match l.stroke {
                         Some(w) => {
@@ -570,6 +574,44 @@ fn centred_size(pw: u32, ph: u32, w: f32, h: f32) -> (f32, f32) {
     }
     let k = ((w * 4.0) / nw).min((h * 4.0) / nh).min(1.0);
     (nw * k, nh * k)
+}
+
+/// One band of a blurred text shadow ([`wordcraft_layout::wordart::ArtLayer::band`]) as a single
+/// shape at the band's opacity: the fill with a round-joined stroke added (grown), or the fill
+/// through a luminosity mask that is white inside the outline and black under the stroke (shrunk).
+fn art_band(s: &mut Surface, p: &krilla::geom::Path, l: &wordcraft_layout::wordart::ArtLayer, g: f32) {
+    let (paint, a) = l.band_parts();
+    let width = (2.0 * g.abs()).clamp(0.1, 400.0);
+    let round = |paint: Fill| Stroke { paint: paint.paint, width, opacity: paint.opacity, line_join: LineJoin::Round, ..Default::default() };
+    s.push_opacity(norm(a));
+    let solid = paint_fill(&paint);
+    if g < 0.0 {
+        let mut sb = s.stream_builder();
+        let mut m = sb.surface();
+        m.set_stroke(None);
+        m.set_fill(Some(fill(Rgb::WHITE, 1.0)));
+        m.draw_path(p);
+        m.set_fill(None);
+        m.set_stroke(Some(round(fill(Rgb::BLACK, 1.0))));
+        m.draw_path(p);
+        m.finish();
+        let mask = krilla::mask::Mask::new(sb.finish(), krilla::mask::MaskType::Luminosity);
+        s.push_mask(mask);
+        s.set_stroke(None);
+        s.set_fill(Some(solid));
+        s.draw_path(p);
+        s.pop();
+    } else {
+        s.set_stroke(None);
+        s.set_fill(Some(solid.clone()));
+        s.draw_path(p);
+        s.set_fill(None);
+        s.set_stroke(Some(round(solid)));
+        s.draw_path(p);
+    }
+    s.set_fill(None);
+    s.set_stroke(None);
+    s.pop();
 }
 
 #[cfg(test)]

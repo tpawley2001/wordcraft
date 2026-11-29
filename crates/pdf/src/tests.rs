@@ -3538,6 +3538,26 @@ fn fit_box_wordart_is_stretched_to_its_box() {
 }
 
 #[test]
+fn a_blurred_text_shadow_is_cut_inside_the_letters_with_a_soft_mask() {
+    // A blurred text shadow fades in from the moved outline: its inner bands are the letters with
+    // their outline masked out (a luminosity soft mask), so the PDF carries one; without blur the
+    // shadow is one sharp copy and needs none.
+    use wordcraft_doc::effects::Shadow;
+    use wordcraft_doc::wordart::TextEffects;
+    let raw = |blur: f32| {
+        let shadow = Shadow { blur, distance: 1.5, angle: 45.0, ..Default::default() };
+        let fx = TextEffects { shadow: Some(shadow), ..Default::default() };
+        let props = CharProps { size: Some(40.0), text_effects: Some(Box::new(fx)), ..CharProps::default() };
+        let mut d = Document::new();
+        d.body = vec![para_block(Paragraph::with_text("Shade", props))];
+        String::from_utf8_lossy(&export(&d, &PdfOptions { tagged: false, compress: false, ..Default::default() }).unwrap()).to_string()
+    };
+    let (blurred, sharp) = (raw(3.0), raw(0.0));
+    assert!(blurred.contains("/Luminosity"), "the inner bands are masked");
+    assert!(!sharp.contains("/Luminosity"), "a sharp shadow needs no mask");
+}
+
+#[test]
 fn the_author_is_left_out_when_personal_information_is_removed() {
     let mut d = Document::from_text("Private");
     d.core.creator = "Ada Writer".into();

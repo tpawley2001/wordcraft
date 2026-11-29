@@ -267,6 +267,7 @@ mod top_bottom_mark;
 mod table_first_line;
 mod text_alignment;
 mod text_reflection_blur;
+mod text_shadow_blur;
 #[rustfmt::skip]
 mod textbox;
 mod textbox_no_wrap;

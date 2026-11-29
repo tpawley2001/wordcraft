@@ -26,6 +26,22 @@ pub struct ArtLayer {
     /// The letters themselves (fill, outline), not a shadow, glow or reflection of them: a dark
     /// page inks these against the text's background.
     pub letters: bool,
+    /// One band of a blurred shadow: the filled `path` grown (positive) or shrunk (negative) by
+    /// this many points, painted as one shape at `paint`'s opacity (see [`ArtLayer::band_parts`]).
+    /// Grown is the fill plus a round-joined stroke twice as wide around its outline; shrunk is the
+    /// fill minus that stroke. `stroke` is then `None`.
+    pub band: Option<f32>,
+}
+
+impl ArtLayer {
+    /// A band's paint at full opacity and the opacity to composite the whole band at, so the
+    /// overlapping fill and stroke that make it don't darken each other.
+    pub fn band_parts(&self) -> (Paint, f32) {
+        match &self.paint {
+            Paint::Solid(c, a) => (Paint::Solid(*c, 1.0), if a.is_finite() { a.clamp(0.0, 1.0) } else { 0.0 }),
+            other => (other.clone(), 1.0),
+        }
+    }
 }
 
 /// The outlines of `glyphs` (glyph id, pen x, baseline y in page points) of `face` at `size`, as
@@ -108,13 +124,13 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
         if r.blur > 0.0 {
             // Blurred like the text shadow: widening bands of the mirrored letters.
             for (g, k) in wordcraft_doc::effects::bands(0.0, r.blur / 2.0, 1.0) {
-                out.push(ArtLayer { path: mirror.clone(), paint: paint(k), stroke: None, letters: false });
+                out.push(ArtLayer { path: mirror.clone(), paint: paint(k), stroke: None, letters: false, band: None });
                 if g > 0.05 {
-                    out.push(ArtLayer { path: mirror.clone(), paint: paint(k), stroke: Some(2.0 * g), letters: false });
+                    out.push(ArtLayer { path: mirror.clone(), paint: paint(k), stroke: Some(2.0 * g), letters: false, band: None });
                 }
             }
         } else {
-            out.push(ArtLayer { path: mirror, paint: paint(1.0), stroke: None, letters: false });
+            out.push(ArtLayer { path: mirror, paint: paint(1.0), stroke: None, letters: false, band: None });
         }
     }
     if let Some(sh) = fx.shadow {
@@ -122,31 +138,38 @@ pub fn art_layers(path: &BezPath, fx: &TextEffects, color: Rgb, alpha: f32) -> V
         // Word 2007 WordArt's second copy goes under the first.
         if let Some(c) = extra.second {
             let moved = Affine::translate((f64::from(c.dx), f64::from(c.dy))) * path.clone();
-            out.push(ArtLayer { path: moved, paint: Paint::Solid(c.color, alpha * (1.0 - c.transparency / 100.0)), stroke: None, letters: false });
+            out.push(ArtLayer {
+                path: moved,
+                paint: Paint::Solid(c.color, alpha * (1.0 - c.transparency / 100.0)),
+                stroke: None,
+                letters: false,
+                band: None,
+            });
         }
         let (dx, dy) = sh.offset();
         let skew = extra.transform.map_or(Affine::IDENTITY, |t| shadow_transform(&t, b));
         let moved = Affine::translate((f64::from(dx), f64::from(dy))) * skew * path.clone();
-        for (g, a) in wordcraft_doc::effects::bands(0.0, sh.blur / 2.0, sh.opacity() * alpha) {
-            let paint = Paint::Solid(sh.color, a);
-            out.push(ArtLayer { path: moved.clone(), paint: paint.clone(), stroke: None, letters: false });
-            if g > 0.05 {
-                out.push(ArtLayer { path: moved.clone(), paint, stroke: Some(2.0 * g), letters: false });
-            }
+        // Blurred, the shade ramps linearly from its full opacity `blur / 2` inside the moved
+        // outline to nothing `blur / 2` outside it (half at the outline), as Word's shadows measure:
+        // bands of the moved letters grown or shrunk, about every half point.
+        let h = sh.blur / 2.0;
+        for (g, a) in wordcraft_doc::effects::bands_every(-h, h, sh.opacity() * alpha, 0.5) {
+            let band = (g.abs() > 0.05).then_some(g);
+            out.push(ArtLayer { path: moved.clone(), paint: Paint::Solid(sh.color, a), stroke: None, letters: false, band });
         }
     }
     if let Some(gl) = fx.glow {
         for (g, a) in wordcraft_doc::effects::bands(0.0, gl.size, gl.opacity() * alpha) {
             if g > 0.05 {
-                out.push(ArtLayer { path: path.clone(), paint: Paint::Solid(gl.color, a), stroke: Some(2.0 * g), letters: false });
+                out.push(ArtLayer { path: path.clone(), paint: Paint::Solid(gl.color, a), stroke: Some(2.0 * g), letters: false, band: None });
             }
         }
     }
     if let Some(p) = paint_of(path) {
-        out.push(ArtLayer { path: path.clone(), paint: p, stroke: None, letters: true });
+        out.push(ArtLayer { path: path.clone(), paint: p, stroke: None, letters: true, band: None });
     }
     if let Some((c, w, a)) = outline {
-        out.push(ArtLayer { path: path.clone(), paint: Paint::Solid(c, a), stroke: Some(w), letters: true });
+        out.push(ArtLayer { path: path.clone(), paint: Paint::Solid(c, a), stroke: Some(w), letters: true, band: None });
     }
     out
 }
