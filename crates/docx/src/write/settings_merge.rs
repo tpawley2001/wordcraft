@@ -10,7 +10,8 @@
 //! them off); owned children the original lacks are inserted at their CT_Settings position; in
 //! `w:compat` only the `compatibilityMode` setting and the `w:balanceSingleByteDoubleByteWidth`,
 //! `w:suppressTopSpacing`, `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8`,
-//! `w:useWord97LineBreakRules` and `w:growAutofit` switches are replaced. Kept children that refer to a
+//! `w:useWord97LineBreakRules` and `w:growAutofit` switches and Word's layout compatibility options
+//! (`COMPAT_FLAG_SWITCHES`) are replaced. Kept children that refer to a
 //! relationship (`r:id`, e.g. a mail merge data source) are dropped: their relationships aren't
 //! carried. Anything unexpected returns `None`, and the generated part is written as before.
 //! `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`, `w:footnoteLayoutLikeWW8` and
@@ -65,6 +66,7 @@ const OWNED: &[&str] = &[
     "w:drawingGridHorizontalOrigin",
     "w:drawingGridVerticalOrigin",
     "w:doNotShadeFormData",
+    "w:noPunctuationKerning",
     "w:characterSpacingControl",
     "w:footnotePr",
     "w:endnotePr",
@@ -332,6 +334,67 @@ const AFTER_BALANCE_SBCS_DBCS: &[&str] = &[
     "w:suppressTopSpacingWP",
 ];
 
+/// CT_Compat children before `w:balanceSingleByteDoubleByteWidth`, then that switch (ECMA-376
+/// Part 1, §17.15.3, wml.xsd `CT_Compat`), in order.
+const UP_TO_BALANCE_SBCS_DBCS: &[&str] = &[
+    "w:useSingleBorderforContiguousCells",
+    "w:wpJustification",
+    "w:noTabHangInd",
+    "w:noLeading",
+    "w:spaceForUL",
+    "w:noColumnBalance",
+    "w:balanceSingleByteDoubleByteWidth",
+];
+
+/// Position of `name` in CT_Compat's sequence (past the end for an unknown name).
+pub(crate) fn compat_rank(name: &str) -> usize {
+    UP_TO_BALANCE_SBCS_DBCS
+        .iter()
+        .chain(AFTER_BALANCE_SBCS_DBCS)
+        .chain(std::iter::once(&SUPPRESS_TOP_SPACING_WP))
+        .chain(AFTER_SUPPRESS_TOP_SPACING_WP)
+        .position(|n| *n == name)
+        .unwrap_or(usize::MAX)
+}
+
+/// The CT_Compat children that come after `name`.
+fn later_than(name: &str) -> Vec<&'static str> {
+    let r = compat_rank(name);
+    UP_TO_BALANCE_SBCS_DBCS
+        .iter()
+        .chain(AFTER_BALANCE_SBCS_DBCS)
+        .chain(std::iter::once(&SUPPRESS_TOP_SPACING_WP))
+        .chain(AFTER_SUPPRESS_TOP_SPACING_WP)
+        .copied()
+        .filter(|n| compat_rank(n) > r)
+        .collect()
+}
+
+/// The `w:compat` switches of `wordcraft_doc::CompatFlags` (Word's layout compatibility options
+/// RTF keeps as document words), written from the model and replaced in a merge.
+pub(crate) const COMPAT_FLAG_SWITCHES: &[&str] = &[
+    "w:spaceForUL",
+    "w:ulTrailSpace",
+    "w:printColBlack",
+    "w:showBreaksInFrames",
+    "w:suppressSpBfAfterPgBrk",
+    "w:swapBordersFacingPages",
+    "w:usePrinterMetrics",
+    "w:doNotSuppressParagraphBorders",
+    "w:shapeLayoutLikeWW8",
+    "w:alignTablesRowByRow",
+    "w:forgetLastTabAlignment",
+    "w:autoSpaceLikeWord95",
+    "w:noSpaceRaiseLower",
+    "w:layoutRawTableWidth",
+    "w:doNotBreakWrappedTables",
+    "w:doNotSnapToGridInCell",
+    "w:displayHangulFixedWidth",
+    "w:doNotVertAlignCellWithSp",
+    "w:doNotBreakConstrainedForcedTable",
+    "w:cachedColBalance",
+];
+
 const SUPPRESS_TOP_SPACING_WP: &str = "w:suppressTopSpacingWP";
 const SUPPRESS_TOP_SPACING: &str = "w:suppressTopSpacing";
 const BALANCE_SBCS_DBCS: &str = "w:balanceSingleByteDoubleByteWidth";
@@ -383,7 +446,8 @@ fn after(name: &str) -> Option<&'static [&'static str]> {
 /// The original `w:compat` with its `compatibilityMode` and the switches the model owns
 /// (`w:balanceSingleByteDoubleByteWidth`, `w:suppressTopSpacing`, `w:suppressTopSpacingWP`, `w:wrapTrailSpaces`,
 /// `w:footnoteLayoutLikeWW8`, `w:adjustLineHeightInTable`, `w:useWord97LineBreakRules`,
-/// `w:growAutofit`, `w:doNotUseIndentAsNumberingTabStop`, `w:doNotVertAlignInTxbx`) taken from the generated one.
+/// `w:growAutofit`, `w:doNotUseIndentAsNumberingTabStop`, `w:doNotVertAlignInTxbx` and the
+/// [`COMPAT_FLAG_SWITCHES`]) taken from the generated one.
 fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     let mut s = merge_compat_mode(orig, generated)?;
     s = merge_switch(&s, generated, SUPPRESS_TOP_SPACING_WP, AFTER_SUPPRESS_TOP_SPACING_WP)?;
@@ -398,7 +462,11 @@ fn merge_compat(orig: &str, generated: &str) -> Option<String> {
     s = merge_switch(&s, generated, GROW_AUTOFIT, after(GROW_AUTOFIT)?)?;
     s = merge_switch(&s, generated, ADJUST_LINE_HEIGHT_IN_TABLE, after(ADJUST_LINE_HEIGHT_IN_TABLE)?)?;
     s = merge_switch(&s, generated, WORD97_LINE_BREAK_RULES, after(WORD97_LINE_BREAK_RULES)?)?;
-    merge_switch(&s, generated, DO_NOT_VERT_ALIGN_IN_TXBX, after(DO_NOT_VERT_ALIGN_IN_TXBX)?)
+    s = merge_switch(&s, generated, DO_NOT_VERT_ALIGN_IN_TXBX, after(DO_NOT_VERT_ALIGN_IN_TXBX)?)?;
+    for name in COMPAT_FLAG_SWITCHES {
+        s = merge_switch(&s, generated, name, &later_than(name))?;
+    }
+    Some(s)
 }
 
 /// The original `w:compat` with its `compatibilityMode` taken from the generated one.
@@ -662,8 +730,8 @@ mod tests {
         assert!(!out.contains("suppressTopSpacingWP"), "turned off in the model: {out}");
         let on = "<w:compat><w:noLeading/><w:suppressTopSpacingWP/><w:wrapTrailSpaces/></w:compat>";
         assert_eq!(merged(orig, on).matches("<w:suppressTopSpacingWP").count(), 1);
-        let out = merged("<w:compat><w:noLeading/><w:usePrinterMetrics/><w:wrapTrailSpaces/></w:compat>", on);
-        assert!(out.contains("<w:noLeading/><w:suppressTopSpacingWP/><w:usePrinterMetrics/><w:wrapTrailSpaces/>"), "{out}");
+        let out = merged("<w:compat><w:noLeading/><w:mwSmallCaps/><w:wrapTrailSpaces/></w:compat>", on);
+        assert!(out.contains("<w:noLeading/><w:suppressTopSpacingWP/><w:mwSmallCaps/><w:wrapTrailSpaces/>"), "{out}");
     }
 
     #[test]

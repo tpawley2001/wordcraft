@@ -423,7 +423,7 @@ pub struct Settings {
     pub rtf_compat_words: Vec<String>,
     /// Word layout compatibility options RTF stores as document words and DOCX in `w:compat`
     /// (`w:noPunctuationKerning` directly in `w:settings`); each field = the DOCX option is on.
-    /// STUB (P1260): the struct exists so the acceptance tests compile; nothing reads or writes it yet.
+    /// The RTF reader starts from the options Word opens an RTF file with; layout doesn't read them.
     #[serde(default, skip_serializing_if = "CompatFlags::is_default")]
     pub compat_flags: CompatFlags,
     /// Fonts the font table classes as modern (fixed pitch, `w:family w:val="modern"`): Word draws
@@ -1110,30 +1110,51 @@ mod tests {
 }
 
 /// Word layout compatibility options kept for conversion between RTF and DOCX
-/// ([`Settings::compat_flags`]). STUB (P1260).
+/// ([`Settings::compat_flags`]). Each field is on when the DOCX option is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CompatFlags {
+    /// `w:spaceForUL`; RTF `\nospaceforul` turns it off.
     pub space_for_ul: bool,
+    /// `w:ulTrailSpace`; RTF `\noultrlspc` turns it off.
     pub ul_trail_space: bool,
+    /// `w:alignTablesRowByRow`; RTF `\alntblind` turns it off.
     pub align_tables_row_by_row: bool,
+    /// `w:layoutRawTableWidth`; RTF `\lytcalctblwd` turns it off.
     pub layout_raw_table_width: bool,
+    /// `w:shapeLayoutLikeWW8`; RTF `\splytwnine` turns it off.
     pub shape_layout_like_ww8: bool,
+    /// `w:forgetLastTabAlignment`; RTF `\useltbaln` turns it off.
     pub forget_last_tab_alignment: bool,
+    /// `w:doNotBreakWrappedTables`; RTF `\nobrkwrptbl` turns it off.
     pub do_not_break_wrapped_tables: bool,
+    /// `w:doNotSnapToGridInCell`; RTF `\snaptogridincell` turns it off.
     pub do_not_snap_to_grid_in_cell: bool,
+    /// `w:cachedColBalance`; RTF `\cachedcolbal` turns it off.
     pub cached_col_balance: bool,
+    /// `w:displayHangulFixedWidth`; RTF `\hwelev` turns it off.
     pub display_hangul_fixed_width: bool,
+    /// `w:doNotBreakConstrainedForcedTable`; RTF `\notbrkcnstfrctbl` turns it off.
     pub do_not_break_constrained_forced_table: bool,
+    /// `w:doNotVertAlignCellWithSp`; RTF `\notcvasp` turns it off.
     pub do_not_vert_align_cell_with_sp: bool,
+    /// `w:usePrinterMetrics`; RTF `\lytprtmet`.
     pub use_printer_metrics: bool,
+    /// `w:doNotSuppressParagraphBorders`; RTF `\bdrrlswsix`.
     pub do_not_suppress_paragraph_borders: bool,
+    /// `w:showBreaksInFrames`; RTF `\brkfrm`.
     pub show_breaks_in_frames: bool,
+    /// `w:noSpaceRaiseLower`; RTF `\noextrasprl`.
     pub no_space_raise_lower: bool,
+    /// `w:autoSpaceLikeWord95`; RTF `\oldas`.
     pub auto_space_like_word95: bool,
+    /// `w:printColBlack`; RTF `\prcolbl`.
     pub print_col_black: bool,
+    /// `w:suppressSpBfAfterPgBrk`; RTF `\sprsspbf`.
     pub suppress_sp_bf_after_pg_brk: bool,
+    /// `w:swapBordersFacingPages`; RTF `\swpbdr`.
     pub swap_borders_facing_pages: bool,
+    /// `w:noPunctuationKerning` (in `w:settings`, not `w:compat`); RTF `\nojkernpunct`.
     pub no_punctuation_kerning: bool,
 }
 

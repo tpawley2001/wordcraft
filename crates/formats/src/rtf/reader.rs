@@ -1635,6 +1635,52 @@ const KEPT_COMPAT_WORDS: [&str; 21] = [
     "swpbdr",
 ];
 
+/// Word's layout compatibility options ([`wordcraft_doc::CompatFlags`]) by RTF word: (word, the
+/// option, is the option on in an RTF without the word?). The word flips its option. Measured in
+/// Microsoft 365 Word: it opens every RTF with the first twelve on and the other nine off.
+pub(super) type CompatFlagField = fn(&mut wordcraft_doc::CompatFlags) -> &mut bool;
+pub(super) const COMPAT_FLAG_WORDS: [(&str, CompatFlagField, bool); 21] = [
+    ("nospaceforul", |f| &mut f.space_for_ul, true),
+    ("noultrlspc", |f| &mut f.ul_trail_space, true),
+    ("alntblind", |f| &mut f.align_tables_row_by_row, true),
+    ("lytcalctblwd", |f| &mut f.layout_raw_table_width, true),
+    ("splytwnine", |f| &mut f.shape_layout_like_ww8, true),
+    ("useltbaln", |f| &mut f.forget_last_tab_alignment, true),
+    ("nobrkwrptbl", |f| &mut f.do_not_break_wrapped_tables, true),
+    ("snaptogridincell", |f| &mut f.do_not_snap_to_grid_in_cell, true),
+    ("cachedcolbal", |f| &mut f.cached_col_balance, true),
+    ("hwelev", |f| &mut f.display_hangul_fixed_width, true),
+    ("notbrkcnstfrctbl", |f| &mut f.do_not_break_constrained_forced_table, true),
+    ("notcvasp", |f| &mut f.do_not_vert_align_cell_with_sp, true),
+    ("lytprtmet", |f| &mut f.use_printer_metrics, false),
+    ("bdrrlswsix", |f| &mut f.do_not_suppress_paragraph_borders, false),
+    ("brkfrm", |f| &mut f.show_breaks_in_frames, false),
+    ("noextrasprl", |f| &mut f.no_space_raise_lower, false),
+    ("oldas", |f| &mut f.auto_space_like_word95, false),
+    ("prcolbl", |f| &mut f.print_col_black, false),
+    ("sprsspbf", |f| &mut f.suppress_sp_bf_after_pg_brk, false),
+    ("swpbdr", |f| &mut f.swap_borders_facing_pages, false),
+    ("nojkernpunct", |f| &mut f.no_punctuation_kerning, false),
+];
+
+/// Splits kept compatibility word `k` (`"nobrkwrptbl0"`) into its name and parameter.
+pub(super) fn split_compat_word(k: &str) -> (&str, Option<i32>) {
+    let cut = k.find(|c: char| c == '-' || c.is_ascii_digit()).unwrap_or(k.len());
+    let (name, rest) = k.split_at(cut);
+    (name, rest.parse().ok())
+}
+
+/// The options an RTF document opens with: [`COMPAT_FLAG_WORDS`]' defaults, each kept word
+/// (parameter 0 = absent) flipping its own.
+fn compat_flags_of(words: &[String]) -> wordcraft_doc::CompatFlags {
+    let mut f = wordcraft_doc::CompatFlags::default();
+    for (w, get, on) in COMPAT_FLAG_WORDS {
+        let present = words.iter().map(|k| split_compat_word(k)).any(|(name, p)| name == w && p != Some(0));
+        *get(&mut f) = on != present;
+    }
+    f
+}
+
 impl DocSettingWords {
     /// Keeps compatibility word `w` with parameter `p`: a repeat replaces the first one in place.
     fn keep_compat_word(&mut self, w: &str, p: Option<i32>) {
@@ -1671,6 +1717,7 @@ impl DocSettingWords {
         s.font_alt_names.clone_from(&self.font_alt_names);
         s.roman_fonts.clone_from(&self.roman_fonts);
         s.rtf_compat_words.clone_from(&self.compat_words);
+        s.compat_flags = compat_flags_of(&self.compat_words);
         s.modern_fonts.clone_from(&self.modern_fonts);
         if let Some(v) = self.view {
             s.view = v;

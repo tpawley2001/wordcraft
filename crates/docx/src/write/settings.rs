@@ -165,6 +165,9 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.do_not_shade_form_data {
         w.empty("w:doNotShadeFormData", &[]);
     }
+    if s.compat_flags.no_punctuation_kerning {
+        w.empty("w:noPunctuationKerning", &[]);
+    }
     // Word saves a document opened from RTF with Compress punctuation in compatibility mode 11
     // (see `write_compatibility_settings`), so the reopened copy keeps squeezing spaces like RTF.
     let char_spacing = if s.rtf_justification && s.char_spacing == wordcraft_doc::CharSpacing::DoNotCompress {
@@ -356,55 +359,54 @@ pub(crate) fn write_captions(w: &mut W, c: &wordcraft_doc::Captions) {
 
 fn write_compatibility_settings(w: &mut W, doc: &Document) {
     w.open("w:compat", &[]);
-    // CT_Compat: the older switches come before the `w:compatSetting`s.
-    if doc.settings.wp_justification {
-        w.empty("w:wpJustification", &[]);
-    }
-    if doc.settings.no_tab_hang_ind {
-        w.empty("w:noTabHangInd", &[]);
-    }
-    if doc.settings.no_leading {
-        w.empty("w:noLeading", &[]);
-    }
-    if doc.settings.balance_sbcs_dbcs_width {
-        w.empty("w:balanceSingleByteDoubleByteWidth", &[]);
-    }
-    if doc.settings.do_not_expand_shift_return {
-        w.empty("w:doNotExpandShiftReturn", &[]);
-    }
-    if doc.settings.suppress_top_spacing {
-        w.empty("w:suppressTopSpacing", &[]);
-    }
-    if doc.settings.ext_leading_2pt_only {
-        w.empty("w:suppressTopSpacingWP", &[]);
-    }
-    if doc.settings.wrap_trail_spaces {
-        w.empty("w:wrapTrailSpaces", &[]);
-    }
-    if doc.settings.footnote_layout_like_ww8 {
-        w.empty("w:footnoteLayoutLikeWW8", &[]);
-    }
-    write_adjust_line_height_in_table(w, doc);
-    if doc.settings.sum_paragraph_spacing {
-        w.empty("w:doNotUseHTMLParagraphAutoSpacing", &[]);
-    }
-    if doc.settings.use_word97_line_break_rules {
-        w.empty("w:useWord97LineBreakRules", &[]);
-    }
-    if doc.settings.grow_autofit {
-        w.empty("w:growAutofit", &[]);
-    }
-    if doc.settings.dont_use_indent_as_numbering_tab {
-        w.empty("w:doNotUseIndentAsNumberingTabStop", &[]);
-    }
-    if doc.settings.allow_space_of_same_style_in_table {
-        w.empty("w:allowSpaceOfSameStyleInTable", &[]);
-    }
-    if doc.settings.split_pg_break_and_para_mark {
-        w.empty("w:splitPgBreakAndParaMark", &[]);
-    }
-    if doc.settings.do_not_vert_align_in_txbx {
-        w.empty("w:doNotVertAlignInTxbx", &[]);
+    // CT_Compat: the older switches, in schema order, come before the `w:compatSetting`s.
+    let s = &doc.settings;
+    let f = &s.compat_flags;
+    let mut on: Vec<&str> = [
+        (s.wp_justification, "w:wpJustification"),
+        (s.no_tab_hang_ind, "w:noTabHangInd"),
+        (s.no_leading, "w:noLeading"),
+        (s.balance_sbcs_dbcs_width, "w:balanceSingleByteDoubleByteWidth"),
+        (s.do_not_expand_shift_return, "w:doNotExpandShiftReturn"),
+        (s.suppress_top_spacing, "w:suppressTopSpacing"),
+        (s.ext_leading_2pt_only, "w:suppressTopSpacingWP"),
+        (s.wrap_trail_spaces, "w:wrapTrailSpaces"),
+        (s.footnote_layout_like_ww8, "w:footnoteLayoutLikeWW8"),
+        (s.sum_paragraph_spacing, "w:doNotUseHTMLParagraphAutoSpacing"),
+        (s.use_word97_line_break_rules, "w:useWord97LineBreakRules"),
+        (s.grow_autofit, "w:growAutofit"),
+        (s.dont_use_indent_as_numbering_tab, "w:doNotUseIndentAsNumberingTabStop"),
+        (s.allow_space_of_same_style_in_table, "w:allowSpaceOfSameStyleInTable"),
+        (s.split_pg_break_and_para_mark, "w:splitPgBreakAndParaMark"),
+        (s.do_not_vert_align_in_txbx, "w:doNotVertAlignInTxbx"),
+        (s.adjust_line_height_in_table, "w:adjustLineHeightInTable"),
+        (f.space_for_ul, "w:spaceForUL"),
+        (f.ul_trail_space, "w:ulTrailSpace"),
+        (f.print_col_black, "w:printColBlack"),
+        (f.show_breaks_in_frames, "w:showBreaksInFrames"),
+        (f.suppress_sp_bf_after_pg_brk, "w:suppressSpBfAfterPgBrk"),
+        (f.swap_borders_facing_pages, "w:swapBordersFacingPages"),
+        (f.use_printer_metrics, "w:usePrinterMetrics"),
+        (f.do_not_suppress_paragraph_borders, "w:doNotSuppressParagraphBorders"),
+        (f.shape_layout_like_ww8, "w:shapeLayoutLikeWW8"),
+        (f.align_tables_row_by_row, "w:alignTablesRowByRow"),
+        (f.forget_last_tab_alignment, "w:forgetLastTabAlignment"),
+        (f.auto_space_like_word95, "w:autoSpaceLikeWord95"),
+        (f.no_space_raise_lower, "w:noSpaceRaiseLower"),
+        (f.layout_raw_table_width, "w:layoutRawTableWidth"),
+        (f.do_not_break_wrapped_tables, "w:doNotBreakWrappedTables"),
+        (f.do_not_snap_to_grid_in_cell, "w:doNotSnapToGridInCell"),
+        (f.display_hangul_fixed_width, "w:displayHangulFixedWidth"),
+        (f.do_not_vert_align_cell_with_sp, "w:doNotVertAlignCellWithSp"),
+        (f.do_not_break_constrained_forced_table, "w:doNotBreakConstrainedForcedTable"),
+        (f.cached_col_balance, "w:cachedColBalance"),
+    ]
+    .into_iter()
+    .filter_map(|(v, name)| v.then_some(name))
+    .collect();
+    on.sort_by_key(|n| super::settings_merge::compat_rank(n));
+    for name in on {
+        w.empty(name, &[]);
     }
     // An absent source mode uses legacy layout internally, but must stay absent so
     // reopening still selects the application-defined document defaults.
@@ -422,12 +424,6 @@ fn write_compatibility_settings(w: &mut W, doc: &Document) {
 
 /// `w:adjustLineHeightInTable` (ECMA-376 Part 1 §17.15.3.1), when on. CT_Compat puts it after
 /// `w:forgetLastTabAlignment` and before `w:autoSpaceLikeWord95`.
-fn write_adjust_line_height_in_table(w: &mut W, doc: &Document) {
-    if doc.settings.adjust_line_height_in_table {
-        w.empty("w:adjustLineHeightInTable", &[]);
-    }
-}
-
 /// Is `d` a usable `w16cid:durableId`: 1–8 hex digits, below 0x7FFFFFFF, not 0?
 pub(crate) fn durable_id_ok(d: &str) -> bool {
     d.len() <= 8 && u32::from_str_radix(d, 16).is_ok_and(|v| v != 0 && v < 0x7FFF_FFFF)
