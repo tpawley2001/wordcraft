@@ -125,3 +125,29 @@ fn a_width_0_page_border_is_drawn_and_moves_no_text() {
     let got = rules(&framed);
     assert_eq!(got, vec![Border::THINNEST; 2], "top and bottom page border lines");
 }
+
+/// storytold/wordcraft#5764: a width-0 cell border (`w:sz="0"`, or a table border without `w:sz`)
+/// is drawn at Word's thinnest line but takes no room: the row below a pandoc header rule sits
+/// where it would without it (Word for Windows 16.0: 107.66 pt either way, 107.78 pt at `w:sz="1"`).
+#[test]
+fn a_width_0_cell_border_is_drawn_and_takes_no_room() {
+    let doc = |bottom: Option<Border>| {
+        let mut d = Document::new();
+        let mut t = wordcraft_doc::Table::new(2, 1, 200.0);
+        t.props.style = None;
+        for (r, row) in t.rows.iter_mut().enumerate() {
+            row.cells[0].blocks = vec![para_block(para(if r == 0 { "Alpha" } else { "Zed" }, None, None))];
+        }
+        t.rows[0].cells[0].props.borders = Some(Borders { bottom, ..Borders::default() });
+        d.body = vec![std::sync::Arc::new(wordcraft_doc::Block::Table(t)), para_block(Paragraph::new())];
+        display(&d)
+    };
+    let (plain, zero, half) = (doc(None), doc(Some(border(0.0, 0.0))), doc(Some(border(0.5, 0.0))));
+    assert!(rules(&plain).is_empty(), "{:?}", rules(&plain));
+    assert_eq!(rules(&zero), vec![Border::THINNEST], "the width-0 border is drawn");
+    let (plain_y, zero_y, half_y) = (baseline(&plain, "Zed"), baseline(&zero, "Zed"), baseline(&half, "Zed"));
+    assert!((zero_y - plain_y).abs() < TOL, "no room: {zero_y} vs {plain_y}");
+    assert!(half_y > plain_y + TOL, "a 1/2 pt border takes room: {half_y} vs {plain_y}");
+    let none = Border { style: wordcraft_doc::props::BorderStyle::None, ..border(0.0, 0.0) };
+    assert!(rules(&doc(Some(none))).is_empty(), "a border of style none draws nothing");
+}

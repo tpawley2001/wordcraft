@@ -1636,24 +1636,26 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             }
             let (x0, x1, y0, y1) = (c.x, c.x + c.w, 0.0, rh);
             // Horizontal edges run on over half of each visible vertical edge, so the corners
-            // close the way Word draws them instead of leaving a notch at thick borders.
+            // close the way Word draws them instead of leaving a notch at thick borders. A width-0
+            // edge (a DOCX table border with `w:sz="0"` or none) is drawn too, at Word's thinnest
+            // line, but takes no room.
             let half = |o: Option<Border>| o.filter(Border::is_visible).map_or(0.0, |e| crate::display::band_width(&e) / 2.0);
             let (hx0, hx1) = (x0 - half(b.left), x1 + half(b.right));
             let top_vis = c.vmerge != VMerge::Continue && !spaced;
-            if top_vis && let Some(e) = b.top.filter(Border::is_visible) {
+            if top_vis && let Some(e) = b.top.filter(Border::is_drawn) {
                 items.push(Placed::Rule { x0: hx0, y0, x1: hx1, y1: y0, border: e });
             }
             let last_of_merge = c.vmerge == VMerge::None || !cont.get(ri + 1).is_some_and(|v| v.contains(&c.g));
             if last_of_merge
                 && !spaced
-                && let Some(e) = b.bottom.filter(Border::is_visible)
+                && let Some(e) = b.bottom.filter(Border::is_drawn)
             {
                 items.push(Placed::Rule { x0: hx0, y0: y1, x1: hx1, y1, border: e });
             }
-            if let Some(e) = b.left.filter(|e| e.is_visible() && !spaced) {
+            if let Some(e) = b.left.filter(|e| e.is_drawn() && !spaced) {
                 items.push(Placed::Rule { x0, y0, x1: x0, y1, border: e });
             }
-            if let Some(e) = b.right.filter(|e| e.is_visible() && !spaced) {
+            if let Some(e) = b.right.filter(|e| e.is_drawn() && !spaced) {
                 items.push(Placed::Rule { x0: x1, y0, x1, y1, border: e });
             }
             let cell_rect = match (spaced, c.vmerge == VMerge::Continue) {
@@ -1694,19 +1696,19 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
 /// table's).
 fn spaced_box(items: &mut Vec<Placed>, b: Borders, r: Rect) {
     let (x0, y0, x1, y1) = (r.x, r.y, r.right(), r.bottom());
-    if let Some(e) = b.top.filter(Border::is_visible) {
+    if let Some(e) = b.top.filter(Border::is_drawn) {
         let y = y0 + border_band(Some(e)) / 2.0;
         items.push(Placed::Rule { x0, y0: y, x1, y1: y, border: e });
     }
-    if let Some(e) = b.bottom.filter(Border::is_visible) {
+    if let Some(e) = b.bottom.filter(Border::is_drawn) {
         let y = y1 - border_band(Some(e)) / 2.0;
         items.push(Placed::Rule { x0, y0: y, x1, y1: y, border: e });
     }
-    if let Some(e) = b.left.filter(Border::is_visible) {
+    if let Some(e) = b.left.filter(Border::is_drawn) {
         let x = x0 + border_band(Some(e)) / 2.0;
         items.push(Placed::Rule { x0: x, y0, x1: x, y1, border: e });
     }
-    if let Some(e) = b.right.filter(Border::is_visible) {
+    if let Some(e) = b.right.filter(Border::is_drawn) {
         let x = x1 - border_band(Some(e)) / 2.0;
         items.push(Placed::Rule { x0: x, y0, x1: x, y1, border: e });
     }

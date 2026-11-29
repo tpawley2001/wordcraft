@@ -670,8 +670,7 @@ impl PropCtx {
         self.border_or(e, 0.0)
     }
 
-    /// A border side whose missing `w:sz` is `default_width` points (table and cell borders:
-    /// 1/2 pt).
+    /// A border side whose missing `w:sz` is `default_width` points.
     fn border_or(&self, e: &El, default_width: f32) -> Border {
         let style = BorderStyle::from_ooxml(e.attr("w:val").unwrap_or("single"));
         let width = e.attr("w:sz").and_then(|v| measure(v, 8.0)).unwrap_or(default_width).clamp(0.0, 12.0);
@@ -680,9 +679,17 @@ impl PropCtx {
         Border { style, width, color, space }
     }
 
-    /// `w:tblBorders`, `w:tcBorders` (sides without `w:sz` are 1/2 pt).
+    /// `w:divBdr` (sides without `w:sz` are 1/2 pt).
     pub fn borders(&self, e: &El) -> Borders {
         self.borders_or(e, 0.5)
+    }
+
+    /// `w:tblBorders`, `w:tcBorders`, and a table style's: a side without `w:sz` is width 0 too,
+    /// as `w:sz="0"`. Word gives neither any room (`w:sz="1"` takes an eighth of a point) and
+    /// draws both at its thinnest line; read as half a point, every row below a pandoc table's
+    /// header rule moved down half a point.
+    pub fn table_borders(&self, e: &El) -> Borders {
+        self.borders_or(e, 0.0)
     }
 
     /// `w:pBdr`, `w:pgBorders` (sides without `w:sz` are width 0, [`PropCtx::text_border`]).
@@ -754,7 +761,7 @@ impl PropCtx {
                 }
                 "w:jc" => t.align = k.attr("w:val").map(align),
                 "w:tblInd" => t.indent = tw(k, "w:w"),
-                "w:tblBorders" => t.borders = Some(self.borders(k)),
+                "w:tblBorders" => t.borders = Some(self.table_borders(k)),
                 "w:shd" => t.shading = self.shd_fill(k),
                 "w:tblLayout" => t.fixed = k.attr("w:type") == Some("fixed"),
                 "w:bidiVisual" => t.bidi_visual = on_off(k),
@@ -895,7 +902,7 @@ pub fn tcpr(pc: &PropCtx, e: &El) -> (CellProps, bool) {
             "w:gridSpan" => c.span = k.attr("w:val").and_then(u32_of).unwrap_or(1).clamp(1, 63),
             "w:hMerge" => hcont = k.attr("w:val") != Some("restart"),
             "w:vMerge" => c.vmerge = if k.attr("w:val") == Some("restart") { VMerge::Restart } else { VMerge::Continue },
-            "w:tcBorders" => c.borders = Some(pc.borders(k)),
+            "w:tcBorders" => c.borders = Some(pc.table_borders(k)),
             "w:shd" => c.shading = pc.shd_fill(k),
             "w:noWrap" => c.no_wrap = on_off(k),
             "w:hideMark" => c.hide_mark = on_off(k),
