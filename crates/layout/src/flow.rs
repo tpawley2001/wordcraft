@@ -274,6 +274,10 @@ struct Fit {
     /// The empty mark closing a section before a new page stays on a full page without room for
     /// it: the footnotes are placed as if it weren't there (Word, #3974).
     mark_over: bool,
+    /// The paragraph's second line was left off only because its own top-and-bottom object pushed
+    /// it below: right after the first line it would have fit. Orphan control then keeps the first
+    /// line here, above the object (Word).
+    own_object_stop: bool,
     /// The footnotes referenced on those lines.
     notes: Vec<NoteBox>,
 }
@@ -844,7 +848,7 @@ impl<'a> Flow<'a> {
     fn fit_lines(&self, ctx: &mut Ctx, pb: &PageBuilder, notes: &[(usize, u32)], lead: f32) -> Fit {
         let (pl, n, l0) = (&self.pl, self.n(), self.l0);
         let first_top = pl.lines.get(l0).map_or(0.0, |f| f.top);
-        let mut fit = Fit { l1: l0, forced: None, mark_with_break: false, mark_over: false, notes: Vec::new() };
+        let mut fit = Fit { l1: l0, forced: None, mark_with_break: false, mark_over: false, own_object_stop: false, notes: Vec::new() };
         // Worked out only for a last line on a page with notes.
         let mut after_on_page: Option<f32> = None;
         while let Some(l) = pl.lines.get(fit.l1) {
@@ -867,6 +871,7 @@ impl<'a> Flow<'a> {
             // (Word keeps the empty mark there), unless footnotes need the room.
             let late_break = free && l.end == LineEnd::PageBreak && self.only_breaks(l);
             if over && fit.l1 > l0 && !split && !late_break {
+                fit.own_object_stop = self.stopped_by_own_object(fit.l1, (pb.y + lead - first_top, limit));
                 break;
             }
             // A paragraph's first line pushed down by its own top-and-bottom object goes to the
@@ -902,6 +907,20 @@ impl<'a> Flow<'a> {
             }
         }
         fit
+    }
+
+    /// Whether the paragraph's second line (`l`, with the first line taken alone) is pushed down
+    /// past the room left only by the paragraph's own top-and-bottom object: there is a gap above
+    /// it, and placed right after the first line it would end within `limit` (`base`: where the
+    /// paragraph's line tops are measured from on the page).
+    fn stopped_by_own_object(&self, l: usize, (base, limit): (f32, f32)) -> bool {
+        if l != 1 || self.l0 != 0 {
+            return false;
+        }
+        let (Some(first), Some(next)) = (self.pl.lines.first(), self.pl.lines.get(1)) else { return false };
+        let first_bottom = first.top + first.height;
+        let own = self.p.objects.iter().any(|o| floating(o).is_some_and(|(_, _, f)| f.wrap == Wrap::TopAndBottom));
+        own && !next.beside && next.top > first_bottom + 0.01 && base + first_bottom + next.height <= limit + 0.01
     }
 
     /// The line just taken (`fit.l1` is after it) ends the page because its notes overflow
@@ -1034,7 +1053,9 @@ impl<'a> Flow<'a> {
         // one (#6821).
         let strict = Self::strict_widow_control(ctx, pb);
         if fit.forced.is_none() && l1 < n && self.pl.rp.widow_control && n >= 2 {
-            if l1 - l0 == 1 && l0 == 0 && (!pb.fresh() || strict) {
+            // A first line that only its own top-and-bottom object keeps from the next one stays
+            // above the object, the rest going on (Word).
+            if l1 - l0 == 1 && l0 == 0 && (!pb.fresh() || strict) && !fit.own_object_stop {
                 l1 = l0; // orphan: move the first line to the next page
             } else if n - l1 == 1 && (l1 - l0 >= 3 || (l0 > 0 && l1 - l0 >= 2)) {
                 l1 -= 1; // widow: take one more line along
