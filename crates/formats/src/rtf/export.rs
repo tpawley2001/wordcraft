@@ -2304,7 +2304,7 @@ impl Writer {
                 out.push_str("\\contextualspace");
             }
             if x.mirror_indents == Some(true) {
-                out.push_str("\\mirrorindents");
+                out.push_str("\\indmirror");
             }
             if let Some(v) = x.space_before_auto {
                 out.push_str(if v { "\\sbauto1" } else { "\\sbauto0" });

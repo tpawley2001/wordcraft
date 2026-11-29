@@ -2201,6 +2201,7 @@ mod compat_mode_nouicompat;
 mod footnote_layout_ww8;
 mod adjust_line_height_in_table;
 mod saved_view;
+mod indmirror;
 mod info_company;
 mod info_props;
 mod jexpand;

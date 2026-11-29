@@ -682,6 +682,8 @@ mod tests_diagram_fallback;
 #[cfg(test)]
 mod tests_header_clearance;
 #[cfg(test)]
+mod tests_mirror_indents_compat;
+#[cfg(test)]
 mod tests_section_marks;
 #[cfg(test)]
 mod unequal_columns_tests;

@@ -81,7 +81,7 @@ fn every_setting_round_trips() {
 #[test]
 fn plain_paragraphs_write_none_of_the_words() {
     let out = export(&open(r"\pard plain\par"));
-    for w in [r"\contextualspace", r"\mirrorindents", r"\sbauto", r"\saauto", r"\hyphpar", r"\nosnaplinegrid"] {
+    for w in [r"\contextualspace", r"\indmirror", r"\mirrorindents", r"\sbauto", r"\saauto", r"\hyphpar", r"\nosnaplinegrid"] {
         assert!(!out.contains(w), "{w} in:\n{out}");
     }
 }
