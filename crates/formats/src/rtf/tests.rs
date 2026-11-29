@@ -2223,6 +2223,7 @@ mod script_fonts_default_export;
 mod section_extras;
 mod section_revisions;
 mod section_text_flow;
+mod table_section_revisions;
 mod shape_text;
 mod style_entry_extras;
 mod style_entry_formatting;

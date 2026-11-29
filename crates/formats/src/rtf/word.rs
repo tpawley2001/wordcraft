@@ -276,12 +276,22 @@ impl Reader {
                 self.row_height = None;
                 self.row_keep = false;
                 self.row_style = Default::default();
+                self.revs_reset_row();
+                self.cell_side = None;
             }
             _ if self.row_style.table_word(w, pv) => {}
             // The row's table style: the document style its stylesheet entry became, if one did.
             "ts" => self.row_style.style = self.table_style_id(pv),
             "tbllkhdrrows" | "tbllklastrow" | "tbllkhdrcols" | "tbllklastcol" | "tbllknorowband" | "tbllknocolband" => self.look_word(w, on),
             "trhdr" => self.row_header = true,
+            // The table's own borders, by side (kept upper case: see [`Self::each_border_slot`]).
+            "trbrdrt" | "trbrdrl" | "trbrdrb" | "trbrdrr" | "trbrdrh" | "trbrdrv" => {
+                self.page_side = None;
+                self.cell_side = w.chars().last().map(|c| c.to_ascii_uppercase());
+            }
+            // Who changed the row's definition and when (a DTTM, written signed or unsigned).
+            "trauth" => self.row_style.auth = Some(pv),
+            "trdate" => self.row_style.date = Some(pv as u32),
             // The row's position, twips; beyond 22 inches clamped.
             "trleft" => self.row_style.left = pv.clamp(-31_680, 31_680),
             "trgaph" => self.row_style.gap_word(pv),
@@ -291,7 +301,7 @@ impl Reader {
             "tblindtype" => self.row_style.ind_type = pv,
             "trqc" => self.row_style.align = Some(Align::Center),
             "trqr" => self.row_style.align = Some(Align::Right),
-            "trql" => self.row_style.align = None,
+            "trql" => (self.row_style.align, self.row_style.left_aligned) = (None, true),
             // Twips: positive at least, negative exactly, 0 auto; beyond 22 inches ignored.
             "trrh" => {
                 self.row_height = (pv != 0 && pv.unsigned_abs() <= 31680).then(|| (pv.unsigned_abs() as f32 / 20.0, pv < 0));
@@ -504,9 +514,20 @@ impl Reader {
             Dest::OldProps(true) => self.word("pard", None, false, false),
             // Old section formatting is complete, from Word's defaults (as after `\sectd`).
             Dest::OldSect => self.old_sec = SecFmt::default(),
+            Dest::OldRow => self.start_old_row(),
             _ => {}
         }
         self.st.dest = d;
+    }
+
+    /// The destination of an `\oldsprops` or `\oldtprops` group (`w`): read in the body only
+    /// ([`Self::body_old_group`]), skipped elsewhere.
+    fn old_group_destination(&self, w: &str) -> Dest {
+        match w {
+            _ if !self.body_old_group() => Dest::Skip,
+            "oldsprops" => Dest::OldSect,
+            _ => Dest::OldRow,
+        }
     }
 
     fn destination_for_word(&mut self, w: &str) -> Option<Dest> {
@@ -557,7 +578,9 @@ impl Reader {
             "revtbl" => Some(Dest::RevTbl),
             "oldcprops" => Some(Dest::OldProps(false)),
             "oldpprops" => Some(Dest::OldProps(true)),
-            "oldsprops" => Some(Dest::OldSect),
+            // A section's and a row's formatting before a tracked change: read in the body only
+            // (not in a header, footer, note or another old-formatting group); skipped elsewhere.
+            "oldsprops" | "oldtprops" => Some(self.old_group_destination(w)),
             // Note separator and continuation stories (RTF 1.9.1 "Footnotes"), also written
             // without `\*` by older writers: read as the document's own separators only where
             // a header or footer could start ([`Self::start_note_word`]); anywhere else skipped.
@@ -866,6 +889,8 @@ impl Reader {
                 apply_section_word(&mut self.old_sec, word, param);
                 true
             }
+            // Only the words of a row definition count; they change the copy being read.
+            Dest::OldRow => !(is_row_def_word(word) || (word.starts_with("brdr") && self.cell_side.is_some())),
             Dest::OldProps(_) if !is_format_word(word) => true,
             Dest::OldProps(false) if word == "pard" => true,
             Dest::OldProps(_) if self.cell_side.is_some() && word.starts_with("brdr") => true,
@@ -1554,6 +1579,13 @@ fn underline_style(w: &str) -> Option<Underline> {
         "ululdbwave" => Underline::DoubleWave,
         _ => return None,
     })
+}
+
+/// A word of a row definition (`\trowd`, the table's and row's words, the cells' and `\cellx`):
+/// what a row's formatting before a tracked change (`\oldtprops`) may hold.
+fn is_row_def_word(w: &str) -> bool {
+    ["tr", "cl", "tbl", "tpos", "tph", "tpv", "tdfrmtxt"].iter().any(|p| w.starts_with(p))
+        || matches!(w, "ts" | "rtlrow" | "ltrrow" | "tabsnoovrlp" | "cellx")
 }
 
 /// The target of a `HYPERLINK` field instruction; `%22` is a quote, as the writer stores one.

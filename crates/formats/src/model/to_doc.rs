@@ -1,7 +1,7 @@
 use super::from_doc::uses_kind;
 use super::types::{
-    CODE_STYLE, Cell, Dropped, FBlock, FTable, Flow, Fmt, Inline, Kind, ListInfo, MAX_DEPTH, MAX_GROUP_DEPTH, MAX_RUN_STRINGS, MONO_FONT, Para,
-    RUBY_BASE_SIZE, RevMark, clean_text, dropped, ruby_object,
+    CODE_STYLE, Cell, Dropped, FBlock, FTable, Flow, Fmt, FmtChange, Inline, Kind, ListInfo, MAX_DEPTH, MAX_GROUP_DEPTH, MAX_RUN_STRINGS, MONO_FONT,
+    Para, RUBY_BASE_SIZE, RevMark, clean_text, dropped, ruby_object,
 };
 use super::{
     AbstractNum, Arc, Block, Blocks, Border, BorderStyle, Borders, CellProps, CharProps, Document, InlineObject, Level, ListKind, Num, NumRef, OBJ,
@@ -999,6 +999,56 @@ impl<'a> Builder<'a> {
         out
     }
 
+    /// A table's tracked formatting change: before it, the alignment, width and borders the flow
+    /// keeps, over the rest of the table's properties as they are now (`now`).
+    fn old_table(
+        &mut self,
+        now: &wordcraft_doc::props::TableProps,
+        c: &FmtChange<wordcraft_doc::props::TableProps>,
+    ) -> Option<Box<PropChange<wordcraft_doc::props::TableProps>>> {
+        let o = &c.old;
+        let old = wordcraft_doc::props::TableProps {
+            align: o.align,
+            width: o.width.filter(|w| w.is_finite() && *w > 0.0).map(|w| w.min(1584.0)),
+            width_pct: o.width_pct.filter(|p| p.is_finite() && *p > 0.0).map(|p| p.min(100.0)),
+            borders: o.borders,
+            fmt_change: None,
+            ..now.clone()
+        };
+        PropChange::boxed(self.revision(RevisionKind::Format, &c.mark), old)
+    }
+
+    /// A row's tracked formatting change: before it, the height, keeping together and header flag
+    /// the flow keeps, over the rest of the row's properties as they are now (`now`).
+    fn old_row(&mut self, now: &RowProps, c: &FmtChange<RowProps>) -> Option<Box<PropChange<RowProps>>> {
+        let o = &c.old;
+        let height = o.height.filter(|h| h.is_finite() && *h > 0.0).map(|h| h.min(1584.0));
+        let old = RowProps {
+            height,
+            height_rule: if height.is_some() { o.height_rule } else { wordcraft_doc::props::HeightRule::Auto },
+            cant_split: o.cant_split,
+            header: o.header,
+            fmt_change: None,
+            ..now.clone()
+        };
+        PropChange::boxed(self.revision(RevisionKind::Format, &c.mark), old)
+    }
+
+    /// A cell's tracked formatting change: before it, the shading, borders, vertical alignment
+    /// and width the flow keeps, over the rest of the cell's properties as they are now (`now`).
+    fn old_cell(&mut self, now: &CellProps, c: &FmtChange<CellProps>) -> Option<Box<PropChange<CellProps>>> {
+        let o = &c.old;
+        let old = CellProps {
+            shading: o.shading,
+            borders: o.borders,
+            valign: o.valign,
+            width: o.width.filter(|w| w.is_finite() && *w > 0.0).map(|w| w.min(1584.0)).or(now.width),
+            fmt_change: None,
+            ..now.clone()
+        };
+        PropChange::boxed(self.revision(RevisionKind::Format, &c.mark), old)
+    }
+
     fn table(&mut self, t: &FTable, depth: usize) -> Option<Table> {
         let rows: Vec<(usize, &Vec<Cell>)> = t.rows.iter().enumerate().filter(|(_, r)| !r.is_empty()).take(wordcraft_doc::table::MAX_ROWS).collect();
         if rows.is_empty() {
@@ -1040,6 +1090,12 @@ impl<'a> Builder<'a> {
             if let Some(look) = x.look {
                 tb.props.look = look;
             }
+            if x.borders.is_some() {
+                tb.props.borders = x.borders;
+            }
+            if let Some(c) = &x.fmt_change {
+                tb.props.fmt_change = self.old_table(&tb.props, c);
+            }
         }
         for (ri, r) in rows {
             let mut row = wordcraft_doc::Row { props: RowProps::default(), cells: Vec::new(), controls: Default::default() };
@@ -1052,6 +1108,9 @@ impl<'a> Builder<'a> {
                 row.props.height_rule = if exact { wordcraft_doc::props::HeightRule::Exact } else { wordcraft_doc::props::HeightRule::AtLeast };
             }
             row.props.cant_split = t.extra.as_ref().is_some_and(|x| x.keep_rows.get(ri) == Some(&true));
+            if let Some(c) = t.extra.as_ref().and_then(|x| x.row_changes.get(ri)).and_then(Option::as_deref) {
+                row.props.fmt_change = self.old_row(&row.props, c);
+            }
             // The grid columns it leaves empty before and after its cells, with their widths.
             let gap = t.extra.as_ref().and_then(|x| x.row_gaps.get(ri)).copied().unwrap_or_default();
             let before = (gap.before as usize).min(cols.saturating_sub(1));
@@ -1090,26 +1149,26 @@ impl<'a> Builder<'a> {
                     (None, None) => (Some(w), None),
                     own => own,
                 };
-                row.cells.push(wordcraft_doc::Cell {
-                    props: CellProps {
-                        width: pref,
-                        width_pct: pref_pct,
-                        hide_mark: c.hide_mark,
-                        span: span as u32,
-                        vmerge,
-                        shading: c.shading,
-                        borders: c.borders,
-                        margins,
-                        partial_margins,
-                        no_wrap: c.no_wrap,
-                        valign: c.valign,
-                        text_direction: c.direction,
-                        picture,
-                        ..Default::default()
-                    },
-                    blocks,
-                    controls: Default::default(),
-                });
+                let mut props = CellProps {
+                    width: pref,
+                    width_pct: pref_pct,
+                    hide_mark: c.hide_mark,
+                    span: span as u32,
+                    vmerge,
+                    shading: c.shading,
+                    borders: c.borders,
+                    margins,
+                    partial_margins,
+                    no_wrap: c.no_wrap,
+                    valign: c.valign,
+                    text_direction: c.direction,
+                    picture,
+                    ..Default::default()
+                };
+                if let Some(ch) = &c.fmt_change {
+                    props.fmt_change = self.old_cell(&props, ch);
+                }
+                row.cells.push(wordcraft_doc::Cell { props, blocks, controls: Default::default() });
             }
             if row.cells.is_empty() {
                 row.cells.push(wordcraft_doc::Cell::empty());
@@ -1148,6 +1207,9 @@ fn placement_only(x: &super::types::TableExtra) -> bool {
         && x.space.iter().all(Option::is_none)
         && x.header_rows == 0
         && x.style.is_none()
+        && x.borders.is_none()
+        && x.fmt_change.is_none()
+        && x.row_changes.iter().all(Option::is_none)
         && x.look.is_none()
 }
 
@@ -1226,6 +1288,19 @@ pub fn to_doc_in(flow: &Flow, section: wordcraft_doc::SectionProps) -> Document 
     doc.core.created = m.created.clone();
     doc.ensure_nonempty();
     doc
+}
+
+/// The revision of `doc` for a tracked formatting change made by `m`'s author at its date: the
+/// one it has, else a new one. For a change an importer adds to the document itself (a
+/// section's), as [`to_doc`] adds the flow's.
+pub fn format_revision(doc: &mut Document, m: &RevMark) -> u32 {
+    let same = |r: &Revision| r.kind == RevisionKind::Format && r.move_name.is_none() && r.author == m.author && r.date == m.date;
+    if let Some(i) = doc.revisions.iter().position(same) {
+        return u32::try_from(i).unwrap_or(u32::MAX);
+    }
+    let i = u32::try_from(doc.revisions.len()).unwrap_or(u32::MAX);
+    doc.revisions.push(Revision::new(RevisionKind::Format, m.author.clone(), m.date.clone()));
+    i
 }
 
 /// `blocks` as document blocks of `doc` (their pictures go into its media), for a header,

@@ -1588,6 +1588,12 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 pref_width_pct: c.props.width_pct,
                 pref_auto: c.props.width.is_none() && c.props.width_pct.is_none(),
                 hide_mark: c.props.hide_mark,
+                // A tracked change of its formatting, for formats that keep revisions (RTF); its
+                // width only when that changed.
+                fmt_change: c.props.fmt_change.as_deref().filter(|_| tracked.tracked).map(|ch| {
+                    let width = ch.old.width.filter(|w| Some(*w) != c.props.width);
+                    Box::new(FmtChange { mark: rev_mark(doc, ch.rev), old: wordcraft_doc::props::CellProps { width, ..ch.old.clone() } })
+                }),
                 direction: c.props.text_direction,
                 // Its background picture, for formats that keep cell formatting (ODT).
                 picture: c.props.picture.as_deref().filter(|_| tracked.paras).and_then(|p| {
@@ -1641,6 +1647,14 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
     // The rows that repeat at the top of each page (Repeat as header row), not the look's header.
     let header_rows = t.rows.iter().take_while(|r| r.props.header).count();
     let row_gaps = row_gaps(t);
+    // Formats that keep revisions (RTF) get the table's and its rows' tracked formatting changes.
+    let table_change =
+        t.props.fmt_change.as_deref().filter(|_| tracked.tracked).map(|c| Box::new(FmtChange { mark: rev_mark(doc, c.rev), old: c.old.clone() }));
+    let row_changes: Vec<_> = if tracked.tracked && t.rows.iter().any(|r| r.props.fmt_change.is_some()) {
+        t.rows.iter().map(|r| r.props.fmt_change.as_deref().map(|c| Box::new(FmtChange { mark: rev_mark(doc, c.rev), old: c.old.clone() }))).collect()
+    } else {
+        Vec::new()
+    };
     let rows_only = (!tracked.paras && tracked.rows)
         .then(|| (heights(), keep_rows()))
         .filter(|(h, k)| {
@@ -1652,6 +1666,9 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 || t.props.fixed
                 || header_rows > 0
                 || !row_gaps.is_empty()
+                || t.props.borders.is_some()
+                || table_change.is_some()
+                || !row_changes.is_empty()
         })
         .map(|(heights, keep_rows)| super::types::TableExtra {
             align: t.props.align,
@@ -1668,6 +1685,10 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
             fixed: t.props.fixed,
             header_rows,
             row_gaps,
+            // The table's own borders, which formats that state them by row (RTF) write.
+            borders: t.props.borders,
+            fmt_change: table_change,
+            row_changes,
             ..Default::default()
         });
     let extra = tracked.paras.then(|| {
@@ -1689,6 +1710,9 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
             float: None,
             row_gaps: Vec::new(),
             keeps_style: false,
+            borders: None,
+            fmt_change: None,
+            row_changes: Vec::new(),
         }
     });
     // Kept whole for formats that ask for it: its header rows count even without the rest.

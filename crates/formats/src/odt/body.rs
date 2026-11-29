@@ -1523,6 +1523,9 @@ impl Body<'_> {
             float: None,
             row_gaps: Vec::new(),
             keeps_style: false,
+            borders: None,
+            fmt_change: None,
+            row_changes: Vec::new(),
         };
         let background = get(a, "table:style-name").and_then(|s| self.styles.table_background(s));
         self.tables.push(TableB {

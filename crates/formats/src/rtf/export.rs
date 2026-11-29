@@ -146,8 +146,9 @@ pub(super) struct Writer {
     /// The character formatting the current paragraph's style gives its runs (heading bold and
     /// size, code font…): what a run's formatting without a direct value resolves to.
     pub(super) base: Fmt,
-    /// The body's sections in order (the last is the document's); empty when it has just one.
-    pub(super) sections: Vec<wordcraft_doc::SectionProps>,
+    /// The body's sections in order (the last is the document's), each with who made its
+    /// tracked change when it has one; empty when it has just one.
+    pub(super) sections: Vec<(wordcraft_doc::SectionProps, Option<RevMark>)>,
     /// The section being written.
     pub(super) sect_i: usize,
     /// The last Fit Text region written: a run of the same region continues it (`\fittext-1`).
@@ -312,18 +313,6 @@ fn doc_opts_words(s: &wordcraft_doc::Settings) -> String {
     if !s.rtf_justification {
         o.push_str("\\jexpand");
     }
-    o
-}
-
-/// `\sectd` and a section's formatting, in the words the reader reads back, then its formatting
-/// before a tracked change (`{\*\oldsprops …}`) when it has one.
-/// `doc_gutter` is the document's `\gutterN` (points), which `\sectd` resets a section to.
-fn sect_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Tables) -> String {
-    let mut o = sect_props_words(s, doc_gutter, t);
-    if let Some(c) = &s.fmt_change {
-        o.push_str(&format!("{{\\*\\oldsprops {}}}", sect_props_words(&c.old, doc_gutter, t)));
-    }
-    o.push('\n');
     o
 }
 
@@ -673,17 +662,57 @@ fn row_gap_words(gap: &model::RowGap, out: &mut String) {
     }
 }
 
+/// A table's own borders (`\trbrdrt`, `l`, `b`, `r`, `h`, `v`), the visible sides; their colours
+/// go into `t`.
+fn table_border_words(b: &wordcraft_doc::props::Borders, t: &mut Tables, out: &mut String) {
+    for (side, opt) in [('t', b.top), ('l', b.left), ('b', b.bottom), ('r', b.right), ('h', b.between), ('v', b.inside_v)] {
+        if let Some(border) = opt.filter(|x| x.is_visible() && x.width.is_finite()) {
+            border_words("trbrdr", side, border, false, t, out);
+        }
+    }
+}
+
+/// A row's height (points) and whether it is exact, else at least, as `r` states it.
+fn row_height(r: &wordcraft_doc::props::RowProps) -> Option<(f32, bool)> {
+    match (r.height, r.height_rule) {
+        (Some(h), wordcraft_doc::props::HeightRule::Exact) => Some((h, true)),
+        (Some(h), wordcraft_doc::props::HeightRule::AtLeast) => Some((h, false)),
+        _ => None,
+    }
+}
+
+/// A row's height in twips (`\trrhN`): negative for exactly, positive for at least.
+fn row_height_word(height: Option<(f32, bool)>, out: &mut String) {
+    if let Some((h, exact)) = height
+        && h.is_finite()
+        && h > 0.0
+    {
+        let tw = ((h.min(1584.0) * 20.0).round() as i64).max(1);
+        out.push_str(&format!("\\trrh{}", if exact { -tw } else { tw }));
+    }
+}
+
+/// Who made the tracked change row `ri` of `t` carries ([`Writer::row_props`]): its own change's
+/// author, else its first changed cell's, else the table's; none without a change.
+fn row_mark(t: &FTable, ri: usize) -> Option<&RevMark> {
+    let x = t.extra.as_deref();
+    let row_change = x.and_then(|x| x.row_changes.get(ri)).and_then(Option::as_deref);
+    let cell_mark = t.rows.get(ri).and_then(|r| r.iter().find_map(|c| c.fmt_change.as_deref().map(|c| &c.mark)));
+    row_change.map(|c| &c.mark).or(cell_mark).or(x.and_then(|x| x.fmt_change.as_deref()).map(|c| &c.mark))
+}
+
 /// A table's direction (`\rtlrow`), preferred width (`\trftsWidthN\trwWidthN`) and floating
 /// position (RTF 1.9.1 "Positioned tables"), written in each of its row definitions.
-fn table_place_words(x: &model::TableExtra, out: &mut String) {
+/// `width` is its width in points and percent (the table's, or before a tracked change).
+fn table_place_words(x: &model::TableExtra, width: (Option<f32>, Option<f32>), out: &mut String) {
     use wordcraft_doc::para::{Anchor, FloatAlign};
     let twips = |v: f32, lo: i64| if v.is_finite() { ((v * 20.0).round() as i64).clamp(lo, 31_680) } else { 0 };
     if x.bidi_visual {
         out.push_str("\\rtlrow");
     }
-    if let Some(w) = x.width.filter(|w| w.is_finite() && *w > 0.0) {
+    if let Some(w) = width.0.filter(|w| w.is_finite() && *w > 0.0) {
         out.push_str(&format!("\\trftsWidth3\\trwWidth{}", twips(w, 0)));
-    } else if let Some(p) = x.width_pct.filter(|p| p.is_finite() && *p > 0.0) {
+    } else if let Some(p) = width.1.filter(|p| p.is_finite() && *p > 0.0) {
         out.push_str(&format!("\\trftsWidth2\\trwWidth{}", ((p * 50.0).round() as i64).clamp(0, 5000)));
     }
     let Some(f) = x.float else { return };
@@ -1374,6 +1403,23 @@ impl Writer {
         } else if !borderless {
             out.push_str("\\clbrdrt\\brdrs\\brdrw10\\clbrdrl\\brdrs\\brdrw10\\clbrdrb\\brdrs\\brdrw10\\clbrdrr\\brdrs\\brdrw10");
         }
+    }
+
+    /// `\sectd` and a section's formatting, in the words the reader reads back, then its tracked
+    /// change, as RTF 1.9.1 has it: the formatting before the change (`{\*\oldsprops …}`, "Old
+    /// Properties"), then who made it and when (`\srauth`, `\srdate`). `doc_gutter` is the
+    /// document's `\gutterN` (points), which `\sectd` resets a section to.
+    fn sect_words(&mut self, s: &wordcraft_doc::SectionProps, mark: Option<&RevMark>, doc_gutter: f32) -> String {
+        let mut o = sect_props_words(s, doc_gutter, &mut self.t);
+        if let Some(c) = &s.fmt_change {
+            o.push_str(&format!("{{\\*\\oldsprops {}}}", sect_props_words(&c.old, doc_gutter, &mut self.t)));
+            if let Some(m) = mark {
+                let words = self.rev_words("\\srauth", "\\srdate", m);
+                o.push_str(&words);
+            }
+        }
+        o.push('\n');
+        o
     }
 
     /// `\revtbl` index of a tracked change's author (0 = "Unknown").
@@ -2294,9 +2340,9 @@ impl Writer {
                     // A paragraph that ends a section ends it with `\sect`; the next one begins.
                     if p.section.is_some() && itap == 0 && depth == 0 && self.sect_i + 1 < self.sections.len() {
                         self.sect_i += 1;
-                        let doc_gutter = self.sections.first().map_or(0.0, |f| f.gutter);
-                        end =
-                            format!("\\sect\n{}", self.sections.get(self.sect_i).map(|s| sect_words(s, doc_gutter, &mut self.t)).unwrap_or_default());
+                        let doc_gutter = self.sections.first().map_or(0.0, |f| f.0.gutter);
+                        let next = self.sections.get(self.sect_i).cloned();
+                        end = format!("\\sect\n{}", next.map(|(s, m)| self.sect_words(&s, m.as_ref(), doc_gutter)).unwrap_or_default());
                         // A body that ends on the break keeps its last section: an empty paragraph holds it.
                         if i + 1 == n {
                             end.push_str("\\pard\\plain \\par");
@@ -2403,21 +2449,47 @@ impl Writer {
     }
 
     /// The row definition of row `ri` of `t` (`\trowd` … each cell's `\cellxN`), with the
-    /// table's column `widths` in twips.
+    /// table's column `widths` in twips. A tracked change of the table's, the row's or a cell's
+    /// formatting goes in it as RTF 1.9.1 has it: the whole row definition before the change
+    /// (`{\*\oldtprops …}`, "Old Properties") after the row's words, then who made it and when
+    /// (`\trauth`, `\trdate`). A row has one author and date: its own change's, else its first
+    /// changed cell's, else the table's. The table's old formatting goes in the rows that carry
+    /// its author (the first row when none does).
     fn row_props(&mut self, t: &FTable, ri: usize, row: &[model::Cell], widths: &[f32]) -> String {
+        let table_change = t.extra.as_deref().and_then(|x| x.fmt_change.as_deref());
+        let (words, cells) = self.row_def(t, ri, row, widths, None);
+        let Some(mark) = row_mark(t, ri) else { return words + &cells };
+        let same = |a: &RevMark, b: &RevMark| a.author == b.author && a.date == b.date;
+        let table_old = table_change.is_some_and(|tc| {
+            let carries = |i: usize| row_mark(t, i).is_some_and(|m| same(m, &tc.mark));
+            carries(ri) || (ri == 0 && !(0..t.rows.len()).any(carries))
+        });
+        let (old_words, old_cells) = self.row_def(t, ri, row, widths, Some(table_old));
+        let track = self.rev_words("\\trauth", "\\trdate", mark);
+        format!("{words}{{\\*\\oldtprops {old_words}{old_cells}}}{track}{cells}")
+    }
+
+    /// The row words and the cell definitions of row `ri` of `t` (see [`Self::row_props`]): as
+    /// they are, or with `old` as they were before a tracked change, the table's own formatting
+    /// too when `old` is `Some(true)`.
+    fn row_def(&mut self, t: &FTable, ri: usize, row: &[model::Cell], widths: &[f32], old: Option<bool>) -> (String, String) {
         let mut props = String::new();
         let out = &mut props;
         let extra = t.extra.as_deref();
+        let table_old = extra.and_then(|x| x.fmt_change.as_deref()).filter(|_| old == Some(true)).map(|c| &c.old);
+        let row_old = extra.and_then(|x| x.row_changes.get(ri)).and_then(Option::as_deref).filter(|_| old.is_some()).map(|c| &c.old);
         // Its alignment, else its left edge (`\trleft`, which each `\cellx` is measured with).
         out.push_str("\\trowd");
         // AutoFit, unless the table's columns are fixed (RTF's default).
         if !extra.is_some_and(|x| x.fixed) {
             out.push_str("\\trautofit1");
         }
-        let align = extra.and_then(|x| x.align);
+        let align = table_old.map_or(extra.and_then(|x| x.align), |o| o.align);
         match align {
             Some(Align::Center) => out.push_str("\\trqc"),
             Some(Align::Right) => out.push_str("\\trqr"),
+            // Left before a tracked change, so the change keeps it.
+            Some(Align::Left) if old.is_some() => out.push_str("\\trql"),
             _ => {}
         }
         let left = match align {
@@ -2465,26 +2537,40 @@ impl Writer {
             }
         }
         if let Some(x) = extra {
-            table_place_words(x, out);
+            let width = table_old.map_or((x.width, x.width_pct), |o| (o.width, o.width_pct));
+            table_place_words(x, width, out);
+        }
+        // The table's own borders.
+        if let Some(b) = table_old.map_or(extra.and_then(|x| x.borders), |o| o.borders) {
+            table_border_words(&b, &mut self.t, out);
         }
         // Repeat as header row only for rows that really repeat, never because of the table's look
         // (Header Row is on in Word's default look and only picks which table style parts apply).
-        if extra.is_some_and(|x| ri < x.header_rows) {
+        if row_old.map_or(extra.is_some_and(|x| ri < x.header_rows), |o| o.header) {
             out.push_str("\\trhdr");
         }
         // Row height in twips: negative for exactly, positive for at least.
-        if let Some(&Some((h, exact))) = extra.and_then(|x| x.heights.get(ri))
-            && h.is_finite()
-            && h > 0.0
-        {
-            let tw = (h.min(1584.0) * 20.0).round() as i64;
-            out.push_str(&format!("\\trrh{}", if exact { -tw } else { tw }));
-        }
-        if extra.is_some_and(|x| x.keep_rows.get(ri) == Some(&true)) {
+        let height = match row_old {
+            Some(o) => row_height(o),
+            None => extra.and_then(|x| x.heights.get(ri).copied().flatten()),
+        };
+        row_height_word(height, out);
+        if row_old.map_or(extra.is_some_and(|x| x.keep_rows.get(ri) == Some(&true)), |o| o.cant_split) {
             out.push_str("\\trkeep");
         }
         row_gap_words(&gap, out);
+        let mut cells = String::new();
+        let out = &mut cells;
         for c in row {
+            // Its shading, borders, vertical alignment and preferred width before a tracked change.
+            let cell_old = c.fmt_change.as_deref().filter(|_| old.is_some()).map(|c| &c.old);
+            let valign = cell_old.map_or(c.valign, |o| o.valign);
+            let borders = cell_old.map_or(c.borders.as_ref(), |o| o.borders.as_ref());
+            let shading = cell_old.map_or(c.shading, |o| o.shading);
+            let (pref_width, pref_width_pct) = match cell_old.and_then(|o| o.width) {
+                Some(w) => (Some(w), None),
+                None => (c.pref_width, c.pref_width_pct),
+            };
             let span = c.colspan.clamp(1, 63) as usize;
             for k in g..(g + span).min(widths.len()) {
                 x += widths.get(k).copied().unwrap_or(0.0);
@@ -2495,7 +2581,7 @@ impl Writer {
             } else if c.rowspan > 1 {
                 out.push_str("\\clvmgf");
             }
-            match c.valign {
+            match valign {
                 Some(VAlign::Top) => out.push_str("\\clvertalt"),
                 Some(VAlign::Center) => out.push_str("\\clvertalc"),
                 Some(VAlign::Bottom) => out.push_str("\\clvertalb"),
@@ -2513,9 +2599,9 @@ impl Writer {
                 out.push_str("\\clNoWrap");
             }
             // Its preferred width: a percentage in fiftieths of a percent, else points in twips.
-            if let Some(p) = c.pref_width_pct.filter(|p| p.is_finite() && *p > 0.0) {
+            if let Some(p) = pref_width_pct.filter(|p| p.is_finite() && *p > 0.0) {
                 out.push_str(&format!("\\clftsWidth2\\clwWidth{}", (p.min(100.0) * 50.0).round() as i32));
-            } else if let Some(w) = c.pref_width.filter(|w| w.is_finite() && *w > 0.0) {
+            } else if let Some(w) = pref_width.filter(|w| w.is_finite() && *w > 0.0) {
                 out.push_str(&format!("\\clftsWidth3\\clwWidth{}", (w.min(1584.0) * 20.0).round() as i32));
             }
             if c.hide_mark {
@@ -2526,14 +2612,14 @@ impl Writer {
                 wordcraft_doc::props::TextDirection::Up => out.push_str("\\cltxbtlr"),
                 _ => {}
             }
-            self.cell_borders(c.borders.as_ref(), t.borderless, out);
-            if let Some(s) = c.shading {
+            self.cell_borders(borders, t.borderless, out);
+            if let Some(s) = shading {
                 let i = self.t.color(s);
                 out.push_str(&format!("\\clcbpat{i}"));
             }
             out.push_str(&format!("\\cellx{}", (x.round() as i64).saturating_add(left)));
         }
-        props
+        (props, cells)
     }
 
     /// Writes table `t` at table depth `itap` (1 a top-level table; 2 and deeper a table in a
@@ -2813,7 +2899,8 @@ pub fn export(doc: &Document) -> String {
     // With endnotes at each section's end, a section that doesn't suppress them includes them
     // (`\endnhere`, written for `no_endnote == Some(false)`).
     let sect_end = doc.settings.endnote_pr.pos == Some(wordcraft_doc::section::NotePos::SectEnd);
-    let secs: Vec<wordcraft_doc::SectionProps> = doc
+    // A section's tracked change goes with who made it.
+    let secs: Vec<(wordcraft_doc::SectionProps, Option<RevMark>)> = doc
         .sections()
         .into_iter()
         .map(|(_, s)| {
@@ -2828,12 +2915,16 @@ pub fn export(doc: &Document) -> String {
             {
                 c.old.no_endnote = Some(false);
             }
-            s
+            let mark = s.fmt_change.as_ref().map(|c| {
+                doc.revisions.get(c.rev as usize).map(|r| RevMark { author: r.author.clone(), date: r.date.clone(), id: None }).unwrap_or_default()
+            });
+            (s, mark)
         })
         .collect();
     note_separator_groups(doc, &mut w, opts, &mut body);
-    if let Some(first) = secs.first() {
-        body.push_str(&sect_words(first, first.gutter, &mut w.t));
+    if let Some((first, mark)) = secs.first() {
+        let words = w.sect_words(first, mark.as_ref(), first.gutter);
+        body.push_str(&words);
         for (set, prefix) in [(&first.headers, "header"), (&first.footers, "footer")] {
             for (id, suffix) in [(set.default, ""), (set.first, "f"), (set.even, "l")] {
                 if let Some(part) = id.and_then(|id| doc.parts.get(&id)) {

@@ -490,6 +490,7 @@ impl Reader {
             | Dest::ListOverride
             | Dest::OldProps(_)
             | Dest::OldSect
+            | Dest::OldRow
             | Dest::Pn
             | Dest::UserProps
             | Dest::DocVar
