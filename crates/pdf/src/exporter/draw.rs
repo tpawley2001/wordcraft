@@ -552,19 +552,6 @@ fn centred_size(pw: u32, ph: u32, w: f32, h: f32) -> (f32, f32) {
     (nw * k, nh * k)
 }
 
-#[cfg(test)]
-mod centred_tests {
-    #[test]
-    fn a_centred_picture_too_big_keeps_its_shape() {
-        // Fits: natural size.
-        assert_eq!(super::centred_size(400, 200, 612.0, 792.0), (300.0, 150.0));
-        // Very wide: scaled by one factor to four pages wide, height in proportion.
-        let (w, h) = super::centred_size(40_000, 1_000, 100.0, 100.0);
-        assert!((w - 400.0).abs() < 0.01 && (h - 10.0).abs() < 0.01, "{w} x {h}");
-        assert_eq!(super::centred_size(0, 10, 100.0, 100.0), (0.0, 0.0));
-    }
-}
-
 /// One band of a blurred text shadow ([`wordcraft_layout::wordart::ArtLayer::band`]) as a single
 /// shape at the band's opacity: the fill with a round-joined stroke added (grown), or the fill
 /// through a luminosity mask that is white inside the outline and black under the stroke (shrunk).
@@ -601,4 +588,17 @@ fn art_band(s: &mut Surface, p: &krilla::geom::Path, l: &wordcraft_layout::worda
     s.set_fill(None);
     s.set_stroke(None);
     s.pop();
+}
+
+#[cfg(test)]
+mod centred_tests {
+    #[test]
+    fn a_centred_picture_too_big_keeps_its_shape() {
+        // Fits: natural size.
+        assert_eq!(super::centred_size(400, 200, 612.0, 792.0), (300.0, 150.0));
+        // Very wide: scaled by one factor to four pages wide, height in proportion.
+        let (w, h) = super::centred_size(40_000, 1_000, 100.0, 100.0);
+        assert!((w - 400.0).abs() < 0.01 && (h - 10.0).abs() < 0.01, "{w} x {h}");
+        assert_eq!(super::centred_size(0, 10, 100.0, 100.0), (0.0, 0.0));
+    }
 }
