@@ -13,5 +13,9 @@ fn rtf_compat_words_survive_a_trip_through_docx() {
     assert!(docx.settings.rtf_compat_words.is_empty());
     let out = wordcraft_formats::export("rtf", &docx).unwrap().unwrap();
     let back = wordcraft_formats::import("rtf", &out).unwrap().unwrap();
-    assert_eq!(back.settings.compat_flags, f, "{}", String::from_utf8_lossy(&out));
+    // The .docx drops the space before of a paragraph that opens with a page break (Word), so
+    // the RTF saved from it says so with `\sprsspbf`; every other option comes back as it was.
+    assert!(!docx.settings.space_before_after_page_break && !back.settings.space_before_after_page_break);
+    let want = wordcraft_doc::CompatFlags { suppress_sp_bf_after_pg_brk: true, ..f };
+    assert_eq!(back.settings.compat_flags, want, "{}", String::from_utf8_lossy(&out));
 }
