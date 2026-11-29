@@ -301,6 +301,9 @@ impl Reader<'_> {
         if sheet.default_para.numbering.is_some_and(|n| n.num == props::LEVEL_ONLY) {
             sheet.default_para.numbering = None;
         }
+        // References in the stories count only the styles the file defines, not the built-in
+        // gallery added below (Word-measured: an undefined `Heading1` reads as plain text).
+        self.pc.defined_styles = Some(sheet.styles.iter().map(|s| s.id.clone()).collect());
         // A producer that never writes `w:qFormat` (LibreOffice) still gets Word's usual gallery.
         if !sheet.styles.iter().any(|s| s.quick) {
             sheet.add_default_gallery();

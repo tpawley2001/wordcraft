@@ -242,13 +242,20 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         r.read_color_mapping(&p);
     }
     let mut has_doc_defaults = false;
+    // Without a styles part the file defines no style, and every reference is ignored.
+    r.pc.defined_styles = Some(Default::default());
     if let Some(p) = part(rt::STYLES) {
+        // Not known until the part is read (and unknown, so kept, if it can't be).
+        r.pc.defined_styles = None;
         // An unreadable styles part does not establish that defaults were omitted.
         has_doc_defaults = true;
         lenient("styles", r.read_styles(&p).map(|present| has_doc_defaults = present));
     }
     if let Some(p) = part(rt::NUMBERING) {
+        // List levels keep their style references as before (not measured).
+        let defined = r.pc.defined_styles.take();
         lenient("numbering", r.read_numbering(&p));
+        r.pc.defined_styles = defined;
     }
     // Without a stated mode (or settings at all) Word lays a document out as Word 2007 did.
     r.doc.settings.compat_mode = wordcraft_doc::LEGACY_COMPAT_MODE;
