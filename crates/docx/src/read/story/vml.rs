@@ -400,6 +400,30 @@ impl Reader<'_> {
                 extra: ShapeExtra { cap, ..Default::default() },
             });
         }
+        // A circular arrow (`o:spt` 99, 100) drawn from its shapetype: at Word's default geometry
+        // (its adjust values are not read), filled, its head reaching past the box on the right.
+        if shape.local() == "shape"
+            && kind.is_some()
+            && shape.child("v:textpath").is_none()
+            && matches!(vml_spt(shape, shapetype, type_id), Some(99 | 100))
+        {
+            let path = wordcraft_doc::freeform::legacy_circular_arrow_path(w, h);
+            let mut f = wordcraft_doc::freeform::Freeform { w, h, paths: vec![path], ..Default::default() }.sanitized();
+            f.alpha = stroke_opacity;
+            return Some(InlineObject::Shape {
+                kind: ShapeKind::Freeform,
+                w,
+                h,
+                fill,
+                stroke,
+                stroke_width,
+                float,
+                story: None,
+                freeform: Some(Arc::new(f)),
+                effects: Default::default(),
+                extra: ShapeExtra { cap, ..Default::default() },
+            });
+        }
         let kind = kind?;
         let mut extra = ShapeExtra { cap, ..Default::default() };
         // A horizontal rule (`o:hr`, a pasted `<hr>`): across `o:hrpct` tenths of a percent of its

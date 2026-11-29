@@ -6,7 +6,7 @@ use std::collections::HashMap;
 
 use wordcraft_doc::connector::{ArrowKind, ArrowSize, ArrowStyle, ShapeExtra};
 use wordcraft_doc::fill::Fill;
-use wordcraft_doc::freeform::{Freeform, legacy_arc_path};
+use wordcraft_doc::freeform::{Freeform, legacy_arc_path, legacy_circular_arrow_path};
 use wordcraft_doc::line_dash::LineDash;
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, GroupChild, InlineObject, ShapeKind, Wrap, WrapText};
 use wordcraft_doc::props::{LineSpacing, Rgb, VAlign};
@@ -257,6 +257,12 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
         return Some(legacy_arc(p, w, h, float, story));
     }
     let mut kind = wordcraft_doc::preset::legacy_preset_kind(sp.spt as u32).unwrap_or(ShapeKind::Rectangle);
+    // Circular arrows (99, 100) are drawn at Word's default geometry, filled, in their box (the
+    // head reaches past it on the right, as in Word); their adjust values are not read.
+    let circular = matches!(sp.spt, 99 | 100);
+    if circular {
+        kind = ShapeKind::Freeform;
+    }
     if story.is_some() && kind == ShapeKind::Rectangle {
         kind = ShapeKind::TextBox;
     }
@@ -278,7 +284,8 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
         stroke_width,
         float,
         story,
-        freeform: None,
+        freeform: circular
+            .then(|| std::sync::Arc::new(Freeform { w, h, paths: vec![legacy_circular_arrow_path(w, h)], ..Freeform::default() }.sanitized())),
         effects: Default::default(),
         extra: line_extra(p),
     })

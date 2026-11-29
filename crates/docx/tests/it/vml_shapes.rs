@@ -309,3 +309,22 @@ fn a_square_wrapped_vml_group_with_no_wrap_distance_keeps_9pt_at_the_sides() {
     let InlineObject::Group { float, .. } = &objects(&d)[0] else { panic!("{:?}", objects(&d)) };
     assert_eq!((float.dist, float.dist_top, float.dist_bottom), (9.0, 0.0, 0.0));
 }
+
+#[test]
+fn circular_arrows_are_filled_freeforms() {
+    // Its own `o:spt` (100), and its shapetype's (99): Word's default circular arrow, filled.
+    for inner in [
+        r##"<v:shape style="width:144pt;height:144pt" o:spt="100" fillcolor="#c0c0c0"/>"##,
+        r##"<v:shapetype id="ca" o:spt="99" coordsize="21600,21600" path="m,l21600,21600e"/><v:shape type="#ca" style="width:144pt;height:144pt" fillcolor="#c0c0c0"/>"##,
+    ] {
+        let d = read_body(&pict(inner));
+        let objs = objects(&d);
+        assert_eq!(objs.len(), 1, "{inner}: {objs:?}");
+        let InlineObject::Shape { kind, w, h, fill, freeform, .. } = &objs[0] else { panic!("{objs:?}") };
+        assert_eq!(*kind, ShapeKind::Freeform, "{inner}");
+        assert_eq!((*w, *h), (144.0, 144.0));
+        assert_eq!(*fill, Some(wordcraft_doc::fill::Fill::solid(wordcraft_doc::props::Rgb(192, 192, 192))));
+        let f = freeform.as_deref().expect("path");
+        assert!(f.paths.len() == 1 && f.paths[0].closed);
+    }
+}

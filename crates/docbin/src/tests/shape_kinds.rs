@@ -91,3 +91,20 @@ fn a_freeform_is_still_left_out() {
     let got: Vec<_> = shapes(&[0, 1]).iter().map(|o| kind_and_fill(o).0).collect();
     assert_eq!(got, [ShapeKind::Rectangle]);
 }
+
+#[test]
+fn circular_arrows_are_filled_freeforms_not_boxes() {
+    let objs = shapes(&[100, 99, 1]);
+    assert_eq!(objs.len(), 3, "{objs:?}");
+    for o in &objs[..2] {
+        let InlineObject::Shape { kind, fill, freeform, w, h, .. } = o else { panic!("{o:?}") };
+        assert_eq!(*kind, ShapeKind::Freeform);
+        assert_eq!(*fill, Some(Fill::solid(Rgb::WHITE)));
+        let f = freeform.as_deref().expect("path");
+        assert_eq!(f.paths.len(), 1);
+        assert!(f.paths[0].closed);
+        // The head reaches past the box's right side; the box keeps its size.
+        assert!(f.paths[0].pts.iter().any(|p| p[0] > *w) && f.paths[0].pts.iter().all(|p| p[1] < *h));
+    }
+    assert_eq!(kind_and_fill(&objs[2]).0, ShapeKind::Rectangle);
+}
