@@ -48,7 +48,7 @@ fn autoformat(s: &mut Session, text: &str) -> Option<String> {
 /// A quote opens after a space, a bracket, a dash, a guillemet or low quote, or the other kind's
 /// opening quote in this language (nesting; German „…‚…‘…“ closes after ‘). Right after its own
 /// kind's opening quote it closes, so empty quotes are „“ and «», not „„.
-pub(super) fn smart_quote(prev: Option<char>, c: char, lang: Option<&str>, open_single: bool) -> Option<&'static str> {
+pub(crate) fn smart_quote(prev: Option<char>, c: char, lang: Option<&str>, open_single: bool) -> Option<&'static str> {
     let (double, single) = quote_pairs(lang);
     let own = if c == '"' { double.0 } else { single.0 };
     let opening = prev.is_none_or(|p| {

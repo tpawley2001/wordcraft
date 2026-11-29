@@ -55,6 +55,10 @@ Evidence: `crates/engine/src/tests/typing.rs::delete_previous_sentence_respects_
 
 Ordinary Find and Replace treat a keyboard apostrophe (`'`) as a straight or typographic single quote (`‘`, `’`), so a search for `Tau'va` finds `Tau’va` typed with smart quotes. Partial queries, case options and whole-word matching still apply. Wildcards, regular expressions, literal searches (`special: false`) and numeric character codes such as `^u39` remain exact. A curly-quote query also stays exact, and the modifier-letter apostrophe `ʼ` is distinct. Replacement `^&` keeps the original matched spelling. This behavior is covered by original engine and CLI/MCP controls; no fresh Word or native desktop comparison is claimed.
 
+## Smart quotes in Replace with (#7307)
+
+With AutoFormat As You Type's smart quotes on, a `"` or `'` typed in Replace with is inserted curly by the typing rule: the character before the match decides (or the replacement's own text before the quote, or in Replace All the previous match's replacement when it touches). A quote given by code (`^034`, `^039`, `^u34`) or escaped in a wildcard replacement stays straight; so does a typed quote with smart quotes off, with a regular expression, or with special characters off. A match that already is the replacement with a curly quote of the same kind is left and not counted, so a deliberate `’90s` stays. Pinned by `tests/find_apostrophes.rs`; not compared with Word again. The quotes are English ones whatever the text's language.
+
 
 
 ## Reset formatting shortcuts (P0514)
@@ -832,6 +836,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-29 | trivial | Replace with: a typed `"` or `'` goes in curly by the typing rule when smart quotes are on; coded quotes stay straight; a match already curled the same kind is left and not counted (#7307, from storytold/wordcraft#7949) |
 | 2026-11-21 | trivial | Paste of several formatted paragraphs: the first keeps its source paragraph formatting instead of the destination's style, as in Word (#3303, from storytold/wordcraft#3319) |
 | 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. |
 | 2026-11-16 | trivial | Input methods: committing a composition puts the caret after the committed text at once; before, it glided from its place in the wider marked text, back over the new text. |
