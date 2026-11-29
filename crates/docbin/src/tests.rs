@@ -95,6 +95,7 @@ mod pict_blip;
 mod section_columns;
 mod section_line_numbers_grid;
 mod section_page_borders;
+mod section_page_border_options;
 mod section_page_numbers;
 mod section_note_options;
 mod section_rtl_gutter;

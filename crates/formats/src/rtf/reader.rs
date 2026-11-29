@@ -387,8 +387,8 @@ impl Reader {
     }
 
     /// A page border word (section formatting): `\pgbrdrt` … `\pgbrdrr` starts a side, `\brspN`
-    /// gives its space. `\pgbrdropt`, `\pgbrdrhead`, `\pgbrdrfoot`, `\pgbrdrsnap` and `\brdrart`
-    /// have no model value and are skipped. False when `w` isn't one.
+    /// gives its space. `\pgbrdropt` is a section word (see `apply_section_word`); `\pgbrdrhead`,
+    /// `\pgbrdrfoot`, `\pgbrdrsnap` and `\brdrart` have no model value and are skipped. False when `w` isn't one.
     pub(super) fn page_border_word(&mut self, w: &str, pv: i32) -> bool {
         match w {
             "pgbrdrt" | "pgbrdrl" | "pgbrdrb" | "pgbrdrr" => {
@@ -1439,6 +1439,12 @@ pub(super) fn apply_section_word(sec: &mut SecFmt, w: &str, p: Option<i32>) -> b
         "srdate" => sec.date = Some(pv as u32),
         _ if w.strip_prefix('s').is_some_and(|w| apply_note_word(w, p, &mut sec.footnote_pr, &mut sec.endnote_pr)) => {}
         // Printer bin codes; 0 (the default) and values outside u16 leave the bin unset.
+        // Page border options; values outside a byte are ignored.
+        "pgbrdropt" => {
+            if let Ok(v) = u8::try_from(pv) {
+                sec.page_border_opts = Some(v);
+            }
+        }
         "binfsxn" => sec.bin_first = u16::try_from(pv).ok().filter(|&v| v != 0),
         "binsxn" => sec.bin_other = u16::try_from(pv).ok().filter(|&v| v != 0),
         "vertalt" => sec.valign = PageVAlign::Top,
