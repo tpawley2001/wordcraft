@@ -91,11 +91,16 @@ fn insert_break(s: &mut Session, c: char) -> CmdResult {
     // A page break at a paragraph's end also moves the caret to the new page (`insert::page_break`).
     let ins = |s: &mut Session| if c == PAGE_BREAK { super::insert::page_break(s) } else { ins_char(s, c) };
     let Some(at) = super::objects::object_selection(s).map(|(p, _)| p) else { return ins(s) };
-    s.sel = Selection::caret(at.clone());
+    // What follows the picture is never split, so its distance from its paragraph's end stays.
+    let Some(tail) = s.doc.para_at(&at).map(|p| p.len().saturating_sub(at.off)) else { return ins(s) };
+    s.sel = Selection::caret(at);
     ins(s)?;
-    // Content controls can move insertion before their start marker; follow the picture's
-    // original offset so the picture, rather than that marker, stays selected.
-    let at = Pos { off: at.off.saturating_add(c.len_utf8()), ..at };
+    // The caret ends in the picture's paragraph (a page break gives it a paragraph of its own,
+    // so the picture starts the next one). Content controls can move insertion before their start
+    // marker; counting from the end follows the picture, so it, not that marker, stays selected.
+    let at = s.sel.focus.clone();
+    let Some(off) = s.doc.para_at(&at).and_then(|p| p.len().checked_sub(tail)) else { return sel_result(s) };
+    let at = Pos { off, ..at };
     if s.doc.para_at(&at).and_then(|p| p.object_at(at.off)).is_some_and(|o| o.is_drawing()) {
         s.sel = Selection { anchor: at.clone(), focus: Pos { off: at.off.saturating_add(OBJ.len_utf8()), ..at } };
     }
