@@ -50,6 +50,22 @@ fn ext_of(name: &str) -> String {
     file.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default()
 }
 
+/// The format a file extension (any case) saves as. STUB for task P1266: port it from
+/// storytold/wordcraft#6902.
+pub fn save_format(_ext: &str) -> Option<&'static str> {
+    None
+}
+
+/// The path Save As writes for a `path` the user named, in format `ext`. STUB for task P1266.
+pub fn with_save_ext(path: &str, _ext: &str) -> String {
+    path.to_string()
+}
+
+/// The path an export in format `ext` writes for a `path` the user named. STUB for task P1266.
+pub fn with_export_ext(path: &str, _ext: &str) -> String {
+    path.to_string()
+}
+
 /// Is `ext` one of Word's package formats (.docx/.docm/.dotx/.dotm), which save without loss?
 pub fn is_word_package(ext: &str) -> bool {
     wordcraft_docx::Flavor::from_ext(ext).is_some()
