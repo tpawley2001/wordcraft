@@ -481,11 +481,12 @@ impl Reader {
     }
 
     /// Enters destination `d`, setting up what it collects.
-    /// A document formatting word read into `doc_opts`. `\jexpand` and `\jcompress` only count
-    /// among the document's own formatting words: in a style, a header or a note they are
-    /// swallowed, so they can't change how the whole document justifies.
+    /// A document formatting word read into `doc_opts`. `\jexpand`, `\jcompress` and `\facingp`
+    /// only count among the document's own formatting words: in a style, a header or a note they
+    /// are swallowed, so they can't change how the whole document justifies or which pages take
+    /// the even-page headers.
     fn doc_opts_word(&mut self, w: &str, p: Option<i32>) -> bool {
-        if matches!(w, "jexpand" | "jcompress") && (self.st.dest != Dest::Body || self.sub.is_some() || self.hf.is_some()) {
+        if matches!(w, "jexpand" | "jcompress" | "facingp") && (self.st.dest != Dest::Body || self.sub.is_some() || self.hf.is_some()) {
             return true;
         }
         self.doc_opts.word(w, p)
