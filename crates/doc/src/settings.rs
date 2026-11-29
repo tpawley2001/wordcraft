@@ -417,8 +417,8 @@ pub struct Settings {
     pub web_divs: Vec<WebDiv>,
     /// RTF document compatibility words the RTF reader keeps but does not model (`\nobrkwrptbl`,
     /// `\splytwnine`...), in file order, each without its backslash and with its numeric parameter if
-    /// it had one. Written back as they came by the RTF writer; other formats ignore them.
-    /// STUB (P1243): the field exists so the acceptance tests compile; nothing fills it yet.
+    /// it had one (`"lytcalctblwd"`, `"nojkernpunct0"`). Written back as they came by the RTF writer;
+    /// other formats ignore them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rtf_compat_words: Vec<String>,
     /// Fonts the font table classes as modern (fixed pitch, `w:family w:val="modern"`): Word draws
