@@ -637,6 +637,10 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
             o.push_str(w);
         }
     }
+    for w in &set.rtf_compat_words {
+        o.push('\\');
+        o.push_str(w);
+    }
     o
 }
 

@@ -633,7 +633,14 @@ impl Reader {
         use wordcraft_doc::{SavedView, ZoomFit};
         // Like `\jexpand`, these two only count among the document's own formatting words: in a
         // style, a header or a note they are swallowed.
-        if matches!(w, "dntblnsbdb" | "lnbrkrule") && (self.st.dest != Dest::Body || self.sub.is_some() || self.hf.is_some()) {
+        let own = self.st.dest == Dest::Body && self.sub.is_none() && self.hf.is_none();
+        if matches!(w, "dntblnsbdb" | "lnbrkrule") && !own {
+            return true;
+        }
+        if KEPT_COMPAT_WORDS.contains(&w) {
+            if own {
+                self.doc_set.keep_compat_word(w, p);
+            }
             return true;
         }
         let on = p != Some(0);
@@ -1438,6 +1445,49 @@ pub(super) struct DocSettingWords {
     /// an East Asian character set), in table order.
     pub(super) roman_fonts: Vec<String>,
     pub(super) modern_fonts: Vec<String>,
+    /// [`KEPT_COMPAT_WORDS`] as they came, in file order, each once with its last parameter.
+    compat_words: Vec<String>,
+}
+
+/// Word's document layout compatibility words the reader keeps for the RTF writer without
+/// modelling them (`Settings::rtf_compat_words`).
+const KEPT_COMPAT_WORDS: [&str; 21] = [
+    "nospaceforul",
+    "noultrlspc",
+    "alntblind",
+    "lytcalctblwd",
+    "splytwnine",
+    "useltbaln",
+    "nobrkwrptbl",
+    "snaptogridincell",
+    "cachedcolbal",
+    "hwelev",
+    "notbrkcnstfrctbl",
+    "notcvasp",
+    "lytprtmet",
+    "nojkernpunct",
+    "brkfrm",
+    "bdrrlswsix",
+    "noextrasprl",
+    "oldas",
+    "prcolbl",
+    "sprsspbf",
+    "swpbdr",
+];
+
+impl DocSettingWords {
+    /// Keeps compatibility word `w` with parameter `p`: a repeat replaces the first one in place.
+    fn keep_compat_word(&mut self, w: &str, p: Option<i32>) {
+        let kept = match p {
+            Some(n) => format!("{w}{n}"),
+            None => w.to_string(),
+        };
+        let same = |k: &String| k.strip_prefix(w).is_some_and(|rest| rest.is_empty() || rest.starts_with(|c: char| c == '-' || c.is_ascii_digit()));
+        match self.compat_words.iter_mut().find(|k| same(k)) {
+            Some(k) => *k = kept,
+            None => self.compat_words.push(kept),
+        }
+    }
 }
 
 /// The font family words of a font-table entry that feed the document's font lists.
@@ -1460,6 +1510,7 @@ impl DocSettingWords {
         s.symbol_class_fonts.clone_from(&self.symbol_class_fonts);
         s.font_alt_names.clone_from(&self.font_alt_names);
         s.roman_fonts.clone_from(&self.roman_fonts);
+        s.rtf_compat_words.clone_from(&self.compat_words);
         s.modern_fonts.clone_from(&self.modern_fonts);
         if let Some(v) = self.view {
             s.view = v;

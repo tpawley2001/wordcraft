@@ -2179,6 +2179,7 @@ mod info_props;
 mod jexpand;
 mod justification_flag;
 mod compat_off_words;
+mod compat_words_kept;
 mod compat_options;
 mod default_kerning;
 mod nolead;
