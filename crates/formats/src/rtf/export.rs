@@ -412,15 +412,7 @@ fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Ta
         });
     }
     if let Some(g) = s.doc_grid {
-        let word = match g.kind {
-            wordcraft_doc::section::DocGridType::Lines => "\\sectspecifyl",
-            wordcraft_doc::section::DocGridType::LinesAndChars | wordcraft_doc::section::DocGridType::SnapToChars => "\\sectspecifycl",
-            wordcraft_doc::section::DocGridType::Default => "",
-        };
-        if !word.is_empty() {
-            let pitch = if g.line_pitch.is_finite() { (g.line_pitch * 20.0).round() as i64 } else { 0 };
-            o.push_str(&format!("{word}\\sectlinegrid{}", pitch.clamp(1, 31_680)));
-        }
+        doc_grid_words(&g, &mut o);
     }
     if s.rtl {
         o.push_str("\\rtlsect");
@@ -450,6 +442,25 @@ fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Ta
     o.push_str(&note_words("\\sftn", &s.footnote_pr, s.footnote_pr.num_fmt));
     o.push_str(&note_words("\\saftn", &s.endnote_pr, s.endnote_pr.num_fmt));
     o
+}
+
+/// The document grid's words: kind, line pitch (`\sectlinegridN`) and character pitch (`\sectexpandN`,
+/// DOCX `w:charSpace` in the same unit, written only when not 0).
+fn doc_grid_words(g: &wordcraft_doc::section::DocGrid, o: &mut String) {
+    let word = match g.kind {
+        wordcraft_doc::section::DocGridType::Lines => "\\sectspecifyl",
+        wordcraft_doc::section::DocGridType::LinesAndChars | wordcraft_doc::section::DocGridType::SnapToChars => "\\sectspecifycl",
+        wordcraft_doc::section::DocGridType::Default => "",
+    };
+    if !word.is_empty() {
+        let pitch = if g.line_pitch.is_finite() { (g.line_pitch * 20.0).round() as i64 } else { 0 };
+        o.push_str(&format!("{word}\\sectlinegrid{}", pitch.clamp(1, 31_680)));
+        let max = wordcraft_doc::section::MAX_CHAR_SPACE;
+        let char_space = g.char_space.clamp(-max, max);
+        if char_space != 0 {
+            o.push_str(&format!("\\sectexpand{char_space}"));
+        }
+    }
 }
 
 /// The `\guttersxn` word of a section whose gutter (points) differs from the document's `\gutter`,
