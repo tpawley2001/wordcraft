@@ -1481,6 +1481,7 @@ fn old_formatting_in_a_code_paragraph_has_the_code_font() {
         base: Fmt::default(),
         sections: Vec::new(),
         sect_i: 0,
+        sect_stories: Vec::new(),
         fit_prev: None,
     };
     let mut out = String::new();
@@ -2158,6 +2159,7 @@ mod column_widths;
 mod custom_note_marks;
 mod doc_grid;
 mod sect_expand;
+mod symbol_and_section_hf;
 mod doc_page_options;
 mod doc_settings;
 mod doc_vars;
