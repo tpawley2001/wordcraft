@@ -965,9 +965,10 @@ impl Reader {
             "fmodern" => self.font_family_cur = Some(super::reader::FontFamily::Modern),
             "fnil" | "fswiss" | "fscript" | "fdecor" | "ftech" | "fbidi" => self.font_family_cur = Some(super::reader::FontFamily::Other),
             "fcharset" => {
-                // The symbol charset doesn't replace a code page the entry named with `\cpg`.
-                let cp = wordcraft_doc::encoding::charset_code_page(value);
-                if !(self.font_cpg_named && cp == Some(wordcraft_doc::encoding::SYMBOL_CODE_PAGE)) {
+                // ANSI_CHARSET (0) names Windows-1252 itself, whatever the document's `\ansicpg`.
+                // A code page the entry named with `\cpg` wins over the charset.
+                let cp = if value == 0 { Some(1252) } else { wordcraft_doc::encoding::charset_code_page(value) };
+                if !self.font_cpg_named {
                     self.font_cp_cur = cp;
                 }
                 self.font_charset_cur = u8::try_from(value).unwrap_or(0);
