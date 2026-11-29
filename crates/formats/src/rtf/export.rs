@@ -676,6 +676,23 @@ thread_local! {
 
 /// The widths of a row's gaps before and after its cells (`\trftsWidthB3\trwWidthBN`,
 /// `\trftsWidthA3\trwWidthAN`, twips), where it has a gap with a width.
+/// The padding sides a cell sets itself, then its Wrap text off and Fit text words. Word writes
+/// the top as `\clpadl` and the left as `\clpadt`.
+fn cell_padding_and_fit(c: &model::Cell, out: &mut String) {
+    for (side, v) in ["l", "t", "b", "r"].iter().zip(c.own_margins) {
+        if let Some(v) = v.filter(|v| v.is_finite()) {
+            let tw = (v * 20.0).round().clamp(0.0, 31_680.0) as i32;
+            out.push_str(&format!("\\clpad{side}{tw}\\clpadf{side}3"));
+        }
+    }
+    if c.no_wrap {
+        out.push_str("\\clNoWrap");
+    }
+    if c.fit_text {
+        out.push_str("\\clFitText");
+    }
+}
+
 fn row_gap_words(gap: &model::RowGap, out: &mut String) {
     for (n, w, side) in [(gap.before, gap.w_before, 'B'), (gap.after, gap.w_after, 'A')] {
         if let Some(w) = w.filter(|w| n > 0 && w.is_finite() && *w >= 0.0) {
@@ -2629,20 +2646,7 @@ impl Writer {
                 Some(VAlign::Bottom) => out.push_str("\\clvertalb"),
                 None => {}
             }
-            // The padding sides the cell sets itself; Word writes the top as `\clpadl` and the
-            // left as `\clpadt`.
-            for (side, v) in ["l", "t", "b", "r"].iter().zip(c.own_margins) {
-                if let Some(v) = v.filter(|v| v.is_finite()) {
-                    let tw = (v * 20.0).round().clamp(0.0, 31_680.0) as i32;
-                    out.push_str(&format!("\\clpad{side}{tw}\\clpadf{side}3"));
-                }
-            }
-            if c.no_wrap {
-                out.push_str("\\clNoWrap");
-            }
-            if c.fit_text {
-                out.push_str("\\clFitText");
-            }
+            cell_padding_and_fit(c, out);
             // Its preferred width: a percentage in fiftieths of a percent, else points in twips.
             if let Some(p) = pref_width_pct.filter(|p| p.is_finite() && *p > 0.0) {
                 out.push_str(&format!("\\clftsWidth2\\clwWidth{}", (p.min(100.0) * 50.0).round() as i32));
