@@ -168,7 +168,7 @@ fn mark_under_break(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block: u
     };
     let _counted = ctx.next_label(p);
     let pl = ctx.para_labelled(p, spot.w, None, &[], None);
-    let x = spot.x + mirror_shift(&pl.rp, spot.number, false);
+    let x = spot.x + mirror_shift(ctx, &pl.rp, spot.number, false);
     let mut items = Vec::new();
     push_para(&mut items, (StoryRef::Body, &[block as u32]), &pl, (0, pl.lines.len()), (x, y), spot.w, Edges::default());
     let (col, line_no) = (pb.col, pb.line_no);
@@ -1143,9 +1143,9 @@ impl<'a> Flow<'a> {
             pb.mark_floor = Some(pb.note_floor());
         }
         add_notes(pb, fit.notes, notes, self.pl.lines.get(l1.saturating_sub(1)).map_or(0, |l| l.c1));
-        // Mirror indents: on an even (left-hand) page the inside indent is on the right, so the
-        // paragraph's lines (broken for the same width) move over by the indents' difference.
-        let x = pb.col_x() + mirror_shift(&self.pl.rp, pb.number, pb.web);
+        // Mirror indents: on a page where the inside indent is on the right, the paragraph's lines
+        // (broken for the same width) move over by the indents' difference.
+        let x = pb.col_x() + mirror_shift(ctx, &self.pl.rp, pb.number, pb.web);
         let y = pb.y + lead;
         // Notes that no longer fit below the text (a long one, or the rest of one continued from
         // the page before) get what's left under it and continue on the next page.
@@ -1986,9 +1986,11 @@ pub(crate) fn place_outline_para(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragr
 }
 
 /// How far a paragraph with mirrored indents (`w:mirrorIndents`) moves right on page `number`:
-/// its left and right indents are the inside and outside ones, which swap sides on even pages.
-fn mirror_shift(rp: &wordcraft_doc::resolve::ResolvedPara, number: u32, web: bool) -> f32 {
-    if !rp.mirror_indents || web || !number.is_multiple_of(2) {
+/// its left and right indents are the inside and outside ones, which swap sides on even pages in
+/// compatibility mode 15 and on odd pages before it (Word-measured: modes 11, 12 and 14, and RTF).
+fn mirror_shift(ctx: &Ctx, rp: &wordcraft_doc::resolve::ResolvedPara, number: u32, web: bool) -> f32 {
+    let swap_on_even = ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
+    if !rp.mirror_indents || web || number.is_multiple_of(2) != swap_on_even {
         return 0.0;
     }
     let (left, right) = rp.visual_indents();

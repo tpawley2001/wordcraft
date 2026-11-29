@@ -258,7 +258,7 @@ impl Reader {
             "aspalpha" => self.st.asp_alpha = on,
             "aspnum" => self.st.asp_num = on,
             "contextualspace" => self.st.contextual = Some(true),
-            "mirrorindents" => self.st.mirror = Some(true),
+            "indmirror" | "mirrorindents" => self.st.mirror = Some(true),
             "sbauto" => self.st.sb_auto = Some(on),
             "saauto" => self.st.sa_auto = Some(on),
             "hyphpar" => self.st.no_hyph = Some(!on),

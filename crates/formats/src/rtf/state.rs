@@ -836,7 +836,8 @@ pub(super) struct St {
     /// numbers (`\aspnum`); off unless the paragraph says, cleared by `\pard`.
     pub(super) asp_alpha: bool,
     pub(super) asp_num: bool,
-    /// Contextual spacing (`\contextualspace`), mirror indents (`\mirrorindents`), automatic
+    /// Contextual spacing (`\contextualspace`), mirror indents (`\indmirror`; also
+    /// `\mirrorindents`, which earlier builds wrote), automatic
     /// space before/after (`\sbautoN`, `\saautoN`), hyphenation suppressed (`\hyphpar0`) and
     /// line grid snapping (`\nosnaplinegrid`); `None` until the paragraph says.
     pub(super) contextual: Option<bool>,
