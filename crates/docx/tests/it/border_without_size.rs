@@ -1,7 +1,7 @@
 //! A paragraph, character or page border without `w:sz` (ECMA-376 Part 1 §17.3.4 `CT_Border`) is
 //! width 0, like `w:sz="0"`, as Word reads it: drawn at its thinnest line and taking no room
-//! (storytold/wordcraft#5065). Table and cell borders keep their 1/2 pt reading here. Fixtures are
-//! hand-written.
+//! (storytold/wordcraft#5065), and so is a table, cell or table-style border (storytold/wordcraft#5764).
+//! Fixtures are hand-written.
 
 use std::io::{Read, Write};
 
@@ -75,17 +75,73 @@ fn a_width_0_paragraph_border_survives_resolving() {
     }
 }
 
-/// Guard: table and cell borders without `w:sz` keep their 1/2 pt reading (upstream #5764 owns
-/// that half).
+/// storytold/wordcraft#5764: a table, cell or table-style border without `w:sz` is width 0 too, as
+/// `w:sz="0"`. Word for Windows gives neither any room (`w:sz="1"` takes an eighth of a point) and
+/// draws both at its thinnest line, so read as half a point it moved every row below a pandoc
+/// table's header rule down half a point. Saving writes `w:sz="0"`.
 #[test]
-fn a_table_border_without_a_size_stays_half_a_point() {
-    let tbl = r#"<w:tbl><w:tblPr><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:top w:val="single" w:space="0" w:color="000000"/></w:tblBorders></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9360" w:type="dxa"/><w:tcBorders><w:bottom w:val="single" w:space="0" w:color="000000"/></w:tcBorders></w:tcPr><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
-    let d = wordcraft_docx::read(&docx(tbl)).unwrap();
-    let t = d.body.iter().find_map(|b| match &**b {
-        wordcraft_doc::Block::Table(t) => Some(t),
-        _ => None,
-    });
-    let t = t.unwrap();
-    assert_eq!(t.props.borders.and_then(|b| b.top).map(|b| b.width), Some(0.5));
-    assert_eq!(t.rows[0].cells[0].props.borders.and_then(|b| b.bottom).map(|b| b.width), Some(0.5));
+fn a_table_border_without_a_size_is_width_0() {
+    let styles = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="table" w:styleId="Ruled"><w:name w:val="Ruled"/><w:tblPr><w:tblBorders><w:top w:val="single"/></w:tblBorders></w:tblPr><w:tblStylePr w:type="firstRow"><w:tcPr><w:tcBorders><w:bottom w:val="single"/></w:tcBorders></w:tcPr></w:tblStylePr></w:style></w:styles>"#;
+    let tbl = r#"<w:tbl><w:tblPr><w:tblStyle w:val="Ruled"/><w:tblW w:w="5000" w:type="pct"/><w:tblBorders><w:bottom w:val="single" w:space="0" w:color="000000"/></w:tblBorders><w:tblLook w:firstRow="1" w:val="0020"/></w:tblPr><w:tblGrid><w:gridCol w:w="9360"/></w:tblGrid><w:tr><w:tc><w:tcPr><w:tcW w:w="9360" w:type="dxa"/><w:tcBorders><w:left w:val="single" w:space="0" w:color="000000"/></w:tcBorders></w:tcPr><w:p><w:r><w:t>A</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:p/>"#;
+    let widths = |d: &wordcraft_doc::Document| {
+        let t = d
+            .body
+            .iter()
+            .find_map(|b| match &**b {
+                wordcraft_doc::Block::Table(t) => Some(t),
+                _ => None,
+            })
+            .expect("a table");
+        let style = d.styles.get("Ruled").expect("the style");
+        let parts = style.table.clone().expect("the style's parts");
+        [
+            t.props.borders.and_then(|b| b.bottom).map(|b| b.width),
+            t.rows[0].cells[0].props.borders.and_then(|b| b.left).map(|b| b.width),
+            parts.borders.and_then(|b| b.top).map(|b| b.width),
+            style.table_part(wordcraft_doc::styles::TablePart::FirstRow).borders.and_then(|b| b.bottom).map(|b| b.width),
+        ]
+    };
+    let d = wordcraft_docx::read(&docx_with_styles(tbl, styles)).unwrap();
+    assert_eq!(widths(&d), [Some(0.0); 4]);
+    let rule = d
+        .styles
+        .get("Ruled")
+        .and_then(|s| s.table_part(wordcraft_doc::styles::TablePart::FirstRow).borders)
+        .and_then(|b| b.bottom)
+        .expect("the header rule");
+    assert!(rule.is_drawn() && !rule.is_visible(), "drawn, taking no room: {rule:?}");
+    let saved = wordcraft_docx::write(&d).unwrap();
+    let doc_xml = document_xml(&saved);
+    let styles_xml = part_xml(&saved, "word/styles.xml");
+    let ruled = styles_xml.split("<w:style ").find(|s| s.contains(r#"w:styleId="Ruled""#)).expect("the style is saved");
+    for xml in [doc_xml.as_str(), ruled] {
+        assert!(xml.contains(r#"w:sz="0""#) && !xml.contains(r#"w:sz="4""#), "{xml}");
+    }
+    assert_eq!(widths(&wordcraft_docx::read(&saved).unwrap()), [Some(0.0); 4]);
+}
+
+fn docx_with_styles(body: &str, styles: &str) -> Vec<u8> {
+    let root = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+    let rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>"#;
+    let doc = format!(
+        r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>{body}</w:body></w:document>"#
+    );
+    let mut zw = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("_rels/.rels", root.as_bytes()),
+        ("word/_rels/document.xml.rels", rels.as_bytes()),
+        ("word/document.xml", doc.as_bytes()),
+        ("word/styles.xml", styles.as_bytes()),
+    ] {
+        zw.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zw.write_all(bytes).unwrap();
+    }
+    zw.finish().unwrap().into_inner()
+}
+
+fn part_xml(bytes: &[u8], name: &str) -> String {
+    let mut z = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    let mut s = String::new();
+    z.by_name(name).unwrap().read_to_string(&mut s).unwrap();
+    s
 }

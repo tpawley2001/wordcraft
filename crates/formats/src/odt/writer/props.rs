@@ -390,9 +390,11 @@ pub(in crate::odt) fn border_attrs(b: Option<Borders>) -> String {
     p
 }
 
-/// An ODF border value (ODF 1.3 §20.183) for `b`; `none` for no line.
+/// An ODF border value (ODF 1.3 §20.183) for `b`; `none` for no line. A drawn line of width 0
+/// (a DOCX table border with `w:sz="0"` or none) goes out at [`Border::THINNEST`]: ODF has no
+/// border that is drawn and takes no room.
 pub(in crate::odt) fn odf_border(b: Option<Border>) -> String {
-    let Some(b) = b.filter(|b| b.is_visible() && b.width.is_finite()) else { return "none".into() };
+    let Some(b) = b.and_then(|b| b.drawn_line()).filter(|b| b.width.is_finite()) else { return "none".into() };
     let style = match b.style {
         BorderStyle::Double | BorderStyle::Triple => "double",
         BorderStyle::Dotted => "dotted",
