@@ -66,6 +66,7 @@ mod ligatures;
 mod line_numbering;
 mod linked_pictures;
 mod list_items;
+mod localized_default_style;
 mod lock_aspect;
 mod locked_canvas;
 mod malformed;
