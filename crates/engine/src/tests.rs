@@ -3163,6 +3163,40 @@ fn table_doc() -> Session {
     s
 }
 
+/// #6326: text typed into a row added by Insert Above, Insert Below or Tab in the last cell gets
+/// the font of the cells it was copied from, as in Word, not the default font.
+#[test]
+fn new_table_rows_type_in_the_rows_font() {
+    let mut s = table_doc();
+    for (text, font) in [("A1", "Courier New"), ("A2", "Courier New"), ("B1", "Georgia"), ("B2", "Georgia")] {
+        run(&mut s, "select.text", json!({"text": text}));
+        run(&mut s, "format.font", json!({"name": font}));
+        run(&mut s, "format.size", json!({"size": 16}));
+        run(&mut s, "format.bold", json!({}));
+    }
+    let typed = |s: &Session, r: usize, c: usize| {
+        let t = s.doc.body.iter().find_map(|b| b.as_table()).unwrap();
+        let p = t.rows[r].cells[c].blocks[0].as_para().unwrap();
+        (p.plain_text(), p.props_at(0).font.clone(), p.props_at(0).size, p.props_at(0).bold)
+    };
+    let courier = |t: &str| (t.to_string(), Some("Courier New".to_string()), Some(16.0), Some(true));
+    let georgia = |t: &str| (t.to_string(), Some("Georgia".to_string()), Some(16.0), Some(true));
+    // (command, the caret's row, the new row)
+    for (cmd, src, r) in [("table.insertRowBelow", 0, 1), ("table.insertRowAbove", 2, 2)] {
+        run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [1, src, 0, 0], "off": 1}}));
+        run(&mut s, cmd, json!({}));
+        run(&mut s, "text.insert", json!({"text": "new"}));
+        run(&mut s, "text.tab", json!({}));
+        run(&mut s, "text.insert", json!({"text": "cell"}));
+        assert_eq!((typed(&s, r, 0), typed(&s, r, 1)), (courier("new"), georgia("cell")), "{cmd}");
+    }
+    // Tab in the last cell adds a row like the last one.
+    run(&mut s, "caret.set", json!({"pos": {"story": "body", "path": [1, 3, 1, 0], "off": 2}}));
+    run(&mut s, "text.tab", json!({}));
+    run(&mut s, "text.insert", json!({"text": "tab"}));
+    assert_eq!(typed(&s, 4, 0), courier("tab"));
+}
+
 fn body_table_cells(s: &Session) -> Vec<Vec<String>> {
     s.doc
         .body
@@ -8922,6 +8956,46 @@ fn props_colours_take_hex_strings() {
     }
 }
 
+/// The Paragraph dialog's indents in points win over indents in characters, as in Word: a
+/// document from WPS with `w:firstLineChars="400" w:firstLine="1417"` set to a first line of
+/// 2.5 cm keeps 2.5 cm, not four characters. The paragraph's own characters and its style's are
+/// cancelled; a paragraph without any is left without, and characters given with it stay.
+#[test]
+fn para_set_indents_in_points_win_over_indents_in_characters() {
+    use wordcraft_doc::{Path, Pos};
+    let mut s = s();
+    run(&mut s, "text.insert", json!({"text": "One"}));
+    run(&mut s, "text.newParagraph", json!({}));
+    run(&mut s, "text.insert", json!({"text": "Two"}));
+    let own = |s: &Session, i: usize| s.doc.para_at(&Pos::body(i, 0)).unwrap().props.clone();
+    let shown = |s: &Session, i: usize| s.doc.styles.resolve_para(&own(s, i));
+    {
+        let p = &mut s.doc.para_mut(StoryRef::Body, &Path::top(0)).unwrap().props;
+        (p.indent_first_chars, p.indent_first) = (Some(4.0), Some(70.85));
+    }
+    assert!((shown(&s, 0).indent_first - 70.85).abs() > 1.0, "four characters, not the points beside them");
+    let cm = 2.5 * 72.0 / 2.54;
+
+    s.sel = crate::Selection::caret(Pos::body(0, 0));
+    run(&mut s, "para.set", json!({"props": {"indentFirst": cm}}));
+    assert_eq!((own(&s, 0).indent_first, own(&s, 0).indent_first_chars), (Some(cm), Some(0.0)));
+    assert!((shown(&s, 0).indent_first - cm).abs() < 0.01, "2.5 cm on the page");
+
+    s.sel = crate::Selection::caret(Pos::body(1, 0));
+    run(&mut s, "para.set", json!({"props": {"indentFirst": cm}}));
+    assert_eq!(own(&s, 1).indent_first_chars, None, "no characters to cancel, none written");
+
+    // The style's characters, on the start edge through `onPage`, give way too.
+    run(&mut s, "styles.modify", json!({"style": "Normal", "para": {"indentLeftChars": 2.0}}));
+    run(&mut s, "para.set", json!({"props": {}, "onPage": {"left": 36.0}}));
+    assert_eq!((own(&s, 1).indent_left, own(&s, 1).indent_left_chars), (Some(36.0), Some(0.0)));
+    assert!((shown(&s, 1).indent_left - 36.0).abs() < 0.01);
+
+    // Characters given along with the points are kept.
+    run(&mut s, "para.set", json!({"props": {"indentFirst": 24.0, "indentFirstChars": 2.0}}));
+    assert_eq!(own(&s, 1).indent_first_chars, Some(2.0));
+}
+
 #[test]
 fn para_set_frame_geometry_keeps_anchor_lock_unless_replaced() {
     use wordcraft_doc::props::TextFrame;
@@ -12784,6 +12858,49 @@ fn review_language_validates_tags_and_marks_text_unchecked() {
     // them; a real language such as fr-FR does wherever its system Hunspell dictionary is installed.
     run(&mut s, "review.language", json!({"lang": "zxx"}));
     assert_eq!(run(&mut s, "review.issues", json!({})), json!([]));
+}
+
+/// #6013: as in Word, a table inserted in French text is French. Its cells take the language at
+/// the caret, not the document's default, so what is typed in them is proofed in that language.
+#[test]
+fn a_new_table_is_in_the_language_at_the_caret() {
+    polish_test_dictionary();
+    let cell_langs = |s: &Session| -> Vec<Option<String>> {
+        let t = s.doc.body.iter().find_map(|b| b.as_table()).unwrap();
+        t.rows.iter().flat_map(|r| &r.cells).flat_map(|c| &c.blocks).filter_map(|b| b.as_para()).map(|p| p.mark.lang.clone()).collect()
+    };
+    let mut fr = s();
+    assert_eq!(fr.doc.styles.default_chr.lang.as_deref(), Some("en-US"));
+    run(&mut fr, "review.language", json!({"lang": "fr-FR"}));
+    run(&mut fr, "text.insert", json!({"text": "Bonjour"}));
+    run(&mut fr, "text.newParagraph", json!({}));
+    let at = run(&mut fr, "insert.table", json!({"rows": 2, "cols": 2}))["table"][0].clone();
+    assert_eq!(cell_langs(&fr), vec![Some("fr-FR".to_string()); 4]);
+    // Click in a cell, then type.
+    for (cell, word) in [(1, "Vin"), (2, "Fromage")] {
+        run(&mut fr, "caret.set", json!({"pos": {"story": "body", "path": [at, cell / 2, cell % 2, 0], "off": 0}}));
+        assert_eq!(run(&mut fr, "format.state", json!({}))["lang"], "fr-FR", "cell {cell}");
+        run(&mut fr, "text.insert", json!({"text": word}));
+    }
+    let t = fr.doc.body.iter().find_map(|b| b.as_table()).unwrap();
+    for (cell, word) in [(1, "Vin"), (2, "Fromage")] {
+        let p = t.rows[cell / 2].cells[cell % 2].blocks[0].as_para().unwrap();
+        assert_eq!((p.plain_text().as_str(), p.props_of_char(0).lang.as_deref()), (word, Some("fr-FR")));
+    }
+
+    // At the end of a Polish paragraph: Polish words typed in the cell aren't misspelt.
+    let mut pl = Session::new(wordcraft_doc::Document::from_text("Płynie rzeka."));
+    run(&mut pl, "select.all", json!({}));
+    run(&mut pl, "review.language", json!({"lang": "pl-PL"}));
+    run(&mut pl, "caret.docEnd", json!({}));
+    run(&mut pl, "insert.table", json!({"rows": 1, "cols": 1}));
+    run(&mut pl, "text.insert", json!({"text": "Zażółć gęślą jaźń."}));
+    assert_eq!(run(&mut pl, "review.issues", json!({})), json!([]));
+
+    // Text with no language of its own: the cells follow the document's default.
+    let mut plain = s();
+    run(&mut plain, "insert.table", json!({"rows": 1, "cols": 2}));
+    assert_eq!(cell_langs(&plain), vec![None, None]);
 }
 
 /// The editing language (set by the front end from the interface language): new blank
