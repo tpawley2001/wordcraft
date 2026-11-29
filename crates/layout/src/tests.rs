@@ -93,6 +93,7 @@ mod first_page_once;
 mod fit_text;
 mod float_column_beside_float;
 mod float_row_step;
+mod float_table_beside_picture;
 mod float_table_bottom;
 mod float_table_notes;
 mod float_top;

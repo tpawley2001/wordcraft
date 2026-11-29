@@ -1,12 +1,12 @@
 use super::boxes::{BoxInput, clear_of_float_tables, layout_box};
 use super::ctx::{Ctx, with_pct_base, with_pin};
-use super::floats::{WrapArea, align_in, body_wraps};
+use super::floats::{WrapArea, align_in, body_wraps, floating};
 use super::flow::again;
 use super::headers::{header_frame_wraps, header_items_cap, header_table_areas, placed_cost, starts_section};
 use super::notes::table_notes;
 use super::page::{PageBuilder, PageFrame, even_gutter_sect, page_frame};
 use super::placed::Placed;
-use super::{Anchor, Arc, Counters, HeightRule, Path, Rect, StoryRef, TableFloat, ViewMode, table};
+use super::{Anchor, Arc, Counters, HeightRule, Path, Rect, StoryRef, TableFloat, ViewMode, Wrap, table};
 
 /// Footer tables and mid-page drawings let body flow resume below them.
 pub(crate) fn footer_body_wraps(ctx: &mut Ctx, pb: &PageBuilder) -> Vec<WrapArea> {
@@ -676,6 +676,9 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, ft: FloatingTable, 
             h_area.0,
             &obstacles,
         );
+        if ctx.doc.settings.compat_mode >= 15 {
+            r = beside_pictures(ctx, pb, r, f.overlap);
+        }
         // Word leaves a one-row table placed relative to the paragraph at its offset, past the
         // bottom margin, on its anchor's page; only the page's bottom edge stops it, moving it up
         // to end there (never above the page's top).
@@ -735,6 +738,48 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, ft: FloatingTable, 
         }
         return;
     }
+}
+
+/// A floating table at `r` that may not overlap a square-wrapped body picture on the page (the
+/// table's `w:tblOverlap` is "never", or the picture's `allowOverlap` is off), where the picture
+/// starts at or before the table's left edge and its wrap area meets the table: as in Word (mode
+/// 15), the table moves right to start at the picture's right edge (its box, without the
+/// distance from text), staying at its height. One that would then run past its column stays
+/// where it was (not measured).
+fn beside_pictures(ctx: &Ctx, pb: &mut PageBuilder, r: Rect, overlap: bool) -> Rect {
+    let col_right = pb.col_x() + pb.col_w();
+    let Some(page) = pb.page() else { return r };
+    // (box, wrap area) of each picture that keeps the table off.
+    let pictures: Vec<(Rect, Rect)> = page
+        .items
+        .iter()
+        .filter_map(|item| {
+            let Placed::Object { rect, story: StoryRef::Body, path, off, wrap: Wrap::Square, .. } = item else { return None };
+            if path.0.len() != 1 {
+                return None;
+            }
+            let (_, _, float) = ctx.doc.para(StoryRef::Body, path).and_then(|p| p.object_at(*off)).and_then(floating)?;
+            if overlap && !float.no_overlap {
+                return None;
+            }
+            let pad = |v: f32| if v.is_finite() { v.clamp(0.0, 1584.0) } else { 0.0 };
+            let (d, dt, db) = (pad(float.dist), pad(float.dist_top), pad(float.dist_bottom));
+            Some((*rect, rect.inset(-d, -dt, -d, -db)))
+        })
+        .collect();
+    let mut moved = r;
+    for _ in 0..pictures.len().min(64) {
+        let Some(right) = pictures
+            .iter()
+            .filter(|(b, area)| b.x <= moved.x + 0.5 && b.right() > moved.x + 0.01 && area.intersects(&moved))
+            .map(|(b, _)| b.right())
+            .reduce(f32::max)
+        else {
+            break;
+        };
+        moved.x = right;
+    }
+    if moved.right() > col_right + 0.5 { r } else { moved }
 }
 
 fn placed_intersects(item: &Placed, rect: &Rect) -> bool {
