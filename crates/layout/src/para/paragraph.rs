@@ -759,12 +759,13 @@ fn border_room_advances(b: &mut Builder) {
 
 /// Mark the clusters a line may break after.
 /// `keep`: which dashes inside a word a line never ends after (see [`break_positions`]).
-fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &ResolvedPara, keep: KeepDashed) {
+/// `anchor`: whether object `k` is a floating object (its cluster is its anchor).
+fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &ResolvedPara, keep: KeepDashed, anchor: impl Fn(usize) -> bool) {
     let opps: std::collections::HashSet<usize> = break_positions(&bt.text, rp, keep).into_iter().filter_map(|i| bt.to_para(i)).collect();
     for c in clusters.iter_mut() {
         c.break_after = opps.contains(&c.end) || matches!(c.kind, ClKind::Object(_) | ClKind::Tab);
     }
-    glue_objects(clusters);
+    glue_objects_across(clusters, anchor);
 }
 
 /// An inline object that takes room on the line (an inline picture, equation, legacy form check
@@ -778,11 +779,28 @@ fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &Resol
 /// whatever ends it (a space, a tab, the paragraph end); only a run wider than the line is split,
 /// at the last object that fits, as a long word is.
 pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
+    glue_objects_across(clusters, |_| false);
+}
+
+/// [`glue_objects`], where `anchor(k)` tells the objects that are floating (a text box or picture
+/// wrapped other than in line with text): their zero-size cluster is the object's anchor, which
+/// takes no part in a run of touching objects. A run goes on across it as across a marker, and an
+/// anchor right before a run (only markers and anchors between) keeps no break: it stays on the
+/// line of the run's first object, which Word never leaves for a line of its own (Word-measured:
+/// a top-and-bottom box anchored before a 40 pt and a 544 pt picture in a 468 pt column stays on
+/// the first picture's line, the paragraph no taller than without the box).
+fn glue_objects_across(clusters: &mut [Cluster], anchor: impl Fn(usize) -> bool) {
     let mut glue: Option<usize> = None;
+    // Where the anchors (and markers) right before the current cluster start.
+    let mut anchors: Option<usize> = None;
     for i in 0..clusters.len() {
         let Some(kind) = clusters.get(i).map(|c| (c.kind, c.adv > 0.0 || c.obj_h > 0.0)) else { break };
         match kind {
             (ClKind::Marker, _) => {}
+            (ClKind::Object(k), false) if anchor(k) => {
+                anchors = anchors.or(Some(i));
+                continue;
+            }
             (ClKind::Text, _) => {
                 for c in glue.and_then(|g| clusters.get_mut(g..i)).into_iter().flatten() {
                     c.break_after = false;
@@ -792,12 +810,15 @@ pub(crate) fn glue_objects(clusters: &mut [Cluster]) {
             // Touching sized objects never part, whatever ends the run: the line breaks only
             // after its last object (or inside it when the run alone is wider than the line).
             (ClKind::Object(_), true) => {
-                for c in glue.and_then(|g| clusters.get_mut(g..i)).into_iter().flatten() {
+                for c in glue.or(anchors).and_then(|g| clusters.get_mut(g..i)).into_iter().flatten() {
                     c.break_after = false;
                 }
                 glue = glue.or(Some(i));
             }
             _ => glue = None,
+        }
+        if kind.0 != ClKind::Marker {
+            anchors = None;
         }
     }
 }
@@ -1049,7 +1070,8 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     let bt = BreakText::new(&p.text, skip);
     // Below compatibility mode 15 with Compress punctuation, and in documents opened from RTF,
     // Word keeps hyphenated and dashed words whole (the same documents squeeze their spaces).
-    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings));
+    let anchor = |k: usize| p.objects.get(k).and_then(InlineObject::frame).is_some_and(|(_, _, f)| f.wrap != wordcraft_doc::para::Wrap::Inline);
+    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings), anchor);
     // Inside a wrapping field result the line breaks where the result's own text may.
     for &(k, brk) in &sh.field_breaks {
         if let Some(c) = sh.b.clusters.get_mut(k) {
