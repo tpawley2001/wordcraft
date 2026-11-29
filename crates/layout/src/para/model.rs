@@ -318,12 +318,35 @@ pub struct Cluster {
     pub obj_h: f32,
     /// Depth below the baseline for objects (equations), points.
     pub obj_d: f32,
-    /// The cluster is a decimal separator (decimal tabs align on it).
+    /// The cluster is a '.', the decimal separator decimal tabs align on.
     pub dot: bool,
+    /// Whether the cluster can be part of a number: text after a decimal tab without a '.'
+    /// aligns on the end of its first number.
+    pub num: NumPart,
     /// 割注 (`w:eastAsianLayout/@w:combine`): the run's text set on two half-size sub-lines in one
     /// line. `obj_h`/`obj_d` hold the run's full-size line ascent and descent there, so the line
     /// keeps its normal height; the line cannot break inside the cluster.
     pub warichu: bool,
+}
+
+/// What a cluster is to a number after a decimal tab: a number starts at a digit and goes on
+/// over digits and commas.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum NumPart {
+    #[default]
+    None,
+    Digit,
+    Comma,
+}
+
+impl NumPart {
+    pub fn of(s: &str) -> Self {
+        match s.chars().next() {
+            Some(c) if c.is_ascii_digit() => NumPart::Digit,
+            _ if s == "," => NumPart::Comma,
+            _ => NumPart::None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

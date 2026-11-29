@@ -6,7 +6,7 @@
 //! integral limits, stretched brackets) is drawn like ruby text, with its own style.
 
 use super::builder::Builder;
-use super::model::{ClKind, Cluster, Enclosed, Glyph, RubyLayout};
+use super::model::{ClKind, Cluster, Enclosed, Glyph, NumPart, RubyLayout};
 use super::{Arc, ResolvedChar};
 use wordcraft_doc::eq::{EqNode, OAlign};
 
@@ -410,6 +410,7 @@ pub(super) fn eq_field(
         obj_h: bx.asc.max(0.0),
         obj_d: bx.desc.max(0.0),
         dot: false,
+        num: NumPart::None,
         warichu: false,
     });
 }

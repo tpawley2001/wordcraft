@@ -61,6 +61,7 @@ mod contextual_section;
 mod continuous_after_notes;
 mod continuous_resized_section;
 mod custom_note_marks;
+mod decimal_tab_number;
 mod default_note_separator;
 mod deleted_cell_end;
 mod deleted_mark_borders;
@@ -1452,7 +1453,21 @@ fn a_megabyte_long_word_lays_out_quickly() {
 
 /// A cluster with the given advance and kind, for the tests that measure a word by hand.
 fn word_cluster(kind: para::ClKind, adv: f32, break_after: bool) -> para::Cluster {
-    para::Cluster { start: 0, end: 1, adv, kind, style: 0, g0: 0, g1: 1, break_after, obj_h: 0.0, obj_d: 0.0, dot: false, warichu: false }
+    para::Cluster {
+        start: 0,
+        end: 1,
+        adv,
+        kind,
+        style: 0,
+        g0: 0,
+        g1: 1,
+        break_after,
+        obj_h: 0.0,
+        obj_d: 0.0,
+        dot: false,
+        num: para::NumPart::None,
+        warichu: false,
+    }
 }
 
 /// A word that a negative advance makes narrower still fits beside a float: the width of a word

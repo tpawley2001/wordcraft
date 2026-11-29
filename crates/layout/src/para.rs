@@ -59,8 +59,8 @@ use lines::break_lines;
 pub(crate) use lines::{row_text_start, takes_room};
 pub(crate) use model::border_room;
 pub use model::{
-    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, PARA_MARK_WIDTH, ParaEnv, RubyLayout,
-    RunLangs, StyleRun, VisCl,
+    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, NumPart, PARA_MARK_WIDTH, ParaEnv,
+    RubyLayout, RunLangs, StyleRun, VisCl,
 };
 #[cfg(test)]
 pub(crate) use paragraph::glue_objects;

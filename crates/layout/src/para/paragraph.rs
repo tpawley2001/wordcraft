@@ -4,7 +4,7 @@ use super::chars::caps_char;
 use super::grid::{auto_space, snap_chars, widen_balanced_spaces};
 use super::justify::hyphenation_points;
 use super::lines::{break_lines, takes_room};
-use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
+use super::model::{ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, NumPart, ParaEnv, RubyLayout, StyleRun, undrawable_bullet};
 use super::proof::{ProofRun, proof_issues};
 use wordcraft_fonts::ShapeContext;
 
@@ -77,6 +77,7 @@ impl Slot {
             obj_h,
             obj_d,
             dot: false,
+            num: NumPart::None,
             warichu: false,
         }
     }
