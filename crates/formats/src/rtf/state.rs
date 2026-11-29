@@ -59,6 +59,9 @@ pub(super) enum Dest {
     /// Section formatting before a tracked change (`\oldsprops`): read into the reader's
     /// scratch section, which the group's end keeps as the current section's old formatting.
     OldSect,
+    /// A row definition before a tracked change (`\oldtprops`): its table and row words read
+    /// over a copy of the row's, its cell definitions from none.
+    OldRow,
     /// Word 6.0/95 paragraph numbering (`{\*\pn …}`): its words are read into the reader's
     /// scratch numbering, which the group's end keeps as the paragraph's.
     Pn,
@@ -474,6 +477,7 @@ pub(super) struct Output {
     pub(super) row_style: RowStyle,
     pub(super) table_style: RowStyle,
     pub(super) nest: Vec<TableLevel>,
+    pub(super) revs: TableRevs,
 }
 
 /// The state of one open table that encloses the one being read (RTF nested tables, `\itapN`):
@@ -495,6 +499,53 @@ pub(super) struct TableLevel {
     pub(super) table_keeps: Vec<bool>,
     pub(super) row_style: RowStyle,
     pub(super) table_style: RowStyle,
+    pub(super) revs: TableRevs,
+}
+
+/// A row definition as it was before a tracked change (`\oldtprops`): its table and row words
+/// and its cell definitions.
+#[derive(Clone, Debug, Default)]
+pub(super) struct OldRow {
+    pub(super) style: RowStyle,
+    pub(super) header: bool,
+    pub(super) height: Option<(f32, bool)>,
+    pub(super) keep: bool,
+    pub(super) defs: Vec<CellDef>,
+}
+
+impl OldRow {
+    /// The row's formatting these words give, as a tracked change keeps it.
+    pub(super) fn row_props(&self) -> wordcraft_doc::props::RowProps {
+        use wordcraft_doc::props::HeightRule;
+        let (height, height_rule) = match self.height {
+            Some((h, true)) => (Some(h), HeightRule::Exact),
+            Some((h, false)) => (Some(h), HeightRule::AtLeast),
+            None => (None, HeightRule::Auto),
+        };
+        wordcraft_doc::props::RowProps { height, height_rule, cant_split: self.keep, header: self.header, ..Default::default() }
+    }
+
+    /// Whether the row's formatting a tracked change keeps differs from `other`'s.
+    pub(super) fn row_differs(&self, other: &OldRow) -> bool {
+        (self.height, self.keep, self.header) != (other.height, other.keep, other.header)
+    }
+}
+
+/// The row definition set aside while its `\oldtprops` group is read.
+#[derive(Debug, Default)]
+pub(super) struct SavedRow {
+    pub(super) row: OldRow,
+    pub(super) def_cur: CellDef,
+    pub(super) cell_side: Option<char>,
+}
+
+/// The tracked changes of the table being read: the current row's definition before its change
+/// (`\oldtprops`), the table's change (its first changed row's) and each row's change, by row.
+#[derive(Debug, Default)]
+pub(super) struct TableRevs {
+    pub(super) old_row: Option<Box<OldRow>>,
+    pub(super) table: Option<Box<super::model::FmtChange<wordcraft_doc::props::TableProps>>>,
+    pub(super) rows: Vec<Option<Box<super::model::FmtChange<wordcraft_doc::props::RowProps>>>>,
 }
 
 /// A row's table style (`\tsN`, as its document style id) and look (`\tbllk*`), reset by
@@ -540,6 +591,13 @@ pub(super) struct RowStyle {
     /// `\trwWidthAN`) and their units (`\trftsWidthBN`, `\trftsWidthAN`: 3 twips, else none).
     pub(super) gap_width: [i32; 2],
     pub(super) gap_width_unit: [i32; 2],
+    /// The row aligns left (`\trql`), which `align` keeps as none.
+    pub(super) left_aligned: bool,
+    /// The table's own borders (`\trbrdrt`, `l`, `b`, `r`, `h`, `v`).
+    pub(super) borders: wordcraft_doc::props::Borders,
+    /// Who changed the row's definition and when (`\trauthN`, `\trdateN`).
+    pub(super) auth: Option<i32>,
+    pub(super) date: Option<u32>,
 }
 
 impl RowStyle {
@@ -606,6 +664,36 @@ impl RowStyle {
         let [ub, ua] = self.gap_width_unit;
         let [wb, wa] = self.gap_width;
         [one(ub, wb), one(ua, wa)]
+    }
+
+    /// The table's borders, when any shows.
+    pub(super) fn visible_borders(&self) -> Option<wordcraft_doc::props::Borders> {
+        self.borders.any_visible().then_some(self.borders)
+    }
+
+    /// The row's alignment as a tracked change keeps it: `\trql` is left.
+    pub(super) fn stated_align(&self) -> Option<Align> {
+        self.align.or(self.left_aligned.then_some(Align::Left))
+    }
+
+    /// The table's formatting these words give, as a tracked change keeps it: its alignment,
+    /// preferred width and borders.
+    pub(super) fn table_props(&self) -> wordcraft_doc::props::TableProps {
+        let (width, width_pct) = self.preferred_width();
+        wordcraft_doc::props::TableProps {
+            align: self.stated_align(),
+            width: width.filter(|w| *w > 0.0),
+            width_pct: width_pct.filter(|p| *p > 0.0),
+            borders: self.visible_borders(),
+            ..Default::default()
+        }
+    }
+
+    /// Whether the table's formatting a tracked change keeps differs from `other`'s (no
+    /// alignment and left are the same).
+    pub(super) fn table_differs(&self, other: &RowStyle) -> bool {
+        let look = |s: &RowStyle| (s.stated_align().unwrap_or(Align::Left), s.preferred_width(), s.visible_borders());
+        look(self) != look(other)
     }
 
     /// The table's preferred width: points, or percent of the text width.
@@ -954,7 +1042,7 @@ pub(super) fn pattern_shading(pct: i32, ink: Option<Rgb>, fill: Option<Rgb>) -> 
     Some(Rgb(mix(ink.0, fill.0), mix(ink.1, fill.1), mix(ink.2, fill.2)))
 }
 
-#[derive(Default, Clone)]
+#[derive(Default, Clone, Debug)]
 pub(super) struct CellDef {
     pub(super) vmerge: u8,
     pub(super) hmerge: u8,
@@ -987,6 +1075,43 @@ pub(super) struct CellDef {
 }
 
 impl CellDef {
+    /// The borders it names, when any shows.
+    pub(super) fn visible_borders(&self) -> Option<wordcraft_doc::props::Borders> {
+        self.borders.any_visible().then_some(self.borders)
+    }
+
+    /// Its borders in a row whose table has borders of its own (`\trbrdr…`) when
+    /// `table_borders`: Word draws only the sides a cell names, so the others are none rather
+    /// than the table's.
+    pub(super) fn cell_borders(&self, table_borders: bool) -> Option<wordcraft_doc::props::Borders> {
+        use wordcraft_doc::props::{Border, BorderStyle, Borders};
+        if !table_borders {
+            return self.visible_borders();
+        }
+        let none = Some(Border { style: BorderStyle::None, width: 0.0, color: None, space: 0.0 });
+        let b = &self.borders;
+        let side = |s: Option<Border>| s.filter(Border::is_visible).or(none);
+        Some(Borders { top: side(b.top), left: side(b.left), bottom: side(b.bottom), right: side(b.right), between: None, inside_v: None })
+    }
+
+    /// The formatting before a tracked change of a cell defined as `now`, defined as `self`
+    /// before: its shading, borders, vertical alignment and preferred width, when one of them was
+    /// other. No width: the width it has now.
+    pub(super) fn change_from(&self, now: &CellDef, table_borders: bool) -> Option<wordcraft_doc::props::CellProps> {
+        let look = |d: &CellDef| (d.shading, d.visible_borders(), d.valign, d.pref_width());
+        if look(self) == look(now) {
+            return None;
+        }
+        let width = self.pref_width().0.filter(|w| Some(*w) != now.pref_width().0);
+        Some(wordcraft_doc::props::CellProps {
+            shading: self.shading,
+            borders: self.cell_borders(table_borders),
+            valign: self.valign,
+            width,
+            ..Default::default()
+        })
+    }
+
     /// The sides of its padding the cell sets, points: a side is set only with unit 3 (twips),
     /// and then a negative, missing or beyond-22-inch value is 0, as Word reads it.
     pub(super) fn own_margins(&self) -> [Option<f32>; 4] {
@@ -1195,6 +1320,9 @@ impl DocOpts {
 /// document's `\paperw`…), its break, columns, page numbering and title page.
 #[derive(Clone, Debug, Default)]
 pub(super) struct SecFmt {
+    /// Who changed the section's formatting and when (`\srauthN`, `\srdateN`).
+    pub(super) auth: Option<i32>,
+    pub(super) date: Option<u32>,
     pub(super) page: PageGeom,
     pub(super) start: wordcraft_doc::section::SectionStart,
     pub(super) cols: Option<i32>,

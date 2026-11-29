@@ -54,6 +54,8 @@ struct Parsed {
     doc_set: super::reader::DocSettingWords,
     /// The latent-style table (`{\*\latentstyles …}`) as `w:latentStyles` XML.
     latent_styles: Option<String>,
+    /// Who made each section's tracked formatting change, by the change's provisional revision.
+    sec_marks: Vec<model::RevMark>,
 }
 
 /// What the information group gives the document's properties beyond [`model::Meta`], with the user
@@ -243,7 +245,7 @@ fn parse_full(bytes: &[u8], marks: bool) -> Result<Parsed, String> {
                         let v = digits.iter().fold(0i64, |v, d| v.saturating_mul(10).saturating_add(i64::from(d - b'0')));
                         let v = if neg { -v } else { v };
                         // A date (DTTM) is a 32-bit pattern some writers put unsigned.
-                        let v = if matches!(word, "revdttm" | "revdttmdel" | "crdate" | "prdate")
+                        let v = if matches!(word, "revdttm" | "revdttmdel" | "crdate" | "prdate" | "srdate" | "trdate")
                             && v > i64::from(i32::MAX)
                             && v <= i64::from(u32::MAX)
                         {
@@ -413,6 +415,8 @@ fn finalize(mut r: Reader) -> Parsed {
     if r.st.dest == Dest::Body && r.sub.is_none() && r.hf.is_none() && !r.in_shape_text() && (r.para_has || !r.para.inlines.is_empty()) {
         r.end_para(false);
     }
+    // Old formatting the file leaves open is incomplete: no change.
+    r.drop_open_old_groups();
     while r.depth() > 0 {
         r.close();
     }
@@ -468,6 +472,7 @@ fn finalize(mut r: Reader) -> Parsed {
         fet: r.fet,
         doc_set: r.doc_set,
         latent_styles: r.latent.take(),
+        sec_marks: std::mem::take(&mut r.sec_marks),
     }
 }
 
@@ -602,35 +607,36 @@ fn nearest_edge(grid: &[i32], x: i32) -> usize {
     }
 }
 
-/// Gives the sections' tracked formatting changes (`\oldsprops`) their revision: RTF names no
-/// author or date for one, so it is the "Unknown" author's, undated.
-fn set_section_revisions(doc: &mut Document) {
-    use wordcraft_doc::{Block, Revision, RevisionKind};
-    let changed = doc.last_section.fmt_change.is_some()
-        || doc.body.iter().any(|b| matches!(&**b, Block::Para(p) if p.section.as_ref().is_some_and(|s| s.fmt_change.is_some())));
-    if !changed {
-        return;
-    }
-    let found =
-        doc.revisions.iter().position(|r| r.kind == RevisionKind::Format && r.author == "Unknown" && r.date.is_empty() && r.move_name.is_none());
-    let rev = match found {
-        Some(i) => u32::try_from(i).unwrap_or(u32::MAX),
-        None => {
-            doc.revisions.push(Revision::new(RevisionKind::Format, "Unknown", ""));
-            u32::try_from(doc.revisions.len().saturating_sub(1)).unwrap_or(u32::MAX)
-        }
-    };
-    for b in &mut doc.body {
+/// Gives the sections' tracked formatting changes (`\oldsprops`) their revision: the one of who
+/// made each and when (`\srauth`, `\srdate`), whose mark is at the change's provisional revision
+/// in `marks`; a change without them is the "Unknown" author's, undated.
+fn set_section_revisions(doc: &mut Document, marks: &[model::RevMark]) {
+    use wordcraft_doc::Block;
+    let unknown = model::RevMark { author: "Unknown".to_string(), date: String::new(), id: None };
+    let mark = |rev: u32| usize::try_from(rev).ok().and_then(|i| marks.get(i)).unwrap_or(&unknown).clone();
+    let mut changes = Vec::new();
+    for (i, b) in doc.body.iter().enumerate() {
         if let Block::Para(p) = &**b
-            && p.section.as_ref().is_some_and(|s| s.fmt_change.is_some())
-            && let Block::Para(p) = std::sync::Arc::make_mut(b)
-            && let Some(c) = p.section.as_deref_mut().and_then(|s| s.fmt_change.as_deref_mut())
+            && let Some(c) = p.section.as_ref().and_then(|s| s.fmt_change.as_deref())
         {
+            changes.push((Some(i), mark(c.rev)));
+        }
+    }
+    if let Some(c) = doc.last_section.fmt_change.as_deref() {
+        changes.push((None, mark(c.rev)));
+    }
+    for (at, m) in changes {
+        let rev = model::format_revision(doc, &m);
+        let change = match at {
+            Some(i) => doc.body.get_mut(i).and_then(|b| match std::sync::Arc::make_mut(b) {
+                Block::Para(p) => p.section.as_deref_mut().and_then(|s| s.fmt_change.as_deref_mut()),
+                _ => None,
+            }),
+            None => doc.last_section.fmt_change.as_deref_mut(),
+        };
+        if let Some(c) = change {
             c.rev = rev;
         }
-    }
-    if let Some(c) = doc.last_section.fmt_change.as_deref_mut() {
-        c.rev = rev;
     }
 }
 
@@ -656,6 +662,7 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
         doc_opts,
         doc_set,
         latent_styles,
+        sec_marks,
         ..
     } = parse_full(bytes, true)?;
     let mut doc = model::to_doc_in(&flow, last_section);
@@ -709,7 +716,7 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
     if let Some((h, f)) = sets.next() {
         (doc.last_section.headers, doc.last_section.footers) = (h, f);
     }
-    set_section_revisions(&mut doc);
+    set_section_revisions(&mut doc, &sec_marks);
     place_notes_and_comments(&mut doc, notes, comments);
     place_note_separators(&mut doc, note_seps);
     // A drop cap's letter paragraph joins the paragraph it starts.

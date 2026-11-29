@@ -2,7 +2,7 @@ use super::date::{dttm_to_iso, iso_date};
 use super::parse::column_grid;
 use super::state::{
     CellDef, CommentData, Dest, DocOpts, HeaderFooter, MARK_CLOSE, MARK_OPEN, MAX_GROUPS, MAX_NOTE_BLOCKS, MAX_NOTES, MAX_REV_AUTHORS, MAX_SECTIONS,
-    NoteData, Output, PageGeom, Pn, SecFmt, St, Sub, TableLevel, apply_note_word,
+    NoteData, OldRow, Output, PageGeom, Pn, SavedRow, SecFmt, St, Sub, TableLevel, TableRevs, apply_note_word,
 };
 use super::styles::{StyleDef, drop_style_formatting, style_fmt};
 use super::{Arc, Cell, FBlock, FTable, Fmt, HashMap, HashSet, Inline, Kind, Meta, Para, Rgb, model};
@@ -54,6 +54,12 @@ pub(super) struct Reader {
     /// an `\oldsprops` group being read builds.
     pub(super) sec_old: Option<SecFmt>,
     pub(super) old_sec: SecFmt,
+    /// Who made each section's tracked formatting change read so far, by the change's
+    /// provisional revision number: its revision is set when the document is built.
+    pub(super) sec_marks: Vec<model::RevMark>,
+    /// The file ended inside open groups, which are closing: old formatting they hold is
+    /// incomplete and no change.
+    abandon_old: bool,
     /// The headers and footers of each section ended so far (`\sect`); `hf_parts` holds the
     /// current section's.
     pub(super) section_parts: Vec<Vec<(HeaderFooter, Vec<FBlock>)>>,
@@ -183,6 +189,10 @@ pub(super) struct Reader {
     pub(super) row_style: super::state::RowStyle,
     /// The table's style and look: its first row's.
     table_style: super::state::RowStyle,
+    /// The tracked changes of the table being read, and the row definition set aside while its
+    /// `\oldtprops` group is read.
+    revs: TableRevs,
+    old_saved: Option<Box<SavedRow>>,
     /// The tables enclosing the one being read, outermost first (nested tables: the current
     /// table's fields above are the innermost open table's).
     nest: Vec<TableLevel>,
@@ -250,6 +260,7 @@ impl Reader {
         std::mem::swap(&mut o.row_style, &mut self.row_style);
         std::mem::swap(&mut o.table_style, &mut self.table_style);
         std::mem::swap(&mut o.nest, &mut self.nest);
+        std::mem::swap(&mut o.revs, &mut self.revs);
         o
     }
 
@@ -270,6 +281,70 @@ impl Reader {
         std::mem::swap(&mut l.table_keeps, &mut self.table_keeps);
         std::mem::swap(&mut l.row_style, &mut self.row_style);
         std::mem::swap(&mut l.table_style, &mut self.table_style);
+        std::mem::swap(&mut l.revs, &mut self.revs);
+    }
+
+    /// Whether an old-formatting group (`\oldsprops`, `\oldtprops`) starting here is the body's:
+    /// not in a header, footer, note or another group's, and not deeper than groups are followed.
+    pub(super) fn body_old_group(&self) -> bool {
+        self.st.dest == Dest::Body && self.hf.is_none() && self.sub.is_none() && self.overflow == 0
+    }
+
+    /// `\trowd`: a row definition before a tracked change read so far is no longer the row's.
+    pub(super) fn revs_reset_row(&mut self) {
+        self.revs.old_row = None;
+    }
+
+    /// An `\oldtprops` group starts: the row's table and row words are read over a copy of
+    /// them, its cell definitions from none.
+    pub(super) fn start_old_row(&mut self) {
+        let row = OldRow {
+            style: self.row_style.clone(),
+            header: self.row_header,
+            height: self.row_height,
+            keep: self.row_keep,
+            defs: std::mem::take(&mut self.defs),
+        };
+        let saved = SavedRow { row, def_cur: std::mem::take(&mut self.def_cur), cell_side: self.cell_side.take() };
+        self.old_saved = Some(Box::new(saved));
+    }
+
+    /// Puts back the row definition set aside by [`Self::start_old_row`], returning the one the
+    /// group read.
+    fn restore_row(&mut self) -> Option<OldRow> {
+        let saved = *self.old_saved.take()?;
+        let r = saved.row;
+        let old = OldRow {
+            style: std::mem::replace(&mut self.row_style, r.style),
+            header: std::mem::replace(&mut self.row_header, r.header),
+            height: std::mem::replace(&mut self.row_height, r.height),
+            keep: std::mem::replace(&mut self.row_keep, r.keep),
+            defs: std::mem::replace(&mut self.defs, r.defs),
+        };
+        self.def_cur = saved.def_cur;
+        self.cell_side = saved.cell_side;
+        Some(old)
+    }
+
+    /// The `\oldtprops` group ended: what it read is the row definition before its tracked
+    /// change, and the row's own definition comes back. Who made it and when may be in the group
+    /// too (the spec's old properties end with the tracking words).
+    fn end_old_row(&mut self) {
+        let Some(old) = self.restore_row() else { return };
+        if old.style.auth.is_some() {
+            self.row_style.auth = old.style.auth;
+        }
+        if old.style.date.is_some() {
+            self.row_style.date = old.style.date;
+        }
+        self.revs.old_row = Some(Box::new(old));
+    }
+
+    /// The file ends inside open groups: an `\oldtprops` group's row comes back, and what open
+    /// old-formatting groups read is no change (it may be incomplete).
+    pub(super) fn drop_open_old_groups(&mut self) {
+        self.abandon_old = true;
+        let _ = self.restore_row();
     }
 
     /// The table depth of the table being read: 1 the outermost, 2 a table in its cell…
@@ -344,6 +419,22 @@ impl Reader {
             let mut b = self.st.fmt.extra.as_ref().and_then(|x| x.border);
             f(&mut b);
             self.set_extra(|x| x.border = b);
+            return;
+        }
+        // A table's sides (`\trbrdr…`) are kept upper case.
+        if let (None, Some(c)) = (self.page_side, self.cell_side)
+            && c.is_ascii_uppercase()
+        {
+            let b = &mut self.row_style.borders;
+            match c {
+                'T' => f(&mut b.top),
+                'L' => f(&mut b.left),
+                'B' => f(&mut b.bottom),
+                'R' => f(&mut b.right),
+                'H' => f(&mut b.between),
+                'V' => f(&mut b.inside_v),
+                _ => {}
+            }
             return;
         }
         let (b, side) = match (self.page_side, self.cell_side) {
@@ -558,7 +649,12 @@ impl Reader {
         let mut props = old.props(&self.page);
         // Suppress endnotes before the change: the same rule as the current section's.
         props.no_endnote = (self.doc_notes.1.pos == Some(wordcraft_doc::section::NotePos::SectEnd)).then_some(!old.endnhere);
-        wordcraft_doc::props::PropChange::boxed(0, props)
+        // Who made it and when (`\srauth`, `\srdate`), in the group or after it; the revision is
+        // the mark's place in `sec_marks` until the document is built.
+        let mark = self.rev_mark(old.auth.or(self.sec.auth).unwrap_or(-1), old.date.or(self.sec.date).unwrap_or(0));
+        let rev = u32::try_from(self.sec_marks.len()).unwrap_or(u32::MAX);
+        self.sec_marks.push(mark);
+        wordcraft_doc::props::PropChange::boxed(rev, props)
     }
 
     /// A section formatting word: applied to the current section, unless it's inside a header
@@ -802,8 +898,11 @@ impl Reader {
         }
         // The end of old formatting read in the body: the formatting it holds is the change's
         // old formatting (nested old-formatting groups only change their parent's copy).
-        if closing == Dest::OldSect && prev.dest == Dest::Body && self.hf.is_none() {
+        if closing == Dest::OldSect && prev.dest == Dest::Body && self.hf.is_none() && self.sub.is_none() && !self.abandon_old {
             self.sec_old = Some(std::mem::take(&mut self.old_sec));
+        }
+        if closing == Dest::OldRow && prev.dest == Dest::Body {
+            self.end_old_row();
         }
         if let Dest::OldProps(para) = closing
             && prev.dest == Dest::Body
@@ -1033,6 +1132,11 @@ impl Reader {
         }
         let mut cells = std::mem::take(&mut self.row);
         let defs = self.defs.clone();
+        // The row's definition before a tracked change, and who made it when.
+        let old = self.revs.old_row.take();
+        let mark = self.rev_mark(self.row_style.auth.unwrap_or(-1), self.row_style.date.unwrap_or(0));
+        let mut cells_changed = false;
+        let table_borders = self.row_style.visible_borders().is_some();
         let mut out: Vec<Cell> = Vec::new();
         let mut rights: Vec<i32> = Vec::new();
         for (i, mut c) in cells.drain(..).enumerate() {
@@ -1050,7 +1154,11 @@ impl Reader {
                 Some(p) if !d.own_pattern => p.colour(),
                 _ => d.shading,
             };
-            c.borders = d.borders.any_visible().then_some(d.borders);
+            c.borders = d.cell_borders(table_borders);
+            c.fmt_change = old.as_ref().and_then(|o| o.defs.get(i)).and_then(|o| o.change_from(&d, table_borders)).map(|old| {
+                cells_changed = true;
+                Box::new(model::FmtChange { mark: mark.clone(), old })
+            });
             c.header = self.row_header;
             c.valign = d.valign;
             c.direction = d.direction;
@@ -1094,6 +1202,35 @@ impl Reader {
             self.table_gap_widths.push(self.row_style.gap_widths());
             self.table_heights.push(self.row_height);
             self.table_keeps.push(self.row_keep);
+            self.end_row_changes(old.as_deref(), mark, cells_changed);
+        }
+    }
+
+    /// The tracked changes of the row just read, from its definition before (`old`): the table's
+    /// when its alignment, width or borders were others (the first changed row's counts), the
+    /// row's when its height, keeping together or header flag were. `cells_changed`: one of its
+    /// cells has a change of its own. A change that alters none of these is kept as the row's, so
+    /// who made it and when stay.
+    fn end_row_changes(&mut self, old: Option<&OldRow>, mark: model::RevMark, cells_changed: bool) {
+        let mut row_change = None;
+        if let Some(o) = old {
+            let now =
+                OldRow { style: self.row_style.clone(), header: self.row_header, height: self.row_height, keep: self.row_keep, defs: Vec::new() };
+            let table_changed = o.style.table_differs(&now.style);
+            if table_changed && self.revs.table.is_none() {
+                self.revs.table = Some(Box::new(model::FmtChange { mark: mark.clone(), old: o.style.table_props() }));
+            }
+            let row_changed = o.row_differs(&now);
+            if row_changed || (!table_changed && !cells_changed) {
+                let old = if row_changed { o.row_props() } else { now.row_props() };
+                row_change = Some(Box::new(model::FmtChange { mark, old }));
+            }
+        }
+        // Only a table with a row change keeps one entry per row.
+        if row_change.is_some() || !self.revs.rows.is_empty() {
+            let rows = self.table.len().saturating_sub(1);
+            self.revs.rows.resize(rows, None);
+            self.revs.rows.push(row_change);
         }
     }
 
@@ -1114,6 +1251,7 @@ impl Reader {
             }
             self.end_row();
         }
+        let revs = std::mem::take(&mut self.revs);
         if self.table.is_empty() {
             return None;
         }
@@ -1135,6 +1273,7 @@ impl Reader {
             .then(|| Box::new(model::TableExtra { heights, keep_rows, ..Default::default() }));
         // Its first row's table style and look.
         let ts = std::mem::take(&mut self.table_style);
+        let table_borders = ts.visible_borders();
         // Its first row's position: its first cell's text, its left border plus its left cell
         // padding (a zero indent with no alignment is the default). When that row starts short
         // of the grid, the table's border is where the grid starts.
@@ -1165,7 +1304,16 @@ impl Reader {
         if !row_gaps.is_empty() {
             extra.get_or_insert_with(Default::default).row_gaps = row_gaps;
         }
-        // Word draws only the borders the cells name: no grid style, each cell its own.
+        // Its own borders (its first row's) and its tracked changes.
+        if let Some(b) = table_borders {
+            extra.get_or_insert_with(Default::default).borders = Some(b);
+        }
+        if revs.table.is_some() || revs.rows.iter().any(Option::is_some) {
+            let x = extra.get_or_insert_with(Default::default);
+            (x.fmt_change, x.row_changes) = (revs.table, revs.rows);
+        }
+        // Word draws only the borders the cells name (and the table's, `\trbrdr…`): no grid
+        // style, each cell its own.
         Some(FTable { rows, widths, borderless: true, extra, kept: None, wrap: None })
     }
 }
@@ -1285,6 +1433,10 @@ pub(super) fn apply_section_word(sec: &mut SecFmt, w: &str, p: Option<i32>) -> b
         "footery" => sec.page.footer = Some(pv),
         "lndscpsxn" => sec.page.landscape = on,
         "endnhere" => sec.endnhere = on,
+        // Who changed the section's formatting and when (a DTTM, a 32-bit pattern written signed
+        // or unsigned).
+        "srauth" => sec.auth = Some(pv),
+        "srdate" => sec.date = Some(pv as u32),
         _ if w.strip_prefix('s').is_some_and(|w| apply_note_word(w, p, &mut sec.footnote_pr, &mut sec.endnote_pr)) => {}
         // Printer bin codes; 0 (the default) and values outside u16 leave the bin unset.
         "binfsxn" => sec.bin_first = u16::try_from(pv).ok().filter(|&v| v != 0),

@@ -1146,6 +1146,11 @@ pub struct Cell {
     pub pref_auto: bool,
     /// Hide end-of-cell mark (`w:hideMark`; RTF `\clhidemark`).
     pub hide_mark: bool,
+    /// Tracked change of the cell's formatting: who made it, and the properties before it
+    /// (formats that keep revisions: RTF). Only its shading, borders, vertical alignment and
+    /// preferred width are kept, the rest is the cell's as it is now; no width is the width it
+    /// has now.
+    pub fmt_change: Option<Box<FmtChange<wordcraft_doc::props::CellProps>>>,
 }
 
 /// A cell's background picture: the picture at its own size, how it fills the cell, and where an
@@ -1178,6 +1183,7 @@ impl Default for Cell {
             pref_width_pct: None,
             pref_auto: false,
             hide_mark: false,
+            fmt_change: None,
         }
     }
 }
@@ -1256,6 +1262,16 @@ pub struct TableExtra {
     /// It keeps its table style whatever sizes it gives: its borders come from the style, not
     /// from its cells (HTML).
     pub keeps_style: bool,
+    /// Its own borders (RTF `\\trbrdr…`), outside and between its cells, for formats that state
+    /// them by row.
+    pub borders: Option<wordcraft_doc::props::Borders>,
+    /// Tracked change of its formatting: who made it, and the properties before it (formats
+    /// that keep revisions: RTF). Only its alignment, width and borders are kept, the rest is
+    /// the table's as it is now.
+    pub fmt_change: Option<Box<FmtChange<wordcraft_doc::props::TableProps>>>,
+    /// Tracked change of each row's formatting, by row: only its height, keeping together and
+    /// repeating as a header row are kept.
+    pub row_changes: Vec<Option<Box<FmtChange<wordcraft_doc::props::RowProps>>>>,
 }
 
 /// The grid columns a row leaves empty before its first cell and after its last
