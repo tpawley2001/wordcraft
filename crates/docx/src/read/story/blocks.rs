@@ -5,7 +5,7 @@ use super::{
 };
 use wordcraft_doc::SubDocument;
 use wordcraft_doc::para::{COLUMN_BREAK, LINE_BREAK, PAGE_BREAK};
-use wordcraft_doc::props::{ParaProps, TableProps};
+use wordcraft_doc::props::{CellMergeChange, MergeState, ParaProps, TableProps};
 
 impl Reader<'_> {
     /// Read a story's blocks from a container element (`w:body`, `w:hdr`, `w:tc`, `w:txbxContent`…).
@@ -512,9 +512,22 @@ impl Reader<'_> {
                 let mut x = self.pc.row_tblpr(e);
                 // An exception's look is written back only when the file stated one.
                 x.look_set = e.child("w:tblLook").is_some();
+                // A tracked change of the exceptions (§17.13.5.35) holds the old ones.
+                if let Some(ch) = e.child("w:tblPrExChange") {
+                    let old = ch.child("w:tblPrEx").map(|o| {
+                        let mut old = self.pc.row_tblpr(o);
+                        old.look_set = o.child("w:tblLook").is_some();
+                        old
+                    });
+                    x.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old.unwrap_or_default());
+                }
                 Box::new(x)
             });
-            // The row itself deleted with tracking (§17.13.5.12); it precedes `w:trPrChange`.
+            // The row itself inserted (§17.13.5.17) or deleted (§17.13.5.12) with tracking; both
+            // precede `w:trPrChange`.
+            if let Some(i) = tr.child("w:trPr").and_then(|p| p.child("w:ins")) {
+                row.props.ins = Some(self.revision(RevisionKind::Insert, i));
+            }
             if let Some(d) = tr.child("w:trPr").and_then(|p| p.child("w:del")) {
                 row.props.del = Some(self.revision(RevisionKind::Delete, d));
             }
@@ -530,6 +543,26 @@ impl Reader<'_> {
                     .child("w:tcPr")
                     .map(|p| tcpr(&self.pc, p))
                     .unwrap_or_else(|| (wordcraft_doc::props::CellProps { span: 1, ..Default::default() }, false));
+                if let Some(p) = tc.child("w:tcPr") {
+                    // The cell inserted, deleted, or merged or split vertically with tracking
+                    // (§17.13.5.1-3); they precede `w:tcPrChange`.
+                    if let Some(i) = p.child("w:cellIns") {
+                        props.ins = Some(self.revision(RevisionKind::Insert, i));
+                    }
+                    if let Some(d) = p.child("w:cellDel") {
+                        props.del = Some(self.revision(RevisionKind::Delete, d));
+                    }
+                    if let Some(m) = p.child("w:cellMerge") {
+                        let state = |name: &str| match m.attr(name) {
+                            Some("cont") => Some(MergeState::Cont),
+                            Some("rest") => Some(MergeState::Rest),
+                            _ => None,
+                        };
+                        let (vmerge, vmerge_orig) = (state("w:vMerge"), state("w:vMergeOrig"));
+                        let rev = self.revision(RevisionKind::Format, m);
+                        props.merge_change = Some(Box::new(CellMergeChange { rev, vmerge, vmerge_orig }));
+                    }
+                }
                 if let Some(ch) = tc.child("w:tcPr").and_then(|p| p.child("w:tcPrChange")) {
                     let old = ch.child("w:tcPr").map(|o| tcpr(&self.pc, o).0).unwrap_or_default();
                     props.fmt_change = PropChange::boxed(self.revision(RevisionKind::Format, ch), old);

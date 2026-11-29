@@ -1,8 +1,8 @@
 //! Property writers, in ECMA-376 schema element order.
 
 use wordcraft_doc::props::{
-    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, ParaProps, RowProps, Shade,
-    TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
+    Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, MergeState, ParaProps, RowProps,
+    Shade, TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
 };
 
 use crate::units::{n, twips};
@@ -220,6 +220,12 @@ pub type ChangeAttrs = Vec<(&'static str, String)>;
 pub fn open_change(w: &mut W, tag: &str, a: &ChangeAttrs) {
     let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
     w.open(tag, &refs);
+}
+
+/// A tracked change element with no content: `<tag attrs/>` (`w:ins`, `w:del`, `w:cellIns`…).
+fn empty_change(w: &mut W, tag: &str, a: &[(&'static str, String)]) {
+    let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    w.empty(tag, &refs);
 }
 
 /// A tracked change element holding the properties before the change: `<tag attrs><inner>…</inner></tag>`.
@@ -621,13 +627,24 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     }
 }
 
-/// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`]. `del` is the
-/// row's own tracked deletion (`w:del`, §17.13.5.12), written after the row properties and
-/// before `w:trPrChange` (CT_TrPr).
-pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>, del: Option<&ChangeAttrs>) {
+/// The tracked changes a row carries besides its formatting change, as [`trpr`] writes them.
+#[derive(Default)]
+pub struct RowRevisions {
+    /// The change of the row's table property exceptions (`w:tblPrExChange`, §17.13.5.35).
+    pub exceptions: Option<ChangeAttrs>,
+    /// The row's own tracked insertion (`w:ins`, §17.13.5.17) and deletion (`w:del`, §17.13.5.12).
+    pub ins: Option<ChangeAttrs>,
+    pub del: Option<ChangeAttrs>,
+}
+
+/// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`]. The row's own
+/// insertion and deletion are written after the row properties and before `w:trPrChange`
+/// (CT_TrPr); the exceptions' change goes last in `w:tblPrEx`.
+pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>, revs: &RowRevisions) {
     if let Some(x) = &r.exceptions {
-        tblprex(w, x);
+        tblprex(w, x, revs.exceptions.as_ref());
     }
+    let (ins, del) = (revs.ins.as_ref(), revs.del.as_ref());
     let change = change.zip(r.fmt_change.as_ref());
     let gaps = r.grid_before > 0 || r.grid_after > 0 || r.w_before.is_some() || r.w_after.is_some();
     let own = r.cell_spacing.is_some() || r.align.is_some();
@@ -641,15 +658,18 @@ pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>, del: Option<&
         && r.div_id.is_none()
         && !own
         && change.is_none()
+        && ins.is_none()
         && del.is_none()
     {
         return;
     }
     w.open("w:trPr", &[]);
     trpr_inner(w, r);
+    if let Some(a) = ins {
+        empty_change(w, "w:ins", a);
+    }
     if let Some(a) = del {
-        let refs: Vec<(&str, &str)> = a.iter().map(|(k, v)| (*k, v.as_str())).collect();
-        w.empty("w:del", &refs);
+        empty_change(w, "w:del", a);
     }
     if let Some((a, ch)) = change {
         change_el(w, "w:trPrChange", "w:trPr", a, |w| trpr_inner(w, &ch.old));
@@ -679,9 +699,18 @@ fn table_margins(w: &mut W, t: &TableProps) {
 }
 
 /// `w:tblPrEx`: only the properties the row overrides (it takes no style or float), with its
-/// look only when the file stated one.
-fn tblprex(w: &mut W, t: &TableProps) {
+/// look only when the file stated one, and their tracked change (`w:tblPrExChange`) last.
+fn tblprex(w: &mut W, t: &TableProps, change: Option<&ChangeAttrs>) {
     w.open("w:tblPrEx", &[]);
+    tblprex_inner(w, t);
+    if let (Some(a), Some(ch)) = (change, &t.fmt_change) {
+        change_el(w, "w:tblPrExChange", "w:tblPrEx", a, |w| tblprex_inner(w, &ch.old));
+    }
+    w.close("w:tblPrEx");
+}
+
+/// The properties inside a `w:tblPrEx` (the row's exceptions, or the old ones in its change).
+fn tblprex_inner(w: &mut W, t: &TableProps) {
     if let Some(p) = t.width_pct {
         w.empty("w:tblW", &[("w:w", &n(round(p.clamp(0.0, 1000.0) * 50.0))), ("w:type", "pct")]);
     } else if let Some(v) = t.width {
@@ -709,7 +738,6 @@ fn tblprex(w: &mut W, t: &TableProps) {
         let refs: Vec<(&str, &str)> = look.iter().map(|(k, v)| (*k, v.as_str())).collect();
         w.empty("w:tblLook", &refs);
     }
-    w.close("w:tblPrEx");
 }
 
 fn trpr_inner(w: &mut W, r: &RowProps) {
@@ -762,10 +790,35 @@ fn cell_spacing(w: &mut W, spacing: Option<f32>) {
     }
 }
 
-/// `w:tcPr`, with a tracked change last as for [`tblpr`].
-pub fn tcpr(w: &mut W, c: &CellProps, change: Option<&ChangeAttrs>) {
+/// The tracked structural change a cell carries, as [`tcpr`] writes it: `CT_TcPr` takes one of
+/// `w:cellIns`, `w:cellDel` (§17.13.5.1-2) and `w:cellMerge` (§17.13.5.3).
+pub enum CellRevision {
+    Ins(ChangeAttrs),
+    Del(ChangeAttrs),
+    /// The change's attributes and the merge states it records (`w:vMerge`, `w:vMergeOrig`).
+    Merge(ChangeAttrs, Option<MergeState>, Option<MergeState>),
+}
+
+/// `w:tcPr`, with the cell's insertion, deletion or merge change after its properties and a
+/// tracked formatting change last, as for [`tblpr`].
+pub fn tcpr(w: &mut W, c: &CellProps, change: Option<&ChangeAttrs>, rev: Option<&CellRevision>) {
     w.open("w:tcPr", &[]);
     tcpr_inner(w, c);
+    match rev {
+        Some(CellRevision::Ins(a)) => empty_change(w, "w:cellIns", a),
+        Some(CellRevision::Del(a)) => empty_change(w, "w:cellDel", a),
+        Some(CellRevision::Merge(a, now, orig)) => {
+            let state = |m: &MergeState| match m {
+                MergeState::Cont => "cont",
+                MergeState::Rest => "rest",
+            };
+            let mut attrs: Vec<(&'static str, String)> = a.clone();
+            attrs.extend(now.as_ref().map(|m| ("w:vMerge", state(m).to_string())));
+            attrs.extend(orig.as_ref().map(|m| ("w:vMergeOrig", state(m).to_string())));
+            empty_change(w, "w:cellMerge", &attrs);
+        }
+        None => {}
+    }
     if let (Some(a), Some(ch)) = (change, &c.fmt_change) {
         change_el(w, "w:tcPrChange", "w:tcPr", a, |w| tcpr_inner(w, &ch.old));
     }

@@ -289,11 +289,30 @@ pub struct RowProps {
     /// row is left out of the layout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub del: Option<u32>,
+    /// The row itself is a tracked insertion (`w:trPr/w:ins`, ECMA-376 §17.13.5.17): an index
+    /// into the document's revisions. Rejecting it removes the row.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ins: Option<u32>,
     /// The row's end-of-row mark is hidden text (`w:trPr/w:hidden`, ECMA-376 §17.4.20; in a
     /// Word 97-2003 file, the row mark's hidden character property). With hidden text not shown,
     /// a row whose cell content is all hidden too takes no room.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+}
+
+impl RowProps {
+    /// These properties without their tracked revisions (the row's insertion, deletion and
+    /// formatting changes, its exceptions' too), for a new row made from this one.
+    #[must_use]
+    pub fn without_revisions(mut self) -> Self {
+        self.ins = None;
+        self.del = None;
+        self.fmt_change = None;
+        if let Some(ex) = self.exceptions.as_deref_mut() {
+            ex.fmt_change = None;
+        }
+        self
+    }
 }
 
 fn is_zero(v: &u32) -> bool {
@@ -350,6 +369,39 @@ pub struct CellProps {
     /// none).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<Box<CellPicture>>,
+    /// The cell is a tracked insertion (`w:cellIns`, ECMA-376 §17.13.5.2): an index into the
+    /// document's revisions. Rejecting it removes the cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ins: Option<u32>,
+    /// The cell is a tracked deletion (`w:cellDel`, §17.13.5.1). Accepting it removes the cell.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub del: Option<u32>,
+    /// A tracked vertical merge or split of the cell (`w:cellMerge`, §17.13.5.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge_change: Option<Box<CellMergeChange>>,
+}
+
+/// A tracked change of a cell's vertical merge (`w:cellMerge`, ECMA-376 §17.13.5.3): whether the
+/// cell is merged with the one above now (`w:vMerge`) and was before (`w:vMergeOrig`).
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CellMergeChange {
+    /// Index into the document's revisions.
+    pub rev: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vmerge: Option<MergeState>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vmerge_orig: Option<MergeState>,
+}
+
+/// A cell's vertical merge state in a tracked merge (ST_AnnotationVMerge, §17.18.1).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeState {
+    /// Merged with the cell above (`cont`).
+    Cont,
+    /// Not merged with the cell above (`rest`).
+    Rest,
 }
 
 /// A cell's background picture: drawn at its own size where `align` puts it, tiled, or stretched
@@ -388,5 +440,16 @@ impl CellProps {
             return margins;
         }
         self.partial_margins.map_or(defaults, |sides| std::array::from_fn(|i| sides[i].unwrap_or(defaults[i])))
+    }
+
+    /// These properties without their tracked revisions (insertion, deletion, merge and
+    /// formatting changes), for a new cell made from this one.
+    #[must_use]
+    pub fn without_revisions(mut self) -> Self {
+        self.ins = None;
+        self.del = None;
+        self.merge_change = None;
+        self.fmt_change = None;
+        self
     }
 }

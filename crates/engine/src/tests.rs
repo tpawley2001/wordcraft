@@ -11,6 +11,7 @@ mod date_defaults_word;
 mod time_region_word;
 mod date_names_word;
 mod czech_test_dict;
+mod table_revisions;
 mod display_for_review;
 mod click_and_type;
 mod narrow_cell_min_width;

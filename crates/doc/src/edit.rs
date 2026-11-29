@@ -557,9 +557,23 @@ impl Relink<'_> {
                     }
                     for row in t.rows.iter_mut() {
                         self.shift_change(&mut row.props.fmt_change);
+                        row.props.ins = row.props.ins.and_then(|r| self.rev_id(r));
                         row.props.del = row.props.del.and_then(|r| self.rev_id(r));
+                        if let Some(ex) = row.props.exceptions.as_deref_mut() {
+                            self.style(&mut ex.style);
+                            self.shift_change(&mut ex.fmt_change);
+                            if let Some(c) = ex.fmt_change.as_mut() {
+                                self.style(&mut c.old.style);
+                            }
+                        }
                         for cell in row.cells.iter_mut() {
                             self.shift_change(&mut cell.props.fmt_change);
+                            cell.props.ins = cell.props.ins.and_then(|r| self.rev_id(r));
+                            cell.props.del = cell.props.del.and_then(|r| self.rev_id(r));
+                            cell.props.merge_change = cell.props.merge_change.take().and_then(|mut m| {
+                                m.rev = self.rev_id(m.rev)?;
+                                Some(m)
+                            });
                             todo.extend(cell.blocks.iter_mut().map(Arc::make_mut));
                         }
                     }
