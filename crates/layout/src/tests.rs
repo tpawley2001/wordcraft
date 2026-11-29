@@ -22084,6 +22084,39 @@ fn korean_text_wraps_by_eojeol_and_emergency_breaks_overlong_words() {
     }
 }
 
+/// #5648 follow-up (review of #5737): any closing marks, stacked too, may stand between a sentence's
+/// end and its spaces, `}`, `\u{203a}`, `\u{300d}` and `\u{300f}` among them; `?`, `\u{2026}`, `)` and `]`
+/// count like `.`. A single space after a sentence is never marked, and `Mr.` followed by two spaces
+/// is a sentence end (the rule knows no abbreviations). A doubled space inside a sentence is always marked.
+#[test]
+fn sentence_spacing_sees_every_closer_and_stacked_closers() {
+    use crate::SentenceSpaces::{DontCheck, One, Two};
+    let text = "A.)  B?]  C\u{2026}  D.}  E.\u{203a}  F.\u{300d}  G.\u{300f}  H.\u{201d}\u{2019})  I. J.  Mr.  Smith  ok.";
+    let at = |s: &str| text.find(s).unwrap() + s.len();
+    let after_sentence: Vec<(usize, usize)> =
+        ["A.)", "B?]", "C\u{2026}", "D.}", "E.\u{203a}", "F.\u{300d}", "G.\u{300f}", "H.\u{201d}\u{2019})", "J.", "Mr."]
+            .iter()
+            .map(|s| (at(s), at(s) + 2))
+            .collect();
+    let inside = (at("Smith"), at("Smith") + 2);
+    let d = Document::from_text(text);
+    let mut one = after_sentence.clone();
+    one.push(inside);
+    for (spaces, expected) in [(One, one), (Two, vec![inside]), (DontCheck, vec![inside])] {
+        let opts = LayoutOptions {
+            proofing: true,
+            proof: crate::ProofOptions { sentence_spaces: spaces, ..Default::default() },
+            ..LayoutOptions::default()
+        };
+        let l = layout(&d, &mut LayoutCache::new(), &opts);
+        let para =
+            l.pages[0].items.iter().find_map(|i| if let Placed::Lines { para, .. } = i { Some(para.clone()) } else { None }).expect("a paragraph");
+        let marked: Vec<(usize, usize)> =
+            para.issues.iter().filter(|i| i.2 && text[i.0..i.1].bytes().all(|b| b == b' ')).map(|i| (i.0, i.1)).collect();
+        assert_eq!(marked, expected, "{spaces:?}");
+    }
+}
+
 /// #5648: Space between sentences. Two spaces after a sentence's end are an extra space with One
 /// space, right with Two spaces (three still aren't), and any run there is left alone with Don't
 /// check. Doubled spaces inside a sentence are marked whatever the choice.
