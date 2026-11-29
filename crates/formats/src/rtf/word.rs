@@ -71,6 +71,8 @@ impl Reader {
             "enspace" => self.ch('\u{2002}'),
             "qmspace" => self.ch('\u{2005}'),
             "zwj" => self.ch('\u{200D}'),
+            "ltrmark" => self.ch('\u{200E}'),
+            "rtlmark" => self.ch('\u{200F}'),
             "zwnj" => self.ch('\u{200C}'),
             "zwbo" => self.ch('\u{200B}'),
             "zwnbo" => self.ch('\u{2060}'),
