@@ -108,24 +108,26 @@ fn before_mode_15_a_body_paragraph_keeps_widow_and_orphan_control() {
 }
 
 #[test]
-fn a_word_97_2003_file_keeps_widow_and_orphan_control_in_cells() {
-    // Word opens a .doc in compatibility mode 11 yet keeps widow/orphan control in its table cells
-    // (measured: the same file saved by Word as a mode-11 .docx leaves the lone line instead).
-    for lines in [2, 4] {
+fn a_word_97_2003_file_splits_cell_paragraphs_like_mode_11() {
+    // Word's own PDFs of real .doc files split two-line cell paragraphs 1 + 1 across a page break,
+    // as in a mode-11 .docx: the binary format keeps no widow/orphan control in cells.
+    let splits_doc = |lines: usize| -> Vec<Vec<usize>> {
         let text = text_of(lines, true);
-        let mut split = 0;
+        let mut out = Vec::new();
         for fill in 20..80 {
             let mut d = doc(fill, &text, true, 11);
             d.settings.word97_binary = true;
             let p = pieces(&lay(&d), fill, true);
             assert_eq!(p.iter().sum::<usize>(), lines, "{p:?}");
-            if p.len() > 1 {
-                split += 1;
-                assert!(p.iter().all(|&n| n >= 2), "{lines}-line cell paragraph in a .doc split {p:?}");
+            if p.len() > 1 && !out.contains(&p) {
+                out.push(p);
             }
         }
-        if lines == 4 {
-            assert!(split > 0, "the 4-line cell paragraph never crossed the page foot");
-        }
-    }
+        out
+    };
+    let s = splits_doc(2);
+    assert!(s.contains(&vec![1, 1]), "a 2-line cell paragraph in a .doc never split 1 + 1: {s:?}");
+    let s = splits_doc(4);
+    assert!(s.contains(&vec![1, 3]), "a 4-line cell paragraph in a .doc never split 1 + 3: {s:?}");
+    assert!(s.contains(&vec![3, 1]), "a 4-line cell paragraph in a .doc never split 3 + 1: {s:?}");
 }

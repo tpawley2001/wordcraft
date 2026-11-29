@@ -144,9 +144,9 @@ fn is_special(c: char) -> bool {
 fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve::StyleResolver<'_>) -> ResolvedPara {
     let doc = env.doc;
     let mut rp = styles.resolve_para_spaced(&p.props, env.table.map(|t| &t.para), !doc.settings.sum_paragraph_spacing);
-    // DOCX in compatibility modes 11-14 splits cell paragraphs at any line, without widow/orphan
-    // control. Word 97-2003 binary files keep widow/orphan control in cells, as in Word.
-    if env.table.is_some() && doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT && !doc.settings.word97_binary {
+    // Before compatibility mode 15 Word splits a cell paragraph at any line, without widow/orphan
+    // control, in DOCX and Word 97-2003 files alike.
+    if env.table.is_some() && doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT {
         rp.widow_control = false;
     }
     if let Some(spacing) = env.read_line_spacing.filter(|s| s.is_finite() && (1.0..=2.0).contains(s)) {
