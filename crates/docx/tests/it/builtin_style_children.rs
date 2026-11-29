@@ -26,16 +26,15 @@ fn package(body: &str, styles: &str) -> Vec<u8> {
     zw.finish().unwrap().into_inner()
 }
 
-const NORMAL: &str = r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style>"#;
+const NORMAL: &str =
+    r#"<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:rPr><w:sz w:val="24"/></w:rPr></w:style>"#;
 const FORMATTING: &str = r#"<w:pPr><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:i/><w:color w:val="FF0000"/><w:sz w:val="40"/></w:rPr>"#;
 const BODY: &str = r#"<w:p><w:r><w:t>Plain</w:t></w:r></w:p><w:p><w:r><w:rPr><w:rStyle w:val="STYLE"/></w:rPr><w:t>Styled</w:t></w:r></w:p>"#;
 
 /// A character style with id `id`, name `name` and [`FORMATTING`], and a run that uses it.
 fn doc(id: &str, name: &str, default: bool) -> wordcraft_doc::Document {
     let flag = if default { r#" w:default="1""# } else { "" };
-    let styles = format!(
-        r#"{NORMAL}<w:style w:type="character"{flag} w:styleId="{id}"><w:name w:val="{name}"/>{FORMATTING}</w:style>"#
-    );
+    let styles = format!(r#"{NORMAL}<w:style w:type="character"{flag} w:styleId="{id}"><w:name w:val="{name}"/>{FORMATTING}</w:style>"#);
     wordcraft_docx::read(&package(&BODY.replace("STYLE", id), &styles)).unwrap()
 }
 
