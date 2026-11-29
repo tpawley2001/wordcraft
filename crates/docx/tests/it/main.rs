@@ -124,6 +124,7 @@ mod suppress_top_spacing;
 mod suppress_top_spacing_wp;
 mod table_cell_spacing;
 mod table_grid_change;
+mod table_revisions;
 mod table_style_indent;
 mod text_alignment;
 mod text_boxes;
