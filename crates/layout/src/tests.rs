@@ -191,6 +191,7 @@ mod note_mark_size;
 mod note_separator_mark_size;
 mod note_separator_rule_position;
 mod note_separator_rule_weight;
+mod note_space_after_mode;
 mod notes_overflow;
 mod notes_overflow_last_line;
 mod numbering_tab_no_indent;
