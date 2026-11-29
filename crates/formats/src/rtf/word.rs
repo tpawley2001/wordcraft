@@ -1580,7 +1580,8 @@ pub(super) fn border_style(w: &str) -> Option<wordcraft_doc::props::BorderStyle>
 /// The underline an underline control word turns on (RTF 1.9.1).
 fn underline_style(w: &str) -> Option<Underline> {
     Some(match w {
-        "ul" => Underline::Single,
+        // Word opens a hairline underline as a single underline.
+        "ul" | "ulhair" => Underline::Single,
         "ulw" => Underline::Words,
         "uldb" => Underline::Double,
         "ulth" => Underline::Thick,
