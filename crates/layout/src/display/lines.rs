@@ -115,6 +115,42 @@ pub(super) fn lines(input: LineRender<'_, '_, '_>, out: &mut Vec<Draw>) {
         draw_rubies(&ctx, out);
         formatting_marks(&ctx, out);
         bookmark_brackets(&ctx, &bookmarks, out);
+        bar_tabs(&ctx, out);
+    }
+}
+
+/// Width of a bar tab's rule, points: a hairline (Word's PDF strokes 0.14 pt).
+const BAR_TAB_WIDTH: f32 = 0.25;
+
+/// A bar tab's rules beside line `ctx.li`: one vertical rule per bar tab, at the bar's position
+/// from the column edge (from the right edge in a right-to-left paragraph, as tab stops are),
+/// the line's full height, reaching up through the paragraph's space before on its first line
+/// and down through its space after on its last, drawn over any text crossing it, as in Word.
+fn bar_tabs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
+    let rp = &ctx.pl.rp;
+    if ctx.line.beside || !rp.tabs.iter().any(|t| t.align == wordcraft_doc::props::TabAlign::Bar) {
+        return;
+    }
+    let top = if ctx.li == 0 { ctx.top - rp.space_before.max(0.0) } else { ctx.top };
+    let bottom = if ctx.li + 1 == ctx.pl.lines.len() { ctx.bottom + rp.space_after.max(0.0) } else { ctx.bottom };
+    if !(top.is_finite() && bottom.is_finite()) || bottom <= top {
+        return;
+    }
+    let color = ctx.auto.unwrap_or(Rgb(0, 0, 0));
+    for t in rp.tabs.iter().filter(|t| t.align == wordcraft_doc::props::TabAlign::Bar && t.pos.is_finite()) {
+        let at = if ctx.line.rtl { ctx.pl.col_width - t.pos } else { t.pos };
+        let x = ctx.x + at;
+        out.push(Draw::Line {
+            x0: x,
+            y0: top,
+            x1: x,
+            y1: bottom,
+            width: BAR_TAB_WIDTH,
+            color,
+            stroke: Stroke::Solid,
+            alpha: ctx.alpha,
+            text_bg: None,
+        });
     }
 }
 

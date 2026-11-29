@@ -20,8 +20,13 @@ pub(super) fn next_tab(x: f32, tabs: &[TabStop], default_tab: f32, hanging_at: O
 }
 
 /// Next explicit or hanging-indent stop after `x`; `None` when the next stop is a default stop.
+/// A bar tab is no stop (ECMA-376 §17.18.84): it only draws a rule, so a tab goes past it.
 pub(super) fn next_set_tab(x: f32, tabs: &[TabStop], hanging_at: Option<f32>) -> Option<TabStop> {
-    let mut best: Option<TabStop> = tabs.iter().copied().filter(|t| t.pos > x + 0.01).min_by(|a, b| a.pos.total_cmp(&b.pos));
+    let mut best: Option<TabStop> = tabs
+        .iter()
+        .copied()
+        .filter(|t| !matches!(t.align, TabAlign::Bar | TabAlign::Clear) && t.pos > x + 0.01)
+        .min_by(|a, b| a.pos.total_cmp(&b.pos));
     if let Some(h) = hanging_at
         && h > x + 0.01
         && best.is_none_or(|t| h < t.pos)
