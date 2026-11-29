@@ -363,6 +363,8 @@ pub fn sites(kind: ShapeKind, w: f32, h: f32) -> Vec<(f32, f32)> {
             };
             order.iter().filter_map(|i| at(*i)).collect()
         }
+        // `flowChartPreparation`'s connection list: top, left, bottom and right.
+        ShapeKind::FlowchartPreparation => vec![(cx, 0.0), (0.0, cy), (cx, h), (w, cy)],
         // The other polygons: top, left, bottom and right, where the lines through the middle
         // meet the outline.
         ShapeKind::Parallelogram | ShapeKind::Trapezoid | ShapeKind::Plus | ShapeKind::Chevron | ShapeKind::Decagon => {
@@ -1058,6 +1060,7 @@ mod tests {
             ShapeKind::Plus,
             ShapeKind::Chevron,
             ShapeKind::Decagon,
+            ShapeKind::FlowchartPreparation,
         ] {
             let s = sites(kind, 100.0, 60.0);
             assert!(s.len() >= 4, "{kind:?}");

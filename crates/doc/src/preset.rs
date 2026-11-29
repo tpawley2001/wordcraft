@@ -1,5 +1,5 @@
 //! The outlines of the polygonal preset shapes (hexagon, octagon, pentagon, parallelogram,
-//! trapezoid, plus, chevron, decagon), from the DrawingML preset shape definitions (ECMA-376
+//! trapezoid, plus, chevron, decagon, flowchart preparation), from the DrawingML preset shape definitions (ECMA-376
 //! Part 1 §20.1.10.56, `presetShapeDefinitions.xml`) with their default adjust values. The
 //! raster renderer, the PDF writer and text wrapping all draw these from here.
 
@@ -44,6 +44,7 @@ pub fn preset_kind(prst: &str) -> ShapeKind {
         "plus" => ShapeKind::Plus,
         "chevron" => ShapeKind::Chevron,
         "decagon" => ShapeKind::Decagon,
+        "flowChartPreparation" => ShapeKind::FlowchartPreparation,
         _ => ShapeKind::Rectangle,
     }
 }
@@ -106,6 +107,7 @@ pub fn legacy_preset_kind(spt: u32) -> Option<ShapeKind> {
         128 => "flowChartMerge",
         130 => "flowChartOnlineStorage",
         176 => "flowChartAlternateProcess",
+        117 => "flowChartPreparation",
         187 => "star4",
         // Every other preset is drawn as its box, as `preset_kind` does.
         1..=201 => "rect",
@@ -198,6 +200,9 @@ pub fn polygon(kind: ShapeKind, w: f32, h: f32) -> Option<Vec<(f32, f32)>> {
                 (0.5 - dx1, 0.5 + dy2),
             ]
         }
+        // `flowChartPreparation` has no adjust values: the corners are a fifth of the way in along
+        // the top and bottom, whatever the box's shape.
+        ShapeKind::FlowchartPreparation => vec![(0.0, 0.5), (0.2, 0.0), (0.8, 0.0), (1.0, 0.5), (0.8, 1.0), (0.2, 1.0)],
         _ => return None,
     };
     // The presets' constants put some corners a hair past the box's edge.
@@ -208,7 +213,7 @@ pub fn polygon(kind: ShapeKind, w: f32, h: f32) -> Option<Vec<(f32, f32)>> {
 mod tests {
     use super::*;
 
-    const NEW: [(ShapeKind, usize); 8] = [
+    const NEW: [(ShapeKind, usize); 9] = [
         (ShapeKind::Hexagon, 6),
         (ShapeKind::Octagon, 8),
         (ShapeKind::Pentagon, 5),
@@ -217,6 +222,7 @@ mod tests {
         (ShapeKind::Plus, 12),
         (ShapeKind::Chevron, 6),
         (ShapeKind::Decagon, 10),
+        (ShapeKind::FlowchartPreparation, 6),
     ];
 
     #[test]

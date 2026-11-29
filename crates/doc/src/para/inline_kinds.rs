@@ -37,6 +37,9 @@ pub enum ShapeKind {
     Plus,
     Chevron,
     Decagon,
+    /// The flowchart Preparation shape (DrawingML's `flowChartPreparation`): a six-sided outline
+    /// whose corners sit a fifth of the way in along the top and bottom, see [`crate::preset`].
+    FlowchartPreparation,
     /// A text box (rectangle with a text story).
     TextBox,
     /// A shape drawn point by point, such as ink (its geometry is the shape's `freeform`).

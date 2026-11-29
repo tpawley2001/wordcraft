@@ -237,7 +237,8 @@ pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner
         | ShapeKind::Trapezoid
         | ShapeKind::Plus
         | ShapeKind::Chevron
-        | ShapeKind::Decagon => {
+        | ShapeKind::Decagon
+        | ShapeKind::FlowchartPreparation => {
             let unit = wordcraft_doc::preset::polygon(kind, r.w, r.h).unwrap_or_default();
             let pts: Vec<(f32, f32)> = unit.iter().map(|(x, y)| (x0 + x * r.w, y0 + y * r.h)).collect();
             poly(pb, &pts)

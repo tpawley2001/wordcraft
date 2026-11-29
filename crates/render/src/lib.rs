@@ -1438,7 +1438,8 @@ pub fn shape_path(kind: ShapeKind, r: kurbo::Rect, corner: Option<u32>) -> BezPa
         | ShapeKind::Trapezoid
         | ShapeKind::Plus
         | ShapeKind::Chevron
-        | ShapeKind::Decagon => {
+        | ShapeKind::Decagon
+        | ShapeKind::FlowchartPreparation => {
             let unit = wordcraft_doc::preset::polygon(kind, r.width() as f32, r.height() as f32).unwrap_or_default();
             let pts: Vec<(f64, f64)> = unit.iter().map(|(x, y)| (r.x0 + f64::from(*x) * r.width(), r.y0 + f64::from(*y) * r.height())).collect();
             poly(&pts)
