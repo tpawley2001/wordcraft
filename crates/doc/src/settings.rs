@@ -415,6 +415,12 @@ pub struct Settings {
     /// rows name one with `div_id`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub web_divs: Vec<WebDiv>,
+    /// RTF document compatibility words the RTF reader keeps but does not model (`\nobrkwrptbl`,
+    /// `\splytwnine`...), in file order, each without its backslash and with its numeric parameter if
+    /// it had one. Written back as they came by the RTF writer; other formats ignore them.
+    /// STUB (P1243): the field exists so the acceptance tests compile; nothing fills it yet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rtf_compat_words: Vec<String>,
     /// Fonts the font table classes as modern (fixed pitch, `w:family w:val="modern"`): Word draws
     /// one that isn't installed, and whose alternate isn't either, in a serif face (#2702). Not
     /// the East Asian ones (`w:charset` 80, 81, 86, 88: MS Gothic, SimHei…).
@@ -998,6 +1004,7 @@ impl Default for Settings {
             roman_fonts: Vec::new(),
             symbol_class_fonts: Vec::new(),
             web_divs: Vec::new(),
+            rtf_compat_words: Vec::new(),
             modern_fonts: Vec::new(),
             font_alt_names: Vec::new(),
             sum_paragraph_spacing: false,
