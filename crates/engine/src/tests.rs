@@ -5400,6 +5400,10 @@ fn set_author_refuses_blank_names_and_clamps_long_ones() {
     }
     run(&mut s, "file.setAuthor", json!({"name": "Ada\u{0}\u{1b} Lovelace"}));
     assert_eq!(s.author, "Ada Lovelace", "control characters can't reach the saved XML");
+    for name in ["\u{0} Ada  Lovelace", "\u{1b}\t Ada  Lovelace \u{0}"] {
+        run(&mut s, "file.setAuthor", json!({"name": name}));
+        assert_eq!(s.author, "Ada  Lovelace", "whitespace exposed by removing controls is trimmed; internal spaces stay");
+    }
     run(&mut s, "file.setAuthor", json!({"name": "é".repeat(100_000)}));
     assert_eq!(s.author.chars().count(), cmd::file::MAX_AUTHOR_CHARS);
 }
@@ -7086,6 +7090,22 @@ fn the_end_of_a_line_shortened_by_a_wrapped_object_is_a_caret_stop() {
     run(&mut s, "caret.set", json!({"page": 0, "x": x, "y": y}));
     assert_eq!(s.sel.focus, Pos::body(0, at));
     assert!(s.caret_upstream);
+}
+
+#[test]
+fn select_text_does_not_wrap_large_occurrence_numbers() {
+    let mut s = s();
+    run(&mut s, "document.setText", json!({"text": "match match"}));
+    run(&mut s, "select.text", json!({"text": "match", "occurrence": 2}));
+    let selected = s.sel.clone();
+    let depth = s.undo_depth();
+    // On a 32-bit target, narrowing either number to usize would select the first match.
+    for occurrence in [4_294_967_297u64, 8_589_934_593] {
+        let result = s.run("select.text", &json!({"text": "match", "occurrence": occurrence}));
+        assert!(matches!(result, Err(crate::CmdError::Failed(_))), "{occurrence}: no such match");
+        assert_eq!(s.sel, selected, "{occurrence}: a failed search keeps the selection");
+        assert_eq!(s.undo_depth(), depth, "{occurrence}: a failed search adds no undo step");
+    }
 }
 
 #[test]
@@ -11534,13 +11554,21 @@ fn convert_to_text_takes_each_separator() {
     let obj = wordcraft_doc::para::OBJ.to_string();
     for bad in [
         json!({"separator": "other"}),
+        json!({"separator": "other", "char": ""}),
         json!({"separator": "other", "char": "\n"}),
+        json!({"separator": "other", "char": "\r"}),
         json!({"separator": "other", "char": obj}),
         json!({"separator": "pipe"}),
     ] {
         let mut s = typed_table(2, &["a", "b", "c", "d"]);
         let depth = s.undo_depth();
-        assert!(s.run("table.toText", &bad).is_err(), "{bad}");
+        let err = s.run("table.toText", &bad).unwrap_err();
+        if bad["separator"] == "other" {
+            assert!(
+                matches!(err, crate::CmdError::Params(ref message) if message == "`char` with `other` must start with a character other than CR, LF or U+FFFC (the object marker); only the first character is used"),
+                "{bad}: {err}"
+            );
+        }
         assert!(s.doc.body.iter().any(|b| b.as_table().is_some()), "{bad}: the table stays");
         assert_eq!(s.undo_depth(), depth);
     }
@@ -11899,8 +11927,18 @@ fn convert_text_to_table_dialog_options() {
     let mut s1 = s();
     run(&mut s1, "document.setText", json!({"text": "a-b"}));
     run(&mut s1, "select.all", json!({}));
-    assert!(s1.run("table.fromText", &json!({"separator": "other"})).is_err(), "no character");
-    assert!(s1.run("table.fromText", &json!({"separator": "other", "char": ""})).is_err());
+    for bad in [
+        json!({"separator": "other"}),
+        json!({"separator": "other", "char": ""}),
+        json!({"separator": "other", "char": "\n"}),
+        json!({"separator": "other", "char": "\r"}),
+    ] {
+        let err = s1.run("table.fromText", &bad).unwrap_err();
+        assert!(
+            matches!(err, crate::CmdError::Params(ref message) if message == "`char` with `other` must start with a character other than CR or LF; only the first character is used"),
+            "{bad}: {err}"
+        );
+    }
     assert!(s1.run("table.fromText", &json!({"separator": "nonsense"})).is_err());
     assert!(s1.run("table.fromText", &json!({"autofit": "nonsense"})).is_err());
     assert_eq!(body_texts(&s1), ["a-b"]);

@@ -817,7 +817,7 @@ pub fn plain_drag_selection(s: &mut Session, press: &Pos, at: &Pos) -> Selection
 /// occurrence number is the same on either side. A `story` parameter searches only that story.
 fn select_text(s: &mut Session, v: &Value) -> CmdResult {
     let needle = p::req_str(v, "text")?;
-    let n = p::u64(v, "occurrence").unwrap_or(1).max(1) as usize;
+    let n = p::u64(v, "occurrence").unwrap_or(1).max(1);
     if needle.is_empty() {
         return Err(CmdError::Params("`text` is empty".into()));
     }
@@ -835,7 +835,7 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
             s.caret_upstream = false;
             return sel_result(s);
         }
-        rank -= count;
+        rank = rank.saturating_sub(count);
     }
     Err(CmdError::Failed(format!("`{needle}` not found")))
 }
@@ -843,8 +843,8 @@ fn select_text(s: &mut Session, v: &Value) -> CmdResult {
 /// The n-th match of `needle` in one story, selected when it exists. With fewer than `n`
 /// matches here, `Ok((None, count))` carries that count over: the caller reduces the rank
 /// across stories in document order.
-fn select_nth_in_story(s: &Session, needle: &str, n: usize, story: StoryRef) -> Result<(Option<Selection>, usize), CmdError> {
-    let mut count = 0;
+fn select_nth_in_story(s: &Session, needle: &str, n: u64, story: StoryRef) -> Result<(Option<Selection>, u64), CmdError> {
+    let mut count: u64 = 0;
     for path in s.doc.para_paths(story) {
         let Some(p) = s.doc.para(story, &path) else { continue };
         for (start, end) in super::find_pattern::canonical_match_ranges(&p.text, needle) {
