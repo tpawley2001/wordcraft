@@ -442,7 +442,12 @@ pub(crate) fn footnote_box(ctx: &mut Ctx, id: u32, width: f32) -> Option<NoteBox
     }
     // What is left below the note's own items of its last paragraph's space after.
     let floor = items.iter().map(|it| v_span(it).1).fold(0.0f32, f32::max);
-    let hang = end(Some(id), true).map_or(0.0, |last| after_of(&last).min(h - floor).max(0.0));
+    // From Word 2013 layout (compatibility mode 15) Word counts that space after when fitting notes.
+    let hang = if doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT {
+        0.0
+    } else {
+        end(Some(id), true).map_or(0.0, |last| after_of(&last).min(h - floor).max(0.0))
+    };
     Some(NoteBox { id, items, h, cont: false, hang })
 }
 
