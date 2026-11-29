@@ -67,6 +67,9 @@ struct Breaker<'e> {
     /// takes the one character that overruns it by squeezing its full-width marks (see
     /// [`Scan::squeeze_punct`]).
     punct_squeeze: bool,
+    /// `w:balanceSingleByteDoubleByteWidth`: full-width characters carry their character spacing
+    /// twice (see [`Scan::within_half_em`]).
+    balance_dbcs: bool,
     /// With `\wraptrsp` (`Settings::wrap_trail_spaces`) that word stays only when its first
     /// character overruns the edge by less than half the space before it. In every paragraph,
     /// the option also wraps trailing spaces ([`Scan::space_wraps`]).
@@ -390,6 +393,7 @@ impl<'e> Breaker<'e> {
             },
             punct_squeeze: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT
                 && settings.char_spacing != wordcraft_doc::CharSpacing::DoNotCompress,
+            balance_dbcs: settings.balance_sbcs_dbcs_width,
             wrap_trail_spaces: settings.wrap_trail_spaces,
             tight_indent: settings.do_not_suppress_indentation
                 && settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT
@@ -1864,8 +1868,13 @@ impl Scan {
             || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + punct_room + 0.01
             || c.kind == ClKind::Space
             || c.kind == ClKind::Marker;
-        let hangs = !fits && self.hangs(bk, pl, c);
-        if !fits && !hangs && self.squeeze_punct(bk, pl, c, advance) {
+        let mut hangs = !fits && self.hangs(bk, pl, c);
+        if hangs && bk.punct_squeeze && !self.within_half_em(bk, pl, c, advance) && self.squeeze_punct(bk, pl, c, advance, false) {
+            // A closing mark overrunning by more than half an em comes in by squeezing the marks
+            // before it when they have the room (Word-measured); otherwise it hangs.
+            hangs = false;
+            fits = true;
+        } else if !fits && !hangs && self.squeeze_punct(bk, pl, c, advance, true) {
             fits = true;
         }
         if hangs {
@@ -1951,12 +1960,19 @@ impl Scan {
     /// stays when its overrun is no more than the marks can give up (half of each), and the marks
     /// then give up exactly the overrun, evenly ([`squeeze_marks`]). Only once per line: Word
     /// never squeezes a second character on, however much room the marks have left.
-    fn squeeze_punct(&mut self, bk: &Breaker, pl: &ParaLayout, c: &Cluster, advance: f32) -> bool {
+    ///
+    /// With `limit`, the character itself must overrun by no more than half an em
+    /// ([`Scan::within_half_em`]); the characters after it may add more, up to the marks' room.
+    /// Without it (a closing mark that would otherwise hang) only the room counts.
+    fn squeeze_punct(&mut self, bk: &Breaker, pl: &ParaLayout, c: &Cluster, advance: f32, limit: bool) -> bool {
         if !bk.punct_squeeze || self.punct_tried || self.overflow || self.narrowed || self.pending_tab.is_some() || c.kind != ClKind::Text {
             return false;
         }
         self.punct_tried = true;
         let j = self.j;
+        if limit && !self.within_half_em(bk, pl, c, advance) {
+            return false;
+        }
         let (mut end, mut last) = (self.x + advance, j);
         for (k, n) in pl.clusters.iter().enumerate().skip(j + 1) {
             if n.kind == ClKind::Marker || !pl.is_edit_boundary(n.start) {
@@ -1976,6 +1992,27 @@ impl Scan {
         }
         self.punct_squeeze = Some((overrun, j, last));
         true
+    }
+
+    /// Compress punctuation: whether the cluster `c` (the one at `self.j`), with advance
+    /// `advance`, passes the right edge by no more than half an em (Word-measured: further and
+    /// Word wraps the character, however much room the line's marks have). The em is an
+    /// ideograph's advance in `c`'s style without its character spacing (1 em in the usual CJK
+    /// fonts), else the font size.
+    fn within_half_em(&self, bk: &Breaker, pl: &ParaLayout, c: &Cluster, advance: f32) -> bool {
+        let j = self.j;
+        let style = pl.styles.get(c.style as usize);
+        let ideograph = |n: &&Cluster| {
+            n.style == c.style
+                && n.kind == ClKind::Text
+                && bk.text.get(n.start..n.end).and_then(|s| s.chars().next()).is_some_and(|ch| matches!(ch as u32, 0x4E00..=0x9FFF))
+        };
+        let spacing = style.map_or(0.0, |s| s.rc.spacing);
+        let em = match pl.clusters.iter().skip(self.c0).take(j.saturating_sub(self.c0) + 64).find(ideograph) {
+            Some(n) => n.adv - if bk.balance_dbcs { 2.0 * spacing } else { spacing },
+            None => style.map_or(0.0, |s| s.size),
+        };
+        self.x + advance - pl.auto_space_after(j) - self.right_edge <= em / 2.0 + 0.01
     }
 
     /// With `Settings::wrap_trail_spaces`, whether the space `c` at `j` starts the next line
