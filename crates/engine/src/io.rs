@@ -50,20 +50,47 @@ fn ext_of(name: &str) -> String {
     file.rsplit_once('.').map(|(_, ext)| ext.to_ascii_lowercase()).unwrap_or_default()
 }
 
-/// The format a file extension (any case) saves as. STUB for task P1266: port it from
-/// storytold/wordcraft#6902.
-pub fn save_format(_ext: &str) -> Option<&'static str> {
-    None
+/// The format a file extension (any case) saves as, named by its [`SAVE_EXTS`] entry, other
+/// spellings included (`htm` is `html`, `text` is `txt`, and every [`SAVE_ALIASES`] entry);
+/// `None` for one WordCraft doesn't save.
+pub fn save_format(ext: &str) -> Option<&'static str> {
+    let ext = ext.to_ascii_lowercase();
+    let ext = match ext.as_str() {
+        "text" => "txt",
+        "markdown" => "md",
+        "htm" | "xhtml" => "html",
+        "latex" | "ltx" => "tex",
+        other => SAVE_ALIASES.iter().find(|(alias, _)| *alias == other).map_or(other, |(_, format)| format),
+    };
+    SAVE_EXTS.iter().copied().find(|e| *e == ext)
 }
 
-/// The path Save As writes for a `path` the user named, in format `ext`. STUB for task P1266.
-pub fn with_save_ext(path: &str, _ext: &str) -> String {
-    path.to_string()
+/// The path Save As writes for a `path` the user named, in format `ext` (`docx`, `pdf`…): a file
+/// name with no extension, or with one WordCraft doesn't save (`Report v1.2`, `notes.final`),
+/// gets `.ext` added, as Word adds `.docx` (#5368). The format is chosen by the extension, so
+/// such a name used to fail to save at all.
+pub fn with_save_ext(path: &str, ext: &str) -> String {
+    if save_format(&ext_of(path)).is_some() {
+        return path.to_string();
+    }
+    add_ext(path, ext)
 }
 
-/// The path an export in format `ext` writes for a `path` the user named. STUB for task P1266.
-pub fn with_export_ext(path: &str, _ext: &str) -> String {
-    path.to_string()
+/// The path an export in format `ext` writes for a `path` the user named: one whose extension
+/// isn't that format's (`Report`, `Report.docx` for a PDF) gets `.ext` added, so an export
+/// writes the format it was asked for (#5368).
+pub fn with_export_ext(path: &str, ext: &str) -> String {
+    let current = ext_of(path);
+    if current == ext.to_ascii_lowercase() || save_format(&current).is_some_and(|f| save_format(ext) == Some(f)) {
+        return path.to_string();
+    }
+    add_ext(path, ext)
+}
+
+/// `path` with `.ext` after it. Windows drops a file name's trailing dots, so `Report.` is
+/// `Report.docx`, not `Report..docx`.
+fn add_ext(path: &str, ext: &str) -> String {
+    format!("{}.{ext}", path.trim_end_matches('.'))
 }
 
 /// Is `ext` one of Word's package formats (.docx/.docm/.dotx/.dotm), which save without loss?

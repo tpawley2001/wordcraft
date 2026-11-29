@@ -1081,3 +1081,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 
 | 2026-11-28 | trivial | P1220: RTF table grids keep each row's own cell edges, including staggered 3 pt columns. Only columns of 1 pt or less and excess columns above the 63-column limit merge, narrowest first. Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1227: #10 narrowed: `.doc` OfficeArt shapes use the DOCX VML preset table for connectors, callouts, flowchart boxes, stars and arrows; connectors are unfilled. Unsupported geometry remains approximated. Readiness estimates unchanged. |
+| 2026-11-29 | trivial | P1266: Save As and Export: a name typed without the format's extension gets it, as Word adds `.docx`, and a file that name then matches is asked about before it's replaced (#5368, from storytold/wordcraft#6902); a fix, so no ranked gap changed; readiness estimates unchanged |
