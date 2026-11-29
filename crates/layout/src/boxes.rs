@@ -969,9 +969,13 @@ pub(crate) fn fit_box_past(items: Vec<Placed>, height: f32, margin: f32) -> Vec<
     out
 }
 
-/// Word joins neighbouring paragraphs with the same borders and indents into one box: the top
-/// border goes above the first of them only, the bottom one below the last, and the shading and
-/// side borders run on through the space between them (`table`: the cell's paragraph properties).
+/// Word joins neighbouring paragraphs with the same borders into one box: the top border goes
+/// above the first of them only, the bottom one below the last, and the shading and side borders
+/// run on through the space between them (`table`: the cell's paragraph properties). Besides the
+/// borders, Word compares the right indents and the leftmost text edge, `min(left, left + first)`
+/// (the first line or the hanging lines, whichever starts further left), not the left indents: a
+/// hanging-indent paragraph whose hanging lines meet its neighbours' text edge stays in their box
+/// (Microsoft 365 Word, measured on RTF probes).
 fn border_group(
     styles: &wordcraft_doc::resolve::StyleResolver<'_>,
     a: &Paragraph,
@@ -979,7 +983,8 @@ fn border_group(
     table: Option<&wordcraft_doc::props::ParaProps>,
 ) -> bool {
     let (a, b) = (styles.resolve_para_in(&a.props, table), styles.resolve_para_in(&b.props, table));
-    a.borders.is_some() && a.borders == b.borders && a.indent_left == b.indent_left && a.indent_right == b.indent_right
+    let text_edge = |p: &wordcraft_doc::resolve::ResolvedPara| p.indent_left.min(p.indent_left + p.indent_first);
+    a.borders.is_some() && a.borders == b.borders && (text_edge(&a) - text_edge(&b)).abs() < 0.01 && a.indent_right == b.indent_right
 }
 
 /// Whether paragraph `i` of `blocks` and the one at `j` are of one border group. The empty
