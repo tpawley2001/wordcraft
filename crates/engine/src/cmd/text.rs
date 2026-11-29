@@ -17,6 +17,7 @@ mod unicode;
 
 pub use accent::{Accent, accent_for_shortcut};
 use autoformat::insert;
+pub(crate) use autoformat::smart_quote;
 use autoformat_now::autoformat_now;
 use delete::{backspace, delete, delete_sentence_back, delete_word_back, delete_word_fwd};
 pub use enter_tab::MAX_TYPED_PARAGRAPHS;

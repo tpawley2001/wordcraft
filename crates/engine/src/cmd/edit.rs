@@ -179,7 +179,7 @@ pub fn specs() -> Vec<CommandSpec> {
         .params(r#"{"tab"?: "find|replace|goto" (default replace)}"#)
         .pure(),
         CommandSpec::new("edit.replaceAll", "Replace All", "Home › Editing › Replace", replace_all)
-            .params(r#"{"text": string, "with": string (^p ^t ^& ^c …; \\1 with wildcards; with regex also $1 ${n} ${name} $0 $$ \\1 \\n (paragraph mark) \\t), "format"?, "replaceFormat"?: {…} | null (Replace with's formatting; empty `with` keeps the text and only formats it), …options of edit.find}; replaces in the main text, headers, footers, footnotes, endnotes and text boxes, wherever the caret is"#),
+            .params(r#"{"text": string, "with": string (^p ^t ^& ^c …; \\1 with wildcards; with regex also $1 ${n} ${name} $0 $$ \\1 \\n (paragraph mark) \\t), "format"?, "replaceFormat"?: {…} | null (Replace with's formatting; empty `with` keeps the text and only formats it), …options of edit.find}; replaces in the main text, headers, footers, footnotes, endnotes and text boxes, wherever the caret is; with AutoFormat's smart quotes on, a " or ' typed in `with` goes in curly by the character before it, as typing does, except with regex or special: false (taken as written); ^034 and ^039 stay straight; a match that already reads so, curled the same kind, is left and not counted"#),
         // Word for Windows binds Ctrl+G to Go To (Ctrl+G first, so menus and tooltips show it);
         // on the Mac Cmd+G is Find Next, as in Word for Mac.
         CommandSpec::new("edit.goto", "Go To", "Home › Editing › Find", goto)
@@ -695,6 +695,9 @@ pub(crate) struct Found {
     /// The match takes in some of a field's text (#5552). Its range then covers the whole
     /// field, and Replace leaves it alone: replacing it would delete the field.
     pub field: bool,
+    /// With smart quotes on, the match already is its replacement with the quotes curled the
+    /// same kind (a curly apostrophe a typed `'` found): Replace leaves it and doesn't count it.
+    pub keep: bool,
 }
 
 /// A stretch of searched text: `len` bytes from `hay` are paragraph `para`'s bytes from `raw`.
@@ -767,38 +770,120 @@ fn find_opts(f: &crate::session::FindState, field_codes: bool) -> find_pattern::
 /// wildcard groups). A pattern that can match a paragraph mark (`^p`) reads runs of sibling
 /// paragraphs as one text with a mark between them; otherwise each paragraph is read alone.
 pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Result<Vec<Found>, CmdError> {
-    use regex_automata::{Input, meta, util::syntax};
-    let f = &s.find;
-    let cond = f.format.as_ref().map(|ff| super::find_format::compile(s, ff)).transpose()?;
-    if f.query.is_empty() {
-        // No text and a format: each stretch of text with the format.
-        let Some(cond) = cond else { return Ok(Vec::new()) };
-        let opts = find_opts(f, s.view.field_codes);
-        let pieces = find_pattern::resolve_names(find_pattern::parse_replace(&f.replace, &opts), &|_| None);
-        let out = cond.stretches(s, story, 100_000).into_iter().map(|(a, b)| {
-            let rep = with_rep.then(|| {
-                find_pattern::expand(&pieces, s.doc.para_at(&a).and_then(|p| p.text.get(a.off..b.off)).unwrap_or(""), &|_| None, &s.clipboard_text)
-            });
-            Found { a, b, rep, field: false }
-        });
-        return Ok(out.collect());
+    search_matches(s, story, with_rep, false)
+}
+
+/// With smart quotes on, whether a quote typed in Replace with `pieces` is curled (#7307).
+fn smart_replace(s: &Session, pieces: &[find_pattern::Piece]) -> bool {
+    let ac = &s.prefs.autocorrect;
+    ac.enabled && ac.smart_quotes && find_pattern::has_typed_quote(pieces)
+}
+
+/// The character in front of a match starting at `hay` byte `at`, as it will read: the previous
+/// match's replacement's last character when `prev` (its end and that character) touches it. A
+/// section mark starts a paragraph, so nothing is before it.
+fn char_before(hay: &str, at: usize, prev: Option<(usize, Option<char>)>) -> Option<char> {
+    match prev {
+        Some((end, c)) if end == at => c,
+        _ => hay.get(..at).and_then(|t| t.chars().next_back()),
     }
+    .filter(|c| *c != find_pattern::SECT_MARK)
+}
+
+/// Find with no text and a format: each stretch of text with the format, with its Replace with
+/// text when `with_rep`.
+fn format_stretches(s: &Session, story: StoryRef, cond: &super::find_format::Cond, with_rep: bool) -> Vec<Found> {
+    let f = &s.find;
     let opts = find_opts(f, s.view.field_codes);
-    // Sounds like and Find all word forms (English) read Find what their own way.
-    let mode = super::find_forms::Mode::of(f);
-    let c = match &mode {
-        Some(m) => m.compile(&f.query),
-        None => find_pattern::compile(&f.query, &opts).map_err(CmdError::Params)?,
+    let pieces = find_pattern::resolve_names(find_pattern::parse_replace(&f.replace, &opts), &|_| None);
+    let smart = smart_replace(s, &pieces);
+    let out = cond.stretches(s, story, 100_000).into_iter().map(|(a, b)| {
+        let rep = with_rep.then(|| {
+            let para = s.doc.para_at(&a);
+            let before = para.and_then(|p| p.text.get(..a.off)).and_then(|t| t.chars().next_back());
+            let quotes = if smart { find_pattern::Quotes::Smart { before } } else { find_pattern::Quotes::Straight };
+            find_pattern::expand(&pieces, para.and_then(|p| p.text.get(a.off..b.off)).unwrap_or(""), &|_| None, &s.clipboard_text, quotes)
+        });
+        Found { a, b, rep, field: false, keep: false }
+    });
+    out.collect()
+}
+
+/// Replace with `pieces` filled in for one match `found` (with `mode`'s own reading when set),
+/// whether the match is kept as it is (already curled the same kind, #7307), and the character
+/// that stands at the match's end once it is replaced (`before`, the one in front of it, when it
+/// leaves nothing).
+fn fill_replacement(
+    s: &Session,
+    pieces: Option<&[find_pattern::Piece]>,
+    mode: Option<&super::find_forms::Mode>,
+    smart: bool,
+    found: &str,
+    before: Option<char>,
+    group: &dyn Fn(usize) -> Option<String>,
+) -> (Option<String>, bool, Option<char>) {
+    let quotes = if smart { find_pattern::Quotes::Smart { before } } else { find_pattern::Quotes::Straight };
+    let rep = pieces.map(|pc| {
+        let r = find_pattern::expand(pc, found, group, &s.clipboard_text, quotes);
+        match mode {
+            Some(md) => md.replacement(found, r),
+            None => r,
+        }
+    });
+    let keep = smart && rep.as_deref().is_some_and(|r| find_pattern::already_curled(found, r));
+    let stays = if keep { found } else { rep.as_deref().unwrap_or(found) };
+    let last = stays.chars().next_back().or(before);
+    (rep, keep, last)
+}
+
+/// Find what compiled for the search: by `mode` (Sounds like, Find all word forms) when set, else
+/// by the Find options `opts`.
+fn compile_query(
+    query: &str,
+    opts: &find_pattern::Opts,
+    mode: Option<&super::find_forms::Mode>,
+) -> Result<(find_pattern::Compiled, regex_automata::meta::Regex), CmdError> {
+    use regex_automata::{meta, util::syntax};
+    let c = match mode {
+        Some(m) => m.compile(query),
+        None => find_pattern::compile(query, opts).map_err(CmdError::Params)?,
     };
     let re = meta::Regex::builder()
         .syntax(syntax::Config::new().case_insensitive(c.case_insensitive))
         .configure(meta::Config::new().nfa_size_limit(Some(1 << 20)))
         .build(&c.pattern)
         .map_err(|e| CmdError::Params(format!("bad pattern: {e}")))?;
+    Ok((c, re))
+}
+
+/// Where the matched text Replace with reads ends, for a match ending at `hay` byte `me` (of
+/// `hay_len`): the final story mark (after the last of `paras` paragraphs, searched when
+/// `final_mark`) stays out of it.
+fn match_text_end(segs: &[Seg], me: usize, hay_len: usize, paras: usize, final_mark: bool) -> usize {
+    if final_mark && me == hay_len && segs.last().is_some_and(|sg| sg.mark && sg.para == paras.saturating_sub(1)) { me.saturating_sub(1) } else { me }
+}
+
+/// [`search_full`]. With `chain` (Replace All, which replaces every match), a quote typed in
+/// Replace with curls by the previous match's replacement when the two touch; without it, by the
+/// text as it is, since Replace changes only the selected match (#7307).
+fn search_matches(s: &Session, story: StoryRef, with_rep: bool, chain: bool) -> Result<Vec<Found>, CmdError> {
+    use regex_automata::Input;
+    let f = &s.find;
+    let cond = f.format.as_ref().map(|ff| super::find_format::compile(s, ff)).transpose()?;
+    if f.query.is_empty() {
+        // No text and a format: each stretch of text with the format.
+        return Ok(cond.map(|cond| format_stretches(s, story, &cond, with_rep)).unwrap_or_default());
+    }
+    let opts = find_opts(f, s.view.field_codes);
+    // Sounds like and Find all word forms (English) read Find what their own way.
+    let mode = super::find_forms::Mode::of(f);
+    let (c, re) = compile_query(&f.query, &opts, mode.as_ref())?;
     let pieces = with_rep.then(|| {
         let index = |name: &str| re.group_info().to_index(regex_automata::PatternID::ZERO, name);
         find_pattern::resolve_names(find_pattern::parse_replace(&f.replace, &opts), &index)
     });
+    // "Straight quotes with smart quotes" curls a quote typed in Replace with (#7307).
+    let smart = pieces.as_deref().is_some_and(|pc| smart_replace(s, pc));
     let paths = s.doc.para_paths(story);
     let show = super::fields::FieldShow::of(s, story);
     // The final story mark is searchable in normal Find, but cannot be deleted. Keep its
@@ -926,6 +1011,8 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                 None => x,
             })
         };
+        // Where the last match ends and the character that stands there once it is replaced.
+        let mut prev_match: Option<(usize, Option<char>)> = None;
         let orig_range = |r: std::ops::Range<usize>| Some(orig(r.start, false)?..orig(r.end, true)?);
         for (from, cut) in spans {
             let mut input = Input::new(text).range(from..cut);
@@ -959,20 +1046,16 @@ pub(crate) fn search_full(s: &Session, story: StoryRef, with_rep: bool) -> Resul
                     continue;
                 }
                 let field = in_field(ms, me);
-                let rep = pieces.as_ref().map(|pc| {
-                    let group = |n: usize| caps.get_group(n).and_then(|g| hay.get(orig_range(g.range())?)).map(str::to_string);
-                    let end = if final_mark && me == hay.len() && segs.last().is_some_and(|sg| sg.mark && sg.para == paths.len().saturating_sub(1)) {
-                        me.saturating_sub(1)
-                    } else {
-                        me
-                    };
-                    let r = find_pattern::expand(pc, hay.get(ms..end).unwrap_or(""), &group, &s.clipboard_text);
-                    match &mode {
-                        Some(md) => md.replacement(hay.get(ms..end).unwrap_or(""), r),
-                        None => r,
-                    }
-                });
-                out.push(Found { a, b, rep, field });
+                let end = match_text_end(&segs, me, hay.len(), paths.len(), final_mark);
+                let found = hay.get(ms..end).unwrap_or("");
+                // A quote curls by the character in front of the match as it will read: with
+                // `chain`, the previous match's replacement when the two touch. A section mark
+                // starts a paragraph.
+                let before = char_before(&hay, ms, prev_match.filter(|_| chain));
+                let group = |n: usize| caps.get_group(n).and_then(|g| hay.get(orig_range(g.range())?)).map(str::to_string);
+                let (rep, keep, stays) = fill_replacement(s, pieces.as_deref(), mode.as_ref(), smart, found, before, &group);
+                prev_match = Some((me, stays));
+                out.push(Found { a, b, rep, field, keep });
                 if out.len() >= 100_000 {
                     return Ok(out);
                 }
@@ -1320,7 +1403,8 @@ fn replace(s: &mut Session, v: &Value) -> CmdResult {
     // is only found: replacing it would delete the field (#5552). The result says which
     // happened (#6877): a first call that only selects a match reads as `replaced: 0`.
     let mut replaced = 0;
-    if let Some(f) = results.into_iter().find(|f| f.a == a && f.b == b && !f.field) {
+    // A match already curled as the replacement would curl it is left as it is (#7307).
+    if let Some(f) = results.into_iter().find(|f| f.a == a && f.b == b && !f.field && !f.keep) {
         let rf = s.find.replace_format.clone();
         replace_match(s, f.a, f.b, &f.rep.unwrap_or_default(), rf.as_ref(), false)?;
         replaced = 1;
@@ -1405,7 +1489,9 @@ fn replace_all(s: &mut Session, v: &Value) -> CmdResult {
     let mut skipped = 0usize;
     for story in replace_stories(s) {
         // Matches in fields' text are left as they are: replacing one would delete its field (#5552).
-        let (results, in_fields): (Vec<Found>, Vec<Found>) = search_full(s, story, true)?.into_iter().partition(|f| !f.field);
+        // Matches already curled as the replacement would curl them are left and not counted (#7307).
+        let (results, in_fields): (Vec<Found>, Vec<Found>) =
+            search_matches(s, story, true, true)?.into_iter().filter(|f| !f.keep).partition(|f| !f.field);
         skipped += in_fields.len();
         if results.is_empty() {
             continue;
