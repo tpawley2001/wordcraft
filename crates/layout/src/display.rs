@@ -152,7 +152,8 @@ pub enum Draw {
     /// there are some. The shape's shadow and glow (`effects`, cast by the filled shape, grown
     /// by half the outline's `stroke_width` when it has one) are drawn first, under the
     /// picture. It comes just before the shape's [`Draw::Shape`] or paths, which draw the
-    /// outline over it.
+    /// outline over it. `tile`: the picture is repeated at its own size (96 dpi) from the box's
+    /// top-left corner instead of stretched over it.
     ShapePicture {
         rect: Rect,
         kind: ShapeKind,
@@ -161,6 +162,7 @@ pub enum Draw {
         clip: Vec<PathSeg>,
         effects: wordcraft_doc::effects::ShapeEffects,
         stroke_width: Option<f32>,
+        tile: bool,
     },
     /// An ink stroke: a line through `pts` (page points) with round ends and joins, `width`
     /// wide, in `color` at opacity `alpha`.

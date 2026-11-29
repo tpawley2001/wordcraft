@@ -218,6 +218,10 @@ pub struct ShapeExtra {
     /// of the colour fill.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture: Option<String>,
+    /// The picture fill is tiled: repeated at the picture's own size from the box's top-left
+    /// corner (DrawingML `a:tile`, VML `v:fill type="tile"`), not stretched over the box.
+    #[serde(skip_serializing_if = "is_false")]
+    pub picture_tile: bool,
     /// The outline ends; older saved documents and absent DrawingML caps are flat.
     #[serde(skip_serializing_if = "LineCap::is_flat")]
     pub cap: LineCap,

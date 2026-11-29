@@ -188,15 +188,22 @@ pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, o
         return;
     }
     let Some(f) = freeform.filter(|_| kind == ShapeKind::Freeform) else {
-        // A picture fill casts the shape's effects itself, under the picture.
-        let effects = match &extra.picture {
+        // A picture fill casts the shape's effects itself, under the picture, over the shape's
+        // colour fill when it has one (what a picture that lets light through shows, as Word
+        // draws a VML shape's fill colour under its picture).
+        let (effects, fill) = match &extra.picture {
             Some(media) => {
+                if let Some(paint) = fill {
+                    let (corner, cap) = (extra.corner, extra.cap);
+                    let (effects, dash) = (Default::default(), Vec::new());
+                    out.push(Draw::Shape { rect, kind, fill: Some(paint), stroke: None, stroke_width, effects, corner, dash, cap });
+                }
                 let stroke_width = stroke.map(|_| stroke_width);
-                let (corner, media, clip) = (extra.corner, media.clone(), Vec::new());
-                out.push(Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width });
-                Default::default()
+                let (corner, media, clip, tile) = (extra.corner, media.clone(), Vec::new(), extra.picture_tile);
+                out.push(Draw::ShapePicture { rect, kind, corner, media, clip, effects, stroke_width, tile });
+                (Default::default(), None)
             }
-            None => effects,
+            None => (effects, fill),
         };
         out.push(Draw::Shape {
             rect,
@@ -226,7 +233,8 @@ pub(super) fn shape_draws(rect: Rect, look: &ShapeLook, opts: &DisplayOptions, o
         }
         if !clip.is_empty() {
             let effects = Default::default();
-            out.push(Draw::ShapePicture { rect, kind, corner: None, media: media.clone(), clip, effects, stroke_width: None });
+            let tile = extra.picture_tile;
+            out.push(Draw::ShapePicture { rect, kind, corner: None, media: media.clone(), clip, effects, stroke_width: None, tile });
         }
     }
     for (pts, closed) in f.placed(rect.x, rect.y, rect.w, rect.h) {

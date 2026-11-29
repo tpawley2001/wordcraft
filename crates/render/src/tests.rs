@@ -1738,6 +1738,53 @@ fn picture_fills_are_clipped_to_the_outline() {
     }
 }
 
+/// #8097: a legacy (VML) oval filled with a picture, as read from Word's files (its white fill
+/// colour kept): the picture shows inside the ellipse only, stretched over its box for a frame
+/// fill and repeated at its own size (8 px at 96 dpi: 6 pt) from the box's corner for a tile.
+#[test]
+fn an_ovals_picture_fill_is_clipped_to_the_ellipse_stretched_or_tiled() {
+    use wordcraft_doc::para::{Anchor, Float, ShapeKind, Wrap};
+    const GREEN: [u8; 4] = [0, 200, 0, 255];
+    const BLUE: [u8; 4] = [0, 0, 200, 255];
+    // Left half green, right half blue.
+    let pic = image::RgbaImage::from_fn(8, 8, |x, _| image::Rgba(if x < 4 { GREEN } else { BLUE }));
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(pic).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+    let rendered = |tile: bool| {
+        let mut d = Document::new();
+        let key = d.add_media(png.clone(), "png");
+        let float = Float { wrap: Wrap::InFrontOfText, h_rel: Anchor::Page, v_rel: Anchor::Page, x: 100.0, y: 100.0, ..Default::default() };
+        let shape = wordcraft_doc::para::InlineObject::Shape {
+            kind: ShapeKind::Ellipse,
+            w: 288.0,
+            h: 144.0,
+            fill: Some(wordcraft_doc::fill::Fill::solid(Rgb::WHITE)),
+            stroke: None,
+            stroke_width: 0.0,
+            float,
+            story: None,
+            freeform: None,
+            effects: Default::default(),
+            extra: wordcraft_doc::connector::ShapeExtra { picture: Some(key), picture_tile: tile, ..Default::default() },
+        };
+        let mut p = wordcraft_doc::Paragraph::new();
+        p.insert_object(0, shape, &Default::default()).unwrap();
+        d.body = vec![wordcraft_doc::para_block(p)];
+        let l = layout(&d, &mut LayoutCache::new(), &LayoutOptions::default());
+        render_page(&d, &l.pages[0], 1.0, &RenderOptions::default())
+    };
+    for tile in [false, true] {
+        let img = rendered(tile);
+        assert_ne!(img.pixel(150, 172), [255, 255, 255, 255], "inside the ellipse: the picture, tiled {tile}");
+        assert_eq!(img.pixel(104, 104), [255, 255, 255, 255], "the box's corner is outside the ellipse, tiled {tile}");
+        assert_eq!(img.pixel(384, 240), [255, 255, 255, 255], "the far corner too, tiled {tile}");
+    }
+    // 64.5 pt into the box: in the stretched picture's left (green) half, and 4.5 pt into the
+    // eleventh 6 pt tile, in its right (blue) half.
+    assert_eq!(rendered(false).pixel(164, 172), GREEN, "stretched: its left half");
+    assert_eq!(rendered(true).pixel(164, 172), BLUE, "tiled: a tile's right half");
+}
+
 /// A green picture filling a shape laid out at (100, 100) on the page: `kind`, 200 × 200,
 /// with `freeform` geometry, `effects` and a 1 pt black outline.
 fn picture_filled(
