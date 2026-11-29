@@ -1081,3 +1081,4 @@ Four geometry-dependent regression controls request Source Sans 3 explicitly. Pl
 
 | 2026-11-28 | trivial | P1220: RTF table grids keep each row's own cell edges, including staggered 3 pt columns. Only columns of 1 pt or less and excess columns above the 63-column limit merge, narrowest first. Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1227: #10 narrowed: `.doc` OfficeArt shapes use the DOCX VML preset table for connectors, callouts, flowchart boxes, stars and arrows; connectors are unfilled. Unsupported geometry remains approximated. Readiness estimates unchanged. |
+| 2026-11-29 | trivial | P1267: DOCX open and save keeps a picture's SVG version (`asvg:svgBlip`, [MS-ODRAWXML] 2.26.1.1): the SVG part, its relationship and the blip extension are written again, with the PNG still the fallback, so Word keeps showing the vector picture. The PNG is what WordCraft draws. Readiness estimates unchanged. |

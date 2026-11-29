@@ -396,7 +396,11 @@ impl Reader<'_> {
         let props = pic.find("pic:spPr");
         float.set_spin(xfrm_spin(props));
         let media = match blip.attr("r:embed") {
-            Some(embed) => self.media_for(rels, embed)?,
+            Some(embed) => {
+                let media = self.media_for(rels, embed)?;
+                self.read_svg_blip(blip, rels, &media);
+                media
+            }
             None => {
                 // A linked picture holds no copy: nothing is fetched. It is recorded as missing and
                 // keeps its place and size as a frame (`Document::linked_media`).
@@ -422,6 +426,27 @@ impl Reader<'_> {
             props.and_then(|e| e.child("a:effectLst")).and_then(|e| e.child("a:softEdge")).and_then(|e| e.attr("rad")).and_then(int).unwrap_or(0);
         let fx = crate::units::blip_fx(blip).with_soft_edge_emu(radius);
         Some(InlineObject::Image { media, w, h, alt, float, crop, fx, ole: None })
+    }
+
+    /// The SVG version of a picture whose PNG is `media` ([MS-ODRAWXML] 2.26.1.1: an
+    /// `asvg:svgBlip` in the blip's `a:extLst`), kept in `Document::svg_media`. An extension that
+    /// links an outside file, or whose relationship or part is missing or empty, is ignored.
+    fn read_svg_blip(&mut self, blip: &El, rels: &Rels, media: &str) {
+        let svg = blip
+            .child("a:extLst")
+            .into_iter()
+            .flat_map(El::els)
+            .filter(|e| e.name == "a:ext" && e.attr("uri") == Some(crate::xml::SVG_BLIP_EXT))
+            .flat_map(El::els)
+            .find(|e| e.local() == "svgBlip");
+        let Some(rid) = svg.and_then(|e| e.attr("r:embed")) else { return };
+        let ok = rels.by_id(rid).is_some_and(|r| !r.external && self.pkg.get_shared(&r.target).is_some_and(|b| !b.is_empty()));
+        if !ok {
+            return;
+        }
+        if let Some(key) = self.media_for(rels, rid).filter(|k| k != media) {
+            self.doc.svg_media.insert(media.to_string(), key);
+        }
     }
 
     /// A `wpg:wgp` group (`w` × `h`): its pictures, shapes and text boxes, nested groups

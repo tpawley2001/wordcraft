@@ -50,6 +50,17 @@ impl Writer<'_> {
                 ("r:embed", Some(rels.add(rt::IMAGE, &format!("media/{file}"), false)), file.to_string())
             }
         };
+        // Its SVG version ([MS-ODRAWXML] 2.26.1.1), a part of its own beside the PNG fallback.
+        let svg = link
+            .is_none()
+            .then(|| self.doc.svg_media.get(media))
+            .flatten()
+            .filter(|k| self.doc.media.contains_key(*k))
+            .and_then(|k| self.media_files.get(k).map(|f| (k.clone(), f.clone())))
+            .map(|(key, svg_file)| {
+                self.used_media.insert(key);
+                rels.add(rt::IMAGE, &format!("media/{svg_file}"), false)
+            });
         let file = file.as_str();
         w.open("pic:pic", &[]);
         w.open("pic:nvPicPr", &[]);
@@ -63,7 +74,7 @@ impl Writer<'_> {
         // §20.1.8.13 CT_Blip: an unbounded choice of effects, in any order).
         let fx = fx.clamped();
         let attrs: Vec<(&str, &str)> = rid.as_deref().map(|rid| (blip, rid)).into_iter().collect();
-        if !fx.changes_pixels() && fx.transparency == 0 {
+        if !fx.changes_pixels() && fx.transparency == 0 && svg.is_none() {
             w.empty("a:blip", &attrs);
         } else {
             w.open("a:blip", &attrs);
@@ -72,6 +83,14 @@ impl Writer<'_> {
             }
             if fx.bright != 0 || fx.contrast != 0 {
                 w.empty("a:lum", &[("bright", &n(i64::from(fx.bright))), ("contrast", &n(i64::from(fx.contrast)))]);
+            }
+            // The extension list comes after the effects (CT_Blip).
+            if let Some(svg) = &svg {
+                w.open("a:extLst", &[]);
+                w.open("a:ext", &[("uri", crate::xml::SVG_BLIP_EXT)]);
+                w.empty("asvg:svgBlip", &[("xmlns:asvg", crate::xml::SVG_BLIP_NS), ("r:embed", svg)]);
+                w.close("a:ext");
+                w.close("a:extLst");
             }
             w.close("a:blip");
         }
