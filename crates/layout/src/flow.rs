@@ -1462,8 +1462,17 @@ impl<'a> Flow<'a> {
         true
     }
 
+    /// Whether the paragraph is laid out as nothing and the spacing around it passes over it: not
+    /// one carrying a section break.
+    fn passes_over(&self) -> bool {
+        self.pl.gone && self.p.section.is_none()
+    }
+
     /// Leave the space after the paragraph, for the next one to merge with.
     fn finish(&self, pb: &mut PageBuilder, rooms: Rooms) {
+        if self.passes_over() {
+            return;
+        }
         // A mark that stayed with its page break keeps its space after on that page too, and its
         // bottom border, drawn there: the next page starts with the next paragraph (Word,
         // compatibility modes 12 to 15).
@@ -1645,7 +1654,10 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     if broke_before {
         pb.new_page(block, body_top);
     }
-    let before = f.gap_before(ctx, pb, broke_before);
+    // A paragraph laid out as nothing leaves the gap to the paragraph before it to the next one,
+    // which merges with that one as if they touched (Word: a hidden paragraph between 12 pt after
+    // and 12 pt before leaves one 12 pt gap, whatever its own spacing).
+    let before = if f.passes_over() { 0.0 } else { f.gap_before(ctx, pb, broke_before) };
     f.text_end = Some((spot(pb), pb.y));
     pb.y += before;
     let rooms = Rooms::of(ctx, block, &f.pl);

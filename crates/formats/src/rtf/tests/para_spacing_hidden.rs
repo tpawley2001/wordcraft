@@ -193,3 +193,25 @@ fn super_and_sub_stay_super_and_sub() {
     assert_eq!(run(&d, "s").vert_align, Some(VertAlign::Superscript));
     assert_eq!(run(&d, "b").vert_align, Some(VertAlign::Subscript));
 }
+
+/// `\v` on at `\par` hides the paragraph mark, with the text or without it: Word shows nothing of
+/// `{\v Bravo\par}`, not even an empty line. A visible `\par` after hidden text leaves the mark shown.
+#[test]
+fn hidden_text_at_the_par_hides_the_mark() {
+    let d = open(r"\pard Alpha\par\pard{\v Bravo\par}\pard{\v x} Charlie\par\pard{\v\par}");
+    let mark = |i: usize| d.body[i].as_para().unwrap().mark.hidden;
+    assert_eq!(mark(1), Some(true), "{:?}", text(&d, 1));
+    assert_ne!(mark(0), Some(true));
+    assert_ne!(mark(2), Some(true), "{:?}", text(&d, 2));
+    assert_eq!(mark(3), Some(true));
+}
+
+/// The same at a `\cell` closing a cell's paragraph.
+#[test]
+fn hidden_text_at_the_cell_hides_the_mark() {
+    let d = open(r"\trowd\cellx2000\cellx4000\pard\intbl{\v Bravo\cell}\pard\intbl Charlie\cell\row\pard\par");
+    let Block::Table(t) = &*d.body[0] else { panic!("no table first") };
+    let cell = |c: usize| t.rows[0].cells[c].blocks[0].as_para().unwrap().mark.hidden;
+    assert_eq!(cell(0), Some(true));
+    assert_ne!(cell(1), Some(true));
+}

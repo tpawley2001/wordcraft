@@ -131,6 +131,10 @@ pub struct ParaLayout {
     /// Below compatibility mode 15, the later paragraphs of a paragraph joined at hidden marks
     /// ([`crate::join`]), each drawn with its own borders and shading: empty otherwise.
     pub(crate) box_parts: Vec<BoxPart>,
+    /// Laid out as nothing (its text and mark are all hidden or left out, see `collapse`): the
+    /// flow places the paragraphs around it as if they touched, its own spacing counting for
+    /// nothing and the one after it merging its space before with the one before it.
+    pub(crate) gone: bool,
     /// Laid-out equations by object index.
     pub maths: Vec<(usize, Arc<crate::math::MathLayout>)>,
     /// The legacy check boxes among its objects (inline objects' indexes).
