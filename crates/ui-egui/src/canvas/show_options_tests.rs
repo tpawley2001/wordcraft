@@ -97,6 +97,8 @@ fn pdf_export_ignores_the_three_options() {
     a.run("select.text", json!({"text": "Marked"})).unwrap();
     a.run("format.highlight", json!({"color": "yellow"})).unwrap();
     a.run("design.pageColor", json!({"color": "#102040"})).unwrap();
+    // A fixed creation date, so both exports don't take the clock's time and differ across a second.
+    a.session.doc.core.created = "2026-01-01T00:00:00Z".into();
     let on = wordcraft_engine::io::save_bytes("out.pdf", &a.session.doc).unwrap();
     for id in ["ui.showHighlight", "ui.showDrawings", "ui.showBackgrounds"] {
         a.run(id, json!({"value": false})).unwrap();

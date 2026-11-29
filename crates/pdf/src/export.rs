@@ -177,6 +177,7 @@ fn write_attempt<'a>(
         inline_owner: None,
         anchor: None,
         drawn_lines: HashSet::new(),
+        read: (0, 0),
         links: Vec::new(),
         turn: crate::exporter::NO_TURN,
         last_link: None,

@@ -60,6 +60,8 @@ pub(crate) struct Exporter<'a> {
     /// Cell lines already drawn (story, paragraph, first line): drawn again, they are a header
     /// row repeated at the top of a later page.
     pub(crate) drawn_lines: HashSet<(StoryRef, DocPath, usize)>,
+    /// Where the item being drawn is read ([`TagEntry::read`]).
+    pub(crate) read: (usize, usize),
     /// Link rectangles on the current page: (x0, y0, x1, y1, target).
     pub(crate) links: Vec<(f32, f32, f32, f32, String)>,
     /// The turns (turned cell text, rotated groups) around the items being drawn, composed: maps
@@ -352,8 +354,8 @@ impl Exporter<'_> {
                 match self.inline_owner.and_then(|i| self.tags.get_mut(i)).filter(|e| e.list.is_some()) {
                     Some(item) => item.children.push(Node::Group(g)),
                     None => {
-                        let at = self.anchor.clone();
-                        self.tags.push(TagEntry { at, ..TagEntry::new(Tag::Div.into(), vec![Node::Group(g)]) });
+                        let (at, read) = (self.anchor.clone(), self.read);
+                        self.tags.push(TagEntry { at, read, ..TagEntry::new(Tag::Div.into(), vec![Node::Group(g)]) });
                     }
                 }
             }
@@ -472,6 +474,7 @@ impl Exporter<'_> {
     }
 
     pub(crate) fn page(&mut self, s: &mut Surface, page: &Page, w: f32, h: f32) {
+        self.read = (self.read.0.saturating_add(1), 0);
         // Only the form data: the page's background and watermark aren't drawn either.
         let data_only = self.forms_data_only;
         // Print background colors and images off: no page colour or page picture (the watermark
@@ -519,7 +522,8 @@ impl Exporter<'_> {
                 }
             });
         }
-        for it in &page.items {
+        for (i, it) in page.items.iter().enumerate() {
+            self.read.1 = page.reading.get(i).copied().unwrap_or(i);
             let draws = shown.draws(it, &dopts);
             match it {
                 // A table's header row repeated at the top of a later page: read once, where the
@@ -629,7 +633,7 @@ impl Exporter<'_> {
             }),
             _ => None,
         };
-        self.tags.push(TagEntry { list, at: Some((story, path.0.clone())), ..TagEntry::new(kind, Vec::new()) });
+        self.tags.push(TagEntry { list, at: Some((story, path.0.clone())), read: self.read, ..TagEntry::new(kind, Vec::new()) });
         let i = self.tags.len() - 1;
         self.tag_index.insert((story, path.clone()), i);
         i
@@ -638,7 +642,12 @@ impl Exporter<'_> {
     pub(crate) fn tag_tree(&mut self) -> TagTree {
         let mut tree = TagTree::new().with_lang(self.doc.styles.default_chr.lang.clone());
         let mut slots = Vec::new();
-        for e in std::mem::take(&mut self.tags) {
+        // In reading order: a floating object drawn over the text after it is read after its
+        // anchor (#5534). The sort is stable, so what is read at one place keeps its order.
+        let mut tags = std::mem::take(&mut self.tags);
+        tags.sort_by_key(|e| e.read);
+        self.tag_index.clear();
+        for e in tags {
             match e.at.clone() {
                 Some((story, path)) => slot_in(&mut slots, story, &path, 0, e),
                 None => slots.push(Slot::Entry(e)),
