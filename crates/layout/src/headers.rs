@@ -3,7 +3,7 @@ use super::cache::{Totals, hash_of};
 use super::ctx::{Ctx, with_pct_base, with_pin};
 use super::floats::WrapArea;
 use super::flow::again;
-use super::page::{PageBuilder, PageFrame, even_gutter_sect, page_border_rules};
+use super::page::{PageBuilder, PageFrame, even_gutter_sect};
 use super::placed::{HfSlot, Placed};
 use super::{
     Arc, Block, Document, HashMap, HashSet, HeaderSet, InlineObject, Page, Path, Rect, SectionProps, SectionStart, StoryRef, ViewMode, fields,
@@ -695,8 +695,8 @@ pub(crate) fn mirror_even_pages(pages: &mut [Page], sections: &[(usize, &Section
         if dx.abs() < 0.001 || !dx.is_finite() {
             continue;
         }
-        let borders = page_border_rules(s).len();
-        for it in page.items.iter_mut().skip(borders).chain(page.header.iter_mut()).chain(page.footer.iter_mut()) {
+        // The page's own borders lead its items (a `firstPage` border is on one page only).
+        for it in page.items.iter_mut().skip(page.borders).chain(page.header.iter_mut()).chain(page.footer.iter_mut()) {
             it.translate(dx, 0.0);
         }
         page.body.x += dx;
