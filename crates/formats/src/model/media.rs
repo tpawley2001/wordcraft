@@ -52,6 +52,7 @@ pub fn sized_img(data: Arc<Vec<u8>>, ext: &str, natural: Option<(f32, f32)>, w: 
         (None, None) => (pw, ph),
     };
     Img {
+        link: None,
         data,
         ext: ext.to_string(),
         w: w.clamp(1.0, 1584.0),

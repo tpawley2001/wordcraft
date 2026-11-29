@@ -862,6 +862,9 @@ pub(super) struct St {
     pub(super) field: Option<usize>,
     /// The code page of the current font's charset (`\fcharset`), when it names one.
     pub(super) cp: Option<u16>,
+    /// A font was selected (`\f`) in this group or an enclosing one, and no `\plain` has since
+    /// made the default font current again.
+    pub(super) font_set: bool,
     /// Space before/after (`\sb`, `\sa`), line spacing (`\sl`, `\slmult`) and indents
     /// (`\li`, `\ri`, `\fi`), twips.
     /// The paragraph's borders (`\brdrt`, `\brdrb`, `\brdrl`, `\brdrr`) and the side being
@@ -984,6 +987,7 @@ impl Default for St {
             adjust_right: false,
             field: None,
             cp: None,
+            font_set: false,
             borders: Default::default(),
             border_side: None,
             cbpat: None,

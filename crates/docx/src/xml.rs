@@ -80,6 +80,11 @@ pub const NAMESPACES: &[(&str, &str)] = &[
 pub const DECORATIVE_EXT: &str = "{C183D7F6-B498-43B3-948B-1728B52AA6E4}";
 pub const DECORATIVE_NS: &str = "http://schemas.microsoft.com/office/drawing/2017/decorative";
 
+/// The `a:ext` URI under which a picture's `a:blip` points at its SVG version, and the
+/// namespace of its `asvg:svgBlip` element ([MS-ODRAWXML] 2.26.1.1).
+pub const SVG_BLIP_EXT: &str = "{96DAC541-7B7A-43D3-8B79-37D633B846F1}";
+pub const SVG_BLIP_NS: &str = "http://schemas.microsoft.com/office/drawing/2016/SVG/main";
+
 /// Obsolete spellings of a known namespace (the Word 2013 preview's w15), accepted only by the reader.
 const NAMESPACE_ALIASES: &[(&str, &str)] = &[("w15", "http://schemas.microsoft.com/office/word/2010/11/wordml")];
 

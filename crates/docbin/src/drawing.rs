@@ -485,7 +485,7 @@ fn members_into(nodes: &[Node], t: (f32, f32, f32, f32), pt: (f32, f32), depth: 
                 let float = Float { rot: sp.props.rot, flip_h: sp.flip_h(), flip_v: sp.flip_v(), ..Float::default() };
                 let (w, h) = (fit(ew * sx).max(0.0), fit(eh * sy).max(0.0));
                 if let Some(obj) = leaf(sp, w, h, pt, float, b, sink) {
-                    out.push(GroupChild { x: fit(x0 + ox * sx), y: fit(y0 + oy * sy), obj });
+                    out.push(GroupChild { link: None, x: fit(x0 + ox * sx), y: fit(y0 + oy * sy), obj });
                 }
             }
         }

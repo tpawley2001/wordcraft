@@ -104,6 +104,7 @@ mod row_shading_edges;
 mod rtl_para_edges;
 #[cfg(test)]
 mod script_font_edges;
+mod shape_picture;
 #[cfg(test)]
 mod shape_regressions;
 mod shapes;

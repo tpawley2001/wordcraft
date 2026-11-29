@@ -695,7 +695,7 @@ fn compare_detects_replaced_image_bytes_with_unchanged_extents() {
             float: Default::default(),
             ch_w: 50.0,
             ch_h: 50.0,
-            children: vec![wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: deep_obj }],
+            children: vec![wordcraft_doc::para::GroupChild { link: None, x: 0.0, y: 0.0, obj: deep_obj }],
             canvas: None,
             picture_fill: false,
         };

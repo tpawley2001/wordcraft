@@ -14,6 +14,11 @@ use wordcraft_doc::wordart::Reflection;
 /// A drawing's own hyperlink: its address and its ScreenTip (the run's `link` and `link_tip`).
 pub(super) type DrawingLink = (String, Option<Box<str>>);
 
+/// The longest link a drawing or group member keeps, in bytes.
+const MAX_DRAWING_LINK: usize = 8 << 10;
+/// The most bytes of drawing links one document copies.
+const MAX_DRAWING_LINK_BYTES: usize = 64 << 20;
+
 impl Reader<'_> {
     // ---- drawings ----
 
@@ -163,7 +168,8 @@ impl Reader<'_> {
     /// picture's link there rather than in a `w:hyperlink` around its run (#5267). Its `#name`
     /// part, when the address has one, stays part of the address. With it, the link's ScreenTip
     /// (`tooltip`, §20.1.2.2.24), when it has a non-empty one; a tip without an address is dropped.
-    pub(super) fn drawing_link(d: &El, rels: &Rels) -> Option<DrawingLink> {
+    /// The address is kept within the document's link budget (see [`Self::keep_drawing_link`]).
+    pub(super) fn drawing_link(&mut self, d: &El, rels: &Rels) -> Option<DrawingLink> {
         let frame = d.child("wp:inline").or_else(|| d.child("wp:anchor"))?;
         // Word writes the link on the frame and, since 2010, on the picture's own properties too;
         // the frame's wins, and the picture's stands in when the frame's names nothing usable.
@@ -171,7 +177,30 @@ impl Reader<'_> {
             let pic = frame.child("a:graphic")?.child("a:graphicData")?.child("pic:pic")?;
             pic.child("pic:nvPicPr")?.child("pic:cNvPr")
         };
-        frame.child("wp:docPr").and_then(|p| Self::click_link(p, rels)).or_else(|| own().and_then(|p| Self::click_link(p, rels)))
+        let (url, tip) = frame.child("wp:docPr").and_then(|p| Self::click_link(p, rels)).or_else(|| own().and_then(|p| Self::click_link(p, rels)))?;
+        Some((self.keep_drawing_link(&url)?, tip))
+    }
+
+    /// A group member's own link: the `a:hlinkClick` of its non-visual properties `nv` naming an
+    /// external hyperlink relationship (a member has no `w:hyperlink` around it, so its link is
+    /// always written as one), kept within the document's link budget.
+    fn member_link(&mut self, nv: Option<&El>, rels: &Rels) -> Option<String> {
+        let id = nv?.child("a:hlinkClick")?.attr("r:id")?;
+        let rel = rels.by_id(id).filter(|r| r.external && crate::package::rel_is(&r.kind, rt::HYPERLINK))?;
+        self.keep_drawing_link(&rel.target)
+    }
+
+    /// `target` trimmed, when it is a link a drawing keeps: not empty, at most
+    /// [`MAX_DRAWING_LINK`] bytes, and within the [`MAX_DRAWING_LINK_BYTES`] all drawings' links
+    /// in the document may copy (a template or relationship can be named many times). A link
+    /// over either is dropped; its drawing stays.
+    pub(super) fn keep_drawing_link(&mut self, target: &str) -> Option<String> {
+        let target = target.trim();
+        if target.is_empty() || target.len() > MAX_DRAWING_LINK || target.len() > MAX_DRAWING_LINK_BYTES.saturating_sub(self.drawing_link_bytes) {
+            return None;
+        }
+        self.drawing_link_bytes = self.drawing_link_bytes.saturating_add(target.len());
+        Some(target.to_string())
     }
 
     /// The `a:hlinkClick` of non-visual properties `nv` (`CT_NonVisualDrawingProps`): a web or
@@ -190,26 +219,39 @@ impl Reader<'_> {
     /// [`Self::drawing_link`] of the choice it was read from, else of its fallback: another
     /// choice's link is not this object's.
     pub(super) fn read_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
-        let (object, choice) = match self.read_ink_alternate(sc, ac, rels) {
-            Some(o) => (o, children_of_choice(ac).filter(|e| e.name == "mc:Choice")),
-            None => (self.read_kept_alternate(sc, ac, rels)?, kept_choice(ac)),
-        };
-        let link =
-            [choice, ac.child("mc:Fallback")].into_iter().flatten().filter_map(|e| e.child("w:drawing")).find_map(|d| Self::drawing_link(d, rels));
+        if let Some(linked) = self.read_ink_alternate(sc, ac, rels) {
+            return Some(linked);
+        }
+        let object = self.read_kept_alternate(sc, ac, rels)?;
+        let mut drawings = [kept_choice(ac), ac.child("mc:Fallback")].into_iter().flatten().filter_map(|e| e.child("w:drawing"));
+        let link = drawings.find_map(|d| self.drawing_link(d, rels));
         Some((object, link))
     }
 
     /// Keep the selected native-ink branch and its picture fallback as one object. Reading only
     /// the fallback flattens the ink; reading only the choice loses its preview on the next save.
-    fn read_ink_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<InlineObject> {
+    /// Its link is the native drawing's, else its fallback drawing's, else its VML preview's.
+    fn read_ink_alternate(&mut self, sc: &mut StoryCtx, ac: &El, rels: &Rels) -> Option<(InlineObject, Option<DrawingLink>)> {
         let choice = children_of_choice(ac).filter(|e| e.name == "mc:Choice")?;
         let drawing = choice.child("w:drawing")?;
         if drawing.find("a:graphicData")?.attr("uri") != Some(INK_URI) {
             return None;
         }
         let fallback = ac.child("mc:Fallback");
-        let preview = fallback.and_then(|f| f.child("w:pict")).and_then(|p| self.read_vml(sc, p, rels));
-        let Some(mut object) = self.read_drawing(sc, drawing, rels) else { return preview };
+        let native = self.read_drawing(sc, drawing, rels);
+        // The native drawing's link is taken first, so a preview's can't spend its budget.
+        let native_link = match native {
+            Some(_) => {
+                self.drawing_link(drawing, rels).or_else(|| fallback.and_then(|f| f.child("w:drawing")).and_then(|d| self.drawing_link(d, rels)))
+            }
+            None => None,
+        };
+        let pict = fallback.and_then(|f| f.child("w:pict"));
+        let preview = pict.and_then(|p| if native.is_some() { self.read_vml_preview(sc, p, rels) } else { self.read_vml(sc, p, rels) });
+        let Some(mut object) = native else {
+            return preview.map(|(object, target)| (object, target.and_then(|t| self.keep_drawing_link(t)).map(|t| (t, None))));
+        };
+        let (preview, preview_link) = preview.map(|(object, link)| (Some(object), link)).unwrap_or_default();
         if let InlineObject::Graphic { w, h, graphic, .. } = &mut object {
             let graphic = Arc::make_mut(graphic);
             if let Some(InlineObject::Image { media, .. }) = preview {
@@ -224,7 +266,8 @@ impl Reader<'_> {
                 // A malformed or over-budget fallback must not discard a valid native part.
             }
         }
-        Some(object)
+        let link = native_link.or_else(|| preview_link.and_then(|t| self.keep_drawing_link(t)).map(|t| (t, None)));
+        Some((object, link))
     }
 
     /// An Office 2016 chart (`cx:chart`: waterfall, sunburst, box & whisker…) or a 3D model
@@ -396,7 +439,11 @@ impl Reader<'_> {
         let props = pic.find("pic:spPr");
         float.set_spin(xfrm_spin(props));
         let media = match blip.attr("r:embed") {
-            Some(embed) => self.media_for(rels, embed)?,
+            Some(embed) => {
+                let media = self.media_for(rels, embed)?;
+                self.read_svg_blip(blip, rels, &media);
+                media
+            }
             None => {
                 // A linked picture holds no copy: nothing is fetched. It is recorded as missing and
                 // keeps its place and size as a frame (`Document::linked_media`).
@@ -424,8 +471,30 @@ impl Reader<'_> {
         Some(InlineObject::Image { media, w, h, alt, float, crop, fx, ole: None })
     }
 
+    /// The SVG version of a picture whose PNG is `media` ([MS-ODRAWXML] 2.26.1.1: an
+    /// `asvg:svgBlip` in the blip's `a:extLst`), kept in `Document::svg_media`. An extension that
+    /// links an outside file, or whose relationship or part is missing or empty, is ignored.
+    fn read_svg_blip(&mut self, blip: &El, rels: &Rels, media: &str) {
+        let svg = blip
+            .child("a:extLst")
+            .into_iter()
+            .flat_map(El::els)
+            .filter(|e| e.name == "a:ext" && e.attr("uri") == Some(crate::xml::SVG_BLIP_EXT))
+            .flat_map(El::els)
+            .find(|e| e.local() == "svgBlip");
+        let Some(rid) = svg.and_then(|e| e.attr("r:embed")) else { return };
+        let ok = rels.by_id(rid).is_some_and(|r| !r.external && self.pkg.get_shared(&r.target).is_some_and(|b| !b.is_empty()));
+        if !ok {
+            return;
+        }
+        if let Some(key) = self.media_for(rels, rid).filter(|k| k != media) {
+            self.doc.svg_media.insert(media.to_string(), key);
+        }
+    }
+
     /// A `wpg:wgp` group (`w` × `h`): its pictures, shapes and text boxes, nested groups
-    /// flattened into it. `None` when it has no member we can show.
+    /// flattened into it unless they carry their own link. `None` when it has no member we can
+    /// show.
     fn read_group(&mut self, sc: &mut StoryCtx, g: &El, rels: &Rels, w: f32, h: f32, mut float: Float) -> Option<InlineObject> {
         let x = group_xfrm(g.child("wpg:grpSpPr"));
         float.set_spin(xfrm_spin(g.child("wpg:grpSpPr")));
@@ -438,7 +507,8 @@ impl Reader<'_> {
         let mut children = Vec::new();
         let outer = self.group_fill.take();
         self.group_fill = own_fill(g.child("wpg:grpSpPr"), &self.doc.settings.theme_colors, None).flatten();
-        self.group_members(sc, g, rels, (-cx, -cy, 1.0, 1.0), 0, &mut children);
+        let mut remaining = wordcraft_doc::para::MAX_GROUP_CHILDREN;
+        self.group_members(sc, g, rels, (-cx, -cy, 1.0, 1.0), 0, (&mut children, &mut remaining));
         self.group_fill = outer;
         if children.is_empty() {
             return None;
@@ -464,12 +534,14 @@ impl Reader<'_> {
             stroke_width: ln.and_then(|l| l.attr("w")).and_then(|v| measure(v, 12_700.0)).unwrap_or(0.0).clamp(0.0, 100.0),
         };
         let mut children = Vec::new();
-        self.group_members(sc, c, rels, (0.0, 0.0, 1.0, 1.0), 0, &mut children);
+        let mut remaining = wordcraft_doc::para::MAX_GROUP_CHILDREN;
+        self.group_members(sc, c, rels, (0.0, 0.0, 1.0, 1.0), 0, (&mut children, &mut remaining));
         InlineObject::Group { w, h, float, ch_w: w.max(1.0), ch_h: h.max(1.0), children, canvas: Some(style), picture_fill: false }
     }
 
     /// The members of group `g` into `out`, mapped into the outermost group's space by `t`
-    /// (x0, y0, sx, sy: outer = x0 + inner × sx).
+    /// (x0, y0, sx, sy: outer = x0 + inner × sx), each with its own link. At most `remaining`
+    /// are read, a budget shared with the linked groups nested in the outermost one.
     fn group_members(
         &mut self,
         sc: &mut StoryCtx,
@@ -477,11 +549,12 @@ impl Reader<'_> {
         rels: &Rels,
         t: (f32, f32, f32, f32),
         depth: usize,
-        out: &mut Vec<wordcraft_doc::para::GroupChild>,
+        output: (&mut Vec<wordcraft_doc::para::GroupChild>, &mut usize),
     ) {
+        let (out, remaining) = output;
         let (x0, y0, sx, sy) = t;
         for e in g.els() {
-            if out.len() >= wordcraft_doc::para::MAX_GROUP_CHILDREN {
+            if *remaining == 0 {
                 return;
             }
             // Native ink (`w14:contentPart`), alone or with a picture fallback: kept whole, in its
@@ -514,33 +587,21 @@ impl Reader<'_> {
                 "wpg:grpSp" | "wpg:wgp" => e.child("wpg:grpSpPr"),
                 _ => continue,
             };
-            let x = group_xfrm(sppr);
-            let ((ox, oy), (ew, eh)) = (x.off, x.ext);
             if e.name == "wpg:grpSp" || e.name == "wpg:wgp" {
-                if depth >= 8 {
-                    continue;
-                }
-                // Its members' space maps onto its own box.
-                let (cox, coy) = x.ch_off.unwrap_or((0.0, 0.0));
-                let (cw, ch) = x.ch_ext.filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((ew.max(1.0), eh.max(1.0)));
-                let (kx, ky) = (ew / cw, eh / ch);
-                let nt = (x0 + (ox - cox * kx) * sx, y0 + (oy - coy * ky) * sy, sx * kx, sy * ky);
-                // Its own fill, for its members' `a:grpFill` (#1500).
-                // One without a fill of its own passes its group's on.
-                let own = own_fill(sppr, &self.doc.settings.theme_colors, self.group_fill.as_ref()).unwrap_or_else(|| self.group_fill.clone());
-                let outer = std::mem::replace(&mut self.group_fill, own);
-                self.group_members(sc, e, rels, nt, depth + 1, out);
-                self.group_fill = outer;
+                self.group_member_group(sc, e, rels, t, depth, (&mut *out, &mut *remaining));
                 continue;
             }
+            let x = group_xfrm(sppr);
+            let ((ox, oy), (ew, eh)) = (x.off, x.ext);
             let max = crate::units::MAX_LEN_PT;
             let fit = |v: f32, lo: f32| wordcraft_geom::finite(v).clamp(lo, max);
             let (w, h) = (fit(ew * sx, 0.0), fit(eh * sy, 0.0));
             let nv = match e.name.as_str() {
-                "pic:pic" => e.find("pic:cNvPr"),
+                "pic:pic" => e.child("pic:nvPicPr").and_then(|p| p.child("pic:cNvPr")),
                 "w14:contentPart" => e.child("w14:nvContentPartPr").and_then(|p| p.child("w14:cNvPr")),
                 _ => e.child("wps:cNvPr"),
             };
+            let link = self.member_link(nv, rels);
             let (alt, meta) = nv_alt(nv);
             let float = Float { alt: meta, hidden: nv.is_some_and(|p| on_off_attr(p, "hidden")), ..Float::default() };
             let obj = if let Some((source, preview)) = ink {
@@ -562,9 +623,72 @@ impl Reader<'_> {
                 o
             });
             if let Some(obj) = obj {
-                out.push(wordcraft_doc::para::GroupChild { x: fit(x0 + ox * sx, -max), y: fit(y0 + oy * sy, -max), obj });
+                *remaining -= 1;
+                out.push(wordcraft_doc::para::GroupChild { x: fit(x0 + ox * sx, -max), y: fit(y0 + oy * sy, -max), obj, link });
             }
         }
+    }
+
+    /// A group `e` inside a group, placed by `t` as [`Self::group_members`] places members. One
+    /// without a link of its own is flattened into the group it sits in; a linked one stays a
+    /// group, with its members in its own box's space, so its link stays its own. It takes its
+    /// members from the same `remaining` budget, and gives its own place back when none of
+    /// them can be shown.
+    fn group_member_group(
+        &mut self,
+        sc: &mut StoryCtx,
+        e: &El,
+        rels: &Rels,
+        t: (f32, f32, f32, f32),
+        depth: usize,
+        output: (&mut Vec<wordcraft_doc::para::GroupChild>, &mut usize),
+    ) {
+        if depth >= 8 {
+            return;
+        }
+        let (out, remaining) = output;
+        let (x0, y0, sx, sy) = t;
+        let sppr = e.child("wpg:grpSpPr");
+        let x = group_xfrm(sppr);
+        let ((ox, oy), (ew, eh)) = (x.off, x.ext);
+        // Its members' space maps onto its own box.
+        let (cox, coy) = x.ch_off.unwrap_or((0.0, 0.0));
+        let (cw, ch) = x.ch_ext.filter(|(cw, ch)| *cw > 0.0 && *ch > 0.0).unwrap_or((ew.max(1.0), eh.max(1.0)));
+        let nv = e.child("wpg:cNvPr");
+        let link = self.member_link(nv, rels);
+        // Its own fill, for its members' `a:grpFill` (#1500).
+        // One without a fill of its own passes its group's on.
+        let own = own_fill(sppr, &self.doc.settings.theme_colors, self.group_fill.as_ref()).unwrap_or_else(|| self.group_fill.clone());
+        let outer = std::mem::replace(&mut self.group_fill, own);
+        match link {
+            None => {
+                let (kx, ky) = (ew / cw, eh / ch);
+                let nt = (x0 + (ox - cox * kx) * sx, y0 + (oy - coy * ky) * sy, sx * kx, sy * ky);
+                self.group_members(sc, e, rels, nt, depth + 1, (out, remaining));
+            }
+            Some(link) => {
+                *remaining -= 1;
+                let max = crate::units::MAX_LEN_PT;
+                let fit = |v: f32, lo: f32| wordcraft_geom::finite(v).clamp(lo, max);
+                let (w, h) = (fit(ew * sx, 0.0), fit(eh * sy, 0.0));
+                // Members are kept in the group's shown size: scaling before clamping keeps a
+                // member with a large offset in a large coordinate space in its place.
+                let (kx, ky) = (w / cw, h / ch);
+                let mut children = Vec::new();
+                self.group_members(sc, e, rels, (-cox * kx, -coy * ky, kx, ky), depth + 1, (&mut children, &mut *remaining));
+                if children.is_empty() {
+                    *remaining += 1;
+                } else {
+                    let (alt, meta) = nv_alt(nv);
+                    let mut float = Float { alt: meta, hidden: nv.is_some_and(|p| on_off_attr(p, "hidden")), ..Float::default() };
+                    float.set_spin(xfrm_spin(sppr));
+                    let mut obj = InlineObject::Group { w, h, float, ch_w: w, ch_h: h, children, canvas: None, picture_fill: false };
+                    obj.set_alt_text(&alt);
+                    out.push(wordcraft_doc::para::GroupChild { x: fit(x0 + ox * sx, -max), y: fit(y0 + oy * sy, -max), obj, link: Some(link) });
+                }
+            }
+        }
+        self.group_fill = outer;
     }
 
     /// Build a shape from `wps:wsp`, using frame dimensions `w` and `h` in points and the caller's

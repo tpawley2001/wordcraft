@@ -109,7 +109,7 @@ pub use dialogs::dialogs_smart_art;
 pub use dialogs::dialogs_table_style;
 pub use dialogs::dialogs_templates;
 pub use dialogs::dialogs_themes;
-pub use file_dialogs::{FileDialogAnswer, FileDialogRequest, open_filters};
+pub use file_dialogs::{FileDialogAnswer, FileDialogRequest, is_saved_ext, open_filters, save_filters};
 
 mod app;
 mod clock;

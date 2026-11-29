@@ -23,7 +23,22 @@ pub(super) struct DrawingLink {
     pub tip: Option<Box<str>>,
 }
 
+/// The drawing id, placement and hyperlink of one group member. A drawing on its own keeps
+/// its link on `wp:docPr` instead.
+pub(super) struct MemberInfo<'a> {
+    pub id: Option<&'a str>,
+    pub off: (f32, f32),
+    pub link: Option<&'a DrawingLink>,
+}
+
 impl Writer<'_> {
+    /// A group member's own hyperlink relationship. A member has no run of its own, so even a
+    /// place in the document (`#name`) is written as its own hyperlink relationship.
+    pub(super) fn member_link(target: Option<&str>, rels: &mut PartRels) -> Option<DrawingLink> {
+        let url = target.filter(|url| !url.is_empty())?;
+        Some(DrawingLink { rid: rels.add(rt::HYPERLINK, url, true), tip: None })
+    }
+
     /// The relationship of the hyperlink a drawing in a run with `props` carries on itself, as
     /// Word writes a picture's link (`wp:docPr/a:hlinkClick`, #5267): a web or file address. A
     /// link to a place in the document (`#name`) is only the `w:hyperlink` around the run. The
@@ -34,8 +49,8 @@ impl Writer<'_> {
         Some(DrawingLink { rid: rels.add(rt::HYPERLINK, url, true), tip })
     }
 
-    /// A picture's `pic:pic` (the image in `media/{file}`), at `off` in its group (or 0, 0).
-    pub(super) fn pic(&mut self, w: &mut W, o: &InlineObject, file: &str, off: (f32, f32), rels: &mut PartRels) {
+    /// A picture's `pic:pic` (the image in `media/{file}`), placed and linked as `member` says.
+    pub(super) fn pic(&mut self, w: &mut W, o: &InlineObject, file: &str, member: MemberInfo<'_>, rels: &mut PartRels) {
         let InlineObject::Image { media, w: iw, h: ih, alt, crop, float, fx, .. } = o else { return };
         // A picture linked to a file (ECMA-376 §20.1.8.13 `r:link`): an external relationship to
         // it, and no media part.
@@ -50,10 +65,21 @@ impl Writer<'_> {
                 ("r:embed", Some(rels.add(rt::IMAGE, &format!("media/{file}"), false)), file.to_string())
             }
         };
+        // Its SVG version ([MS-ODRAWXML] 2.26.1.1), a part of its own beside the PNG fallback.
+        let svg = link
+            .is_none()
+            .then(|| self.doc.svg_media.get(media))
+            .flatten()
+            .filter(|k| self.doc.media.contains_key(*k))
+            .and_then(|k| self.media_files.get(k).map(|f| (k.clone(), f.clone())))
+            .map(|(key, svg_file)| {
+                self.used_media.insert(key);
+                rels.add(rt::IMAGE, &format!("media/{svg_file}"), false)
+            });
         let file = file.as_str();
         w.open("pic:pic", &[]);
         w.open("pic:nvPicPr", &[]);
-        nv_props(w, "pic:cNvPr", ("0", file), alt, &float.alt, (float.hidden, false), None);
+        nv_props(w, "pic:cNvPr", (member.id.unwrap_or("0"), file), alt, &float.alt, (float.hidden, false), member.link);
         w.open("pic:cNvPicPr", &[]);
         w.empty("a:picLocks", &[("noChangeAspect", "1"), ("noChangeArrowheads", "1")]);
         w.close("pic:cNvPicPr");
@@ -63,7 +89,7 @@ impl Writer<'_> {
         // §20.1.8.13 CT_Blip: an unbounded choice of effects, in any order).
         let fx = fx.clamped();
         let attrs: Vec<(&str, &str)> = rid.as_deref().map(|rid| (blip, rid)).into_iter().collect();
-        if !fx.changes_pixels() && fx.transparency == 0 {
+        if !fx.changes_pixels() && fx.transparency == 0 && svg.is_none() {
             w.empty("a:blip", &attrs);
         } else {
             w.open("a:blip", &attrs);
@@ -72,6 +98,14 @@ impl Writer<'_> {
             }
             if fx.bright != 0 || fx.contrast != 0 {
                 w.empty("a:lum", &[("bright", &n(i64::from(fx.bright))), ("contrast", &n(i64::from(fx.contrast)))]);
+            }
+            // The extension list comes after the effects (CT_Blip).
+            if let Some(svg) = &svg {
+                w.open("a:extLst", &[]);
+                w.open("a:ext", &[("uri", crate::xml::SVG_BLIP_EXT)]);
+                w.empty("asvg:svgBlip", &[("xmlns:asvg", crate::xml::SVG_BLIP_NS), ("r:embed", svg)]);
+                w.close("a:ext");
+                w.close("a:extLst");
             }
             w.close("a:blip");
         }
@@ -84,7 +118,7 @@ impl Writer<'_> {
         w.close("a:stretch");
         w.close("pic:blipFill");
         w.open("pic:spPr", &[("bwMode", "auto")]);
-        xfrm(w, off, *iw, *ih, float.spin());
+        xfrm(w, member.off, *iw, *ih, float.spin());
         w.open("a:prstGeom", &[("prst", "rect")]);
         w.empty("a:avLst", &[]);
         w.close("a:prstGeom");
@@ -98,15 +132,15 @@ impl Writer<'_> {
         w.close("pic:pic");
     }
 
-    /// A shape's or text box's `wps:wsp`, at `off` in its group (or 0, 0). In a group it carries
-    /// its own `wps:cNvPr` with drawing id `id`.
-    pub(super) fn wsp(&mut self, w: &mut W, o: &InlineObject, id: Option<&str>, off: (f32, f32), rels: &mut PartRels, depth: usize) {
+    /// A shape's or text box's `wps:wsp`, at `member.off` in its group (or 0, 0). In a group it
+    /// carries its own `wps:cNvPr` with drawing id `member.id` and the member's own link.
+    pub(super) fn wsp(&mut self, w: &mut W, o: &InlineObject, member: MemberInfo<'_>, rels: &mut PartRels, depth: usize) {
         let InlineObject::Shape { kind, w: sw, h: sh, fill, stroke, stroke_width, story, effects, float, freeform, extra } = o else { return };
         let geom = freeform.as_deref().filter(|_| *kind == ShapeKind::Freeform);
         w.open("wps:wsp", &[]);
-        if let Some(id) = id {
+        if let Some(id) = member.id {
             let name = shape_name(*kind, freeform.as_deref(), id);
-            nv_props(w, "wps:cNvPr", (id, &name), &float.alt.text, &float.alt, (float.hidden, false), None);
+            nv_props(w, "wps:cNvPr", (id, &name), &float.alt.text, &float.alt, (float.hidden, false), member.link);
         }
         if kind.is_connector() {
             // A connector's glued ends (ECMA-376 §20.1.2.2.8 `cNvCxnSpPr`).
@@ -128,7 +162,7 @@ impl Writer<'_> {
             w.empty("wps:cNvSpPr", &[]);
         }
         w.open("wps:spPr", &[]);
-        xfrm(w, off, *sw, *sh, float.spin());
+        xfrm(w, member.off, *sw, *sh, float.spin());
         let prst = match kind {
             ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Freeform => "rect",
             ShapeKind::RoundedRectangle => "roundRect",

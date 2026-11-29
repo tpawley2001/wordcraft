@@ -1,7 +1,7 @@
-use super::drawing::{DrawingInfo, shape_name, spin_attrs, write_fill, xfrm_spin_only};
+use super::drawing::{DrawingInfo, MemberInfo, nv_props, shape_name, spin_attrs, write_fill, xfrm_spin_only};
 use super::field::{FieldData, field_run};
 use super::section::comment_reference_style;
-use super::{CharProps, Fill, InlineObject, NoteKind, PartRels, TextColor, W, Wrap, Writer, emu, n, rpr};
+use super::{CharProps, Fill, InlineObject, MAX_DEPTH, NoteKind, PartRels, TextColor, W, Wrap, Writer, emu, n, rpr};
 
 impl Writer<'_> {
     /// Write an inline object (`Bookmark`, `Comment`, `Equation`, `Field`, `Shape`, etc.).
@@ -297,7 +297,7 @@ impl Writer<'_> {
         super::drawing::frame_pr(w, float, true);
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.openxmlformats.org/drawingml/2006/picture")]);
-        self.pic(w, o, &file, (0.0, 0.0), rels);
+        self.pic(w, o, &file, MemberInfo { id: None, off: (0.0, 0.0), link: None }, rels);
         w.close("a:graphicData");
         w.close("a:graphic");
         super::drawing::drawing_close(w, float);
@@ -415,7 +415,7 @@ impl Writer<'_> {
         super::drawing::frame_pr(w, float, false);
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.microsoft.com/office/word/2010/wordprocessingShape")]);
-        self.wsp(w, o, None, (0.0, 0.0), rels, depth);
+        self.wsp(w, o, MemberInfo { id: None, off: (0.0, 0.0), link: None }, rels, depth);
         w.close("a:graphicData");
         w.close("a:graphic");
         super::drawing::drawing_close(w, float);
@@ -483,30 +483,8 @@ impl Writer<'_> {
                 "wpg:wgp"
             }
         };
-        for c in children.iter().take(wordcraft_doc::para::MAX_GROUP_CHILDREN) {
-            let at = (c.x, c.y);
-            match &c.obj {
-                InlineObject::Image { media, .. } => {
-                    if let Some(file) = self.media_files.get(media).cloned().or_else(|| self.doc.linked_media.get(media).map(|_| String::new())) {
-                        self.pic(w, &c.obj, &file, at, rels);
-                    }
-                }
-                InlineObject::Shape { extra, .. } => {
-                    let id = self.shape_docpr(extra.id);
-                    self.wsp(w, &c.obj, Some(&id), at, rels, depth);
-                }
-                // Native ink kept from the file, with its fallback, at the member's place.
-                InlineObject::Graphic { w: iw, h: ih, float, graphic, .. } if graphic.kind == wordcraft_doc::graphic::GraphicKind::Ink => {
-                    if let Some(src) = graphic.source.as_deref()
-                        && let Some(mut root) = self.embedded_tree(src, rels, None)
-                    {
-                        Self::place_member(&mut root, [c.x, c.y, *iw, *ih], float, 0);
-                        w.raw(&root.to_xml());
-                    }
-                }
-                _ => {}
-            }
-        }
+        let mut remaining = wordcraft_doc::para::MAX_GROUP_CHILDREN;
+        self.write_group_members(w, children, rels, depth, &mut remaining);
         if canvas.is_some() && float.spin() != wordcraft_geom::Spin::default() {
             // The canvas schema has no transform of its own: keep its turn in our
             // extension (Word draws it unturned, as it can't turn a canvas).
@@ -523,6 +501,79 @@ impl Writer<'_> {
         w.close("w:drawing");
         w.close("w:r");
         self.rev_close(w, props);
+    }
+
+    /// A group's members, `remaining` of them at most: the budget is shared by the whole group,
+    /// nested groups included, rather than one per level. A member keeps its own hyperlink on
+    /// its non-visual properties (`a:hlinkClick`).
+    fn write_group_members(
+        &mut self,
+        w: &mut W,
+        children: &[wordcraft_doc::para::GroupChild],
+        rels: &mut PartRels,
+        depth: usize,
+        remaining: &mut usize,
+    ) {
+        if depth > MAX_DEPTH {
+            return;
+        }
+        for c in children {
+            if *remaining == 0 {
+                break;
+            }
+            *remaining -= 1;
+            let at = (c.x, c.y);
+            match &c.obj {
+                InlineObject::Image { media, .. } => {
+                    if let Some(file) = self.media_files.get(media).cloned().or_else(|| self.doc.linked_media.get(media).map(|_| String::new())) {
+                        let link = Self::member_link(c.link.as_deref(), rels);
+                        let id = self.next_docpr();
+                        self.pic(w, &c.obj, &file, MemberInfo { id: Some(&id), off: at, link: link.as_ref() }, rels);
+                    }
+                }
+                InlineObject::Shape { extra, .. } => {
+                    let id = self.shape_docpr(extra.id);
+                    let link = Self::member_link(c.link.as_deref(), rels);
+                    self.wsp(w, &c.obj, MemberInfo { id: Some(&id), off: at, link: link.as_ref() }, rels, depth);
+                }
+                InlineObject::Group { .. } if depth < MAX_DEPTH => {
+                    let id = self.next_docpr();
+                    let link = Self::member_link(c.link.as_deref(), rels);
+                    self.write_inner_group(w, &c.obj, MemberInfo { id: Some(&id), off: at, link: link.as_ref() }, rels, depth + 1, remaining);
+                }
+                // Native ink kept from the file, with its fallback, at the member's place.
+                InlineObject::Graphic { w: iw, h: ih, float, graphic, .. } if graphic.kind == wordcraft_doc::graphic::GraphicKind::Ink => {
+                    if let Some(src) = graphic.source.as_deref()
+                        && let Some(mut root) = self.embedded_tree(src, rels, None)
+                    {
+                        Self::place_member(&mut root, [c.x, c.y, *iw, *ih], float, 0);
+                        w.raw(&root.to_xml());
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// A nested group member: an inner `wpg:grpSp` (ECMA-376 §20.5.2.17) whose members are in
+    /// its own box's space.
+    fn write_inner_group(&mut self, w: &mut W, o: &InlineObject, member: MemberInfo<'_>, rels: &mut PartRels, depth: usize, remaining: &mut usize) {
+        let InlineObject::Group { w: gw, h: gh, float, ch_w, ch_h, children, .. } = o else { return };
+        let id = member.id.unwrap_or("0");
+        let name = format!("Group {id}");
+        w.open("wpg:grpSp", &[]);
+        nv_props(w, "wpg:cNvPr", (id, &name), o.alt_text(), &float.alt, (float.hidden, false), member.link);
+        w.empty("wpg:cNvGrpSpPr", &[]);
+        w.open("wpg:grpSpPr", &[]);
+        w.open("a:xfrm", &spin_attrs(float.spin()).iter().map(|(k, v)| (*k, v.as_str())).collect::<Vec<_>>());
+        w.empty("a:off", &[("x", &emu(member.off.0)), ("y", &emu(member.off.1))]);
+        w.empty("a:ext", &[("cx", &emu(gw.max(0.0))), ("cy", &emu(gh.max(0.0)))]);
+        w.empty("a:chOff", &[("x", "0"), ("y", "0")]);
+        w.empty("a:chExt", &[("cx", &emu(ch_w.max(0.0))), ("cy", &emu(ch_h.max(0.0)))]);
+        w.close("a:xfrm");
+        w.close("wpg:grpSpPr");
+        self.write_group_members(w, children, rels, depth, remaining);
+        w.close("wpg:grpSp");
     }
 }
 

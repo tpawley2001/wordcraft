@@ -148,6 +148,11 @@ pub struct Document {
     /// keep their size and show as an empty frame, and DOCX saves them as `a:blip r:link`.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub linked_media: BTreeMap<String, String>,
+    /// The SVG version of a picture, by the media key of the picture (its PNG fallback): the key
+    /// of the SVG's bytes in `media`. Kept so DOCX saves the SVG again ([MS-ODRAWXML] 2.26.1.1
+    /// `asvg:svgBlip`); the fallback is what is drawn.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub svg_media: BTreeMap<String, String>,
     /// Source-format parts we keep verbatim for round-trip (e.g. custom XML), by part name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty", with = "byte_store")]
     pub passthrough: BTreeMap<String, Arc<Vec<u8>>>,

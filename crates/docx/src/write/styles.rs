@@ -247,9 +247,10 @@ fn style_trpr(w: &mut W, f: &PartFormat) {
 
 fn style_property_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style) {
     let para_change = st.para_change.as_deref().filter(|ch| ch.old.formatting() != st.para.formatting());
-    if (!st.para.is_empty() || para_change.is_some()) && st.kind != StyleKind::Character {
+    let level_only = st.list_level_only.filter(|_| st.para.numbering.is_none());
+    if (!st.para.is_empty() || para_change.is_some() || level_only.is_some()) && st.kind != StyleKind::Character {
         w.open("w:pPr", &[]);
-        props::ppr_inner(w, &st.para, false, None);
+        props::ppr_inner_level(w, &st.para, false, None, level_only);
         if let Some(ch) = para_change {
             let a = wr.change_attrs(ch.rev);
             open_change(w, "w:pPrChange", &a);

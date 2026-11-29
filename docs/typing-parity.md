@@ -25,12 +25,16 @@ overall picture is in [`target-app-parity.md`](target-app-parity.md).
 
 ## Page Break (Ctrl+Enter / Cmd+Enter)
 
-At paragraph end, `text.pageBreak` and `insert.pageBreak` insert a page break and
-start a new empty paragraph, with the caret at its beginning on the next page.
-A selection ending at paragraph end is replaced first. In the middle of a paragraph,
-no paragraph is added; in a table cell, the caret stays in the cell's paragraph.
-Insertion and the paragraph split form one undo step. Repeated presses each start
-another page. Regressions: `tests/page_break_caret.rs`, `tests/typing.rs`, and the
+As in Word 2013 and later, `text.pageBreak`, `insert.pageBreak`, `insert.blankPage` and
+Layout › Breaks › Page give the break a paragraph of its own: the paragraph is split before
+and after it (at its start only after it, at its end an empty paragraph follows), and the
+caret goes on at the start of the paragraph after it, on the next page, so one Enter starts a
+line there. A selection is replaced first and counts from its start. The paragraphs split off
+keep the paragraph's formatting, as Enter does. In a table cell, a header, footer, note or
+text box, and in a one-line content control, the break stays inside the paragraph. Backspace
+and Delete by the break join paragraphs as usual. Insertion and the splits form one undo
+step; tracked, the break and both marks are insertions. Repeated presses each start another
+page. Files with a break inside a paragraph are read and laid out as before. Regressions: `tests/page_break_caret.rs`, `tests/typing.rs`, and the
 UI test `mod_enter_moves_the_caret_to_the_next_page`.
 
 ## Additional editing command: Delete Previous Sentence (#3693)
@@ -836,6 +840,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-29 | trivial | Page break: Ctrl+Enter, Insert › Page Break and Layout › Breaks › Page put the break in a paragraph of its own and the caret on the next page, also in the middle of a paragraph, so one Enter after it starts a line on the new page, as in Word; Backspace and Delete by it join paragraphs as usual (from storytold/wordcraft#3404) |
 | 2026-11-29 | trivial | Replace with: a typed `"` or `'` goes in curly by the typing rule when smart quotes are on; coded quotes stay straight; a match already curled the same kind is left and not counted (#7307, from storytold/wordcraft#7949) |
 | 2026-11-21 | trivial | Paste of several formatted paragraphs: the first keeps its source paragraph formatting instead of the destination's style, as in Word (#3303, from storytold/wordcraft#3319) |
 | 2026-11-20 | trivial | Decrease Font Size steps one point below 8 pt and 10 pt above 72 pt, as in Word; a fractional size below 8 pt steps to the whole point below it (7.5 to 7), mirroring Increase Font Size (7.5 to 8), so both directions land on whole points. |

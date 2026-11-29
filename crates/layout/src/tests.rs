@@ -168,6 +168,8 @@ mod math_line_multiple;
 mod merged_cell_page_break;
 mod metafile_symbol_text;
 mod missing_arabic_widths;
+mod missing_font_han_name;
+mod missing_font_han_name_rows;
 mod missing_font_leaders;
 mod missing_font_line;
 mod missing_font_line_more;
@@ -4009,7 +4011,7 @@ fn a_floating_group_in_a_turned_cell_keeps_its_text_upright() {
         float,
         ch_w: 100.0,
         ch_h: 40.0,
-        children: vec![wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: member }],
+        children: vec![wordcraft_doc::para::GroupChild { link: None, x: 0.0, y: 0.0, obj: member }],
         canvas: None,
         picture_fill: false,
     };
@@ -4113,7 +4115,7 @@ fn a_grouped_linked_text_box_in_a_turned_cell_stays_upright() {
         float,
         ch_w: 100.0,
         ch_h: 60.0,
-        children: vec![wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: member }],
+        children: vec![wordcraft_doc::para::GroupChild { link: None, x: 0.0, y: 0.0, obj: member }],
         canvas: None,
         picture_fill: false,
     };
@@ -6033,6 +6035,7 @@ fn hidden_drawings_are_neither_drawn_nor_take_room() {
     // A group draws its members but a hidden one.
     let mut d = Document::from_text("");
     let member = |hidden: bool, x: f32| wordcraft_doc::para::GroupChild {
+        link: None,
         x,
         y: 0.0,
         obj: picture(50.0, 50.0, wordcraft_doc::para::Float { hidden, ..Default::default() }),
@@ -6092,8 +6095,13 @@ fn a_grouped_text_box_is_text_to_a_click() {
         ch_w: 200.0,
         ch_h: 100.0,
         children: vec![
-            wordcraft_doc::para::GroupChild { x: 0.0, y: 0.0, obj: shape(wordcraft_doc::para::ShapeKind::Rectangle, 200.0, 30.0, None) },
-            wordcraft_doc::para::GroupChild { x: 0.0, y: 40.0, obj: shape(wordcraft_doc::para::ShapeKind::TextBox, 200.0, 60.0, Some(id)) },
+            wordcraft_doc::para::GroupChild { link: None, x: 0.0, y: 0.0, obj: shape(wordcraft_doc::para::ShapeKind::Rectangle, 200.0, 30.0, None) },
+            wordcraft_doc::para::GroupChild {
+                link: None,
+                x: 0.0,
+                y: 40.0,
+                obj: shape(wordcraft_doc::para::ShapeKind::TextBox, 200.0, 60.0, Some(id)),
+            },
         ],
         canvas: None,
         picture_fill: false,
@@ -13040,7 +13048,10 @@ fn rotated_group_turns_its_members_and_their_shadows() {
         float,
         ch_w: 120.0,
         ch_h: 40.0,
-        children: vec![GroupChild { x: 0.0, y: 0.0, obj: member(false, 0.0) }, GroupChild { x: 60.0, y: 0.0, obj: member(true, 10.0) }],
+        children: vec![
+            GroupChild { link: None, x: 0.0, y: 0.0, obj: member(false, 0.0) },
+            GroupChild { link: None, x: 60.0, y: 0.0, obj: member(true, 10.0) },
+        ],
         canvas: None,
         picture_fill: false,
     };
@@ -13793,7 +13804,7 @@ fn rotated_canvas_draws_its_clipped_members_inside_the_turn() {
         float,
         ch_w: 200.0,
         ch_h: 100.0,
-        children: vec![GroupChild { x: 20.0, y: 30.0, obj: member.clone() }],
+        children: vec![GroupChild { link: None, x: 20.0, y: 30.0, obj: member.clone() }],
         canvas: Some(CanvasStyle { fill: Some(Fill::solid(wordcraft_doc::props::Rgb(0xF0, 0xF4, 0xFF))), stroke: None, stroke_width: 0.0 }),
         picture_fill: false,
     };
@@ -18075,7 +18086,7 @@ fn ink_member_of_a_group_draws_its_fallback_picture() {
         float: Float::default(),
         ch_w: 200.0,
         ch_h: 100.0,
-        children: vec![GroupChild { x: 20.0, y: 30.0, obj: ink }],
+        children: vec![GroupChild { link: None, x: 20.0, y: 30.0, obj: ink }],
         canvas: None,
         picture_fill: false,
     };

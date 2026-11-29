@@ -19,6 +19,8 @@ pub(super) struct Reader {
     /// Code pages of the fonts whose charset names one (`\fcharset204` → 1251).
     pub(super) font_cps: HashMap<i32, u16>,
     pub(super) font_cp_cur: Option<u16>,
+    /// The font table entry being read named its code page with `\cpg`.
+    pub(super) font_cpg_named: bool,
     /// The current font-table entry's `\fcharset` and `{\*\panose …}` digits (at most
     /// [`super::state::MAX_PANOSE_TEXT`] characters kept).
     pub(super) font_charset_cur: u8,
@@ -206,6 +208,9 @@ pub(super) struct Reader {
     pub(super) latent: super::latent_styles::Latent,
     pub(super) rule_pending: bool,
     pub(super) info_depth: Option<usize>,
+    /// The depth of the outermost `\*\ud` group read for a `\upr` pair in the information group,
+    /// where `\uc` is honoured though the group's other words are skipped.
+    pub(super) ud_depth: Option<usize>,
     // Notes and comments (only when the caller wants them).
     pub(super) marks_on: bool,
     pub(super) sub: Option<Sub>,

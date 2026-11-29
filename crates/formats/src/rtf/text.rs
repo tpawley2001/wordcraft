@@ -78,10 +78,19 @@ impl Reader {
         pairs.push((name.to_string(), alt.to_string()));
     }
 
-    /// The code page 8-bit text is read in: the current font's, else the default font's, else the
-    /// document's (Windows-1252 when none is named).
+    /// The code page 8-bit text is read in: the current font's, else the default font's while no
+    /// `\f` has chosen another, else the document's (Windows-1252 when none is named). The symbol
+    /// page is for document text set in a symbol font, so it never applies outside the body (names
+    /// in the font table, `\info` and other destinations).
     fn code_page(&self) -> u16 {
-        self.st.cp.or_else(|| self.font_cps.get(&self.deff).copied()).unwrap_or(if self.ansicpg == 0 { 1252 } else { self.ansicpg })
+        let document = if self.ansicpg == 0 { 1252 } else { self.ansicpg };
+        let symbol = wordcraft_doc::encoding::SYMBOL_CODE_PAGE;
+        let body = self.st.dest == Dest::Body;
+        let current = self.st.cp.filter(|&cp| cp != symbol || body);
+        // The default font's page applies only while the default font is current: no `\f` since
+        // the group or `\plain` began. A chosen font with no charset uses the document's page.
+        let default = self.font_cps.get(&self.deff).copied().filter(|&cp| !self.st.font_set && (cp != symbol || body));
+        current.or(default).unwrap_or(document)
     }
 
     /// A byte of 8-bit text (`\'hh` or raw): a single-byte code page decodes it at once; a
@@ -271,6 +280,7 @@ impl Reader {
         };
         if let Some(mut img) = img {
             img.crop = crop;
+            img.float = self.shape_picture_float();
             self.para.inlines.push(Inline::Image(img));
             self.para_has = true;
         }

@@ -1,12 +1,37 @@
 use super::types::{
-    BoxLook, Cell, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Img, Inline, Kind, ListInfo, MAX_DEPTH, MAX_GROUP_DEPTH, Member, Meta,
-    Para, RevMark, Spacing,
+    BoxLook, Cell, Dropped, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Img, Inline, Kind, ListInfo, MAX_DEPTH, MAX_GROUP_DEPTH,
+    MAX_LINK, MAX_RUN_STRINGS, Member, Meta, Para, RevMark, Spacing, dropped,
 };
 use super::{
     Arc, Block, Blocks, CharProps, Document, InlineObject, NumFormat, NumRef, OBJ, PAGE_BREAK, ParaProps, Paragraph, StyleKind, Table, TextColor,
     Underline, VMerge, VertAlign,
 };
 use wordcraft_doc::numbering::{Counters, ListOwners};
+
+/// The drawing links one conversion has copied, in bytes: drawings, group members and the
+/// stories in them share one budget ([`MAX_RUN_STRINGS`]), each link at most [`MAX_LINK`].
+#[derive(Default)]
+struct DrawingLinks {
+    bytes: usize,
+}
+
+impl DrawingLinks {
+    fn keep(&mut self, target: Option<&str>) -> Option<String> {
+        let target = target?;
+        if target.len() > MAX_LINK {
+            // Reported as a dropped link.
+            let _ = super::kept_link(target);
+            return None;
+        }
+        let Some(bytes) = self.bytes.checked_add(target.len()).filter(|&n| n <= MAX_RUN_STRINGS) else {
+            dropped(Dropped::RunStrings);
+            return None;
+        };
+        let target = super::kept_link(target)?;
+        self.bytes = bytes;
+        Some(target.to_string())
+    }
+}
 
 pub(super) fn uses_kind(blocks: &[FBlock], k: Kind, depth: usize) -> bool {
     depth <= MAX_DEPTH
@@ -579,13 +604,13 @@ fn media_ext(key: &str, data: &[u8]) -> String {
 
 /// The flow inlines for a note reference, comment mark or field `o` of `doc`, when `opts` asks
 /// for them; `None` for other objects. `f` is the formatting of the run `o` is in.
-fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts) -> Option<Vec<Inline>> {
+fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts, links: &mut DrawingLinks) -> Option<Vec<Inline>> {
     Some(match o {
         InlineObject::NoteRef { kind, id, custom } if opts.notes => {
             // The note's content without its own mark (a note holds no notes).
             let story = doc.parts.get(id).map(|part| &part.blocks);
             let mut blocks = story
-                .map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, ..opts }, &mut ListCount::new(doc, Counters::default())))
+                .map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, ..opts }, &mut ListCount::new(doc, Counters::default()), links))
                 .unwrap_or_default();
             // The space after the mark is the mark's (see `to_doc`'s `note`); a tab or more
             // spaces there are the note's own.
@@ -605,7 +630,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts) -> Op
         // comment that starts the thread), which have no place of their own.
         InlineObject::CommentStart { id } if opts.comments => {
             let Some(c) = doc.comments.get(id) else { return Some(Vec::new()) };
-            let mut out = vec![Inline::Comment { id: *id, comment: Box::new(flow_comment(doc, c, None, opts)) }];
+            let mut out = vec![Inline::Comment { id: *id, comment: Box::new(flow_comment(doc, c, None, opts, links)) }];
             let mut thread = std::collections::BTreeSet::from([*id]);
             let mut k = 0;
             while let Some(Inline::Comment { id: at, .. }) = out.get(k) {
@@ -613,7 +638,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts) -> Op
                 k += 1;
                 for (rid, r) in doc.comments.iter().filter(|(_, r)| r.parent == Some(at)) {
                     if thread.insert(*rid) {
-                        out.push(Inline::Comment { id: *rid, comment: Box::new(flow_comment(doc, r, Some(*id), opts)) });
+                        out.push(Inline::Comment { id: *rid, comment: Box::new(flow_comment(doc, r, Some(*id), opts, links)) });
                     }
                 }
             }
@@ -628,7 +653,13 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts) -> Op
         }
         // A text box's content, without notes, comments or boxes of its own.
         // A drawing shape, text box or group (pictures have their own place below).
-        InlineObject::Shape { .. } | InlineObject::Group { .. } if opts.boxes => vec![drawing_inline(doc, o, opts, 0, (1.0, 1.0))?],
+        InlineObject::Shape { .. } | InlineObject::Group { .. } if opts.boxes => {
+            let mut inline = drawing_inline(doc, o, opts, 0, (1.0, 1.0), links)?;
+            if let Inline::Shape { link, .. } | Inline::Group { link, .. } = &mut inline {
+                *link = links.keep(f.link.as_deref());
+            }
+            vec![inline]
+        }
         InlineObject::FieldStart { instr, .. } if opts.fields => vec![Inline::FieldStart(instr.clone())],
         InlineObject::FieldEnd if opts.fields => vec![Inline::FieldEnd],
         // Where a bookmark ends, so it covers its text (Word's `_GoBack` is the last edit's spot).
@@ -646,7 +677,7 @@ fn rich_inlines(doc: &Document, o: &InlineObject, f: &Fmt, opts: FlowOpts) -> Op
 /// its size scaled by `scale` (a group's members are in its own coordinates). A shape or text
 /// box keeps its text, but not notes, comments or boxes of its own. `None` for what a flow has
 /// no drawing for: a freeform's paths, a picture whose data is missing.
-fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize, scale: (f32, f32)) -> Option<Inline> {
+fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize, scale: (f32, f32), links: &mut DrawingLinks) -> Option<Inline> {
     use wordcraft_doc::para::ShapeKind;
     let (sx, sy) = scale;
     match o {
@@ -662,7 +693,8 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             };
             let inner = FlowOpts { notes: false, comments: false, boxes: false, ..opts };
             let part = story.and_then(|id| doc.parts.get(&id));
-            let blocks = part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, &mut ListCount::new(doc, Counters::default()))).unwrap_or_default();
+            let blocks =
+                part.map(|p| flow_blocks(doc, &p.blocks, 0, inner, &mut ListCount::new(doc, Counters::default()), links)).unwrap_or_default();
             let look = BoxLook {
                 fill: fill.clone().filter(|_| kind != ShapeKind::Line),
                 line: stroke.filter(|_| stroke_width.is_finite() && *stroke_width > 0.0).map(|c| (c, stroke_width.min(12.0))),
@@ -683,12 +715,13 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 }),
             };
             let path = freeform.clone().filter(|_| kind == ShapeKind::Freeform);
-            Some(Inline::Shape { kind, w: w * sx, h: h * sy, float: kept_float(float), blocks, look, path })
+            Some(Inline::Shape { kind, w: w * sx, h: h * sy, float: kept_float(float), blocks, look, path, link: None })
         }
         InlineObject::Image { media, w, h, alt, float, ole, crop, fx } => {
             let data = doc.media.get(media)?;
             let alt = if o.is_decorative() { "" } else { alt.as_str() };
             Some(Inline::Image(Img {
+                link: None,
                 data: data.clone(),
                 ext: media_ext(media, data),
                 w: w * sx,
@@ -702,7 +735,7 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
                 fx: fx.clamped(),
             }))
         }
-        InlineObject::Group { w, h, float, ch_w, ch_h, children, .. } if depth < MAX_GROUP_DEPTH => {
+        InlineObject::Group { w, h, float, ch_w, ch_h, children, .. } if depth <= MAX_GROUP_DEPTH => {
             let ratio = |outer: f32, inner: f32| {
                 let r = outer / inner;
                 if r.is_finite() && r > 0.0 { r } else { 1.0 }
@@ -711,10 +744,15 @@ fn drawing_inline(doc: &Document, o: &InlineObject, opts: FlowOpts, depth: usize
             let members: Vec<Member> = children
                 .iter()
                 .filter_map(|c| {
-                    drawing_inline(doc, &c.obj, opts, depth + 1, inner).map(|inline| Member { x: c.x * inner.0, y: c.y * inner.1, inline })
+                    drawing_inline(doc, &c.obj, opts, depth + 1, inner, links).map(|inline| Member {
+                        link: links.keep(c.link.as_deref()),
+                        x: c.x * inner.0,
+                        y: c.y * inner.1,
+                        inline,
+                    })
                 })
                 .collect();
-            (!members.is_empty()).then(|| Inline::Group { w: w * sx, h: h * sy, float: kept_float(float), members })
+            (!members.is_empty()).then(|| Inline::Group { w: w * sx, h: h * sy, float: kept_float(float), members, link: None })
         }
         _ => None,
     }
@@ -726,10 +764,10 @@ fn kept_float(f: &wordcraft_doc::para::Float) -> Option<Box<wordcraft_doc::para:
     (f.wrap != wordcraft_doc::para::Wrap::Inline || turned || f.flip_h || f.flip_v).then(|| Box::new(f.clone()))
 }
 
-fn flow_comment(doc: &Document, c: &wordcraft_doc::Comment, parent: Option<u32>, opts: FlowOpts) -> FComment {
+fn flow_comment(doc: &Document, c: &wordcraft_doc::Comment, parent: Option<u32>, opts: FlowOpts, links: &mut DrawingLinks) -> FComment {
     let story = doc.parts.get(&c.part).map(|p| &p.blocks);
     let blocks = story
-        .map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, comments: false, ..opts }, &mut ListCount::new(doc, Counters::default())))
+        .map(|b| flow_blocks(doc, b, 0, FlowOpts { notes: false, comments: false, ..opts }, &mut ListCount::new(doc, Counters::default()), links))
         .unwrap_or_default();
     FComment { author: c.author.clone(), initials: c.initials.clone(), date: c.date.clone(), resolved: c.resolved, parent, blocks }
 }
@@ -826,13 +864,13 @@ impl ListCount {
 }
 
 pub fn flow_paras(doc: &Document, p: &Paragraph) -> Vec<Para> {
-    flow_paras_in(doc, p, FlowOpts::default(), &mut ListCount::lone())
+    flow_paras_in(doc, p, FlowOpts::default(), &mut ListCount::lone(), &mut DrawingLinks::default())
 }
 
 /// [`flow_paras`] with what `opts` keeps, for a story built apart from the body (a note's or
 /// comment's text) that must keep what the body keeps.
 pub fn flow_paras_with(doc: &Document, p: &Paragraph, opts: FlowOpts) -> Vec<Para> {
-    flow_paras_in(doc, p, opts, &mut ListCount::lone())
+    flow_paras_in(doc, p, opts, &mut ListCount::lone(), &mut DrawingLinks::default())
 }
 
 /// Count `p` in `counters` as the page counts list paragraphs, in document order: its list's
@@ -846,7 +884,7 @@ pub fn count_list_para(doc: &Document, owners: &ListOwners, p: &Paragraph, count
 
 /// [`flow_paras`]; `tracked` keeps tracked changes: deleted text stays, and text carries its
 /// insertion and deletion marks. `counters` count the document's list paragraphs so far.
-fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut ListCount) -> Vec<Para> {
+fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut ListCount, links: &mut DrawingLinks) -> Vec<Para> {
     let tracked = opts.tracked;
     let blank = p.plain_text().trim().is_empty() && p.objects.iter().all(|o| o.is_marker());
     let (kind, list) = props_kind(doc, &p.props, blank, opts.outline_apart);
@@ -984,7 +1022,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut L
                 continue;
             }
             let from = out.inlines.len();
-            if let Some(items) = obj.and_then(|o| rich_inlines(doc, o, &f, opts)) {
+            if let Some(items) = obj.and_then(|o| rich_inlines(doc, o, &f, opts, links)) {
                 if !buf.is_empty() {
                     out.push_text(&std::mem::take(&mut buf), &f);
                 }
@@ -1003,6 +1041,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut L
                     let alt = if o.is_decorative() { "" } else { alt.as_str() };
                     match doc.media.get(media) {
                         Some(data) => out.inlines.push(Inline::Image(Img {
+                            link: links.keep(f.link.as_deref()),
                             data: data.clone(),
                             ext: media_ext(media, data),
                             w: *w,
@@ -1185,8 +1224,9 @@ fn graphic_group(
                     line: stroke.filter(|_| stroke_width.is_finite() && *stroke_width > 0.0).map(|c| (c, stroke_width.min(12.0))),
                     ..plain.clone()
                 };
-                let inline = Inline::Shape { kind: *kind, w: rect[2] * sx, h: rect[3] * sy, float: None, blocks: Vec::new(), look, path: None };
-                Some(Member { x: rect[0] * sx, y: rect[1] * sy, inline })
+                let inline =
+                    Inline::Shape { kind: *kind, w: rect[2] * sx, h: rect[3] * sy, float: None, blocks: Vec::new(), look, path: None, link: None };
+                Some(Member { link: None, x: rect[0] * sx, y: rect[1] * sy, inline })
             }
             GraphicItem::Text { rect, text, size, color, bold, align, font, .. } if finite(rect) && !text.trim().is_empty() => {
                 let size = if size.is_finite() { size.clamp(1.0, 400.0) } else { 11.0 };
@@ -1206,6 +1246,7 @@ fn graphic_group(
                     ..Para::default()
                 };
                 let inline = Inline::Shape {
+                    link: None,
                     kind: ShapeKind::Rectangle,
                     w: bw,
                     h: bh,
@@ -1214,11 +1255,12 @@ fn graphic_group(
                     look: plain.clone(),
                     path: None,
                 };
-                Some(Member { x: rect[0] * sx, y, inline })
+                Some(Member { link: None, x: rect[0] * sx, y, inline })
             }
             GraphicItem::Image { rect, media, crop } if finite(rect) => {
                 let data = doc.media.get(media)?;
                 let img = Img {
+                    link: None,
                     data: data.clone(),
                     ext: media_ext(media, data),
                     w: rect[2] * sx,
@@ -1231,7 +1273,7 @@ fn graphic_group(
                     title: String::new(),
                     fx: Default::default(),
                 };
-                Some(Member { x: rect[0] * sx, y: rect[1] * sy, inline: Inline::Image(img) })
+                Some(Member { link: None, x: rect[0] * sx, y: rect[1] * sy, inline: Inline::Image(img) })
             }
             _ => None,
         })
@@ -1241,9 +1283,9 @@ fn graphic_group(
     }
     // A group is as big as its members together (ODF 1.3 §10.3.15): an invisible rectangle the
     // size of the graphic keeps the room around its drawing.
-    let frame = Inline::Shape { kind: ShapeKind::Rectangle, w, h, float: None, blocks: Vec::new(), look: plain, path: None };
-    let all = std::iter::once(Member { x: 0.0, y: 0.0, inline: frame }).chain(members).collect();
-    Some(Inline::Group { w, h, float: kept_float(float), members: all })
+    let frame = Inline::Shape { kind: ShapeKind::Rectangle, w, h, float: None, blocks: Vec::new(), look: plain, path: None, link: None };
+    let all = std::iter::once(Member { link: None, x: 0.0, y: 0.0, inline: frame }).chain(members).collect();
+    Some(Inline::Group { w, h, float: kept_float(float), members: all, link: None })
 }
 
 /// The mark formatting of `out`, the last piece of `p`, when it holds no text (its height, its
@@ -1380,7 +1422,7 @@ fn kept_index(doc: &Document, bl: &Blocks, i: usize) -> Option<(usize, std::sync
     (paras.len() == *n && wordcraft_doc::kept::run_fingerprint(paras.into_iter()) == *run).then(|| (*n, xml.clone()))
 }
 
-fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, counters: &mut ListCount) -> Vec<FBlock> {
+fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, counters: &mut ListCount, links: &mut DrawingLinks) -> Vec<FBlock> {
     let mut out = Vec::new();
     let mut skip = 0usize;
     for (i, b) in bl.iter().enumerate() {
@@ -1397,7 +1439,7 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, cou
             let from = out.len();
             for b in bl.get(i..i + ix.0).unwrap_or(&[]) {
                 if let Block::Para(p) = &**b {
-                    out.extend(flow_paras_in(doc, p, tracked, counters).into_iter().map(FBlock::Para));
+                    out.extend(flow_paras_in(doc, p, tracked, counters, links).into_iter().map(FBlock::Para));
                 }
             }
             let n = out.len() - from;
@@ -1409,12 +1451,12 @@ fn flow_blocks(doc: &Document, bl: &Blocks, depth: usize, tracked: FlowOpts, cou
         }
         match &**b {
             Block::SubDocument(_) => {}
-            Block::Para(p) => out.extend(flow_paras_in(doc, p, tracked, counters).into_iter().map(FBlock::Para)),
-            Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, tracked, counters))),
+            Block::Para(p) => out.extend(flow_paras_in(doc, p, tracked, counters, links).into_iter().map(FBlock::Para)),
+            Block::Table(t) if depth < MAX_DEPTH => out.push(FBlock::Table(flow_table(doc, t, depth, tracked, counters, links))),
             Block::Table(t) => {
                 for r in &t.rows {
                     for c in &r.cells {
-                        out.extend(flow_blocks(doc, &c.blocks, depth, tracked, counters));
+                        out.extend(flow_blocks(doc, &c.blocks, depth, tracked, counters, links));
                     }
                 }
             }
@@ -1543,7 +1585,7 @@ fn with_cell_text(doc: &Document, blocks: &Blocks, chr: &CharProps, align: Optio
         .collect()
 }
 
-fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counters: &mut ListCount) -> FTable {
+fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counters: &mut ListCount, links: &mut DrawingLinks) -> FTable {
     let mut rows = Vec::new();
     // Formats that keep cell formatting get the table style's and the table's borders cell by cell.
     let style = t.props.style.as_deref().and_then(|id| doc.styles.table_style(id));
@@ -1567,8 +1609,8 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 }
             }
             let blocks = match &styled {
-                Some(st) => flow_blocks(doc, &with_cell_text(doc, &c.blocks, &st.chr, st.align, &st.para), depth + 1, tracked, counters),
-                None => flow_blocks(doc, &c.blocks, depth + 1, tracked, counters),
+                Some(st) => flow_blocks(doc, &with_cell_text(doc, &c.blocks, &st.chr, st.align, &st.para), depth + 1, tracked, counters, links),
+                None => flow_blocks(doc, &c.blocks, depth + 1, tracked, counters, links),
             };
             cells.push(Cell {
                 blocks,
@@ -1599,6 +1641,7 @@ fn flow_table(doc: &Document, t: &Table, depth: usize, tracked: FlowOpts, counte
                 picture: c.props.picture.as_deref().filter(|_| tracked.paras).and_then(|p| {
                     let data = doc.media.get(&p.media)?;
                     let img = Img {
+                        link: None,
                         data: data.clone(),
                         ext: media_ext(&p.media, data),
                         w: p.size[0],
@@ -1773,14 +1816,14 @@ pub fn from_doc_with(doc: &Document, opts: FlowOpts) -> Flow {
 
 /// `blocks` of `doc` (a header, footer or note) as flow blocks, keeping what `opts` asks for.
 pub fn part_flow(doc: &Document, blocks: &Blocks, opts: FlowOpts) -> Vec<FBlock> {
-    flow_blocks(doc, blocks, 0, opts, &mut ListCount::new(doc, Counters::default()))
+    flow_blocks(doc, blocks, 0, opts, &mut ListCount::new(doc, Counters::default()), &mut DrawingLinks::default())
 }
 
 fn flow_of(doc: &Document, tracked: FlowOpts, counters: Counters) -> Flow {
     let mut counters = ListCount::new(doc, counters);
     let c = &doc.core;
     Flow {
-        blocks: flow_blocks(doc, &doc.body, 0, tracked, &mut counters),
+        blocks: flow_blocks(doc, &doc.body, 0, tracked, &mut counters, &mut DrawingLinks::default()),
         meta: Meta {
             title: c.title.clone(),
             author: c.creator.clone(),
@@ -1838,5 +1881,60 @@ impl ListCounter {
             1 => format!("{}.", wordcraft_doc::section::letters(n)),
             _ => format!("{}.", wordcraft_doc::section::roman(n)),
         }
+    }
+}
+
+#[cfg(test)]
+mod drawing_link_tests {
+    use super::*;
+
+    #[test]
+    fn vml_hyperlinks_share_one_conversion_budget() {
+        let group = || Inline::Group {
+            w: 12.0,
+            h: 8.0,
+            float: None,
+            link: Some("root".into()),
+            members: vec![Member {
+                x: 0.0,
+                y: 0.0,
+                link: Some("member".into()),
+                inline: Inline::Shape {
+                    kind: wordcraft_doc::para::ShapeKind::Rectangle,
+                    w: 12.0,
+                    h: 8.0,
+                    float: None,
+                    blocks: Vec::new(),
+                    look: BoxLook::default(),
+                    path: None,
+                    link: None,
+                },
+            }],
+        };
+        let flow = Flow {
+            blocks: vec![
+                FBlock::Para(Para { kind: Kind::Normal, inlines: vec![group()], ..Default::default() }),
+                FBlock::Para(Para { kind: Kind::Normal, inlines: vec![group()], ..Default::default() }),
+            ],
+            ..Default::default()
+        };
+        let doc = super::super::to_doc(&flow);
+        // Use the real conversion consumer near its existing limit, without a
+        // 64 MiB fixture. Both groups and both paragraphs share this same counter.
+        let mut links = DrawingLinks { bytes: MAX_RUN_STRINGS - 14 };
+        let opts = FlowOpts { boxes: true, paras: true, ..Default::default() };
+        let blocks = flow_blocks(&doc, &doc.body, 0, opts, &mut ListCount::new(&doc, Counters::default()), &mut links);
+        assert_eq!(blocks.len(), 2);
+        let FBlock::Para(first) = &blocks[0] else { panic!() };
+        let FBlock::Para(second) = &blocks[1] else { panic!() };
+        let [Inline::Group { link: first_root, members: first_members, .. }] = first.inlines.as_slice() else { panic!("first group") };
+        let [Inline::Group { link: second_root, members: second_members, .. }] = second.inlines.as_slice() else { panic!("second group") };
+        assert_eq!(first_root.as_deref(), Some("root"));
+        assert_eq!(first_members.len(), 1);
+        assert_eq!(first_members[0].link.as_deref(), Some("member"));
+        assert_eq!(second_members.len(), 1);
+        assert!(second_members[0].link.is_none(), "later member exceeds the conversion's remaining bytes");
+        assert_eq!(second_root.as_deref(), Some("root"), "a fitting root target remains independent of its member");
+        assert_eq!(links.bytes, MAX_RUN_STRINGS);
     }
 }

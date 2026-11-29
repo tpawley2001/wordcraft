@@ -24,7 +24,9 @@ fn chapters(numbered: bool) -> Session {
     }
     run(&mut s, "select.text", json!({"text": "Chapter two"}));
     run(&mut s, "caret.home", json!({}));
-    run(&mut s, "layout.break", json!({"kind": "page"}));
+    // The break inside the heading, as files can have it: Layout › Breaks › Page would give it
+    // a numbered heading paragraph of its own, which would take chapter number 2.
+    run(&mut s, "text.insert", json!({"text": "\u{c}"}));
     s
 }
 

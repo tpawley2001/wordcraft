@@ -242,11 +242,11 @@ pub fn with_chosen_type(path: &Path, opened_with: Option<&str>, chosen: &[String
         .and_then(|n| Path::new(n).extension())
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
-        .filter(|e| crate::file_dialogs::is_saved_ext(e));
+        .filter(|e| wordcraft_ui_egui::is_saved_ext(e));
     match ext {
         Some(ext) if chosen.contains(&ext) => path.to_path_buf(),
         Some(ext) if opened_ext.as_ref() == Some(&ext) => path.with_extension(first),
-        Some(ext) if crate::file_dialogs::is_saved_ext(&ext) => path.to_path_buf(),
+        Some(ext) if wordcraft_ui_egui::is_saved_ext(&ext) => path.to_path_buf(),
         _ => {
             let mut name = path.as_os_str().to_owned();
             name.push(".");
@@ -458,9 +458,9 @@ pub fn is_ambiguous_filter(saved: &Saved, req: &SaveRequest) -> bool {
         .and_then(|n| Path::new(n).extension())
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase)
-        .filter(|e| crate::file_dialogs::is_saved_ext(e));
+        .filter(|e| wordcraft_ui_egui::is_saved_ext(e));
     match ext {
-        Some(ext) if crate::file_dialogs::is_saved_ext(&ext) => suggested_ext.as_ref() == Some(&ext),
+        Some(ext) if wordcraft_ui_egui::is_saved_ext(&ext) => suggested_ext.as_ref() == Some(&ext),
         _ => true,
     }
 }
