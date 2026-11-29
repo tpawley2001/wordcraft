@@ -941,6 +941,13 @@ pub fn bevel_bands(bevel: Bevel, w: f32, h: f32) -> Vec<BevelBand> {
 /// grown outward by `grow` points (negative shrinks it), filled with opacity `alpha`; overlaid in
 /// any order, in one colour, they ramp linearly from `opacity` at `from` to nothing at `to`.
 pub fn bands(from: f32, to: f32, opacity: f32) -> Vec<(f32, f32)> {
+    bands_every(from, to, opacity, 1.5)
+}
+
+/// [`bands`] with a band about every `step` points (still 3 to 12 of them): a finer step makes a
+/// smoother ramp.
+pub fn bands_every(from: f32, to: f32, opacity: f32, step: f32) -> Vec<(f32, f32)> {
+    let step = clamp(step, 0.1, 100.0, 1.5);
     let (from, to) = (clamp(from, -1000.0, 1000.0, 0.0), clamp(to, -1000.0, 1000.0, 0.0));
     let opacity = clamp(opacity, 0.0, 1.0, 0.0);
     if opacity <= 0.0 {
@@ -950,7 +957,7 @@ pub fn bands(from: f32, to: f32, opacity: f32) -> Vec<(f32, f32)> {
     if span < 0.25 {
         return vec![((from + to) / 2.0, opacity)];
     }
-    let n = ((span / 1.5).ceil() as usize).clamp(3, 12);
+    let n = ((span / step).ceil() as usize).clamp(3, 12);
     let nf = n as f32;
     (1..=n)
         .map(|m| {

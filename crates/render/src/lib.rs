@@ -1142,6 +1142,25 @@ fn draw_art(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
     for l in wordcraft_layout::wordart::art_layers(path, fx, *c, *alpha) {
         // The letters read against their highlight like plain text (#1252); shadows don't.
         let ink = |c: Rgb| if l.letters { fr.opts.ink_text(c, *text_bg) } else { fr.opts.ink(c) };
+        if let Some(g) = l.band {
+            // One shape at the band's opacity: the fill with a stroke added (grown) or cut out
+            // (shrunk) inside a layer of its own, so nothing under it is touched.
+            let (paint, a) = l.band_parts();
+            let round = kurbo::Stroke::new(f64::from((2.0 * g.abs()).clamp(0.1, 400.0))).with_join(kurbo::Join::Round);
+            ctx.push_opacity_layer(a);
+            set_paint_inked(ctx, &paint, ink);
+            ctx.fill_path(&l.path);
+            if g < 0.0 {
+                ctx.push_blend_layer(peniko::BlendMode::new(peniko::Mix::Normal, peniko::Compose::DestOut));
+            }
+            ctx.set_stroke(round);
+            ctx.stroke_path(&l.path);
+            if g < 0.0 {
+                ctx.pop_layer();
+            }
+            ctx.pop_layer();
+            continue;
+        }
         set_paint_inked(ctx, &l.paint, ink);
         match l.stroke {
             Some(w) => {
@@ -1555,3 +1574,5 @@ mod perspective_shadow_tests;
 mod fill_alpha_tests;
 #[cfg(test)]
 mod inner_shadow_tests;
+#[cfg(test)]
+mod text_shadow_blur_tests;
