@@ -182,6 +182,7 @@ mod no_leading;
 mod no_leading_missing_fonts;
 mod no_tab_hang_ind;
 mod note_contextual_spacing;
+mod note_fit_space_after;
 mod note_mark_size;
 mod note_separator_mark_size;
 mod note_separator_rule_position;
