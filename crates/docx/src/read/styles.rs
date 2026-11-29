@@ -232,19 +232,25 @@ impl Reader<'_> {
         }
         // Styles that give only a list level take the list from the style they are based on
         // (Heading 3: level 3 of Heading 2's outline list).
-        let fixed: Vec<Option<wordcraft_doc::props::NumRef>> = sheet
+        // With no list in the chain, Word shows no number but keeps the level in the style, so
+        // it is held aside for the save (`list_level_only`).
+        let fixed: Vec<(Option<wordcraft_doc::props::NumRef>, Option<u8>)> = sheet
             .styles
             .iter()
             .map(|s| match s.para.numbering {
                 Some(n) if n.num == props::LEVEL_ONLY => {
                     let base = s.based_on.as_deref().and_then(|b| props::chain_list(&sheet, b));
-                    base.map(|num| wordcraft_doc::props::NumRef { num, level: n.level })
+                    match base {
+                        Some(num) => (Some(wordcraft_doc::props::NumRef { num, level: n.level }), None),
+                        None => (None, Some(n.level)),
+                    }
                 }
-                other => other,
+                other => (other, None),
             })
             .collect();
-        for (s, n) in sheet.styles.iter_mut().zip(fixed) {
+        for (s, (n, level_only)) in sheet.styles.iter_mut().zip(fixed) {
             s.para.numbering = n;
+            s.list_level_only = level_only;
         }
         let old_fixed: Vec<Option<Option<wordcraft_doc::props::NumRef>>> = sheet
             .styles

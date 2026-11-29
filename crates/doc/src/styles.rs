@@ -77,6 +77,11 @@ pub struct Style {
     /// (`w:locked`).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub locked: bool,
+    /// A list level the style gives without naming a list (`w:numPr` with `w:ilvl` only) and that
+    /// its based-on chain doesn't resolve; kept only so a save writes it back, never shown as a
+    /// number. `None` whenever `para.numbering` is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_level_only: Option<u8>,
     /// A tracked change of the style's paragraph properties (`w:pPrChange`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub para_change: Option<Box<PropChange<ParaProps>>>,
