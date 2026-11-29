@@ -1425,8 +1425,10 @@ fn brc8(brc: &[u8]) -> Option<Border> {
 }
 
 /// Background colour from a 10-byte `Shd`: cvFore, cvBack (COLORREFs), ipat. Solid patterns
-/// show the foreground; clear (0) and the other patterns show the background (Word writes a
-/// plain cell fill as clear with cvBack); nil (0xFFFF) and automatic colours are no fill.
+/// show the foreground; clear (0) shows the background (Word writes a plain cell fill as clear
+/// with cvBack); a percentage pattern is drawn as the colour it averages to (see [`pattern_rgb`]);
+/// the stripe and cross patterns show the background; nil (0xFFFF) is no fill, as is an
+/// automatic colour where no pattern mixes it.
 pub(crate) fn shd_rgb(b: &[u8]) -> Option<Rgb> {
     let cv = |b: &[u8]| -> Option<Rgb> {
         match b {
@@ -1436,16 +1438,14 @@ pub(crate) fn shd_rgb(b: &[u8]) -> Option<Rgb> {
         }
     };
     let ipat = b.get(8..10).map(|x| u16::from_le_bytes([x[0], x[1]]))?;
-    match ipat {
-        0xFFFF => None,
-        1 => cv(b.get(0..4)?),
-        _ => cv(b.get(4..8)?),
-    }
+    let fore = cv(b.get(0..4)?);
+    let back = cv(b.get(4..8)?);
+    pattern_rgb(ipat, fore, back)
 }
 
 /// Background colour from a 2-byte `Shd80` (icoFore, icoBack, ipat bit-fields). As in
-/// [`shd_rgb`], solid shows the foreground and clear (0) the background, which is how Word
-/// 97 writes a plain fill; ico 0 is automatic (no fill).
+/// [`shd_rgb`], solid shows the foreground, clear (0) the background (how Word 97 writes a plain
+/// fill) and a percentage pattern the colour it averages to; ico 0 is automatic.
 pub(crate) fn shd80_rgb(b: &[u8]) -> Option<Rgb> {
     let v = u16::from_le_bytes([*b.first()?, *b.get(1)?]);
     let fore = v & 0x1F;
@@ -1454,7 +1454,50 @@ pub(crate) fn shd80_rgb(b: &[u8]) -> Option<Rgb> {
     if fore == 0x1F && back == 0x1F {
         return None;
     }
-    fmt::ico(if ipat == 1 { fore as u8 } else { back as u8 })
+    pattern_rgb(ipat, fmt::ico(fore as u8), fmt::ico(back as u8))
+}
+
+/// The colour a shading pattern `ipat` ([MS-DOC] 2.9.121 Ipat) paints with foreground `fore`
+/// and background `back` (`None` = automatic). Solid is the foreground and clear, the stripes,
+/// the crosses and unknown values the background, automatic staying no fill. A percentage
+/// pattern is the foreground (automatic = black) over the background (automatic = white) at
+/// its coverage, the flat colour Word draws for it, as for DOCX `w:shd w:val="pctN"`.
+fn pattern_rgb(ipat: u16, fore: Option<Rgb>, back: Option<Rgb>) -> Option<Rgb> {
+    if ipat == 0xFFFF {
+        return None;
+    }
+    if ipat == 1 {
+        return fore;
+    }
+    let Some(cover) = ipat_cover(ipat) else { return back };
+    Some(blend(fore.unwrap_or(Rgb::BLACK), back.unwrap_or(Rgb::WHITE), cover))
+}
+
+/// Coverage in thousandths of a percentage `Ipat`: 2 to 0x0D are 5%, 10%, 20%, 25%, 30%, 40%,
+/// 50%, 60%, 70%, 75%, 80% and 90%; 0x23 to 0x3D are the 2.5%-step values (2.5% to 97.5%) that
+/// are not already in that list. Anything else is not a percentage.
+fn ipat_cover(ipat: u16) -> Option<u16> {
+    const OLD: [u16; 12] = [50, 100, 200, 250, 300, 400, 500, 600, 700, 750, 800, 900];
+    const NEW: [u16; 27] =
+        [25, 75, 125, 150, 175, 225, 275, 325, 350, 375, 425, 450, 475, 525, 550, 575, 625, 650, 675, 725, 775, 825, 850, 875, 925, 950, 975];
+    match ipat {
+        2..=0x0D => OLD.get(usize::from(ipat - 2)).copied(),
+        0x23..=0x3D => NEW.get(usize::from(ipat - 0x23)).copied(),
+        _ => None,
+    }
+}
+
+/// `ink` over `paper` at `cover` thousandths, channel by channel: the paper moved towards the ink
+/// by that share of the way, the step rounded half away from zero (10% black on white is
+/// `E5E5E5`, 25% `BFBFBF`).
+fn blend(ink: Rgb, paper: Rgb, cover: u16) -> Rgb {
+    let c = i32::from(cover.min(1000));
+    let mix = |i: u8, p: u8| {
+        let d = c * (i32::from(i) - i32::from(p));
+        let step = (d + d.signum() * 500) / 1000;
+        u8::try_from(i32::from(p) + step).unwrap_or(p)
+    };
+    Rgb(mix(ink.0, paper.0), mix(ink.1, paper.1), mix(ink.2, paper.2))
 }
 
 fn u16_of(p: &Prl) -> Option<u16> {

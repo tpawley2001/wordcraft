@@ -8,6 +8,7 @@ mod drawing_color;
 mod embed;
 mod freeform;
 mod glossary;
+mod hex_color;
 pub(crate) mod math;
 mod props;
 mod sdt;
@@ -469,7 +470,7 @@ fn link_text_boxes(doc: &mut Document, mut links: Vec<(u32, u32, u32)>) {
 /// (`type="pattern"` with one of Word's preset names) or a picture or texture.
 fn read_page_background(r: &mut Reader<'_>, root: &El, rels: &Rels) {
     let background = root.child("w:background");
-    let bg_color = background.and_then(|b| b.attr("w:color")).and_then(Rgb::parse);
+    let bg_color = background.and_then(|b| b.attr("w:color")).and_then(hex_color::st_hex_color);
     r.doc.settings.page_color = bg_color;
     let Some(vbg) = background.and_then(|b| b.child("v:background")) else { return };
     let Some(fill) = vbg.child("v:fill") else { return };

@@ -49,6 +49,7 @@ mod emf_header_repair;
 mod empty_inline_shape;
 mod shape_line_style;
 mod raw_wmf_picture;
+mod shading_percent;
 mod shape_arc;
 mod shape_field_inline;
 mod encrypted;

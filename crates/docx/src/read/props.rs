@@ -15,6 +15,7 @@ use wordcraft_doc::section::{
 
 use super::MAX_FONT_NAME;
 use super::drawing_color::adjust_lum;
+use super::hex_color::st_hex_color;
 use crate::units::{int, line_multiple, measure, on_off, tw, tw_i16, tw_u16, u32_of, wrap_line_height};
 
 /// A `w14:` on/off property ([MS-DOCX] `CT_OnOff`): no `w14:val` is on.
@@ -290,23 +291,22 @@ impl PropCtx {
         Some(c)
     }
 
-    /// `w:shd`: its fill colour (a theme fill first), or a solid pattern's colour.
+    /// `w:shd`: the colour it paints. Clear shading is its fill (a theme fill first). A percentage
+    /// pattern (`pct5` … `pct95`, and `solid` = 100%) is its pattern colour (`w:color`, a theme
+    /// one first; automatic = black) laid over the fill (automatic = white) at that coverage, so
+    /// it is drawn as the colour the pattern averages to: `pct80` black on white is `333333`.
     pub fn shd_fill(&self, e: &El) -> Option<Rgb> {
         // `nil` counts as no shading, whatever fill it carries (MS-OI29500 17.18.78).
         if e.attr("w:val") == Some("nil") {
             return None;
         }
-        if let Some(c) = self.theme_color(e, "w:themeFill", "w:themeFillTint", "w:themeFillShade") {
-            return Some(c);
-        }
-        // A solid pattern without a fill is painted in its pattern colour, a theme one first.
-        if e.attr("w:val") == Some("solid")
-            && e.attr("w:fill").and_then(Rgb::parse).is_none()
-            && let Some(c) = self.theme_color(e, "w:themeColor", "w:themeTint", "w:themeShade")
-        {
-            return Some(c);
-        }
-        shd_fill(e)
+        let fill = self.theme_color(e, "w:themeFill", "w:themeFillTint", "w:themeFillShade").or_else(|| shd_fill(e));
+        let Some(cover) = e.attr("w:val").and_then(pattern_cover) else { return fill };
+        let ink = self
+            .theme_color(e, "w:themeColor", "w:themeTint", "w:themeShade")
+            .or_else(|| e.attr("w:color").and_then(st_hex_color))
+            .unwrap_or(Rgb::BLACK);
+        Some(blend(ink, fill.unwrap_or(Rgb::WHITE), cover))
     }
 
     /// A run's `w:shd`: its fill, or explicitly no shading when it is a `clear` or `nil` pattern
@@ -378,7 +378,7 @@ impl PropCtx {
                     c.color = match (self.theme_color(k, "w:themeColor", "w:themeTint", "w:themeShade"), k.attr("w:val")) {
                         (Some(t), _) => Some(TextColor::Rgb(t)),
                         (None, Some(v)) if v.eq_ignore_ascii_case("auto") => Some(TextColor::Auto),
-                        (None, Some(v)) => Rgb::parse(v).map(TextColor::Rgb),
+                        (None, Some(v)) => st_hex_color(v).map(TextColor::Rgb),
                         (None, None) => None,
                     }
                 }
@@ -399,7 +399,7 @@ impl PropCtx {
                     // w:val has no default in the schema: without it Word draws no underline
                     c.underline = k.attr("w:val").map(Underline::from_ooxml);
                     c.underline_color =
-                        self.theme_color(k, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| k.attr("w:color").and_then(Rgb::parse));
+                        self.theme_color(k, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| k.attr("w:color").and_then(st_hex_color));
                 }
                 "w:bdr" => c.border = Some(self.text_border(k)),
                 "w:shd" => c.shading = self.run_shade(k),
@@ -629,17 +629,36 @@ pub(crate) fn tab_leader(v: &str) -> TabLeader {
     }
 }
 
-/// `w:shd/@w:fill` (a solid fill colour; `auto` = none), ignoring theme fills ([`PropCtx::shd_fill`]).
+/// `w:shd/@w:fill` (a fill colour; `auto` = none), ignoring theme fills and the pattern
+/// ([`PropCtx::shd_fill`]).
 fn shd_fill(e: &El) -> Option<Rgb> {
-    let fill = e.attr("w:fill").and_then(Rgb::parse);
-    if fill.is_some() {
-        return fill;
+    e.attr("w:fill").and_then(st_hex_color)
+}
+
+/// How much of the area a `w:shd/@w:val` percentage pattern covers in its pattern colour
+/// (ECMA-376 §17.18.78 `ST_Shd`): `solid` all of it, `pctN` N% (`pct12`, `pct37`, `pct62` and
+/// `pct87` are the eighths, 12.5% … 87.5%). `None` for clear, nil and the stripe and cross
+/// patterns, which keep their fill.
+fn pattern_cover(val: &str) -> Option<f32> {
+    if val == "solid" {
+        return Some(1.0);
     }
-    // A solid pattern uses the pattern colour.
-    if e.attr("w:val") == Some("solid") {
-        return e.attr("w:color").and_then(Rgb::parse);
-    }
-    None
+    let n: u8 = val.strip_prefix("pct")?.parse().ok()?;
+    let pct = match n {
+        12 | 37 | 62 | 87 => f32::from(n) + 0.5,
+        _ => f32::from(n.min(100)),
+    };
+    Some(pct / 100.0)
+}
+
+/// `ink` over `paper` at `cover` (0 to 1), channel by channel: the paper moved towards the ink by
+/// `cover` of the way, that step rounded half away from zero. Word's own PDF export draws these
+/// patterns as such flat fills: `pct10` black on white is `E5E5E5` (255 − 26), `pct25` `BFBFBF`
+/// and `pct80` `333333`.
+fn blend(ink: Rgb, paper: Rgb, cover: f32) -> Rgb {
+    let c = cover.clamp(0.0, 1.0);
+    let mix = |i: u8, p: u8| (f32::from(p) + (c * (f32::from(i) - f32::from(p))).round()).clamp(0.0, 255.0) as u8;
+    Rgb(mix(ink.0, paper.0), mix(ink.1, paper.1), mix(ink.2, paper.2))
 }
 
 impl PropCtx {
@@ -656,7 +675,7 @@ impl PropCtx {
     fn border_or(&self, e: &El, default_width: f32) -> Border {
         let style = BorderStyle::from_ooxml(e.attr("w:val").unwrap_or("single"));
         let width = e.attr("w:sz").and_then(|v| measure(v, 8.0)).unwrap_or(default_width).clamp(0.0, 12.0);
-        let color = self.theme_color(e, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| e.attr("w:color").and_then(Rgb::parse));
+        let color = self.theme_color(e, "w:themeColor", "w:themeTint", "w:themeShade").or_else(|| e.attr("w:color").and_then(st_hex_color));
         let space = e.attr("w:space").and_then(|v| measure(v, 1.0)).unwrap_or(0.0).clamp(0.0, 31.0);
         Border { style, width, color, space }
     }
