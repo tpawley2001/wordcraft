@@ -44,6 +44,42 @@ pub(super) fn stroke_series(out: &mut Vec<GraphicItem>, pts: impl Iterator<Item 
     stroke(out, segs, color, width);
 }
 
+/// [`stroke_series`] one segment at a time, each in the colour of the point it ends at
+/// (`colour(i)` for the segment into point `i` of `pts`), as Word draws a series that varies
+/// colours by point. A `None` breaks the line, unless `span` joins the points either side of it.
+pub(super) fn stroke_by_point(
+    out: &mut Vec<GraphicItem>,
+    pts: &[Option<(f32, f32)>],
+    span: bool,
+    smooth: bool,
+    colour: impl Fn(usize) -> Rgb,
+    width: f32,
+) {
+    let mut run: Vec<(usize, (f32, f32))> = Vec::new();
+    let mut flush = |run: &mut Vec<(usize, (f32, f32))>| {
+        let at: Vec<(f32, f32)> = run.iter().map(|(_, p)| *p).collect();
+        let segs = if smooth { curve_segs(&at) } else { Vec::new() };
+        for (k, w) in run.windows(2).enumerate() {
+            let (Some((_, a)), Some((i, b))) = (w.first(), w.get(1)) else { continue };
+            // The curve's piece into point `k + 1`, else a straight segment.
+            let piece = match segs.get(k + 1) {
+                Some(cubic @ PathSeg::Cubic(..)) => *cubic,
+                _ => PathSeg::Line(b.0, b.1),
+            };
+            stroke(out, vec![PathSeg::Move(a.0, a.1), piece], colour(*i), width);
+        }
+        run.clear();
+    };
+    for (i, p) in pts.iter().enumerate() {
+        match p {
+            Some(p) => run.push((i, *p)),
+            None if span => {}
+            None => flush(&mut run),
+        }
+    }
+    flush(&mut run);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

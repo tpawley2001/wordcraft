@@ -128,11 +128,12 @@ fn a_3d_surface_is_drawn_inside_the_chart() {
 }
 
 #[test]
-fn a_bubble_chart_still_shows_its_placeholder() {
+fn a_bubble_chart_is_drawn_not_a_placeholder() {
+    // Bubble charts are drawn since storytold/wordcraft#5948 (see bubble_tests.rs).
     let x = format!(
         r#"<c:chartSpace {NS}><c:chart><c:plotArea><c:bubbleChart>{}</c:bubbleChart></c:plotArea></c:chart></c:chartSpace>"#,
         ser(0, &[1.0, 2.0, 3.0])
     );
     let t = texts(&chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &THEME_COLORS, W, H));
-    assert!(t.iter().any(|s| s.starts_with("Bubble chart")), "{t:?}");
+    assert!(!t.iter().any(|s| s.contains("not supported")), "{t:?}");
 }

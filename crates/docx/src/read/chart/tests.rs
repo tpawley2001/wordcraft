@@ -1,20 +1,20 @@
 use super::*;
 use wordcraft_doc::THEME_COLORS;
 
-const NS: &str =
+pub(super) const NS: &str =
     r#"xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main""#;
 
 /// A chart space with its own (empty) `c:spPr`, so it is drawn in the modern look.
-fn space(plot: &str) -> El {
+pub(super) fn space(plot: &str) -> El {
     let x = format!(r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea></c:chart><c:spPr/></c:chartSpace>"#);
     crate::xml::parse(x.as_bytes()).unwrap()
 }
 
-fn theme() -> Vec<Rgb> {
+pub(super) fn theme() -> Vec<Rgb> {
     THEME_COLORS.to_vec()
 }
 
-fn ser(i: usize, name: &str, color: Option<&str>, cats: &[&str], vals: &[&str]) -> String {
+pub(super) fn ser(i: usize, name: &str, color: Option<&str>, cats: &[&str], vals: &[&str]) -> String {
     let fill = color.map_or(String::new(), |c| format!(r#"<c:spPr><a:solidFill><a:srgbClr val="{c}"/></a:solidFill></c:spPr>"#));
     let cat_pts: String = cats.iter().enumerate().map(|(k, c)| format!(r#"<c:pt idx="{k}"><c:v>{c}</c:v></c:pt>"#)).collect();
     let val_pts: String = vals.iter().enumerate().map(|(k, v)| format!(r#"<c:pt idx="{k}"><c:v>{v}</c:v></c:pt>"#)).collect();
@@ -25,7 +25,7 @@ fn ser(i: usize, name: &str, color: Option<&str>, cats: &[&str], vals: &[&str]) 
     )
 }
 
-fn filled(items: &[GraphicItem]) -> Vec<(Rgb, f32, f32)> {
+pub(super) fn filled(items: &[GraphicItem]) -> Vec<(Rgb, f32, f32)> {
     items
         .iter()
         .filter_map(|it| match it {
@@ -155,7 +155,7 @@ fn hostile_values_never_panic() {
     assert!(chart_items(&El::default(), &theme(), 100.0, 100.0).is_empty());
 }
 
-fn texts(items: &[GraphicItem]) -> Vec<&str> {
+pub(super) fn texts(items: &[GraphicItem]) -> Vec<&str> {
     items.iter().filter_map(|it| if let GraphicItem::Text { text, .. } = it { Some(text.as_str()) } else { None }).collect()
 }
 
@@ -163,11 +163,12 @@ fn texts(items: &[GraphicItem]) -> Vec<&str> {
 fn unsupported_chart_types_draw_a_placeholder() {
     let ser = r#"<c:ser><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>"#;
     let title = r#"<c:title><c:tx><c:rich><a:p><a:r><a:t>Skills</a:t></a:r></a:p></c:rich></c:tx></c:title>"#;
-    let x = format!(r#"<c:chartSpace {NS}><c:chart>{title}<c:plotArea><c:bubbleChart>{ser}</c:bubbleChart></c:plotArea></c:chart></c:chartSpace>"#);
-    let bubble = chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 300.0, 200.0);
-    assert_eq!(texts(&bubble), ["Skills", "Bubble chart (not supported yet)"]);
-    let framed = bubble.iter().any(|it| matches!(it, GraphicItem::Shape { rect, stroke: Some(_), .. } if *rect == [0.0, 0.0, 300.0, 200.0]));
-    assert!(framed, "a light border marks the chart's frame: {bubble:?}");
+    // Bubble charts are drawn now; an unknown chart type still gets the placeholder, titled.
+    let x = format!(r#"<c:chartSpace {NS}><c:chart>{title}<c:plotArea><c:fancyChart>{ser}</c:fancyChart></c:plotArea></c:chart></c:chartSpace>"#);
+    let fancy = chart_items(&crate::xml::parse(x.as_bytes()).unwrap(), &theme(), 300.0, 200.0);
+    assert_eq!(texts(&fancy), ["Skills", "Chart (not supported yet)"]);
+    let framed = fancy.iter().any(|it| matches!(it, GraphicItem::Shape { rect, stroke: Some(_), .. } if *rect == [0.0, 0.0, 300.0, 200.0]));
+    assert!(framed, "a light border marks the chart's frame: {fancy:?}");
 
     let stock = chart_items(&space(&format!("<c:stockChart>{ser}{ser}{ser}</c:stockChart>")), &theme(), 300.0, 200.0);
     // Stock charts are drawn (hi-low lines, up/down bars), not a placeholder.
@@ -218,7 +219,9 @@ fn radar_charts_draw_spokes_grid_and_series_polygons() {
 #[test]
 fn radar_charts_show_a_legend() {
     let cats = ["a", "b", "c"];
-    let plot = format!("<c:radarChart>{}</c:radarChart>", ser(0, "Team", None, &cats, &["1", "2", "3"]));
+    // `c:varyColors val="0"`, as Word writes it, so the legend lists the series, "Team". Without
+    // the element a lone series would vary by point and the legend would list the categories.
+    let plot = format!(r#"<c:radarChart><c:varyColors val="0"/>{}</c:radarChart>"#, ser(0, "Team", None, &cats, &["1", "2", "3"]));
     let items = with_legend(&plot, "r", 300.0, 200.0);
     assert!(texts(&items).contains(&"Team"), "{:?}", texts(&items));
 }
@@ -257,7 +260,7 @@ fn hostile_radar_charts_never_panic() {
 }
 
 /// Chart items for a chart with a legend at `pos` (`r`, `b`…).
-fn with_legend(plot: &str, pos: &str, w: f32, h: f32) -> Vec<GraphicItem> {
+pub(super) fn with_legend(plot: &str, pos: &str, w: f32, h: f32) -> Vec<GraphicItem> {
     let x = format!(
         r#"<c:chartSpace {NS}><c:chart><c:plotArea>{plot}</c:plotArea><c:legend><c:legendPos val="{pos}"/></c:legend></c:chart></c:chartSpace>"#
     );
@@ -548,7 +551,7 @@ fn negative_sections_and_scientific_numbers() {
 // `c:order` changes nothing.
 
 /// The fill colours of the bars of a column chart of `sers`, and of its legend swatches.
-fn column_colours(sers: &[String]) -> (Vec<Rgb>, Vec<Rgb>) {
+pub(super) fn column_colours(sers: &[String]) -> (Vec<Rgb>, Vec<Rgb>) {
     let plot = format!(
         r#"<c:barChart><c:barDir val="col"/><c:grouping val="clustered"/><c:varyColors val="0"/>{}<c:axId val="1"/><c:axId val="2"/></c:barChart><c:catAx><c:axId val="1"/></c:catAx><c:valAx><c:axId val="2"/></c:valAx>"#,
         sers.concat()
@@ -563,7 +566,7 @@ fn column_colours(sers: &[String]) -> (Vec<Rgb>, Vec<Rgb>) {
 }
 
 /// `ser` with its `c:idx` / `c:order` replaced by `idx_order` (an empty string drops them).
-fn renumbered(ser: &str, idx_order: &str) -> String {
+pub(super) fn renumbered(ser: &str, idx_order: &str) -> String {
     let start = ser.find("<c:idx").expect("ser writes c:idx");
     let end = ser.find("<c:tx>").expect("ser writes c:tx");
     format!("{}{idx_order}{}", &ser[..start], &ser[end..])

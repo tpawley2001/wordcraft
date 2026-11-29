@@ -69,9 +69,12 @@ pub(super) enum Kind {
     Stock,
     /// Surface and contour charts (`c:surfaceChart`, `c:surface3DChart`), drawn by [`super::surface`].
     Surface,
+    Bubble,
 }
 
 impl Kind {
+    /// The kind of a plot-area chart type element (`c:barChart`, `c:bubbleChart`…); `None` for
+    /// types WordCraft doesn't draw.
     pub(super) fn of(name: &str) -> Option<Kind> {
         Some(match name {
             "c:barChart" | "c:bar3DChart" => Kind::Bar,
@@ -83,8 +86,15 @@ impl Kind {
             "c:radarChart" => Kind::Radar,
             "c:stockChart" => Kind::Stock,
             "c:surfaceChart" | "c:surface3DChart" => Kind::Surface,
+            "c:bubbleChart" => Kind::Bubble,
             _ => return None,
         })
+    }
+
+    /// Whether points sit at their own x values (`c:xVal`) on a horizontal value axis, not in
+    /// categories: scatter and bubble charts.
+    pub(super) fn xy(self) -> bool {
+        matches!(self, Kind::Scatter | Kind::Bubble)
     }
 
     /// Drawing order in a plot area of several chart types: areas at the back, then bars, then
@@ -94,10 +104,21 @@ impl Kind {
             Kind::Area => 0,
             Kind::Bar => 1,
             Kind::Line | Kind::Stock => 2,
-            Kind::Scatter => 3,
+            Kind::Scatter | Kind::Bubble => 3,
             Kind::Pie | Kind::Doughnut | Kind::Radar | Kind::Surface => 4,
         }
     }
+}
+
+/// A bubble chart's sizing (`c:bubbleChart`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct BubbleOpts {
+    /// `c:bubbleScale`, percent of the default size, 0..=300.
+    pub(super) scale: f64,
+    /// `c:sizeRepresents val="w"`: sizes set the bubbles' widths, not their areas.
+    pub(super) by_width: bool,
+    /// `c:showNegBubbles`: negative sizes are drawn, at their magnitude.
+    pub(super) negative: bool,
 }
 
 /// One chart type element of the plot area (`c:barChart`, `c:lineChart`…) and its series.
@@ -357,6 +378,22 @@ impl TickMark {
     }
 }
 
+/// One point's own colours, from its `c:dPt`: the fill (bars, slices, bubbles), the line into
+/// it (line, scatter and radar: `c:spPr/a:ln`) and its marker (`c:marker/c:spPr`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct PointFmt {
+    pub(super) fill: Option<Rgb>,
+    pub(super) line: Option<Rgb>,
+    pub(super) marker: Option<Rgb>,
+}
+
+impl PointFmt {
+    /// Whether the point has a colour of its own (fill, line or marker).
+    pub(super) fn coloured(&self) -> bool {
+        self.fill.is_some() || self.line.is_some() || self.marker.is_some()
+    }
+}
+
 pub(super) struct Series {
     pub(super) name: String,
     /// The series' `c:idx` (an `xsd:unsignedInt`), which picks its automatic colour; `None`
@@ -371,8 +408,13 @@ pub(super) struct Series {
     pub(super) values: Vec<Option<f64>>,
     /// Scatter x values (index + 1 when the file has none).
     pub(super) xs: Vec<Option<f64>>,
+    /// Bubble sizes (`c:bubbleSize`); empty for other chart types, or when the file has none.
+    pub(super) sizes: Vec<Option<f64>>,
     /// Per-point colours from `c:dPt`.
-    pub(super) points: Vec<Option<Rgb>>,
+    pub(super) points: Vec<PointFmt>,
+    /// Outline colour of each point (bubbles): its `c:dPt`'s `a:ln` when it has one, else the
+    /// series'; `None` for no line (`a:noFill`, or no colour).
+    pub(super) outlines: Vec<Option<Rgb>>,
     pub(super) fmt: Option<String>,
     /// Format code of the scatter x values' cache.
     pub(super) x_fmt: Option<String>,
