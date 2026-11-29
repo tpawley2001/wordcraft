@@ -45,8 +45,8 @@ fn entries(words: &str) -> (String, String) {
 }
 
 /// U+F091 (Symbol has no glyph at 0x91) as RTF writes a private-use character: `\uN` with an
-/// 8-bit fallback. The reader decodes a bare `\'91` through the document's code page whatever the
-/// font's charset, for Symbol as for any font, so that form is compared with Symbol only.
+/// 8-bit fallback. A bare `\'91` reads in the font's charset (U+F091 in a `\fcharset2` font, U+2018
+/// in Windows-1252 otherwise), so that form is compared only with an entry of the same charset.
 fn pua(c: char) -> String {
     format!("\\uc1\\u{}?", u32::from(c) as i32 - 0x10000)
 }
@@ -109,12 +109,15 @@ fn t3_characters_are_symbols_and_a_missing_code_is_symbols_box() {
 }
 
 /// The layout of `body` with f1 as `words` + the made-up name, against the same with f1 a plain
-/// font entry nothing marks (the layout before this rule existed).
+/// font entry nothing marks (the layout before this rule existed), in the same charset so its
+/// bytes read as the same characters.
 fn unchanged(words: &str, name: &str) {
+    let charset = if words.contains("\\fcharset2") { "\\fcharset2" } else { "" };
+    let plain_entry = format!("\\fnil{charset} {name}");
     for (body, size) in [("{\\f1\\'91}\\tab No", 22), ("A{\\f1\\'61}B", 40), ("A{\\f1\\'91}B", 40)] {
         let got = first_para(&open(&rtf(&format!("{words} {name}"), body, size)));
-        let plain = first_para(&open(&rtf(&format!("\\fnil {name}"), body, size)));
-        assert!(open(&rtf(&format!("\\fnil {name}"), body, size)).settings.symbol_class_fonts.is_empty());
+        let plain = first_para(&open(&rtf(&plain_entry, body, size)));
+        assert!(open(&rtf(&plain_entry, body, size)).settings.symbol_class_fonts.is_empty());
         assert_eq!(got.lines[0].height, plain.lines[0].height, "{words} {name}: {body}");
         assert_eq!(line_width(&got), line_width(&plain), "{words} {name}: {body}");
     }
