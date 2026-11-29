@@ -78,3 +78,31 @@ fn circular_arrow_is_a_filled_freeform() {
         assert!(f.paths.len() == 1 && f.paths[0].closed);
     }
 }
+
+#[test]
+fn right_arrow_callout_and_curved_right_arrow_are_drawn_as_their_outline() {
+    for spt in [78, 102] {
+        let source = format!(
+            r"{{\rtf1 {{\shp{{\*\shpinst\shpleft0\shptop0\shpright4320\shpbottom2160{{\sp{{\sn shapeType}}{{\sv {spt}}}}}{{\sp{{\sn fillColor}}{{\sv 12632256}}}}{{\sp{{\sn fFilled}}{{\sv 1}}}}}}{{\shprslt fallback}}}}Body.\par}}"
+        );
+        let d = import(source.as_bytes()).unwrap();
+        let para = d.body[0].as_para().unwrap();
+        assert_eq!(para.text.trim_start_matches('\u{fffc}'), "Body.", "spt {spt}: the fallback is not shown");
+        let Some(wordcraft_doc::para::InlineObject::Shape { kind, w, h, fill, freeform, .. }) =
+            para.objects.iter().find(|o| matches!(o, wordcraft_doc::para::InlineObject::Shape { .. }))
+        else {
+            panic!("spt {spt}: {:?}", para.objects)
+        };
+        assert_eq!(*kind, wordcraft_doc::para::ShapeKind::Freeform, "spt {spt}");
+        assert_eq!(*fill, Some(wordcraft_doc::fill::Fill::solid(wordcraft_doc::props::Rgb(0xC0, 0xC0, 0xC0))), "spt {spt}");
+        let ff = freeform.as_ref().expect("an outline");
+        assert_eq!(ff.paths.len(), 1, "spt {spt}");
+        let path = &ff.paths[0];
+        assert!(path.closed);
+        let span = |i: usize| path.pts.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
+        let ((x0, x1), (y0, y1)) = (span(0), span(1));
+        // Fills the box (the curved arrow's lowest barb is just above its bottom).
+        assert!(x0.abs() < 0.1 && y0.abs() < 0.1 && (x1 - w).abs() < 0.1, "spt {spt}: {x0},{y0} {x1},{y1} in {w}x{h}");
+        assert!(y1 <= h + 0.1 && y1 > h * 0.95, "spt {spt}: {y1} in {h}");
+    }
+}

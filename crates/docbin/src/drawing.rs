@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use wordcraft_doc::connector::{ArrowKind, ArrowSize, ArrowStyle, ShapeExtra};
 use wordcraft_doc::fill::Fill;
 use wordcraft_doc::freeform::{Freeform, legacy_arc_path, legacy_circular_arrow_path};
+use wordcraft_doc::legacy_arrows::legacy_arrow_path;
 use wordcraft_doc::line_dash::LineDash;
 use wordcraft_doc::para::{Anchor, Float, FloatAlign, GroupChild, InlineObject, ShapeKind, Wrap, WrapText};
 use wordcraft_doc::props::{LineSpacing, Rgb, VAlign};
@@ -275,20 +276,14 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
     let stroke = if p.line == Some(false) { None } else { Some(p.line_color.unwrap_or(Rgb::BLACK)) };
     // Line widths are EMUs; Word's default is 0.75 pt.
     let stroke_width = p.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0));
-    Some(InlineObject::Shape {
-        kind,
-        w,
-        h,
-        fill,
-        stroke,
-        stroke_width,
-        float,
-        story,
-        freeform: circular
-            .then(|| std::sync::Arc::new(Freeform { w, h, paths: vec![legacy_circular_arrow_path(w, h)], ..Freeform::default() }.sanitized())),
-        effects: Default::default(),
-        extra: line_extra(p),
-    })
+    // Right-arrow callouts (78) and curved right arrows (102) have no shape kind of their own:
+    // their default outline is drawn as a freeform, keeping fill, outline and text.
+    let path = if circular { Some(legacy_circular_arrow_path(w, h)) } else { legacy_arrow_path(sp.spt as u32, w, h) };
+    let freeform = path.map(|path| std::sync::Arc::new(Freeform { w, h, paths: vec![path], ..Freeform::default() }.sanitized()));
+    if freeform.is_some() {
+        kind = ShapeKind::Freeform;
+    }
+    Some(InlineObject::Shape { kind, w, h, fill, stroke, stroke_width, float, story, freeform, effects: Default::default(), extra: line_extra(p) })
 }
 
 /// The outline's dash style and arrowheads.

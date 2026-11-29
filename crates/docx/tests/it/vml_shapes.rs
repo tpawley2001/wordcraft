@@ -328,3 +328,30 @@ fn circular_arrows_are_filled_freeforms() {
         assert!(f.paths.len() == 1 && f.paths[0].closed);
     }
 }
+
+#[test]
+fn right_arrow_callouts_and_curved_right_arrows_are_drawn_as_their_outline() {
+    // Type 78 from the shape's own `o:spt`, type 102 from its shapetype's (whose `path` is the
+    // shapetype's, not the shape's own).
+    let d = read_body(&pict(concat!(
+        r##"<v:shape style="width:216pt;height:108pt" o:spt="78" fillcolor="#c0c0c0"/>"##,
+        r##"<v:shapetype id="_x0000_t102" o:spt="102" coordsize="21600,21600" path="m,l21600,21600e"/>"##,
+        r##"<v:shape style="width:216pt;height:108pt" type="#_x0000_t102" fillcolor="#c0c0c0"/>"##,
+    )));
+    let objs = objects(&d);
+    assert_eq!(objs.len(), 2, "{objs:?}");
+    for o in objs {
+        let InlineObject::Shape { kind, w, h, fill, freeform, .. } = o else { panic!("{o:?}") };
+        assert_eq!(*kind, ShapeKind::Freeform, "{o:?}");
+        assert!(fill.is_some(), "keeps its fill");
+        let ff = freeform.as_ref().expect("an outline");
+        assert_eq!(ff.paths.len(), 1);
+        let path = &ff.paths[0];
+        assert!(path.closed);
+        let span = |i: usize| path.pts.iter().fold((f32::INFINITY, f32::NEG_INFINITY), |(lo, hi), p| (lo.min(p[i]), hi.max(p[i])));
+        let ((x0, x1), (y0, y1)) = (span(0), span(1));
+        // Fills the box (the curved arrow's lowest barb is just above its bottom).
+        assert!(x0.abs() < 0.1 && y0.abs() < 0.1 && (x1 - w).abs() < 0.1, "{x0},{y0} {x1},{y1} in {w}x{h}");
+        assert!(y1 <= h + 0.1 && y1 > h * 0.95, "{y1} in {h}");
+    }
+}
