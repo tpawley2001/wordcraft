@@ -63,7 +63,7 @@ impl Writer<'_> {
         // §20.1.8.13 CT_Blip: an unbounded choice of effects, in any order).
         let fx = fx.clamped();
         let attrs: Vec<(&str, &str)> = rid.as_deref().map(|rid| (blip, rid)).into_iter().collect();
-        if fx.is_identity() {
+        if !fx.changes_pixels() && fx.transparency == 0 {
             w.empty("a:blip", &attrs);
         } else {
             w.open("a:blip", &attrs);
@@ -88,6 +88,12 @@ impl Writer<'_> {
         w.open("a:prstGeom", &[("prst", "rect")]);
         w.empty("a:avLst", &[]);
         w.close("a:prstGeom");
+        // A soft edge (§20.1.8.53), after the geometry in CT_ShapeProperties' order.
+        if let Some(radius) = fx.soft_edge_emu {
+            w.open("a:effectLst", &[]);
+            w.empty("a:softEdge", &[("rad", &n(i64::from(radius)))]);
+            w.close("a:effectLst");
+        }
         w.close("pic:spPr");
         w.close("pic:pic");
     }
