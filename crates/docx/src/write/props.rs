@@ -2,7 +2,7 @@
 
 use wordcraft_doc::props::{
     Align, Border, BorderStyle, Borders, CellProps, CharProps, EastAsianLayout, HeightRule, Highlight, LineSpacing, MergeState, ParaProps, RowProps,
-    Shade, TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, VAlign, VMerge, VertAlign,
+    Shade, TabAlign, TabLeader, TableFloat, TableLook, TableProps, TextColor, ThemeFont, VAlign, VMerge, VertAlign,
 };
 
 use crate::units::{n, twips};
@@ -21,6 +21,40 @@ fn round(v: f32) -> i64 {
     v.round().clamp(-1e9, 1e9) as i64
 }
 
+thread_local! {
+    /// The theme's (major, minor) Latin fonts of the document being saved, for [`latin_slot`].
+    static THEME_FONTS: std::cell::RefCell<Option<(String, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Holds the document's theme fonts while a package is written; restores the previous ones on
+/// drop (a nested write, as for an embedded document, gets its own).
+pub(crate) struct ThemeFontsGuard(Option<(String, String)>);
+
+impl ThemeFontsGuard {
+    pub(crate) fn set(major: &str, minor: &str) -> ThemeFontsGuard {
+        ThemeFontsGuard(THEME_FONTS.with(|t| t.replace(Some((major.to_string(), minor.to_string())))))
+    }
+}
+
+impl Drop for ThemeFontsGuard {
+    fn drop(&mut self) {
+        let prev = self.0.take();
+        THEME_FONTS.with(|t| *t.borrow_mut() = prev);
+    }
+}
+
+/// A Latin theme slot worth writing: it names `font` in the theme being saved. Otherwise (the
+/// font was changed, or the theme was, or no theme is known) it is left out, so Word shows
+/// `font` as WordCraft does.
+fn latin_slot(slot: Option<ThemeFont>, font: Option<&String>) -> Option<&'static str> {
+    let (slot, font) = (slot?, font?);
+    let names = |(major, minor): &(String, String)| {
+        let named = if slot.is_major() { major } else { minor };
+        !named.is_empty() && named.eq_ignore_ascii_case(font)
+    };
+    THEME_FONTS.with(|t| t.borrow().as_ref().is_some_and(names)).then_some(slot.as_str())
+}
+
 /// `w:rFonts`: the run's Latin, East Asian and complex-script fonts and its script hint.
 fn r_fonts(w: &mut W, c: &CharProps) {
     // Emit only explicit properties so absent values keep inheriting from the style chain.
@@ -33,6 +67,19 @@ fn r_fonts(w: &mut W, c: &CharProps) {
     }
     if let Some(cs) = &c.font_cs {
         fonts.push(("w:cs", cs));
+    }
+    // The theme slots still worth writing (a Latin one only while it names `font`).
+    if let Some(t) = latin_slot(c.font_ascii_theme, c.font.as_ref()) {
+        fonts.push(("w:asciiTheme", t));
+    }
+    if let Some(t) = latin_slot(c.font_hansi_theme, c.font.as_ref()) {
+        fonts.push(("w:hAnsiTheme", t));
+    }
+    if let Some(t) = c.font_ea_theme {
+        fonts.push(("w:eastAsiaTheme", t.as_str()));
+    }
+    if let Some(t) = c.font_cs_theme {
+        fonts.push(("w:cstheme", t.as_str()));
     }
     match c.hint_ea {
         Some(true) => fonts.push(("w:hint", "eastAsia")),

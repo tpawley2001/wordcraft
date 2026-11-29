@@ -501,7 +501,10 @@ pub(super) fn write_comment_ids(
 }
 
 pub(super) fn theme_xml(doc: &Document) -> Vec<u8> {
-    crate::theme::theme_xml(&crate::theme::Theme::of(doc))
+    // The file's own East Asian, complex-script and per-script fonts, as read
+    // (`package::THEME_FONTS`): the theme slots a save keeps resolve through them in Word.
+    let kept = doc.passthrough.get(crate::package::THEME_FONTS).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+    crate::theme::theme_xml_with(&crate::theme::Theme::of(doc), &kept)
 }
 
 /// The author the saved file gives a comment or tracked change when the document removes personal

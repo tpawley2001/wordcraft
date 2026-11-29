@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-28 · **Change:** trivial (P1248: DOCX: theme fonts stay theme fonts when a Word file is saved (Latin, East Asian and complex-script slots), so a re-saved file follows a theme change and keeps Word's East Asian line breaks; choosing a font replaces them (from storytold/craft-libs#2197 and storytold/wordcraft#5772). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-22 · **Change:** trivial (P0949: several Drawing Canvas members are picked at once (Shift/Ctrl+click, a rectangle dragged inside the canvas) and deleted, moved, copied or formatted together, as in Word. Gap #10 narrowed; readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-21 · **Change:** trivial (P0859: with deletions hidden (No Markup), a numbered paragraph deleted whole takes no number and the items after it are renumbered without it, as in Word, #4861, from storytold/wordcraft#4874. Readiness estimates unchanged.)
