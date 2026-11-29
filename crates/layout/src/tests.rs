@@ -15807,13 +15807,19 @@ fn space_before_at_the_top_of_a_page_like_word() {
         }
         assert_eq!(table_top(vec![after(&text)]), (1, alone), "{text:?}: a table after the break");
     }
-    // A paragraph starting with a page break: its space before on the new page.
+    // A paragraph starting with a page break: its space before on the new page in an RTF
+    // (`page_break_space_before` has the .docx case, which drops it).
     let mut d = Document::new();
+    d.settings.space_before_after_page_break = true;
     d.body = vec![para("first", 0.0, false), para(&format!("{brk}PROBE"), 24.0, false)];
     let l = lay(&d);
     let c = l.caret(&Pos::body(1, brk.len_utf8())).unwrap();
     assert_eq!(c.page, 1);
     assert!((c.top - plain_top - 24.0).abs() < 0.05, "{} vs {}", c.top, plain_top + 24.0);
+    d.settings.space_before_after_page_break = false;
+    let c = lay(&d).caret(&Pos::body(1, brk.len_utf8())).unwrap();
+    assert_eq!(c.page, 1);
+    assert!((c.top - plain_top).abs() < 0.05, "{} vs {}", c.top, plain_top);
     // Page break before: kept up to mode 14, dropped in 15.
     let (_, kept) = probe_top(vec![para("first", 0.0, false), para("PROBE", 24.0, true)], 14);
     let (_, dropped) = probe_top(vec![para("first", 0.0, false), para("PROBE", 24.0, true)], 15);
