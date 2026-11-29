@@ -54,6 +54,7 @@ pub(super) fn kind_of(t: &str) -> ShapeKind {
         "round-rectangle" | "roundRect" => ShapeKind::RoundedRectangle,
         "ellipse" | "flowchart-connector" | "flowChartConnector" => ShapeKind::Ellipse,
         "flowchart-or" | "flowChartOr" => ShapeKind::FlowchartOr,
+        "flowchart-preparation" | "flowChartPreparation" => ShapeKind::FlowchartPreparation,
         "isosceles-triangle" | "triangle" => ShapeKind::Triangle,
         "right-triangle" | "rtTriangle" => ShapeKind::RightTriangle,
         "diamond" | "flowchart-decision" | "flowChartDecision" => ShapeKind::Diamond,
@@ -133,6 +134,7 @@ pub(super) fn element_of(kind: ShapeKind) -> (&'static str, Option<&'static str>
         ShapeKind::Chevron => custom("chevron"),
         // ODF has no decagon of its own: the DrawingML name, which the reader accepts back.
         ShapeKind::Decagon => custom("ooxml-decagon"),
+        ShapeKind::FlowchartPreparation => custom("flowchart-preparation"),
         ShapeKind::Freeform => ("draw:path", None),
         // ODF has no picture-frame shape: written as its outer rectangle.
         ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Frame => ("draw:rect", None),
@@ -197,6 +199,7 @@ mod preset_tests {
             (ShapeKind::Plus, "cross"),
             (ShapeKind::Chevron, "chevron"),
             (ShapeKind::Decagon, "ooxml-decagon"),
+            (ShapeKind::FlowchartPreparation, "flowchart-preparation"),
         ] {
             assert_eq!(element_of(kind), ("draw:custom-shape", Some(ty)), "{kind:?}");
         }

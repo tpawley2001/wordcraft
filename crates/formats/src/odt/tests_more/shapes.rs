@@ -121,6 +121,7 @@ fn every_wordcraft_shape_kind_is_written_and_read_back() {
         ArrowDown,
         Star,
         Heart,
+        FlowchartPreparation,
     ];
     let mut p = Paragraph::new();
     for k in kinds {

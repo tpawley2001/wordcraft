@@ -150,6 +150,7 @@ impl Writer<'_> {
             ShapeKind::Plus => "plus",
             ShapeKind::Chevron => "chevron",
             ShapeKind::Decagon => "decagon",
+            ShapeKind::FlowchartPreparation => "flowChartPreparation",
         };
         match geom {
             Some(f) => cust_geom(w, f, *sw, *sh),

@@ -187,3 +187,21 @@ fn freeform_picture_fill_reads_and_round_trips() {
     check(&d);
     check(&wordcraft_docx::read(&wordcraft_docx::write(&d).unwrap()).unwrap());
 }
+
+/// A hand-written package with a flowchart Preparation shape (`flowChartPreparation`): it opens
+/// as its own six-sided kind, not a box, and saves with the same preset name.
+#[test]
+fn flowchart_preparation_opens_and_saves_as_itself() {
+    let rels = r#"<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>"#;
+    let doc = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><w:body><w:p><w:r><w:drawing><wp:inline><wp:extent cx="1270000" cy="635000"/><wp:docPr id="1" name="Preparation 1"/><a:graphic><a:graphicData uri="http://schemas.microsoft.com/office/word/2010/wordprocessingShape"><wps:wsp><wps:cNvSpPr/><wps:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="flowChartPreparation"><a:avLst/></a:prstGeom><a:solidFill><a:srgbClr val="156082"/></a:solidFill></wps:spPr><wps:bodyPr/></wps:wsp></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p></w:body></w:document>"#;
+    let bytes = zip(&[("_rels/.rels", rels.as_bytes()), ("word/document.xml", doc.as_bytes())]);
+    let kinds = |d: &Document| -> Vec<ShapeKind> {
+        objects(d).iter().filter_map(|o| if let InlineObject::Shape { kind, .. } = o { Some(*kind) } else { None }).collect()
+    };
+    let d = wordcraft_docx::read(&bytes).unwrap();
+    assert_eq!(kinds(&d), vec![ShapeKind::FlowchartPreparation]);
+    let saved = wordcraft_docx::write(&d).unwrap();
+    let xml = part(&saved, "word/document.xml");
+    assert!(xml.contains(r#"<a:prstGeom prst="flowChartPreparation">"#), "{xml}");
+    assert_eq!(kinds(&wordcraft_docx::read(&saved).unwrap()), vec![ShapeKind::FlowchartPreparation]);
+}
