@@ -62,7 +62,6 @@ pub use model::{
     RunLangs, StyleRun, VisCl,
 };
 #[cfg(test)]
-#[cfg(test)]
 pub(crate) use paragraph::glue_objects;
 pub use paragraph::layout_para;
 pub(crate) use paragraph::layout_para_with_styles;
