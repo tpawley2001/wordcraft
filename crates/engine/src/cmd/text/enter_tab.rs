@@ -114,8 +114,25 @@ pub(super) fn new_paragraph(s: &mut Session, _: &Value) -> CmdResult {
     if crate::cmd::controls::refuses_paragraph(s) || crate::cmd::objects::object_selection(s).is_some() {
         return sel_result(s);
     }
+    // Enter at the very start of a table that opens its story puts an empty paragraph above
+    // it, as in Word: otherwise there is no place to type above such a table (#8143).
+    if at_start_of_opening_table(s) {
+        let story = s.sel.focus.story;
+        let top = Path::top(0);
+        s.doc.insert_block(story, &top, Block::Para(Paragraph::new()))?;
+        s.sel = Selection::caret(Pos { story, path: top, off: 0 });
+        s.goal_x = None;
+        return sel_result(s);
+    }
     enter(s, true)?;
     sel_result(s)
+}
+
+/// Whether the caret (nothing selected) is at offset 0 of the first paragraph of the first
+/// cell of a top-level table that is its story's first block.
+fn at_start_of_opening_table(s: &Session) -> bool {
+    let f = &s.sel.focus;
+    s.sel.is_collapsed() && f.off == 0 && f.path.0 == [0, 0, 0, 0] && s.doc.para_at(f).is_some()
 }
 
 /// Most lines `text.insert` with `paragraphs` types in one call, for every caller (control
