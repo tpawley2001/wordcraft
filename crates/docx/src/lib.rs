@@ -66,6 +66,18 @@ pub use write::{
 /// Largest `.xml` file read as a Word XML document.
 pub const MAX_XML_FILE: usize = 1 << 30;
 
+/// The most characters Word keeps of a comment's or a tracked change's `w:author` (measured;
+/// [MS-OI29500] 2.1.313).
+pub(crate) const MAX_AUTHOR_CHARS: usize = 255;
+
+/// The most characters Word keeps of a comment's `w:initials` (measured; [MS-OI29500] 2.1.313).
+pub(crate) const MAX_INITIALS_CHARS: usize = 9;
+
+/// The first `n` characters of `s`, cut on a character boundary.
+pub(crate) fn clip_chars(s: &str, n: usize) -> &str {
+    s.char_indices().nth(n).map_or(s, |(i, _)| s.get(..i).unwrap_or(s))
+}
+
 /// Read a Word XML file (`.xml`): a Word XML Document (Flat OPC, the whole package in one XML
 /// file) or a Word 2003 XML Document (WordprocessingML 2003), told apart by the root element.
 /// Any other XML gives [`DocxError::NotWordXml`].

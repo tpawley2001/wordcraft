@@ -512,14 +512,14 @@ pub(crate) const ANONYMOUS_AUTHOR: &str = "Author";
 pub(crate) const ANONYMOUS_INITIALS: &str = "A";
 
 /// The `w:author` written for an annotation by `author`: "Author" when the document removes
-/// personal information on save, "Unknown" when it has none.
+/// personal information on save, "Unknown" when it has none, else at most the 255 characters Word keeps.
 pub(crate) fn annotation_author<'a>(doc: &Document, author: &'a str) -> &'a str {
     if doc.settings.remove_personal_info {
         ANONYMOUS_AUTHOR
     } else if author.is_empty() {
         "Unknown"
     } else {
-        author
+        crate::clip_chars(author, crate::MAX_AUTHOR_CHARS)
     }
 }
 

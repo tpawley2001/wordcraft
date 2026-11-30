@@ -678,7 +678,7 @@ fn write_comments(
             if doc.settings.remove_personal_info {
                 a.push(("w:initials", ANONYMOUS_INITIALS));
             } else if !c.initials.is_empty() {
-                a.push(("w:initials", c.initials.as_str()));
+                a.push(("w:initials", crate::clip_chars(&c.initials, crate::MAX_INITIALS_CHARS)));
             }
             w.open("w:comment", &a);
             let blocks: Blocks = doc.parts.get(&c.part).map(|p| p.blocks.clone()).unwrap_or_default();

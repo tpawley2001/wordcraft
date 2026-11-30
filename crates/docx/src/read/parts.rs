@@ -136,7 +136,7 @@ impl Reader<'_> {
     }
 
     pub(super) fn revision_named(&mut self, kind: RevisionKind, e: &El, move_name: Option<String>) -> u32 {
-        let author = e.attr("w:author").unwrap_or("").chars().take(256).collect::<String>();
+        let author = crate::clip_chars(e.attr("w:author").unwrap_or(""), crate::MAX_AUTHOR_CHARS).to_string();
         let date = e.attr("w:date").unwrap_or("").chars().take(64).collect::<String>();
         let k = match kind {
             RevisionKind::Insert => 0,
