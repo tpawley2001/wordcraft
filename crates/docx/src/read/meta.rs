@@ -431,8 +431,8 @@ impl Reader<'_> {
             self.doc.comments.insert(
                 id,
                 Comment {
-                    author: c.attr("w:author").unwrap_or("").to_string(),
-                    initials: c.attr("w:initials").unwrap_or("").to_string(),
+                    author: crate::clip_chars(c.attr("w:author").unwrap_or(""), crate::MAX_AUTHOR_CHARS).to_string(),
+                    initials: crate::clip_chars(c.attr("w:initials").unwrap_or(""), crate::MAX_INITIALS_CHARS).to_string(),
                     date: c.attr("w:date").unwrap_or("").to_string(),
                     parent: None,
                     resolved: false,
