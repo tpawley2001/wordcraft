@@ -12,7 +12,8 @@
 //! heading stayed and the paragraph went over alone.
 //!
 //! Change: on a page with notes referenced on it the check counts that space after too. Without
-//! notes it is as before (row 3 here, row 7), a kept paragraph at the top of its page never moves
+//! notes it counts it as well (row 3; Word for Mac moves a kept heading whose space after and the
+//! next lines don't fit, storytold/wordcraft#5095), summed spacing included (row 7), a kept paragraph at the top of its page never moves
 //! (rows 6 and 8), and a page whose only notes are the rest of one continued from the page before
 //! keeps the old check: that rest gives way to the text, and counting the space after there moved a
 //! heading off a page holding only a Word 97-2003 page break's mark (row 9).
@@ -145,13 +146,13 @@ fn row2_heading_keep_next_only_moves_with_the_paragraph_above_notes() {
     assert_eq!(pages(&d, h), (1, 1, vec![0]));
 }
 
-/// Without notes the keep check is unchanged: it counts the heading's line and the next
-/// paragraph's first two lines, not the space after between them (a Word 97-2003 file with
-/// 12 pt after its paragraphs fits on a page what counting it would have moved on).
+/// Without notes the keep check counts the heading's space after too, as placement leaves it
+/// (storytold/wordcraft#5095, measured in Word for Mac): the heading goes over with the paragraph
+/// instead of staying alone at the foot of the page.
 #[test]
-fn row3_space_after_no_notes_not_counted() {
+fn row3_space_after_no_notes_counted() {
     let (d, h) = shaped(false, 0, true, AFTER / 2.0);
-    assert_eq!(pages(&d, h), (0, 1, vec![]));
+    assert_eq!(pages(&d, h), (1, 1, vec![]));
 }
 
 #[test]
