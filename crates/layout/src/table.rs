@@ -806,8 +806,10 @@ fn cell_widths(t: &Table, ncols: usize) -> Option<Vec<f32>> {
 
 /// The table's column widths before autofit: its grid, or equal shares of `avail` without one,
 /// then the cells' absolute and percentage widths. Nested measurement needs the same preferred
-/// weights as layout before sharing span minima.
-fn preferred_grid(t: &Table, avail: f32) -> Vec<f32> {
+/// weights as layout before sharing span minima. Rows that outrank a stale grid
+/// ([`stale_grid_widths`]) were measured in Word from compatibility mode 12 on; in mode 11 Word
+/// still autofits from the grid (`table_no_wrap::n1_no_cell_set_not_to_wrap_is_unchanged`).
+fn preferred_grid(t: &Table, avail: f32, compat_mode: u32) -> Vec<f32> {
     let ncols = grid_cols(t).max(1);
     let mut grid: Vec<f32> = if t.grid.len() == ncols {
         // Grid units can be narrower than a text box, including omitted row-end columns.
@@ -815,7 +817,11 @@ fn preferred_grid(t: &Table, avail: f32) -> Vec<f32> {
     } else {
         vec![avail / ncols as f32; ncols]
     };
-    apply_cell_widths(t, &mut grid);
+    if compat_mode >= 12 {
+        apply_cell_widths(t, &mut grid);
+    } else {
+        apply_cell_edges(t, &mut grid);
+    }
     apply_pct_widths(t, &mut grid, avail);
     grid
 }
@@ -885,7 +891,7 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
     };
     // Whether the table's width comes from its columns (no `w:tblW` of its own, not fixed).
     let by_columns = target.is_none() && !t.props.fixed;
-    let mut grid = preferred_grid(t, avail);
+    let mut grid = preferred_grid(t, avail, ctx.doc.settings.compat_mode);
     if by_columns && let Some(widths) = cell_widths(t, ncols) {
         grid = widths;
     }
@@ -2581,7 +2587,7 @@ pub(crate) fn blocks_content(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, te
                     let style = table_style(ctx, nt);
                     let by_columns = preferred_width(nt) == (None, None) && !nt.props.fixed && !is_automatic(nt);
                     let own = if by_columns { cell_widths(nt, grid_cols(nt).max(1)) } else { None };
-                    let weights = own.unwrap_or_else(|| preferred_grid(nt, width));
+                    let weights = own.unwrap_or_else(|| preferred_grid(nt, width, ctx.doc.settings.compat_mode));
                     let cols = column_content(ctx, story, nt, style.as_ref(), depth + 1, &weights).unwrap_or_default();
                     let (l, h) = cols.iter().fold((0.0, 0.0), |(l, h), c| (l + c.0, h + c.1));
                     if by_columns {
@@ -2821,6 +2827,16 @@ fn cells_automatic(t: &Table) -> bool {
 /// Consistent cell boundaries replace a stale grid without changing its total width.
 /// Every boundary must be declared; missing or conflicting preferences keep the grid.
 fn apply_cell_widths(t: &Table, grid: &mut [f32]) {
+    if let Some(widths) = stale_grid_widths(t, grid) {
+        grid.copy_from_slice(&widths);
+        return;
+    }
+    apply_cell_edges(t, grid);
+}
+
+/// [`apply_cell_widths`] without the stale-grid rule: the rows' edges are kept only where they
+/// add up to the grid's total.
+fn apply_cell_edges(t: &Table, grid: &mut [f32]) {
     const WIDTH_EPSILON: f32 = 0.01;
     let total: f32 = grid.iter().sum();
     if grid.is_empty() || !total.is_finite() {
@@ -2870,6 +2886,50 @@ fn apply_cell_widths(t: &Table, grid: &mut [f32]) {
         return;
     }
     grid.copy_from_slice(&widths);
+}
+
+/// An autofit table whose own point width differs from its grid's total, but matches its rows
+/// of complete point-width cells (within 0.5 pt), takes its columns from the cell edges: Word
+/// treats the grid as stale (storytold/wordcraft#6525). Fixed and percentage-width tables, rows
+/// with skipped columns and conflicting edges keep the grid.
+fn stale_grid_widths(t: &Table, grid: &[f32]) -> Option<Vec<f32>> {
+    const WIDTH_EPSILON: f32 = 0.5;
+    const EDGE_EPSILON: f32 = 0.01;
+    let width = t.props.width.filter(|w| w.is_finite() && (w - grid.iter().sum::<f32>()).abs() > WIDTH_EPSILON)?;
+    if t.props.fixed || t.props.width_pct.is_some() || t.rows.is_empty() {
+        return None;
+    }
+    let mut edges = vec![None; grid.len() + 1];
+    *edges.first_mut()? = Some(0.0);
+    for row in &t.rows {
+        if row.first_grid() != 0 || row.grid_after() != 0 {
+            return None;
+        }
+        let (mut g, mut x) = (0usize, 0.0f32);
+        for cell in &row.cells {
+            x += cell.props.width.filter(|w| w.is_finite() && *w > 0.0 && cell.props.width_pct.is_none())?;
+            g = g.saturating_add(cell.span());
+            let edge = edges.get_mut(g)?;
+            if edge.is_some_and(|previous: f32| (previous - x).abs() > EDGE_EPSILON) {
+                return None;
+            }
+            edge.get_or_insert(x);
+        }
+        if g != grid.len() {
+            return None;
+        }
+    }
+    if ((*edges.last()?)? - width).abs() > WIDTH_EPSILON {
+        return None;
+    }
+    let widths: Option<Vec<f32>> = edges
+        .windows(2)
+        .map(|pair| match pair {
+            [Some(a), Some(b)] => Some(b - a),
+            _ => None,
+        })
+        .collect();
+    widths.filter(|widths| widths.iter().all(|w| *w > 0.0))
 }
 
 // Word retains a complete percentage row rounded down by one OOXML fiftieth-percent unit.
@@ -3221,6 +3281,30 @@ mod width_tests {
         table.rows[0].cells[0].props.span = 2;
         table.rows[0].cells[0].blocks.clear();
         table
+    }
+
+    #[test]
+    fn rows_outrank_grid_total() {
+        let mut table = Table::new(3, 4, 400.0);
+        let rows = [vec![(4, 400.0)], vec![(2, 150.0), (1, 200.0), (1, 50.0)], vec![(1, 60.0), (1, 90.0), (2, 250.0)]];
+        for (row, widths) in table.rows.iter_mut().zip(rows) {
+            row.cells.truncate(widths.len());
+            for (cell, (span, width)) in row.cells.iter_mut().zip(widths) {
+                cell.props.span = span;
+                cell.props.width = Some(width);
+            }
+        }
+        table.grid = vec![100.0, 200.0, 250.0, 100.0];
+        table.props.width = Some(400.0);
+        let mut grid = table.grid.clone();
+
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [60.0, 90.0, 200.0, 50.0]);
+
+        table.props.fixed = true;
+        grid.copy_from_slice(&table.grid);
+        apply_cell_widths(&table, &mut grid);
+        assert_eq!(grid, [100.0, 200.0, 250.0, 100.0], "a fixed table keeps its grid");
     }
 
     #[test]
