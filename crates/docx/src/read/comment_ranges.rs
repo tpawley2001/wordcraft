@@ -14,6 +14,9 @@ struct Events {
 impl Reader<'_> {
     pub(super) fn prepare_comment_ranges(&mut self, root: &El) -> El {
         let mut root = root.clone();
+        if std::mem::take(&mut self.drop_comment_anchors) {
+            self.strip_comment_anchors(&mut root, 0);
+        }
         let mut events: HashMap<String, Events> = HashMap::new();
         let mut text_at = Vec::new();
         let mut text = 0usize;
@@ -113,5 +116,58 @@ impl Reader<'_> {
         }
         apply(&mut root, &assigned, &mut 0, 0);
         root
+    }
+
+    /// Remove a header, footer or note story's comment anchors, keeping the text they mark.
+    /// A comment whose reference is removed is noted for [`Reader::remove_dropped_comments`].
+    /// A text box's own story keeps its anchors (not measured).
+    fn strip_comment_anchors(&mut self, e: &mut El, depth: usize) {
+        if depth > MAX_DEPTH || e.name == "w:txbxContent" {
+            return;
+        }
+        let mut kids = std::mem::take(&mut e.kids);
+        kids.retain(|n| {
+            let Node::El(k) = n else { return true };
+            match k.name.as_str() {
+                "w:commentRangeStart" | "w:commentRangeEnd" => false,
+                "w:commentReference" => {
+                    let id = k.attr("w:id").unwrap_or("").trim();
+                    if let Some(cid) = self.comment_map.get_mut(id).and_then(|q| q.pop_front()) {
+                        self.dropped_comments.insert(cid);
+                    }
+                    false
+                }
+                _ => true,
+            }
+        });
+        for kid in &mut kids {
+            if let Node::El(k) = kid {
+                self.strip_comment_anchors(k, depth + 1);
+            }
+        }
+        e.kids = kids;
+    }
+
+    /// Drop the comments anchored only where Word ignores anchors, with every reply to them.
+    pub(super) fn remove_dropped_comments(&mut self) {
+        let mut dropped = std::mem::take(&mut self.dropped_comments);
+        loop {
+            let replies: Vec<u32> = self
+                .doc
+                .comments
+                .iter()
+                .filter(|(id, c)| !dropped.contains(id) && c.parent.is_some_and(|p| dropped.contains(&p)))
+                .map(|(id, _)| *id)
+                .collect();
+            if replies.is_empty() {
+                break;
+            }
+            dropped.extend(replies);
+        }
+        for id in dropped {
+            if let Some(c) = self.doc.comments.remove(&id) {
+                self.doc.parts.remove(&c.part);
+            }
+        }
     }
 }

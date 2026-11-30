@@ -266,6 +266,7 @@ impl Reader<'_> {
         let mut blocks = Blocks::new();
         self.hf_depth += 1;
         let outer = std::mem::replace(&mut self.story, name);
+        self.drop_comment_anchors = true;
         self.read_blocks(&mut sc, &root, &rels, &mut blocks, self.chunks.depth);
         self.story = outer;
         self.hf_depth = self.hf_depth.saturating_sub(1);
