@@ -82,7 +82,7 @@ fn note_top(l: &DocLayout, id: u32) -> f32 {
 pub(super) fn sep_height(d: &Document, id: u32) -> f32 {
     let mut e = d.clone();
     e.body.truncate(1);
-    e.settings.footnote_pr.pos = Some(wordcraft_doc::section::NotePos::BeneathText);
+    e.last_section.footnote_pr.pos = Some(wordcraft_doc::section::NotePos::BeneathText);
     let l = lay(&e);
     let body = l.pages[0]
         .items
