@@ -549,15 +549,23 @@ impl<'a> Flow<'a> {
             // With the table rows a kept paragraph moves with; when those cannot fit on an empty
             // column with it, the fixed start of the table, as before. The kept paragraph's space
             // after counts as placement leaves it before a paragraph (merged with the next one's
-            // space before, or dropped by contextual or automatic list spacing).
+            // space before, or dropped by contextual or automatic list spacing): from Word 2013's
+            // layout (compatibility mode 15; measured in Word for Mac) and, in every mode, on a
+            // page with footnotes referenced on it. Below mode 15 a page without notes, or with
+            // only the rest of a note continued from the page before (which gives way to the text
+            // and goes on to the next page), leaves it out (a Word 97-2003 file with 12 pt after
+            // its paragraphs fits on a page what counting it would move).
             let room = pb.next_room(self.body_top);
+            let own_notes = pb.notes.iter().any(|n| !n.cont);
+            let counts_after = own_notes || ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
             let above = (rp.style.clone(), rp.contextual_spacing, rp.space_after, rp.after_auto, self.list);
+            let above = counts_after.then_some(&above);
             let ahead = Ahead { width: self.width, new_page: pb.next_starts_page, page: Some(room), web: pb.web };
-            let (rows, leading) = next_first_line(ctx, self.block, &mut ctx.counters.clone(), ahead, Some(&above));
+            let (rows, leading) = next_first_line(ctx, self.block, &mut ctx.counters.clone(), ahead, above);
             let (rows, leading) = if height + rows <= room + 0.01 {
                 (rows, leading)
             } else {
-                next_first_line(ctx, self.block, &mut ctx.counters.clone(), Ahead { page: None, ..ahead }, Some(&above))
+                next_first_line(ctx, self.block, &mut ctx.counters.clone(), Ahead { page: None, ..ahead }, above)
             };
             height + rows - if at_margin { leading } else { 0.0 }
         } else {
