@@ -73,7 +73,7 @@ fn header_results(codes: &[&str]) -> Vec<String> {
 /// What a body STYLEREF in the last paragraph evaluates to (the path Update Field takes).
 fn body_result(code: &str) -> String {
     let d = probe();
-    styleref::StyleIndex::build(&d).eval(code, styleref::At::Body(3))
+    styleref::StyleIndex::build(&d, Default::default()).eval(code, styleref::At::Body(3))
 }
 
 #[test]

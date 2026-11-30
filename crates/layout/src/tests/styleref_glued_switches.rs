@@ -38,7 +38,7 @@ fn a_switch_glued_to_the_name_is_parsed_as_a_switch() {
 fn a_styleref_with_a_glued_switch_shows_what_word_shows() {
     crate::test_fonts();
     let d = title_document();
-    let ix = StyleIndex::build(&d);
+    let ix = StyleIndex::build(&d, Default::default());
     // The fields sit in body paragraph 1, below the Title paragraph.
     let at = At::Body(1);
     let rows: [(&str, String); 6] = [

@@ -12,6 +12,12 @@
 //! number alone, or the heading's count when it isn't numbered); `\t` drops the text around
 //! the number; `\p` adds "above" / "below" in the body (in a header or footer it adds nothing).
 //! The capitalization switches apply to the text or number, never to an error message.
+//!
+//! The text is the paragraph's (or run's) as the body shows it: the tracked deletions the body
+//! leaves out ([`crate::HideDeleted`]: all of them with No Markup or in balloons, else those
+//! Track Changes Options mark Hidden) are left out, and those shown struck through are kept, as
+//! plain text. Word for Windows does this in headers and in updated body fields: with Deletions
+//! marked Hidden they are left out, struck through they are kept (#6263).
 
 use std::collections::HashMap;
 
@@ -19,6 +25,8 @@ use wordcraft_doc::numbering::Counters;
 use wordcraft_doc::para::InlineObject;
 use wordcraft_doc::section::NumFormat;
 use wordcraft_doc::{Document, Path, StoryRef, StyleKind};
+
+use crate::HideDeleted;
 
 /// The result when the style exists (or is a heading level 1-9) but no paragraph, or for a
 /// character style no run, has it.
@@ -218,7 +226,9 @@ fn clean(s: &str) -> String {
 }
 
 impl StyleIndex {
-    pub fn build(doc: &Document) -> StyleIndex {
+    /// The index of `doc`'s body, without the text `hide` leaves out (`HideDeleted::default()`:
+    /// every deletion kept).
+    pub fn build(doc: &Document, hide: HideDeleted) -> StyleIndex {
         // Word finds a style by its name, by any one of its aliases (`w:aliases`, or the parts
         // of a name that holds commas) or by the whole `name,aliases` list, never by its id. The
         // first style to claim a key keeps it, and names are indexed before any alias so that a
@@ -282,6 +292,7 @@ impl StyleIndex {
             for r in &p.runs {
                 let end = off.saturating_add(r.len);
                 if let Some(cs) = &r.props.style
+                    && !hide.leaves_out(doc, r.props.ins, r.props.del)
                     && let Some(t) = p.text.get(off..end)
                 {
                     let t: String = t.chars().filter(|c| *c != wordcraft_doc::para::OBJ).collect();
@@ -301,7 +312,9 @@ impl StyleIndex {
                     list.push(i);
                 }
             }
-            entries.push(Entry { path, style, text: clean(&p.plain_text()), runs, label, levels, level, ordinal });
+            let left_out: Vec<_> = p.run_ranges().filter(|(_, c)| hide.leaves_out(doc, c.ins, c.del)).map(|(r, _)| r).collect();
+            let text = if left_out.is_empty() { p.plain_text() } else { p.text_without(&left_out) };
+            entries.push(Entry { path, style, text: clean(&text), runs, label, levels, level, ordinal });
         }
         StyleIndex { entries, by_path, styles, ids, para_entries, char_entries }
     }
@@ -614,7 +627,7 @@ mod tests {
     #[test]
     fn many_missing_header_style_results_finish_without_a_body_scan() {
         let d = Document::from_text(&vec!["Original body paragraph."; 50_000].join("\n"));
-        let ix = StyleIndex::build(&d);
+        let ix = StyleIndex::build(&d, HideDeleted::default());
         let started = std::time::Instant::now();
         for i in 0..20_000 {
             let first = 25_000 + i % 20_000;
@@ -691,7 +704,7 @@ mod tests {
 
     #[test]
     fn indexed_matches_keep_the_document_walk_order_and_empty_results() {
-        let ix = StyleIndex::build(&search_document());
+        let ix = StyleIndex::build(&search_document(), HideDeleted::default());
         let n = ix.entries.len();
         for instr in ["STYLEREF 1", "STYLEREF 2", "STYLEREF Normal", "STYLEREF Strong", "STYLEREF Emphasis", "STYLEREF 9"] {
             let target = ix.target(&parse(instr).style).unwrap();
@@ -723,7 +736,7 @@ mod tests {
 
     #[test]
     fn a_page_without_body_paths_finds_its_next_top_level_block() {
-        let ix = StyleIndex::build(&search_document());
+        let ix = StyleIndex::build(&search_document(), HideDeleted::default());
         for block in (0..50).chain([usize::MAX]) {
             let first = ix.entries.iter().position(|e| e.path.0.first().is_some_and(|b| *b as usize >= block)).unwrap_or(ix.entries.len());
             assert_eq!(ix.page_at(std::iter::empty(), block), At::Page { first, last: None });
