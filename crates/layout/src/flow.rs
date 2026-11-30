@@ -2025,7 +2025,8 @@ fn drops_space_after(
     list: Option<u32>,
 ) -> bool {
     let (style, ctxl, _, after_auto, prev_list) = above;
-    (*style == rp.style && *ctxl) || (*after_auto && ctx.list_items_join(*prev_list, list))
+    (crate::table::known_style(ctx.doc, style) == crate::table::known_style(ctx.doc, &rp.style) && *ctxl)
+        || (*after_auto && ctx.list_items_join(*prev_list, list))
 }
 
 /// The space after the previous paragraph (`prev`) that is left and the space before the
@@ -2041,8 +2042,9 @@ fn paragraph_gap(
     let (style, ctxl, after, after_auto, prev_list) = prev;
     let mut after = *after;
     // Contextual spacing suppresses each paragraph's own side of the gap. (`drops_space_after`
-    // makes the same tests for the previous paragraph's side.)
-    if *style == rp.style {
+    // makes the same tests for the previous paragraph's side.) A style the document doesn't
+    // define is Normal, as the mark ending a table row is (see `place_table`).
+    if crate::table::known_style(ctx.doc, style) == crate::table::known_style(ctx.doc, &rp.style) {
         if *ctxl {
             before = (before - after).max(0.0);
             after = 0.0;
@@ -2079,14 +2081,25 @@ fn space_after_kept(ctx: &Ctx, block: usize, rp: &wordcraft_doc::resolve::Resolv
     if after <= 0.0 {
         return 0.0;
     }
-    if let Some(Block::Para(next)) = ctx.next_shown(block).and_then(|b| ctx.doc.body.get(b)).map(|b| &**b) {
-        let nrp = ctx.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
-        if nrp.style == rp.style && rp.contextual_spacing {
+    match ctx.next_shown(block).and_then(|b| ctx.doc.body.get(b)).map(|b| &**b) {
+        Some(Block::Para(next)) => {
+            let nrp = ctx.styles.resolve_para_spaced(&next.props, None, !ctx.doc.settings.sum_paragraph_spacing);
+            if nrp.style == rp.style && rp.contextual_spacing {
+                return 0.0;
+            }
+            if rp.after_auto && ctx.list_items_join(list, ctx.list_num(next)) {
+                return 0.0;
+            }
+        }
+        // A table's first paragraph is the next one (see `place_table`).
+        Some(Block::Table(t))
+            if crate::table::float(ctx, t).is_none()
+                && rp.contextual_spacing
+                && crate::table::first_style(ctx.doc, t) == Some(crate::table::known_style(ctx.doc, &rp.style)) =>
+        {
             return 0.0;
         }
-        if rp.after_auto && ctx.list_items_join(list, ctx.list_num(next)) {
-            return 0.0;
-        }
+        _ => {}
     }
     after
 }

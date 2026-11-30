@@ -8,7 +8,7 @@ use wordcraft_doc::styles::{PartSet, TablePart, TableStyleProps};
 use wordcraft_doc::{Block, Blocks, Cell, Paragraph, Row, StoryRef, Table};
 use wordcraft_geom::Rect;
 
-use crate::boxes::BoxContext;
+use crate::boxes::{Around, BoxContext};
 use crate::para::{CellText, ClKind, Line, ParaLayout};
 use crate::{BoxInput, BoxLayout, Ctx, Placed, layout_box};
 
@@ -218,6 +218,8 @@ pub(crate) struct TurnedAgain {
     blocks: Option<Blocks>,
     cpath: Vec<u32>,
     text: Option<CellText>,
+    /// The styles of the paragraphs before and after the cell ([`beside_cell`]).
+    around: (Option<String>, Option<String>),
     story: StoryRef,
     depth: usize,
     /// The cell's left edge, width and margins, and its vertical alignment.
@@ -244,7 +246,8 @@ fn place_turned(ctx: &mut Ctx, tn: &TurnedAgain, len: f32, laid: Option<Vec<Plac
         let off = valign_offset(tn.valign, cw, tn.across);
         let (story, cpath, text, depth) = (tn.story, &tn.cpath, tn.text.as_ref(), tn.depth);
         let b = turned_box_aligned(ctx, (tn.turn, cw, len), tn.valign, off, &tn.snap, |ctx, tc| {
-            turned_box(ctx, BoxInput::cell(story, blocks, cpath, len, text, depth), tc)
+            let around = Around { before: tn.around.0.as_deref(), after: tn.around.1.as_deref() };
+            turned_box(ctx, BoxInput { around, ..BoxInput::cell(story, blocks, cpath, len, text, depth) }, tc)
         });
         (cell_items, across) = (b.items, b.height.max(b.floats_bottom));
         (ctx.counters, ctx.eq_count) = now;
@@ -1179,16 +1182,90 @@ pub(crate) fn shown<'t>(ctx: &Ctx, t: &'t Table) -> std::borrow::Cow<'t, Table> 
     }
 }
 
+/// The style of the mark that ends a table row. Measured in Word for Windows: for contextual
+/// spacing the mark counts as a paragraph in the default paragraph style, so a paragraph in
+/// that style beside it (the last one of the row's last cell, the first one of the next row's
+/// first cell, the one after the table) gives up its space on that side, and one in another
+/// style keeps it.
+pub(crate) const ROW_END_STYLE: &str = "Normal";
+
+/// The style `style` compares as for contextual spacing: Word formats a paragraph naming a style
+/// the document lacks as the default one, and treats it as that style beside its neighbours.
+pub(crate) fn known_style<'a>(doc: &wordcraft_doc::Document, style: &'a str) -> &'a str {
+    if doc.styles.get(style).is_some() { style } else { ROW_END_STYLE }
+}
+
+fn para_style<'a>(doc: &wordcraft_doc::Document, p: &'a Paragraph) -> &'a str {
+    p.props.style.as_deref().map_or(ROW_END_STYLE, |style| known_style(doc, style))
+}
+
+/// The style of the first paragraph of table `t` in document order: that of its first cell,
+/// which may start with a table of its own.
+pub(crate) fn first_style<'a>(doc: &wordcraft_doc::Document, t: &'a Table) -> Option<&'a str> {
+    first_style_in(doc, &t.rows.first()?.cells.first()?.blocks)
+}
+
+fn first_style_in<'a>(doc: &wordcraft_doc::Document, mut blocks: &'a Blocks) -> Option<&'a str> {
+    // Nested tables: bounded like their layout.
+    for _ in 0..8 {
+        match &**blocks.first()? {
+            Block::Para(p) => return Some(para_style(doc, p)),
+            Block::Table(t) => blocks = &t.rows.first()?.cells.first()?.blocks,
+            Block::SubDocument(_) => return None,
+        }
+    }
+    None
+}
+
+/// The style of the last paragraph of `blocks` in document order: after a table comes the mark
+/// ending its last row.
+fn last_style<'a>(doc: &wordcraft_doc::Document, blocks: &'a Blocks) -> Option<&'a str> {
+    match &**blocks.last()? {
+        Block::Para(p) => Some(para_style(doc, p)),
+        Block::Table(_) => Some(ROW_END_STYLE),
+        Block::SubDocument(_) => None,
+    }
+}
+
+/// The paragraphs beside cell `ci` of row `ri` in document order, for contextual spacing
+/// (measured in Word for Windows, see `docs/layout-parity.md`): before it the last paragraph of
+/// the cell before it in the row, after it the first paragraph of the cell after it. The row's
+/// first cell follows the mark ending the row above, or the paragraph before the table
+/// (`before`); its last cell is followed by its own row's mark.
+fn beside_cell<'a>(doc: &wordcraft_doc::Document, t: &'a Table, (ri, ci): (usize, usize), before: Option<&'a str>) -> Around<'a> {
+    let Some(row) = t.rows.get(ri) else { return Around::default() };
+    Around {
+        before: match (ri, ci.checked_sub(1)) {
+            (_, Some(left)) => row.cells.get(left).and_then(|c| last_style(doc, &c.blocks)),
+            (0, None) => before,
+            (_, None) => Some(ROW_END_STYLE),
+        },
+        after: match row.cells.get(ci + 1) {
+            Some(next) => first_style_in(doc, &next.blocks),
+            None => Some(ROW_END_STYLE),
+        },
+    }
+}
+
 /// Lay out table `t`. While deletions are hidden its deleted rows are left out
 /// ([`shown_rows`]); cell paths and [`Placed::Cell`] rows still name the document's rows.
-/// `in_cell`: the table is nested in a table cell.
-pub fn layout_table(ctx: &mut Ctx, story: StoryRef, t: &Table, path: &[u32], avail: f32, depth: usize, in_cell: bool) -> TableLayout {
+/// `in_cell`: the table is nested in a table cell. `before` is the style of the paragraph before
+/// the table in document order, when the table follows one in the text flow.
+pub fn layout_table(
+    ctx: &mut Ctx,
+    story: StoryRef,
+    t: &Table,
+    path: &[u32],
+    avail: f32,
+    depth: usize,
+    (in_cell, before): (bool, Option<&str>),
+) -> TableLayout {
     // In a text frame, the frame places the table: its cells' paragraphs run with their text.
     let outer = ctx.in_framed_table;
     ctx.in_framed_table = outer || text_frame(ctx, t).is_some();
     let layout = match shown_rows(ctx, t) {
-        Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, (depth, in_cell)),
-        None => layout_shown(ctx, story, t, &[], path, avail, (depth, in_cell)),
+        Some((shown, map)) => layout_shown(ctx, story, &shown, &map, path, avail, (depth, in_cell, before)),
+        None => layout_shown(ctx, story, t, &[], path, avail, (depth, in_cell, before)),
     };
     ctx.in_framed_table = outer;
     layout
@@ -1199,7 +1276,15 @@ fn doc_row(map: &[usize], ri: usize) -> u32 {
     map.get(ri).copied().unwrap_or(ri) as u32
 }
 
-fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: &[u32], avail: f32, (depth, in_cell): (usize, bool)) -> TableLayout {
+fn layout_shown(
+    ctx: &mut Ctx,
+    story: StoryRef,
+    t: &Table,
+    map: &[usize],
+    path: &[u32],
+    avail: f32,
+    (depth, in_cell, before): (usize, bool, Option<&str>),
+) -> TableLayout {
     let style = table_style(ctx, t);
     // Cell text formatting and looks per set of style parts, built once per table.
     let mut cell_text: Vec<(Region, CellText)> = Vec::new();
@@ -1346,6 +1431,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
             let insets = margins[0] + margins[2] + band_t + band_b;
             let turn = cell.props.text_direction;
             let mut turned = None;
+            let around = beside_cell(ctx.doc, t, (ri, ci), before);
             let (items, h) = if cell.props.vmerge == VMerge::Continue {
                 count_hidden_cell_labels(ctx, &cell.blocks);
                 (Vec::new(), 0.0)
@@ -1367,7 +1453,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                 };
                 let valign = cell.props.valign.or_else(|| look.and_then(|l| l.v_align)).unwrap_or_default();
                 let BoxLayout { items, height, floats_bottom, .. } = turned_box_aligned(ctx, (turn, cw, len), valign, 0.0, &snap, |ctx, tc| {
-                    turned_box(ctx, BoxInput::cell(story, &cell.blocks, &cpath, len, text, depth), tc)
+                    turned_box(ctx, BoxInput { around, ..BoxInput::cell(story, &cell.blocks, &cpath, len, text, depth) }, tc)
                 });
                 let across = height.max(floats_bottom);
                 turned = Some(Turned { turn, len, across, snap, region, ci, top: lead + margins[0] + band_t });
@@ -1377,6 +1463,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                     ctx,
                     BoxInput {
                         context: BoxContext::Cell { text, left: -margins[1], right: x1 - x0 - margins[1], clamp: true, fit: cell.props.fit_text },
+                        around,
                         ..BoxInput::cell(story, &cell.blocks, &cpath, cw, text, depth)
                     },
                 );
@@ -1444,7 +1531,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
     }
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, spaced: spaced_rows, tborders };
-    finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing })
+    finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing, before })
 }
 
 /// The narrowest a cell is laid out: its left and right margins together. A percentage-wide cell
@@ -1613,6 +1700,8 @@ struct TableRows<'a> {
     x: f32,
     total: f32,
     spacing: Spacing,
+    /// The style of the paragraph before the table (see [`layout_table`]).
+    before: Option<&'a str>,
 }
 
 /// A table's spacing between cells as laid out: per row, the gap above its cells (with the
@@ -1629,7 +1718,7 @@ struct Spacing {
 /// rectangles, clipped where the row's exact height or a fixed table's column is too small for
 /// the cell's text.
 fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
-    let TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing } = input;
+    let TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing, before } = input;
     // Grid columns holding a vertical-merge continuation, per row.
     let cont: Vec<Vec<usize>> = t
         .rows
@@ -1726,6 +1815,10 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                     blocks: t.rows.get(ri).and_then(|r| r.cells.get(tn.ci)).map(|cell| cell.blocks.clone()),
                     cpath,
                     text: cell_text.iter().find(|(r, _)| *r == tn.region).map(|(_, c)| c.clone()),
+                    around: {
+                        let around = beside_cell(ctx.doc, t, (ri, tn.ci), before);
+                        (around.before.map(str::to_string), around.after.map(str::to_string))
+                    },
                     story,
                     depth,
                     x: c.x,

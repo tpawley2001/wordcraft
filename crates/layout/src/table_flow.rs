@@ -241,7 +241,7 @@ pub(crate) fn kept_rows_room(
         ctx.grid,
         ctx.track_totals,
     );
-    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, false));
+    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, (false, None)));
     (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
     // In Word 2007-2010 layout (compatibility modes 12 to 14) the header rows may stay alone at
@@ -324,7 +324,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     // The rows as laid out: deleted ones are left out while deletions are hidden.
     let shown = table::shown(ctx, doc_table);
     let t: &wordcraft_doc::Table = &shown;
-    pb.prev = None;
+    let above = pb.prev.take();
     // A page break before the first row's paragraph moves the whole table to a new page, as
     // Word does (and as an ODT table starting a page opens). Before the table is laid out, so
     // its cells' fields (PAGE) are those of the page it lands on.
@@ -338,7 +338,19 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     // Where numbering and the count of text boxes stood before the table, for laying a floating
     // one out again on the page it moves to.
     let snap = (ctx.counters.clone(), ctx.eq_count, ctx.boxes.total());
-    let mut tl = table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, false);
+    // The paragraph above is beside the table's first one, as between two paragraphs: with
+    // contextual spacing its space after goes before a paragraph of its own style. Not at the
+    // top of a page or column, where the paragraph above was left behind.
+    let above = above
+        .filter(|_| float.is_none() && !pb.at_top())
+        .map(|(style, ctxl, after, ..)| (table::known_style(ctx.doc, &style).to_string(), ctxl, after));
+    if let Some((style, true, after)) = &above
+        && table::first_style(ctx.doc, t) == Some(style.as_str())
+    {
+        pb.y -= after;
+    }
+    let mut tl =
+        table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, (false, above.as_ref().map(|(style, ..)| style.as_str())));
     if let Some(f) = float.filter(|_| !pb.web) {
         // Before Word 2013 layout (compatibility mode 15) an offset places the first cell's text,
         // so the edge sits a cell margin further out.
@@ -569,6 +581,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     if let Some(s) = t.props.space_after.filter(|s| s.is_finite() && *s > 0.0) {
         pb.y += s.min(MAX_TABLE_SPACE);
     }
+    // The mark ending the table's last row is the paragraph above what follows.
+    pb.prev = Some((table::ROW_END_STYLE.into(), false, 0.0, false, None));
 }
 
 /// A cell starting a vertical merge, placed on the current page: where its row's items start in
@@ -707,7 +721,7 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, ft: FloatingTable, 
             ctx.fields.page = pb.number;
             (ctx.counters, ctx.eq_count) = (snap.0.clone(), snap.1);
             ctx.boxes.rewind(snap.2);
-            tl = table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], pb.col_w(), 1, false);
+            tl = table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], pb.col_w(), 1, (false, None));
             let (h, w) = (tl.rows.iter().map(|r| r.height).sum::<f32>().clamp(0.0, 100_000.0), tl.width.clamp(1.0, 100_000.0));
             if f.v_rel == Anchor::Paragraph {
                 let x = float_table_x(pb, w, f, legacy, ctx);
