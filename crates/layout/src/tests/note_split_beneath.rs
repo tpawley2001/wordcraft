@@ -34,13 +34,13 @@ fn body_bottom(l: &DocLayout) -> f32 {
 #[test]
 fn a_footnote_beneath_the_text_stays_under_it_when_it_continues() {
     crate::test_fonts();
-    // Footnotes placed beneath the text (`w:pos w:val="beneathText"`) start right under the page's
+    // Footnotes placed beneath the text (the section's `w:pos w:val="beneathText"`) start right under the page's
     // last line even when one continues on the next page: the room left stays below them, not
     // above the separator as for notes at the page bottom.
     use wordcraft_doc::section::{NotePos, NoteProps};
     let beneath = |body: usize, note: usize| {
         let (mut d, id) = long_note_after(body, note, false);
-        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        d.last_section.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
         let l = lay(&d);
         let pieces = note_pieces(&l, id);
         let gap = pieces.first().map(|p| p.3 - body_bottom(&l));
