@@ -2323,6 +2323,11 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
     let mut any = false;
     // Whether the grid holds preferred widths (computed once: it walks every cell).
     let preferred = !is_automatic(t);
+    // The style's borders, overlaid by the table's own: what a spanning cell's side borders take.
+    let mut tborders = style.and_then(|s| s.parts.borders).unwrap_or_default();
+    if let Some(own) = t.props.borders {
+        tborders.overlay(&own);
+    }
     for (ri, row) in t.rows.iter().enumerate() {
         let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
@@ -2347,25 +2352,29 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
                 any |= hi > 0.0;
                 let mut need = (lo + m[1] + m[3], hi + m[1] + m[3]);
                 // A cell set not to wrap keeps its column at least as wide as its point width,
-                // else as its longest paragraph on one line.
-                if span == 1 && !t.props.fixed && is_no_wrap(cell) {
+                // else (an automatic or a percentage width) as its longest paragraph on one line:
+                // one unbreakable piece. Not in a table with fixed layout, nested or not.
+                if span == 1 && !t.props.fixed && is_no_wrap_measured(cell) {
                     need.0 = need.0.max(no_wrap_dxa(cell).unwrap_or(need.1));
                 }
                 match cols.get_mut(g) {
                     Some(col) if span == 1 => *col = (col.0.max(need.0), col.1.max(need.1)),
-                    _ => spanning.push((g, span, need)),
+                    _ => {
+                        let edges = (g == row.first_grid(), g.saturating_add(span) >= ncols.saturating_sub(row.grid_after()));
+                        spanning.push((g, span, need, side_borders(cell, &tborders, edges)));
+                    }
                 }
             }
             g += span;
         }
-        spanning.extend(row_gaps(row, g).map(|(g, span, w)| (g, span, (w, w))));
+        spanning.extend(row_gaps(row, g).map(|(g, span, w)| (g, span, (w, w), 0.0)));
     }
-    for (g, span, need) in spanning {
+    for (g, span, need, borders) in spanning {
         let Some(cs) = cols.get_mut(g..g.saturating_add(span).min(ncols)) else { continue };
         let n = cs.len().max(1) as f32;
         let have_hi: f32 = cs.iter().map(|c| c.1).sum();
         let preferred = (!is_automatic(t)).then(|| grid.get(g..g + cs.len())).flatten();
-        share_span_min(cs, preferred, need.0);
+        share_span_min(cs, preferred, need.0, borders);
         for c in cs {
             c.1 += (need.1 - have_hi).max(0.0) / n;
         }
@@ -2374,22 +2383,23 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
 }
 
 /// Shares a span's extra minimum (its longest word beyond what its columns already need). In a
-/// table whose grid holds preferred widths, the span's minimum is met while its columns' grid
-/// widths add up to it (Word keeps such a grid): when it fits inside them with room to spare, the
-/// extra first fills each column's room up to its grid width, and only what doesn't fit there is
-/// shared in grid proportion. Content that fills the span (a banner as wide as its columns) shares
-/// all of its extra in grid proportion. Each column keeps its own text minimum; automatic tables
-/// share the extra equally.
-fn share_span_min(cols: &mut [(f32, f32)], grid: Option<&[f32]>, need: f32) {
+/// table whose grid holds preferred widths, a cell that fits its columns' preferred widths,
+/// `borders` (its side borders' room, see [`side_borders`]) counted, leaves them alone, as in Word
+/// ([`share_fitting_span`]); one that doesn't fit shares its extra in grid proportion. Each column
+/// keeps its own text minimum; automatic tables share the extra equally. Measured in Word for
+/// Windows with a 300 pt table of 150, 100, 25 and 25 pt columns under a cell spanning them all:
+/// with a picture up to 300 pt wide in that cell the columns keep their widths, with one 300.5 pt
+/// wide the first three come out 144.2, 98.2 and 29.1 pt; with 1.5 pt borders a 298.9 pt picture
+/// already moves them.
+fn share_span_min(cols: &mut [(f32, f32)], grid: Option<&[f32]>, need: f32, borders: f32) {
     let extra = (need - cols.iter().map(|c| c.0).sum::<f32>()).max(0.0);
     let weight = |w: &f32| if w.is_finite() { w.clamp(0.0, UNBOUNDED) } else { 0.0 };
     let total = grid.map_or(0.0, |grid| grid.iter().take(cols.len()).map(weight).sum::<f32>());
     match grid {
+        Some(grid) if total > 0.0 && need + borders <= total + 0.01 => share_fitting_span(cols, grid, need),
         Some(grid) if total > 0.0 => {
-            let spanned: f32 = grid.iter().take(cols.len()).map(weight).sum();
-            let rest = if need + SPAN_SLACK < spanned { fill_grid_room(cols, grid, extra, weight) } else { extra };
             for (c, w) in cols.iter_mut().zip(grid) {
-                c.0 += rest * weight(w) / total;
+                c.0 += extra * weight(w) / total;
             }
         }
         _ => {
@@ -2401,23 +2411,54 @@ fn share_span_min(cols: &mut [(f32, f32)], grid: Option<&[f32]>, need: f32) {
     }
 }
 
-/// How far, in points, a span's minimum must stay inside its columns' grid widths for the grid to
-/// hold it as saved.
-const SPAN_SLACK: f32 = 1.0;
+/// The minimum `need` of a cell that fits its columns' preferred widths `grid`, shared among them:
+/// a column that needs more for itself than its share by preferred width keeps that, and what is
+/// left of the cell's minimum goes to the other columns by their preferred widths. The columns
+/// then need the cell's minimum between them and no more (or what they need for themselves, when
+/// that is more), and none of them more than its preferred width unless its own content does. So
+/// a column with wide content of its own takes room from the others: with a 300 pt picture over
+/// columns of 150, 100, 25 and 25 pt and a 50 pt picture in the third, the table stays 300 pt wide
+/// and the third column is 50 pt, as in Word (which takes the 25 pt from the second column alone;
+/// here every other column gives its share).
+fn share_fitting_span(cols: &mut [(f32, f32)], grid: &[f32], need: f32) {
+    let weight = |w: &f32| if w.is_finite() { w.clamp(0.0, UNBOUNDED) } else { 0.0 };
+    let (mut rest, mut weights) = (need, grid.iter().take(cols.len()).map(weight).sum::<f32>());
+    // Columns keeping their own minimum: each one leaves the others less to share, so more of
+    // them may come to need more than their share.
+    let mut own = vec![false; cols.len()];
+    loop {
+        let mut more = false;
+        for ((c, w), own) in cols.iter().zip(grid).zip(own.iter_mut()) {
+            if !*own && (weights <= 0.0 || c.0 > rest * weight(w) / weights) {
+                *own = true;
+                rest -= c.0;
+                weights -= weight(w);
+                more = true;
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    for ((c, w), own) in cols.iter_mut().zip(grid).zip(&own) {
+        if !own && weights > 0.0 {
+            c.0 = c.0.max(rest * weight(w) / weights);
+        }
+    }
+}
 
-/// Puts up to `extra` into the room each column has below its grid width, in proportion to that
-/// room; returns what is left over.
-fn fill_grid_room(cols: &mut [(f32, f32)], grid: &[f32], extra: f32, weight: impl Fn(&f32) -> f32) -> f32 {
-    let room = |c: &(f32, f32), w: &f32| (weight(w) - c.0).max(0.0);
-    let total: f32 = cols.iter().zip(grid).map(|(c, w)| room(c, w)).sum();
-    if total <= 0.0 || extra <= 0.0 {
-        return extra;
-    }
-    let used = extra.min(total);
-    for (c, w) in cols.iter_mut().zip(grid) {
-        c.0 += used * room(c, w) / total;
-    }
-    extra - used
+/// The room a cell's left and right borders take from its width when Word decides whether the
+/// cell fits its columns: half of each border, less a quarter of a point. `edges` tells whether
+/// the cell is the first and the last of its row. Measured in Word for Windows with a picture in a
+/// cell spanning a 300 pt table: with borders of 0.5, 1.5, 3 and 6 pt all round, the widest
+/// picture that leaves the columns alone is 299.7, 298.7, 297.2 and 294.1 pt (the next ones tried,
+/// 299.8, 298.9, 297.3 and 294.5 pt, move them).
+fn side_borders(cell: &Cell, table: &Borders, (first, last): (bool, bool)) -> f32 {
+    let own = cell.props.borders.unwrap_or_default();
+    let half = |b: Option<Border>| b.filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0) / 2.0);
+    let left = half(own.left.or(if first { table.left } else { table.inside_v }));
+    let right = half(own.right.or(if last { table.right } else { table.inside_v }));
+    (left + right - 0.25).max(0.0)
 }
 
 /// The grid columns row `row` leaves empty before its first cell and after its last one (which
@@ -2569,7 +2610,14 @@ pub(crate) fn label_shift(pl: &ParaLayout) -> (f32, f32) {
 /// Whether `cell` is set not to wrap (`w:noWrap`) in a way the column widths follow: not turned
 /// and with no percentage width.
 fn is_no_wrap(cell: &Cell) -> bool {
-    cell.props.no_wrap && !cell.props.text_direction.is_turned() && cell.props.width_pct.is_none()
+    is_no_wrap_measured(cell) && cell.props.width_pct.is_none()
+}
+
+/// Whether `cell` is set not to wrap (`w:noWrap`) in a way its column's narrowest width follows:
+/// not turned, whatever its preferred width. One with a percentage width keeps its text on one
+/// line without pinning its column to a width ([`is_no_wrap`]).
+fn is_no_wrap_measured(cell: &Cell) -> bool {
+    cell.props.no_wrap && !cell.props.text_direction.is_turned()
 }
 
 /// A cell set not to wrap with a point preferred width (`w:tcW` dxa): that width.
