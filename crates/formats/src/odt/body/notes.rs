@@ -131,7 +131,7 @@ impl Body<'_> {
             }
         }
         match q {
-            "office:annotation" if free && self.comment_names.len() < MAX_COMMENTS => self.start_comment(a),
+            "office:annotation" if free && !self.in_page_part && self.comment_names.len() < MAX_COMMENTS => self.start_comment(a),
             // A text box: its content read as a note's, the frame it is in put aside meanwhile.
             "draw:text-box"
                 if self.frame.is_some()
@@ -160,6 +160,7 @@ impl Body<'_> {
                     n.text_box = Some(frame);
                 }
             }
+            "office:annotation-end" if self.in_page_part => {}
             "office:annotation-end" => {
                 if let Some(id) = get(a, "office:name").and_then(|n| self.comment_names.get(n)).copied() {
                     self.push_inline(Inline::CommentEnd(id));

@@ -524,6 +524,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 ## Revision history
 
+> 2026-11-30 · trivial · P1328: ODT import drops a comment (`office:annotation`) anchored in a master page's header or footer and keeps the text it covers, as Word does (Word-measured; ODF 1.3 §16.10). Body, note and text-box comments unchanged. Readiness estimates unchanged.
 > 2026-11-30 · trivial · P1313: DOCX import drops a comment anchored in a header, footer, footnote or endnote and keeps its text, as Word does (Word-measured; [MS-OI29500] 2.1.314b, 2.1.315c, 2.1.316a); replies to it go with it. Text-box anchors unchanged. Readiness estimates unchanged.
 > 2026-11-29 · trivial · P1270: RTF import skips a `\header` or `\footer` word inside a footnote or comment, so the body text before the note is no longer lost (from storytold/wordcraft#6314). Readiness estimates unchanged.
 > 2026-11-28 · trivial · P1224: RTF list paragraphs explicitly retain paragraph or style left and first-line indents, defaulting to zero instead of inheriting list-level indents. Readiness estimates unchanged.
