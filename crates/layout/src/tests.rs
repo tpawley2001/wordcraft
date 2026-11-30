@@ -264,6 +264,7 @@ mod symbol_field;
 mod symbol_field_codes;
 mod symbol_font_lines;
 mod symbol_missing_box;
+mod tab_beside_float;
 mod tab_fit_line;
 mod tab_past_margin;
 mod tab_to_right_indent;
