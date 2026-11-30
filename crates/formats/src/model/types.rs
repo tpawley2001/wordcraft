@@ -1137,7 +1137,7 @@ pub struct Cell {
     pub own_margins: [Option<f32>; 4],
     /// Wrap text off: its text stays on one line.
     pub no_wrap: bool,
-    /// Fit text: its first paragraph is squeezed to the cell width.
+    /// Fit text: each of its paragraphs is squeezed to the cell width.
     pub fit_text: bool,
     /// Which way its text runs (turned down or up).
     pub direction: wordcraft_doc::props::TextDirection,

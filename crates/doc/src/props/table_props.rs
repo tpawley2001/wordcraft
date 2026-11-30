@@ -362,7 +362,7 @@ pub struct CellProps {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub text_direction_set: bool,
     pub no_wrap: bool,
-    /// Fit text (`w:tcFitText`): Word squeezes the cell's first paragraph to the cell width.
+    /// Fit text (`w:tcFitText`): Word squeezes each of the cell's paragraphs to the cell width.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub fit_text: bool,
     /// The cell's last paragraph takes no room when it is empty (`w:hideMark`): a row of such

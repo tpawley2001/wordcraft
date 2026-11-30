@@ -674,8 +674,6 @@ thread_local! {
     static OWN_STYLES: std::cell::RefCell<HashMap<String, u32>> = std::cell::RefCell::new(HashMap::new());
 }
 
-/// The widths of a row's gaps before and after its cells (`\trftsWidthB3\trwWidthBN`,
-/// `\trftsWidthA3\trwWidthAN`, twips), where it has a gap with a width.
 /// The padding sides a cell sets itself, then its Wrap text off and Fit text words. Word writes
 /// the top as `\clpadl` and the left as `\clpadt`.
 fn cell_padding_and_fit(c: &model::Cell, out: &mut String) {
@@ -693,6 +691,8 @@ fn cell_padding_and_fit(c: &model::Cell, out: &mut String) {
     }
 }
 
+/// The widths of a row's gaps before and after its cells (`\trftsWidthB3\trwWidthBN`,
+/// `\trftsWidthA3\trwWidthAN`, twips), where it has a gap with a width.
 fn row_gap_words(gap: &model::RowGap, out: &mut String) {
     for (n, w, side) in [(gap.before, gap.w_before, 'B'), (gap.after, gap.w_after, 'A')] {
         if let Some(w) = w.filter(|w| n > 0 && w.is_finite() && *w >= 0.0) {
