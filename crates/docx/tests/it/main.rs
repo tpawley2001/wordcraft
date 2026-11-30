@@ -1,6 +1,7 @@
 mod adjust_line_height_order;
 mod alt_chunks;
 mod anchor_options;
+mod ascii_slot_east_asia_theme;
 mod base64_padding_bits;
 mod bidi;
 mod bidi_embeddings;

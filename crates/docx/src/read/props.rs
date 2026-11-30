@@ -128,6 +128,15 @@ fn word_list_level(v: i64) -> Option<u8> {
 /// language, or the theme has no font for it.
 const BIDI_THEME_FALLBACK_FONT: &str = "Times New Roman";
 
+/// The font Word draws Latin text in when `w:asciiTheme`/`w:hAnsiTheme` names an East Asian
+/// theme slot and neither the settings nor the theme give one (measured with no
+/// `w:themeFontLang/@w:eastAsia`; assumed for the unmeasured other cases).
+const EA_THEME_LATIN_FALLBACK_FONT: &str = "Times New Roman";
+
+/// The font Word draws Latin text in for `majorEastAsia` in `w:asciiTheme`/`w:hAnsiTheme` with a
+/// Simplified Chinese East Asian language and no font for it in the theme (measured).
+const EA_THEME_HANS_MAJOR_FALLBACK_FONT: &str = "SimHei";
+
 /// The script a language tag is written in, as a theme's `a:font script` names it (ISO 15924, and
 /// Office's own `Uigh` for Uyghur and `Viet` for Vietnamese): an explicit script subtag
 /// (`ku-Arab`), else the language's usual script. Languages not listed are taken as Latin.
@@ -242,6 +251,9 @@ impl PropCtx {
         if t.ends_with("Bidi") {
             return Some(self.bidi_theme_font(major));
         }
+        if t.ends_with("EastAsia") {
+            return Some(self.latin_ea_theme_font(major));
+        }
         (!latin.is_empty()).then(|| latin.clone())
     }
 
@@ -256,6 +268,24 @@ impl PropCtx {
         let Some(script) = self.bidi_script else { return BIDI_THEME_FALLBACK_FONT.to_string() };
         let by_script = if script == "Latn" { named(latin) } else { scripts.iter().find(|(s, _)| s == script).and_then(|(_, f)| named(f)) };
         by_script.or_else(|| named(cs)).unwrap_or_else(|| BIDI_THEME_FALLBACK_FONT.to_string())
+    }
+
+    /// The font a `majorEastAsia`/`minorEastAsia` theme slot names in `w:asciiTheme` /
+    /// `w:hAnsiTheme`, for the run's Latin text. Measured in Word: the theme's font for the script
+    /// of the settings' `w:themeFontLang/@w:eastAsia`, else the theme's `a:ea`, else SimHei for the
+    /// major slot with a Simplified Chinese language and Times New Roman otherwise; with no East
+    /// Asian language there, Times New Roman whatever the theme says (unlike `w:eastAsiaTheme`,
+    /// which falls back to Japanese). The run's own `w:lang` plays no part.
+    fn latin_ea_theme_font(&self, major: bool) -> String {
+        let (ea, scripts) = if major { (&self.major_ea, &self.major_scripts) } else { (&self.minor_ea, &self.minor_scripts) };
+        let named = |f: &String| (!f.is_empty()).then(|| f.clone());
+        let Some(script) = self.ea_script else { return EA_THEME_LATIN_FALLBACK_FONT.to_string() };
+        scripts
+            .iter()
+            .find(|(s, _)| s == script)
+            .and_then(|(_, f)| named(f))
+            .or_else(|| named(ea))
+            .unwrap_or_else(|| if major && script == "Hans" { EA_THEME_HANS_MAJOR_FALLBACK_FONT } else { EA_THEME_LATIN_FALLBACK_FONT }.to_string())
     }
 
     /// The font a `w:eastAsiaTheme` slot names. Measured in Word: for `majorEastAsia` /
