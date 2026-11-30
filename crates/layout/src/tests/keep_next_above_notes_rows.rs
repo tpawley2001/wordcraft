@@ -145,12 +145,14 @@ fn row2_heading_keep_next_only_moves_with_the_paragraph_above_notes() {
     assert_eq!(pages(&d, h), (1, 1, vec![0]));
 }
 
-/// Without notes the keep check is unchanged: it counts the heading's line and the next
-/// paragraph's first two lines, not the space after between them (a Word 97-2003 file with
-/// 12 pt after its paragraphs fits on a page what counting it would have moved on).
+/// Without notes, before Word 2013's layout, the keep check counts the heading's line and the
+/// next paragraph's first two lines, not the space after between them (a Word 97-2003 file with
+/// 12 pt after its paragraphs fits on a page what counting it would have moved on). Such a file
+/// opens in compatibility mode 11; from mode 15 the space after counts (`keep_spacing_compat`).
 #[test]
 fn row3_space_after_no_notes_not_counted() {
-    let (d, h) = shaped(false, 0, true, AFTER / 2.0);
+    let (mut d, h) = shaped(false, 0, true, AFTER / 2.0);
+    d.settings.compat_mode = 11;
     assert_eq!(pages(&d, h), (0, 1, vec![]));
 }
 
