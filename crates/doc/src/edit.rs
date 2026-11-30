@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::connector::ShapeExtra;
 use crate::control::{self, MAX_CONTROL_NESTING};
 use crate::para::{InlineObject, OBJ, Run};
 use crate::props::{CharProps, ParaProps};
@@ -466,6 +467,87 @@ pub(crate) fn each_para_mut(b: &mut Block, _depth: usize, f: &mut dyn FnMut(&mut
                 let cells = t.rows.iter_mut().rev().flat_map(|r| r.cells.iter_mut().rev());
                 todo.extend(cells.flat_map(|c| c.blocks.iter_mut().rev()).map(Arc::make_mut));
             }
+        }
+    }
+}
+
+/// Calls `f` with the extras of every shape in `o`: `o` itself, or the members of a group at any
+/// depth.
+fn each_shape<'a>(o: &'a InlineObject, f: &mut dyn FnMut(&'a ShapeExtra)) {
+    let mut todo = vec![o];
+    while let Some(o) = todo.pop() {
+        match o {
+            InlineObject::Shape { extra, .. } => f(extra),
+            InlineObject::Group { children, .. } => todo.extend(children.iter().map(|c| &c.obj)),
+            _ => {}
+        }
+    }
+}
+
+/// [`each_shape`], changing the extras.
+fn each_shape_mut(o: &mut InlineObject, f: &mut dyn FnMut(&mut ShapeExtra)) {
+    let mut todo = vec![o];
+    while let Some(o) = todo.pop() {
+        match o {
+            InlineObject::Shape { extra, .. } => f(extra),
+            InlineObject::Group { children, .. } => todo.extend(children.iter_mut().map(|c| &mut c.obj)),
+            _ => {}
+        }
+    }
+}
+
+/// Every drawing id (`wp:docPr/@id`) the shapes in `blocks` carry (in tables and groups too).
+fn shape_ids_in<'a>(blocks: impl IntoIterator<Item = &'a Block>, ids: &mut BTreeSet<u32>) {
+    for b in blocks {
+        each_para(b, 0, &mut |p| {
+            for o in &p.objects {
+                each_shape(o, &mut |e| {
+                    if e.id != 0 {
+                        ids.insert(e.id);
+                    }
+                });
+            }
+        });
+    }
+}
+
+/// Gives the shapes of a fragment being inserted drawing ids `used` doesn't hold, and keeps the
+/// fragment's connectors glued to them (#8168): a shape whose id is taken gets one past every id
+/// in use, and a connector end naming it follows. Ids nobody uses, ends naming a shape the
+/// fragment lacks, and id 0 (none) are kept.
+fn fresh_shape_ids(blocks: &mut [Block], parts: &mut BTreeMap<u32, Part>, used: &BTreeSet<u32>) {
+    let mut ours = BTreeSet::new();
+    shape_ids_in(blocks.iter().chain(parts.values().flat_map(|p| p.blocks.iter().map(|b| &**b))), &mut ours);
+    if ours.is_disjoint(used) {
+        return;
+    }
+    let top = used.iter().chain(&ours).copied().max().unwrap_or(0);
+    let mut next = top.saturating_add(1).max(1);
+    let mut map = BTreeMap::new();
+    for &id in ours.intersection(used) {
+        map.insert(id, next);
+        next = next.saturating_add(1);
+    }
+    let mut fix = |p: &mut Paragraph| {
+        for o in &mut p.objects {
+            each_shape_mut(o, &mut |e| {
+                if let Some(&id) = map.get(&e.id) {
+                    e.id = id;
+                }
+                for end in [&mut e.start, &mut e.end].into_iter().flatten() {
+                    if let Some(&id) = map.get(&end.id) {
+                        end.id = id;
+                    }
+                }
+            });
+        }
+    };
+    for b in blocks.iter_mut() {
+        each_para_mut(b, 0, &mut fix);
+    }
+    for part in parts.values_mut() {
+        for b in &mut part.blocks {
+            each_para_mut(Arc::make_mut(b), 0, &mut fix);
         }
     }
 }
@@ -1863,6 +1945,10 @@ impl Document {
         // content (#3618). A story the fragment lacks is copied from this document, so it counts.
         let room = MAX_CONTROL_NESTING.saturating_sub(self.control_nesting(pos, pos));
         let mut parts = self.with_text_box_parts(&blocks, parts);
+        // Drawing ids stay unique in the document, so connectors find the shape they're glued to.
+        let mut used = BTreeSet::new();
+        shape_ids_in(self.body.iter().chain(self.parts.values().flat_map(|p| p.blocks.iter())).map(|b| &**b), &mut used);
+        fresh_shape_ids(&mut blocks, &mut parts, &used);
         let mut bl: Blocks = blocks.into_iter().map(Arc::new).collect();
         if control::nesting_peak(&bl, &parts) > room {
             control::trim_nesting(&mut bl, &mut parts, room);

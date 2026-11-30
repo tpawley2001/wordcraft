@@ -1831,3 +1831,46 @@ fn copy_range_from_cell_into_para_after_table() {
         .collect();
     assert_eq!(texts, vec!["orld", "Foo", "Bar", "Trail"]);
 }
+
+#[test]
+fn a_shape_in_a_nested_group_gets_a_fresh_drawing_id_and_its_connector_follows() {
+    // #8168: a member of a group in a group whose id a body shape already uses.
+    let shape = |id: u32, to: Option<u32>| {
+        let mut s = box_shape(None);
+        if let InlineObject::Shape { extra, .. } = &mut s {
+            extra.id = id;
+            extra.end = to.map(|id| crate::connector::ConnEnd { id, site: 1 });
+        }
+        s
+    };
+    let member = |obj| crate::para::GroupChild { link: None, x: 0.0, y: 0.0, obj };
+    let group = |children| InlineObject::Group {
+        w: 1.0,
+        h: 1.0,
+        float: Default::default(),
+        ch_w: 1.0,
+        ch_h: 1.0,
+        children,
+        canvas: None,
+        picture_fill: false,
+    };
+    let outer = group(vec![member(group(vec![member(shape(7, None))])), member(shape(8, Some(7)))]);
+    let mut p = Paragraph::with_text("x", CharProps::default());
+    p.insert_object(0, outer, &CharProps::default()).unwrap();
+    let frag = Fragment { blocks: vec![Block::Para(p)], ..Default::default() };
+    let mut d = doc(&["x"]);
+    d.para_mut(StoryRef::Body, &Path::top(0)).unwrap().insert_object(0, shape(7, None), &CharProps::default()).unwrap();
+    let len = d.para(StoryRef::Body, &Path::top(0)).unwrap().len();
+    d.insert_fragment(&Pos::body(0, len), &frag).unwrap();
+    let mut found = Vec::new();
+    for o in &d.para(StoryRef::Body, &Path::top(0)).unwrap().objects {
+        each_shape(o, &mut |e| found.push((e.id, e.end.map(|e| e.id))));
+    }
+    assert_eq!(found.len(), 3, "{found:?}");
+    assert_eq!(found[0], (7, None), "the body's shape keeps its id");
+    let conn = found.iter().find(|(_, to)| to.is_some()).copied().unwrap();
+    let inner = found.iter().skip(1).find(|(_, to)| to.is_none()).copied().unwrap();
+    assert_ne!(inner.0, 7, "{found:?}");
+    assert_ne!(inner.0, conn.0, "{found:?}");
+    assert_eq!(conn.1, Some(inner.0), "the connector stays glued to the inserted member: {found:?}");
+}
