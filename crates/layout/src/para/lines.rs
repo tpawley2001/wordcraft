@@ -71,7 +71,7 @@ struct Breaker<'e> {
     /// [`Scan::squeeze_punct`]).
     punct_squeeze: bool,
     /// `w:balanceSingleByteDoubleByteWidth`: full-width characters carry their character spacing
-    /// twice (see [`Scan::within_half_em`]).
+    /// twice, also in the em of [`Scan::within_half_em`].
     balance_dbcs: bool,
     /// With `\wraptrsp` (`Settings::wrap_trail_spaces`) that word stays only when its first
     /// character overruns the edge by less than half the space before it. In every paragraph,
@@ -2002,7 +2002,8 @@ impl Scan {
     /// never squeezes a second character on, however much room the marks have left.
     ///
     /// With `limit`, the character itself must overrun by no more than half an em
-    /// ([`Scan::within_half_em`]); the characters after it may add more, up to the marks' room.
+    /// ([`Scan::within_half_em`], the em counting the character spacing); the characters after it
+    /// may add more, up to the marks' room.
     /// Without it (a closing mark that would otherwise hang) only the room counts.
     fn squeeze_punct(&mut self, bk: &Breaker, pl: &ParaLayout, c: &Cluster, advance: f32, limit: bool) -> bool {
         if !bk.punct_squeeze || self.punct_tried || self.overflow || self.narrowed || self.pending_tab.is_some() || c.kind != ClKind::Text {
@@ -2037,8 +2038,9 @@ impl Scan {
     /// Compress punctuation: whether the cluster `c` (the one at `self.j`), with advance
     /// `advance`, passes the right edge by no more than half an em (Word-measured: further and
     /// Word wraps the character, however much room the line's marks have). The em is an
-    /// ideograph's advance in `c`'s style without its character spacing (1 em in the usual CJK
-    /// fonts), else the font size.
+    /// ideograph's advance in `c`'s style as laid out, with its character spacing (Word-measured:
+    /// SimSun 9 pt with 0.75 pt spacing pulls in up to 4.875 pt, 5.25 pt with Balance SBCS/DBCS
+    /// width), else the font size plus the spacing a full-width character gets.
     fn within_half_em(&self, bk: &Breaker, pl: &ParaLayout, c: &Cluster, advance: f32) -> bool {
         let j = self.j;
         let style = pl.styles.get(c.style as usize);
@@ -2049,8 +2051,8 @@ impl Scan {
         };
         let spacing = style.map_or(0.0, |s| s.rc.spacing);
         let em = match pl.clusters.iter().skip(self.c0).take(j.saturating_sub(self.c0) + 64).find(ideograph) {
-            Some(n) => n.adv - if bk.balance_dbcs { 2.0 * spacing } else { spacing },
-            None => style.map_or(0.0, |s| s.size),
+            Some(n) => n.adv,
+            None => style.map_or(0.0, |s| s.size) + if bk.balance_dbcs { 2.0 * spacing } else { spacing },
         };
         self.x + advance - pl.auto_space_after(j) - self.right_edge <= em / 2.0 + 0.01
     }
