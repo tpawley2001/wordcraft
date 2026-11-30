@@ -1318,6 +1318,11 @@ pub fn update_fields_after_insert(s: &mut Session) -> Result<(), CmdError> {
 /// The result of a `=` formula field: a table formula reads the cells around its own cell again;
 /// a formula anywhere else reads numbers and bookmarks only. An error shows as `!<error>`.
 fn formula_result(s: &Session, story: StoryRef, path: &Path, instr: &str) -> String {
+    // Switches out of order (two pictures, or a picture after `\*`) show Word's error, whatever
+    // the formula.
+    if let Some(error) = wordcraft_layout::fields::switch_order_error(instr) {
+        return error.to_string();
+    }
     let default_lang = crate::cmd::default_lang(s);
     let result = match path.cell().and_then(|(tp, r, c)| s.doc.table(story, &tp).map(|t| (t, r, c))) {
         Some((t, r, c)) => crate::cmd::table_formula::evaluate_field_with(t, Some(&s.doc), default_lang.as_deref(), r, c, instr),
