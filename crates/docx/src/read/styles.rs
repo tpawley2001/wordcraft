@@ -440,9 +440,16 @@ impl Reader<'_> {
                 v_align: tc.and_then(|p| p.child_val("w:vAlign")).map(v_align_of),
             };
             let fill = f.fill;
+            // Word counts a part for the table's bands by anything in these, even what isn't
+            // kept here: an empty one or a `w:tblPr` doesn't make it count.
+            let stated = ["w:pPr", "w:rPr", "w:trPr", "w:tcPr"].iter().any(|n| c.child(n).is_some_and(|e| e.els().next().is_some()));
             t.set_part(part, f);
             if let Some(off) = tc.and_then(|p| p.child("w:shd")).and_then(|e| props::PropCtx::shd_off(e, fill)) {
                 t.fills_off.insert(part, off);
+            }
+            // What's left once stored: a total row's empty borders aren't kept.
+            if stated && !t.has_part(part) {
+                t.parts_present.insert(part);
             }
         }
         t
