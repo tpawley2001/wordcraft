@@ -255,6 +255,24 @@ impl Reader<'_> {
         }
     }
 
+    /// A note's own mark (`w:footnoteRef`, `w:endnoteRef`, ECMA-376 Part 1 §17.11.13).
+    ///
+    /// A footnote's mark outside any note (in the body, a table cell) has no note to number:
+    /// Word shows the number 1 there, formatted as its run (measured in Word for Windows,
+    /// with and without footnotes before it, whatever number format `w:settings` gives).
+    /// Shortcut: with a number format in the section's own `w:footnotePr` Word shows that
+    /// format's first number ("i"); the section's properties are not read yet here, so
+    /// this stays "1". Upgrade by keeping the mark as an object numbered at layout.
+    /// Shortcut: `w:endnoteRef` in text, which Word also shows as 1, is still dropped.
+    fn read_note_own_mark(&mut self, sc: &mut StoryCtx, pb: &mut PB, k: &El, props: &CharProps, note: &mut Option<(NoteKind, u32, Option<String>)>) {
+        let kind = if k.local() == "footnoteRef" { NoteKind::Footnote } else { NoteKind::Endnote };
+        match self.current_note {
+            Some((nk, id)) if nk == kind => *note = Some((kind, id, None)),
+            None if kind == NoteKind::Footnote => self.emit_text(sc, pb, "1", props),
+            _ => {}
+        }
+    }
+
     fn read_run_child(
         &mut self,
         sc: &mut StoryCtx,
@@ -401,14 +419,7 @@ impl Reader<'_> {
                 }
             }
             // The note's own number at the start of its text: a reference to the note being read.
-            "w:footnoteRef" | "w:endnoteRef" => {
-                let kind = if k.local() == "footnoteRef" { NoteKind::Footnote } else { NoteKind::Endnote };
-                if let Some((nk, id)) = self.current_note
-                    && nk == kind
-                {
-                    *note = Some((kind, id, None));
-                }
-            }
+            "w:footnoteRef" | "w:endnoteRef" => self.read_note_own_mark(sc, pb, k, props, note),
             // The lines of a note separator (only there).
             "w:separator" | "w:continuationSeparator" if self.in_note_sep => {
                 self.emit_obj(sc, pb, InlineObject::note_separator(k.name == "w:continuationSeparator"), props);
