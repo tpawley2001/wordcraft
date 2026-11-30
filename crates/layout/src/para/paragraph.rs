@@ -161,11 +161,26 @@ fn paragraph_props(p: &Paragraph, env: &ParaEnv, styles: &wordcraft_doc::resolve
             LineSpacing::Exactly(pt) => LineSpacing::Exactly(pt * TEXT_SPACING_LINES),
         };
     }
-    // Character indents use the grid pitch when snapping, otherwise the paragraph mark’s size.
     if rp.indent_chars.iter().any(|c| *c != 0.0) {
-        let size = styles.resolve_char_in(p.props.style.as_deref(), env.table.map(|t| &t.chr), &p.mark).size;
-        let unit = if rp.snap_to_grid { env.grid.chars } else { None };
-        rp.set_char_unit(unit.unwrap_or(size));
+        let style = p.props.style.as_deref();
+        let table = env.table.map(|t| &t.chr);
+        if env.grid.snap_all {
+            // snapToChars grids: the grid pitch when snapping, otherwise the paragraph mark's size
+            // (Word's behaviour on these grids is not measured yet).
+            let size = styles.resolve_char_in(style, table, &p.mark).size;
+            let unit = if rp.snap_to_grid { env.grid.chars } else { None };
+            rp.set_char_unit(unit.unwrap_or(size));
+        } else {
+            // Word-measured: a first-line (or hanging) character is the text's font size (the
+            // first run's; the mark's with no text), a left or right one the paragraph style's,
+            // each plus a linesAndChars grid's character space, whatever the paragraph's snapToGrid.
+            let extra = env.grid.chars.map_or(0.0, |c| c - env.grid.font_size);
+            let extra = if extra.is_finite() { extra } else { 0.0 };
+            let first_run = p.runs.iter().find(|r| r.len > 0).map_or(&p.mark, |r| &r.props);
+            let text = styles.resolve_char_in(style, table, first_run).size;
+            let sides = styles.resolve_char(style, &CharProps::default()).size;
+            rp.set_char_units(text + extra, sides + extra);
+        }
     }
     // Spacing in lines: a line is the section's line pitch when it has a line grid, else 12 pt.
     if rp.space_lines.iter().any(|l| *l != 0.0) {

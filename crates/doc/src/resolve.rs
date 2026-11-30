@@ -344,12 +344,20 @@ impl ResolvedPara {
         if self.bidi { (self.indent_right, self.indent_left) } else { (self.indent_left, self.indent_right) }
     }
 
-    /// Turn the indents given in characters into points, one character being `size` points: the
-    /// size of the paragraph mark's font (as Word measures `w:firstLineChars` and friends).
+    /// Turn the indents given in characters into points, one character being `size` points for
+    /// all of them; see [`ResolvedPara::set_char_units`].
     pub fn set_char_unit(&mut self, size: f32) {
-        let size = if size.is_finite() { size.clamp(1.0, 1638.0) } else { 12.0 };
+        self.set_char_units(size, size);
+    }
+
+    /// Turn the indents given in characters into points: one character of the first-line (or
+    /// hanging) indent is `first` points, one of the left and right indents `sides` points. Word
+    /// counts the first line in the text's font size and the sides in the paragraph style's.
+    pub fn set_char_units(&mut self, first: f32, sides: f32) {
+        let unit = |size: f32| if size.is_finite() { size.clamp(1.0, 1638.0) } else { 12.0 };
+        let (first, sides) = (unit(first), unit(sides));
         let [l, r, f] = self.indent_chars;
-        for (chars, pts) in [(l, &mut self.indent_left), (r, &mut self.indent_right), (f, &mut self.indent_first)] {
+        for (chars, pts, size) in [(l, &mut self.indent_left, sides), (r, &mut self.indent_right, sides), (f, &mut self.indent_first, first)] {
             if chars != 0.0 {
                 *pts = (chars * size).clamp(-MAX_INDENT, MAX_INDENT);
             }
@@ -707,8 +715,8 @@ impl<'a> StyleResolver<'a> {
             base.space_after_auto = None;
         }
         let mut rp = ResolvedPara::from(&base, &style);
-        // Indents in characters: measured in the style's font size here; layout measures them in
-        // the paragraph mark's (`set_char_unit`), which direct formatting may change.
+        // Indents in characters: measured in the style's font size here; layout measures the
+        // first line in the text's size and adds a character grid's space (`set_char_units`).
         if rp.indent_chars.iter().any(|c| *c != 0.0) {
             rp.set_char_unit(self.resolve_char(Some(&style), &CharProps::default()).size);
         }

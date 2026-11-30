@@ -46,6 +46,7 @@ mod cell_hit;
 mod cell_spacing_zero;
 mod century_schoolbook_symbol_line;
 mod char_border_room;
+mod char_indent_units;
 mod cjk;
 mod cjk_adjacent_closing;
 mod cjk_adjacent_closing_long;
@@ -11246,14 +11247,17 @@ fn a_paragraph_of_only_a_page_break_moves_when_it_does_not_fit() {
 /// #534: indents in characters (`w:firstLineChars`) are measured in the paragraph mark's font
 /// size and win over the indent in points.
 #[test]
-fn character_indents_use_the_paragraph_mark_size() {
+fn character_indents_use_the_text_and_style_size_not_the_mark() {
+    // Word-measured 2026-11-29: the paragraph mark's size (30 pt here) counts for neither; the
+    // text's and the style's (20 pt) do.
     crate::test_fonts();
     let mut p = wordcraft_doc::Paragraph::with_text(&"字".repeat(80), Default::default());
     p.props.indent_first = Some(5.0);
     p.props.indent_first_chars = Some(2.0);
     p.props.indent_left_chars = Some(1.0);
-    p.mark.size = Some(20.0);
+    p.mark.size = Some(30.0);
     let mut d = Document::from_text("");
+    Arc::make_mut(&mut d.styles).default_chr.size = Some(20.0);
     d.body = vec![wordcraft_doc::para_block(p)];
     let l = lay(&d);
     let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para.clone()) } else { None }).unwrap();

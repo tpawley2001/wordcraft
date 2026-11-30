@@ -1,7 +1,7 @@
 //! Indents in characters (`w:firstLineChars`, `w:leftChars`; ECMA-376 §17.3.1.12) on a character
 //! grid (`w:docGrid w:type="linesAndChars"`, §17.6.5) count grid pitches, whatever the paragraph
-//! mark's size; without a character grid, or with the paragraph's snapToGrid off, one character
-//! is the mark's font size. Measured in Word 16.0.20625: a 15.79 pt pitch, a 22 pt mark and
+//! mark's size; without a character grid one character is the text's font size (Word-measured
+//! 11-29), and the paragraph's snapToGrid does not matter. Measured in Word 16.0.20625: a 15.79 pt pitch, a 22 pt mark and
 //! `firstLineChars="200"` indent the first line 31.56 pt (2 pitches), not 44 pt.
 
 #[allow(unused_imports)]
@@ -75,22 +75,24 @@ fn left_chars_on_a_character_grid_count_pitches() {
 }
 
 #[test]
-fn first_line_chars_without_a_character_grid_count_the_mark_size() {
+fn first_line_chars_without_a_character_grid_count_the_text_size() {
+    // Word-measured 11-29: the first-line unit is the text's size, not the mark's (22 pt here).
     crate::test_fonts();
-    let (_, cs, _) = sizes();
+    let (size, cs, _) = sizes();
     let s = starts(&doc(DocGridType::Lines, cs, |p| p.props.indent_first_chars = Some(2.0)));
     let first = s[0] - s[1];
-    assert!((first - 2.0 * MARK).abs() < 0.05, "first-line indent {first}, want {}", 2.0 * MARK);
+    assert!((first - 2.0 * size).abs() < 0.05, "first-line indent {first}, want {}", 2.0 * size);
 }
 
 #[test]
-fn first_line_chars_with_snap_to_grid_off_count_the_mark_size() {
+fn first_line_chars_with_snap_to_grid_off_still_count_pitches() {
+    // Word-measured 11-29: snapToGrid off changes nothing; the grid's character space still counts.
     crate::test_fonts();
-    let (_, cs, _) = sizes();
+    let (_, cs, pitch) = sizes();
     let s = starts(&doc(DocGridType::LinesAndChars, cs, |p| {
         p.props.indent_first_chars = Some(2.0);
         p.props.snap_to_grid = Some(false);
     }));
     let first = s[0] - s[1];
-    assert!((first - 2.0 * MARK).abs() < 0.05, "first-line indent {first}, want {}", 2.0 * MARK);
+    assert!((first - 2.0 * pitch).abs() < 0.05, "first-line indent {first}, want {}", 2.0 * pitch);
 }
