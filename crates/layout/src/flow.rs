@@ -1263,11 +1263,17 @@ impl<'a> Flow<'a> {
             && fit.l1.checked_sub(1).and_then(|k| self.pl.lines.get(k)).is_some_and(|l| l.end == LineEnd::PageBreak)
     }
 
+    /// The paragraph has text after its first line (not only its mark, as after a break-only
+    /// paragraph whose mark goes to the new page).
+    fn text_after_first_line(&self) -> bool {
+        self.pl.lines.first().and_then(|l| self.p.text.get(l.stop..)).is_some_and(|t| !t.is_empty())
+    }
+
     /// Start the next page or column if the lines just placed end one, or are not the last.
     fn after_lines(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder, forced: Option<LineEnd>, mark_with_break: bool) {
         let (block, body_top) = (self.block, self.body_top);
         // A paragraph that starts with a page break starts on the new page, its space before
-        // there (Word).
+        // there in an RTF or .doc file; a .docx drops it when text follows the break (Word).
         let starts_with_break = self.l0 == 1
             && self.pl.lines.first().is_some_and(|l| {
                 self.p.text.get(l.start..l.stop).is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == wordcraft_doc::para::PAGE_BREAK))
@@ -1291,7 +1297,9 @@ impl<'a> Flow<'a> {
                 pb.new_page(block, body_top);
                 pb.after_break_mark = true;
             }
-            Some(LineEnd::PageBreak) if starts_with_break && !pb.web => {
+            Some(LineEnd::PageBreak)
+                if starts_with_break && !pb.web && (ctx.doc.settings.space_before_after_page_break || !self.text_after_first_line()) =>
+            {
                 pb.new_page(block, body_top);
                 self.space_here = self.pl.rp.space_before.max(0.0);
                 pb.y += self.space_here;

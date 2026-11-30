@@ -656,6 +656,9 @@ fn doc_setting_words(set: &wordcraft_doc::Settings) -> String {
     // Each compatibility option that differs from what Word opens an RTF file with, unless its
     // word was kept above.
     let mut flags = set.compat_flags;
+    // A document that drops the space before after a page break at a paragraph's start (every
+    // .docx) says so in RTF with `\sprsspbf`.
+    flags.suppress_sp_bf_after_pg_brk |= !set.space_before_after_page_break;
     for (w, get, rtf_default) in super::reader::COMPAT_FLAG_WORDS {
         let kept = set.rtf_compat_words.iter().any(|k| super::reader::split_compat_word(k).0 == w);
         if *get(&mut flags) != rtf_default && !kept {

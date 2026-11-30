@@ -1723,6 +1723,7 @@ impl DocSettingWords {
         s.roman_fonts.clone_from(&self.roman_fonts);
         s.rtf_compat_words.clone_from(&self.compat_words);
         s.compat_flags = compat_flags_of(&self.compat_words);
+        s.space_before_after_page_break = !s.compat_flags.suppress_sp_bf_after_pg_brk;
         s.modern_fonts.clone_from(&self.modern_fonts);
         if let Some(v) = self.view {
             s.view = v;

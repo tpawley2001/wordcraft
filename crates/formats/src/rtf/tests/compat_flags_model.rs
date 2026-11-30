@@ -84,11 +84,12 @@ fn words_in_a_style_or_header_are_not_document_options() {
 #[test]
 fn a_docx_default_document_writes_the_twelve_off_words() {
     // All options off (a current DOCX or a new document): every option RTF has on by default
-    // is written off; none of the others.
+    // is written off; of the others only `\sprsspbf`, since such a document drops the space
+    // before of a paragraph that opens with a page break.
     let d = Document::new();
     let out = export(&d);
     for (w, _, on) in table() {
-        assert_eq!(count_word(&out, w), usize::from(on), "\\{w}: {out}");
+        assert_eq!(count_word(&out, w), usize::from(on || w == "sprsspbf"), "\\{w}: {out}");
     }
 }
 
@@ -96,6 +97,8 @@ fn a_docx_default_document_writes_the_twelve_off_words() {
 fn options_set_in_the_model_are_written_and_reopen_the_same() {
     let mut d = Document::new();
     d.settings.compat_flags = rtf_defaults();
+    // Keeps the space before after a page break, as an RTF without `\sprsspbf` does.
+    d.settings.space_before_after_page_break = true;
     d.settings.compat_flags.do_not_break_wrapped_tables = false;
     d.settings.compat_flags.swap_borders_facing_pages = true;
     d.settings.compat_flags.no_punctuation_kerning = true;
@@ -121,4 +124,21 @@ fn rtf_to_rtf_writes_each_word_once() {
     assert!(out.contains("\\nojkernpunct0"), "{out}");
     let back = import(out.as_bytes()).unwrap();
     assert_eq!(back.settings.compat_flags, d.settings.compat_flags, "{out}");
+}
+
+#[test]
+fn sprsspbf_decides_the_space_before_after_an_opening_page_break() {
+    // Word keeps the space before of a paragraph that opens with a page break in an RTF without
+    // `\sprsspbf`; the word drops it.
+    assert!(import(doc_with("").as_bytes()).unwrap().settings.space_before_after_page_break);
+    assert!(!import(doc_with(r"\sprsspbf").as_bytes()).unwrap().settings.space_before_after_page_break);
+    // A document that drops it (a new one, any .docx) is saved with `\sprsspbf` and reopens so.
+    let out = export(&Document::new());
+    assert_eq!(count_word(&out, "sprsspbf"), 1, "{out}");
+    assert!(!import(out.as_bytes()).unwrap().settings.space_before_after_page_break, "{out}");
+    let mut keep = Document::new();
+    keep.settings.space_before_after_page_break = true;
+    let out = export(&keep);
+    assert_eq!(count_word(&out, "sprsspbf"), 0, "{out}");
+    assert!(import(out.as_bytes()).unwrap().settings.space_before_after_page_break, "{out}");
 }

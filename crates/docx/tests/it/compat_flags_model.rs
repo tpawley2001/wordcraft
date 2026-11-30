@@ -137,3 +137,15 @@ fn a_word_file_keeps_them_once_and_loses_one_turned_off() {
     assert_eq!(count(&xml, "doNotBreakWrappedTables"), 1, "{xml}");
     assert!(rt(&d).settings.compat_flags.do_not_break_wrapped_tables);
 }
+
+#[test]
+fn a_docx_drops_the_space_before_after_an_opening_page_break() {
+    // Word puts a paragraph's text after an opening page break at the top of the new page in a
+    // .docx, with or without `w:suppressSpBfAfterPgBrk` (Word-measured); that is not a Word
+    // setting, so it is not saved.
+    assert!(!with_compat("").settings.space_before_after_page_break);
+    assert!(!with_compat("<w:suppressSpBfAfterPgBrk/>").settings.space_before_after_page_break);
+    let mut d = Document::new();
+    d.settings.space_before_after_page_break = true;
+    assert!(!rt(&d).settings.space_before_after_page_break);
+}
