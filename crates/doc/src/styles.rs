@@ -547,6 +547,10 @@ impl TableStyleParts {
 }
 
 impl Style {
+    /// Whether this is Word's built-in Normal Table (by its name, either word order, any case).
+    pub fn is_normal_table(&self) -> bool {
+        false // stub: to be implemented
+    }
     /// Table style part `p` as this style alone sets it (the whole table's text formatting and
     /// paragraph alignment are the style's own).
     pub fn table_part(&self, p: TablePart) -> PartFormat {
@@ -1061,6 +1065,10 @@ impl StyleSheet {
             out.push(cells);
         }
         Some(out)
+    }
+    /// Whether table style `id` is Normal Table or based on it.
+    pub fn table_style_has_normal_table(&self, _id: &str) -> bool {
+        false // stub: to be implemented
     }
     /// Add or replace a style.
     pub fn upsert(&mut self, st: Style) {
