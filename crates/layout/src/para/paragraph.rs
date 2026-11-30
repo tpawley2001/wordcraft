@@ -1184,6 +1184,7 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
         mark_style,
         glyphs: b.glyphs,
         clusters: b.clusters,
+        faces: Vec::new(),
         shown: b.shown,
         lines: Vec::new(),
         label,

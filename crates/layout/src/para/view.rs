@@ -121,6 +121,7 @@ impl ParaLayout {
             ole_objects: self.ole_objects.iter().filter(|k| (k0..k1).contains(*k)).map(|k| k - k0).collect(),
             advances: by_cluster(&self.advances, k0, k1),
             left_out: self.left_out.iter().filter_map(|r| clip(r, b0, b1)).collect(),
+            faces: Vec::new(),
             shown: self.shown.iter().filter(|s| (k0..k1).contains(&s.0)).map(|(k, t, r)| (k - k0, t.clone(), r.clone())).collect(),
             enclosures: by_cluster(&self.enclosures, k0, k1),
             auto_space: by_cluster(&self.auto_space, k0, k1),

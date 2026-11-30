@@ -59,7 +59,7 @@ use lines::break_lines;
 pub(crate) use lines::{row_text_start, takes_room};
 pub(crate) use model::border_room;
 pub use model::{
-    CellText, ClKind, Cluster, Enclosed, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, NumPart, PARA_MARK_WIDTH, ParaEnv,
+    CellText, ClKind, Cluster, Enclosed, FaceRun, Glyph, Label, LabelPicture, LabelRun, LangClass, Line, LineEnd, NumPart, PARA_MARK_WIDTH, ParaEnv,
     RubyLayout, RunLangs, StyleRun, VisCl,
 };
 #[cfg(test)]
@@ -178,6 +178,10 @@ pub struct ParaLayout {
     /// equations) rather than for the paragraph's own text, by cluster index, sorted, with each of
     /// the cluster's glyphs' byte range in that text (a ligature's glyph spans its letters).
     pub shown: Vec<(usize, String, Vec<std::ops::Range<usize>>)>,
+    /// Clusters standing for an object whose glyphs come from more than one face (a field result
+    /// mixing Latin and Chinese text, #2491), by cluster index, sorted: each face's style and its
+    /// glyphs. A glyph id only means something in its own face, so each run is drawn in its own.
+    pub faces: Vec<(usize, Vec<FaceRun>)>,
     /// Shapes drawn around overstruck field text (enclosed characters, `EQ \o`), by cluster index.
     pub enclosures: Vec<(usize, Enclosed)>,
     /// Room after a cluster between Asian text and Latin text or digits ([`auto_space`]), by
