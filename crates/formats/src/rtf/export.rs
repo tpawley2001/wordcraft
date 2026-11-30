@@ -354,7 +354,7 @@ fn sect_props_words(s: &wordcraft_doc::SectionProps, doc_gutter: f32, t: &mut Ta
         PageVAlign::Top => "",
         PageVAlign::Center => "\\vertalc",
         PageVAlign::Justify => "\\vertalj",
-        PageVAlign::Bottom => "\\vertalb",
+        PageVAlign::Bottom => "\\vertal\\vertalb",
     });
     if s.no_endnote == Some(false) {
         o.push_str("\\endnhere");

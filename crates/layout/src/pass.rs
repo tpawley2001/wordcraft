@@ -547,6 +547,7 @@ fn start_section_page<'p>(ctx: &mut Ctx, pb: &mut PageBuilder<'p>, hf: &HfLinks<
 /// Continuous: new column layout below the current text (its tallest column).
 fn continue_page(pb: &mut PageBuilder, sect: &SectionProps, block: usize) {
     pb.close_column_lines();
+    pb.join_valign(sect.valign);
     pb.cols = sect.column_boxes();
     pb.col = 0;
     // Its lines' bottom, without its space after: a space after reaching a taller column's bottom
@@ -583,6 +584,7 @@ fn starts_next_column(pb: &PageBuilder, sect: &SectionProps, start: SectionStart
 /// before ended in, on the same page (as a column break moves on).
 fn next_column(pb: &mut PageBuilder, sect: &SectionProps, block: usize) {
     pb.close_column_lines();
+    pb.join_valign(sect.valign);
     pb.max_y = pb.max_y.max(pb.y);
     pb.cols = sect.column_boxes();
     pb.col = pb.col.saturating_add(1);

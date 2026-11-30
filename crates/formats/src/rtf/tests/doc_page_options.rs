@@ -1,5 +1,5 @@
 //! Document formatting `\deftabN`, `\facingp`, `\margmirror`, `\hyphauto`, `\hyphhotzN`, `\hyphcaps`,
-//! `\hyphconsecN` and section formatting `\vertalt|c|j|b`, RTF 1.9.1: the RTF form of DOCX
+//! `\hyphconsecN` and section formatting `\vertalt|c|j` and `\vertal` (bottom), RTF 1.9.1: the RTF form of DOCX
 //! `w:defaultTabStop`, `w:evenAndOddHeaders`, `w:mirrorMargins`, the hyphenation settings and `w:vAlign`.
 
 use super::*;
@@ -62,14 +62,14 @@ fn out_of_range_values_are_ignored() {
 
 #[test]
 fn section_vertical_alignment_is_read_per_section() {
-    for (w, v) in [("vertalt", PageVAlign::Top), ("vertalc", PageVAlign::Center), ("vertalj", PageVAlign::Justify), ("vertalb", PageVAlign::Bottom)] {
+    for (w, v) in [("vertalt", PageVAlign::Top), ("vertalc", PageVAlign::Center), ("vertalj", PageVAlign::Justify), ("vertal", PageVAlign::Bottom)] {
         let d = doc(&format!(r"{{\rtf1\ansi\sectd\{w} a\par}}"));
         assert_eq!(d.last_section.valign, v, "{w}");
     }
     let d = doc(r"{\rtf1\ansi\sectd\vertalc a\par\sect\sectd b\par}");
     assert_eq!(first_section(&d).valign, PageVAlign::Center);
     assert_eq!(d.last_section.valign, PageVAlign::Top, "\\sectd resets it");
-    let d = doc(r"{\rtf1\ansi\sectd a\par\sect\sectd\vertalb b\par}");
+    let d = doc(r"{\rtf1\ansi\sectd a\par\sect\sectd\vertal b\par}");
     assert_eq!((first_section(&d).valign, d.last_section.valign), (PageVAlign::Top, PageVAlign::Bottom));
 }
 
@@ -95,6 +95,6 @@ fn options_survive_a_round_trip() {
     assert_eq!(opts(&back), (18.0, true, true, true, 21.25, false, 3));
     assert_eq!((first_section(&back).valign, back.last_section.valign), (PageVAlign::Justify, PageVAlign::Center));
     // A bottom-aligned single section, and Top written as nothing.
-    let back = doc(&export(&doc(r"{\rtf1\ansi\sectd\vertalb a\par}")));
+    let back = doc(&export(&doc(r"{\rtf1\ansi\sectd\vertal a\par}")));
     assert_eq!(back.last_section.valign, PageVAlign::Bottom);
 }

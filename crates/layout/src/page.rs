@@ -76,8 +76,9 @@ pub(crate) struct PageBuilder<'a> {
     /// index counted after the items behind the text (justified vertical alignment spreads the
     /// blocks apart there).
     pub(crate) block_marks: Vec<usize>,
-    /// The vertical alignment of the section the current page started in: a page finished when
-    /// the next section starts is aligned as its own section asks, not the next one.
+    /// The vertical alignment of the sections with text on the current page ([`Self::join_valign`]):
+    /// a page finished when the next section starts is aligned as its own sections ask, not the
+    /// next one.
     pub(crate) page_valign: wordcraft_doc::section::PageVAlign,
     /// The document's own footnote separators, laid out for the section's text width.
     pub(crate) seps: NoteSeps,
@@ -433,6 +434,18 @@ impl PageBuilder<'_> {
                 it.translate(0.0, gap * k as f32);
             }
         }
+    }
+    /// A section that goes on on the current page (a continuous or next-column break) joins its
+    /// vertical alignment to the page's, as Word does: any justified section justifies the page,
+    /// sections that all ask for the same alignment get it, and mixed ones leave it at the top
+    /// (Word-measured; [MS-OI29500] 2.1.561).
+    pub(crate) fn join_valign(&mut self, v: wordcraft_doc::section::PageVAlign) {
+        use wordcraft_doc::section::PageVAlign;
+        self.page_valign = match (self.page_valign, v) {
+            (PageVAlign::Justify, _) | (_, PageVAlign::Justify) => PageVAlign::Justify,
+            (a, b) if a == b => a,
+            _ => PageVAlign::Top,
+        };
     }
     /// Section vertical alignment: move the page's body down (centre/bottom), or spread its
     /// blocks out (justified).

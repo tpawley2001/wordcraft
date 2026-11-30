@@ -1362,7 +1362,7 @@ pub(super) struct SecFmt {
     /// The section's own footnote and endnote options (`\sftn…`, `\saftn…`).
     pub(super) footnote_pr: wordcraft_doc::section::NoteProps,
     pub(super) endnote_pr: wordcraft_doc::section::NoteProps,
-    /// `\vertalt|c|j|b`: where the text sits between the top and bottom margins.
+    /// `\vertalt|c|j`, `\vertal` (bottom): where the text sits between the top and bottom margins.
     pub(super) valign: wordcraft_doc::section::PageVAlign,
     /// `\sectspecifyl` / `\sectspecifycl`: the document grid kind; `\sectlinegridN` its pitch in
     /// twips. A pitch alone turns no grid on, so the kind decides whether there is one.
