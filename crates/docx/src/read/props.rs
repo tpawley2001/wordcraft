@@ -1087,7 +1087,8 @@ pub fn sectpr(pc: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
                 s.columns = c;
             }
             "w:footnotePr" => s.footnote_pr = note_pr(k, true),
-            "w:endnotePr" => s.endnote_pr = note_pr(k, true),
+            // Word places endnotes by the document's `w:pos` only; a section's is ignored.
+            "w:endnotePr" => s.endnote_pr = NoteProps { pos: None, ..note_pr(k, true) },
             "w:formProt" => s.form_prot = Some(on_off(k)),
             "w:titlePg" => s.title_page = on_off(k),
             "w:bidi" => s.rtl = on_off(k),
@@ -1175,11 +1176,12 @@ pub fn sectpr(pc: &PropCtx, e: &El) -> (SectionProps, Vec<HfRef>) {
 
 /// `w:footnotePr` / `w:endnotePr` (ECMA-376 §17.11): placement, number format (only kept when
 /// `fmt`: the document's goes to its own setting), start and restart. A start out of range is
-/// clamped; unknown values are left unset.
+/// clamped; unknown values and a `bullet` format (Word numbers those notes in the kind's default
+/// format) are left unset.
 pub fn note_pr(e: &El, fmt: bool) -> NoteProps {
     NoteProps {
         pos: e.child_val("w:pos").and_then(NotePos::from_ooxml),
-        num_fmt: if fmt { e.child_val("w:numFmt").map(NumFormat::from_ooxml) } else { None },
+        num_fmt: if fmt { e.child_val("w:numFmt").map(NumFormat::from_ooxml).filter(|f| *f != NumFormat::Bullet) } else { None },
         num_start: e.child_val("w:numStart").and_then(int).map(|v| v.clamp(1, wordcraft_doc::section::MAX_NOTE_START as i64) as u32),
         num_restart: e.child_val("w:numRestart").and_then(NoteRestart::from_ooxml),
     }

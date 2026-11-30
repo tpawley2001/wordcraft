@@ -869,7 +869,9 @@ fn note_options_round_trip_per_section() {
     let bytes = wordcraft_docx::write(&d).unwrap();
     let r = wordcraft_docx::read(&bytes).unwrap();
     assert_eq!(r.settings.footnote_format, NumFormat::UpperLetter);
-    assert_eq!((r.settings.footnote_pr, r.settings.endnote_pr), (d.settings.footnote_pr, d.settings.endnote_pr));
+    // Word ignores a DOCX file's document-level footnote placement: it comes back kept, not in effect.
+    assert_eq!((r.settings.footnote_pr, r.settings.endnote_pr), (NoteProps { pos: None, ..d.settings.footnote_pr }, d.settings.endnote_pr));
+    assert_eq!(r.settings.docx_footnote_pos, d.settings.footnote_pr.pos);
     let sections = r.sections();
     assert_eq!(sections[0].1.footnote_pr, own);
     assert_eq!(sections[0].1.endnote_pr.num_fmt, Some(NumFormat::Decimal));

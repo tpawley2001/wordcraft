@@ -374,6 +374,11 @@ pub struct Settings {
     pub footnote_pr: section::NoteProps,
     #[serde(skip_serializing_if = "section::NoteProps::is_empty")]
     pub endnote_pr: section::NoteProps,
+    /// A DOCX file's document-level footnote placement (`w:footnotePr/w:pos` in settings.xml).
+    /// Word places a DOCX file's footnotes by each section's setting only, so this one has no
+    /// effect; it is kept to be written back as read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub docx_footnote_pos: Option<section::NotePos>,
     /// Restrict Editing, when enforced: `readOnly`, `comments`, `trackedChanges`, `forms`, or
     /// `none` when only formatting is restricted (`w:documentProtection w:edit`).
     pub protection: Option<String>,
@@ -1004,6 +1009,7 @@ impl Default for Settings {
             endnote_format: section::NumFormat::LowerRoman,
             footnote_pr: section::NoteProps::default(),
             endnote_pr: section::NoteProps::default(),
+            docx_footnote_pos: None,
             protection: None,
             protect_formatting: false,
             auto_format_override: false,
