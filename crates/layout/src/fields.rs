@@ -228,6 +228,46 @@ fn general_switches(instr: &str) -> Vec<String> {
     words
 }
 
+/// Word's result for a field with two picture switches (`\#`, `\@`).
+pub const TOO_MANY_PICTURES: &str = "Error! Too many picture switches defined.";
+/// Word's result for a field with a picture switch after a `\*` switch.
+pub const PICTURE_NOT_FIRST: &str = "Error! Picture switch must be first formatting switch.";
+
+/// The error text Word shows instead of a field's result when its formatting switches are out of
+/// order: more than one picture switch (`\#` and `\@` counted together), or a picture switch after
+/// a `\*` switch ([MS-OI29500] 2.1.453). Quoted text is not a switch, as in [`general_switches`].
+pub fn switch_order_error(instr: &str) -> Option<&'static str> {
+    let mut chars = instr.chars();
+    let mut quoted = false;
+    let mut pictures = 0;
+    let mut general = false;
+    let mut picture_after_general = false;
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if quoted => {
+                chars.next();
+            }
+            '"' => quoted = !quoted,
+            '\\' => match chars.next() {
+                Some('*') => general = true,
+                Some('#' | '@') => {
+                    pictures += 1;
+                    picture_after_general |= general;
+                }
+                _ => {}
+            },
+            _ => {}
+        }
+    }
+    if pictures > 1 {
+        Some(TOO_MANY_PICTURES)
+    } else if picture_after_general {
+        Some(PICTURE_NOT_FIRST)
+    } else {
+        None
+    }
+}
+
 /// The number format a `\*` switch word names (`roman` lowercase, `ROMAN` and `Roman` uppercase;
 /// the other names ignore case).
 fn number_format(word: &str) -> Option<NumFormat> {
@@ -587,6 +627,14 @@ pub fn field_text_on(instr: &str, result: &str, ctx: &FieldCtx, page: u32) -> (S
 /// follow (see [`apply_case_switch_in`]).
 pub fn field_text_in(instr: &str, result: &str, ctx: &FieldCtx, page: u32, lang: Option<&str>) -> (String, bool) {
     let name = field_name(instr);
+    // A computed result with its formatting switches out of order shows Word's error instead.
+    if let Some(error) = switch_order_error(instr) {
+        match name.as_str() {
+            "PAGE" | "NUMPAGES" | "SECTIONPAGES" | "SECTION" | "PAGEREF" | "STYLEREF" => return (error.to_string(), true),
+            "TITLE" | "AUTHOR" | "FILENAME" if result.is_empty() => return (error.to_string(), false),
+            _ => {}
+        }
+    }
     let fmt = format_switch(instr);
     match name.as_str() {
         "PAGE" => (page_label(instr, fmt.unwrap_or(ctx.page_format), page, &ctx.chapter), true),
@@ -1071,6 +1119,17 @@ mod tests {
         let def_ctx = FieldCtx::default();
         assert_eq!(field_text("FILENAME", "", &def_ctx), ("Document1".into(), false));
         assert_eq!(field_text(r"FILENAME \p", "", &def_ctx), ("Document1".into(), false));
+    }
+
+    /// A page number drawn by layout shows Word's error when its picture switch follows `\*` or
+    /// is not the only one; a quoted `\*` is not a switch, and `\*` after the picture is fine.
+    #[test]
+    fn page_number_with_switches_out_of_order_shows_words_error() {
+        let ctx = FieldCtx { page: 4, pages: 12, ..Default::default() };
+        assert_eq!(field_text(r#"PAGE \* roman \# "0""#, "", &ctx).0, PICTURE_NOT_FIRST);
+        assert_eq!(field_text(r#"NUMPAGES \# "0" \@ "d""#, "", &ctx).0, TOO_MANY_PICTURES);
+        assert_ne!(field_text(r#"PAGE \# "0" \* roman"#, "", &ctx).0, PICTURE_NOT_FIRST);
+        assert_eq!(switch_order_error(r#"QUOTE "a \* b" \@ "d""#), None);
     }
 
     #[test]

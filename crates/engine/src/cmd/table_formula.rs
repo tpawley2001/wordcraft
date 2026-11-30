@@ -114,6 +114,9 @@ pub fn evaluate_field_with(
     c: usize,
     instr: &str,
 ) -> Result<String, CmdError> {
+    if let Some(error) = wordcraft_layout::fields::switch_order_error(instr) {
+        return Ok(error.to_string());
+    }
     let (formula, switch) = split_switch(instr);
     let (value, look) = evaluate_look(Some(t), doc, default_lang, r, c, formula)?;
     // The result's language: the cell's text, else the table's, else the document's.
@@ -145,6 +148,9 @@ pub fn evaluate_field_with(
 /// The text a formula field outside a table shows: as [`evaluate_field_with`], with no cells to
 /// read. A bookmark name is an operand that reads the number the bookmark marks.
 pub fn evaluate_text_field(doc: &wordcraft_doc::Document, default_lang: Option<&str>, instr: &str) -> Result<String, CmdError> {
+    if let Some(error) = wordcraft_layout::fields::switch_order_error(instr) {
+        return Ok(error.to_string());
+    }
     let (formula, switch) = split_switch(instr);
     let (value, look) = evaluate_look(None, Some(doc), default_lang, 0, 0, formula)?;
     let text = match (switch.and_then(picture_of), look.filter(|l| *l != Look::default())) {
