@@ -352,3 +352,33 @@ fn field_results_mirror_brackets_with_their_bidi_runs() {
     }
     assert_eq!(got, ["{ PAGE }", "(Chapter 1)", "12", "Part 1 (קרפ)", "א קרפ"]);
 }
+
+/// #6263: a STYLEREF result leaves out the tracked deletions the body hides and keeps the ones
+/// shown struck through, as plain text (a result can't mark text deleted). Measured in Word for
+/// Windows: with Deletions marked Hidden the header and a body field show `Alpha Gamma` and
+/// `Word`; with them struck through, `Alpha Beta Gamma` and `Strong Word`.
+#[test]
+fn styleref_headers_follow_which_deletions_are_hidden() {
+    crate::test_fonts();
+    let codes = [r#"STYLEREF "Heading 1""#, "STYLEREF Strong"];
+    let mut d = doc(&[("Heading1", "Alpha Beta Gamma", false), ("Normal", "Key Strong Word", false)], &codes);
+    let del = |c: &mut CharProps| c.del = Some(0);
+    d.format_range(&Pos::body(0, 6), &Pos::body(0, 11), &del).unwrap();
+    d.format_range(&Pos::body(1, 4), &Pos::body(1, 15), &|c: &mut CharProps| c.style = Some("Strong".into())).unwrap();
+    d.format_range(&Pos::body(1, 4), &Pos::body(1, 11), &del).unwrap();
+    let hidden = ["Alpha Gamma", "Word"];
+    let struck = ["Alpha Beta Gamma", "Strong Word"];
+    let views = [
+        (LayoutOptions { hide_marked: HideDeleted::ALL, ..LayoutOptions::default() }, hidden),
+        (LayoutOptions::default(), struck),
+        (LayoutOptions { hide_deleted: true, ..LayoutOptions::default() }, hidden),
+        (LayoutOptions { deletions_in_balloons: true, ..LayoutOptions::default() }, hidden),
+        (LayoutOptions { hide_marked: HideDeleted { plain: false, moved_from: true, inserted: false }, ..LayoutOptions::default() }, struck),
+    ];
+    // One cache throughout: the header's index is built again when the hidden deletions change.
+    let mut c = LayoutCache::new();
+    for (opts, want) in &views {
+        let l = layout(&d, &mut c, opts);
+        assert_eq!(shown(&l.pages[0].header), *want, "{opts:?}");
+    }
+}
