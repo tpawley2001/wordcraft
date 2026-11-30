@@ -1064,8 +1064,13 @@ fn quote_literal(instr: &str) -> Option<String> {
     if f.name != "QUOTE" || f.switches.iter().any(|(c, _)| !matches!(c, '*' | '@')) {
         return None;
     }
-    let [text] = f.args.as_slice() else { return None };
+    // Words after a switch's argument (`\@ yyyy MM`: an unquoted picture ends at the space) are
+    // not more text to quote.
     let words = super::field_words(instr);
+    let text = f.args.first()?;
+    if words.get(2).is_some_and(|(w, quoted)| *quoted || !w.starts_with('\\')) {
+        return None;
+    }
     match words.get(1) {
         Some((w, true)) if w == text => {
             let Some((_, picture)) = f.switches.iter().find(|(c, _)| *c == '@') else { return Some(text.clone()) };
@@ -1313,6 +1318,11 @@ pub fn update_fields_after_insert(s: &mut Session) -> Result<(), CmdError> {
 /// The result of a `=` formula field: a table formula reads the cells around its own cell again;
 /// a formula anywhere else reads numbers and bookmarks only. An error shows as `!<error>`.
 fn formula_result(s: &Session, story: StoryRef, path: &Path, instr: &str) -> String {
+    // Switches out of order (two pictures, or a picture after `\*`) show Word's error, whatever
+    // the formula.
+    if let Some(error) = wordcraft_layout::fields::switch_order_error(instr) {
+        return error.to_string();
+    }
     let default_lang = crate::cmd::default_lang(s);
     let result = match path.cell().and_then(|(tp, r, c)| s.doc.table(story, &tp).map(|t| (t, r, c))) {
         Some((t, r, c)) => crate::cmd::table_formula::evaluate_field_with(t, Some(&s.doc), default_lang.as_deref(), r, c, instr),
@@ -1415,6 +1425,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                 continue;
             }
             let name = wordcraft_layout::fields::field_name(instr);
+            let first_update = updates.len();
             // The capitalization switches follow the field's language (Turkish i, Greek capitals).
             let lang = offsets.get(k).and_then(|&off| s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(off)).lang);
             match name.as_str() {
@@ -1544,6 +1555,15 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     }
                 }
                 _ => {}
+            }
+            // A computed result whose formatting switches are out of order (two pictures, or a
+            // picture after `\*`) is Word's error instead; fields that take no format keep theirs.
+            if let Some(error) = wordcraft_layout::fields::switch_order_error(instr)
+                && !matches!(name.as_str(), "SYMBOL" | "GOTOBUTTON" | "MACROBUTTON" | "PRIVATE" | "PRINT")
+            {
+                for (_, text) in updates.iter_mut().skip(first_update) {
+                    *text = error.to_string();
+                }
             }
         }
         if core != s.doc.core {

@@ -196,6 +196,7 @@ mod smart_cut_paste;
 mod table_insert_delete_cells;
 mod text_from_file_range;
 mod text_from_file_stories;
+mod field_switch_order_word;
 mod toc_page_numbers_only;
 mod toc_switches_word;
 mod table_row_column_ends;
