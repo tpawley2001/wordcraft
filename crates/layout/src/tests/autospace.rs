@@ -198,3 +198,31 @@ fn the_space_takes_no_room_at_the_end_of_a_justified_line() {
     let end = line.xs[k - line.c0] + plain;
     assert!((end - line.right).abs() < 0.01, "the 1 ends at {end}, the line at {}", line.right);
 }
+
+/// Word adds no automatic space, on either side, beside an ideograph whose run names an installed
+/// East Asian font without ideographs, even though a substituted face draws it (#6591: 0.00 pt
+/// with `w:eastAsia="Times New Roman"`). A font that isn't installed keeps the space.
+#[test]
+fn an_east_asian_font_without_ideographs_turns_it_off() {
+    crate::test_fonts();
+    let with = |latin: Option<&str>, asian: &str| {
+        let mut d = Document::from_text("法院94年A字");
+        let p = para0(&mut d);
+        let len = p.text.len();
+        p.format(0, len, &|c: &mut CharProps| {
+            c.font = latin.map(str::to_string);
+            c.font_ea = Some(asian.to_string());
+        })
+        .unwrap();
+        d
+    };
+    // Source Serif 4 is installed for the tests and has no ideographs.
+    for d in [with(None, "Source Serif 4"), with(Some("Source Serif 4"), "Source Serif 4")] {
+        assert!(gaps(&d).iter().all(|g| *g == 0.0), "{:?}", gaps(&d));
+    }
+    let d = with(None, "No Such East Asian Font 6591");
+    let q = quarter(&d);
+    // The room after each Latin character follows the face that draws it, as without a
+    // `w:eastAsia` font at all (#6583).
+    assert_eq!(gaps(&d), [0.0, q, 0.0, after(&d, 7), q, after(&d, 11), 0.0], "a font that isn't installed");
+}
