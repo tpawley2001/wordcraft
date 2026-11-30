@@ -223,22 +223,7 @@ impl Reader<'_> {
                 "w:noPunctuationKerning" => s.compat_flags.no_punctuation_kerning = on_off(k),
                 "w:printTwoOnOne" => s.two_per_sheet = on_off(k),
                 "w:strictFirstAndLastChars" => s.kinsoku.strict = on_off(k),
-                "w:noLineBreaksAfter" | "w:noLineBreaksBefore" => {
-                    // §17.15.1.58/59: a language's own kinsoku list (one element per language).
-                    if let (Some(lang), Some(val)) = (k.attr("w:lang").map(str::trim).filter(|l| !l.is_empty()), k.attr("w:val")) {
-                        let entry = match s.kinsoku.custom.iter().position(|c| c.lang == lang) {
-                            Some(i) => s.kinsoku.custom.get_mut(i),
-                            None => {
-                                s.kinsoku.custom.push(wordcraft_doc::KinsokuCustom { lang: lang.to_string(), ..Default::default() });
-                                s.kinsoku.custom.last_mut()
-                            }
-                        };
-                        if let Some(e) = entry {
-                            let list: String = val.chars().take(wordcraft_doc::MAX_KINSOKU_CHARS).collect();
-                            if k.name == "w:noLineBreaksAfter" { e.no_end = Some(list) } else { e.no_start = Some(list) }
-                        }
-                    }
-                }
+                "w:noLineBreaksAfter" | "w:noLineBreaksBefore" => read_kinsoku_list(&mut s.kinsoku, k),
                 "w:bookFoldPrinting" => s.book_fold |= on_off(k),
                 // Word's "Reverse book fold" saves this flag alone, in place of the plain one.
                 "w:bookFoldRevPrinting" => {
@@ -712,4 +697,21 @@ fn read_protection(k: &El, s: &mut wordcraft_doc::Settings) {
         .iter()
         .filter_map(|n| k.attr(n).filter(|v| !v.is_empty() && v.len() <= 1024).map(|v| (n.to_string(), v.to_string())))
         .collect();
+}
+
+/// `w:noLineBreaksAfter` / `w:noLineBreaksBefore` (§17.15.1.58/59): a language's own kinsoku
+/// list, one entry per language in file order.
+fn read_kinsoku_list(kinsoku: &mut wordcraft_doc::KinsokuSettings, k: &El) {
+    let (Some(lang), Some(val)) = (k.attr("w:lang").map(str::trim).filter(|l| !l.is_empty()), k.attr("w:val")) else { return };
+    let entry = match kinsoku.custom.iter().position(|c| c.lang == lang) {
+        Some(i) => kinsoku.custom.get_mut(i),
+        None => {
+            kinsoku.custom.push(wordcraft_doc::KinsokuCustom { lang: lang.to_string(), ..Default::default() });
+            kinsoku.custom.last_mut()
+        }
+    };
+    if let Some(e) = entry {
+        let list: String = val.chars().take(wordcraft_doc::MAX_KINSOKU_CHARS).collect();
+        if k.name == "w:noLineBreaksAfter" { e.no_end = Some(list) } else { e.no_start = Some(list) }
+    }
 }
