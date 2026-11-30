@@ -610,14 +610,21 @@ impl<'a> Flow<'a> {
         let mut counters = ctx.counters.clone();
         let mut total = 0.0;
         let mut link = start;
+        // The paragraph above the next link, for the gap between them as placement merges it
+        // (#6593): summing both spaces of each gap took a chain that fits for one too long.
+        let mut above: Option<PrevSpacing> = None;
         let long = loop {
             if link == b {
-                total += height;
+                total += height + above.as_ref().map_or(0.0, |a| gap_into(ctx, a, &self.pl.rp, self.list));
+                above = Some(spacing_of(&self.pl.rp, self.list));
             } else {
-                match chain_link(ctx, link, self.width, &mut counters, link == start) {
+                match chain_link(ctx, link, self.width, &mut counters, above.as_ref()) {
                     // A link holding a page or column break ends the chain there.
-                    Some((h, true)) => break total + h > room + 0.01,
-                    Some((h, false)) => total += h,
+                    Some((h, None)) => break total + h > room + 0.01,
+                    Some((h, Some(spacing))) => {
+                        total += h;
+                        above = Some(spacing);
+                    }
                     None => break false,
                 }
             }
@@ -626,7 +633,7 @@ impl<'a> Flow<'a> {
             }
             if !kept_para(ctx.doc, link + 1) {
                 let ahead = Ahead { width: self.width, new_page: pb.next_starts_page, page: None, web: pb.web };
-                total += next_first_line(ctx, link, &mut counters, ahead, None).0;
+                total += next_first_line(ctx, link, &mut counters, ahead, above.as_ref()).0;
                 break total > room + 0.01;
             }
             link += 1;
@@ -1071,6 +1078,47 @@ impl<'a> Flow<'a> {
             l1 -= 1;
         }
         (l1, moved_on)
+    }
+
+    /// Keep with next for the end of a paragraph begun in an earlier column (#6829): in columns
+    /// being balanced, the piece holding its last line must leave room below for the next
+    /// paragraph to start (as [`Self::keep_together`] asks of a paragraph's start), or its last
+    /// lines (two under widow/orphan control) go over with that paragraph, as in Word. All of
+    /// them going over returns `l0`, and the caller moves on even from a column's top: the
+    /// balancing pass then runs onto another page and the columns are tried taller. The room
+    /// counts the space after the paragraph as placement leaves it (merged with the next one's
+    /// space before, or dropped by contextual or list spacing), under the same compatibility rule
+    /// as `keep_together`, and a row beside a floating object stays whole.
+    fn kept_tail_end(&self, ctx: &mut Ctx, pb: &PageBuilder, rooms: Rooms, fit: &Fit) -> usize {
+        let (rp, n, l0) = (&self.pl.rp, self.n(), self.l0);
+        let balancing = !pb.relaxed && pb.balance.is_some_and(|(page, _)| page + 1 == pb.pages.len());
+        if l0 == 0 || fit.l1 < n || fit.forced.is_some() || !rp.keep_next || !balancing || pb.web {
+            return fit.l1;
+        }
+        if ctx.next_shown(self.block).and_then(|b| ctx.doc.body.get(b)).is_none() {
+            return fit.l1;
+        }
+        let (Some(first), Some(last)) = (self.pl.lines.get(l0), self.pl.lines.last()) else { return fit.l1 };
+        let tail = last.top + last.height - first.top + rooms.bottom;
+        let room = pb.next_room(self.body_top);
+        let own_notes = pb.notes.iter().any(|n| !n.cont);
+        let counts_after = own_notes || ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
+        let above = (rp.style.clone(), rp.contextual_spacing, rp.space_after, rp.after_auto, self.list);
+        let ahead = Ahead { width: self.width, new_page: pb.next_starts_page, page: Some(room), web: pb.web };
+        let (rows, _) = next_first_line(ctx, self.block, &mut ctx.counters.clone(), ahead, counts_after.then_some(&above));
+        if pb.y + tail + rows <= pb.bottom + 0.01 {
+            return fit.l1;
+        }
+        let mut l1 = n.saturating_sub(if rp.widow_control { 2 } else { 1 }).max(l0);
+        // A row (text both sides of a floating object) stays together (`settled_end`).
+        while l1 > l0 && self.pl.lines.get(l1).is_some_and(|l| l.beside) {
+            l1 -= 1;
+        }
+        // Nor is one line of the paragraph left here with more after it (`settled_end`).
+        if Self::strict_widow_control(ctx, pb) && l1 - l0 == 1 {
+            l1 = l0;
+        }
+        l1
     }
 
     /// Whether the columns of this page are being balanced (`balance_columns`) and the document
@@ -1750,14 +1798,19 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         } - f.top_spacing_cut(ctx, pb);
         let notes = para_notes(ctx.doc, p, &f.pl);
         let mut fit = f.fit_lines(ctx, pb, &notes, lead);
-        let (end, widowed) = f.settled_end(ctx, pb, &fit);
+        let (settled, widowed) = f.settled_end(ctx, pb, &fit);
+        fit.l1 = settled;
+        // Balancing, the end of a continued paragraph kept with the next one (#6829).
+        let end = f.kept_tail_end(ctx, pb, rooms, &fit);
+        let kept_over = end < settled;
         fit.l1 = end;
         // The top border goes on with the text after a page break: the piece before it takes
         // no room for it (it ends at the break, so more room fits no more lines).
         let lead = if f.l0 == 0 && f.top_moves_on(pb, &fit) { lead - rooms.top } else { lead };
         // On a fresh column an unfitting line can overflow. Strict widow control instead moves
         // the lines on without emitting anything and must release their late floats as well.
-        let overflow = end == f.l0 && pb.fresh() && !widowed;
+        // Lines kept with the next paragraph move on from a column's top too.
+        let overflow = end == f.l0 && pb.fresh() && !widowed && !kept_over;
         if f.settle_late(pb, end, overflow) {
             continue;
         }
@@ -2241,21 +2294,39 @@ fn kept_para(doc: &Document, block: usize) -> bool {
     matches!(doc.body.get(block).map(|b| &**b), Some(Block::Para(p)) if doc.styles.resolve_para(&p.props).keep_next)
 }
 
-/// The room kept body paragraph `block` takes in its chain, as [`next_first_line`] counts it (the
-/// chain's `first` paragraph without its space before, which is above the chain), and whether
-/// the chain ends in it (at a page or column break it holds, counted up to that break line). None
-/// when it is not a paragraph.
-fn chain_link(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Counters, first: bool) -> Option<(f32, bool)> {
+/// A paragraph's spacing as the gap below it sees it (as in `PageBuilder::prev`): its style,
+/// contextual spacing, space after, automatic space after and list instance.
+type PrevSpacing = (String, bool, f32, bool, Option<u32>);
+
+/// The spacing of a paragraph resolved as `rp` (list instance `list`) seen from the gap below it.
+fn spacing_of(rp: &wordcraft_doc::resolve::ResolvedPara, list: Option<u32>) -> PrevSpacing {
+    (rp.style.clone(), rp.contextual_spacing, rp.space_after, rp.after_auto, list)
+}
+
+/// The gap between paragraph `above` and one resolved as `rp` (list instance `list`) as
+/// placement leaves it: what is left of the space after above plus the space before applied.
+fn gap_into(ctx: &Ctx, above: &PrevSpacing, rp: &wordcraft_doc::resolve::ResolvedPara, list: Option<u32>) -> f32 {
+    let (after, before) = paragraph_gap(ctx, rp.space_before, rp, list, above);
+    after + before
+}
+
+/// The room kept body paragraph `block` takes in its chain, as [`next_first_line`] counts it:
+/// the gap from the link `above` it merged as placement merges it (none for the chain's first
+/// paragraph, whose space before is above the chain), and its spacing for the gap to the next
+/// link, or `None` when the chain ends in it (at a page or column break it holds, counted up to
+/// that break line). None when it is not a paragraph.
+fn chain_link(ctx: &mut Ctx, block: usize, width: f32, counters: &mut Counters, above: Option<&PrevSpacing>) -> Option<(f32, Option<PrevSpacing>)> {
     let Some(Block::Para(p)) = ctx.doc.body.get(block).map(|b| &**b) else { return None };
     let pl = para_ahead(ctx, p, width, counters);
+    let list = ctx.list_num(p);
     let own = Edges::own(&pl, 0, pl.lines.len());
     let top = if block > 0 && joined(&ctx.styles, &ctx.doc.body, block, Some(block - 1), None) { 0.0 } else { own.top };
-    let before = if first { 0.0 } else { pl.rp.space_before };
+    let before = above.map_or(0.0, |a| gap_into(ctx, a, &pl.rp, list));
     if let Some(h) = up_to_break(&pl) {
-        return Some((before + top + h, true));
+        return Some((before + top + h, None));
     }
     let bottom = if joined(&ctx.styles, &ctx.doc.body, block, Some(block + 1), None) { 0.0 } else { own.bottom };
-    Some((before + top + pl.height + bottom + pl.rp.space_after, false))
+    Some((before + top + pl.height + bottom, Some(spacing_of(&pl.rp, list))))
 }
 
 /// Body paragraph `p` laid out ahead of the flow, for keep with next.
