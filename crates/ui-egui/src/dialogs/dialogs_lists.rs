@@ -864,4 +864,40 @@ mod tests {
         assert!((ind(&got) - ind(&before) - 9.0).abs() < 0.01);
         assert_eq!(got["levels"][0]["follow"], json!("space"));
     }
+
+    /// The By author colour choice's swatch shows the first three author colours side by side, not the first
+    /// author's colour alone (storytold/wordcraft#7671).
+    #[test]
+    fn track_changes_options_by_author_swatch_shows_three_author_colours() {
+        use egui_kittest::kittest::Queryable as _;
+        fn fills_in(shape: &egui::Shape, area: egui::Rect, out: &mut Vec<egui::Color32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| fills_in(shape, area, out)),
+                egui::Shape::Rect(rect) if area.contains_rect(rect.rect) => out.push(rect.fill),
+                _ => {}
+            }
+        }
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+            |ui, app: &mut WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            app(),
+        );
+        h.state_mut().run("review.trackingOptions", json!({})).unwrap();
+        h.run_steps(3);
+        // The Insertions row's colour field, at By author: its swatch sits on the row of the first
+        // "By author" control, before it.
+        let first = h.query_all_by_label("By author").next().expect("a By author colour field").rect();
+        let field = egui::Rect::from_min_max(egui::pos2(first.min.x - 40.0, first.min.y), first.max);
+        let mut fills = Vec::new();
+        for clipped in &h.output().shapes {
+            fills_in(&clipped.shape, field, &mut fills);
+        }
+        for k in 0..3 {
+            let c = wordcraft_layout::display::revision_color(k);
+            assert!(fills.contains(&egui::Color32::from_rgb(c.0, c.1, c.2)), "author {k}'s colour is in the swatch: {fills:?}");
+        }
+    }
 }
