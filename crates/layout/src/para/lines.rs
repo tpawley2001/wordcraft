@@ -123,6 +123,9 @@ struct Breaker<'e> {
     skipped: usize,
     /// A left tab past the right indent that wrapped to start the next line.
     wrapped_tab: Option<usize>,
+    /// The stop such a tab wrapped towards: beside a floating object the line it starts on is
+    /// the span that can reach it (see [`Breaker::begin_line`]).
+    wrap_to: Option<f32>,
     /// Below compatibility mode 15 a tab that starts at the right edge, where a custom stop put
     /// the text, goes on to the next stop past the edge and the rest of the line overflows
     /// instead of wrapping (see [`Scan::tab`]).
@@ -437,6 +440,7 @@ impl<'e> Breaker<'e> {
             row_first: 0,
             skipped: 0,
             wrapped_tab: None,
+            wrap_to: None,
             tab_overflow: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
             tabs_behind_floats: settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT,
             carry: None,
@@ -544,6 +548,7 @@ impl<'e> Breaker<'e> {
         self.row_first = 0;
         self.skipped = 0;
         self.wrapped_tab = None;
+        self.wrap_to = None;
     }
 
     /// Whether the line being built starts at the first-line indent: the paragraph's first line,
@@ -600,10 +605,18 @@ impl<'e> Breaker<'e> {
         // A span that ends before the carried place is passed over: the text goes to the row's next
         // span. On the row's last one (spaces after the last tab can carry past its end) it starts at
         // the span's left instead of past the margin; not compared with Word.
+        // A left tab that wrapped (see `Scan::tab`) goes to a stop its own span could not reach.
+        // Beside a floating object a later span of the row can reach it, and that is where Word
+        // puts the tab, so its text lands on the stop instead of at the object's far edge (#3409,
+        // measured in Word for Windows in compatibility mode 15). The row's last span is taken
+        // whether or not it reaches: the tab then takes no room there, as it does on a line
+        // narrowed by nothing but the right indent.
+        let want = self.wrap_to.take();
         let (beside, (left, right_edge, narrowed)) = loop {
             let beside = !self.row_rest.is_empty() && self.lines.len() > self.row_first;
             let span = self.next_span(pl);
-            if !(self.carry.is_some_and(|c| c >= span.1 - 0.01) && !self.row_rest.is_empty()) {
+            let passed = self.carry.is_some_and(|c| c >= span.1 - 0.01) || want.is_some_and(|pos| pos > span.1 + 0.01);
+            if !(passed && !self.row_rest.is_empty()) {
                 break (beside, span);
             }
         };
@@ -1774,7 +1787,9 @@ impl Scan {
             return false;
         }
         if ptab.is_none() && stop.pos > self.right_edge + 0.01 && stop.align == TabAlign::Left {
-            if self.custom_stop_used_past_indent(bk, stop) {
+            // A tab that already wrapped (and, beside a floating object, moved clear of it)
+            // keeps to the indent: its stop was not used on the line it came from.
+            if bk.wrapped_tab != Some(j) && self.custom_stop_used_past_indent(bk, stop) {
                 // Like Word, a custom left stop past the right indent is used: the text after
                 // the tab goes there on this line, past the indent (a TOC entry's dot leader
                 // and page number), instead of wrapping.
@@ -1791,6 +1806,15 @@ impl Scan {
                 self.xs.pop();
                 self.end = LineEnd::Wrap;
                 bk.wrapped_tab = Some(j);
+                bk.wrap_to = Some(stop.pos);
+                return true;
+            }
+            if bk.wrapped_tab == Some(j) && self.narrowed && stop.pos > bk.base_right + 0.01 && bk.skipped < 50 {
+                // A left tab past the right indent that wrapped into a span narrowed by a
+                // floating object (the far side of it, say): like Word, it goes on to the
+                // first line clear of the object (#6577). A stop inside the right indent
+                // keeps the zero-width path below.
+                self.skip = true;
                 return true;
             }
             if bk.wrapped_tab == Some(j) {
