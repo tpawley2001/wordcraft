@@ -158,6 +158,7 @@ mod keep_next_page_break;
 mod keep_next_section;
 mod keep_next_table_chain;
 mod keep_next_table_legacy;
+mod keep_spacing;
 mod kept_row_chain;
 mod kept_row_not_split;
 mod kinsoku_sets;
