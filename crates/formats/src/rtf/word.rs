@@ -617,6 +617,7 @@ impl Reader {
             "atrfstart" | "atrfend" | "atnid" | "atnauthor" | "atndate" | "atntime" | "atnref"
                 if self.marks_on
                     && self.hf.is_none()
+                    && !self.in_shape_text()
                     && self.st.dest == Dest::Body
                     && self.sub.as_ref().is_none_or(|s| s.comment && !w.starts_with("atrf")) =>
             {
@@ -692,7 +693,15 @@ impl Reader {
             self.start_sep(k);
             return true;
         }
-        if !matches!(word, "footnote" | "annotation") || !self.marks_on || self.hf.is_some() || self.sub.is_some() || self.st.dest != Dest::Body {
+        // A comment in a shape's text is dropped (its text stays), as in a header or note.
+        let comment_in_shape = word == "annotation" && self.in_shape_text();
+        if !matches!(word, "footnote" | "annotation")
+            || !self.marks_on
+            || self.hf.is_some()
+            || self.sub.is_some()
+            || comment_in_shape
+            || self.st.dest != Dest::Body
+        {
             return false;
         }
         self.start_sub(word == "annotation");
