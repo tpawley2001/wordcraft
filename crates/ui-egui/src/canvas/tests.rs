@@ -7209,3 +7209,65 @@ fn a_comment_across_pages_changes_the_pages_between() {
     let commented = wordcraft_layout::layout(&d, &mut cache, &opts);
     assert_ne!(pages::page_content_key(&plain.pages[1]), pages::page_content_key(&commented.pages[1]));
 }
+
+/// A window in the background shows no caret and asks for no frames to blink one (#7674). The page keeps the keyboard
+/// focus, so the caret blinks again once the window is active again.
+#[test]
+fn the_caret_blinks_only_while_the_window_is_active() {
+    let mut a = WordApp::new(wordcraft_engine::Session::new(wordcraft_doc::Document::new()), Default::default());
+    a.run("text.insert", json!({"text": "Some text"})).unwrap();
+    // No glide or fade: the caret's frames are the blink's alone.
+    a.ui.animations = crate::theme::Animations::Off;
+    a.canvas.want_focus = true;
+    let mut h: H = egui_kittest::Harness::builder().with_size(egui::vec2(1440.0, 900.0)).build_ui_state(
+        |ui, app: &mut WordApp| {
+            let ctx = ui.ctx().clone();
+            app.logic(&ctx);
+            app.ui(ui);
+        },
+        a,
+    );
+    for _ in 0..6 {
+        h.step();
+    }
+    // The page's keyboard focus as egui holds it, whether or not the window is active.
+    let page_focus = |h: &H| h.state().canvas.widget_id.is_some_and(|(id, _)| h.ctx.memory(|m| m.has_focus(id)));
+    assert!(page_focus(&h), "the page has the keyboard focus");
+    let blink = std::time::Duration::from_millis(530);
+    let next_frame =
+        |h: &H| h.output().viewport_output.get(&egui::ViewportId::ROOT).map_or(std::time::Duration::MAX, |viewport| viewport.repaint_delay);
+    assert!(next_frame(&h) <= blink, "an active window asks for a frame within a blink");
+    // The caret is a stroke from its top to its bottom where the layout puts it. The blink runs on the wall clock:
+    // restarted, it is in its on half for the next 530 ms, so a caret the window draws at all is in the frame after.
+    let (top, bottom) = {
+        let app = h.state_mut();
+        let focus = app.session.sel.focus.clone();
+        let c = app.session.layout().caret(&focus).expect("the caret has a place");
+        let mut at = |y| crate::canvas::page_to_screen(app, c.page, c.x, y).expect("the caret's page is on screen");
+        (at(c.top), at(c.top + c.height))
+    };
+    let caret_drawn = |h: &mut H| {
+        h.state_mut().canvas.caret_visible_since = crate::now_ms();
+        h.step();
+        h.output().shapes.iter().any(|clipped| match &clipped.shape {
+            egui::Shape::LineSegment { points, .. } => points[0].distance(top) < 1.5 && points[1].distance(bottom) < 1.5,
+            egui::Shape::Path(path) => path.points.len() == 2 && path.points[0].distance(top) < 1.5 && path.points[1].distance(bottom) < 1.5,
+            _ => false,
+        })
+    };
+    assert!(caret_drawn(&mut h), "an active window draws the caret");
+
+    h.input_mut().focused = false;
+    h.event(egui::Event::WindowFocused(false));
+    for _ in 0..3 {
+        h.step();
+    }
+    assert!(page_focus(&h), "the page keeps the keyboard focus");
+    assert!(next_frame(&h) > blink, "a window in the background asks for no frame to blink the caret");
+    assert!(!caret_drawn(&mut h), "a window in the background draws no caret");
+
+    h.input_mut().focused = true;
+    h.event(egui::Event::WindowFocused(true));
+    h.step();
+    assert!(next_frame(&h) <= blink, "active again, the caret blinks again");
+}

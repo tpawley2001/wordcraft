@@ -2171,6 +2171,9 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         immersive::paint(app, &painter, &layout, &rects, geo.scale, caret, visible_clip);
         // Caret.
         let focused = resp.has_focus() || app.canvas.focused;
+        // The page keeps the keyboard focus while another window is active, but the caret shows and blinks only in the
+        // active window: a window in the background asks for no frames to blink it (#7674).
+        let active = focused && ui.ctx().input(|input| input.focused);
         // After an automatic change the web's text agent starts afresh
         // (`keys::note_automatic_change`) — only there, because on X11 an interrupt recreates the
         // input context and fcitx drops later keys (#1169). A body replacement interrupts on every
@@ -2232,17 +2235,19 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                         content_origin,
                         geometry: &geo,
                         target: [pos2(x, y0), pos2(x, y1)],
-                        shown: focused,
+                        shown: active,
                         since_ms: since,
                         on,
                     },
                 );
-                if look.opacity > 0.0 && focused {
+                if look.opacity > 0.0 && active {
                     let caret_color = caret_color_at(app, &layout, pi, ex + slot.x, base - slot.y + (slot.d - slot.a) / 2.0, page_view, dim_body);
                     painter.line_segment(look.bar, Stroke::new(1.5, caret_color.gamma_multiply(look.opacity)));
                 }
-                if focused {
+                if active {
                     ui.ctx().request_repaint_after(std::time::Duration::from_millis(530 - (since as u64 % 530)));
+                }
+                if focused {
                     let cr = Rect::from_min_max(pos2(x, y0), pos2(x + 1.0, y1));
                     ime_geometry = Some((cr, cr));
                 }
@@ -2281,7 +2286,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 [pos2(x.round() + 0.5, y0), pos2(x.round() + 0.5, y1)]
             };
             // The caret glides and fades like Word's (`caret_glide`).
-            let shown = preview_sel(app).unwrap_or(&app.session.sel).is_collapsed() && focused;
+            let shown = preview_sel(app).unwrap_or(&app.session.sel).is_collapsed() && active;
             let look = crate::caret_glide::look(
                 app,
                 ui,
@@ -2291,7 +2296,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 let color = preedit_color.unwrap_or_else(|| caret_color(app));
                 painter.line_segment(look.bar, Stroke::new(1.5, color.gamma_multiply(look.opacity)));
             }
-            if focused {
+            if active {
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(530 - (since as u64 % 530)));
             }
             // IME candidate window placement.

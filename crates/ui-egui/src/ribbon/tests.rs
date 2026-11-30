@@ -1683,3 +1683,41 @@ fn border_styles_gallery_colours_fall_back_to_the_default_theme() {
     theme[5] = Rgb(1, 2, 3);
     assert_eq!(super::table::gallery_colors(&theme).get(2).map(|c| c.1), Some(Some(Rgb(1, 2, 3))));
 }
+
+#[test]
+fn picture_and_shape_size_fields_show_unit_hints() {
+    use egui::accesskit::Role;
+    use egui_kittest::kittest::{NodeT, Queryable};
+
+    let cases = [
+        (false, "Shape Format", "Type a size in any unit, such as 3 cm or 300 px."),
+        (true, "Picture Format", "Type a size in any unit, such as 5 cm or 300 px. The other side follows, so the picture keeps its proportions."),
+    ];
+    for (picture, tab, expected) in cases {
+        let mut a = WordApp::new(Session::new(wordcraft_doc::Document::new()), crate::Services::default());
+        if picture {
+            a.run("insert.picture", json!({"data": png_data()})).unwrap();
+        } else {
+            a.run("insert.shape", json!({"kind": "rectangle"})).unwrap();
+        }
+        a.run("ui.tab", json!({"tab": tab})).unwrap();
+        let mut h = egui_kittest::Harness::builder().with_size(egui::vec2(2560.0, 900.0)).build_ui_state(
+            |ui, app: &mut crate::WordApp| {
+                let ctx = ui.ctx().clone();
+                app.logic(&ctx);
+                app.ui(ui);
+            },
+            a,
+        );
+        h.run_steps(4);
+        for side in ["W:", "H:"] {
+            let desc = h.get_by_role_and_label(Role::SpinButton, side).accesskit_node().description().unwrap_or_default();
+            assert_eq!(desc, expected, "{tab} {side} description");
+        }
+        h.get_by_role_and_label(Role::SpinButton, "W:").hover();
+        for _ in 0..40 {
+            h.step();
+        }
+        assert!(h.query_by_label_contains(expected).is_some(), "{tab} W: hover tooltip shows unit hint");
+    }
+}
