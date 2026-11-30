@@ -1602,6 +1602,13 @@ fn break_positions<'r>(
         })
         .collect();
     found.extend(hyphen_breaks);
+    // Word breaks after an ordinary space whatever follows it, where UAX #14 keeps a space with
+    // closing punctuation or a closing bracket after it (LB13: "status :=", "word ) ,") and an
+    // opening bracket with the space after it (LB14: "( word"). Not before another space or a
+    // no-break space: the spaces stay together.
+    found.extend(
+        text.match_indices(' ').map(|(i, _)| i + 1).filter(|&i| text.get(i..).and_then(|t| t.chars().next()).is_some_and(|c| !c.is_whitespace())),
+    );
     // The breaks added above come after UAX #14's: put them back in order.
     found.sort_unstable();
     found.dedup();
