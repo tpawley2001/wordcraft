@@ -183,8 +183,10 @@ struct Scan {
     shrink_tab: bool,
     /// Tabs whose anchors were placed with unshrunk widths.
     non_left_tabs: Vec<usize>,
-    /// The width of the spaces so far on this line, after its last tab.
+    /// The width of the spaces so far on this line, after its last tab ...
     space_w: f32,
+    /// ... and how many there are.
+    space_n: u32,
     /// The width of the spaces before the line's first character.
     lead_space_w: f32,
     /// The room of the line's single inner spaces so far ([`SpaceRoom::room`]; a run of two or
@@ -653,6 +655,7 @@ impl<'e> Breaker<'e> {
             shrink_tab: true,
             non_left_tabs: Vec::new(),
             space_w: 0.0,
+            space_n: 0,
             lead_space_w: 0.0,
             single_space_room: 0.0,
             blocking_spaces: 0,
@@ -1723,6 +1726,7 @@ impl Scan {
         let j = self.j;
         // Only the spaces after a line's last tab shrink (measured in Word for Mac).
         self.space_w = 0.0;
+        self.space_n = 0;
         let to_dot = self.pending_to_dot(pl);
         resolve_tab(pl, &mut self.pending_tab, &mut self.xs, self.c0, self.x, &mut self.x, to_dot);
         let rp = &bk.rp;
@@ -1937,7 +1941,7 @@ impl Scan {
         } else if bk.wp_squeeze {
             wp_line_room(self.left, self.right_edge)
         } else if bk.shrink_spaces && self.shrink_tab {
-            space_room(self.space_w, self.x + advance - pl.auto_space_after(j) - self.word_from)
+            space_room(self.space_w, self.space_n, self.x + advance - pl.auto_space_after(j) - self.word_from)
         } else {
             0.0
         };
@@ -1988,6 +1992,7 @@ impl Scan {
                 self.space_run.0 = self.space_run.0.saturating_add(1);
             }
             self.space_w += c.adv;
+            self.space_n = self.space_n.saturating_add(1);
         } else if c.kind != ClKind::Marker {
             self.text_seen = true;
             self.space_run = (0, 0.0, false);
