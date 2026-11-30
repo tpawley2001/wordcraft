@@ -116,8 +116,12 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
             parts.chunks(2).filter_map(|c| Some((c.first()?.to_string(), c.get(1)?.parse::<u8>().ok()?.clamp(1, 9)))).collect()
         })
         .unwrap_or_default();
-    let tc = f.has('f').then(|| f.arg('f').unwrap_or("").to_ascii_uppercase());
-    let tc_levels = f.arg('l').and_then(level_range).unwrap_or((1, 9));
+    // Word collects TC fields for `\l` even without `\f`, and ignores the `\l` range when a `\f`
+    // comes after it in the instruction (measured in Word 16.0).
+    let tc = (f.has('f') || f.has('l')).then(|| f.arg('f').unwrap_or("").to_ascii_uppercase());
+    let switch_at = |c: char| f.switches.iter().position(|(k, _)| *k == c);
+    let f_after_l = matches!((switch_at('l'), switch_at('f')), (Some(l), Some(fi)) if fi > l);
+    let tc_levels = f.arg('l').filter(|_| !f_after_l).and_then(level_range).unwrap_or((1, 9));
     let mut v = Vec::new();
     // Every numbered paragraph advances the list counters, so an entry carries the number its
     // heading shows (`1.1`), followed by the level's separator, as Word writes it.
@@ -189,6 +193,12 @@ fn toc_entries(s: &Session, f: &FieldCode) -> Vec<TocEntry> {
         }
     }
     v
+}
+
+/// The separator before an entry's page number: a tab, or the first character of `\p` (Word
+/// ignores any further characters); an empty `\p ""` gives none.
+fn toc_separator(f: &FieldCode) -> String {
+    f.arg('p').map_or_else(|| "\t".into(), |p| p.chars().take(1).collect())
 }
 
 /// The TOC block range in the body: the paragraph holding the TOC field and the TOC entries after
@@ -677,7 +687,7 @@ pub fn update_toc_pages(s: &mut Session) -> Result<(), CmdError> {
         .collect();
     drop(numbers);
     let no_pages = f.has('n').then(|| f.arg('n').and_then(level_range).unwrap_or((1, 9)));
-    let sep: Vec<char> = f.arg('p').unwrap_or("\t").chars().collect();
+    let sep: Vec<char> = toc_separator(&f).chars().collect();
     let page_of_mark = |name: &str| pages.get(name).map(|(n, fmt, chapter)| crate::cmd::PageNumbers::label(*n, *fmt, chapter));
     let head_of_mark = |name: &str| marks.get(name).and_then(|path| heads.iter().position(|h| &h.0 == path));
     // Where matching by text goes on from: just after the heading the entry before matched.
@@ -835,7 +845,7 @@ fn regenerate_toc(s: &mut Session, leader: Option<TabLeader>, tabs: &[(String, V
         vec![None; entries.len()]
     };
     let no_pages = f.has('n').then(|| f.arg('n').and_then(level_range).unwrap_or((1, 9)));
-    let sep = f.arg('p').map(str::to_string).unwrap_or_else(|| "\t".into());
+    let sep = toc_separator(&f);
     for pass in 0..2 {
         // Pass 1 lays out with the entries in place, so headings below the TOC sit `entries.len()`
         // blocks further down and their pages account for the TOC's own length.
