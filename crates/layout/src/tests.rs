@@ -244,6 +244,7 @@ mod rtf_wraptrsp_squeeze;
 mod rtl_gutter_vertical;
 mod section_mark_after_break;
 mod section_pages_blank;
+mod section_valign_mixed;
 mod shared_row_edge;
 mod small_caps_half_point;
 mod split_break_float;

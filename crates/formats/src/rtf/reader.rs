@@ -1456,7 +1456,9 @@ pub(super) fn apply_section_word(sec: &mut SecFmt, w: &str, p: Option<i32>) -> b
         "vertalt" => sec.valign = PageVAlign::Top,
         "vertalc" => sec.valign = PageVAlign::Center,
         "vertalj" => sec.valign = PageVAlign::Justify,
-        "vertalb" => sec.valign = PageVAlign::Bottom,
+        "vertal" => sec.valign = PageVAlign::Bottom,
+        // Word reads no alignment from `\vertalb` alone (the text stays at the top).
+        "vertalb" => {}
         "sbknone" => sec.start = SectionStart::Continuous,
         "sbkcol" => sec.start = SectionStart::NextColumn,
         "sbkpage" => sec.start = SectionStart::NextPage,
