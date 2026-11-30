@@ -266,6 +266,33 @@ impl Table {
         self.rows.get(r).map(|row| row.first_grid() + row.cells.iter().take(c).map(Cell::span).sum::<usize>()).unwrap_or(0)
     }
 
+    /// Makes each cell marked to continue a vertical merge whose cell above (same starting grid
+    /// column, previous row) is missing or not part of a vertical merge start a new merge, as
+    /// Word shows such a file: ECMA-376 §17.4.85 says to ignore that continue, but Word
+    /// (measured in Microsoft 365 Word) starts a merge there and keeps the cell's text visible,
+    /// with the continue cells below it joining. A cell above that starts at another grid column
+    /// counts as no merge. Rows go top to bottom, so a cell fixed here counts for the row below.
+    pub fn restart_orphan_continues(&mut self) {
+        for r in 0..self.rows.len() {
+            let n = self.rows.get(r).map_or(0, |row| row.cells.len());
+            for c in 0..n {
+                if self.rows.get(r).and_then(|row| row.cells.get(c)).is_none_or(|x| x.props.vmerge != VMerge::Continue) {
+                    continue;
+                }
+                let g = self.grid_col(r, c);
+                let merged_above = r.checked_sub(1).is_some_and(|up| {
+                    self.cell_at_grid(up, g).is_some_and(|a| {
+                        self.grid_col(up, a) == g
+                            && self.rows.get(up).and_then(|row| row.cells.get(a)).is_some_and(|x| x.props.vmerge != VMerge::None)
+                    })
+                });
+                if !merged_above && let Some(cell) = self.rows.get_mut(r).and_then(|row| row.cells.get_mut(c)) {
+                    cell.props.vmerge = VMerge::Restart;
+                }
+            }
+        }
+    }
+
     /// Cell index in row `r` that covers grid column `g`.
     pub fn cell_at_grid(&self, r: usize, g: usize) -> Option<usize> {
         let row = self.rows.get(r)?;
@@ -743,6 +770,20 @@ impl Table {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn orphan_continue_restarts_but_a_joined_one_stays() {
+        use VMerge::{Continue as C, None as N, Restart as R};
+        let mut t = Table::new(3, 2, 100.0);
+        for (r, v) in [C, C, N].into_iter().enumerate() {
+            t.rows[r].cells[0].props.vmerge = v;
+        }
+        t.rows[1].cells[1].props.vmerge = C;
+        t.restart_orphan_continues();
+        let col = |t: &Table, c: usize| t.rows.iter().map(|r| r.cells[c].props.vmerge).collect::<Vec<_>>();
+        assert_eq!(col(&t, 0), vec![R, C, N]);
+        assert_eq!(col(&t, 1), vec![N, R, N]);
+    }
+
     use super::*;
 
     /// A 3×3 table, 100 pt columns: (0,0)–(0,1) merged across, (1,2)–(2,2) merged down.

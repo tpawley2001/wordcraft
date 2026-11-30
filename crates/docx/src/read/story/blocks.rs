@@ -610,6 +610,7 @@ impl Reader<'_> {
                 }
             }
         }
+        table.restart_orphan_continues();
         Some(table)
     }
 }

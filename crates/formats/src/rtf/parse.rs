@@ -881,6 +881,7 @@ pub fn import(bytes: &[u8]) -> Result<Document, String> {
     if !doc_opts.widow_control {
         set_widow_control_off(&mut doc);
     }
+    restart_orphan_continues(&mut doc);
     Ok(doc)
 }
 
@@ -971,6 +972,33 @@ fn keep_look(
 
 /// Turns widow control off for every paragraph that doesn't set it, in every story: the body,
 /// table cells (nested too), headers and footers, notes, comments and text boxes.
+/// Every table's cells marked `\clvmrg` with no vertical merge above them start a merge, as Word
+/// shows them (see [`wordcraft_doc::Table::restart_orphan_continues`]); nested tables included.
+fn restart_orphan_continues(doc: &mut Document) {
+    fn walk(blocks: &mut wordcraft_doc::Blocks, depth: usize) {
+        for b in blocks.iter_mut() {
+            if !matches!(&**b, Block::Table(_)) {
+                continue;
+            }
+            if let Block::Table(t) = Arc::make_mut(b) {
+                t.restart_orphan_continues();
+                if depth < wordcraft_doc::table::MAX_TABLE_DEPTH {
+                    for cell in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+                        walk(&mut cell.blocks, depth + 1);
+                    }
+                }
+            }
+        }
+    }
+    use wordcraft_doc::StoryRef;
+    let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(doc.parts.keys().map(|&id| StoryRef::Part(id))).collect();
+    for story in stories {
+        if let Ok(blocks) = doc.story_mut(story) {
+            walk(blocks, 0);
+        }
+    }
+}
+
 fn set_widow_control_off(doc: &mut Document) {
     use wordcraft_doc::StoryRef;
     let stories: Vec<StoryRef> = std::iter::once(StoryRef::Body).chain(doc.parts.keys().map(|&id| StoryRef::Part(id))).collect();

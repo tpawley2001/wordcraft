@@ -96,6 +96,7 @@ mod note_separator_default_spacing;
 mod note_separator_links;
 mod note_separator_run_props;
 mod opentype_features;
+mod orphan_vmerge;
 mod page_gradient_corner;
 mod para_ids;
 mod passthrough;
