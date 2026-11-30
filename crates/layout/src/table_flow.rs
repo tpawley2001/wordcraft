@@ -435,7 +435,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     if !header_rows.is_empty()
         && one_unit
         && !header_rows_may_stay_alone(ctx.doc)
-        && !pb.at_top()
+        && !pb.fresh()
         && let Some(row) = tl.rows.get(first)
     {
         let room = pb.bottom - pb.y - headers_height;
@@ -450,6 +450,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     }
     // For the move-on rule, the table's own header rows at the top of a page leave it empty.
     let table_at_top = pb.at_top();
+    let table_at_fresh = pb.fresh();
     // Whether the row before was split across a page break: its tail is above the next row.
     let mut prev_split = false;
     // Cells starting a vertical merge on this page that are placed again if a page break cuts
@@ -468,21 +469,32 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 .rows
                 .get(ri)
                 .is_some_and(|r| r.props.cant_split || (r.props.height_rule == HeightRule::Exact && r.props.height.is_some_and(|h| h > 0.0)));
-        // A Can't Split row (not an exact one) that is taller than a page splits where the page
-        // ends, as in Word 2013 layout (measured with synthetic documents): it moves to a new page
-        // first when it fits there, and only on a page it still doesn't fit does it break. Before
-        // Word 2013 layout (and in RTF) Word never splits it: it starts a new page whole and runs
-        // off the page ([MS-OI29500] 2.1.120, Word-measured in modes 11 to 14).
-        let splits_when_too_tall = ri >= header_rows.len()
+        // A Can't Split row (not an exact one) that is taller than a page, under the repeated
+        // header rows, splits where the page ends, as in Word 2013 layout (measured with
+        // synthetic documents, #4736): it moves to a fresh page first, then continues across
+        // pages. Before Word 2013 layout (and in RTF) Word never splits it: it starts a new page
+        // whole and runs off the page ([MS-OI29500] 2.1.120, Word-measured in modes 11 to 14).
+        // Column balancing caps `bottom` for a trial; a row that fits the uncapped body is not
+        // oversized.
+        let oversized_cant_split = ri >= header_rows.len()
             && ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT
             && t.rows
                 .get(ri)
-                .is_some_and(|r| r.props.cant_split && !(r.props.height_rule == HeightRule::Exact && r.props.height.is_some_and(|h| h > 0.0)));
+                .is_some_and(|r| r.props.cant_split && !(r.props.height_rule == HeightRule::Exact && r.props.height.is_some_and(|h| h > 0.0)))
+            && row.height + row.edge > (pb.uncapped_bottom() - pb.page_top - repeated_height).max(0.0) + 0.01;
+        // When the first body row is such a row and is taller than a whole page, Word gives the
+        // table's own header rows a page of their own before it; the row's middle parts have no
+        // repeated headers, and its last part repeats them when they fit.
+        let separate_headers =
+            ri == first && !pb.web && !header_rows.is_empty() && oversized_cant_split && row.height + row.edge > pb.sect.text_height() + 0.01;
         let mut rest: Option<table::RowLayout> = None;
         // On a new page holding only the repeated header rows.
         let mut fresh = false;
         // Nothing but this table's header rows above it on a page it started at the top of.
         let under_top_headers = ri == first && table_at_top;
+        // The same, on a page with nothing above the table (a continuous section's top may be
+        // part-way down a page).
+        let under_fresh_headers = ri == first && table_at_fresh;
         // Each pass places the part of the row that fits, then breaks the page.
         for _ in 0..1000 {
             let cur = rest.as_ref().unwrap_or(row);
@@ -527,9 +539,11 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             // A kept row starts the next page whole, and splits there only when taller than it.
             let kept_whole = run_start && keeps_whole(cur, room);
             let moves_on = first_part && (short_of_min(ri, room) || kept_whole);
-            // A row that fits the room but for the border below it is still placed whole.
-            let too_tall_to_keep = splits_when_too_tall && !first_part && cur.height > room + 0.01;
-            let split = match ((splittable || too_tall_to_keep) && !moves_on && !defer_kept, first_part) {
+            // A row that fits the room but for the border below it is still placed whole; an
+            // oversized row splits only on a fresh page.
+            let split_oversized =
+                oversized_cant_split && cur.height > room + 0.01 && (pb.fresh() || fresh || (under_fresh_headers && !separate_headers));
+            let split = match ((splittable || split_oversized) && !moves_on && !defer_kept, first_part) {
                 (false, _) => None,
                 (true, true) => split_keeping_nested(ctx.doc, cur, room),
                 // On a fresh page, a nested row taller than the room splits rather than overflowing.
@@ -544,7 +558,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 }
                 // Like Word, a row that does not fit on an empty page, or under the header rows
                 // repeated there, is placed anyway and runs into the bottom margin.
-                None if free_bottom >= pb.bottom - 0.01 && (pb.at_top() || fresh) => break,
+                None if free_bottom >= pb.bottom - 0.01 && (pb.fresh() || fresh) => break,
                 None => {}
             }
             if free_bottom < pb.bottom - 0.01 {
@@ -558,15 +572,19 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             pb.advance(block, body_top);
             let height = header_rows.first().and_then(|i| tl.rows.get(*i)).map_or_else(|| rest.as_ref().unwrap_or(row).height, |r| r.height);
             below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
-            // Repeat header rows, up to the layout's cap.
-            if ri >= header_rows.len() && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
+            // A column at a continuous section's mid-page top is not a fresh page.
+            fresh = pb.fresh();
+            // Repeat header rows, up to the layout's cap; with separate headers, only before the
+            // row's last part, where it fits under them.
+            let remaining = rest.as_ref().unwrap_or(row);
+            let repeat = !separate_headers || remaining.height + remaining.edge + repeated_height <= pb.bottom - pb.y + 0.01;
+            if ri >= header_rows.len() && repeat && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
                 for h in header_rows.iter().filter_map(|hr| tl.rows.get(*hr)) {
                     below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
                     place(pb, h);
                 }
             }
-            fresh = true;
         }
         prev_split = rest.is_some();
         let last = rest.as_ref().unwrap_or(row);
