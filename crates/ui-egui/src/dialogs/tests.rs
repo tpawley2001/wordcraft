@@ -3432,3 +3432,83 @@ fn paragraph_line_spacing_box_switches_and_clamps() {
     assert_eq!(line_spacing(LINE_MULTIPLE, -4.0), json!({"rule": "multiple", "value": 0.06f32 as f64}));
     assert_eq!(line_spacing(200, 2.5), json!({"rule": "multiple", "value": 2.5}));
 }
+
+/// Reopening Word Count preserves the "Count words in text boxes and notes" setting
+/// (storytold/wordcraft#7941).
+#[test]
+fn word_count_keeps_include_text_boxes_setting_across_reopens() {
+    use egui::accesskit::{Role, Toggled};
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let mut app = app_with("one two three ");
+    let _ = app.run("insert.textBox", json!({"text": "four five six seven"}));
+    let mut h = app_harness(app);
+    h.run_steps(2);
+
+    let box_label = "Count words in text boxes and notes";
+    let box_toggled = |h: &egui_kittest::Harness<'_, WordApp>| h.get_by_role_and_label(Role::CheckBox, box_label).accesskit_node().toggled();
+    let word_count_is = |h: &egui_kittest::Harness<'_, WordApp>, expected: &str| {
+        let words_rect = h.get_by_label("Words").rect();
+        h.query_all_by_label(expected).any(|n| (n.rect().center().y - words_rect.center().y).abs() < 1.0)
+    };
+    let is_open = |h: &egui_kittest::Harness<'_, WordApp>| matches!(h.state().dialog, Some(Dialog::WordCount { .. }));
+
+    h.state_mut().run("ui.dialog", json!({"name": "wordCount"})).expect("word count opens");
+    h.run_steps(3);
+    assert_eq!(box_toggled(&h), Some(Toggled::True));
+    assert!(word_count_is(&h, "7"), "counts text boxes on first open");
+
+    h.get_by_role_and_label(Role::CheckBox, box_label).click();
+    h.run_steps(3);
+    assert_eq!(box_toggled(&h), Some(Toggled::False));
+    assert!(!h.state().session.prefs.count_notes);
+    assert!(word_count_is(&h, "3"), "excludes text boxes after unticking");
+
+    h.get_by_role_and_label(Role::Button, "Cancel").click();
+    h.run_steps(3);
+    assert!(!is_open(&h));
+    assert!(!h.state().session.prefs.count_notes);
+
+    h.state_mut().run("ui.dialog", json!({"name": "wordCount"})).expect("word count reopens");
+    h.run_steps(3);
+    assert!(!h.state().session.prefs.count_notes, "reopening must not turn count_notes back on");
+    assert_eq!(box_toggled(&h), Some(Toggled::False), "checkbox stays unticked across reopens");
+    assert!(word_count_is(&h, "3"), "reopened count still excludes text boxes");
+}
+
+/// Manage Styles opens on the paragraph style at the caret when no explicit `style` parameter is given,
+/// and honors an explicit `style` when provided (storytold/wordcraft#7950).
+#[test]
+fn manage_styles_opens_on_caret_style() {
+    use egui_kittest::kittest::{NodeT as _, Queryable as _};
+    let selected = |app: &WordApp| match &app.dialog {
+        Some(Dialog::ManageStyles { selected, .. }) => Some(selected.clone()),
+        _ => None,
+    };
+    let mut app = app_with("Title line\nBody line");
+    app.run("para.style", json!({"style": "Heading2"})).unwrap();
+    let list = wordcraft_engine::cmd::para::manage_list(&app.session, false);
+    let first_id = list.as_array().and_then(|a| a.first()).and_then(|v| v.get("id")).and_then(Value::as_str).unwrap_or_default();
+    assert_ne!(first_id, "Heading2", "Heading2 must not be the first style so the test checks caret selection");
+
+    let mut h = app_harness(app);
+    h.run_steps(2);
+    let _ = h.state_mut().run("styles.manage", json!({}));
+    h.run_steps(3);
+    assert!(selected(h.state()).is_some(), "styles.manage opens Manage Styles");
+    assert_eq!(selected(h.state()).as_deref(), Some("Heading2"), "Manage Styles starts on the caret's style");
+    assert!(!h.get_by_label("New Style…").accesskit_node().is_disabled());
+    assert!(
+        h.query_all(egui_kittest::kittest::By::new()).any(|n| {
+            // A plain label's text is its node's value.
+            let node = n.accesskit_node();
+            node.label().or_else(|| node.value()).is_some_and(|l| l.contains("Based on: Normal"))
+        }),
+        "the dialog body renders the selected Heading 2 style's description"
+    );
+    h.state_mut().dialog = None;
+    h.run_steps(2);
+
+    let _ = h.state_mut().run("styles.manage", json!({"style": "Heading1"}));
+    h.run_steps(3);
+    assert_eq!(selected(h.state()).as_deref(), Some("Heading1"), "explicit style param still overrides caret style");
+}

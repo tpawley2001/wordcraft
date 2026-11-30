@@ -719,6 +719,15 @@ impl WordApp {
                 }
                 "pasteSpecial" => self.dialog = Some(dialogs::Dialog::paste_special(self, req)),
                 "newWindow" => self.new_window(),
+                // `styles.manage` names the style to start on: the one asked for, else the caret's.
+                "manageStyles" => {
+                    self.dialog = dialogs::Dialog::open(what, self);
+                    if let Some(dialogs::Dialog::ManageStyles { selected, .. }) = &mut self.dialog
+                        && let Some(style) = req.get("style").and_then(Value::as_str).filter(|s| !s.is_empty())
+                    {
+                        *selected = style.to_string();
+                    }
+                }
                 other => self.dialog = dialogs::Dialog::open(other, self),
             }
         }
