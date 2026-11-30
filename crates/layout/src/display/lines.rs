@@ -284,13 +284,25 @@ fn bookmark_brackets(ctx: &LineContext<'_, '_, '_>, marks: &[(usize, BookmarkMar
     }
 }
 
+/// The face runs of cluster `k`, when its glyphs come from several faces (see
+/// [`crate::para::ParaLayout::faces`]).
+fn faces_of(pl: &crate::para::ParaLayout, k: usize) -> Option<&[crate::para::FaceRun]> {
+    pl.faces.binary_search_by_key(&k, |(i, _)| *i).ok().and_then(|i| pl.faces.get(i)).map(|(_, r)| r.as_slice())
+}
+
+/// A glyph run's next cluster and, of a cluster in several faces, its next face run.
+type RunNext = (usize, usize);
+
+/// The glyphs of one run from cluster `start` up to `stop`, all in style `style_index`, and the
+/// cluster and face run (`seg`) after it. A cluster whose glyphs come from several faces (a field
+/// result mixing scripts, #2491) is a run of its own per face: `face_run` is the one drawn.
 fn collect_glyph_run(
     ctx: &LineContext<'_, '_, '_>,
     start: usize,
     style_index: u32,
     style: &crate::para::StyleRun,
-    stop: usize,
-) -> (usize, Vec<(u32, f32, f32)>, String, Vec<std::ops::Range<usize>>, Option<Arc<str>>) {
+    (stop, face_run, seg): (usize, Option<&crate::para::FaceRun>, usize),
+) -> (RunNext, Vec<(u32, f32, f32)>, String, Vec<std::ops::Range<usize>>, Option<Arc<str>>) {
     let (pl, para, line, x) = (ctx.pl, ctx.para, ctx.line, ctx.x);
     let si = style_index;
     let st = style;
@@ -313,7 +325,7 @@ fn collect_glyph_run(
     let mut lang: Option<Option<&Arc<str>>> = None;
     while k < stop {
         let Some(c) = pl.clusters.get(k) else { break };
-        if c.style != si {
+        if k > start && (c.style != si || faces_of(pl, k).is_some() || face_run.is_some()) {
             break;
         }
         if k > start && line.shift_at(k) != line.shift_at(start) {
@@ -378,8 +390,25 @@ fn collect_glyph_run(
                             from..to
                         }
                     };
+                    // Of a cluster in several faces, only this run's glyphs.
+                    if face_run.is_some_and(|f| !f.glyphs.contains(&(c.g0 + n as u32))) {
+                        continue;
+                    }
                     glyphs.push((g.gid, cx + g.dx, base - st.shift - g.dy));
                     ranges.push(r.start..r.end.max(r.start));
+                }
+                if face_run.is_some() {
+                    // Its text: what these glyphs were shaped from.
+                    let from = ranges.iter().map(|r| r.start).min().unwrap_or(a);
+                    let to = ranges.iter().map(|r| r.end).max().unwrap_or(from).max(from);
+                    text = text.get(from..to).unwrap_or("").to_string();
+                    for r in &mut ranges {
+                        *r = r.start.saturating_sub(from)..r.end.saturating_sub(from);
+                    }
+                    // The cluster's next run, or the cluster after it.
+                    let next = if faces_of(pl, k).is_some_and(|r| seg + 1 < r.len()) { (k, seg + 1) } else { (k + 1, 0) };
+                    let lang = lang.unwrap_or(st.langs.latin.as_ref()).cloned();
+                    return (next, glyphs, text, ranges, lang);
                 }
                 k += 1;
                 continue;
@@ -401,7 +430,7 @@ fn collect_glyph_run(
     }
     // Text with no letters (digits, punctuation) takes the run's own language.
     let lang = lang.unwrap_or(st.langs.latin.as_ref()).cloned();
-    (k, glyphs, text, ranges, lang)
+    ((k, 0), glyphs, text, ranges, lang)
 }
 
 /// Where a glyph run starting at cluster `k` (at paragraph offset `at`) must end: the line's end,
@@ -425,22 +454,23 @@ fn run_stop(ctx: &LineContext<'_, '_, '_>, k: usize, at: usize) -> Option<usize>
 
 fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
     let (doc, pl, line, x, opts, authors, alpha, down) = (ctx.doc, ctx.pl, ctx.line, ctx.x, ctx.opts, ctx.authors, ctx.alpha, ctx.down);
-    let mut k = line.c0;
+    let (mut k, mut seg) = (line.c0, 0);
     while k < line.c1 {
         let Some(c) = pl.clusters.get(k) else { break };
-        let si = c.style;
+        let face_run = faces_of(pl, k).and_then(|r| r.get(seg));
+        let si = face_run.map_or(c.style, |r| r.style);
         let Some(st) = pl.styles.get(si as usize) else {
-            k += 1;
+            (k, seg) = (k + 1, 0);
             continue;
         };
         let data_only = opts.forms_data_only;
         let Some(stop) = run_stop(ctx, k, c.start) else {
-            k += 1;
+            (k, seg) = (k + 1, 0);
             continue;
         };
-        let run_start = k;
-        let (run_end, mut glyphs, text, ranges, lang) = collect_glyph_run(ctx, run_start, si, st, stop);
-        k = run_end;
+        let (run_start, first_seg) = (k, seg == 0);
+        let ((run_end, next_seg), mut glyphs, text, ranges, lang) = collect_glyph_run(ctx, run_start, si, st, (stop, face_run, seg));
+        (k, seg) = (run_end, next_seg);
         let base = ctx.base + line.shift_at(run_start);
         let rc = &st.rc;
         let m = &opts.revisions;
@@ -474,8 +504,11 @@ fn draw_glyph_runs(ctx: &LineContext<'_, '_, '_>, out: &mut Vec<Draw>) {
         let ins_mark = ins.map(|_| if moved_to { m.move_to_mark } else { m.insert_mark });
         let del_mark = del.map(|_| if moved_from { m.move_from_mark } else { m.delete_mark });
         if del_mark == Some(DeleteMark::Caret) {
-            // A caret where the text was, instead of the text.
-            if !data_only && let Some(cx) = line.cl_left(run_start).map(|c| x + c) {
+            // A caret where the text was, instead of the text (once for a cluster in several faces).
+            if !data_only
+                && first_seg
+                && let Some(cx) = line.cl_left(run_start).map(|c| x + c)
+            {
                 let h = st.size * 0.3;
                 let w = (st.size / 18.0).max(0.6);
                 out.push(Draw::Line {
