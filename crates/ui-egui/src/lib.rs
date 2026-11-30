@@ -1061,6 +1061,8 @@ mod tests_merge_rules_more;
 mod tests_merge_rules_prompts;
 #[cfg(test)]
 mod tests_shape_effects_3d_menus;
+#[cfg(test)]
+mod tests_zoom_anchor;
 
 #[cfg(test)]
 mod tests;
