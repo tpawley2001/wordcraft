@@ -8650,7 +8650,8 @@ fn multiple_line_spacing_adds_its_leading_below_the_text() {
             );
         }
     }
-    // Exact spacing still keeps the descent below the baseline.
+    // Exact spacing puts the baseline four fifths of the way down the line (Word for Mac), not
+    // the descent above its bottom.
     let mut d = Document::from_text("Exact");
     if let Some(wordcraft_doc::Block::Para(p)) = d.body.get_mut(0).map(std::sync::Arc::make_mut) {
         p.props.line_spacing = Some(LineSpacing::Exactly(30.0));
@@ -8658,7 +8659,7 @@ fn multiple_line_spacing_adds_its_leading_below_the_text() {
     let l = lay(&d);
     let Some(Placed::Lines { para, .. }) = l.pages[0].items.iter().find(|i| matches!(i, Placed::Lines { .. })) else { panic!() };
     let line = &para.lines[0];
-    assert!((line.top + line.height - line.baseline - para.styles[0].descent).abs() < 0.01);
+    assert!((line.baseline - line.top - 24.0).abs() < 0.01, "{}", line.baseline - line.top);
 }
 
 #[test]
