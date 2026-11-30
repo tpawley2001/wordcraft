@@ -296,6 +296,7 @@ mod textbox;
 mod page_break_space_before;
 mod textbox_no_wrap;
 mod trailing_page_break;
+mod turned_auto_row;
 mod turned_box_edit;
 mod turned_cell_autofit;
 mod underline_from_font;
