@@ -518,6 +518,7 @@ mod label_spacing_tests {
             fitted: &[],
             draft_font: None,
             font_substitutes: &font_substitutes,
+            fit_cell: false,
         };
         let mut p = Paragraph::with_text(if wrap { "Alpha probe synthetic business text repeated" } else { "Alpha probe" }, Default::default());
         p.props.line_spacing = Some(spacing);

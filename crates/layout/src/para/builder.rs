@@ -744,20 +744,55 @@ impl<'a> Builder<'a> {
             return;
         }
         if natural <= width {
-            let extra = (width - natural) / counted.len().saturating_sub(1).max(1) as f32;
-            for &k in &counted {
-                if (k != last || counted.len() == 1)
-                    && let Some(c) = self.clusters.get_mut(k)
-                {
-                    c.adv += extra;
-                }
-            }
+            self.spread(&counted, last, width - natural);
             return;
         }
-        let f = width / natural;
+        self.squeeze(&counted, width / natural);
+    }
+
+    /// Lays the whole paragraph out `width` points wide, as Word does in a table cell set to Fit
+    /// text (ECMA-376 Part 1 §17.4.68, `w:tcFitText`): wider text takes one whole-percent
+    /// horizontal scale and the leftover is spread as spacing; narrower text keeps its glyph
+    /// widths and the extra room goes after every character but the last. Either way the text
+    /// ends exactly `width` from its start.
+    pub(super) fn fit_para(&mut self, width: f32) {
+        if !(width.is_finite() && width > 0.0) {
+            return;
+        }
+        let counted: Vec<usize> = (0..self.clusters.len()).filter(|&k| self.clusters.get(k).is_some_and(|c| c.kind != ClKind::Marker)).collect();
+        let Some(&last) = counted.last() else { return };
+        let sum = |b: &Self| -> f32 { counted.iter().filter_map(|&k| b.clusters.get(k)).map(|c| c.adv).sum() };
+        let natural = sum(self);
+        if !natural.is_finite() || natural <= 0.0 {
+            return;
+        }
+        if natural > width {
+            self.squeeze(&counted, ((100.0 * width / natural).floor() / 100.0).max(0.01));
+        }
+        let room = width - sum(self);
+        if room > 0.0 {
+            self.spread(&counted, last, room);
+        }
+    }
+
+    /// Adds `room` points evenly after every cluster of `counted` but `last` (after the only one
+    /// when there is one).
+    fn spread(&mut self, counted: &[usize], last: usize, room: f32) {
+        let extra = room / counted.len().saturating_sub(1).max(1) as f32;
+        for &k in counted {
+            if (k != last || counted.len() == 1)
+                && let Some(c) = self.clusters.get_mut(k)
+            {
+                c.adv += extra;
+            }
+        }
+    }
+
+    /// Scales the clusters of `counted` horizontally by `f`.
+    fn squeeze(&mut self, counted: &[usize], f: f32) {
         // Squeezed glyphs are drawn narrower too, as a character scale would draw them.
         let mut restyled: Vec<(u32, u32)> = Vec::new();
-        for &k in &counted {
+        for &k in counted {
             let Some(c) = self.clusters.get(k) else { continue };
             let (style, g0, g1) = (c.style, c.g0 as usize, c.g1 as usize);
             for g in self.glyphs.get_mut(g0..g1).unwrap_or_default() {

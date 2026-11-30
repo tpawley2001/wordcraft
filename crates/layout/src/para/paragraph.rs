@@ -1012,6 +1012,10 @@ struct FieldEdge {
     after: Option<bool>,
 }
 
+/// How much narrower than its cell's text width Word fits a paragraph of a cell set to Fit text
+/// (21 twips; measured for 108-216 pt cells with and without cell margins).
+const CELL_FIT_SLACK: f32 = 1.05;
+
 /// Lay out one paragraph.
 pub fn layout_para(p: &Paragraph, env: &ParaEnv) -> ParaLayout {
     layout_para_with_styles(p, env, &wordcraft_doc::resolve::StyleResolver::linear(&env.doc.styles))
@@ -1067,6 +1071,11 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     let auto_space =
         if rp.snap_to_grid && env.grid.chars.is_some() { Vec::new() } else { auto_space(&mut sh.b, &p.text, rp.auto_space_de, rp.auto_space_dn) };
     border_room_advances(&mut sh.b);
+    // A table cell set to Fit text: each paragraph on one line 21 twips short of the cell's text
+    // width (Word-measured).
+    if env.fit_cell {
+        sh.b.fit_para(env.width - CELL_FIT_SLACK);
+    }
     let mut skip = sh.left.clone();
     skip.extend(sh.bare.iter().cloned());
     let bt = BreakText::new(&p.text, skip);

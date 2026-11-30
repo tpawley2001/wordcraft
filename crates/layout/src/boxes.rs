@@ -22,6 +22,8 @@ pub(crate) enum BoxContext<'a> {
         right: f32,
         /// False for a turned text frame: its x axis becomes page y after rotation.
         clamp: bool,
+        /// The cell is set to Fit text: its own paragraphs are fitted to its width.
+        fit: bool,
     },
 }
 
@@ -41,7 +43,15 @@ impl<'a> BoxInput<'a> {
     }
 
     pub(crate) fn cell(story: StoryRef, blocks: &'a Blocks, prefix: &'a [u32], width: f32, cell: Option<&'a para::CellText>, depth: usize) -> Self {
-        Self { story, blocks, prefix, width, context: BoxContext::Cell { text: cell, left: 0.0, right: width, clamp: false }, depth, frame: None }
+        Self {
+            story,
+            blocks,
+            prefix,
+            width,
+            context: BoxContext::Cell { text: cell, left: 0.0, right: width, clamp: false, fit: false },
+            depth,
+            frame: None,
+        }
     }
 }
 
@@ -250,10 +260,11 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // A turned cell's text (boxes and cells inside it lay out their own text upright).
     let turned = ctx.turned_cell.take();
     let empty_cell = para::CellText::default();
-    let (in_cell, table, cell_edges) = match context {
-        BoxContext::Other => (false, None, None),
-        BoxContext::Cell { text, left, right, clamp } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right))),
+    let (in_cell, table, cell_edges, fit) = match context {
+        BoxContext::Other => (false, None, None, false),
+        BoxContext::Cell { text, left, right, clamp, fit } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right)), fit),
     };
+    let outer_fit = std::mem::replace(&mut ctx.fit_cell, fit);
     // ECMA-376 §17.15.3.1: a table cell's own lines take the grid's line pitch only with
     // `adjustLineHeightInTable`. A text box or note in the cell is laid out on the section's grid.
     let outer_cell_grid = std::mem::replace(&mut ctx.cell_grid_off, in_cell && !ctx.doc.settings.adjust_line_height_in_table);
@@ -609,6 +620,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     ctx.hide_deleted = outer_hide;
     ctx.turned_cell = turned;
     ctx.cell_grid_off = outer_cell_grid;
+    ctx.fit_cell = outer_fit;
     BoxLayout {
         items,
         height: y.max(0.0),

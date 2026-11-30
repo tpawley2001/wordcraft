@@ -38,6 +38,7 @@ mod button_switches;
 mod cache_retention;
 mod caps_one_to_one;
 mod cell_decimal_tab;
+mod cell_fit_text;
 mod cell_float_outside_cell;
 mod cell_floats;
 mod cell_frame_floats;
