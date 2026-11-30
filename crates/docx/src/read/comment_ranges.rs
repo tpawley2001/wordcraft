@@ -14,9 +14,8 @@ struct Events {
 impl Reader<'_> {
     pub(super) fn prepare_comment_ranges(&mut self, root: &El) -> El {
         let mut root = root.clone();
-        if std::mem::take(&mut self.drop_comment_anchors) {
-            self.strip_comment_anchors(&mut root, 0);
-        }
+        let whole = std::mem::take(&mut self.drop_comment_anchors);
+        self.strip_comment_anchors(&mut root, whole);
         let mut events: HashMap<String, Events> = HashMap::new();
         let mut text_at = Vec::new();
         let mut text = 0usize;
@@ -118,34 +117,20 @@ impl Reader<'_> {
         root
     }
 
-    /// Remove a header, footer or note story's comment anchors, keeping the text they mark.
-    /// A comment whose reference is removed is noted for [`Reader::remove_dropped_comments`].
-    /// A text box's own story keeps its anchors (not measured).
-    fn strip_comment_anchors(&mut self, e: &mut El, depth: usize) {
-        if depth > MAX_DEPTH || e.name == "w:txbxContent" {
-            return;
-        }
-        let mut kids = std::mem::take(&mut e.kids);
-        kids.retain(|n| {
-            let Node::El(k) = n else { return true };
-            match k.name.as_str() {
-                "w:commentRangeStart" | "w:commentRangeEnd" => false,
-                "w:commentReference" => {
-                    let id = k.attr("w:id").unwrap_or("").trim();
-                    if let Some(cid) = self.comment_map.get_mut(id).and_then(|q| q.pop_front()) {
-                        self.dropped_comments.insert(cid);
-                    }
-                    false
+    /// Remove the comment anchors Word ignores, keeping the text they mark: all of a header,
+    /// footer or note story's (`whole`), and in every story those inside a text box
+    /// (`w:txbxContent`). A comment whose reference is removed is noted for
+    /// [`Reader::remove_dropped_comments`].
+    fn strip_comment_anchors(&mut self, root: &mut El, whole: bool) {
+        let mut refs: HashMap<String, usize> = HashMap::new();
+        strip_anchors(root, whole, &mut refs, 0);
+        for (id, n) in refs {
+            for _ in 0..n {
+                if let Some(cid) = self.comment_map.get_mut(&id).and_then(|q| q.pop_front()) {
+                    self.dropped_comments.insert(cid);
                 }
-                _ => true,
-            }
-        });
-        for kid in &mut kids {
-            if let Node::El(k) = kid {
-                self.strip_comment_anchors(k, depth + 1);
             }
         }
-        e.kids = kids;
     }
 
     /// Drop the comments anchored only where Word ignores anchors, with every reply to them.
@@ -168,6 +153,54 @@ impl Reader<'_> {
             if let Some(c) = self.doc.comments.remove(&id) {
                 self.doc.parts.remove(&c.part);
             }
+        }
+    }
+}
+
+/// Remove comment anchors below `e` where `strip` holds or inside a text box, counting the removed
+/// references per file id in `refs`. The branches of an `mc:AlternateContent` are alternative copies
+/// of the same content, so their references count once: the most any one branch holds.
+fn strip_anchors(e: &mut El, strip: bool, refs: &mut HashMap<String, usize>, depth: usize) {
+    if depth > MAX_DEPTH {
+        return;
+    }
+    let strip = strip || e.name == "w:txbxContent";
+    if strip {
+        e.kids.retain(|n| {
+            let Node::El(k) = n else { return true };
+            match k.name.as_str() {
+                "w:commentRangeStart" | "w:commentRangeEnd" => false,
+                "w:commentReference" => {
+                    let id = k.attr("w:id").unwrap_or("").trim().to_string();
+                    let n = refs.entry(id).or_default();
+                    *n = n.saturating_add(1);
+                    false
+                }
+                _ => true,
+            }
+        });
+    }
+    if e.name == "mc:AlternateContent" {
+        let mut most: HashMap<String, usize> = HashMap::new();
+        for kid in &mut e.kids {
+            if let Node::El(k) = kid {
+                let mut branch = HashMap::new();
+                strip_anchors(k, strip, &mut branch, depth + 1);
+                for (id, n) in branch {
+                    let m = most.entry(id).or_default();
+                    *m = (*m).max(n);
+                }
+            }
+        }
+        for (id, n) in most {
+            let m = refs.entry(id).or_default();
+            *m = m.saturating_add(n);
+        }
+        return;
+    }
+    for kid in &mut e.kids {
+        if let Node::El(k) = kid {
+            strip_anchors(k, strip, refs, depth + 1);
         }
     }
 }
