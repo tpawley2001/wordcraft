@@ -47,6 +47,7 @@ mod east_asian_theme_fonts;
 mod emphasis_marks;
 mod empty_inline_shape;
 mod encrypted_compound_repairs;
+mod ff_data_limits;
 mod field_code_paragraphs;
 mod fit_text;
 mod fixtures;
