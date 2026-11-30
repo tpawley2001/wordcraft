@@ -14318,7 +14318,9 @@ fn endnotes_at_section_end_and_footnotes_below_text() {
     let fid = footnote(&mut d, &Pos::body(0, 2), "A footnote.");
     let top = |d: &Document| lay(d).caret(&d.start_of(StoryRef::Part(fid))).unwrap().top;
     let bottom = top(&d);
-    d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+    // Word places footnotes by the section's own position (the document-wide one alone doesn't move them).
+    d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().section.as_mut().unwrap().footnote_pr =
+        NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
     let below = top(&d);
     let text = lay(&d).caret(&Pos::body(1, 0)).unwrap();
     assert!(below > text.top + text.height && below < bottom - 100.0, "{below} {bottom} {text:?}");
