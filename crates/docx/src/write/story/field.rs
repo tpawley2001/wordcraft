@@ -1,5 +1,80 @@
 use super::toc::{is_toa, is_toc};
 use super::{CharProps, W, Writer, rpr};
+use std::borrow::Cow;
+
+/// Word refuses to open a `.docx` whose drop-down form field (`w:ddList`, ECMA-376 §17.16.9)
+/// lists more than 25 `w:listEntry` children ("Word experienced an error trying to open the
+/// file"), although it reads more from RTF and .doc (measured in Microsoft 365 Word, 2026-11-29/30).
+const MAX_DROPDOWN_ENTRIES: usize = 25;
+
+/// A legacy form field's `w:ffData` as it is saved: a drop-down with more than
+/// [`MAX_DROPDOWN_ENTRIES`] entries keeps the first ones, and the entry it shows (`w:result`)
+/// stays the shown one, as the last kept entry. Anything else, or markup not in the expected
+/// shape, is returned unchanged.
+fn word_ff_data(form: &str) -> Cow<'_, str> {
+    trim_dropdown(form).map_or(Cow::Borrowed(form), Cow::Owned)
+}
+
+fn trim_dropdown(form: &str) -> Option<String> {
+    let open = "<w:ddList>";
+    let start = form.find(open)? + open.len();
+    let end = start + form.get(start..)?.find("</w:ddList>")?;
+    let list = form.get(start..end)?;
+    // Byte ranges (inside `list`) of the empty `w:listEntry` elements.
+    let mut entries: Vec<(usize, usize)> = Vec::new();
+    let tag = "<w:listEntry";
+    let mut from = 0;
+    while let Some(at) = list.get(from..)?.find(tag) {
+        let at = from + at;
+        let rest = list.get(at + tag.len()..)?;
+        if !rest.starts_with([' ', '/']) {
+            return None;
+        }
+        let close = at + tag.len() + rest.find('>')?;
+        if list.get(close.checked_sub(1)?..close)? != "/" {
+            return None;
+        }
+        entries.push((at, close + 1));
+        from = close + 1;
+    }
+    if entries.len() <= MAX_DROPDOWN_ENTRIES {
+        return None;
+    }
+    let last = MAX_DROPDOWN_ENTRIES - 1;
+    let result = result_value(list);
+    let shown = result.as_ref().and_then(|&(_, r)| (r >= MAX_DROPDOWN_ENTRIES && r < entries.len()).then_some(r));
+    let shown_slot = last.to_string();
+    // Edits inside `list`: dropped entries vanish and a shown entry past the kept ones gets the
+    // last kept slot.
+    let mut edits: Vec<(usize, usize, &str)> =
+        entries.iter().enumerate().filter(|&(i, _)| i >= last && i != shown.unwrap_or(last)).map(|(_, &(a, b))| (a, b, "")).collect();
+    if let (Some(_), Some((val, _))) = (shown, &result) {
+        edits.push((val.start, val.end, shown_slot.as_str()));
+    }
+    edits.sort_unstable_by_key(|e| e.0);
+    let mut out = String::with_capacity(form.len());
+    out.push_str(form.get(..start)?);
+    let mut copied = 0;
+    for (a, b, with) in edits {
+        out.push_str(list.get(copied..a)?);
+        out.push_str(with);
+        copied = b;
+    }
+    out.push_str(list.get(copied..)?);
+    out.push_str(form.get(end..)?);
+    Some(out)
+}
+
+/// The byte range (inside a `w:ddList`'s content) of the `w:result` value and the value.
+fn result_value(list: &str) -> Option<(std::ops::Range<usize>, usize)> {
+    let at = list.find("<w:result ")?;
+    let el = list.get(at..at + list.get(at..)?.find('>')?)?;
+    let key = "w:val=\"";
+    let v = at + el.find(key)? + key.len();
+    let len = list.get(v..)?.find('"')?;
+    let n = list.get(v..v + len)?.trim().parse().ok()?;
+    Some((v..v + len, n))
+}
 
 pub(super) struct FieldData<'a> {
     pub instr: &'a str,
@@ -149,7 +224,7 @@ impl Writer<'_> {
                 w.empty("w:fldChar", &attrs);
             } else {
                 w.open("w:fldChar", &attrs);
-                w.raw(form);
+                w.raw(&word_ff_data(form));
                 w.close("w:fldChar");
             }
         });
