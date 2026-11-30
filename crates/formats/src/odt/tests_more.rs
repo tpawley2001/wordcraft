@@ -25,6 +25,7 @@ mod fonts;
 mod format_changes;
 mod forms;
 mod groups;
+mod header_comments;
 mod headers;
 mod indexes;
 mod kept;

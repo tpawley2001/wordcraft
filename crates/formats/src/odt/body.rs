@@ -109,6 +109,9 @@ pub(super) struct Body<'a> {
     /// Each open cell's formula, as a Word formula field code (§19.646 `table:formula`).
     formulas: Vec<Option<String>>,
     pub(super) in_text: bool,
+    /// Reading a header or footer (ODF 1.3 §16.10): a comment there is left out, the text it
+    /// covers kept, as Word does (a comment is anchored only in the main text).
+    pub(super) in_page_part: bool,
     skip: usize,
     depth: usize,
     /// The markup being read (`content.xml`), for keeping paragraphs' own (empty: none kept).
@@ -272,6 +275,7 @@ impl<'a> Body<'a> {
             cell_tops: Vec::new(),
             formulas: Vec::new(),
             in_text: false,
+            in_page_part: false,
             skip: 0,
             depth: 0,
             raw: &[],
