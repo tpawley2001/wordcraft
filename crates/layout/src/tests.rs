@@ -238,6 +238,7 @@ mod picture_run_glue;
 mod position_multiple_spacing;
 mod pushed_by_earlier_float;
 mod reflection_blur;
+mod right_tab_past_indent;
 mod row_end_anchor_columns;
 mod row_exception_no_borders;
 mod row_exception_table_width;
