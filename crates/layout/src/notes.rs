@@ -1,4 +1,4 @@
-use super::boxes::{BoxInput, BoxLayout, layout_box};
+use super::boxes::{BoxContext, BoxInput, BoxLayout, layout_box};
 use super::ctx::Ctx;
 use super::floats::left_out_objects;
 use super::page::PageBuilder;
@@ -190,11 +190,11 @@ pub(crate) fn default_sep_h(ctx: &mut Ctx, width: f32) -> f32 {
 impl NoteSeps {
     /// Lay out `seps` `width` wide.
     pub(crate) fn new(ctx: &mut Ctx, seps: &wordcraft_doc::NoteSeparators, width: f32) -> NoteSeps {
-        let mut lay = |blocks: &Option<Blocks>| blocks.as_ref().map(|b| sep_box(ctx, b, width));
+        let mut lay = |blocks: &Option<Blocks>, separator| blocks.as_ref().map(|b| sep_box(ctx, b, width, separator));
         NoteSeps {
-            sep: lay(&seps.separator),
-            cont: lay(&seps.continuation_separator),
-            notice: lay(&seps.continuation_notice),
+            sep: lay(&seps.separator, true),
+            cont: lay(&seps.continuation_separator, true),
+            notice: lay(&seps.continuation_notice, false),
             default_h: NOTE_SEP,
             default_size: default_sep_size(ctx.doc),
         }
@@ -219,9 +219,14 @@ impl NoteSeps {
     }
 }
 
-/// A note separator or continuation notice story (`blocks`) laid out `width` wide.
-fn sep_box(ctx: &mut Ctx, blocks: &Blocks, width: f32) -> SepBox {
-    let bl = layout_box(ctx, BoxInput::other(DECOR_STORY, blocks, width, 0, None));
+/// A note separator or continuation notice story (`blocks`) laid out `width` wide. A footnote
+/// separator (`trim_after`) doesn't reserve its last paragraph's space after.
+fn sep_box(ctx: &mut Ctx, blocks: &Blocks, width: f32, trim_after: bool) -> SepBox {
+    let mut input = BoxInput::other(DECOR_STORY, blocks, width, 0, None);
+    if trim_after {
+        input.context = BoxContext::FootnoteSeparator;
+    }
+    let bl = layout_box(ctx, input);
     let mut items = bl.items;
     items.extend(separator_rules(blocks, &items));
     (items, bl.height)
@@ -511,7 +516,7 @@ pub(crate) fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>,
     }
     // The document's own endnote separator, else a short line.
     let width = pb.col_w();
-    if let Some((items, h)) = ctx.doc.endnote_separators.separator.as_ref().map(|b| sep_box(ctx, b, width)) {
+    if let Some((items, h)) = ctx.doc.endnote_separators.separator.as_ref().map(|b| sep_box(ctx, b, width, false)) {
         let (x, y) = (pb.col_x(), pb.y);
         if let Some(pg) = pb.page() {
             pg.items.extend(items.into_iter().map(|mut it| {
