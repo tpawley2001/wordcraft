@@ -270,6 +270,7 @@ mod tab_beside_float;
 mod tab_fit_line;
 mod tab_past_margin;
 mod tab_to_right_indent;
+mod table_auto_room;
 mod table_cell_spacing;
 mod table_contact;
 mod table_field_autofit;
