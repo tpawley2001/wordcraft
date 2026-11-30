@@ -601,13 +601,14 @@ fn run_decorations(
     }
     // Emphasis marks (Font › Emphasis mark): one over (or under) each character.
     if rc.emphasis != wordcraft_doc::props::EmphasisMark::None {
+        let script = MarkScript::of(rc.lang_ea.as_deref());
         for kk in run_start..end_k {
             if pl.clusters.get(kk).is_none_or(|c| c.kind != ClKind::Text) {
                 continue;
             }
             let a = x + line.cl_left(kk).unwrap_or(0.0);
             let b = x + line.cl_right(kk).unwrap_or(a - x);
-            out.push(emphasis_mark(rc.emphasis, (a + b) / 2.0, base + line.shift_at(kk) - st.shift, st.size, color));
+            out.push(emphasis_mark(rc.emphasis, script, (a + b) / 2.0, base + line.shift_at(kk) - st.shift, st.size, color));
         }
     }
 }
@@ -725,16 +726,57 @@ pub(crate) fn underline_band(top: f32, thick: f32, size: f32) -> UnderlineBand {
     UnderlineBand { top, line, gap, wave }
 }
 
+/// The East Asian language family that picks an emphasis mark's shape, as Word does from the
+/// run's East Asian language (`w:lang/@w:eastAsia`, ECMA-376 17.3.2.20).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MarkScript {
+    /// Japanese, every other language and untagged text.
+    Default,
+    /// Simplified Chinese: `zh` other than Traditional (`zh-CN`, `zh-SG`, `zh-Hans`, bare `zh`).
+    Simplified,
+    /// Traditional Chinese: `zh` with region `TW`, `HK` or `MO`, or script `Hant`.
+    Traditional,
+    /// Korean: `ko` in any region.
+    Korean,
+}
+
+impl MarkScript {
+    /// The family of the language tag `lang` (case-insensitive, `-` or `_` separators).
+    fn of(lang: Option<&str>) -> Self {
+        let Some(lang) = lang else { return Self::Default };
+        let mut parts = lang.split(['-', '_']).map(str::trim);
+        let primary = parts.next().unwrap_or("");
+        if primary.eq_ignore_ascii_case("ko") {
+            return Self::Korean;
+        }
+        if !primary.eq_ignore_ascii_case("zh") {
+            return Self::Default;
+        }
+        if parts.any(|p| ["tw", "hk", "mo", "hant"].iter().any(|t| p.eq_ignore_ascii_case(t))) { Self::Traditional } else { Self::Simplified }
+    }
+}
+
 /// An emphasis mark `mark` for a character centred at `cx` on baseline `base`, in a font of
-/// `size` points: a dot or a hollow circle above, a comma (sesame) above, or a dot below.
+/// `size` points, in the shape Word gives East Asian language family `script`: a dot or a hollow
+/// circle above, a comma (sesame) above, or a dot below.
 ///
-/// Sizes and places are Word's, in units of `size` (measured in Word's PDF export): the dot is
-/// 0.12 across with its centre 1.065 above the baseline; the circle is a ring 0.21 wide and 0.195
-/// tall over its 0.041 stroke, centred at the same height; the dot below is 0.1275 wide and 0.135
-/// tall, centred 0.31 below the baseline. The comma is an ideographic comma stroke 0.225 wide
-/// (from 0.0675 left of the centre) and 0.2325 tall (from 1.143 to 0.911 above the baseline),
-/// pointed at its top left and swelling to a round end at the bottom right.
-fn emphasis_mark(mark: wordcraft_doc::props::EmphasisMark, cx: f32, base: f32, size: f32, color: Rgb) -> Draw {
+/// Sizes and places are Word's, in units of `size` (measured in Word's PDF export), all centred
+/// on the character:
+///
+/// | mark | language | shape | centre |
+/// |---|---|---|---|
+/// | dot | default (Japanese, others, untagged) | filled, 0.12 across | 1.065 above the baseline |
+/// | dot | Simplified Chinese | the dot below | |
+/// | dot | Traditional Chinese | filled, 0.200 wide x 0.205 tall | 0.905 above |
+/// | dot | Korean | filled, 0.095 wide x 0.100 tall | 0.916 above |
+/// | circle | Traditional Chinese | ring 0.215 x 0.215 over its 0.03 stroke | 0.885 above |
+/// | circle | every other language | ring 0.21 wide x 0.195 tall over its 0.041 stroke | 1.065 above |
+/// | underDot | every language | filled, 0.1275 wide x 0.135 tall | 0.31 below |
+///
+/// The comma, in every language, is an ideographic comma stroke 0.225 wide (from 0.0675 left of
+/// the centre) and 0.2325 tall (from 1.143 to 0.911 above the baseline), pointed at its top left
+/// and swelling to a round end at the bottom right.
+fn emphasis_mark(mark: wordcraft_doc::props::EmphasisMark, script: MarkScript, cx: f32, base: f32, size: f32, color: Rgb) -> Draw {
     use wordcraft_doc::props::EmphasisMark as E;
     let size = if size.is_finite() { size.clamp(1.0, 1638.0) } else { 12.0 };
     // A point `u` across from the centre and `v` below the baseline, in units of the size.
@@ -755,8 +797,12 @@ fn emphasis_mark(mark: wordcraft_doc::props::EmphasisMark, cx: f32, base: f32, s
     };
     match mark {
         // The ring's rect is its outer extent less the stroke.
+        E::Circle if script == MarkScript::Traditional => shape(0.215 - 0.03, 0.215 - 0.03, -0.885, false, 0.03),
         E::Circle => shape(0.21 - 0.041, 0.195 - 0.041, -1.065, false, 0.041),
         E::UnderDot => shape(0.1275, 0.135, 0.31, true, 0.0),
+        E::Dot if script == MarkScript::Simplified => shape(0.1275, 0.135, 0.31, true, 0.0),
+        E::Dot if script == MarkScript::Traditional => shape(0.200, 0.205, -0.905, true, 0.0),
+        E::Dot if script == MarkScript::Korean => shape(0.095, 0.100, -0.916, true, 0.0),
         E::Comma => {
             let mv = |u: f32, v: f32| {
                 let (x, y) = at(u, v);
