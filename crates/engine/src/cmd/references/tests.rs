@@ -1407,7 +1407,7 @@ fn a_missing_references_error_is_in_the_interface_language() {
         s.run("insert.field", &json!({"instr": instr, "result": "stale"})).unwrap();
     }
     let french = "Erreur ! Source du renvoi introuvable.";
-    let out = output_fields_with(&s.doc, None, french).expect("both results change");
+    let out = output_fields_with(&s.doc, None, french, Default::default()).expect("both results change");
     let shown: Vec<String> = out
         .para(StoryRef::Body, &wordcraft_doc::Path::top(0))
         .unwrap()
@@ -1531,6 +1531,101 @@ fn a_style_reference_reads_the_headings_new_sequence_number() {
     assert_eq!(results_in(&out, &last), ["Chapter 1"]);
     update_seq(&mut s).unwrap();
     assert_eq!(results_in(&s.doc, &last), ["Chapter 1"], "F9's renumbering too");
+}
+
+/// #6263: a body STYLEREF leaves out the tracked deletions that are hidden and keeps the ones
+/// struck through, as plain text: after Update Fields, those the view hides; in a PDF, those its
+/// layout leaves out (all of them without Print Markup). Measured in Word for Windows: `Alpha
+/// Gamma` and `Word` with Deletions marked Hidden, `Alpha Beta Gamma` and `Strong Word` with them
+/// struck through.
+#[test]
+fn style_references_leave_out_the_deletions_that_are_hidden() {
+    let mut s = Session::new(wordcraft_doc::Document::from_text("Alpha Beta Gamma\nKey Strong Word\nRefs "));
+    s.run("select.text", &json!({"text": "Alpha Beta Gamma"})).unwrap();
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    s.run("select.text", &json!({"text": "Strong Word"})).unwrap();
+    s.run("styles.apply", &json!({"style": "Strong"})).unwrap();
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    for t in ["Beta ", "Strong "] {
+        s.run("select.text", &json!({"text": t})).unwrap();
+        s.run("text.delete", &json!({})).unwrap();
+    }
+    s.run("review.trackChanges", &json!({"value": false})).unwrap();
+    s.run("caret.docEnd", &json!({})).unwrap();
+    s.run("insert.field", &json!({"instr": "STYLEREF \"Heading 1\""})).unwrap();
+    s.run("text.insert", &json!({"text": " "})).unwrap();
+    s.run("insert.field", &json!({"instr": "STYLEREF Strong"})).unwrap();
+    let (hidden, struck) = (["Alpha Gamma", "Word"], ["Alpha Beta Gamma", "Strong Word"]);
+    let last = stale_last_paragraph(&mut s, "stale");
+    update_seq(&mut s).unwrap();
+    assert_eq!(results_in(&s.doc, &last), struck, "deletions struck through");
+    s.run("review.trackingOptions", &json!({"deleteMark": "hidden"})).unwrap();
+    update_seq(&mut s).unwrap();
+    assert_eq!(results_in(&s.doc, &last), hidden, "deletions marked Hidden");
+    stale_last_paragraph(&mut s, "stale");
+    let pdf = |markup| crate::strict::pdf_hides_deleted(&crate::io::ExportOptions { markup, ..Default::default() });
+    for (markup, want) in [(false, hidden), (true, struck)] {
+        let out = output_fields_in(&s.doc, None, pdf(markup)).expect("the stale results change");
+        assert_eq!(results_in(&out, &last), want, "Print Markup {markup}");
+    }
+}
+
+/// Review of #6263: a tracked cut in the body pasted into a text box makes the cut text the
+/// source of a move without changing the body's blocks (only its revision gets a move name). With
+/// Deletions marked Hidden the header's STYLEREF leaves the text out while it is a deletion, and
+/// shows it again once it is moved text, which is struck through, not hidden.
+#[test]
+fn a_header_style_reference_follows_a_deletion_becoming_a_move() {
+    use wordcraft_doc::{CharProps, Paragraph, PartKind};
+    let mut doc = wordcraft_doc::Document::from_text("Keep this. Move these words.\nBody ");
+    let field = InlineObject::Field {
+        instr: "STYLEREF \"Heading 1\"".into(),
+        result: String::new(),
+        locked: false,
+        dirty: false,
+        code: false,
+        form: String::new(),
+        code_paras: None,
+    };
+    let mut p = Paragraph::new();
+    p.insert_object(0, field, &CharProps::default()).unwrap();
+    let id = doc.add_part(PartKind::Header, vec![wordcraft_doc::para_block(p)]);
+    doc.last_section.headers.default = Some(id);
+    let mut s = Session::new(doc);
+    s.run("select.text", &json!({"text": "Keep this."})).unwrap();
+    s.run("styles.apply", &json!({"style": "Heading 1"})).unwrap();
+    s.run("caret.docEnd", &json!({})).unwrap();
+    let story = s.run("insert.textBox", &json!({"text": "Box "})).unwrap()["story"].as_u64().unwrap() as u32;
+    let in_box = s.sel.focus.clone();
+    assert_eq!(in_box.story, StoryRef::Part(story));
+    s.run("review.trackChanges", &json!({"value": true})).unwrap();
+    s.run("review.trackingOptions", &json!({"deleteMark": "hidden"})).unwrap();
+    let header = |s: &mut Session| -> String {
+        let l = s.layout();
+        let items = l.pages.first().map(|p| p.header.clone()).unwrap_or_default();
+        items
+            .iter()
+            .filter_map(|it| {
+                if let wordcraft_layout::Placed::Lines { para, .. } = it {
+                    Some(para.shown.iter().map(|x| x.1.clone()).collect::<String>())
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
+    assert_eq!(header(&mut s), "Keep this. Move these words.");
+    s.run("caret.set", &json!({"pos": Pos::body(0, 0)})).unwrap();
+    s.run("select.text", &json!({"text": "Move these words."})).unwrap();
+    s.run("edit.cut", &json!({})).unwrap();
+    assert_eq!(header(&mut s), "Keep this.", "a deletion, hidden");
+    let body = s.doc.body.clone();
+    s.run("caret.set", &json!({"pos": in_box})).unwrap();
+    s.run("edit.paste", &json!({})).unwrap();
+    assert_eq!(s.doc.plain_text(StoryRef::Part(story)), "Box Move these words.");
+    assert!(body.iter().zip(s.doc.body.iter()).all(|(a, b)| std::sync::Arc::ptr_eq(a, b)), "the body's blocks are the same");
+    assert_eq!(s.doc.revisions.iter().filter(|r| r.move_name.is_some()).count(), 2, "a move");
+    assert_eq!(header(&mut s), "Keep this. Move these words.", "moved text, struck through");
 }
 
 /// Output looks the bookmarks up once for all of a document's REF fields: several fields to one

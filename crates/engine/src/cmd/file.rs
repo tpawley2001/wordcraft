@@ -761,7 +761,7 @@ fn strict_report(s: &mut Session, v: &Value) -> CmdResult {
             crate::strict::strict_report(&s.doc, &l, &display, Some(page..=page), wordcraft_layout::StrictOutput::Png)
         }
         None => {
-            let out = super::references::output_fields_in(&s.doc, Some(&s.output_context()));
+            let out = super::references::output_fields_in(&s.doc, Some(&s.output_context()), crate::strict::pdf_hides_deleted(&opts));
             crate::strict::pdf_report(out.as_ref().unwrap_or(&s.doc), &opts)
         }
     };

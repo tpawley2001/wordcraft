@@ -205,7 +205,7 @@ impl Session {
     /// area with the comments in balloons. Fields Word fills in for output show their fresh
     /// results ([`crate::cmd::references::output_fields_in`]).
     pub fn export_layout_with(&self, markup: bool) -> Arc<DocLayout> {
-        let out = crate::cmd::references::output_fields_in(&self.doc, Some(&self.output_context()));
+        let out = crate::cmd::references::output_fields_in(&self.doc, Some(&self.output_context()), self.output_hides_deleted(false));
         self.export_layout_of(out.as_ref().unwrap_or(&self.doc), markup)
     }
 
@@ -214,29 +214,57 @@ impl Session {
         self.output_layout_of(doc, markup, false, false, false)
     }
 
+    /// Which body text an output layout with `final_text` leaves out ([`Session::output_layout_of`]:
+    /// every deletion with `final_text`, else those Track Changes Options mark Hidden), so
+    /// STYLEREF fields filled in for output agree with its text.
+    pub(crate) fn output_hides_deleted(&self, final_text: bool) -> wordcraft_layout::HideDeleted {
+        self.output_layout_options(final_text).hides_deleted(StoryRef::Body)
+    }
+
+    /// The tracked-change options of [`Session::output_layout_of`] with `final_text`.
+    fn output_layout_options(&self, final_text: bool) -> LayoutOptions {
+        let original = final_text && self.view.markup_mode() == crate::view::Markup::Original;
+        LayoutOptions {
+            // Without markup, the Original view prints the text before the changes.
+            hide_deleted: final_text && !original,
+            hide_inserted: original,
+            hide_marked: self.prefs.markup.hidden_deletions(),
+            ..Default::default()
+        }
+    }
+
+    /// Which body text the view leaves out ([`LayoutOptions::hides_deleted`]): every deletion
+    /// with No Markup or in balloons, else those Track Changes Options mark Hidden, so updated
+    /// STYLEREF fields agree with what the view shows.
+    pub(crate) fn body_hides_deleted(&self) -> wordcraft_layout::HideDeleted {
+        LayoutOptions {
+            hide_deleted: self.view.hides_deleted(),
+            hide_inserted: self.view.hides_inserted(),
+            hide_marked: self.prefs.markup.hidden_deletions(),
+            deletions_in_balloons: self.revisions_in_balloons(),
+            ..Default::default()
+        }
+        .hides_deleted(StoryRef::Body)
+    }
+
     /// Output layout with print visibility independent of the screen's display settings.
     /// `final_text` leaves tracked deletions out (a print job without markup, as Word's "No
     /// Markup"); with markup, deletions Track Changes Options mark Hidden take no space, as on
     /// screen.
     pub(crate) fn output_layout_of(&self, doc: &Document, markup: bool, show_hidden: bool, field_codes: bool, final_text: bool) -> Arc<DocLayout> {
         let (fn_name, fn_path) = self.resolved_filenames();
-        let original = final_text && self.view.markup_mode() == crate::view::Markup::Original;
         let opts = LayoutOptions {
             view: ViewMode::Print,
             show_hidden,
             field_codes,
-            // Without markup, the Original view prints the text before the changes.
-            hide_deleted: final_text && !original,
-            hide_inserted: original,
             comment_balloons: markup && self.prefs.markup.comments,
-            hide_marked: self.prefs.markup.hidden_deletions(),
             numeral: self.view.numeral.resolve(SYSTEM_LOCALE.get().map(String::as_str)),
             filename: Some(Arc::from(fn_name.as_str())),
             filepath: Some(Arc::from(fn_path.as_str())),
             font_substitutes: self.prefs.font_substitutes.clone(),
             output_page_refs: true,
             bookmark_error: crate::locale::bookmark_error(),
-            ..Default::default()
+            ..self.output_layout_options(final_text)
         };
         Arc::new(wordcraft_layout::layout(doc, &mut LayoutCache::new(), &opts))
     }

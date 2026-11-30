@@ -579,7 +579,9 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
     let total = pages.len() as u32;
     let hf = Arc::clone(&ctx.hf);
     let even_odd = ctx.doc.settings.even_odd_headers;
-    let styles = styleref::headers_use_styleref(ctx.doc).then(|| ctx.cache.style_index(ctx.doc));
+    // The headings come from the body: its deletions are left out as the body leaves them out.
+    let hide = ctx.opts.hides_deleted(StoryRef::Body);
+    let styles = styleref::headers_use_styleref(ctx.doc).then(|| ctx.cache.style_index(ctx.doc, hide));
     let first_of_section: HashSet<usize> = (0..pages.len()).filter(|&i| starts_section(pages, i, sections)).collect();
     for (i, page) in pages.iter_mut().enumerate() {
         let Some((_, sect)) = sections.get(page.section) else { continue };

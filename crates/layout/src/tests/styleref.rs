@@ -178,7 +178,7 @@ fn style_index_is_reused_until_the_body_or_styles_change() {
     crate::test_fonts();
     let mut d = doc(CHAPTERS, &[r#"STYLEREF "Heading 1""#]);
     let mut c = LayoutCache::new();
-    let index = |c: &LayoutCache| c.styleref.as_ref().map(|(_, _, ix)| ix.clone()).unwrap();
+    let index = |c: &LayoutCache| c.styleref.as_ref().map(|(_, _, _, _, ix)| ix.clone()).unwrap();
     let pages =
         |d: &Document, c: &mut LayoutCache| layout(d, c, &LayoutOptions::default()).pages.iter().map(|p| shown(&p.header)).collect::<Vec<_>>();
     let before = pages(&d, &mut c);
@@ -381,4 +381,25 @@ fn styleref_headers_follow_which_deletions_are_hidden() {
         let l = layout(&d, &mut c, opts);
         assert_eq!(shown(&l.pages[0].header), *want, "{opts:?}");
     }
+}
+
+/// #6263: a body STYLEREF's result, as updating fields and output fill it in, leaves out the
+/// tracked deletions that are hidden and keeps those struck through (the body half of the test
+/// above). Measured in Word for Windows: `Alpha Gamma` and `Word` with Deletions marked Hidden,
+/// `Alpha Beta Gamma` and `Strong Word` with them struck through.
+#[test]
+fn styleref_body_results_follow_which_deletions_are_hidden() {
+    let codes = [r#"STYLEREF "Heading 1""#, "STYLEREF Strong"];
+    let mut d = doc(&[("Heading1", "Alpha Beta Gamma", false), ("Normal", "Key Strong Word", false)], &codes);
+    let del = |c: &mut CharProps| c.del = Some(0);
+    d.format_range(&Pos::body(0, 6), &Pos::body(0, 11), &del).unwrap();
+    d.format_range(&Pos::body(1, 4), &Pos::body(1, 15), &|c: &mut CharProps| c.style = Some("Strong".into())).unwrap();
+    d.format_range(&Pos::body(1, 4), &Pos::body(1, 11), &del).unwrap();
+    let at = styleref::At::Body(1);
+    let results = |hide| {
+        let ix = styleref::StyleIndex::build(&d, hide);
+        codes.map(|c| ix.eval(c, at))
+    };
+    assert_eq!(results(HideDeleted::ALL), ["Alpha Gamma", "Word"]);
+    assert_eq!(results(HideDeleted::default()), ["Alpha Beta Gamma", "Strong Word"]);
 }

@@ -69,7 +69,7 @@ fn output_header_footer_session_fields_refresh() {
     for kind in [PartKind::Header, PartKind::Footer] {
         let mut doc = probe();
         let story = part(&mut doc, kind, &CODES, false);
-        let out = output_fields_in(&doc, Some(&ctx())).expect("the stale results change");
+        let out = output_fields_in(&doc, Some(&ctx()), Default::default()).expect("the stale results change");
         assert_eq!(results(&out, story), FRESH, "{kind:?}");
         // The document itself keeps what it stored.
         assert_eq!(results(&doc, story), ["STALE"; 6]);
@@ -82,7 +82,7 @@ fn output_header_footer_session_defined_doc_variable() {
     let mut doc = probe();
     doc.settings.doc_vars.push(DocVar { name: "Client".into(), value: "Acme Ltd".into() });
     let story = part(&mut doc, PartKind::Header, &["DOCVARIABLE Client", "DOCVARIABLE client"], false);
-    let out = output_fields_in(&doc, Some(&ctx())).expect("the variables show");
+    let out = output_fields_in(&doc, Some(&ctx()), Default::default()).expect("the variables show");
     assert_eq!(results(&out, story), ["Acme Ltd", "Acme Ltd"]);
 }
 
@@ -92,7 +92,7 @@ fn output_header_footer_session_defined_doc_variable() {
 fn output_header_footer_session_user_address() {
     let mut doc = probe();
     let story = part(&mut doc, PartKind::Header, &["USERADDRESS \\* Upper", "USERADDRESS \"PO Box 9\""], false);
-    let out = output_fields_in(&doc, Some(&ctx())).expect("the address shows");
+    let out = output_fields_in(&doc, Some(&ctx()), Default::default()).expect("the address shows");
     assert_eq!(results(&out, story), ["1 MAIN ST\u{b}SYDNEY", "STALE"]);
 }
 
@@ -106,7 +106,7 @@ fn output_header_footer_session_body_keeps_stored() {
         let off = body.len();
         body.insert_object(off, field(code, "STALE", false), &CharProps::default()).unwrap();
     }
-    assert!(output_fields_in(&doc, Some(&ctx())).is_none());
+    assert!(output_fields_in(&doc, Some(&ctx()), Default::default()).is_none());
 }
 
 /// Locked fields, quoted USERNAME / USERINITIALS texts and other INFO names keep their results;
@@ -115,16 +115,16 @@ fn output_header_footer_session_body_keeps_stored() {
 fn output_header_footer_session_kept_results() {
     let mut doc = probe();
     let story = part(&mut doc, PartKind::Footer, &CODES, true);
-    assert!(output_fields_in(&doc, Some(&ctx())).is_none(), "locked fields keep their results");
+    assert!(output_fields_in(&doc, Some(&ctx()), Default::default()).is_none(), "locked fields keep their results");
     let mut doc = probe();
     let story2 = part(&mut doc, PartKind::Footer, &["USERNAME \"Someone\"", "USERINITIALS \"SO\"", "INFO FileSize"], false);
-    assert!(output_fields_in(&doc, Some(&ctx())).is_none(), "{:?}", results(&doc, story2));
+    assert!(output_fields_in(&doc, Some(&ctx()), Default::default()).is_none(), "{:?}", results(&doc, story2));
     let mut doc = probe();
     let story3 = part(&mut doc, PartKind::Header, &CODES, false);
     // INFO Title is a summary property, which output refreshes without a session too.
     let out = output_fields(&doc).expect("INFO Title changes");
     assert_eq!(results(&out, story3), ["STALE", "STALE", "STALE", "STALE", "Real Title", "STALE"]);
-    let out2 = output_fields_in(&doc, None).expect("INFO Title changes");
+    let out2 = output_fields_in(&doc, None, Default::default()).expect("INFO Title changes");
     assert_eq!(results(&out2, story3), results(&out, story3));
     let _ = story;
 }
