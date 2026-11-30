@@ -99,6 +99,7 @@ mod field_picture_overflow;
 mod field_result_wrap;
 mod field_result_wrap_pieces;
 mod first_page_once;
+mod fit_slack;
 mod fit_text;
 mod float_column_beside_float;
 mod float_row_step;

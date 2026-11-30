@@ -12,6 +12,15 @@ use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, Tab
 /// Narrow cells and float spans must retain their usable width.
 const MIN_LINE_WIDTH: f32 = 1.0;
 
+/// How far a word may run past what is left of its line and still be taken onto it: enough for
+/// the rounding in the positions summed along the line, no more. Measured in Word for Windows
+/// (16.0.20625; Arial and Times New Roman, 9 to 12 pt; lines set a known part of a twip narrower
+/// than their text needs): a word 0.0002 pt too wide wraps, and when the line's spaces shrink to
+/// take it Word keeps it up to about 0.001 pt too wide. A slack of a hundredth of a point kept
+/// one word in five of those that miss their line by less than a twip, the unit indents,
+/// margins and cell widths are written in (#6508).
+const FIT_SLACK: f32 = 0.001;
+
 /// What a paragraph's lines are broken with: the paragraph's measures and the state the lines
 /// are broken in, from one to the next.
 struct Breaker<'e> {
@@ -1962,7 +1971,7 @@ impl Scan {
         let punct_room = self.punct_squeeze.filter(|s| j <= s.2).map_or(0.0, |s| s.0);
         let mut fits = absorbs
             || self.overflow
-            || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + punct_room + 0.01
+            || self.x + advance - pl.auto_space_after(j) <= self.right_edge + shrink + punct_room + FIT_SLACK
             || c.kind == ClKind::Space
             || c.kind == ClKind::Marker;
         let mut hangs = !fits && self.hangs(bk, pl, c);
@@ -2274,7 +2283,7 @@ impl Scan {
             self.word_first_end = None;
         } else if self.hyph_ok
             && !pl.clusters.get(j + 1).is_some_and(|n| n.kind == ClKind::Text && n.g1 <= n.g0)
-            && self.x + hyphen_glyph(pl, c.style, &mut bk.hcache).2 + auto_hyphen_spare(pl, c) <= self.right_edge + shrink + 0.01
+            && self.x + hyphen_glyph(pl, c.style, &mut bk.hcache).2 + auto_hyphen_spare(pl, c) <= self.right_edge + shrink + FIT_SLACK
         {
             self.last_break = Some(j);
         }
