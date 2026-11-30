@@ -353,7 +353,11 @@ impl Reader<'_> {
             }
             "w:fldChar" => match k.attr("w:fldCharType") {
                 Some("begin") => {
-                    let form = k.child("w:ffData").map(|f| f.to_xml()).filter(|x| x.len() <= MAX_FORM).unwrap_or_default();
+                    let form = k
+                        .child("w:ffData")
+                        .map(|f| crate::read::ff_limits::word_ff_limits(f).to_xml())
+                        .filter(|x| x.len() <= MAX_FORM)
+                        .unwrap_or_default();
                     self.begin_field(sc, props.clone(), String::new(), on_off_attr(k, "w:fldLock"), on_off_attr(k, "w:dirty"), form)
                 }
                 Some("separate") => self.separate_field(sc, pb),

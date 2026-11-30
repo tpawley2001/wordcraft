@@ -6,6 +6,7 @@ mod comment_ranges;
 pub(crate) mod diagram;
 mod drawing_color;
 mod embed;
+mod ff_limits;
 mod freeform;
 mod glossary;
 mod hex_color;
