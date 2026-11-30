@@ -338,6 +338,7 @@ impl Reader {
             "clpadfb" => self.def_cur.pad_unit[2] = Some(pv),
             "clpadfr" => self.def_cur.pad_unit[3] = Some(pv),
             "clNoWrap" => self.def_cur.no_wrap = true,
+            "clFitText" => self.def_cur.fit_text = true,
             "clftsWidth" => self.def_cur.pref_unit = Some(pv),
             "clwWidth" => self.def_cur.pref_value = Some(pv),
             "clhidemark" => self.def_cur.hide_mark = true,

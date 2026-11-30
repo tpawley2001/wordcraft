@@ -1194,6 +1194,7 @@ impl<'a> Builder<'a> {
                     margins,
                     partial_margins,
                     no_wrap: c.no_wrap,
+                    fit_text: c.fit_text,
                     valign: c.valign,
                     text_direction: c.direction,
                     picture,

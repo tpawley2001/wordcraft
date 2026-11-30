@@ -949,6 +949,7 @@ pub fn tcpr(pc: &PropCtx, e: &El) -> (CellProps, bool) {
                 c.shading_auto = PropCtx::shd_off(k, c.shading) == Some(FillOff::Auto);
             }
             "w:noWrap" => c.no_wrap = on_off(k),
+            "w:tcFitText" => c.fit_text = on_off(k),
             "w:hideMark" => c.hide_mark = on_off(k),
             "w:tcMar" => {
                 let sides = margin_sides(k);

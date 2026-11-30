@@ -1068,6 +1068,8 @@ pub(super) struct CellDef {
     pub(super) pad_unit: [Option<i32>; 4],
     /// Wrap text off (`\clNoWrap`).
     pub(super) no_wrap: bool,
+    /// Fit text (`\clFitText`).
+    pub(super) fit_text: bool,
     /// The preferred width's unit (`\clftsWidthN`: 2 fiftieths of a percent, 3 twips, else none)
     /// and value (`\clwWidthN`), in either order.
     pub(super) pref_unit: Option<i32>,
