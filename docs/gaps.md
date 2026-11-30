@@ -1,5 +1,6 @@
 > **Last updated:** 2026-11-27 · **Change:** trivial (P1166: inserted and pasted inline pictures fit their table cell (nested cells included), text column and paragraph indents in their own section, keeping proportions; Web Layout and Read Mode use the printed page width (from storytold/wordcraft#6903). Readiness estimates unchanged.)
 
+| 2026-11-30 | trivial | P1332: Word gives a table nothing from Normal Table, and before mode 15 a table without it starts at the margin; Table Grid is based on it (from storytold/wordcraft#6030 and storytold/craft-libs#1292). No ranked gap changed; readiness unchanged |
 | 2026-11-29 | trivial | P1264: DOCX: a link on each member of a grouped drawing (VML or DrawingML) and a VML shapetype's link are kept on open and save (from storytold/craft-libs#3063). Readiness unchanged |
 | 2026-11-28 | trivial | P1210: RTF list levels start at their `\levelstartatN`, including zero and nested levels, and keep the start on save. Readiness unchanged |
 

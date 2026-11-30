@@ -547,9 +547,11 @@ impl TableStyleParts {
 }
 
 impl Style {
-    /// Whether this is Word's built-in Normal Table (by its name, either word order, any case).
+    /// Whether this is Word's built-in Normal Table. Word goes by the name, in either order and
+    /// any case, not by the id or `w:default`; `TableNormal` in one word is just another style
+    /// (measured in Word for Windows).
     pub fn is_normal_table(&self) -> bool {
-        false // stub: to be implemented
+        self.kind == StyleKind::Table && ["Normal Table", "Table Normal"].iter().any(|n| self.name.eq_ignore_ascii_case(n))
     }
     /// Table style part `p` as this style alone sets it (the whole table's text formatting and
     /// paragraph alignment are the style's own).
@@ -920,6 +922,8 @@ impl StyleSheet {
             id: "TableGrid".into(),
             name: "Table Grid".into(),
             kind: StyleKind::Table,
+            // Without this base Word gives a saved table no cell margins.
+            based_on: Some("TableNormal".into()),
             para: ParaProps { space_after: Some(0.0), line_spacing: Some(LineSpacing::Multiple(1.0)), ..para() },
             priority: Some(59),
             builtin: true,
@@ -967,6 +971,14 @@ impl StyleSheet {
         }
         let mut out = TableStyleProps::default();
         for s in chain {
+            // Word gives a table nothing from Normal Table, whatever the file's definition of it
+            // says, whether the table names it or a style based on it: no paragraph or text
+            // formatting, lines, margins or shading, and no conditional parts (measured in Word
+            // for Windows). The styles based on it add theirs to that.
+            if s.is_normal_table() {
+                out = TableStyleProps::default();
+                continue;
+            }
             out.para.overlay(&s.para);
             out.chr.overlay(&s.chr);
             if let Some(t) = &s.table {
@@ -1067,8 +1079,8 @@ impl StyleSheet {
         Some(out)
     }
     /// Whether table style `id` is Normal Table or based on it.
-    pub fn table_style_has_normal_table(&self, _id: &str) -> bool {
-        false // stub: to be implemented
+    pub fn table_style_has_normal_table(&self, id: &str) -> bool {
+        self.chain(id).into_iter().any(Style::is_normal_table)
     }
     /// Add or replace a style.
     pub fn upsert(&mut self, st: Style) {

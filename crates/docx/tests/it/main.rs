@@ -89,6 +89,7 @@ mod nested_txbx;
 mod no_default_table_style;
 mod no_leading;
 mod no_tab_hang_ind;
+mod normal_table_start;
 mod note_comments;
 mod note_mark_format;
 mod note_placement_word;
