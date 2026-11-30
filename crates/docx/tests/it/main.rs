@@ -38,6 +38,7 @@ mod deleted_rows_tracked;
 mod doc_defaults_builtin_font;
 mod doc_vars;
 mod drawing_payload;
+mod dropdown_entry_limit;
 mod east_asian_lang;
 mod east_asian_layout;
 mod east_asian_theme_fonts;
