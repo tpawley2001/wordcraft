@@ -329,6 +329,7 @@ impl Reader<'_> {
             let mut sc = StoryCtx::default();
             let mut blocks = Blocks::new();
             self.current_note = Some((kind, id));
+            self.drop_comment_anchors = true;
             self.read_blocks(&mut sc, n, &rels, &mut blocks, self.chunks.depth);
             self.flush_pending(&mut sc, &mut blocks);
             self.current_note = None;
@@ -366,6 +367,7 @@ impl Reader<'_> {
         let mut sc = StoryCtx::default();
         let mut blocks = Blocks::new();
         self.in_note_sep = true;
+        self.drop_comment_anchors = true;
         self.read_blocks(&mut sc, n, rels, &mut blocks, self.chunks.depth);
         self.flush_pending(&mut sc, &mut blocks);
         self.in_note_sep = false;

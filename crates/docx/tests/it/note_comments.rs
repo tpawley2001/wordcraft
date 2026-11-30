@@ -1,5 +1,6 @@
-//! Comments anchored inside footnotes and endnotes keep their ranges on read. All markup here is
-//! synthetic, written from ECMA-376 §17.13.4 and §17.11.
+//! Comments anchored inside footnotes and endnotes are dropped on read, their text kept, as Word
+//! does ([MS-OI29500] 2.1.314b, 2.1.315c, 2.1.316a; Word-measured). All markup here is synthetic,
+//! written from ECMA-376 §17.13.4 and §17.11.
 
 use wordcraft_doc::para::{NoteKind, OBJ};
 use wordcraft_doc::{Document, InlineObject};
@@ -36,10 +37,9 @@ fn read_doc() -> Document {
     wordcraft_docx::read(&bytes).unwrap()
 }
 
-/// comments.xml has to be read before the notes: a note's `w:commentRangeStart` resolves its id
-/// against the comments already read, and was dropped when the notes came first.
+/// A note keeps its reference mark and text; its comment anchors and the comments go.
 #[test]
-fn comment_ranges_inside_notes_are_kept() {
+fn comment_ranges_inside_notes_are_dropped_text_kept() {
     let d = read_doc();
     let body = d.body[0].as_para().unwrap();
     let refs: Vec<(NoteKind, u32)> = body
@@ -51,18 +51,11 @@ fn comment_ranges_inside_notes_are_kept() {
         })
         .collect();
     assert_eq!(refs.len(), 2, "{:?}", body.objects);
-    for ((kind, id), (author, text)) in refs.into_iter().zip([("Ann", " Foot."), ("Bob", " End.")]) {
+    for ((kind, id), text) in refs.into_iter().zip([" Foot.", " End."]) {
         let p = d.parts.get(&id).unwrap().blocks[0].as_para().unwrap();
-        let comment = match &p.objects[..] {
-            [InlineObject::NoteRef { kind: k, id: n, .. }, InlineObject::CommentStart { id: c }, InlineObject::CommentEnd { id: e }]
-                if *k == kind && *n == id && c == e =>
-            {
-                *c
-            }
-            o => panic!("{kind:?} {id}: {o:?}"),
-        };
-        assert_eq!(d.comments.get(&comment).unwrap().author, author);
-        assert_eq!(p.text.chars().filter(|c| *c == OBJ).count(), 3);
+        assert!(matches!(&p.objects[..], [InlineObject::NoteRef { kind: k, id: n, .. }] if *k == kind && *n == id), "{kind:?} {id}: {:?}", p.objects);
+        assert_eq!(p.text.chars().filter(|c| *c == OBJ).count(), 1);
         assert_eq!(p.plain_text(), text);
     }
+    assert!(d.comments.is_empty(), "{:?}", d.comments);
 }

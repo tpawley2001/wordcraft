@@ -102,6 +102,12 @@ pub(crate) struct Reader<'p> {
     footnote_sep_ids: HashSet<i64>,
     endnote_sep_ids: HashSet<i64>,
     pub comment_map: HashMap<String, std::collections::VecDeque<u32>>,
+    /// The next story read is a header, footer, footnote or endnote, where Word ignores comment
+    /// anchors (`w:commentRangeStart`, `w:commentRangeEnd`, `w:commentReference`; [MS-OI29500]
+    /// 2.1.314b, 2.1.315c, 2.1.316a). Taken by the story's first `prepare_comment_ranges`.
+    drop_comment_anchors: bool,
+    /// Comments whose reference sat in such a story: removed once the body is read.
+    dropped_comments: HashSet<u32>,
     pub bookmarks: HashMap<String, String>,
     /// Restrict Editing exception ranges (`w:permStart`): the file's id → ours.
     pub perms: HashMap<String, u32>,
@@ -197,6 +203,8 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         footnote_sep_ids: HashSet::new(),
         endnote_sep_ids: HashSet::new(),
         comment_map: HashMap::new(),
+        drop_comment_anchors: false,
+        dropped_comments: HashSet::new(),
         bookmarks: HashMap::new(),
         perms: HashMap::new(),
         next_perm: 0,
@@ -331,6 +339,7 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
             r.doc.last_section = r.read_section(s, &rels);
         }
     }
+    r.remove_dropped_comments();
     // A watermark in the box Word's Design › Watermark gives it for the page keeps no box of its
     // own: it follows the page, as when it was made.
     let (pw, ph) = (r.doc.last_section.page_w, r.doc.last_section.page_h);
