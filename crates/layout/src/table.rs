@@ -26,6 +26,10 @@ pub struct RowLayout {
     /// row's top band). Word wants it on the page too: the row fits only where its height and
     /// this border do.
     pub edge: f32,
+    /// The least height of a part of an at-least row that goes on to another page: the row's
+    /// height, its cells' margins and the bands of the borders around the part there (the
+    /// table's top border and the last row's bottom border). Zero for a row without one.
+    pub floor: f32,
     /// The row's cells: the items each one owns and where its content ends.
     pub cells: Vec<CellPart>,
     /// Cells starting a vertical merge over later rows whose content is aligned to the middle or
@@ -687,6 +691,15 @@ fn cell_spacing(t: &Table, row: Option<&Row>) -> Option<f32> {
 }
 
 /// The room a visible border takes (its drawn width, bounded).
+/// The least height of each part of an at-least `row` split across pages: its height and `around`
+/// (the cells' margins and the border bands round the part); zero for any other row.
+fn at_least_floor(row: &wordcraft_doc::Row, around: f32) -> f32 {
+    match (row.props.height, row.props.height_rule) {
+        (Some(h), HeightRule::AtLeast) if h > 0.0 => h + around,
+        _ => 0.0,
+    }
+}
+
 fn border_band(b: Option<Border>) -> f32 {
     b.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0))
 }
@@ -1304,6 +1317,7 @@ fn layout_shown(
     let mut heights: Vec<f32> = Vec::with_capacity(nrows);
     let mut bottoms: Vec<f32> = Vec::with_capacity(nrows);
     let mut edges: Vec<f32> = Vec::with_capacity(nrows);
+    let mut floors: Vec<f32> = Vec::with_capacity(nrows);
     let mut gaps: Vec<(f32, f32)> = Vec::with_capacity(nrows);
     let mut spaced_rows: Vec<bool> = Vec::with_capacity(nrows);
     let bands = bands_of(t, style.as_ref());
@@ -1526,6 +1540,11 @@ fn layout_shown(
             _ => rh,
         };
         let rh = rh + trail;
+        // A part of an at-least row that goes on to another page is that tall as well, with the
+        // cells' margins and the bands of the borders around it there: the table's top border,
+        // which Word draws at the top of the part whatever the row's own top border is, and the
+        // last row's bottom border.
+        floors.push(at_least_floor(row, row_top + row_below + border_band(tborders.top)));
         gaps.push((lead, trail));
         bottoms.push(row_below + trail);
         edges.push(row_edge);
@@ -1534,7 +1553,7 @@ fn layout_shown(
     }
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, spaced: spaced_rows, tborders };
-    finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing, before })
+    finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, floors, x, total, spacing, before })
 }
 
 /// The length a turned cell's lines are laid out with in `row` (`all_turned`: every cell of the
@@ -1754,6 +1773,7 @@ struct TableRows<'a> {
     heights: Vec<f32>,
     bottoms: Vec<f32>,
     edges: Vec<f32>,
+    floors: Vec<f32>,
     x: f32,
     total: f32,
     spacing: Spacing,
@@ -1775,7 +1795,7 @@ struct Spacing {
 /// rectangles, clipped where the row's exact height or a fixed table's column is too small for
 /// the cell's text.
 fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
-    let TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing, before } = input;
+    let TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, floors, x, total, spacing, before } = input;
     // Grid columns holding a vertical-merge continuation, per row.
     let cont: Vec<Vec<usize>> = t
         .rows
@@ -1966,6 +1986,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             items,
             bottom: bottoms.get(ri).copied().unwrap_or(0.0),
             edge: edges.get(ri).copied().unwrap_or(0.0),
+            floor: floors.get(ri).copied().unwrap_or(0.0),
             cells: parts,
             merges,
         });
@@ -2025,8 +2046,9 @@ fn spaced_table_edges(items: &mut Vec<Placed>, spacing: &Spacing, (ri, n): (usiz
 /// either side of the break. A cell aligned to the middle or bottom of the row is aligned within
 /// the part left on the page when all its text fits there, and starts at the top of the cell
 /// otherwise. Each cell's text goes on at the top of the continuation, and the
-/// continuation is as tall as the cell needing the most room, and at least the rest of the row
-/// (a minimum height holds over the pages).
+/// continuation is as tall as the cell needing the most room, and at least the rest of the row;
+/// an at-least row's continuation grows to the row's least height where it is placed (see
+/// [`grow_to_floor`]).
 pub fn split_row(row: &RowLayout, cut: f32) -> Option<(RowLayout, RowLayout)> {
     split_row_with(row, cut, false)
 }
@@ -2309,9 +2331,47 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool) -> Option<(RowLa
     }
     // The part left on the page is placed and never split again.
     Some((
-        RowLayout { height: cut, items: a, bottom: row.bottom, edge: 0.0, cells: Vec::new(), merges: Vec::new() },
-        RowLayout { height, items: b, bottom: row.bottom, edge: row.edge, cells: parts, merges: Vec::new() },
+        RowLayout { height: cut, items: a, bottom: row.bottom, edge: 0.0, floor: 0.0, cells: Vec::new(), merges: Vec::new() },
+        RowLayout { height, items: b, bottom: row.bottom, edge: row.edge, floor: row.floor, cells: parts, merges: Vec::new() },
     ))
+}
+
+/// Grow `row`, the part of an at-least row that goes on from the page before, to the row's least
+/// height, as far as the `room` on its page allows.
+///
+/// Measured in Word for Windows: every part of such a row is at least as tall as the row's
+/// height says, the cells' margins and the bands of the table's top border and the last row's
+/// bottom border on top, and a part that tall would not fit on the page ends at the page's
+/// bottom. The text that goes on stays at the top of the part, also in cells aligned to the
+/// middle or bottom; the cells' areas, shading and borders that run to the part's bottom follow
+/// it down.
+pub fn grow_to_floor(row: &mut RowLayout, room: f32) {
+    let height = row.floor.min(room);
+    // Also rejects NaN.
+    if !(row.height > 0.0 && height.is_finite() && height > row.height + 0.01) {
+        return;
+    }
+    let (old, grow) = (row.height, height - row.height);
+    let to_bottom = |y: f32| y >= old - 0.01;
+    for it in &mut row.items {
+        match it {
+            Placed::Fill { rect, .. } | Placed::Cell { rect, .. } if rect.y <= 0.01 && to_bottom(rect.bottom()) => rect.h += grow,
+            Placed::Rule { y0, y1, .. } => {
+                if (*y0 - *y1).abs() < 0.01 {
+                    if to_bottom(*y0) {
+                        *y0 += grow;
+                        *y1 += grow;
+                    }
+                } else if *y1 >= *y0 && to_bottom(*y1) {
+                    *y1 += grow;
+                } else if *y0 > *y1 && to_bottom(*y0) {
+                    *y0 += grow;
+                }
+            }
+            _ => {}
+        }
+    }
+    row.height = height;
 }
 
 type CellItems<'a> = Vec<std::borrow::Cow<'a, [Placed]>>;
