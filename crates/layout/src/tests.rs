@@ -282,6 +282,7 @@ mod top_bottom_anchor_split;
 mod top_bottom_mark;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
+mod shape_text_rect;
 mod table_first_line;
 mod text_alignment;
 mod text_reflection_blur;
@@ -12035,7 +12036,7 @@ fn inline_picture_wider_than_a_text_box_is_fitted_to_it() {
         h: 72.0,
         fill: None,
         stroke: None,
-        stroke_width: 0.75,
+        stroke_width: 0.0,
         float: Default::default(),
         story: Some(id),
         freeform: None,

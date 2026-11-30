@@ -187,7 +187,7 @@ fn a_logo_placed_from_its_line_is_where_word_draws_it() {
 }
 
 /// Word draws the picture at 100, 100, 200 × 100, the outline and then the text 7.55 pt in from
-/// the box's left edge (its 7.2 pt margin) over it.
+/// the box's left edge (its 7.2 pt margin and half its 0.75 pt outline) over it.
 #[test]
 fn a_text_box_filled_with_a_picture_shows_its_text_over_it() {
     let style = "margin-left:100pt;margin-top:100pt;width:200pt;height:100pt";
@@ -196,7 +196,7 @@ fn a_text_box_filled_with_a_picture_shows_its_text_over_it() {
     let want = [
         Drawn::Picture(Rect::new(100.0, 100.0, 200.0, 100.0)),
         Drawn::Shape(Rect::new(100.0, 100.0, 200.0, 100.0), None, Some(Rgb::BLACK), 0.75),
-        Drawn::Text(107.2, 103.6),
+        Drawn::Text(107.575, 103.975),
     ];
     assert_eq!(d, want);
 }
@@ -219,7 +219,7 @@ fn the_fill_colour_shows_under_a_transparent_picture() {
         Drawn::Shape(box_at(300.0), solid(CYAN), None, 0.0),
         Drawn::Picture(box_at(300.0)),
         Drawn::Shape(box_at(300.0), None, Some(Rgb(0, 0, 0xFF)), 0.75),
-        Drawn::Text(107.2, 303.6),
+        Drawn::Text(107.575, 303.975),
     ];
     assert_eq!(drawn(&mut s), want);
     assert_eq!(drawn(&mut reopened(&s)), want, "saved");
@@ -264,7 +264,7 @@ fn group_members_filled_with_a_picture_are_where_word_draws_them() {
         Drawn::Shape(r(310.0, 100.0, 90.0, 100.0), solid(CYAN), None, 0.0),
         Drawn::Picture(r(310.0, 100.0, 90.0, 100.0)),
         Drawn::Shape(r(310.0, 100.0, 90.0, 100.0), None, Some(Rgb(0, 0, 0xFF)), 0.75),
-        Drawn::Text(317.2, 103.6),
+        Drawn::Text(317.575, 103.975),
     ];
     assert_eq!(drawn(&mut s), want);
 }
@@ -452,7 +452,7 @@ fn a_text_box_turned_half_round_keeps_its_picture_upright() {
     let want = [
         Drawn::Picture(Rect::new(100.0, 400.0, 200.0, 100.0)),
         Drawn::Shape(Rect::new(100.0, 400.0, 200.0, 100.0), None, Some(Rgb::BLACK), 0.75),
-        Drawn::Text(107.2, 403.6),
+        Drawn::Text(107.575, 403.975),
     ];
     assert_eq!(drawn(&mut s), want);
 }

@@ -5,18 +5,18 @@ use crate::*;
 use wordcraft_doc::props::{TextVert, VAlign};
 use wordcraft_doc::{PartKind, Pos, TextBody, para_block};
 
-fn lay(doc: &Document) -> DocLayout {
+pub(super) fn lay(doc: &Document) -> DocLayout {
     let mut c = LayoutCache::new();
     layout(doc, &mut c, &LayoutOptions::default())
 }
 
 /// A text box `w` × `h` showing `text`, inline at the end of body paragraph `para`; its story id.
-fn text_box(d: &mut Document, para: usize, text: &str, w: f32, h: f32, body: TextBody) -> u32 {
+pub(super) fn text_box(d: &mut Document, para: usize, text: &str, w: f32, h: f32, body: TextBody) -> u32 {
     text_box_with(d, para, text, w, h, body, Default::default())
 }
 
 /// [`text_box`] placed as `float` says.
-fn text_box_with(d: &mut Document, para: usize, text: &str, w: f32, h: f32, body: TextBody, float: wordcraft_doc::para::Float) -> u32 {
+pub(super) fn text_box_with(d: &mut Document, para: usize, text: &str, w: f32, h: f32, body: TextBody, float: wordcraft_doc::para::Float) -> u32 {
     let id = d.add_part(PartKind::TextBox, vec![para_block(Paragraph::with_text(text, Default::default()))]);
     if let Some(p) = d.parts.get_mut(&id) {
         p.body = body;
@@ -27,7 +27,7 @@ fn text_box_with(d: &mut Document, para: usize, text: &str, w: f32, h: f32, body
         h,
         fill: None,
         stroke: None,
-        stroke_width: 1.0,
+        stroke_width: 0.0,
         float,
         story: Some(id),
         effects: Default::default(),
@@ -40,7 +40,7 @@ fn text_box_with(d: &mut Document, para: usize, text: &str, w: f32, h: f32, body
 }
 
 /// The lines of story `id` on the first page: (x, y, turn, l0, l1).
-fn lines(l: &DocLayout, id: u32) -> Vec<(f32, f32, TextDirection, usize, usize)> {
+pub(super) fn lines(l: &DocLayout, id: u32) -> Vec<(f32, f32, TextDirection, usize, usize)> {
     l.pages[0]
         .items
         .iter()
@@ -51,7 +51,7 @@ fn lines(l: &DocLayout, id: u32) -> Vec<(f32, f32, TextDirection, usize, usize)>
         .collect()
 }
 
-fn frame_of(l: &DocLayout, id: u32) -> Rect {
+pub(super) fn frame_of(l: &DocLayout, id: u32) -> Rect {
     l.find_object(0, |o| o.text_box == Some(id)).unwrap().rect
 }
 

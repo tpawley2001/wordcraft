@@ -274,8 +274,7 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
     let unfilled = p.filled == Some(false) || (matches!(sp.spt, 85..=88 | 185 | 186) && p.filled != Some(true));
     let fill = if line || unfilled { None } else { Some(Fill::solid(p.fill_color.unwrap_or(Rgb::WHITE))) };
     let stroke = if p.line == Some(false) { None } else { Some(p.line_color.unwrap_or(Rgb::BLACK)) };
-    // Line widths are EMUs; Word's default is 0.75 pt.
-    let stroke_width = p.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0));
+    let stroke_width = line_width(p);
     // Right-arrow callouts (78) and curved right arrows (102) have no shape kind of their own:
     // their default outline is drawn as a freeform, keeping fill, outline and text.
     let path = if circular { Some(legacy_circular_arrow_path(w, h)) } else { legacy_arrow_path(sp.spt as u32, w, h) };
@@ -284,6 +283,18 @@ fn leaf(sp: &Sp, w: f32, h: f32, pt: (f32, f32), float: Float, b: &Build, out: &
         kind = ShapeKind::Freeform;
     }
     Some(InlineObject::Shape { kind, w, h, fill, stroke, stroke_width, float, story, freeform, effects: Default::default(), extra: line_extra(p) })
+}
+
+/// The outline's width in points (`lineWidth` is in EMUs; Word's default is 0.75 pt). A line that
+/// is off has none: the model's width is the room an outline takes from the shape's text, and
+/// Word gives a .doc shape's line none while it is off (measured in Word for Windows with a .doc
+/// it saved itself: text in a box whose 3 pt line is off starts where it does in a box without a
+/// line, in a box whose 3 pt line is on 1.5 pt further in).
+fn line_width(p: &Props) -> f32 {
+    if p.line == Some(false) {
+        return 0.0;
+    }
+    p.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0))
 }
 
 /// The outline's dash style and arrowheads.
@@ -343,7 +354,7 @@ fn legacy_arc(p: &Props, w: f32, h: f32, float: Float, story: Option<u32>) -> In
     let path = legacy_arc_path(angle(p.adjust[0], -90.0), angle(p.adjust[1], 0.0), geo, w, h);
     let freeform = Freeform { w, h, paths: vec![path], ..Freeform::default() }.sanitized();
     let stroke = if p.line == Some(false) { None } else { Some(p.line_color.unwrap_or(Rgb::BLACK)) };
-    let stroke_width = p.line_width.map_or(0.75, |e| (e as f32 / 12_700.0).clamp(0.0, 100.0));
+    let stroke_width = line_width(p);
     InlineObject::Shape {
         kind: ShapeKind::Freeform,
         w,
