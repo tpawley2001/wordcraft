@@ -164,6 +164,7 @@ mod keep_spacing;
 mod keep_spacing_compat;
 mod kept_row_chain;
 mod kept_row_not_split;
+mod kept_table;
 mod kinsoku_sets;
 mod language;
 mod left_tab_past_indent;

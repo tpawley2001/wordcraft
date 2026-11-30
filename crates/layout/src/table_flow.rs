@@ -233,16 +233,7 @@ pub(crate) fn kept_rows_room(
     }
     let first = t.rows.iter().take_while(|row| row.props.header).count();
     // Laid out ahead of the flow without consuming its state (as `footer_table_wraps`).
-    let saved = (
-        std::mem::replace(&mut ctx.counters, counters.clone()),
-        std::mem::take(&mut ctx.boxes),
-        std::mem::take(&mut ctx.chains),
-        ctx.fields.clone(),
-        ctx.grid,
-        ctx.track_totals,
-    );
-    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, (false, None)));
-    (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
+    let tl = layout_ahead(ctx, doc_table, block, width, counters);
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
     // In Word 2007-2010 layout (compatibility modes 12 to 14) the header rows may stay alone at
     // the foot of a page (`place_table`), so a paragraph kept with the table keeps with them only,
@@ -265,6 +256,91 @@ pub(crate) fn kept_rows_room(
     }
     let (row, laid) = (t.rows.get(ri)?, tl.rows.get(ri)?);
     Some(height + row_start(ctx.doc, row, laid, page_height - height))
+}
+
+/// Table `doc_table` (body block `block`) laid out ahead of the flow without consuming its
+/// state (as `footer_table_wraps`): list and equation numbers, text-box budgets and fields stay
+/// where they were.
+fn layout_ahead(ctx: &mut Ctx, doc_table: &wordcraft_doc::Table, block: usize, width: f32, counters: &Counters) -> table::TableLayout {
+    let saved = (
+        std::mem::replace(&mut ctx.counters, counters.clone()),
+        std::mem::take(&mut ctx.boxes),
+        std::mem::take(&mut ctx.chains),
+        ctx.fields.clone(),
+        ctx.grid,
+        ctx.track_totals,
+    );
+    let tl = again(ctx, ctx.eq_count, |ctx| table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, (false, None)));
+    (ctx.counters, ctx.boxes, ctx.chains, ctx.fields, ctx.grid, ctx.track_totals) = saved;
+    tl
+}
+
+/// Whether [`place_table`] moves inline table `t` to a new page for the page break before its
+/// first cell's first paragraph (set on it or by its style). A paragraph kept with such a table
+/// keeps with nothing on its page.
+pub(crate) fn table_breaks_before(ctx: &Ctx, t: &wordcraft_doc::Table) -> bool {
+    let shown = table::shown(ctx, t);
+    let first = shown.rows.first().and_then(|r| r.cells.first()).and_then(|c| c.blocks.first()).and_then(|b| b.as_para());
+    table::float(ctx, &shown).is_none() && first.is_some_and(|p| ctx.styles.resolve_para(&p.props).page_break_before)
+}
+
+/// Whether inline table `doc_table` (body block `block`), after a paragraph kept with it whose
+/// bottom (with its space after) is at `start` on the current page, can begin there as
+/// [`place_table`] places it: below its own space before and the floating objects in its way,
+/// its repeated header rows and the rows kept with the next after them, then the start of the
+/// row after them as [`row_can_start`] decides it. A first row that can't split (Can't Split or
+/// an exact height) and doesn't fit cannot begin, however tall: Word moves the kept paragraph
+/// on with it once (Word for Mac, synthetic controls). None when the table floats, opens with a
+/// page break, is hidden, has no rows or its header rows may stay alone at the foot of a page
+/// ([`header_rows_may_stay_alone`]): the caller's own rule stands.
+pub(crate) fn kept_table_can_start(
+    ctx: &mut Ctx,
+    pb: &PageBuilder,
+    doc_table: &wordcraft_doc::Table,
+    block: usize,
+    start: f32,
+    body_top: f32,
+) -> Option<bool> {
+    if pb.web || table::hides_whole(ctx, doc_table) || table_breaks_before(ctx, doc_table) {
+        return None;
+    }
+    let shown = table::shown(ctx, doc_table);
+    let t: &wordcraft_doc::Table = &shown;
+    let first = t.rows.iter().take_while(|row| row.props.header).count();
+    if table::float(ctx, t).is_some() || t.rows.is_empty() || (first > 0 && header_rows_may_stay_alone(ctx.doc)) || !start.is_finite() {
+        return None;
+    }
+    let counters = ctx.counters.clone();
+    let tl = layout_ahead(ctx, doc_table, block, pb.col_w(), &counters);
+    let gap = t.props.space_before.filter(|s| s.is_finite() && *s > 0.0 && start > pb.top + 0.01).map_or(0.0, |s| s.min(MAX_TABLE_SPACE));
+    let (x0, x1) = (pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
+    let y = floats_clear_y(ctx, pb, start + gap, x0, x1, tl.rows.first().map_or(0.0, |r| r.height));
+    let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
+    let mut ri = first;
+    for _ in 0..MAX_KEPT_ROWS {
+        match tl.rows.get(ri) {
+            Some(row) if ri + 1 < tl.rows.len() && row_keeps_next(row) => {
+                height += row.height;
+                ri += 1;
+            }
+            _ => break,
+        }
+    }
+    let room = pb.bottom - y - height;
+    let Some((row, laid)) = t.rows.get(ri).zip(tl.rows.get(ri)) else {
+        let edge = ri.checked_sub(1).and_then(|i| tl.rows.get(i)).map_or(0.0, |r| r.edge);
+        return Some(edge <= room + 0.01);
+    };
+    let page_height = pb.bottom - body_top - height;
+    // Rows kept with the next that, with the start of the row after them, are taller than a
+    // page: moving the paragraph gains nothing (see `kept_rows_room`), so its own rule stands.
+    if ri > first && (page_height < -0.01 || row_start(ctx.doc, row, laid, page_height) > page_height + 0.01) {
+        return None;
+    }
+    if room < -0.01 {
+        return Some(false);
+    }
+    Some(row_can_start(ctx.doc, row, laid, room, page_height))
 }
 
 /// Whether a table's repeated header rows are laid out as one unit that a page never breaks and
@@ -859,15 +935,21 @@ fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32, ctx: &Ct
 /// starts there (a table in the text flow doesn't wrap around them), and below the page
 /// header's wrap areas its first `height` would reach into ([`below_header`]).
 fn below_floats(ctx: &mut Ctx, pb: &mut PageBuilder, x0: f32, x1: f32, height: f32) {
+    pb.y = floats_clear_y(ctx, pb, pb.y, x0, x1, height);
+}
+
+/// Where [`below_floats`] moves a table starting at `y` to, without moving the page's cursor.
+fn floats_clear_y(ctx: &mut Ctx, pb: &PageBuilder, mut y: f32, x0: f32, x1: f32, height: f32) -> f32 {
     let body = body_wraps(ctx, pb);
     let header = header_frame_wraps(ctx, pb);
     for _ in 0..8 {
-        let y = below_header(&header, below(&body, pb.y, x0, x1), x0, x1, height);
-        if y <= pb.y {
+        let next = below_header(&header, below(&body, y, x0, x1), x0, x1, height);
+        if next <= y {
             break;
         }
-        pb.y = y;
+        y = next;
     }
+    y
 }
 
 /// Move `pb.y` below the page header's wrap areas in the way of a table row of `height` spanning

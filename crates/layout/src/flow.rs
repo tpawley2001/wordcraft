@@ -545,7 +545,33 @@ impl<'a> Flow<'a> {
             _ => 0.0,
         };
         let next = ctx.next_shown(self.block).and_then(|b| ctx.doc.body.get(b)).is_some();
-        let need = if keep_next && next {
+        // Kept with an inline table: it stays only when the table can begin below it here, and
+        // moves on with it otherwise, even before a first row that can't split and is taller
+        // than a page (Word for Mac, synthetic controls).
+        let table_starts = if keep_next {
+            let start = pb.y + height + space_after_kept(ctx, self.block, rp, self.list);
+            let doc = ctx.doc;
+            match ctx.next_shown(self.block).and_then(|b| doc.body.get(b).map(|t| (b, t))) {
+                Some((b, t)) => match &**t {
+                    Block::Table(t) => super::table_flow::kept_table_can_start(ctx, pb, t, b, start, self.body_top),
+                    _ => None,
+                },
+                None => None,
+            }
+        } else {
+            None
+        };
+        if let Some(starts) = table_starts {
+            if !starts && (!pb.fresh() || Self::strict_widow_control(ctx, pb)) && height <= pb.next_room(self.body_top) {
+                pb.advance(self.block, self.body_top);
+                pb.y += rp.space_before.min(0.0);
+                return rp.space_before.min(0.0);
+            }
+            if !rp.keep_lines || pb.y + height <= pb.bottom + 0.01 {
+                return before;
+            }
+        }
+        let need = if keep_next && next && table_starts.is_none() {
             // With the table rows a kept paragraph moves with; when those cannot fit on an empty
             // column with it, the fixed start of the table, as before. The kept paragraph's space
             // after counts as placement leaves it before a paragraph (merged with the next one's
@@ -2217,6 +2243,8 @@ fn next_first_line(
                 let pl = para_ahead(ctx, &s.shown(&ctx.doc.styles), width, counters);
                 return (room + tail + pl.rp.space_before + pl.lines.first().map_or(0.0, |l| l.height), 0.0);
             }
+            // A table opening with a page break starts a new page: the chain ends before it.
+            Some(Block::Table(t)) if super::table_flow::table_breaks_before(ctx, t) => return (room + tail, 0.0),
             Some(Block::Table(t)) => {
                 return (
                     room + tail + page.and_then(|page| super::table_flow::kept_rows_room(ctx, t, next, width, page, counters)).unwrap_or(24.0),
