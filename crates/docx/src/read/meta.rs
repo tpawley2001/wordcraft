@@ -249,15 +249,19 @@ impl Reader<'_> {
                     }
                 }
                 "w:footnotePr" => {
-                    if let Some(f) = k.child_val("w:numFmt") {
-                        s.footnote_format = NumFormat::from_ooxml(f);
+                    if let Some(f) = k.child_val("w:numFmt").map(NumFormat::from_ooxml).filter(|f| *f != NumFormat::Bullet) {
+                        s.footnote_format = f;
                     }
-                    s.footnote_pr = props::note_pr(k, false);
+                    // Word places a DOCX file's footnotes by the section's `w:pos` only: the
+                    // document's has no effect and is only kept to be written back.
+                    let pr = props::note_pr(k, false);
+                    s.docx_footnote_pos = pr.pos;
+                    s.footnote_pr = wordcraft_doc::section::NoteProps { pos: None, ..pr };
                     self.footnote_sep_ids.extend(k.children("w:footnote").filter_map(|f| f.attr("w:id").and_then(int)));
                 }
                 "w:endnotePr" => {
-                    if let Some(f) = k.child_val("w:numFmt") {
-                        s.endnote_format = NumFormat::from_ooxml(f);
+                    if let Some(f) = k.child_val("w:numFmt").map(NumFormat::from_ooxml).filter(|f| *f != NumFormat::Bullet) {
+                        s.endnote_format = f;
                     }
                     s.endnote_pr = props::note_pr(k, false);
                     self.endnote_sep_ids.extend(k.children("w:endnote").filter_map(|f| f.attr("w:id").and_then(int)));

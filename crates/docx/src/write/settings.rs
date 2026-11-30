@@ -305,8 +305,10 @@ fn write_note_settings(
     footnotes: bool,
     endnotes: bool,
 ) {
+    // A footnote placement read from settings.xml (which Word ignores) goes back as it was read.
+    let foot = wordcraft_doc::section::NoteProps { pos: settings.footnote_pr.pos.or(settings.docx_footnote_pos), ..settings.footnote_pr };
     for (tag, fmt, pr, used, el) in [
-        ("w:footnotePr", settings.footnote_format, &settings.footnote_pr, footnotes, "w:footnote"),
+        ("w:footnotePr", settings.footnote_format, &foot, footnotes, "w:footnote"),
         ("w:endnotePr", settings.endnote_format, &settings.endnote_pr, endnotes, "w:endnote"),
     ] {
         w.open(tag, &[]);
