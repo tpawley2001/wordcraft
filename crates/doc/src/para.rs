@@ -25,6 +25,15 @@ pub use inline_kinds::{NoteKind, PTabAlign, PTabBase, RubyAlign, ShapeKind, ruby
 pub use inline_object::{CanvasStyle, GroupChild, InlineObject, MAX_GROUP_CHILDREN};
 pub use run::{COLUMN_BREAK, LINE_BREAK, NB_HYPHEN, NBSP, OBJ, PAGE_BREAK, Run, SOFT_HYPHEN, next_rev};
 
+/// How Ctrl+Left and Ctrl+Right see a character: words and punctuation runs are
+/// units, and each unit takes the spaces after it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WordClass {
+    Word,
+    Punct,
+    Space,
+}
+
 /// A paragraph.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Paragraph {
@@ -590,52 +599,74 @@ impl Paragraph {
             _ => self.prev_boundary(off),
         }
     }
-    /// Start of the word at or before `off` (Ctrl+Left).
+    /// The paragraph's characters, invisible markers left out, each with its
+    /// Ctrl+Left / Ctrl+Right class. A word is letters and digits, an apostrophe
+    /// beside a letter or digit joins it, and any other run of characters that are
+    /// not spaces (`_` included) is one punctuation unit, as in Word.
+    fn word_units(&self) -> Vec<(usize, char, WordClass)> {
+        let markers = self.invisible_marker_offsets();
+        let chars: Vec<(usize, char)> = self.text.char_indices().filter(|(offset, _)| markers.binary_search(offset).is_err()).collect();
+        let letter = |c: char| crate::bidi::is_word_char(c) && c != '_' && c != '\'';
+        let mut out = Vec::with_capacity(chars.len());
+        for (index, &(offset, c)) in chars.iter().enumerate() {
+            let class = if c == ' ' || c == NBSP {
+                WordClass::Space
+            } else if letter(c)
+                || c == '\''
+                    && (index.checked_sub(1).and_then(|i| chars.get(i)).is_some_and(|&(_, p)| letter(p))
+                        || chars.get(index + 1).is_some_and(|&(_, n)| letter(n)))
+            {
+                WordClass::Word
+            } else {
+                WordClass::Punct
+            };
+            out.push((offset, c, class));
+        }
+        out
+    }
+    /// Start of the word at or before `off` (Ctrl+Left, like Word): the start of the
+    /// word or punctuation unit, with its trailing spaces, that holds the character before `off`.
     pub fn word_start(&self, off: usize) -> usize {
         let off = self.clamp(off);
-        let Some(before) = self.text.get(..off) else { return 0 };
-        let mut idx = off;
-        let mut seen_word = false;
-        let markers = self.invisible_marker_offsets();
-        for (i, c) in before.char_indices().rev().filter(|(offset, _)| markers.binary_search(offset).is_err()) {
-            let w = crate::bidi::is_word_char(c);
-            if w {
-                seen_word = true;
-                idx = i;
-            } else if seen_word {
-                break;
-            } else {
-                idx = i;
+        let units = self.word_units();
+        let mut j = units.partition_point(|(offset, _, _)| *offset < off);
+        if j == 0 {
+            return self.after_invisible_markers(off);
+        }
+        while j > 0 && units.get(j - 1).is_some_and(|u| u.2 == WordClass::Space) {
+            j -= 1;
+        }
+        if let Some(class) = j.checked_sub(1).and_then(|i| units.get(i)).map(|u| u.2) {
+            while j > 0 && units.get(j - 1).is_some_and(|u| u.2 == class) {
+                j -= 1;
             }
         }
-        self.after_invisible_markers(idx)
+        let start = units.get(j).map_or(off, |u| u.0);
+        self.after_invisible_markers(start)
     }
-    /// End of the word after `off`, including trailing spaces (Ctrl+Right, like Word).
+    /// End of the word or punctuation unit at `off`, including trailing spaces (Ctrl+Right, like Word).
     pub fn word_end(&self, off: usize) -> usize {
         let off = self.clamp(off);
-        let Some(after) = self.text.get(off..) else { return self.text.len() };
-        let markers = self.invisible_marker_offsets();
-        let mut characters = after.char_indices().filter(|(offset, _)| markers.binary_search(&(off + offset)).is_err()).peekable();
-        let mut end = self.text.len();
-        let first_word = characters.peek().is_some_and(|(_, c)| crate::bidi::is_word_char(*c) && *c != '\'');
-        let mut in_space = false;
+        let units = self.word_units();
+        let first = units.partition_point(|(offset, _, _)| *offset < off);
+        let Some(class) = units.get(first).map(|u| u.2) else { return self.before_invisible_markers(self.text.len()) };
+        let mut in_space = class == WordClass::Space;
         let mut previous_end = off;
-        for (index, (i, c)) in characters.enumerate() {
-            let w = crate::bidi::is_word_char(c);
-            // A selection must stop before a word-edge marker, even before trailing spaces.
-            if index > 0 && off + i > previous_end && (in_space || !w) {
+        let mut end = self.text.len();
+        for (index, &(offset, c, unit_class)) in units.iter().enumerate().skip(first) {
+            let core = !in_space && unit_class == class;
+            // A move must stop before a marker after the unit, even before trailing spaces.
+            if index > first && offset > previous_end && !core {
                 end = previous_end;
                 break;
             }
-            previous_end = off + i + c.len_utf8();
-            if c == ' ' || c == NBSP {
+            if unit_class == WordClass::Space {
                 in_space = true;
-                continue;
-            }
-            if in_space || (first_word && !w) || (!first_word && index > 0) {
-                end = self.before_invisible_markers(off + i);
+            } else if !core {
+                end = offset;
                 break;
             }
+            previous_end = offset + c.len_utf8();
         }
         self.before_invisible_markers(end)
     }
@@ -906,6 +937,26 @@ mod tests {
         p.mark.del = Some(7);
         p.delete(0, 5).unwrap();
         assert_eq!((p.mark.ins, p.mark.del), (None, Some(7)));
+    }
+
+    #[test]
+    fn lone_apostrophe_is_punctuation_and_joins_letters() {
+        let p = Paragraph::with_text("a ' b", CharProps::default());
+        assert_eq!(p.word_end(2), 4);
+        assert_eq!(p.word_start(4), 2);
+        let p = Paragraph::with_text("ab' cd", CharProps::default());
+        assert_eq!(p.word_end(0), 4);
+    }
+
+    #[test]
+    fn leading_spaces_are_one_stop_and_markers_inside_words_are_skipped() {
+        let p = Paragraph::with_text("  ab", CharProps::default());
+        assert_eq!(p.word_end(0), 2);
+        assert_eq!(p.word_start(2), 0);
+        let mut p = Paragraph::with_text("ab cd", CharProps::default());
+        p.insert_object(1, InlineObject::BookmarkStart { name: "mark".into() }, &CharProps::default()).unwrap();
+        assert_eq!(p.word_end(0), p.len() - 2);
+        assert_eq!(p.word_start(p.len() - 2), 0);
     }
 
     #[test]
