@@ -2273,6 +2273,7 @@ mod track_formatting;
 mod ruby_and_format_revisions;
 mod form_shading;
 mod style_ui_flags;
+mod orphan_vmerge;
 mod track_and_print_data;
 mod trailing_data;
 mod ltr_rtl_marks;
