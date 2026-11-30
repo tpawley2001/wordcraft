@@ -270,6 +270,7 @@ mod tab_beside_float;
 mod tab_fit_line;
 mod tab_past_margin;
 mod tab_to_right_indent;
+mod table_auto_room;
 mod table_cell_spacing;
 mod table_contact;
 mod table_field_autofit;
@@ -17044,18 +17045,25 @@ fn ambiguous_widths_keep_grid() {
             cell.blocks = vec![wordcraft_doc::para_block(Paragraph::with_text("A", Default::default()))];
         }
     }
+    // With a width of its own a table whose cells conflict or span columns keeps its grid; one
+    // sized by its columns takes them from its cells
+    // (`a_table_sized_by_its_columns_takes_them_from_its_cells`). Cells the same in every row that
+    // total something else than the table's width replace the grid (`autofit_preferred`).
     let mut conflicting = t.clone();
+    conflicting.props.width = Some(450.0);
     conflicting.rows[1].cells[0].props.width = Some(60.0);
     let mut percentage = t.clone();
     percentage.rows[0].cells[0].props.width_pct = Some(10.0);
     let mut invalid = t.clone();
     invalid.rows[0].cells[0].props.width = Some(f32::NAN);
     let mut different_total = t.clone();
+    different_total.props.width = Some(450.0);
     different_total.rows.iter_mut().for_each(|r| r.cells[0].props.width = Some(60.0));
     let mut spanned = t;
+    spanned.props.width = Some(450.0);
     spanned.rows[0].cells.remove(1);
     spanned.rows[0].cells[0].props.span = 2;
-    for table in [conflicting, percentage, invalid, different_total, spanned] {
+    for table in [conflicting, percentage, invalid, spanned] {
         let mut d = Document::from_text("After");
         d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(table)).unwrap();
         let l = lay(&d);
@@ -17063,6 +17071,12 @@ fn ambiguous_widths_keep_grid() {
         let [(x1, _, _)] = para_at(&l, &[0, 1, 1, 0])[..] else { panic!("cell missing") };
         assert!((x1 - x0 - 40.0).abs() < 0.01);
     }
+    let mut d = Document::from_text("After");
+    d.insert_block(StoryRef::Body, &Path::top(0), wordcraft_doc::Block::Table(different_total)).unwrap();
+    let l = lay(&d);
+    let [(x0, _, _)] = para_at(&l, &[0, 1, 0, 0])[..] else { panic!("cell missing") };
+    let [(x1, _, _)] = para_at(&l, &[0, 1, 1, 0])[..] else { panic!("cell missing") };
+    assert!(x1 - x0 > 50.0, "the cells' widths stand, not the grid's: {}", x1 - x0);
 }
 
 /// #1374 helpers: a page-anchored, square-wrapped rectangle `w`×`h` at (`x`, `y`) on the page.
@@ -18584,7 +18598,8 @@ fn footer_float_wraps_body() {
     crate::test_fonts();
     use wordcraft_doc::props::LineSpacing;
     const FLOAT_TOP: f32 = 100.0;
-    const FLOAT_RIGHT: f32 = 468.0;
+    // The table's cell makes it as wide as the text; its outer borders (0.5 pt) stand inside that.
+    const FLOAT_RIGHT: f32 = 467.5;
     for text in ["", "Decoration"] {
         for height in [20.0, 60.0, 100.0] {
             let mut doc = absolute_footer(text, height);
@@ -18631,6 +18646,8 @@ fn footer_table_wrap_bounds() {
     const FLOAT_TOP: f32 = 100.0;
     const ROW_HEIGHT: f32 = 40.0;
     const TABLE_WIDTH: f32 = 468.0;
+    // The table's outer borders (0.5 pt) stand inside the width its cells give it.
+    const TABLE_RIGHT: f32 = TABLE_WIDTH - 0.5;
     let mut doc = Document::from_text(&format!("Anchor\n{}", "Original body words ".repeat(60)));
     for block in &mut doc.body {
         let Block::Para(p) = Arc::make_mut(block) else { panic!("paragraph") };
@@ -18651,7 +18668,7 @@ fn footer_table_wrap_bounds() {
     let lines = line_boxes(&layout, 0, 1, doc.last_section.margin_left);
     let beside: Vec<_> = lines.iter().filter(|(_, top, _, bottom)| *bottom > FLOAT_TOP + ROW_HEIGHT && *top < FLOAT_TOP + ROW_HEIGHT * 2.0).collect();
     assert!(!beside.is_empty());
-    assert!(beside.iter().all(|(left, _, _, _)| *left >= TABLE_WIDTH - 0.01), "omitted cells must not open a hole in table wrapping: {beside:?}");
+    assert!(beside.iter().all(|(left, _, _, _)| *left >= TABLE_RIGHT - 0.01), "omitted cells must not open a hole in table wrapping: {beside:?}");
 }
 
 #[test]
@@ -22511,10 +22528,11 @@ fn a_column_too_narrow_for_its_longest_word_widens() {
     assert!((wp.iter().sum::<f32>() - 340.0).abs() < 0.1 && (wp[0] - w[0]).abs() < 0.01, "{wp:?}");
     assert!(wp[1] < 200.0 && wp[2] < 100.0 && ((200.0 - wp[1]) - (100.0 - wp[2])).abs() < 0.1, "{wp:?}");
     assert_eq!(lines[0], 1, "the long word stays whole");
-    // Little room: the table fills the line, the wide column gives the rest.
+    // Little room: the table fills the line, the other columns give the rest.
     let s = wordcraft_doc::section::SectionProps::default();
     let (wr, lines) = narrow_column_table(&[40.0, 360.0, 60.0], &texts, None, false);
-    assert!((wr.iter().sum::<f32>() - s.text_width()).abs() < 0.1 && wr[1] < 360.0 && (wr[0] - w[0]).abs() < 0.01, "{wr:?}");
+    // The table's outer borders (0.5 pt) stand inside the line (storytold/wordcraft#6606).
+    assert!((wr.iter().sum::<f32>() - (s.text_width() - 0.5)).abs() < 0.1 && wr[1] < 360.0 && (wr[0] - w[0]).abs() < 0.01, "{wr:?}");
     assert_eq!(lines[0], 1, "the long word stays whole");
     // A fixed layout keeps its widths, and the word is broken (as in Word).
     let (wf, lines) = narrow_column_table(&[40.0, 200.0, 100.0], &texts, None, true);

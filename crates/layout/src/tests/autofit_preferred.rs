@@ -150,14 +150,13 @@ fn a4_long_word_in_column_2() {
     assert_near(&columns(&p), &rule(&p, 441.35), "a4");
 }
 
-/// An automatic table width takes the available width. Word's table is 478.9 pt here (the text
-/// width plus the cell margins, a rule of modes below 15 that is not this change's); ours is the
-/// text width, 468 pt, so the columns are Word's in the same proportions.
+/// An automatic table width takes the available width: before Word 2013's layout that is the
+/// text width plus the outer cell margins, 478.9 pt here (storytold/wordcraft#6606), and the
+/// columns are Word's.
 #[test]
 fn a5_automatic_table_width_takes_the_room() {
     let got = columns(&Probe { width: None, ..BASE });
-    let want = [87.0f32, 138.3, 115.3, 138.3].map(|w| w * 468.0 / 478.9);
-    assert_near(&got, &want, "a5");
+    assert_near(&got, &[87.0, 138.3, 115.3, 138.3], "a5");
 }
 
 #[test]
