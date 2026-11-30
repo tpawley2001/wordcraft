@@ -277,6 +277,7 @@ mod top_bottom_anchor_split;
 mod top_bottom_mark;
 // Kept exactly as the upstream pull request wrote it (one extra blank line); remove the skip
 // once the file is formatted.
+mod shape_text_rect;
 mod table_first_line;
 mod text_alignment;
 mod text_reflection_blur;
