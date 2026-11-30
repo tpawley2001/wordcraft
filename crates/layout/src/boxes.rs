@@ -15,6 +15,8 @@ use wordcraft_doc::props::{BorderLine, BorderShade, BorderStyle};
 /// Cell identity is independent of optional table-style formatting.
 pub(crate) enum BoxContext<'a> {
     Other,
+    /// A note separator reserves its content, but not its last paragraph's after-space.
+    FootnoteSeparator,
     /// Outer cell edges relative to its text origin (not including wrap distances).
     Cell {
         text: Option<&'a para::CellText>,
@@ -261,7 +263,7 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // has got to before it (the same numbers each time it is laid out); the story around this box
     // gets its counters back when it's done. A table cell keeps counting in its own story.
     let outer = match (input.story, &input.context) {
-        (StoryRef::Part(id), BoxContext::Other) if input.prefix.is_empty() => {
+        (StoryRef::Part(id), BoxContext::Other | BoxContext::FootnoteSeparator) if input.prefix.is_empty() => {
             ctx.part_starts.get(&id).map(|start| std::mem::replace(&mut ctx.counters, start.clone()))
         }
         _ => None,
@@ -281,8 +283,9 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     // A turned cell's text (boxes and cells inside it lay out their own text upright).
     let turned = ctx.turned_cell.take();
     let empty_cell = para::CellText::default();
+    let separator = matches!(&context, BoxContext::FootnoteSeparator);
     let (in_cell, table, cell_edges, fit) = match context {
-        BoxContext::Other => (false, None, None, false),
+        BoxContext::Other | BoxContext::FootnoteSeparator => (false, None, None, false),
         BoxContext::Cell { text, left, right, clamp, fit } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right)), fit),
     };
     let outer_fit = std::mem::replace(&mut ctx.fit_cell, fit);
@@ -320,6 +323,8 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let mut frame_wraps = Vec::new();
     let mut y = 0.0f32;
     let mut prev_after = 0.0f32;
+    // The after-space a footnote separator's final paragraph added (trimmed from its height).
+    let mut trailing_after = 0.0f32;
     let mut prev_after_auto = false;
     let mut prev_list: Option<u32> = None;
     let mut prev_style: Option<(String, bool)> = around.before.map(|style| (style.into(), false));
@@ -605,8 +610,10 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                 // Automatic space after: none after the last paragraph of a cell or box. Nor
                 // contextual spacing after a cell's last paragraph when the paragraph after the
                 // cell is in its style.
-                let after = space_after(&pl, i + 1 == blocks.len(), ctxl && around.after == Some(style.as_str()));
+                let last = i + 1 == blocks.len();
+                let after = space_after(&pl, last, ctxl && around.after == Some(style.as_str()));
                 y += edges.top + pl.height + edges.bottom + after;
+                trailing_after = if separator && last { after } else { 0.0 };
                 prev_after = after;
                 prev_after_auto = pl.rp.after_auto;
                 prev_list = list;
@@ -643,9 +650,14 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     ctx.turned_cell = turned;
     ctx.cell_grid_off = outer_cell_grid;
     ctx.fit_cell = outer_fit;
+    // A footnote separator's final paragraph doesn't reserve its after-space (Word for Mac
+    // 16.114.3, 0/6/12 pt): neither the body nor the notes move. A trailing table makes the gap
+    // before it internal, so only a final paragraph's is trimmed; floats and frames the untrimmed
+    // height covered stay clear of the notes.
+    let height = (y - trailing_after).max(floats_bottom.min(y));
     BoxLayout {
         items,
-        height: y.max(0.0),
+        height: height.max(0.0),
         floats_bottom,
         last_top: last_top.max(0.0),
         table_areas,

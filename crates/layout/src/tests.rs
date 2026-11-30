@@ -213,6 +213,7 @@ mod note_mark_size;
 mod note_separator_mark_size;
 mod note_separator_rule_position;
 mod note_separator_rule_weight;
+mod note_separator_spacing;
 mod note_space_after_mode;
 mod note_split_beneath;
 mod note_split_bottom;
