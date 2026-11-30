@@ -485,6 +485,9 @@ impl Reader<'_> {
         if t.child("w:tblPr").is_none_or(|p| p.child("w:tblStyle").is_none()) {
             table.props.style = self.default_table_style_id.clone();
         }
+        // The margins the file gives the table, before the zeros for a file with no default table
+        // style.
+        let file_margins = table.props.cell_margins;
         self.table_margin_defaults(&mut table.props);
         let grid_cols = |g: &El| -> Vec<f32> {
             g.children("w:gridCol").take(MAX_COLS).map(|c| crate::units::tw(c, "w:w").unwrap_or(0.0).clamp(0.0, crate::units::MAX_LEN_PT)).collect()
@@ -596,6 +599,9 @@ impl Reader<'_> {
             // An explicitly empty grid keeps the existing inch-per-column fallback.
             table.grid = if t.child("w:tblGrid").is_none() { grid_from_cells(&table) } else { vec![72.0; table.cols().clamp(1, MAX_COLS)] };
         }
+        if !sc.in_cell {
+            self.settle_start_without_normal_table(&mut table, file_margins);
+        }
         // The cells' paragraphs, with the run formatting the table style gives each cell (a
         // table inside has marked its own).
         let chrs = self.doc.styles.table_cells_chr(&table);
@@ -612,6 +618,39 @@ impl Reader<'_> {
         }
         table.restart_orphan_continues();
         Some(table)
+    }
+
+    /// Before mode 15 Word stands a table out by its first cell's margin only with Normal Table
+    /// behind it: the table's style is based on it, or it names no style and the file flags it the
+    /// default. Otherwise its edge is at the margin (measured in Word for Windows). That goes on
+    /// the table as the indent that cancels the margin, so the layout need not know the file's
+    /// styles and a save, which may add Normal Table, looks the same in Word.
+    ///
+    /// Not without a margin from the table or its style: Word has no margin then, and an indent
+    /// for ours would move the table once saved. The zeros [`Self::table_margin_defaults`] gives a
+    /// table in a file with no default table style are that absence too, so `file_margins` is the
+    /// table's own as the file wrote them. Not with an indent from a style: that's the indent Word
+    /// starts from.
+    fn settle_start_without_normal_table(&self, table: &mut Table, file_margins: Option<[f32; 4]>) {
+        if self.doc.settings.compat_mode >= 15 || table.props.indent.is_some() || table.props.float.is_some() {
+            return;
+        }
+        let styles = &self.doc.styles;
+        let read = self.pc.styles_read;
+        let named = table.props.style.as_deref().filter(|id| read && styles.table_style(id).is_some());
+        if read && named.map_or(self.pc.default_normal_table, |id| styles.table_style_has_normal_table(id)) {
+            return;
+        }
+        let sets_indent = |id: &str| styles.chain(id).iter().any(|s| self.pc.table_styles_with_indent.contains(&s.id));
+        let indented = match named {
+            Some(id) => sets_indent(id),
+            None => read && self.pc.default_table_styles.iter().any(|id| sets_indent(id)),
+        };
+        let margins = file_margins.or_else(|| styles.table_style(named?)?.parts.cell_margins);
+        if let (false, Some(margins)) = (indented, margins) {
+            // A margin of zero has nothing to cancel, and Word would read an indent of zero as set.
+            table.props.indent = table.rows.first().and_then(|r| r.cells.first()).map(|c| c.props.resolved_margins(margins)[1]).filter(|m| *m > 0.0);
+        }
     }
 }
 
