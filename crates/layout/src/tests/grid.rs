@@ -113,7 +113,7 @@ fn character_grid_places_east_asian_text_on_the_pitch() {
     let pitch = d.last_section.grid_char_pitch(size).unwrap();
     assert!((pitch - (size + 2.5)).abs() < 0.01);
     let l = lay(&d);
-    // The character grid turns automatic spacing off, so the reference turns it off too.
+    // The reference has automatic spacing off, so its advances are the bare ones.
     let mut plain = with_grid(text, DocGridType::Lines, cs);
     for b in plain.body.iter_mut() {
         if let Block::Para(p) = std::sync::Arc::make_mut(b) {
@@ -127,14 +127,17 @@ fn character_grid_places_east_asian_text_on_the_pitch() {
     let (g, p) = (first(&l), first(&plain));
     let line = &g.lines[0];
     let latin = text.find('a').unwrap();
+    let last_asian = text[..latin].char_indices().last().unwrap().0;
     for (k, c) in g.clusters.iter().enumerate() {
         let x = line.xs[k] - line.xs[0];
         if c.start < latin {
             // Ideographs and kana keep their own advance plus the pitch over the default size
-            // (Word does not put them in whole cells on linesAndChars).
+            // (Word does not put them in whole cells on linesAndChars); the last one before the
+            // Latin text keeps the automatic space after it, as on a line grid (#6584).
             let own: f32 = p.clusters[..k].iter().map(|c| c.adv + 2.5).sum();
             assert!((x - own).abs() < 0.01, "cluster {k} at {x}, want {own}");
-            assert!((c.adv - (p.clusters[k].adv + 2.5)).abs() < 0.01, "cluster {k}");
+            let auto_space = if c.start == last_asian { size / 4.0 } else { 0.0 };
+            assert!((c.adv - (p.clusters[k].adv + 2.5) - auto_space).abs() < 0.01, "cluster {k} advances {}", c.adv);
         } else {
             // Latin text keeps its own advances.
             assert!((c.adv - p.clusters[k].adv).abs() < 0.01, "latin cluster {k}");
