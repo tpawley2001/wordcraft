@@ -469,10 +469,12 @@ impl Reader<'_> {
             let (mut start_overrides, mut level_overrides) = (Vec::new(), Vec::new());
             for o in n.children("w:lvlOverride").take(9) {
                 let lvl = o.attr("w:ilvl").and_then(u32_of).unwrap_or(0).min(8) as u8;
+                // Word restarts a level override only with a `w:startOverride`; the restart value is
+                // then the override `w:lvl`'s own `w:start` when it has one. A `w:start` in the
+                // `w:lvl` alone doesn't restart the count ([MS-OI29500] 2.1.292).
                 if let Some(s) = o.child_val("w:startOverride").and_then(u32_of) {
-                    start_overrides.push((lvl, s));
-                } else if let Some(s) = o.child("w:lvl").and_then(|l| l.child_val("w:start")).and_then(u32_of) {
-                    start_overrides.push((lvl, s));
+                    let lvl_start = o.child("w:lvl").and_then(|l| l.child_val("w:start")).and_then(u32_of);
+                    start_overrides.push((lvl, lvl_start.unwrap_or(s)));
                 }
                 // A whole level definition replaces the abstract list's for this list.
                 if let Some(l) = o.child("w:lvl") {
@@ -490,6 +492,17 @@ impl Reader<'_> {
             let levels = src.filter(|s| *s != aid).and_then(|s| abstracts.iter().find(|a: &&AbstractNum| a.id == s)).map(|a| a.levels.clone());
             if let (Some(levels), Some(a)) = (levels, abstracts.iter_mut().find(|a| a.id == aid)) {
                 a.levels = levels;
+            }
+        }
+        // Word ignores `w:lvlRestart` in a level override ([MS-OI29500] 2.1.282): the level keeps
+        // its abstract list's restart rule.
+        for n in &mut nums {
+            let Some(a) = abstracts.iter().find(|a| a.id == n.abstract_id) else { continue };
+            for (lvl, def) in &mut n.level_overrides {
+                if let Some(base) = a.levels.get(*lvl as usize) {
+                    def.restart = base.restart;
+                    def.restart_after = base.restart_after;
+                }
             }
         }
         Arc::make_mut(&mut self.doc.numbering).abstracts = abstracts;
@@ -521,9 +534,8 @@ impl Reader<'_> {
 
     fn level(&self, l: &El, i: usize) -> Level {
         let mut lv = default_level(i);
-        if let Some(s) = l.child_val("w:start").and_then(u32_of) {
-            lv.start = s;
-        }
+        // A level without `w:start` starts at 0, the schema default (ECMA-376 §17.9.25).
+        lv.start = l.child_val("w:start").and_then(u32_of).unwrap_or(0);
         if let Some(f) = l.child_val("w:numFmt") {
             lv.format = NumFormat::from_ooxml(f);
         }

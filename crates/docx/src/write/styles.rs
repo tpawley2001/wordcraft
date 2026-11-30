@@ -391,7 +391,15 @@ pub(super) fn numbering_xml(doc: &Document, pictures: &[(PictureBullet, String)]
                 w.val("w:startOverride", &start.to_string());
             }
             if let Some(level) = level {
-                write_level(&mut w, lvl as usize, level, pic_id(level));
+                // With a start override Word restarts at the override level's own `w:start`, so
+                // that is where the start override's value goes.
+                match start {
+                    Some(start) if start != level.start => {
+                        let level = Level { start, ..level.clone() };
+                        write_level(&mut w, lvl as usize, &level, pic_id(&level));
+                    }
+                    _ => write_level(&mut w, lvl as usize, level, pic_id(level)),
+                }
             }
             w.close("w:lvlOverride");
         }
