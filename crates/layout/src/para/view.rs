@@ -4,7 +4,7 @@
 
 use std::ops::Range;
 
-use super::{ClKind, Line, LineEnd, ParaLayout};
+use super::{ClKind, FaceRun, Line, LineEnd, ParaLayout};
 
 /// Where a source paragraph's text sits in the joined paragraph.
 #[derive(Clone, Copy, Debug)]
@@ -121,6 +121,18 @@ impl ParaLayout {
             ole_objects: self.ole_objects.iter().filter(|k| (k0..k1).contains(*k)).map(|k| k - k0).collect(),
             advances: by_cluster(&self.advances, k0, k1),
             left_out: self.left_out.iter().filter_map(|r| clip(r, b0, b1)).collect(),
+            faces: self
+                .faces
+                .iter()
+                .filter(|f| (k0..k1).contains(&f.0))
+                .map(|(k, runs)| {
+                    let runs = runs
+                        .iter()
+                        .map(|r| FaceRun { style: r.style, glyphs: r.glyphs.start.saturating_sub(g0)..r.glyphs.end.saturating_sub(g0) })
+                        .collect();
+                    (k - k0, runs)
+                })
+                .collect(),
             shown: self.shown.iter().filter(|s| (k0..k1).contains(&s.0)).map(|(k, t, r)| (k - k0, t.clone(), r.clone())).collect(),
             enclosures: by_cluster(&self.enclosures, k0, k1),
             auto_space: by_cluster(&self.auto_space, k0, k1),

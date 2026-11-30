@@ -4,7 +4,7 @@ use super::chars::{
     lookup_family, lookup_script_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
 };
 use super::grid::{hint_ambiguous, takes_east_asian_font};
-use super::model::{ClKind, Cluster, Enclosed, Glyph, NumPart, ParaEnv, RubyLayout, StyleRun, SymbolRun};
+use super::model::{ClKind, Cluster, Enclosed, FaceRun, Glyph, NumPart, ParaEnv, RubyLayout, StyleRun, SymbolRun};
 use super::{Arc, CombineBrackets, Document, FaceRef, NumeralMode, ResolvedChar, RubyAlign, SOFT_HYPHEN};
 use wordcraft_fonts::ShapeContext;
 
@@ -19,6 +19,8 @@ pub(super) struct Builder<'a> {
     pub(super) levels: Vec<u8>,
     /// Text drawn by clusters that stand for an object, by cluster index (see `ParaLayout::shown`).
     pub(super) shown: Vec<(usize, String, Vec<std::ops::Range<usize>>)>,
+    /// Those of them drawn in more than one face (see `ParaLayout::faces`).
+    pub(super) faces: Vec<(usize, Vec<FaceRun>)>,
     /// One face for 割注 text covering all of it, so its two sub-lines shape into glyphs of the
     /// same font (the cluster draws with one face). `None` = per-character fallback.
     pub(super) force_face: Option<FaceRef>,
@@ -32,6 +34,28 @@ pub(super) struct Builder<'a> {
     /// The text being shaped is already Unicode (a `SYMBOL` field's character): a symbol font
     /// does not map it again as its own codes (see [`Builder::shape_atomic_unicode`]).
     pub(super) unicode_text: bool,
+}
+
+/// The face runs of `clusters`' glyphs (`faces` holding those already known to mix faces), or
+/// none when they all share one face.
+fn face_runs(clusters: &[(usize, Cluster)], faces: &[(usize, Vec<FaceRun>)]) -> Vec<FaceRun> {
+    let mut runs: Vec<FaceRun> = Vec::new();
+    for (k, c) in clusters {
+        let own = match faces.binary_search_by_key(k, |(i, _)| *i) {
+            Ok(i) => faces.get(i).map(|(_, r)| r.clone()).unwrap_or_default(),
+            Err(_) => vec![FaceRun { style: c.style, glyphs: c.g0..c.g1 }],
+        };
+        for r in own.into_iter().filter(|r| r.glyphs.start < r.glyphs.end) {
+            match runs.last_mut() {
+                Some(last) if last.style == r.style && last.glyphs.end == r.glyphs.start => last.glyphs.end = r.glyphs.end,
+                _ => runs.push(r),
+            }
+        }
+    }
+    if runs.windows(2).all(|w| w.first().map(|a| a.style) == w.get(1).map(|b| b.style)) {
+        runs.clear();
+    }
+    runs
 }
 
 /// The fonts a run asks for that aren't installed (see [`Builder::note_missing_fonts`]).
@@ -938,7 +962,7 @@ impl<'a> Builder<'a> {
     /// cluster. Returns each piece but the last: its cluster index and the byte offset in `text`
     /// it ends at, where the caller decides whether a line may break.
     pub(super) fn shape_wrapping(&mut self, text: &str, (start, end): (usize, usize), rc: &Arc<ResolvedChar>, room: f32) -> Vec<(usize, usize)> {
-        let (c0, g0, s0) = (self.clusters.len(), self.glyphs.len(), self.shown.len());
+        let (c0, g0, s0, f0) = (self.clusters.len(), self.glyphs.len(), self.shown.len(), self.faces.len());
         self.shape_atomic(text, start, end, rc);
         let wide = self.clusters.len() == c0 + 1 && self.clusters.get(c0).is_some_and(|c| c.kind == ClKind::Text && c.adv > room);
         let rtl = self.levels.get(start).is_some_and(|l| l % 2 == 1) || text.chars().any(wordcraft_fonts::is_rtl);
@@ -948,6 +972,7 @@ impl<'a> Builder<'a> {
         self.clusters.truncate(c0);
         self.glyphs.truncate(g0);
         self.shown.truncate(s0);
+        self.faces.truncate(f0);
         self.shape_with(text, start, rc, None, Dir::Guess);
         let n = self.clusters.len();
         let mut pieces = Vec::new();
@@ -976,6 +1001,9 @@ impl<'a> Builder<'a> {
         let before = self.clusters.len();
         self.shape_with(text, start, rc, None, if lv.is_empty() { Dir::Guess } else { Dir::Own(&lv) });
         let added: Vec<Cluster> = self.clusters.drain(before..).collect();
+        // Shaping picks a face per character (an East Asian font, a fallback): the merged cluster
+        // keeps which glyphs are in which face (#2491).
+        let runs = face_runs(&added.iter().cloned().map(|c| (usize::MAX, c)).collect::<Vec<_>>(), &[]);
         let Some(first) = added.first() else {
             let si = self.style(rc, None, false);
             let g = self.glyphs.len() as u32;
@@ -1026,6 +1054,9 @@ impl<'a> Builder<'a> {
         let style = first.style;
         let g1 = added.last().map(|c| c.g1).unwrap_or(g0);
         self.shown.push((self.clusters.len(), text.to_string(), ranges));
+        if !runs.is_empty() {
+            self.faces.push((self.clusters.len(), runs));
+        }
         self.clusters.push(Cluster {
             start,
             end,
@@ -1070,7 +1101,7 @@ impl<'a> Builder<'a> {
             CombineBrackets::Angle => (Some('<'), Some('>')),
             CombineBrackets::Curly => (Some('{'), Some('}')),
         };
-        let (g0, c0, s0) = (self.glyphs.len(), self.clusters.len(), self.shown.len());
+        let (g0, c0, s0, f0) = (self.glyphs.len(), self.clusters.len(), self.shown.len(), self.faces.len());
         // The brackets, at the run's own size: their glyphs (each with its style) and width.
         let bracket = |b: &mut Self, c: Option<char>| -> (Vec<(u32, Glyph)>, f32) {
             let Some(c) = c else { return (Vec::new(), 0.0) };
@@ -1086,6 +1117,7 @@ impl<'a> Builder<'a> {
             b.clusters.truncate(c0);
             b.glyphs.truncate(g0);
             b.shown.truncate(s0);
+            b.faces.truncate(f0);
             (glyphs, x)
         };
         let (open_glyphs, open_w) = bracket(self, open);
@@ -1114,6 +1146,7 @@ impl<'a> Builder<'a> {
             b.glyphs.truncate(g0);
             b.clusters.truncate(c0);
             b.shown.truncate(s0);
+            b.faces.truncate(f0);
             false
         };
         // The combined cluster draws all its glyphs with the first cluster's style: one face and
@@ -1180,6 +1213,7 @@ impl<'a> Builder<'a> {
         let Some(style) = self.clusters.get(c0).map(|c| c.style) else { return undo(self) };
         self.clusters.truncate(c0);
         self.shown.truncate(s0);
+        self.faces.truncate(f0);
         let g1 = self.glyphs.len() as u32;
         self.shown.push((c0, text.to_string(), ranges));
         if !open_glyphs.is_empty() || !close_glyphs.is_empty() {
@@ -1220,12 +1254,17 @@ impl<'a> Builder<'a> {
         (width, dy): (f32, f32),
     ) -> Option<usize> {
         use wordcraft_doc::eq::OAlign;
-        let (c0, s0) = (self.clusters.len(), self.shown.len());
+        let (c0, s0, f0) = (self.clusters.len(), self.shown.len(), self.faces.len());
         for t in texts {
             self.shape_atomic(t, start, end, rc);
         }
         let added: Vec<Cluster> = self.clusters.drain(c0..).collect();
         let shown: Vec<(usize, String, Vec<std::ops::Range<usize>>)> = self.shown.drain(s0..).collect();
+        let faces: Vec<(usize, Vec<FaceRun>)> = self.faces.drain(f0..).collect();
+        let runs = face_runs(
+            &added.iter().cloned().enumerate().map(|(i, c)| (c0 + i, c)).filter(|(_, c)| c.kind == ClKind::Text).collect::<Vec<_>>(),
+            &faces,
+        );
         let adv = added.iter().filter(|c| c.kind == ClKind::Text).map(|c| c.adv).fold(width.max(0.0), f32::max);
         let (mut text, mut ranges) = (String::new(), Vec::new());
         let (mut g0, mut g1) = (u32::MAX, 0u32);
@@ -1255,6 +1294,9 @@ impl<'a> Builder<'a> {
         let k = self.clusters.len();
         if !text.is_empty() {
             self.shown.push((k, text, ranges));
+        }
+        if !runs.is_empty() {
+            self.faces.push((k, runs));
         }
         self.clusters.push(Cluster {
             start,
@@ -1300,7 +1342,7 @@ pub(super) fn overstrike(
     let style = Enclosure::parse(instr).map(|e| e.style).unwrap_or_default();
     let s = rc.size.clamp(1.0, 1638.0);
     // The widest text at the run's own size.
-    let (c0, g0, s0) = (b.clusters.len(), b.glyphs.len(), b.shown.len());
+    let (c0, g0, s0, f0) = (b.clusters.len(), b.glyphs.len(), b.shown.len(), b.faces.len());
     for t in &texts {
         b.shape_atomic(t, start, end, rc);
     }
@@ -1308,6 +1350,7 @@ pub(super) fn overstrike(
     b.clusters.truncate(c0);
     b.glyphs.truncate(g0);
     b.shown.truncate(s0);
+    b.faces.truncate(f0);
     // The shape's box (`bw` × `bh`, centred `cy` above the baseline) and the text's size.
     let cy = s * 0.34;
     let (bw, bh, size) = match style {

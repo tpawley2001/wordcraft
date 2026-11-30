@@ -4,7 +4,7 @@ use super::justify::{
     HYPHENATION_ZONE, MAX_SPACE_SHRINK, RTF_MAX_SPACE_SHRINK, SpaceRoom, hyphen_glyph, rtf_space_room, shrink_line_spaces, space_room, wp_line_room,
     wp_squeeze_line,
 };
-use super::model::{ClKind, Cluster, Line, LineEnd, NumPart, ParaEnv};
+use super::model::{ClKind, Cluster, Line, LineEnd, NumPart, ParaEnv, StyleRun};
 use super::paragraph::word_widths;
 use super::tabs::{cell_decimal_lead, next_set_tab, next_tab, pl_text_at, ptab_stop, resolve_tab};
 use super::{Align, Arc, Level, LevelSuffix, LineSpacing, MathJc, ParaLayout, TabAlign, TabLeader, TabStop, TextAlignment, VecDeque, WrapText};
@@ -955,12 +955,23 @@ impl<'e> Breaker<'e> {
                 let (a, d) = st.line_extent();
                 let below = |d: f32| if c.obj_d > 0.0 { d.max(c.obj_d - st.shift) } else { d };
                 let room = st.border_room();
-                unmarked = Some(below(d - st.mark_room_below() - room));
-                unroomed = Some(a - room);
+                let (mut um, mut ur) = (below(d - st.mark_room_below() - room), a - room);
                 // The multiple-spacing extra is the text's share without its raise or lowering.
                 let (ua, ud) = st.unshifted_line_extent();
-                plain = Some((ua.max(c.obj_h + st.shift), below(ud)));
-                (a.max(c.obj_h + st.shift), below(d))
+                let (mut ua, mut ud) = (ua.max(c.obj_h + st.shift), below(ud));
+                let (mut a, mut d) = (a.max(c.obj_h + st.shift), below(d));
+                // A cluster drawn in several faces (a field result mixing scripts, #2491) reaches
+                // as far as its tallest face, as the same text in clusters of its own would.
+                for fs in face_styles(pl, c0 + k) {
+                    let (fa, fd) = fs.line_extent();
+                    let room = fs.border_room();
+                    (a, d) = (a.max(fa), d.max(fd));
+                    (um, ur) = (um.max(fd - fs.mark_room_below() - room), ur.max(fa - room));
+                    let (fua, fud) = fs.unshifted_line_extent();
+                    (ua, ud) = (ua.max(fua), ud.max(fud));
+                }
+                (unmarked, unroomed, plain) = (Some(um), Some(ur), Some((ua, ud)));
+                (a, d)
             };
             ex.asc = ex.asc.max(a);
             ex.desc = ex.desc.max(d);
@@ -1191,7 +1202,7 @@ impl<'e> Breaker<'e> {
                 let (a, d) = if matches!(c.kind, ClKind::Object(_)) && (c.obj_h > 0.0 || c.obj_d > 0.0) {
                     (c.obj_h, c.obj_d)
                 } else {
-                    let (a, d) = st.line_extent();
+                    let (a, d) = face_styles(pl, c0 + k).map(StyleRun::line_extent).fold(st.line_extent(), |(a, d), (fa, fd)| (a.max(fa), d.max(fd)));
                     (a.max(c.obj_h + st.shift), d)
                 };
                 let at = match align {
@@ -2502,6 +2513,13 @@ fn row_spans(
 /// paragraph mark or text after it starts a line of its own.
 fn overflowing_ole_object_ends(pl: &ParaLayout, j: usize) -> bool {
     j > 0 && pl.ole_objects.binary_search(&(j - 1)).is_ok() && pl.clusters.get(j - 1).is_some_and(|p| p.adv > 0.0)
+}
+
+/// The styles of cluster `k`'s face runs, when its glyphs come from several faces (see
+/// [`ParaLayout::faces`]); none otherwise.
+fn face_styles(pl: &ParaLayout, k: usize) -> impl Iterator<Item = &StyleRun> {
+    let runs = pl.faces.binary_search_by_key(&k, |(i, _)| *i).ok().and_then(|i| pl.faces.get(i)).map(|(_, r)| r.as_slice()).unwrap_or_default();
+    runs.iter().filter_map(|r| pl.styles.get(r.style as usize))
 }
 
 #[cfg(test)]

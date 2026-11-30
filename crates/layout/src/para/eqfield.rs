@@ -78,7 +78,7 @@ impl Lay<'_, '_> {
     /// The text's width and its font's line ascent and descent at `size`.
     fn measure(&mut self, text: &str, size: f32) -> (f32, f32, f32) {
         let rc = self.rc_at(size);
-        let (c0, g0, s0) = (self.b.clusters.len(), self.b.glyphs.len(), self.b.shown.len());
+        let (c0, g0, s0, f0) = (self.b.clusters.len(), self.b.glyphs.len(), self.b.shown.len(), self.b.faces.len());
         self.b.shape_atomic(text, self.start, self.end, &rc);
         let m = self.b.clusters.get(c0..).and_then(|cs| cs.last()).map(|c| {
             let (a, d) = self.b.styles.get(c.style as usize).map_or((size * 0.8, size * 0.2), |s| (s.ascent, s.descent));
@@ -87,6 +87,7 @@ impl Lay<'_, '_> {
         self.b.clusters.truncate(c0);
         self.b.glyphs.truncate(g0);
         self.b.shown.truncate(s0);
+        self.b.faces.truncate(f0);
         m.unwrap_or((0.0, size * 0.8, size * 0.2))
     }
 
@@ -341,7 +342,7 @@ pub(super) fn eq_field(
             (r.size, r.size_cs) = (p.size, p.size);
             Arc::new(r)
         };
-        let (c0, g0, s0) = (b.clusters.len(), b.glyphs.len(), b.shown.len());
+        let (c0, g0, s0, f0) = (b.clusters.len(), b.glyphs.len(), b.shown.len(), b.faces.len());
         b.shape_atomic(&p.text, start, end, &rc2);
         let mut glyphs = Vec::new();
         let mut ranges = Vec::new();
@@ -355,16 +356,17 @@ pub(super) fn eq_field(
         b.clusters.truncate(c0);
         b.glyphs.truncate(g0);
         b.shown.truncate(s0);
+        b.faces.truncate(f0);
         if !glyphs.is_empty() {
             rubies.push(RubyLayout { cluster: k, glyphs, text: p.text.clone(), ranges, raise: 0.0 });
         }
     }
     // Text at the run's size: one cluster, each piece's glyphs moved to its place.
-    let (c0, s0, gs) = (b.clusters.len(), b.shown.len(), b.glyphs.len());
+    let (c0, s0, f0, gs) = (b.clusters.len(), b.shown.len(), b.faces.len(), b.glyphs.len());
     let (mut text, mut ranges) = (String::new(), Vec::new());
     let mut style = None;
     for p in bx.pieces.iter().filter(|p| (p.size - size).abs() < 0.01) {
-        let (cn, sn) = (b.clusters.len(), b.shown.len());
+        let (cn, sn, fn_) = (b.clusters.len(), b.shown.len(), b.faces.len());
         b.shape_atomic(&p.text, start, end, rc);
         let Some(c) = b.clusters.get(cn).cloned() else { continue };
         if c.kind == ClKind::Text {
@@ -383,9 +385,11 @@ pub(super) fn eq_field(
         text.push_str(&p.text);
         b.clusters.truncate(cn);
         b.shown.truncate(sn);
+        b.faces.truncate(fn_);
     }
     b.clusters.truncate(c0);
     b.shown.truncate(s0);
+    b.faces.truncate(f0);
     let g1 = b.glyphs.len() as u32;
     let style = match style {
         Some(s) => s,

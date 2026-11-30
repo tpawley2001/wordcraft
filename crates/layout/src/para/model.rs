@@ -299,6 +299,13 @@ pub enum ClKind {
     Marker,
 }
 
+/// Glyphs `glyphs` of a cluster, drawn in style `style`'s face (see [`super::ParaLayout::faces`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct FaceRun {
+    pub style: u32,
+    pub glyphs: std::ops::Range<u32>,
+}
+
 /// One drawing segment of a grapheme cluster (or object, tab, break).
 /// Font/style changes may split its drawing; paragraph edit/wrap boundaries keep it atomic.
 #[derive(Clone, Debug)]
