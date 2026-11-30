@@ -2157,6 +2157,19 @@ fn an_empty_section_mark_stays_on_a_full_page() {
 /// `listed`), then the empty paragraph closing the section before a next-page one, and "CCC".
 /// Without `mark`, "CCC" starts the next page by a page break before it instead. Returns the
 /// document, its footnote and the index of the mark (or of "CCC").
+/// Sets every section's footnotes beneath the text (Word reads the position from the section only).
+fn footnotes_beneath_text(d: &mut Document) {
+    use wordcraft_doc::section::NotePos;
+    d.last_section.footnote_pr.pos = Some(NotePos::BeneathText);
+    for b in d.body.iter_mut() {
+        if let Block::Para(p) = Arc::make_mut(b)
+            && let Some(s) = p.section.as_mut()
+        {
+            s.footnote_pr.pos = Some(NotePos::BeneathText);
+        }
+    }
+}
+
 fn section_mark_note_doc(before: f32, items: &[&str], listed: bool, mark: bool) -> (Document, u32, usize) {
     use wordcraft_doc::props::{LineSpacing, NumRef};
     let mut text = vec!["Intro", "Fill"];
@@ -2249,9 +2262,8 @@ fn footnotes_below_text_stay_put_below_an_empty_section_mark_without_room() {
     // #3974 with the footnotes set below the text: on the steps of the sweep where the mark stays
     // on the page without room above the note, the note still goes below "Fill", where it goes
     // without the mark, not down to the page bottom.
-    use wordcraft_doc::section::{NotePos, NoteProps};
     let beneath = |(mut d, id, at): (Document, u32, usize)| {
-        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        footnotes_beneath_text(&mut d);
         (d, id, at)
     };
     let mut without_room = 0;
@@ -2278,10 +2290,9 @@ fn a_numbered_empty_section_mark_draws_no_label_and_leaves_notes_in_place() {
     // An empty numbered section mark draws no label and leaves notes below the text
     // where they would be with the same mark unnumbered.
     use wordcraft_doc::props::NumRef;
-    use wordcraft_doc::section::{NotePos, NoteProps};
     for before in (400..=700).map(|b| b as f32) {
         let (mut d, id, at) = section_mark_note_doc(before, &["One", "Two"], true, true);
-        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        footnotes_beneath_text(&mut d);
         let num = para_props(&mut d, at - 1).numbering.expect("the list items are numbered").num;
         let mark = para_props(&mut d, at);
         (mark.numbering, mark.space_after) = (Some(NumRef { num, level: 0 }), Some(200.0));
