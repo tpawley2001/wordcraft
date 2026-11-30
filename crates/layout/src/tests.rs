@@ -91,6 +91,7 @@ mod even_first_section;
 mod even_header_body_top;
 mod even_header_missing;
 mod even_page_gutter;
+mod exact_baseline;
 mod ext_leading_2pt;
 mod ext_leading_2pt_fonts;
 mod ext_leading_2pt_script;
