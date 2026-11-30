@@ -222,6 +222,23 @@ impl Reader<'_> {
                 "w:doNotShadeFormData" => s.do_not_shade_form_data = on_off(k),
                 "w:noPunctuationKerning" => s.compat_flags.no_punctuation_kerning = on_off(k),
                 "w:printTwoOnOne" => s.two_per_sheet = on_off(k),
+                "w:strictFirstAndLastChars" => s.kinsoku.strict = on_off(k),
+                "w:noLineBreaksAfter" | "w:noLineBreaksBefore" => {
+                    // §17.15.1.58/59: a language's own kinsoku list (one element per language).
+                    if let (Some(lang), Some(val)) = (k.attr("w:lang").map(str::trim).filter(|l| !l.is_empty()), k.attr("w:val")) {
+                        let entry = match s.kinsoku.custom.iter().position(|c| c.lang == lang) {
+                            Some(i) => s.kinsoku.custom.get_mut(i),
+                            None => {
+                                s.kinsoku.custom.push(wordcraft_doc::KinsokuCustom { lang: lang.to_string(), ..Default::default() });
+                                s.kinsoku.custom.last_mut()
+                            }
+                        };
+                        if let Some(e) = entry {
+                            let list: String = val.chars().take(wordcraft_doc::MAX_KINSOKU_CHARS).collect();
+                            if k.name == "w:noLineBreaksAfter" { e.no_end = Some(list) } else { e.no_start = Some(list) }
+                        }
+                    }
+                }
                 "w:bookFoldPrinting" => s.book_fold |= on_off(k),
                 // Word's "Reverse book fold" saves this flag alone, in place of the plain one.
                 "w:bookFoldRevPrinting" => {

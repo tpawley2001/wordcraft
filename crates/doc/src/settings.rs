@@ -290,6 +290,52 @@ impl WriteProtection {
     }
 }
 
+/// The document's line-breaking rules for Japanese and Chinese (Asian Typography › First and last
+/// characters).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct KinsokuSettings {
+    /// Japanese text uses the strict set, which also keeps the small kana and the prolonged sound
+    /// mark off a line start (`w:strictFirstAndLastChars`, ECMA-376 §17.15.1.82). It wins over a
+    /// custom Japanese list.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub strict: bool,
+    /// The document's own lists, one entry per language, in file order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub custom: Vec<KinsokuCustom>,
+}
+
+impl KinsokuSettings {
+    /// Whether this is Word's default: standard sets, no custom lists.
+    pub fn is_default(&self) -> bool {
+        !self.strict && self.custom.is_empty()
+    }
+
+    /// The custom lists for `lang` (compared ignoring ASCII case), if the document has them.
+    pub fn custom_for(&self, lang: &str) -> Option<&KinsokuCustom> {
+        self.custom.iter().find(|c| c.lang.eq_ignore_ascii_case(lang))
+    }
+}
+
+/// The most characters a custom kinsoku list keeps (Word's lists are far shorter).
+pub const MAX_KINSOKU_CHARS: usize = 1024;
+
+/// A language's own kinsoku lists (`w:noLineBreaksBefore`, §17.15.1.59, and `w:noLineBreaksAfter`,
+/// §17.15.1.58). They replace the default sets for that language.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+pub struct KinsokuCustom {
+    /// The language tag (`w:lang`), e.g. `ja-JP`.
+    pub lang: String,
+    /// Characters a line may not start with (`w:noLineBreaksBefore` `w:val`); `None` when the
+    /// element is absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_start: Option<String>,
+    /// Characters a line may not end with (`w:noLineBreaksAfter` `w:val`); `None` when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_end: Option<String>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Settings {
@@ -313,6 +359,10 @@ pub struct Settings {
     pub mirror_margins: bool,
     /// Two pages share one sheet, its long side halved (`w:printTwoOnOne`).
     pub two_per_sheet: bool,
+    /// Japanese/Chinese line-start and line-end rules (Asian Typography): strict Japanese, or the
+    /// document's own character lists.
+    #[serde(skip_serializing_if = "KinsokuSettings::is_default")]
+    pub kinsoku: KinsokuSettings,
     /// Pages are printed as a booklet, folded in the middle of the sheet (`w:bookFoldPrinting`).
     pub book_fold: bool,
     /// Book fold printed right to left (`w:bookFoldRevPrinting`).
@@ -984,6 +1034,7 @@ impl Default for Settings {
             embed_system_fonts: false,
             do_not_shade_form_data: false,
             two_per_sheet: false,
+            kinsoku: KinsokuSettings::default(),
             book_fold: false,
             book_fold_reverse: false,
             book_fold_sheets: 0,
