@@ -133,3 +133,15 @@ fn endnote_formats_follow_msonfc() {
         assert_eq!(d.settings.endnote_format, want, "nfcEdnRef {nfc}");
     }
 }
+
+#[test]
+fn a_word97_dop_beneath_text_places_the_footnotes_of_its_sections() {
+    // Footnote placement comes from the section; in a Word 97/2000 file the DOP's fpc is the
+    // position for the whole document, so its sections carry it. Later files keep it in sprmSFpc.
+    for (v, want) in [(None, NotePos::BeneathText), (Some(0x0101), NotePos::PageBottom)] {
+        let d = doc(&dop(500, &SET), v);
+        assert_eq!(d.note_options(&d.last_section, false).pos, want, "nFib {v:?}");
+    }
+    let d = doc(&dop(500, &DEFAULTS), None);
+    assert_eq!(d.note_options(&d.last_section, false).pos, NotePos::PageBottom);
+}

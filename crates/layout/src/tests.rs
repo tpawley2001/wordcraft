@@ -2151,12 +2151,6 @@ fn an_empty_section_mark_stays_on_a_full_page() {
     assert_eq!(pages(false), 3);
 }
 
-/// #3974's document: A4 with 56.7 pt margins, Arial 11 pt at Word's 1.08 line spacing (259/240)
-/// with 8 pt after; "Intro" with a footnote (single-spaced, no space after), "Fill" pushed down
-/// by `before` points of space before (none after), the paragraphs `items` (a numbered list if
-/// `listed`), then the empty paragraph closing the section before a next-page one, and "CCC".
-/// Without `mark`, "CCC" starts the next page by a page break before it instead. Returns the
-/// document, its footnote and the index of the mark (or of "CCC").
 /// Sets every section's footnotes beneath the text (Word reads the position from the section only).
 fn footnotes_beneath_text(d: &mut Document) {
     use wordcraft_doc::section::NotePos;
@@ -2170,6 +2164,12 @@ fn footnotes_beneath_text(d: &mut Document) {
     }
 }
 
+/// #3974's document: A4 with 56.7 pt margins, Arial 11 pt at Word's 1.08 line spacing (259/240)
+/// with 8 pt after; "Intro" with a footnote (single-spaced, no space after), "Fill" pushed down
+/// by `before` points of space before (none after), the paragraphs `items` (a numbered list if
+/// `listed`), then the empty paragraph closing the section before a next-page one, and "CCC".
+/// Without `mark`, "CCC" starts the next page by a page break before it instead. Returns the
+/// document, its footnote and the index of the mark (or of "CCC").
 fn section_mark_note_doc(before: f32, items: &[&str], listed: bool, mark: bool) -> (Document, u32, usize) {
     use wordcraft_doc::props::{LineSpacing, NumRef};
     let mut text = vec!["Intro", "Fill"];
