@@ -1657,8 +1657,9 @@ fn delete_previous_sentence_shortcut_dispatches_and_can_be_reassigned() {
     assert!(dispatch(&mut app, Key::Backspace, mods));
     assert_eq!(app.session.doc.para_at(&app.session.sel.focus).unwrap().text, "First. ");
     app.run("edit.undo", json!({})).unwrap();
+    // Plain Ctrl+Backspace deletes one word unit: the final `.` is its own punctuation unit, as in Word.
     assert!(dispatch(&mut app, Key::Backspace, Modifiers { shift: false, ..mods }));
-    assert_eq!(app.session.doc.para_at(&app.session.sel.focus).unwrap().text, "First. Second ");
+    assert_eq!(app.session.doc.para_at(&app.session.sel.focus).unwrap().text, "First. Second sentence");
     app.run("edit.undo", json!({})).unwrap();
     app.session.keymap = wordcraft_engine::keymap::KeyMap::from_value(&json!({"assigned": {"Mod+Shift+Backspace": "select.all"}}));
     assert!(dispatch(&mut app, Key::Backspace, mods));
