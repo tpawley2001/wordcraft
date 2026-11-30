@@ -14,7 +14,8 @@ pub enum LegacyForm {
     CheckBox { name: String, checked: bool, size: Option<f32> },
     /// A text field; its text is the field's result.
     Text { name: String, max_len: Option<u32> },
-    /// A drop-down list showing entry `selected` (`w:result`, else `w:default`, else the first).
+    /// A drop-down list showing entry `selected` (see [`drop_down_selected`]); `selected` past the
+    /// last entry means the field shows nothing.
     DropDown { name: String, entries: Vec<String>, selected: usize },
 }
 
@@ -36,7 +37,7 @@ impl LegacyForm {
         if let Some(dd) = element(ff_data, "w:ddList") {
             let entries: Vec<String> = tags(dd, "w:listEntry").filter_map(attr_in).take(MAX_ENTRIES).collect();
             let pick = |n: &str| attr_of(dd, n).and_then(|v| v.trim().parse::<usize>().ok());
-            let selected = pick("w:result").or_else(|| pick("w:default")).filter(|i| *i < entries.len()).unwrap_or(0);
+            let selected = drop_down_selected(pick("w:result"), pick("w:default"), entries.len());
             return Some(LegacyForm::DropDown { name, entries, selected });
         }
         if ff_data.contains("<w:textInput") {
@@ -47,10 +48,12 @@ impl LegacyForm {
         None
     }
 
-    /// The text a drop-down shows (its selected entry); `None` for other kinds or an empty list.
+    /// The text a drop-down shows (its selected entry, or `""` when it shows none); `None` for
+    /// other kinds or an empty list.
     pub fn shown_text(&self) -> Option<&str> {
         match self {
-            LegacyForm::DropDown { entries, selected, .. } => entries.get(*selected).map(String::as_str),
+            LegacyForm::DropDown { entries, .. } if entries.is_empty() => None,
+            LegacyForm::DropDown { entries, selected, .. } => Some(entries.get(*selected).map_or("", String::as_str)),
             _ => None,
         }
     }
@@ -60,6 +63,22 @@ impl LegacyForm {
         match self {
             LegacyForm::CheckBox { name, .. } | LegacyForm::Text { name, .. } | LegacyForm::DropDown { name, .. } => name,
         }
+    }
+}
+
+/// Word's limit on a drop-down's entries.
+const WORD_ENTRY_LIMIT: usize = 25;
+
+/// The entry a drop-down of `len` entries shows, as Word does (measured in Microsoft 365 Word):
+/// its `w:result` when that is one of its entries, else its `w:default` when that is; a default
+/// past the entries but below Word's limit of 25 shows nothing (returned as `len`), and one at or
+/// above the limit, or no default, shows the first entry.
+fn drop_down_selected(result: Option<usize>, default: Option<usize>, len: usize) -> usize {
+    match (result.filter(|r| *r < len), default) {
+        (Some(r), _) => r,
+        (None, Some(d)) if d < len => d,
+        (None, Some(d)) if d < WORD_ENTRY_LIMIT => len,
+        _ => 0,
     }
 }
 
