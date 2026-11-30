@@ -76,10 +76,12 @@ fn right_indent_removes_two_pitches_from_each_lines_room() {
 }
 
 #[test]
-fn without_character_snapping_the_mark_size_still_sets_the_indent() {
-    for (kind, snap) in [(DocGridType::Lines, true), (DocGridType::LinesAndChars, false)] {
+fn the_mark_size_never_sets_the_indent() {
+    // Word-measured 11-29: one character is the text's size (16 pt default here, not the 22 pt mark)
+    // plus the grid's character space on a linesAndChars grid, with snapToGrid on or off.
+    for (kind, snap, want) in [(DocGridType::Lines, true, 32.0), (DocGridType::LinesAndChars, false, 2.0 * PITCH)] {
         let l = lines(&document(kind, snap, 0.0, 0.0, 2.0));
-        near(l[0].0, 44.0);
+        near(l[0].0, want);
         for line in &l[1..] {
             near(line.0, 0.0);
         }
