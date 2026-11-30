@@ -276,6 +276,9 @@ pub struct CanvasState {
     /// The selection the mini toolbar was put away for by a click outside the document (the
     /// ribbon, a pane, the status bar); it comes back when the selection changes.
     pub mini_dismissed: Option<wordcraft_engine::Selection>,
+    /// How close the pointer has come to the mini toolbar since it was shown for this selection
+    /// at this place (selection, the bar's rect, the distance): the fade measures from there.
+    pub mini_closest: Option<(wordcraft_engine::Selection, Rect, f32)>,
     /// A picture, shape or text box being dragged by its frame.
     pub(crate) obj_drag: Option<crate::objects::ObjectDrag>,
     /// A rectangle being dragged inside the selected drawing canvas to pick its members.
@@ -563,6 +566,7 @@ impl Default for CanvasState {
             eq_options: None,
             mini_anchor: None,
             mini_dismissed: None,
+            mini_closest: None,
             pasted: false,
             v_pressed: false,
             paste_mods: None,
