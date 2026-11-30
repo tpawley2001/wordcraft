@@ -1325,6 +1325,7 @@ fn layout_shown(
         let mut row_edge = 0.0f32;
         // Every cell an empty one with a hidden end-of-cell mark: the row is only its borders.
         let mut collapsed = true;
+        let all_turned = row_all_turned(row);
         // Word gives every cell in a row the row's largest top and bottom margins: a cell without
         // its own lines up with a neighbour that has 5.65pt ones.
         let (row_top, row_bottom) = row
@@ -1450,20 +1451,14 @@ fn layout_shown(
                 // at the height the row has so far and again in the second pass at its final
                 // height; what doesn't fit across the cell is cut off at its edges.
                 let snap = (ctx.counters.clone(), ctx.eq_count);
-                // An exact height runs to the bottom of the text area; the cells' margins and
-                // borders add to an at-least one (so the text has all of it).
-                let len = match (row.props.height, row.props.height_rule) {
-                    (Some(h), HeightRule::Exact) if h > 0.0 => (h + row_bottom - insets).clamp(4.0, TURNED_LIMIT),
-                    (Some(h), _) if h > 0.0 => h.clamp(4.0, TURNED_LIMIT),
-                    _ => 4.0,
-                };
+                let (len, auto_h) = turned_row_len(ctx, row, (all_turned, insets, row_bottom), story, &cell.blocks, (&cpath, cw, text, depth));
                 let valign = cell.props.valign.or_else(|| look.and_then(|l| l.v_align)).unwrap_or_default();
                 let BoxLayout { items, height, floats_bottom, .. } = turned_box_aligned(ctx, (turn, cw, len), valign, 0.0, &snap, |ctx, tc| {
                     turned_box(ctx, BoxInput { around, ..BoxInput::cell(story, &cell.blocks, &cpath, len, text, depth) }, tc)
                 });
                 let across = height.max(floats_bottom);
                 turned = Some(Turned { turn, len, across, snap, region, ci, top: lead + margins[0] + band_t });
-                (items, 0.0)
+                (items, auto_h)
             } else {
                 let BoxLayout { mut items, mut height, floats_bottom, last_top, table_areas, .. } = layout_box(
                     ctx,
@@ -1538,6 +1533,60 @@ fn layout_shown(
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, spaced: spaced_rows, tborders };
     finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, x, total, spacing, before })
+}
+
+/// The length a turned cell's lines are laid out with in `row` (`all_turned`: every cell of the
+/// row holds turned text; `insets` the cell's top and bottom margins and borders, `row_bottom` the
+/// row's bottom margin), and the height it gives the row (0 when it gives none). An exact height
+/// runs to the bottom of the text area; the cells' margins and borders add to an at-least one (so
+/// the text has all of it). A row with no height whose cells all hold turned text is as tall as
+/// one line: its last paragraph mark's line plus that paragraph's space after (Word for Windows: a
+/// cell of 1 to 40 words, or of several paragraphs, is as tall as the last mark's line whatever
+/// the text; its space before doesn't count).
+fn turned_row_len(
+    ctx: &mut Ctx,
+    row: &Row,
+    (all_turned, insets, row_bottom): (bool, f32, f32),
+    story: StoryRef,
+    blocks: &Blocks,
+    cell: (&[u32], f32, Option<&CellText>, usize),
+) -> (f32, f32) {
+    match (row.props.height, row.props.height_rule) {
+        (Some(h), HeightRule::Exact) if h > 0.0 => ((h + row_bottom - insets).clamp(4.0, TURNED_LIMIT), 0.0),
+        (Some(h), _) if h > 0.0 => (h.clamp(4.0, TURNED_LIMIT), 0.0),
+        _ if all_turned => {
+            let len = mark_line(ctx, story, blocks, cell).map_or(4.0, |l| l.clamp(4.0, TURNED_LIMIT));
+            (len, len)
+        }
+        _ => (4.0, 0.0),
+    }
+}
+
+/// Whether every cell of `row` holds turned text (or continues a merge from above), and one does.
+fn row_all_turned(row: &Row) -> bool {
+    row.cells.iter().all(|c| c.props.vmerge == VMerge::Continue || c.props.text_direction.is_turned())
+        && row.cells.iter().any(|c| c.props.text_direction.is_turned())
+}
+
+/// The height of the line of the last paragraph mark of `blocks` (laid out as an empty upright
+/// paragraph `cw` wide with the mark's formatting) plus that paragraph's space after; its space
+/// before doesn't count. `None` when the cell doesn't end with a paragraph.
+fn mark_line(ctx: &mut Ctx, story: StoryRef, blocks: &Blocks, (cpath, cw, text, depth): (&[u32], f32, Option<&CellText>, usize)) -> Option<f32> {
+    let last = blocks.last()?.as_para()?;
+    let mut p = last.clone();
+    p.text.clear();
+    p.runs.clear();
+    p.objects.clear();
+    p.props.numbering = None;
+    p.props.space_before = Some(0.0);
+    p.props.space_before_lines = Some(0.0);
+    p.props.space_before_auto = Some(false);
+    p.touch();
+    let one: Blocks = vec![std::sync::Arc::new(wordcraft_doc::Block::Para(p))];
+    let snap = (ctx.counters.clone(), ctx.eq_count);
+    let b = layout_box(ctx, BoxInput::cell(story, &one, cpath, cw.max(4.0), text, depth));
+    (ctx.counters, ctx.eq_count) = snap;
+    Some(b.height)
 }
 
 /// The narrowest a cell is laid out: its left and right margins together. A percentage-wide cell
