@@ -21,14 +21,14 @@ The product target is Word parity (observed behaviour plus ECMA-376 / ISO 29500)
 
 ## 2. Line breaking
 
-**Verified.** Break opportunities come from `unicode-linebreak` (UAX #14), then `kinsoku::apply` adjusts them using the paragraph's `kinsoku` and `word_wrap` flags. With kinsoku on, fixed `NO_START` / `NO_END` lists stop a line starting with closing punctuation or ending with opening punctuation; with it off, any two East Asian characters may be split. This is Word's Asian-typography model, not a JLREQ line-breaking engine.
+**Verified.** Break opportunities come from `unicode-linebreak` (UAX #14), then `kinsoku::apply` adjusts them using the paragraph's `kinsoku` and `word_wrap` flags. With kinsoku on, per-language sets (`kinsoku::Rules`: Japanese standard or strict, Simplified Chinese, the document's custom lists, Word-measured) stop a line starting with closing punctuation or ending with opening punctuation; with it off, any two East Asian characters may be split. This is Word's Asian-typography model, not a JLREQ line-breaking engine.
 
 Pinned by:
 
 - `kinsoku::tests`: the break opportunities around `、。「」` and in mixed Latin/CJK text; supplementary ideographs count as East Asian.
 - `layout/tests/cjk.rs::wrapped_japanese_line_does_not_start_with_full_stop` and `…_does_not_end_with_opening_bracket`: a narrow column is sized so the punctuation falls exactly at the wrap point; each test first checks that with kinsoku off the line *would* break there, so it fails if the lists stop being applied.
 
-**Verified gaps.** `overflowPunct` / `topLinePunct` are stored and shown in the Paragraph dialog but nothing in `crates/layout` reads them. Custom `w:noLineBreaksBefore` / `After` lists are written to DOCX settings but not passed to `kinsoku::apply`.
+**Verified gaps.** `overflowPunct` / `topLinePunct` are stored and shown in the Paragraph dialog but nothing in `crates/layout` reads them.
 
 ## 3. Fonts and shaping
 
@@ -69,5 +69,5 @@ Each is its own change with its own tests; none is part of the change that added
 1. Apply `overflowPunct` / `topLinePunct` in layout.
 2. Lay out tate-chū-yoko (warichū is done).
 3. Request `vert` / `vrt2` for upright text in vertical sections.
-4. Wire custom kinsoku lists into `kinsoku::apply`.
+4. ~~Wire custom kinsoku lists into `kinsoku::apply`.~~ Done (P1312).
 5. Pass `lang_ea` to the shaper.

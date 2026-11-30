@@ -180,6 +180,7 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     if s.two_per_sheet {
         w.empty("w:printTwoOnOne", &[]);
     }
+    write_kinsoku(&mut w, &s.kinsoku);
     write_note_settings(&mut w, s, s_notes, footnotes, endnotes);
     write_compatibility_settings(&mut w, doc);
     write_doc_vars(&mut w, &s.doc_vars);
@@ -189,6 +190,24 @@ pub(super) fn settings_xml(doc: &Document, footnotes: bool, endnotes: bool, temp
     write_captions(&mut w, &s.captions);
     w.close("w:settings");
     w.into_bytes()
+}
+
+/// `w:strictFirstAndLastChars`, `w:noLineBreaksAfter` and `w:noLineBreaksBefore` (§17.15.1.82,
+/// §17.15.1.58, §17.15.1.59), in CT_Settings order, each list in the order the file had it.
+fn write_kinsoku(w: &mut W, k: &wordcraft_doc::KinsokuSettings) {
+    if k.strict {
+        w.empty("w:strictFirstAndLastChars", &[]);
+    }
+    for c in &k.custom {
+        if let Some(v) = &c.no_end {
+            w.empty("w:noLineBreaksAfter", &[("w:lang", &c.lang), ("w:val", v)]);
+        }
+    }
+    for c in &k.custom {
+        if let Some(v) = &c.no_start {
+            w.empty("w:noLineBreaksBefore", &[("w:lang", &c.lang), ("w:val", v)]);
+        }
+    }
 }
 
 /// `w:documentProtection` (§17.15.1.29): the editing restriction, when there is one.

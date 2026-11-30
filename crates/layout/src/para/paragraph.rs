@@ -371,7 +371,13 @@ impl<'a> Shaped<'a> {
             && let Some(brackets) = rc.combine
             && rc.rtl == cx.rp.bidi
             && !text.chars().any(|c| matches!(c, '\t' | LINE_BREAK | PAGE_BREAK | COLUMN_BREAK | OBJ | '\r'))
-            && self.b.shape_warichu(text, range.start, rc, (brackets, &break_positions(text, cx.rp, KeepDashed::Off)), &mut self.rubies)
+            && self.b.shape_warichu(
+                text,
+                range.start,
+                rc,
+                (brackets, &break_positions(text, cx.rp, KeepDashed::Off, |_| run_kinsoku(cx, rc))),
+                &mut self.rubies,
+            )
         {
             return;
         }
@@ -620,8 +626,9 @@ impl<'a> Shaped<'a> {
                     let first = self.b.clusters.len();
                     let pieces = self.b.shape_wrapping(&t, (start, end), &linked(rc, instr), room);
                     let squeeze = KeepDashed::of(&cx.env.doc.settings);
+                    let rules = run_kinsoku(cx, rc);
                     if !pieces.is_empty() {
-                        let opps = break_positions(&t, cx.rp, squeeze);
+                        let opps = break_positions(&t, cx.rp, squeeze, |_| rules);
                         self.field_breaks.extend(pieces.into_iter().map(|(k, at)| (k, opps.contains(&at))));
                     }
                     if let Some(last) = self.b.clusters.len().checked_sub(1).filter(|&l| l >= first) {
@@ -629,7 +636,7 @@ impl<'a> Shaped<'a> {
                         let after = cx.p.text.get(end..).and_then(|s| s.chars().next());
                         let edge = |a: Option<char>, b: Option<char>| match (a, b) {
                             (Some(a), Some(b)) if a != OBJ && b != OBJ => {
-                                Some(break_positions(&format!("{a}{b}"), cx.rp, squeeze).contains(&a.len_utf8()))
+                                Some(break_positions(&format!("{a}{b}"), cx.rp, squeeze, |_| rules).contains(&a.len_utf8()))
                             }
                             _ => None,
                         };
@@ -758,11 +765,28 @@ fn border_room_advances(b: &mut Builder) {
     }
 }
 
+/// The kinsoku sets for text formatted `rc`.
+fn run_kinsoku<'a>(cx: &Cx<'a>, rc: &ResolvedChar) -> crate::kinsoku::Rules<'a> {
+    crate::kinsoku::Rules::for_lang(rc.lang_ea.as_deref(), &cx.env.doc.settings.kinsoku)
+}
+
 /// Mark the clusters a line may break after.
 /// `keep`: which dashes inside a word a line never ends after (see [`break_positions`]).
 /// `anchor`: whether object `k` is a floating object (its cluster is its anchor).
-fn mark_break_opportunities(clusters: &mut [Cluster], bt: &BreakText, rp: &ResolvedPara, keep: KeepDashed, anchor: impl Fn(usize) -> bool) {
-    let opps: std::collections::HashSet<usize> = break_positions(&bt.text, rp, keep).into_iter().filter_map(|i| bt.to_para(i)).collect();
+/// `rules(i)`: the kinsoku sets for the character that ends at offset `i` of the paragraph.
+fn mark_break_opportunities<'r>(
+    clusters: &mut [Cluster],
+    bt: &BreakText,
+    rp: &ResolvedPara,
+    keep: KeepDashed,
+    anchor: impl Fn(usize) -> bool,
+    rules: impl Fn(usize) -> crate::kinsoku::Rules<'r>,
+) {
+    let at = |i: usize| {
+        let end = bt.text.get(i..).and_then(|t| t.chars().next()).map_or(i, |c| i + c.len_utf8());
+        bt.to_para(end).map_or(crate::kinsoku::Rules::JAPANESE, &rules)
+    };
+    let opps: std::collections::HashSet<usize> = break_positions(&bt.text, rp, keep, at).into_iter().filter_map(|i| bt.to_para(i)).collect();
     for c in clusters.iter_mut() {
         c.break_after = opps.contains(&c.end) || matches!(c.kind, ClKind::Object(_) | ClKind::Tab);
     }
@@ -1082,7 +1106,19 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
     // Below compatibility mode 15 with Compress punctuation, and in documents opened from RTF,
     // Word keeps hyphenated and dashed words whole (the same documents squeeze their spaces).
     let anchor = |k: usize| p.objects.get(k).and_then(InlineObject::frame).is_some_and(|(_, _, f)| f.wrap != wordcraft_doc::para::Wrap::Inline);
-    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings), anchor);
+    // Kinsoku follows each character's East Asian language and the document's settings.
+    let spans: Vec<(usize, usize, u32)> = sh.b.clusters.iter().map(|c| (c.start, c.end, c.style)).collect();
+    let langs: Vec<Option<std::sync::Arc<str>>> = sh.b.styles.iter().map(|st| st.langs.east_asian.clone()).collect();
+    let kinsoku_rules = |end: usize| {
+        let k = spans.partition_point(|&(_, e, _)| e < end);
+        let lang = spans
+            .get(k..)
+            .and_then(|rest| rest.iter().take(8).find(|&&(s, e, _)| s < end && e >= end))
+            .and_then(|&(_, _, st)| langs.get(st as usize))
+            .and_then(|l| l.as_deref());
+        crate::kinsoku::Rules::for_lang(lang, &doc.settings.kinsoku)
+    };
+    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings), anchor, kinsoku_rules);
     // Inside a wrapping field result the line breaks where the result's own text may.
     for &(k, brk) in &sh.field_breaks {
         if let Some(c) = sh.b.clusters.get_mut(k) {
@@ -1462,7 +1498,12 @@ impl KeepDashed {
 /// unless `keep` is [`KeepDashed::NotEnDash`]: Word moves the whole word to the next line, whatever
 /// is around the dash (letters, digits, punctuation, another hyphen, a quotation mark). A word
 /// longer than the line still breaks wherever it must.
-fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep: KeepDashed) -> Vec<usize> {
+fn break_positions<'r>(
+    text: &str,
+    rp: &wordcraft_doc::resolve::ResolvedPara,
+    keep: KeepDashed,
+    rules: impl Fn(usize) -> crate::kinsoku::Rules<'r>,
+) -> Vec<usize> {
     let mut found = Vec::new();
     for (i, o) in unicode_linebreak::linebreaks(text) {
         // Word keeps "and/or" and web addresses whole: no break right after a slash before a letter,
@@ -1545,7 +1586,7 @@ fn break_positions(text: &str, rp: &wordcraft_doc::resolve::ResolvedPara, keep: 
         });
     }
     // Asian typography: kinsoku and breaking Latin words anywhere.
-    crate::kinsoku::apply(text, &mut found, rp.kinsoku, rp.word_wrap);
+    crate::kinsoku::apply_with(text, &mut found, rp.kinsoku, rp.word_wrap, rules);
     found
 }
 

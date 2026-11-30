@@ -1,13 +1,15 @@
 //! Asian typography line-breaking rules (the paragraph's `kinsoku` and `word_wrap` flags), applied
 //! on top of the Unicode line-break opportunities (UAX #14).
 //!
-//! - Kinsoku on (the default): no ordinary break opportunity falls before closing East Asian
-//!   punctuation (、。，）」…), a small kana (っゃゕヶ), the prolonged sound mark (ー ｰ) or an
-//!   iteration mark, and none falls after opening punctuation (（「【…). UAX #14 already forbids
-//!   most of these breaks, and classes the small kana and the prolonged sound mark CJ/NS, whose
-//!   break is only a tailoring choice; the lists make sure of it for the standard Japanese/Chinese
-//!   sets. A line too narrow for any opportunity still takes the emergency break in
-//!   `para::break_lines`, which can put one of these characters at the start of the line.
+//! - Kinsoku on (the default): which characters may not start or end a line depends on the text's
+//!   East Asian language and the document's settings ([`Rules`], Word-measured): Japanese takes
+//!   the standard set, or the strict one (which also keeps the small kana and the prolonged sound
+//!   mark off a line start) when the document asks for it, or the document's own lists; Chinese
+//!   (PRC, Singapore) takes the Chinese set or its own lists; text in an explicit non-CJK East
+//!   Asian language takes no lists. Between two East Asian characters a line may break wherever
+//!   these sets allow, even where UAX #14 would not (before a small kana, `ー` or `々`). Traditional
+//!   Chinese and Korean keep the one fixed set ([`Rules::LEGACY`]). A line too narrow for any
+//!   opportunity still takes the emergency break in `para::break_lines`.
 //! - Kinsoku off: a line may break between any two East Asian characters, punctuation included.
 //! - Word wrap off: Latin words may break at any character.
 //! - Automatic spacing (`autoSpaceDE`, `autoSpaceDN`): which neighbouring characters get room
@@ -18,8 +20,9 @@
 
 use unicode_segmentation::UnicodeSegmentation;
 
-/// 行頭禁則: East Asian characters a line may not start with, grouped as JIS X 4051 §4 and
-/// Word's default 禁則処理 do:
+/// 行頭禁則: the fixed set of East Asian characters a line may not start with that Traditional
+/// Chinese and Korean text keeps ([`Rules::LEGACY`], not measured), and that [`no_line_start`]
+/// tests, grouped as JIS X 4051 §4 does:
 /// - 小書きの仮名 (small kana): hiragana `ぁぃぅぇぉっゃゅょゎゕゖ`, katakana `ァィゥェォッャュョヮヵヶ`,
 ///   the katakana phonetic extensions (U+31F0…U+31FF) and the halfwidth small kana `ｧｨｩｪｫｬｭｮｯ`;
 /// - 長音記号 (the prolonged sound mark): `ー` and its halfwidth form `ｰ`;
@@ -30,6 +33,77 @@ const NO_START: &str = "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッ�
 
 /// East Asian characters a line may not end with: opening brackets and quotes, currency signs.
 const NO_END: &str = "〈《「『【〔〖〘〚〝（［｛｟｢＄￡￥";
+
+// The sets Word applies by language (Word-measured; the Latin members only count next to East
+// Asian text, so breaks between Latin words, digits and spaces are left alone).
+macro_rules! common_no_start {
+    () => {
+        "、。，．：；？！〉》」』】〕）］｝％￠!%),.:;?]}¢°’”‰′″℃"
+    };
+}
+macro_rules! common_no_end {
+    () => {
+        "〈《「『【〔（［｛＄￡￥([{£¥‘“$"
+    };
+}
+/// Japanese, standard: also the iteration and sound marks, the middle dot and the halfwidth marks.
+const JA_NO_START: &str = concat!(common_no_start!(), "゛゜ヽヾゝゞ々ﾞﾟ・｡｣､･");
+/// Japanese, strict (`w:strictFirstAndLastChars`): also the small kana and the prolonged sound mark.
+const JA_STRICT_NO_START: &str = concat!(common_no_start!(), "゛゜ヽヾゝゞ々ﾞﾟ・｡｣､･", "ぁぃぅぇぉっゃゅょゎァィゥェォッャュョヮヵヶｧｨｩｪｫｬｭｮｯーｰ");
+const JA_NO_END: &str = concat!(common_no_end!(), "｢");
+/// Chinese (PRC, Singapore).
+const ZH_NO_START: &str = concat!(common_no_start!(), "〗〞～");
+const ZH_NO_END: &str = concat!(common_no_end!(), "〖〝");
+
+/// The kinsoku sets for text in one language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rules<'a> {
+    /// Characters a line may not start with.
+    pub no_start: &'a str,
+    /// Characters a line may not end with.
+    pub no_end: &'a str,
+    /// Whether a line may break between two East Asian characters wherever the sets allow, even
+    /// where UAX #14 has no opportunity (`false`: only UAX #14's opportunities, minus the sets).
+    pub open: bool,
+}
+
+impl<'a> Rules<'a> {
+    /// Japanese, standard: Word's default.
+    pub const JAPANESE: Rules<'static> = Rules { no_start: JA_NO_START, no_end: JA_NO_END, open: true };
+    /// Japanese, strict.
+    pub const JAPANESE_STRICT: Rules<'static> = Rules { no_start: JA_STRICT_NO_START, no_end: JA_NO_END, open: true };
+    /// Simplified Chinese.
+    pub const CHINESE: Rules<'static> = Rules { no_start: ZH_NO_START, no_end: ZH_NO_END, open: true };
+    /// An explicit East Asian language that is not Chinese, Japanese or Korean: no lists.
+    pub const NONE: Rules<'static> = Rules { no_start: "", no_end: "", open: true };
+    /// Traditional Chinese and Korean, not measured: the one fixed set WordCraft has always used.
+    pub const LEGACY: Rules<'static> = Rules { no_start: NO_START, no_end: NO_END, open: false };
+
+    /// The sets for text whose East Asian language is `lang` (`w:lang`'s `w:eastAsia`; `None`
+    /// when neither the run, its styles nor the document defaults set one) in a document with
+    /// the kinsoku settings `k`.
+    pub fn for_lang(lang: Option<&str>, k: &'a wordcraft_doc::KinsokuSettings) -> Rules<'a> {
+        let custom = |tag: &str| {
+            k.custom_for(tag).map(|c| Rules {
+                no_start: c.no_start.as_deref().unwrap_or_default(),
+                no_end: c.no_end.as_deref().unwrap_or_default(),
+                open: true,
+            })
+        };
+        // No language anywhere: taken as Japanese (not measured).
+        let lang = lang.map(str::trim).filter(|l| !l.is_empty()).unwrap_or("ja-JP");
+        let primary = lang.split(['-', '_']).next().unwrap_or_default();
+        if primary.eq_ignore_ascii_case("ja") {
+            if k.strict { Rules::JAPANESE_STRICT } else { custom("ja-JP").unwrap_or(Rules::JAPANESE) }
+        } else if ["zh-CN", "zh-SG"].iter().any(|t| t.eq_ignore_ascii_case(lang)) {
+            custom(lang).unwrap_or(Rules::CHINESE)
+        } else if primary.eq_ignore_ascii_case("zh") || primary.eq_ignore_ascii_case("ko") {
+            Rules::LEGACY
+        } else {
+            Rules::NONE
+        }
+    }
+}
 
 /// The closing punctuation [`closing_punct`] covers: [`NO_START`]'s marks without the small kana
 /// and the prolonged sound mark, which may not start a line either but don't end text.
@@ -77,12 +151,43 @@ pub(crate) fn is_double_byte(c: char) -> bool {
 }
 
 /// Adjust the break opportunities `opps` (byte offsets into `text`: a line may start there) for
-/// the paragraph's kinsoku and word-wrap settings. The result is sorted and has no duplicates.
+/// the paragraph's kinsoku and word-wrap settings, with Word's default sets for text with no East
+/// Asian language. The result is sorted and has no duplicates.
 pub fn apply(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool) {
+    apply_with(text, opps, kinsoku, word_wrap, |_| Rules::JAPANESE);
+}
+
+/// [`apply`], with `rules(i)` the kinsoku sets for the character at byte offset `i` of `text`.
+/// A break is kept off the start of a line by the next character's sets, and off its end by the
+/// previous character's.
+pub fn apply_with<'r>(text: &str, opps: &mut Vec<usize>, kinsoku: bool, word_wrap: bool, rules: impl Fn(usize) -> Rules<'r>) {
     let next_char = |i: usize| text.get(i..).and_then(|t| t.chars().next());
     let prev_char = |i: usize| text.get(..i).and_then(|t| t.chars().next_back());
     if kinsoku {
-        opps.retain(|&i| !next_char(i).is_some_and(|c| NO_START.contains(c)) && !prev_char(i).is_some_and(|c| NO_END.contains(c)));
+        // Whether the sets forbid a line starting at `i` (the Latin members only next to East
+        // Asian text).
+        let forbidden = |i: usize| {
+            let (p, n) = (prev_char(i), next_char(i));
+            let ea = |c: Option<char>| c.is_some_and(is_east_asian);
+            let start = n.is_some_and(|c| rules(i).no_start.contains(c) && (is_east_asian(c) || ea(p)));
+            let end = p.is_some_and(|c| {
+                let at = i.saturating_sub(c.len_utf8());
+                rules(at).no_end.contains(c) && (is_east_asian(c) || ea(n))
+            });
+            start || end
+        };
+        // Between two East Asian characters, wherever the sets allow.
+        for (i, c) in text.char_indices().skip(1) {
+            if is_east_asian(c)
+                && let Some(p) = prev_char(i)
+                && is_east_asian(p)
+                && rules(i).open
+                && rules(i.saturating_sub(p.len_utf8())).open
+            {
+                opps.push(i);
+            }
+        }
+        opps.retain(|&i| !forbidden(i));
     } else {
         // Between any two East Asian characters.
         for (i, c) in text.char_indices().skip(1) {
@@ -252,15 +357,30 @@ mod tests {
         assert_eq!(any, ["e", "l", "l", "o", "c", "a", "f", "é"]);
     }
 
+    /// Where a line may start under `rules`.
+    fn breaks_with(text: &str, rules: super::Rules<'static>) -> Vec<String> {
+        let mut opps: Vec<usize> = unicode_linebreak::linebreaks(text).map(|(i, _)| i).filter(|&i| i < text.len()).collect();
+        super::apply_with(text, &mut opps, true, true, |_| rules);
+        opps.iter().map(|&i| text.get(i..).and_then(|t| t.chars().next()).map(String::from).unwrap_or_default()).collect()
+    }
+
     #[test]
     fn kinsoku_no_line_starts_with_a_small_kana_or_the_prolonged_sound_mark() {
-        // A break opportunity sits right before each of these (after a kanji, or after a 、);
-        // JIS X 4051 §4 行頭禁則 drops it, as Word's default 禁則処理 does.
+        // A break opportunity sits right before each of these (after a kanji, or after a 、).
+        // Word's strict Japanese set (`w:strictFirstAndLastChars`) drops it; its standard set, the
+        // default, keeps it (Word-measured). ゕ and ㇺ may start a line in both.
         let ja = "漢っ、ゃ漢ー漢ッ漢ャ漢ゕ漢ヶ漢ㇺ漢ｯ漢ｬ漢ｰ";
-        let non_starters = ["っ", "ゃ", "ー", "ッ", "ャ", "ゕ", "ヶ", "ㇺ", "ｯ", "ｬ", "ｰ"];
-        let on = breaks(ja, true, true);
+        let non_starters = ["っ", "ゃ", "ー", "ッ", "ャ", "ヶ", "ｯ", "ｬ", "ｰ"];
+        let strict = breaks_with(ja, super::Rules::JAPANESE_STRICT);
         for c in non_starters {
-            assert!(!on.iter().any(|s| s == c), "kinsoku: no line starts with {c}: {on:?}");
+            assert!(!strict.iter().any(|s| s == c), "strict: no line starts with {c}: {strict:?}");
+        }
+        let standard = breaks(ja, true, true);
+        for c in non_starters.iter().chain(&["ゕ", "ㇺ"]) {
+            assert!(standard.iter().any(|s| s == c), "standard: a line may start with {c}: {standard:?}");
+        }
+        for c in ["ゕ", "ㇺ"] {
+            assert!(strict.iter().any(|s| s == c), "strict: a line may start with {c}: {strict:?}");
         }
         // Kinsoku off: a line may break between any two East Asian characters, these included.
         let off = breaks(ja, false, true);
@@ -271,17 +391,8 @@ mod tests {
         let en = "Hello wonderful (world), 50%.";
         assert_eq!(breaks(en, true, true), breaks(en, false, true));
         assert_eq!(breaks(en, true, true), ["w", "(", "5"]);
-    }
-
-    /// 行頭禁則: the small kana and the prolonged sound mark are CJ/NS in UAX #14, where the break
-    /// before them is forbidden only optionally — so the list itself must hold every one of them.
-    #[test]
-    fn no_start_holds_every_small_kana_and_the_prolonged_sound_mark() {
-        for c in "ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿｧｨｩｪｫｬｭｮｯーｰ".chars()
-        {
-            assert!(super::is_east_asian(c), "U+{:04X} {c} is East Asian text", c as u32);
-            assert!(super::NO_START.contains(c), "NO_START (行頭禁則) must hold U+{:04X} {c}", c as u32);
-        }
+        assert_eq!(breaks_with(en, super::Rules::JAPANESE_STRICT), ["w", "(", "5"]);
+        assert_eq!(breaks_with(en, super::Rules::CHINESE), ["w", "(", "5"]);
     }
 
     #[test]
