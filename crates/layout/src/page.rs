@@ -327,7 +327,7 @@ impl PageBuilder<'_> {
         // otherwise right below the text with that space hanging past it.
         let hang = self.notes.last().map_or(0.0, |n| n.hang);
         let low = (self.orig_bottom - total - hang).max(floor.max(self.y).min(self.orig_bottom - total));
-        let top = match (fits, self.beneath) {
+        let mut top = match (fits, self.beneath) {
             (false, _) => area,
             // Below the page's last line of text.
             (true, true) => mark_floor.unwrap_or_else(|| self.body_floor()).min(low),
@@ -336,13 +336,12 @@ impl PageBuilder<'_> {
         let notes = std::mem::take(&mut self.notes);
         // A page that starts with a continued note gets the continuation separator.
         let cont = notes.first().is_some_and(|n| n.cont);
-        if in_col {
-            self.col_notes_top = self.col_notes_top.min(top);
-        }
         let mut y = top + seps.sep_h(cont);
         let mut placed = Vec::new();
         // Where the continuation notice goes, below a note that continues on the next page.
         let mut notice_y = None;
+        // The bottom of what is placed (with the notice).
+        let mut end = y;
         let mut rest = notes.into_iter();
         while let Some(n) = rest.next() {
             let room = self.orig_bottom - y;
@@ -350,27 +349,48 @@ impl PageBuilder<'_> {
             if fits || n.h - n.hang <= room + 0.01 {
                 let ny = y;
                 y += n.h;
+                end = y - n.hang;
                 placed.push((n, ny));
                 continue;
             }
             // Split at the last line that fits with the notice below it. The page's first note
             // always leaves something here (its first line, or all of it if it can't be split),
-            // so continuing ends.
+            // so continuing ends. Widow/orphan control in the note keeps two of a paragraph's
+            // lines on either side; the page's first note gives that up before it gives up the
+            // page's room.
             let first = placed.is_empty();
-            let cuts = n.cuts();
             let room = room - seps.notice_h();
-            match cuts.iter().rev().find(|&&c| c <= room + 0.01).or(cuts.first().filter(|_| first)).copied() {
+            let fit = |cuts: Vec<f32>| cuts.into_iter().rev().find(|&c| c <= room + 0.01);
+            let cut = fit(n.kept_cuts()).or_else(|| if first { fit(n.cuts()).or(n.cuts().first().copied()) } else { None });
+            match cut {
                 Some(c) => {
                     let (head, tail) = n.split(c);
                     notice_y = Some(y + head.h);
+                    end = y + head.h + seps.notice_h();
                     placed.push((head, y));
                     self.carry.push(tail);
                 }
-                None if first => placed.push((n, y)),
+                None if first => {
+                    end = y + n.h - n.hang;
+                    placed.push((n, y));
+                }
                 None => self.carry.push(n),
             }
             self.carry.extend(rest.by_ref());
             break;
+        }
+        // Notes that continue on the next page still end on the bottom margin, the room left
+        // going above the separator (Word for Mac 16.114.4), unless they go beneath the text.
+        if !fits && !self.beneath {
+            let shift = (self.orig_bottom - end).max(0.0);
+            top += shift;
+            notice_y = notice_y.map(|ny| ny + shift);
+            for (_, ny) in &mut placed {
+                *ny += shift;
+            }
+        }
+        if in_col {
+            self.col_notes_top = self.col_notes_top.min(top);
         }
         if let Some(pg) = self.pages.last_mut() {
             match if cont { &seps.cont } else { &seps.sep } {
