@@ -197,6 +197,7 @@ mod table_insert_delete_cells;
 mod text_from_file_range;
 mod text_from_file_stories;
 mod toc_page_numbers_only;
+mod toc_switches_word;
 mod table_row_column_ends;
 mod table_sort_keys;
 mod symbol_field_update;
