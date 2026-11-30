@@ -225,6 +225,8 @@ pub struct MathEdit {
     pub pos: wordcraft_doc::math_edit::MathPos,
     /// A stable token for this editing session, unique across documents and re-entry.
     pub session: u64,
+    /// Where a selection inside it began (Shift+arrows, a drag), `pos` being its other end.
+    pub anchor: Option<wordcraft_doc::math_edit::MathPos>,
 }
 
 /// Next stable token for an equation editing session, or `None` when the counter is exhausted.

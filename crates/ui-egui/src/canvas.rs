@@ -188,6 +188,10 @@ pub struct CanvasState {
     /// The caret's colour and the fingerprint of where it was worked out ([`caret_color_at`]).
     caret_bg: Option<(u64, Color32)>,
     dragging: bool,
+    /// The drag started inside the equation being edited: it selects part of the equation.
+    pub(crate) math_drag: bool,
+    /// A press on the equation frame's grip: a drag moves the equation, a click selects it.
+    pub(crate) eq_grip: Option<GripDrag>,
     /// Alt+drag: where the column (block) selection started (page, x, y) and its last end.
     column_drag: Option<((usize, f32, f32), (usize, f32, f32))>,
     /// The last primary press on the page (time, screen point, clicks in a row), to count
@@ -455,6 +459,8 @@ impl CanvasState {
     /// Stop a text-selection drag when the pointer gesture becomes an object drag.
     pub(crate) fn cancel_text_drag(&mut self) {
         self.dragging = false;
+        self.math_drag = false;
+        self.eq_grip = None;
         self.column_drag = None;
         self.unit_drag = None;
         self.plain_drag = None;
@@ -513,6 +519,8 @@ impl Default for CanvasState {
             caret_visible_since: 0.0,
             caret_bg: None,
             dragging: false,
+            math_drag: false,
+            eq_grip: None,
             column_drag: None,
             last_press: None,
             link_press: None,
@@ -918,8 +926,12 @@ fn scroll_motion(app: &mut WordApp, ui: &Ui, full: Rect, view: &CanvasView) -> S
     // to full speed at the edge, through the same offset the wheel writes.
     let (down, released, pointer, dt) = ui.input(|i| (i.pointer.primary_down(), i.pointer.primary_released(), i.pointer.latest_pos(), i.stable_dt));
     // A release `mouse` returned before seeing (double-click paths, off the canvas) ends the drag here (#1019).
+    if !down && !released {
+        app.canvas.eq_grip = None;
+    }
     if app.canvas.dragging && !down && !released {
         app.canvas.dragging = false;
+        app.canvas.math_drag = false;
         app.canvas.column_drag = None;
         app.canvas.unit_drag = None;
         app.canvas.plain_drag = None;
@@ -1794,8 +1806,13 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
     // A shape's menu comes with Word's Style / Fill / Outline bar just above it.
     let menu_rect = popup.filter(|_| app.canvas.context_menu_open).map(|r| r.response.rect);
     crate::shape_bar::update(app, ui.ctx(), menu_rect, area);
+    let over_grip = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| app.canvas.eq_options.is_some_and(|f| f.grip.contains(p)));
     if let Some(c) = crate::ink::cursor(app).filter(|_| resp.hovered() || app.canvas.ink.is_some()) {
         ui.ctx().set_cursor_icon(c);
+    } else if app.canvas.eq_grip.as_ref().is_some_and(|g| g.moved) {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+    } else if resp.hovered() && over_grip {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
     } else if resp.hovered() || app.canvas.obj_drag.is_some() {
         let latest = ui.input(|i| i.pointer.latest_pos());
         let over_object = latest.and_then(|p| crate::objects::cursor(app, layout, &rects, geo.scale, p));
@@ -2193,8 +2210,11 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
             let (pi, ex, base, ml) = (bx.page, bx.x, bx.base, bx.math.clone());
             let s = geo.scale;
             let frame = equation_frame(*pr, &bx, s);
-            // The argument the caret is in (a numerator, a radicand…) is shaded.
-            if !m.pos.path.is_empty()
+            let selection = app.session.math_selection();
+            // The argument the caret is in (a numerator, a radicand…) is shaded, unless part
+            // of the equation is selected.
+            if selection.is_none()
+                && !m.pos.path.is_empty()
                 && let Some((x0, x1, up, down)) = ml.arg_extent(&m.pos.path)
             {
                 let arg = Rect::from_min_max(
@@ -2203,6 +2223,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 );
                 painter.rect_filled(arg.expand(1.0), 0.0, Color32::from_black_alpha(26));
             }
+            paint_math_selection(&painter, &t, *pr, &bx, s, &frame, selection.as_ref());
             painter.rect_filled(frame.strip, 0.0, t.equation_box.gamma_multiply(0.35));
             let (c, w) = (frame.strip.center(), frame.strip.width() * 0.3);
             painter.add(egui::Shape::convex_polygon(
@@ -2221,6 +2242,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                 );
             }
             app.canvas.eq_options = Some(frame);
+            paint_drop_caret(&painter, &t, &layout, &rects, app.session.page_hint, app.canvas.eq_grip.as_ref().and_then(|g| g.drop.as_ref()), s);
             if let Some(slot) = ml.slot(&m.pos.path, m.pos.off) {
                 let x = (pr.min.x + (ex + slot.x) * s).round() + 0.5;
                 let y0 = pr.min.y + (base - slot.y - slot.a) * s;
@@ -2240,7 +2262,8 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
                         on,
                     },
                 );
-                if look.opacity > 0.0 && active {
+                // No caret while part of the equation is selected.
+                if look.opacity > 0.0 && active && selection.is_none() {
                     let caret_color = caret_color_at(app, &layout, pi, ex + slot.x, base - slot.y + (slot.d - slot.a) / 2.0, page_view, dim_body);
                     painter.line_segment(look.bar, Stroke::new(1.5, caret_color.gamma_multiply(look.opacity)));
                 }
@@ -2486,3 +2509,49 @@ mod tests_link_menu_actions;
 mod tests_rtl_gutter;
 #[cfg(test)]
 mod tests_smart_cursoring;
+
+/// A press on the equation frame's grip: where it began, whether the pointer has moved off it
+/// (a drag, not a click), and the text position the equation would be dropped at.
+#[derive(Clone, Debug)]
+pub struct GripDrag {
+    start: Pos2,
+    moved: bool,
+    drop: Option<Pos>,
+}
+
+/// A selection inside the equation being edited, highlighted from its first to its last caret
+/// position: in the top-level argument the whole frame's height, as in Word; deeper, the
+/// argument's.
+fn paint_math_selection(
+    painter: &egui::Painter,
+    t: &Tokens,
+    pr: Rect,
+    bx: &wordcraft_layout::hit::EquationBox,
+    s: f32,
+    frame: &EquationFrame,
+    sp: Option<&wordcraft_doc::math_edit::MathSpan>,
+) {
+    let Some(sp) = sp else { return };
+    let (ex, base, ml) = (bx.x, bx.base, &bx.math);
+    let (Some(a), Some(b)) = (ml.slot(&sp.path, sp.start), ml.slot(&sp.path, sp.end)) else { return };
+    let (x0, x1) = (pr.min.x + (ex + a.x) * s, pr.min.x + (ex + b.x) * s);
+    let (y0, y1) = match ml.arg_extent(&sp.path) {
+        Some((_, _, up, down)) if !sp.path.is_empty() => (pr.min.y + (base - up) * s, pr.min.y + (base + down) * s),
+        _ => (frame.outline.min.y + 1.0, frame.outline.max.y - 1.0),
+    };
+    painter.rect_filled(Rect::from_min_max(pos2(x0.min(x1), y0), pos2(x0.max(x1), y1)), 0.0, t.selection);
+}
+
+/// Dragging the equation frame's grip: a dotted caret where the equation will land.
+fn paint_drop_caret(painter: &egui::Painter, t: &Tokens, layout: &DocLayout, rects: &[Rect], page_hint: usize, to: Option<&Pos>, s: f32) {
+    let Some(c) = to.and_then(|to| layout.caret_on(to, page_hint)) else { return };
+    let Some(dr) = rects.get(c.page) else { return };
+    let scale = layout.pages.get(c.page).map_or(s, |page| page_screen_scale(*dr, page, s));
+    let x = (dr.min.x + c.x * scale).round() + 0.5;
+    let (y0, y1) = (dr.min.y + c.top * scale, dr.min.y + (c.top + c.height) * scale);
+    let mut y = y0;
+    while y < y1 {
+        painter.line_segment([pos2(x, y), pos2(x, (y + 2.0).min(y1))], Stroke::new(1.5, t.equation_box));
+        y += 4.0;
+    }
+}

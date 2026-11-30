@@ -306,6 +306,7 @@ impl Session {
         let Some(nodes) = self.equation_nodes(&at) else { return };
         if let Some(m) = self.math.as_mut() {
             m.pos = wordcraft_doc::math_edit::clamp(&nodes, &pos);
+            m.anchor = None;
         }
     }
 

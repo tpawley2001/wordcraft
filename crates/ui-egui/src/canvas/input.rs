@@ -243,15 +243,20 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
     };
     let hf_enter = enters_header_footer(app, story, hf_zone);
     let pressed = ui.input(|i| i.pointer.primary_pressed()) && resp.contains_pointer() && !over_balloon(app, p);
-    // The equation frame's grip and options strip stay in the equation (the strip's click opens
-    // its menu, in `show`).
+    // The equation frame's grip and options strip stay in the equation: the grip drags it (or a
+    // click selects it), the strip's click opens its menu (in `show`).
     if pressed && on_frame {
+        if app.canvas.eq_options.is_some_and(|f| f.grip.contains(p)) {
+            app.canvas.eq_grip = Some(super::GripDrag { start: p, moved: false, drop: None });
+        }
         return;
     }
     if pressed {
         if handle_primary_press(app, &pointer, mods, hf_zone, hf_enter) {
             return;
         }
+    } else if handle_equation_drag(app, &pointer, mods) {
+        // The equation's grip or a selection inside it took the pointer.
     } else if app.canvas.dragging
         && ui.input(|i| i.pointer.primary_down())
         && let Some(m) = app.canvas.multi_drag.as_mut()
@@ -337,6 +342,7 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
         // content under it, this hit-test keeps the selection growing (#688).
     } else if app.canvas.dragging && ui.input(|i| i.pointer.primary_released()) {
         app.canvas.dragging = false;
+        app.canvas.math_drag = false;
         app.canvas.column_drag = None;
         app.canvas.unit_drag = None;
         app.canvas.plain_drag = None;
@@ -361,6 +367,56 @@ fn handle_page_pointer(app: &mut WordApp, pointer: PagePointer<'_>) {
         return;
     }
     show_hover_link(app, &pointer);
+}
+
+/// The pointer held after a press on the equation frame's grip (a drag moves the equation, a
+/// click selects it) or inside the equation being edited (a drag selects part of it). Returns
+/// true when it was one of those.
+fn handle_equation_drag(app: &mut WordApp, pointer: &PagePointer<'_>, mods: egui::Modifiers) -> bool {
+    let PagePointer { ui, layout, p, page, x, y, story, .. } = *pointer;
+    if let Some(g) = app.canvas.eq_grip.as_mut() {
+        if ui.input(|i| i.pointer.primary_down()) {
+            // Dragging the grip: the equation will land at the text position under the pointer.
+            g.moved |= (p - g.start).length() > 3.0;
+            if g.moved {
+                g.drop = layout.hit(page, x, y, story);
+            }
+        } else if let Some(g) = app.canvas.eq_grip.take() {
+            match g.drop {
+                // Ctrl (Option on the Mac) copies it there instead, as when dragging text in Word.
+                Some(to) if g.moved => {
+                    let copy = if cfg!(target_os = "macos") { mods.alt } else { mods.ctrl };
+                    let _ = app.run("equation.moveTo", json!({"to": to, "copy": copy}));
+                }
+                // A click on the grip selects the whole equation.
+                _ if !g.moved => {
+                    if let Some(m) = app.session.math.clone() {
+                        let _ = app.run("equation.exit", json!({"before": true}));
+                        let end = Pos { off: m.at.off + wordcraft_doc::para::OBJ.len_utf8(), ..m.at.clone() };
+                        app.session.sel = wordcraft_engine::Selection { anchor: m.at, focus: end };
+                    }
+                }
+                _ => {}
+            }
+        }
+        return true;
+    }
+    if app.canvas.math_drag && ui.input(|i| i.pointer.primary_down()) {
+        // Dragging from inside the equation being edited selects part of it, up to the caret
+        // position nearest the pointer, even with the pointer outside the equation.
+        if let Some(m) = app.session.math.clone()
+            && let Some(bx) = layout.equation_box(&m.at, app.session.page_hint)
+            && bx.page == page
+            && let Some(slot) = bx.math.hit(x - bx.x, bx.base - y)
+            && (slot.path != m.pos.path || slot.off != m.pos.off)
+        {
+            let pos = wordcraft_doc::math_edit::MathPos::new(slot.path.clone(), slot.off);
+            let _ = app.session.run("equation.edit", &json!({"pos": serde_json::to_value(&pos).unwrap_or_default(), "extend": true}));
+            app.canvas.caret_visible_since = crate::now_ms();
+        }
+        return true;
+    }
+    false
 }
 
 /// Click and Type starts only below the last body line on the page: beside a line, the
@@ -425,12 +481,16 @@ fn handle_primary_press(
         app.canvas.column_drag = None;
         return true;
     }
-    if !mods.shift
-        && let Some((at, inner)) = layout.equation_hit(page, x, y, story)
+    // A press in an equation puts the caret there and starts a drag that selects part of it;
+    // Shift+click in the equation being edited selects up to the click.
+    if let Some((at, inner)) = layout.equation_hit(page, x, y, story)
+        && (!mods.shift || app.session.math.as_ref().is_some_and(|m| m.at == at))
     {
         app.session.sel = wordcraft_engine::Selection::caret(at);
-        let _ = app.run("equation.edit", json!({"pos": serde_json::to_value(&inner).unwrap_or_default()}));
+        let _ = app.run("equation.edit", json!({"pos": serde_json::to_value(&inner).unwrap_or_default(), "extend": mods.shift}));
         app.session.page_hint = page;
+        app.canvas.dragging = true;
+        app.canvas.math_drag = true;
         return true;
     }
     if app.session.math.is_some() {

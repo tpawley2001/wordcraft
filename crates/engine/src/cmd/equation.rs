@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use wordcraft_doc::math::{Arg, MAX_PARSE_CHARS, MNode, Math, MathJc, parse_linear, to_linear};
-use wordcraft_doc::math_edit::{self as me, MathPos, TypeStyle};
+use wordcraft_doc::math_edit::{self as me, MathPos, MathSpan, TypeStyle};
 use wordcraft_doc::math_latex::{parse_latex, to_latex};
 use wordcraft_doc::para::OBJ;
 use wordcraft_doc::{InlineObject, Pos};
@@ -31,8 +31,11 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("equation.edit", "Edit Equation", "Equation", edit)
             .pure()
             .when(near_equation)
-            .params(r#"{"pos"?: {"path": [[node, child]…], "off": n}}"#),
+            .params(r#"{"pos"?: {"path": [[node, child]…], "off": n}, "extend"?: bool (select from where the caret was, as a drag or Shift+click)}"#),
         CommandSpec::new("equation.exit", "Leave Equation", "Equation", exit).pure().when(editing).params(r#"{"before"?: bool}"#),
+        CommandSpec::new("equation.moveTo", "Move Equation", "Equation", move_to)
+            .when(near_equation)
+            .params(r#"{"to": {"story", "path", "off"} (where to drop it), "copy"?: bool (keep the original, as Ctrl+drag)}"#),
         CommandSpec::new("equation.type", "Type in Equation", "Equation", type_text).when(editing).params(r#"{"text": string}"#),
         CommandSpec::new("equation.insertStructure", "Insert Structure", "Equation › Structures", insert_structure)
             .params(r#"{"id"?: string (see equation.gallery), "linear"?: string, "latex"?: string}"#),
@@ -40,7 +43,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("equation.move", "Move in Equation", "Equation", move_caret)
             .pure()
             .when(editing)
-            .params(r#"{"dir": "left|right|up|down|home|end|next|prev"}"#),
+            .params(r#"{"dir": "left|right|up|down|home|end|next|prev", "extend"?: bool (grow a selection, as Shift+arrows)}"#),
         CommandSpec::new("equation.backspace", "Delete Back in Equation", "Equation", |s, _| delete(s, true)).when(editing),
         CommandSpec::new("equation.delete", "Delete in Equation", "Equation", |s, _| delete(s, false)).when(editing),
         CommandSpec::new("equation.deleteSurrounding", "Delete Around Caret in Equation", "Equation", delete_surrounding)
@@ -221,7 +224,60 @@ fn with_eq<R>(s: &mut Session, at: &Pos, f: impl FnOnce(&mut Math, &mut bool) ->
     *math = candidate;
     *display = next_display;
     para.touch();
+    // An edit ends any selection inside the equation.
+    if let Some(m) = s.math.as_mut() {
+        m.anchor = None;
+    }
     Ok((r, EquationEffect { content_changed, state_changed }))
+}
+
+impl Session {
+    /// The part of the equation being edited that is selected (drawn highlighted), if any.
+    pub fn math_selection(&self) -> Option<MathSpan> {
+        selected(self).map(|(_, span)| span)
+    }
+}
+
+/// The selection inside the equation being edited, when it covers anything.
+pub(crate) fn selected(s: &Session) -> Option<(MathEdit, MathSpan)> {
+    let m = s.math.clone()?;
+    let anchor = m.anchor.as_ref()?;
+    let span = me::span(&nodes_of(s, &m.at)?, anchor, &m.pos);
+    (!span.is_empty()).then_some((m, span))
+}
+
+/// Delete the selection inside the equation being edited, if there is one: the caret takes its
+/// place. Typing, inserting and deleting replace a selection this way. Returns what the deletion
+/// changed, or `None` when nothing was selected.
+fn delete_selected(s: &mut Session) -> Result<Option<EquationEffect>, CmdError> {
+    let Some((m, span)) = selected(s) else {
+        if let Some(m) = s.math.as_mut() {
+            m.anchor = None;
+        }
+        return Ok(None);
+    };
+    let (pos, effect) = with_eq(s, &m.at, |math, _| me::delete_span(&mut math.nodes, &span))?;
+    if let Some(m) = s.math.as_mut() {
+        m.pos = pos;
+    }
+    Ok(Some(effect))
+}
+
+/// Cut's half of [`delete_selected`]: whether there was a selection to take out.
+pub(crate) fn cut_selected(s: &mut Session) -> Result<bool, CmdError> {
+    let Some(effect) = delete_selected(s)? else { return Ok(false) };
+    apply_effect(s, effect, false);
+    Ok(true)
+}
+
+/// The selection inside the equation being edited as a clipboard fragment: an equation of its own.
+pub(crate) fn selected_fragment(s: &Session) -> Option<wordcraft_doc::edit::Fragment> {
+    let (m, span) = selected(s)?;
+    let nodes = me::span_nodes(&nodes_of(s, &m.at)?, &span);
+    let mut d = wordcraft_doc::Document::from_text("");
+    let obj = InlineObject::Equation { linear: to_linear(&nodes), display: false, math: Math { nodes, ..Default::default() } };
+    let end = d.insert_object(&Pos::body(0, 0), obj, &Default::default()).ok()?;
+    Some(d.copy_range(&Pos::body(0, 0), &end))
 }
 
 /// All the text of an equation's runs (its linear form while shown linear).
@@ -242,7 +298,11 @@ fn result(s: &Session) -> CmdResult {
         _ => None,
     });
     let (linear, display) = info.unwrap_or_default();
-    Ok(json!({"editing": true, "linear": linear, "display": display, "pos": serde_json::to_value(&m.pos).unwrap_or(Value::Null)}))
+    let mut r = json!({"editing": true, "linear": linear, "display": display, "pos": serde_json::to_value(&m.pos).unwrap_or(Value::Null)});
+    if let Some((_, span)) = selected(s) {
+        r["selection"] = serde_json::to_value(&span).unwrap_or(Value::Null);
+    }
+    Ok(r)
 }
 
 /// Nodes from `linear`, `latex` or a gallery `id` / `builtin` parameter.
@@ -302,7 +362,7 @@ fn insert_nodes_as_equation(s: &mut Session, nodes: Arg, v: &Value) -> CmdResult
             return Err(CmdError::Failed("no equation editing session available".into()));
         };
         s.sel = Selection::caret(at.clone());
-        s.math = Some(MathEdit { at, pos: caret, session });
+        s.math = Some(MathEdit { at, pos: caret, session, anchor: None });
     } else {
         s.sel = Selection::caret(end);
     }
@@ -320,7 +380,21 @@ fn insert_nodes_as_equation(s: &mut Session, nodes: Arg, v: &Value) -> CmdResult
 /// Starts editing the equation at the caret, materializing lazy nodes and clamping the requested
 /// position, and returns the equation and caret.
 fn edit(s: &mut Session, v: &Value) -> CmdResult {
-    edit_at(s, v.get("pos").and_then(|p| serde_json::from_value::<MathPos>(p.clone()).ok()))
+    let pos = v.get("pos").and_then(|p| serde_json::from_value::<MathPos>(p.clone()).ok());
+    // Extending (a drag, Shift+click) keeps where the selection began in this equation, and
+    // the editing session it began in.
+    if p::bool(v, "extend").unwrap_or(false)
+        && let Some(m) = s.math.clone()
+        && equation_at_caret(s).is_some_and(|at| at == m.at)
+        && let Some(nodes) = nodes_of(s, &m.at)
+    {
+        let anchor = m.anchor.clone().unwrap_or_else(|| m.pos.clone());
+        let pos = pos.unwrap_or_else(|| MathPos::new(Vec::new(), me::units(&nodes)));
+        s.sel = Selection::caret(m.at.clone());
+        s.math = Some(MathEdit { pos: me::clamp(&nodes, &pos), anchor: Some(anchor), ..m });
+        return result(s);
+    }
+    edit_at(s, pos)
 }
 
 /// [`edit`] at `pos` in the equation, or at its end without one.
@@ -341,7 +415,7 @@ pub(super) fn edit_at(s: &mut Session, pos: Option<MathPos>) -> CmdResult {
         return Err(CmdError::Failed("no equation editing session available".into()));
     };
     s.sel = Selection::caret(at.clone());
-    s.math = Some(MathEdit { pos: me::clamp(&nodes, &pos), at, session });
+    s.math = Some(MathEdit { pos: me::clamp(&nodes, &pos), at, session, anchor: None });
     result(s)
 }
 
@@ -353,6 +427,60 @@ fn exit(s: &mut Session, v: &Value) -> CmdResult {
         s.sel = Selection::caret(Pos { off, ..m.at });
     }
     sel_result(s)
+}
+
+/// Drag the equation by its frame's grip and drop it at `to` (Word): it moves there in one step
+/// and is edited where it landed. Dropped on itself it stays.
+fn move_to(s: &mut Session, v: &Value) -> CmdResult {
+    // A refused move (a locked control, protection) puts the document back; the equation stays
+    // in editing too.
+    let editing = s.math.clone();
+    let r = move_equation(s, v);
+    if r.is_err() {
+        s.math = editing;
+    }
+    r
+}
+
+fn move_equation(s: &mut Session, v: &Value) -> CmdResult {
+    let to: Pos = v.get("to").and_then(|p| serde_json::from_value(p.clone()).ok()).ok_or_else(|| CmdError::Params("`to` required".into()))?;
+    let at = equation_at_caret(s).ok_or_else(|| CmdError::Disabled("no equation at the caret".into()))?;
+    let n = OBJ.len_utf8();
+    let same_para = to.story == at.story && to.path == at.path;
+    if same_para && to.off >= at.off && to.off <= at.off + n {
+        return result(s);
+    }
+    if s.doc.para_at(&to).is_none_or(|p| to.off > p.len() || !p.text.is_char_boundary(to.off)) {
+        return Err(CmdError::Params("`to` is not a position in the document".into()));
+    }
+    let inner = s.math.as_ref().map(|m| m.pos.clone()).unwrap_or_default();
+    let frag = s.doc.copy_range(&at, &Pos { off: at.off + n, ..at.clone() });
+    // The copy goes in first (tracked, as a paste would), then the original comes out.
+    if let Some(m) = s.math.take() {
+        s.fold_math_steps(m.session);
+    }
+    s.sel = Selection::caret(to.clone());
+    super::paste::insert(s, frag)?;
+    let mut new_at = to;
+    if !p::bool(v, "copy").unwrap_or(false) {
+        let from = if same_para && new_at.off <= at.off { Pos { off: at.off + n, ..at.clone() } } else { at.clone() };
+        s.sel = Selection { anchor: from.clone(), focus: Pos { off: from.off + n, ..from.clone() } };
+        let len = |s: &Session| s.doc.para_at(&from).map(|p| p.len());
+        let before = len(s);
+        delete_selection(s)?;
+        // The original leaves the text before the drop point, unless it stays there as a tracked
+        // deletion (tracked, the author's own insertion still goes).
+        if same_para && from.off < new_at.off && len(s) < before {
+            new_at.off = new_at.off.saturating_sub(n);
+        }
+    }
+    let nodes = nodes_of(s, &new_at).ok_or_else(|| CmdError::Failed("the equation didn't land".into()))?;
+    let Some(session) = crate::next_math_session() else {
+        return Err(CmdError::Failed("no equation editing session available".into()));
+    };
+    s.sel = Selection::caret(new_at.clone());
+    s.math = Some(MathEdit { pos: me::clamp(&nodes, &inner), at: new_at, session, anchor: None });
+    result(s)
 }
 
 fn current(s: &Session) -> Result<MathEdit, CmdError> {
@@ -377,6 +505,9 @@ fn push_capped(rewrites: &mut Vec<(Arg, MathPos, usize)>, rewrite: (Arg, MathPos
 /// holding the text as typed from it on, so Undo takes back one build-up at a time, as Word does.
 fn type_text(s: &mut Session, v: &Value) -> CmdResult {
     let text: String = p::req_str(v, "text")?.chars().take(crate::MAX_EQUATION_TYPE_CHARS).collect();
+    current(s)?;
+    // Typing replaces a selection, in the same undo step.
+    let replaced = if text.is_empty() { None } else { delete_selected(s)? };
     let m = current(s)?;
     if text.is_empty() {
         // No normalization, no linear-cache rewrite, no revision: an empty commit is a no-op.
@@ -391,7 +522,7 @@ fn type_text(s: &mut Session, v: &Value) -> CmdResult {
     let mut transformed = false;
     // The equation and caret just before each rewrite, and where its trigger is in `text`.
     let mut rewrites: Vec<(Arg, MathPos, usize)> = Vec::new();
-    let (_, effect) = with_eq(s, &m.at, |math, _| {
+    let (_, mut effect) = with_eq(s, &m.at, |math, _| {
         if math.linear {
             // Linear form is plain text: no build-up.
             pos = me::insert_text(&mut math.nodes, &pos, &text, TypeStyle::default());
@@ -440,6 +571,9 @@ fn type_text(s: &mut Session, v: &Value) -> CmdResult {
             pos = me::insert_text(&mut math.nodes, &pos, &c.to_string(), style);
         }
     })?;
+    if let Some(r) = replaced {
+        effect.merge(r);
+    }
     if let Some(m) = s.math.as_mut() {
         m.pos = pos;
     }
@@ -473,12 +607,15 @@ fn set_literal(nodes: &mut Arg) {
 /// literal text in linear form, or nodes at the caret in built-up form.
 fn insert_structure(s: &mut Session, v: &Value) -> CmdResult {
     let nodes = nodes_from(v).ok_or_else(|| CmdError::Params("give an id, linear or latex".into()))?;
-    let Some(m) = s.math.clone() else {
+    if s.math.is_none() {
         // Outside an equation: a new equation holding the structure.
         return insert_nodes_as_equation(s, nodes, &json!({}));
-    };
+    }
+    // A structure takes a selection's place.
+    let replaced = delete_selected(s)?;
+    let m = current(s)?;
     let mut pos = m.pos.clone();
-    let (_, effect) = with_eq(s, &m.at, |math, _| {
+    let (_, mut effect) = with_eq(s, &m.at, |math, _| {
         if math.linear {
             pos = me::insert_text(&mut math.nodes, &pos, &to_linear(&nodes), TypeStyle::default());
             set_literal(&mut math.nodes);
@@ -486,6 +623,9 @@ fn insert_structure(s: &mut Session, v: &Value) -> CmdResult {
             pos = me::insert_nodes(&mut math.nodes, &pos, nodes);
         }
     })?;
+    if let Some(r) = replaced {
+        effect.merge(r);
+    }
     if let Some(m) = s.math.as_mut() {
         m.pos = pos;
     }
@@ -500,17 +640,23 @@ fn insert_symbol(s: &mut Session, v: &Value) -> CmdResult {
     if c.is_empty() {
         return Err(CmdError::Params("empty char".into()));
     }
-    let Some(m) = s.math.clone() else {
+    if s.math.is_none() {
         return insert_nodes_as_equation(s, parse_linear(&c), &json!({}));
-    };
+    }
+    // A symbol takes a selection's place.
+    let replaced = delete_selected(s)?;
+    let m = current(s)?;
     let mut pos = m.pos.clone();
     let style = TypeStyle { nor: s.math_normal_text };
-    let (_, effect) = with_eq(s, &m.at, |math, _| {
+    let (_, mut effect) = with_eq(s, &m.at, |math, _| {
         pos = me::insert_text(&mut math.nodes, &pos, &c, style);
         if math.linear {
             set_literal(&mut math.nodes);
         }
     })?;
+    if let Some(r) = replaced {
+        effect.merge(r);
+    }
     if let Some(m) = s.math.as_mut() {
         m.pos = pos;
     }
@@ -540,6 +686,8 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
     if !matches!(dir, "left" | "right" | "up" | "down" | "home" | "end" | "next" | "prev") {
         return Err(CmdError::Params(format!("unknown direction {dir}")));
     }
+    // Extending (Shift+arrows) grows a selection from where it began, and changes nothing.
+    let extend = p::bool(v, "extend").unwrap_or(false);
     // Leaving a slot finishes what was typed there (AutoCorrect names, build-up). That is worked
     // out on a local copy: plain navigation must leave the equation (and its source OMML)
     // untouched, and a real change is a document edit — undoable and marking the document dirty
@@ -550,7 +698,7 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
     );
     let mut nodes = nodes_of(s, &m.at).ok_or_else(|| CmdError::Failed("no equation there".into()))?;
     let mut pos = m.pos.clone();
-    if !s.math_normal_text && !shown_linear {
+    if !extend && !s.math_normal_text && !shown_linear {
         let latex = s.math_latex;
         let mac = s.prefs.autocorrect.math();
         let functions = mac.functions();
@@ -594,11 +742,14 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
     };
     match next {
         Some(p) => {
-            if let Some(m) = s.math.as_mut() {
-                m.pos = p;
+            if let Some(mm) = s.math.as_mut() {
+                mm.anchor = if extend { Some(mm.anchor.clone().unwrap_or_else(|| m.pos.clone())) } else { None };
+                mm.pos = p;
             }
             result(s)
         }
+        // A selection stops at the equation's ends.
+        None if extend => result(s),
         // Past either end: the caret leaves the equation.
         None => exit(s, &json!({"before": dir == "left"})),
     }
@@ -606,6 +757,12 @@ fn move_caret(s: &mut Session, v: &Value) -> CmdResult {
 /// With the caret in an empty equation, removes the whole equation as a content change;
 /// otherwise deletes backward or forward, updates the caret and records the effect.
 fn delete(s: &mut Session, back: bool) -> CmdResult {
+    current(s)?;
+    // Backspace and Delete take a selection away whole.
+    if let Some(effect) = delete_selected(s)? {
+        apply_effect(s, effect, false);
+        return result(s);
+    }
     let m = current(s)?;
     let nodes = nodes_of(s, &m.at).ok_or_else(|| CmdError::Failed("no equation there".into()))?;
     // An empty equation goes away entirely: removing the object is a content change.
@@ -911,6 +1068,7 @@ fn get(s: &mut Session, _: &Value) -> CmdResult {
         "linearForm": math.linear,
         "editing": s.math.is_some(),
         "pos": s.math.as_ref().map(|m| serde_json::to_value(&m.pos).unwrap_or(Value::Null)),
+        "selection": s.math_selection().map(|sp| serde_json::to_value(&sp).unwrap_or(Value::Null)),
         "at": super::pos_json(&at),
     }))
 }

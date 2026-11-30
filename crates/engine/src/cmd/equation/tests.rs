@@ -1242,3 +1242,174 @@ fn autocorrect_and_build_up_on_one_space_undo_separately() {
     assert_eq!(linear(&s), "a/b\\pm ", "then the AutoCorrect");
     assert_eq!(caret_off(&s), 7);
 }
+
+/// An equation `x=(a+b)/c+1` being edited, the caret at its start.
+fn editing_a_fraction() -> Session {
+    let mut s = session();
+    s.run("insert.equation", &json!({"linear": "x=(a+b)/c+1"})).unwrap();
+    s.run("equation.move", &json!({"dir": "home"})).unwrap();
+    assert_eq!(s.math.as_ref().unwrap().pos, MathPos::new(vec![], 0));
+    s
+}
+
+/// Dragging the frame's grip moves the equation where it's dropped, in one undo step, and
+/// it is edited there; tracked, the move is a deletion and an insertion.
+#[test]
+fn the_grip_moves_the_equation_where_it_is_dropped() {
+    let text_of = |s: &Session| s.doc.para_at(&Pos::body(0, 0)).map(|p| p.text.replace(OBJ, "[eq]")).unwrap_or_default();
+    let mut s = session();
+    s.run("text.insert", &json!({"text": "Before after."})).unwrap();
+    s.sel = Selection::caret(Pos::body(0, 7));
+    s.run("insert.equation", &json!({"linear": "a/b"})).unwrap();
+    assert_eq!(text_of(&s), "Before [eq]after.");
+    // Forward, past the end of "after".
+    s.run("equation.moveTo", &json!({"to": Pos::body(0, 15)})).unwrap();
+    assert_eq!(text_of(&s), "Before after[eq].");
+    let m = s.math.clone().unwrap();
+    assert_eq!(m.at, Pos::body(0, 12));
+    assert_eq!(linear(&s), "a/b");
+    // Back to the start; then one undo puts it back.
+    s.run("equation.moveTo", &json!({"to": Pos::body(0, 0)})).unwrap();
+    assert_eq!(text_of(&s), "[eq]Before after.");
+    s.run("edit.undo", &json!({})).unwrap();
+    assert_eq!(text_of(&s), "Before after[eq].");
+    // Dropped on itself it stays; a position outside the document is refused.
+    s.run("equation.edit", &json!({})).unwrap();
+    s.run("equation.moveTo", &json!({"to": Pos::body(0, 12)})).unwrap();
+    assert_eq!(text_of(&s), "Before after[eq].");
+    assert!(s.run("equation.moveTo", &json!({"to": Pos::body(5, 0)})).is_err());
+    assert!(s.run("equation.moveTo", &json!({"to": Pos::body(0, 99)})).is_err());
+    // Ctrl+drag copies.
+    s.run("equation.moveTo", &json!({"to": Pos::body(0, 0), "copy": true})).unwrap();
+    assert_eq!(text_of(&s), "[eq]Before after[eq].");
+    // Tracked: the original stays as a deletion, the new one is an insertion.
+    let mut s = session();
+    s.run("insert.equation", &json!({"linear": "x"})).unwrap();
+    s.run("equation.exit", &json!({})).unwrap();
+    s.run("text.insert", &json!({"text": " tail"})).unwrap();
+    s.doc.settings.track_changes = true;
+    s.sel = Selection::caret(Pos::body(0, 0));
+    s.run("equation.edit", &json!({})).unwrap();
+    s.run("equation.moveTo", &json!({"to": Pos::body(0, 8)})).unwrap();
+    let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    assert_eq!(p.text.matches(OBJ).count(), 2, "{:?}", p.text);
+    assert!(p.runs.iter().any(|r| r.props.del.is_some()) && p.runs.iter().any(|r| r.props.ins.is_some()));
+    assert_eq!(s.math.as_ref().map(|m| m.at.off), Some(8));
+}
+
+/// Tracked, an equation the author inserted is removed outright when it moves, so a drop
+/// further on in the same paragraph lands where the pointer let go.
+#[test]
+fn a_tracked_insertion_moved_forward_lands_at_the_drop() {
+    let mut s = session();
+    s.run("insert.equation", &json!({"linear": "x"})).unwrap();
+    s.run("equation.exit", &json!({})).unwrap();
+    s.run("text.insert", &json!({"text": " tail"})).unwrap();
+    // A tracked paste of the equation at the start: the author's own insertion.
+    s.sel = Selection { anchor: Pos::body(0, 0), focus: Pos::body(0, OBJ.len_utf8()) };
+    s.run("edit.copy", &json!({})).unwrap();
+    s.doc.settings.track_changes = true;
+    s.sel = Selection::caret(Pos::body(0, 0));
+    s.run("edit.paste", &json!({})).unwrap();
+    s.sel = Selection::caret(Pos::body(0, 0));
+    s.run("equation.edit", &json!({})).unwrap();
+    let end = s.doc.para_at(&Pos::body(0, 0)).unwrap().len();
+    s.run("equation.moveTo", &json!({"to": Pos::body(0, end)})).unwrap();
+    let p = s.doc.para_at(&Pos::body(0, 0)).unwrap();
+    assert_eq!(p.text.matches(OBJ).count(), 2, "{:?}", p.text);
+    let at = s.math.as_ref().unwrap().at.clone();
+    assert_eq!(at.off, p.len() - OBJ.len_utf8(), "{:?}", p.text);
+    assert!(matches!(p.object_at(at.off), Some(InlineObject::Equation { .. })));
+}
+
+/// A move the document refuses (here a control locked against editing around the equation)
+/// leaves the document as it was and the equation still being edited.
+#[test]
+fn a_refused_move_keeps_the_equation_in_editing() {
+    let mut s = session();
+    s.run("text.insert", &json!({"text": "Before after."})).unwrap();
+    s.sel = Selection::caret(Pos::body(0, 7));
+    s.run("insert.equation", &json!({"linear": "a/b"})).unwrap();
+    s.run("equation.exit", &json!({})).unwrap();
+    s.sel = Selection { anchor: Pos::body(0, 7), focus: Pos::body(0, 7 + OBJ.len_utf8()) };
+    s.run("developer.richText", &json!({"tag": "eq"})).unwrap();
+    s.run("developer.properties", &json!({"control": "eq", "lockEdit": true})).unwrap();
+    let at = s
+        .doc
+        .para_at(&Pos::body(0, 0))
+        .unwrap()
+        .object_offsets()
+        .into_iter()
+        .find(|o| matches!(s.doc.para_at(&Pos::body(0, 0)).unwrap().object_at(*o), Some(InlineObject::Equation { .. })));
+    s.sel = Selection::caret(Pos::body(0, at.unwrap()));
+    s.run("equation.edit", &json!({})).unwrap();
+    let (before, editing) = (s.doc.clone(), s.math.clone());
+    assert!(s.run("equation.moveTo", &json!({"to": Pos::body(0, 0)})).is_err());
+    assert_eq!(s.doc, before);
+    assert_eq!(s.math, editing);
+}
+
+/// Shift+arrows select inside an equation; moving without Shift ends the selection.
+#[test]
+fn shift_arrows_select_inside_an_equation() {
+    let mut s = editing_a_fraction();
+    s.dirty = false;
+    let undo_steps = s.undo_labels().len();
+    for _ in 0..2 {
+        s.run("equation.move", &json!({"dir": "right", "extend": true})).unwrap();
+    }
+    let r = s.run("equation.move", &json!({"dir": "right", "extend": true})).unwrap();
+    // x, = and then into the numerator: the selection takes the whole fraction.
+    assert_eq!(s.math_selection(), Some(MathSpan { path: vec![], start: 0, end: 3 }), "{r}");
+    assert_eq!(r["selection"]["end"], 3);
+    // Selecting changed nothing and is no edit.
+    assert_eq!(linear(&s), "x=(a+b)/c+1");
+    assert!(!s.dirty && s.undo_labels().len() == undo_steps);
+    // At the end it stops in the equation instead of leaving it.
+    for _ in 0..12 {
+        s.run("equation.move", &json!({"dir": "right", "extend": true})).unwrap();
+    }
+    assert!(s.math.is_some());
+    assert_eq!(s.math_selection().map(|p| (p.start, p.end)), Some((0, 5)));
+    s.run("equation.move", &json!({"dir": "left"})).unwrap();
+    assert_eq!(s.math_selection(), None);
+}
+
+/// Typing, a structure or Backspace replaces the selection, in one undo step.
+#[test]
+fn typing_or_deleting_replaces_the_selection() {
+    let mut s = editing_a_fraction();
+    let fraction = MathPos::new(vec![(1, 0)], 1);
+    s.run("equation.edit", &json!({"pos": MathPos::new(vec![], 2)})).unwrap();
+    s.run("equation.edit", &json!({"pos": fraction, "extend": true})).unwrap();
+    s.run("equation.type", &json!({"text": "y"})).unwrap();
+    assert_eq!(linear(&s), "x=y+1");
+    assert_eq!(s.math_selection(), None);
+    s.run("edit.undo", &json!({})).unwrap();
+    s.run("equation.edit", &json!({"pos": MathPos::new(vec![], 0)})).unwrap();
+    assert_eq!(linear(&s), "x=(a+b)/c+1");
+    // Backspace takes the selection away, and only it.
+    s.run("equation.move", &json!({"dir": "right", "extend": true})).unwrap();
+    s.run("equation.backspace", &json!({})).unwrap();
+    assert_eq!(linear(&s), "=(a+b)/c+1");
+    // A structure takes the selection's place too.
+    s.run("equation.move", &json!({"dir": "right", "extend": true})).unwrap();
+    s.run("equation.insertStructure", &json!({"linear": "√⬚"})).unwrap();
+    assert!(linear(&s).starts_with('√'), "{}", linear(&s));
+}
+
+/// Copy and Cut take the selected part as an equation of its own.
+#[test]
+fn copy_and_cut_take_the_selected_part() {
+    let mut s = editing_a_fraction();
+    s.run("equation.edit", &json!({"pos": MathPos::new(vec![(1, 0)], 0)})).unwrap();
+    s.run("equation.edit", &json!({"pos": MathPos::new(vec![(1, 0)], 3), "extend": true})).unwrap();
+    assert!(s.run("edit.copy", &json!({})).unwrap()["mathml"].as_str().is_some_and(|m| m.contains("<mi>a</mi>")));
+    assert_eq!(s.clipboard.as_ref().and_then(|f| f.sole_equation()).map(|(l, _)| l.to_string()), Some("a+b".to_string()));
+    assert!(s.math.is_some(), "copying stays in the equation");
+    s.run("edit.cut", &json!({})).unwrap();
+    // The numerator is left empty (its placeholder shows).
+    assert_eq!(linear(&s), "x=()/c+1");
+    // Nothing selected: Cut is unavailable, as with a text caret.
+    assert!(s.run("edit.cut", &json!({})).is_err());
+}

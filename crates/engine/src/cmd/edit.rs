@@ -44,6 +44,11 @@ fn has_sel(s: &Session) -> Option<&'static str> {
     if s.sel.is_collapsed() && s.cell_range().is_none() { Some("nothing is selected") } else { None }
 }
 
+/// Text, or part of the equation being edited, is selected.
+fn has_sel_or_math(s: &Session) -> Option<&'static str> {
+    if super::equation::selected(s).is_some() { None } else { has_sel(s) }
+}
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("edit.undo", "Undo", "Quick Access Toolbar", |s, _| {
@@ -81,7 +86,7 @@ pub fn specs() -> Vec<CommandSpec> {
         })
         .key("Mod+Y")
         .pure(),
-        CommandSpec::new("edit.cut", "Cut", "Home › Clipboard", cut).key("Mod+X").when(has_sel),
+        CommandSpec::new("edit.cut", "Cut", "Home › Clipboard", cut).key("Mod+X").when(has_sel_or_math),
         CommandSpec::new("edit.copy", "Copy", "Home › Clipboard", copy).key("Mod+C / Mod+Insert").pure(),
         // Word's Spike (Ctrl+F3, Ctrl+Shift+F3; ⌘ on the Mac): the AutoText entry "Spike", so Quick
         // Parts and AutoText insert it without emptying it, as in Word.
@@ -285,6 +290,10 @@ pub(crate) fn take_copy(s: &mut Session, f: Fragment) -> Value {
 
 /// Copy: the selection's fragment ([`selection_fragment`]) onto the clipboard.
 fn copy_with(s: &mut Session) -> CmdResult {
+    // Part of the equation being edited copies as an equation of its own.
+    if let Some(f) = super::equation::selected_fragment(s) {
+        return Ok(take_copy(s, f));
+    }
     match selection_fragment(s) {
         Some(f) => Ok(take_copy(s, f)),
         None => Ok(json!({"text": ""})),
@@ -374,6 +383,10 @@ fn clipboard_lists(s: &Session, d: &mut wordcraft_doc::Document) -> wordcraft_do
 fn cut(s: &mut Session, _: &Value) -> CmdResult {
     let whole = super::table::selected_table(s);
     let r = copy_with(s)?;
+    // Part of the equation being edited: it comes out of the equation.
+    if super::equation::cut_selected(s)? {
+        return Ok(r);
+    }
     // A whole table selected: Cut removes the table, as Delete Table does (#1744). With Track
     // Changes on, the cut below marks its text deleted (a tracked cut may become a move).
     if !s.doc.settings.track_changes
