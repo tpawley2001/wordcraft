@@ -183,6 +183,23 @@ fn apply_notes(dop: &[u8], settings: &mut Settings) {
     }
 }
 
+/// In a Word 97 or Word 2000 file (`version` <= 0x00D9) the DOP's footnote position places the
+/// footnotes of the whole document ([MS-DOC] §2.7.2 fpc); sprmSFpc is a later file's per-section
+/// position. Word places footnotes by the section's own position, so the DOP's beneath text is
+/// given to every section that states none. The document-wide value stays in `settings`.
+pub(crate) fn footnotes_beneath_text_in_sections<'a>(
+    settings: &Settings,
+    version: u16,
+    sections: impl Iterator<Item = &'a mut wordcraft_doc::section::SectionProps>,
+) {
+    if version > NOTE_OPTIONS_LAST_NFIB || settings.footnote_pr.pos != Some(NotePos::BeneathText) {
+        return;
+    }
+    for s in sections.filter(|s| s.footnote_pr.pos.is_none()) {
+        s.footnote_pr.pos = Some(NotePos::BeneathText);
+    }
+}
+
 /// Apply the DOP's compatibility options to `settings`. A DOP outside the Table stream or empty is
 /// ignored (the defaults stay). The `Copts` flags-word options newer than the Word version that
 /// saved the file (told by the DOP size) are on whatever their stored bits, as in Word. Files written by Word 2000 or earlier (`version`, the FIB's

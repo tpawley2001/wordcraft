@@ -388,7 +388,8 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
     for (style, chr) in sheet.styles.iter_mut().zip(resolved) {
         style.chr = chr;
     }
-    let sects = sections::parse(&word, &table, &fib);
+    let mut sects = sections::parse(&word, &table, &fib);
+    dop::footnotes_beneath_text_in_sections(&doc.settings, fib.version, sects.iter_mut().map(|s| &mut s.props));
     let stories = sections::header_stories(&table, &fib);
     // Subdocument layout in the CP space: main document, footnotes, headers, comments,
     // endnotes, text boxes, header text boxes.
@@ -569,6 +570,8 @@ fn read_limited(bytes: &[u8], password: Option<&str>, max_paragraphs: usize) -> 
         l.footers = HeaderSet { even: id_of(2), default: id_of(3), first: id_of(5) };
         doc.last_section = l;
     }
+    // A file without a section table has one section, the default one.
+    dop::footnotes_beneath_text_in_sections(&doc.settings, fib.version, std::iter::once(&mut doc.last_section));
 
     if paragraphs.exceeded.get() {
         return Err(paragraph_limit(max_paragraphs));

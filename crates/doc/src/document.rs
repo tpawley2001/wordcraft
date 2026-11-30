@@ -415,7 +415,9 @@ impl Document {
     /// The footnote (`endnote` false) or endnote options in effect in section `sect`: its own,
     /// else the document's, else Word's defaults (footnotes at the page bottom in 1, 2, 3;
     /// endnotes at the end of the document in i, ii, iii; numbered on through the document).
-    /// Placements that don't apply to the kind fall back to its default.
+    /// Placements that don't apply to the kind fall back to its default. Footnote placement comes
+    /// from the section alone, as in Word: its `beneathText` or `sectEnd` puts them beneath the
+    /// text, anything else the page bottom; the document-wide position is kept but not used.
     pub fn note_options(&self, sect: &SectionProps, endnote: bool) -> section::NoteOptions {
         use section::NotePos;
         let (own, doc, fmt) = if endnote {
@@ -423,11 +425,13 @@ impl Document {
         } else {
             (&sect.footnote_pr, &self.settings.footnote_pr, self.settings.footnote_format)
         };
-        let pos = own.pos.or(doc.pos);
         let pos = if endnote {
-            pos.filter(|p| matches!(p, NotePos::SectEnd | NotePos::DocEnd)).unwrap_or(NotePos::DocEnd)
+            own.pos.or(doc.pos).filter(|p| matches!(p, NotePos::SectEnd | NotePos::DocEnd)).unwrap_or(NotePos::DocEnd)
         } else {
-            pos.filter(|p| matches!(p, NotePos::PageBottom | NotePos::BeneathText)).unwrap_or(NotePos::PageBottom)
+            match own.pos {
+                Some(NotePos::BeneathText | NotePos::SectEnd) => NotePos::BeneathText,
+                _ => NotePos::PageBottom,
+            }
         };
         section::NoteOptions {
             pos,

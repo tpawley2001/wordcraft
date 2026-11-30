@@ -2156,6 +2156,19 @@ fn an_empty_section_mark_stays_on_a_full_page() {
     assert_eq!(pages(false), 3);
 }
 
+/// Sets every section's footnotes beneath the text (Word reads the position from the section only).
+fn footnotes_beneath_text(d: &mut Document) {
+    use wordcraft_doc::section::NotePos;
+    d.last_section.footnote_pr.pos = Some(NotePos::BeneathText);
+    for b in d.body.iter_mut() {
+        if let Block::Para(p) = Arc::make_mut(b)
+            && let Some(s) = p.section.as_mut()
+        {
+            s.footnote_pr.pos = Some(NotePos::BeneathText);
+        }
+    }
+}
+
 /// #3974's document: A4 with 56.7 pt margins, Arial 11 pt at Word's 1.08 line spacing (259/240)
 /// with 8 pt after; "Intro" with a footnote (single-spaced, no space after), "Fill" pushed down
 /// by `before` points of space before (none after), the paragraphs `items` (a numbered list if
@@ -2254,9 +2267,8 @@ fn footnotes_below_text_stay_put_below_an_empty_section_mark_without_room() {
     // #3974 with the footnotes set below the text: on the steps of the sweep where the mark stays
     // on the page without room above the note, the note still goes below "Fill", where it goes
     // without the mark, not down to the page bottom.
-    use wordcraft_doc::section::{NotePos, NoteProps};
     let beneath = |(mut d, id, at): (Document, u32, usize)| {
-        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        footnotes_beneath_text(&mut d);
         (d, id, at)
     };
     let mut without_room = 0;
@@ -2283,10 +2295,9 @@ fn a_numbered_empty_section_mark_draws_no_label_and_leaves_notes_in_place() {
     // An empty numbered section mark draws no label and leaves notes below the text
     // where they would be with the same mark unnumbered.
     use wordcraft_doc::props::NumRef;
-    use wordcraft_doc::section::{NotePos, NoteProps};
     for before in (400..=700).map(|b| b as f32) {
         let (mut d, id, at) = section_mark_note_doc(before, &["One", "Two"], true, true);
-        d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+        footnotes_beneath_text(&mut d);
         let num = para_props(&mut d, at - 1).numbering.expect("the list items are numbered").num;
         let mark = para_props(&mut d, at);
         (mark.numbering, mark.space_after) = (Some(NumRef { num, level: 0 }), Some(200.0));
@@ -14329,7 +14340,9 @@ fn endnotes_at_section_end_and_footnotes_below_text() {
     let fid = footnote(&mut d, &Pos::body(0, 2), "A footnote.");
     let top = |d: &Document| lay(d).caret(&d.start_of(StoryRef::Part(fid))).unwrap().top;
     let bottom = top(&d);
-    d.settings.footnote_pr = NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
+    // Word places footnotes by the section's own position (the document-wide one alone doesn't move them).
+    d.para_mut(StoryRef::Body, &Path::top(1)).unwrap().section.as_mut().unwrap().footnote_pr =
+        NoteProps { pos: Some(NotePos::BeneathText), ..Default::default() };
     let below = top(&d);
     let text = lay(&d).caret(&Pos::body(1, 0)).unwrap();
     assert!(below > text.top + text.height && below < bottom - 100.0, "{below} {bottom} {text:?}");
