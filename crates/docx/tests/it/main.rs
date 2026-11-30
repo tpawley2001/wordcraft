@@ -147,6 +147,7 @@ mod text_boxes;
 mod text_effect_shadow_transform;
 mod text_effects_3d;
 mod text_whitespace;
+mod textbox_comments;
 mod theme_font_slots;
 mod thumbnail;
 mod toc_ranges;
