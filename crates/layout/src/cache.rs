@@ -28,6 +28,8 @@ pub(crate) struct Key {
     pub(crate) sref: u64,
     /// The word being typed in this paragraph, left without a spelling squiggle.
     pub(crate) typing: Option<(usize, usize)>,
+    /// Laid out in a table cell set to Fit text.
+    pub(crate) fit_cell: bool,
 }
 
 /// Memoised paragraph layouts.

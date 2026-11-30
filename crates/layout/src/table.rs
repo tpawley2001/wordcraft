@@ -521,6 +521,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
                 fitted: &[],
                 draft_font: None,
                 font_substitutes: &font_substitutes,
+                fit_cell: false,
             };
             let (mut min, mut max) = (EMPTY_TEXT, EMPTY_TEXT);
             if cell.props.vmerge != VMerge::Continue && !cell.props.text_direction.is_turned() {
@@ -1278,7 +1279,7 @@ fn layout_shown(ctx: &mut Ctx, story: StoryRef, t: &Table, map: &[usize], path: 
                 let BoxLayout { mut items, mut height, floats_bottom, last_top, table_areas, .. } = layout_box(
                     ctx,
                     BoxInput {
-                        context: BoxContext::Cell { text, left: -margins[1], right: x1 - x0 - margins[1], clamp: true },
+                        context: BoxContext::Cell { text, left: -margins[1], right: x1 - x0 - margins[1], clamp: true, fit: cell.props.fit_text },
                         ..BoxInput::cell(story, &cell.blocks, &cpath, cw, text, depth)
                     },
                 );

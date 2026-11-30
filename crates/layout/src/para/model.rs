@@ -644,4 +644,7 @@ pub struct ParaEnv<'a> {
     pub draft_font: Option<(&'a str, f32)>,
     /// The fonts the user picked to show missing fonts in ([`crate::LayoutOptions::font_substitutes`]).
     pub font_substitutes: &'a crate::FontSubstitutes,
+    /// In a table cell set to Fit text (`w:tcFitText`): the paragraph is fitted on one line the
+    /// cell's width.
+    pub fit_cell: bool,
 }

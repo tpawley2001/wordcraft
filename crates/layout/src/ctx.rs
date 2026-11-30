@@ -114,6 +114,8 @@ pub(crate) struct Ctx<'a> {
     /// While a table standing in a text frame is laid out ([`crate::table::text_frame`]): its cells'
     /// paragraphs carry the frame, which places the table, not each paragraph.
     pub(crate) in_framed_table: bool,
+    /// While a table cell set to Fit text lays out its own paragraphs ([`para::ParaEnv::fit_cell`]).
+    pub(crate) fit_cell: bool,
 }
 
 struct ParaEnvInput<'a> {
@@ -283,6 +285,7 @@ impl Ctx<'_> {
             fitted: &[],
             draft_font: None,
             font_substitutes: &self.opts.font_substitutes,
+            fit_cell: false,
         };
         let pl = Arc::new(para::layout_para_with_styles(&p, &env, &self.styles));
         self.numbers.insert(n, pl.clone());
@@ -524,6 +527,7 @@ impl Ctx<'_> {
             hide_deleted: self.hide_deleted,
             sref: if self.fields.styleref.is_some() && styleref::has_styleref(p) { self.fields.styleref_key(p) } else { 0 },
             typing: self.opts.typing_word.filter(|t| t.rev == p.rev).map(|t| (t.start, t.end)),
+            fit_cell: self.fit_cell,
         };
         (key, eq_number)
     }
@@ -582,6 +586,7 @@ impl Ctx<'_> {
             fitted,
             draft_font: self.opts.draft_font(),
             font_substitutes: &self.opts.font_substitutes,
+            fit_cell: self.fit_cell,
         }
     }
 }
@@ -672,6 +677,7 @@ mod tests {
             turned_cell: None,
             turned_depth: 0,
             in_framed_table: false,
+            fit_cell: false,
             uses_totals: false,
             track_totals: false,
             pct_base: None,

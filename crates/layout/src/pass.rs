@@ -131,6 +131,7 @@ fn new_ctx<'a>(
         footer_wraps: HashMap::new(),
         pin: None,
         in_framed_table: false,
+        fit_cell: false,
         floats_above: HashMap::new(),
         hf: Arc::new(HfLinks::new(page_sections)),
         alphas: Default::default(),

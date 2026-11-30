@@ -2210,6 +2210,7 @@ fn para_ahead(ctx: &mut Ctx, p: &Paragraph, width: f32, counters: &mut Counters)
                 fitted: &[],
                 draft_font: ctx.opts.draft_font(),
                 font_substitutes: &ctx.opts.font_substitutes,
+                fit_cell: false,
             };
             Arc::new(para::layout_para_with_styles(p, &env, &ctx.styles))
         }
