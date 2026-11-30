@@ -800,14 +800,38 @@ fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> C
     app.canvas.pages_hinted = hinted;
     // A zoom moves the scroll offset without anyone scrolling: not passed on to a partner window.
     let rescaled = (geo.scale - app.canvas.scale).abs() > 1e-4;
+    let scale_before = app.canvas.scale;
     app.canvas.scale = geo.scale;
     sync_fit_zoom(app, geo.scale);
+    // A zoom with no pointer (the slider, the Zoom dialog, a fit zoom in a resized window, #8160)
+    // keeps the text that was at the top of the window there, as a wheel zoom keeps the place
+    // under the pointer.
+    let top_anchor = if rescaled
+        && zoom_anchor.is_none()
+        && !read_mode
+        && let Some(vp) = app.canvas.viewport
+    {
+        top_anchor(&app.canvas.page_rects, &app.canvas.page_bands, layout, scale_before, vp.min).map(|at| (vp.min, at))
+    } else {
+        None
+    };
     let anchored = if let Some((p, (page, x, y))) = zoom_anchor
         && let (Some(pr), Some(lp), Some(vp)) = (geo.rects.get(page), layout.pages.get(page), app.canvas.viewport)
     {
         let s = page_screen_scale(*pr, lp, geo.scale);
         app.canvas.scroll_max = (geo.size - vp.size()).max(egui::Vec2::ZERO);
         app.canvas.scroll_request = Some(pr.min.to_vec2() + vec2(x, y) * s - (p - vp.min));
+        true
+    } else if let Some((p, (page, x, y))) = top_anchor
+        && let (Some(pr), Some(lp), Some(vp)) = (geo.rects.get(page), layout.pages.get(page), app.canvas.viewport)
+    {
+        let s = page_screen_scale(*pr, lp, geo.scale);
+        app.canvas.scroll_max = (geo.size - vp.size()).max(egui::Vec2::ZERO);
+        let at = pr.min.to_vec2() + vec2(x, y) * s - (p - vp.min);
+        // Across, the place is kept only on a page wider than the window; a narrower one is
+        // centred and there is nothing to keep.
+        let x = if pr.width() > vp.width() { at.x } else { app.canvas.scroll_offset.x };
+        app.canvas.scroll_request = Some(vec2(x, at.y));
         true
     } else {
         false
@@ -828,6 +852,16 @@ fn prepare_view(app: &mut WordApp, ui: &Ui, full: Rect, layout: &DocLayout) -> C
         app.session.page_hint = c.page;
     }
     CanvasView { area, hruler, vruler, paper, animate, zooming, hinted, opts, geo, dim_body, grid_story, caret, rescaled }
+}
+
+/// The page at the top edge `y` of the window and the page-relative point there (as
+/// [`page_at`]): the first page whose visible band reaches below that edge, so in the gap
+/// between two pages the one below. `rects` are the pages on screen at `scale`.
+fn top_anchor(rects: &[Rect], bands: &[(f32, f32)], layout: &DocLayout, scale: f32, p: Pos2) -> Option<(usize, f32, f32)> {
+    let i = rects.iter().enumerate().position(|(i, r)| bands.get(i).map_or(r.max.y, |&(_, bottom)| r.min.y + bottom) > p.y)?;
+    let r = rects.get(i)?;
+    let s = layout.pages.get(i).map_or(scale, |page| page_screen_scale(*r, page, scale));
+    (s > 0.0).then(|| (i, (p.x - r.min.x) / s, (p.y - r.min.y) / s))
 }
 
 fn update_caret_scroll(app: &mut WordApp, view: &CanvasView) -> Option<Rect> {
