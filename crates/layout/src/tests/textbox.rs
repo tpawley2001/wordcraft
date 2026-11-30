@@ -27,7 +27,7 @@ pub(super) fn text_box_with(d: &mut Document, para: usize, text: &str, w: f32, h
         h,
         fill: None,
         stroke: None,
-        stroke_width: 1.0,
+        stroke_width: 0.0,
         float,
         story: Some(id),
         effects: Default::default(),

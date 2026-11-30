@@ -802,3 +802,35 @@ fn floating_pictures_keep_their_wrap_side() {
         assert_eq!(float.wrap_text, want, "wr {wr} wrk {wrk}");
     }
 }
+
+#[test]
+fn a_line_that_is_off_has_no_width() {
+    // Three rectangles with a 3 pt line (lineWidth 38100 EMUs): the first's line is off (fLine
+    // clear, fUsefLine set), the second's on; the third's is off with no width given. A line
+    // that is off takes no room from the shape's text in Word, so it reads as no width.
+    let off = (0x01FF, 1 << 19);
+    let on = (0x01FF, (1 << 19) | (1 << 3));
+    let shapes = [
+        sp(&[fsp(1, 1026, 0xA00), fopt(&[off, (0x01CB, 38_100)], &[])]),
+        sp(&[fsp(1, 1027, 0xA00), fopt(&[on, (0x01CB, 38_100)], &[])]),
+        sp(&[fsp(1, 1028, 0xA00), fopt(&[off], &[])]),
+    ];
+    let art = art_content(&[], &shapes);
+    let flags = spa_flags(0, 0, 3, false);
+    let spas =
+        plc(&[1, 2, 3, 5], &[spa(1026, [0, 0, 1440, 720], flags), spa(1027, [0, 0, 1440, 720], flags), spa(1028, [0, 0, 1440, 720], flags)].concat());
+    let text = "A\u{8}\u{8}\u{8}B\r";
+    let ccp = text.chars().count() as u32;
+    let spec = StructSpec { text, extra_pairs: vec![(40, spas), (50, art)], ..structured_spec(text, ccp) };
+    let doc = read(&struct_doc(&spec)).expect("opens");
+    let p0 = doc.body.first().and_then(|b| b.as_para()).expect("para");
+    let lines: Vec<_> = p0
+        .objects
+        .iter()
+        .map(|o| match o {
+            InlineObject::Shape { stroke, stroke_width, .. } => (stroke.is_some(), *stroke_width),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(lines, [(false, 0.0), (true, 3.0), (false, 0.0)]);
+}

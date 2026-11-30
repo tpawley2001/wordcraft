@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-30 · **Change:** trivial (P1336: a VML or `.doc` shape whose line is off has no outline width, so it takes no room from the shape's text, as in Word (from storytold/wordcraft#6566). Readiness estimates unchanged)
+
 > **Last updated:** 2026-11-29 · **Change:** trivial (P1284: `.doc`: paragraph formatting and a paragraph style in the mark piece's Prm apply to the paragraph, so such a heading opens in Heading 1 as in Word. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-29 · **Change:** trivial (P1277: DOCX: VML picture fills of any shape, framed or tiled, with or without `o:title`, survive open and save and are drawn, from storytold/wordcraft#8097. Readiness estimates unchanged; earlier: P1281: DOCX: a paragraph or character style reference to a style the file doesn't define is ignored, as in Word (Word-measured). Readiness estimates unchanged)
@@ -592,6 +594,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-30 | trivial | P1336: a shape's line that is off has no width, as measured in Word for Windows (text in a shape keeps clear of half its outline's width, but a VML or .doc line that is off takes no room, whatever its weight). DOCX VML: a `v:stroke` child's `on` decides before the `stroked` attribute beside it, and the shape before its shapetype, and a line that is off reads as width 0 (`it::text_boxes::a_vml_stroke_element_turns_the_line_on_or_off_before_the_attribute`); `.doc`: a shape whose `fLine` is off reads as width 0 (`tests::drawing::a_line_that_is_off_has_no_width`). A DrawingML outline that is not drawn keeps the width its `a:ln` states (from storytold/wordcraft#6566). Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1231: DOCX colour attributes read CSS colour names (`red`, `Navy`) as Word does instead of dropping them; DOCX and `.doc` percentage shading (`pct25`, Ipat 10%…) is drawn as the colour it averages to, as Word draws it (from storytold/wordcraft#3587). Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1214: RTF `\oldpprops` keeps a tracked paragraph change's previous spacing, line spacing (exact, at least, multiple, and an explicit `\sl0\slmult0` zero minimum), indents and visible borders through save and reopen, so Reject Change restores them (#2915, from storytold/wordcraft#5460). Exact line spacing reads in Word's range, 0.7 pt to 1584 pt. Readiness estimates unchanged. |
 | 2026-11-28 | trivial | P1215: RTF and ODT table columns narrower than 6 pt keep the width the file gives (no 6 pt floor), so forms from spreadsheets stay inside the margins (from storytold/craft-libs#1865). Readiness estimates unchanged. |

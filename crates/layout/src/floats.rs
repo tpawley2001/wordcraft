@@ -1242,16 +1242,17 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
             // spins also turn the text a quarter turn; upright text stays upright, and shape flips
             // don't mirror the lettering.
             let centre = Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-            let boxes: Vec<(u32, Rect, Spin)> = match obj {
+            // Each with the shape holding it, whose text rectangle it is set in.
+            let boxes: Vec<(u32, Rect, Spin, &InlineObject)> = match obj {
                 InlineObject::Group { .. } => group_members(obj, rect)
                     .into_iter()
                     .filter_map(|(r, c)| {
                         c.text_box().filter(|id| ctx.doc.parts.get(id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox)).map(|id| {
-                            (id, carried(r, float.spin(), centre), c.frame().map_or(Spin::default(), |(_, _, f)| f.spin()).within(float.spin()))
+                            (id, carried(r, float.spin(), centre), c.frame().map_or(Spin::default(), |(_, _, f)| f.spin()).within(float.spin()), c)
                         })
                     })
                     .collect(),
-                _ => text_box.map(|id| (id, rect, float.spin())).into_iter().collect(),
+                _ => text_box.map(|id| (id, rect, float.spin(), obj)).into_iter().collect(),
             };
             // A group's text boxes are where a click edits their text (#6027): kept on the
             // group's area, relative to it so they move with it. A group read from a text box
@@ -1264,8 +1265,8 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                     let framed = picture_framed_text_boxes(obj, rect);
                     boxes
                         .iter()
-                        .filter(|(id, _, _)| !framed.contains(id))
-                        .map(|&(id, r, _)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id)))
+                        .filter(|(id, ..)| !framed.contains(id))
+                        .map(|&(id, r, ..)| (Rect::new(r.x - rect.x, r.y - rect.y, r.w, r.h), textbox::shown_story(ctx, id)))
                         .collect()
                 }
                 _ => Vec::new(),
@@ -1281,12 +1282,14 @@ pub(crate) fn place_objects(ctx: &mut Ctx, req: &ObjectPlacement) -> (Vec<Placed
                 origin: Point::new(at.col.0, late_here.map_or(at.para_y, |l| l.top)),
                 group_boxes,
             });
-            for (id, rect, spin) in boxes {
+            for (id, rect, spin, shape) in boxes {
                 let upright = ctx.doc.parts.get(&id).is_some_and(|part| part.body.upright);
                 // Upright text in a box turned about a quarter turn runs across the box's turned
                 // bounds, as the page shows them.
                 let text_rect = if upright { upright_text_rect(rect, spin) } else { rect };
-                let mut items = textbox::box_items(ctx, id, text_rect, depth);
+                // The shape's text rectangle at the size its text is set in.
+                let inset = crate::ctx::shape_text_insets_in(shape, text_rect.w, text_rect.h);
+                let mut items = textbox::box_items(ctx, id, text_rect, inset, depth);
                 let layer = if float.wrap == Wrap::BehindText { &mut behind } else { &mut front };
                 if !upright {
                     turn_box_text(&mut items, rect, spin);
