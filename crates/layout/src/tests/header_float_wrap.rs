@@ -86,4 +86,3 @@ fn a_headers_text_wraps_around_a_float_anchored_in_a_later_paragraph() {
     let (framed, with_object) = (lines_with(None, 2, true), lines_with(Some((Wrap::TopAndBottom, Anchor::Page, 26.0)), 2, true));
     assert!(near(&with_object, &framed), "in a text frame's paragraph: {with_object:?}, without the object {framed:?}");
 }
-
