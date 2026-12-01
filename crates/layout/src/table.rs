@@ -2051,9 +2051,46 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 turned_again = Some((again, len));
             }
             let content = items.len();
-            for mut it in cell_items {
+            // A nested table wider than the cell (a percentage of more than 100%, say) is cut off
+            // at the cell's edges, as Word draws it: its fills, lines and cell areas end there, and
+            // its text is clipped when drawn. Turned text is left alone, and so is a cell holding
+            // a floating table, which can sit anywhere.
+            let (lo, hi) = (c.x, c.x + c.w);
+            let blocks = t.rows.get(ri).and_then(|r| r.cells.get(ci)).map_or(&[][..], |cell| &cell.blocks[..]);
+            let floats = blocks.iter().any(|b| matches!(&**b, wordcraft_doc::Block::Table(nt) if nt.props.float.is_some()));
+            // Word leaves a table that starts the cell whole, running on over the next cell, and
+            // cuts one only after something else (a paragraph, even an empty one, or a table that
+            // fits; measured in Word for Windows). The items of a first table come first, up to
+            // the area of its last cell.
+            let whole = if blocks.first().is_some_and(|b| matches!(&**b, wordcraft_doc::Block::Table(_))) {
+                let mut table = path.to_vec();
+                table.extend([doc_row(map, ri), ci as u32, 0]);
+                cell_items.iter().rposition(|it| matches!(it, Placed::Cell { table: tp, .. } if tp.0 == table)).map_or(0, |k| k + 1)
+            } else {
+                0
+            };
+            // Only a table whose own cells run past the edges is cut: half a thick border reaching
+            // over the edge isn't.
+            let overruns =
+                |its: &[Placed]| its.iter().any(|it| matches!(it, Placed::Cell { rect, .. } if rect.x < lo - 0.01 || rect.right() > hi + 0.01));
+            let wider = !clip_turned && !floats && overruns(cell_items.get(whole..).unwrap_or_default());
+            // A first table left whole runs on with its text too: its lines don't make the cell clip.
+            let spared = if !clip_turned && !floats && overruns(cell_items.get(..whole).unwrap_or_default()) { whole } else { 0 };
+            let mut cut = false;
+            for (k, mut it) in cell_items.into_iter().enumerate() {
                 it.translate(0.0, dy);
-                items.push(it);
+                if wider && k >= whole {
+                    match crop_to_cell(it, lo, hi) {
+                        Cropped::Kept(it) => items.push(it),
+                        Cropped::Cut(Some(it)) => {
+                            cut = true;
+                            items.push(it);
+                        }
+                        Cropped::Cut(None) => cut = true,
+                    }
+                } else {
+                    items.push(it);
+                }
             }
             // A middle or bottom cell as tall as its row moves nowhere, and still is lined up in
             // the part of a split row left on a page (see `align_in_part`). Not turned text.
@@ -2119,7 +2156,8 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
                 clip: (exact && c.h > span_h + 0.01)
                     || (t.props.fixed && c.w - c.margins[1] - c.margins[3] < 4.0)
                     || clip_turned
-                    || hangs_out(items.get(content..).unwrap_or_default(), (c.x, c.x + c.w)),
+                    || cut
+                    || hangs_out(items.get(content + spared..).unwrap_or_default(), (c.x, c.x + c.w)),
             });
             let top = c.margins[0] + c.borders.top.filter(Border::is_visible).map_or(0.0, |b| b.drawn_width().clamp(0.0, 12.0));
             let top = if spaced { top + lead } else { top };
@@ -2136,6 +2174,44 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
         });
     }
     TableLayout { x, width: total, rows: out }
+}
+
+/// What [`crop_to_cell`] did to an item.
+enum Cropped {
+    /// Inside the cell, left as it was.
+    Kept(Placed),
+    /// It ran past the cell's edges: the part inside, if any.
+    Cut(Option<Placed>),
+}
+
+/// A fill, line or cell area inside a table cell cut to the cell's left and right edges `lo` and
+/// `hi`: what a nested table wider than the cell draws there. Text and objects are left as they
+/// are (the cell clips the text when drawn).
+fn crop_to_cell(it: Placed, lo: f32, hi: f32) -> Cropped {
+    const SLACK: f32 = 0.01;
+    let past = |a: f32, b: f32| a < lo - SLACK || b > hi + SLACK;
+    match it {
+        Placed::Fill { rect, color } if past(rect.x, rect.right()) => {
+            let (a, b) = (rect.x.max(lo), rect.right().min(hi));
+            Cropped::Cut((b > a).then(|| Placed::Fill { rect: Rect::new(a, rect.y, b - a, rect.h), color }))
+        }
+        // A nested cell keeps its own clipping: its text is cut at the outer cell's edges, not at
+        // the cropped nested cell's (text indented past its own cell still shows inside the outer).
+        Placed::Cell { rect, covered, table, row, cell, story, clip } if past(rect.x, rect.right()) => {
+            let (a, b) = (rect.x.max(lo), rect.right().min(hi));
+            Cropped::Cut((b > a).then(|| Placed::Cell { rect: Rect::new(a, rect.y, b - a, rect.h), covered, table, row, cell, story, clip }))
+        }
+        Placed::Rule { x0, y0, x1, y1, border } if past(x0.min(x1), x0.max(x1)) => {
+            if (x0 - x1).abs() < SLACK {
+                // A vertical line past the edge isn't drawn at all.
+                Cropped::Cut(None)
+            } else {
+                let (a, b) = (x0.min(x1).max(lo), x0.max(x1).min(hi));
+                Cropped::Cut((b > a).then_some(Placed::Rule { x0: a, y0, x1: b, y1, border }))
+            }
+        }
+        it => Cropped::Kept(it),
+    }
 }
 
 /// Draw the four borders of a box, each inside its edges (a spaced cell's own, or a spaced
