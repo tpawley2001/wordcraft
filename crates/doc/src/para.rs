@@ -602,17 +602,20 @@ impl Paragraph {
     /// The paragraph's characters, invisible markers left out, each with its
     /// Ctrl+Left / Ctrl+Right class. A word is letters and digits, an apostrophe
     /// beside a letter or digit joins it, and any other run of characters that are
-    /// not spaces (`_` included) is one punctuation unit, as in Word.
+    /// not spaces (`_` included) is one punctuation unit, as in Word. The typographic
+    /// apostrophe (’) AutoCorrect types for `'` goes like `'`, so `dell’Italia` is one
+    /// word, as `dell'Italia` is (#6588).
     fn word_units(&self) -> Vec<(usize, char, WordClass)> {
         let markers = self.invisible_marker_offsets();
         let chars: Vec<(usize, char)> = self.text.char_indices().filter(|(offset, _)| markers.binary_search(offset).is_err()).collect();
-        let letter = |c: char| crate::bidi::is_word_char(c) && c != '_' && c != '\'';
+        let apostrophe = |c: char| matches!(c, '\'' | '’');
+        let letter = |c: char| crate::bidi::is_word_char(c) && c != '_' && !apostrophe(c);
         let mut out = Vec::with_capacity(chars.len());
         for (index, &(offset, c)) in chars.iter().enumerate() {
             let class = if c == ' ' || c == NBSP {
                 WordClass::Space
             } else if letter(c)
-                || c == '\''
+                || apostrophe(c)
                     && (index.checked_sub(1).and_then(|i| chars.get(i)).is_some_and(|&(_, p)| letter(p))
                         || chars.get(index + 1).is_some_and(|&(_, n)| letter(n)))
             {
@@ -992,5 +995,21 @@ mod tests {
                 proptest::prop_assert_eq!(p.text.matches(OBJ).count(), p.objects.len());
             }
         }
+    }
+
+    #[test]
+    fn word_moves_take_a_typographic_apostrophe_like_a_straight_one() {
+        // Byte offsets: `’` is three bytes, `à` two (#6588).
+        for text in ["Va dell'Italia bene", "Va dell’Italia bene"] {
+            let p = Paragraph::with_text(text, CharProps::default());
+            let bene = text.find("bene").unwrap();
+            assert_eq!(p.word_end(3), bene, "{text}: Ctrl+Right goes over the whole word and its space");
+            assert_eq!(p.word_start(bene - 1), 3, "{text}: Ctrl+Left goes back to the word's start");
+            assert_eq!(p.word_start(bene - 4), 3, "{text}: from inside, back over the apostrophe");
+        }
+        let p = Paragraph::with_text("la città l’anno più", CharProps::default());
+        let (anno, piu) = (p.text.find("l’anno").unwrap(), p.text.find("più").unwrap());
+        assert_eq!(p.word_end(anno), piu);
+        assert_eq!(p.word_start(piu), anno);
     }
 }
