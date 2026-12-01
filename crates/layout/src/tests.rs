@@ -124,6 +124,7 @@ mod grid_table_rows;
 mod grow_autofit;
 mod header_extent;
 mod header_extent_fixtures;
+mod header_float_wrap;
 mod header_half_page;
 mod header_legacy_float;
 mod header_rows_foot_mode11;
