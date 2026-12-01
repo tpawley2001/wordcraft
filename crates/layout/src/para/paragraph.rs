@@ -390,7 +390,7 @@ impl<'a> Shaped<'a> {
                 text,
                 range.start,
                 rc,
-                (brackets, &break_positions(text, cx.rp, KeepDashed::Off, |_| run_kinsoku(cx, rc))),
+                (brackets, &break_positions(text, cx.rp, KeepDashed::Off, |_| run_kinsoku(cx, rc), |_| rc.cs || rc.rtl)),
                 &mut self.rubies,
             )
         {
@@ -642,8 +642,9 @@ impl<'a> Shaped<'a> {
                     let pieces = self.b.shape_wrapping(&t, (start, end), &linked(rc, instr), room);
                     let squeeze = KeepDashed::of(&cx.env.doc.settings);
                     let rules = run_kinsoku(cx, rc);
+                    let cs = rc.cs || rc.rtl;
                     if !pieces.is_empty() {
-                        let opps = break_positions(&t, cx.rp, squeeze, |_| rules);
+                        let opps = break_positions(&t, cx.rp, squeeze, |_| rules, |_| cs);
                         self.field_breaks.extend(pieces.into_iter().map(|(k, at)| (k, opps.contains(&at))));
                     }
                     if let Some(last) = self.b.clusters.len().checked_sub(1).filter(|&l| l >= first) {
@@ -651,7 +652,7 @@ impl<'a> Shaped<'a> {
                         let after = cx.p.text.get(end..).and_then(|s| s.chars().next());
                         let edge = |a: Option<char>, b: Option<char>| match (a, b) {
                             (Some(a), Some(b)) if a != OBJ && b != OBJ => {
-                                Some(break_positions(&format!("{a}{b}"), cx.rp, squeeze, |_| rules).contains(&a.len_utf8()))
+                                Some(break_positions(&format!("{a}{b}"), cx.rp, squeeze, |_| rules, |_| cs).contains(&a.len_utf8()))
                             }
                             _ => None,
                         };
@@ -785,10 +786,21 @@ fn run_kinsoku<'a>(cx: &Cx<'a>, rc: &ResolvedChar) -> crate::kinsoku::Rules<'a> 
     crate::kinsoku::Rules::for_lang(rc.lang_ea.as_deref(), &cx.env.doc.settings.kinsoku)
 }
 
+/// The slashes in a complex-script run (`w:cs`, or `w:rtl`), by their offset in the paragraph:
+/// Word breaks around those as around Thai.
+fn cs_slashes(clusters: &[Cluster], source: &str, styles: &[StyleRun]) -> std::collections::HashSet<usize> {
+    clusters
+        .iter()
+        .filter(|c| source.get(c.start..c.end) == Some("/") && styles.get(c.style as usize).is_some_and(|s| s.rc.cs || s.rc.rtl))
+        .map(|c| c.start)
+        .collect()
+}
+
 /// Mark the clusters a line may break after.
 /// `keep`: which dashes inside a word a line never ends after (see [`break_positions`]).
 /// `anchor`: whether object `k` is a floating object (its cluster is its anchor).
 /// `rules(i)`: the kinsoku sets for the character that ends at offset `i` of the paragraph.
+/// `cs_slashes`: the paragraph offsets of the slashes in a complex-script run ([`cs_slashes`]).
 fn mark_break_opportunities<'r>(
     clusters: &mut [Cluster],
     bt: &BreakText,
@@ -796,12 +808,15 @@ fn mark_break_opportunities<'r>(
     keep: KeepDashed,
     anchor: impl Fn(usize) -> bool,
     rules: impl Fn(usize) -> crate::kinsoku::Rules<'r>,
+    cs_slashes: &std::collections::HashSet<usize>,
 ) {
+    let cs_slash = |i: usize| !cs_slashes.is_empty() && bt.to_para(i + 1).and_then(|end| end.checked_sub(1)).is_some_and(|s| cs_slashes.contains(&s));
     let at = |i: usize| {
         let end = bt.text.get(i..).and_then(|t| t.chars().next()).map_or(i, |c| i + c.len_utf8());
         bt.to_para(end).map_or(crate::kinsoku::Rules::JAPANESE, &rules)
     };
-    let opps: std::collections::HashSet<usize> = break_positions(&bt.text, rp, keep, at).into_iter().filter_map(|i| bt.to_para(i)).collect();
+    let opps: std::collections::HashSet<usize> =
+        break_positions(&bt.text, rp, keep, at, cs_slash).into_iter().filter_map(|i| bt.to_para(i)).collect();
     for c in clusters.iter_mut() {
         c.break_after = opps.contains(&c.end) || matches!(c.kind, ClKind::Object(_) | ClKind::Tab);
     }
@@ -1159,7 +1174,8 @@ pub(crate) fn layout_para_with_styles(p: &Paragraph, env: &ParaEnv, styles: &wor
             .and_then(|l| l.as_deref());
         crate::kinsoku::Rules::for_lang(lang, &doc.settings.kinsoku)
     };
-    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings), anchor, kinsoku_rules);
+    let slashes = cs_slashes(&sh.b.clusters, &p.text, &sh.b.styles);
+    mark_break_opportunities(&mut sh.b.clusters, &bt, &rp, KeepDashed::of(&doc.settings), anchor, kinsoku_rules, &slashes);
     // Inside a wrapping field result the line breaks where the result's own text may.
     for &(k, brk) in &sh.field_breaks {
         if let Some(c) = sh.b.clusters.get_mut(k) {
@@ -1539,22 +1555,37 @@ impl KeepDashed {
 /// or an em dash (U+2014) inside a word (no whitespace on either side), nor an en dash (U+2013)
 /// unless `keep` is [`KeepDashed::NotEnDash`]: Word moves the whole word to the next line, whatever
 /// is around the dash (letters, digits, punctuation, another hyphen, a quotation mark). A word
-/// longer than the line still breaks wherever it must.
+/// longer than the line still breaks wherever it must. `cs_slash(i)`: whether the slash at offset
+/// `i` is in a complex-script run (`w:cs`).
 fn break_positions<'r>(
     text: &str,
     rp: &wordcraft_doc::resolve::ResolvedPara,
     keep: KeepDashed,
     rules: impl Fn(usize) -> crate::kinsoku::Rules<'r>,
+    cs_slash: impl Fn(usize) -> bool,
 ) -> Vec<usize> {
     let mut found = Vec::new();
+    // Measured in Word for Windows (compatibility modes 14 and 15, Thai in `w:cs` runs): a slash
+    // with Thai after it is a place to break after ("planning/" | "แผนการ", "2563/" | "แผนการ",
+    // ".../wiki/" | "ภาษาไทย"). One with Thai only before it is when the slash itself is in a
+    // `w:cs` run, as Thai text types it ("ปีงบประมาณ/" | "2563"), not when it is in a Latin run
+    // ("แผนการ" + "/planning" stays whole). Between Latin letters and digits it never is.
+    let thai = |c: Option<char>| c.is_some_and(|c| matches!(c, '\u{0e00}'..='\u{0e7f}'));
+    let next_char = |i: usize| text.get(i..).and_then(|t| t.chars().next());
+    let break_after_slash = |i: usize| {
+        text.get(..i)
+            .and_then(|t| t.strip_suffix('/'))
+            .is_some_and(|t| thai(next_char(i)) || (i > 0 && cs_slash(i - 1) && thai(t.chars().next_back())))
+            && next_char(i).is_some_and(char::is_alphanumeric)
+    };
     for (i, o) in unicode_linebreak::linebreaks(text) {
         // Word keeps "and/or" and web addresses whole: no break right after a slash before a letter,
-        // digit or underscore ("/_back"), nor after the question mark of a query ("/?type="), which
-        // takes an ASCII one (a question mark in CJK text keeps its break). A word too long for
-        // the line still breaks anywhere.
-        let next = text.get(i..).and_then(|t| t.chars().next());
+        // digit or underscore ("/_back"), unless Thai is next to it (above), nor after the question
+        // mark of a query ("/?type="), which takes an ASCII one (a question mark in CJK text keeps
+        // its break). A word too long for the line still breaks anywhere.
+        let next = next_char(i);
         let after_slash = match text.get(..i).and_then(|t| t.chars().next_back()) {
-            Some('/') => next.is_some_and(word_char),
+            Some('/') => next.is_some_and(word_char) && !break_after_slash(i),
             Some('?') => next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_'),
             _ => false,
         };
@@ -1562,6 +1593,7 @@ fn break_positions<'r>(
             found.push(i);
         }
     }
+    found.extend(text.match_indices('/').map(|(i, _)| i + 1).filter(|&i| break_after_slash(i)));
     // UAX #14 (LB13) also forbids a break between a space and a slash, so with the break after the
     // slash gone as well, "caption /word" had no break at all and the word split mid-letter. Word
     // wraps "/word" whole to the next line: break before a slash that starts a word.
@@ -1576,6 +1608,12 @@ fn break_positions<'r>(
     if !before_slash.is_empty() {
         found.extend(before_slash);
     }
+    // A `w:cs` slash between a Latin letter or digit and Thai goes with the Thai: Word breaks
+    // before it too ("planning" | "/แผนการ"), where LB13 forbids a break before a slash.
+    found.extend(text.match_indices('/').map(|(i, _)| i).filter(|&i| {
+        let prev = text.get(..i).and_then(|t| t.chars().next_back());
+        cs_slash(i) && thai(next_char(i + 1)) && prev.is_some_and(|c| c.is_alphanumeric() && !thai(Some(c)))
+    }));
 
     // Word breaks after a hyphen even when a digit follows ("2016-" / "2022"), where UAX #14
     // keeps a hyphen and a number together (LB25), and when a slash and a letter follow
