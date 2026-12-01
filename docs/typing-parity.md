@@ -1,6 +1,6 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-11-20 · **Change:** trivial (P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
+> **Last updated:** 2026-11-30 · **Change:** trivial (a typographic apostrophe is part of the word at the caret for character formats, double-click and the thesaurus, #6517, from storytold/wordcraft#6520); previously trivial (P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged; earlier: P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged; earlier: P0765: Paste: a table pasted over a selection of table cells (cells copied from a spreadsheet, say) fills those cells from the top-left one, adding rows below as needed, as Word's Overwrite Cells does, instead of nesting a small table in the first cell; a caret in one cell still nests the table, and Merge Formatting overwrites the same way (from storytold/wordcraft#5738). Readiness estimates unchanged)
 
@@ -92,6 +92,12 @@ columns ignore marks outside the selected range. Palette state is outside docume
 Highlighting formats the selection only: with a caret, even inside a word, it sets the
 colour for what is typed next and leaves the word alone, as in Word (#4086; Bold and other
 character formats still take the word at the caret).
+The word at the caret, for Bold and the other character formats and for double-click,
+takes a typographic apostrophe (`’`, as AutoCorrect types it) like a straight one, also at
+either end: `don’t`, `dogs’` and `’tis` are whole words, while a hyphen still ends one
+(`well-known`). The thesaurus looks up that word without the quotes around it (`‘good’` is
+`good`), and a chosen synonym replaces it and keeps them. Observed in Word for Windows on #6517;
+pinned in `crates/engine/src/tests/typographic_apostrophe.rs`. Ctrl+arrow word moves are unchanged.
 
 Regressions: `highlight_shortcut_toggles_the_last_colour` and
 `highlight_toggle_handles_mixed_inherited_and_pending_formatting`. Synthetic command/key
@@ -841,6 +847,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-11-30 | trivial | Bold and other character formats at a caret, and double-click, take a word with a typographic apostrophe whole (`don’t`, `dogs’`), as Word for Windows does; the thesaurus looks up a quoted word without its quotes and a synonym keeps them (#6517, from storytold/wordcraft#6520) |
 | 2026-11-29 | trivial | Page break: Ctrl+Enter, Insert › Page Break and Layout › Breaks › Page put the break in a paragraph of its own and the caret on the next page, also in the middle of a paragraph, so one Enter after it starts a line on the new page, as in Word; Backspace and Delete by it join paragraphs as usual (from storytold/wordcraft#3404) |
 | 2026-11-29 | trivial | Replace with: a typed `"` or `'` goes in curly by the typing rule when smart quotes are on; coded quotes stay straight; a match already curled the same kind is left and not counted (#7307, from storytold/wordcraft#7949) |
 | 2026-11-21 | trivial | Paste of several formatted paragraphs: the first keeps its source paragraph formatting instead of the destination's style, as in Word (#3303, from storytold/wordcraft#3319) |

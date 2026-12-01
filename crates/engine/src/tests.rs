@@ -51,6 +51,7 @@ mod table_to_text_word;
 mod txt_insert_line_breaks;
 mod txt_save_encoding;
 mod find_caret_word;
+mod typographic_apostrophe;
 mod find_objects_word;
 mod find_field_text_word;
 mod find_wildcards_word;

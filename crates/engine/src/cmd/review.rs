@@ -13,6 +13,7 @@ mod changes;
 mod comments;
 mod passive;
 mod proofing;
+pub use proofing::thesaurus_word;
 mod readability;
 
 pub(crate) use changes::StyleTarget;
