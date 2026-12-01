@@ -153,6 +153,7 @@ mod inline_drawing_reach;
 mod item_display_clip;
 mod item_display_warp;
 mod joined_anchor;
+mod justify_leading_spaces;
 mod justify_tabs;
 mod kashida;
 mod keep_lines_float;
