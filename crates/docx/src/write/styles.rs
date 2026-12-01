@@ -65,8 +65,12 @@ pub(super) fn styles_xml(wr: &mut Writer<'_>) -> Vec<u8> {
     }
     // Kinds whose default style the file named (`w:default`); the English ids stand in otherwise.
     let flagged: Vec<StyleKind> = s.styles.iter().filter(|st| st.default).map(|st| st.kind).collect();
-    for st in &s.styles {
-        style_xml(wr, &mut w, st, &flagged);
+    // With no table style flagged and none with Word's id, Normal Table under another id (as a
+    // .doc names it) is the default table style, as Word saves it (ECMA-376 §17.7.4.17).
+    let table_default_known = flagged.contains(&StyleKind::Table) || s.styles.iter().any(|st| st.kind == StyleKind::Table && st.id == "TableNormal");
+    let normal_table = if table_default_known { None } else { s.styles.iter().position(|st| st.kind == StyleKind::Table && st.is_normal_table()) };
+    for (i, st) in s.styles.iter().enumerate() {
+        style_xml(wr, &mut w, st, &flagged, normal_table == Some(i));
     }
     w.close("w:styles");
     w.into_bytes()
@@ -113,7 +117,7 @@ fn style_flags(w: &mut W, st: &Style) {
 
 /// One `w:style` element. A tracked change of its paragraph/run properties is nested in the
 /// corresponding property element as `w:pPrChange` / `w:rPrChange`.
-fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) {
+fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind], normal_table: bool) {
     let ty = match st.kind {
         StyleKind::Paragraph => "paragraph",
         StyleKind::Character => "character",
@@ -127,7 +131,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
             | (StyleKind::Table, "TableNormal")
             | (StyleKind::Numbering, "NoList")
     );
-    let is_default = st.default || (english_default && !flagged.contains(&st.kind));
+    let is_default = st.default || normal_table || (english_default && !flagged.contains(&st.kind));
     let mut a = vec![("w:type", ty), ("w:styleId", st.id.as_str())];
     if is_default {
         a.push(("w:default", "1"));
