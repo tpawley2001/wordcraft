@@ -657,7 +657,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             };
             let part_here = split.is_some();
             match split {
-                Some((a, b)) => {
+                Some((mut a, b)) => {
+                    table::lay_turned_in_part(ctx, &mut a);
                     place(pb, &a);
                     table_notes(ctx, pb, &a.items);
                     rest = Some(b);

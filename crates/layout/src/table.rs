@@ -35,6 +35,26 @@ pub struct RowLayout {
     /// Cells starting a vertical merge over later rows whose content is aligned to the middle or
     /// bottom of the merge, or turned: placed again when a page break cuts the merge.
     pub(crate) merges: Vec<MergeAlign>,
+    /// Its turned cells that don't run on into the rows below: when the row splits, their text
+    /// is laid out again in the part left on the page ([`lay_turned_in_part`]).
+    pub(crate) turned: Vec<TurnedPart>,
+}
+
+/// A row's turned cell (see [`RowLayout::turned`]): what laying its text out again takes.
+#[derive(Clone)]
+pub(crate) struct TurnedPart {
+    /// Its index in the row's `cells`.
+    part: usize,
+    /// Its text's items in the row's `items`.
+    content: std::ops::Range<usize>,
+    again: TurnedAgain,
+    /// The cell's margins and border bands top and bottom together, and the gap below it
+    /// (spacing between cells).
+    insets: f32,
+    below: f32,
+    /// Where its text goes back in the items of the part left on the page (counted before any
+    /// turned text is put back): where it was among its cell's, so it is drawn in the same order.
+    at: usize,
 }
 
 /// A cell of a [`RowLayout`] that starts a vertical merge over later rows, its content aligned to
@@ -2035,6 +2055,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
         let mut items = Vec::new();
         let mut parts = Vec::with_capacity(cells.len());
         let mut merges = Vec::new();
+        let mut turned = Vec::new();
         // With spacing between cells: the gap above the row's cells and below them.
         let (lead, trail) = spacing.gaps.get(ri).copied().unwrap_or((0.0, 0.0));
         let spaced = spacing.spaced.get(ri).copied().unwrap_or(false);
@@ -2174,6 +2195,13 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             // the part of a split row left on a page (see `align_in_part`). Not turned text.
             let aligned = c.valign != VAlign::Top && turned_again.is_none();
             let align = (dy > 0.0 || aligned).then_some(CellAlign { content: content.clone(), valign: c.valign, dy, height: align_h });
+            // A turned cell of its row alone: when the row splits, its text is laid out again in
+            // the part left on the page ([`lay_turned_in_part`]).
+            if c.vmerge == VMerge::None
+                && let Some((again, _)) = turned_again.take()
+            {
+                turned.push(TurnedPart { part: ci, content: content.clone(), again, insets: c.h, below, at: 0 });
+            }
             if merge_last > ri && (c.valign != VAlign::Top || turned_again.is_some()) {
                 merges.push(MergeAlign {
                     last: merge_last,
@@ -2253,6 +2281,7 @@ fn finish_table_rows(ctx: &mut Ctx, input: TableRows<'_>) -> TableLayout {
             floor: floors.get(ri).copied().unwrap_or(0.0),
             cells: parts,
             merges,
+            turned,
         });
     }
     TableLayout { x, width: total, rows: out }
@@ -2350,7 +2379,8 @@ fn spaced_table_edges(items: &mut Vec<Placed>, spacing: &Spacing, (ri, n): (usiz
 /// otherwise. Each cell's text goes on at the top of the continuation, and the
 /// continuation is as tall as the cell needing the most room, and at least the rest of the row;
 /// an at-least row's continuation grows to the row's least height where it is placed (see
-/// [`grow_to_floor`]).
+/// [`grow_to_floor`]). The row's turned cells keep their text in the part left on the page, to
+/// be laid out again at its height ([`lay_turned_in_part`]); the continuation has none of it.
 #[cfg(test)]
 pub fn split_row(row: &RowLayout, cut: f32) -> Option<(RowLayout, RowLayout)> {
     split_row_with(row, cut, false, None, false)
@@ -2367,6 +2397,25 @@ pub fn split_row(row: &RowLayout, cut: f32) -> Option<(RowLayout, RowLayout)> {
 /// text that goes on starts 3 pt lower, and the line drawn there is the 0.5 pt one).
 pub(crate) fn split_row_opening(row: &RowLayout, cut: f32, whole_cells: bool, tops: &RowTops, under_headers: bool) -> Option<(RowLayout, RowLayout)> {
     split_row_with(row, cut, whole_cells, Some(tops), under_headers)
+}
+
+/// Lay out the text of the turned cells of `part`, the part of a row [`split_row`] left on a
+/// page, again at the part's height. Word keeps a split row's turned text in that part, its lines
+/// as long as the part is tall (starting at its bottom for bottom-to-top text), and puts none in
+/// the continuation (Word for Windows: a row of 70 upright lines beside a turned caption, split
+/// from the first page). Turned text otherwise moved on whole like a picture, and being as long
+/// as the whole row, it never fitted: the row was pushed on page after page.
+pub(crate) fn lay_turned_in_part(ctx: &mut Ctx, part: &mut RowLayout) {
+    let turned = std::mem::take(&mut part.turned);
+    // Items already put back before the next cell's place.
+    let mut added = 0usize;
+    for tp in turned {
+        let len = (part.height - tp.below - tp.insets).clamp(4.0, TURNED_LIMIT);
+        let items = place_turned(ctx, &tp.again, len, None);
+        let at = tp.at.saturating_add(added).min(part.items.len());
+        added += items.len();
+        part.items.splice(at..at, items);
+    }
 }
 
 /// [`split_row`] for the first part of a row on a page that already holds something: `None`
@@ -2393,6 +2442,7 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool, tops: Option<&Ro
     let background = |it: &Placed| matches!(it, Placed::Clip { rect, .. } if areas.contains(rect));
     // Each cell's items: every item of a row is in one of its cells.
     let (mut cells, mut ends, realign) = cells_from_top(row, limit);
+    let turned_at = without_turned_text(row, &mut cells);
     // A nested table's cell is deeper than the row's own.
     let own_depth = row.items.iter().filter_map(|it| if let Placed::Cell { table, .. } = it { Some(table.0.len()) } else { None }).min();
     // The first line of each paragraph that moves on (`l1` when all of them stay), by cell and
@@ -2534,9 +2584,13 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool, tops: Option<&Ro
     let geo_shift = |bottom: f32, shift: f32| if bottom >= row.height - 0.01 { rest } else { shift };
     let (mut a, mut b) = (Vec::new(), Vec::new());
     let mut parts = Vec::with_capacity(cells.len());
-    for (((((c, items), splits), &shift), end), opened) in row.cells.iter().zip(&cells).zip(&splits).zip(&shifts).zip(&ends).zip(&opened) {
+    // Where each cell's turned text goes back in `a`.
+    let mut put_back = vec![usize::MAX; cells.len()];
+    for (ci, (((((c, items), splits), &shift), end), opened)) in row.cells.iter().zip(&cells).zip(&splits).zip(&shifts).zip(&ends).zip(&opened).enumerate() {
         let start = b.len();
-        for (it, &split) in items.iter().zip(splits) {
+        let turned_here = turned_at.get(ci).copied().flatten();
+        for (k, (it, &split)) in items.iter().zip(splits).enumerate() {
+            mark_put_back(&mut put_back, ci, turned_here == Some(k), a.len());
             // A background picture: the part above the cut stays, and the continuation's area
             // shows the rest of it, from the cut down.
             if let Placed::Clip { rect, spin, items: pictures } = it
@@ -2632,6 +2686,8 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool, tops: Option<&Ro
                 }
             }
         }
+        // Turned text that came last in its cell goes back after what the cell keeps.
+        mark_put_back(&mut put_back, ci, true, a.len());
         // The border a nested row opens the part that goes on with, under the cell's own.
         for &(x0, x1, below, border) in opened.iter().flat_map(|o| &o.rules) {
             b.push(Placed::Rule { x0, y0: c.top + below, x1, y1: c.top + below, border });
@@ -2644,10 +2700,11 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool, tops: Option<&Ro
         }
         parts.push(CellPart { top: c.top, items: start..b.len(), end: end.map(|e| e - shift), align: None, page_top });
     }
+    let turned = row.turned.iter().map(|tp| TurnedPart { at: put_back.get(tp.part).copied().unwrap_or(usize::MAX), ..tp.clone() }).collect();
     // The part left on the page is placed and never split again.
     Some((
-        RowLayout { height: cut, items: a, bottom: row.bottom, edge: 0.0, floor: 0.0, cells: Vec::new(), merges: Vec::new() },
-        RowLayout { height, items: b, bottom: row.bottom, edge: row.edge, floor: row.floor, cells: parts, merges: Vec::new() },
+        RowLayout { height: cut, items: a, bottom: row.bottom, edge: 0.0, floor: 0.0, cells: Vec::new(), merges: Vec::new(), turned },
+        RowLayout { height, items: b, bottom: row.bottom, edge: row.edge, floor: row.floor, cells: parts, merges: Vec::new(), turned: Vec::new() },
     ))
 }
 
@@ -2847,13 +2904,13 @@ fn nested_rows<'a>(items: &'a [Placed], splits: &[usize], own_depth: Option<usiz
 /// the row above.
 ///
 /// `None` when the row stays as it is: a row with a cell covered by a vertical merge, of an
-/// exact height or spaced apart, a row with a merge placed again in its parts, and one whose
-/// cells would move by different amounts.
+/// exact height or spaced apart, a row with a merge or turned text placed again in its parts,
+/// and one whose cells would move by different amounts.
 pub(crate) fn at_page_top(row: &RowLayout) -> Option<RowLayout> {
     let lift = row.cells.first()?.page_top.as_ref()?.lift;
     let same = |c: &CellPart| c.page_top.as_ref().is_some_and(|t| (t.lift - lift).abs() < 0.01);
     // Also rejects NaN.
-    if !(lift.abs() < 1000.0 && row.height + lift > 0.0 && row.cells.iter().all(same) && row.merges.is_empty()) {
+    if !(lift.abs() < 1000.0 && row.height + lift > 0.0 && row.cells.iter().all(same) && row.merges.is_empty() && row.turned.is_empty()) {
         return None;
     }
     // Every item of the row is in one of its cells.
@@ -2914,10 +2971,37 @@ pub(crate) fn at_page_top(row: &RowLayout) -> Option<RowLayout> {
             page_top: Some(PageTop { border: top.border, x: top.x, lift: 0.0, content }),
         });
     }
-    Some(RowLayout { height: row.height + lift, items, bottom: row.bottom, edge: row.edge, floor: row.floor, cells, merges: Vec::new() })
+    Some(RowLayout { height: row.height + lift, items, bottom: row.bottom, edge: row.edge, floor: row.floor, cells, merges: Vec::new(), turned: Vec::new() })
 }
 
 type CellItems<'a> = Vec<std::borrow::Cow<'a, [Placed]>>;
+
+/// Where cell `ci`'s turned text goes back in the part left on the page: at `at` when it was
+/// `here`, unless an earlier place is already marked.
+fn mark_put_back(put_back: &mut [usize], ci: usize, here: bool, at: usize) {
+    if here && let Some(slot) = put_back.get_mut(ci) {
+        *slot = (*slot).min(at);
+    }
+}
+
+/// Leave the text of `row`'s own turned cells out of their items (`cells`, by cell): when the
+/// row splits it is neither kept nor moved on, but laid out again in the part left on the page
+/// ([`lay_turned_in_part`]). By cell, where the text was among the cell's items left.
+fn without_turned_text(row: &RowLayout, cells: &mut CellItems<'_>) -> Vec<Option<usize>> {
+    let mut at = vec![None; cells.len()];
+    for tp in &row.turned {
+        let (Some(c), Some(items)) = (row.cells.get(tp.part), cells.get_mut(tp.part)) else { continue };
+        let start = tp.content.start.saturating_sub(c.items.start).min(items.len());
+        let end = tp.content.end.saturating_sub(c.items.start).min(items.len());
+        if start < end {
+            items.to_mut().drain(start..end);
+        }
+        if let Some(a) = at.get_mut(tp.part) {
+            *a = Some(start);
+        }
+    }
+    at
+}
 
 /// The items of each cell of a row being split, with each cell's content end, and the cells
 /// aligned to the middle or bottom that fit above `limit`. Those cells go back to the top first:

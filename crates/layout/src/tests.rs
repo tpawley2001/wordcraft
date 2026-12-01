@@ -7145,6 +7145,7 @@ fn split_row_rejects_a_hostile_cut() {
         bottom,
         cells: vec![CellPart { top: 2.0, items: 0..2, end: Some(170.0), align: None, page_top: None }],
         merges: Vec::new(),
+        turned: Vec::new(),
     };
     for cut in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -1.0, 200.0] {
         assert!(split_row(&row(200.0, 4.0), cut).is_none(), "{cut}");
@@ -13299,6 +13300,7 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
         bottom: 0.0,
         cells: vec![CellPart { top: 2.0, items: 0..4, end: None, align: None, page_top: None }],
         merges: Vec::new(),
+        turned: Vec::new(),
     };
     let (a, b) = split_row(&row, 100.0).expect("splits");
     let fills = |r: &RowLayout| {
@@ -18196,6 +18198,7 @@ fn split_cell_moves_image_frame() {
             items: vec![kept, image, frame],
             cells: vec![CellPart { top, items: 0..3, end: Some(170.0), align: None, page_top: None }],
             merges: Vec::new(),
+            turned: Vec::new(),
         };
         let (first, rest) = split_row(&row, 100.0).unwrap();
         assert_eq!(first.items.len(), 1);
