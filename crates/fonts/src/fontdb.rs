@@ -46,9 +46,11 @@ pub(crate) use names::{last_resort_face, legacy_family};
 type TestHook = Box<dyn FnOnce(&FontDb) + Send>;
 
 static GLOBAL: std::sync::OnceLock<FontDb> = std::sync::OnceLock::new();
+static NEXT_DB_ID: AtomicU64 = AtomicU64::new(1);
 
 /// Process-wide font database.
 pub struct FontDb {
+    id: u64,
     faces: RwLock<Vec<Arc<FontFace>>>,
     outlines: Mutex<HashMap<(u32, u32), Arc<BezPath>>>,
     /// Screen-hinted outlines per (face, glyph, ppem bits); `None` where the face can't be hinted.
@@ -106,6 +108,10 @@ pub struct FontDb {
     /// chosen from an older catalog is not cached.
     #[cfg(not(target_arch = "wasm32"))]
     catalog_gen: AtomicU32,
+    /// Families (lowercase, as asked for) whose installed files have all been loaded since the
+    /// font folder scan counted here: [`FontDb::load_rest_of`] reads a family's files once.
+    #[cfg(not(target_arch = "wasm32"))]
+    completed: RwLock<(u32, std::collections::HashSet<String>)>,
 }
 
 impl FontDb {
@@ -131,6 +137,7 @@ impl FontDb {
             }
         }
         Self {
+            id: NEXT_DB_ID.fetch_add(1, Ordering::Relaxed),
             faces: RwLock::new(faces),
             outlines: Mutex::new(HashMap::new()),
             hinted: Mutex::new(HashMap::new()),
@@ -161,6 +168,8 @@ impl FontDb {
             coverage: Mutex::new(CoverageIndex::default()),
             #[cfg(not(target_arch = "wasm32"))]
             catalog_gen: AtomicU32::new(0),
+            #[cfg(not(target_arch = "wasm32"))]
+            completed: RwLock::new((0, std::collections::HashSet::new())),
         }
     }
 
@@ -209,6 +218,12 @@ impl FontDb {
             });
             installed
         })
+    }
+
+    /// Process-wide unique identity of this database, so per-database resolution caches don't
+    /// answer for another database.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     fn read_faces(&self) -> std::sync::RwLockReadGuard<'_, Vec<Arc<FontFace>>> {

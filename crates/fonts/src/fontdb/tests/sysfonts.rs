@@ -1169,3 +1169,117 @@ fn diagram_fallback_chosen_before_a_face_was_added_is_not_cached() {
     assert_eq!(db.fallback_for_diagram(&run, primary.id(), false).unwrap().family, "New Gothic BB");
     let _ = std::fs::remove_dir_all(dir);
 }
+
+#[test]
+fn yu_mincho_aliases_resolve_before_fallback_candidates() {
+    let dir = font_dir("yu-mincho-alias");
+    std::fs::write(dir.join("YuMincho-Regular.ttf"), named_face("SourceSans3-Regular.ttf", "YuMincho")).unwrap();
+    // Add a PostScript-only family name (absent from `families()`) after many missing candidates.
+    let mut ps_bytes = std::fs::read(dir.join("Sub/Sysfont-Bold.TTF")).unwrap();
+    for (from, to) in [
+        (b"SourceSans3".to_vec(), b"SysfontSans".to_vec()),
+        ("SourceSans3".encode_utf16().flat_map(u16::to_be_bytes).collect(), "SysfontSans".encode_utf16().flat_map(u16::to_be_bytes).collect()),
+    ] {
+        let mut offset = 0;
+        while let Some(at) = ps_bytes[offset..].windows(from.len()).position(|w| w == from) {
+            ps_bytes[offset + at..offset + at + to.len()].copy_from_slice(&to);
+            offset += at + to.len();
+        }
+    }
+    std::fs::write(dir.join("Sub/Sysfont-Bold.TTF"), ps_bytes).unwrap();
+    let db = FontDb::with_font_dirs(vec![dir.clone()]);
+    for req in ["Yu Mincho", "游明朝", "游明朝体", "游明朝; Source Serif 4", "Yu Mincho; Arial"] {
+        let (fam, sub) = crate::word::resolve_family(&db, req);
+        assert_eq!((fam.as_str(), sub), ("YuMincho", false), "for {req}");
+    }
+    // When no Light face is installed, a Light request falls back to installed YuMincho as a substitute.
+    for req in ["Yu Mincho Light", "游明朝 Light"] {
+        let (fam, sub) = crate::word::resolve_family(&db, req);
+        assert_eq!((fam.as_str(), sub), ("YuMincho", true), "for {req}");
+    }
+    // Alias probes do not consume the direct candidate probe budget for later PostScript names.
+    let mut list: Vec<String> = vec!["Yu Mincho Light".into()];
+    list.extend((0..30).map(|i| format!("MissingFont{i}")));
+    list.push("SysfontSans-Bold".into());
+    let (fam, sub) = crate::word::resolve_family(&db, &list.join("; "));
+    assert_eq!((fam.as_str(), sub), ("SysfontSans-Bold", false));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn a_family_loaded_in_part_takes_the_asked_style_from_its_installed_files() {
+    // craft-fonts carries one weight of a family (Noto Sans Hebrew Regular). Bold text in it must
+    // get the installed Bold, not the carried Regular for the caller to embolden.
+    const CARRIED: &[u8] = include_bytes!("../../../../../assets/fonts/SourceSans3-Regular.ttf");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let dir = std::env::temp_dir().join(format!("dc-sysfonts-{}-loaded-in-part", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["SourceSans3-Regular.ttf", "SourceSans3-Bold.ttf"] {
+        std::fs::copy(assets.join(file), dir.join(file)).unwrap();
+    }
+    let db = || FontDb::with_static_fonts(vec![dir.clone()], [CARRIED].into_iter());
+    // Whichever style is asked for first.
+    for first in ["Bold", "Regular"] {
+        let db = db();
+        db.face(FALLBACK_FAMILY, first);
+        let (regular, bold) = (db.face(FALLBACK_FAMILY, "Regular"), db.face(FALLBACK_FAMILY, "Bold"));
+        assert_eq!(bold.family, FALLBACK_FAMILY, "asked {first} first");
+        assert!(bold.weight > regular.weight, "asked {first} first: {} against {}", bold.weight, regular.weight);
+        // The installed Regular doesn't replace the carried one.
+        assert_eq!(db.read_faces().iter().filter(|f| f.family == FALLBACK_FAMILY).count(), 2);
+    }
+    // No Bold installed when the folder is scanned (the Bold request scans it; the Regular one
+    // is answered by the carried face): the Regular, as before, and its files are not read again.
+    std::fs::remove_file(dir.join("SourceSans3-Bold.ttf")).unwrap();
+    let db = db();
+    let regular = db.face(FALLBACK_FAMILY, "Regular");
+    assert_eq!(db.face(FALLBACK_FAMILY, "Bold").id(), regular.id());
+    std::fs::copy(assets.join("SourceSans3-Bold.ttf"), dir.join("SourceSans3-Bold.ttf")).unwrap();
+    assert_eq!(db.face(FALLBACK_FAMILY, "Bold").id(), regular.id(), "read again without a rescan");
+    db.load_system_fonts();
+    assert!(db.face(FALLBACK_FAMILY, "Bold").weight > regular.weight, "a rescan finds the Bold installed since");
+}
+
+#[test]
+fn a_style_file_that_could_not_be_read_is_read_after_a_rescan() {
+    // The Bold is cataloged but gone when the style lookup reads it: the lookup keeps the Regular,
+    // and the file is not marked loaded, so it is read once it is back and the folder is rescanned.
+    const CARRIED: &[u8] = include_bytes!("../../../../../assets/fonts/SourceSans3-Regular.ttf");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let dir = std::env::temp_dir().join(format!("dc-sysfonts-{}-unreadable-style", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for file in ["SourceSans3-Regular.ttf", "SourceSans3-Bold.ttf"] {
+        std::fs::copy(assets.join(file), dir.join(file)).unwrap();
+    }
+    let db = FontDb::with_static_fonts(vec![dir.clone()], [CARRIED].into_iter());
+    db.load_system_fonts();
+    std::fs::remove_file(dir.join("SourceSans3-Bold.ttf")).unwrap();
+    let regular = db.face(FALLBACK_FAMILY, "Regular");
+    assert_eq!(db.face(FALLBACK_FAMILY, "Bold").id(), regular.id(), "the Bold file is gone");
+    std::fs::copy(assets.join("SourceSans3-Bold.ttf"), dir.join("SourceSans3-Bold.ttf")).unwrap();
+    db.load_system_fonts();
+    assert!(db.face(FALLBACK_FAMILY, "Bold").weight > regular.weight, "the rescan reads the Bold that failed before");
+}
+
+#[test]
+fn a_style_file_larger_than_the_fallback_limit_is_not_read() {
+    // A style lookup in a partly loaded family skips an installed file past the size limit and
+    // keeps the closest loaded face.
+    const CARRIED: &[u8] = include_bytes!("../../../../../assets/fonts/SourceSans3-Regular.ttf");
+    let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts");
+    let dir = std::env::temp_dir().join(format!("dc-sysfonts-{}-style-too-large", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(assets.join("SourceSans3-Regular.ttf"), dir.join("SourceSans3-Regular.ttf")).unwrap();
+    let mut bold = std::fs::read(assets.join("SourceSans3-Bold.ttf")).unwrap();
+    bold.resize(bold.len() + SYS_FALLBACK_MAX_FILE as usize, 0);
+    std::fs::write(dir.join("SourceSans3-Bold.ttf"), &bold).unwrap();
+    drop(bold);
+    let db = FontDb::with_static_fonts(vec![dir.clone()], [CARRIED].into_iter());
+    let regular = db.face(FALLBACK_FAMILY, "Regular");
+    let found = db.face(FALLBACK_FAMILY, "Bold").id();
+    std::fs::remove_file(dir.join("SourceSans3-Bold.ttf")).unwrap();
+    assert_eq!(found, regular.id());
+}
