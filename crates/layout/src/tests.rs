@@ -299,6 +299,7 @@ mod text_shadow_blur;
 #[rustfmt::skip]
 mod textbox;
 mod page_break_space_before;
+mod split_row_valign;
 mod table_cant_split;
 mod textbox_no_wrap;
 mod trailing_page_break;
