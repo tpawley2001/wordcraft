@@ -17382,3 +17382,19 @@ fn toggle_at_a_caret_in_a_mixed_word_follows_the_button_shown() {
 }
 mod kashida_align;
 mod save_ext;
+/// Word writes Normal with no `w:uiPriority`: the recommended order still starts with it (#6884).
+#[test]
+fn manage_styles_puts_normal_without_a_priority_first() {
+    let mut s = s();
+    let mut styles = (*s.doc.styles).clone();
+    for st in &mut styles.styles {
+        if st.id == "Normal" {
+            st.priority = None;
+        }
+    }
+    s.doc.styles = std::sync::Arc::new(styles);
+    let rec = run(&mut s, "styles.manage", json!({}));
+    assert_eq!(rec[0]["name"], "Normal");
+    assert!(rec[0]["priority"].is_null(), "the file's missing priority is kept");
+}
+
