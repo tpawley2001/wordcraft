@@ -998,13 +998,8 @@ fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usi
         // The border is centred on the edge, so half of it sits outside: Word moves the table in
         // by that half. Word for Windows, Nov 2026: a nested table's 1.5pt left line sits 0.75pt
         // right of its cell's text in mode 14 and in mode 15, whatever its own margins.
-        let border = first_cell.and_then(|c| c.props.borders.and_then(|b| b.left)).or(tborders.left);
         // With spacing between cells the table's border stands inside its edge (`spaced_x`).
-        if cell_spacing(t, t.rows.first()).is_some() {
-            indent
-        } else {
-            indent + border.filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0) / 2.0)
-        }
+        if cell_spacing(t, t.rows.first()).is_some() { indent } else { indent + half_edge_border(t, &tborders) }
     } else if legacy_pct_measured(ctx, story, t, depth) {
         // A percentage-width table whose base counts the first cell's own left margin moves out
         // by that margin, as measured with `legacy_pct_margins`.
@@ -1076,12 +1071,41 @@ pub(crate) fn float(ctx: &Ctx, t: &Table) -> Option<TableFloat> {
     t.props.float.or_else(|| text_frame(ctx, t).map(|fr| crate::boxes::frame_table_float(&fr)))
 }
 
-/// Before Word 2013 layout (compatibility mode 15) a floating table's offset places the first
-/// cell's text, so its edge sits a cell margin further out. The same goes for the offset of the
-/// text frame a table stands in: in Word for Windows' print of a framed table in mode 11 the first
-/// cell's text starts at the frame's offset, in mode 15 the table's border does.
-pub(crate) fn legacy_offset(ctx: &Ctx, t: &Table) -> f32 {
-    if ctx.doc.settings.compat_mode < 15 && float(ctx, t).is_some() { first_cell_left_margin(ctx, t) } else { 0.0 }
+/// How far left of its offset a floating table placed by one has its edge. Before Word 2013
+/// layout (compatibility mode 15) the offset places the first cell's text, so the edge sits a
+/// cell margin further out, and a `w:tblpPr` table's indent (`w:tblInd`) moves it on; from it the
+/// edge is at the offset, moved in by half its left border, the indent ignored (measured in Word
+/// for Windows). The same goes before mode 15 for the offset of the text frame a table stands in:
+/// in Word for Windows' print of a framed table in mode 11 the first cell's text starts at the
+/// frame's offset, in mode 15 the table's border does.
+pub(crate) fn float_offset_shift(ctx: &Ctx, t: &Table) -> f32 {
+    if float(ctx, t).is_none() {
+        return 0.0;
+    }
+    let own_float = t.props.float.is_some();
+    if ctx.doc.settings.compat_mode < 15 {
+        let indent = if own_float { t.props.indent.filter(|i| i.is_finite()).unwrap_or(0.0) } else { 0.0 };
+        return first_cell_left_margin(ctx, t) - indent;
+    }
+    // With spacing between cells the border stands inside the edge (`spaced_x`), as inline.
+    if !own_float || cell_spacing(t, t.rows.first()).is_some() {
+        return 0.0;
+    }
+    let mut borders = table_style(ctx, t).and_then(|s| s.parts.borders).unwrap_or_default();
+    if let Some(own) = t.props.borders {
+        borders.overlay(&own);
+    }
+    -half_edge_border(t, &borders)
+}
+
+/// Half the left border of a table's first cell, which Word (from mode 15) moves the table in by:
+/// the cell's own border, else its row's `w:tblPrEx` one, else the table's (`borders`, with its
+/// style's).
+fn half_edge_border(t: &Table, borders: &Borders) -> f32 {
+    let row = t.rows.first();
+    let own = row.and_then(|r| r.cells.first()).and_then(|c| c.props.borders.and_then(|b| b.left));
+    let exception = row.and_then(|r| r.props.exceptions.as_ref()).and_then(|e| e.borders).and_then(|b| b.left);
+    own.or(exception).or(borders.left).filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0) / 2.0)
 }
 
 /// The area text keeps clear of around a floating table, as its frame wraps text: none for a

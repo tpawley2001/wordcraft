@@ -639,6 +639,7 @@ Word 97–2003 `.doc` shape outlines now keep their dash style and line ends kee
 | 2026-11-19 | trivial | #4 narrowed: a narrow Square, Tight or Through logo leaves legacy header lines in place at mode 14. The same lines flow beside the logo at mode 15. Measured in Word for Windows with a synthetic document (#6805). |
 | 2026-10-31 | trivial | dialogs are dialogs to screen readers, their tabs are tabs, the one shown selected, and colour fields and swatches say their colour |
 | 2026-11-01 | trivial | formatting shortcuts say what they did to screen readers |
+| 2026-11-30 | trivial | A floating table placed by an offset takes `w:tblInd` before Word 2013 (its first cell's text at the offset moved by the indent) and, from Word 2013, stands half its left border in from the offset with `w:tblInd` ignored, as measured in Word for Windows; no ranked gap changed |
 | 2026-10-30 | trivial | the Paste button is named "Paste" for screen readers, without macOS's key on other platforms; the status bar's Go To hint shows the platform's key |
 | 2026-11-22 | trivial | Table Design › Borders: Border Styles gallery, Border Painter paints the clicked border, Border Sampler, right-click › Border Styles (from storytold/wordcraft#1781); the table context menu no longer lacks Border Styles; readiness estimates unchanged |
 | 2026-11-22 | trivial | Table Design › Borders: Line Style, Line Weight and Pen Color set the pen that Draw Table, the Borders menu and Border Painter draw with (#4589); no ranked gap changed; readiness estimates unchanged |

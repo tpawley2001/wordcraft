@@ -429,8 +429,9 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         table::layout_table(ctx, StoryRef::Body, doc_table, &[block as u32], width, 1, (false, above.as_ref().map(|(style, ..)| style.as_str())));
     if let Some(f) = float.filter(|_| !pb.web) {
         // Before Word 2013 layout (compatibility mode 15) an offset places the first cell's text,
-        // so the edge sits a cell margin further out.
-        let legacy = table::legacy_offset(ctx, t);
+        // so the edge sits a cell margin further out (and the indent further); from it the edge,
+        // half its border in.
+        let legacy = table::float_offset_shift(ctx, t);
         let h: f32 = tl.rows.iter().map(|r| r.height).sum();
         // A frame doesn't break across pages: a table in one stays whole where the frame says.
         if t.props.float.is_none() || h <= pb.uncapped_bottom() - pb.top + 0.01 {
@@ -784,7 +785,8 @@ fn place_floating_table(ctx: &mut Ctx, pb: &mut PageBuilder, ft: FloatingTable, 
             Rect::new(x, align_in(v_area, f.y, h, f.v_align), w, h),
             f,
             ctx.doc.settings.compat_mode >= 15,
-            h_area.0,
+            // Moved below another, it keeps its distance from the text's edge, half its border in.
+            h_area.0 - legacy,
             &obstacles,
         );
         if ctx.doc.settings.compat_mode >= 15 {
@@ -941,8 +943,8 @@ fn float_table_h_area(pb: &PageBuilder, f: &TableFloat, ctx: &Ctx) -> (f32, f32)
     }
 }
 
-/// A floating table's left edge on the page (`legacy`: the first cell's left margin before Word
-/// 2013 layout, when an offset places the cell's text).
+/// A floating table's left edge on the page (`legacy`: how far left of an offset its edge stands,
+/// [`table::float_offset_shift`]).
 fn float_table_x(pb: &PageBuilder, w: f32, f: &TableFloat, legacy: f32, ctx: &Ctx) -> f32 {
     let align = PageFrame::h_align(Some(&page_frame(pb, ctx.mirror)), f.h_align);
     let x = align_in(float_table_h_area(pb, f, ctx), f.x, w, align);
