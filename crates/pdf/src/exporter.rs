@@ -3,7 +3,7 @@ use super::glyphs::{baseline, cluster_ends, glyph_id, glyph_outlines, left_to_ri
 use super::options::{PdfA, PdfError, PdfOptions};
 use super::paint::{
     append_path, fill, grown, inner_shadow, norm, ok, paint_fill, pdf_line_cap, rect_path, shape_bevel, shape_effects, shape_path, shape_reflection,
-    solid_path,
+    solid_shape,
 };
 use super::picture::{Vector, build_vector, load_image_interpolated, paint_of, vector_picture};
 use super::tags::{

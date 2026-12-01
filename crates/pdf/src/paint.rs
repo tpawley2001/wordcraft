@@ -178,6 +178,45 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
     pb.finish()
 }
 
+/// A can, cube or magnetic disk (`sd`, see [`wordcraft_doc::preset::solid`]) at `rect`: its
+/// silhouette `p` filled with `paint`, its faces in the fill shaded (a solid colour only), the
+/// inner shadow and bevel over them, then `line` along its outline and the edges inside it.
+pub(crate) fn solid_shape(
+    s: &mut Surface,
+    sd: &wordcraft_doc::preset::Solid,
+    look: (ShapeKind, Option<u32>),
+    rect: &Rect,
+    (p, paint, line): (&Path, Option<&Paint>, Option<Stroke>),
+    (inner, bevel): (Option<wordcraft_doc::effects::InnerShadow>, Option<wordcraft_doc::effects::Bevel>),
+) {
+    s.set_stroke(None);
+    if let Some(paint) = paint {
+        s.set_fill(Some(paint_fill(paint)));
+        s.draw_path(p);
+        if let Paint::Solid(c, a) = paint {
+            for (shade, segs) in &sd.faces {
+                if let Some(face) = solid_path(rect, segs) {
+                    s.set_fill(Some(fill(shade.apply(*c), *a)));
+                    s.draw_path(&face);
+                }
+            }
+        }
+    }
+    if let Some(sh) = inner {
+        inner_shadow(s, look, rect, &sh);
+    }
+    if let Some(b) = bevel {
+        shape_bevel(s, look, rect, b);
+    }
+    s.set_fill(None);
+    if let (Some(mut l), Some(o)) = (line, solid_path(rect, &sd.outline)) {
+        l.line_join = if sd.round_joins { super::LineJoin::Round } else { super::LineJoin::Miter };
+        s.set_stroke(Some(l));
+        s.draw_path(&o);
+    }
+    s.set_stroke(None);
+}
+
 /// A solid preset's part (see [`wordcraft_doc::preset::solid`]) placed in the shape's box `r`.
 pub(crate) fn solid_path(r: &Rect, segs: &[wordcraft_doc::graphic::PathSeg]) -> Option<Path> {
     if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) {
