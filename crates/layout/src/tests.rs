@@ -21,6 +21,7 @@ mod balanced_tail;
 mod bar_tab;
 mod barcode_field;
 mod bidi;
+mod bidi_latin_runs;
 mod blank_side_page;
 mod bookmarks;
 mod border_band;
