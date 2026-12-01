@@ -1,8 +1,8 @@
 use super::bidi::{even_row, reorder_line};
 use super::grid::{Exclusion, Grid};
 use super::justify::{
-    HYPHENATION_ZONE, MAX_SPACE_SHRINK, RTF_MAX_SPACE_SHRINK, SpaceRoom, hyphen_glyph, rtf_space_room, shrink_line_spaces, space_room, wp_line_room,
-    wp_squeeze_line,
+    HYPHENATION_ZONE, MAX_SPACE_SHRINK, RTF_MAX_SPACE_SHRINK, SpaceRoom, hyphen_glyph, leading_blank, rtf_space_room, shrink_line_spaces, space_room,
+    wp_line_room, wp_squeeze_line,
 };
 use super::model::{ClKind, Cluster, Line, LineEnd, NumPart, ParaEnv, StyleRun};
 use super::paragraph::word_widths;
@@ -195,7 +195,8 @@ struct Scan {
     shrink_tab: bool,
     /// Tabs whose anchors were placed with unshrunk widths.
     non_left_tabs: Vec<usize>,
-    /// The width of the spaces so far on this line, after its last tab ...
+    /// The width of the spaces so far on this line, after its last tab and its first character
+    /// (the spaces before that keep their width, so they give no room to shrink into) ...
     space_w: f32,
     /// ... and how many there are.
     space_n: u32,
@@ -208,7 +209,7 @@ struct Scan {
     single_space_room: f32,
     blocking_spaces: usize,
     space_run: (usize, f32, bool),
-    /// Whether anything but spaces and markers is on the line yet.
+    /// Whether a character is on the line yet ([`leading_blank`]).
     text_seen: bool,
     /// The last tab on the line went to a custom stop (or the hanging indent's stop).
     last_tab_set: bool,
@@ -1314,7 +1315,7 @@ impl<'e> Breaker<'e> {
             let cap = if rtf_squeeze { RTF_MAX_SPACE_SHRINK } else { MAX_SPACE_SHRINK };
             if let Some(xs) = sc.xs.get_mut(align_from - c0..) {
                 let rooms = rtf_squeeze.then_some(self.space_rooms.as_slice());
-                shrink_line_spaces(pl, xs, (align_from, c1), (content_end, slack), cap, (rtf_squeeze, rtf_squeeze), rooms);
+                shrink_line_spaces(pl, xs, (align_from, c1), (content_end, slack), cap, rtf_squeeze, rooms);
             }
         } else if justify && slack > 0.0 && rp.align == Align::Justify && !pl.kashida_after.is_empty() {
             sc.kashida = super::kashida::justify(pl, &mut sc.xs, (c0, c1), slack);
@@ -1653,12 +1654,7 @@ fn justify_line(
     // text indented with spaces stays where the spaces put it. Zero-width markers (a bookmark,
     // hidden text), floating objects' anchors and the break a line ends with don't count as a
     // character.
-    let blank = |k: usize| {
-        pl.clusters.get(k).is_some_and(|c| {
-            matches!(c.kind, ClKind::Space | ClKind::Marker | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak)
-                || (matches!(c.kind, ClKind::Object(_)) && c.adv == 0.0 && c.obj_h == 0.0)
-        })
-    };
+    let blank = |k: usize| pl.clusters.get(k).is_some_and(leading_blank);
     let text_from = (align_from..c1).find(|k| !blank(*k)).unwrap_or(c1);
     // The gaps are between the first and last characters: spaces hanging at the line's end take
     // none, so the last character reaches the margin; nor does a punctuation mark hanging past it.
@@ -2046,10 +2042,12 @@ impl Scan {
                     _ => {}
                 }
                 self.space_run.0 = self.space_run.0.saturating_add(1);
+                // The spaces before the line's first character keep their width: they give no
+                // room to shrink into.
+                self.space_w += c.adv;
+                self.space_n = self.space_n.saturating_add(1);
             }
-            self.space_w += c.adv;
-            self.space_n = self.space_n.saturating_add(1);
-        } else if c.kind != ClKind::Marker {
+        } else if !leading_blank(c) {
             self.text_seen = true;
             self.space_run = (0, 0.0, false);
             if self.word_first_end.is_none() {
