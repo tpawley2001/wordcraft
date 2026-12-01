@@ -24349,3 +24349,95 @@ fn a_table_from_word_2013_takes_its_outer_borders_from_its_style_s_parts() {
     let off = cells(true, false);
     assert!(near(off[0].0, left + 3.0) && near(off[1].1, right - 3.0), "the table's borders {off:?}, plain {plain:?}");
 }
+
+#[test]
+fn a_private_use_bullet_its_installed_font_lacks_draws_that_fonts_missing_glyph() {
+    crate::test_fonts();
+    // Word draws such a bullet as the level font's missing glyph (a box; authors use it as a
+    // check box, U+F080 in Symbol for instance), not as the level's default bullet. That
+    // replacement is only for a font that isn't installed (#1683).
+    let font = "Source Serif 4".to_string(); // bundled, so always installed
+    let r = wordcraft_fonts::word::resolve(&font, false, false);
+    assert!(!r.substituted);
+    let pua = '\u{F0A7}'; // Wingdings' square bullet
+    assert!(!r.face.covers(pua));
+    let mut d = Document::from_text("one");
+    let id = Arc::make_mut(&mut d.numbering).add_list(wordcraft_doc::ListKind::Bullet);
+    for a in &mut Arc::make_mut(&mut d.numbering).abstracts {
+        if let Some(l) = a.levels.get_mut(0) {
+            l.text = pua.to_string();
+            l.chr.font = Some(font.clone());
+        }
+    }
+    d.format_paragraphs(&Pos::body(0, 0), &Pos::body(0, 0), &|p| p.numbering = Some(wordcraft_doc::props::NumRef { num: id, level: 0 })).unwrap();
+    let l = lay(&d);
+    let para = l.pages[0].items.iter().find_map(|it| if let Placed::Lines { para, .. } = it { Some(para) } else { None }).unwrap();
+    let label = para.label.as_ref().unwrap();
+    assert_eq!(label.text, pua.to_string(), "{:#X} in {font}", u32::from(pua));
+    assert_eq!(label.glyphs.len(), 1);
+    assert_eq!(label.glyphs[0].gid, 0, "the font's missing glyph");
+    // The missing glyph is the level font's own, not another face's glyph 0.
+    let run = label.runs.iter().find(|r| r.glyphs.contains(&0)).expect("a run over the bullet");
+    assert_eq!(para.styles[run.style as usize].face.id(), r.face.id(), "drawn from {font}");
+}
+
+#[test]
+fn a_private_use_character_its_font_lacks_is_not_drawn_from_another_face() {
+    crate::test_fonts();
+    // Private-use codes mean something different in every font: Word draws one the run's font
+    // doesn't have as that font's missing glyph (a box), never another face's icon at that code.
+    // A Wingdings bullet pasted as plain text keeps U+F0A7 in Times New Roman, for instance.
+    let primary = wordcraft_fonts::word::resolve(&Document::default().settings.minor_font, false, false).face;
+    let db = wordcraft_fonts::FontDb::global();
+    let pua = ('\u{F020}'..='\u{F0FF}')
+        .chain('\u{E000}'..='\u{F8FF}')
+        .find(|c| !primary.covers(*c) && db.fallback_styled(*c, primary.id(), false, false).is_some());
+    let Some(pua) = pua else { return }; // no installed face has any private-use glyph
+    let d = Document::from_text(&format!("ab{pua}cd"));
+    let l = lay(&d);
+    let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
+    let face_of = |want: char| {
+        items.iter().find_map(|i| match i {
+            display::Draw::Glyphs { face, glyphs, text, .. } if text.contains(want) => Some((*face, glyphs.clone())),
+            _ => None,
+        })
+    };
+    let (text_face, _) = face_of('a').expect("the text is drawn");
+    let (face, glyphs) = face_of(pua).expect("the private-use character is drawn");
+    assert_eq!(face.id(), text_face.id(), "{:#X} drawn from another face", u32::from(pua));
+    assert!(glyphs.iter().any(|g| g.0 == 0), "{:#X} draws as the font's missing glyph", u32::from(pua));
+    assert_eq!(d.plain_text(StoryRef::Body), format!("ab{pua}cd"));
+}
+
+#[test]
+fn a_private_use_character_its_run_font_lacks_draws_that_fonts_missing_glyph() {
+    crate::test_fonts();
+    // The missing glyph comes from the run's own font, not the document's default font: a run in
+    // Source Serif 4 (bundled, so always installed) inside a document whose body font differs.
+    let font = "Source Serif 4";
+    let serif = wordcraft_fonts::word::resolve(font, false, false);
+    assert!(!serif.substituted);
+    let default = wordcraft_fonts::word::resolve(&Document::default().settings.minor_font, false, false).face;
+    assert_ne!(default.id(), serif.face.id(), "the document's default font is another face");
+    let db = wordcraft_fonts::FontDb::global();
+    // Prefer a code another installed face has, so a fallback would be visible.
+    let pua = ('\u{F020}'..='\u{F0FF}')
+        .chain('\u{E000}'..='\u{F8FF}')
+        .find(|c| !serif.face.covers(*c) && db.fallback_styled(*c, serif.face.id(), false, false).is_some())
+        .unwrap_or('\u{F0A7}'); // Wingdings' square bullet
+    assert!(!serif.face.covers(pua));
+    let text = format!("ab{pua}cd");
+    let mut d = Document::from_text(&text);
+    d.format_range(&Pos::body(0, 0), &Pos::body(0, text.len()), &|c| c.font = Some(font.into())).unwrap();
+    let l = lay(&d);
+    let items = display::page_display(&d, &l.pages[0], &display::DisplayOptions::default());
+    let (face, glyphs) = items
+        .iter()
+        .find_map(|i| match i {
+            display::Draw::Glyphs { face, glyphs, text, .. } if text.contains(pua) => Some((*face, glyphs.clone())),
+            _ => None,
+        })
+        .expect("the private-use character is drawn");
+    assert_eq!(face.id(), serif.face.id(), "{:#X} drawn from {font}, not the default font or another face", u32::from(pua));
+    assert!(glyphs.iter().any(|g| g.0 == 0), "{:#X} draws as {font}'s missing glyph", u32::from(pua));
+}

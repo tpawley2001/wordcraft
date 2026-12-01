@@ -1,7 +1,7 @@
 use super::bidi::{Dir, bidi_levels, strong_rtl, visual_order};
 use super::chars::{
-    FeatureList, SegKey, caps_char, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, ligature_features,
-    lookup_family, lookup_script_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
+    FeatureList, SegKey, caps_char, context_digit_dirs, drawn_hyphen, draws_something, is_khmer, is_mark, is_numeral_digit, is_private_use,
+    ligature_features, lookup_family, lookup_script_family, number_and_set_features, remap_range, reported_font_name, thai_run_face,
 };
 use super::grid::{hint_ambiguous, takes_east_asian_font};
 use super::model::{ClKind, Cluster, Enclosed, FaceRun, Glyph, NumPart, ParaEnv, RubyLayout, StyleRun, SymbolRun};
@@ -198,6 +198,8 @@ impl<'a> Builder<'a> {
                     spaced = true;
                     space_twin(primary.get(), dc, bold, italic)
                 }
+                // A private-use code the run's font lacks: Word draws that font's missing glyph.
+                _ if is_private_use(dc) => None,
                 // Stay in the fallback face the word started in while it covers the letters.
                 (None, Some(SegKey { face: Some(face), .. })) if !prev_emoji && !twin && face.covers(dc) => Some(face),
                 _ if !complex && ea_face.is_some() && crate::kinsoku::is_east_asian(c) => ea_face,
