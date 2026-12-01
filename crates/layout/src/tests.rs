@@ -307,6 +307,7 @@ mod textbox;
 mod page_break_space_before;
 mod table_cant_split;
 mod textbox_no_wrap;
+mod topbottom_space_before;
 mod trailing_page_break;
 mod turned_auto_row;
 mod turned_box_edit;
