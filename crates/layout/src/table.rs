@@ -1290,8 +1290,8 @@ pub(crate) fn float_wrap(ctx: &Ctx, t: &Table, area: Rect) -> Option<crate::floa
     let wrap = text_frame(ctx, t).map(|fr| fr.wrap);
     match wrap.as_deref() {
         Some("none") => None,
-        Some("notBeside") => Some((area, true, None, wordcraft_doc::para::WrapText::BothSides, true)),
-        _ => Some((area, false, None, wordcraft_doc::para::WrapText::BothSides, true)),
+        Some("notBeside") => Some((area, true, None, wordcraft_doc::para::WrapText::BothSides, crate::floats::AreaKind::Table)),
+        _ => Some((area, false, None, wordcraft_doc::para::WrapText::BothSides, crate::floats::AreaKind::Table)),
     }
 }
 

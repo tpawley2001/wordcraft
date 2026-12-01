@@ -1387,9 +1387,18 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         }
         return;
     }
+    // A can's, cube's or magnetic disk's parts: its shaded faces, and the edges inside it.
+    let solid = wordcraft_doc::preset::solid(*kind, r.width() as f32, r.height() as f32, *corner);
     if let Some(f) = fill {
         set_paint(ctx, f, fr.opts);
         ctx.fill_path(&path);
+        // Only a solid colour is shaded; a gradient fills every part as it fills the whole.
+        if let (Some(sd), Paint::Solid(c, a)) = (&solid, f) {
+            for (shade, segs) in &sd.faces {
+                ctx.set_paint(color(fr.opts.ink(shade.apply(*c)), *a));
+                ctx.fill_path(&solid_path(r, segs));
+            }
+        }
     }
     if let (Some(sh), true) = (fx.inner_shadow, geom.can_fill) {
         shape_inner_shadow(ctx, fr, &geom, &sh);
@@ -1398,16 +1407,24 @@ fn draw_shape(ctx: &mut RenderContext, fr: &Frame, it: &Draw) {
         shape_bevel(ctx, fr, &geom, b);
     }
     if let Some(s) = stroke {
+        let line = solid.as_ref().map_or(path, |sd| solid_path(r, &sd.outline));
         ctx.set_paint(color(fr.opts.ink(*s), 1.0));
-        ctx.set_stroke(
-            // As the PDF exporter strokes it, and as `LineDash::pattern_with_cap` sizes the caps:
-            // 0.25 to 200 pt, a non-finite width 0.75 pt.
-            kurbo::Stroke::new(if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 } as f64)
-                .with_caps(screen_cap(*cap))
-                .with_dashes(0.0, safe_dashes(dash.iter().map(|v| f64::from(*v)), path_len_bound(&path))),
-        );
-        ctx.stroke_path(&path);
+        // As the PDF exporter strokes it, and as `LineDash::pattern_with_cap` sizes the caps:
+        // 0.25 to 200 pt, a non-finite width 0.75 pt.
+        let mut st = kurbo::Stroke::new(if stroke_width.is_finite() { stroke_width.clamp(0.25, 200.0) } else { 0.75 } as f64)
+            .with_caps(screen_cap(*cap))
+            .with_dashes(0.0, safe_dashes(dash.iter().map(|v| f64::from(*v)), path_len_bound(&line)));
+        if let Some(sd) = &solid {
+            st = st.with_join(if sd.round_joins { kurbo::Join::Round } else { kurbo::Join::Miter });
+        }
+        ctx.set_stroke(st);
+        ctx.stroke_path(&line);
     }
+}
+
+/// A solid preset's part (see [`wordcraft_doc::preset::solid`]) placed in the shape's box `r`.
+fn solid_path(r: kurbo::Rect, segs: &[wordcraft_doc::graphic::PathSeg]) -> BezPath {
+    Affine::translate((r.x0, r.y0)) * wordcraft_layout::display::seg_path(segs)
 }
 
 /// The line through an ink stroke's points (finite ones only); a single point is a dot.
@@ -1441,8 +1458,8 @@ fn screen_cap(cap: wordcraft_doc::connector::LineCap) -> kurbo::Cap {
     }
 }
 
-/// Outline of a basic shape in a rectangle; `corner` is a rounded rectangle's
-/// ([`wordcraft_doc::connector::ShapeExtra::corner`]).
+/// Outline of a basic shape in a rectangle; `corner` is a rounded rectangle's, a can's or a
+/// cube's ([`wordcraft_doc::connector::ShapeExtra::corner`]).
 pub fn shape_path(kind: ShapeKind, r: kurbo::Rect, corner: Option<u32>) -> BezPath {
     let (cx, cy) = (r.center().x, r.center().y);
     let poly = |pts: &[(f64, f64)]| {
@@ -1485,6 +1502,12 @@ pub fn shape_path(kind: ShapeKind, r: kurbo::Rect, corner: Option<u32>) -> BezPa
             let unit = wordcraft_doc::preset::polygon(kind, r.width() as f32, r.height() as f32).unwrap_or_default();
             let pts: Vec<(f64, f64)> = unit.iter().map(|(x, y)| (r.x0 + f64::from(*x) * r.width(), r.y0 + f64::from(*y) * r.height())).collect();
             poly(&pts)
+        }
+        ShapeKind::Can | ShapeKind::Cube | ShapeKind::FlowchartMagneticDisk => {
+            match wordcraft_doc::preset::solid(kind, r.width() as f32, r.height() as f32, corner) {
+                Some(sd) => solid_path(r, &sd.silhouette),
+                None => r.to_path(0.1),
+            }
         }
         ShapeKind::Triangle => poly(&[(cx, r.y0), (r.x1, r.y1), (r.x0, r.y1)]),
         ShapeKind::RightTriangle => poly(&[(r.x0, r.y0), (r.x1, r.y1), (r.x0, r.y1)]),

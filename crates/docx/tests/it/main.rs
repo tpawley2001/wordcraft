@@ -13,6 +13,7 @@ mod border_lines;
 mod border_styles;
 mod border_without_size;
 mod builtin_style_children;
+mod can_cube_presets;
 mod cell_fit_text;
 mod cell_margin_inheritance;
 mod char_shading_none;

@@ -178,6 +178,68 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
     pb.finish()
 }
 
+/// A can, cube or magnetic disk (`sd`, see [`wordcraft_doc::preset::solid`]) at `rect`: its
+/// silhouette `p` filled with `paint`, its faces in the fill shaded (a solid colour only), the
+/// inner shadow and bevel over them, then `line` along its outline and the edges inside it.
+pub(crate) fn solid_shape(
+    s: &mut Surface,
+    sd: &wordcraft_doc::preset::Solid,
+    look: (ShapeKind, Option<u32>),
+    rect: &Rect,
+    (p, paint, line): (&Path, Option<&Paint>, Option<Stroke>),
+    (inner, bevel): (Option<wordcraft_doc::effects::InnerShadow>, Option<wordcraft_doc::effects::Bevel>),
+) {
+    s.set_stroke(None);
+    if let Some(paint) = paint {
+        s.set_fill(Some(paint_fill(paint)));
+        s.draw_path(p);
+        if let Paint::Solid(c, a) = paint {
+            for (shade, segs) in &sd.faces {
+                if let Some(face) = solid_path(rect, segs) {
+                    s.set_fill(Some(fill(shade.apply(*c), *a)));
+                    s.draw_path(&face);
+                }
+            }
+        }
+    }
+    if let Some(sh) = inner {
+        inner_shadow(s, look, rect, &sh);
+    }
+    if let Some(b) = bevel {
+        shape_bevel(s, look, rect, b);
+    }
+    s.set_fill(None);
+    if let (Some(mut l), Some(o)) = (line, solid_path(rect, &sd.outline)) {
+        l.line_join = if sd.round_joins { super::LineJoin::Round } else { super::LineJoin::Miter };
+        s.set_stroke(Some(l));
+        s.draw_path(&o);
+    }
+    s.set_stroke(None);
+}
+
+/// A solid preset's part (see [`wordcraft_doc::preset::solid`]) placed in the shape's box `r`.
+pub(crate) fn solid_path(r: &Rect, segs: &[wordcraft_doc::graphic::PathSeg]) -> Option<Path> {
+    if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) {
+        return None;
+    }
+    let mut pb = PathBuilder::new();
+    push_segs(&mut pb, segs, r.x, r.y);
+    pb.finish()
+}
+
+/// Add path `segs` moved by (`dx`, `dy`) to `pb`.
+fn push_segs(pb: &mut PathBuilder, segs: &[wordcraft_doc::graphic::PathSeg], dx: f32, dy: f32) {
+    use wordcraft_doc::graphic::PathSeg;
+    for seg in segs {
+        match *seg {
+            PathSeg::Move(x, y) => pb.move_to(x + dx, y + dy),
+            PathSeg::Line(x, y) => pb.line_to(x + dx, y + dy),
+            PathSeg::Cubic(a, b, c, d, e, f) => pb.cubic_to(a + dx, b + dy, c + dx, d + dy, e + dx, f + dy),
+            PathSeg::Close => pb.close(),
+        }
+    }
+}
+
 /// Add a shape's outline (see [`shape_path`]) to `pb`; false (nothing added) when `r` is unusable.
 pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner: Option<u32>) -> bool {
     let flat_ok = kind.is_open() && r.w.max(r.h) > 0.0 && r.w.min(r.h) >= 0.0;
@@ -243,6 +305,10 @@ pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner
             let pts: Vec<(f32, f32)> = unit.iter().map(|(x, y)| (x0 + x * r.w, y0 + y * r.h)).collect();
             poly(pb, &pts)
         }
+        ShapeKind::Can | ShapeKind::Cube | ShapeKind::FlowchartMagneticDisk => match wordcraft_doc::preset::solid(kind, r.w, r.h, corner) {
+            Some(sd) => push_segs(pb, &sd.silhouette, x0, y0),
+            None => poly(pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]),
+        },
         ShapeKind::Triangle => poly(pb, &[(cx, y0), (x1, y1), (x0, y1)]),
         ShapeKind::RightTriangle => poly(pb, &[(x0, y0), (x1, y1), (x0, y1)]),
         ShapeKind::Diamond => poly(pb, &[(cx, y0), (x1, cy), (cx, y1), (x0, cy)]),

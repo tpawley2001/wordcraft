@@ -104,6 +104,7 @@ mod first_page_once;
 mod fit_slack;
 mod fit_text;
 mod float_column_beside_float;
+mod float_gap_min;
 mod float_row_step;
 mod float_table_beside_picture;
 mod float_table_bottom;

@@ -211,6 +211,9 @@ impl Writer<'_> {
             | ShapeKind::Star16
             | ShapeKind::Star24
             | ShapeKind::Star32 => kind.star_preset().unwrap_or("star5"),
+            ShapeKind::Can => "can",
+            ShapeKind::Cube => "cube",
+            ShapeKind::FlowchartMagneticDisk => "flowChartMagneticDisk",
         };
         match geom {
             Some(f) => cust_geom(w, f, *sw, *sh),
@@ -931,7 +934,7 @@ pub(super) fn frame_pr(w: &mut W, float: &Float, picture: bool) {
     }
 }
 
-/// `a:prstGeom` for preset `prst`: with a rounded rectangle's corner, or an elbow's or curve's
+/// `a:prstGeom` for preset `prst`: with a rounded rectangle's corner, a can's or cube's depth, or an elbow's or curve's
 /// preset and adjust values as they were read.
 fn prst_geom(w: &mut W, kind: ShapeKind, prst: &str, extra: &wordcraft_doc::connector::ShapeExtra) {
     // Normalized: a document's geometry didn't necessarily come through `ConnectorGeom::new`.
@@ -947,10 +950,16 @@ fn prst_geom(w: &mut W, kind: ShapeKind, prst: &str, extra: &wordcraft_doc::conn
         None => prst,
     };
     w.open("a:prstGeom", &[("prst", prst)]);
-    match (extra.corner.filter(|_| kind == ShapeKind::RoundedRectangle), connector) {
+    // A rounded rectangle's corner, or a can's or cube's depth as read (the drawing limits it).
+    let adj = match kind {
+        ShapeKind::RoundedRectangle => extra.corner.map(|c| c.min(wordcraft_doc::connector::MAX_CORNER)),
+        ShapeKind::Can | ShapeKind::Cube => extra.corner.map(|c| c.min(10_000_000)),
+        _ => None,
+    };
+    match (adj, connector) {
         (Some(c), _) => {
             w.open("a:avLst", &[]);
-            let fmla = format!("val {}", c.min(wordcraft_doc::connector::MAX_CORNER));
+            let fmla = format!("val {c}");
             w.empty("a:gd", &[("name", "adj"), ("fmla", &fmla)]);
             w.close("a:avLst");
         }

@@ -805,6 +805,11 @@ impl Reader<'_> {
                 .and_then(|g| preset_adj(g, "adj"))
                 .and_then(|v| u32::try_from(v.clamp(0, i64::from(wordcraft_doc::connector::MAX_CORNER))).ok());
         }
+        // A can's or cube's depth (`adj`): kept as read, each drawing limits it to its own range.
+        if matches!(prst, "can" | "cube") {
+            extra.corner =
+                sppr.and_then(|s| s.child("a:prstGeom")).and_then(|g| preset_adj(g, "adj")).and_then(|v| u32::try_from(v.clamp(0, 10_000_000)).ok());
+        }
         // An elbow's or curve's preset and adjust values: Word routes connectors around shapes
         // with `bentConnector4`, adjust values outside 0..100000 and so on, and they were drawn
         // as the elbow through the middle and saved as `bentConnector3`.

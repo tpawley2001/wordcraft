@@ -65,6 +65,9 @@ pub(super) fn kind_of(t: &str) -> ShapeKind {
         "left-right-arrow" | "leftRightArrow" => ShapeKind::ArrowLeftRight,
         "up-down-arrow" | "upDownArrow" => ShapeKind::ArrowUpDown,
         "heart" => ShapeKind::Heart,
+        "can" => ShapeKind::Can,
+        "cube" => ShapeKind::Cube,
+        "flowchart-magnetic-disk" | "flowChartMagneticDisk" => ShapeKind::FlowchartMagneticDisk,
         "line" | "straightConnector1" => ShapeKind::Line,
         // The star presets keep their point count (`star4` … `star32`).
         t => ShapeKind::from_star_preset(t).unwrap_or(ShapeKind::Rectangle),
@@ -150,6 +153,9 @@ pub(super) fn element_of(kind: ShapeKind) -> (&'static str, Option<&'static str>
         | ShapeKind::Star16
         | ShapeKind::Star24
         | ShapeKind::Star32 => custom(kind.star_preset().unwrap_or("star5")),
+        ShapeKind::Can => custom("can"),
+        ShapeKind::Cube => custom("cube"),
+        ShapeKind::FlowchartMagneticDisk => custom("flowchart-magnetic-disk"),
         ShapeKind::Freeform => ("draw:path", None),
         // ODF has no picture-frame shape: written as its outer rectangle.
         ShapeKind::Rectangle | ShapeKind::TextBox | ShapeKind::Frame => ("draw:rect", None),
