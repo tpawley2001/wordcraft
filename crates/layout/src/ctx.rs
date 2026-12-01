@@ -105,6 +105,9 @@ pub(crate) struct Ctx<'a> {
     /// Items re-placed as repeated table header rows so far, in the whole layout (see
     /// [`MAX_HEADER_ITEMS`]).
     pub(crate) header_repeats: usize,
+    /// How the rows of tables inside cells open at the top of a page ([`crate::table::RowTop`]),
+    /// for the split of the rows around them.
+    pub(crate) row_tops: crate::table::RowTops,
     /// The keep-with-next chain last looked at: its first and latest body paragraphs, the empty
     /// column it was measured against, and whether it is too long for it ([`Flow::keep_together`]).
     pub(crate) keep_chain: Option<(usize, usize, f32, bool)>,
@@ -720,6 +723,7 @@ mod tests {
             hf: Arc::new(HfLinks::new(doc.sections())),
             alphas: Default::default(),
             header_repeats: 0,
+            row_tops: Default::default(),
             keep_chain: None,
             footnote_seq: None,
             folded: Vec::new(),

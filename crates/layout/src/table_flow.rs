@@ -585,6 +585,8 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         let separate_headers =
             ri == first && !pb.web && !header_rows.is_empty() && oversized_cant_split && row.height + row.edge > pb.sect.text_height() + 0.01;
         let mut rest: Option<table::RowLayout> = None;
+        // The row as it opens a page the table doesn't start on, once it has moved on whole.
+        let mut opened: Option<table::RowLayout> = None;
         // On a new page holding only the repeated header rows.
         let mut fresh = false;
         // Nothing but this table's header rows above it on a page it started at the top of.
@@ -599,7 +601,7 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             if let Some(part) = rest.as_mut() {
                 table::grow_to_floor(part, pb.bottom - pb.y);
             }
-            let cur = rest.as_ref().unwrap_or(row);
+            let cur = rest.as_ref().or(opened.as_ref()).unwrap_or(row);
             // Each row clears exclusions, including after repeated headers.
             below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, cur.height);
             // A footer's top-and-bottom drawing on the page stops rows above it; they go on below it.
@@ -640,11 +642,18 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             // oversized row splits only on a fresh page.
             let split_oversized =
                 oversized_cant_split && cur.height > room + 0.01 && (pb.fresh() || fresh || (under_fresh_headers && !separate_headers));
+            // Whether the header rows repeat over what goes on to the next page (a row with
+            // separate headers gets them only over its last part).
+            let headed = ri >= header_rows.len()
+                && !header_rows.is_empty()
+                && !separate_headers
+                && ctx.header_repeats.saturating_add(header_cost) <= header_cap;
             let split = match ((splittable || split_oversized) && !moves_on && !defer_kept, first_part) {
                 (false, _) => None,
-                (true, true) => split_keeping_nested(ctx.doc, cur, room),
+                (true, true) => table::split_row_opening(cur, nested_keep_cut(ctx.doc, cur, room), true, &ctx.row_tops, headed),
                 // On a fresh page, a nested row taller than the room splits rather than overflowing.
-                (true, false) => table::split_row(cur, nested_keep_cut(ctx.doc, cur, room)).or_else(|| table::split_row(cur, room)),
+                (true, false) => table::split_row_opening(cur, nested_keep_cut(ctx.doc, cur, room), false, &ctx.row_tops, headed)
+                    .or_else(|| table::split_row_opening(cur, room, false, &ctx.row_tops, headed)),
             };
             let part_here = split.is_some();
             match split {
@@ -675,16 +684,23 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
             // row's last part, where it fits under them.
             let remaining = rest.as_ref().unwrap_or(row);
             let repeat = !separate_headers || remaining.height + remaining.edge + repeated_height <= pb.bottom - pb.y + 0.01;
+            let mut under_headers = false;
             if ri >= header_rows.len() && repeat && ctx.header_repeats.saturating_add(header_cost) <= header_cap {
                 ctx.header_repeats = ctx.header_repeats.saturating_add(header_cost);
                 for h in header_rows.iter().filter_map(|hr| tl.rows.get(*hr)) {
                     below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, h.height);
                     place(pb, h);
+                    under_headers = true;
                 }
+            }
+            // A row that starts the new page whole opens with the border of a first row, as in
+            // Word, not with the one it shares with the row left behind.
+            if rest.is_none() && ri > 0 && !under_headers {
+                opened = table::at_page_top(row);
             }
         }
         prev_split = rest.is_some();
-        let last = rest.as_ref().unwrap_or(row);
+        let last = rest.as_ref().or(opened.as_ref()).unwrap_or(row);
         if rest.is_none() {
             let base = pb.page().map_or(0, |p| p.items.len());
             merges.extend((0..row.merges.len()).map(|merge| PendingMerge { base, row: ri, merge, top: pb.y }));

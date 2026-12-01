@@ -136,6 +136,7 @@ fn new_ctx<'a>(
         hf: Arc::new(HfLinks::new(page_sections)),
         alphas: Default::default(),
         header_repeats: 0,
+        row_tops: Default::default(),
         keep_chain: None,
         footnote_seq: None,
     }
