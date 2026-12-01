@@ -166,6 +166,7 @@ mod kept_row_chain;
 mod kept_row_not_split;
 mod kept_table;
 mod kinsoku_sets;
+mod label_column_break;
 mod language;
 mod left_tab_past_indent;
 mod legacy_font_effects;
