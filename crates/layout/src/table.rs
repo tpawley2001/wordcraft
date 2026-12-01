@@ -4,7 +4,7 @@
 
 use wordcraft_doc::numbering::Counters;
 use wordcraft_doc::props::{Align, Border, Borders, HeightRule, Rgb, TableFloat, TextDirection, TextFrame, VAlign, VMerge};
-use wordcraft_doc::styles::{PartSet, TablePart, TableStyleProps};
+use wordcraft_doc::styles::{PartSet, TableBands, TablePart, TableStyleProps};
 use wordcraft_doc::{Block, Blocks, Cell, Paragraph, Row, StoryRef, Table};
 use wordcraft_geom::Rect;
 
@@ -494,6 +494,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
     // Cells spanning several columns: (first column, span, min, max), applied after the others.
     let mut spanned: Vec<(usize, usize, f32, f32)> = Vec::new();
     let mut budget = MEASURE_BUDGET;
+    let bands = bands_of(t, style.as_ref());
     'rows: for (ri, row) in t.rows.iter().enumerate() {
         let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
@@ -501,7 +502,7 @@ pub fn measure_table_columns(doc: &wordcraft_doc::Document, t: &Table) -> Vec<(f
             let span = cell.span();
             let margins = cell.props.resolved_margins(margins_def);
             let side = margins[1].max(0.0) + margins[3].max(0.0);
-            let text = style.as_ref().map(|st| region_text(st, region_of(t, style.as_ref(), ri, g, span, ncols)));
+            let text = style.as_ref().map(|st| region_text(st, region_of(&bands, t, ri, g, span, ncols)));
             let env = crate::para::ParaEnv {
                 doc,
                 width: MEASURE_WIDE,
@@ -1305,6 +1306,7 @@ fn layout_shown(
     let mut edges: Vec<f32> = Vec::with_capacity(nrows);
     let mut gaps: Vec<(f32, f32)> = Vec::with_capacity(nrows);
     let mut spaced_rows: Vec<bool> = Vec::with_capacity(nrows);
+    let bands = bands_of(t, style.as_ref());
     for (ri, row) in t.rows.iter().enumerate() {
         let margins_def = row_margins(row, margins_def);
         // Spacing between cells: each cell is its own box, 2x the spacing from its neighbours and
@@ -1348,9 +1350,9 @@ fn layout_shown(
             let margins = if rtl { [row_top, m[3], row_bottom, m[1]] } else { [row_top, m[1], row_bottom, m[3]] };
             let (x0, x1) = widen_to_margins((x0, x1), min_cell_width(cell, margins), rtl, &mut push);
             let cw = (x1 - x0 - margins[1] - margins[3]).max(4.0);
-            let region = region_of(t, style.as_ref(), ri, g, span, ncols);
-            // Conditional formatting, later parts winning (ECMA-376 §17.7.6): whole table, column
-            // bands, row bands, first/last column, header/total row, corner cells.
+            let region = region_of(&bands, t, ri, g, span, ncols);
+            // Conditional formatting, later parts winning ([`TablePart::ALL`]): whole table, row
+            // bands, column bands, first/last column, header/total row, corner cells.
             if let Some(st) = &style
                 && !cell_text.iter().any(|(r, _)| *r == region)
             {
@@ -2538,11 +2540,14 @@ fn split_rect(r: Rect, cut: f32, shift: f32) -> (Option<Rect>, Option<Rect>) {
 /// A cell's table style parts.
 type Region = PartSet;
 
+/// How `t`'s rows and columns fall into its style's parts.
+fn bands_of(t: &Table, style: Option<&TableStyleProps>) -> TableBands {
+    TableBands::new(&t.props.look, style.map(|s| &s.parts), t.rows.iter().map(|r| r.props.header))
+}
+
 /// The parts of the cell at grid column `g` spanning `span` of `ncols` columns in row `ri`.
-fn region_of(t: &Table, style: Option<&TableStyleProps>, ri: usize, g: usize, span: usize, ncols: usize) -> Region {
-    let rows = style.and_then(|s| s.parts.band_size).unwrap_or(0);
-    let cols = style.and_then(|s| s.parts.col_band_size).unwrap_or(0);
-    PartSet::of_cell(&t.props.look, (rows, cols), (ri, t.rows.len()), (g, span, ncols))
+fn region_of(bands: &TableBands, t: &Table, ri: usize, g: usize, span: usize, ncols: usize) -> Region {
+    PartSet::of_cell(bands, (ri, t.rows.len()), (g, span, ncols))
 }
 
 /// The table style's text formatting in `region`: each part's character formatting and paragraph
@@ -2577,13 +2582,14 @@ fn column_content(ctx: &mut Ctx, story: StoryRef, t: &Table, style: Option<&Tabl
     if let Some(own) = t.props.borders {
         tborders.overlay(&own);
     }
+    let bands = bands_of(t, style);
     for (ri, row) in t.rows.iter().enumerate() {
         let margins_def = row_margins(row, margins_def);
         let mut g = row.first_grid();
         for cell in &row.cells {
             let span = cell.span();
             if cell.props.vmerge != VMerge::Continue {
-                let text = style.map(|st| region_text(st, region_of(t, style, ri, g, cell.span(), cols.len())));
+                let text = style.map(|st| region_text(st, region_of(&bands, t, ri, g, cell.span(), cols.len())));
                 let m = cell.props.resolved_margins(margins_def);
                 // Turned text asks for the room its lines take across the column, never for
                 // the width of its words laid flat (Word: a column of turned headers keeps its

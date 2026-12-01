@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use wordcraft_doc::eq::{EncloseShape, EncloseStyle, Enclosure};
 use wordcraft_doc::props::{Border, CharProps, Highlight, Ligatures, NumForm, NumSpacing, Rgb, Shade, TextColor, Underline, VertAlign};
 use wordcraft_doc::resolve::ResolvedChar;
-use wordcraft_doc::styles::PartSet;
+use wordcraft_doc::styles::{PartSet, TableBands};
 use wordcraft_doc::{InlineObject, PartKind, Path, Pos, RevisionKind, StoryRef};
 
 use super::sel_result;
@@ -303,8 +303,8 @@ fn table_chr(s: &Session, story: StoryRef, path: &Path) -> Option<CharProps> {
     let st = s.doc.styles.table_style(tbl.props.style.as_deref()?)?;
     let (ri, ci) = (*ri as usize, *ci as usize);
     let cell = tbl.rows.get(ri)?.cells.get(ci)?;
-    let sizes = (st.parts.band_size.unwrap_or(0), st.parts.col_band_size.unwrap_or(0));
-    let region = PartSet::of_cell(&tbl.props.look, sizes, (ri, tbl.rows.len()), (tbl.grid_col(ri, ci), cell.span(), tbl.cols()));
+    let bands = TableBands::new(&tbl.props.look, Some(&st.parts), tbl.rows.iter().map(|r| r.props.header));
+    let region = PartSet::of_cell(&bands, (ri, tbl.rows.len()), (tbl.grid_col(ri, ci), cell.span(), tbl.cols()));
     let mut chr = st.chr.clone();
     for part in region.iter() {
         chr.overlay(&st.part(part).chr);

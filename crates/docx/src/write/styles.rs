@@ -205,6 +205,7 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
             let has_tc = f.fill.is_some() || off.is_some() || borders.is_some() || f.v_align.is_some();
             let rows = PartFormat { header: f.header, cant_split: f.cant_split, ..PartFormat::default() };
             if !has_rpr && !has_tc && f.align.is_none() && rows.is_empty() {
+                stated_part_xml(w, t, part);
                 continue;
             }
             w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
@@ -232,6 +233,18 @@ fn style_xml(wr: &mut Writer<'_>, w: &mut W, st: &Style, flagged: &[StyleKind]) 
         }
     }
     w.close("w:style");
+}
+
+/// A part with nothing we keep but which Word counts for the bands: this keeps it counted and
+/// changes nothing else (measured in Word).
+fn stated_part_xml(w: &mut W, t: &wordcraft_doc::styles::TableStyleParts, part: TablePart) {
+    if t.parts_present.contains(&part) {
+        w.open("w:tblStylePr", &[("w:type", part.ooxml())]);
+        w.open("w:trPr", &[]);
+        w.empty("w:tblHeader", &[("w:val", "0")]);
+        w.close("w:trPr");
+        w.close("w:tblStylePr");
+    }
 }
 
 /// A table style's `w:shd`: its colour, or how it states none.
