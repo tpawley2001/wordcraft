@@ -56,6 +56,7 @@ mod cjk_punct_squeeze_lang;
 mod cjk_punct_squeeze_limit;
 mod cjk_punct_squeeze_spacing;
 mod column_break_line;
+mod column_break_space_before;
 mod column_foot_orphan;
 mod column_top_float;
 mod columns_line_numbers_word;
