@@ -3528,6 +3528,14 @@ fn paragraph_dialog_takes_indents_in_characters() {
         h.key_press(egui::Key::Tab);
         h.run_steps(2);
     }
+    // The first-line indent is typed into By with Special set to First line, as in Word.
+    fn first_line(h: &mut egui_kittest::Harness<'_, WordApp>, text: &str) {
+        h.get_by_role_and_label(Role::ComboBox, "Special:").click();
+        h.run_steps(4);
+        h.get_by_label("First line").click();
+        h.run_steps(4);
+        type_into(h, "By:", text);
+    }
     fn shown(h: &egui_kittest::Harness<'_, WordApp>, label: &str) -> Option<String> {
         h.get_by_role_and_label(Role::SpinButton, label).accesskit_node().value()
     }
@@ -3537,8 +3545,8 @@ fn paragraph_dialog_takes_indents_in_characters() {
     let mut h = app_harness(app);
     h.run_steps(4);
     type_into(&mut h, "Left:", "1,5 ch");
-    type_into(&mut h, "First line:", "2 ch");
-    let boxes = |h: &egui_kittest::Harness<'_, WordApp>| ["Left:", "Right:", "First line:"].map(|l| shown(h, l).unwrap_or_default());
+    first_line(&mut h, "2 ch");
+    let boxes = |h: &egui_kittest::Harness<'_, WordApp>| ["Left:", "Right:", "By:"].map(|l| shown(h, l).unwrap_or_default());
     let [left, right, first] = boxes(&h);
     assert_eq!([left, first], ["1.5 ch", "2 ch"], "the boxes typed in are in characters now");
     assert!(right.ends_with('"'), "the right one is still a length: {right}");
@@ -3553,7 +3561,7 @@ fn paragraph_dialog_takes_indents_in_characters() {
     let [left, _, first] = boxes(&h);
     assert_eq!([left, first], ["1.5 ch", "2 ch"], "shown in characters when it opens again");
     let depth = h.state().session.undo_depth();
-    type_into(&mut h, "First line:", "0.5\"");
+    first_line(&mut h, "0.5\"");
     h.get_by_role_and_label(Role::Button, "OK").click();
     h.run_steps(2);
     let p = props(h.state());
@@ -3564,7 +3572,7 @@ fn paragraph_dialog_takes_indents_in_characters() {
     // No characters is no indent, over a length too.
     h.state_mut().run("ui.dialog", json!({"name": "paragraph"})).unwrap();
     h.run_steps(3);
-    type_into(&mut h, "First line:", "0 ch");
+    first_line(&mut h, "0 ch");
     h.get_by_role_and_label(Role::Button, "OK").click();
     h.run_steps(2);
     let p = props(h.state());

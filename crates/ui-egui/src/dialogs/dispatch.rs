@@ -501,13 +501,6 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                         let right_label = r.cell(|ui| ui.label(tl!(r_label)));
                         r.cell(|ui| para_indent(ui, right, &mut chars[1], 1, mixed, &right_label));
                     });
-                    // The first-line indent as one signed value (below 0 hangs), in the
-                    // measurement unit or in characters (`2 ch`, #6065); Special and By show it
-                    // as Word's kind and size.
-                    t.row(|r| {
-                        let first_label = r.cell(|ui| ui.label(tl!("First line:")));
-                        r.cell(|ui| para_indent(ui, first, &mut chars[2], 2, mixed, &first_label));
-                    });
                     t.row(|r| para_special(r, first, &mut chars[2], mixed));
                 });
                 para_check(ui, &mut opts[0], tl!("Mirror indents"), "mirrorIndents", mixed);

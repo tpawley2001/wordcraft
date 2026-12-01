@@ -364,7 +364,7 @@ pub(super) fn para_indent(ui: &mut Ui, value: &mut f32, in_chars: &mut bool, i: 
 /// `first` (in the measurement unit, or in characters when `in_chars`) is a First line indent
 /// when above 0 and a Hanging one when below. Picking First line or Hanging from (none), or while
 /// the selected paragraphs differ, starts it at half an inch as Word does; switching between the
-/// two keeps By. By takes characters too (`2 ch`), as the First line box does.
+/// two keeps By. By takes characters too (`2 ch`), as Left and Right do.
 pub(super) fn para_special(r: &mut crate::rtl::Cells, first: &mut f32, in_chars: &mut bool, mixed: &mut BTreeSet<String>) {
     const SPECIAL: [&str; 3] = ["(none)", "First line", "Hanging"];
     let unit = crate::options::unit();
