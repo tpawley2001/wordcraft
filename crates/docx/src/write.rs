@@ -185,6 +185,9 @@ pub(crate) struct Writer<'d> {
     /// Linked text boxes: part id → (`wps:txbx`/`wps:linkedTxbx` id, seq; 0 for the box holding
     /// the text).
     txbx_links: HashMap<u32, (u32, u32)>,
+    /// The deletion of the shape or group whose `wps:wsp`s are being written: a text box goes
+    /// with its anchor, so the box's text is written deleted by the same revision.
+    box_del: Option<u32>,
     /// How many `w:txbxContent` are open where writing is: a shape with its own text inside one
     /// doesn't open another (Word never writes nested text boxes and can't open them).
     in_txbx: usize,

@@ -151,6 +151,15 @@ pub(super) fn compare(s: &mut Session, v: &Value) -> CmdResult {
         }
         (out, ctx.changes)
     };
+    let mut out = out;
+    // The body's last paragraph mark can't be deleted (nothing follows to join it to).
+    if let Some(last) = out.last_mut()
+        && matches!(&**last, Block::Para(p) if p.mark.del == Some(del))
+        && let Block::Para(p) = Arc::make_mut(last)
+    {
+        p.mark.del = None;
+        p.touch();
+    }
     s.doc.body = out;
     s.doc.ensure_nonempty();
     s.note_body_replaced();
@@ -435,7 +444,17 @@ fn diff_blocks(doc: &mut Document, old: &[Arc<Block>], new: &[Arc<Block>], ctx: 
                         (Some(Block::Para(pa)), Some(Block::Para(pb))) => out.push(para_block(word_diff(doc, pa, pb, ctx))),
                         _ => {
                             if let Some(x) = a {
-                                out.push(Arc::new(mark_block(x, &|c| c.del = Some(ctx.del))));
+                                // A paragraph deleted whole loses its mark too, so accepting
+                                // removes it instead of leaving an empty paragraph. A mark with a
+                                // section break keeps the tracking it had: accepting the deleted
+                                // text must not remove the break with it.
+                                let mut gone = mark_block(x, &|c| c.del = Some(ctx.del));
+                                if let (Block::Para(p), Block::Para(orig)) = (&mut gone, &**x)
+                                    && p.section.is_some()
+                                {
+                                    p.mark.del = orig.mark.del;
+                                }
+                                out.push(Arc::new(gone));
                             }
                             if let Some(x) = b {
                                 out.push(Arc::new(mark_block(x, &|c| c.ins = Some(ctx.ins))));

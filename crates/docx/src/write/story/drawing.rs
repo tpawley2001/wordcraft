@@ -289,9 +289,17 @@ impl Writer<'_> {
             w.begin_comment_story();
             self.in_txbx += 1;
             if self.written_boxes.insert(id) {
-                let blocks = part.blocks.clone();
+                // A box whose anchor is deleted goes with it: its text is written deleted too,
+                // in `w:del` / `w:delText` (§17.13.5.14), where readers look for deleted text.
+                // Shapes inside it are written with their own anchors' tracking.
+                let del = self.box_del.take();
+                let blocks = match del {
+                    Some(del) => deleted_blocks(&part.blocks, del, 0),
+                    None => part.blocks.clone(),
+                };
                 self.blocks(w, &blocks, rels, false, depth + 1);
                 self.write_flattened(w, rels, depth + 1);
+                self.box_del = del;
             } else {
                 w.empty("w:p", &[]);
             }
@@ -444,6 +452,40 @@ pub(super) fn drawing_close(w: &mut W, float: &Float) {
         }
     }
     w.close("wp:anchor");
+}
+
+/// Tables inside a deleted text box are marked this many levels deep (deeper ones are written
+/// as they are: the bound only limits work on hostile nesting).
+const MAX_DELETED_TABLE_DEPTH: usize = 16;
+
+/// The blocks of a text box whose shape is deleted by `del`, with every run deleted by it. Runs
+/// already deleted keep their own revision (a move source stays `w:moveFrom` / `w:t`).
+fn deleted_blocks(blocks: &[std::sync::Arc<wordcraft_doc::Block>], del: u32, depth: usize) -> wordcraft_doc::Blocks {
+    use wordcraft_doc::Block;
+    blocks
+        .iter()
+        .map(|b| match &**b {
+            Block::Para(p) => {
+                let mut p = p.clone();
+                let len = p.len();
+                // Bounds are the paragraph's own, so this can't fail.
+                let _ = p.format(0, len, &|c| {
+                    if c.del.is_none() {
+                        c.del = Some(del);
+                    }
+                });
+                std::sync::Arc::new(Block::Para(p))
+            }
+            Block::Table(t) if depth < MAX_DELETED_TABLE_DEPTH => {
+                let mut t = t.clone();
+                for c in t.rows.iter_mut().flat_map(|r| r.cells.iter_mut()) {
+                    c.blocks = deleted_blocks(&c.blocks, del, depth + 1);
+                }
+                std::sync::Arc::new(Block::Table(t))
+            }
+            _ => b.clone(),
+        })
+        .collect()
 }
 
 /// A shape's `cNvPr`/`docPr` name: ink is "Ink <pen> <id>" (and "#<order>" when its drawing
