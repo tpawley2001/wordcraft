@@ -204,14 +204,42 @@ fn row_can_start(doc: &wordcraft_doc::Document, row: &wordcraft_doc::Row, laid: 
     split_keeping_nested(doc, laid, room).is_some()
 }
 
-/// The most rows [`kept_rows_room`] walks through a chain of rows kept with the next, as
-/// [`super::flow`] bounds a chain of kept paragraphs.
-const MAX_KEPT_ROWS: usize = 8;
+/// Whether row `ri`, which fits where it would start, goes on to the next page with the rows it
+/// is kept with (keep with next, #2494): the row ending their chain can't start in the `room`
+/// left below `ri`'s top once the chain is placed (`page_height` is a page's room under the
+/// repeated header rows). A chain that doesn't fit in `room` at all moves on too.
+fn kept_chain_moves(
+    doc: &wordcraft_doc::Document,
+    t: &wordcraft_doc::Table,
+    tl: &table::TableLayout,
+    kept: &[(usize, f32)],
+    ri: usize,
+    room: f32,
+    page_height: f32,
+) -> bool {
+    kept.get(ri).is_some_and(|&(end, height)| {
+        if end == ri {
+            return false;
+        }
+        let (Some(next), Some(laid)) = (t.rows.get(end), tl.rows.get(end)) else { return false };
+        let room = room - height;
+        room < -0.01 || !row_can_start(doc, next, laid, room, page_height)
+    })
+}
+
+/// The rows of laid-out table `tl` from `first` that are kept with the next (`row_keeps_next`,
+/// the chain `place_table` resolves), whole: the row ending the chain and the chain's height. A
+/// chain cut short would look as if it fits on a page when the table flow can't keep it there.
+fn kept_chain(tl: &table::TableLayout, first: usize) -> (usize, f32) {
+    let rows = tl.rows.iter().enumerate().skip(first);
+    let kept = rows.take_while(|(ri, row)| ri + 1 < tl.rows.len() && row_keeps_next(row));
+    kept.fold((first, 0.0), |(_, height), (ri, row)| (ri + 1, height + row.height))
+}
 
 /// The room table `t` (body block `block`) needs under a paragraph kept with it, for keep with
 /// next: the room under which [`place_table`] moves its first row on to the next page. That is
 /// its repeated header rows and the rows kept with the next after them (`row_keeps_next`, the
-/// same chain `place_table` resolves, walked at most [`MAX_KEPT_ROWS`] rows), then the start of
+/// same chain `place_table` resolves, [`kept_chain`]), then the start of
 /// the row after them as [`row_can_start`] decides it: the whole row when it can't split,
 /// otherwise the least that splits off (a paragraph kept with the table goes over with it when
 /// that much is not left, as in Word). None when the table floats or has no rows, or when the
@@ -241,16 +269,8 @@ pub(crate) fn kept_rows_room(
     if first > 0 && header_rows_may_stay_alone(ctx.doc) {
         return (height <= page_height + 0.01).then(|| height + tl.rows.get(first - 1).map_or(0.0, |r| r.edge));
     }
-    let mut ri = first;
-    for _ in 0..MAX_KEPT_ROWS {
-        match tl.rows.get(ri) {
-            Some(row) if ri + 1 < tl.rows.len() && row_keeps_next(row) => {
-                height += row.height;
-                ri += 1;
-            }
-            _ => break,
-        }
-    }
+    let (ri, chain) = kept_chain(&tl, first);
+    height += chain;
     if height > page_height + 0.01 {
         return None;
     }
@@ -316,16 +336,8 @@ pub(crate) fn kept_table_can_start(
     let (x0, x1) = (pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width);
     let y = floats_clear_y(ctx, pb, start + gap, x0, x1, tl.rows.first().map_or(0.0, |r| r.height));
     let mut height: f32 = tl.rows.iter().take(first).map(|r| r.height).sum();
-    let mut ri = first;
-    for _ in 0..MAX_KEPT_ROWS {
-        match tl.rows.get(ri) {
-            Some(row) if ri + 1 < tl.rows.len() && row_keeps_next(row) => {
-                height += row.height;
-                ri += 1;
-            }
-            _ => break,
-        }
-    }
+    let (ri, chain) = kept_chain(&tl, first);
+    height += chain;
     let room = pb.bottom - y - height;
     let Some((row, laid)) = t.rows.get(ri).zip(tl.rows.get(ri)) else {
         let edge = ri.checked_sub(1).and_then(|i| tl.rows.get(i)).map_or(0.0, |r| r.edge);
@@ -517,9 +529,17 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
     {
         let room = pb.bottom - pb.y - headers_height;
         let splittable = !t.rows.get(first).is_some_and(|r| r.props.cant_split);
-        if row.height + row.edge > room + 0.01
-            && (short_of_min(first, room) || keeps_whole(row, room) || !(splittable && split_keeping_nested(ctx.doc, row, room).is_some()))
-        {
+        let cannot_start = row.height + row.edge > room + 0.01
+            && (short_of_min(first, room) || keeps_whole(row, room) || !(splittable && split_keeping_nested(ctx.doc, row, room).is_some()));
+        // Nor when the first row fits but goes on with the rows it is kept with (keep with next),
+        // which a fresh page keeps together: the header rows go with it instead of staying alone
+        // above the gap. Where no page would keep them together, the rows stay under the headers.
+        let page_height = pb.bottom - body_top - repeated_height;
+        let kept_moves = !cannot_start
+            && !pb.web
+            && kept_chain_moves(ctx.doc, t, &tl, &kept, first, room, page_height)
+            && !kept_chain_moves(ctx.doc, t, &tl, &kept, first, page_height, page_height);
+        if cannot_start || kept_moves {
             pb.advance(block, body_top);
             let height = tl.rows.first().map_or(0.0, |r| r.height);
             below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, height);
@@ -598,16 +618,11 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
                 && !pb.at_top()
                 && !fresh
                 && !under_top_headers
+                // Not the first row under the table's own header rows: whether it goes on, with
+                // them, is settled above, and going on alone would leave them behind.
+                && !(ri == first && first > 0)
                 && rest.is_none()
-                && kept.get(ri).is_some_and(|&(end, height)| {
-                    if end == ri {
-                        return false;
-                    }
-                    let (Some(next), Some(laid)) = (t.rows.get(end), tl.rows.get(end)) else { return false };
-                    let page_height = pb.bottom - body_top - repeated_height;
-                    let room = free_bottom - pb.y - height;
-                    room < -0.01 || !row_can_start(ctx.doc, next, laid, room, page_height)
-                });
+                && kept_chain_moves(ctx.doc, t, &tl, &kept, ri, free_bottom - pb.y, pb.bottom - body_top - repeated_height);
             // A row another row follows needs room for the border below it too (measured in Word).
             if pb.y + cur.height + cur.edge <= free_bottom + 0.01 && !defer_kept {
                 break;
