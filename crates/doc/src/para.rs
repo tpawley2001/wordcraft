@@ -673,7 +673,8 @@ impl Paragraph {
     /// The word around `off` (double-click): (start, end) without trailing space.
     pub fn word_at(&self, off: usize) -> (usize, usize) {
         let off = self.clamp(off);
-        let is_w = |c: char| crate::bidi::is_word_char(c);
+        // Word's word unit takes a typographic apostrophe (’) like `'`, at either end too (#6517).
+        let is_w = |c: char| crate::bidi::is_word_char(c) || c == '’';
         let mut a = off;
         for (i, c) in self.text.get(..off).unwrap_or("").char_indices().rev() {
             if !is_w(c) {
