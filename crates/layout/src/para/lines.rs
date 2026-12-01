@@ -1069,8 +1069,10 @@ impl<'e> Breaker<'e> {
         // 20 pt: at least 12, a 400 pt picture alone, 400 (both sizes); a 6 pt one, 12, the
         // picture 6-12 below the top; a 20 pt one at Arial 20, 20. At least 30: a 20 pt picture,
         // 30, the picture 10-30 below the top; a 29 pt one, 30. Beside text, a 400 pt picture
-        // takes the text's descent too (402.1 at Arial 10). Lowered pictures and a list label
-        // were not measured: they follow the multiple-spacing rule above.
+        // takes the text's descent too (402.1 at Arial 10). Word for Mac 16.114.4, Georgia 11 pt
+        // at least 12 pt: an 80 pt picture alone takes 80 pt, not 80 plus the font's 2.4 pt
+        // descent. Lowered pictures and a list label were not measured: they follow the
+        // multiple-spacing rule above.
         let least_alone = !text && obj_asc + obj_desc > 0.0 && self.grid.is_none() && matches!(rp.line_spacing, LineSpacing::AtLeast(_));
         // The leading of a line of only pictures is the paragraph mark's natural height, whatever
         // the pictures' own runs' size (Word for Mac 16.93, measured: a 2 cm picture at double
@@ -1093,11 +1095,18 @@ impl<'e> Breaker<'e> {
         } else {
             0.0
         };
+        // The list label is on the first line, or on the second when the paragraph opens with a
+        // page break (`ParaLayout::label_line`): a first line holding only the break hands it on.
+        let break_only = |c0: usize, c1: usize| {
+            pl.clusters.get(c0..c1).is_some_and(|cs| {
+                cs.iter().any(|c| matches!(c.kind, ClKind::PageBreak)) && cs.iter().all(|c| matches!(c.kind, ClKind::PageBreak | ClKind::Marker))
+            })
+        };
+        let label_here = (self.first && !break_only(range.0, range.1))
+            || (self.lines.len() == 1 && self.lines.first().is_some_and(|l| l.end == LineEnd::PageBreak && break_only(l.c0, l.c1)));
         let mut label_extra = 0.0;
         let mut label_floor = false;
-        if self.first
-            && let Some(lab) = &pl.label
-        {
+        if label_here && let Some(lab) = &pl.label {
             if !matches!(rp.line_spacing, LineSpacing::Exactly(_)) {
                 // Automatic/minimum spacing keeps text descent. Only the label's ascent
                 // overflow adds room, unscaled by the automatic spacing multiplier.
