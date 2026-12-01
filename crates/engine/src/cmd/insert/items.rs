@@ -1444,4 +1444,35 @@ mod date_time_locale_tests {
         let InlineObject::Field { result, .. } = &p.objects[0] else { panic!("expected field") };
         assert_eq!(result, &format_date_in("d 'de' MMMM 'de' yyyy", Some("pt-BR")));
     }
+
+    /// Hungarian names, abbreviations, `am/pm` text and the default pictures, as Word for Mac
+    /// writes them in a hu-HU document (#7652). Monday 23 November 2026 is day 20780.
+    #[test]
+    fn hungarian_date_names_render_for_hu() {
+        let at = |pic: &str, m, d, hh, days| format_date_parts_in(pic, Some("hu-HU"), 2026, m, d, (hh, 5, 0), days);
+        assert_eq!(at("yyyy. MMMM d., dddd", 11, 23, 9, 20780), "2026. november 23., hétfő");
+        assert_eq!(at("dddd, yyyy. MMMM d.", 11, 23, 9, 20780), "hétfő, 2026. november 23.");
+        assert_eq!(at("yyyy. MMM d.", 11, 23, 9, 20780), "2026. nov. 23.");
+        assert_eq!(at("ddd, MMM d.", 11, 23, 9, 20780), "H, nov. 23.");
+        assert_eq!(at("MMM", 2, 15, 9, 20499), "febr.");
+        assert_eq!(at("MMM", 9, 15, 9, 20711), "szept.");
+        assert_eq!(at("ddd dddd", 11, 28, 9, 20785), "Szo szombat");
+        assert_eq!(at("yyyy'. év' MMMM d'-án'", 11, 23, 9, 20780), "2026. év november 23-án");
+        assert_eq!(at("h:mm am/pm", 11, 23, 9, 20780), "9:05 de.");
+        assert_eq!(at("h:mm am/pm", 11, 23, 15, 20780), "3:05 du.");
+        assert_eq!(at("h:mm AM/PM", 11, 23, 9, 20780), "9:05 DE.");
+        assert_eq!(at("h:mm a/p", 11, 23, 15, 20780), "3:05 du.");
+        assert_eq!(at("H:mm", 11, 23, 15, 20780), "15:05");
+        assert_eq!(default_date_picture(Some("hu-HU")), "yyyy. MM. dd.");
+        assert_eq!(at(default_date_picture(Some("hu-HU")), 11, 23, 9, 20780), "2026. 11. 23.");
+        assert_eq!(at(default_time_picture(Some("hu-HU")), 11, 23, 15, 20780), "du. 3:05");
+        assert_eq!(default_time_picture(Some("en-US")), "h:mm am/pm");
+    }
+
+    /// `a/p` is one token, as in Word: it writes `AM`/`PM`, not `PM/p` (#7652).
+    #[test]
+    fn a_slash_p_is_one_token() {
+        assert_eq!(format_date_parts_in("h:mm a/p", Some("en-US"), 2026, 11, 23, (15, 5, 0), 20780), "3:05 PM");
+        assert_eq!(format_date_parts_in("h:mm am/pm", None, 2026, 11, 23, (9, 5, 0), 20780), "9:05 AM");
+    }
 }
