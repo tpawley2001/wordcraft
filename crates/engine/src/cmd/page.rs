@@ -621,17 +621,21 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
             None => return Err(CmdError::Params(format!("unknown preset `{x}`"))),
         },
         None => {
+            // A negative margin given counts as zero; one left out keeps its value, so an exact
+            // (negative) top or bottom from the file stays exact when another side changes, as
+            // in Word.
             let c = sect(s);
+            let given = |k: &str| p::f32(v, k).map(|m| m.max(0.0));
             (
-                p::f32(v, "top").unwrap_or(c.margin_top),
-                p::f32(v, "bottom").unwrap_or(c.margin_bottom),
-                p::f32(v, "left").unwrap_or(c.margin_left),
-                p::f32(v, "right").unwrap_or(c.margin_right),
+                given("top").unwrap_or(c.margin_top),
+                given("bottom").unwrap_or(c.margin_bottom),
+                given("left").unwrap_or(c.margin_left.max(0.0)),
+                given("right").unwrap_or(c.margin_right.max(0.0)),
             )
         }
     };
-    // Negative margins count as zero before the fit check, so one can't offset another.
-    let (t, b, l, r) = (t.max(0.0), b.max(0.0), l.max(0.0), r.max(0.0));
+    // The fit check counts an exact (negative) top or bottom at its size.
+    let (ft, fb) = (t.abs(), b.abs());
     let gutter = p::f32(v, "gutter").map(|g| g.max(0.0));
     // The header and footer distances from the page edge (`w:pgMar` @w:header @w:footer).
     // A number that isn't finite is refused, as `layout.pageSetup` refuses one.
@@ -671,9 +675,9 @@ fn margins(s: &mut Session, v: &Value) -> CmdResult {
     let g = gutter.unwrap_or(cur.gutter);
     // A gutter at the top takes room from the text's height instead of its width.
     let fits = if gutter_at_top.unwrap_or(s.doc.settings.gutter_at_top) {
-        margins_fit(page, (t + g, b, l, r), 0.0)
+        margins_fit(page, (ft + g, fb, l, r), 0.0)
     } else {
-        margins_fit(page, (t, b, l, r), g)
+        margins_fit(page, (ft, fb, l, r), g)
     };
     if !fits {
         return Err(CmdError::Params("margins leave no room for text".into()));
@@ -752,7 +756,7 @@ fn fits_turned(x: &SectionProps, landscape: Option<bool>, mode: MultiplePages) -
     if let Some(on) = landscape {
         t.set_landscape(on);
     }
-    margins_fit(mode.page_size(t.page_w, t.page_h, t.landscape), (t.margin_top, t.margin_bottom, t.margin_left, t.margin_right), t.gutter)
+    margins_fit(mode.page_size(t.page_w, t.page_h, t.landscape), (t.margin_top.abs(), t.margin_bottom.abs(), t.margin_left, t.margin_right), t.gutter)
 }
 
 /// Layout › Orientation for the section(s) of the selection. A booklet is printed on a landscape
@@ -819,7 +823,7 @@ fn size(s: &mut Session, v: &Value) -> CmdResult {
         sections.iter().find(|(e, _)| *e == block).is_none_or(|(_, x)| {
             margins_fit(
                 mode.page_size(oriented(x).0, oriented(x).1, x.landscape),
-                (x.margin_top, x.margin_bottom, x.margin_left, x.margin_right),
+                (x.margin_top.abs(), x.margin_bottom.abs(), x.margin_left, x.margin_right),
                 x.gutter,
             )
         })

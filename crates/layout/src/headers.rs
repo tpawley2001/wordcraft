@@ -308,7 +308,7 @@ fn header_obstacles(ctx: &mut Ctx, pb: &PageBuilder) -> (Vec<Rect>, Vec<WrapArea
             frames.push(area);
         }
     }
-    if !sect.top_fixed
+    if !sect.top_exact()
         && let Some(cut) = half_page_cut(&laid.items, StoryRef::Part(id), &blocks, sect.page_h)
     {
         areas.retain_mut(|r| clamp_rect(r, cut, 0.01));
@@ -642,7 +642,7 @@ pub(crate) fn headers_footers(ctx: &mut Ctx, pages: &mut [Page], sections: &[(us
             let (mut items, behind, front, _) = with_pin(ctx, id, sect, page.number, frame.margin_top, |ctx| {
                 with_pct_base(ctx, base, |c| layout_box(c, BoxInput::other(StoryRef::Part(id), &blocks, w, 0, Some(frame))).items)
             });
-            if !sect.top_fixed
+            if !sect.top_exact()
                 && let Some(cut) = half_page_cut(&items, StoryRef::Part(id), &blocks, sect.page_h)
             {
                 clip_header(&mut items, StoryRef::Part(id), &blocks, cut);

@@ -353,7 +353,7 @@ pub(super) fn with_flow_page(doc: &Document, test: impl FnOnce(&mut Ctx<'_>, &mu
     let sect = &doc.last_section;
     let early = EarlyFloats::new();
     let mut page = new_page_builder(sect, sect.page_num_format, &early, false, false);
-    page.new_page(0, sect.margin_top);
+    page.new_page(0, sect.margin_top.abs());
     test(&mut ctx, &mut page);
 }
 
@@ -412,7 +412,7 @@ fn section_tops(ctx: &mut Ctx, hf: &HfLinks, (si, sect): (usize, &SectionProps),
     let (heads, feet) = (hf.heads.set(si), hf.feet.set(si));
     let hb = |i: Option<u32>| hf.defining_width(false, si, i);
     let fb = |i: Option<u32>| hf.defining_width(true, si, i);
-    let body = if fixed { sect.margin_top } else { with_pct_base(ctx, hb(heads.default), |c| body_top_for(c, sect, heads.default)) };
+    let body = if fixed { sect.margin_top.abs() } else { with_pct_base(ctx, hb(heads.default), |c| body_top_for(c, sect, heads.default)) };
     let first = if fixed || !sect.title_page { body } else { with_pct_base(ctx, hb(heads.first), |c| body_top_for(c, sect, heads.first)) };
     // Even pages start below the even header (top margin when the section has none: none is drawn).
     let even = if fixed || !ctx.doc.settings.even_odd_headers || heads.even == heads.default {
@@ -1159,7 +1159,7 @@ pub(crate) fn layout_pass(
         pb.take_back_break_page();
     }
     if pb.pages.is_empty() {
-        pb.new_page(0, sect_ref.margin_top);
+        pb.new_page(0, sect_ref.margin_top.abs());
     }
     // The rest of the endnotes after the last paragraph.
     let rest: Vec<u32> = endnotes.into_iter().map(|(id, _)| id).collect();

@@ -701,6 +701,10 @@ impl PageBuilder<'_> {
         let gap = if self.sect.footer_gap.is_finite() { self.sect.footer_gap.clamp(0.0, 1584.0) } else { 0.0 };
         // Page `number`'s footer: the even pages' one when it differs.
         let foot_top = if number.is_multiple_of(2) { self.even_foot_top } else { self.foot_top };
+        // An exact (negative) bottom margin ends the body at its size; the footer overlaps it.
+        if self.sect.bottom_exact() {
+            return self.sect.page_h - self.sect.margin_bottom.abs();
+        }
         (self.sect.page_h - self.sect.margin_bottom).min((foot_top - gap).max(body_top + 36.0))
     }
     /// Whether the text now ends where the current page's footer starts: a footer taller than the
@@ -711,7 +715,7 @@ impl PageBuilder<'_> {
         if self.web || (self.sect.footer_gap.is_finite() && self.sect.footer_gap > 0.0) {
             return false;
         }
-        let margin = self.sect.page_h - self.sect.margin_bottom;
+        let margin = self.sect.page_h - self.sect.margin_bottom.abs();
         self.pages.last().is_some_and(|p| {
             let foot = p.body.y + p.body.h;
             p.body.h > 36.01 && foot < margin - 0.01 && (self.bottom - foot).abs() <= 0.01
@@ -808,11 +812,11 @@ pub(crate) fn item_bottom(y: f32, para: &ParaLayout, l0: usize, l1: usize) -> Op
     Some(y + l.top + l.height - f.top)
 }
 
-/// Where body text starts: the top margin, or below the header if it's taller (not when the file
-/// gave the top margin negative, ECMA-376 §17.6.11).
+/// Where body text starts: the top margin, or below the header if it's taller (not when the top
+/// margin is exact, ECMA-376 §17.6.11: the text starts at its size and the header overlaps it).
 pub(crate) fn body_top_for(ctx: &mut Ctx, sect: &SectionProps, header: Option<u32>) -> f32 {
-    if sect.top_fixed {
-        return sect.margin_top;
+    if sect.top_exact() {
+        return sect.margin_top.abs();
     }
     let Some(id) = header else { return sect.margin_top };
     let Some(part) = ctx.doc.parts.get(&id) else { return sect.margin_top };
@@ -920,7 +924,7 @@ pub(crate) fn drawn_extent(items: &[Placed], story: StoryRef, (after, legacy): (
 /// Where the footer starts (as `headers_footers` places it), `f32::MAX` without one (or when the
 /// file gave the bottom margin negative: the footer doesn't raise the body, ECMA-376 §17.6.11).
 pub(crate) fn foot_top_for(ctx: &mut Ctx, sect: &SectionProps, footer: Option<u32>) -> f32 {
-    if sect.bottom_fixed {
+    if sect.bottom_exact() {
         return f32::MAX;
     }
     let Some(part) = footer.and_then(|id| ctx.doc.parts.get(&id).map(|p| (id, p))) else { return f32::MAX };
