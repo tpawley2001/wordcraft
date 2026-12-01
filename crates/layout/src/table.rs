@@ -1614,7 +1614,14 @@ fn layout_shown(
                 let BoxLayout { mut items, mut height, floats_bottom, last_top, table_areas, .. } = layout_box(
                     ctx,
                     BoxInput {
-                        context: BoxContext::Cell { text, left: -margins[1], right: x1 - x0 - margins[1], clamp: true, fit: cell.props.fit_text },
+                        context: BoxContext::Cell {
+                            text,
+                            left: -margins[1],
+                            right: x1 - x0 - margins[1],
+                            clamp: true,
+                            fit: cell.props.fit_text,
+                            left_line: borders.left.filter(Border::is_visible).map_or(0.0, |b| b.width.clamp(0.0, 12.0)),
+                        },
                         around,
                         ..BoxInput::cell(story, &cell.blocks, &cpath, cw, text, depth)
                     },
