@@ -8,7 +8,7 @@ use wordcraft_doc::section::{LineNumberRestart, NoteProps, SectionProps, Section
 use wordcraft_doc::table::Table;
 use wordcraft_doc::{Block, Blocks, InlineObject, Paragraph, RevisionKind};
 
-use super::props::{CellRevision, ChangeAttrs, RowRevisions, borders, open_change, ppr_inner, rpr, rpr_inner, tblpr, tcpr, trpr};
+use super::props::{CellRevision, ChangeAttrs, RowRevisions, borders, empty_change, open_change, ppr_inner, rpr, rpr_inner, tblpr, tcpr, trpr};
 use super::{PartRels, Writer};
 use crate::package::rt;
 use crate::units::{emu, n, twips};

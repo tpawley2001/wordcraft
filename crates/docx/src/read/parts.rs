@@ -143,12 +143,17 @@ impl Reader<'_> {
             RevisionKind::Delete => 1,
             RevisionKind::Format => 2,
         };
-        let key = (k, author.clone(), date.clone(), move_name.clone());
+        // `w16du:dateUtc`: the change's UTC time beside the local `w:date` Word writes.
+        let date_utc = e
+            .attr("w16du:dateUtc")
+            .filter(|d| !d.is_empty() && d.len() <= 40 && d.chars().all(|c| c.is_ascii_alphanumeric() || ":-.+".contains(c)))
+            .map(str::to_string);
+        let key = (k, author.clone(), date.clone(), move_name.clone(), date_utc.clone());
         if let Some(i) = self.revs.get(&key) {
             return *i;
         }
         let i = self.doc.revisions.len() as u32;
-        self.doc.revisions.push(Revision { kind, author, date, move_name });
+        self.doc.revisions.push(Revision { kind, author, date, move_name, date_utc });
         self.revs.insert(key, i);
         i
     }

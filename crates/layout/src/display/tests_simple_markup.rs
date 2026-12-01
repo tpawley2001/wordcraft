@@ -14,6 +14,7 @@ fn simple_markup_bars_only_changed_lines() {
         author: "Ana".into(),
         date: String::new(),
         move_name: None,
+        date_utc: None,
     });
     doc.format_range(&Pos::body(0, 0), &Pos::body(0, 7), &|c| c.ins = Some(0)).unwrap();
     let layout = crate::layout(&doc, &mut LayoutCache::new(), &LayoutOptions { hide_deleted: true, ..Default::default() });

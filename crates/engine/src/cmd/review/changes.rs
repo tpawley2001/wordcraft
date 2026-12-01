@@ -949,7 +949,8 @@ pub(super) fn list_changes(s: &mut Session, _: &Value) -> CmdResult {
                 let mut v = json!({
                     "kind": c.kind, "start": pos_json(&c.a), "end": pos_json(&c.b),
                     "text": s.doc.copy_range(&c.a, &c.b).plain_text(),
-                    "author": rev.map(|r| r.author.clone()), "date": rev.map(|r| r.date.clone()),
+                    // The date in UTC when it is known; a file's `w:date` without it is as read.
+                    "author": rev.map(|r| r.author.clone()), "date": rev.map(|r| r.instant().to_string()),
                 });
                 if c.kind == "format" {
                     v["description"] = json!(fmt_revisions::describe(&c.props));

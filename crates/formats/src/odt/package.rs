@@ -1053,6 +1053,18 @@ pub fn export_template(doc: &Document) -> Result<Vec<u8>, String> {
 }
 
 fn export_as(doc: &Document, mime: &str) -> Result<Vec<u8>, String> {
+    // ODF's `dc:date` is an instant (a `Z` means UTC), so a tracked change is dated by its UTC
+    // time where it is known: its `date` is the local wall-clock time Word writes in `w:date`.
+    let utc_dated = doc.revisions.iter().any(|r| r.date_utc.is_some()).then(|| {
+        let mut d = doc.clone();
+        for r in &mut d.revisions {
+            if let Some(utc) = &r.date_utc {
+                r.date = utc.clone();
+            }
+        }
+        d
+    });
+    let doc = utc_dated.as_ref().unwrap_or(doc);
     // Positional tabs and display equations' justification, said as ODF can (#7293, #7233).
     let prepared = super::writer::positional::prepared(doc);
     let doc = prepared.as_ref().unwrap_or(doc);

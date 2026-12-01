@@ -7,7 +7,8 @@ type CodeSplits = Vec<(usize, Vec<(usize, String)>)>;
 use wordcraft_doc::props::ParaProps;
 
 use super::{
-    ChangeAttrs, CharProps, InlineObject, Paragraph, PartRels, Piece, PropChange, RevisionKind, W, Writer, open_change, ppr_inner, rpr, rpr_inner, rt,
+    ChangeAttrs, CharProps, InlineObject, Paragraph, PartRels, Piece, PropChange, RevisionKind, W, Writer, empty_change, open_change, ppr_inner, rpr,
+    rpr_inner, rt,
 };
 
 impl Writer<'_> {
@@ -49,12 +50,8 @@ impl Writer<'_> {
     fn write_mark_rpr(&mut self, w: &mut W, mark: &CharProps, mark_revs: &[(u32, &str)]) {
         w.open("w:rPr", &[]);
         for (idx, tag) in mark_revs {
-            let (id, author, date) = self.rev_attrs(*idx);
-            if date.is_empty() {
-                w.empty(tag, &[("w:id", &id), ("w:author", &author)]);
-            } else {
-                w.empty(tag, &[("w:id", &id), ("w:author", &author), ("w:date", &date)]);
-            }
+            let a = self.change_attrs(*idx);
+            empty_change(w, tag, &a);
         }
         rpr_inner(w, mark);
         if let Some(ch) = mark.fmt_change.as_deref() {
@@ -416,12 +413,17 @@ impl Writer<'_> {
         (self.next_rev_id.to_string(), author, date)
     }
 
-    /// `w:id`, `w:author` and `w:date` of a tracked change by revision `idx`.
+    /// `w:id`, `w:author`, `w:date` and `w16du:dateUtc` of a tracked change by revision `idx`:
+    /// `w:date` is the local wall-clock time Word writes, `dateUtc` the same instant in UTC.
     pub(in crate::write) fn change_attrs(&mut self, idx: u32) -> ChangeAttrs {
         let (id, author, date) = self.rev_attrs(idx);
         let mut a = vec![("w:id", id), ("w:author", author)];
         if !date.is_empty() {
             a.push(("w:date", date));
+        }
+        let utc = self.doc.revisions.get(idx as usize).and_then(|r| r.date_utc.as_deref()).filter(|d| !d.is_empty());
+        if let Some(utc) = utc.filter(|_| !self.doc.settings.remove_date_time) {
+            a.push(("w16du:dateUtc", utc.to_string()));
         }
         a
     }
@@ -451,12 +453,8 @@ impl Writer<'_> {
                 continue;
             }
             let tag = self.rev_tag(idx, tag);
-            let (id, author, date) = self.rev_attrs(idx);
-            if date.is_empty() {
-                w.open(tag, &[("w:id", &id), ("w:author", &author)]);
-            } else {
-                w.open(tag, &[("w:id", &id), ("w:author", &author), ("w:date", &date)]);
-            }
+            let a = self.change_attrs(idx);
+            open_change(w, tag, &a);
         }
     }
 

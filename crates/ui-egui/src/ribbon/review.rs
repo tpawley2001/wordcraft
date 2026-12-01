@@ -49,6 +49,7 @@ fn review_groups(app: &mut WordApp, ui: &mut Ui) {
                     mi(ui, app, "Delete", "review.deleteComment", json!({}));
                     mi(ui, app, "Delete All Comments Shown", "review.deleteComment", json!({"all": true, "shown": true}));
                     mi(ui, app, "Delete All Comments in Document", "review.deleteComment", json!({"all": true}));
+                    mi(ui, app, "Delete All Resolved Comments", "review.deleteComment", json!({"resolved": true}));
                 },
             );
             small(

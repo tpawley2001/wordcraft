@@ -80,7 +80,7 @@ pub(crate) struct Reader<'p> {
     has_default_table_style: bool,
     /// Default table style to apply implicitly, excluding Word's Normal Table names.
     default_table_style_id: Option<String>,
-    revs: HashMap<(u8, String, String, Option<String>), u32>,
+    revs: HashMap<(u8, String, String, Option<String>, Option<String>), u32>,
     /// Move ranges (`w:moveFromRangeStart` …) seen so far.
     pub moves: MoveCtx,
     /// Bytes of drawing hyperlink targets copied into this document.

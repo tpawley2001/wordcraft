@@ -66,6 +66,25 @@ fn delete_all_comments_shown_runs_from_the_menu() {
     assert!(h.state().session.doc.comments.is_empty(), "All Markup shows both comments");
 }
 
+/// #7818: Delete All Resolved Comments follows the whole-document deletes and takes only the
+/// resolved comments.
+#[test]
+fn delete_all_resolved_comments_runs_from_the_menu() {
+    let mut a = app_with_two_comments();
+    let first = a.session.doc.comments.keys().next().copied().unwrap();
+    a.run("review.resolveComment", json!({"id": first, "value": true})).unwrap();
+    let mut h = harness(a);
+    open_delete_menu(&mut h);
+    let y = |name: &str| h.query_all_by_label_contains(name).map(|n| n.rect().min.y).fold(f32::NAN, f32::max);
+    let (all_doc, resolved) = (y("Delete All Comments in Document"), y("Delete All Resolved Comments"));
+    assert!(resolved.is_finite() && all_doc < resolved, "Resolved comes after in Document");
+    h.get_by_label_contains("Delete All Resolved Comments").click();
+    h.run_steps(2);
+    let left: Vec<u32> = h.state().session.doc.comments.keys().copied().collect();
+    assert_eq!(left.len(), 1, "the open comment stays");
+    assert!(!left.contains(&first), "the resolved comment is gone");
+}
+
 #[test]
 fn the_compare_menu_opens_compare_and_combine() {
     for (item, dialog) in [("Combine…", "combine"), ("Compare…", "compare")] {
