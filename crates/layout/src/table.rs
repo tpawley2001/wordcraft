@@ -871,8 +871,10 @@ fn preferred_grid(t: &Table, avail: f32, compat_mode: u32) -> Vec<f32> {
 /// Measured for top-level body tables (autofit and fixed, with and without an indent, in modes
 /// 11, 12 and 14, with and without cell margins of their own) and assumed for top-level header
 /// and footer tables, which share the section's width. Not measured, so they keep the text width
-/// as the base: nested tables and tables in notes or text boxes, percentages over 100%, centred or
-/// end-aligned tables, floating tables and right-to-left tables. Also not measured, and taken from
+/// as the base: nested tables and tables in notes or text boxes, percentages over 100%, floating
+/// tables and right-to-left tables. Centred and end-aligned tables (modes 11, 12 and 14, fixed
+/// and autofit) take the same base: a centred one is centred on the text, and an end-aligned
+/// one's last cell's text ends at the right margin. Also not measured, and taken from
 /// the first row as above: rows whose last cells set different margins, rows with different
 /// numbers of cells, and rows that skip grid columns before or after their cells.
 fn legacy_pct_margins(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize, style: Option<&TableStyleProps>) -> f32 {
@@ -905,7 +907,6 @@ fn legacy_pct_measured(ctx: &Ctx, story: StoryRef, t: &Table, depth: usize) -> b
         && preferred_width(t).0.is_some_and(|p| p > 0.0 && p <= 100.0)
         && t.props.float.is_none()
         && !t.props.bidi_visual
-        && !matches!(t.props.align, Some(Align::Center | Align::Right))
 }
 
 fn table_frame(ctx: &mut Ctx, story: StoryRef, t: &Table, avail: f32, depth: usize, in_cell: bool, style: Option<&TableStyleProps>) -> TableFrame {
