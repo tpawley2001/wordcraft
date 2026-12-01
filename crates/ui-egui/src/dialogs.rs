@@ -159,6 +159,9 @@ pub enum Dialog {
         left: f32,
         right: f32,
         first: f32,
+        /// Whether `left`, `right` and `first` are in characters (`2 ch`, `w:leftChars` and so
+        /// on) rather than in the measurement unit (#6065).
+        chars: [bool; 3],
         before: f32,
         after: f32,
         /// The Line spacing box's entry (`LINE_RULES`: Single, 1.5 lines, Double,

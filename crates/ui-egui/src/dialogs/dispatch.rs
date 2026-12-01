@@ -14,7 +14,7 @@ use super::page_setup::{
     page_section_start_value, page_valign_combo, page_valign_value, run_as_one_step,
 };
 use super::paragraph::{
-    BODY_LEVEL, OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_number, para_special,
+    BODY_LEVEL, OUTLINE_LEVELS, ParaNumber, apply_paragraph, line_spacing_boxes, outline_entry, para_check, para_indent, para_number, para_special,
     text_alignment_box,
 };
 use super::styles::{manage_styles, update_style_prompt};
@@ -415,6 +415,7 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
         left,
         right,
         first,
+        chars,
         before,
         after,
         line_rule,
@@ -496,11 +497,18 @@ fn paragraph_dialog(app: &mut WordApp, ui: &mut Ui, d: &mut Dialog) -> bool {
                 crate::rtl::Table::new("ind").columns(4).show(ui, |t| {
                     t.row(|r| {
                         let left_label = r.cell(|ui| ui.label(tl!(l_label)));
-                        r.cell(|ui| para_number(ui, left, ParaNumber::Length, "left", mixed, &left_label));
+                        r.cell(|ui| para_indent(ui, left, &mut chars[0], 0, mixed, &left_label));
                         let right_label = r.cell(|ui| ui.label(tl!(r_label)));
-                        r.cell(|ui| para_number(ui, right, ParaNumber::Length, "right", mixed, &right_label));
+                        r.cell(|ui| para_indent(ui, right, &mut chars[1], 1, mixed, &right_label));
                     });
-                    t.row(|r| para_special(r, first, mixed));
+                    // The first-line indent as one signed value (below 0 hangs), in the
+                    // measurement unit or in characters (`2 ch`, #6065); Special and By show it
+                    // as Word's kind and size.
+                    t.row(|r| {
+                        let first_label = r.cell(|ui| ui.label(tl!("First line:")));
+                        r.cell(|ui| para_indent(ui, first, &mut chars[2], 2, mixed, &first_label));
+                    });
+                    t.row(|r| para_special(r, first, &mut chars[2], mixed));
                 });
                 para_check(ui, &mut opts[0], tl!("Mirror indents"), "mirrorIndents", mixed);
                 para_check(ui, &mut opts[4], tl!("Automatically adjust right indent when document grid is defined"), "adjustRightIndent", mixed);
