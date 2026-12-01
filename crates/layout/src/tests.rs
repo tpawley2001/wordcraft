@@ -292,6 +292,7 @@ mod tab_past_margin;
 mod tab_to_right_indent;
 mod table_atleast_split;
 mod table_auto_room;
+mod table_break_borders;
 mod table_cell_spacing;
 mod table_contact;
 mod table_field_autofit;
