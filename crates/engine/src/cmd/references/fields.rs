@@ -1,4 +1,4 @@
-use super::numbers::{body_bookmark_paths, para_numbers, ref_number};
+use super::numbers::{para_numbers, ref_paragraph_result};
 use super::prompts::Prompts;
 use super::properties::{
     BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
@@ -610,8 +610,11 @@ pub const BOOKMARK_NOT_DEFINED: &str = "Error! Bookmark not defined.";
 
 /// The fresh results of the body's unlocked REF fields as output shows them: the bookmark's
 /// text, or Word's error when the document lacks the bookmark (measured in Word for Windows);
-/// `\p` ("above" or "below") and the paragraph number switches `\r`, `\n` and `\w` keep the
-/// stored result, and so does a REF to a bookmark that ends in a later paragraph: Word shows such
+/// with `\r`, `\n` or `\w`, the number of the body paragraph the bookmark starts in, and with `\p`
+/// "above" or "below" (after the number with a number switch), as F9 computes them (Word's output
+/// computes them too, measured in Word for Windows; such a REF to a bookmark outside the body
+/// keeps its stored result, see [`ref_paragraph_result`] for the others). A REF showing the
+/// bookmark's text keeps its stored result when the bookmark ends in a later paragraph: Word shows such
 /// a bookmark's paragraphs as paragraphs of the result, which a field's one-paragraph result
 /// can't hold (measured in Word for Windows). A bookmark in a header, footer, footnote, endnote,
 /// comment or text box is found too, and a REF to it shows that text as `stored` holds it, its
@@ -630,6 +633,8 @@ fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, 
     // A bookmark's text, `None` when it ends in a later paragraph.
     let mut texts: std::collections::HashMap<String, Option<String>> = std::collections::HashMap::new();
     let mut ranges = None;
+    // Built once, when a paragraph number or position is asked for.
+    let mut numbers = None;
     // Output reads SET's stored value, including results of nested fields, without evaluating it.
     // A REF before the first SET uses the final value; later REFs use the preceding SET.
     let mut last_set = std::collections::HashMap::new();
@@ -674,11 +679,7 @@ fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, 
                     continue;
                 }
             }
-            // `\r`, `\n` and `\w` show the bookmarked paragraph's number, which isn't computed
-            // here: those keep their stored result rather than print the paragraph's text.
-            if ['p', 'r', 'n', 'w'].iter().any(|&sw| has_switch(instr, sw)) {
-                continue;
-            }
+            let paragraph = paragraph_switches(instr);
             let key = target.to_lowercase();
             let set_value = || set.get(&key).or_else(|| last_set.get(&key)).cloned();
             let Some(start) = starts.get(target) else {
@@ -689,6 +690,18 @@ fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, 
                 out.push((StoryRef::Body, path.clone(), k, result));
                 continue;
             };
+            if let Some((number, position)) = paragraph {
+                // Never the paragraph's text: what this can't work out keeps the stored result.
+                if start.story != StoryRef::Body || unsupported_number_switches(instr) {
+                    continue;
+                }
+                let numbers = numbers.get_or_insert_with(|| para_numbers(doc));
+                let from = offsets.get(k).map(|off| (&path, *off));
+                if let Some(r) = from.and_then(|from| ref_paragraph_result(numbers, start, Some(from), number, position)) {
+                    out.push((StoryRef::Body, path.clone(), k, text_result(instr, r)));
+                }
+                continue;
+            }
             let text = texts.entry(target.to_string()).or_insert_with(|| {
                 let source = if start.story == StoryRef::Body { doc } else { stored };
                 bookmark_ends_in_its_paragraph(source, target, start).then(|| bookmark_text_at(source, target, start)).flatten()
@@ -1099,6 +1112,37 @@ fn quote_literal(instr: &str) -> Option<String> {
     }
 }
 
+/// For a REF that shows where its bookmark's paragraph is rather than its text: its paragraph
+/// number switch (`\w`, `\r` or `\n`), if any, and whether it has `\p` (above or below). `None`
+/// for a REF that shows the bookmark's text.
+fn paragraph_switches(instr: &str) -> Option<(Option<char>, bool)> {
+    let number = ['w', 'r', 'n'].into_iter().find(|c| has_switch(instr, *c));
+    let position = has_switch(instr, 'p');
+    (number.is_some() || position).then_some((number, position))
+}
+
+/// Whether a paragraph-number REF has `\d` (a separator) or `\t` (the number without its text),
+/// which aren't supported: it keeps its stored result.
+fn unsupported_number_switches(instr: &str) -> bool {
+    has_switch(instr, 'd') || has_switch(instr, 't')
+}
+
+/// What Update Field gives a REF with a paragraph number switch or `\p` ([`paragraph_switches`])
+/// to the body bookmark starting at `start`, from the field's body place `from`: `Some(None)` keeps
+/// the stored result, as for a bookmark outside the body and the unsupported switches, never the
+/// paragraph's text. `None` for any other field. `numbers` is built on first use.
+fn paragraph_result(
+    doc: &wordcraft_doc::Document,
+    numbers: &mut Option<super::numbers::ParaNumbers>,
+    (name, instr, start): (&str, &str, Option<&Pos>),
+    from: Option<(&Path, usize)>,
+) -> Option<Option<String>> {
+    let (number, position) = paragraph_switches(instr).filter(|_| name == "REF")?;
+    let Some(start) = start.filter(|_| !unsupported_number_switches(instr)) else { return Some(None) };
+    let numbers = numbers.get_or_insert_with(|| para_numbers(doc));
+    Some(ref_paragraph_result(numbers, start, from, number, position))
+}
+
 /// Whether `instr` has the one-letter switch `\sw`, also run together with another (`\p\h`).
 pub(super) fn has_switch(instr: &str, sw: char) -> bool {
     instr.split('\\').skip(1).any(|s| {
@@ -1137,9 +1181,8 @@ fn bookmark_starts(marks: &[(String, Pos)]) -> std::collections::HashMap<String,
     at
 }
 
-/// The result of a REF or NOTEREF with `\\p` (where the bookmark is from the field `here`,
-/// ECMA-376 §17.16.5.40, §17.16.5.51; body fields only) or of a NOTEREF (the note's mark):
-/// `None` when the field is neither.
+/// The result of a NOTEREF: with `\\p`, where the bookmark is from the field `here` (ECMA-376
+/// §17.16.5.40; body fields only), else the note's mark. `None` for any other field.
 fn position_or_note(
     doc: &wordcraft_doc::Document,
     (name, instr, target): (&str, &str, &str),
@@ -1147,11 +1190,8 @@ fn position_or_note(
     bookmark_at: &std::collections::HashMap<String, Pos>,
     note_marks: &mut Option<std::collections::HashMap<u32, String>>,
 ) -> Option<Option<String>> {
-    // `\p` with a number switch (`\r \p`: "1 above") keeps its result.
-    if name != "PAGEREF" && has_switch(instr, 'p') {
-        if ['w', 'r', 'n'].iter().any(|&c| has_switch(instr, c)) {
-            return Some(None);
-        }
+    // A REF's `\p` is worked out with its paragraph number ([`ref_paragraph_result`]).
+    if name == "NOTEREF" && has_switch(instr, 'p') {
         let at = bookmark_at.get(target);
         return Some(match (at, here) {
             (Some(at), Some(here)) if here.story == StoryRef::Body => Some(if *at < here { "above" } else { "below" }.to_string()),
@@ -1400,9 +1440,8 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
     // The document properties as the fields read and set them (`SUBJECT "New subject"`): a field
     // after one that sets a property shows the new value.
     let mut core = s.doc.core.clone();
-    // Build each body lookup once, only when a supported numeric REF needs it.
+    // Built once, only when a REF to a paragraph's number or position needs it.
     let mut numbers = None;
-    let mut bookmark_paths = None;
     let paths: Vec<(StoryRef, Path)> = stories.into_iter().flat_map(|st| s.doc.para_paths(st).into_iter().map(move |p| (st, p))).collect();
     // SET <name> "<text>" (ECMA-376 §17.16.5.58): the values it gives, which REF <name> shows; a
     // REF before the SET shows the last value set, as Word's bookmark does after an update.
@@ -1480,25 +1519,18 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                         continue;
                     }
                     let here = offsets.get(k).map(|off| Pos { story, path: path.clone(), off: *off });
-                    let r = if let Some(r) = position_or_note(&s.doc, (&name, instr, target), here, &bookmark_at, &mut note_marks) {
+                    let from = offsets.get(k).filter(|_| story == StoryRef::Body).map(|off| (&path, *off));
+                    let r = if let Some(r) = paragraph_result(&s.doc, &mut numbers, (&name, instr, bookmark_at.get(target)), from) {
+                        r
+                    } else if let Some(r) = position_or_note(&s.doc, (&name, instr, target), here, &bookmark_at, &mut note_marks) {
                         r
                     } else if name == "REF" {
-                        if let Some(sw) = ['w', 'r', 'n'].into_iter().find(|c| has_switch(instr, *c)) {
-                            if has_switch(instr, 'd') || has_switch(instr, 't') {
-                                continue; // Preserve cached results for unsupported delimiter/text switches.
-                            }
-                            let numbers = numbers.get_or_insert_with(|| para_numbers(&s.doc));
-                            let from = (story == StoryRef::Body).then_some(&path);
-                            let paths = bookmark_paths.get_or_insert_with(|| body_bookmark_paths(&s.doc));
-                            paths.get(target).and_then(|tp| ref_number(numbers, tp, from, sw))
+                        let text = bookmark_at.get(target).and_then(|start| bookmark_text.text_at(&s.doc, target, start));
+                        if text.as_ref().is_none_or(String::is_empty) {
+                            let key = target.to_lowercase();
+                            set.get(&key).or_else(|| last_set.get(&key)).cloned().or(text)
                         } else {
-                            let text = bookmark_at.get(target).and_then(|start| bookmark_text.text_at(&s.doc, target, start));
-                            if text.as_ref().is_none_or(String::is_empty) {
-                                let key = target.to_lowercase();
-                                set.get(&key).or_else(|| last_set.get(&key)).cloned().or(text)
-                            } else {
-                                text
-                            }
+                            text
                         }
                     } else if !has_switch(instr, 'p') {
                         pages.get(target).map(|(num, page_fmt, chapter)| {
