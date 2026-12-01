@@ -341,8 +341,10 @@ struct Flow<'a> {
     /// ([`Flow::ends_page`]): its space after stays in the column it ended in.
     ended_in_column: bool,
     /// The column (page count, column) and y where the text before it ended, above its space
-    /// before: a first line holding only a column break ends its column there.
-    text_end: Option<((usize, usize), f32)>,
+    /// before, the space before laid out below it, and the column's content bottom then: a first
+    /// line holding only a column break ends its column there, its space before going on to the
+    /// next column.
+    text_end: Option<((usize, usize), f32, f32, f32)>,
 }
 
 impl<'a> Flow<'a> {
@@ -1304,7 +1306,7 @@ impl<'a> Flow<'a> {
                 // The piece is the break's line alone: the column ends where its text did, above
                 // the paragraph's space before when this is its first line.
                 match self.text_end {
-                    Some((at, end)) if l0 == 0 && at == (pb.pages.len(), pb.col) => end.min(pb.y),
+                    Some((at, end, ..)) if l0 == 0 && at == (pb.pages.len(), pb.col) => end.min(pb.y),
                     _ => pb.y,
                 }
             };
@@ -1371,6 +1373,29 @@ impl<'a> Flow<'a> {
                 pb.y += self.space_here;
             }
             Some(LineEnd::PageBreak) => pb.new_page(block, body_top),
+            // A paragraph whose first line holds only a column break has its space before at the
+            // top of the next column, not in the column the break ends; a column starting the page
+            // drops it in Word 2013 layout, as after a page break. The break's line keeps its
+            // height in Word 2013 layout and takes no room in older layouts (`takes_no_room`).
+            // Only while the paragraph is in the column it started in: one that keep together
+            // moved on had its space before dropped there, and keeps the plain break (Word).
+            Some(LineEnd::ColumnBreak) if self.opens_with_column_break() && !pb.web && self.started_here(pb) => {
+                self.ended_in_column = mark_with_break;
+                pb.col_break_page = Some(pb.pages.len().saturating_sub(1));
+                let modern = ctx.doc.settings.compat_mode >= wordcraft_doc::COMPAT_MODE_CURRENT;
+                if let Some((_, y, gap, content_bottom)) = self.text_end {
+                    if modern {
+                        pb.y -= gap;
+                        pb.content_bottom = content_bottom.max(pb.y);
+                    } else {
+                        (pb.y, pb.content_bottom) = (y, content_bottom);
+                    }
+                }
+                pb.advance(block, body_top);
+                self.rewidth_after_column_break(ctx, pb);
+                self.space_here = if modern && pb.fresh() { 0.0 } else { self.pl.rp.space_before.max(0.0) };
+                pb.y += self.space_here;
+            }
             Some(LineEnd::ColumnBreak) => {
                 self.ended_in_column = mark_with_break;
                 pb.col_break_page = Some(pb.pages.len().saturating_sub(1));
@@ -1380,6 +1405,19 @@ impl<'a> Flow<'a> {
             _ if self.l0 < self.n() => pb.advance(block, body_top),
             _ => {}
         }
+    }
+
+    /// Whether the lines placed so far are the first line alone, holding only column breaks.
+    fn opens_with_column_break(&self) -> bool {
+        self.l0 == 1
+            && self.pl.lines.first().is_some_and(|l| {
+                self.p.text.get(l.start..l.stop).is_some_and(|t| !t.is_empty() && t.chars().all(|c| c == wordcraft_doc::para::COLUMN_BREAK))
+            })
+    }
+
+    /// Whether the paragraph is still in the column (page count, column) it started in.
+    fn started_here(&self, pb: &PageBuilder) -> bool {
+        self.text_end.is_some_and(|(at, ..)| at == (pb.pages.len(), pb.col))
     }
 
     /// Unequal columns: the text after a column break is broken for its own column's width (Word),
@@ -1785,7 +1823,7 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
     // which merges with that one as if they touched (Word: a hidden paragraph between 12 pt after
     // and 12 pt before leaves one 12 pt gap, whatever its own spacing).
     let before = if f.passes_over() { 0.0 } else { f.gap_before(ctx, pb, broke_before) };
-    f.text_end = Some((spot(pb), pb.y));
+    f.text_end = Some((spot(pb), pb.y, before, pb.content_bottom));
     pb.y += before;
     let rooms = Rooms::of(ctx, block, &f.pl);
     let applied_before = f.keep_together(ctx, pb, rooms, before);
