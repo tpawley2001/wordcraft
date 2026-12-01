@@ -1,6 +1,10 @@
 use super::format::fmt;
-use super::{CmdError, CmdResult, LineSpacing, ListKind, NumRef, ParaProps, Session, Style, StyleKind, Value, json, p, sel_result};
+use super::{CmdError, CmdResult, LineSpacing, ListKind, NumRef, ParaProps, Pos, Session, Style, StyleKind, Value, json, p, sel_result};
+use std::collections::HashMap;
 use std::sync::Arc;
+use wordcraft_doc::Path;
+use wordcraft_doc::numbering::Counters;
+use wordcraft_doc::section::NumFormat;
 
 /// Toggle lists using effective paragraph numbering; an explicit off request removes numbering.
 pub(super) fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
@@ -85,7 +89,102 @@ pub(super) fn list(s: &mut Session, v: &Value, default: ListKind) -> CmdResult {
         p.indent_left_chars = None;
         p.indent_first_chars = None;
         p.style = crate::cmd::lists::list_style_for(normal_for_lists, p.style.as_deref());
-    })
+    })?;
+    strip_typed_labels(s);
+    sel_result(s)
+}
+
+/// A list label typed at a paragraph's start: how many bytes of the paragraph it takes (any
+/// leading spaces or tabs, the label, and the spaces or tabs after it) and what it spells (`1.`,
+/// `a)`, `1.2.3.`).
+fn typed_label(text: &str) -> Option<(usize, &str)> {
+    let rest = text.trim_start_matches([' ', '\t']);
+    let start = text.len().checked_sub(rest.len())?;
+    let mut end = 0usize;
+    let mut closed = false;
+    for c in rest.chars() {
+        match c {
+            c if c.is_ascii_alphanumeric() => end = end.saturating_add(1),
+            '.' => {
+                end = end.saturating_add(1);
+                closed = true;
+            }
+            ')' => {
+                end = end.saturating_add(1);
+                closed = true;
+                break;
+            }
+            _ => break,
+        }
+    }
+    // Letters or digits closed by "." or ")", then a space or tab and some text: a paragraph
+    // holding only its label, or `1.Foo`, keeps its text as in Word.
+    if end == 0 || !closed {
+        return None;
+    }
+    let after = rest.get(end..)?;
+    let text_after = after.trim_start_matches([' ', '\t']);
+    if text_after.len() == after.len() || text_after.is_empty() {
+        return None;
+    }
+    let taken = start.saturating_add(end).saturating_add(after.len().saturating_sub(text_after.len()));
+    Some((taken, rest.get(..end)?))
+}
+
+/// After Numbering, remove the label a paragraph already starts with when the list gives that
+/// paragraph the same label, as Word does: `1. alpha` becomes a numbered `alpha`, not
+/// `1. 1. alpha`. A label the list does not give (`5.` where the list says `2.`) stays as text,
+/// and bulleted lists never remove anything.
+fn strip_typed_labels(s: &mut Session) {
+    let story = s.sel.focus.story;
+    let typed: Vec<(Path, usize, String)> = crate::cmd::selected_paths(s)
+        .into_iter()
+        .filter_map(|path| {
+            let (len, label) = typed_label(&s.doc.para(story, &path)?.text)?;
+            let label = label.to_lowercase();
+            Some((path, len, label))
+        })
+        .collect();
+    if typed.is_empty() {
+        return;
+    }
+    // Each paragraph's list label, counted in document order as the page draws it.
+    let mut counters = Counters::default();
+    let mut labels: HashMap<Path, String> = HashMap::new();
+    for path in s.doc.para_paths(story) {
+        let Some(p) = s.doc.para(story, &path) else { continue };
+        let n = p.props.numbering.or_else(|| s.doc.styles.resolve_para(&p.props).numbering).filter(|n| n.num != 0);
+        if let Some(n) = n
+            && let Some((label, level)) = counters.next_label(&s.doc.numbering, n.num, n.level)
+            && level.format != NumFormat::Bullet
+        {
+            labels.insert(path, label.to_lowercase());
+        }
+    }
+    // Through the ordinary deletion, so Track Changes marks it and locked controls refuse it.
+    let saved = s.sel.clone();
+    let mut shifts: Vec<(Path, usize)> = Vec::new();
+    for (path, len, label) in typed {
+        if labels.get(&path) != Some(&label) {
+            continue;
+        }
+        let before = s.doc.para(story, &path).map_or(0, |p| p.text.len());
+        s.sel = crate::Selection { anchor: Pos { story, path: path.clone(), off: 0 }, focus: Pos { story, path: path.clone(), off: len } };
+        // A refused deletion keeps the label as text; the list itself is already applied.
+        let _ = crate::cmd::delete_selection_effect(s);
+        let removed = before.saturating_sub(s.doc.para(story, &path).map_or(0, |p| p.text.len()));
+        if removed > 0 {
+            shifts.push((path, removed));
+        }
+    }
+    // The caller's caret and selection move with the text that is left.
+    s.sel = saved;
+    for pos in [&mut s.sel.anchor, &mut s.sel.focus] {
+        if let Some((_, removed)) = shifts.iter().find(|(path, _)| *path == pos.path) {
+            pos.off = pos.off.saturating_sub(*removed);
+        }
+    }
+    s.clamp_selection();
 }
 
 pub(super) fn restart_numbering(s: &mut Session, _: &Value) -> CmdResult {
