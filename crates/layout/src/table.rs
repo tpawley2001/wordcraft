@@ -2586,7 +2586,9 @@ fn split_row_with(row: &RowLayout, cut: f32, whole_cells: bool, tops: Option<&Ro
     let mut parts = Vec::with_capacity(cells.len());
     // Where each cell's turned text goes back in `a`.
     let mut put_back = vec![usize::MAX; cells.len()];
-    for (ci, (((((c, items), splits), &shift), end), opened)) in row.cells.iter().zip(&cells).zip(&splits).zip(&shifts).zip(&ends).zip(&opened).enumerate() {
+    for (ci, (((((c, items), splits), &shift), end), opened)) in
+        row.cells.iter().zip(&cells).zip(&splits).zip(&shifts).zip(&ends).zip(&opened).enumerate()
+    {
         let start = b.len();
         let turned_here = turned_at.get(ci).copied().flatten();
         for (k, (it, &split)) in items.iter().zip(splits).enumerate() {
@@ -2971,7 +2973,16 @@ pub(crate) fn at_page_top(row: &RowLayout) -> Option<RowLayout> {
             page_top: Some(PageTop { border: top.border, x: top.x, lift: 0.0, content }),
         });
     }
-    Some(RowLayout { height: row.height + lift, items, bottom: row.bottom, edge: row.edge, floor: row.floor, cells, merges: Vec::new(), turned: Vec::new() })
+    Some(RowLayout {
+        height: row.height + lift,
+        items,
+        bottom: row.bottom,
+        edge: row.edge,
+        floor: row.floor,
+        cells,
+        merges: Vec::new(),
+        turned: Vec::new(),
+    })
 }
 
 type CellItems<'a> = Vec<std::borrow::Cow<'a, [Placed]>>;
