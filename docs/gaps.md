@@ -353,6 +353,8 @@ Word 97–2003 `.doc` shape outlines now keep their dash style and line ends kee
 
 ## Revision history
 
+> 2026-12-01 · trivial · Tables: from Word 2013 (compatibility mode 15) a fixed percentage-width table takes its share after its outer borders' outer halves, end-aligned, centred and right-to-left tables stand where Word puts them, and before it an end-aligned table puts its last cell's text on the end margin; a table style's conditional parts draw the lines between columns (storytold/wordcraft#5181, #6002). No ranked gap changed; readiness estimates unchanged.
+
 > 2026-11-28 · trivial · P1244: Gap 19: RTF section, table, row and cell formatting revisions read and written (`\oldsprops` with `\srauth`/`\srdate`, `\oldtprops` with `\trauth`/`\trdate`; from storytold/wordcraft#6364); of RTF revisions, formatting changes on paragraph marks are still dropped, and so are those on tables in headers and footers, which RTF export doesn't write; readiness unchanged.
 
 > 2026-11-28 · trivial · P1228: Word 97–2003 `.doc` shape outlines retain their dash style and line ends retain arrowhead kind, width and length, including group members ([MS-ODRAW] §2.3.8). Synthetic record coverage; readiness estimates unchanged.
