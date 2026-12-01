@@ -168,6 +168,7 @@ mod keep_spacing_compat;
 mod kept_row_chain;
 mod kept_row_not_split;
 mod kept_table;
+mod kept_table_header;
 mod kinsoku_sets;
 mod label_column_break;
 mod language;
