@@ -581,6 +581,7 @@ fn props_kind(doc: &Document, props: &ParaProps, blank: bool, outline_apart: boo
             list: n.num,
             label: Some(super::types::Label {
                 chr: super::types::LabelChr::of(&lv.chr),
+                sequential_letters: lv.sequential_letters,
                 ..super::types::Label::of_level(lv.format, &lv.text).placed(lv.indent, lv.hanging, lv.align)
             }),
             // A numbered label's own font (a bullet's is its glyph's); a name too long to keep
@@ -914,6 +915,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut L
         list_format,
         list_outer,
         outline_restart: outline_restart(doc, p, kind),
+        explicit_list: None,
         align: p.props.align,
         page_break: p.props.page_break_before.unwrap_or(false),
         keep_next: p.props.keep_next.unwrap_or(false),
@@ -973,6 +975,7 @@ fn flow_paras_in(doc: &Document, p: &Paragraph, opts: FlowOpts, counters: &mut L
                         list_format: None,
                         list_outer: Vec::new(),
                         outline_restart: None,
+                        explicit_list: None,
                         align: p.props.align,
                         page_break: true,
                         keep_next: p.props.keep_next.unwrap_or(false),

@@ -30,10 +30,10 @@ pub use from_doc::{
 pub use media::{base64_decode, base64_encode, data_uri, decode_bounded, image_px, make_img, mime_of, percent_decode, sized_img, sniff_image};
 pub use to_doc::{OUTLINE_PENDING, char_props, format_revision, part_blocks, to_doc, to_doc_in};
 pub use types::{
-    Affix, BoxLook, CODE_STYLE, Cell, CellPic, Chain, Chart, Conn, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Group, Img, Inline,
-    Kind, Label, LabelChr, LabelFont, ListInfo, MAX_DEPTH, MAX_FONT_NAME, MAX_GROUP_DEPTH, MAX_LINK, MAX_STYLE_ID, MONO_FONT, Member, Meta, ObjRev,
-    OdfObject, OleObject, Para, RUBY_BASE_SIZE, RevMark, RowGap, Spacing, TableExtra, clean_text, equations_as_text, flatten_tables, kept_font,
-    kept_link, ranged_anchors, ruby_as_text, ruby_object, shows_nothing, style_id,
+    Affix, BoxLook, CODE_STYLE, Cell, CellPic, Chain, Chart, Conn, ExplicitList, FBlock, FComment, FTable, Flow, FlowOpts, Fmt, FmtChange, Group,
+    Img, Inline, Kind, Label, LabelChr, LabelFont, ListInfo, MAX_DEPTH, MAX_FONT_NAME, MAX_GROUP_DEPTH, MAX_LINK, MAX_STYLE_ID, MONO_FONT, Member,
+    Meta, ObjRev, OdfObject, OleObject, Para, RUBY_BASE_SIZE, RevMark, RowGap, Spacing, TableExtra, clean_text, equations_as_text, flatten_tables,
+    kept_font, kept_link, ranged_anchors, ruby_as_text, ruby_object, shows_nothing, style_id,
 };
 pub(crate) use types::{Dropped, begin_import, dropped, ruby_default_size};
 

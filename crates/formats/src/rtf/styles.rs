@@ -733,6 +733,7 @@ impl Reader {
             NumFormat::Bullet
         };
         let label = Label {
+            sequential_letters: false,
             format,
             prefix: model::Affix::new(&pn.before),
             suffix: model::Affix::new(&pn.after),
