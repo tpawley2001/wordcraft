@@ -414,8 +414,12 @@ fn chapter_sequence_declarations_keep_cached_values() {
         r#"<text:p><text:sequence text:name="F" text:formula="ooow:F+1">2.3</text:sequence></text:p>"#,
     ));
     let d = import(&bytes).unwrap();
-    assert_eq!(fields(&d)[0].1, "2.3");
-    assert!(crate::model::Dropped::OdtSequence.reported());
+    // This branch opens a chapter-numbered sequence as Word's chapter caption (STYLEREF and SEQ,
+    // see chapter_sequences.rs), so the cached "2.3" is kept as its two numbers, not reported.
+    let got = fields(&d);
+    assert_eq!(got.iter().map(|v| v.1.as_str()).collect::<Vec<_>>(), ["2", "3"]);
+    assert!(got[0].0.starts_with("STYLEREF ") && got[1].0.starts_with("SEQ "));
+    assert!(!crate::model::Dropped::OdtSequence.reported());
 }
 
 #[test]
