@@ -6387,3 +6387,19 @@ fn spanning_cells_size_a_gridless_table_as_in_word() {
     assert_eq!(t.grid.len(), 63);
     assert_eq!(t.grid[62], 150.0);
 }
+/// Word writes Normal with `w:qFormat` but no `w:uiPriority`: it still leads the gallery, ahead
+/// of quick styles with a priority, and a built-in or custom style without one still sorts last
+/// (#6884).
+#[test]
+fn normal_without_ui_priority_leads_the_gallery() {
+    let styles = format!(
+        r#"<w:styles {W_NS}>
+ <w:style w:type="paragraph" w:styleId="FootnoteText"><w:name w:val="footnote text"/><w:basedOn w:val="Normal"/><w:qFormat/></w:style>
+ <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>
+ <w:style w:type="paragraph" w:customStyle="1" w:styleId="Aside"><w:name w:val="Aside"/><w:basedOn w:val="Normal"/><w:qFormat/></w:style>
+ <w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/></w:style>
+ <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:uiPriority w:val="35"/><w:qFormat/></w:style>
+</w:styles>"#
+    );
+    assert_eq!(gallery_ids(&styles), vec!["Normal", "Heading1", "Caption", "Aside", "FootnoteText"]);
+}

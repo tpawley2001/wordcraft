@@ -1,3 +1,5 @@
+> **Last updated:** 2026-11-30 · **Change:** trivial (P1378: Styles: Normal and other built-in styles without a `w:uiPriority` keep their built-in place in the Styles gallery and Manage Styles' recommended order, as in Word; the missing priority stays missing on save (from storytold/wordcraft#6909). Readiness estimates unchanged.)
+
 > **Last updated:** 2026-11-30 · **Change:** trivial (P1320: footnotes go where their section says (`beneathText` or `sectEnd` beneath the text, otherwise the page bottom); the document-wide footnote position alone does not move them, as measured in Microsoft 365 Word; a Word 97/2000 .doc file's document-wide position still places its footnotes. Readiness estimates unchanged.)
 
 > **Last updated:** 2026-11-28 · **Change:** trivial (P1248: DOCX: theme fonts stay theme fonts when a Word file is saved (Latin, East Asian and complex-script slots), so a re-saved file follows a theme change and keeps Word's East Asian line breaks; choosing a font replaces them (from storytold/craft-libs#2197 and storytold/wordcraft#5772). Readiness estimates unchanged.)
