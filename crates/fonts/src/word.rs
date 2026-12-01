@@ -1613,12 +1613,34 @@ mod tests {
         assert!(metric_compatible(" arial ", "Liberation Sans"));
         assert!(metric_compatible("Arial CE", "Helvetica"));
         assert!(metric_compatible("Book Antiqua", "TeX Gyre Pagella"));
+        assert!(metric_compatible("游明朝", "YuMincho"));
+        assert!(metric_compatible("Yu Mincho", "YuMincho"));
+        assert!(metric_compatible("Yu Mincho", "游明朝体"));
+        assert!(metric_compatible("游明朝 Demibold", "YuMincho Demibold"));
+        assert!(metric_compatible("游ゴシック", "YuGothic"));
+        assert!(metric_compatible("Yu Gothic", "YuGothic"));
         assert!(metric_compatible("TH SarabunPSK", "TH Sarabun New") && metric_compatible("TH Sarabun New", "TH SarabunPSK"));
         assert!(!metric_compatible("TH SarabunPSK", "Noto Sans Thai"));
         assert!(!metric_compatible("Calibri", "Helvetica Neue"));
         assert!(!metric_compatible("Open Sans", "Carlito"));
         assert!(!metric_compatible("Times New Roman", "Times"));
         assert_eq!(metric_twins("arial").collect::<Vec<_>>(), ["Liberation Sans", "Helvetica", "Arimo"]);
+        assert_eq!(family_aliases("游明朝").collect::<Vec<_>>(), ["Yu Mincho", "YuMincho", "游明朝体"]);
+    }
+
+    #[test]
+    fn yu_mincho_alias_resolves_before_later_fallback_candidate() {
+        // When `Source Serif 4` stands in for a known alias via an installed face, or when
+        // resolving against the bundled db, `family_aliases` covers every Windows/macOS pair
+        // without pulling in unrelated metric substitutes.
+        assert_eq!(family_aliases("Yu Mincho").collect::<Vec<_>>(), ["YuMincho", "游明朝", "游明朝体"]);
+        assert_eq!(family_aliases("YuGothic").collect::<Vec<_>>(), ["Yu Gothic", "游ゴシック", "游ゴシック体"]);
+        // Verify candidate-level alias resolution on a fresh database when only an alias is present:
+        let db = FontDb::with_font_dirs(Vec::new());
+        db.set_system_fallback(false);
+        let (fam, sub) = resolve_family(&db, "游明朝; Source Serif 4");
+        // Neither `游明朝` nor `YuMincho` is bundled, so it moves on to `Source Serif 4`.
+        assert_eq!((fam.as_str(), sub), ("Source Serif 4", false));
     }
 
     #[test]
