@@ -30,11 +30,12 @@ pub fn preset_kind(prst: &str) -> ShapeKind {
         "straightConnector1" => ShapeKind::StraightConnector,
         "bentConnector2" | "bentConnector3" | "bentConnector4" | "bentConnector5" => ShapeKind::ElbowConnector,
         "curvedConnector2" | "curvedConnector3" | "curvedConnector4" | "curvedConnector5" => ShapeKind::CurvedConnector,
-        "rightArrow" | "leftRightArrow" | "upDownArrow" | "notchedRightArrow" | "stripedRightArrow" => ShapeKind::Arrow,
+        "rightArrow" | "notchedRightArrow" | "stripedRightArrow" => ShapeKind::Arrow,
         "leftArrow" => ShapeKind::ArrowLeft,
         "upArrow" => ShapeKind::ArrowUp,
         "downArrow" => ShapeKind::ArrowDown,
-        "star4" | "star5" | "star6" | "star7" | "star8" | "star10" | "star12" | "star16" | "star24" | "star32" => ShapeKind::Star,
+        "leftRightArrow" => ShapeKind::ArrowLeftRight,
+        "upDownArrow" => ShapeKind::ArrowUpDown,
         "heart" => ShapeKind::Heart,
         "hexagon" => ShapeKind::Hexagon,
         "octagon" => ShapeKind::Octagon,
@@ -45,7 +46,8 @@ pub fn preset_kind(prst: &str) -> ShapeKind {
         "chevron" => ShapeKind::Chevron,
         "decagon" => ShapeKind::Decagon,
         "flowChartPreparation" => ShapeKind::FlowchartPreparation,
-        _ => ShapeKind::Rectangle,
+        // Each star preset keeps its own point count (`star4` … `star32`).
+        prst => ShapeKind::from_star_preset(prst).unwrap_or(ShapeKind::Rectangle),
     }
 }
 
