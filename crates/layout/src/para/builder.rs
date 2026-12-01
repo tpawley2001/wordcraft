@@ -207,7 +207,11 @@ impl<'a> Builder<'a> {
                 }
             };
             twin = spaced;
-            let key = SegKey { face, small: rc.small_caps && !rc.caps && c.is_lowercase(), complex, rtl, emoji: emoji.is_some() };
+            // Small Caps draws lowercase letters, and the space and ideographic space, at the
+            // small-caps size, as Word does; a no-break space, digits and punctuation keep the
+            // full size, and All Caps wins over Small Caps (#7062).
+            let small = c.is_lowercase() || c == ' ' || c == '\u{3000}';
+            let key = SegKey { face, small: rc.small_caps && !rc.caps && small, complex, rtl, emoji: emoji.is_some() };
             match cur {
                 Some(previous) if previous.same(&key) => {}
                 Some(previous) => {
@@ -260,7 +264,11 @@ impl<'a> Builder<'a> {
                 return i;
             }
         }
+        // Small capitals are set at 80% of the size rounded to the half point (16 pt -> 13, 14 -> 11,
+        // 12 -> 9.5, #7062), but a small-caps piece is measured for the line at the full size: a
+        // Small Caps line is as tall as without Small Caps, as in Word (#7063).
         let size = if small { rc.small_caps_size() } else { rc.draw_size() };
+        let line_size = rc.draw_size();
         // Word sizes missing symbol fonts (and Apple's one-em Symbol) by their own metrics.
         // Keep these heights independent of the fallback face drawing each glyph: its taller
         // ascent or descent must not enlarge a symbol run. Other known missing-font lines use
@@ -298,7 +306,7 @@ impl<'a> Builder<'a> {
                 })
         };
         let (ascent, descent) = match line {
-            Some((a, d)) => (a * f64::from(size), d * f64::from(size)),
+            Some((a, d)) => (a * f64::from(line_size), d * f64::from(line_size)),
             None if ext_2pt => {
                 // A superscript or subscript counts like the same text not raised or lowered: the
                 // line of its full size, stored at the drawn size (`StyleRun::line_extent` scales it
@@ -306,10 +314,10 @@ impl<'a> Builder<'a> {
                 let (full, draw) = (f64::from(rc.size), f64::from(rc.draw_size()));
                 if rc.vert_align != wordcraft_doc::props::VertAlign::Baseline && full.is_finite() && full > 0.0 && draw > 0.0 {
                     let k = draw / full;
-                    let (a, d) = size_plus_2pt_line(&r.face, f64::from(size) / k);
+                    let (a, d) = size_plus_2pt_line(&r.face, f64::from(line_size) / k);
                     (a * k, d * k)
                 } else {
-                    size_plus_2pt_line(&r.face, f64::from(size))
+                    size_plus_2pt_line(&r.face, f64::from(line_size))
                 }
             }
             None => {
@@ -317,7 +325,7 @@ impl<'a> Builder<'a> {
                 // cell.
                 let (a, d) =
                     if !leading { wordcraft_fonts::word::line_metrics_no_leading(&face) } else { wordcraft_fonts::word::line_metrics(&face) };
-                let k = f64::from(size) / face.upem.max(1.0);
+                let k = f64::from(line_size) / face.upem.max(1.0);
                 (a * k, d * k)
             }
         };
