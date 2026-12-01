@@ -93,6 +93,7 @@ mod no_tab_hang_ind;
 mod normal_table_start;
 mod note_comments;
 mod note_mark_format;
+mod note_marks_in_text;
 mod note_placement_word;
 mod note_separator_default_spacing;
 mod note_separator_links;
