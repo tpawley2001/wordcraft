@@ -308,6 +308,7 @@ mod text_reflection_blur;
 mod text_shadow_blur;
 #[rustfmt::skip]
 mod textbox;
+mod nested_table_clip;
 mod page_break_space_before;
 mod split_row_valign;
 mod table_cant_split;
