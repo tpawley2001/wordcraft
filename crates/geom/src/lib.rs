@@ -138,17 +138,8 @@ fn fold_digit(c: char) -> char {
 /// separator is *not* understood: `1,000 pt` is 1 pt, not 1000. Arabic-Indic and full-width digits
 /// are accepted like ASCII ones. Scientific notation is not: the number ends at the `e`.
 pub fn parse_measure(s: &str, default: Unit) -> Option<f32> {
-    let t = s.trim().chars().map(fold_digit).collect::<String>().to_ascii_lowercase().replace('\u{2212}', "-");
-    if t.is_empty() {
-        return None;
-    }
-    let split = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == ',')).unwrap_or(t.len());
-    let (num, unit) = t.split_at(split);
-    let v: f32 = num.replace(',', ".").parse().ok()?;
-    if !v.is_finite() {
-        return None;
-    }
-    let k = match unit.trim() {
+    let (v, unit) = split_number(s)?;
+    let k = match unit.as_str() {
         "" => default.pt_per_unit(),
         "\"" | "in" | "inch" | "inches" => PT_PER_IN,
         "cm" => PT_PER_CM,
@@ -163,6 +154,35 @@ pub fn parse_measure(s: &str, default: Unit) -> Option<f32> {
         return None;
     }
     Some(res)
+}
+
+/// Parse a number of characters typed by a user: `2 ch`, `1,5ch` (Word's unit), and `2 ic` or
+/// `2 chars`. One character is the font size, the width of an East Asian ideograph, as in
+/// `w:firstLineChars`. With `bare`, a number without a unit counts too, for a box that shows
+/// characters. A length (`1 cm`) is `None`: see [`parse_measure`].
+pub fn parse_chars(s: &str, bare: bool) -> Option<f32> {
+    let (v, unit) = split_number(s)?;
+    match unit.as_str() {
+        "ch" | "char" | "chars" | "character" | "characters" | "ic" => Some(v),
+        "" if bare => Some(v),
+        _ => None,
+    }
+}
+
+/// A typed number and the unit after it, lower case and trimmed (`(2.5, "cm")`), with either
+/// decimal separator and any digits [`parse_measure`] takes. `None` without a finite number first.
+fn split_number(s: &str) -> Option<(f32, String)> {
+    let t = s.trim().chars().map(fold_digit).collect::<String>().to_ascii_lowercase().replace('\u{2212}', "-");
+    if t.is_empty() {
+        return None;
+    }
+    let split = t.find(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-' || c == '+' || c == ',')).unwrap_or(t.len());
+    let (num, unit) = t.split_at(split);
+    let v: f32 = num.replace(',', ".").parse().ok()?;
+    if !v.is_finite() {
+        return None;
+    }
+    Some((v, unit.trim().to_string()))
 }
 
 /// A point in page space (points, y down).
@@ -481,6 +501,24 @@ mod tests {
         assert_eq!(parse_measure("\u{0662}\u{066B}\u{0665} cm", Unit::Inches), Some(two_and_half)); // ٢٫٥
         assert_eq!(parse_measure("\u{FF12}\u{FF0E}\u{FF15}cm", Unit::Inches), Some(two_and_half)); // ２．５
         assert_eq!(parse_measure("\u{0663}", Unit::Points), Some(3.0));
+    }
+
+    #[test]
+    fn parses_characters() {
+        // #6065: indents in characters, as Word's Paragraph dialog takes them (`2 ch`, `2ch`,
+        // `2 CH`, `2,5 ch`), and the CSS name for the same width (`2 ic`).
+        for (typed, chars) in [("2 ch", 2.0), ("2ch", 2.0), ("2 CH", 2.0), ("1.5 ch", 1.5), ("2,5 ch", 2.5), ("-2 ch", -2.0), ("2 ic", 2.0)] {
+            assert_eq!(parse_chars(typed, false), Some(chars), "{typed}");
+        }
+        assert_eq!(parse_chars("\u{2212}1 chars", false), Some(-1.0));
+        // A bare number is characters only in a box that shows them.
+        assert_eq!(parse_chars("2", false), None);
+        assert_eq!(parse_chars("2", true), Some(2.0));
+        // Lengths, other units and junk are not characters; characters are not a length.
+        for typed in ["1 cm", "0.5\"", "12 pt", "2 li", "2 em", "ch", "", "1,2,3 ch", "inf ch", "nan ch"] {
+            assert_eq!(parse_chars(typed, true), None, "{typed}");
+        }
+        assert_eq!(parse_measure("2 ch", Unit::Points), None);
     }
 
     #[test]

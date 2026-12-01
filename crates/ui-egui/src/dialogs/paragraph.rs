@@ -1,4 +1,5 @@
 use super::{BTreeSet, Dialog, MeasureExt, Ui, Value, WordApp, json};
+use std::cell::Cell;
 
 /// The Paragraph dialog's outline level for body text (the model's `outline_level` 9).
 pub(super) const BODY_LEVEL: u8 = 9;
@@ -24,15 +25,20 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style:
     let (line_rule, line_at) = line_box(rp.line_spacing);
     let (vl, vr) = rp.visual_indents();
     let unit = crate::options::unit().pt_per_unit();
+    // Indents in characters show as characters (`2 ch`), the rest in the measurement unit.
+    let [start, end, first] = rp.indent_chars;
+    let (cl, cr) = if rp.bidi { (end, start) } else { (start, end) };
+    let shown = |chars: f32, pt: f32| if chars != 0.0 { chars } else { pt / unit };
     Dialog::Paragraph {
         rtl: rp.bidi,
         align: match (rp.align, rp.kashida) {
             (wordcraft_doc::props::Align::Justify, Some(k)) => kashida_value(k).to_string(),
             _ => format!("{:?}", rp.align.visual(rp.bidi)).to_lowercase(),
         },
-        left: vl / unit,
-        right: vr / unit,
-        first: rp.indent_first / unit,
+        left: shown(cl, vl),
+        right: shown(cr, vr),
+        first: shown(first, rp.indent_first),
+        chars: [cl, cr, first].map(|c| c != 0.0),
         before: rp.space_before,
         after: rp.space_after,
         line_rule,
@@ -53,8 +59,10 @@ pub(super) fn paragraph_dialog(rp: &wordcraft_doc::resolve::ResolvedPara, style:
     }
 }
 
-/// The Paragraph dialog's fields as `para.set` takes them: `align`, `left` and `right` as seen
-/// on the page (its `onPage`), the rest as paragraph properties.
+/// The indent fields as `para.set` names them, left, right and first line: the length (points)
+/// and the characters.
+const INDENTS: [(&str, &str); 3] = [("left", "leftChars"), ("right", "rightChars"), ("indentFirst", "indentFirstChars")];
+
 /// The Alignment box's entries as `(value, English label)`: Left, Center, Right and Justify, then
 /// Word's Arabic Justify Low, Justify Medium and Justify High when the paragraph reads right to
 /// left, the editing language is written in Arabic script, or the paragraph already has a level.
@@ -84,6 +92,11 @@ fn kashida_value(k: wordcraft_doc::props::Kashida) -> &'static str {
     }
 }
 
+/// The Paragraph dialog's fields as `para.set` takes them: `align`, `left` and `right` as seen
+/// on the page (its `onPage`), the rest as paragraph properties. An indent in characters is just
+/// those (`leftChars`); one in a length also clears the characters (`leftChars: 0`), as they
+/// would win over it. No characters (`0 ch`) is no indent, a length of 0, so it replaces one in
+/// points too.
 pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     let Dialog::Paragraph {
         rtl,
@@ -91,6 +104,7 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
         left,
         right,
         first,
+        chars,
         before,
         after,
         line_rule,
@@ -119,7 +133,7 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     let kashida = KASHIDA_ALIGNS.iter().find(|(v, _, _)| v == align).map(|(_, _, level)| *level);
     let align = if kashida.is_some() { "justify" } else { align.as_str() };
     let fields = json!({
-        "bidi": rtl, "align": align, "left": left * unit, "right": right * unit, "indentFirst": first * unit,
+        "bidi": rtl, "align": align,
         "spaceBefore": before, "spaceAfter": after, "lineSpacing": line_spacing(*line_rule, *line_at),
         "keepNext": keep_next, "keepLines": keep_lines, "pageBreakBefore": page_break, "widowControl": widow,
         "mirrorIndents": mirror, "contextualSpacing": contextual, "suppressLineNumbers": no_numbers, "suppressHyphens": no_hyphens,
@@ -135,6 +149,15 @@ pub(super) fn para_fields(d: &Dialog) -> serde_json::Map<String, Value> {
     // A greyed box (a built-in heading's level) never sends another heading level; Body Text
     // set over it (only programmatically: the box is greyed) takes the paragraph out of the
     // outline, and so out of folding (#1745).
+    for (((length, in_chars), value), is_chars) in INDENTS.iter().zip([left, right, first]).zip(chars) {
+        if *is_chars && *value != 0.0 {
+            fields.insert(in_chars.to_string(), json!(*value));
+        } else {
+            let pt = if *is_chars { 0.0 } else { *value * unit };
+            fields.insert(length.to_string(), json!(pt));
+            fields.insert(in_chars.to_string(), json!(0.0));
+        }
+    }
     if !mixed.contains("align") {
         fields.insert("kashida".into(), json!(kashida));
     }
@@ -263,11 +286,9 @@ pub(super) fn line_spacing_boxes(ui: &mut Ui, rule: &mut u8, at: &mut f32, mixed
     ui.add_enabled(enabled, field).labelled_by(at_label.id);
 }
 
-/// The Paragraph dialog's number boxes: a length in the measurement unit (indents), points
-/// (spacing).
+/// The Paragraph dialog's number boxes in points (spacing).
 #[derive(Clone, Copy)]
 pub(super) enum ParaNumber {
-    Length,
     Points,
 }
 
@@ -277,16 +298,12 @@ const RLM: char = '\u{200F}';
 /// A Paragraph dialog number box for the field `key`. While the selected paragraphs differ in
 /// it, it shows nothing, not even the unit, until a value is typed or dragged in.
 pub(super) fn para_number(ui: &mut Ui, value: &mut f32, kind: ParaNumber, key: &str, mixed: &mut BTreeSet<String>, label: &egui::Response) {
-    let unit = crate::options::unit();
     let blank = mixed.contains(key);
     // A value from the document outside the range stays until edited.
     let field = match kind {
-        ParaNumber::Length => egui::DragValue::new(value).speed(3.6 / unit.pt_per_unit()).max_decimals(2),
         ParaNumber::Points => egui::DragValue::new(value).speed(1.0).range(0.0..=1584.0).clamp_existing_to_range(false),
     };
     let field = match kind {
-        ParaNumber::Length if blank => field.measure_blank(unit),
-        ParaNumber::Length => field.measure(unit),
         _ if blank => field.custom_formatter(|_, _| String::new()),
         // Right to left, the unit's space goes after the word and a right-to-left mark closes it: a
         // plain leading space between the digits and an Arabic unit is drawn with no width.
@@ -298,11 +315,57 @@ pub(super) fn para_number(ui: &mut Ui, value: &mut f32, kind: ParaNumber, key: &
     }
 }
 
+/// The most characters an indent box takes, Word's (`para.indents` keeps to it too).
+const MAX_INDENT_CHARS: f32 = 327.67;
+
+/// What an indent box reads from typed text: characters (`2 ch`, or a number alone while the box
+/// shows characters) or a length in `unit`. `typed` says which it read, so the box can switch.
+fn indent_parser<'a>(was_chars: bool, unit: wordcraft_geom::Unit, typed: &'a Cell<Option<bool>>) -> impl Fn(&str) -> Option<f64> + 'a {
+    move |text: &str| {
+        if let Some(n) = crate::options::parse_chars(text, was_chars) {
+            typed.set(Some(true));
+            return Some(n);
+        }
+        let n = crate::options::parse_length(text, unit)?;
+        typed.set(Some(false));
+        Some(n)
+    }
+}
+
+/// A Paragraph dialog indent box, indent `i` of [`INDENTS`]: a length in the measurement unit,
+/// or characters when `in_chars` (`2 ch`, Word's unit for East Asian indents, one character
+/// being the font size). A value typed in the other unit (`2 ch`, `1 cm`) switches the box; a
+/// number alone stays in its unit. While the selected paragraphs differ in it, it shows nothing,
+/// not even the unit, until a value is typed or dragged in.
+pub(super) fn para_indent(ui: &mut Ui, value: &mut f32, in_chars: &mut bool, i: usize, mixed: &mut BTreeSet<String>, label: &egui::Response) {
+    let Some(&(length, chars)) = INDENTS.get(i) else { return };
+    let unit = crate::options::unit();
+    let blank = mixed.contains(length) || mixed.contains(chars);
+    let was_chars = *in_chars;
+    // The unit of the text the box read this frame, if it read any.
+    let typed = Cell::new(None);
+    let field = egui::DragValue::new(value).max_decimals(2);
+    let field = match was_chars {
+        _ if blank => field.measure_blank(unit),
+        true => field.speed(0.1).measure_chars(),
+        false => field.speed(3.6 / unit.pt_per_unit()).measure(unit),
+    };
+    let changed = ui.add(field.custom_parser(indent_parser(was_chars, unit, &typed))).labelled_by(label.id).changed();
+    if let Some(now) = typed.get() {
+        *in_chars = now;
+    }
+    if changed || typed.get().is_some() {
+        mixed.remove(length);
+        mixed.remove(chars);
+    }
+}
+
 /// The Paragraph dialog's Special box and its By value, as in Word: the first-line indent
-/// `first` (in the measurement unit) is a First line indent when above 0 and a Hanging one when
-/// below. Picking First line or Hanging from (none), or while the selected paragraphs differ,
-/// starts it at half an inch as Word does; switching between the two keeps By.
-pub(super) fn para_special(r: &mut crate::rtl::Cells, first: &mut f32, mixed: &mut BTreeSet<String>) {
+/// `first` (in the measurement unit, or in characters when `in_chars`) is a First line indent
+/// when above 0 and a Hanging one when below. Picking First line or Hanging from (none), or while
+/// the selected paragraphs differ, starts it at half an inch as Word does; switching between the
+/// two keeps By. By takes characters too (`2 ch`), as Left and Right do.
+pub(super) fn para_special(r: &mut crate::rtl::Cells, first: &mut f32, in_chars: &mut bool, mixed: &mut BTreeSet<String>) {
     const SPECIAL: [&str; 3] = ["(none)", "First line", "Hanging"];
     let unit = crate::options::unit();
     let kind_of = |first: f32| {
@@ -314,7 +377,12 @@ pub(super) fn para_special(r: &mut crate::rtl::Cells, first: &mut f32, mixed: &m
             0
         }
     };
-    let blank = mixed.contains("indentFirst");
+    let is_blank = |mixed: &BTreeSet<String>| mixed.contains("indentFirst") || mixed.contains("indentFirstChars");
+    let touched = |mixed: &mut BTreeSet<String>| {
+        mixed.remove("indentFirst");
+        mixed.remove("indentFirstChars");
+    };
+    let blank = is_blank(mixed);
     let kind = kind_of(*first);
     let special_label = r.cell(|ui| ui.label(tl!("Special:")));
     let shown = if blank { "" } else { tl!(SPECIAL[kind]) };
@@ -322,16 +390,21 @@ pub(super) fn para_special(r: &mut crate::rtl::Cells, first: &mut f32, mixed: &m
         let combo = craft_ui::ComboBox::from_id_salt("para_special").selected_text(shown).show_ui(ui, |ui| {
             for (k, l) in SPECIAL.into_iter().enumerate() {
                 if ui.selectable_label(!blank && k == kind, tl!(l)).clicked() && (blank || k != kind) {
-                    let by = if blank || kind == 0 { 36.0 / unit.pt_per_unit() } else { first.abs() };
+                    let by = if blank || kind == 0 {
+                        *in_chars = false;
+                        36.0 / unit.pt_per_unit()
+                    } else {
+                        first.abs()
+                    };
                     *first = [0.0, by, -by][k];
-                    mixed.remove("indentFirst");
+                    touched(mixed);
                 }
             }
         });
         combo.response.labelled_by(special_label.id);
     });
     // A kind just picked counts from this frame on.
-    let (blank, kind) = (mixed.contains("indentFirst"), kind_of(*first));
+    let (blank, kind) = (is_blank(mixed), kind_of(*first));
     let by_label = r.cell(|ui| ui.label(tl!("By:")));
     r.cell(|ui| {
         if blank || kind == 0 {
@@ -342,17 +415,23 @@ pub(super) fn para_special(r: &mut crate::rtl::Cells, first: &mut f32, mixed: &m
             // Typed values count once committed: the 0 of "0.25" would otherwise turn Special
             // to (none) and disable the box mid-typing.
             let mut by = first.abs();
+            let was_chars = *in_chars;
+            let typed = Cell::new(None);
             // By stops at 0 when dragged down instead of turning negative for a frame (which the
-            // `abs` below would flip back), and at Word's 22".
+            // `abs` below would flip back), and at Word's 22" (or its most characters).
+            let (speed, max) = if was_chars { (0.1, MAX_INDENT_CHARS) } else { (3.6 / unit.pt_per_unit(), 1584.0 / unit.pt_per_unit()) };
             let field = egui::DragValue::new(&mut by)
-                .speed(3.6 / unit.pt_per_unit())
-                .range(0.0..=1584.0 / unit.pt_per_unit())
+                .speed(speed)
+                .range(0.0..=max)
                 .clamp_existing_to_range(false)
                 .max_decimals(2)
-                .update_while_editing(false)
-                .measure(unit);
-            if ui.add(field).labelled_by(by_label.id).changed() {
-                mixed.remove("indentFirst");
+                .update_while_editing(false);
+            let field = if was_chars { field.measure_chars() } else { field.measure(unit) };
+            if ui.add(field.custom_parser(indent_parser(was_chars, unit, &typed))).labelled_by(by_label.id).changed() {
+                touched(mixed);
+            }
+            if let Some(now) = typed.get() {
+                *in_chars = now;
             }
             *first = if kind == 2 { -by.abs() } else { by.abs() };
         }
@@ -382,7 +461,7 @@ pub(super) fn apply_paragraph(app: &mut WordApp, d: &Dialog) {
     let body_text = matches!(d, Dialog::Paragraph { outline, .. } if *outline >= BODY_LEVEL) || mixed.contains("outlineLevel");
     let (mut props, mut page) = (serde_json::Map::new(), serde_json::Map::new());
     for (k, v) in fields {
-        let on_page = matches!(k.as_str(), "align" | "left" | "right");
+        let on_page = matches!(k.as_str(), "align" | "left" | "right" | "leftChars" | "rightChars");
         if mixed.contains(&k) || (start.get(&k) == Some(&v) && !(turned && on_page)) || (k == "collapsed" && body_text) {
             continue;
         }
