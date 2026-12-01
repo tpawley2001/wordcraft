@@ -417,7 +417,10 @@ impl Writer<'_> {
         super::drawing::frame_pr(w, float, false);
         w.open("a:graphic", &[]);
         w.open("a:graphicData", &[("uri", "http://schemas.microsoft.com/office/word/2010/wordprocessingShape")]);
+        let del = self.box_deletion(props);
+        let outer = std::mem::replace(&mut self.box_del, del);
         self.wsp(w, o, MemberInfo { id: None, off: (0.0, 0.0), link: None }, rels, depth);
+        self.box_del = outer;
         w.close("a:graphicData");
         w.close("a:graphic");
         super::drawing::drawing_close(w, float);
@@ -427,6 +430,14 @@ impl Writer<'_> {
     }
 
     fn write_group(&mut self, w: &mut W, o: &InlineObject, props: &CharProps, rels: &mut PartRels, depth: usize) {
+        // Its members' text boxes go with it when it is deleted.
+        let del = self.box_deletion(props);
+        let outer = std::mem::replace(&mut self.box_del, del);
+        self.write_group_inner(w, o, props, rels, depth);
+        self.box_del = outer;
+    }
+
+    fn write_group_inner(&mut self, w: &mut W, o: &InlineObject, props: &CharProps, rels: &mut PartRels, depth: usize) {
         let InlineObject::Group { w: gw, h: gh, float, ch_w, ch_h, children, canvas, picture_fill } = o else { return };
         self.rev_open(w, props);
         w.open("w:r", &[]);

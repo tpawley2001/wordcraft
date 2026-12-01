@@ -85,6 +85,7 @@ pub(crate) fn write_parts_with(doc: &Document, flavor: Flavor, fonts: &[super::f
         boxes: wordcraft_doc::BoxBudget::default(),
         written_boxes: std::collections::HashSet::new(),
         in_txbx: 0,
+        box_del: None,
         flattened: Vec::new(),
         embeds: embed::EmbedWriter::new(doc),
         txbx_links: doc
