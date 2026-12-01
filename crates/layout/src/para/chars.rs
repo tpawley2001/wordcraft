@@ -404,7 +404,10 @@ fn lookup<'f>(doc: &'f Document, subs: &'f crate::FontSubstitutes, font: &'f str
         return font;
     }
     let db = wordcraft_fonts::FontDb::global();
-    let installed = |f: &str| db.has_family(f) || db.has_family(wordcraft_fonts::word::charset_base_family(f));
+    let installed = |f: &str| {
+        let base = wordcraft_fonts::word::charset_base_family(f);
+        db.has_family(f) || db.has_family(base) || wordcraft_fonts::word::family_aliases(base).any(|a| db.has_family(a))
+    };
     // A fallback list is there when one of its candidates is.
     let missing = if font.contains(';') { wordcraft_fonts::word::resolve(font, false, false).substituted } else { !installed(font) };
     if !missing {
