@@ -254,6 +254,7 @@ mod section_pages_blank;
 mod section_valign_mixed;
 mod shared_row_edge;
 mod small_caps_half_point;
+mod space_twin;
 mod split_break_float;
 mod split_break_mark;
 mod square_float_page_fit;
