@@ -292,6 +292,7 @@ mod tab_past_margin;
 mod tab_to_right_indent;
 mod table_atleast_split;
 mod table_auto_room;
+mod table_break_borders;
 mod table_cell_spacing;
 mod table_contact;
 mod table_field_autofit;
@@ -7138,7 +7139,7 @@ fn split_row_rejects_a_hostile_cut() {
         height,
         items: vec![line(0.0), line(150.0)],
         bottom,
-        cells: vec![CellPart { top: 2.0, items: 0..2, end: Some(170.0), align: None }],
+        cells: vec![CellPart { top: 2.0, items: 0..2, end: Some(170.0), align: None, page_top: None }],
         merges: Vec::new(),
     };
     for cut in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -1.0, 200.0] {
@@ -7153,8 +7154,8 @@ fn split_row_rejects_a_hostile_cut() {
     }
     // Cell ranges past the items are ignored.
     let mut r = row(200.0, 4.0);
-    r.cells.push(CellPart { top: 2.0, items: 5..9, end: None, align: None });
-    r.cells.push(CellPart { top: 2.0, items: std::ops::Range { start: 2, end: 1 }, end: None, align: None });
+    r.cells.push(CellPart { top: 2.0, items: 5..9, end: None, align: None, page_top: None });
+    r.cells.push(CellPart { top: 2.0, items: std::ops::Range { start: 2, end: 1 }, end: None, align: None, page_top: None });
     assert!(split_row(&r, 100.0).is_some());
 }
 
@@ -13292,7 +13293,7 @@ fn a_split_row_moves_shading_below_the_cut_with_it() {
         height: 200.0,
         items: vec![line_row(0.0), line_row(150.0), fill(0.0, 200.0), fill(150.0, 50.0)],
         bottom: 0.0,
-        cells: vec![CellPart { top: 2.0, items: 0..4, end: None, align: None }],
+        cells: vec![CellPart { top: 2.0, items: 0..4, end: None, align: None, page_top: None }],
         merges: Vec::new(),
     };
     let (a, b) = split_row(&row, 100.0).expect("splits");
@@ -18189,7 +18190,7 @@ fn split_cell_moves_image_frame() {
             edge: 0.0,
             floor: 0.0,
             items: vec![kept, image, frame],
-            cells: vec![CellPart { top, items: 0..3, end: Some(170.0), align: None }],
+            cells: vec![CellPart { top, items: 0..3, end: Some(170.0), align: None, page_top: None }],
             merges: Vec::new(),
         };
         let (first, rest) = split_row(&row, 100.0).unwrap();
