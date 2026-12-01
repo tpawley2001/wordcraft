@@ -26,6 +26,8 @@ pub(crate) enum BoxContext<'a> {
         clamp: bool,
         /// The cell is set to Fit text: its own paragraphs are fitted to its width.
         fit: bool,
+        /// The width of the line at the cell's left edge (0 without one).
+        left_line: f32,
     },
 }
 
@@ -61,7 +63,7 @@ impl<'a> BoxInput<'a> {
             blocks,
             prefix,
             width,
-            context: BoxContext::Cell { text: cell, left: 0.0, right: width, clamp: false, fit: false },
+            context: BoxContext::Cell { text: cell, left: 0.0, right: width, clamp: false, fit: false, left_line: 0.0 },
             depth,
             frame: None,
             around: Around::default(),
@@ -94,6 +96,9 @@ struct TableBlockContext<'ctx, 'state, 'doc> {
     width: f32,
     frame: Option<PageFrame<'state>>,
     in_cell: bool,
+    /// The left edge of the cell the table is in, from the cell's text, and the width of the
+    /// line there (see [`BoxContext::Cell`]).
+    cell_left: Option<(f32, f32)>,
     depth: usize,
     y: &'state mut f32,
     items: &'state mut Vec<Placed>,
@@ -161,6 +166,7 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
         width,
         frame,
         in_cell,
+        cell_left,
         depth,
         y,
         items,
@@ -210,7 +216,10 @@ fn layout_table_block(input: TableBlockContext<'_, '_, '_>) -> bool {
             }
             (rect.x, rect.y)
         }
-        None => (layout.x, below(exclusions, *y, layout.x, layout.x + layout.width)),
+        None => {
+            let x = nested_x_in_text_box(ctx, story, t, cell_left, layout.x);
+            (x, below(exclusions, *y, x, x + layout.width))
+        }
     };
     let mut row_y = ty;
     for row in &layout.rows {
@@ -279,6 +288,25 @@ fn early_floats(
     early
 }
 
+/// Where a table in a cell starts, `x` being where its own layout puts it from the cell's text.
+/// In a text box, from Word 2013's layout on, Word measures such a table's indent from the
+/// cell's edge and not from its text: the table's edge sits the indent (never less than
+/// nothing) and half of each of the two lines, the cell's and its own, after the cell's edge.
+/// Measured in Word for Windows with cell margins of 0, 5.4 and 10 pt, lines of 0, 0.5 and
+/// 3 pt and tables three deep; in the body the same tables keep to the cell's text. Centred,
+/// end-aligned and right-to-left tables were not measured and keep their place.
+fn nested_x_in_text_box(ctx: &Ctx, story: StoryRef, t: &wordcraft_doc::Table, cell_left: Option<(f32, f32)>, x: f32) -> f32 {
+    let Some((edge, line)) = cell_left else { return x };
+    let in_text_box = matches!(story, StoryRef::Part(id) if ctx.doc.parts.get(&id).is_some_and(|p| p.kind == wordcraft_doc::PartKind::TextBox));
+    let start_aligned =
+        !t.props.bidi_visual && !matches!(t.props.align, Some(wordcraft_doc::props::Align::Center | wordcraft_doc::props::Align::Right));
+    if !in_text_box || !start_aligned || ctx.doc.settings.compat_mode < wordcraft_doc::COMPAT_MODE_CURRENT {
+        return x;
+    }
+    let indent = t.props.indent.filter(|i| i.is_finite()).unwrap_or(0.0);
+    edge + line / 2.0 + indent.max(0.0) + (x - indent)
+}
+
 /// Whether `story` is a header in a document of Word 2010's layout or older (compatibility mode
 /// below 15), whose text keeps its place beside the header's own floating objects (#6805).
 pub(crate) fn is_legacy_header(ctx: &Ctx, story: StoryRef) -> bool {
@@ -339,9 +367,11 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let turned = ctx.turned_cell.take();
     let empty_cell = para::CellText::default();
     let separator = matches!(&context, BoxContext::FootnoteSeparator);
-    let (in_cell, table, cell_edges, fit) = match context {
-        BoxContext::Other | BoxContext::FootnoteSeparator => (false, None, None, false),
-        BoxContext::Cell { text, left, right, clamp, fit } => (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right)), fit),
+    let (in_cell, table, cell_edges, fit, cell_line) = match context {
+        BoxContext::Other | BoxContext::FootnoteSeparator => (false, None, None, false, 0.0),
+        BoxContext::Cell { text, left, right, clamp, fit, left_line } => {
+            (true, Some(text.unwrap_or(&empty_cell)), clamp.then_some((left, right)), fit, left_line)
+        }
     };
     let outer_fit = std::mem::replace(&mut ctx.fit_cell, fit);
     // ECMA-376 §17.15.3.1: a table cell's own lines take the grid's line pitch only with
@@ -682,6 +712,7 @@ fn layout_box_in(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
                     width,
                     frame,
                     in_cell,
+                    cell_left: cell_edges.map(|(left, _)| (left, cell_line)),
                     depth,
                     y: &mut y,
                     items: &mut items,
