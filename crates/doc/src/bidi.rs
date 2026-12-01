@@ -61,6 +61,18 @@ pub fn first_strong_is_rtl(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// #6766: combining marks attach to the character before them; letters, digits, spaces and
+    /// punctuation don't.
+    #[test]
+    fn combining_marks_attach_to_the_previous_character() {
+        for c in ['\u{064E}', '\u{0650}', '\u{0651}', '\u{0670}', '\u{05B4}', '\u{0301}', '\u{200D}'] {
+            assert!(attaches_to_previous(c), "U+{:04X}", u32::from(c));
+        }
+        for c in ['\u{0628}', '\u{05D0}', 'a', '1', ' ', '.', '\u{0640}'] {
+            assert!(!attaches_to_previous(c), "U+{:04X}", u32::from(c));
+        }
+    }
+
     #[test]
     fn classifies_persian_and_latin() {
         // Persian letters, the Persian-only letters (پ چ ژ گ ک ی), ZWNJ-free word, digits.
