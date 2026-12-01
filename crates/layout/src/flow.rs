@@ -536,7 +536,7 @@ impl<'a> Flow<'a> {
         // it. Not when this paragraph brings a footnote: placed, it puts the note area under the
         // lines that follow, which then need their whole height.
         let free = pb.notes.is_empty() && (pb.web || !has_lookahead_footnote(ctx.doc, self.p, &self.pl, self.pl.lines.len().saturating_sub(1)));
-        let at_margin = free && pb.bottom >= pb.sect.page_h - pb.sect.margin_bottom - 0.01;
+        let at_margin = free && pb.bottom >= pb.sect.page_h - pb.sect.margin_bottom.abs() - 0.01;
         let own_leading = match self.pl.lines.last() {
             Some(l) if break_mark || rooms.bottom <= 0.0 => l.height - fit_height(pb, l, &self.pl, free),
             _ => 0.0,
@@ -1658,7 +1658,7 @@ fn notes_limit(pb: &PageBuilder, new_notes: &[NoteBox], line_notes: &[NoteBox]) 
 /// descent and the leading below it may run past the bottom (Word for Windows: a 472 pt picture
 /// in 1.5-spaced 12 pt text stayed on the page with 1.7 pt to spare, less than the descent).
 fn fit_height(pb: &PageBuilder, l: &para::Line, pl: &para::ParaLayout, free: bool) -> f32 {
-    let at_margin = pb.bottom >= pb.sect.page_h - pb.sect.margin_bottom - 0.01;
+    let at_margin = pb.bottom >= pb.sect.page_h - pb.sect.margin_bottom.abs() - 0.01;
     let at_body_bottom = at_margin || pb.at_footer_top();
     if multiple_above_single(pl) && at_body_bottom && free { l.height - leading_below(l, pl) } else { l.height }
 }

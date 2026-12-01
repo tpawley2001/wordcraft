@@ -26,7 +26,7 @@ pub(crate) fn unturned_sect(s: &SectionProps, body_top: f32, mirror: bool) -> Se
     // mirror margins keep it on the inside), as on an unturned page.
     let left_gutter = s.left_gutter(mirror);
     let right_gutter = (s.gutter - left_gutter).max(0.0);
-    let (top, right, bottom, left) = (body_top, s.margin_right + right_gutter, s.margin_bottom, s.margin_left + left_gutter);
+    let (top, right, bottom, left) = (body_top, s.margin_right + right_gutter, s.margin_bottom.abs(), s.margin_left + left_gutter);
     // The unturned frame's (u, v) lands at (W - v, u) for `Down` and (v, H - u) for `Up`: its
     // top edge is the real right edge (left for `Up`), its left edge the real top (bottom).
     match s.text_direction {
