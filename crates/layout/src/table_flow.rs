@@ -574,6 +574,11 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, doc_table: &wordc
         let under_fresh_headers = ri == first && table_at_fresh;
         // Each pass places the part of the row that fits, then breaks the page.
         for _ in 0..1000 {
+            // The part that goes on from the page before is at least as tall as an at-least
+            // row's height says, down to this page's bottom at most.
+            if let Some(part) = rest.as_mut() {
+                table::grow_to_floor(part, pb.bottom - pb.y);
+            }
             let cur = rest.as_ref().unwrap_or(row);
             // Each row clears exclusions, including after repeated headers.
             below_header_wraps(ctx, pb, pb.col_x() + tl.x, pb.col_x() + tl.x + tl.width, cur.height);
