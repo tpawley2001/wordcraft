@@ -1553,7 +1553,10 @@ fn layout_shown(
     }
     grow_vertical_merges(&rows, &mut heights);
     let spacing = Spacing { gaps, spaced: spaced_rows, tborders };
-    finish_table_rows(ctx, TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, floors, x, total, spacing, before })
+    finish_table_rows(
+        ctx,
+        TableRows { story, table: t, map, path, depth, cell_text, rows, heights, bottoms, edges, floors, x, total, spacing, before },
+    )
 }
 
 /// The length a turned cell's lines are laid out with in `row` (`all_turned`: every cell of the
