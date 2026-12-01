@@ -436,6 +436,15 @@ pub fn type_text_with_lang(s: &mut Session, text: &str, language: Option<&str>) 
     insert_text(s, text, true, language).map(|_| ())
 }
 
+/// The run direction of the character before the caret, if there is one in its paragraph.
+fn previous_char_rtl(s: &Session) -> Option<bool> {
+    let f = &s.sel.focus;
+    let p = s.doc.para_at(f)?;
+    let before = p.text.get(..f.off)?;
+    let c = before.chars().next_back()?;
+    p.props_of_char(f.off - c.len_utf8()).rtl
+}
+
 /// Inserts typed or pasted text at the caret: resolves field ends and content-control placeholders,
 /// deletes the selection, applies tracked-change insertions, and splits paragraphs at every typed
 /// line break or pasted paragraph separator. A pasted separator keeps the list semantics of pasted
@@ -474,8 +483,11 @@ fn insert_text(s: &mut Session, text: &str, enter: bool, language: Option<&str>)
     props.fmt_change = None;
     // Its direction comes from its own letters, as on screen, not from the run it's typed into:
     // Latin typed into reopened Hebrew must not be saved as right-to-left (#1543). The DOCX
-    // writer marks the right-to-left pieces itself.
-    props.rtl = None;
+    // writer marks the right-to-left pieces itself. Combining marks alone (a haraka, a Hebrew
+    // point) have no direction of their own: they take the direction of the character before
+    // them, their letter's, so they stay in its run and the font places them on it (#6766); in
+    // a run of their own they were shaped apart and drawn beside the letter.
+    props.rtl = if !text.is_empty() && text.chars().all(wordcraft_doc::bidi::attaches_to_previous) { previous_char_rtl(s) } else { None };
     if s.doc.settings.track_changes && !text.is_empty() {
         props.ins = Some(new_revision(s, RevisionKind::Insert));
         props.del = None;

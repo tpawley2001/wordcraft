@@ -1,6 +1,6 @@
 # Typing parity with Word
 
-> **Last updated:** 2026-12-01 · **Change:** trivial (Numbering over lines that already start with a typed label removes the label the list repeats, keeping one the list does not give that paragraph, observed in Word for Windows on #6017, from storytold/wordcraft#6023; earlier: a typographic apostrophe is part of the word at the caret for character formats, double-click and the thesaurus, #6517, from storytold/wordcraft#6520; earlier: P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
+> **Last updated:** 2026-12-01 · **Change:** trivial (a typed haraka or Hebrew point joins its letter's run in reopened right-to-left text, #6766, from storytold/wordcraft#6923; earlier: a typographic apostrophe is part of the word at the caret for character formats, double-click and the thesaurus, #6517, from storytold/wordcraft#6520; earlier: P0773: in an equation, text after a built fraction, root, script or bar and text before an inserted fraction or pre-script stay outside it (`1/2` Space `x^2` Space gives ½x², #4733); Undo takes back one build-up at a time and an arrow key ends the typing undo step, as in Word; leaving the equation folds its steps into one (from storytold/wordcraft#4747). Readiness estimates unchanged)
 
 > **Last updated:** 2026-11-20 · **Change:** trivial (P0753: Left/Right, Shift+Left/Right and Ctrl+Left/Right step over bookmark, comment-range and permission markers in one keypress, as in Word; Backspace, Delete, Ctrl+Backspace and Ctrl+Delete remove the visible text and keep every marker (from storytold/wordcraft#6220). Readiness estimates unchanged; earlier: P0767: whole paragraphs pasted in front of a bookmarked paragraph (a heading's hidden _Toc/_Ref bookmark) go in front of its bookmarks, so the paragraph keeps them, as in Word (from storytold/wordcraft#5435). Readiness estimates unchanged; earlier: P0765: Paste: a table pasted over a selection of table cells (cells copied from a spreadsheet, say) fills those cells from the top-left one, adding rows below as needed, as Word's Overwrite Cells does, instead of nesting a small table in the first cell; a caret in one cell still nests the table, and Merge Formatting overwrites the same way (from storytold/wordcraft#5738). Readiness estimates unchanged)
 
@@ -596,6 +596,10 @@ doesn't, since telling a sentence's end from an abbreviation (`Mr. Smith`) would
   `latin_typed_into_reopened_hebrew_is_saved_left_to_right`). Known display difference: spaces,
   digits and punctuation typed into reopened Hebrew text draw in the Latin font, not the
   complex-script font, until the file is saved and reopened.
+- A combining mark typed alone (an Arabic haraka, a Hebrew point, an accent) has no direction of
+  its own: it takes the direction of the character before it, so in reopened right-to-left text
+  it stays in its letter's run and the font places it on the letter, as in Word (#6766,
+  `a_typed_haraka_joins_the_run_of_its_letter`).
 
 ## Layout
 
@@ -854,6 +858,7 @@ Underline shortcuts and font effects follow Word: Ctrl+U makes any other underli
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-01 | trivial | A combining mark typed alone (an Arabic haraka, a Hebrew point, an accent) takes the direction of the character before it, so in reopened right-to-left text it stays in its letter's run and the font places it on the letter; typed letters still take their direction from themselves (#1543). It landed in a run of its own and was drawn beside the letter (#6766, from storytold/wordcraft#6923) |
 | 2026-12-01 | trivial | Ctrl+Left / Right and Ctrl+Backspace / Delete move over a typographic apostrophe inside a word, as over `'`: `dell’Italia` and `l’anno` no longer stop at the `’` (#6588, from storytold/wordcraft#6897); not yet keystroke-compared with Word |
 | 2026-11-30 | trivial | Bold and other character formats at a caret, and double-click, take a word with a typographic apostrophe whole (`don’t`, `dogs’`), as Word for Windows does; the thesaurus looks up a quoted word without its quotes and a synonym keeps them (#6517, from storytold/wordcraft#6520) |
 | 2026-11-29 | trivial | Page break: Ctrl+Enter, Insert › Page Break and Layout › Breaks › Page put the break in a paragraph of its own and the caret on the next page, also in the middle of a paragraph, so one Enter after it starts a line on the new page, as in Word; Backspace and Delete by it join paragraphs as usual (from storytold/wordcraft#3404) |
