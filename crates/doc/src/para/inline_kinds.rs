@@ -57,6 +57,16 @@ pub enum ShapeKind {
     /// The flowchart Preparation shape (DrawingML's `flowChartPreparation`): a six-sided outline
     /// whose corners sit a fifth of the way in along the top and bottom, see [`crate::preset`].
     FlowchartPreparation,
+    /// Basic Shapes › Can (DrawingML's `can`): a cylinder, its top end drawn lighter; its `adj`
+    /// (the ends' depth) is kept in [`crate::connector::ShapeExtra::corner`]. See
+    /// [`crate::preset::solid`].
+    Can,
+    /// Basic Shapes › Cube (`cube`): a box seen from above and to the right, its top lighter and
+    /// its side darker; its `adj` (the depth) is kept as [`Self::Can`]'s.
+    Cube,
+    /// The flowchart Magnetic Disk (`flowChartMagneticDisk`): a can a sixth of its height deep at
+    /// each end, all in the shape's fill.
+    FlowchartMagneticDisk,
     /// A text box (rectangle with a text story).
     TextBox,
     /// A shape drawn point by point, such as ink (its geometry is the shape's `freeform`).

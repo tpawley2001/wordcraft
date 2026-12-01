@@ -178,6 +178,29 @@ pub(crate) fn shape_path(kind: ShapeKind, r: &Rect, corner: Option<u32>) -> Opti
     pb.finish()
 }
 
+/// A solid preset's part (see [`wordcraft_doc::preset::solid`]) placed in the shape's box `r`.
+pub(crate) fn solid_path(r: &Rect, segs: &[wordcraft_doc::graphic::PathSeg]) -> Option<Path> {
+    if !(ok(r.x) && ok(r.y) && ok(r.w) && ok(r.h)) {
+        return None;
+    }
+    let mut pb = PathBuilder::new();
+    push_segs(&mut pb, segs, r.x, r.y);
+    pb.finish()
+}
+
+/// Add path `segs` moved by (`dx`, `dy`) to `pb`.
+fn push_segs(pb: &mut PathBuilder, segs: &[wordcraft_doc::graphic::PathSeg], dx: f32, dy: f32) {
+    use wordcraft_doc::graphic::PathSeg;
+    for seg in segs {
+        match *seg {
+            PathSeg::Move(x, y) => pb.move_to(x + dx, y + dy),
+            PathSeg::Line(x, y) => pb.line_to(x + dx, y + dy),
+            PathSeg::Cubic(a, b, c, d, e, f) => pb.cubic_to(a + dx, b + dy, c + dx, d + dy, e + dx, f + dy),
+            PathSeg::Close => pb.close(),
+        }
+    }
+}
+
 /// Add a shape's outline (see [`shape_path`]) to `pb`; false (nothing added) when `r` is unusable.
 pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner: Option<u32>) -> bool {
     let flat_ok = kind.is_open() && r.w.max(r.h) > 0.0 && r.w.min(r.h) >= 0.0;
@@ -243,6 +266,10 @@ pub(crate) fn push_shape(pb: &mut PathBuilder, kind: ShapeKind, r: &Rect, corner
             let pts: Vec<(f32, f32)> = unit.iter().map(|(x, y)| (x0 + x * r.w, y0 + y * r.h)).collect();
             poly(pb, &pts)
         }
+        ShapeKind::Can | ShapeKind::Cube | ShapeKind::FlowchartMagneticDisk => match wordcraft_doc::preset::solid(kind, r.w, r.h, corner) {
+            Some(sd) => push_segs(pb, &sd.silhouette, x0, y0),
+            None => poly(pb, &[(x0, y0), (x1, y0), (x1, y1), (x0, y1)]),
+        },
         ShapeKind::Triangle => poly(pb, &[(cx, y0), (x1, y1), (x0, y1)]),
         ShapeKind::RightTriangle => poly(pb, &[(x0, y0), (x1, y1), (x0, y1)]),
         ShapeKind::Diamond => poly(pb, &[(cx, y0), (x1, cy), (cx, y1), (x0, cy)]),

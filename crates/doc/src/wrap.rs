@@ -99,6 +99,7 @@ pub fn shape_outline(kind: ShapeKind, w: f32, h: f32, corner: Option<u32>) -> Op
         | ShapeKind::Chevron
         | ShapeKind::Decagon
         | ShapeKind::FlowchartPreparation => return crate::preset::polygon(kind, w, h),
+        ShapeKind::Can | ShapeKind::Cube | ShapeKind::FlowchartMagneticDisk => return crate::preset::solid_outline(kind, w, h, corner),
         ShapeKind::Triangle => vec![(0.5, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ShapeKind::RightTriangle => vec![(0.0, 0.0), (1.0, 1.0), (0.0, 1.0)],
         ShapeKind::Diamond => vec![(0.5, 0.0), (1.0, 0.5), (0.5, 1.0), (0.0, 0.5)],

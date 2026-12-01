@@ -153,3 +153,35 @@ fn bevel_lights_the_top_left_and_shades_the_bottom_right() {
     let none = wordcraft_doc::effects::Bevel { width: 0.0, ..Default::default() };
     assert_eq!(image(shape(Some(none), 24.0)).pixels, plain.pixels);
 }
+
+/// #8230: a can's top end is drawn lighter than its body, a cube's top lighter and its side
+/// darker than its front, in Word's shades of the fill.
+#[test]
+fn can_and_cube_faces_are_shaded() {
+    let fill = Rgb(64, 128, 192);
+    let shape = |kind| Draw::Shape {
+        rect: Rect::new(0.0, 0.0, 40.0, 40.0),
+        kind,
+        fill: Some(wordcraft_layout::display::Paint::Solid(fill, 1.0)),
+        stroke: None,
+        stroke_width: 0.0,
+        dash: Vec::new(),
+        cap: Default::default(),
+        corner: None,
+        effects: ShapeEffects::default(),
+    };
+    // At 4 px/pt, the pixel at (x, y) pt.
+    let at = |img: &Rendered, x: f32, y: f32| img.pixel((x * 4.0) as u32, (y * 4.0) as u32);
+    let near =
+        |p: [u8; 4], c: Rgb| p[0].abs_diff(c.0) <= PIXEL_TOLERANCE && p[1].abs_diff(c.1) <= PIXEL_TOLERANCE && p[2].abs_diff(c.2) <= PIXEL_TOLERANCE;
+    let can = image(shape(ShapeKind::Can));
+    // The ends are 5 pt deep in a 40 pt box: the top's centre at 5, the body below.
+    let (top, body) = (at(&can, 20.0, 5.0), at(&can, 20.0, 25.0));
+    assert!(near(top, wordcraft_doc::preset::Shade::Lighten.apply(fill)), "{top:?}");
+    assert!(near(body, fill), "{body:?}");
+    let cube = image(shape(ShapeKind::Cube));
+    let (top, side, front) = (at(&cube, 20.0, 5.0), at(&cube, 36.0, 20.0), at(&cube, 15.0, 25.0));
+    assert!(near(top, wordcraft_doc::preset::Shade::LightenLess.apply(fill)), "{top:?}");
+    assert!(near(side, wordcraft_doc::preset::Shade::DarkenLess.apply(fill)), "{side:?}");
+    assert!(near(front, fill), "{front:?}");
+}

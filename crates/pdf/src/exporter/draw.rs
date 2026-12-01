@@ -2,7 +2,7 @@ use super::text::GlyphPaint;
 use super::{
     Draw, Exporter, Fill, FillRule, LineCap, LineJoin, LineStyle, PathBuilder, Rect, Rgb, ShapeKind, Size, Stroke, StrokeDash, Surface, Transform,
     append_path, fill, grown, inner_shadow, krilla, norm, ok, paint_fill, pdf_line_cap, rect_path, rgb, shape_bevel, shape_effects, shape_path,
-    shape_reflection, vector_picture,
+    shape_reflection, solid_path, vector_picture,
 };
 use wordcraft_doc::picfx::PicFx;
 use wordcraft_layout::display::underline_waves;
@@ -153,6 +153,37 @@ impl Exporter<'_> {
                     line_cap: pdf_line_cap(*cap),
                     ..Default::default()
                 });
+                // A can, cube or magnetic disk: its fill, its shaded faces (a solid colour only),
+                // then its line along the outline and the edges inside it.
+                if let Some(sd) = wordcraft_doc::preset::solid(*kind, rect.w, rect.h, *corner) {
+                    s.set_stroke(None);
+                    if let Some(paint) = f.as_ref().filter(|_| fill_ok) {
+                        s.set_fill(Some(paint_fill(paint)));
+                        s.draw_path(&p);
+                        if let wordcraft_layout::display::Paint::Solid(c, a) = paint {
+                            for (shade, segs) in &sd.faces {
+                                if let Some(face) = solid_path(rect, segs) {
+                                    s.set_fill(Some(fill(shade.apply(*c), *a)));
+                                    s.draw_path(&face);
+                                }
+                            }
+                        }
+                    }
+                    if let Some(sh) = inner {
+                        inner_shadow(s, (*kind, *corner), rect, &sh);
+                    }
+                    if let Some(b) = bevel {
+                        shape_bevel(s, (*kind, *corner), rect, b);
+                    }
+                    s.set_fill(None);
+                    if let (Some(mut l), Some(o)) = (line, solid_path(rect, &sd.outline)) {
+                        l.line_join = if sd.round_joins { LineJoin::Round } else { LineJoin::Miter };
+                        s.set_stroke(Some(l));
+                        s.draw_path(&o);
+                    }
+                    s.set_stroke(None);
+                    return;
+                }
                 if inner.is_some() || bevel.is_some() {
                     // The fill, then the inner shadow and the bevel's light over it, then the outline on top.
                     s.set_stroke(None);
