@@ -34,6 +34,7 @@ mod core_dates;
 mod custom_note_marks;
 mod custom_xml;
 mod default_size;
+mod default_style_flags;
 mod default_table_style;
 mod default_table_style_applies;
 mod deleted_rows_tracked;
