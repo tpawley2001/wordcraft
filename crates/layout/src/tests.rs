@@ -239,6 +239,7 @@ mod picture_glue;
 mod picture_glue_touching;
 mod picture_line_at_least;
 mod picture_line_height;
+mod picture_only_lines;
 mod picture_run_anchor;
 mod picture_run_glue;
 mod position_multiple_spacing;
