@@ -158,3 +158,40 @@ fn without_hide_mark_no_cell_hides_its_mark() {
     let d = doc(&[], &[]);
     assert_eq!(hide_marks(&d), [[false, false], [false, false]]);
 }
+
+/// `std` (from [`table_std`]) with its `sti` set and, when given, its `istdBase`.
+fn with_sti_and_base(mut std: Vec<u8>, sti: u16, base: Option<u16>) -> Vec<u8> {
+    // The cbStd prefix, then StdfBase: sti in the low 12 bits of the first u16.
+    std[2..4].copy_from_slice(&(sti & 0x0FFF).to_le_bytes());
+    if let Some(b) = base {
+        let w1: u16 = 3 | (b << 4);
+        std[4..6].copy_from_slice(&w1.to_le_bytes());
+    }
+    std
+}
+
+#[test]
+fn word_normal_table_takes_word_id_and_is_the_default_table_style() {
+    let styles = vec![
+        std_bytes(1, 0x0FFF, "Normal", &[], &[]),
+        with_sti_and_base(table_std("Table Normal", &[], &[], &[]), 105, None),
+        with_sti_and_base(table_std("Grid A", &borders80(), &[], &[]), 0x0FFE, Some(1)),
+    ];
+    let text = "a\u{7}\u{7}tail\r";
+    let in_tbl = grpprl(&[(0x2416, &[0x01])]);
+    let row_tap = grpprl(&[(T_ISTD, &1u16.to_le_bytes())]);
+    let end = [grpprl(&[(0x2416, &[0x01]), (0x2417, &[0x01])]), t_def_table(&[0, 2880]), row_tap].concat();
+    let spec = StructSpec {
+        text,
+        papx_entries: vec![(0, 0, in_tbl), (2, 0, end), (3, 0, Vec::new())],
+        ..structured_spec(text, text.chars().count() as u32)
+    };
+    let d = read(&struct_doc_styled(&spec, &styles)).expect("opens");
+    let nt = d.styles.styles.iter().find(|s| s.is_normal_table()).expect("Normal Table is in the style sheet");
+    assert_eq!(nt.id, "TableNormal");
+    assert_eq!(nt.name, "Table Normal");
+    assert!(nt.default);
+    assert_eq!(grid_a(&d).based_on.as_deref(), Some("TableNormal"));
+    assert!(!grid_a(&d).default);
+    assert_eq!(table(&d).props.style.as_deref(), Some("TableNormal"));
+}

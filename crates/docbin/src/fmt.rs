@@ -1012,10 +1012,18 @@ pub(crate) fn stylesheet(raw: &[crate::stsh::RawStyle], ids: &[String], fonts: &
             para,
             table,
             builtin: st.sti < crate::stsh::STI_USER,
+            default: is_normal_table(st),
             ..Default::default()
         });
     }
     sheet
+}
+
+/// Word's own Normal Table: the table style with `sti` 105 ([MS-DOC] StdfBase). It is the
+/// default table style (Word saves it as `TableNormal`, flagged `w:default`), whatever its
+/// stored name, so a table naming no style keeps it behind it through a save as .docx.
+fn is_normal_table(raw: &crate::stsh::RawStyle) -> bool {
+    raw.sti == 105 && raw.stk == 3
 }
 
 /// Most `istdBase` links followed; a longer chain (or a cycle) in a corrupt file stops there.
@@ -1095,6 +1103,9 @@ fn builtin_by_sti(sti: u16) -> Option<(String, String, u8)> {
 fn raw_style_id(raw: &crate::stsh::RawStyle, istd: usize) -> String {
     if let Some(b) = builtin_by_sti(raw.sti) {
         return b.0;
+    }
+    if is_normal_table(raw) {
+        return "TableNormal".into();
     }
     let h = heading_level(&raw.name);
     if raw.sti == 0x0FFF && h > 0 {
