@@ -356,8 +356,10 @@ pub fn date_picture(instr: &str) -> Option<String> {
 
 /// The text a bookmark marks (field results included), up to its end in the same paragraph or
 /// the paragraph's end. `None` when there is no such bookmark.
+/// A bookmark in a header, footer, note, comment or text box counts too, as Word's F9 finds it
+/// (measured in Word for Windows); the body's come first.
 pub fn bookmark_text(doc: &wordcraft_doc::Document, name: &str) -> Option<String> {
-    let (_, start) = doc.bookmarks().into_iter().find(|(n, _)| n == name)?;
+    let (_, start) = all_bookmarks(doc).into_iter().find(|(n, _)| n == name)?;
     bookmark_text_at(doc, name, &start)
 }
 
@@ -368,6 +370,24 @@ pub(super) fn bookmark_ends_in_its_paragraph(doc: &wordcraft_doc::Document, name
             .into_iter()
             .any(|o| o > start.off && matches!(para.object_at(o), Some(InlineObject::BookmarkEnd { name: n }) if n == name))
     })
+}
+
+/// Every bookmark start in the document: the body's, then those of each header, footer, note,
+/// comment and text box in story order.
+pub(super) fn all_bookmarks(doc: &wordcraft_doc::Document) -> Vec<(String, Pos)> {
+    let mut out = doc.bookmarks();
+    for id in doc.parts.keys() {
+        let story = wordcraft_doc::StoryRef::Part(*id);
+        for path in doc.para_paths(story) {
+            let Some(p) = doc.para(story, &path) else { continue };
+            for (off, o) in p.objects_with_offsets() {
+                if let InlineObject::BookmarkStart { name } = o {
+                    out.push((name.clone(), Pos { story, path: path.clone(), off }));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// [`bookmark_text`] for the bookmark `name` that starts at `start`, for a caller that has
@@ -382,9 +402,35 @@ pub(crate) fn bookmark_text_at(doc: &wordcraft_doc::Document, name: &str, start:
 #[derive(Default)]
 pub(super) struct BookmarkTextIndex {
     paragraphs: std::collections::HashMap<(wordcraft_doc::StoryRef, wordcraft_doc::Path), BookmarkParagraph>,
+    /// Whether each bookmark ends in a later paragraph, looked up once per name: many REFs to one
+    /// bookmark would otherwise walk its story each.
+    spans: std::collections::HashMap<String, bool>,
 }
 
 impl BookmarkTextIndex {
+    /// Does the bookmark `name` that starts at `start` end in a later paragraph than the one it
+    /// starts in? Word's F9 shows such a bookmark's paragraphs as paragraphs of a REF's result,
+    /// which a field's one-paragraph result can't hold. Only a bookmark that doesn't end in its
+    /// own paragraph looks at the paragraphs after it.
+    pub(super) fn spans_paragraphs(&mut self, doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> bool {
+        if let Some(&spans) = self.spans.get(name) {
+            return spans;
+        }
+        let spans = self.find_spans(doc, name, start);
+        self.spans.insert(name.to_string(), spans);
+        spans
+    }
+
+    fn find_spans(&mut self, doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> bool {
+        let Some(para) = doc.para(start.story, &start.path) else { return false };
+        let index = self.paragraphs.entry((start.story, start.path.clone())).or_insert_with(|| BookmarkParagraph::new(para));
+        if index.ends.get(name).is_some_and(|v| v.last().is_some_and(|off| *off > start.off)) {
+            return false;
+        }
+        let ends = |p: &wordcraft_doc::Paragraph| p.objects.iter().any(|o| matches!(o, InlineObject::BookmarkEnd { name: n } if n == name));
+        doc.para_paths(start.story).into_iter().skip_while(|p| *p != start.path).skip(1).any(|path| doc.para(start.story, &path).is_some_and(ends))
+    }
+
     /// Read current object values between this start and the first later matching end.
     /// Paragraph marker positions are cached only for this update; malformed storage uses the fragment reader.
     pub(super) fn text_at(&mut self, doc: &wordcraft_doc::Document, name: &str, start: &Pos) -> Option<String> {
