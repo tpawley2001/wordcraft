@@ -1942,10 +1942,12 @@ fn caption_for_a_floating_picture_goes_in_a_text_box_under_it() {
     assert_eq!(s.sel.focus.story, StoryRef::Part(id), "the caret is in the caption");
     let r = s.layout().object(&end, 0).unwrap().rect;
     assert!((r.x - pic.x).abs() < 0.5 && (r.w - pic.w).abs() < 0.5 && (r.y - pic.bottom()).abs() < 0.5, "{r:?} under {pic:?}");
-    // The box is as tall as its line.
+    // The box is as tall as its line plus the caption paragraph's space after, which is part of
+    // a box's text in Word (#6624).
     let story = StoryRef::Part(id);
     let line = s.layout().selection_rects(&s.doc, &s.doc.start_of(story), &s.doc.end_of(story), 0)[0].1;
-    assert!((r.bottom() - line.bottom()).abs() < 0.5, "{r:?} fits {line:?}");
+    let after = s.doc.para_at(&s.doc.start_of(story)).map(|p| s.doc.styles.resolve_para(&p.props).space_after).unwrap();
+    assert!((r.bottom() - (line.bottom() + after)).abs() < 0.5, "{r:?} fits {line:?} and {after} pt after");
     s.run("edit.undo", &json!({})).unwrap();
     assert!(s.doc.para_at(&end).and_then(|p| p.object_at(end.off)).is_none(), "one undo takes the caption away");
     s.run("edit.redo", &json!({})).unwrap();
