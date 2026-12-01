@@ -102,6 +102,36 @@ pub fn shown_id() -> egui::Id {
     egui::Id::unique("wc_mini_toolbar").with("shown")
 }
 
+/// Up to this far beyond the pointer's closest approach to the bar, the bar stays fully shown…
+const FADE_FROM: f32 = 24.0;
+/// …and here it has faded out, put away for this selection, as in Word.
+const FADE_TO: f32 = 144.0;
+
+/// The bar's opacity with the pointer at `pointer` (None: outside the window or in a popup such
+/// as the bar's own lists, which count as on the bar). It is measured from where the pointer came
+/// closest to `bar` since the bar was shown for this selection at this place, so a drag-select
+/// that ends far away doesn't fade it before the pointer moves, and a bar that moves (the page
+/// scrolled) measures afresh. Zero puts the bar away until the selection changes, as in Word.
+fn fade(app: &mut WordApp, bar: Rect, pointer: Option<egui::Pos2>) -> f32 {
+    let Some(p) = pointer else {
+        app.canvas.mini_closest = None;
+        return 1.0;
+    };
+    let sel = &app.session.sel;
+    let d = bar.distance_to_pos(p);
+    let closest = match &app.canvas.mini_closest {
+        Some((s, at, c)) if s == sel && *at == bar => c.min(d),
+        _ => d,
+    };
+    app.canvas.mini_closest = Some((sel.clone(), bar, closest));
+    let opacity = (1.0 - (d - closest - FADE_FROM) / (FADE_TO - FADE_FROM)).clamp(0.0, 1.0);
+    if opacity <= 0.0 {
+        app.canvas.mini_dismissed = Some(sel.clone());
+        app.canvas.mini_closest = None;
+    }
+    opacity
+}
+
 /// Whether the bar may be shown for the current app state.
 pub fn visible(app: &WordApp) -> bool {
     // Reading Mode permits text selection and copying, but never formatting controls.
@@ -159,6 +189,7 @@ pub fn track_dismissal(app: &mut WordApp, ctx: &egui::Context, viewport: Rect) {
     app.canvas.mini_dismissed = if viewport.contains(p) {
         // A press in the document starts a new selection, which gets the bar again even when it
         // covers the same text.
+        app.canvas.mini_closest = None;
         None
     } else {
         Some(app.session.sel.clone())
@@ -175,6 +206,8 @@ pub fn put_away(app: &mut WordApp) {
 /// canvas area it must stay inside.
 pub fn show(app: &mut WordApp, ctx: &egui::Context, selection: Rect, viewport: Rect) {
     if !visible(app) {
+        // The bar coming back measures from where the pointer is then.
+        app.canvas.mini_closest = None;
         if app.canvas.command_previewed.is_some() {
             ctx.request_repaint();
         }
@@ -185,6 +218,13 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context, selection: Rect, viewport: R
     // bar) it slides under it with the text, and goes once none of it shows.
     let shown = bar.intersect(viewport);
     if !shown.is_positive() {
+        return;
+    }
+    // In a popup (one of the bar's lists, above the bar's layer) the pointer counts as on the bar.
+    let pointer = ctx.pointer_hover_pos().filter(|p| !ctx.layer_id_at(*p).is_some_and(|l| l.order >= Order::Foreground));
+    let opacity = fade(app, bar, pointer);
+    if opacity <= 0.0 {
+        ctx.request_repaint();
         return;
     }
     let t = Tokens::get(ctx);
@@ -198,6 +238,7 @@ pub fn show(app: &mut WordApp, ctx: &egui::Context, selection: Rect, viewport: R
     let area = area.constrain_to(viewport).constrain(false).fixed_pos(bar.min);
     area.show(ctx, |ui| {
         ui.set_clip_rect(shown);
+        ui.multiply_opacity(opacity);
         let painter = ui.painter();
         painter.rect_filled(bar.translate(Vec2::new(0.0, 2.0)), CornerRadius::same(6), t.page_shadow);
         painter.rect_filled(bar, CornerRadius::same(6), t.menu);
