@@ -502,11 +502,7 @@ impl<'a> Flow<'a> {
     /// the space before applied (`before`, or what is left of it at the top of the next column).
     fn keep_together(&self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms, before: f32) -> f32 {
         // A terminal page-break mark stays with the break and draws no bottom border there.
-        let break_mark = !pb.web
-            && self.pl.lines.len() >= 2
-            && self.pl.lines.get(self.pl.lines.len() - 2).is_some_and(|line| {
-                line.end == LineEnd::PageBreak && self.pl.lines.last().is_some_and(|mark| only_markers(self.p, mark.start..mark.stop))
-            });
+        let break_mark = !pb.web && ends_in_break_mark(self.p, &self.pl);
         let height = self.pl.height + rooms.top + if break_mark { 0.0 } else { rooms.bottom };
         // A chain of kept paragraphs too long for an empty column flows like ordinary
         // paragraphs, breaking at each column end (Word). A kept paragraph with nothing above it
@@ -519,9 +515,8 @@ impl<'a> Flow<'a> {
         // to move away from, and moving it would leave the page its break opens without text.
         // With text after the break, keep lines doesn't move it either (the break splits it
         // anyway); a break at its end still keeps the lines before it together.
-        let breaks = |l: &para::Line| matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak);
-        let has_break = self.pl.lines.iter().any(breaks);
-        if self.pl.lines.iter().position(breaks).is_some_and(|i| self.pl.lines.iter().skip(i + 1).any(|l| !only_markers(self.p, l.start..l.stop))) {
+        let has_break = holds_break(&self.pl);
+        if text_after_break(self.p, &self.pl) {
             return before;
         }
         // A paragraph closing a section that the next one starts on a new page keeps with
@@ -1670,7 +1665,7 @@ fn fit_height(pb: &PageBuilder, l: &para::Line, pl: &para::ParaLayout, free: boo
 
 /// Whether the paragraph's lines are spaced at a multiple above single, which puts their extra
 /// leading below the text.
-fn multiple_above_single(pl: &para::ParaLayout) -> bool {
+fn multiple_above_single(pl: &ParaLayout) -> bool {
     matches!(pl.rp.line_spacing, wordcraft_doc::props::LineSpacing::Multiple(m) if m > 1.0)
 }
 
@@ -2289,6 +2284,17 @@ fn next_first_line(
                 }
                 // A link holding a page or column break ends the chain at its break line: what
                 // follows starts a new page or column anyway (Word).
+                // One kept together with nothing after its break but markers moves whole
+                // (`Flow::keep_together`), its bottom border too unless a page-break mark ends
+                // it: the paragraph kept with it needs room for all of that (#6919).
+                if pl.rp.keep_lines && holds_break(&pl) && !text_after_break(p, &pl) {
+                    let bottom = if ends_in_break_mark(p, &pl) || joined(&ctx.styles, &ctx.doc.body, next, ctx.next_shown(next), None) {
+                        0.0
+                    } else {
+                        own.bottom
+                    };
+                    return (room + before + top + pl.height + bottom, 0.0);
+                }
                 if let Some(h) = up_to_break(&pl) {
                     return (room + before + top + h, 0.0);
                 }
@@ -2346,6 +2352,32 @@ fn next_first_line(
         }
     }
     (room + tail, 0.0)
+}
+
+/// Whether a line of laid-out paragraph `pl` ends in a page or column break: the paragraph after
+/// it starts on a later page or column wherever this one goes, so keep with next can't hold them
+/// together.
+fn holds_break(pl: &ParaLayout) -> bool {
+    pl.lines.iter().any(|l| matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak))
+}
+
+/// Whether paragraph `p` (laid out as `pl`) has more than zero-width markers after its first page
+/// or column break line: the break splits it, so keep lines together doesn't move it.
+fn text_after_break(p: &Paragraph, pl: &ParaLayout) -> bool {
+    pl.lines
+        .iter()
+        .position(|l| matches!(l.end, LineEnd::PageBreak | LineEnd::ColumnBreak))
+        .is_some_and(|i| pl.lines.iter().skip(i + 1).any(|l| !only_markers(p, l.start..l.stop)))
+}
+
+/// Whether `pl` ends with a page break and then only its mark, which stays with the break and
+/// draws no bottom border there.
+fn ends_in_break_mark(p: &Paragraph, pl: &ParaLayout) -> bool {
+    pl.lines.len() >= 2
+        && pl
+            .lines
+            .get(pl.lines.len() - 2)
+            .is_some_and(|line| line.end == LineEnd::PageBreak && pl.lines.last().is_some_and(|mark| only_markers(p, mark.start..mark.stop)))
 }
 
 /// The height of a laid-out paragraph from its first line's top to the bottom of its first page
