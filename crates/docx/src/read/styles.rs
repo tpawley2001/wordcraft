@@ -147,6 +147,7 @@ impl Reader<'_> {
         let explicit: std::collections::HashSet<&str> =
             root.children("w:style").take(10_000).filter_map(|s| s.attr("w:styleId")).filter(|i| !i.is_empty()).collect();
         let mut default_table_styles = std::collections::HashMap::new();
+        let mut english_defaults: Vec<String> = Vec::new();
         for (order, s) in root.children("w:style").take(10_000).enumerate() {
             let raw_id: String = match s.attr("w:styleId").filter(|i| !i.is_empty()) {
                 Some(i) => i.to_string(),
@@ -194,18 +195,13 @@ impl Reader<'_> {
                     .filter(|v| v.len() == 8 && v.chars().all(|c| c.is_ascii_hexdigit()))
                     .map(str::to_ascii_uppercase),
                 locked: flag(s, "w:locked").unwrap_or(false),
-                // Only where the writer couldn't tell from the id (it flags the English ids).
+                // Only where the writer couldn't tell from the id (it flags the English ids), but
+                // see `english_defaults` below.
                 // Another paragraph style marked default once the default was renamed `Normal` is
                 // not the default any more: saved with the flag, it would win on reopen.
                 default: s.attr("w:default").is_some_and(|v| v == "1" || v == "true")
                     && !(renamed_default && kind == StyleKind::Paragraph)
-                    && !matches!(
-                        (kind, id.as_str()),
-                        (StyleKind::Paragraph, "Normal")
-                            | (StyleKind::Character, "DefaultParagraphFont")
-                            | (StyleKind::Table, "TableNormal")
-                            | (StyleKind::Numbering, "NoList")
-                    ),
+                    && !english_default(kind, &id),
                 ..Default::default()
             };
             hidden_until_used(&mut st);
@@ -268,10 +264,19 @@ impl Reader<'_> {
             } else {
                 default_table_styles.remove(&id);
             }
+            if english_default(kind, &id) && s.attr("w:default").is_some_and(|v| v == "1" || v == "true") {
+                english_defaults.push(id.clone());
+            }
             match sheet.styles.iter_mut().find(|s| s.id == id) {
                 Some(earlier) => *earlier = st,
                 None => sheet.styles.push(st),
             }
+        }
+        // An English default the file flags beside a localized style of its kind keeps its flag:
+        // the writer would otherwise flag only the localized one, and Word takes the last flagged.
+        let flagged: Vec<StyleKind> = sheet.styles.iter().filter(|s| s.default).map(|s| s.kind).collect();
+        for st in sheet.styles.iter_mut().filter(|s| flagged.contains(&s.kind) && english_defaults.contains(&s.id)) {
+            st.default = true;
         }
         // Styles that give only a list level take the list from the style they are based on
         // (Heading 3: level 3 of Heading 2's outline list).
@@ -655,6 +660,17 @@ fn picture_format(bytes: &[u8]) -> bool {
         || bytes.starts_with(&[1, 0, 9, 0])
         || bytes.starts_with(&[2, 0, 9, 0])
         || bytes.get(40..44) == Some(b" EMF")
+}
+
+/// The English id of the default style of its kind, which the writer flags on its own.
+fn english_default(kind: StyleKind, id: &str) -> bool {
+    matches!(
+        (kind, id),
+        (StyleKind::Paragraph, "Normal")
+            | (StyleKind::Character, "DefaultParagraphFont")
+            | (StyleKind::Table, "TableNormal")
+            | (StyleKind::Numbering, "NoList")
+    )
 }
 
 /// A level as the file defines it before its own elements: no indents (a level without `w:ind`
