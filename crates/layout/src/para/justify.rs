@@ -1,4 +1,4 @@
-use super::model::ClKind;
+use super::model::{ClKind, Cluster};
 use super::proof::{ProofRun, caps_at, lang_at};
 use super::{ParaLayout, SOFT_HYPHEN};
 
@@ -191,10 +191,19 @@ fn single_space(pl: &ParaLayout, k: usize) -> bool {
     !is_space(before) && !is_space(after)
 }
 
+/// Not a character where a line's leading spaces are looked for: a space, a zero-width marker (a
+/// bookmark, hidden text), a floating object's anchor or the break a line ends with. The spaces
+/// before a line's first character keep their width when the line is stretched or shrunk, and
+/// give no room for shrinking.
+pub(super) fn leading_blank(c: &Cluster) -> bool {
+    matches!(c.kind, ClKind::Space | ClKind::Marker | ClKind::LineBreak | ClKind::PageBreak | ClKind::ColumnBreak)
+        || (matches!(c.kind, ClKind::Object(_)) && c.adv == 0.0 && c.obj_h == 0.0)
+}
+
 /// Take `-slack` (an overflow) out of the line's inner spaces, in proportion to their widths and
 /// never more than `cap` of them ([`MAX_SPACE_SHRINK`], or [`RTF_MAX_SPACE_SHRINK`]). Trailing
-/// spaces hang and are left alone; with `skip_leading`, so are the spaces before the line's
-/// first character. With `singles_only` (RTF) a run of two or more spaces keeps its width and
+/// spaces hang and are left alone, and so are the spaces before the line's first character
+/// ([`leading_blank`]). With `singles_only` (RTF) a run of two or more spaces keeps its width and
 /// only single spaces shrink. With `rooms` (each style's [`SpaceRoom`], RTF) each space gives up
 /// the same share of its own room instead of `cap` of its width.
 pub(super) fn shrink_line_spaces(
@@ -203,14 +212,10 @@ pub(super) fn shrink_line_spaces(
     (c0, c1): (usize, usize),
     (content_end, slack): (f32, f32),
     cap: f32,
-    (skip_leading, singles_only): (bool, bool),
+    singles_only: bool,
     rooms: Option<&[SpaceRoom]>,
 ) {
-    let first = if skip_leading {
-        (c0..c1).find(|k| pl.clusters.get(*k).is_some_and(|c| c.kind != ClKind::Space && c.kind != ClKind::Marker)).unwrap_or(c1)
-    } else {
-        c0
-    };
+    let first = (c0..c1).find(|k| !pl.clusters.get(*k).is_some_and(leading_blank)).unwrap_or(c1);
     let spaces: Vec<(usize, f32)> = (first..c1)
         .filter_map(|k| {
             let c = pl.clusters.get(k).filter(|c| c.kind == ClKind::Space)?;
