@@ -1,9 +1,9 @@
 use super::numbers::{para_numbers, ref_paragraph_result};
 use super::prompts::Prompts;
 use super::properties::{
-    BodyCounts, BookmarkTextIndex, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture, doc_property_arg,
-    doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property, summary_property,
-    text_result, text_result_in,
+    BodyCounts, BookmarkTextIndex, all_bookmarks, bookmark_ends_in_its_paragraph, bookmark_text_at, count_text, date_field_result, date_picture,
+    doc_property_arg, doc_property_names_pages, doc_property_names_text_count, doc_property_result, new_property_value, set_summary_property,
+    summary_property, text_result, text_result_in,
 };
 use super::toc::{heading_style_level, update_toc, update_toc_pages};
 use super::{
@@ -626,7 +626,7 @@ pub const BOOKMARK_NOT_DEFINED: &str = "Error! Bookmark not defined.";
 fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, error: &str) -> Vec<FieldResult> {
     let mut out = Vec::new();
     let mut starts: std::collections::HashMap<String, Pos> = std::collections::HashMap::new();
-    for (name, start) in doc.bookmarks().into_iter().chain(part_bookmarks(doc)) {
+    for (name, start) in all_bookmarks(doc) {
         // The first of two bookmarks with one name, as `bookmark_text` takes.
         starts.entry(name).or_insert(start);
     }
@@ -710,24 +710,6 @@ fn ref_results(doc: &wordcraft_doc::Document, stored: &wordcraft_doc::Document, 
                 // The reader places an empty bookmark before a SET whose result it encloses.
                 let r = if r.is_empty() { set_value().unwrap_or(r) } else { r };
                 out.push((StoryRef::Body, path.clone(), k, text_result(instr, r)));
-            }
-        }
-    }
-    out
-}
-
-/// The bookmarks outside the body (headers, footers, notes, comments and text boxes), in story
-/// order.
-fn part_bookmarks(doc: &wordcraft_doc::Document) -> Vec<(String, Pos)> {
-    let mut out = Vec::new();
-    for id in doc.parts.keys() {
-        let story = StoryRef::Part(*id);
-        for path in doc.para_paths(story) {
-            let Some(p) = doc.para(story, &path) else { continue };
-            for (off, o) in p.objects_with_offsets() {
-                if let InlineObject::BookmarkStart { name } = o {
-                    out.push((name.clone(), Pos { story, path: path.clone(), off }));
-                }
             }
         }
     }
@@ -1172,6 +1154,95 @@ pub(super) fn bookmark_page_pos(doc: &wordcraft_doc::Document, name: &str, pos: 
     pos
 }
 
+/// The page (number, format and chapter) of each bookmark in `marks`, the first of a name, for
+/// F9's PAGEREF. A bookmark outside the body is on its text box's or note's anchor page
+/// ([`body_anchors`]); a header's, footer's or comment's is on page 1.
+fn bookmark_pages(s: &mut Session, marks: Vec<(String, Pos)>) -> std::collections::HashMap<String, (u32, NumFormat, String)> {
+    let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
+    // No layout when there's nothing to look up.
+    if marks.is_empty() {
+        return pages;
+    }
+    let page_numbers = crate::cmd::PageNumbers::new(s);
+    let anchors = body_anchors(&s.doc);
+    for (name, pos) in marks {
+        if pages.contains_key(&name) {
+            continue;
+        }
+        let pos = match pos.story {
+            StoryRef::Body => Some(bookmark_page_pos(&s.doc, &name, pos)),
+            StoryRef::Part(id) => anchors.get(&id).cloned(),
+        };
+        let page_info = pos
+            .and_then(|pos| page_numbers.page(&pos))
+            .map_or((1, NumFormat::Decimal, String::new()), |(_, n, fmt, chapter)| (n, fmt, chapter.to_string()));
+        pages.insert(name, page_info);
+    }
+    pages
+}
+
+/// Where in the body each text box and note is anchored, for F9's PAGEREF (measured in Word for
+/// Windows): a text box's bookmarks are on the page of the box's anchor, a footnote's or
+/// endnote's on the page of its reference mark, a box or note inside another one taking the
+/// outer one's anchor. Headers, footers, comments and stories shown nowhere have none: Word's
+/// F9 puts page 1 for their bookmarks, even for a header first shown on a later page.
+fn body_anchors(doc: &wordcraft_doc::Document) -> std::collections::HashMap<u32, Pos> {
+    let anchored = |o: &InlineObject| -> Vec<u32> {
+        let mut ids = o.text_boxes();
+        if let InlineObject::NoteRef { id, .. } = o {
+            ids.push(*id);
+        }
+        ids
+    };
+    let mut todo: std::collections::VecDeque<(u32, Pos)> = Default::default();
+    for path in doc.para_paths(StoryRef::Body) {
+        let Some(p) = doc.para(StoryRef::Body, &path) else { continue };
+        for (off, o) in p.objects_with_offsets() {
+            todo.extend(anchored(o).into_iter().map(|id| (id, Pos { story: StoryRef::Body, path: path.clone(), off })));
+        }
+    }
+    // Breadth first, each story once: one shown twice, or inside itself, keeps its first anchor.
+    let mut out = std::collections::HashMap::new();
+    while let Some((id, at)) = todo.pop_front() {
+        if out.contains_key(&id) {
+            continue;
+        }
+        out.insert(id, at.clone());
+        let story = StoryRef::Part(id);
+        for path in doc.para_paths(story) {
+            let Some(p) = doc.para(story, &path) else { continue };
+            for o in &p.objects {
+                todo.extend(anchored(o).into_iter().map(|inner| (inner, at.clone())));
+            }
+        }
+    }
+    out
+}
+
+/// A textual REF's result: the text of bookmark `target` (starting at `start`), or for an empty or
+/// missing one the value a SET gave it. `None` keeps the stored result, as for a bookmark ending
+/// in a later paragraph: Word shows its paragraphs, which a one-paragraph result can't hold.
+fn ref_text(
+    doc: &wordcraft_doc::Document,
+    target: &str,
+    start: Option<&Pos>,
+    index: &mut BookmarkTextIndex,
+    (set, last_set): (&std::collections::HashMap<String, String>, &std::collections::HashMap<String, String>),
+) -> Option<String> {
+    if let Some(start) = start
+        && index.spans_paragraphs(doc, target, start)
+    {
+        return None;
+    }
+    let text = start.and_then(|start| index.text_at(doc, target, start));
+    if text.as_ref().is_none_or(String::is_empty) {
+        let key = target.to_lowercase();
+        set.get(&key).or_else(|| last_set.get(&key)).cloned().or(text)
+    } else {
+        text
+    }
+}
+
 /// Bookmark name → where it starts (the first of a name).
 fn bookmark_starts(marks: &[(String, Pos)]) -> std::collections::HashMap<String, Pos> {
     let mut at: std::collections::HashMap<String, Pos> = Default::default();
@@ -1418,24 +1489,17 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
             })
         })
     });
-    let mut pages: std::collections::HashMap<String, (u32, NumFormat, String)> = Default::default();
-    let marks = s.doc.bookmarks();
+    // Every bookmark: the body's first, then those of headers, footers, notes, comments and
+    // text boxes, which F9's REF and PAGEREF find too (measured in Word for Windows).
+    let marks = all_bookmarks(&s.doc);
     // Where each body bookmark starts, for `\p` (above/below) and NOTEREF.
-    let bookmark_at = bookmark_starts(&marks);
+    let bookmark_at = bookmark_starts(&s.doc.bookmarks());
+    // Where each bookmark of any story starts, for a textual REF.
+    let ref_at = bookmark_starts(&marks);
     // Every bookmark name in any story, for the error of a reference whose bookmark is gone.
-    let bookmark_names: std::collections::HashSet<String> =
-        marks.iter().map(|(n, _)| n.clone()).chain(part_bookmarks(&s.doc).into_iter().map(|(n, _)| n)).collect();
+    let bookmark_names: std::collections::HashSet<String> = marks.iter().map(|(n, _)| n.clone()).collect();
     let mut note_marks = None;
-    // No layout when there's nothing to look up.
-    let page_numbers = (needs_pages && !marks.is_empty()).then(|| crate::cmd::PageNumbers::new(s));
-    for (name, pos) in marks.into_iter().filter(|_| needs_pages) {
-        let pos = bookmark_page_pos(&s.doc, &name, pos);
-        let page_info = page_numbers
-            .as_ref()
-            .and_then(|x| x.page(&pos))
-            .map_or((1, NumFormat::Decimal, String::new()), |(_, n, fmt, chapter)| (n, fmt, chapter.to_string()));
-        pages.entry(name).or_insert(page_info);
-    }
+    let pages = if needs_pages { bookmark_pages(s, marks) } else { Default::default() };
     let range_stories = stories.clone();
     // The document properties as the fields read and set them (`SUBJECT "New subject"`): a field
     // after one that sets a property shows the new value.
@@ -1525,13 +1589,7 @@ fn update_fields_with(s: &mut Session, all: bool, toc_pages_only: bool, explicit
                     } else if let Some(r) = position_or_note(&s.doc, (&name, instr, target), here, &bookmark_at, &mut note_marks) {
                         r
                     } else if name == "REF" {
-                        let text = bookmark_at.get(target).and_then(|start| bookmark_text.text_at(&s.doc, target, start));
-                        if text.as_ref().is_none_or(String::is_empty) {
-                            let key = target.to_lowercase();
-                            set.get(&key).or_else(|| last_set.get(&key)).cloned().or(text)
-                        } else {
-                            text
-                        }
+                        ref_text(&s.doc, target, ref_at.get(target), &mut bookmark_text, (&set, &last_set))
                     } else if !has_switch(instr, 'p') {
                         pages.get(target).map(|(num, page_fmt, chapter)| {
                             let fmt = wordcraft_layout::fields::format_switch(instr).unwrap_or(*page_fmt);
