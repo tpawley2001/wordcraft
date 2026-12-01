@@ -83,7 +83,9 @@ pub(crate) fn color_alpha(e: &El, theme: &[Rgb], ph: Option<(Rgb, f32)>) -> Opti
     let mut rgb = base;
     for m in c.els() {
         rgb = match m.name.as_str() {
-            n @ ("a:lumMod" | "a:lumOff" | "a:tint" | "a:shade" | "a:satMod") => modified(rgb, n.trim_start_matches("a:"), val(m)),
+            n @ ("a:lumMod" | "a:lumOff" | "a:lum" | "a:tint" | "a:shade" | "a:satMod" | "a:satOff" | "a:sat" | "a:hueMod") => {
+                modified(rgb, n.trim_start_matches("a:"), val(m))
+            }
             "a:alpha" => {
                 opacity = val(m) as f32 * 100.0;
                 rgb
@@ -223,11 +225,6 @@ fn scheme_slot(name: &str) -> Option<usize> {
 /// Theme colour `name` (`accent1`, `tx1`…) of `theme`.
 pub(crate) fn scheme(name: &str, theme: &[Rgb]) -> Option<Rgb> {
     scheme_slot(name).map(|i| slot(theme, i))
-}
-
-/// `c` with its luminance changed by `f`.
-pub(crate) fn lum(c: Rgb, f: impl Fn(f64) -> f64) -> Rgb {
-    adjust_lum(c, f)
 }
 
 /// `c` with the DrawingML colour modifier `name` at `v` (see [`Rgb::modified`]).
