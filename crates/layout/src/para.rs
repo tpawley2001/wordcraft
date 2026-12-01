@@ -19,6 +19,8 @@ use crate::fields::{FIELD_SHADING, FieldCtx, field_code_text, reference_link, sh
 mod bidi;
 mod builder;
 #[cfg(test)]
+pub(crate) use builder::TEST_TWINS;
+#[cfg(test)]
 mod caps_word_tests;
 mod chars;
 mod eqfield;
