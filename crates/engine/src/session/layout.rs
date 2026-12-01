@@ -18,6 +18,20 @@ impl Session {
         self.layout[0].as_ref().filter(|e| e.0.0 == self.rev).map(|e| e.5.clone())
     }
 
+    /// The section (an index into [`Document::sections`]) of the page the caret was last on
+    /// ([`Session::page_hint`]) when that page shows header or footer `part`, from a layout already
+    /// made. A header or footer repeats on many pages and may be stored on an earlier section
+    /// ("Link to Previous"), so while one is edited this is the section of the page in front of
+    /// the person, not of the part.
+    pub fn page_hint_section(&self, part: u32) -> Option<usize> {
+        let current = self.laid_out();
+        let cached = self.layout.iter().flatten().map(|e| e.5.clone());
+        current
+            .into_iter()
+            .chain(cached)
+            .find_map(|l| l.pages.get(self.page_hint).filter(|p| p.header_story == Some(part) || p.footer_story == Some(part)).map(|p| p.section))
+    }
+
     /// [`Session::layout`] with `typing` as the word being typed.
     fn layout_with(&mut self, typing: Option<wordcraft_layout::TypingWord>) -> Arc<DocLayout> {
         // Read Mode's Paper Layout shows the printed pages: Print Layout's layout, unchanged.
