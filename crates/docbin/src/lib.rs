@@ -1176,6 +1176,12 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
                     .and_then(|i| ctx.style_ids.get(i))
                     .filter(|id| !id.is_empty())
                     .cloned();
+                // Word 2003 may store a paragraph style (stk 1) there: the row's plain Normal
+                // paragraphs take it, as Word shows them. The row's mark closes it, so the
+                // paragraphs before it in the row are already out.
+                if row.ttp || row.inner_ttp {
+                    row_para_style(ctx, &mut out, &mut pb, istd, &row);
+                }
                 // Only table marks keep their table context; a plain paragraph would carry
                 // a `RowInfo` (about 300 bytes) it never uses.
                 let row = row.is_table().then(|| Box::new(row));
@@ -1290,6 +1296,39 @@ fn walk<'a>(ctx: &WalkCtx<'a>, cp_start: u32, cp_end: u32, pics: &mut media::Pic
         });
     }
     out
+}
+
+/// A row-end mark (`row`, its paragraph in `pb` with style istd `istd`) whose `sprmTIstd` names a
+/// paragraph style (stk 1) rather than a table style: every paragraph of the row that is plain
+/// Normal (istd 0) takes that style. The row's earlier paragraphs are the table paragraphs at the
+/// end of `out` back to the previous row end at the same depth; deeper (nested) paragraphs and
+/// those naming a style of their own keep theirs.
+fn row_para_style(ctx: &WalkCtx<'_>, out: &mut [ParaOut], pb: &mut ParaBuild, istd: u16, row: &table::RowInfo) {
+    let Some(style) = row
+        .style_istd
+        .map(usize::from)
+        .filter(|&i| ctx.raw_styles.get(i).is_some_and(|s| s.stk == 1))
+        .and_then(|i| ctx.style_ids.get(i))
+        .filter(|id| !id.is_empty())
+    else {
+        return;
+    };
+    let normal = ctx.style_ids.first().filter(|id| !id.is_empty());
+    let plain = |s: &Option<String>| s.is_none() || s.as_ref() == normal;
+    if istd == 0 {
+        pb.props.style = Some(style.clone());
+    }
+    let depth = row.depth.max(1);
+    for p in out.iter_mut().rev() {
+        let Some(info) = p.row.as_deref() else { break };
+        let d = info.depth.max(1);
+        if d < depth || (d == depth && (info.ttp || info.inner_ttp)) {
+            break;
+        }
+        if d == depth && plain(&p.para.props.style) {
+            p.para.props.style = Some(style.clone());
+        }
+    }
 }
 
 /// The paragraph mark `c` at `cp` ends the paragraph in `pb` (its properties resolved) and it goes

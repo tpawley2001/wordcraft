@@ -602,6 +602,7 @@ For field results, the engine parser treats a backslash in quoted arguments as e
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-01 | trivial | P1421: a `.doc` table row whose style reference (sprmTIstd) names a paragraph style gives its plain Normal cell paragraphs that style (e.g. Body Text's 6 pt after), as Word shows it; the table still gets no table style. Readiness estimates unchanged. |
 | 2026-12-01 | trivial | PDF export: a `PAGEREF` field with `\h` links to its bookmark's page, as `REF` with `\h` does (ECMA-376 Part 1 §17.16.5.45); without `\h` it stays plain text. |
 | 2026-11-30 | trivial | DOCX: a shape's outline that takes its width from the shape's style (`wps:style`, `a:lnRef idx`) is as wide as the document theme's line style of that index (`a:lnStyleLst`); it was 0.5, 1 or 1.5 pt whatever the theme said. An index past the last style takes the last, a style without `w` is 0.75 pt, the shape's own `a:ln w` still wins, and a document without a theme keeps 0.5, 1 and 1.5 pt (`fixtures::a_styled_outline_takes_its_width_from_the_documents_theme`; from storytold/wordcraft#6569). Readiness estimates unchanged. |
 | 2026-11-30 | trivial | P1356: DOCX: a footnote's own mark (`w:footnoteRef`) placed in ordinary text, outside any footnote, is read as the number 1, in the mark's run, as Word for Windows shows it (from storytold/wordcraft#6494); it used to be dropped (`crates/docx/tests/it/note_marks_in_text.rs`) |
