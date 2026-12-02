@@ -165,10 +165,6 @@ fn draws_object(item: &Placed, object: &wordcraft_doc::Pos, boxes: &[u32]) -> bo
     }
 }
 
-/// Where a floating object goes, in the coordinates of the box `frame` places on the page.
-/// `col` is the column (or cell) left edge and width, `y0` the anchor paragraph's top. Without a
-/// frame (table cells, text boxes, notes) positions relative to the page or margins fall back
-/// to the box itself.
 /// From Word 2013 layout (`compatibilityMode` 15) a body picture that text wraps around,
 /// positioned down from a paragraph or line that starts the page's body (`starts_body`), doesn't
 /// start above that body's top: one an offset would put higher is held at the top (measured in
@@ -190,6 +186,10 @@ fn clamp_wrapping_para_float(mut r: Rect, o: &InlineObject, float: &Float, (page
     r
 }
 
+/// Where a floating object goes, in the coordinates of the box `frame` places on the page.
+/// `col` is the column (or cell) left edge and width, `y0` the anchor paragraph's top. Without a
+/// frame (table cells, text boxes, notes) positions relative to the page or margins fall back
+/// to the box itself.
 pub(crate) fn float_rect(frame: Option<PageFrame>, col: (f32, f32), y0: f32, w: f32, h: f32, float: &Float) -> Rect {
     // Thinner than a point stays thin (a 0.25 pt rule, a flat line): Word keeps the size.
     let (w, h) = (wordcraft_geom::finite(w).clamp(0.0, 4000.0), wordcraft_geom::finite(h).clamp(0.0, 4000.0));
