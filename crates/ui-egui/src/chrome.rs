@@ -923,9 +923,6 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         }
                     };
                     optional(app, ui, &[StatusItem::FormattedPageNumber, StatusItem::Section]);
-                    // Go To's key as this platform writes it ("Go To (Ctrl+Alt+G)", "Go To (⌘⌥G)" on macOS).
-                    let goto_key = crate::widgets::shortcut_text(app, "edit.goto");
-                    let goto_hint = if goto_key.is_empty() { tl!("Go To").to_string() } else { format!("{} ({goto_key})", tl!("Go To")) };
                     if shown(app, StatusItem::PageNumber) {
                         let page_button = st(
                             ui,
@@ -934,8 +931,11 @@ pub fn status_bar(app: &mut WordApp, ui: &mut Ui) {
                         if let Some(page_button) = page_button {
                             crate::panes::note_f6_target(app, ui.ctx(), crate::panes::F6Stop::StatusBar, page_button.id, true);
                             status_items::customize_menu(app, &page_button);
-                            if page_button.on_hover_text(goto_hint).clicked() {
-                                let _ = app.run("ui.dialog", json!({"name": "goto"}));
+                            if page_button.on_hover_text(tl!("Navigation Pane")).clicked() {
+                                // A toggle (#6012): opens the Navigation pane on the tab last used,
+                                // and a second click closes it from whichever tab it shows. Go To
+                                // keeps its own shortcuts (`edit.goto`).
+                                let _ = app.run("view.navigationPane", json!({}));
                             }
                         }
                     }
