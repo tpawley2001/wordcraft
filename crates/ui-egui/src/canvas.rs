@@ -1860,7 +1860,7 @@ fn finish_canvas_frame(finish: CanvasFinish<'_>, out: egui::scroll_area::ScrollA
     let menu_rect = popup.filter(|_| app.canvas.context_menu_open).map(|r| r.response.rect);
     crate::shape_bar::update(app, ui.ctx(), menu_rect, area);
     let over_grip = ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| app.canvas.eq_options.is_some_and(|f| f.grip.contains(p)));
-    if let Some(c) = crate::ink::cursor(app).filter(|_| resp.hovered() || app.canvas.ink.is_some()) {
+    if let Some(c) = crate::ink::pointer_cursor(app, ui, &rects, layout, geo.scale, resp.hovered()) {
         ui.ctx().set_cursor_icon(c);
     } else if app.canvas.eq_grip.as_ref().is_some_and(|g| g.moved) {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);

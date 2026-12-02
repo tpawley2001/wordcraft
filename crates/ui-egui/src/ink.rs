@@ -266,12 +266,99 @@ fn paint_lasso(app: &WordApp, painter: &Painter, rects: &[Rect], layout: &DocLay
     painter.extend(dash(&[sr.left_top(), sr.right_top(), sr.right_bottom(), sr.left_bottom(), sr.left_top()]));
 }
 
-/// The pointer over the page while a pen, the eraser or the lasso is in use.
+/// The pointer over the page while a pen, the eraser or the lasso is in use; `hovered` is whether
+/// the pointer is over the pages' area. Over a page a pen or pencil hides the system pointer and
+/// draws a dot of its ink colour and width at the hotspot instead, the highlighter its nib and the
+/// eraser an eraser, as Word does; the lasso and the workspace keep the crosshair.
+pub fn pointer_cursor(app: &WordApp, ui: &Ui, rects: &[Rect], layout: &DocLayout, scale: f32, hovered: bool) -> Option<egui::CursorIcon> {
+    if !hovered && app.canvas.ink.is_none() {
+        return None;
+    }
+    match cursor(app)? {
+        egui::CursorIcon::Crosshair if matches!(app.session.view.draw.mode, DrawMode::Eraser | DrawMode::Pen(_)) => {
+            let shown = footprint_target(app, ui, rects).is_some_and(|(page, at)| {
+                paint_footprint(app, ui.painter(), at, page_scale(rects, layout, scale, page).unwrap_or(scale));
+                true
+            });
+            Some(if shown { egui::CursorIcon::None } else { egui::CursorIcon::Crosshair })
+        }
+        other => Some(other),
+    }
+}
+
+/// The system pointer a drawing tool asks for over the page, if one is in use.
 pub fn cursor(app: &WordApp) -> Option<egui::CursorIcon> {
     match app.session.view.draw.mode {
         DrawMode::Select => None,
         DrawMode::Lasso if matches!(app.canvas.ink_ui.lasso, Some(LassoDrag::Move { .. })) => Some(egui::CursorIcon::Grabbing),
         DrawMode::Eraser | DrawMode::Pen(_) | DrawMode::Lasso => Some(egui::CursorIcon::Crosshair),
+    }
+}
+
+/// The page under the pointer and the pointer, when a drawing tool's footprint belongs there:
+/// on visible paper, never over the comment balloons, a table pen or a modal dialog.
+fn footprint_target(app: &WordApp, ui: &Ui, rects: &[Rect]) -> Option<(usize, Pos2)> {
+    if app.modal_open() || app.canvas.table_tool.is_some() {
+        return None;
+    }
+    let at = ui.input(|i| i.pointer.hover_pos())?;
+    if !at.is_finite() || !ui.clip_rect().contains(at) || app.canvas.balloon_rects.iter().any(|(_, r)| r.contains(at)) {
+        return None;
+    }
+    rects.iter().position(|r| r.contains(at)).map(|page| (page, at))
+}
+
+fn paint_footprint(app: &WordApp, painter: &Painter, at: Pos2, scale: f32) {
+    let dark = crate::canvas::dark_page(app);
+    match app.session.view.draw.mode {
+        DrawMode::Pen(tool) => {
+            let set = app.session.view.draw.settings(tool);
+            let radius = footprint_radius(set.width, scale, tool);
+            let color = screen_ink(dark, set.color, (tool.alpha() * 255.0).round() as u8);
+            // A light and a dark ring keep the footprint visible on any paper.
+            for (width, ring) in [(2.0, Color32::WHITE), (0.75, Color32::BLACK)] {
+                let stroke = Stroke::new(width, ring);
+                if tool == InkTool::Highlighter {
+                    let nib = Rect::from_center_size(at, vec2(radius + 1.0, radius + 1.0) * 2.0);
+                    painter.rect_stroke(nib, 0.0, stroke, egui::StrokeKind::Middle);
+                } else {
+                    painter.circle_stroke(at, radius + 1.0, stroke);
+                }
+            }
+            painter.circle_filled(at, radius, color);
+        }
+        DrawMode::Eraser => {
+            // The eraser deletes whole strokes, so a disk would suggest a false erase radius: a
+            // precise point marks the hotspot and the eraser sits beside it.
+            painter.circle_filled(at, 2.0, Color32::WHITE);
+            painter.circle_filled(at, 1.0, Color32::BLACK);
+            let icon = Rect::from_min_size(at + vec2(2.0, -18.0), vec2(20.0, 20.0));
+            let ink = screen_ink(dark, wordcraft_doc::Rgb(0, 0, 0), 255);
+            crate::icons::paint(painter, icon, "eraser", ink, ink);
+        }
+        DrawMode::Select | DrawMode::Lasso => {}
+    }
+}
+
+/// The footprint's radius in screen points, bounded whatever the settings or view geometry.
+fn footprint_radius(width: f32, scale: f32, tool: InkTool) -> f32 {
+    let width = if width.is_finite() { width.clamp(0.25, 72.0) } else { tool.default_width() };
+    let scale = if scale.is_finite() && scale > 0.0 { scale } else { 1.0 };
+    (width * scale / 2.0).clamp(0.5, 256.0)
+}
+
+#[cfg(test)]
+mod cursor_tests {
+    use super::*;
+
+    #[test]
+    fn damaged_settings_and_extreme_geometry_keep_the_cursor_bounded() {
+        for width in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -1.0, 0.0, f32::MAX] {
+            for scale in [f32::NAN, f32::INFINITY, -1.0, 0.0, f32::MAX] {
+                let radius = footprint_radius(width, scale, InkTool::Pen);
+                assert!(radius.is_finite() && (0.5..=256.0).contains(&radius));
+            }
+        }
     }
 }
 
