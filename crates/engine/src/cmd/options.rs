@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::{CmdError, CmdResult, CommandSpec, Prefs, Session, p};
+use crate::{CmdError, CmdResult, CommandSpec, DefaultSaveFormat, Prefs, Session, p};
 
 /// Options panes, in the order the page lists them (the `pane` param of `file.options`).
 pub const PANES: [&str; 8] = ["general", "display", "proofing", "save", "language", "accessibility", "advanced", "agents"];
@@ -25,7 +25,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("file.options", "Options", "File", options)
             .params(
-                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "mailingAddress"?: string (Advanced › General › Mailing address, which USERADDRESS shows; lines separated by \n, at most 4096 characters), "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "insertKeyOvertype"?: bool, "insertKeyPaste"?: bool, "overtype"?: bool, "normalStyleForLists"?: bool (bulleted and numbered lists keep the Normal style instead of List Paragraph), "autoWordSelection"?: bool (a mouse drag into another word selects whole words), "smartParagraphSelection"?: bool (a drag over a whole paragraph takes its mark), "smartCursoring"?: bool (after scrolling the caret out of view, an arrow key puts it on the page in view), "promptUpdateStyle"?: bool (reapplying a paragraph style to reformatted paragraphs asks whether to update the style or reapply it), "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool, "optionalHyphens"?: bool (shown as ¬), "objectAnchors"?: bool (every floating object's anchor)}, "showBookmarks"?: bool (grey brackets round bookmarks on screen), "checkSpelling"?: bool, "markGrammar"?: bool, "printProperties"?: bool, "printBackground"?: bool (print the page color and picture), "printDrawings"?: bool (print shapes, text boxes, Decorative Text and drawing canvases), "printHiddenText"?: bool, "printFieldCodes"?: bool, "printFormsData"?: bool (this document: print only the data from its form fields), "printReverse"?: bool, "printTrackedFields"?: bool (default true; allow fields containing tracked changes to update before printing), "printDraft"?: bool (use draft quality; stored, no output change), "printInBackground"?: bool (default true; stored, printing never blocks), "printPostScriptOverText"?: bool (this document: w:printPostScriptOverText; stored, no print effect), "printUpdateLinks"?: bool (update links to other files before printing), "printScaleA4Letter"?: bool (default true; scale between A4 and Letter printer paper), "printDuplexFront"?: bool, "printDuplexBack"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "spacesBetweenSentences"?: "one|two|dontCheck" (grammar: how many spaces may follow a sentence's end), "pasteWithin"?|"pasteBetween"?|"pasteOther"?: "keepSource|merge|textOnly" (what a plain Paste does with a copy from the same document, from another document, from another program), "alwaysCreateBackup"?: bool, "keepLastAutoRecovered"?: bool (Save pane, default true: closing without saving keeps the last recovery copy in File › Recover for 4 days), "wrapToWindow"?: bool (Draft and Outline wrap to the window, not the margins), "confirmConversions"?: bool (ask for a plain-text file's encoding before opening it, as Word's File Conversion on open), "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
+                r#"{"pane"?: "general|display|proofing|save|language|accessibility|advanced|agents", "author"?: string, "initials"?: string, "mailingAddress"?: string (Advanced › General › Mailing address, which USERADDRESS shows; lines separated by \n, at most 4096 characters), "units"?: "inches|centimeters|millimeters|points|picas|auto" (auto: the region's), "region"?: string (a locale tag like pl-PL, saved: the paper File › New starts on, the default units and the decimal separator; auto: the system's), "typingReplacesSelection"?: bool, "insertKeyOvertype"?: bool, "insertKeyPaste"?: bool, "overtype"?: bool, "normalStyleForLists"?: bool (bulleted and numbered lists keep the Normal style instead of List Paragraph), "autoWordSelection"?: bool (a mouse drag into another word selects whole words), "smartParagraphSelection"?: bool (a drag over a whole paragraph takes its mark), "smartCursoring"?: bool (after scrolling the caret out of view, an arrow key puts it on the page in view), "promptUpdateStyle"?: bool (reapplying a paragraph style to reformatted paragraphs asks whether to update the style or reapply it), "marks"?: {"tabs"?: bool, "spaces"?: bool, "paragraphs"?: bool, "hidden"?: bool, "optionalHyphens"?: bool (shown as ¬), "objectAnchors"?: bool (every floating object's anchor)}, "showBookmarks"?: bool (grey brackets round bookmarks on screen), "checkSpelling"?: bool, "markGrammar"?: bool, "printProperties"?: bool, "printBackground"?: bool (print the page color and picture), "printDrawings"?: bool (print shapes, text boxes, Decorative Text and drawing canvases), "printHiddenText"?: bool, "printFieldCodes"?: bool, "printFormsData"?: bool (this document: print only the data from its form fields), "printReverse"?: bool, "printTrackedFields"?: bool (default true; allow fields containing tracked changes to update before printing), "printDraft"?: bool (use draft quality; stored, no output change), "printInBackground"?: bool (default true; stored, printing never blocks), "printPostScriptOverText"?: bool (this document: w:printPostScriptOverText; stored, no print effect), "printUpdateLinks"?: bool (update links to other files before printing), "printScaleA4Letter"?: bool (default true; scale between A4 and Letter printer paper), "printDuplexFront"?: bool, "printDuplexBack"?: bool, "ignoreUppercase"?: bool, "ignoreNumbers"?: bool, "ignoreInternet"?: bool, "spacesBetweenSentences"?: "one|two|dontCheck" (grammar: how many spaces may follow a sentence's end), "pasteWithin"?|"pasteBetween"?|"pasteOther"?: "keepSource|merge|textOnly" (what a plain Paste does with a copy from the same document, from another document, from another program), "alwaysCreateBackup"?: bool, "keepLastAutoRecovered"?: bool (Save pane, default true: closing without saving keeps the last recovery copy in File › Recover for 4 days), "wrapToWindow"?: bool (Draft and Outline wrap to the window, not the margins), "confirmConversions"?: bool (ask for a plain-text file's encoding before opening it, as Word's File Conversion on open), "dictionariesFolder"?: string (a folder of Hunspell .aff/.dic files searched first, saved; auto: clear the configured folder), "customDictionary"?: string (a custom-word dictionary file like custom.dic, saved; auto: the default custom-dictionary.txt in the settings folder), "userTemplatesFolder"?: string (the folder File › New lists personal templates from, saved; auto: the app's own Templates folder; not a network folder), "defaultSaveFormat"?: "docx|docm|odt|fodt|rtf|xml|json" (the format Save suggests for a new document), "addWords"?: [string], "removeWords"?: [string]} — with any setting it changes them and opens nothing; without, it opens File › Options (at `pane`). Returns the settings."#,
             )
             .pure(),
         CommandSpec::new("text.overtype", "Overtype", "File › Options › Advanced", |s, v| {
@@ -247,6 +247,14 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         Some(Value::String(f)) => Some(folder_setting("userTemplatesFolder", f, true)?),
         Some(_) => return Err(CmdError::Params("`userTemplatesFolder` must be a folder path, or auto".into())),
     };
+    let default_save_format = match v.get("defaultSaveFormat") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(f)) => Some(
+            DefaultSaveFormat::from_ext(f)
+                .ok_or_else(|| CmdError::Params("`defaultSaveFormat` must be one of docx, docm, odt, fodt, rtf, xml, json".into()))?,
+        ),
+        Some(_) => return Err(CmdError::Params("`defaultSaveFormat` must be a string (e.g. docx, odt)".into())),
+    };
     let mut flag_values = Vec::new();
     for (k, f) in flags() {
         if let Some(b) = bool_param(v, k)? {
@@ -287,6 +295,7 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
         || folder.is_some()
         || custom_dictionary_state.is_some()
         || templates_folder.is_some()
+        || default_save_format.is_some()
         || !flag_values.is_empty()
         || !mark_values.is_empty()
         || check_spelling.is_some()
@@ -321,6 +330,9 @@ fn options(s: &mut Session, v: &Value) -> CmdResult {
     }
     if let Some(f) = templates_folder {
         s.prefs.user_templates_folder = f;
+    }
+    if let Some(fmt) = default_save_format {
+        s.prefs.default_save_format = fmt;
     }
     for (f, b) in flag_values {
         *f(&mut s.prefs) = b;
@@ -438,6 +450,7 @@ pub fn current(s: &Session) -> Value {
     v["keepLastAutoRecovered"] = json!(pr.keep_last_autorecovered);
     v["printInBackground"] = json!(pr.print_in_background);
     v["printPostScriptOverText"] = json!(s.doc.settings.print_postscript_over_text);
+    v["defaultSaveFormat"] = json!(pr.default_save_format);
     v
 }
 

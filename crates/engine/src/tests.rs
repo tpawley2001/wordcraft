@@ -14361,6 +14361,28 @@ fn new_documents_follow_the_region() {
     assert_eq!(t.prefs.region.as_deref(), Some("en-US"), "junk is saved as en-US");
 }
 
+#[test]
+fn options_sets_and_validates_default_save_format() {
+    use crate::DefaultSaveFormat;
+    let mut s = Session::new(wordcraft_doc::Document::new());
+    let initial = run(&mut s, "file.options", json!({}));
+    assert_eq!(initial["defaultSaveFormat"], "docx");
+
+    let r = run(&mut s, "file.options", json!({"defaultSaveFormat": "odt"}));
+    assert_eq!(r["defaultSaveFormat"], "odt");
+    assert_eq!(r["opened"], false);
+    assert_eq!(s.prefs.default_save_format, DefaultSaveFormat::Odt);
+
+    let r = run(&mut s, "file.options", json!({"defaultSaveFormat": ".RTF"}));
+    assert_eq!(r["defaultSaveFormat"], "rtf");
+    assert_eq!(s.prefs.default_save_format, DefaultSaveFormat::Rtf);
+
+    for bad in [json!({"defaultSaveFormat": "pdf"}), json!({"defaultSaveFormat": "doc"}), json!({"defaultSaveFormat": 7})] {
+        assert!(s.run("file.options", &bad).is_err(), "{bad}");
+    }
+    assert_eq!(s.prefs.default_save_format, DefaultSaveFormat::Rtf, "rejected inputs keep the previous choice");
+}
+
 /// Automatic (HTML-style) paragraph spacing: `para.spacing` turns it on and off, and a number
 /// replaces it, as typing one in Word's Paragraph dialog does; Ctrl+0 and Remove Space After work
 /// on it too.
@@ -17519,6 +17541,47 @@ fn manage_styles_puts_normal_without_a_priority_first() {
     assert_eq!(rec[0]["name"], "Normal");
     assert!(rec[0]["priority"].is_null(), "the file's missing priority is kept");
 }
+/// #6844: a hyperlink names a local document to open when it is a path relative to the
+/// document's folder, an absolute path or a host-less `file:` URL to a format WordCraft opens.
+/// Programs, other files, other machines and other schemes are refused.
+#[test]
+fn a_link_names_a_local_document_only_of_a_format_wordcraft_opens() {
+    use crate::io::linked_document;
+    let base = std::env::temp_dir().join("wc-links");
+    let here = |name: &str| Some(base.join(name));
+    assert_eq!(linked_document("Plan.odt", Some(&base)), here("Plan.odt"));
+    assert_eq!(linked_document("sub/../Notes.DOCX", Some(&base)), here("Notes.DOCX"));
+    assert_eq!(linked_document("./sub/To%20do.md#today", Some(&base)), Some(base.join("sub").join("To do.md")));
+    let abs = base.join("Report.rtf");
+    assert_eq!(linked_document(&abs.to_string_lossy(), None), Some(abs.clone()));
+    let slashes = abs.to_string_lossy().replace('\\', "/");
+    let url = if slashes.starts_with('/') { format!("file://{slashes}") } else { format!("file:///{slashes}") };
+    assert_eq!(linked_document(&url, None), Some(abs.clone()));
+    assert_eq!(linked_document(&url.replacen("file://", "file://localhost", 1), None), Some(abs));
+    for bad in [
+        "Setup.exe",
+        "run.sh",
+        "Plan",
+        "javascript:alert(1)//x.docx",
+        "ms-word:ofe|u|x.docx",
+        r"\\host\share\a.docx",
+        "//host/share/a.docx",
+        "file://host/share/a.docx",
+        "a%2.docx",
+        "a%00b.docx",
+        "a\u{7}.docx",
+        // Relative to drive C's current folder, not the document's (#6933 review).
+        "C:Plan.odt",
+        "file:///C:Plan.odt",
+    ] {
+        assert_eq!(linked_document(bad, Some(&base)), None, "{bad:?}");
+        assert_eq!(linked_document(bad, None), None, "{bad:?}, no folder");
+    }
+    assert_eq!(linked_document("C:/Docs/Plan.odt", None).map(|p| p.to_string_lossy().replace('\\', "/")), Some("C:/Docs/Plan.odt".into()));
+    assert_eq!(linked_document("Plan.odt", None), None, "a relative link needs the document's folder");
+    assert_eq!(linked_document(&format!("{}x.docx", "../".repeat(200)), Some(&base)), None, "not past the root");
+    assert_eq!(linked_document(&format!("{}.docx", "a".repeat(5000)), Some(&base)), None, "over-long");
+}
 
 /// #8068: A text box reachable only inside nested shape groups survives mutating Session commands
 /// (which call `prune_text_boxes`) and copy/paste adoption, while an unreachable box is pruned.
@@ -17579,4 +17642,57 @@ fn nested_group_text_box_survives_mutating_session_commands() {
     for id in ids {
         assert_eq!(s.doc.plain_text(StoryRef::Part(id)), "nested group box");
     }
+}
+
+/// #6933 review: a symbolic link (or junction) on the way to a linked document is read, never
+/// followed, before anything looks for the file. One to another machine is refused, directly, in
+/// a chain or as a folder; one to a local file is followed. Making links can need a privilege on
+/// Windows: without it, only what needs no link is checked.
+#[test]
+fn a_linked_document_reached_through_a_link_to_another_machine_is_refused() {
+    use crate::io::local_path;
+    let dir = std::env::temp_dir().join(format!("wc-local-path-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("Plan.docx"), b"x").unwrap();
+    // The temporary folder may itself be reached through a link (macOS's `/var`).
+    let real = local_path(&dir).unwrap();
+    let plan = real.join("Plan.docx");
+    assert_eq!(local_path(&dir.join("Plan.docx")), Some(plan.clone()), "a file with no link of its own");
+    assert_eq!(local_path(&dir.join("Missing.docx")), Some(real.join("Missing.docx")), "nothing to follow");
+    #[cfg(windows)]
+    let (remote, link_file, link_dir): (
+        &str,
+        fn(&str, &std::path::Path) -> std::io::Result<()>,
+        fn(&str, &std::path::Path) -> std::io::Result<()>,
+    ) = (r"\\host\share", |t, l| std::os::windows::fs::symlink_file(t, l), |t, l| std::os::windows::fs::symlink_dir(t, l));
+    #[cfg(unix)]
+    let (remote, link_file, link_dir): (
+        &str,
+        fn(&str, &std::path::Path) -> std::io::Result<()>,
+        fn(&str, &std::path::Path) -> std::io::Result<()>,
+    ) = ("//host/share", |t, l| std::os::unix::fs::symlink(t, l), |t, l| std::os::unix::fs::symlink(t, l));
+    #[cfg(any(windows, unix))]
+    {
+        let sep = std::path::MAIN_SEPARATOR;
+        if link_file("Plan.docx", &dir.join("Local.docx")).is_err() {
+            eprintln!("no symbolic links here: skipped");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        assert_eq!(local_path(&dir.join("Local.docx")), Some(plan.clone()), "a link to a local file");
+        link_file(&format!("{remote}{sep}Plan.docx"), &dir.join("Net.docx")).unwrap();
+        link_file("Net.docx", &dir.join("Chain.docx")).unwrap();
+        link_dir(remote, &dir.join("Share")).unwrap();
+        link_file(&format!(r"\\?\UNC\host\share{sep}Plan.docx"), &dir.join("Verbatim.docx")).unwrap();
+        for name in ["Net.docx", "Chain.docx", "Verbatim.docx"] {
+            assert_eq!(local_path(&dir.join(name)), None, "{name}");
+        }
+        assert_eq!(local_path(&dir.join("Share").join("Plan.docx")), None, "a folder linked to another machine");
+        // A loop of links ends.
+        link_file("LoopB.docx", &dir.join("LoopA.docx")).unwrap();
+        link_file("LoopA.docx", &dir.join("LoopB.docx")).unwrap();
+        assert_eq!(local_path(&dir.join("LoopA.docx")), None, "a loop");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
