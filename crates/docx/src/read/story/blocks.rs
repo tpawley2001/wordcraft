@@ -276,6 +276,9 @@ impl Reader<'_> {
         let mut mark_moves: [Option<&El>; 2] = [None, None];
         let (mut props, mut mark) = self.pc.ppr(ppr);
         crate::read::props::resolve_level_only(&self.doc.styles, &mut props, "Normal");
+        if let Some(n) = props.numbering {
+            self.named_lists.insert(n.num);
+        }
         // A tracked paragraph mark (ECMA-376 §17.13.5.16 / §17.13.5.15): `w:ins` / `w:del`
         // in the mark's `w:rPr`.
         if let Some(rpr) = ppr.child("w:rPr") {
