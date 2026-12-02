@@ -914,28 +914,9 @@ fn fresh_if_condition(
     instr: &str,
     code: Option<&wordcraft_doc::para::CodeParas>,
 ) -> Option<(String, wordcraft_doc::para::CodeParas)> {
-    use wordcraft_doc::para::code_hash;
-    if instr.len() > 65_536 {
-        return None;
-    }
-    let code = code.filter(|c| c.code == code_hash(instr) && !c.nested.is_empty() && c.nested_len.len() == c.nested.len())?;
-    let mut fresh = String::with_capacity(instr.len());
-    let mut out = code.clone();
-    let mut from = 0usize;
-    let mut changed = false;
-    for (i, nested) in code.nested.iter().enumerate() {
-        let len = *code.nested_len.get(i)?;
-        let end = nested.at.checked_add(len)?;
-        if nested.at < from {
-            return None;
-        }
-        let prefix = instr.get(..nested.at)?;
-        let stored = instr.get(nested.at..end)?;
-        // Only the condition's operands (words 1 and 3 after IF) are read before comparing.
-        let index = super::field_words(&format!("{prefix}x")).len().saturating_sub(1);
+    super::conditional::fresh_condition(instr, code?, true, &mut |nested| {
         let name = wordcraft_layout::fields::field_name(&nested.instr);
-        let value = match name.as_str() {
-            _ if index > 3 => None,
+        match name.as_str() {
             "REF" => super::nested_ref_formula::ref_text(current, &nested.instr),
             "DATE" | "TIME" => {
                 let lang = field_lang(doc, p, k);
@@ -943,34 +924,8 @@ fn fresh_if_condition(
                 Some(date_field_result(&nested.instr, &pic, lang.as_deref()))
             }
             _ => None,
-        };
-        let value = match value {
-            Some(v) => {
-                changed = true;
-                // One operand: Word compares the text, so inner quotes go, and a value with a space
-                // (or none at all) is quoted unless it already sits inside quotes.
-                let v = v.replace('"', "");
-                let in_quotes = prefix.matches('"').count() % 2 == 1;
-                if !in_quotes && (v.is_empty() || v.contains(char::is_whitespace)) { format!("\"{v}\"") } else { v }
-            }
-            None => stored.to_string(),
-        };
-        fresh.push_str(instr.get(from..nested.at)?);
-        if let Some(n) = out.nested.get_mut(i) {
-            n.at = fresh.len();
         }
-        if let Some(l) = out.nested_len.get_mut(i) {
-            *l = value.len();
-        }
-        fresh.push_str(&value);
-        from = end;
-    }
-    fresh.push_str(instr.get(from..)?);
-    if !changed {
-        return None;
-    }
-    out.code = code_hash(&fresh);
-    Some((fresh, out))
+    })
 }
 
 /// The fresh results output shows for the unlocked fields in every header and footer (each
@@ -1470,9 +1425,29 @@ pub(super) fn update_stories(s: &Session, all: bool) -> Vec<StoryRef> {
     if all { std::iter::once(StoryRef::Body).chain(s.doc.parts.keys().map(|k| StoryRef::Part(*k))).collect() } else { vec![s.sel.focus.story] }
 }
 
-/// The Update Field result of an IF or COMPARE field; `None` keeps the stored result.
-fn condition_result(name: &str, instr: &str, code: Option<&wordcraft_doc::para::CodeParas>) -> Option<String> {
-    if name == "COMPARE" { super::compare::result(instr, code) } else { super::conditional::result(instr, code) }
+/// The Update Field result of an IF or COMPARE field, each nested field in its condition showing
+/// the text `fresh` gives for it; `None` keeps the stored result.
+fn condition_result(
+    name: &str,
+    instr: &str,
+    code: Option<&wordcraft_doc::para::CodeParas>,
+    fresh: &mut dyn FnMut(&wordcraft_doc::para::NestedCode) -> Option<String>,
+) -> Option<String> {
+    if name == "COMPARE" { super::compare::result_with(instr, code, fresh) } else { super::conditional::result_with(instr, code, fresh) }
+}
+
+/// Whether an IF or COMPARE field among `paths` has a nested PAGE, NUMPAGES or SECTIONPAGES field,
+/// so Update Field needs the pages to work out its condition.
+fn condition_reads_pages(doc: &wordcraft_doc::Document, paths: &[(StoryRef, Path)]) -> bool {
+    paths.iter().any(|(story, path)| {
+        doc.para(*story, path).is_some_and(|p| {
+            p.objects.iter().any(|o| {
+                matches!(o, InlineObject::Field { instr, code_paras: Some(cp), .. }
+                    if matches!(wordcraft_layout::fields::field_name(instr).as_str(), "IF" | "COMPARE")
+                        && cp.nested.iter().any(|n| matches!(wordcraft_layout::fields::field_name(&n.instr).as_str(), "PAGE" | "NUMPAGES" | "SECTIONPAGES")))
+            })
+        })
+    })
 }
 
 fn update_fields_with(
@@ -1519,6 +1494,8 @@ fn update_fields_with(
     // SET <name> "<text>" (ECMA-376 §17.16.5.58): the values it gives, which REF <name> shows; a
     // REF before the SET shows the last value set, as Word's bookmark does after an update.
     let last_set = set_values(s, &paths);
+    // The pages an IF or COMPARE condition's nested PAGE, NUMPAGES or SECTIONPAGES field reads.
+    let page_numbers = condition_reads_pages(&s.doc, &paths).then(|| crate::cmd::PageNumbers::new(s));
     // The body's counts (NUMWORDS, NUMCHARS, DOCPROPERTY Words ...), each taken once when a field
     // first needs it and kept current as each body paragraph's results are written, so a field sees
     // the results written before its paragraph. `Pages` stays as taken.
@@ -1558,9 +1535,30 @@ fn update_fields_with(
             // The capitalization switches follow the field's language (Turkish i, Greek capitals).
             let lang = offsets.get(k).and_then(|&off| s.doc.styles.resolve_char(p.props.style.as_deref(), p.props_of_char(off)).lang);
             match name.as_str() {
+                // Word works out the fields nested in the condition first: a formula, the page
+                // fields, DOCPROPERTY and DOCVARIABLE as each is updated on its own; any other
+                // nested field compares its stored text.
                 "IF" | "COMPARE" => {
                     if let InlineObject::Field { code_paras, .. } = o {
-                        updates.extend(condition_result(&name, instr, code_paras.as_deref()).map(|text| (k, text)));
+                        let page = offsets.get(k).and_then(|&off| page_numbers.as_ref()?.field_ctx(&Pos { story, path: path.clone(), off }));
+                        let mut fresh = |nested: &wordcraft_doc::para::NestedCode| -> Option<String> {
+                            if nested.instr.trim_start().starts_with('=') {
+                                return Some(formula_result(s, story, &path, &nested.instr));
+                            }
+                            let nested_name = wordcraft_layout::fields::field_name(&nested.instr);
+                            match nested_name.as_str() {
+                                "PAGE" | "NUMPAGES" | "SECTIONPAGES" => {
+                                    page.as_ref().map(|ctx| wordcraft_layout::fields::field_text(&nested.instr, "", ctx).0)
+                                }
+                                "DOCPROPERTY" => {
+                                    let counts = counts_before.as_mut().unwrap_or(&mut counts);
+                                    document_info_result(&s.doc, &core, counts, &nested_name, &nested.instr, lang.as_deref())
+                                }
+                                "DOCVARIABLE" => explicit.then(|| doc_variable_result(&s.doc, &nested.instr)),
+                                _ => None,
+                            }
+                        };
+                        updates.extend(condition_result(&name, instr, code_paras.as_deref(), &mut fresh).map(|text| (k, text)));
                     }
                 }
                 "QUOTE" => updates.extend(quote_literal(instr).map(|text| (k, text_result_in(instr, text, lang.as_deref())))),

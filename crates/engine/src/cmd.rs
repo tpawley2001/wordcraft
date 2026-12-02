@@ -805,6 +805,23 @@ impl PageNumbers {
         Some((c.page, pg.number, self.formats.get(pg.section).copied().unwrap_or_default(), &pg.chapter))
     }
 
+    /// What the page-dependent fields (PAGE, NUMPAGES, SECTIONPAGES, SECTION) read on the page
+    /// holding `pos`, as the layout gives them there. `None` when no page holds it.
+    pub(crate) fn field_ctx(&self, pos: &Pos) -> Option<wordcraft_layout::fields::FieldCtx> {
+        let (index, page, page_format, chapter) = self.page(pos)?;
+        let section = self.layout.pages.get(index)?.section;
+        let n = |count: usize| u32::try_from(count).unwrap_or(u32::MAX);
+        Some(wordcraft_layout::fields::FieldCtx {
+            page,
+            page_format,
+            chapter: chapter.to_string(),
+            pages: n(self.layout.pages.len()),
+            section_pages: n(self.layout.pages.iter().filter(|p| p.section == section).count()),
+            section: n(section.saturating_add(1)),
+            ..Default::default()
+        })
+    }
+
     /// The number of pages laid out.
     pub(crate) fn count(&self) -> usize {
         self.layout.pages.len()
