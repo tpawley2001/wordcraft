@@ -50,6 +50,7 @@ knows of, so none gets lost.
 | How the space between two paragraphs adds up when the document doesn't say | not defined (`fo:margin-top`/`-bottom` refer to XSL's margins; whether XSL's space resolution, which keeps the larger, comes with them is not said); LibreOffice's `AddParaTableSpacing` setting says when present (false: the larger) | the larger of the two (as Word) | their sum |
 | Widow and orphan control when neither the default paragraph style, Standard nor the paragraph's style states `fo:widows`/`fo:orphans` | §20.312, §20.244 refer to XSL's widows and orphans (initial value 2); whether that default comes with the reference is not said | on: 2 lines (XSL's initial value, and Word's) | off (a first or last line can stand alone at a page's edge) |
 | *(meaning)* Whether a columned section's columns end balanced when nothing follows it on the page, and when it doesn't say | §20.428 `text:dont-balance-text-columns`: no default, and its value descriptions contradict its name (WordCraft reads the name; so does LibreOffice) | as Word: only when text follows on the same page | balanced |
+| *(meaning)* The three line widths disagree with the `fo:border` width | §20.243 `style:border-line-width` gives inner stroke, gap and outer stroke; §20.183 gives the border width | the three widths, for paragraph and cell double borders, rounded to 1/20 pt within a 12 pt band; `fo:border` is written as their sum | the three widths; `fo:border` rewritten as their sum (LibreOffice 26.8, black-box) |
 
 ## Law: what the standard defines and WordCraft follows
 
@@ -165,6 +166,7 @@ from public bug reports and ONLYOFFICE's converter test snapshots):
 
 | Date | Change |
 |---|---|
+| 2026-12-02 | Double borders use their three line widths when they disagree with `fo:border` (from storytold/wordcraft#6215). |
 | 2026-12-01 | Header and footer heights too tall for the page (#5806): the bands leave the text half an inch, the smaller band kept whole. A header as tall as the page put the text below the paper, and the body was lost from the render and PDF (from storytold/wordcraft#6468) |
 | 2026-11-05 | A document's language is read from its default style or Standard and written back from the model. It was lost when a style or list definition changed (numbering, a new style), and readers then showed the document in their own default language. Styles written from the model no longer say English for a document that isn't. A language's script (`fo:script`) is kept with it, and a style with no parent takes the default style's language when Standard's differs. |
 | 2026-11-04 | The settings removed: File › Options › Advanced › OpenDocument files, `file.options` `odf`, `WORDCRAFT_ODF`, the LibreOffice style and custom values. WordCraft makes one choice for each case the standard leaves open, the one the default made, so nothing changes for a document opened with the default. What a file states is still followed, its `TabsRelativeToIndent` and `AddParaTableSpacing` among it. LibreOffice's choices stay listed beside WordCraft's. |

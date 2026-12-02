@@ -206,11 +206,19 @@ pub struct TabStop {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
+/// Border line patterns, including exact ODF double-line widths.
 pub enum BorderStyle {
     #[default]
     None,
     Single,
     Double,
+    /// ODF inner stroke, gap and outer stroke in twentieths of a point. Word formats
+    /// write [`BorderStyle::word`]; the border width is that line's Word width.
+    DoubleWidths {
+        inner: u8,
+        gap: u8,
+        outer: u8,
+    },
     Dotted,
     Dashed,
     Thick,
@@ -242,10 +250,66 @@ pub enum BorderStyle {
 }
 
 impl BorderStyle {
+    /// The inner stroke, gap and outer stroke of an exact double line, points.
+    pub fn stroke_widths(self) -> Option<[f32; 3]> {
+        match self {
+            Self::DoubleWidths { inner, gap, outer } => Some([inner, gap, outer].map(|part| f32::from(part) / 20.0)),
+            _ => None,
+        }
+    }
+
+    /// The Word line an exact double line is written as: the double or thin/thick pattern
+    /// nearest the proportions of its strokes and gap. Other styles are themselves.
+    pub fn word(self) -> BorderStyle {
+        let Some([inner, gap, outer]) = self.stroke_widths() else { return self };
+        use BorderStyle::*;
+        if inner == outer {
+            return Double;
+        }
+        let total = inner + gap + outer;
+        let target = [outer / total, gap / total, inner / total];
+        let mut best = Double;
+        let mut error = f32::INFINITY;
+        for style in [Double, ThinThickSmallGap, ThickThinSmallGap, ThinThickMediumGap, ThickThinMediumGap, ThinThickLargeGap, ThickThinLargeGap] {
+            if let Some(pattern) = style.compound_pattern() {
+                let sum: f32 = pattern.iter().sum();
+                let distance: f32 = pattern.iter().zip(target).map(|(part, want)| (part / sum - want).powi(2)).sum();
+                if distance < error {
+                    best = style;
+                    error = distance;
+                }
+            }
+        }
+        best
+    }
+
+    /// Relative stroke and gap widths of the double, triple and thin/thick lines, from the
+    /// outside toward the enclosed content, used to convert between a Word line width and the
+    /// total band ODF states: one unit is 0.6 times the line width. The small, medium and large
+    /// gaps are one, two and four thin strokes.
+    pub fn compound_pattern(self) -> Option<&'static [f32]> {
+        use BorderStyle::*;
+        Some(match self {
+            Double => &[1.0, 2.0, 1.0],
+            Triple => &[1.0, 2.0, 1.0, 2.0, 1.0],
+            ThinThickSmallGap => &[1.0, 1.0, 2.0],
+            ThickThinSmallGap => &[2.0, 1.0, 1.0],
+            ThinThickMediumGap => &[1.0, 2.0, 2.0],
+            ThickThinMediumGap => &[2.0, 2.0, 1.0],
+            ThinThickLargeGap => &[1.0, 4.0, 2.0],
+            ThickThinLargeGap => &[2.0, 4.0, 1.0],
+            ThinThickThinSmallGap => &[1.0, 1.0, 2.0, 1.0, 1.0],
+            ThinThickThinMediumGap => &[1.0, 2.0, 2.0, 2.0, 1.0],
+            ThinThickThinLargeGap => &[1.0, 4.0, 2.0, 4.0, 1.0],
+            _ => return Option::None,
+        })
+    }
+
     pub fn ooxml(self) -> &'static str {
         match self {
             BorderStyle::None => "nil",
             BorderStyle::Single => "single",
+            BorderStyle::DoubleWidths { .. } => self.word().ooxml(),
             BorderStyle::Double => "double",
             BorderStyle::Dotted => "dotted",
             BorderStyle::Dashed => "dashed",
@@ -313,6 +377,7 @@ impl BorderStyle {
             | BorderStyle::Triple
             | BorderStyle::DotDash
             | BorderStyle::Wave => self,
+            BorderStyle::DoubleWidths { .. } => BorderStyle::Double,
             BorderStyle::DotDotDash => BorderStyle::DotDash,
             BorderStyle::DoubleWave => BorderStyle::Wave,
             BorderStyle::DashDotStroked => BorderStyle::DotDash,
@@ -357,14 +422,42 @@ pub struct BorderLine {
 #[serde(default)]
 pub struct Border {
     pub style: BorderStyle,
-    /// Line width, points.
+    /// Word line width, points; exact double strokes are held by the style.
     pub width: f32,
     pub color: Option<Rgb>,
     /// Distance from the text, points.
     pub space: f32,
 }
 
+// Border sits in every run's and paragraph's properties; exact widths must not enlarge it.
+const _: () = assert!(std::mem::size_of::<Border>() == 16);
+
 impl Border {
+    /// The border as an exact double line of `widths` (ODF 1.3 §20.243: inner stroke, gap,
+    /// outer stroke, points), kept to a twentieth of a point within a 12 point band; its width
+    /// becomes that of the nearest Word line ([`BorderStyle::word`]). `None` for a non-finite,
+    /// negative or over-large part, or no stroke.
+    pub fn double_widths(mut self, widths: [f32; 3]) -> Option<Border> {
+        if !widths.iter().all(|part| part.is_finite() && (0.0..=1584.0).contains(part)) {
+            return None;
+        }
+        let total: f32 = widths.iter().sum();
+        if total <= 0.0 || (widths[0] == 0.0 && widths[2] == 0.0) {
+            return None;
+        }
+        let scale = (12.0 / total).min(1.0);
+        let mut parts = widths.map(|part| if part > 0.0 { (part * scale * 20.0).round().clamp(1.0, 240.0) as u8 } else { 0 });
+        let excess = parts.iter().map(|part| u16::from(*part)).sum::<u16>().saturating_sub(240);
+        if let Some(largest) = parts.iter_mut().max() {
+            *largest = largest.saturating_sub(u8::try_from(excess).unwrap_or(u8::MAX));
+        }
+        let [inner, gap, outer] = parts;
+        self.style = BorderStyle::DoubleWidths { inner, gap, outer };
+        let band = (f32::from(inner) + f32::from(gap) + f32::from(outer)) / 20.0;
+        self.width = band / (0.6 * self.style.word().compound_pattern()?.iter().sum::<f32>());
+        Some(self)
+    }
+
     /// The thinnest line Word draws, points (1/8 pt): a width-0 border (`w:sz="0"` or no `w:sz`)
     /// is drawn at it while taking no room.
     pub const THINNEST: f32 = 0.125;
@@ -418,6 +511,10 @@ impl Border {
         let line = |offset: f32, width: f32, shade: BorderShade| BorderLine { offset, width, shade };
         let own = |v: &[(f32, f32)]| v.iter().map(|&(o, t)| line(o, t, Own)).collect();
         let o = if w <= 1.5 { 0.75 } else { 1.5 };
+        if let Some([inner, gap, outer]) = self.style.stroke_widths() {
+            // Exact strokes, outer one first; a zero-width stroke is not drawn.
+            return [(0.0, outer), (outer + gap, inner)].into_iter().filter(|&(_, t)| t > 0.0).map(|(o, t)| line(o, t, Own)).collect();
+        }
         match self.style {
             BorderStyle::Double => own(&[(0.0, w), (2.0 * w, w)]),
             BorderStyle::Triple => own(&[(0.0, w), (2.0 * w, w), (4.0 * w, w)]),
@@ -894,5 +991,37 @@ impl ParaProps {
     /// Just the formatting: without the tracked changes.
     pub fn formatting(&self) -> ParaProps {
         ParaProps { num_change: None, fmt_change: None, ..self.clone() }
+    }
+}
+
+#[cfg(test)]
+mod double_width_tests {
+    use super::*;
+
+    #[test]
+    fn double_widths_keep_exact_strokes_and_word_fallbacks() {
+        for (widths, word) in [
+            ([0.7, 0.2, 0.05], BorderStyle::ThinThickSmallGap),
+            ([0.1, 0.2, 0.45], BorderStyle::ThickThinSmallGap),
+            ([0.1, 0.2, 0.1], BorderStyle::Double),
+        ] {
+            let border = Border::default().double_widths(widths).unwrap();
+            assert_eq!(border.style.stroke_widths(), Some(widths));
+            assert_eq!(border.style.word(), word);
+        }
+        assert_eq!(std::mem::size_of::<Border>(), 16);
+        assert_eq!(std::mem::size_of::<Option<Border>>(), 16);
+        assert_eq!(std::mem::size_of::<Borders>(), 96);
+        assert_eq!(Border::default().double_widths([0.33; 3]).unwrap().style.stroke_widths(), Some([0.35; 3]));
+        assert_eq!(Border::default().double_widths([8.0; 3]).unwrap().style.stroke_widths(), Some([4.0; 3]));
+        assert_eq!(Border::default().double_widths([1584.0, 0.001, 0.001]).unwrap().style.stroke_widths(), Some([11.9, 0.05, 0.05]));
+        assert_eq!(Border::default().double_widths([0.001, 0.0, 1.0]).unwrap().style.stroke_widths(), Some([0.05, 0.0, 1.0]));
+    }
+
+    #[test]
+    fn double_widths_reject_invalid_parts_and_missing_strokes() {
+        for widths in [[f32::NAN, 1.0, 1.0], [-1.0, 1.0, 1.0], [0.0; 3], [1584.1, 1.0, 1.0], [0.0, 1.0, 0.0], [f32::INFINITY; 3]] {
+            assert!(Border::default().double_widths(widths).is_none(), "{widths:?}");
+        }
     }
 }

@@ -382,6 +382,7 @@ pub(in crate::odt) fn border_attrs(b: Option<Borders>) -> String {
         let shown = line.filter(|l| l.is_visible());
         p.push_str(&format!(" fo:border-{side}=\"{}\"", odf_border(shown)));
         if let Some(l) = shown {
+            p.push_str(&line_width_attr(side, l));
             p.push_str(&format!(" fo:padding-{side}=\"{}\"", pt(l.space.clamp(0.0, 31.0))));
         } else if let Some(l) = line.filter(padded) {
             p.push_str(&format!(" fo:padding-{side}=\"{}\"", pt(l.space.min(1584.0))));
@@ -390,20 +391,40 @@ pub(in crate::odt) fn border_attrs(b: Option<Borders>) -> String {
     p
 }
 
+/// A side's `style:border-line-width-*` (ODF 1.3 §20.243) for a double line: an exact double's
+/// own strokes, or a double or thin/thick line's pattern at its width within a 12 pt band; empty
+/// for other lines.
+pub(in crate::odt) fn line_width_attr(side: &str, border: Border) -> String {
+    let widths = border.style.stroke_widths().or_else(|| {
+        let [outer, gap, inner] = border.style.compound_pattern()? else { return None };
+        if !border.width.is_finite() {
+            return None;
+        }
+        let unit = (border.width.max(0.0) * 0.6).min(12.0 / (outer + gap + inner));
+        Some([inner * unit, gap * unit, outer * unit])
+    });
+    widths.map_or_else(String::new, |[inner, gap, outer]| format!(" style:border-line-width-{side}=\"{} {} {}\"", pt(inner), pt(gap), pt(outer)))
+}
+
 /// An ODF border value (ODF 1.3 §20.183) for `b`; `none` for no line. A drawn line of width 0
 /// (a DOCX table border with `w:sz="0"` or none) goes out at [`Border::THINNEST`]: ODF has no
 /// border that is drawn and takes no room.
 pub(in crate::odt) fn odf_border(b: Option<Border>) -> String {
     let Some(b) = b.and_then(|b| b.drawn_line()).filter(|b| b.width.is_finite()) else { return "none".into() };
     let style = match b.style {
-        BorderStyle::Double | BorderStyle::Triple => "double",
+        style if style.stroke_widths().is_some() || style.compound_pattern().is_some() => "double",
         BorderStyle::Dotted => "dotted",
         BorderStyle::Dashed => "dashed",
         BorderStyle::DotDash => "dot-dash",
         _ => "solid",
     };
     let color = b.color.unwrap_or(Rgb(0, 0, 0)).hex().to_ascii_lowercase();
-    format!("{} {style} #{color}", pt(b.width.clamp(0.05, 12.0)))
+    // ODF states a double line's whole band: its strokes and gap.
+    let total = b
+        .style
+        .stroke_widths()
+        .map_or_else(|| b.width * b.style.compound_pattern().map_or(1.0, |p| 0.6 * p.iter().sum::<f32>()), |parts| parts.iter().sum());
+    format!("{} {style} #{color}", pt(total.clamp(0.05, 12.0)))
 }
 
 pub(in crate::odt) fn parent_style(k: Kind) -> &'static str {

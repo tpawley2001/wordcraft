@@ -1382,6 +1382,7 @@ fn rtf_border_style(s: wordcraft_doc::props::BorderStyle) -> &'static str {
     use wordcraft_doc::props::BorderStyle;
     match s {
         BorderStyle::None => "\\brdrnone",
+        s @ BorderStyle::DoubleWidths { .. } => rtf_border_style(s.word()),
         BorderStyle::Single => "\\brdrs",
         BorderStyle::Double => "\\brdrdb",
         BorderStyle::Dotted => "\\brdrdot",
