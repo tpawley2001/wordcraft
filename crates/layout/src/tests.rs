@@ -220,6 +220,7 @@ mod next_page_restart_side;
 mod no_leading;
 mod no_leading_missing_fonts;
 mod no_tab_hang_ind;
+mod noop_text_effects;
 mod note_contextual_spacing;
 mod note_fit_space_after;
 mod note_fit_space_after_mode15;
