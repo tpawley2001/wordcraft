@@ -106,6 +106,18 @@ pub(in crate::odt) fn table_flow(t: &FTable) -> (bool, bool) {
     (no_split, keep_next)
 }
 
+/// The `style:table-properties` attributes for a table's flow (see [`table_flow`]).
+pub(in crate::odt) fn table_flow_attrs((no_split, keep_next): (bool, bool)) -> String {
+    let mut a = String::new();
+    if no_split {
+        a.push_str(" style:may-break-between-rows=\"false\"");
+    }
+    if keep_next {
+        a.push_str(" fo:keep-with-next=\"always\"");
+    }
+    a
+}
+
 /// Separates a cell style's `style:table-cell-properties` attributes from its content (a
 /// background picture) in [`Writer::cell_style`]'s key.
 pub(in crate::odt) const CELL_CHILD: char = '\u{1}';

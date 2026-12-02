@@ -1328,12 +1328,7 @@ impl Writer {
             // Aligned, or narrower than the text: as wide as its columns, with its relative width.
             let (align, pct) = self.table_looks.get(i).copied().unwrap_or_default();
             let brk = if self.table_breaks.get(i).copied().unwrap_or(false) { " fo:break-before=\"page\"" } else { "" };
-            let (no_split, keep_next) = self.table_flows.get(i).copied().unwrap_or_default();
-            let flow = format!(
-                "{}{}",
-                if no_split { " style:may-break-between-rows=\"false\"" } else { "" },
-                if keep_next { " fo:keep-with-next=\"always\"" } else { "" }
-            );
+            let flow = tables::table_flow_attrs(self.table_flows.get(i).copied().unwrap_or_default());
             let align = match align {
                 Some(Align::Left) => "left",
                 Some(Align::Center) => "center",
