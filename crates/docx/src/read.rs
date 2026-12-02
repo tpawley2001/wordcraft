@@ -137,6 +137,11 @@ pub(crate) struct Reader<'p> {
     /// Linked text boxes as read: (`wps:txbx/@id` or `wps:linkedTxbx/@id`, `seq` (0 for the box
     /// holding the text), text box part). See [`link_text_boxes`].
     pub txbx_links: Vec<(u32, u32, u32)>,
+    /// The lists (`w:numId`) the paragraphs read so far name.
+    pub named_lists: std::collections::BTreeSet<u32>,
+    /// Whether a list the file names but doesn't define takes Word's default list (a package as
+    /// Word opens it; not a converted Word 2003 XML document).
+    default_lists: bool,
     /// The theme's fill styles, which shapes' style references point to.
     pub theme_fills: shape_style::ThemeFills,
     /// The fill of the group being read (what its members' `a:grpFill` stands for).
@@ -168,12 +173,18 @@ pub(crate) fn read_package(bytes: &[u8], chunks: Option<ChunkImporter>) -> Resul
 /// Read a package whose parts are already unpacked (from a zip, a Flat OPC file or a converted
 /// Word 2003 XML document).
 pub(crate) fn read_opened(pkg: &Package, chunks: Option<ChunkImporter>) -> Result<Document, DocxError> {
-    read_opened_in(pkg, ChunkState::new(chunks)).map(|(doc, ..)| doc)
+    read_opened_in(pkg, ChunkState::new(chunks), true).map(|(doc, ..)| doc)
+}
+
+/// [`read_opened`] for a package converted from another format, whose lists the conversion
+/// defines itself: a list it names but doesn't define stays unnumbered.
+pub(crate) fn read_converted(pkg: &Package) -> Result<Document, DocxError> {
+    read_opened_in(pkg, ChunkState::new(None), false).map(|(doc, ..)| doc)
 }
 
 /// [`read_opened`] with what chunks may still bring in; also gives the chunks, chunk bytes and
 /// graphic work left of that.
-fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize, u64, usize), DocxError> {
+fn read_opened_in(pkg: &Package, chunks: ChunkState, default_lists: bool) -> Result<(Document, usize, u64, usize), DocxError> {
     let root_rels = pkg.rels("");
     let main = root_rels.by_type(rt::OFFICE_DOC).filter(|r| !r.external).map(|r| r.target.clone()).unwrap_or_else(|| "word/document.xml".to_string());
     let Some(root) = pkg.xml_strict(&main)? else {
@@ -219,6 +230,8 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         cover_read: false,
         embedded: EmbeddedManifest::default(),
         txbx_links: Vec::new(),
+        named_lists: Default::default(),
+        default_lists,
         theme_fills: Default::default(),
         group_fill: None,
         chunks,
@@ -341,6 +354,9 @@ fn read_opened_in(pkg: &Package, chunks: ChunkState) -> Result<(Document, usize,
         }
     }
     r.remove_dropped_comments();
+    if r.default_lists {
+        r.add_default_lists();
+    }
     // A watermark in the box Word's Design › Watermark gives it for the page keeps no box of its
     // own: it follows the page, as when it was made.
     let (pw, ph) = (r.doc.last_section.page_w, r.doc.last_section.page_h);

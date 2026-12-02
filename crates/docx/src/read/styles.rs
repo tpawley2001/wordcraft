@@ -550,6 +550,50 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// A list a paragraph or paragraph style names (`w:numPr`, ECMA-376 §17.3.1.19) that the
+    /// numbering part doesn't define (no part, no `w:num` of that id, or one whose abstract list
+    /// is missing) is numbered as Word numbers it (measured in Microsoft 365 Word): with one
+    /// made-up list, decimal `%1.` to `%9.`, each level 0.5" further in with a 0.5" hanging
+    /// indent. Each such list counts on its own. List 0 is "no list".
+    pub(super) fn add_default_lists(&mut self) {
+        /// Most lists given the default list per file.
+        const MAX_DEFAULT_LISTS: usize = 10_000;
+        let mut named = std::mem::take(&mut self.named_lists);
+        let styles = &self.doc.styles;
+        named.extend(styles.styles.iter().map(|s| &s.para).chain([&styles.default_para]).filter_map(|p| p.numbering).map(|n| n.num));
+        let index = wordcraft_doc::numbering::NumberingIndex::new(&self.doc.numbering);
+        let missing: Vec<u32> =
+            named.into_iter().filter(|&n| n != 0 && n != props::LEVEL_ONLY && index.abstract_of(n).is_none()).take(MAX_DEFAULT_LISTS).collect();
+        if missing.is_empty() {
+            return;
+        }
+        let numbering = Arc::make_mut(&mut self.doc.numbering);
+        let largest = numbering.abstracts.iter().map(|a| a.id).max();
+        let Some(abstract_id) = wordcraft_doc::free_id(largest, numbering.abstracts.iter().map(|a| a.id), 0) else { return };
+        let levels = (0..9u8)
+            .map(|i| {
+                let n = f32::from(i) + 1.0;
+                Level {
+                    text: format!("%{}.", i + 1),
+                    indent: 36.0 * n,
+                    hanging: 36.0,
+                    // Word's saved list sets a number tab at the indent.
+                    tab: Some(36.0 * n),
+                    ..Level::default()
+                }
+            })
+            .collect();
+        numbering.abstracts.push(AbstractNum { id: abstract_id, levels, ..AbstractNum::default() });
+        for id in missing {
+            // The first `w:num` of an id is the one used; one whose abstract list is missing
+            // takes the made-up one.
+            match numbering.nums.iter_mut().find(|n| n.id == id) {
+                Some(n) => n.abstract_id = abstract_id,
+                None => numbering.nums.push(Num { id, abstract_id, ..Num::default() }),
+            }
+        }
+    }
+
     /// The picture bullets of numbering part `path` (`w:numPicBullet`, ECMA-376 §17.9.20) by id:
     /// a VML `w:pict` (`v:imagedata r:id`) or a DrawingML `w:drawing` (`a:blip r:embed`), the
     /// latter also as an `mc:AlternateContent` choice with the VML as its fallback. The picture is

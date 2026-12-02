@@ -309,6 +309,8 @@ fn references_to_bullets_and_none_format_levels() {
         let mut lvl = wordcraft_doc::numbering::Level { format, text: text.into(), ..Default::default() };
         lvl.chr.font = font.map(Into::into);
         n.level_overrides = vec![(0, lvl)];
+        // The file names the list without defining it, so it opened with Word's default list.
+        numbering.nums.retain(|m| m.id != id);
         numbering.nums.push(n);
     }
     s.run("references.updateFields", &json!({"all":true})).unwrap();
@@ -349,6 +351,7 @@ fn references_to_none_format_levels_with_literal_text() {
             level,
             wordcraft_doc::numbering::Level { format: wordcraft_doc::section::NumFormat::None, text: text.into(), ..Default::default() },
         )];
+        numbering.nums.retain(|m| m.id != id);
         numbering.nums.push(n);
     }
     s.run("references.updateFields", &json!({"all":true})).unwrap();
@@ -487,6 +490,7 @@ fn full_context_keeps_the_actual_ancestor_instance_label() {
         (0, wordcraft_doc::numbering::Level { text: "Part %1.%2.".into(), ..Default::default() }),
         (1, wordcraft_doc::numbering::Level { format: wordcraft_doc::section::NumFormat::LowerLetter, text: "(%2)".into(), ..Default::default() }),
     ];
+    numbering.nums.retain(|m| m.id != 6);
     numbering.nums.push(child);
     s.run("references.updateFields", &json!({"all":true})).unwrap();
     assert_eq!(fields(&s).into_iter().map(|(_, value)| value).collect::<Vec<_>>(), ["Clause 1(a)"]);
