@@ -2168,18 +2168,7 @@ pub fn show(app: &mut WordApp, ui: &mut Ui) {
         } else {
             balloons(app, ui, &painter, &rects, &layout, geo.scale, view_rect);
         }
-        // Find › Reading Highlight. Its places are the document's, not the preview's.
-        let marks: Vec<(Pos, Pos)> =
-            if preview_sel(app).is_some() { Vec::new() } else { app.session.find_highlights().iter().take(5000).cloned().collect() };
-        for (a, b) in &marks {
-            for (pi, r) in layout.selection_rects(&app.session.doc, a, b, app.session.page_hint) {
-                if let Some(pr) = rects.get(pi) {
-                    let scale = layout.pages.get(pi).map_or(geo.scale, |page| page_screen_scale(*pr, page, geo.scale));
-                    let hr = Rect::from_min_size(pos2(pr.min.x + r.x * scale, pr.min.y + r.y * scale), vec2(r.w * scale, r.h * scale));
-                    painter.rect_filled(hr, 0.0, t.find_highlight);
-                }
-            }
-        }
+        find_marks(app, &painter, &rects, &layout, geo.scale, &t);
         list_level_wash(app, &painter, &rects, &layout, geo.scale, &t);
         // Selection (a selected object shows its frame instead): whole table cells shade the
         // cells (an empty one too), a column selection each row's piece, text running into or
@@ -2439,6 +2428,26 @@ pub(crate) fn list_level_rects(
         }
     }
     layout.label_rects_matching(&targets)
+}
+
+/// Find › Reading Highlight, or the Navigation pane's matches. Their places are the document's,
+/// not the preview's. The match the selection is on stands out from the rest.
+fn find_marks(app: &mut WordApp, painter: &egui::Painter, rects: &[Rect], layout: &DocLayout, scale: f32, t: &Tokens) {
+    if preview_sel(app).is_some() {
+        return;
+    }
+    let marks: Vec<(Pos, Pos)> = app.session.find_highlights().iter().take(5000).cloned().collect();
+    let current = app.session.sel.ordered();
+    for (a, b) in &marks {
+        let color = if (a, b) == (&current.0, &current.1) { t.find_current } else { t.find_highlight };
+        for (pi, r) in layout.selection_rects(&app.session.doc, a, b, app.session.page_hint) {
+            if let Some(pr) = rects.get(pi) {
+                let s = layout.pages.get(pi).map_or(scale, |page| page_screen_scale(*pr, page, scale));
+                let hr = Rect::from_min_size(pos2(pr.min.x + r.x * s, pr.min.y + r.y * s), vec2(r.w * s, r.h * s));
+                painter.rect_filled(hr, 0.0, color);
+            }
+        }
+    }
 }
 
 /// A picked list level (#4282): a light wash over every item at that level, so a drag's target
