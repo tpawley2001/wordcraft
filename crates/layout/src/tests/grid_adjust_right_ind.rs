@@ -22,7 +22,11 @@ const SIZE: f32 = 10.5;
 fn first_line_chars(kind: DocGridType, char_space: i32, left: f32, ind_tw: i32, adjust: Option<bool>) -> usize {
     crate::test_fonts();
     let text: String = std::iter::repeat_n('\u{6C38}', 120).collect();
-    let mut p = Paragraph::with_text(&text, CharProps { size: Some(SIZE), ..Default::default() });
+    // The pinned test fonts have no ideographs: JetBrains Mono draws its missing-glyph box,
+    // 0.6 em wide, and 0.4 em of character spacing makes each ideograph one em, as MS Mincho's.
+    let mono = Some("JetBrains Mono".to_string());
+    let chr = CharProps { size: Some(SIZE), font: mono.clone(), font_ea: mono, spacing: Some(0.4 * SIZE), ..Default::default() };
+    let mut p = Paragraph::with_text(&text, chr);
     p.props.space_before = Some(0.0);
     p.props.space_after = Some(0.0);
     p.props.line_spacing = Some(LineSpacing::Multiple(1.0));
@@ -32,6 +36,8 @@ fn first_line_chars(kind: DocGridType, char_space: i32, left: f32, ind_tw: i32, 
     p.props.adjust_right_indent = adjust;
     let mut d = Document::new();
     d.body = vec![para_block(p)];
+    // The measured files have no styles part, so the grid's default size is Word's built-in 10 pt.
+    std::sync::Arc::make_mut(&mut d.styles).default_chr.size = Some(10.0);
     let s = &mut d.last_section;
     s.page_w = 612.0;
     s.margin_left = left;

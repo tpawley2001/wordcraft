@@ -29,6 +29,30 @@ impl Grid {
     pub fn key(&self) -> (u32, u32, u32, bool) {
         (self.line.map_or(0, f32::to_bits), self.chars.map_or(0, f32::to_bits), self.font_size.to_bits(), self.snap_all)
     }
+    /// The right edge of a paragraph's lines, from the column's left, on a `linesAndChars` grid
+    /// with a character space when the paragraph adjusts its right indent to the grid
+    /// (`w:adjustRightInd`, ECMA-376 §17.3.1.1). `None` on any other grid, and for a negative
+    /// right indent (not measured), so those keep `width - indent_right`.
+    ///
+    /// Word-measured (Microsoft 365, 10.5 pt ideographs, Letter, 2026-12-01; the tables are in
+    /// `tests/grid_adjust_right_ind.rs`): with pitch `P` (default size plus `w:charSpace` / 4096
+    /// pt, `e`), the line ends at the last grid line strictly inside the column, moved left by
+    /// the right indent in whole pitches (rounded down); the last character's glyph (its advance
+    /// less the half of `e` after it) may reach a quarter pitch past that line. The edge never
+    /// passes `width - indent_right`, so the grid only ever takes characters off a line. This
+    /// reproduces every measured count (charSpace 0.5 to 4 pt, right indents 0 to 41.25 pt,
+    /// column widths 465 and 468 pt).
+    pub fn adjusted_right(&self, width: f32, indent_right: f32) -> Option<f32> {
+        let pitch = self.chars.filter(|p| p.is_finite() && *p >= 1.0 && !self.snap_all)?;
+        let space = pitch - self.font_size;
+        if !space.is_finite() || space.abs() < 1e-4 || !width.is_finite() || !indent_right.is_finite() || indent_right < 0.0 {
+            return None;
+        }
+        let inside = ((width / pitch - 0.001).ceil() - 1.0).clamp(0.0, 1e5);
+        let indent = (indent_right / pitch + 0.001).floor().clamp(0.0, 1e5);
+        let edge = (inside - indent) * pitch + pitch / 4.0 + space / 2.0;
+        Some(edge.min(width - indent_right))
+    }
     /// `h` rounded up to whole line pitches (unchanged without a line grid).
     pub fn snap_height(&self, h: f32) -> f32 {
         match self.line {

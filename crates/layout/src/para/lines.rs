@@ -385,7 +385,9 @@ impl<'e> Breaker<'e> {
             exclusions: std::borrow::Cow::Borrowed(exclusions),
             n: pl.clusters.len(),
             width,
-            base_right: (width - rp.indent_right).max(1.0),
+            base_right: (if rp.adjust_right_indent { env.grid.adjusted_right(width, rp.indent_right) } else { None })
+                .unwrap_or(width - rp.indent_right)
+                .max(1.0),
             first_left: rp.indent_left + rp.indent_first,
             opens_with_break: false,
             cell_decimal: env.table.and_then(|_| cell_decimal_lead(pl, text, &rp.tabs)),
