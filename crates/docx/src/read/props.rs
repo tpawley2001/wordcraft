@@ -1241,8 +1241,8 @@ fn table_float(e: &El) -> TableFloat {
     // [MS-OI29500] 2.1.162 c: with no `w:vertAnchor`, Word measures a vertical alignment from the
     // margin (the schema's default is `page`), so a table aligned to the bottom ends on the bottom
     // margin, in the body and in a header or footer alike. Tables placed by `w:tblpY` keep the
-    // paragraph default.
-    let v_default = if v_align.is_some() { Anchor::Margin } else { Anchor::Paragraph };
+    // paragraph default, as does an explicit `w:vertAnchor="text"`.
+    let v_default = if v_align.is_some() && e.attr("w:vertAnchor").is_none() { Anchor::Margin } else { Anchor::Paragraph };
     TableFloat {
         h_rel: rel("w:horzAnchor", Anchor::Column),
         v_rel: rel("w:vertAnchor", v_default),
