@@ -319,6 +319,8 @@ pub struct Tokens {
     pub selection: Color32,
     /// Find › Reading Highlight.
     pub find_highlight: Color32,
+    /// The match the selection is on, among the marked ones: stronger, to tell it apart.
+    pub find_current: Color32,
     pub page_shadow: Color32,
     /// Selection-frame handles (pictures, shapes, text boxes) and their shadow.
     pub handle: Color32,
@@ -396,6 +398,7 @@ impl Tokens {
             // The spec's selection: #C9A227 at 35 %.
             selection: Color32::from_rgba_unmultiplied(0xC9, 0xA2, 0x27, 0x59),
             find_highlight: Color32::from_rgba_unmultiplied(0xFF, 0xE0, 0x3D, 0x90),
+            find_current: Color32::from_rgba_unmultiplied(0xFF, 0x8C, 0x00, 0xB0),
             page_shadow: Color32::from_rgba_unmultiplied(0x2B, 0x1D, 0x0E, 0x30),
             handle: Color32::WHITE,
             handle_shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 0x28),
@@ -466,6 +469,7 @@ impl Tokens {
             status_bar: SEA_RIBBON,
             selection: Color32::from_rgba_unmultiplied(0xD4, 0xA0, 0x17, 0x55),
             find_highlight: Color32::from_rgba_unmultiplied(0xC8, 0xA8, 0x00, 0x70),
+            find_current: Color32::from_rgba_unmultiplied(0xF0, 0x80, 0x00, 0xA0),
             page_shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 0x60),
             handle: Color32::from_rgb(0xF2, 0xF2, 0xF2),
             handle_shadow: Color32::from_rgba_unmultiplied(0, 0, 0, 0x5A),

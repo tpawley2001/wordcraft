@@ -126,10 +126,13 @@ impl Session {
         &self.find.results
     }
 
-    /// Reading Highlight ranges for the current document (searched again after edits); empty when it's off.
+    /// The matches marked on the page (searched again after edits): Advanced Find's Reading
+    /// Highlight, or a search from the Navigation pane while it is open and has results. Empty
+    /// otherwise.
     pub fn find_highlights(&mut self) -> &[(Pos, Pos)] {
         if !self.find.highlight {
-            return &[];
+            let pane = self.find.from_pane && self.view.nav_pane && !self.find.query.is_empty() && !self.find.results.is_empty();
+            return if pane { self.find_results() } else { &[] };
         }
         let fields = crate::cmd::fields::FieldShow::of(self, StoryRef::Body).key();
         if self.find.highlights.as_ref().is_none_or(|(r, f, _)| *r != self.rev || *f != fields) {

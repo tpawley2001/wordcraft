@@ -431,6 +431,7 @@ and Microsoft Word were not tested; readiness estimates are unchanged.
 > 2026-11-07 · P0112: table-of-figures entries link to caption bookmarks by default; page numbers use linked PAGEREF fields, and the dialog offers Use hyperlinks instead of page numbers (#5783). Readiness estimates unchanged.
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-02 | trivial | Find in the Navigation pane marks every match on the page while the pane is open, the current one stronger (#6505) |
 | 2026-11-23 | trivial | P1041: Insert › Text › Object has Text from File (Insert as Link)…, which asks for a file with the desktop picker and puts it in as an INCLUDETEXT field, as Word's Insert File dialog's Insert as Link does (the native picker has no split button, so the choice is in the menu). Readiness estimates unchanged. |
 | 2026-11-23 | trivial | P1031: Find and Replace › Go To's Page box takes location codes (`p2s3`, `s3p2`, `s3`, `l12`) as well as page numbers and `+n` / `-n`. Readiness estimates unchanged. |
 | 2026-11-23 | trivial | P1024: Insert › Text from File › Insert as Link (`insert.textFromFile` `link: true`) inserts an INCLUDETEXT field that F9 updates, as in Word; Insert › Text › Object offers it as Text from File (Insert as Link)… (P1041). Readiness estimates unchanged. |
