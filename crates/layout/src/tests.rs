@@ -9651,7 +9651,6 @@ fn overruns_with_the_whole_run(word: &str, run: usize) {
     }
 }
 
-
 #[test]
 fn space_shrinking_is_only_for_justified_text() {
     crate::test_fonts();
